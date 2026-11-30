@@ -31,6 +31,14 @@ export interface CapacityPreferences {
   /** Locations (Scaleway: zones) in operator-preferred order, best first. */
   regions: readonly string[];
   /**
+   * Pins the HA standby's region, instead of the customer's default
+   * (`getDefaultStandbyRegion`). An e2e-only exception, for a provider whose
+   * default lands in a region the matrix is avoiding. A pin that equals the
+   * primary, cannot place the standby roles, or is a region the mode refuses
+   * fails preflight; it never falls back to the default.
+   */
+  standbyRegion?: string;
+  /**
    * Scale ladder: the type a deploy recorded -> the type the scale step moves
    * it to. An entry is one type, or an ordered list of candidates: the
    * resolver picks the first that every side of the deploy sells and that is
@@ -251,11 +259,30 @@ export async function resolveCapacity(
   );
 }
 
+/** Why a pinned standby cannot be used, or null when it can. */
+function pinRefusal(
+  Provider: ProviderClass,
+  pin: string,
+  primaryRegion: string,
+  roles: string[],
+): string | null {
+  if (pin === primaryRegion) return 'is the primary region';
+  if (!regionFits(Provider, pin, roles)) {
+    return `is a region ${Provider.NAME ?? 'the provider'} runs no Kubernetes in`;
+  }
+  if (!cheapestRoleSet(Provider, pin, roles)) return 'cannot place the standby roles';
+  return null;
+}
+
 /**
  * HA: the primary is the first preferred region the picker can place (as
  * `resolveCapacity`); the standby is where a customer's deploy puts it,
  * `Provider.getDefaultStandbyRegion(primary, roles, {})` on the
- * same catalog, whatever the e2e region list says. Both sides' types are
+ * same catalog, whatever the e2e region list says. The one exception is a
+ * provider whose preferences set `standbyRegion`: that region is used
+ * instead, and preflight fails naming the provider and the pin when it equals
+ * the primary, is a region the mode refuses, or cannot place the roles (never
+ * a silent fall back to the default). Both sides' types are
  * what the deploy wizard picks for that pair, `haRoleSets` (one CPU class for
  * both, the best both locations sell, at the default RAM tiers). `scale -type` resizes both sides, so the standby must sell the scale
  * target too, and the target must have more RAM than each standby type; when
@@ -278,8 +305,17 @@ export async function resolveCapacityPair(
   // As the wizard ranks it for a deploy with no sizes given: every role open
   // to the class rule (the k8s-ha worker too), a location where both sides
   // match first.
-  const region: string = Provider.getDefaultStandbyRegion(primary.region, primaryRoles(mode), {});
-  if (!region || region === primary.region) {
+  const pin = prefs.standbyRegion;
+  const region: string =
+    pin ?? Provider.getDefaultStandbyRegion(primary.region, primaryRoles(mode), {});
+  if (pin) {
+    const refusal = pinRefusal(Provider, pin, primary.region, roles);
+    if (refusal) {
+      throw new Error(
+        `region-resolver: ${name} pinned standby location ${pin} (capacityPreferences.${provider}.standbyRegion) ${refusal} for a ${mode} primary in ${primary.region}.`,
+      );
+    }
+  } else if (!region || region === primary.region) {
     throw new Error(
       `region-resolver: ${name} has no default standby location for a ${mode} primary in ${primary.region}.`,
     );

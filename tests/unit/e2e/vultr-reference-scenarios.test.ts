@@ -80,21 +80,15 @@ describe('capacityPreferences.vultr', () => {
     });
   });
 
-  it('keeps ewr first, co-located with the usual ewr1 storage subscription', () => {
+  it('keeps ewr out (2026-11-30 experiment), lax first, and pins the HA standby to ord', () => {
     // Compute region ids, NOT cluster slugs (ewr→ewr1, ord→chi3, sjc→sjc1,
     // lax→lax1, ams→ams1 — VultrObjectStorageProvider.COMPUTE_TO_S3). The
-    // list orders the primary only: the v2 and v4 standbys go where a
-    // customer's deploy puts them (getDefaultStandbyRegion). Plan
-    // availability FLUXES (vc2 was absent from ord on 2026-08-08, present
-    // again 2026-08-19); the resolver's live check skips a primary region
+    // list orders the primary only; the standby is the pin, because the
+    // customer's default is ewr for a lax and an ord primary alike. Plan
+    // availability FLUXES; the resolver's live check skips a primary region
     // that loses it. sjc stays for compose: the resolver skips it for k8s,
     // which Vultr does not run there (no NVMe block storage).
-    expect(testConfig.e2e.capacityPreferences.vultr.regions).toEqual([
-      'ewr',
-      'ord',
-      'sjc',
-      'lax',
-      'ams',
-    ]);
+    expect(testConfig.e2e.capacityPreferences.vultr.regions).toEqual(['lax', 'ord', 'sjc', 'ams']);
+    expect(testConfig.e2e.capacityPreferences.vultr.standbyRegion).toBe('ord');
   });
 });
