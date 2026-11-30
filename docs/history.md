@@ -2369,16 +2369,24 @@ captured and shown only when a step stops, then one line names the step and
 the hook and ends with the command to rerun. An old unguarded hook that
 fails for want of `node_modules` gets "run npm install in it" instead.
 `configure cicd` skips the push when `git ls-remote` on origin's push URL
-says its main is already HEAD. A push-mode compose deploy decides from git
-whether to commit the workflow and `.nvmrc` (either differs from HEAD) and
-whether to push (origin's branch is not HEAD), not from whether this run
-wrote them: its commit used to ignore any failure, so a hook that stopped it
-went unseen, and once that was fixed the rerun the error asked for still
-found the files written and did nothing. Either way the deploy waited on a
-build that never started. A Ctrl-C during a hook exits 130 like any other
+says its main is already HEAD, and its commit takes only `k8s/`. A
+push-mode compose deploy first looks for CI's image of HEAD; when it is
+there, the deploy touches nothing in git. When it is not, the deploy decides
+from git, not from what this run wrote: it commits only a CI file HEAD lacks
+(the workflow or `.nvmrc`), with a pathspec so nothing else staged rides
+along, and pushes only when origin's main is behind HEAD or missing. It
+stops with one line saying what to do on a branch other than main (the
+shipped workflow builds only main), on a detached HEAD, or when origin's
+main has commits the checkout lacks. Its commit used to ignore any failure,
+so a hook that stopped it went unseen; once that was fixed, the rerun the
+error asked for still found the files written and did nothing; and the
+first fix for that pushed whenever origin's main was not HEAD, so a
+checkout behind origin, whose image CI had built, ran the pre-push suite
+and had its push refused. A Ctrl-C during a hook exits 130 like any other
 command. When the hooks let a push through untested because the project
-has no `node_modules`, the CLI says so, and the hooks' own notices are one
-line ending with the install command. Both `biome.json` files name the installed Biome's schema
+has no `node_modules`, the CLI says which gates were skipped, and the
+hooks' own notices are one line ending with the install command. Both
+`biome.json` files name the installed Biome's schema
 (`./node_modules/@biomejs/biome/configuration_schema.json`), so lint stops
 printing the version notice.
 
@@ -2408,7 +2416,9 @@ from what the hook printed: a hook can print anything, so the line comes
 from which hook ran and whether `node_modules` is there. Do not retry the
 `ls-remote` look: one that fails or times out just pushes. Do not gate the
 compose commit on what `installCiFiles` wrote this run: the rerun after a
-stopped commit writes nothing.
+stopped commit writes nothing. Do not plan a compose commit or push before
+looking for HEAD's image, commit a CI file the builder only edited, or
+commit without a pathspec: each pushes something the deploy did not need.
 
 **Guard:** `tests/unit/template/template-tests-in-project-census.test.ts`
 (fails on the old test and on each form above), `tests/unit/lib/template-ci-job.test.ts`
@@ -2419,8 +2429,11 @@ defines, and nothing runs in `carbon/` but the audit),
 `tests/unit/create/project-hooks.test.ts` (both hooks run for real per
 package manager), `tests/unit/deploy/gitops-push-through-hooks.test.ts`
 and `tests/unit/lib/ci-setup-workflow-push.test.ts` (real git, a bare
-origin, stub tools on PATH; each deploy run twice, the first stopped by a
-hook; the no-op skip and the git-state gate are mutation-checked), and
+origin whose post-receive hook stands in for CI, stub tools on PATH; each
+deploy run twice, the first stopped by a hook; behind, diverged, another
+branch, an edited CI file and an unrelated staged file; the image-first
+check, the pathspec, the branch stop and the diverged stop are
+mutation-checked), and
 `tests/unit/template/biome-schema-local.test.ts`.
 
 ## Added and later removed
