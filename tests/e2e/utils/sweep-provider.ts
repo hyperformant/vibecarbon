@@ -32,8 +32,14 @@ export interface ProjectSweep {
 /**
  * @param o.token - the provider's compute token (the registry's
  *   computeTokenEnv). One provider's token never reaches another's API.
- * @param o.env - where the storage companions come from (Vultr's storage
- *   region, Scaleway's access key and project id).
+ * @param o.env - where the storage companions come from: each provider's
+ *   object-storage key pair (the product's OBJECT_STORAGE_ENV), Vultr's
+ *   storage region, Scaleway's project id. Every sweep gets its pair from
+ *   here, so a caller that read tests/.env.e2e without exporting it
+ *   (sweep-project.ts) still sweeps buckets. Until 2026-11-30 only Scaleway's
+ *   came this way, and the rest read the process env, so sweep-project's
+ *   bucket half failed on every other provider whose keys were only in the
+ *   file.
  */
 export async function sweepProjectOrphans(o: {
   tag: string;
@@ -76,11 +82,22 @@ async function sweepResources(o: {
   const { tag, provider, projectName, token, env } = o;
   switch (provider) {
     case 'hetzner':
-      return sweepOrphanedHetznerResources(tag, projectName, token);
+      return sweepOrphanedHetznerResources(tag, projectName, token, {
+        storageKey: env.HETZNER_ACCESS_KEY,
+        storageSecret: env.HETZNER_SECRET_KEY,
+      });
     case 'digitalocean':
-      return sweepOrphanedDigitalOceanResources(tag, projectName, { token });
+      return sweepOrphanedDigitalOceanResources(tag, projectName, {
+        token,
+        spacesKey: env.DIGITALOCEAN_ACCESS_KEY,
+        spacesSecret: env.DIGITALOCEAN_SECRET_KEY,
+      });
     case 'linode':
-      return sweepOrphanedLinodeResources(tag, projectName, { token });
+      return sweepOrphanedLinodeResources(tag, projectName, {
+        token,
+        storageKey: env.LINODE_ACCESS_KEY,
+        storageSecret: env.LINODE_SECRET_KEY,
+      });
     case 'vultr':
       // storageRegion is load-bearing, not a nicety: Vultr object-storage
       // keys are per-subscription (one subscription = one cluster), so
@@ -88,6 +105,8 @@ async function sweepResources(o: {
       // and reports itself incomplete instead of guessing.
       return sweepOrphanedVultrResources(tag, projectName, {
         token,
+        storageKey: env.VULTR_ACCESS_KEY,
+        storageSecret: env.VULTR_SECRET_KEY,
         storageRegion: env.VULTR_STORAGE_REGION,
       });
     case 'scaleway':
