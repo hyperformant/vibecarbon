@@ -40,7 +40,7 @@ importers:
         version: 6.10.0(typescript@7.0.2)
       '@pulumi/pulumi':
         specifier: ^3.274.1
-        version: 3.277.0(typescript@7.0.2)
+        version: 3.278.0(typescript@7.0.2)
       '@pulumiverse/scaleway':
         specifier: ^1.61.1
         version: 1.62.1(typescript@7.0.2)
@@ -1000,8 +1000,8 @@ packages:
   '@pulumi/linode@6.10.0':
     resolution: {integrity: sha512-KkVodMolPh1YbnbXb297J8O38l/rE6lTkJRVLboD3SoIYtmizLkFeugsgfnRTPAO4qdr3FI87TDbDbkqyhhEqA==}
 
-  '@pulumi/pulumi@3.277.0':
-    resolution: {integrity: sha512-EvvBo55xmGByLRWjIqp24k4vzmPoKmZ6nTmK8EHzRb9veLCNISN3/Fq4RlJxrEt5+HmNkZveEasI+z0UCgkMxw==}
+  '@pulumi/pulumi@3.278.0':
+    resolution: {integrity: sha512-PedUCQG6IciTBYA5MUYeiFbeoqaI/0hlA7rtrjkETk949BZ4bpLejoHmENifAAdBk0+h0oUv+BdVNtlMQ+AhRA==}
     engines: {node: '>=22'}
     peerDependencies:
       ts-node: '>= 7.0.1 < 12'
@@ -1924,8 +1924,8 @@ packages:
     resolution: {integrity: sha512-YVt14UZCgsX1vZQ3gKjkWVdBdHQ6eu3MPU1TBgL1H5orXe2+jWD006WCPPtOuwlQm10NuzOW5WawiF1Q9veW8g==}
     engines: {node: '>=18.20'}
 
-  import-in-the-middle@3.6.0:
-    resolution: {integrity: sha512-xRU7hI24S2FhucXtuZXn8EpcOjfVP6iiEQyR0USayPeaOroEmSsNlqnl95866iRdRtkHrd6Q/Z4D14R60au0+A==}
+  import-in-the-middle@3.7.0:
+    resolution: {integrity: sha512-E+eunmEgK2Bd9nHQCR0IsG52TEaVzSZqRH4RLcEmcUazGAnjoyXDYsoGnf4OnggekXiG7Zz11XFh3gH+Br04Yw==}
     engines: {node: '>=18'}
 
   import-meta-resolve@4.2.0:
@@ -3372,7 +3372,7 @@ snapshots:
 
   '@ediri/vultr@2.27.1(typescript@7.0.2)':
     dependencies:
-      '@pulumi/pulumi': 3.277.0(typescript@7.0.2)
+      '@pulumi/pulumi': 3.278.0(typescript@7.0.2)
     transitivePeerDependencies:
       - supports-color
       - ts-node
@@ -3651,7 +3651,7 @@ snapshots:
     dependencies:
       '@opentelemetry/api': 1.9.1
       '@opentelemetry/api-logs': 0.220.0
-      import-in-the-middle: 3.6.0
+      import-in-the-middle: 3.7.0
       require-in-the-middle: 8.0.1
     transitivePeerDependencies:
       - supports-color
@@ -3904,7 +3904,7 @@ snapshots:
 
   '@pulumi/digitalocean@4.85.0(typescript@7.0.2)':
     dependencies:
-      '@pulumi/pulumi': 3.277.0(typescript@7.0.2)
+      '@pulumi/pulumi': 3.278.0(typescript@7.0.2)
     transitivePeerDependencies:
       - supports-color
       - ts-node
@@ -3912,7 +3912,7 @@ snapshots:
 
   '@pulumi/hcloud@1.43.4(typescript@7.0.2)':
     dependencies:
-      '@pulumi/pulumi': 3.277.0(typescript@7.0.2)
+      '@pulumi/pulumi': 3.278.0(typescript@7.0.2)
     transitivePeerDependencies:
       - supports-color
       - ts-node
@@ -3920,13 +3920,13 @@ snapshots:
 
   '@pulumi/linode@6.10.0(typescript@7.0.2)':
     dependencies:
-      '@pulumi/pulumi': 3.277.0(typescript@7.0.2)
+      '@pulumi/pulumi': 3.278.0(typescript@7.0.2)
     transitivePeerDependencies:
       - supports-color
       - ts-node
       - typescript
 
-  '@pulumi/pulumi@3.277.0(typescript@7.0.2)':
+  '@pulumi/pulumi@3.278.0(typescript@7.0.2)':
     dependencies:
       '@grpc/grpc-js': 1.14.7
       '@logdna/tail-file': 2.2.0
@@ -3959,7 +3959,7 @@ snapshots:
 
   '@pulumiverse/scaleway@1.62.1(typescript@7.0.2)':
     dependencies:
-      '@pulumi/pulumi': 3.277.0(typescript@7.0.2)
+      '@pulumi/pulumi': 3.278.0(typescript@7.0.2)
     transitivePeerDependencies:
       - supports-color
       - ts-node
@@ -4850,7 +4850,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  import-in-the-middle@3.6.0:
+  import-in-the-middle@3.7.0:
     dependencies:
       cjs-module-lexer: 2.3.0
       es-module-lexer: 3.0.5
