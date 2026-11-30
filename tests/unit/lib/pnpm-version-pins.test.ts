@@ -72,13 +72,14 @@ const PNPM_WORKFLOWS: Record<string, string[]> = {
   [join('.github', 'workflows', 'e2e-us-perf.yml')]: [ROOT_PKG, ROOT_PKG],
   [join('.github', 'workflows', 'release.yml')]: [ROOT_PKG],
   [join('.github', 'workflows', 'version-channel.yml')]: [ROOT_PKG],
-  // lint, unit, integration, engines-min. Four, and NOT the carbon Template
-  // Tests job: that one runs carbon/ under npm, so it sets no pnpm up at all
-  // (npm ships with the Node the action installs). `engines-min` pins Node —
-  // the one sanctioned Node literal, see node-version-pins.test.ts — but NOT
-  // pnpm: the two axes are independent, and that leg exists to vary Node
-  // alone, so its pnpm still derives from the root pin like the rest.
-  [join('.github', 'workflows', 'test.yml')]: [ROOT_PKG, ROOT_PKG, ROOT_PKG, ROOT_PKG],
+  // lint, unit, integration, engines-min, template. The Template Tests job
+  // sets pnpm up only to run the CLI that creates its project; the project
+  // itself installs and tests with npm (npm ships with the Node the action
+  // installs). `engines-min` pins Node — the one sanctioned Node literal, see
+  // node-version-pins.test.ts — but NOT pnpm: the two axes are independent,
+  // and that leg exists to vary Node alone, so its pnpm still derives from
+  // the root pin like the rest.
+  [join('.github', 'workflows', 'test.yml')]: [ROOT_PKG, ROOT_PKG, ROOT_PKG, ROOT_PKG, ROOT_PKG],
 };
 
 /** Root-owned workflows that deliberately never set pnpm up. */
