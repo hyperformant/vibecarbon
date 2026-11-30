@@ -81,8 +81,10 @@ describe('the pre-commit hook a new project gets', () => {
     const p = project('npm');
     const r = p.commit('notes.md', '# notes\n');
     expect(r.status).toBe(0);
-    expect(r.stdout + r.stderr).toContain('pre-commit: node_modules not present, skipping lint.');
-    expect(r.stdout + r.stderr).toContain("Run 'npm install' to enable the lint gate.");
+    // One line in the CLI's voice, the command ending it.
+    expect(r.stdout + r.stderr).toContain(
+      'pre-commit: lint skipped, this project has no node_modules yet. turn it on with npm install\n',
+    );
     expect(p.ran()).toEqual([]);
   });
 
@@ -117,8 +119,9 @@ describe('the pre-push hook a new project gets', () => {
     const p = project('npm');
     const r = p.prePush();
     expect(r.status).toBe(0);
-    expect(r.stdout).toContain('pre-push: node_modules not present, skipping tests.');
-    expect(r.stdout).toContain("Run 'npm install' to enable the test gate.");
+    expect(r.stdout).toContain(
+      'pre-push: tests skipped, this project has no node_modules yet. turn them on with npm install\n',
+    );
     expect(p.ran()).toEqual([]);
   });
 

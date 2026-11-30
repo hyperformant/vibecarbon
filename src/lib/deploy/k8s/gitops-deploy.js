@@ -46,6 +46,7 @@ import {
 import {
   commitThroughHooks,
   GitStepError,
+  hooksSkippedNote,
   originHasHead,
   pushThroughHooks,
 } from '../../project-git.js';
@@ -255,7 +256,7 @@ function commitAndPushManifests(cwd, message, rerun) {
   // With no new commit, HEAD may still be ahead of origin (a commit an
   // earlier run made and could not push), so look before skipping.
   if (!committed && originHasHead(cwd, 'main')) return { committed, pushed: false };
-  pushThroughHooks(cwd, ['origin', 'HEAD:main'], { rerun });
+  pushThroughHooks(cwd, 'main', { rerun });
   return { committed, pushed: true };
 }
 
@@ -579,7 +580,9 @@ export async function noteLeftoverGitopsCopies({ projectDir, envNames }) {
  *   credential, resolved once for every cluster of the environment (resolveGhcrPull); the
  *   handover puts it in this cluster's ghcr-pull-secret
  * @param {boolean} [args.skipCi] - mark the deploy commit [skip ci]
- * @returns {Promise<{ pushed: boolean }>} whether a new deploy commit was pushed
+ * @returns {Promise<{ committed: boolean, pushed: boolean }>} whether a new deploy
+ *   commit was made, and whether a push went to origin (a rerun can push a
+ *   commit an earlier run made)
  */
 export async function deployK8sGitOps(args) {
   const {
@@ -645,7 +648,10 @@ export async function deployK8sGitOps(args) {
   // 2. git add/commit/push — this is the deploy. What git and the project's
   // hooks print is shown only when a step stops, above the line that says
   // which one and what to do.
-  s.start('Committing + pushing k8s/ tree to customer repo');
+  // git runs synchronously here, so the spinner holds still while the
+  // project's hooks run (the pre-push one is its whole test suite): the line
+  // says so up front.
+  s.start('Committing + pushing the k8s/ tree (your git hooks run first: lint, then your tests)');
   const commitMsg = `deploy(${environment}): ${imageTag || 'latest'} @ ${new Date().toISOString()}${skipCiStr}`;
   let sent;
   try {
@@ -663,6 +669,8 @@ export async function deployK8sGitOps(args) {
   if (sent.committed) s.stop('Pushed new deploy commit');
   else if (sent.pushed) s.stop('Tree already clean, pushed what origin did not have');
   else s.stop('Tree already clean, and origin main has it, nothing to push');
+  const skipped = sent.committed || sent.pushed ? hooksSkippedNote(projectDir) : null;
+  if (skipped) p.log.warn(skipped);
 
   // 3. Hand the cluster to Flux from here, after the push: its first sync
   // reads main. The firewall admits the operator's address, so this machine
@@ -693,7 +701,7 @@ export async function deployK8sGitOps(args) {
   s.stop(`flux has ${environment}, so a push under k8s/ to main deploys it from here on`);
   sayWarnings();
 
-  return { pushed: sent.committed };
+  return sent;
 }
 
 /**

@@ -51,10 +51,11 @@ export class GitStepError extends Error {
  */
 function runGit(cwd, args) {
   const dir = makeTempDir('vc-git-output-');
+  let result;
+  let output;
   try {
     const file = join(dir, 'output');
     const fd = openSync(file, 'w', 0o600);
-    let result;
     try {
       result = spawnSync('git', args, {
         cwd,
@@ -65,13 +66,15 @@ function runGit(cwd, args) {
       closeSync(fd);
     }
     const failedToStart = result.error ? `${result.error.message}\n` : '';
-    return {
-      ok: !result.error && result.status === 0,
-      output: `${readFileSync(file, 'utf-8')}${failedToStart}`,
-    };
+    output = `${readFileSync(file, 'utf-8')}${failedToStart}`;
   } finally {
     removeTempDir(dir);
   }
+  // A Ctrl-C reaches git and its hook too (one process group): that is the
+  // builder stopping the command, not a step that failed, so it exits the
+  // way runCommand does (command.js), with no "fix what it names" line.
+  if (result.signal === 'SIGINT' || result.status === 130) process.exit(130);
+  return { ok: !result.error && result.status === 0, output };
 }
 
 /**
@@ -111,12 +114,13 @@ function hookText(cwd, name) {
  * @param {string} o.cwd - the project
  * @param {'commit'|'push'} o.step
  * @param {string} o.rerun - the command that does this again, e.g. `vibecarbon configure cicd prod`
+ * @param {string} [o.target] - where a push went, e.g. `origin main`
  * @returns {string}
  */
-function gitStepFailure({ cwd, step, rerun }) {
+function gitStepFailure({ cwd, step, rerun, target }) {
   const hookName = step === 'commit' ? 'pre-commit' : 'pre-push';
   const hook = hookText(cwd, hookName);
-  const what = step === 'commit' ? 'git commit' : 'git push to origin main';
+  const what = step === 'commit' ? 'git commit' : `git push to ${target}`;
   if (hook === null) {
     return `${what} failed, and what git printed is above. fix what it names, then rerun ${rerun}`;
   }
@@ -149,16 +153,76 @@ export function commitThroughHooks(cwd, message, { rerun }) {
 }
 
 /**
- * Push, through the pre-push hook.
+ * Push HEAD to origin's `branch`, through the pre-push hook.
  *
  * @param {string} cwd
- * @param {string[]} args - what follows `git push`, e.g. ['origin', 'HEAD:main']
+ * @param {string} branch - the branch on origin, e.g. 'main'
  * @param {{ rerun: string }} o
  * @throws {GitStepError} when the push stopped
  */
-export function pushThroughHooks(cwd, args, { rerun }) {
-  const { ok, output } = runGit(cwd, ['push', ...args]);
-  if (!ok) throw new GitStepError(gitStepFailure({ cwd, step: 'push', rerun }), output);
+export function pushThroughHooks(cwd, branch, { rerun }) {
+  const { ok, output } = runGit(cwd, ['push', 'origin', `HEAD:refs/heads/${branch}`]);
+  if (!ok) {
+    const target = `origin ${branch}`;
+    throw new GitStepError(gitStepFailure({ cwd, step: 'push', rerun, target }), output);
+  }
+}
+
+/**
+ * The branch HEAD is on, or null when HEAD is detached.
+ *
+ * @param {string} cwd
+ * @returns {string|null}
+ */
+export function currentBranch(cwd) {
+  const result = spawnSync('git', ['symbolic-ref', '--quiet', '--short', 'HEAD'], {
+    cwd,
+    env: gitSafeEnv(),
+    encoding: 'utf-8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  return result.status === 0 ? result.stdout.trim() || null : null;
+}
+
+/**
+ * Whether any of `paths` differs from HEAD: untracked, changed, or staged and
+ * not yet committed (what a commit a hook stopped leaves behind).
+ *
+ * @param {string} cwd
+ * @param {string[]} paths
+ * @returns {boolean}
+ */
+export function pathsPending(cwd, paths) {
+  const result = spawnSync('git', ['status', '--porcelain', '--', ...paths], {
+    cwd,
+    env: gitSafeEnv(),
+    encoding: 'utf-8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  return result.status !== 0 || result.stdout.trim() !== '';
+}
+
+/**
+ * The line to show after a commit or push that went through, when the hooks
+ * let it through without lint or the tests because the project has no
+ * node_modules yet; null otherwise. Read from the project (no node_modules,
+ * and a hook that steps aside without it), never from what the hooks
+ * printed.
+ *
+ * @param {string} cwd
+ * @returns {string|null}
+ */
+export function hooksSkippedNote(cwd) {
+  if (existsSync(join(cwd, 'node_modules'))) return null;
+  const guarded = ['pre-commit', 'pre-push'].some((name) =>
+    hookText(cwd, name)?.includes('node_modules'),
+  );
+  if (!guarded) return null;
+  const pm = detectPackageManager(cwd);
+  return (
+    'your git hooks skipped lint and the tests, because this project has no node_modules yet. ' +
+    `turn them on with ${pm} install`
+  );
 }
 
 /**
@@ -186,8 +250,9 @@ function noPromptVars(cwd) {
 }
 
 /**
- * Whether origin's `branch` is HEAD already, read from origin itself (a
- * remote-tracking ref can be stale: the repo recreated, the branch reset).
+ * Whether origin's `branch` is HEAD already, read from origin's push URL
+ * itself (a remote-tracking ref can be stale: the repo recreated, the branch
+ * reset).
  * Anything that stops the look (no origin, no network, a login it would
  * have to ask for, the time limit) answers false, and the push goes ahead.
  *
@@ -203,7 +268,18 @@ export function originHasHead(cwd, branch) {
     stdio: ['ignore', 'pipe', 'ignore'],
   });
   if (head.status !== 0) return false;
-  const remote = spawnSync('git', ['ls-remote', 'origin', `refs/heads/${branch}`], {
+  // The push URL, which is where the push goes: a remote can fetch from a
+  // mirror (pushurl, pushInsteadOf) that already has HEAD when the repo
+  // Flux and CI read does not.
+  // stale-deploy-ignore: git remote get-url's own flag, not the retired deploy --push
+  const pushUrl = spawnSync('git', ['remote', 'get-url', '--push', 'origin'], {
+    cwd,
+    env: gitSafeEnv(),
+    encoding: 'utf-8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  if (pushUrl.status !== 0 || !pushUrl.stdout.trim()) return false;
+  const remote = spawnSync('git', ['ls-remote', pushUrl.stdout.trim(), `refs/heads/${branch}`], {
     cwd,
     env: gitSafeEnv({ ...process.env, ...noPromptVars(cwd) }),
     encoding: 'utf-8',

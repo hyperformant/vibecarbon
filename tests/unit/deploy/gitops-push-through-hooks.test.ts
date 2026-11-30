@@ -68,10 +68,12 @@ const npmCalls = () => {
 let savedPath: string | undefined;
 let shown: ReturnType<typeof vi.spyOn>;
 let success: ReturnType<typeof vi.spyOn>;
+let warned: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
   vi.clearAllMocks();
   shown = vi.spyOn(p.log, 'message');
   success = vi.spyOn(p.log, 'success');
+  warned = vi.spyOn(p.log, 'warn');
   vi.mocked(handOverCluster).mockResolvedValue(undefined);
   bin = createTempDir('vc-gitops-hooks-bin-');
   savedPath = process.env.PATH;
@@ -81,6 +83,7 @@ afterEach(() => {
   process.env.PATH = savedPath;
   shown.mockRestore();
   success.mockRestore();
+  warned.mockRestore();
 });
 
 /** A GitOps project with the hooks create writes, node_modules in place unless told otherwise. */
@@ -141,12 +144,14 @@ describe('configure cicd commits and pushes through the project hooks', () => {
     const { project, origin } = hookedProject();
     const run = await deploy(project);
     expect(run.error).toBeNull();
-    expect(run.value).toEqual({ pushed: true });
+    expect(run.value).toEqual({ committed: true, pushed: true });
     // Both hooks ran, and git still went through them.
     expect(npmCalls()).toEqual(['run lint', 'run test:prepush']);
     expect(originMain(origin)).toBe(git(project, 'rev-parse', 'HEAD'));
     expect(run.written).not.toContain('HOOK-NOISE');
     expect(shown).not.toHaveBeenCalled();
+    // The hooks ran their gates, so there is nothing to warn of.
+    expect(warned).not.toHaveBeenCalled();
   });
 
   it('a rerun with nothing new skips the push, so the test suite does not run again', async () => {
@@ -158,7 +163,7 @@ describe('configure cicd commits and pushes through the project hooks', () => {
 
     const rerun = await deploy(project);
     expect(rerun.error).toBeNull();
-    expect(rerun.value).toEqual({ pushed: false });
+    expect(rerun.value).toEqual({ committed: false, pushed: false });
     // Only the first run's two hook calls: no commit, no push, no tests.
     expect(npmCalls()).toEqual(['run lint', 'run test:prepush']);
     expect(git(project, 'rev-parse', 'HEAD')).toBe(head);
@@ -168,6 +173,22 @@ describe('configure cicd commits and pushes through the project hooks', () => {
     );
     // The cluster is still handed over each time.
     expect(handOverCluster).toHaveBeenCalledTimes(2);
+  });
+
+  it("the skip reads origin's push URL, so a fetch mirror that has HEAD does not stop the push", async () => {
+    stubNpm();
+    const { project, origin } = hookedProject();
+    expect((await deploy(project)).error).toBeNull();
+    // origin now fetches from the repo that has HEAD and pushes to one that
+    // does not: the push must still go.
+    const pushTo = createTempDir('vc-gitops-hooks-pushurl-');
+    git(pushTo, 'init', '--bare', '-q', '-b', 'main');
+    git(project, 'config', 'remote.origin.pushurl', pushTo);
+    const rerun = await deploy(project);
+    expect(rerun.error).toBeNull();
+    expect(rerun.value).toEqual({ committed: false, pushed: true });
+    expect(originMain(pushTo)).toBe(git(project, 'rev-parse', 'HEAD'));
+    expect(originMain(origin)).toBe(git(project, 'rev-parse', 'HEAD'));
   });
 
   it('an old pre-commit hook with no node_modules stops the commit with one line: install, then rerun', async () => {
@@ -194,9 +215,14 @@ describe('configure cicd commits and pushes through the project hooks', () => {
     const { project, origin } = hookedProject({ modules: false });
     const run = await deploy(project);
     expect(run.error).toBeNull();
-    // Neither hook ran a tool: both step aside until node_modules exists.
+    // Neither hook ran a tool: both step aside until node_modules exists,
+    // and the builder is told the push went out untested.
     expect(npmCalls()).toEqual([]);
     expect(originMain(origin)).toBe(git(project, 'rev-parse', 'HEAD'));
+    expect(warned).toHaveBeenCalledWith(
+      'your git hooks skipped lint and the tests, because this project has no node_modules yet. ' +
+        'turn them on with npm install',
+    );
   });
 
   it('a lint failure stops the commit with one line naming the hook and the rerun', async () => {
@@ -231,7 +257,8 @@ describe('configure cicd commits and pushes through the project hooks', () => {
     stubNpm();
     const rerun = await deploy(project);
     expect(rerun.error).toBeNull();
-    expect(rerun.value).toEqual({ pushed: false });
+    // Nothing new to commit, and the commit the first run left is pushed.
+    expect(rerun.value).toEqual({ committed: false, pushed: true });
     expect(originMain(origin)).toBe(git(project, 'rev-parse', 'HEAD'));
     expect(handOverCluster).toHaveBeenCalledTimes(1);
   });

@@ -4,7 +4,8 @@
  * Both gate the project's own tools (lint, tests), which live in
  * node_modules, and `create` installs nothing (install is opt-in, and
  * `vibecarbon up` installs on first run). So each hook steps aside while
- * node_modules is absent and says how to arm it. vibecarbon's own commits
+ * node_modules is absent and says, on one line ending with the command, how
+ * to turn it on. vibecarbon's own commits
  * and pushes go through these hooks too (`configure cicd` commits the k8s/
  * tree and pushes it), so a hook that needed node_modules stopped the CLI on
  * a project made the default way (docs/history.md, 2026-11-30).
@@ -44,8 +45,7 @@ set -e
 if [ -d node_modules ]; then
   ${runScript(packageManager)} lint
 else
-  echo "pre-commit: node_modules not present, skipping lint."
-  echo "            Run '${packageManager} install' to enable the lint gate."
+  echo "pre-commit: lint skipped, this project has no node_modules yet. turn it on with ${packageManager} install"
 fi
 
 # 2. Secret scan over staged files. Skip if the script is missing
@@ -72,7 +72,7 @@ export function prePushHook(packageManager) {
 # Pre-push hook installed by vibecarbon create.
 # Runs lint + unit + component + integration tests.
 #
-# No-ops gracefully if node_modules isn't present yet — a fresh
+# No-ops gracefully if node_modules isn't present yet: a fresh
 # \`vibecarbon create\` lands you on a commit that's pushable
 # before you've run \`${packageManager} install\`. Once deps land the hook gates
 # every subsequent push. Bypass at will with \`git push --no-verify\`.
@@ -80,8 +80,7 @@ export function prePushHook(packageManager) {
 set -e
 
 if [ ! -d node_modules ]; then
-  echo "pre-push: node_modules not present, skipping tests."
-  echo "          Run '${packageManager} install' to enable the test gate."
+  echo "pre-push: tests skipped, this project has no node_modules yet. turn them on with ${packageManager} install"
   exit 0
 fi
 
