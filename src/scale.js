@@ -3002,8 +3002,10 @@ async function scaleApplyK8sChanges(ctx) {
           s3Creds: null,
           label,
           // A resize the provider leaves powered off on its old plan stops
-          // the up, with this command as the way back (resize-stall.js).
+          // the up, with this command as the way back (resize-stall.js); the
+          // side says whether the app is on the stalled cluster.
           rerunCommand,
+          side: role,
         });
         // The database node as this up left it: a resize that replaced it
         // gave it a new address, which the record takes only at the scale's

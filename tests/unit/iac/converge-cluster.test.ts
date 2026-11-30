@@ -551,9 +551,14 @@ describe('convergeClusterInfra', () => {
 
   it('(k) a scale hands its rerun command to the up, which watches its resizes', async () => {
     const { Provider } = makeProvider();
-    await convergeClusterInfra({ ...baseArgs(), Provider, rerunCommand: 'vibecarbon scale prod' });
+    await convergeClusterInfra({
+      ...baseArgs(),
+      Provider,
+      rerunCommand: 'vibecarbon scale prod',
+      side: 'standby',
+    });
     expect(upStackMock.mock.calls[0][2]).toMatchObject({
-      resizeStall: { rerunCommand: 'vibecarbon scale prod' },
+      resizeStall: { rerunCommand: 'vibecarbon scale prod', side: 'standby' },
     });
 
     // Failover gives none: its up is not watched.

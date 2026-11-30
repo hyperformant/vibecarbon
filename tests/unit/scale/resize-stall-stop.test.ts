@@ -102,12 +102,58 @@ describe('a stalled resize stops the scale with the error, then the way back', (
       exit.mockRestore();
     }
 
+    // A single cluster is the one serving the app: its side is the primary's.
     expect(vi.mocked(convergeClusterInfra).mock.calls[0][0]).toMatchObject({
       rerunCommand: RERUN,
+      side: 'primary',
     });
     expect(clackMock.log.error).toHaveBeenCalledWith(err.message);
     expect(clackMock.log.info).toHaveBeenCalledWith(err.hint);
     expect(order.slice(-2)).toEqual(['error', 'info']);
     expect(writes.count).toBe(0);
+  });
+
+  it('on k8s-ha each cluster is converged with its side, and a standby stall leaves the app up', async () => {
+    const standbyStall = new ResizeStallError({ ...stall().resizeStall, side: 'standby' });
+    vi.mocked(convergeClusterInfra)
+      .mockResolvedValueOnce({ outputs: {} })
+      .mockRejectedValueOnce(standbyStall);
+    const exit = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
+      throw new Error(`process.exit(${code})`);
+    }) as never);
+    try {
+      await expect(
+        SCALE_EFFECTS.scaleApplyK8sChanges({
+          environment: 'prod',
+          projectConfig: { projectName: 'proj' },
+          envConfig: {
+            minWorkers: 1,
+            maxWorkers: 2,
+            ha: {
+              primary: { stack: 'prod-primary', region: 'ewr' },
+              standby: { stack: 'prod-standby', region: 'ord' },
+            },
+          },
+          region: 'ewr',
+          secondaryRegion: 'ord',
+          isHA: true,
+          apiToken: 'tok',
+          Provider: { K8S_ASSETS: {}, k8sAutoscalerEnv: () => ({}) },
+          infraChanges: ['dbType'],
+          changes: ['dbType'],
+          newValues: { dbType: 'vc2-4c-8gb' },
+          currentWorkerType: 'vc2-1c-2gb',
+          rerunCommand: RERUN,
+        }),
+      ).rejects.toThrow('process.exit(1)');
+    } finally {
+      exit.mockRestore();
+    }
+    const sides = vi
+      .mocked(convergeClusterInfra)
+      .mock.calls.map((c) => (c[0] as { side: string }).side);
+    expect(sides).toEqual(['primary', 'standby']);
+    expect(clackMock.log.error).toHaveBeenCalledWith(standbyStall.message);
+    expect(standbyStall.message).toContain('your app stays up on the primary');
   });
 });

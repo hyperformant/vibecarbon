@@ -1315,11 +1315,12 @@ function resizeStallWatchFor(options) {
   const Provider = getProviderClass(providerId);
   if (!Provider.RESIZE_STALL_WATCH?.planInput) return null;
   const provider = getProvider(providerId, options.providerToken);
-  const { rerunCommand, thresholdMs, pollMs, terminateAfterMs } = resizeStall;
+  const { rerunCommand, side, thresholdMs, pollMs, terminateAfterMs } = resizeStall;
   return createResizeStallWatch({
     Provider,
     readResizeState: (serverId) => provider.readResizeState(serverId),
     rerunCommand,
+    side: side ?? null,
     ...(thresholdMs != null && { thresholdMs }),
     ...(pollMs != null && { pollMs }),
     ...(terminateAfterMs != null && { terminateAfterMs }),

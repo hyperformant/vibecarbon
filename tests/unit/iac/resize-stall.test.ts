@@ -76,12 +76,13 @@ const outputsEvent = (name: string) => ({
 const failedEvent = (urn: string) => ({ resOpFailedEvent: { metadata: { op: 'create', urn } } });
 
 /** A watch over Vultr's servers whose reads follow `scripts[id]` on the fake clock. */
-function watchOf(scripts: Record<string, Script>) {
+function watchOf(scripts: Record<string, Script>, side: 'primary' | 'standby' | null = null) {
   const reads: string[] = [];
   const logged: string[] = [];
   const aborts: number[] = [];
   const watch = createResizeStallWatch({
     Provider: VultrProvider,
+    side,
     readResizeState: async (id: string) => {
       reads.push(id);
       const answer = scripts[id]((Date.now() - START) / MIN);
@@ -211,6 +212,17 @@ describe('the stall watch', () => {
     await pass(30);
     watch.onOutput('^C received; cancelling.');
     expect(aborts).toEqual([12, 12.05]);
+    watch.stop();
+  });
+
+  it('on a k8s-ha standby, the stop says the app stays up on the primary', async () => {
+    const { watch } = watchOf({ [DB_ID]: () => off('vc2-1c-2gb') }, 'standby');
+    watch.onEvent(updateEvent({ name: 'db', role: 'db', id: DB_ID }));
+    await pass(10.55);
+    const stalled = watch.stalled as ResizeStallError;
+    expect(stalled.resizeStall.side).toBe('standby');
+    expect(stalled.message).toContain('your app stays up on the primary');
+    expect(stalled.message).not.toMatch(/may be down/);
     watch.stop();
   });
 
@@ -412,23 +424,73 @@ describe('the message', () => {
     rerunCommand: 'vibecarbon scale prod',
   };
 
-  it('the master: the app may be down; one minute is singular', () => {
+  it('the master: named, and one minute is singular', () => {
     const { message } = describeResizeStall(details);
     expect(message).toContain('the master myapp-prod-master (instance');
     expect(message).toContain('for 1 minute, since 12:35 UTC');
-    expect(message).toContain(
-      "It is your cluster's only master, so your app may be down while it is off.",
-    );
   });
 
-  it('a worker: no downtime claim', () => {
-    const { message } = describeResizeStall({
-      ...details,
-      role: 'worker',
-      name: 'myapp-prod-worker-1',
-    });
-    expect(message).toContain('the worker myapp-prod-worker-1 (instance');
-    expect(message).not.toMatch(/may be down/);
+  // What the server being off means, by its role and its cluster's side. A
+  // single cluster (no side) and a k8s-ha primary serve the app; a standby
+  // does not, and its database server and master are what failover needs.
+  const IMPACT: Array<[string, 'primary' | 'standby' | null, string]> = [
+    ['db', null, "It is your cluster's database server, so your app may be down while it is off."],
+    [
+      'db',
+      'primary',
+      "It is your cluster's database server, so your app may be down while it is off.",
+    ],
+    ['master', null, "It is your cluster's only master, so your app may be down while it is off."],
+    [
+      'master',
+      'primary',
+      "It is your cluster's only master, so your app may be down while it is off.",
+    ],
+    [
+      'worker',
+      null,
+      "It is a worker, so your app keeps running on the cluster's other servers, with less room, until it is back.",
+    ],
+    [
+      'worker',
+      'primary',
+      "It is a worker, so your app keeps running on the cluster's other servers, with less room, until it is back.",
+    ],
+    [
+      'db',
+      'standby',
+      'It is on your standby cluster, so your app stays up on the primary, but the standby, and with it a failover, is unavailable until it is back.',
+    ],
+    [
+      'master',
+      'standby',
+      'It is on your standby cluster, so your app stays up on the primary, but the standby, and with it a failover, is unavailable until it is back.',
+    ],
+    [
+      'worker',
+      'standby',
+      'It is a worker on your standby cluster, so your app stays up on the primary, and the standby runs one worker short until it is back.',
+    ],
+  ];
+
+  it.each(IMPACT)('a %s on side %s: the message ends "%s"', (role, side, impact) => {
+    const { message } = describeResizeStall({ ...details, role, side });
+    expect(message.endsWith(`not something in your project. ${impact}`)).toBe(true);
+  });
+
+  it('only a server of the cluster serving the app says the app may be down', () => {
+    for (const [role, side] of IMPACT) {
+      const { message } = describeResizeStall({ ...details, role, side });
+      const servesApp = side !== 'standby' && (role === 'db' || role === 'master');
+      expect(/may be down/.test(message), `${role} on ${side}`).toBe(servesApp);
+    }
+  });
+
+  it('a server of no known role claims nothing about the app', () => {
+    for (const side of [null, 'primary'] as const) {
+      const { message } = describeResizeStall({ ...details, role: null, side });
+      expect(message.endsWith('not something in your project.')).toBe(true);
+    }
   });
 
   it('a server with no address yet is named by its id and region', () => {
@@ -446,8 +508,10 @@ describe('the message', () => {
 
   it('no em or en dashes anywhere', () => {
     for (const role of ['db', 'master', 'worker', 'other']) {
-      const { message, hint } = describeResizeStall({ ...details, role });
-      expect(`${message}\n${hint}`).not.toMatch(/[–—]/);
+      for (const side of [null, 'primary', 'standby'] as const) {
+        const { message, hint } = describeResizeStall({ ...details, role, side });
+        expect(`${message}\n${hint}`).not.toMatch(/[–—]/);
+      }
     }
   });
 });

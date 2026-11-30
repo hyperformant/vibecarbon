@@ -185,6 +185,7 @@ export function resizeOf(metadata, { serverType, planInput, publicIpOutput }) {
  *   offMinutes: number,
  *   since: Date,
  *   rerunCommand: string,
+ *   side?: 'primary' | 'standby' | null,
  * }} StallDetails
  */
 
@@ -194,6 +195,37 @@ function roleNoun(role) {
   if (role === 'master') return 'master';
   if (role === 'worker') return 'worker';
   return 'server';
+}
+
+/**
+ * What the server being off means for the app, from its role and its
+ * cluster's side. A k8s-ha standby serves no traffic: the app stays up on the
+ * primary, but a standby without its database server or master cannot take
+ * over, so failover waits on it. A worker's pods move to the cluster's other
+ * servers once Kubernetes marks it gone, so the app runs on with less room.
+ * The database server and the only master of the cluster serving traffic (the
+ * primary, or the one cluster) take the app down with them.
+ *
+ * @param {string | null} role
+ * @param {string | null | undefined} side
+ */
+function impactOf(role, side) {
+  if (side === 'standby') {
+    if (role === 'worker') {
+      return ' It is a worker on your standby cluster, so your app stays up on the primary, and the standby runs one worker short until it is back.';
+    }
+    return ' It is on your standby cluster, so your app stays up on the primary, but the standby, and with it a failover, is unavailable until it is back.';
+  }
+  if (role === 'db') {
+    return " It is your cluster's database server, so your app may be down while it is off.";
+  }
+  if (role === 'master') {
+    return " It is your cluster's only master, so your app may be down while it is off.";
+  }
+  if (role === 'worker') {
+    return " It is a worker, so your app keeps running on the cluster's other servers, with less room, until it is back.";
+  }
+  return '';
 }
 
 /**
@@ -224,15 +256,11 @@ export function describeResizeStall({
   offMinutes,
   since,
   rerunCommand,
+  side = null,
 }) {
   const facts = [`instance ${id}`, publicIp, region].filter(Boolean).join(', ');
   const at = `${since.toISOString().slice(11, 16)} UTC`;
-  const impact =
-    role === 'db'
-      ? " It is your cluster's database server, so your app may be down while it is off."
-      : role === 'master'
-        ? " It is your cluster's only master, so your app may be down while it is off."
-        : '';
+  const impact = impactOf(role, side);
   const message =
     `${providerName} has kept the ${roleNoun(role)} ${name} (${facts}) powered off and still on ` +
     `${oldPlan} for ${minutes(offMinutes)}, since ${at}, instead of resizing it to ${newPlan}, ` +
@@ -284,6 +312,7 @@ export class ResizeStallError extends Error {
  * @param {{ NAME: string, SERVER_RESOURCE_TYPE: string, RESIZE_STALL_WATCH: { planInput: string, publicIpOutput?: string } }} opts.Provider
  * @param {(serverId: string) => Promise<ResizeState>} opts.readResizeState
  * @param {string} opts.rerunCommand - the command the hint ends with
+ * @param {'primary' | 'standby' | null} [opts.side] - the cluster's side on k8s-ha, which the message's impact reads
  * @param {number} [opts.thresholdMs]
  * @param {number} [opts.pollMs]
  * @param {number} [opts.terminateAfterMs]
@@ -294,6 +323,7 @@ export function createResizeStallWatch({
   Provider,
   readResizeState,
   rerunCommand,
+  side = null,
   thresholdMs = RESIZE_STALL_MINUTES * 60_000,
   pollMs = RESIZE_STALL_POLL_MS,
   terminateAfterMs = TERMINATE_AFTER_MS,
@@ -350,6 +380,7 @@ export function createResizeStallWatch({
       offMinutes: Math.floor((at - offSince) / 60_000),
       since: new Date(offSince),
       rerunCommand,
+      side,
     });
     log(`[resize] ${stalled.message}`);
     interrupt();
