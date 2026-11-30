@@ -83,6 +83,49 @@ describe('createLeakLedger — accounting', () => {
   });
 });
 
+describe('withdraw: a line a later step of the same destroy proved false', () => {
+  const vpc = { resourceClass: 'network', resource: 'acme-prod-network', reason: 'refused' };
+
+  it('each recorder returns the line as held, and a duplicate returns the first', () => {
+    const ledger = createLeakLedger();
+    const line = ledger.leak(vpc);
+    expect(line).toBe(ledger.entries[0]);
+    expect(ledger.leak({ ...vpc })).toBe(line);
+  });
+
+  it('takes the line out, and the exit code with it', () => {
+    const ledger = createLeakLedger();
+    const line = ledger.leak(vpc);
+    const scan = ledger.unverified({
+      resourceClass: 'server',
+      resource: 'scan',
+      reason: 'HTTP 503',
+    });
+    expect(ledger.withdraw(line)).toBe(true);
+    expect(ledger.entries).toEqual([scan]);
+    expect(ledger.withdraw(scan)).toBe(true);
+    expect(ledger.isClean()).toBe(true);
+    expect(ledger.exitCode()).toBe(DESTROY_EXIT_CLEAN);
+  });
+
+  it('answers false for a line it does not hold, and changes nothing', () => {
+    const ledger = createLeakLedger();
+    const line = ledger.leak(vpc);
+    expect(ledger.withdraw({ ...line })).toBe(false);
+    expect(ledger.withdraw(line)).toBe(true);
+    expect(ledger.withdraw(line)).toBe(false);
+    expect(ledger.entries).toEqual([]);
+  });
+
+  it('a line recorded again after its withdrawal is held again', () => {
+    const ledger = createLeakLedger();
+    ledger.withdraw(ledger.leak(vpc));
+    ledger.leak(vpc);
+    expect(ledger.entries).toHaveLength(1);
+    expect(ledger.exitCode()).toBe(DESTROY_EXIT_LEAKED);
+  });
+});
+
 describe('exit-code policy', () => {
   it('exits 2 when anything leaked — never 0, never the generic 1', () => {
     const ledger = createLeakLedger();

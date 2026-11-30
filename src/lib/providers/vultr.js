@@ -31,6 +31,7 @@ import { fetchWithRetry } from '../fetch-retry.js';
 import {
   BaseProvider,
   deleteVpcByName,
+  listedInWhole,
   normalizePublicKey,
   replaceWireguardPeerRules,
   standbyPairOrNeighbour,
@@ -1360,6 +1361,33 @@ export class VultrProvider extends BaseProvider {
   }
 
   /**
+   * BaseProvider.backstopResourceListed: the firewall group by its exact
+   * description, the SSH key by its exact name and the VPC by its exact
+   * description, each from its listing read whole (the identities the three
+   * deletes above use). A Vultr k8s cluster has no reserved IP, so there is
+   * no read for one.
+   * @param {'firewall'|'ssh-key'|'network'|'reserved-ip'} kind
+   * @param {string} name
+   * @param {object} [labels]
+   * @returns {Promise<boolean>}
+   * @throws when the listing cannot be read whole, or for a reserved IP
+   */
+  async backstopResourceListed(kind, name, labels) {
+    if (kind === 'firewall') {
+      const groups = await this._walkCursor('/firewalls', 'firewall_groups');
+      return listedInWhole(groups, 'firewall group', (g) => g.description === name);
+    }
+    if (kind === 'ssh-key') {
+      const keys = await this._walkCursor('/ssh-keys', 'ssh_keys');
+      return listedInWhole(keys, 'SSH key', (k) => k.name === name);
+    }
+    if (kind === 'network') {
+      return listedInWhole(await this.listNetworksDetailed(), 'VPC', (v) => v.name === name);
+    }
+    return super.backstopResourceListed(kind, name, labels);
+  }
+
+  /**
    * GET one resource by its path, for the pre-refresh prune
    * (lib/iac/vultr-gone-resources.js): the HTTP status and the API's own
    * `error` text, null when the body has none. fetchWithRetry retries a 429,
@@ -1456,6 +1484,15 @@ export class VultrProvider extends BaseProvider {
    */
   serverRegion(server) {
     return server.region ?? null;
+  }
+
+  /**
+   * Vultr names an instance with `label`.
+   * @param {object} server
+   * @returns {string|null}
+   */
+  serverName(server) {
+    return server?.label ?? null;
   }
 
   /**

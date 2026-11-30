@@ -54,6 +54,14 @@
  * several call sites legitimately observe the same failure twice (a firewall's
  * `apiError` branch and the surrounding catch, say) and one surviving resource
  * should produce one line.
+ *
+ * A line is a claim about the end state, made when it is recorded. A later
+ * step of the same destroy can make it false: on 2026-11-30 (e2e run
+ * 46477456182, Vultr k8s) the backstop's VPC delete was refused while a
+ * server the orphaned-server sweep had just deleted was still detaching, and
+ * the stack's second `pulumi destroy` then deleted the VPC. `withdraw` takes such a line back.
+ * Only a provider read that answers "not there" may justify it
+ * (withdrawGoneSweepLines in src/destroy.js); nothing else removes a line.
  */
 
 /** @typedef {'leak'|'unverified'|'foreign'|'risk'} LeakSeverity */
@@ -127,12 +135,16 @@ export function describeResource({ name, id, region } = {}) {
  * Create the per-destroy ledger. One instance rides on the destroy `results`
  * object so every effect, tier helper and sweep reports into the same place.
  *
+ * Each recorder returns the line as the ledger holds it (the one already
+ * there, for a duplicate), which is what `withdraw` takes.
+ *
  * @returns {{
  *   entries: LeakEntry[],
- *   leak: (e: object) => void,
- *   unverified: (e: object) => void,
- *   foreign: (e: object) => void,
- *   risk: (e: object) => void,
+ *   leak: (e: object) => LeakEntry,
+ *   unverified: (e: object) => LeakEntry,
+ *   foreign: (e: object) => LeakEntry,
+ *   risk: (e: object) => LeakEntry,
+ *   withdraw: (entry: LeakEntry) => boolean,
  *   counts: () => { leak: number, unverified: number, foreign: number, risk: number, total: number },
  *   isClean: () => boolean,
  *   exitCode: () => number,
@@ -141,7 +153,9 @@ export function describeResource({ name, id, region } = {}) {
 export function createLeakLedger() {
   /** @type {LeakEntry[]} */
   const entries = [];
-  const seen = new Set();
+  /** key -> the line recorded under it */
+  const seen = new Map();
+  const keyOf = (e) => `${e.severity}\u0000${e.resourceClass}\u0000${e.resource}\u0000${e.reason}`;
 
   const record = (severity) => (entry) => {
     const normalized = /** @type {LeakEntry} */ ({
@@ -152,10 +166,26 @@ export function createLeakLedger() {
     });
     const hint = entry?.hint ? oneLine(entry.hint) : undefined;
     if (hint) normalized.hint = hint;
-    const key = `${severity}\u0000${normalized.resourceClass}\u0000${normalized.resource}\u0000${normalized.reason}`;
-    if (seen.has(key)) return;
-    seen.add(key);
+    const key = keyOf(normalized);
+    const recorded = seen.get(key);
+    if (recorded) return recorded;
+    seen.set(key, normalized);
     entries.push(normalized);
+    return normalized;
+  };
+
+  /**
+   * Take back a line a later step of this destroy proved false (see the
+   * header). Takes the line a recorder returned; true when it was held.
+   * @param {LeakEntry} entry
+   * @returns {boolean}
+   */
+  const withdraw = (entry) => {
+    const at = entries.indexOf(entry);
+    if (at === -1) return false;
+    entries.splice(at, 1);
+    seen.delete(keyOf(entry));
+    return true;
   };
 
   const counts = () => {
@@ -170,6 +200,7 @@ export function createLeakLedger() {
     unverified: record('unverified'),
     foreign: record('foreign'),
     risk: record('risk'),
+    withdraw,
     counts,
     /** Clean == nothing at all to report, including foreign/at-risk lines. */
     isClean: () => entries.length === 0,

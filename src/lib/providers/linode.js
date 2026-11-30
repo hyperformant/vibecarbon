@@ -21,6 +21,7 @@ import {
   deleteRefused,
   deleteVpcByName,
   eventsOrWhyNot,
+  listedInWhole,
   normalizePublicKey,
   replaceWireguardPeerRules,
   SERVER_VIEW_EVENTS,
@@ -1454,6 +1455,37 @@ export class LinodeProvider extends BaseProvider {
   }
 
   /**
+   * BaseProvider.backstopResourceListed: the firewall by its wire label
+   * (squeezeLinodeLabel, as findFirewallByName reads it), the profile SSH
+   * key and the VPC by their exact labels, and a reserved IPv4 by its
+   * address, each from its listing read whole (the identities the deletes
+   * above use).
+   * @param {'firewall'|'ssh-key'|'network'|'reserved-ip'} kind
+   * @param {string} name - the name, or the reserved IP's address
+   * @param {object} [labels]
+   * @returns {Promise<boolean>}
+   * @throws when the listing cannot be read whole
+   */
+  async backstopResourceListed(kind, name, labels) {
+    if (kind === 'firewall') {
+      const wireLabel = squeezeLinodeLabel(name);
+      const firewalls = await this._walkPages('/networking/firewalls');
+      return listedInWhole(firewalls, 'firewall', (f) => f.label === wireLabel);
+    }
+    if (kind === 'ssh-key') {
+      const keys = await this._walkPages('/profile/sshkeys');
+      return listedInWhole(keys, 'SSH key', (k) => k.label === name);
+    }
+    if (kind === 'network') {
+      return listedInWhole(await this.listNetworksDetailed(), 'VPC', (v) => v.name === name);
+    }
+    if (kind === 'reserved-ip') {
+      return (await this._listReservedIps()).some((ip) => ip.address === name);
+    }
+    return super.backstopResourceListed(kind, name, labels);
+  }
+
+  /**
    * Release a reserved IPv4 by address (DELETE /networking/reserved/ips/{address}),
    * answered as a ReservedIpRelease (providers/base.js) so destroy reads
    * every provider one way. Here the DELETE alone decides: 2xx or 404 is
@@ -1664,6 +1696,15 @@ export class LinodeProvider extends BaseProvider {
    */
   serverRegion(server) {
     return server.region ?? null;
+  }
+
+  /**
+   * Linode names an instance with `label`.
+   * @param {object} server
+   * @returns {string|null}
+   */
+  serverName(server) {
+    return server?.label ?? null;
   }
 
   /**

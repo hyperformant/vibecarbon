@@ -66,7 +66,8 @@ import {
   deleteFailure,
   deleteNetworkAt,
   deleteRefused,
-  networkListingWhole,
+  listedInWhole,
+  listingWhole,
   normalizePublicKey,
   replaceWireguardPeerRules,
   standbyPairOrNeighbour,
@@ -2210,7 +2211,7 @@ export class ScalewayProvider extends BaseProvider {
    * named. The shared contract of deleteVpcByName otherwise: a 2xx or 404 is
    * deleted, any other answer is `apiError` and stops there
    * (deleteNetworkAt), and a listing that cannot be read whole throws
-   * (networkListingWhole), so destroy reports it could not confirm the
+   * (listingWhole), so destroy reports it could not confirm the
    * network is gone.
    * @param {string} name
    * @param {{project?: string, environment?: string}} [labels] - the stack's
@@ -2219,27 +2220,12 @@ export class ScalewayProvider extends BaseProvider {
    * @throws when the Private Network or VPC listing cannot be read whole
    */
   async deleteNetworkByName(name, labels) {
-    const networks = networkListingWhole(await this.listNetworksDetailed(), 'Private Network');
-    const vpcs = networkListingWhole(await this._walkVpcApi('vpcs', 'vpcs'), 'VPC');
-    const wanted = stackTags(labels);
-    const ours = (row) => wanted?.every((t) => (row.tags ?? []).includes(t)) === true;
-    // Every Private Network before every VPC: the delete order.
-    const named = [
-      ...networks.filter((n) => n.name === name).map((row) => ['private-networks', row]),
-      ...vpcs.filter((v) => v.name === name && v.is_default !== true).map((row) => ['vpcs', row]),
-    ];
-    const strangers = named
-      .filter(([, row]) => !ours(row))
-      .map(([collection, row]) => {
-        const kind = collection === 'vpcs' ? 'VPC' : 'Private Network';
-        return `${kind} ${row.id} in ${row.region} carries ${tagOwner(row.tags)}`;
-      });
-    const stack = wanted
+    const { targets, strangers } = await this._stackNetworks(name, labels);
+    const stack = stackTags(labels)
       ? `not project ${labels.project}, environment ${labels.environment}`
       : 'and no project and environment were given to check its tags against';
     const foreign =
       strangers.length === 0 ? {} : { foreign: `left alone: ${strangers.join('; ')}, ${stack}` };
-    const targets = named.filter(([, row]) => ours(row));
     if (targets.length === 0) {
       return { deleted: false, everExisted: false, apiError: null, ...foreign };
     }
@@ -2251,6 +2237,72 @@ export class ScalewayProvider extends BaseProvider {
       if (apiError) return { deleted: false, everExisted: true, apiError, ...foreign };
     }
     return { deleted: true, everExisted: true, apiError: null, ...foreign };
+  }
+
+  /**
+   * The Private Networks and VPCs named `name`, from their listings read
+   * whole, split as deleteNetworkByName splits them: `targets`, this stack's
+   * (carrying both stackTags(labels), never a project's default VPC), each
+   * as its collection and row, every Private Network before every VPC (the
+   * delete order); and `strangers`, a phrase for each one by that name that
+   * is not.
+   * @param {string} name
+   * @param {{project?: string, environment?: string}} [labels]
+   * @returns {Promise<{targets: Array<[string, object]>, strangers: string[]}>}
+   * @throws when the Private Network or VPC listing cannot be read whole
+   */
+  async _stackNetworks(name, labels) {
+    const networks = listingWhole(await this.listNetworksDetailed(), 'Private Network');
+    const vpcs = listingWhole(await this._walkVpcApi('vpcs', 'vpcs'), 'VPC');
+    const wanted = stackTags(labels);
+    const ours = (row) => wanted?.every((t) => (row.tags ?? []).includes(t)) === true;
+    const named = [
+      ...networks.filter((n) => n.name === name).map((row) => ['private-networks', row]),
+      ...vpcs.filter((v) => v.name === name && v.is_default !== true).map((row) => ['vpcs', row]),
+    ];
+    const strangers = named
+      .filter(([, row]) => !ours(row))
+      .map(([collection, row]) => {
+        const kind = collection === 'vpcs' ? 'VPC' : 'Private Network';
+        return `${kind} ${row.id} in ${row.region} carries ${tagOwner(row.tags)}`;
+      });
+    return { targets: named.filter(([, row]) => ours(row)), strangers };
+  }
+
+  /**
+   * BaseProvider.backstopResourceListed: the security group by its exact
+   * name (findFirewallByName, which throws on a partial or ambiguous
+   * listing), the IAM SSH key by its exact name and a flexible IP by its
+   * address, each from its listing read whole, and the stack's network,
+   * listed while a Private Network or VPC of that name carries the stack's
+   * tags (_stackNetworks, deleteNetworkByName's identity). A network asked
+   * after without a project and an environment throws: no row could be told
+   * to be the stack's, and that must not read as gone.
+   * @param {'firewall'|'ssh-key'|'network'|'reserved-ip'} kind
+   * @param {string} name - the name, or the flexible IP's address
+   * @param {{project?: string, environment?: string}} [labels] - the stack's
+   * @returns {Promise<boolean>}
+   * @throws when a listing cannot be read whole, the name is ambiguous, or
+   *   SCALEWAY_DEFAULT_PROJECT_ID is not set
+   */
+  async backstopResourceListed(kind, name, labels) {
+    if (kind === 'firewall') return (await this.findFirewallByName(name)) !== null;
+    if (kind === 'ssh-key') {
+      const keys = await this._walkPageSize('/iam/v1alpha1/ssh-keys', 'ssh_keys');
+      return listedInWhole(keys, 'SSH key', (k) => k.name === name);
+    }
+    if (kind === 'network') {
+      if (!stackTags(labels)) {
+        throw new Error(
+          `no project and environment to tell the stack's network ${name} apart by its tags`,
+        );
+      }
+      return (await this._stackNetworks(name, labels)).targets.length > 0;
+    }
+    if (kind === 'reserved-ip') {
+      return (await this._listFlexibleIps()).some((ip) => ip.address === name);
+    }
+    return super.backstopResourceListed(kind, name, labels);
   }
 
   /**

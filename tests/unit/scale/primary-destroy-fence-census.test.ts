@@ -69,7 +69,11 @@ const SITES: Record<string, { rule: Rule; why: string }> = {
     why: 'autoscaler worker nodes run no database',
   },
   'src/destroy.js#destroyComposeTier': { rule: 'destroy', why: 'destroy, after preDestroyBackup' },
-  'src/destroy.js#destroyK8sTier': { rule: 'destroy', why: 'destroy, after preDestroyBackup' },
+  // The k8s orphaned-server sweep, called from destroyK8sTier.
+  'src/destroy.js#sweepOrphanedServers': {
+    rule: 'destroy',
+    why: 'destroy, after preDestroyBackup',
+  },
   'src/lib/deploy/compose/ha.js#destroyComposeHA': {
     rule: 'destroy',
     why: 'destroy, after preDestroyBackup',

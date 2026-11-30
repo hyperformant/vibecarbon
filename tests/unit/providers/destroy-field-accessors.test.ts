@@ -323,3 +323,20 @@ describe('ScalewayProvider destroy-sweep field accessors', () => {
     expect(scaleway.volumeCreatedAt({})).toBeNull();
   });
 });
+
+// The orphaned-server sweep names each server it deletes or fails to by
+// serverName. Vultr and Linode keep the name in `label`, and a raw
+// `server.name` printed "Deleting orphaned server: undefined" (e2e run
+// 46477456182, Vultr k8s, 2026-11-30).
+describe('serverName: the name the orphaned-server sweep prints', () => {
+  it.each([
+    ['Hetzner', hetzner, { name: 'proj-prod-master' }],
+    ['DigitalOcean', digitalocean, { name: 'proj-prod-master' }],
+    ['Scaleway', scaleway, { name: 'proj-prod-master' }],
+    ['Linode', linode, { label: 'proj-prod-master' }],
+    ['Vultr', vultr, { label: 'proj-prod-master', hostname: 'proj-prod-master-host' }],
+  ] as const)('%s reads its wire field', (_, provider, server) => {
+    expect(provider.serverName(server)).toBe('proj-prod-master');
+    expect(provider.serverName({})).toBeNull();
+  });
+});
