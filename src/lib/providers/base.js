@@ -802,11 +802,14 @@ export class BaseProvider {
 
   /**
    * One read of a resizing server for the stall watch: whether it is powered
-   * on and the plan the provider reports. One bounded GET, never retried; a
-   * failed read throws and the watch treats it as no news. Only a provider
-   * whose RESIZE_STALL_WATCH names a planInput implements it.
+   * on (null when the provider's power state is missing or not one the class
+   * knows), the plan the provider reports, and `detail`, the provider's own
+   * status words for the log and the error. One bounded GET, never retried;
+   * a failed read throws, and the watch treats it, like a null power state,
+   * as no news. Only a provider whose RESIZE_STALL_WATCH names a planInput
+   * implements it.
    * @param {string} _serverId
-   * @returns {Promise<{ poweredOn: boolean, plan: string | null }>}
+   * @returns {Promise<{ poweredOn: boolean | null, plan: string | null, detail?: string }>}
    */
   async readResizeState(_serverId) {
     throw new Error(`${this.constructor.NAME} does not watch resizes`);

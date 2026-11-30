@@ -618,14 +618,19 @@ describe('VultrProvider.readResizeState', () => {
     kvm: 'https://my.vultr.com/subs/vps/novnc/api.php?data=kvm-token-not-real',
   };
 
-  it('a stopped instance reads as off, on the plan Vultr reports', async () => {
+  it('a stopped instance reads as off, on the plan Vultr reports, in its own words', async () => {
     answer(VultrProvider.API_BASE, { [`/instances/${id}`]: ok({ instance }) });
     const state = await new VultrProvider('t').readResizeState(id);
-    expect(state).toEqual({ poweredOn: false, plan: 'vc2-1c-2gb' });
+    // Run 46026681963's stalled database server, field for field.
+    expect(state).toEqual({
+      poweredOn: false,
+      plan: 'vc2-1c-2gb',
+      detail: 'power_status stopped, status active, server_status ok',
+    });
     expectReadOnly(1);
   });
 
-  it('only `running` is powered on', async () => {
+  it('`running` is powered on', async () => {
     answer(VultrProvider.API_BASE, {
       [`/instances/${id}`]: ok({
         instance: { ...instance, power_status: 'running', plan: 'vc2-4c-8gb' },
@@ -634,6 +639,38 @@ describe('VultrProvider.readResizeState', () => {
     await expect(new VultrProvider('t').readResizeState(id)).resolves.toEqual({
       poweredOn: true,
       plan: 'vc2-4c-8gb',
+      detail: 'power_status running, status active, server_status ok',
+    });
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['null', null],
+    ['empty', ''],
+    ['some other word', 'starting'],
+  ])('a power state that is %s is unknown, not off', async (_label, power_status) => {
+    answer(VultrProvider.API_BASE, {
+      [`/instances/${id}`]: ok({
+        instance: { ...instance, power_status, status: 'resizing', server_status: 'locked' },
+      }),
+    });
+    const state = await new VultrProvider('t').readResizeState(id);
+    expect(state.poweredOn).toBeNull();
+    expect(state.plan).toBe('vc2-1c-2gb');
+    expect(state.detail).toBe(
+      typeof power_status === 'string' && power_status
+        ? `power_status ${power_status}, status resizing, server_status locked`
+        : 'status resizing, server_status locked',
+    );
+  });
+
+  it('a plan that is not a string is no plan', async () => {
+    answer(VultrProvider.API_BASE, {
+      [`/instances/${id}`]: ok({ instance: { ...instance, plan: undefined } }),
+    });
+    await expect(new VultrProvider('t').readResizeState(id)).resolves.toMatchObject({
+      poweredOn: false,
+      plan: null,
     });
   });
 

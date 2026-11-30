@@ -6,7 +6,8 @@
  * The shapes are Vultr's: runs 45994716507 and 46026681963 (2026-11-27),
  * where a resize left a server powered off on its old plan until the
  * provider's hour ran out, and the healthy resizes of runs 45922250720 and
- * 45994716507, which kept the server running and took up to 18.6 minutes.
+ * 45994716507, which took up to 18.6 minutes and kept their database
+ * servers powered off on the old plan for about 7.0 and 9.2 of them.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -27,7 +28,7 @@ const DB_ID = 'bea05fc1-e5e1-4df9-ac87-1bfe8ea886c3';
 const WORKER_ID = '0c1d2e3f-4a5b-4c6d-8e7f-90a1b2c3d4e5';
 const RERUN = 'vibecarbon scale prod -type vc2-4c-8gb -y';
 
-type State = { poweredOn: boolean; plan: string | null };
+type State = { poweredOn: boolean | null; plan: string | null; detail?: string };
 type Script = (minutesIn: number) => State | Error;
 
 /** The engine's resourcePreEvent of a Vultr instance's update. */
@@ -74,6 +75,13 @@ const outputsEvent = (name: string) => ({
   resOutputsEvent: { metadata: { op: 'update', urn: `urn:pulumi:prod::myapp::${TYPE}::${name}` } },
 });
 const failedEvent = (urn: string) => ({ resOpFailedEvent: { metadata: { op: 'create', urn } } });
+/** Pulumi's own line on the first SIGINT, as the engine's stdout event. */
+const cancellingEvent = {
+  stdoutEvent: {
+    message:
+      '^C received; cancelling. If you would like to terminate immediately, press ^C again.\n',
+  },
+};
 
 /** A watch over Vultr's servers whose reads follow `scripts[id]` on the fake clock. */
 function watchOf(scripts: Record<string, Script>, side: 'primary' | 'standby' | null = null) {
@@ -99,8 +107,20 @@ function watchOf(scripts: Record<string, Script>, side: 'primary' | 'standby' | 
 /** Let `minutes` of the fake clock pass, reads and all. */
 const pass = (minutes: number) => vi.advanceTimersByTimeAsync(minutes * MIN);
 
-const running = (plan: string): State => ({ poweredOn: true, plan });
-const off = (plan: string): State => ({ poweredOn: false, plan });
+// What Vultr said of the stalled database server in run 46026681963.
+const STOPPED = 'power_status stopped, status active, server_status ok';
+const running = (plan: string): State => ({
+  poweredOn: true,
+  plan,
+  detail: 'power_status running, status active, server_status ok',
+});
+const off = (plan: string, detail = STOPPED): State => ({ poweredOn: false, plan, detail });
+/** A read whose power state Vultr left out or worded some other way. */
+const unknown = (plan: string | null): State => ({
+  poweredOn: null,
+  plan,
+  detail: 'status active, server_status locked',
+});
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -111,8 +131,8 @@ afterEach(() => {
 });
 
 describe('the stall watch', () => {
-  it('the threshold is 10 minutes and each server is read every 30 s', () => {
-    expect(RESIZE_STALL_MINUTES).toBe(10);
+  it('the threshold is 20 minutes and each server is read every 30 s', () => {
+    expect(RESIZE_STALL_MINUTES).toBe(20);
     expect(RESIZE_STALL_POLL_MS).toBe(30_000);
     expect(TERMINATE_AFTER_MS).toBe(5_000);
   });
@@ -145,22 +165,66 @@ describe('the stall watch', () => {
     expect(aborts).toEqual([]);
   });
 
-  it('off for 9.5 minutes, back on, then off again for 9.5: the time off must be continuous', async () => {
-    const { watch, aborts, logged } = watchOf({
-      [DB_ID]: (t) => (t >= 9.5 && t < 10 ? running('vc2-1c-2gb') : off('vc2-1c-2gb')),
-    });
+  // Run 45922250720, k8s-ha primary: the database server's update ran 644.7 s
+  // and ended about 02:55:40. Postgres shut down cleanly at 02:46:30, about
+  // a minute and a half in, and the node booted on the new plan at about
+  // 02:55:20: powered off on its old plan for about 9.2 minutes, healthy.
+  const healthyDbResize =
+    (offFor: number): Script =>
+    (t) =>
+      t < 1.5
+        ? running('vc2-1c-2gb')
+        : t < 1.5 + offFor
+          ? off('vc2-1c-2gb')
+          : t < 2 + offFor
+            ? off('vc2-4c-8gb')
+            : running('vc2-4c-8gb');
+
+  it('the healthy database resize of run 45922250720, off on its old plan for 9.2 minutes, never stops the scale', async () => {
+    const { watch, aborts, logged } = watchOf({ [DB_ID]: healthyDbResize(9.2) });
     watch.onEvent(updateEvent({ name: 'db', role: 'db', id: DB_ID }));
-    await pass(19.4);
+    // The update ends once the provider's own poll sees the new plan.
+    await pass(11.25);
+    watch.onEvent(outputsEvent('db'));
+    await pass(30);
+    watch.stop();
+
     expect(watch.stalled).toBeNull();
     expect(aborts).toEqual([]);
-    expect(logged.some((l) => l.includes('running again'))).toBe(true);
-    // The second spell reaches 10 minutes at 20.0.
-    await pass(0.7);
+    // What the user sees: the server off, said to be normal, then moved.
+    expect(logged).toEqual([
+      `[resize] Vultr has myapp-prod-db powered off on vc2-1c-2gb (${STOPPED}); a resize can keep it off for several minutes while Vultr moves it, so the scale stops only if it stays off for 20 minutes`,
+      `[resize] Vultr has myapp-prod-db on vc2-4c-8gb now (${STOPPED}); waiting for its update to end`,
+    ]);
+  });
+
+  it('one off nearly twice as long, 18 minutes, still does not stop it: the threshold keeps that margin', async () => {
+    const { watch, aborts } = watchOf({ [DB_ID]: healthyDbResize(18) });
+    watch.onEvent(updateEvent({ name: 'db', role: 'db', id: DB_ID }));
+    await pass(19.75);
+    watch.onEvent(outputsEvent('db'));
+    await pass(30);
+    watch.stop();
+    expect(watch.stalled).toBeNull();
+    expect(aborts).toEqual([]);
+  });
+
+  it('off for 19.5 minutes, back on, then off again for 19.5: the time off must be continuous', async () => {
+    const { watch, aborts, logged } = watchOf({
+      [DB_ID]: (t) => (t >= 19.5 && t < 20 ? running('vc2-1c-2gb') : off('vc2-1c-2gb')),
+    });
+    watch.onEvent(updateEvent({ name: 'db', role: 'db', id: DB_ID }));
+    await pass(39.9);
+    expect(watch.stalled).toBeNull();
+    expect(aborts).toEqual([]);
+    expect(logged.some((l) => l.includes('running again on vc2-1c-2gb'))).toBe(true);
+    // The second spell reaches 20 minutes at 40.0.
+    await pass(0.2);
     expect(watch.stalled).toBeInstanceOf(ResizeStallError);
     watch.stop();
   });
 
-  it('powered off on its old plan past 10 minutes stops the scale once, naming the server', async () => {
+  it('powered off on its old plan past 20 minutes stops the scale once, naming the server', async () => {
     // Run 46026681963: the master and a worker resized in seconds, the
     // database server went off on vc2-1c-2gb and stayed there.
     const { watch, aborts, logged } = watchOf({
@@ -174,16 +238,16 @@ describe('the stall watch', () => {
     await pass(0.25);
     watch.onEvent(outputsEvent('worker-1'));
 
-    // First read off at 2.0; 10 minutes later is 12.0.
-    await pass(11.7);
+    // First read off at 2.0; 20 minutes later is 22.0.
+    await pass(21.7);
     expect(watch.stalled).toBeNull();
     expect(logged).toEqual([
-      '[resize] Vultr has myapp-prod-db powered off and still on vc2-1c-2gb; a healthy resize keeps it running, so the scale stops if it stays off for 10 minutes',
+      `[resize] Vultr has myapp-prod-db powered off on vc2-1c-2gb (${STOPPED}); a resize can keep it off for several minutes while Vultr moves it, so the scale stops only if it stays off for 20 minutes`,
     ]);
     await pass(0.1);
     const stalled = watch.stalled as ResizeStallError;
     expect(stalled).toBeInstanceOf(ResizeStallError);
-    expect(aborts).toEqual([12]);
+    expect(aborts).toEqual([22]);
     expect(stalled.resizeStall).toMatchObject({
       providerName: 'Vultr',
       role: 'db',
@@ -193,32 +257,34 @@ describe('the stall watch', () => {
       region: 'ewr',
       oldPlan: 'vc2-1c-2gb',
       newPlan: 'vc2-4c-8gb',
-      offMinutes: 10,
+      offMinutes: 20,
       rerunCommand: RERUN,
+      reported: STOPPED,
     });
     expect(stalled.resizeStall.since.toISOString()).toBe('2026-11-27T16:30:00.000Z');
     expect(stalled.message).toBe(
-      "Vultr has kept the database server myapp-prod-db (instance bea05fc1-e5e1-4df9-ac87-1bfe8ea886c3, 144.202.9.194, ewr) powered off and still on vc2-1c-2gb for 10 minutes, since 16:30 UTC, instead of resizing it to vc2-4c-8gb, so the scale stopped here rather than wait up to an hour on it. A resize that stalls like this is on Vultr's side, not something in your project. It is your cluster's database server, so your app may be down while it is off.",
+      "Vultr has kept the database server myapp-prod-db (instance bea05fc1-e5e1-4df9-ac87-1bfe8ea886c3, 144.202.9.194, ewr) powered off and still on vc2-1c-2gb for 20 minutes, since 16:30 UTC, instead of resizing it to vc2-4c-8gb (Vultr reports power_status stopped, status active, server_status ok), so the scale stopped here rather than wait up to an hour on it. A resize that stalls like this is on Vultr's side, not something in your project. It is your cluster's database server, so your app may be down while it is off.",
     );
     expect(stalled.logLines).toEqual([stalled.message]);
-    expect(logged.at(-1)).toBe(`[resize] ${stalled.message}`);
+    // The log says it stopped; the message itself is the error's, printed once.
+    expect(logged.at(-1)).toBe(
+      '[resize] myapp-prod-db stayed powered off on vc2-1c-2gb for 20 minutes; stopping the scale',
+    );
 
     // Pulumi says it is cancelling, 3 s on: the second interrupt terminates.
-    watch.onOutput(
-      '^C received; cancelling. If you would like to terminate immediately, press ^C again.\n',
-    );
-    expect(aborts).toEqual([12, 12.05]);
+    watch.onEvent(cancellingEvent);
+    expect(aborts).toEqual([22, 22.05]);
     // Once: no more reads, no more interrupts.
     await pass(30);
-    watch.onOutput('^C received; cancelling.');
-    expect(aborts).toEqual([12, 12.05]);
+    watch.onEvent(cancellingEvent);
+    expect(aborts).toEqual([22, 22.05]);
     watch.stop();
   });
 
   it('on a k8s-ha standby, the stop says the app stays up on the primary', async () => {
     const { watch } = watchOf({ [DB_ID]: () => off('vc2-1c-2gb') }, 'standby');
     watch.onEvent(updateEvent({ name: 'db', role: 'db', id: DB_ID }));
-    await pass(10.55);
+    await pass(20.55);
     const stalled = watch.stalled as ResizeStallError;
     expect(stalled.resizeStall.side).toBe('standby');
     expect(stalled.message).toContain('your app stays up on the primary');
@@ -240,6 +306,59 @@ describe('the stall watch', () => {
     // The stop comes only from a read that shows it off, on the old plan.
     await pass(0.2);
     expect(watch.stalled?.resizeStall.offMinutes).toBe(39);
+    watch.stop();
+  });
+
+  it('an unknown power state, for the whole hour, never stops it', async () => {
+    const { watch, reads, aborts, logged } = watchOf({
+      [DB_ID]: (t) => (t < 2 ? running('vc2-1c-2gb') : unknown('vc2-1c-2gb')),
+      [WORKER_ID]: () => unknown(null),
+    });
+    watch.onEvent(updateEvent({ name: 'db', role: 'db', id: DB_ID }));
+    watch.onEvent(updateEvent({ name: 'worker-1', role: 'worker', id: WORKER_ID }));
+    await pass(60);
+    watch.stop();
+    expect(reads.length).toBe(240);
+    expect(watch.stalled).toBeNull();
+    expect(aborts).toEqual([]);
+    expect(logged).toEqual([]);
+  });
+
+  it('an unknown power state or a plan-less read is no news: it neither counts as off nor clears the clock', async () => {
+    const { watch, aborts, logged } = watchOf({
+      [DB_ID]: (t) =>
+        t < 10
+          ? off('vc2-1c-2gb')
+          : t < 13
+            ? unknown('vc2-1c-2gb')
+            : t < 15
+              ? { poweredOn: false, plan: null }
+              : off('vc2-1c-2gb'),
+    });
+    watch.onEvent(updateEvent({ name: 'db', role: 'db', id: DB_ID }));
+    // Off from the first read, 30 s in: neither kind of read restarted it,
+    // so the stop is at 20.5, by an off read.
+    await pass(20.4);
+    expect(watch.stalled).toBeNull();
+    await pass(0.2);
+    expect(aborts[0]).toBe(20.5);
+    expect(watch.stalled?.resizeStall.offMinutes).toBe(20);
+    expect(logged.filter((l) => l.includes('running again'))).toEqual([]);
+    watch.stop();
+  });
+
+  it('what Vultr says while it keeps the server off is logged as it changes, and the stop quotes the last', async () => {
+    const { watch, logged } = watchOf({
+      [DB_ID]: (t) =>
+        t < 5
+          ? off('vc2-1c-2gb', 'power_status stopped, status resizing, server_status locked')
+          : off('vc2-1c-2gb'),
+    });
+    watch.onEvent(updateEvent({ name: 'db', role: 'db', id: DB_ID }));
+    await pass(20.55);
+    expect(logged[1]).toBe(`[resize] Vultr now reports myapp-prod-db as ${STOPPED}`);
+    expect(logged).toHaveLength(3);
+    expect(watch.stalled?.message).toContain(`(Vultr reports ${STOPPED})`);
     watch.stop();
   });
 
@@ -287,9 +406,9 @@ describe('the stop interrupts Pulumi twice: cancel, then terminate', () => {
   const stallAt = async (scripts: Record<string, Script>) => {
     const w = watchOf(scripts);
     w.watch.onEvent(updateEvent({ name: 'db', role: 'db', id: DB_ID }));
-    // Off from the first read, 30 s in: the stop is at 10.5.
-    await pass(10.55);
-    expect(w.aborts).toEqual([10.5]);
+    // Off from the first read, 30 s in: the stop is at 20.5.
+    await pass(20.55);
+    expect(w.aborts).toEqual([20.5]);
     return w;
   };
 
@@ -303,14 +422,13 @@ describe('the stop interrupts Pulumi twice: cancel, then terminate', () => {
     watch.stop();
   });
 
-  it("Pulumi's cancelling line also arrives as an engine stdout event", async () => {
+  it("Pulumi's cancelling line is read from the engine's events only, not its stdout pipe", async () => {
     const { watch, aborts } = await stallAt({ [DB_ID]: () => off('vc2-1c-2gb') });
-    watch.onEvent({
-      stdoutEvent: {
-        message:
-          '^C received; cancelling. If you would like to terminate immediately, press ^C again.\n',
-      },
-    });
+    // The pipe has no order against the events that say what is in flight.
+    expect(watch).not.toHaveProperty('onOutput');
+    watch.onEvent({ stdoutEvent: { message: 'Updating (prod):\n' } });
+    expect(aborts).toHaveLength(1);
+    watch.onEvent(cancellingEvent);
     expect(aborts).toHaveLength(2);
     watch.stop();
   });
@@ -320,9 +438,9 @@ describe('the stop interrupts Pulumi twice: cancel, then terminate', () => {
     const workerUrn = `urn:pulumi:prod::myapp::${TYPE}::worker-2`;
     watch.onEvent(updateEvent({ name: 'db', role: 'db', id: DB_ID }));
     watch.onEvent({ resourcePreEvent: { metadata: { op: 'create', urn: workerUrn, type: TYPE } } });
-    await pass(10.6);
+    await pass(20.6);
     expect(aborts).toHaveLength(1);
-    watch.onOutput('^C received; cancelling.');
+    watch.onEvent(cancellingEvent);
     await pass(3);
     expect(aborts).toHaveLength(1);
     // The create ends (here it fails): now the terminate.
@@ -373,6 +491,12 @@ describe('resizeOf: which steps are resizes, and what names them', () => {
       oldPlan: 'vc2-1c-2gb',
       newPlan: 'vc2-4c-8gb',
     });
+  });
+
+  it('the old plan is the one the provider read back, before the recorded input', () => {
+    const meta = updateEvent({ name: 'db', role: 'db', id: DB_ID }).resourcePreEvent.metadata;
+    meta.old.outputs = { ...meta.old.outputs, plan: 'vc2-2c-4gb' };
+    expect(resizeOf(meta, spec)?.oldPlan).toBe('vc2-2c-4gb');
   });
 
   it('a Hetzner-style labels map names the role too, and the logical name stands in for a missing label', () => {
@@ -493,15 +617,24 @@ describe('the message', () => {
     }
   });
 
+  it("the provider's own words go after the plans, and nothing when it said none", () => {
+    expect(describeResizeStall({ ...details, reported: STOPPED }).message).toContain(
+      `instead of resizing it to vc2-4c-8gb (Vultr reports ${STOPPED}), so the scale stopped`,
+    );
+    expect(describeResizeStall(details).message).toContain(
+      'instead of resizing it to vc2-4c-8gb, so the scale stopped',
+    );
+  });
+
   it('a server with no address yet is named by its id and region', () => {
     const { message } = describeResizeStall({ ...details, publicIp: null });
     expect(message).toContain(`(instance ${DB_ID}, ewr)`);
   });
 
-  it('the hint: a ticket quoting the instance, then the same scale, which ends its own line', () => {
+  it('the hint: the console first, then a ticket quoting the instance, then the same scale, which ends its own line', () => {
     const { hint } = describeResizeStall({ ...details, rerunCommand: RERUN });
     expect(hint).toBe(
-      `open a ticket with Vultr support quoting instance ${DB_ID} and ask them to finish or revert the resize. once the server is running again (start it in the Vultr console if it stays off), run the same scale again: it resizes whatever is still on the old plan and finishes the rest.\n  ${RERUN}`,
+      `check the Vultr console first: if it shows myapp-prod-master running on vc2-4c-8gb, Vultr finished the resize late, so just run the same scale again. if not, open a ticket with Vultr support quoting instance ${DB_ID} and ask them to finish or revert the resize. once every server in this scale is running again (start one in the Vultr console if it stays off), run the same scale again: it resizes whatever is still on the old plan and finishes the rest.\n  ${RERUN}`,
     );
     expect(hint.split('\n').at(-1)).toBe(`  ${RERUN}`);
   });
@@ -509,7 +642,12 @@ describe('the message', () => {
   it('no em or en dashes anywhere', () => {
     for (const role of ['db', 'master', 'worker', 'other']) {
       for (const side of [null, 'primary', 'standby'] as const) {
-        const { message, hint } = describeResizeStall({ ...details, role, side });
+        const { message, hint } = describeResizeStall({
+          ...details,
+          role,
+          side,
+          reported: STOPPED,
+        });
         expect(`${message}\n${hint}`).not.toMatch(/[–—]/);
       }
     }

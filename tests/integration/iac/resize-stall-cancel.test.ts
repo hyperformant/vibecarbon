@@ -93,7 +93,11 @@ vi.mock('../../../src/lib/providers/index.js', async (orig) => {
       const cloud = JSON.parse(read(process.env.FAKECLOUD_FILE as string, 'utf8'));
       const server = cloud.servers[serverId];
       if (!server) throw new Error(`no server ${serverId}`);
-      return { poweredOn: server.power !== 'off', plan: server.size };
+      return {
+        poweredOn: server.power !== 'off',
+        plan: server.size,
+        detail: `power ${server.power ?? 'on'}`,
+      };
     }
   }
   const isFake = (name: string) => name === 'fakecloud';
@@ -139,7 +143,15 @@ const program = (size: string) => async () => {
 const RERUN = 'vibecarbon scale prod -type big';
 const opts = { projectName: PROJECT, projectDir, provider: 'fakecloud' };
 // The watch's minutes as seconds: off for 1.5 s is a stall, read every 0.2 s.
-const resizeStall = { rerunCommand: RERUN, thresholdMs: 1500, pollMs: 200, terminateAfterMs: 3000 };
+// The fallback terminate waits 90 s, past the stop's 60 s budget below, so a
+// stop inside it proves the second interrupt followed Pulumi's own
+// "cancelling" engine event, not the fallback.
+const resizeStall = {
+  rerunCommand: RERUN,
+  thresholdMs: 1500,
+  pollMs: 200,
+  terminateAfterMs: 90_000,
+};
 
 /** Every file under `dir`, relative to it. */
 const filesUnder = (dir: string): string[] =>

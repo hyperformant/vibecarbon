@@ -956,8 +956,13 @@ export class VultrProvider extends BaseProvider {
   /**
    * One read of a resizing instance for the stall watch (see
    * BaseProvider.readResizeState): GET /instances/{id} once, and only
-   * `power_status` (`running` is powered on) and `plan`. The id comes from
-   * the stack's state, a UUID; anything else is refused before a request.
+   * `power_status`, `plan`, `status` and `server_status`. Only `stopped` is
+   * powered off and only `running` on; a missing or other power state is
+   * unknown (null), which the watch takes as no news. `status` and
+   * `server_status` go into `detail` as Vultr words them, beside
+   * `power_status` (the stall of run 46026681963 read `power_status
+   * stopped, status active, server_status ok`). The id comes from the
+   * stack's state, a UUID; anything else is refused before a request.
    * @param {string} serverId
    */
   async readResizeState(serverId) {
@@ -966,7 +971,16 @@ export class VultrProvider extends BaseProvider {
     }
     const { instance } = await this._readForDiagnosis(`/instances/${serverId}`);
     if (!instance) throw new Error(`Vultr returned no instance for ${serverId}`);
-    return { poweredOn: instance.power_status === 'running', plan: instance.plan ?? null };
+    const power = instance.power_status;
+    const detail = ['power_status', 'status', 'server_status']
+      .filter((key) => typeof instance[key] === 'string' && instance[key] !== '')
+      .map((key) => `${key} ${instance[key]}`)
+      .join(', ');
+    return {
+      poweredOn: power === 'stopped' ? false : power === 'running' ? true : null,
+      plan: typeof instance.plan === 'string' ? instance.plan : null,
+      detail,
+    };
   }
 
   /**

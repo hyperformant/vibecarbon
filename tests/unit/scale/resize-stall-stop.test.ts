@@ -48,8 +48,9 @@ const stall = () =>
     publicIp: '144.202.9.194',
     oldPlan: 'vc2-1c-2gb',
     newPlan: 'vc2-4c-8gb',
-    offMinutes: 10,
+    offMinutes: 20,
     since: new Date('2026-11-27T16:30:00Z'),
+    reported: 'power_status stopped, status active, server_status ok',
     rerunCommand: RERUN,
   });
 

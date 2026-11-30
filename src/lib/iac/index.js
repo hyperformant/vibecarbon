@@ -1349,12 +1349,6 @@ async function runUp(stack, options) {
   // A resize the provider abandoned (a server left off on its old plan)
   // interrupts the up; its rejection then becomes the watch's one error.
   const stallWatch = resizeStallWatchFor(options);
-  const onOutput = stallWatch
-    ? (text) => {
-        stallWatch.onOutput(text);
-        options.onOutput?.(text);
-      }
-    : options.onOutput;
   try {
     // A `up` that failed on an S3 `SlowDown` may have already acquired the stack
     // lock before erroring. Its process has exited by the retry, so the retry
@@ -1367,7 +1361,7 @@ async function runUp(stack, options) {
           resourceTimer?.begin();
           try {
             return await stack.up({
-              onOutput,
+              onOutput: options.onOutput,
               color: 'never',
               ...(stallWatch && { signal: stallWatch.signal }),
               onEvent: (event) => {
