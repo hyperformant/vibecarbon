@@ -142,6 +142,8 @@ const RUNTIME_DETECTION: Record<string, string> = {
   VIBECARBON_HOME:
     "internal override for the CLI's per-user state directory, set per test file (vibecarbon-home.js)",
   VIBECARBON_BUNDLE_VERBOSE: 'internal bundle-render verbosity (orchestrator.js)',
+  GIT_SSH_COMMAND:
+    "git's own ssh command override: the look at origin before a push (project-git.js) keeps it and adds batch mode, so it never asks for anything",
   VIBECARBON_SKIP_CONFIG_SHAPES:
     'escape hatch for a vendor token-format change: downgrades shape problems to warnings in ' +
     'assertOperatorConfig (deploy/preflight.js); a switch about THIS process, not operator config',

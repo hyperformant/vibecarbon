@@ -21,8 +21,9 @@ import { fileURLToPath } from 'node:url';
 import * as p from '@clack/prompts';
 import { exitCancelled } from './cli/exit-guard.js';
 import { spinner } from './cli/progress.js';
-import { checkDependency, gitSafeEnv, runCommand, runCommandAsync } from './command.js';
+import { checkDependency, gitSafeEnv, runCommand } from './command.js';
 import { loadProjectConfig } from './config.js';
+import { commitThroughHooks, GitStepError, pushThroughHooks } from './project-git.js';
 import { recordInstalledFile, writeGitHubRefs } from './template-edits.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -475,14 +476,22 @@ export function detectGitHubUsername() {
 }
 
 /**
- * Commit + push the CI files so GitHub Actions picks them up.
+ * Commit + push the CI files so GitHub Actions picks them up, through the
+ * project's own hooks (src/lib/project-git.js): what they print is shown
+ * only when a step stops, above one line that says which and what to do.
+ * A hook that stops the commit stops the deploy here: it used to be ignored,
+ * and the push then sent nothing for CI to build.
  *
  * `installedWorkflow` only selects the commit subject — both paths are staged
  * either way, since `git add` on an unchanged file is a no-op and staging the
  * pair is what keeps the workflow and the `.nvmrc` it resolves from landing in
  * the same commit.
+ *
+ * @param {string} cwd
+ * @param {boolean} installedWorkflow
+ * @param {string} rerun - the command that does this again
  */
-async function commitAndPushWorkflow(cwd = process.cwd(), installedWorkflow = true) {
+export function commitAndPushWorkflow(cwd, installedWorkflow, rerun) {
   // Only commit our own files (the workflow + the .nvmrc it reads via
   // node-version-file — pushing the workflow without it fails the run at
   // setup-node) — don't sweep the user's working tree
@@ -493,11 +502,21 @@ async function commitAndPushWorkflow(cwd = process.cwd(), installedWorkflow = tr
   const subject = installedWorkflow
     ? 'chore: add vibecarbon build workflow'
     : `chore: add ${PROJECT_NODE_VERSION_PATH} for the vibecarbon build workflow`;
-  runCommand(
-    ['git', 'commit', '-m', subject],
-    { cwd, ignoreError: true, cleanEnv: true }, // already-committed or empty is fine
-  );
-  await runCommandAsync(['git', 'push'], { cwd, silent: true, cleanEnv: true });
+  // Already committed is fine: nothing staged, nothing to commit.
+  const staged =
+    runCommand(['git', 'diff', '--cached', '--quiet'], {
+      cwd,
+      cleanEnv: true,
+      silent: true,
+      ignoreError: true,
+    }) === null;
+  try {
+    if (staged) commitThroughHooks(cwd, subject, { rerun });
+    pushThroughHooks(cwd, [], { rerun });
+  } catch (err) {
+    if (err instanceof GitStepError && err.output.trim()) p.log.message(err.output.trimEnd());
+    throw err;
+  }
 }
 
 /**
@@ -520,7 +539,13 @@ async function commitAndPushWorkflow(cwd = process.cwd(), installedWorkflow = tr
 let _ghAuthChecked = false;
 
 export async function ensureCIImageReady(options = {}) {
-  const { yes = false, tracker, cwd = process.cwd(), buildArgs = null } = options;
+  const {
+    yes = false,
+    tracker,
+    cwd = process.cwd(),
+    buildArgs = null,
+    rerun = 'vibecarbon deploy',
+  } = options;
 
   if (!checkDependency('gh', 'GitHub CLI')) {
     throw new Error(
@@ -578,7 +603,7 @@ export async function ensureCIImageReady(options = {}) {
       p.log.error('Workflow push cancelled, deploy requires a CI-built image.');
       process.exit(1);
     }
-    await commitAndPushWorkflow(cwd, workflow);
+    commitAndPushWorkflow(cwd, workflow, rerun);
   }
 
   const imageTag = getImageTag(cwd);

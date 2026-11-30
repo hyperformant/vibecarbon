@@ -541,6 +541,12 @@ describe('create-vibecarbon E2E', () => {
       const content = readFileSync(hookPath, 'utf-8');
       expect(content).toContain('lint');
       expect(content).toContain('secret-scan');
+      // Lint steps aside while node_modules is absent, which it is after a
+      // plain create (src/lib/project-hooks.js; its unit test runs the hook).
+      expect(content.indexOf('if [ -d node_modules ]; then')).toBeGreaterThan(-1);
+      expect(content.indexOf('if [ -d node_modules ]; then')).toBeLessThan(
+        content.indexOf(' lint\n'),
+      );
       expect(statSync(hookPath).mode & 0o111).not.toBe(0);
     });
 

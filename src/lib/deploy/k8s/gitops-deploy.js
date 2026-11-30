@@ -43,6 +43,12 @@ import {
   listEnvironmentVariables,
   listRepoSecretNames,
 } from '../../github-environments.js';
+import {
+  commitThroughHooks,
+  GitStepError,
+  originHasHead,
+  pushThroughHooks,
+} from '../../project-git.js';
 import { GITHUB_REF_FILES, originGitHubRepo, writeGitHubRefs } from '../../template-edits.js';
 import { handOverCluster } from './flux-handover.js';
 import {
@@ -219,15 +225,24 @@ export function refuseUnreadyGitopsProject(projectDir, { environment, imageTag }
 }
 
 /**
- * Commit the k8s/ tree + push to origin/main. Returns true if a commit was
- * actually made, false if the tree was already clean.
+ * Commit the k8s/ tree and push it to origin's main, through the project's
+ * own hooks (src/lib/project-git.js): what they print stays off the spinner
+ * and is shown only if a step stops. A rerun that changed nothing pushes
+ * nothing once origin's main is HEAD already, so it does not sit through the
+ * pre-push test suite again.
+ *
+ * @param {string} cwd - the project
+ * @param {string} message - the commit message
+ * @param {string} rerun - the command that does this again
+ * @returns {{ committed: boolean, pushed: boolean }}
+ * @throws {GitStepError} when the commit or the push stopped
  */
-function commitAndPushManifests(cwd, message) {
+function commitAndPushManifests(cwd, message, rerun) {
   // Stage only k8s/ — don't accidentally commit unrelated dirty files.
   execFileSync('git', ['add', 'k8s/'], { cwd, env: gitSafeEnv() });
 
   // `git diff --cached --quiet` exits 0 if nothing staged, 1 if changes.
-  const hasChanges = (() => {
+  const committed = (() => {
     try {
       execFileSync('git', ['diff', '--cached', '--quiet'], { cwd, env: gitSafeEnv() });
       return false;
@@ -236,14 +251,12 @@ function commitAndPushManifests(cwd, message) {
     }
   })();
 
-  if (hasChanges) {
-    execFileSync('git', ['commit', '-m', message], { cwd, env: gitSafeEnv() });
-  }
-  // Push unconditionally — the remote may have commits we need to fast-forward
-  // (e.g., previous deploy from a different workstation). If the commit above
-  // was a no-op, this is a cheap no-op too.
-  execFileSync('git', ['push', 'origin', 'HEAD:main'], { cwd, env: gitSafeEnv() });
-  return hasChanges;
+  if (committed) commitThroughHooks(cwd, message, { rerun });
+  // With no new commit, HEAD may still be ahead of origin (a commit an
+  // earlier run made and could not push), so look before skipping.
+  if (!committed && originHasHead(cwd, 'main')) return { committed, pushed: false };
+  pushThroughHooks(cwd, ['origin', 'HEAD:main'], { rerun });
+  return { committed, pushed: true };
 }
 
 /**
@@ -629,11 +642,27 @@ export async function deployK8sGitOps(args) {
   }
   s.stop('Manifests rendered');
 
-  // 2. git add/commit/push — this is the deploy.
+  // 2. git add/commit/push — this is the deploy. What git and the project's
+  // hooks print is shown only when a step stops, above the line that says
+  // which one and what to do.
   s.start('Committing + pushing k8s/ tree to customer repo');
   const commitMsg = `deploy(${environment}): ${imageTag || 'latest'} @ ${new Date().toISOString()}${skipCiStr}`;
-  const pushed = commitAndPushManifests(projectDir, commitMsg);
-  s.stop(pushed ? 'Pushed new deploy commit' : 'Tree already clean, no new commit');
+  let sent;
+  try {
+    sent = commitAndPushManifests(
+      projectDir,
+      commitMsg,
+      `vibecarbon configure cicd ${environmentForStack(environment)}`,
+    );
+  } catch (err) {
+    if (!(err instanceof GitStepError)) throw err;
+    s.error('the k8s/ tree did not reach origin');
+    if (err.output.trim()) p.log.message(err.output.trimEnd());
+    throw err;
+  }
+  if (sent.committed) s.stop('Pushed new deploy commit');
+  else if (sent.pushed) s.stop('Tree already clean, pushed what origin did not have');
+  else s.stop('Tree already clean, and origin main has it, nothing to push');
 
   // 3. Hand the cluster to Flux from here, after the push: its first sync
   // reads main. The firewall admits the operator's address, so this machine
@@ -664,7 +693,7 @@ export async function deployK8sGitOps(args) {
   s.stop(`flux has ${environment}, so a push under k8s/ to main deploys it from here on`);
   sayWarnings();
 
-  return { pushed };
+  return { pushed: sent.committed };
 }
 
 /**
