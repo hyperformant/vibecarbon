@@ -498,6 +498,12 @@ export class ScalewayProvider extends BaseProvider {
 
   static SERVER_RESOURCE_TYPE = 'scaleway:instance/server:Server';
 
+  // Not watched: the provider stops the server, changes its type in one API
+  // call and starts it again, with nothing left running in the background.
+  static RESIZE_STALL_WATCH = Object.freeze({
+    notNeeded: 'a type change is one API call on a stopped server, with no migration behind it',
+  });
+
   /**
    * The compose program gives the server a flexible IP, made before the
    * server: destroy looks for one by the environment's labels

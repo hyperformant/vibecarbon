@@ -43,6 +43,7 @@ import {
   SERVER_RESOURCE_TYPES,
 } from './create-timeout.js';
 import { requirePulumiProject } from './pulumi-project.js';
+import { createResizeStallWatch, ResizeStallError } from './resize-stall.js';
 import { createResourceTimer } from './resource-timing.js';
 import { dropStackResources } from './retired-resources.js';
 import { createDropletPlanRecorder, sizeUnavailableError } from './size-unavailable.js';
@@ -1302,6 +1303,31 @@ async function prepareStackForUp(stackName, program, options) {
   return stack;
 }
 
+/**
+ * The stall watch for this up (lib/iac/resize-stall.js), or null: only when
+ * the caller asks for it (a scale, `options.resizeStall.rerunCommand`) and
+ * the provider declares one (RESIZE_STALL_WATCH). The timings are a test
+ * seam; production passes none.
+ */
+function resizeStallWatchFor(options) {
+  const { resizeStall, provider: providerId } = options;
+  if (!resizeStall?.rerunCommand || !providerId) return null;
+  const Provider = getProviderClass(providerId);
+  if (!Provider.RESIZE_STALL_WATCH?.planInput) return null;
+  const provider = getProvider(providerId, options.providerToken);
+  const { rerunCommand, side, thresholdMs, pollMs, terminateAfterMs } = resizeStall;
+  return createResizeStallWatch({
+    Provider,
+    readResizeState: (serverId) => provider.readResizeState(serverId),
+    rerunCommand,
+    side: side ?? null,
+    ...(thresholdMs != null && { thresholdMs }),
+    ...(pollMs != null && { pollMs }),
+    ...(terminateAfterMs != null && { terminateAfterMs }),
+    log: progressLog,
+  });
+}
+
 /** The `up` itself and its post-mutation recovery. */
 async function runUp(stack, options) {
   // The up path widens what counts as transient to the two fresh-bucket
@@ -1320,28 +1346,51 @@ async function runUp(stack, options) {
   // Size and region each droplet was asked for: a create DO refuses is never
   // written to state, so an out-of-stock message can only name them from here.
   const dropletPlans = createDropletPlanRecorder();
+  // A resize the provider abandoned (a server left off on its old plan)
+  // interrupts the up; its rejection then becomes the watch's one error.
+  const stallWatch = resizeStallWatchFor(options);
   try {
     // A `up` that failed on an S3 `SlowDown` may have already acquired the stack
     // lock before erroring. Its process has exited by the retry, so the retry
     // gets past that lock the same way it gets past any other dead run's.
     const result = await withStateBackendRetry(
       () =>
-        runPastStaleLock(stack, () => {
+        runPastStaleLock(stack, async () => {
+          // Stopped once: never started again by a retry.
+          if (stallWatch?.stalled) throw stallWatch.stalled;
           resourceTimer?.begin();
-          return stack.up({
-            onOutput: options.onOutput,
-            color: 'never',
-            onEvent: (event) => {
-              dropletPlans.onEvent(event);
-              resourceTimer?.onEvent(event);
-            },
-          });
+          try {
+            return await stack.up({
+              onOutput: options.onOutput,
+              color: 'never',
+              ...(stallWatch && { signal: stallWatch.signal }),
+              onEvent: (event) => {
+                dropletPlans.onEvent(event);
+                resourceTimer?.onEvent(event);
+                stallWatch?.onEvent(event);
+              },
+            });
+          } catch (err) {
+            const stalled = stallWatch?.stalled;
+            if (!stalled) throw err;
+            stalled.cause = err;
+            throw stalled;
+          }
         }),
       'up',
     );
     rawOutputs = result.outputs || {};
     summary = result.summary;
   } catch (err) {
+    // The stall watch stopped the up: Pulumi's own text goes to the deploy
+    // log, and the watch's error, which already says what to do, goes up.
+    if (err instanceof ResizeStallError) {
+      const cause = err.cause instanceof Error ? err.cause.message : String(err.cause ?? '');
+      for (const line of cause.split('\n').slice(0, 120)) {
+        progressLog(`[pulumi:error] ${line}`);
+      }
+      throw err;
+    }
     // Anything that reaches here survived the retry wrapper above, so the
     // lock-blob variant of the staleness class never lands in this catch — it
     // is retried in place. Two things do land here, and neither is blindly
@@ -1449,6 +1498,8 @@ async function runUp(stack, options) {
       if (outOfStock) throw outOfStock;
       throw err;
     }
+  } finally {
+    stallWatch?.stop();
   }
   // The update applied, so the state is the project passphrase's now: seal
   // what an existing server still keeps plain. Never throws. Timed under the

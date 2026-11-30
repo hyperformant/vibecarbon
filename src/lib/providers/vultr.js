@@ -132,7 +132,7 @@ export function cidrToVultrRuleFields(cidr) {
   return { ip_type: isV6 ? 'v6' : 'v4', subnet, subnet_size };
 }
 
-/** A Vultr block storage id (vultr-csi's volumeHandle): a lowercase UUID, never anything else in a path. */
+/** A Vultr block storage id (vultr-csi's volumeHandle) or instance id: a lowercase UUID, never anything else in a path. */
 const VULTR_BLOCK_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** walkCursor's page size and page guard: it reads at most 10,000 of a kind. */
@@ -216,6 +216,11 @@ export class VultrProvider extends BaseProvider {
   static SUPPORTED_TIERS = ['compose', 'compose-ha', 'k8s', 'k8s-ha'];
 
   static SERVER_RESOURCE_TYPE = 'vultr:index/instance:Instance';
+
+  // Watched: the provider's waitForPlanUpgrade polls only `plan` for an
+  // hour, and twice (runs 45994716507, 46026681963) Vultr left a server
+  // powered off on its old plan until that hour ran out.
+  static RESIZE_STALL_WATCH = Object.freeze({ planInput: 'plan', publicIpOutput: 'mainIp' });
 
   /**
    * Regions with no NVMe block storage, which the k8s tiers' database volume
@@ -945,6 +950,36 @@ export class VultrProvider extends BaseProvider {
       privateIp: instance.internal_ip || null,
       events: [],
       eventsNote: "Vultr's API keeps no event history for an instance",
+    };
+  }
+
+  /**
+   * One read of a resizing instance for the stall watch (see
+   * BaseProvider.readResizeState): GET /instances/{id} once, and only
+   * `power_status`, `plan`, `status` and `server_status`. Only `stopped` is
+   * powered off and only `running` on; a missing or other power state is
+   * unknown (null), which the watch takes as no news. `status` and
+   * `server_status` go into `detail` as Vultr words them, beside
+   * `power_status` (the stall of run 46026681963 read `power_status
+   * stopped, status active, server_status ok`). The id comes from the
+   * stack's state, a UUID; anything else is refused before a request.
+   * @param {string} serverId
+   */
+  async readResizeState(serverId) {
+    if (!VULTR_BLOCK_ID.test(String(serverId))) {
+      throw new Error(`${JSON.stringify(serverId)} is not a Vultr instance id`);
+    }
+    const { instance } = await this._readForDiagnosis(`/instances/${serverId}`);
+    if (!instance) throw new Error(`Vultr returned no instance for ${serverId}`);
+    const power = instance.power_status;
+    const detail = ['power_status', 'status', 'server_status']
+      .filter((key) => typeof instance[key] === 'string' && instance[key] !== '')
+      .map((key) => `${key} ${instance[key]}`)
+      .join(', ');
+    return {
+      poweredOn: power === 'stopped' ? false : power === 'running' ? true : null,
+      plan: typeof instance.plan === 'string' ? instance.plan : null,
+      detail,
     };
   }
 

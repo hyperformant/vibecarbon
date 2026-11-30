@@ -323,6 +323,12 @@ export class LinodeProvider extends BaseProvider {
 
   static SERVER_RESOURCE_TYPE = 'linode:index/instance:Instance';
 
+  // Not watched: the provider waits on the resize's one linode_resize event,
+  // which finishes or fails.
+  static RESIZE_STALL_WATCH = Object.freeze({
+    notNeeded: 'a resize is one linode_resize event that finishes or fails',
+  });
+
   /**
    * Regions with no VPC, which the k8s tiers need for node-to-node traffic.
    * k8s and k8s-ha refuse them (k8sRegionProblem) and the region lists omit

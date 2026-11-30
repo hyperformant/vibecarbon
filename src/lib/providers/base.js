@@ -786,6 +786,35 @@ export class BaseProvider {
    */
   static SERVER_RESOURCE_TYPE = '';
 
+  /**
+   * Whether a scale's in-place resize of this provider's server needs the
+   * stall watch (lib/iac/resize-stall.js), which stops the up once a
+   * resizing server sits powered off on its old plan for
+   * RESIZE_STALL_MINUTES. Every provider decides
+   * (tests/unit/iac/resize-stall-census.test.ts):
+   *   - `{ planInput, publicIpOutput }`: watched. `planInput` is the server
+   *     input a resize changes, `publicIpOutput` the output holding its
+   *     public address, and the class implements readResizeState;
+   *   - `{ notNeeded: '<one line>' }`: not watched, and why.
+   * @type {Readonly<{ planInput: string, publicIpOutput?: string } | { notNeeded: string }>}
+   */
+  static RESIZE_STALL_WATCH = Object.freeze({ notNeeded: '' });
+
+  /**
+   * One read of a resizing server for the stall watch: whether it is powered
+   * on (null when the provider's power state is missing or not one the class
+   * knows), the plan the provider reports, and `detail`, the provider's own
+   * status words for the log and the error. One bounded GET, never retried;
+   * a failed read throws, and the watch treats it, like a null power state,
+   * as no news. Only a provider whose RESIZE_STALL_WATCH names a planInput
+   * implements it.
+   * @param {string} _serverId
+   * @returns {Promise<{ poweredOn: boolean | null, plan: string | null, detail?: string }>}
+   */
+  async readResizeState(_serverId) {
+    throw new Error(`${this.constructor.NAME} does not watch resizes`);
+  }
+
   // ── S3-egress VPC allowance (M3 Task 9c) ─────────────────────────────
   // On DigitalOcean, same-region Spaces endpoints resolve INSIDE pods to a
   // VPC-internal gateway address (e.g. nyc3.digitaloceanspaces.com ->

@@ -599,3 +599,100 @@ describe('BaseProvider.describeVolumeForDiagnosis', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 });
+
+// The stall watch's read of a resizing instance (lib/iac/resize-stall.js):
+// the same bounded GET, and only power and plan. The instance from run
+// 46026681963 at 17:27Z: `power stopped`, still on vc2-1c-2gb.
+describe('VultrProvider.readResizeState', () => {
+  const id = 'bea05fc1-e5e1-4df9-ac87-1bfe8ea886c3';
+  const instance = {
+    id,
+    label: 'proj-civ3-db',
+    status: 'active',
+    power_status: 'stopped',
+    server_status: 'ok',
+    region: 'ewr',
+    plan: 'vc2-1c-2gb',
+    main_ip: '144.202.9.194',
+    default_password: 'Zq9-not-a-real-password',
+    kvm: 'https://my.vultr.com/subs/vps/novnc/api.php?data=kvm-token-not-real',
+  };
+
+  it('a stopped instance reads as off, on the plan Vultr reports, in its own words', async () => {
+    answer(VultrProvider.API_BASE, { [`/instances/${id}`]: ok({ instance }) });
+    const state = await new VultrProvider('t').readResizeState(id);
+    // Run 46026681963's stalled database server, field for field.
+    expect(state).toEqual({
+      poweredOn: false,
+      plan: 'vc2-1c-2gb',
+      detail: 'power_status stopped, status active, server_status ok',
+    });
+    expectReadOnly(1);
+  });
+
+  it('`running` is powered on', async () => {
+    answer(VultrProvider.API_BASE, {
+      [`/instances/${id}`]: ok({
+        instance: { ...instance, power_status: 'running', plan: 'vc2-4c-8gb' },
+      }),
+    });
+    await expect(new VultrProvider('t').readResizeState(id)).resolves.toEqual({
+      poweredOn: true,
+      plan: 'vc2-4c-8gb',
+      detail: 'power_status running, status active, server_status ok',
+    });
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['null', null],
+    ['empty', ''],
+    ['some other word', 'starting'],
+  ])('a power state that is %s is unknown, not off', async (_label, power_status) => {
+    answer(VultrProvider.API_BASE, {
+      [`/instances/${id}`]: ok({
+        instance: { ...instance, power_status, status: 'resizing', server_status: 'locked' },
+      }),
+    });
+    const state = await new VultrProvider('t').readResizeState(id);
+    expect(state.poweredOn).toBeNull();
+    expect(state.plan).toBe('vc2-1c-2gb');
+    expect(state.detail).toBe(
+      typeof power_status === 'string' && power_status
+        ? `power_status ${power_status}, status resizing, server_status locked`
+        : 'status resizing, server_status locked',
+    );
+  });
+
+  it('a plan that is not a string is no plan', async () => {
+    answer(VultrProvider.API_BASE, {
+      [`/instances/${id}`]: ok({ instance: { ...instance, plan: undefined } }),
+    });
+    await expect(new VultrProvider('t').readResizeState(id)).resolves.toMatchObject({
+      poweredOn: false,
+      plan: null,
+    });
+  });
+
+  it('a read Vultr refuses throws, with the status code, for the watch to ignore', async () => {
+    answer(VultrProvider.API_BASE, { [`/instances/${id}`]: { status: 500 } });
+    await expect(new VultrProvider('t').readResizeState(id)).rejects.toMatchObject({
+      status: 500,
+    });
+    expectReadOnly(1);
+  });
+
+  it('an id that is not an instance id is never put in a path', async () => {
+    await expect(new VultrProvider('t').readResizeState('../blocks/x')).rejects.toThrow(
+      /not a Vultr instance id/,
+    );
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('a provider that does not watch resizes never reads one', async () => {
+    for (const Class of [HetznerProvider, DigitalOceanProvider, LinodeProvider, ScalewayProvider]) {
+      await expect(new Class('t').readResizeState('1')).rejects.toThrow(/does not watch resizes/);
+    }
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+});

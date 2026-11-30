@@ -355,6 +355,12 @@ export class HetznerProvider extends BaseProvider {
 
   static SERVER_RESOURCE_TYPE = 'hcloud:index/server:Server';
 
+  // Not watched: the provider powers the server off and waits on one
+  // change_type action, which ends in success or an error.
+  static RESIZE_STALL_WATCH = Object.freeze({
+    notNeeded: 'a resize is one change_type action that ends in success or an error',
+  });
+
   static RESERVED_IP_NAME = 'Floating IP';
 
   static US_REGIONS = ['ash', 'hil'];

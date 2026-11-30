@@ -548,6 +548,56 @@ describe('convergeClusterInfra', () => {
     );
     expect((err as Error).message).not.toContain('buildLinodeK8sProgram');
   });
+
+  it('(k) a scale hands its rerun command to the up, which watches its resizes', async () => {
+    const { Provider } = makeProvider();
+    await convergeClusterInfra({
+      ...baseArgs(),
+      Provider,
+      rerunCommand: 'vibecarbon scale prod',
+      side: 'standby',
+    });
+    expect(upStackMock.mock.calls[0][2]).toMatchObject({
+      resizeStall: { rerunCommand: 'vibecarbon scale prod', side: 'standby' },
+    });
+
+    // Failover gives none: its up is not watched.
+    upStackMock.mockClear();
+    await convergeClusterInfra({ ...baseArgs(), Provider, action: 'failover' });
+    expect(upStackMock.mock.calls[0][2]).not.toHaveProperty('resizeStall');
+  });
+
+  it('(k2) the stall stop keeps its lines and hint; any other up failure is cut to one line', async () => {
+    const { Provider } = makeProvider();
+    const { ResizeStallError } = await import('../../../src/lib/iac/resize-stall.js');
+    const stall = new ResizeStallError({
+      providerName: 'Vultr',
+      urn: 'u',
+      id: 'bea05fc1-e5e1-4df9-ac87-1bfe8ea886c3',
+      name: 'proj-prod-db',
+      role: 'db',
+      region: 'ewr',
+      publicIp: '144.202.9.194',
+      oldPlan: 'vc2-1c-2gb',
+      newPlan: 'vc2-4c-8gb',
+      offMinutes: 20,
+      since: new Date('2026-11-27T16:30:00Z'),
+      reported: 'power_status stopped, status active, server_status ok',
+      rerunCommand: 'vibecarbon scale prod',
+    });
+    upStackMock.mockRejectedValueOnce(stall);
+    const err = await convergeClusterInfra({
+      ...baseArgs(),
+      Provider,
+      rerunCommand: 'vibecarbon scale prod',
+    }).catch((e: unknown) => e);
+    expect(err).toBe(stall);
+    expect((err as { hint: string }).hint.endsWith('\n  vibecarbon scale prod')).toBe(true);
+
+    upStackMock.mockRejectedValueOnce(new Error('error: update failed\nDiagnostics: ...'));
+    const other = await convergeClusterInfra({ ...baseArgs(), Provider }).catch((e: unknown) => e);
+    expect((other as { logLines: string[] }).logLines).toEqual(['error: update failed']);
+  });
 });
 
 /**
