@@ -2255,7 +2255,7 @@ the window writes a leak or unverified line but `recordSweepLine`), and
 `tests/unit/providers/backstop-resource-listed.test.ts` (every kind on every
 provider: an empty account is `false`, a 503 throws).
 
-#### 2026-11-30: A resize the provider leaves powered off stops the scale, with the server named
+#### 2026-11-30: A resize the provider leaves powered off stops the scale, with the server named (#631)
 
 A k8s scale's up now reads each server whose plan it changes every 30 s
 (Vultr only: `GET /v2/instances/{id}`, its `power_status` and `plan`). A
