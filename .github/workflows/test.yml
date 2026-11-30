@@ -244,9 +244,12 @@ jobs:
   # (tests/unit/template/template-tests-in-project-census.test.ts).
   #
   # The cost over running in carbon/ is the CLI's install (pnpm, cached) and
-  # the create, well under a minute. The db tier stays in carbon/ (template-db
-  # below): its add-on grants test reads this repo's services/ and never
-  # ships.
+  # the create, well under a minute. Every tier the project's build workflow
+  # runs as `npm test` runs here: the db tier too, with no database, as that
+  # workflow runs it, so its suites skip but every file still loads from the
+  # project root. Its suites run against a real database in template-db
+  # below, in carbon/, because its add-on grants test reads this repo's
+  # services/ (that one never ships).
   #
   # The root repo uses pnpm; the template uses npm (decision 2026-07-30 —
   # npm ships with Node, so a generated project needs nothing installed
@@ -329,9 +332,7 @@ jobs:
       # The hooks create wrote, run as git runs them. vibecarbon's own
       # commits and pushes go through these (configure cicd), so a red hook
       # here is a CLI command that stops in every new project. The pre-push
-      # hook is lint + unit + component + integration (test:prepush), the
-      # same tiers the project's build workflow runs as `npm test` (its db
-      # tier skips without a database).
+      # hook is lint + unit + component + integration (test:prepush).
       - name: Run the project's pre-commit hook
         working-directory: ${{ env.PROJECT_DIR }}
         run: ./.git/hooks/pre-commit
@@ -340,6 +341,16 @@ jobs:
         working-directory: ${{ env.PROJECT_DIR }}
         run: ./.git/hooks/pre-push origin none < /dev/null
         timeout-minutes: 10
+
+      # The one tier `npm test` in the project's build workflow runs that
+      # the pre-push hook does not. No TEST_DB_HOST, as in that workflow: the
+      # suites skip, and every file still loads from the project root, so a
+      # db test that reads above it fails here, not in every project's image
+      # build. tests/unit/lib/template-ci-job.test.ts checks that the hook's
+      # tiers and this one are every tier carbon/vitest.config.ts defines.
+      - name: Load the project's db tier (no database, as its build workflow runs it)
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: npm run test:db
 
       - name: Build
         working-directory: ${{ env.PROJECT_DIR }}

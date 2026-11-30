@@ -44,12 +44,13 @@ describe('test.yml template job', () => {
     expect(indexOf('pnpm install')).toBeLessThan(indexOf('src/cli.js" create'));
   });
 
-  it('installs, typechecks, runs both hooks and builds, in the project, in that order', () => {
+  it('installs, typechecks, runs both hooks and the db tier, and builds, in the project, in that order', () => {
     const order = [
       'npm ci',
       'npm run typecheck',
       './.git/hooks/pre-commit',
       './.git/hooks/pre-push',
+      'npm run test:db',
       'npm run build',
     ].map((cmd) => {
       const at = indexOf(cmd);
@@ -58,6 +59,40 @@ describe('test.yml template job', () => {
       return at;
     });
     expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+
+  // The project's build workflow runs `npm test`, which is every vitest
+  // project: a tier this job leaves out could break every image build with
+  // nothing here red (the db tier was left out until the PR #632 review).
+  it("runs every tier the project's build workflow runs", () => {
+    const pkg = JSON.parse(readRepoFile('carbon', 'package.json')) as {
+      scripts: Record<string, string>;
+    };
+    // `npm test` is all of them; if that changes, so does what must run here.
+    expect(pkg.scripts.test).toBe('vitest run');
+    const build = readRepoFile('carbon', '.github', 'workflows', 'vibecarbon-build.yml');
+    expect(build).toMatch(/^\s*- run: npm test$/m);
+
+    const defined = [
+      ...readRepoFile('carbon', 'vitest.config.ts').matchAll(/\bname:\s*'([\w-]+)'/g),
+    ].map((m) => m[1]);
+    expect(defined.length).toBeGreaterThan(2);
+
+    // The scripts the job runs: test:prepush through the pre-push hook, and
+    // each `npm run <script>` step in the project.
+    const scripts = ['test:prepush'];
+    for (const step of steps) {
+      if (step['working-directory'] !== IN_PROJECT) continue;
+      for (const m of (step.run ?? '').matchAll(/npm run ([\w:-]+)/g)) scripts.push(m[1]);
+    }
+    const run = new Set<string>();
+    const visit = (name: string) => {
+      const body = pkg.scripts[name] ?? '';
+      for (const m of body.matchAll(/vitest run --project ([\w-]+)/g)) run.add(m[1]);
+      for (const m of body.matchAll(/npm run ([\w:-]+)/g)) visit(m[1]);
+    };
+    for (const name of scripts) visit(name);
+    expect([...run].sort()).toEqual([...defined].sort());
   });
 
   it('runs no step in carbon/ but the shipped-lockfile audit', () => {
