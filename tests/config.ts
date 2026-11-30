@@ -208,14 +208,28 @@ export const testConfig = {
       //
       // Backups land in whatever cluster VULTR_STORAGE_REGION names,
       // NOT in the resolved compute region's cluster — object-storage keys
-      // are per-subscription. Region order is therefore "co-located with the
-      // usual ewr1 subscription first"; a fallback to sjc/lax/ams still
-      // works, it just crosses regions for backup traffic. ewr stays first
-      // for that reason. The HA standby is not taken from this list: it goes
-      // where a customer's deploy puts it (getDefaultStandbyRegion on the
-      // live catalog). The resolver's live plan-locations check is the flux
-      // guard: a region that loses vc2 is skipped as a primary, and a
-      // default standby that cannot sell the scale target fails preflight.
+      // are per-subscription. That subscription is still the ewr1 cluster,
+      // so with the primary now in lax, backup traffic crosses regions; it
+      // works, as it always did for a sjc/lax/ams fallback.
+      //
+      // ewr is out of this list on purpose (Brandon's call, 2026-11-30, an
+      // experiment to see whether Vultr's failures follow the region). Every
+      // Vultr e2e run since 2026-11-27 hit at least one failure on Vultr's
+      // side and all but one were in ewr: an NVMe block attach refused with
+      // "not compatible", an in-place resize that never finished, a fresh
+      // server stuck in `pending` on a host that answered "Host error (1)".
+      // The other one was ord (a fresh standby with no public network, twice
+      // on 2026-11-27). In North America only ewr, ord and lax sell the NVMe
+      // block storage the k8s tiers need (public GET /v2/regions,
+      // 2026-11-30), so lax leads and ord follows.
+      //
+      // The HA standby is not taken from this list, and the customer's
+      // default (getDefaultStandbyRegion) is ewr for both a lax and an ord
+      // primary, so Vultr pins its standby with `standbyRegion: 'ord'`. The
+      // resolver refuses loudly when the pin cannot be used; it never falls
+      // back to the default. The resolver's live plan-locations check is the
+      // flux guard: a region that loses vc2 is skipped as a primary, and a
+      // standby that cannot sell the scale target fails preflight.
       // sjc stays for compose. Vultr runs no Kubernetes there (no NVMe block
       // storage, VultrProvider.K8S_UNSUPPORTED_REGIONS), so the resolver
       // skips it for v3 and v4. The ladder covers every default the picker
@@ -223,7 +237,8 @@ export const testConfig = {
       // and the db's 2 GB vc2), and the 4 GB vhf it falls to where vc2 is out
       // of stock, so a live stock-out still has a scale target.
       vultr: {
-        regions: ['ewr', 'ord', 'sjc', 'lax', 'ams'] as const,
+        regions: ['lax', 'ord', 'sjc', 'ams'] as const,
+        standbyRegion: 'ord',
         scaleTo: {
           'vc2-1c-2gb': 'vc2-2c-4gb',
           'vc2-2c-4gb': 'vc2-4c-8gb',

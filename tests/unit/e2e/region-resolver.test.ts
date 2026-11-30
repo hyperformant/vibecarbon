@@ -100,17 +100,17 @@ describe('resolveCapacity', () => {
 
   it('a k8s resolve skips a region the provider runs no Kubernetes in', async () => {
     // Vultr sells no NVMe block storage in sjc, so a k8s deploy there stops
-    // at the region gate (VultrProvider.k8sRegionProblem). With ewr and ord
-    // out, the e2e list reaches sjc next: compose takes it, k8s goes on to lax.
+    // at the region gate (VultrProvider.k8sRegionProblem). With lax and ord
+    // out, the e2e list reaches sjc next: compose takes it, k8s goes on to ams.
     restore = seedCatalog(VultrProvider, '2026-10-22/vultr');
     const prefs = testConfig.e2e.capacityPreferences.vultr as unknown as CapacityPreferences;
     const opts = {
       provider: 'vultr' as const,
-      excludeRegions: ['ewr', 'ord'],
+      excludeRegions: ['lax', 'ord'],
       loadCatalog: seeded,
     };
-    expect((await resolveCapacity(prefs, 't', { ...opts, mode: 'k8s' })).region).toBe('lax');
-    expect((await resolveCapacity(prefs, 't', { ...opts, mode: 'k8s-ha' })).region).toBe('lax');
+    expect((await resolveCapacity(prefs, 't', { ...opts, mode: 'k8s' })).region).toBe('ams');
+    expect((await resolveCapacity(prefs, 't', { ...opts, mode: 'k8s-ha' })).region).toBe('ams');
     expect((await resolveCapacity(prefs, 't', { ...opts, mode: 'compose' })).region).toBe('sjc');
   });
 
@@ -190,6 +190,62 @@ describe('resolveCapacityPair', () => {
     ).rejects.toThrow(
       `default standby location ${standbyRegion} does not sell the scale target cpx32`,
     );
+  });
+});
+
+describe('resolveCapacityPair standbyRegion pin', () => {
+  const vultrPrefs = testConfig.e2e.capacityPreferences.vultr as unknown as CapacityPreferences;
+  const vOpts = { provider: 'vultr' as const, loadCatalog: seeded };
+
+  it('puts the Vultr pair on lax and ord, where the default would have used ewr', async () => {
+    restore = seedCatalog(VultrProvider, '2026-10-22/vultr');
+    for (const mode of ['compose-ha', 'k8s-ha'] as const) {
+      const { primary, standby } = await resolveCapacityPair(vultrPrefs, 't', { ...vOpts, mode });
+      expect(primary.region, mode).toBe('lax');
+      expect(standby.region, mode).toBe('ord');
+    }
+  });
+
+  it('uses the customer default when no pin is set, exactly as before', async () => {
+    restore = seedCatalog(VultrProvider, '2026-10-22/vultr');
+    const { standby } = await resolveCapacityPair(
+      { ...vultrPrefs, standbyRegion: undefined },
+      't',
+      {
+        ...vOpts,
+        mode: 'compose-ha',
+      },
+    );
+    expect(standby.region).toBe(VultrProvider.getDefaultStandbyRegion('lax', ['compose'], {}));
+  });
+
+  it('refuses a pin equal to the primary, naming provider and pin', async () => {
+    restore = seedCatalog(VultrProvider, '2026-10-22/vultr');
+    await expect(
+      resolveCapacityPair({ ...vultrPrefs, standbyRegion: 'lax' }, 't', {
+        ...vOpts,
+        mode: 'compose-ha',
+      }),
+    ).rejects.toThrow(/Vultr pinned standby location lax .* is the primary region/);
+  });
+
+  it('refuses a pin in a region k8s-ha does not run in, but takes it for compose-ha', async () => {
+    restore = seedCatalog(VultrProvider, '2026-10-22/vultr');
+    const pinned = { ...vultrPrefs, standbyRegion: 'sjc' };
+    await expect(resolveCapacityPair(pinned, 't', { ...vOpts, mode: 'k8s-ha' })).rejects.toThrow(
+      /Vultr pinned standby location sjc .* runs no Kubernetes in/,
+    );
+    const { standby } = await resolveCapacityPair(pinned, 't', { ...vOpts, mode: 'compose-ha' });
+    expect(standby.region).toBe('sjc');
+  });
+
+  it('refuses a pin that cannot place the standby roles, never falling back to the default', async () => {
+    restore = seedCatalog(VultrProvider, '2026-10-22/vultr', {
+      drop: { ord: ['vc2-1c-2gb', 'vc2-2c-4gb', 'vc2-4c-8gb', 'vhf-2c-4gb', 'vhf-1c-2gb'] },
+    });
+    await expect(
+      resolveCapacityPair(vultrPrefs, 't', { ...vOpts, mode: 'compose-ha' }),
+    ).rejects.toThrow(/Vultr pinned standby location ord .* cannot place the standby roles/);
   });
 });
 
