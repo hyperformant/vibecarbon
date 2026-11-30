@@ -15,6 +15,7 @@ import {
   deleteFailure,
   deleteRefused,
   eventsOrWhyNot,
+  listedInWhole,
   replaceWireguardPeerRules,
   SERVER_VIEW_EVENTS,
   standbyPairOrNeighbour,
@@ -1656,6 +1657,29 @@ export class HetznerProvider extends BaseProvider {
       }
     }
     return { deleted, failed };
+  }
+
+  /**
+   * BaseProvider.backstopResourceListed: a Floating IP by its address, from
+   * the project's listing read whole. Hetzner's k8s destroy has no by-name
+   * backstop (K8S_DESTROY_BACKSTOP is unset), so only its label sweep
+   * (deleteReservedIpsByLabels) records a line this read can take back.
+   * @param {'firewall'|'ssh-key'|'network'|'reserved-ip'} kind
+   * @param {string} name - the Floating IP's address
+   * @param {object} [labels]
+   * @returns {Promise<boolean>}
+   * @throws when the listing cannot be read whole, or for any other kind
+   */
+  async backstopResourceListed(kind, name, labels) {
+    if (kind !== 'reserved-ip') return super.backstopResourceListed(kind, name, labels);
+    const listing = await listHetznerPages({
+      path: '/floating_ips',
+      key: 'floating_ips',
+      token: this.apiToken,
+      apiBase: HetznerProvider.API_BASE,
+      fetchImpl: fetchWithRetry,
+    });
+    return listedInWhole(listing, 'Floating IP', (ip) => ip.ip === name);
   }
 
   /**

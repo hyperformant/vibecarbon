@@ -39,21 +39,36 @@ export function deleteFailure(providerName, status) {
 }
 
 /**
- * The rows of a network listing read whole, for a delete by name: a network
+ * The rows of a listing read whole, for a delete or a read by name: a row
  * missing from part of the list is not proven gone, so a listing that
  * stopped early throws, and the caller reports that it could not confirm it
- * (deleteBackstopNetwork).
+ * (deleteBackstopNetwork, backstopResourceListed).
  * @template T
  * @param {{items: T[], complete: boolean, status?: number}} listing
  * @param {string} what - the listing, as the error names it ('VPC')
  * @returns {T[]}
  * @throws when the listing is not complete
  */
-export function networkListingWhole({ items, complete, status }, what) {
+export function listingWhole({ items, complete, status }, what) {
   if (complete) return items;
   throw new Error(
     `the ${what} listing could not be read whole (${status ? `HTTP ${status}` : 'it stopped early'})`,
   );
+}
+
+/**
+ * Whether a listing read whole holds a row `matches` picks: the answer a
+ * provider's backstopResourceListed gives. A listing that stopped early
+ * throws (listingWhole), so `false` always means a whole listing without it.
+ * @template T
+ * @param {{items: T[], complete: boolean, status?: number}} listing
+ * @param {string} what - the listing, as the error names it ('firewall')
+ * @param {(row: T) => boolean} matches
+ * @returns {boolean}
+ * @throws when the listing is not complete
+ */
+export function listedInWhole(listing, what, matches) {
+  return listingWhole(listing, what).some(matches);
 }
 
 /**
@@ -82,14 +97,14 @@ export async function deleteNetworkAt(provider, endpoint) {
  * (DigitalOcean, Linode, Vultr). The VPC is the one whose name is exactly
  * `name`. A 2xx or 404 is deleted; any other answer is `apiError`
  * (deleteNetworkAt). A listing that cannot be read whole throws instead
- * (networkListingWhole).
+ * (listingWhole).
  * @param {{listNetworksDetailed: () => Promise<{items: Array<{id: string|number, name: string}>, complete: boolean, status?: number}>, bareRequest: (endpoint: string, init?: object) => Promise<Response>}} provider
  * @param {string} name
  * @returns {Promise<{deleted: boolean, everExisted: boolean, apiError: (Error|null)}>}
  * @throws when the VPC listing cannot be read whole
  */
 export async function deleteVpcByName(provider, name) {
-  const vpcs = networkListingWhole(await provider.listNetworksDetailed(), 'VPC');
+  const vpcs = listingWhole(await provider.listNetworksDetailed(), 'VPC');
   const vpc = vpcs.find((v) => v.name === name);
   if (!vpc) return { deleted: false, everExisted: false, apiError: null };
   const apiError = await deleteNetworkAt(provider, `/vpcs/${vpc.id}`);
@@ -1386,6 +1401,33 @@ export class BaseProvider {
   }
 
   /**
+   * Whether a resource destroy's sweeps name is still on the account: the
+   * read that may take back a line they recorded about it
+   * (withdrawGoneSweepLines in src/destroy.js). A sweep's delete was refused
+   * or failed, a later step of the same destroy (the stack's second `pulumi
+   * destroy`) may have removed it since, and only this answer can say so.
+   *
+   * By the identity the sweep used: the backstop's firewall, SSH key or
+   * network by its exact name (deleteFirewallByName, deleteSSHKeyByName,
+   * deleteNetworkByName, `labels` being the stack's project and environment
+   * for a provider that tags its networks), and a reserved or floating IP
+   * by its address. Read only, never a delete.
+   *
+   * `false` only when the provider proves it is not there: a listing read
+   * whole without it (listedInWhole), or a read by address that answers
+   * not found. Anything else throws, so the line stays. Each provider
+   * answers the kinds its sweeps record; this default answers none.
+   * @param {'firewall'|'ssh-key'|'network'|'reserved-ip'} kind
+   * @param {string} _name - the name, or the IP's address
+   * @param {{project?: string, environment?: string}} [_labels]
+   * @returns {Promise<boolean>} true while it is listed
+   * @throws when it cannot be read whole, or this provider has no read for `kind`
+   */
+  async backstopResourceListed(kind, _name, _labels) {
+    throw new Error(`${this.constructor.NAME} has no read for a ${kind} by name`);
+  }
+
+  /**
    * List all private networks.
    * @returns {Promise<object[]>}
    */
@@ -1518,6 +1560,18 @@ export class BaseProvider {
    */
   serverRegion(_server) {
     throw new Error('serverRegion() must be implemented by subclass');
+  }
+
+  /**
+   * This server's name, as the sweeps print and report it, or null when it
+   * has none. Most providers call it `name`; Vultr and Linode call it
+   * `label` and override this. Read from `name` alone, a Vultr orphan sweep
+   * printed "Deleting orphaned server: undefined" (e2e run 46477456182).
+   * @param {object} server - A server/droplet object as returned by listServers.
+   * @returns {string|null}
+   */
+  serverName(server) {
+    return server?.name ?? null;
   }
 
   /**

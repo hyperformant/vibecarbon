@@ -27,6 +27,7 @@ import {
   deleteFailure,
   deleteVpcByName,
   eventsOrWhyNot,
+  listedInWhole,
   normalizePublicKey,
   replaceWireguardPeerRules,
   SERVER_VIEW_EVENTS,
@@ -1539,6 +1540,32 @@ export class DigitalOceanProvider extends BaseProvider {
    */
   async deleteNetworkByName(name) {
     return deleteVpcByName(this, name);
+  }
+
+  /**
+   * BaseProvider.backstopResourceListed: the firewall, SSH key and VPC by
+   * their exact names, each from its listing read whole (the identities the
+   * deletes above use), and a reserved IP by its address, read by address
+   * (reservedIpAssignment: only DigitalOcean's 404 is not there). DO has
+   * kept listing an SSH key for up to 47 s after its delete
+   * (deleteSSHKeyById), so a key just deleted may still read as listed:
+   * its line then stays, never the other way round.
+   * @param {'firewall'|'ssh-key'|'network'|'reserved-ip'} kind
+   * @param {string} name - the name, or the reserved IP's address
+   * @param {object} [labels]
+   * @returns {Promise<boolean>}
+   * @throws when the listing or the read fails
+   */
+  async backstopResourceListed(kind, name, labels) {
+    if (kind === 'reserved-ip') return (await this.reservedIpAssignment(name, {})).found;
+    const listings = {
+      firewall: ['/firewalls?per_page=50', 'firewalls'],
+      'ssh-key': ['/account/keys?per_page=100', 'ssh_keys'],
+      network: ['/vpcs?per_page=50', 'vpcs'],
+    };
+    if (!Object.hasOwn(listings, kind)) return super.backstopResourceListed(kind, name, labels);
+    const [path, key] = listings[kind];
+    return listedInWhole(await walkPages(this.apiToken, path, key), kind, (r) => r.name === name);
   }
 
   /**

@@ -78,6 +78,7 @@ import { perfAsync } from './lib/perf.js';
 import { confirmProdOrExit, requiresProdTypeToConfirm } from './lib/prod-confirm.js';
 import { describeCredentialSource } from './lib/project.js';
 import { assertInProjectDir } from './lib/project-guard.js';
+import { listedInWhole } from './lib/providers/base.js';
 import {
   getObjectStorageProvider,
   providerFor,
@@ -758,12 +759,16 @@ async function cleanupAutoscalerWorkers(provider, clusterName, { onLeftover } = 
   for (const server of caServers) {
     try {
       const ok = await provider.deleteServer(server.id, { waitUntilGone: true, onLeftover });
-      if (ok) deleted.push(server.name);
+      if (ok) deleted.push(provider.serverName(server) ?? String(server.id));
     } catch (error) {
       // Continue with remaining servers — best-effort cleanup. The
       // post-Pulumi orphan sweep is the safety net for stragglers, and the
       // verdict below is what stops a straggler from being invisible.
-      failed.push({ name: server.name, id: server.id, reason: `delete failed: ${error.message}` });
+      failed.push({
+        name: provider.serverName(server),
+        id: server.id,
+        reason: `delete failed: ${error.message}`,
+      });
     }
   }
 
@@ -3335,6 +3340,12 @@ export function recordPulumiDestroyFailure({
  * when it has one (the first pass's otherwise), and the entry and the state
  * stay for the next `vibecarbon destroy`.
  *
+ * The sweeps' own lines about such a stack were recorded before its second
+ * pass, which may have removed what they say survived (run 46477456182: the
+ * backstop's VPC delete was refused, and the second pass deleted the VPC).
+ * The caller hands the stacks this returns to withdrawGoneSweepLines, which
+ * asks each line's provider read once.
+ *
  * Exported for unit testing (destroyK8sTier itself is not).
  *
  * @param {object} params
@@ -3348,6 +3359,9 @@ export function recordPulumiDestroyFailure({
  * @param {{purgeBackups?: boolean}} [params.args] - this destroy's flags.
  * @param {object} params.results - the shared destroy `results` accumulator (mutated).
  * @param {string} params.providerName - `Provider.NAME`, for the hints.
+ * @returns {Promise<Set<string>>} the stacks whose destroy ran once more,
+ *   whether it finished them or not: a second pass that fails may still have
+ *   deleted some of what it listed (it continues past an error).
  */
 export async function settleFailedStackDestroys({
   stacks,
@@ -3358,6 +3372,7 @@ export async function settleFailedStackDestroys({
   results,
   providerName,
 }) {
+  const ranAgain = new Set();
   for (const { stackEnv, dirLabel, error } of stacks) {
     let failure = error;
     const leftResources =
@@ -3366,6 +3381,7 @@ export async function settleFailedStackDestroys({
       console.log(
         `  Finishing Pulumi stack ${stackEnv}: the cleanup above removed resources of this stack, so its destroy runs once more`,
       );
+      ranAgain.add(stackEnv);
       try {
         const again = await destroyAgain(stackEnv);
         if (again?.destroyed === true) {
@@ -3400,6 +3416,155 @@ export async function settleFailedStackDestroys({
       providerName,
     });
   }
+  return ranAgain;
+}
+
+/**
+ * Record a sweep's LEAK or UNVERIFIED line, with what a later step may do
+ * about it. Every such line the k8s teardown records between the stacks'
+ * first `pulumi destroy` and their second (settleFailedStackDestroys), from
+ * the orphaned-server sweep, the backstop and the HA key delete, comes
+ * through here: the census (tests/unit/destroy/sweep-line-recheck-census.test.ts)
+ * holds them to it. The second pass may remove what such a line says
+ * survived.
+ *
+ * Run 46477456182 (Vultr k8s, 2026-11-30): the orphaned-server sweep deleted
+ * the stack's servers, and Vultr finishes an instance delete after it
+ * answers, so the backstop's VPC delete seconds later was refused (`The
+ * following servers are attached to this VPC network`). The stack's second
+ * pass then deleted the VPC. The LEAK line stayed anyway: the environment's
+ * buckets were kept, and destroy exited 2 with nothing left on the account.
+ *
+ * `recheck` is one of:
+ *   - `{stacks, gone, onGone?}`: the stacks the resource may be one of, and
+ *     the provider read that proves it gone. `gone` resolves `true` when the
+ *     provider no longer has it and `false` while it does, and throws when
+ *     it cannot tell. After any of those stacks' second pass,
+ *     withdrawGoneSweepLines asks it once. `onGone` undoes what the line
+ *     kept beside the ledger (a reserved IP's place in
+ *     `unreleasedReservedIps`).
+ *   - `{gone: null, why}`: no later step can remove it, and why. Required in
+ *     so many words, so a new sweep line cannot skip the decision.
+ *
+ * Exported for unit testing.
+ *
+ * @param {object} results - the shared destroy `results` accumulator (mutated).
+ * @param {'leak'|'unverified'} severity
+ * @param {object} entry - the ledger line (leak-ledger.js)
+ * @param {{stacks: string[], gone: () => Promise<boolean>, onGone?: () => void} | {gone: null, why: string}} recheck
+ * @returns {object} the line as the ledger holds it
+ * @throws when `recheck` names neither a read nor why there is none
+ */
+export function recordSweepLine(results, severity, entry, recheck) {
+  if (severity !== 'leak' && severity !== 'unverified') {
+    throw new Error(`recordSweepLine records leak and unverified lines, not ${severity}`);
+  }
+  const read = typeof recheck?.gone === 'function' && Array.isArray(recheck.stacks);
+  const none = recheck?.gone === null && typeof recheck.why === 'string' && recheck.why.trim();
+  if (!read && !none) {
+    throw new Error(
+      `the ${entry?.resourceClass} line for ${entry?.resource} names neither the read that can prove it gone nor why none can`,
+    );
+  }
+  const line = results.leaks[severity](entry);
+  if (read) {
+    results.sweepRechecks ??= [];
+    results.sweepRechecks.push({ line, ...recheck });
+  }
+  return line;
+}
+
+/**
+ * Take back the sweep lines a stack's second pass made false. For each line
+ * recordSweepLine recorded with a read, about one of `stacks` (those whose
+ * destroy ran once more), the read is asked once. The line is withdrawn only
+ * when it answers `true`: the provider proved the resource gone. Still
+ * there, a read that throws, or any other answer keeps it, so nothing is
+ * dropped on less than the provider's word. No retry and no wait: the second
+ * pass has finished, so what it removed is gone by now, and what it did not
+ * remove is the line's to report.
+ *
+ * Runs before anything acts on the ledger: settleUnreadableStacks next, then
+ * the bucket and config steps (entryKeptReason), the report and the exit
+ * code.
+ *
+ * Exported for unit testing.
+ *
+ * @param {{results: object, stacks: Set<string>, providerName: string}} params
+ * @returns {Promise<number>} how many lines were withdrawn
+ */
+export async function withdrawGoneSweepLines({ results, stacks, providerName }) {
+  let withdrawn = 0;
+  for (const recheck of results.sweepRechecks ?? []) {
+    const { line } = recheck;
+    if (!recheck.stacks.some((stackEnv) => stacks.has(stackEnv))) continue;
+    // Withdrawn already, through another line's read of the same resource.
+    if (!results.leaks.entries.includes(line)) continue;
+    const what = `${line.resourceClass} ${line.resource}`;
+    let gone;
+    try {
+      gone = await recheck.gone();
+    } catch (error) {
+      console.log(`  Could not read ${what} again (${error.message}), so its line stays`);
+      continue;
+    }
+    if (gone !== true) {
+      console.log(
+        gone === false
+          ? `  ${what} is still on ${providerName}, so its line stays`
+          : `  ${providerName} gave no clear answer for ${what}, so its line stays`,
+      );
+      continue;
+    }
+    results.leaks.withdraw(line);
+    recheck.onGone?.();
+    withdrawn += 1;
+    console.log(
+      `  ${what} is gone now: ${providerName} no longer has it, so its ${line.severity} line is withdrawn`,
+    );
+  }
+  return withdrawn;
+}
+
+/**
+ * A sweep line's read (recordSweepLine) for the backstop's firewall, SSH key
+ * or network by name: gone when the provider's listing read whole has none
+ * by that name (backstopResourceListed). Anything but a boolean throws, so a
+ * provider that cannot answer never reads as gone.
+ * @param {object} provider
+ * @param {'firewall'|'ssh-key'|'network'|'reserved-ip'} kind
+ * @param {string} name - the name, or a reserved IP's address
+ * @param {{project?: string, environment?: string}} [labels] - the stack's
+ * @returns {() => Promise<boolean>}
+ */
+function listedGoneRead(provider, kind, name, labels) {
+  return async () => {
+    const listed = await provider.backstopResourceListed(kind, name, labels);
+    if (typeof listed !== 'boolean') {
+      throw new Error(`${provider.constructor.NAME} gave no answer for the ${kind} ${name}`);
+    }
+    return !listed;
+  };
+}
+
+/**
+ * The recheck for a reserved IP line (recordSweepLine): read by address,
+ * and, once the address is proven gone, off the list that keeps the
+ * environment's entry for it (keepUnreleased).
+ * @param {object} provider
+ * @param {string} address
+ * @param {string[]} stacks - the stacks it may be
+ * @param {{unreleasedReservedIps?: string[]}} results
+ */
+function reservedIpGoneRead(provider, address, stacks, results) {
+  return {
+    stacks,
+    gone: listedGoneRead(provider, 'reserved-ip', address),
+    onGone: () => {
+      const kept = results.unreleasedReservedIps ?? [];
+      for (let i = kept.length - 1; i >= 0; i--) if (kept[i] === address) kept.splice(i, 1);
+    },
+  };
 }
 
 /**
@@ -4120,6 +4285,8 @@ async function releaseRecordedReservedIp({
   const Provider = provider.constructor;
   const stackNames = stacks.join(' or ');
   let released = false;
+  // A stack's second pass may release what this could not (recordSweepLine).
+  const addressGone = reservedIpGoneRead(provider, address, stacks, results);
   s.start(`Verifying ${Provider.NAME} reserved IP is gone: ${address}`);
   try {
     const owner = await savedReservedIpOwner(provider, address, projectName, stacks);
@@ -4154,12 +4321,17 @@ async function releaseRecordedReservedIp({
       // deleted out from under a running server.
       s.stop(`Reserved IP ${address} left alone: ${owner.holder} still holds it`);
       keepUnreleased(results, address);
-      results.leaks.leak({
-        resourceClass: 'reserved-ip',
-        resource: address,
-        reason: `not released: it is still assigned to ${owner.holder}, which was not deleted`,
-        hint: retry,
-      });
+      recordSweepLine(
+        results,
+        'leak',
+        {
+          resourceClass: 'reserved-ip',
+          resource: address,
+          reason: `not released: it is still assigned to ${owner.holder}, which was not deleted`,
+          hint: retry,
+        },
+        addressGone,
+      );
     } else {
       const outcome = await provider.deleteReservedIpByAddress(address);
       if (outcome.released) {
@@ -4174,27 +4346,42 @@ async function releaseRecordedReservedIp({
           hint: retry,
         };
         if (outcome.held) {
-          results.leaks.leak({
-            ...entry,
-            reason: `${outcome.reason}, so it is not released and keeps billing on your ${Provider.NAME} account`,
-          });
+          recordSweepLine(
+            results,
+            'leak',
+            {
+              ...entry,
+              reason: `${outcome.reason}, so it is not released and keeps billing on your ${Provider.NAME} account`,
+            },
+            addressGone,
+          );
         } else {
-          results.leaks.unverified({
-            ...entry,
-            reason: `${outcome.reason}, so vibecarbon cannot tell whether ${Provider.NAME} released it; if not, it keeps billing`,
-          });
+          recordSweepLine(
+            results,
+            'unverified',
+            {
+              ...entry,
+              reason: `${outcome.reason}, so vibecarbon cannot tell whether ${Provider.NAME} released it; if not, it keeps billing`,
+            },
+            addressGone,
+          );
         }
       }
     }
   } catch (error) {
     s.stop(`Reserved IP backstop check failed: ${error.message}`);
     keepUnreleased(results, address);
-    results.leaks.unverified({
-      resourceClass: 'reserved-ip',
-      resource: address,
-      reason: `backstop check threw: ${error.message}, could not confirm it is released; if it is not, it keeps billing`,
-      hint: retry,
-    });
+    recordSweepLine(
+      results,
+      'unverified',
+      {
+        resourceClass: 'reserved-ip',
+        resource: address,
+        reason: `backstop check threw: ${error.message}, could not confirm it is released; if it is not, it keeps billing`,
+        hint: retry,
+      },
+      addressGone,
+    );
   }
   return released;
 }
@@ -4263,16 +4450,28 @@ export async function sweepTaggedReservedIps({
             `in the ${Provider.NAME} console after the server is deleted.`
           : reservedIpRetryHint(environment, args, Provider),
       };
+      // A stack's second pass may release it (recordSweepLine).
+      const addressGone = reservedIpGoneRead(provider, failure.address, [stackEnv], results);
       if (failure.held) {
-        results.leaks.leak({
-          ...entry,
-          reason: `${noun} labelled ${scope} not released: ${failure.reason}, so it keeps billing on your ${Provider.NAME} account`,
-        });
+        recordSweepLine(
+          results,
+          'leak',
+          {
+            ...entry,
+            reason: `${noun} labelled ${scope} not released: ${failure.reason}, so it keeps billing on your ${Provider.NAME} account`,
+          },
+          addressGone,
+        );
       } else {
-        results.leaks.unverified({
-          ...entry,
-          reason: `${noun} labelled ${scope}: ${failure.reason}, so vibecarbon cannot tell whether ${Provider.NAME} released it; if not, it keeps billing`,
-        });
+        recordSweepLine(
+          results,
+          'unverified',
+          {
+            ...entry,
+            reason: `${noun} labelled ${scope}: ${failure.reason}, so vibecarbon cannot tell whether ${Provider.NAME} released it; if not, it keeps billing`,
+          },
+          addressGone,
+        );
       }
     }
     return swept.deleted.length > 0;
@@ -4282,15 +4481,23 @@ export async function sweepTaggedReservedIps({
     // the next `vibecarbon destroy` can run this sweep again.
     results.unsweptReservedIpScopes ??= [];
     results.unsweptReservedIpScopes.push(stackEnv);
-    results.leaks.unverified({
-      resourceClass: 'reserved-ip',
-      resource: `${noun}s labelled ${scope}`,
-      reason: `the listing failed: ${error.message}, so vibecarbon could not confirm none is left`,
-      hint:
-        `Run \`${retryDestroyCommand(environment, args)}\` again to retry the check: the environment ` +
-        `stays in .vibecarbon.json until it runs clean. Or look in the ${Provider.NAME} console ` +
-        `for a ${noun} labelled ${scope}; it keeps billing until it is released.`,
-    });
+    recordSweepLine(
+      results,
+      'unverified',
+      {
+        resourceClass: 'reserved-ip',
+        resource: `${noun}s labelled ${scope}`,
+        reason: `the listing failed: ${error.message}, so vibecarbon could not confirm none is left`,
+        hint:
+          `Run \`${retryDestroyCommand(environment, args)}\` again to retry the check: the environment ` +
+          `stays in .vibecarbon.json until it runs clean. Or look in the ${Provider.NAME} console ` +
+          `for a ${noun} labelled ${scope}; it keeps billing until it is released.`,
+      },
+      {
+        gone: null,
+        why: "about the listing, not one address: only a label listing read whole proves none is left, and a stack's second pass removes only what its state lists",
+      },
+    );
     return false;
   }
 }
@@ -4389,6 +4596,12 @@ async function sweepByName({ provider, target, results, s, projectName, environm
   const removedOf = new Set();
   // Firewall — literal name from digitalocean-k8s.js: `${clusterName}-firewall`.
   const firewallName = target.firewallName;
+  // The stack's second pass may delete what this could not: each line
+  // carries the read that proves it gone (recordSweepLine).
+  const firewallGone = {
+    stacks: [target.stackEnv],
+    gone: listedGoneRead(provider, 'firewall', firewallName),
+  };
   s.start(`Verifying ${Provider.NAME} firewall is gone: ${firewallName}`);
   try {
     const result = await provider.deleteFirewallByName(firewallName);
@@ -4398,23 +4611,33 @@ async function sweepByName({ provider, target, results, s, projectName, environm
       s.stop('Firewall deleted (backstop)');
     } else if (result.apiError) {
       s.stop(`Firewall backstop failed: ${result.apiError.message}`);
-      results.leaks.leak({
-        resourceClass: 'firewall',
-        resource: firewallName,
-        reason: `backstop delete did not complete: ${result.apiError.message}`,
-        hint: `Delete it via the ${Provider.NAME} console, because a leaked firewall makes the next deploy fail with a name-already-in-use error.`,
-      });
+      recordSweepLine(
+        results,
+        'leak',
+        {
+          resourceClass: 'firewall',
+          resource: firewallName,
+          reason: `backstop delete did not complete: ${result.apiError.message}`,
+          hint: `Delete it via the ${Provider.NAME} console, because a leaked firewall makes the next deploy fail with a name-already-in-use error.`,
+        },
+        firewallGone,
+      );
     } else {
       s.stop('Firewall already gone (Pulumi)');
     }
   } catch (error) {
     s.stop(`Firewall backstop check failed: ${error.message}`);
-    results.leaks.unverified({
-      resourceClass: 'firewall',
-      resource: firewallName,
-      reason: `backstop check threw: ${error.message}, could not confirm it is gone`,
-      hint: `Delete it via the ${Provider.NAME} console, because a leaked firewall makes the next deploy fail with a name-already-in-use error.`,
-    });
+    recordSweepLine(
+      results,
+      'unverified',
+      {
+        resourceClass: 'firewall',
+        resource: firewallName,
+        reason: `backstop check threw: ${error.message}, could not confirm it is gone`,
+        hint: `Delete it via the ${Provider.NAME} console, because a leaked firewall makes the next deploy fail with a name-already-in-use error.`,
+      },
+      firewallGone,
+    );
   }
 
   // SSH key — literal name from digitalocean-k8s.js:
@@ -4433,12 +4656,17 @@ async function sweepByName({ provider, target, results, s, projectName, environm
       s.stop(deleted ? 'SSH key deleted (backstop)' : 'SSH key already gone (Pulumi)');
     } catch (error) {
       s.stop(`SSH key backstop check failed: ${error.message}`);
-      results.leaks.unverified({
-        resourceClass: 'ssh-key',
-        resource: sshKeyName,
-        reason: `backstop check threw: ${error.message}, could not confirm it is gone`,
-        hint: `Delete it via the ${Provider.NAME} console, because a leaked key blocks the next deploy's key registration by name.`,
-      });
+      recordSweepLine(
+        results,
+        'unverified',
+        {
+          resourceClass: 'ssh-key',
+          resource: sshKeyName,
+          reason: `backstop check threw: ${error.message}, could not confirm it is gone`,
+          hint: `Delete it via the ${Provider.NAME} console, because a leaked key blocks the next deploy's key registration by name.`,
+        },
+        { stacks: [target.stackEnv], gone: listedGoneRead(provider, 'ssh-key', sshKeyName) },
+      );
     }
   }
 
@@ -4493,12 +4721,16 @@ async function sweepByName({ provider, target, results, s, projectName, environm
 async function deleteBackstopNetwork({ provider, target, results, s, projectName }) {
   const Provider = provider.constructor;
   const networkName = target.networkName;
+  const labels = { project: projectName, environment: target.stackEnv };
+  // The stack's second pass may delete what this could not (run
+  // 46477456182): each line carries the read that proves it gone.
+  const networkGone = {
+    stacks: [target.stackEnv],
+    gone: listedGoneRead(provider, 'network', networkName, labels),
+  };
   s.start(`Verifying ${Provider.NAME} VPC is gone: ${networkName}`);
   try {
-    const result = await provider.deleteNetworkByName(networkName, {
-      project: projectName,
-      environment: target.stackEnv,
-    });
+    const result = await provider.deleteNetworkByName(networkName, labels);
     if (result.foreign) {
       results.leaks.foreign({
         resourceClass: 'network',
@@ -4513,25 +4745,176 @@ async function deleteBackstopNetwork({ provider, target, results, s, projectName
     }
     if (result.apiError) {
       s.stop(`VPC backstop failed: ${result.apiError.message}`);
-      results.leaks.leak({
-        resourceClass: 'network',
-        resource: networkName,
-        reason: `delete refused (likely still has members): ${result.apiError.message}`,
-        hint: `Check the ${Provider.NAME} console for leftover servers, load balancers or managed databases in this VPC, delete them, then delete the VPC manually.`,
-      });
+      recordSweepLine(
+        results,
+        'leak',
+        {
+          resourceClass: 'network',
+          resource: networkName,
+          reason: `delete refused (likely still has members): ${result.apiError.message}`,
+          hint: `Check the ${Provider.NAME} console for leftover servers, load balancers or managed databases in this VPC, delete them, then delete the VPC manually.`,
+        },
+        networkGone,
+      );
     } else {
       s.stop(result.foreign ? "VPC left alone: not this stack's" : 'VPC already gone (Pulumi)');
     }
   } catch (error) {
     s.stop(`VPC backstop check failed: ${error.message}`);
-    results.leaks.unverified({
-      resourceClass: 'network',
-      resource: networkName,
-      reason: `backstop check threw: ${error.message}, could not confirm it is gone`,
-      hint: `Check the ${Provider.NAME} console for a surviving VPC and any servers or load balancers still inside it.`,
-    });
+    recordSweepLine(
+      results,
+      'unverified',
+      {
+        resourceClass: 'network',
+        resource: networkName,
+        reason: `backstop check threw: ${error.message}, could not confirm it is gone`,
+        hint: `Check the ${Provider.NAME} console for a surviving VPC and any servers or load balancers still inside it.`,
+      },
+      networkGone,
+    );
   }
   return false;
+}
+
+/**
+ * The k8s teardown's orphaned-server sweep, after every stack's first `pulumi
+ * destroy`: deletes every server labelled for this project and one of this
+ * environment's clusters, whether or not a stack still lists it (a partly
+ * failed `pulumi up` can leave one no stack records). Each stack it deleted
+ * a server of goes into `sweptStacks`, for its second pass
+ * (settleFailedStackDestroys).
+ *
+ * Its lines go through recordSweepLine. A server whose delete failed may be
+ * one its stack still lists, which that stack's second pass then deletes, so
+ * the line carries the read that proves it gone: a server listing read whole
+ * without its id. The scan's own lines and a delete's leftovers carry why no
+ * later step can change them.
+ *
+ * @param {{provider: object, projectName: string, clusterNames: string[], stackEnvs: string[], environment: string, args?: {purgeBackups?: boolean}, results: object, s: {start: Function, stop: Function}, sweptStacks: Set<string>}} params
+ */
+async function sweepOrphanedServers({
+  provider,
+  projectName,
+  clusterNames,
+  stackEnvs,
+  environment,
+  args,
+  results,
+  s,
+  sweptStacks,
+}) {
+  const Provider = provider.constructor;
+  const noLaterStep = {
+    gone: null,
+    why: 'about the scan, not one server: only a listing read whole rules out the pages it missed, and no later step reads one',
+  };
+  s.start('Checking for orphaned servers');
+  try {
+    // listServersDetailed, NOT listServers: the latter soft-fails to `[]`,
+    // which renders as the reassuring "No orphaned servers found" over a
+    // listing we never actually read — the same silence #236 removed from
+    // the volume path. An incomplete listing is no evidence at all here.
+    const { items: allServers, complete } = await provider.listServersDetailed();
+    const orphanedServers = allServers.filter((sv) => {
+      const labels = provider.serverLabels(sv);
+      return (
+        labels['managed-by'] === 'vibecarbon' &&
+        labelsNameEnvironment(provider, labels, projectName, clusterNames)
+      );
+    });
+    // An incomplete listing proves nothing about the pages it never read,
+    // whether or not it found servers on the ones it did. settleUnreadableStacks
+    // reads a clean ledger as "the sweeps covered this stack", so a
+    // truncated listing must leave this line even after deleting what it found.
+    const recordInconclusiveScan = () =>
+      recordSweepLine(
+        results,
+        'unverified',
+        {
+          resourceClass: 'server',
+          resource: `orphaned-server scan: ${clusterNames.join(', ')}`,
+          reason:
+            'the server listing came back incomplete, so "no orphaned servers" could not be established',
+          hint: `Check the ${Provider.NAME} console for servers labelled project=${projectName} in this environment.`,
+        },
+        noLaterStep,
+      );
+    if (orphanedServers.length > 0) {
+      s.stop(
+        complete
+          ? `Found ${orphanedServers.length} orphaned server(s)`
+          : `Found ${orphanedServers.length} orphaned server(s) in an incomplete server listing`,
+      );
+      for (const sv of orphanedServers) {
+        const name = provider.serverName(sv) ?? String(sv.id);
+        const ownerStack = stackEnvs.find((stackEnv) =>
+          labelsNameEnvironment(provider, provider.serverLabels(sv), projectName, [
+            `${projectName}-${stackEnv}`,
+          ]),
+        );
+        s.start(`Deleting orphaned server: ${name} (${Provider.getPublicIP(sv) || sv.id})`);
+        try {
+          await provider.deleteServer(sv.id, {
+            waitUntilGone: true,
+            // Scaleway's detached root volume: no stack lists it, and
+            // nothing finds it again (ScalewayProvider.deleteServer).
+            onLeftover: (line) =>
+              recordSweepLine(results, 'leak', line, {
+                gone: null,
+                why: "what a server delete left behind is in no stack's state, so no second pass removes it",
+              }),
+          });
+          results.servers.push(name);
+          if (ownerStack) sweptStacks.add(ownerStack);
+          s.stop(`Deleted ${name}`);
+        } catch (error) {
+          s.stop(`Failed to delete ${name}: ${error.message}`);
+          recordSweepLine(
+            results,
+            'leak',
+            {
+              resourceClass: 'server',
+              resource: describeResource({
+                name: provider.serverName(sv),
+                id: sv.id,
+                region: provider.serverRegion(sv),
+              }),
+              reason: `orphaned server delete failed: ${error.message}`,
+              hint: `Run \`${retryDestroyCommand(environment, args)}\` again to retry: the environment stays in .vibecarbon.json, and the re-run's orphaned-server sweep finds it by its labels. Or delete it via the ${Provider.NAME} console; it is outside Pulumi state.`,
+            },
+            {
+              stacks: ownerStack ? [ownerStack] : stackEnvs,
+              gone: async () =>
+                !listedInWhole(
+                  await provider.listServersDetailed(),
+                  'server',
+                  (listed) => String(listed.id) === String(sv.id),
+                ),
+            },
+          );
+        }
+      }
+      if (!complete) recordInconclusiveScan();
+    } else if (!complete) {
+      s.stop('Orphaned-server check inconclusive, server listing was incomplete');
+      recordInconclusiveScan();
+    } else {
+      s.stop('No orphaned servers found');
+    }
+  } catch (error) {
+    s.stop(`Orphan server check failed: ${error.message}`);
+    recordSweepLine(
+      results,
+      'unverified',
+      {
+        resourceClass: 'server',
+        resource: `orphaned-server scan: ${clusterNames.join(', ')}`,
+        reason: `scan failed: ${error.message}, servers left behind by a partial \`pulumi up\` cannot be ruled out`,
+        hint: `Check the ${Provider.NAME} console for servers labelled project=${projectName} in this environment.`,
+      },
+      noLaterStep,
+    );
+  }
 }
 
 /**
@@ -4957,86 +5340,17 @@ async function destroyK8sTier({
     // Sweep for orphaned servers not in the Pulumi stack's resource graph.
     // This catches servers created by a partially-failed `pulumi up` that
     // never made it into the persisted state.
-    s.start('Checking for orphaned servers');
-    try {
-      // listServersDetailed, NOT listServers: the latter soft-fails to `[]`,
-      // which renders as the reassuring "No orphaned servers found" over a
-      // listing we never actually read — the same silence #236 removed from
-      // the volume path. An incomplete listing is no evidence at all here.
-      const { items: allServers, complete } = await provider.listServersDetailed();
-      const orphanedServers = allServers.filter((sv) => {
-        const labels = provider.serverLabels(sv);
-        return (
-          labels['managed-by'] === 'vibecarbon' &&
-          labelsNameEnvironment(provider, labels, projectConfig.projectName, clusterNames)
-        );
-      });
-      // An incomplete listing proves nothing about the pages it never read,
-      // whether or not it found servers on the ones it did. settleUnreadableStacks
-      // reads a clean ledger as "the sweeps covered this stack", so a
-      // truncated listing must leave this line even after deleting what it found.
-      const recordInconclusiveScan = () =>
-        results.leaks.unverified({
-          resourceClass: 'server',
-          resource: `orphaned-server scan: ${clusterNames.join(', ')}`,
-          reason:
-            'the server listing came back incomplete, so "no orphaned servers" could not be established',
-          hint: `Check the ${Provider.NAME} console for servers labelled project=${projectConfig.projectName} in this environment.`,
-        });
-      if (orphanedServers.length > 0) {
-        s.stop(
-          complete
-            ? `Found ${orphanedServers.length} orphaned server(s)`
-            : `Found ${orphanedServers.length} orphaned server(s) in an incomplete server listing`,
-        );
-        for (const sv of orphanedServers) {
-          s.start(`Deleting orphaned server: ${sv.name} (${Provider.getPublicIP(sv) || sv.id})`);
-          try {
-            await provider.deleteServer(sv.id, {
-              waitUntilGone: true,
-              onLeftover: (line) => results.leaks.leak(line),
-            });
-            results.servers.push(sv.name);
-            const ownerStack = stackEnvs.find((stackEnv) =>
-              labelsNameEnvironment(
-                provider,
-                provider.serverLabels(sv),
-                projectConfig.projectName,
-                [`${projectConfig.projectName}-${stackEnv}`],
-              ),
-            );
-            if (ownerStack) sweptStacks.add(ownerStack);
-            s.stop(`Deleted ${sv.name}`);
-          } catch (error) {
-            s.stop(`Failed to delete ${sv.name}: ${error.message}`);
-            results.leaks.leak({
-              resourceClass: 'server',
-              resource: describeResource({
-                name: sv.name,
-                id: sv.id,
-                region: provider.serverRegion(sv),
-              }),
-              reason: `orphaned server delete failed: ${error.message}`,
-              hint: `Run \`${retryDestroyCommand(environment, args)}\` again to retry: the environment stays in .vibecarbon.json, and the re-run's orphaned-server sweep finds it by its labels. Or delete it via the ${Provider.NAME} console; it is outside Pulumi state.`,
-            });
-          }
-        }
-        if (!complete) recordInconclusiveScan();
-      } else if (!complete) {
-        s.stop('Orphaned-server check inconclusive, server listing was incomplete');
-        recordInconclusiveScan();
-      } else {
-        s.stop('No orphaned servers found');
-      }
-    } catch (error) {
-      s.stop(`Orphan server check failed: ${error.message}`);
-      results.leaks.unverified({
-        resourceClass: 'server',
-        resource: `orphaned-server scan: ${clusterNames.join(', ')}`,
-        reason: `scan failed: ${error.message}, servers left behind by a partial \`pulumi up\` cannot be ruled out`,
-        hint: `Check the ${Provider.NAME} console for servers labelled project=${projectConfig.projectName} in this environment.`,
-      });
-    }
+    await sweepOrphanedServers({
+      provider,
+      projectName: projectConfig.projectName,
+      clusterNames,
+      stackEnvs,
+      environment,
+      args,
+      results,
+      s,
+      sweptStacks,
+    });
 
     // Name/address backstop for providers with K8S_DESTROY_BACKSTOP (M3 Task 9f;
     // DigitalOcean first, then Linode and Vultr). Two live DO k8s destroys
@@ -5096,12 +5410,17 @@ async function destroyK8sTier({
         s.stop(deleted ? 'HA SSH key deleted' : 'HA SSH key not found');
       } catch (error) {
         s.stop(`Failed to delete HA SSH key: ${error.message}`);
-        results.leaks.leak({
-          resourceClass: 'ssh-key',
-          resource: haSshKeyName,
-          reason: `delete failed: ${error.message}`,
-          hint: `Delete it via the ${Provider.NAME} console — this key is created OUTSIDE Pulumi, so no destroy retry's \`pulumi destroy\` will remove it, and the next preflight scan flags it every run.`,
-        });
+        recordSweepLine(
+          results,
+          'leak',
+          {
+            resourceClass: 'ssh-key',
+            resource: haSshKeyName,
+            reason: `delete failed: ${error.message}`,
+            hint: `Delete it via the ${Provider.NAME} console. This key is made outside Pulumi, so no destroy retry's \`pulumi destroy\` will remove it, and the next preflight scan flags it every run.`,
+          },
+          { gone: null, why: "made outside Pulumi, so no stack's second pass removes it" },
+        );
       }
     }
 
@@ -5111,7 +5430,7 @@ async function destroyK8sTier({
     // now (settleFailedStackDestroys). Before the unreadable stacks are
     // settled, which read the ledger these lines land in.
     if (failedStacks.length > 0) {
-      await settleFailedStackDestroys({
+      const ranAgain = await settleFailedStackDestroys({
         stacks: failedStacks,
         sweptStacks,
         destroyAgain: (stackEnv) =>
@@ -5121,6 +5440,11 @@ async function destroyK8sTier({
         results,
         providerName: Provider.NAME,
       });
+      // A sweep line may name what a second pass then removed (run
+      // 46477456182: the VPC the backstop was refused). Each line about a
+      // stack that ran again is read once more, and withdrawn on the
+      // provider's word alone.
+      await withdrawGoneSweepLines({ results, stacks: ranAgain, providerName: Provider.NAME });
     }
 
     // Every sweep that stands in for `pulumi destroy` has run: settle the
