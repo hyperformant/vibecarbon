@@ -1424,7 +1424,7 @@ export class BaseProvider {
    * @throws when it cannot be read whole, or this provider has no read for `kind`
    */
   async backstopResourceListed(kind, _name, _labels) {
-    throw new Error(`${this.constructor.NAME} has no read for a ${kind} by name`);
+    throw new Error(`there's no way to look up a ${kind} by name on ${this.constructor.NAME}`);
   }
 
   /**

@@ -21,6 +21,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createLeakLedger } from '../../../src/lib/destroy/leak-ledger.js';
 import { sweepEnvironmentServers } from '../../../src/lib/destroy/server-sweep.js';
+import { LinodeProvider, encodeLabels as linodeLabels } from '../../../src/lib/providers/linode.js';
+import { VultrProvider, encodeLabels as vultrLabels } from '../../../src/lib/providers/vultr.js';
 
 const findServersByName = vi.fn();
 
@@ -75,6 +77,8 @@ function stubProvider(items: object[], { complete = true, deleteServer = vi.fn()
     deleteServer,
     serverLabels: (s: { labels?: Record<string, string> }) => s.labels ?? {},
     serverRegion: (s: { region?: string }) => s.region ?? null,
+    // Hetzner's: a server's name is `name`.
+    serverName: (s: { name?: string }) => s.name ?? null,
     // Hetzner stores labels verbatim, so a raw name is its own label value.
     labelValue: (_key: string, value: string) => value,
   };
@@ -225,5 +229,69 @@ describe('destroy backstop sweep for environment-owned servers', () => {
 
     expect(deleteServer).not.toHaveBeenCalled();
     expect(result.deleted).toEqual([]);
+  });
+});
+
+// Vultr and Linode keep a server's name in `label` and have no `name`, so
+// the sweep names a server through provider.serverName. Read from `name`,
+// it printed and recorded an id, and the k8s sweep printed "undefined"
+// (e2e run 46477456182).
+describe('the sweep names a Vultr or Linode server by its label', () => {
+  it.each([
+    ['Vultr', () => new VultrProvider('t'), vultrLabels, 'ewr'],
+    ['Linode', () => new LinodeProvider('t'), linodeLabels, 'us-iad'],
+  ] as const)('%s', async (_, make, encode, region) => {
+    const provider = make();
+    const row = (id: string, role: string) => ({
+      id,
+      label: `proj-e2-${role}`,
+      region,
+      tags: encode({ 'managed-by': 'vibecarbon', project: 'proj', environment: 'e2' }),
+    });
+    vi.spyOn(provider, 'listServersDetailed').mockResolvedValue({
+      items: [row('s-1', 'primary-new'), row('s-2', 'standby-new')],
+      complete: true,
+    });
+    vi.spyOn(provider, 'deleteServer').mockImplementation(async (id: unknown) => {
+      if (id === 's-2') throw new Error('server is locked');
+      return true;
+    });
+    const progress: string[] = [];
+    const leaks = createLeakLedger();
+
+    const result = await sweepEnvironmentServers({
+      provider,
+      leaks,
+      ...ENV,
+      onProgress: (message) => progress.push(message),
+    });
+
+    expect(progress).toEqual([
+      'Deleting surviving server: proj-e2-primary-new',
+      'Deleting surviving server: proj-e2-standby-new',
+    ]);
+    expect(result.deleted).toEqual(['proj-e2-primary-new']);
+    expect(leaks.entries.map((e) => e.resource)).toEqual([
+      `proj-e2-standby-new (id s-2, ${region})`,
+    ]);
+  });
+
+  it("a server named like this environment's is ours by its label, as on Hetzner", async () => {
+    const provider = new VultrProvider('t');
+    vi.spyOn(provider, 'listServersDetailed').mockResolvedValue({
+      items: [
+        { id: 's-3', label: 'proj-e2-primary-new', region: 'ewr', tags: [] },
+        { id: 's-4', label: 'proj-e3-primary-new', region: 'ewr', tags: [] },
+      ],
+      complete: true,
+    });
+    const deleteServer = vi.spyOn(provider, 'deleteServer').mockResolvedValue(true);
+
+    await sweepEnvironmentServers({ provider, leaks: createLeakLedger(), ...ENV });
+
+    expect(deleteServer).toHaveBeenCalledExactlyOnceWith('s-3', {
+      waitUntilGone: true,
+      onLeftover: expect.any(Function),
+    });
   });
 });

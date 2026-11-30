@@ -25,6 +25,7 @@
  *     reserved IP, network) is read the same way.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { VultrProvider } from '../../../src/lib/providers/vultr.js';
 import { teardownProvider } from '../../_shared/teardown-provider.js';
 
 vi.mock('@clack/prompts', async (orig) =>
@@ -33,7 +34,8 @@ vi.mock('@clack/prompts', async (orig) =>
   }),
 );
 
-type Server = { id: number; name: string; labels: Record<string, string> };
+/** A server as Vultr lists it: its name is `label`, and it has no `name`. */
+type Server = { id: number; label: string; labels: Record<string, string> };
 
 const REFUSAL =
   'DELETE /vpcs/1c0c1ff5 failed: HTTP 400 {"error":"The following servers are attached to this VPC network: 149.28.41.80","status":400}';
@@ -72,7 +74,8 @@ function FakeProvider() {
       },
       listVolumesDetailed: async () => ({ items: [], complete: true }),
       serverLabels: (sv: Server) => sv.labels,
-      serverName: (sv: Server) => sv.name,
+      // The real accessor: the sweep must name a server through it.
+      serverName: VultrProvider.prototype.serverName,
       serverRegion: () => 'ewr',
       labelValue: (_key: string, value: string) => value,
       deleteServer: async (id: number) => {
@@ -177,7 +180,20 @@ vi.mock('../../../src/lib/deploy/k8s/index.js', async (orig) => {
   };
 });
 
+// A stack whose state cannot be read has its record removed unread, or kept
+// (settleUnreadableStacks): the store and git are out of this test.
+const removeStackState = vi.fn(async (_stackEnv: string, _o: unknown) => ({ removed: true }));
+vi.mock('../../../src/lib/iac/index.js', async (orig) => ({
+  ...((await orig()) as Record<string, unknown>),
+  removeStackState: (e: string, o: unknown) => removeStackState(e, o),
+}));
+vi.mock('../../../src/lib/state-passphrase.js', async (orig) => ({
+  ...((await orig()) as Record<string, unknown>),
+  statePassphraseProvenance: () => ({ madeHere: false, thisRun: false, head: 'no-git' }),
+}));
+
 const { createLeakLedger } = await import('../../../src/lib/destroy/leak-ledger.js');
+const { StatePassphraseError } = await import('../../../src/lib/state-passphrase.js');
 const { deriveEnvAppBucketName } = await import('../../../src/lib/providers/s3-base.js');
 const { DESTROY_EFFECTS, entryKeptReason, recordSweepLine } = await import(
   '../../../src/destroy.js'
@@ -213,7 +229,7 @@ function firstPassFailed(stackEnv: string) {
  */
 const secondPassFinishes = (stackEnv: string) => () => {
   const prefix = `proj-${stackEnv}-`;
-  cloud.servers = cloud.servers.filter((sv) => !sv.name.startsWith(prefix));
+  cloud.servers = cloud.servers.filter((sv) => !sv.label.startsWith(prefix));
   cloud.networks = cloud.networks.filter((n) => !n.startsWith(prefix));
   cloud.firewalls = cloud.firewalls.filter((n) => !n.startsWith(prefix));
   cloud.sshKeys = cloud.sshKeys.filter((n) => !n.startsWith(prefix));
@@ -225,7 +241,7 @@ const secondPassFinishes = (stackEnv: string) => () => {
 
 const node = (id: number, stackEnv: string, role: string): Server => ({
   id,
-  name: `proj-${stackEnv}-${role}`,
+  label: `proj-${stackEnv}-${role}`,
   labels: { 'managed-by': 'vibecarbon', project: 'proj', environment: stackEnv, role },
 });
 
@@ -317,6 +333,7 @@ beforeEach(() => {
   cloud.serverListings = 0;
   script = {};
   destroyCalls.length = 0;
+  removeStackState.mockClear();
   s3.emptyAndDeleteBucket.mockClear();
   printed = [];
   vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
@@ -344,7 +361,7 @@ describe('run 46477456182: the backstop refused the VPC, and the second pass del
       ['network', 'proj-civ3-network', { project: 'proj', environment: 'civ3' }],
     ]);
     expect(printed.join('\n')).toContain(
-      'network proj-civ3-network is gone now: Vultr no longer has it, so its leak line is withdrawn',
+      "network proj-civ3-network is gone now (Vultr no longer has it), so it's off the leak report",
     );
     expect(lines(ctx)).toEqual([]);
     expect(entryKeptReason(ctx.results, ctx.envConfig)).toBeNull();
@@ -398,7 +415,7 @@ describe('the line stays unless the provider proves the VPC gone', () => {
 
     expect(cloud.reads).toHaveLength(1);
     expect(printed.join('\n')).toContain(
-      'network proj-civ3-network is still on Vultr, so its line stays',
+      'network proj-civ3-network is still on Vultr, so it stays on the leak report',
     );
     leakStays(ctx);
   });
@@ -414,7 +431,7 @@ describe('the line stays unless the provider proves the VPC gone', () => {
     await destroy(ctx);
 
     expect(printed.join('\n')).toContain(
-      'Could not read network proj-civ3-network again (the VPC listing could not be read whole (HTTP 503)), so its line stays',
+      "couldn't check network proj-civ3-network again (the VPC listing could not be read whole (HTTP 503)), so it stays on the leak report",
     );
     leakStays(ctx);
   });
@@ -541,6 +558,54 @@ describe('k8s-ha: only a stack whose destroy ran once more is read again', () =>
     ]);
     expect(lines(ctx)).toEqual(['leak network proj-civ3-primary-network']);
     expect(ctx.results.leaks.exitCode()).toBe(2);
+  });
+
+  // settleUnreadableStacks removes a stack record it cannot read only when
+  // the backstop ran and the ledger is clean, judged after the withdrawal:
+  // a line the second pass proved false no longer keeps the other stack's
+  // record, and one it did not still does.
+  describe("with the primary's state unreadable and the standby run again", () => {
+    const unreadablePrimary = (secondPass: Outcome | (() => Outcome)) => {
+      // Only the standby has anything left on the account.
+      leftOf('civ3-standby', 11);
+      script = {
+        'civ3-primary': [new StatePassphraseError('missing', 'unset')],
+        'civ3-standby': [firstPassFailed('civ3-standby'), secondPass],
+      };
+    };
+    const recordLines = (ctx: Ctx) =>
+      ctx.results.leaks.entries
+        .filter((e: { resourceClass: string }) => e.resourceClass === 'pulumi-stack')
+        .map((e: { resource: string }) => e.resource);
+
+    it("the standby's VPC is proven gone: the ledger is clean, so the primary's record is removed unread", async () => {
+      unreadablePrimary(secondPassFinishes('civ3-standby'));
+      const ctx = makeCtx('k8s-ha');
+      await effects.destroyK8sInfra(ctx, {});
+
+      expect(destroyCalls).toEqual(['civ3-primary', 'civ3-standby', 'civ3-standby']);
+      expect(removeStackState.mock.calls.map(([stackEnv]) => stackEnv)).toEqual(['civ3-primary']);
+      expect(lines(ctx)).toEqual([]);
+      expect(ctx.results.pulumiDestroyFailed).toBe(false);
+      expect(entryKeptReason(ctx.results, ctx.envConfig)).toBeNull();
+      expect(ctx.results.leaks.exitCode()).toBe(0);
+    });
+
+    it("the standby's VPC is still there: its leak stays, and the primary's record is kept", async () => {
+      unreadablePrimary(() => {
+        cloud.servers = [];
+        return { destroyed: true, resourceCount: 4 };
+      });
+      const ctx = makeCtx('k8s-ha');
+      await effects.destroyK8sInfra(ctx, {});
+
+      expect(removeStackState).not.toHaveBeenCalled();
+      expect(recordLines(ctx)).toEqual(['civ3-primary (civ3-primary)']);
+      expect(lines(ctx)).toContain('leak network proj-civ3-standby-network');
+      expect(ctx.results.pulumiDestroyFailed).toBe(true);
+      expect(entryKeptReason(ctx.results, ctx.envConfig)).not.toBeNull();
+      expect(ctx.results.leaks.exitCode()).toBe(2);
+    });
   });
 });
 

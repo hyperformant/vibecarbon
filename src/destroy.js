@@ -3505,14 +3505,16 @@ export async function withdrawGoneSweepLines({ results, stacks, providerName }) 
     try {
       gone = await recheck.gone();
     } catch (error) {
-      console.log(`  Could not read ${what} again (${error.message}), so its line stays`);
+      console.log(
+        `  couldn't check ${what} again (${error.message}), so it stays on the leak report`,
+      );
       continue;
     }
     if (gone !== true) {
       console.log(
         gone === false
-          ? `  ${what} is still on ${providerName}, so its line stays`
-          : `  ${providerName} gave no clear answer for ${what}, so its line stays`,
+          ? `  ${what} is still on ${providerName}, so it stays on the leak report`
+          : `  couldn't tell whether ${what} is gone (${providerName} gave no clear answer), so it stays on the leak report`,
       );
       continue;
     }
@@ -3520,7 +3522,7 @@ export async function withdrawGoneSweepLines({ results, stacks, providerName }) 
     recheck.onGone?.();
     withdrawn += 1;
     console.log(
-      `  ${what} is gone now: ${providerName} no longer has it, so its ${line.severity} line is withdrawn`,
+      `  ${what} is gone now (${providerName} no longer has it), so it's off the leak report`,
     );
   }
   return withdrawn;
@@ -3541,7 +3543,7 @@ function listedGoneRead(provider, kind, name, labels) {
   return async () => {
     const listed = await provider.backstopResourceListed(kind, name, labels);
     if (typeof listed !== 'boolean') {
-      throw new Error(`${provider.constructor.NAME} gave no answer for the ${kind} ${name}`);
+      throw new Error(`${provider.constructor.NAME} answered neither yes nor no`);
     }
     return !listed;
   };
@@ -4565,13 +4567,18 @@ export async function sweepK8sBackstopTargets({
     }
     if (byLabel) {
       const byStack = { provider, projectName, stackEnv: target.stackEnv, except: recorded };
-      const rest = { results, s, environment, args };
-      if (await sweepTaggedReservedIps({ ...byStack, ...rest })) swept.add(target.stackEnv);
+      // `results` is passed by name, never inside a spread object, so the
+      // sweep-line census can follow it (sweep-line-recheck-census.test.ts).
+      const rest = { s, environment, args };
+      if (await sweepTaggedReservedIps({ ...byStack, results, ...rest })) {
+        swept.add(target.stackEnv);
+      }
       if (
         Provider.K8S_AUTOSCALED_WORKER_IPS === true &&
         (await sweepTaggedReservedIps({
           ...byStack,
           labels: { cluster: target.clusterName, environment: target.stackEnv },
+          results,
           ...rest,
         }))
       ) {

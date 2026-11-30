@@ -144,7 +144,7 @@ describe('a kind a provider has no read for throws, never answers', () => {
   ] as const)('%s', async (_, Provider, kind) => {
     account();
     await expect(make(Provider as never)(kind, 'proj-prod-x')).rejects.toThrow(
-      `has no read for a ${kind} by name`,
+      `there's no way to look up a ${kind} by name on`,
     );
   });
 });

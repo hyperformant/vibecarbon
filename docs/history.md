@@ -2240,6 +2240,13 @@ or wait for Vultr's detach instead: the second pass already removes what the
 stack's state holds, and a retry ladder only hides why the delete was refused.
 Do not record a sweep line straight into the ledger in that window.
 
+**Still open on DigitalOcean:** DigitalOcean keeps listing a deleted SSH key
+for up to a minute, and a released reserved IP still answers its read by
+address for a while, so the read right after the second pass can still find
+what that pass removed, and this false leak can still happen there. It fails
+safe: the line stays, the buckets are kept, and the re-run finds nothing and
+finishes clean. Do not chase it as a regression, and do not add a wait for it.
+
 **Guard:** `tests/unit/destroy/stale-sweep-line.test.ts` (the run end to end
 through the -purge bucket step, the line kept when the VPC is still there or
 the read fails, each class withdrawn and kept), the AST census

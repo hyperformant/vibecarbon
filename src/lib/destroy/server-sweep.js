@@ -34,7 +34,7 @@ import { isEnvironmentOwnedServer } from './server-naming.js';
  *
  * @param {object} args
  * @param {object} args.provider - provider instance (listServersDetailed,
- *   deleteServer, serverLabels, serverRegion, labelValue)
+ *   deleteServer, serverName, serverLabels, serverRegion, labelValue)
  * @param {ReturnType<import('./leak-ledger.js').createLeakLedger>} args.leaks
  * @param {string} args.projectName
  * @param {string} args.environment
@@ -90,7 +90,7 @@ export async function sweepEnvironmentServers({
     (server) =>
       !handled.has(String(server.id)) &&
       isEnvironmentOwnedServer(
-        { name: server.name, labels: provider.serverLabels(server) },
+        { name: provider.serverName(server), labels: provider.serverLabels(server) },
         {
           projectName,
           environment,
@@ -118,19 +118,22 @@ export async function sweepEnvironmentServers({
 
   const deleted = [];
   for (const server of survivors) {
-    const label = server.name || `id ${server.id}`;
-    onProgress(`Deleting surviving server: ${label}`);
+    // By serverName: Vultr and Linode keep the name in `label`, and a raw
+    // `server.name` read "id 123" there (the k8s sweep printed "undefined",
+    // e2e run 46477456182).
+    const name = provider.serverName(server);
+    onProgress(`Deleting surviving server: ${name || `id ${server.id}`}`);
     try {
       await provider.deleteServer(server.id, {
         waitUntilGone: true,
         onLeftover: (line) => leaks.leak(line),
       });
-      deleted.push(server.name ?? String(server.id));
+      deleted.push(name ?? String(server.id));
     } catch (error) {
       leaks.leak({
         resourceClass: 'server',
         resource: describeResource({
-          name: server.name,
+          name,
           id: server.id,
           region: provider.serverRegion(server),
         }),
