@@ -239,20 +239,25 @@ export function refuseUnreadyGitopsProject(projectDir, { environment, imageTag }
  * @throws {GitStepError} when the commit or the push stopped
  */
 function commitAndPushManifests(cwd, message, rerun) {
-  // Stage only k8s/ — don't accidentally commit unrelated dirty files.
+  // Stage and commit only k8s/: anything else the builder has staged stays
+  // staged and out of the deploy commit.
   execFileSync('git', ['add', 'k8s/'], { cwd, env: gitSafeEnv() });
 
-  // `git diff --cached --quiet` exits 0 if nothing staged, 1 if changes.
+  // `git diff --cached --quiet` exits 0 if nothing under k8s/ is staged, 1 if
+  // something is.
   const committed = (() => {
     try {
-      execFileSync('git', ['diff', '--cached', '--quiet'], { cwd, env: gitSafeEnv() });
+      execFileSync('git', ['diff', '--cached', '--quiet', '--', 'k8s/'], {
+        cwd,
+        env: gitSafeEnv(),
+      });
       return false;
     } catch {
       return true;
     }
   })();
 
-  if (committed) commitThroughHooks(cwd, message, { rerun });
+  if (committed) commitThroughHooks(cwd, message, { rerun, paths: ['k8s/'] });
   // With no new commit, HEAD may still be ahead of origin (a commit an
   // earlier run made and could not push), so look before skipping.
   if (!committed && originHasHead(cwd, 'main')) return { committed, pushed: false };
@@ -669,7 +674,10 @@ export async function deployK8sGitOps(args) {
   if (sent.committed) s.stop('Pushed new deploy commit');
   else if (sent.pushed) s.stop('Tree already clean, pushed what origin did not have');
   else s.stop('Tree already clean, and origin main has it, nothing to push');
-  const skipped = sent.committed || sent.pushed ? hooksSkippedNote(projectDir) : null;
+  const skipped =
+    sent.committed || sent.pushed
+      ? hooksSkippedNote(projectDir, { committed: sent.committed })
+      : null;
   if (skipped) p.log.warn(skipped);
 
   // 3. Hand the cluster to Flux from here, after the push: its first sync

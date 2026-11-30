@@ -12,9 +12,10 @@
  * So each git here runs with what git and the hooks print captured, off the
  * CLI's spinner lines, and shown only when the step fails, followed by one
  * line that says which step stopped and what to do next (gitStepFailure).
- * A push origin already has is skipped (originHasHead), so a rerun that changed
- * nothing does not sit through the test suite again (docs/history.md,
- * 2026-11-30).
+ * A push origin already has is skipped (originRelation), so a rerun that
+ * changed nothing does not sit through the test suite again (docs/history.md,
+ * 2026-11-30). A commit names its paths, so nothing else the builder staged
+ * rides along.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -140,15 +141,18 @@ function gitStepFailure({ cwd, step, rerun, target }) {
 }
 
 /**
- * Commit what is staged, through the pre-commit hook.
+ * Commit `paths` as they are in the working tree, through the pre-commit
+ * hook. Only those paths: whatever else the builder has staged stays staged
+ * and out of this commit (`git commit -- <paths>`). Each path must be
+ * tracked or staged.
  *
  * @param {string} cwd
  * @param {string} message
- * @param {{ rerun: string }} o
+ * @param {{ rerun: string, paths: string[] }} o
  * @throws {GitStepError} when the commit stopped
  */
-export function commitThroughHooks(cwd, message, { rerun }) {
-  const { ok, output } = runGit(cwd, ['commit', '-m', message]);
+export function commitThroughHooks(cwd, message, { rerun, paths }) {
+  const { ok, output } = runGit(cwd, ['commit', '-m', message, '--', ...paths]);
   if (!ok) throw new GitStepError(gitStepFailure({ cwd, step: 'commit', rerun }), output);
 }
 
@@ -185,43 +189,27 @@ export function currentBranch(cwd) {
 }
 
 /**
- * Whether any of `paths` differs from HEAD: untracked, changed, or staged and
- * not yet committed (what a commit a hook stopped leaves behind).
- *
- * @param {string} cwd
- * @param {string[]} paths
- * @returns {boolean}
- */
-export function pathsPending(cwd, paths) {
-  const result = spawnSync('git', ['status', '--porcelain', '--', ...paths], {
-    cwd,
-    env: gitSafeEnv(),
-    encoding: 'utf-8',
-    stdio: ['ignore', 'pipe', 'ignore'],
-  });
-  return result.status !== 0 || result.stdout.trim() !== '';
-}
-
-/**
  * The line to show after a commit or push that went through, when the hooks
- * let it through without lint or the tests because the project has no
- * node_modules yet; null otherwise. Read from the project (no node_modules,
- * and a hook that steps aside without it), never from what the hooks
- * printed.
+ * that ran let it through without lint or the tests because the project has
+ * no node_modules yet; null otherwise. Read from the project (no
+ * node_modules, and a hook that steps aside without it), never from what the
+ * hooks printed.
  *
  * @param {string} cwd
+ * @param {{ committed: boolean }} o - whether a commit ran (and with it the pre-commit hook)
  * @returns {string|null}
  */
-export function hooksSkippedNote(cwd) {
+export function hooksSkippedNote(cwd, { committed }) {
   if (existsSync(join(cwd, 'node_modules'))) return null;
-  const guarded = ['pre-commit', 'pre-push'].some((name) =>
-    hookText(cwd, name)?.includes('node_modules'),
-  );
-  if (!guarded) return null;
+  const guarded = (name) => hookText(cwd, name)?.includes('node_modules') ?? false;
+  const lint = committed && guarded('pre-commit');
+  const tests = guarded('pre-push');
+  if (!lint && !tests) return null;
+  const skipped = lint && tests ? 'lint and the tests' : lint ? 'lint' : 'the tests';
   const pm = detectPackageManager(cwd);
   return (
-    'your git hooks skipped lint and the tests, because this project has no node_modules yet. ' +
-    `turn them on with ${pm} install`
+    `your git hooks skipped ${skipped}, because this project has no node_modules yet. ` +
+    `turn ${lint && !tests ? 'it' : 'them'} on with ${pm} install`
   );
 }
 
@@ -249,28 +237,40 @@ function noPromptVars(cwd) {
   };
 }
 
+/** Whether git exits 0 for `args` in `cwd`, with nothing printed. */
+function gitSucceeds(cwd, args) {
+  return spawnSync('git', args, { cwd, env: gitSafeEnv(), stdio: 'ignore' }).status === 0;
+}
+
 /**
- * Whether origin's `branch` is HEAD already, read from origin's push URL
+ * Where origin's `branch` stands against HEAD, read from origin's push URL
  * itself (a remote-tracking ref can be stale: the repo recreated, the branch
- * reset).
- * Anything that stops the look (no origin, no network, a login it would
- * have to ask for, the time limit) answers false, and the push goes ahead.
+ * reset), and where the push would go: a remote can fetch from a mirror
+ * (pushurl, pushInsteadOf) that already has HEAD when the repo Flux and CI
+ * read does not.
+ *
+ * - `same`: origin's branch is HEAD.
+ * - `ahead`: HEAD is ahead of it, so a push fast-forwards it.
+ * - `absent`: origin has no such branch, so a push creates it.
+ * - `behind`: it is ahead of HEAD, so a push would be refused.
+ * - `diverged`: each has commits the other lacks, so a push would be refused.
+ * - `unknown`: it is at a commit this checkout lacks (behind or diverged,
+ *   which only a fetch can tell), so a push would be refused.
+ * - null: the look failed (no origin, no network, a login it would have to
+ *   ask for, the time limit), and the push decides.
  *
  * @param {string} cwd
  * @param {string} branch
- * @returns {boolean}
+ * @returns {'same'|'ahead'|'absent'|'behind'|'diverged'|'unknown'|null}
  */
-export function originHasHead(cwd, branch) {
-  const head = spawnSync('git', ['rev-parse', 'HEAD'], {
+export function originRelation(cwd, branch) {
+  const head = spawnSync('git', ['rev-parse', '--verify', '--quiet', 'HEAD'], {
     cwd,
     env: gitSafeEnv(),
     encoding: 'utf-8',
     stdio: ['ignore', 'pipe', 'ignore'],
   });
-  if (head.status !== 0) return false;
-  // The push URL, which is where the push goes: a remote can fetch from a
-  // mirror (pushurl, pushInsteadOf) that already has HEAD when the repo
-  // Flux and CI read does not.
+  if (head.status !== 0) return null;
   // stale-deploy-ignore: git remote get-url's own flag, not the retired deploy --push
   const pushUrl = spawnSync('git', ['remote', 'get-url', '--push', 'origin'], {
     cwd,
@@ -278,14 +278,34 @@ export function originHasHead(cwd, branch) {
     encoding: 'utf-8',
     stdio: ['ignore', 'pipe', 'ignore'],
   });
-  if (pushUrl.status !== 0 || !pushUrl.stdout.trim()) return false;
-  const remote = spawnSync('git', ['ls-remote', pushUrl.stdout.trim(), `refs/heads/${branch}`], {
+  if (pushUrl.status !== 0 || !pushUrl.stdout.trim()) return null;
+  const ref = `refs/heads/${branch}`;
+  const remote = spawnSync('git', ['ls-remote', pushUrl.stdout.trim(), ref], {
     cwd,
     env: gitSafeEnv({ ...process.env, ...noPromptVars(cwd) }),
     encoding: 'utf-8',
     stdio: ['ignore', 'pipe', 'ignore'],
     timeout: LS_REMOTE_TIMEOUT_MS,
   });
-  if (remote.status !== 0) return false;
-  return remote.stdout.split(/\s+/)[0] === head.stdout.trim();
+  if (remote.status !== 0) return null;
+  const line = remote.stdout.split('\n').find((l) => l.split('\t')[1] === ref);
+  if (!line) return 'absent';
+  const tip = line.split('\t')[0];
+  if (tip === head.stdout.trim()) return 'same';
+  if (!gitSucceeds(cwd, ['cat-file', '-e', `${tip}^{commit}`])) return 'unknown';
+  if (gitSucceeds(cwd, ['merge-base', '--is-ancestor', tip, 'HEAD'])) return 'ahead';
+  if (gitSucceeds(cwd, ['merge-base', '--is-ancestor', 'HEAD', tip])) return 'behind';
+  return 'diverged';
+}
+
+/**
+ * Whether origin's `branch` is HEAD already (originRelation). A look that
+ * fails answers false, and the push goes ahead.
+ *
+ * @param {string} cwd
+ * @param {string} branch
+ * @returns {boolean}
+ */
+export function originHasHead(cwd, branch) {
+  return originRelation(cwd, branch) === 'same';
 }

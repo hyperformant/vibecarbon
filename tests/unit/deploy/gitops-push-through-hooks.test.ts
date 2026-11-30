@@ -175,6 +175,26 @@ describe('configure cicd commits and pushes through the project hooks', () => {
     expect(handOverCluster).toHaveBeenCalledTimes(2);
   });
 
+  it('commits only k8s/: whatever else the builder staged stays staged and out of the deploy commit', async () => {
+    stubNpm();
+    const { project, origin } = hookedProject();
+    writeFileSync(join(project, 'notes.txt'), 'not for the deploy commit\n');
+    git(project, 'add', 'notes.txt');
+
+    const run = await deploy(project);
+    expect(run.error).toBeNull();
+    expect(run.value).toEqual({ committed: true, pushed: true });
+    const files = git(project, 'show', '--name-only', '--format=', 'HEAD').split('\n');
+    expect(files.length).toBeGreaterThan(0);
+    expect(files.every((f) => f.startsWith('k8s/'))).toBe(true);
+    expect(git(project, 'diff', '--cached', '--name-only')).toBe('notes.txt');
+    expect(originMain(origin)).toBe(git(project, 'rev-parse', 'HEAD'));
+
+    // With nothing new under k8s/, the staged file alone makes no commit.
+    const rerun = await deploy(project);
+    expect(rerun.value).toEqual({ committed: false, pushed: false });
+  });
+
   it("the skip reads origin's push URL, so a fetch mirror that has HEAD does not stop the push", async () => {
     stubNpm();
     const { project, origin } = hookedProject();
