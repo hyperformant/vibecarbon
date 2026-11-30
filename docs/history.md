@@ -2345,14 +2345,18 @@ The traefik access-log check moved from `carbon/tests/structural/` to
 greps the CLI's own `carbon/` and `src/`, so it belongs to the CLI. A census
 (`tests/unit/template/template-tests-in-project-census.test.ts`) fails on any
 file under `carbon/tests` (and `carbon/vitest.config.ts`) that reaches above
-its project root: a relative import or mock that leaves `carbon/`, a path
-built from `__dirname`, `import.meta` or `process.cwd()` that climbs out, a
-fs call or `cwd` on a `..` literal, a `git` run, or a path through
-`carbon/`. Template-only tests never ship and are exempt. test.yml's
-template job now runs in a project `vibecarbon create -pm npm` makes from
-the commit in `$RUNNER_TEMP`: its own `npm ci`, typecheck, the pre-commit
-and pre-push hooks create wrote, and the build. Only the lockfile audit
-still runs in `carbon/`, and the db tier stays in template-db.
+its project root: a relative import or mock that leaves `carbon/`; a path
+that climbs out, built from `__dirname`, `import.meta`, `process.cwd()` or a
+literal first argument, with join/resolve, `dirname()`, a template string or
+`+`, directly or through a variable; a file call, glob, `cwd` or command
+argument on a `..` literal; `git`, run directly or in a command line; or a
+path through `carbon/`. Template-only tests never ship and are exempt.
+test.yml's template job now runs in a project `vibecarbon create -pm npm`
+makes from the commit in `$RUNNER_TEMP`: its own `npm ci`, typecheck, the
+pre-commit and pre-push hooks create wrote, the db tier with no database
+(as the project's build workflow runs it in `npm test`, so every file loads
+from the project root), and the build. Only the lockfile audit still runs in
+`carbon/`; the db suites run against a real database in template-db.
 `lint-build.test.ts` also runs the created project's structural tier, so
 `pnpm test:template` catches this locally.
 
@@ -2364,10 +2368,17 @@ k8s/ tree, a push-mode compose deploy's build workflow) go through
 captured and shown only when a step stops, then one line names the step and
 the hook and ends with the command to rerun. An old unguarded hook that
 fails for want of `node_modules` gets "run npm install in it" instead.
-`configure cicd` skips the push when `git ls-remote` says origin's main is
-already HEAD. The compose workflow commit used to ignore any failure, so a
-hook that stopped it went unseen and the deploy waited on a build that
-never started. Both `biome.json` files name the installed Biome's schema
+`configure cicd` skips the push when `git ls-remote` on origin's push URL
+says its main is already HEAD. A push-mode compose deploy decides from git
+whether to commit the workflow and `.nvmrc` (either differs from HEAD) and
+whether to push (origin's branch is not HEAD), not from whether this run
+wrote them: its commit used to ignore any failure, so a hook that stopped it
+went unseen, and once that was fixed the rerun the error asked for still
+found the files written and did nothing. Either way the deploy waited on a
+build that never started. A Ctrl-C during a hook exits 130 like any other
+command. When the hooks let a push through untested because the project
+has no `node_modules`, the CLI says so, and the hooks' own notices are one
+line ending with the install command. Both `biome.json` files name the installed Biome's schema
 (`./node_modules/@biomejs/biome/configuration_schema.json`), so lint stops
 printing the version notice.
 
@@ -2395,16 +2406,21 @@ where this hid. A check over the CLI's source goes in `tests/unit/`, never
 `--no-verify`: they are the builder's gate. Do not pick the failure line
 from what the hook printed: a hook can print anything, so the line comes
 from which hook ran and whether `node_modules` is there. Do not retry the
-`ls-remote` look: one that fails or times out just pushes.
+`ls-remote` look: one that fails or times out just pushes. Do not gate the
+compose commit on what `installCiFiles` wrote this run: the rerun after a
+stopped commit writes nothing.
 
 **Guard:** `tests/unit/template/template-tests-in-project-census.test.ts`
-(fails on the old test), `tests/unit/lib/template-ci-job.test.ts` (the job
-creates, installs, runs both hooks and builds in the project, and runs
-nothing in `carbon/` but the audit), `tests/integration/template/lint-build.test.ts`,
+(fails on the old test and on each form above), `tests/unit/lib/template-ci-job.test.ts`
+(the job creates, installs, runs both hooks, the db tier and the build in
+the project, the tiers it runs are every tier `carbon/vitest.config.ts`
+defines, and nothing runs in `carbon/` but the audit),
+`tests/integration/template/lint-build.test.ts`,
 `tests/unit/create/project-hooks.test.ts` (both hooks run for real per
 package manager), `tests/unit/deploy/gitops-push-through-hooks.test.ts`
 and `tests/unit/lib/ci-setup-workflow-push.test.ts` (real git, a bare
-origin, stub tools on PATH; the no-op skip is mutation-checked), and
+origin, stub tools on PATH; each deploy run twice, the first stopped by a
+hook; the no-op skip and the git-state gate are mutation-checked), and
 `tests/unit/template/biome-schema-local.test.ts`.
 
 ## Added and later removed
