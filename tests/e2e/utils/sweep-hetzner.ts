@@ -28,6 +28,9 @@ export interface HetznerSweepDeps {
   fetchImpl?: typeof fetch;
   /** One injected store per Object Storage location (tests). */
   objectStorageByRegion?: Record<string, HetznerSweepObjectStorage>;
+  /** HETZNER_ACCESS_KEY/SECRET: required when `objectStorageByRegion` is not injected. */
+  storageKey?: string;
+  storageSecret?: string;
 }
 
 /** A store per location, built on the product's HetznerS3Provider. */
@@ -522,11 +525,13 @@ export async function sweepOrphanedHetznerResources(
   try {
     let storesByRegion = deps.objectStorageByRegion;
     if (!storesByRegion) {
-      // Env-only (the credentials.json profiles fallback this used to have was
-      // retired — A5). runner.ts's loadE2EEnvFile() pre-populates process.env
-      // from tests/.env.e2e before this runs (A6).
-      const accessKey = process.env.HETZNER_ACCESS_KEY;
-      const secretKey = process.env.HETZNER_SECRET_KEY;
+      // From the caller's env (sweep-provider.ts hands every sweep its
+      // storage pair), else the process env: runner.ts's loadE2EEnvFile()
+      // pre-populates it from tests/.env.e2e, but sweep-project.ts reads the
+      // file without exporting it, so a pair only in the file reached no
+      // Hetzner sweep before 2026-11-30.
+      const accessKey = deps.storageKey ?? process.env.HETZNER_ACCESS_KEY;
+      const secretKey = deps.storageSecret ?? process.env.HETZNER_SECRET_KEY;
       if (accessKey && secretKey) {
         storesByRegion = await defaultObjectStorageByRegion(accessKey, secretKey);
       } else {

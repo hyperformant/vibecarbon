@@ -8,6 +8,8 @@
  * cloud it isn't on (the 2026-08-07 wrong-cloud sweep).
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
+// @ts-expect-error JS module without types
+import { getProviderClass } from '../../../src/lib/providers/index.js';
 import { testConfig } from '../../config.js';
 
 const { calls, cleanCounts } = vi.hoisted(() => ({
@@ -45,6 +47,9 @@ vi.mock('../../e2e/utils/sweep-vultr.js', () => ({
 vi.mock('../../e2e/utils/sweep-scaleway.js', () => ({
   sweepOrphanedScalewayResources: fakeSweep('scaleway'),
 }));
+// The stack cleanup after a complete sweep reads the state bucket with the
+// same storage keys; these tests stop at the dispatch.
+vi.mock('../../e2e/utils/state-store.js', () => ({ e2eStateStore: () => null }));
 
 const { orphanTotal, sweepProjectOrphans } = await import('../../e2e/utils/sweep-provider.js');
 
@@ -77,7 +82,31 @@ describe('sweepProjectOrphans', () => {
     expect(token).toBe(`token-${provider}`);
   });
 
-  it('hands the storage companions only to the sweeps that need them', async () => {
+  // sweep-project.ts reads tests/.env.e2e without exporting it, so a storage
+  // pair the sweep took from the process env was missing there, and the
+  // bucket half failed on every provider but Scaleway (2026-11-30).
+  it.each(PROVIDERS)(
+    "%s's sweep gets its object-storage pair from the env it is handed, by the product's names",
+    async (provider) => {
+      const [keyEnv, secretEnv] = getProviderClass(provider).OBJECT_STORAGE_ENV as string[];
+      const env = { ...ENV, [keyEnv]: `key-${provider}`, [secretEnv]: `secret-${provider}` };
+      await sweepProjectOrphans({
+        tag: '[t]',
+        provider,
+        projectName: 'testapp-x',
+        token: 't',
+        env,
+      });
+      const deps = calls[0].args[3] ?? calls[0].args[2];
+      const values = Object.values(deps as Record<string, unknown>);
+      expect(values).toContain(`key-${provider}`);
+      // Scaleway's pair is its IAM key: the secret half is the compute token.
+      if (provider === 'scaleway') expect(values).toContain('t');
+      else expect(values).toContain(`secret-${provider}`);
+    },
+  );
+
+  it('hands the other storage companions to the sweeps that need them', async () => {
     for (const provider of ['vultr', 'scaleway']) {
       await sweepProjectOrphans({
         tag: '[t]',
@@ -87,7 +116,7 @@ describe('sweepProjectOrphans', () => {
         env: ENV,
       });
     }
-    expect(calls[0].args[2]).toEqual({ token: 't', storageRegion: 'ewr' });
+    expect(calls[0].args[2]).toMatchObject({ token: 't', storageRegion: 'ewr' });
     expect(calls[1].args[2]).toEqual({
       token: 't',
       storageKey: 'SCWACCESS',
