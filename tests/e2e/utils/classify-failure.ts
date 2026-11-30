@@ -200,6 +200,18 @@ export const CODE_PATTERNS: Array<{ pattern: RegExp; reason: string }> = [
     pattern: /refused to attach the db volume \S+ to the database node/,
     reason: 'provider refused the db volume attach',
   },
+  // A scale's in-place resize the provider left powered off on its old plan
+  // for RESIZE_STALL_MINUTES, which stops the scale (ResizeStallError,
+  // src/lib/iac/resize-stall.js). Vultr runs 45994716507 and 46026681963
+  // (2026-11-27): a worker, then the database server, never came back from
+  // a resize until the scale's hour ran out. Held out of INFRA_PATTERNS for
+  // the attach refusal's reason above: an auto-retry reruns the scenario on
+  // new servers and would hide the stall behind a green row, and no retry
+  // was approved. Matched on OUR sentence, which only that error writes.
+  {
+    pattern: /powered off and still on \S+ for \d+ minutes?, since \d\d:\d\d UTC/,
+    reason: 'provider stalled a resize',
+  },
   // Project quota cap. Distinct from `resource_unavailable` (capacity —
   // proven provider-side, stays infra above): quota means "your project hit
   // the limit for this resource type", and the only trigger ever observed in

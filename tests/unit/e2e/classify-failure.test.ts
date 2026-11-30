@@ -13,6 +13,7 @@ import {
   persistentAttachRefusal,
   VolumeAttachRefusedError,
 } from '../../../src/lib/deploy/replication.js';
+import { ResizeStallError } from '../../../src/lib/iac/resize-stall.js';
 import { VultrProvider } from '../../../src/lib/providers/vultr.js';
 import { readRepoFile } from '../../_shared/source-files.js';
 import {
@@ -274,6 +275,10 @@ describe('classifyFailure', () => {
     [
       'provider refused the db volume attach',
       'Vultr refused to attach the db volume pvc-d77e8ece45b54f59 to the database node',
+    ],
+    [
+      'provider stalled a resize',
+      'powered off and still on vc2-1c-2gb for 10 minutes, since 16:30 UTC',
     ],
   ];
 
@@ -660,6 +665,44 @@ describe('a volume the provider refused to attach is named, and never auto-retri
         detail,
       ).toEqual(REFUSED);
     }
+  });
+});
+
+describe('a resize the provider stalled is named, and never auto-retried', () => {
+  // The error the scale's up throws when the stall watch stops it, built by
+  // the product's own code from run 46026681963's database server.
+  const stall = new ResizeStallError({
+    providerName: 'Vultr',
+    urn: 'urn:pulumi:civ3::p::vultr:index/instance:Instance::db',
+    id: 'bea05fc1-e5e1-4df9-ac87-1bfe8ea886c3',
+    name: 'citest-k8s-civ3-db',
+    role: 'db',
+    region: 'ewr',
+    publicIp: '144.202.9.194',
+    oldPlan: 'vc2-1c-2gb',
+    newPlan: 'vc2-4c-8gb',
+    offMinutes: 10,
+    since: new Date('2026-11-27T16:30:00Z'),
+    rerunCommand: 'vibecarbon scale civ3 -type vc2-4c-8gb -y',
+  });
+  // Not infra: E2E_RETRY_FLAKES=1 in CI retries every infra failure on new
+  // servers, which would turn the stall into a green row (no retry is a fix).
+  const STALLED = { category: 'unknown', reason: 'code: provider stalled a resize' };
+
+  it("is named by our own words, through the scale step's stdout tail", () => {
+    // As the scale step reports it: clack's error and info lines on stdout.
+    const stdout = `│\n■  ${stall.message}\n│\n●  ${stall.hint}\n`;
+    const errorMessage =
+      'Scale exited with code 1.\n' +
+      'STDERR: [perf] scale.k8s.civ3.upStack 723456ms (failed)\n' +
+      `STDOUT tail: ${stdout.slice(-2000)}`;
+    expect(classifyFailure({ errorMessage })).toEqual(STALLED);
+  });
+
+  it('a scale that ran out of time with no stop stays unknown, as before', () => {
+    expect(classifyFailure({ errorMessage: 'Step canceled after 3600s during scale' })).toEqual({
+      category: 'unknown',
+    });
   });
 });
 

@@ -7,6 +7,7 @@ import {
   SERVER_OWNER_LABELS,
   SERVER_RESOURCE_TYPES,
 } from '../../../src/lib/iac/create-timeout.js';
+import { resizeOf } from '../../../src/lib/iac/resize-stall.js';
 import { createResourceTimer } from '../../../src/lib/iac/resource-timing.js';
 import { OWNERSHIP_KEYS, recordedOwnership } from '../../../src/lib/iac/state-pending.js';
 import { getProvider, getProviderClass, PROVIDERS } from '../../../src/lib/providers/index.js';
@@ -640,6 +641,63 @@ describe('every provider declares the server type its programs create (census)',
       ]);
       // Non-vacuous: the other resource was timed too, and is not matched.
       expect(timed).toContain('deploy.k3s.primary.iac.upStack.resource.cloud.default');
+    },
+  );
+});
+
+// The resize stall watch (lib/iac/resize-stall.js) finds a resize by the
+// plan input of a watched provider's server, and names the server by its
+// label and role, as the programs set them. A program whose servers carried
+// the plan elsewhere would leave every stall unwatched.
+const WATCHED = Object.keys(PROGRAMS).filter(
+  (file) => 'planInput' in (getProviderClass(file.split('-')[0]).RESIZE_STALL_WATCH as object),
+);
+
+describe('the resize stall watch sees every resize of a watched provider (census)', () => {
+  it('some program is watched', () => {
+    expect(WATCHED).toEqual(['vultr-compose.js', 'vultr-k8s.js']);
+  });
+
+  it.each(WATCHED)(
+    '%s: every server-class resource sets the plan input, and a change of it reads as a named resize',
+    async (file) => {
+      const Provider = getProviderClass(file.split('-')[0]);
+      const { planInput, publicIpOutput } = Provider.RESIZE_STALL_WATCH as {
+        planInput: string;
+        publicIpOutput: string;
+      };
+      const resources = await runProgram(file);
+      const servers = resources.filter((r) => r.token in SERVER_RESOURCE_TYPES);
+      expect(servers.length, `${file} registered no server-class resource`).toBeGreaterThan(0);
+      for (const server of servers) {
+        const args = server.args as Record<string, unknown>;
+        const inputs = Object.fromEntries(
+          await Promise.all(Object.entries(args).map(async ([k, v]) => [k, await settled(v)])),
+        );
+        expect(inputs[planInput], `${file}: ${server.type} "${server.name}"`).toEqual(
+          expect.any(String),
+        );
+        const urn = `urn:pulumi:e::p::${server.token}::${server.name}`;
+        const resize = resizeOf(
+          {
+            op: 'update',
+            urn,
+            type: server.token,
+            old: { id: 'id-1', inputs, outputs: { ...inputs, [publicIpOutput]: '192.0.2.7' } },
+            new: { inputs: { ...inputs, [planInput]: `${inputs[planInput]}-bigger` } },
+          },
+          { serverType: Provider.SERVER_RESOURCE_TYPE, planInput, publicIpOutput },
+        );
+        expect(resize, `${file}: ${server.type} "${server.name}"`).not.toBeNull();
+        const { nameInput } =
+          SERVER_RESOURCE_TYPES[server.token as keyof typeof SERVER_RESOURCE_TYPES];
+        expect(resize?.name).toBe(inputs[nameInput]);
+        expect(resize?.publicIp).toBe('192.0.2.7');
+        // A k8s node is named by its role: the message says what being off means.
+        if (file.endsWith('-k8s.js')) {
+          expect(resize?.role, `${file}: "${server.name}"`).toMatch(/^(master|db|worker)$/);
+        }
+      }
     },
   );
 });

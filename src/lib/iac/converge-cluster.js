@@ -141,6 +141,9 @@ function priorMasterFrom(outputs) {
  * @param {string} [args.action]                 Operator-facing verb woven into abort wording
  *   (default 'scale'; failover passes 'failover' so a DR operator isn't told
  *   about "scaling"). Defaults keep scale's wording byte-identical.
+ * @param {string|null} [args.rerunCommand]      The command that reruns this converge. Given (a
+ *   scale gives it), the up watches each resizing server and stops on one its provider has left
+ *   powered off on its old plan (lib/iac/resize-stall.js), ending its hint with this command.
  * @returns {Promise<{ outputs: Record<string, unknown> }>}  Flattened upStack outputs.
  */
 export async function convergeClusterInfra({
@@ -157,6 +160,7 @@ export async function convergeClusterInfra({
   onPreviewEvent = null,
   label = clusterEnv,
   action = 'scale',
+  rerunCommand = null,
 }) {
   // `current*Type` (below) come from currentRoleTypes, the SAME formula
   // scaleK8s uses, so buildProgramConfig's fallback slot is byte-identical to
@@ -546,11 +550,15 @@ export async function convergeClusterInfra({
         // primary and pilot-light standby alike — exports masterIp, so an
         // empty read here is always a stale frontend, never a real answer.
         requiredOutputs: ['masterIp'],
+        ...(rerunCommand && { resizeStall: { rerunCommand } }),
       }),
     );
     s.stop(`Infra updated (${label})`);
   } catch (err) {
     s.stop(`Pulumi up failed (${label})`);
+    // The stall watch's stop (ResizeStallError) already carries its lines
+    // and its hint, which a one-line summary would cut.
+    if (Array.isArray(err?.logLines)) throw err;
     throw abort([summarizePulumiError(err)]);
   }
 

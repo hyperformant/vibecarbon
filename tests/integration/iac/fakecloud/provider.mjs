@@ -14,6 +14,11 @@
  *     new object on every call, so userData is compared by its value, as the
  *     bridged providers do: sealing it is not a change.
  *
+ * A resize of a server whose id is in the cloud file's `stallResizes`
+ * (resize-stall-cancel.test.ts) is one the cloud abandoned, as Vultr did in
+ * runs 45994716507 and 46026681963: the server goes `power: 'off'` on its old
+ * size and the update never returns.
+ *
  * The other types (retired-resources-surgery.test.ts) are plain records under
  * `things[<type>][<id>]`: read returns the stored inputs, any input change is
  * an update. Two of them model DigitalOcean's reserved IP and its assignment:
@@ -156,6 +161,13 @@ const fakecloud = {
     const cloud = load();
     const type = typeOf(urn);
     if (type === SERVER) {
+      if ((cloud.stallResizes ?? []).includes(id)) {
+        // A resize the cloud abandoned: the server is off on its old size,
+        // and the update never returns (the plugin is killed with the up).
+        cloud.servers[id].power = 'off';
+        save(cloud);
+        await new Promise(() => {});
+      }
       cloud.servers[id].size = news.size;
       save(cloud);
       return { outs: { ...news, ip: cloud.servers[id].ip } };

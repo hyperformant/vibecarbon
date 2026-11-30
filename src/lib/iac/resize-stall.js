@@ -1,0 +1,461 @@
+/**
+ * A resize the provider abandoned, told apart from a slow one, and the one
+ * clear stop when it is.
+ *
+ * WHY THIS EXISTS
+ * ---------------
+ * `vibecarbon scale <env> -type <plan>` resizes each k8s node in place: the
+ * scale's `pulumi up` changes the server's plan, and the provider then waits
+ * for its API to report the new plan. On Vultr that wait is
+ * terraform-provider-vultr's waitForPlanUpgrade (600c4429056c, which
+ * pulumi-vultr 2.27.1 bridges): it reads the instance's `plan` every few
+ * seconds for up to an hour and reads nothing else, so it cannot see a resize
+ * Vultr gave up on. Vultr did, twice on 2026-11-27 (vultr/k8s scale):
+ *   - run 45994716507: worker-1 went NotReady about two minutes into its
+ *     resize and was still NotReady when the e2e budget killed the scale at
+ *     60 minutes;
+ *   - run 46026681963: the database server never finished. At 59 minutes
+ *     Vultr reported it `power stopped`, subscription active, still on its
+ *     old plan vc2-1c-2gb.
+ * Each time the user would have seen an hour of "Applying infra changes via
+ * Pulumi" with the server powered off, and their app down with it when it was
+ * the database.
+ *
+ * THE SIGNAL, FROM EVIDENCE
+ * -------------------------
+ * A healthy Vultr resize keeps the server running while Vultr moves it, and
+ * the plan changes as it reboots once at the end. Every long healthy resize
+ * we can time shows it:
+ *   - run 45994716507: the master's update ended at 12:45:57 and its uptime
+ *     dates the boot to 12:46; the db's ended at 12:42:25, booted at 12:43.
+ *     The master's own controller marked worker-1 NotReady at about 12:36,
+ *     four minutes into the master's 13.75-minute resize, so it was running;
+ *   - run 45922250720 (k8s-ha primary): the db's update ended at about
+ *     02:55:40 and it booted at 02:55, the master's at about 02:57:20 and it
+ *     booted at 02:57, and worker-1's at about 02:59:00 with its NodeNotReady
+ *     at about 02:59:57, after 14 minutes Ready.
+ * Healthy resizes in seven Vultr runs (45922250720 to 46477456182) took 12 s
+ * to 18.6 minutes. So "powered off and still on the old plan" lasts about a
+ * minute in a healthy resize, if at all, and an hour in both stalls.
+ * RESIZE_STALL_MINUTES is 10: ten times that window, and a stall that starts
+ * two minutes in stops about 12 minutes in, not 60. A server still running
+ * on its old plan is a migration in progress and never stops anything (the
+ * provider's own hour covers it), and a read that fails says nothing either
+ * way: it neither stops the scale nor restarts the clock.
+ *
+ * HOW IT STOPS
+ * ------------
+ * The up is interrupted the way a person at the terminal would, twice. The
+ * automation API sends SIGINT for each `abort` its `signal` dispatches
+ * (@pulumi/pulumi automation/cmd.js exec), so `signal` is a plain
+ * EventTarget that dispatches it twice:
+ *   1. the first SIGINT cancels: the engine starts no new step. It still
+ *      waits for every step in flight, and the bridged provider's Cancel is a
+ *      no-op (pulumi-terraform-bridge v3.114.0 pkg/tfbridge/provider.go), so
+ *      the stuck update would hold it for the rest of the hour;
+ *   2. the second, once Pulumi has said it is cancelling (or after
+ *      TERMINATE_AFTER_MS) and nothing but in-place updates is in flight,
+ *      terminates: the engine closes its plugins and returns, the CLI
+ *      releases the stack's lock, and the checkpoint keeps each update still
+ *      in flight as a pending update (pulumi v3.259.0
+ *      pkg/engine/update.go OnResourceStepPost). The next refresh drops a
+ *      pending update and reads the server's live plan, so the next up
+ *      resizes only what is still on the old plan. A create or delete in
+ *      flight is waited out first, so a stop never leaves a pending create.
+ * tests/integration/iac/resize-stall-cancel.test.ts proves it on the real
+ * engine: the stop, the lock, the preview and up of the next scale, and that
+ * the next scale neither creates nor deletes a server.
+ *
+ * Provider-generic: a provider class declares RESIZE_STALL_WATCH and
+ * readResizeState (providers/base.js); only Vultr watches today.
+ */
+
+import { SERVER_RESOURCE_TYPES } from './create-timeout.js';
+
+/** Minutes a resizing server may sit powered off on its old plan before the scale stops. */
+export const RESIZE_STALL_MINUTES = 10;
+
+/** How often each resizing server is read: one GET per server per interval. */
+export const RESIZE_STALL_POLL_MS = 30_000;
+
+/**
+ * How long the stop waits for Pulumi to say it is cancelling before it
+ * sends the second SIGINT anyway. Two signals sent back to back can merge
+ * into one, which would only cancel.
+ */
+export const TERMINATE_AFTER_MS = 5_000;
+
+/** Pulumi's own line on the first SIGINT: "^C received; cancelling. ..." */
+const CANCELLING = /received; cancelling/;
+
+/**
+ * Steps a terminate may leave in flight: the refresh before the next up
+ * drops a pending update, and the others write nothing. A create or delete
+ * left pending would need the seal's lookup (state-pending.js), so the stop
+ * waits for those to finish.
+ */
+const SAFE_IN_FLIGHT = new Set(['same', 'update', 'refresh', 'read']);
+
+/** `1 minute`, never `1 minutes`. */
+function minutes(n) {
+  return n === 1 ? '1 minute' : `${n} minutes`;
+}
+
+/** The last `::` segment of a URN: the resource's name in the program. */
+function logicalName(urn) {
+  return (
+    String(urn ?? '')
+      .split('::')
+      .at(-1) || 'server'
+  );
+}
+
+/**
+ * The `role` label of a server, as its program set it: a map on Hetzner,
+ * `key:value` tags on the others.
+ * @param {unknown} labels
+ * @returns {string | null}
+ */
+function roleOf(labels) {
+  if (Array.isArray(labels)) {
+    const tag = labels.find((t) => typeof t === 'string' && t.startsWith('role:'));
+    return tag ? tag.slice('role:'.length) || null : null;
+  }
+  if (labels && typeof labels === 'object') {
+    const role = /** @type {Record<string, unknown>} */ (labels).role;
+    return typeof role === 'string' && role ? role : null;
+  }
+  return null;
+}
+
+/**
+ * @typedef {object} Resize
+ * @property {string} urn
+ * @property {string} id - the provider's id for the server
+ * @property {string} name - the name the provider's console shows
+ * @property {string | null} role - `master`, `db`, `worker` or another label value
+ * @property {string | null} region
+ * @property {string | null} publicIp
+ * @property {string} oldPlan
+ * @property {string} newPlan
+ */
+
+/**
+ * The resize an engine step is, or null: an in-place `update` of the
+ * provider's server type whose plan input changes. Names come from the
+ * server's recorded state, outputs first (what the provider read back),
+ * then inputs.
+ *
+ * @param {any} metadata - a resourcePreEvent's StepEventMetadata
+ * @param {{ serverType: string, planInput: string, publicIpOutput?: string }} spec
+ * @returns {Resize | null}
+ */
+export function resizeOf(metadata, { serverType, planInput, publicIpOutput }) {
+  if (metadata?.op !== 'update' || metadata.type !== serverType) return null;
+  const oldInputs = metadata.old?.inputs ?? {};
+  const oldOutputs = metadata.old?.outputs ?? {};
+  const oldPlan = oldInputs[planInput] ?? oldOutputs[planInput];
+  const newPlan = metadata.new?.inputs?.[planInput];
+  if (typeof oldPlan !== 'string' || typeof newPlan !== 'string' || oldPlan === newPlan) {
+    return null;
+  }
+  const id = metadata.old?.id;
+  if (id == null || id === '') return null;
+  const serverClass = SERVER_RESOURCE_TYPES[serverType] ?? {};
+  /** @param {string | undefined} key */
+  const read = (key) => {
+    const value = key ? (oldOutputs[key] ?? oldInputs[key]) : undefined;
+    return typeof value === 'string' && value !== '' ? value : null;
+  };
+  return {
+    urn: metadata.urn,
+    id: String(id),
+    name: read(serverClass.nameInput) ?? logicalName(metadata.urn),
+    role: roleOf(oldOutputs[serverClass.labelsInput] ?? oldInputs[serverClass.labelsInput]) ?? null,
+    region: read(serverClass.locationInput),
+    publicIp: read(publicIpOutput),
+    oldPlan,
+    newPlan,
+  };
+}
+
+/**
+ * @typedef {Resize & {
+ *   providerName: string,
+ *   offMinutes: number,
+ *   since: Date,
+ *   rerunCommand: string,
+ * }} StallDetails
+ */
+
+/** The role as the message names it. */
+function roleNoun(role) {
+  if (role === 'db') return 'database server';
+  if (role === 'master') return 'master';
+  if (role === 'worker') return 'worker';
+  return 'server';
+}
+
+/**
+ * The stop's two lines: the error, which says what the provider reports,
+ * whose side it is on and what being off means for the app, and the next
+ * step, which ends with the command on its own line.
+ *
+ * What a rerun does (tests/integration/iac/resize-stall-cancel.test.ts): the
+ * stopped scale recorded nothing, so the rerun plans the same change. Its
+ * refresh reads the server's live plan and drops the stopped update, so a
+ * server the provider finished is left alone and the scale goes on to its
+ * checks and records the new plan, and one it reverted is resized again, in
+ * place, under the same watch. Vibecarbon never starts a server, so one the
+ * provider leaves powered off has to be started in its console first.
+ *
+ * @param {StallDetails} details
+ * @returns {{ message: string, hint: string }}
+ */
+export function describeResizeStall({
+  providerName,
+  role,
+  name,
+  id,
+  publicIp,
+  region,
+  oldPlan,
+  newPlan,
+  offMinutes,
+  since,
+  rerunCommand,
+}) {
+  const facts = [`instance ${id}`, publicIp, region].filter(Boolean).join(', ');
+  const at = `${since.toISOString().slice(11, 16)} UTC`;
+  const impact =
+    role === 'db'
+      ? " It is your cluster's database server, so your app may be down while it is off."
+      : role === 'master'
+        ? " It is your cluster's only master, so your app may be down while it is off."
+        : '';
+  const message =
+    `${providerName} has kept the ${roleNoun(role)} ${name} (${facts}) powered off and still on ` +
+    `${oldPlan} for ${minutes(offMinutes)}, since ${at}, instead of resizing it to ${newPlan}, ` +
+    'so the scale stopped here rather than wait up to an hour on it. A resize that stalls like ' +
+    `this is on ${providerName}'s side, not something in your project.${impact}`;
+  const hint =
+    `open a ticket with ${providerName} support quoting instance ${id} and ask them to finish ` +
+    `or revert the resize. once the server is running again (start it in the ${providerName} ` +
+    'console if it stays off), run the same scale again: it resizes whatever is still on the ' +
+    `old plan and finishes the rest.\n  ${rerunCommand}`;
+  return { message, hint };
+}
+
+/**
+ * The stop. `logLines` are the error lines a caller prints (converge-cluster
+ * keeps them), `hint` the next step, and `resizeStall` the facts behind both.
+ */
+export class ResizeStallError extends Error {
+  /** @param {StallDetails} details */
+  constructor(details) {
+    const { message, hint } = describeResizeStall(details);
+    super(message);
+    this.name = 'ResizeStallError';
+    this.hint = hint;
+    /** @type {string[]} */
+    this.logLines = [message];
+    this.resizeStall = details;
+  }
+}
+
+/**
+ * @typedef {{ poweredOn: boolean, plan: string | null }} ResizeState
+ */
+
+/**
+ * The watch one `up` keeps on its resizes.
+ *
+ * Hand `onEvent` and `onOutput` the up's engine events and output, and
+ * `signal` to `stack.up`. Each resize step starts a read of its server every
+ * `pollMs`; its end (outputs or failure) stops them. A server read powered
+ * off on its old plan starts a clock, any other read clears it, and a read
+ * that fails leaves it as it was. When a clock reaches `thresholdMs` the
+ * watch records `stalled` and interrupts the up (see HOW IT STOPS above);
+ * the caller throws `stalled` once the up returns.
+ *
+ * Nothing here throws into the up: a fault in the watch only ends the watch.
+ *
+ * @param {object} opts
+ * @param {{ NAME: string, SERVER_RESOURCE_TYPE: string, RESIZE_STALL_WATCH: { planInput: string, publicIpOutput?: string } }} opts.Provider
+ * @param {(serverId: string) => Promise<ResizeState>} opts.readResizeState
+ * @param {string} opts.rerunCommand - the command the hint ends with
+ * @param {number} [opts.thresholdMs]
+ * @param {number} [opts.pollMs]
+ * @param {number} [opts.terminateAfterMs]
+ * @param {() => number} [opts.now]
+ * @param {(line: string) => void} [opts.log]
+ */
+export function createResizeStallWatch({
+  Provider,
+  readResizeState,
+  rerunCommand,
+  thresholdMs = RESIZE_STALL_MINUTES * 60_000,
+  pollMs = RESIZE_STALL_POLL_MS,
+  terminateAfterMs = TERMINATE_AFTER_MS,
+  now = Date.now,
+  log = () => {},
+}) {
+  const spec = {
+    serverType: Provider.SERVER_RESOURCE_TYPE,
+    planInput: Provider.RESIZE_STALL_WATCH.planInput,
+    publicIpOutput: Provider.RESIZE_STALL_WATCH.publicIpOutput,
+  };
+  const signal = new EventTarget();
+  /** @type {Map<string, Resize & { offSince: number | null }>} */
+  const resizes = new Map();
+  /** @type {Map<string, string>} urn -> op of every step in flight */
+  const inFlight = new Map();
+  /** @type {ResizeStallError | null} */
+  let stalled = null;
+  let interrupts = 0;
+  let cancelling = false;
+  let waitedForCancel = false;
+  let ticking = false;
+  /** @type {ReturnType<typeof setInterval> | null} */
+  let interval = null;
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let fallback = null;
+
+  const interrupt = () => {
+    interrupts += 1;
+    signal.dispatchEvent(new Event('abort'));
+  };
+
+  const stopPolling = () => {
+    if (interval) clearInterval(interval);
+    interval = null;
+  };
+
+  /** The second SIGINT, once Pulumi is cancelling and only updates are in flight. */
+  const maybeTerminate = () => {
+    if (!stalled || interrupts !== 1) return;
+    if (!cancelling && !waitedForCancel) return;
+    for (const op of inFlight.values()) if (!SAFE_IN_FLIGHT.has(op)) return;
+    interrupt();
+  };
+
+  /** @param {Resize & { offSince: number | null }} resize @param {number} at */
+  const stop = (resize, at) => {
+    stopPolling();
+    const offSince = /** @type {number} */ (resize.offSince);
+    const { offSince: _offSince, ...facts } = resize;
+    stalled = new ResizeStallError({
+      ...facts,
+      providerName: Provider.NAME,
+      offMinutes: Math.floor((at - offSince) / 60_000),
+      since: new Date(offSince),
+      rerunCommand,
+    });
+    log(`[resize] ${stalled.message}`);
+    interrupt();
+    fallback = setTimeout(() => {
+      waitedForCancel = true;
+      maybeTerminate();
+    }, terminateAfterMs);
+    fallback.unref?.();
+    maybeTerminate();
+  };
+
+  const tick = async () => {
+    if (ticking || stalled) return;
+    ticking = true;
+    try {
+      for (const resize of [...resizes.values()]) {
+        /** @type {ResizeState | undefined} */
+        let state;
+        try {
+          state = await readResizeState(resize.id);
+        } catch {
+          continue;
+        }
+        if (stalled || !resizes.has(resize.urn)) continue;
+        const at = now();
+        const offOnOldPlan = state?.poweredOn === false && state?.plan === resize.oldPlan;
+        if (!offOnOldPlan) {
+          if (resize.offSince !== null) {
+            log(
+              `[resize] ${Provider.NAME} has ${resize.name} running again; waiting for its resize to ${resize.newPlan}`,
+            );
+          }
+          resize.offSince = null;
+          continue;
+        }
+        if (resize.offSince === null) {
+          resize.offSince = at;
+          log(
+            `[resize] ${Provider.NAME} has ${resize.name} powered off and still on ${resize.oldPlan}; ` +
+              `a healthy resize keeps it running, so the scale stops if it stays off for ${minutes(Math.round(thresholdMs / 60_000))}`,
+          );
+        }
+        if (at - resize.offSince >= thresholdMs) {
+          stop(resize, at);
+          return;
+        }
+      }
+    } finally {
+      ticking = false;
+    }
+  };
+
+  /** @param {string} text a chunk of the up's output */
+  const onOutput = (text) => {
+    if (stalled && !cancelling && CANCELLING.test(String(text))) {
+      cancelling = true;
+      maybeTerminate();
+    }
+  };
+
+  /** @param {any} event an engine event */
+  const onEvent = (event) => {
+    try {
+      // Pulumi's "cancelling" line is an engine stdout event too.
+      if (event?.stdoutEvent?.message) onOutput(event.stdoutEvent.message);
+      const pre = event?.resourcePreEvent?.metadata;
+      if (pre?.urn) {
+        inFlight.set(pre.urn, pre.op);
+        const resize = stalled ? null : resizeOf(pre, spec);
+        if (resize) {
+          resizes.set(resize.urn, { ...resize, offSince: null });
+          if (!interval) {
+            interval = setInterval(() => void tick(), pollMs);
+            interval.unref?.();
+          }
+        }
+        return;
+      }
+      const done = event?.resOutputsEvent?.metadata ?? event?.resOpFailedEvent?.metadata;
+      if (done?.urn) {
+        inFlight.delete(done.urn);
+        resizes.delete(done.urn);
+        if (resizes.size === 0) stopPolling();
+        maybeTerminate();
+      }
+    } catch {
+      // the watch must never fail the up it watches
+    }
+  };
+
+  return {
+    /** For `stack.up({ signal })`: each `abort` it dispatches is a SIGINT. */
+    signal,
+    /** The stop, once the watch has made it. */
+    get stalled() {
+      return stalled;
+    },
+    /** One read of every resizing server; the interval calls it. */
+    tick,
+    onEvent,
+    onOutput,
+    /** Ends the reads and timers; call once the up has returned. */
+    stop() {
+      stopPolling();
+      if (fallback) clearTimeout(fallback);
+      fallback = null;
+    },
+  };
+}

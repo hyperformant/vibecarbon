@@ -186,6 +186,12 @@ export class DigitalOceanProvider extends BaseProvider {
 
   static SERVER_RESOURCE_TYPE = 'digitalocean:index/droplet:Droplet';
 
+  // Not watched: the provider powers the droplet off and waits on one resize
+  // action, which completes or errors.
+  static RESIZE_STALL_WATCH = Object.freeze({
+    notNeeded: 'a resize is one resize action that completes or errors',
+  });
+
   /**
    * No reserved IP: a k8s cluster's domain points at its master droplet's
    * own address, as compose's does. The reserved IP never moved here

@@ -2255,6 +2255,60 @@ the window writes a leak or unverified line but `recordSweepLine`), and
 `tests/unit/providers/backstop-resource-listed.test.ts` (every kind on every
 provider: an empty account is `false`, a 503 throws).
 
+#### 2026-11-30: A resize the provider leaves powered off stops the scale, with the server named
+
+A k8s scale's up now reads each server whose plan it changes every 30 s
+(Vultr only: `GET /v2/instances/{id}`, its `power_status` and `plan`). A
+server powered off and still on its old plan for 10 minutes in a row stops
+the up and the scale with ResizeStallError. The error names the server's
+role, label, instance id, address and region, says what Vultr reports and
+since when, that it is on Vultr's side, and that the app may be down when it
+is the database server or the master. The hint says to open a ticket with
+Vultr support quoting the instance id, start the server in the console if
+it stays off, and run the same scale again, which ends its line. A running
+server on its old plan is a migration in progress and never stops it, and a
+read that fails is no news.
+
+The stop interrupts Pulumi as a person at the terminal would, twice. The
+first SIGINT cancels: no new step starts, but the engine still waits on the
+stuck update, because the bridged provider's Cancel does nothing. The
+second, once Pulumi says it is cancelling and no create or delete is in
+flight, terminates: the engine kills its plugins, the lock is released, and
+the stopped update stays as a pending `updating` operation, which the next
+up's refresh drops before it reads the server's live plan. The stopped scale
+records nothing, so its rerun plans the same change: a server Vultr finished
+is left alone, and one it reverted is resized again, in place.
+
+**Why:** Vultr runs 45994716507 and 46026681963 (vultr/k8s scale,
+2026-11-27): a worker, then the database server, went off during a resize
+and stayed off until the scale's hour ran out (Vultr at 59 minutes: `power
+stopped`, still on vc2-1c-2gb). terraform-provider-vultr's
+waitForPlanUpgrade reads only the plan, so the user saw an hour of "Applying
+infra changes" with the server, and with the database server the app, down.
+Healthy resizes in seven Vultr runs took 12 s to 18.6 minutes, with the
+server running until a reboot of about a minute at the plan change.
+
+**Do not undo:** do not stop on a running server still on its old plan:
+that is how a healthy Vultr resize looks for up to 18.6 minutes. Do not
+swap the watch for `customTimeouts.update`: a time bound cannot tell a slow
+migration from an abandoned one. Do not send the two SIGINTs back to back
+(they can merge into one, which only cancels and waits out the hour), and
+do not terminate while a create or delete is in flight, which would leave a
+pending create. Do not retry the resize, start the server or replace it:
+none was approved, and scaling Vultr by replacing servers is on hold. The
+e2e classifier names the stop (`code: provider stalled a resize`) outside
+INFRA_PATTERNS, so CI's E2E_RETRY_FLAKES never reruns it on new servers.
+
+**Guard:** `tests/unit/iac/resize-stall.test.ts` (the watch over a fake
+Vultr instance: a 25-minute healthy migration, a reboot, a broken off spell,
+failed reads, the stop, the two interrupts, and the message),
+`tests/integration/iac/resize-stall-cancel.test.ts` (the real engine: the
+stop in seconds, no lock left, one pending update, and the next scale's
+preview and up after the cloud finished or reverted the resize, creating,
+replacing and deleting nothing), `tests/unit/iac/resize-stall-census.test.ts`
+(every provider decides) and the watched-program rows in
+`tests/unit/iac/server-create-timeouts-census.test.ts`.
+
 ## Added and later removed
 
 | What | Removed | Why |
@@ -2329,6 +2383,7 @@ provider: an empty account is `false`, a 503 throws).
 | Vultr | A main IP cannot be detached until its server is gone, and the provider's instance delete returns first | k8s clusters have no reserved IP; the domain points at the master |
 | Vultr | A fresh server can refuse NVMe block storage for good ("not compatible with this server", 400), seen on vc2-4c-8gb in ewr | The db wait stops on it after 120 s and logs Vultr's view; nothing retries |
 | Vultr | Its 404 wording differs from what the provider's Read looks for, for instances, VPCs, reserved IPs and firewall rules | Those are read by id and dropped from the state before each refresh |
+| Vultr | An in-place resize can leave a server powered off on its old plan while the provider waits out its hour | A scale stops after 10 minutes of that and names the server; nothing retries |
 | All | A fresh server may inherit a spent Docker Hub quota | Core images come from the GHCR mirror |
 
 ## Dated bridges

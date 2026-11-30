@@ -66,6 +66,11 @@ like. The suite tells you what is missing. The guard-decision table in
 - `transient-classifier-census.test.ts`: any new retry classifier you add
   must be registered with a domain and meet its floor. Prefer reusing
   fetch-retry / s3-base over writing a new one.
+- `tests/unit/iac/resize-stall-census.test.ts`: declare
+  `RESIZE_STALL_WATCH`. Either your provider's resize can leave a server
+  powered off on its old plan while the provider keeps waiting (then name
+  the plan input and public IP output, and implement `readResizeState`), or
+  it cannot, and `notNeeded` says why in one line.
 
 ## 4. E2E wiring
 

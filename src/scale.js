@@ -2639,8 +2639,25 @@ async function scaleK8s(environment, envConfig, projectConfig, parsed) {
     apiToken,
     infraChanges,
     Provider,
+    rerunCommand: scaleRerunCommand(environment, parsed),
   };
   await runPlan(planScale(parsed.tier), ctx, SCALE_EFFECTS);
+}
+
+/**
+ * The command that runs this scale again, as the user gave it: what a
+ * stopped resize's hint ends with (lib/iac/resize-stall.js). Without -type
+ * it prompts again for the same choices.
+ *
+ * @param {string} environment
+ * @param {{ type?: string|null, yes?: boolean }} parsed
+ */
+export function scaleRerunCommand(environment, parsed) {
+  return [
+    `vibecarbon scale ${environment}`,
+    ...(parsed.type ? [`-type ${parsed.type}`] : []),
+    ...(parsed.yes ? ['-y'] : []),
+  ].join(' ');
 }
 
 /**
@@ -2926,6 +2943,7 @@ async function scaleApplyK8sChanges(ctx) {
     apiToken,
     infraChanges,
     Provider,
+    rerunCommand,
   } = ctx;
 
   // The keys the autoscaler's Secret carries for this provider, read before
@@ -2983,6 +3001,9 @@ async function scaleApplyK8sChanges(ctx) {
           // twice, exactly as before this extraction).
           s3Creds: null,
           label,
+          // A resize the provider leaves powered off on its old plan stops
+          // the up, with this command as the way back (resize-stall.js).
+          rerunCommand,
         });
         // The database node as this up left it: a resize that replaced it
         // gave it a new address, which the record takes only at the scale's
@@ -2996,6 +3017,7 @@ async function scaleApplyK8sChanges(ctx) {
       } catch (err) {
         const lines = Array.isArray(err.logLines) ? err.logLines : [err.message];
         for (const line of lines) p.log.error(line);
+        if (typeof err.hint === 'string') p.log.info(err.hint);
         process.exit(1);
       }
     }
