@@ -173,6 +173,7 @@ import {
   parseLocalRegistryRef,
   planImageDelivery,
   registryImageTag,
+  runtimeBaseToPull,
   standbyImageRef,
 } from './image-delivery.js';
 import { infraFloatingIp } from './ingress-ip.js';
@@ -6914,14 +6915,18 @@ async function deployK3sSteps(options, inFlight) {
   // The app's runtime base, pulled onto the master now so the layer delta in
   // applyK3sManifests, minutes later, sends only the app's own layers (ruling
   // R3). Only an operator-built image has one (a standby copies the primary's
-  // image), and a Dockerfile without the RUNTIME_IMAGE ARG has none: the delta
-  // then sends every layer, the same algorithm. Not awaited here: deliverImage
-  // awaits it and owns its failure; the catch only keeps a pull that fails
-  // before then from surfacing as an unhandledRejection.
+  // image, and an environment Flux ships the code of delivers none:
+  // runtimeBaseToPull), and a Dockerfile without the RUNTIME_IMAGE ARG has
+  // none: the delta then sends every layer, the same algorithm. Not awaited
+  // here: deliverImage awaits it and owns its failure; the catch only keeps a
+  // pull that fails before then from surfacing as an unhandledRejection.
   const { readRuntimeBaseRef } = await import('../image.js');
-  const baseRef = planImageDelivery({ role: options.role }).deliver
-    ? readRuntimeBaseRef(projectDir)
-    : null;
+  const baseRef = runtimeBaseToPull({
+    role: options.role,
+    envConfig: options.envConfig,
+    projectDir,
+    readRef: readRuntimeBaseRef,
+  });
   const basePull = baseRef
     ? perfAsync(`deploy.${perfPrefix}.image.basePull`, () =>
         pullK3sRuntimeBase({ masterIp, sshKeyPath: privateKeyPath, baseRef }),

@@ -3,6 +3,8 @@
  * A k8s-ha standby takes the primary's image by copy instead of building its own.
  */
 
+import { fluxShipsCode } from '../flux-ships-code.js';
+
 // `@` is excluded from repo and tag so a digest ref (`repo@sha256:…`) is
 // refused rather than read as a tag named after the digest. `/` is excluded
 // from a repo segment so the segments split one way only (no backtracking).
@@ -52,6 +54,31 @@ export function planImageDelivery({ role, gitops = false } = {}) {
   if (gitops) return { build: false, deliver: false, awaitPeerImage: false };
   if (role === 'standby') return { build: false, deliver: false, awaitPeerImage: true };
   return { build: true, deliver: true, awaitPeerImage: false };
+}
+
+/**
+ * The app's runtime base image to pull onto the master ahead of the delivery
+ * (deployK3s, ruling R3: the layer delta then sends only the app's own
+ * layers), or null for none.
+ *
+ * Only a delivery uses it, so none is pulled where planImageDelivery delivers
+ * nothing: a standby, and an environment Flux ships the code of
+ * (fluxShipsCode, from the record configure cicd and each deploy keep). Proof
+ * run 3 saw a GitOps deploy pull it anyway. Nothing else on a Flux cluster
+ * runs that image: the app (and its migrate init container) runs the ghcr
+ * image the build pinned, the db, its backup and restore jobs run the
+ * wal-g db image, and the add-ons their own. A record that says Flux ships
+ * the code of a cluster that no longer runs Flux only costs speed: the
+ * delivery 5d then makes sends every layer, the same algorithm.
+ *
+ * @param {{ role?: 'primary'|'standby', envConfig?: object|null, projectDir: string,
+ *   readRef: (projectDir: string) => string|null }} args - readRef is
+ *   image.js's readRuntimeBaseRef (the Dockerfile's RUNTIME_IMAGE default)
+ * @returns {string|null}
+ */
+export function runtimeBaseToPull({ role, envConfig, projectDir, readRef }) {
+  const { deliver } = planImageDelivery({ role, gitops: fluxShipsCode({ envConfig }) });
+  return deliver ? readRef(projectDir) : null;
 }
 
 /** Manifest media types a registry may serve a tag as; the digest HEAD must accept all. */
