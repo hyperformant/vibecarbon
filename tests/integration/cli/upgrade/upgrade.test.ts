@@ -799,3 +799,91 @@ describe('vibecarbon upgrade after vibecarbon add', () => {
     expect(readFileSync(`${path}.upgrade-new`, 'utf-8')).toContain('  - redis/\n');
   });
 });
+
+// v0.54.1's configure cicd installed a push-model deploy.yml in every mode,
+// which reached the cluster from GitHub with a cluster-admin kubeconfig
+// (KUBECONFIG_B64). Nothing dispatches it now; upgrade owns template files by
+// checksum, so it takes out the CLI's own copy and leaves a changed one.
+describe('vibecarbon upgrade and the retired deploy workflow', () => {
+  const DEPLOY = '.github/workflows/deploy.yml';
+  const V0541 = readRepoFile('tests/fixtures/deploy-workflow-v0.54.1.yml');
+
+  let project: string;
+  beforeEach(() => {
+    project = realProject();
+  });
+  afterEach(() => {
+    destroyRealProject(project);
+  });
+
+  /** The workflow at DEPLOY, and the checksum v0.54.1's configure recorded for it when asked. */
+  function withDeployWorkflow(text: string, { recorded }: { recorded: boolean }) {
+    mkdirSync(join(project, '.github/workflows'), { recursive: true });
+    writeFileSync(join(project, DEPLOY), text);
+    const configPath = join(project, '.vibecarbon.json');
+    const config = JSON.parse(readFileSync(configPath, 'utf-8'));
+    if (recorded) config.fileChecksums[DEPLOY] = hashContent(V0541);
+    else delete config.fileChecksums[DEPLOY];
+    writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
+  }
+
+  const upgrade = (...flags: string[]) => {
+    const r = runCli('upgrade', ['-y', ...flags], { cwd: project, timeoutMs: 120_000 });
+    if (r.exitCode === null) throw new Error(`upgrade timed out:\n${r.stderr}`);
+    assertSuccess(r);
+    return (r.stdout + r.stderr).replace(/\s+/g, ' ');
+  };
+
+  it('removes a copy exactly as a release shipped it, and says why it is dead', () => {
+    withDeployWorkflow(V0541, { recorded: true });
+    const out = upgrade();
+    expect(existsSync(join(project, DEPLOY))).toBe(false);
+    expect(out).toContain(
+      `removed ${DEPLOY}, the deploy workflow an earlier vibecarbon installed, as it shipped. ` +
+        'nothing dispatches it now: flux pulls your k8s/ from inside the cluster',
+    );
+    expect(
+      JSON.parse(readFileSync(join(project, '.vibecarbon.json'), 'utf-8')).fileChecksums,
+    ).not.toHaveProperty(DEPLOY);
+    // Once gone, nothing more to say.
+    expect(upgrade()).not.toContain(DEPLOY);
+  });
+
+  it('removes it with no record too: before checksums, the bytes are the proof', () => {
+    withDeployWorkflow(V0541, { recorded: false });
+    upgrade();
+    expect(existsSync(join(project, DEPLOY))).toBe(false);
+  });
+
+  it('-dry says it would remove it, and leaves it', () => {
+    withDeployWorkflow(V0541, { recorded: true });
+    const r = runCli('upgrade', ['-dry'], { cwd: project, timeoutMs: 120_000 });
+    assertSuccess(r);
+    expect(readFileSync(join(project, DEPLOY), 'utf-8')).toBe(V0541);
+    expect((r.stdout + r.stderr).replace(/\s+/g, ' ')).toContain(`would remove ${DEPLOY}`);
+  });
+
+  it('leaves a changed copy, and warns why it is dead, ending on the command that removes it', () => {
+    const changed = `${V0541}# our staging deploy\n`;
+    withDeployWorkflow(changed, { recorded: true });
+    const out = upgrade();
+    expect(readFileSync(join(project, DEPLOY), 'utf-8')).toBe(changed);
+    expect(out).toContain(
+      `${DEPLOY} is the deploy workflow an earlier vibecarbon installed, changed since, so upgrade ` +
+        'leaves it to you. nothing dispatches it now',
+    );
+    expect(out).toContain(
+      'while a workflow reads KUBECONFIG_B64, configure cicd keeps that cluster-admin credential ' +
+        `at github. remove the workflow with: git rm ${DEPLOY}`,
+    );
+  });
+
+  it("says nothing about a deploy.yml of the user's own", () => {
+    const theirs =
+      'name: Deploy\non: push\njobs:\n  ship:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./ship.sh\n';
+    withDeployWorkflow(theirs, { recorded: false });
+    const out = upgrade();
+    expect(readFileSync(join(project, DEPLOY), 'utf-8')).toBe(theirs);
+    expect(out).not.toContain(DEPLOY);
+  });
+});

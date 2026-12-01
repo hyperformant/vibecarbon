@@ -25,11 +25,12 @@
  * cloud provider token goes there: `vibecarbon deploy` hands it to the
  * cluster itself (applyCloudSecrets in ./k3s.js).
  *
- * What an earlier vibecarbon copied to GitHub is named once per run and
- * never deleted here: the repo's provider token secret
- * (noteUnreadTokenSecrets) and the secrets and variables it seeded into each
- * GitHub Environment for its deploy.yml, with that workflow file
- * (noteLeftoverGitopsCopies).
+ * What an earlier vibecarbon copied to GitHub for its push-model deploy.yml
+ * (the secrets and variables it seeded into each cluster's GitHub
+ * Environment, KUBECONFIG_B64 among them) is removed once the run's checks
+ * pass (removeRetiredGitopsCopies in ./retired-gitops-copies.js); the
+ * repo's provider token secret is named once per run (noteUnreadTokenSecrets),
+ * and `vibecarbon upgrade` removes the workflow file itself.
  * Flux reconciles the rest from the vibecarbon/deploy branch: main's newest
  * green build, with the app image pinned to the digest it pushed (the build
  * workflow's deploy-branch job). A `vibecarbon deploy` on such a cluster
@@ -37,17 +38,13 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as p from '@clack/prompts';
 import { spinner } from '../../cli/progress.js';
 import { gitSafeEnv } from '../../command.js';
 import { environmentForStack } from '../../environment-name.js';
-import {
-  listEnvironmentSecretNames,
-  listEnvironmentVariables,
-  listRepoSecretNames,
-} from '../../github-environments.js';
+import { listRepoSecretNames } from '../../github-environments.js';
 import {
   commitThroughHooks,
   GitStepError,
@@ -73,6 +70,7 @@ import {
 } from './ghcr-pull-secret.js';
 import { readGitOps } from './gitops-cluster.js';
 import { runKubectlWithRetry } from './k3s.js';
+import { readsName, removeRetiredGitopsCopies, workflowFiles } from './retired-gitops-copies.js';
 import { staleSiteUrlReaders, staleSiteUrlRefusal } from './site-url-readers.js';
 import {
   describeFluxPlaceholders,
@@ -386,65 +384,6 @@ const headOf = (cwd) =>
  */
 const LEGACY_TOKEN_SECRET = 'HETZNER_API_TOKEN';
 
-/**
- * Every workflow GitHub would run for this project, as text: each
- * .github/workflows/*.yml or *.yaml in the working tree and in the HEAD
- * commit (what a push sends). A project with no commit, or no workflow
- * directory, has fewer; none is an empty list.
- *
- * @param {string} projectDir
- * @returns {string[]}
- */
-function workflowTexts(projectDir) {
-  const dir = join(projectDir, '.github', 'workflows');
-  const isWorkflow = (name) => /\.ya?ml$/.test(name);
-  const texts = [];
-  if (existsSync(dir)) {
-    for (const name of readdirSync(dir).filter(isWorkflow)) {
-      try {
-        texts.push(readFileSync(join(dir, name), 'utf-8'));
-      } catch {
-        // A directory named *.yml, say: no workflow.
-      }
-    }
-  }
-  const git = (args) =>
-    execFileSync('git', args, {
-      cwd: projectDir,
-      env: gitSafeEnv(),
-      encoding: 'utf-8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-    });
-  let committed = [];
-  try {
-    committed = git(['ls-tree', '--name-only', 'HEAD', '.github/workflows/'])
-      .split('\n')
-      .filter((path) => isWorkflow(path));
-  } catch {
-    // No commit yet: the working tree's are all there are.
-  }
-  for (const path of committed) {
-    try {
-      texts.push(git(['show', `HEAD:${path}`]));
-    } catch {
-      // A submodule or another entry `git show` can't print as a file.
-    }
-  }
-  return texts;
-}
-
-/**
- * Whether a workflow's text reads this Actions secret by name,
- * `secrets.NAME` or `secrets['NAME']` (a whole `toJSON(secrets)` is not a
- * read of one: the retired deploy.yml took the cloud tokens out of it).
- *
- * @param {string} text
- * @param {string} name - an Actions secret name, [A-Z0-9_]
- */
-function readsSecret(text, name) {
-  return new RegExp(`\\bsecrets\\s*(?:\\.\\s*${name}\\b|\\[\\s*['"]${name}['"]\\s*\\])`).test(text);
-}
-
 /** Each gh call a note makes, at most this long: a stalled gh holds up no setup for advice. */
 const NOTE_GH_TIMEOUT_MS = 20_000;
 
@@ -453,10 +392,9 @@ const NOTE_GH_TIMEOUT_MS = 20_000;
  * repo still holds at GitHub that no workflow reads: LEGACY_TOKEN_SECRET,
  * which an earlier vibecarbon seeded, and the environment's own token
  * variable (ProviderClass.TOKEN_ENV), should one be there. A secret a
- * workflow still reads (workflowTexts, readsSecret) is not named: that one
- * is the operator's own, or the old deploy.yml's, which
- * noteLeftoverGitopsCopies names, and once it is gone this names the
- * secret. Names only: `gh secret list` returns no value. A list that fails
+ * workflow still reads (workflowFiles, readsName) is not named: that one
+ * is the operator's own, or the old deploy.yml's, which upgrade removes,
+ * and once it is gone this names the secret. Names only: `gh secret list` returns no value. A list that fails
  * says nothing, since the note is only advice.
  *
  * @param {{
@@ -473,9 +411,9 @@ export async function noteUnreadTokenSecrets({ projectDir, ProviderClass }) {
   } catch {
     return [];
   }
-  const texts = workflowTexts(projectDir);
+  const texts = workflowFiles(projectDir).map((file) => file.text);
   const unread = candidates.filter(
-    (name) => listed.includes(name) && !texts.some((text) => readsSecret(text, name)),
+    (name) => listed.includes(name) && !texts.some((text) => readsName(text, 'secrets', name)),
   );
   if (unread.length === 0) return [];
   const one = unread.length === 1;
@@ -492,196 +430,9 @@ export async function noteUnreadTokenSecrets({ projectDir, ProviderClass }) {
   return unread;
 }
 
-/**
- * Every name the retired GitHub Environment seeding ever wrote for deploy.yml
- * (seedEnvironmentSecrets and uploadKubeconfig, fed by deployK8sGitOps and
- * buildPerEnvSecrets, and the TLS re-seed after a failover): the names
- * noteLeftoverGitopsCopies may name, and no others. A name the seeding never
- * wrote is the operator's own.
- *
- * Read from git history, every version of src/lib/deploy/k8s/gitops-deploy.js
- * and src/lib/github-environments.js from 32afb12d to deac42c2, with the
- * feature keys of every src/lib/config-registry.js version in that range
- * (32afb12d, 075a91df, 932266fe, 0e327785, 717211ef, c30d120c, 14c0895e,
- * 3a000149, 12c76b22, deac42c2). FROZEN: the seeding is gone, so a key the
- * registry or SECRET_KEYS gains later must never widen this list.
- *
- * Left out: three secrets of the stack before 0e327785 and one feature key of
- * its auth server, whose names the terminology census keeps out of src
- * (tests/unit/lib/terminology-census.test.ts). Any Environment that holds
- * them was seeded before 0e327785 and holds KUBECONFIG_B64 too, so the note
- * still names it.
- */
-const RETIRED_GITOPS_COPIES = Object.freeze({
-  secrets: Object.freeze([
-    // Every version, 32afb12d to deac42c2.
-    'KUBECONFIG_B64',
-    'DB_PASSWORD',
-    'ADMIN_EMAIL',
-    'ADMIN_PASSWORD',
-    // Before the lean stack, 32afb12d to f2058f5d (0e327785 dropped them).
-    'DB_ENC_KEY',
-    'JWT_SECRET',
-    'LOGFLARE_API_KEY',
-    'PG_META_CRYPTO_KEY',
-    'VAULT_ENC_KEY',
-    // From 0e327785.
-    'BETTER_AUTH_SECRET',
-    'METABASE_DB_PASSWORD',
-    'N8N_DB_PASSWORD',
-    // From 717211ef: the app's own role and its storage pair.
-    'APP_DB_PASSWORD',
-    'S3_ACCESS_KEY',
-    'S3_SECRET_KEY',
-    // From 4b02b38d.
-    'N8N_ENCRYPTION_KEY',
-    // From 6095af55.
-    'VIBECARBON_ENV',
-    // The registry's feature keys (featureSecretKeys, featureConfigKeys), the
-    // union over every version above.
-    'STRIPE_SECRET_KEY',
-    'STRIPE_WEBHOOK_SECRET',
-    'STRIPE_PRICE_STARTER',
-    'STRIPE_PRICE_PRO',
-    'PADDLE_API_KEY',
-    'PADDLE_WEBHOOK_SECRET',
-    'PADDLE_ENVIRONMENT',
-    'PADDLE_PRICE_STARTER',
-    'PADDLE_PRICE_PRO',
-    'POLAR_ACCESS_TOKEN',
-    'POLAR_WEBHOOK_SECRET',
-    'POLAR_ORGANIZATION_ID',
-    'POLAR_PRICE_STARTER',
-    'POLAR_PRICE_PRO',
-    'BILLING_PROVIDER',
-    'GOOGLE_ENABLED',
-    'GOOGLE_CLIENT_ID',
-    'GOOGLE_CLIENT_SECRET',
-    'MICROSOFT_ENABLED',
-    'MICROSOFT_CLIENT_ID',
-    'MICROSOFT_CLIENT_SECRET',
-    'MICROSOFT_TENANT_ID',
-    'SMTP_HOST',
-    'SMTP_PORT',
-    'SMTP_USER',
-    'SMTP_PASS',
-    'SMTP_ADMIN_EMAIL',
-    'SMTP_SENDER_NAME',
-    // From 932266fe.
-    'ACME_CA_SERVER',
-    'ALLOWED_SSH_IPS',
-  ]),
-  vars: Object.freeze([
-    // Every version.
-    'SITE_URL',
-    // 32afb12d to 8b3c41f7 (c30d120c dropped it).
-    'DNS_PROVIDER',
-    // 32afb12d to c198a4fd (e237e3ea dropped it).
-    'HCLOUD_NETWORK_ID',
-    // From 63717682.
-    'BACKUP_SCHEDULE',
-    'BACKUP_RETENTION_DAYS',
-    // From 8b3c41f7, also written by the failover re-seed.
-    'TLS_SNAPSHOT_S3_PREFIX',
-    'TLS_CERT_ISSUER',
-    'TLS_CERT_EFFECTIVE_ISSUER',
-    'TLS_CERT_DNS_NAMES',
-    // From 14c0895e.
-    'KUBECTL_IMAGE',
-    'TRAEFIK_VERSION',
-  ]),
-});
-
-/** The workflow an earlier `configure cicd` installed, which nothing dispatches now. */
-const RETIRED_DEPLOY_WORKFLOW = '.github/workflows/deploy.yml';
-
-/** `n word`, with an s past one. */
-const counted = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-
 /** `a`, `a and b`, `a, b and c`. */
 const andList = (items) =>
   items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
-
-/**
- * Say once, without deleting anything, what an earlier vibecarbon copied to
- * GitHub for its deploy.yml and nothing reads now: in each GitHub
- * Environment named (one per cluster: `prod`, or `prod-primary` and
- * `prod-standby`), the secrets and variables its seeding wrote
- * (RETIRED_GITOPS_COPIES), KUBECONFIG_B64 (cluster-admin credentials) first;
- * and the workflow file itself, when the repo still has it. A name the old
- * seeding never wrote is the operator's own and is left out. Names only:
- * `gh secret list` and `gh variable list` return no value. Each gh call is
- * bounded, and any failure says nothing, since the note is only advice.
- *
- * @param {{ projectDir: string, envNames: string[] }} args
- * @returns {Promise<string[]>} each copy it named, as `<env>:<NAME>`, then the
- *   workflow file when named
- */
-export async function noteLeftoverGitopsCopies({ projectDir, envNames }) {
-  const bound = { timeout: NOTE_GH_TIMEOUT_MS };
-  const found = [];
-  try {
-    for (const env of envNames) {
-      const [secrets, vars] = await Promise.all([
-        listEnvironmentSecretNames(env, bound),
-        listEnvironmentVariables(env, bound),
-      ]);
-      const ours = (names, kind) =>
-        RETIRED_GITOPS_COPIES[kind].filter((name) => names.includes(name));
-      const secretNames = ours(secrets, 'secrets');
-      const varNames = ours(vars, 'vars');
-      if (secretNames.length + varNames.length > 0) found.push({ env, secretNames, varNames });
-    }
-  } catch {
-    return [];
-  }
-  const workflow = existsSync(join(projectDir, RETIRED_DEPLOY_WORKFLOW));
-  if (found.length === 0 && !workflow) return [];
-  if (found.length === 0) {
-    // One repo file, nothing at GitHub's settings: say so, not "copies".
-    p.log.info(
-      `your repo still has ${RETIRED_DEPLOY_WORKFLOW}, the deploy workflow an earlier vibecarbon ` +
-        'installed. nothing dispatches it now: vibecarbon deploy applies your secrets from ' +
-        '.env.local, and flux pulls from inside the cluster. this command leaves it alone, so ' +
-        `remove it when you like with: git rm ${RETIRED_DEPLOY_WORKFLOW}`,
-    );
-    return [RETIRED_DEPLOY_WORKFLOW];
-  }
-
-  const kubeconfig = 'KUBECONFIG_B64 (admin access to the cluster)';
-  const parts = found.map(({ env, secretNames, varNames }) => {
-    const hasKubeconfig = secretNames.includes('KUBECONFIG_B64');
-    const others = secretNames.length - (hasKubeconfig ? 1 : 0);
-    const items = [
-      ...(hasKubeconfig ? [kubeconfig] : []),
-      ...(others > 0 ? [counted(others, hasKubeconfig ? 'more secret' : 'secret')] : []),
-      ...(varNames.length > 0 ? [counted(varNames.length, 'variable')] : []),
-    ];
-    return `${env} has ${andList(items)}`;
-  });
-  if (workflow)
-    parts.push(`${parts.length > 0 ? 'and ' : ''}your repo has ${RETIRED_DEPLOY_WORKFLOW}`);
-
-  const withKubeconfig = found.find(({ secretNames }) => secretNames.includes('KUBECONFIG_B64'));
-  const withSecret = found.find(({ secretNames }) => secretNames.length > 0);
-  const example = withKubeconfig
-    ? `gh secret delete KUBECONFIG_B64 --env ${withKubeconfig.env}`
-    : withSecret
-      ? `gh secret delete ${withSecret.secretNames[0]} --env ${withSecret.env}`
-      : `gh variable delete ${found[0].varNames[0]} --env ${found[0].env}`;
-  p.log.info(
-    `github still holds copies an earlier vibecarbon made for its old deploy workflow: ${parts.join('; ')}. ` +
-      'nothing reads them now: vibecarbon deploy applies your secrets from .env.local, and flux ' +
-      'pulls from inside the cluster. this command leaves them alone, so delete them when you ' +
-      `like, for example: ${example}`,
-  );
-  return [
-    ...found.flatMap(({ env, secretNames, varNames }) =>
-      [...secretNames, ...varNames].map((name) => `${env}:${name}`),
-    ),
-    ...(workflow ? [RETIRED_DEPLOY_WORKFLOW] : []),
-  ];
-}
 
 /**
  * The first line of a refusal that stops deployK8sGitOps: what it left on
@@ -919,6 +670,17 @@ export async function deployK8sGitOps(args) {
   // The writes. First the lock, before the push: the build that push starts
   // needs its key to make the branch.
   await lockDeployBranch({ owner, repo, environment });
+
+  // What an earlier vibecarbon copied to GitHub for its push-model deploy
+  // workflow, a cluster-admin kubeconfig among it: nothing reads it now.
+  // Here, with the other writes at GitHub, so a refused run leaves it too;
+  // a failure is said and stops nothing.
+  await removeRetiredGitopsCopies({
+    projectDir,
+    owner,
+    repo,
+    envNames: [environment, ...sides.map((side) => side.envName)],
+  });
 
   if (made.needsPush) {
     s.start('Pushing the k8s/ tree (your pre-push hook runs first: your tests)');

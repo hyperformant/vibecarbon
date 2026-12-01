@@ -126,6 +126,13 @@ vi.mock('../../../src/lib/deploy/k8s/deploy-branch-guard.js', async (orig) => ({
     return { locked: true, store: 'environment', keyId: 1, removed: [] };
   },
 }));
+vi.mock('../../../src/lib/deploy/k8s/retired-gitops-copies.js', async (orig) => ({
+  ...((await orig()) as Record<string, unknown>),
+  removeRetiredGitopsCopies: async () => {
+    h.events.push('write: remove retired copies');
+    return { removed: [], failed: [], kept: [] };
+  },
+}));
 vi.mock('../../../src/lib/project-git.js', async (orig) => {
   const real = (await orig()) as Record<string, (...a: unknown[]) => unknown>;
   return {
@@ -313,7 +320,11 @@ describe('a refused k8s-ha handover writes nothing to either cluster', () => {
     expect(reason).toMatch(/^the vibecarbon\/deploy branch was built from ccccccc/);
     // The branch can only be read once the push's build has run: this is
     // the one check after GitHub changed, and it is still before any cluster.
-    expect(writes()).toEqual(['write: lock and write key', 'write: push to main']);
+    expect(writes()).toEqual([
+      'write: lock and write key',
+      'write: remove retired copies',
+      'write: push to main',
+    ]);
     expect(originMain(origin)).toBe(git(project, 'rev-parse', 'HEAD'));
   });
 
@@ -344,7 +355,11 @@ describe('a k8s-ha handover that passes', () => {
     const primary = (step: string) => h.events.indexOf(`write: ${step} on prod-primary`);
     const standby = (step: string) => h.events.indexOf(`write: ${step} on prod-standby`);
     // The lock and the push, the branch and image after them, then each side whole.
-    expect(writes().slice(0, 2)).toEqual(['write: lock and write key', 'write: push to main']);
+    expect(writes().slice(0, 3)).toEqual([
+      'write: lock and write key',
+      'write: remove retired copies',
+      'write: push to main',
+    ]);
     const imageAt = h.events.lastIndexOf('read: image');
     expect(imageAt).toBeGreaterThan(h.events.indexOf('write: push to main'));
     expect(primary('flux install')).toBeGreaterThan(imageAt);

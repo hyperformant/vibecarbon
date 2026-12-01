@@ -1603,7 +1603,6 @@ export async function runConfigureCicd(envName) {
   const {
     deployK8sGitOps,
     gitopsTargets,
-    noteLeftoverGitopsCopies,
     noteUnreadTokenSecrets,
     refuseUnreadyGitopsProject,
     resolveOwnerAndRepo,
@@ -1675,14 +1674,11 @@ export async function runConfigureCicd(envName) {
   const { getProviderClass } = await import('./lib/providers/index.js');
   const ProviderClass = getProviderClass((envConfig.provider || 'hetzner').toLowerCase());
 
-  // Once per run, not per cluster: the copies an earlier vibecarbon left at
-  // GitHub that nothing reads any more, the provider token secret and what
-  // it seeded into the GitHub Environment of each cluster handed over.
+  // Once per run, not per cluster: a provider token secret an earlier
+  // vibecarbon left at GitHub that no workflow reads, named. What it seeded
+  // into each cluster's GitHub Environment for its old deploy workflow is
+  // deployK8sGitOps's to remove, once its checks pass.
   await noteUnreadTokenSecrets({ projectDir: cwd, ProviderClass });
-  await noteLeftoverGitopsCopies({
-    projectDir: cwd,
-    envNames: handed.map((target) => target.envName),
-  });
 
   const recorded = projectConfig.github;
   const repoRef =

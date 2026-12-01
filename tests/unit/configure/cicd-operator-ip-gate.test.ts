@@ -11,7 +11,7 @@
  * environment has one per side, `kubeconfig-<env>-primary` and `-standby`. A
  * side whose kubeconfig is not here is skipped, said once and in the outro;
  * with none here, the command stops naming each path. The gate and the
- * leftover notes cover only the sides handed over.
+ * handover cover only the sides handed over.
  *
  * The project's own refusals (a Flux tree with a placeholder, a cluster file
  * still on https) are local, so they come before the gate and before any
@@ -39,7 +39,6 @@ const m = vi.hoisted(() => ({
   gate: vi.fn(),
   deploy: vi.fn(),
   note: vi.fn(),
-  leftover: vi.fn(),
   log: {
     info: vi.fn(),
     step: vi.fn(),
@@ -91,7 +90,6 @@ vi.mock('../../../src/lib/operator-ip-gate.js', () => ({ requireEnvOperatorIpAcc
 vi.mock('../../../src/lib/deploy/k8s/gitops-deploy.js', async (orig) => ({
   ...((await orig()) as Record<string, unknown>),
   deployK8sGitOps: m.deploy,
-  noteLeftoverGitopsCopies: m.leftover,
   noteUnreadTokenSecrets: m.note,
   resolveOwnerAndRepo: () => ({ owner: 'acme', name: 'proj' }),
 }));
@@ -170,10 +168,6 @@ beforeEach(() => {
     m.order.push('note');
     return [];
   });
-  m.leftover.mockImplementation(async () => {
-    m.order.push('leftover');
-    return [];
-  });
   m.deploy.mockImplementation(async () => {
     m.order.push('deploy');
     return { committed: true, pushed: true };
@@ -192,7 +186,7 @@ describe('configure cicd <k8s env> lets the operator in first', () => {
     setTTY(undefined);
     await run();
     // One handover for the environment, after the gate and the notes.
-    expect(m.order).toEqual(['gate', 'note', 'leftover', 'deploy']);
+    expect(m.order).toEqual(['gate', 'note', 'deploy']);
     expect(m.deploy).toHaveBeenCalledTimes(1);
     expect(m.deploy.mock.calls[0][0]).toEqual({
       projectDir: dir,
@@ -259,7 +253,7 @@ describe('configure cicd <k8s-ha env> hands over each side whose kubeconfig is h
     expect(haEnvConfig.ha.enabled).toBe(true);
     project(haEnvConfig, ['prod-primary', 'prod-standby']);
     await run();
-    expect(m.order).toEqual(['gate', 'note', 'leftover', 'deploy']);
+    expect(m.order).toEqual(['gate', 'note', 'deploy']);
     // One handover, both sides in it: every check covers both before either
     // is written, and both follow the one branch.
     expect(m.deploy).toHaveBeenCalledTimes(1);
@@ -281,7 +275,6 @@ describe('configure cicd <k8s-ha env> hands over each side whose kubeconfig is h
       envName: 'prod',
       sides: ['prod-primary', 'prod-standby'],
     });
-    expect(m.leftover.mock.calls[0][0].envNames).toEqual(['prod-primary', 'prod-standby']);
     expect(said(m.log.warn)).toEqual([]);
     expect(said(m.log.error)).toEqual([]);
     expect(said(m.outro)).toEqual([
@@ -313,7 +306,6 @@ describe('configure cicd <k8s-ha env> hands over each side whose kubeconfig is h
     ]);
     // The gate, the notes and the handover cover the primary only.
     expect(m.gate.mock.calls[0][0].sides).toEqual(['prod-primary']);
-    expect(m.leftover.mock.calls[0][0].envNames).toEqual(['prod-primary']);
     // Said once, before the gate: which side, why, and how to fetch it.
     expect(said(m.log.warn)).toEqual([
       'skipping prod-standby: its kubeconfig (.vibecarbon/kubeconfig-prod-standby) is not on ' +
@@ -375,7 +367,6 @@ describe('configure cicd refuses what is wrong in the project before it asks any
     expect(m.prompt).not.toHaveBeenCalled();
     expect(m.gate).not.toHaveBeenCalled();
     expect(m.note).not.toHaveBeenCalled();
-    expect(m.leftover).not.toHaveBeenCalled();
     expect(m.deploy).not.toHaveBeenCalled();
   });
 });

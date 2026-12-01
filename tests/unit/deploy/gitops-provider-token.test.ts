@@ -207,8 +207,8 @@ describe('configure cicd names a token secret still at GitHub that no workflow r
     for (const said of [
       'the CLI puts no copy of the token at GitHub. An earlier one did',
       "whatever the environment's provider",
-      'An old deploy.yml that still writes it is named with the other copies an earlier ' +
-        'vibecarbon left at GitHub each time `configure cicd` runs, and nothing dispatches it now.',
+      'Nothing dispatches that old deploy.yml now: `vibecarbon upgrade` removes it when it is ' +
+        'exactly a copy some release installed, and warns about one you changed.',
       'Once no workflow reads the secret, `configure cicd` names it each time it runs, with ' +
         '`gh secret delete HETZNER_API_TOKEN`, and leaves deleting it to you.',
       `On a ${retiringList} cluster nothing reads \`kube-system/hcloud\`, and a deploy removes it`,

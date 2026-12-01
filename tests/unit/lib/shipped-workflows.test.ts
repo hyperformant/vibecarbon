@@ -11,7 +11,12 @@ import { describe, expect, it } from 'vitest';
 import { hashContent } from '../../../src/lib/checksum.js';
 import { CICD_WORKFLOW_FILES } from '../../../src/lib/ci-setup.js';
 import { gitSafeEnv } from '../../../src/lib/command.js';
-import { isShippedWorkflow, SHIPPED_WORKFLOWS } from '../../../src/lib/shipped-workflows.js';
+import {
+  isRetiredWorkflow,
+  isShippedWorkflow,
+  RETIRED_WORKFLOWS,
+  SHIPPED_WORKFLOWS,
+} from '../../../src/lib/shipped-workflows.js';
 import { REPO_ROOT, readRepoFile } from '../../_shared/source-files.js';
 
 const git = (...args: string[]) =>
@@ -77,5 +82,43 @@ describe('SHIPPED_WORKFLOWS', () => {
     // The retired deploy workflow is listed no more: upgrade has no copy to replace one with.
     expect(isShippedWorkflow('.github/workflows/deploy.yml', text)).toBe(false);
     expect(isShippedWorkflow('k8s/base/kustomization.yaml', text)).toBe(false);
+  });
+});
+
+describe('RETIRED_WORKFLOWS', () => {
+  const DEPLOY = '.github/workflows/deploy.yml';
+  /** The deploy.yml v0.54.1 installed, the last release that shipped one. */
+  const V0541 = readRepoFile('tests/fixtures/deploy-workflow-v0.54.1.yml');
+
+  it('is the retired deploy workflow only, and none the template still ships', () => {
+    expect(Object.keys(RETIRED_WORKFLOWS)).toEqual([DEPLOY]);
+    for (const rel of Object.keys(RETIRED_WORKFLOWS)) {
+      expect(CICD_WORKFLOW_FILES).not.toContain(rel);
+    }
+  });
+
+  it("lists v0.54.1's copy, byte for byte only, and only for its own path", () => {
+    expect(isRetiredWorkflow(DEPLOY, V0541)).toBe(true);
+    expect(isRetiredWorkflow(DEPLOY, `${V0541}# ours now\n`)).toBe(false);
+    expect(isRetiredWorkflow('.github/workflows/other.yml', V0541)).toBe(false);
+    expect(isShippedWorkflow(DEPLOY, V0541)).toBe(false);
+  });
+
+  it.skipIf(shallow)('lists every version git history holds, to the commit that deleted it', () => {
+    const shas = git('log', '--format=%H', '--', `carbon/${DEPLOY}`).split('\n').filter(Boolean);
+    let versions = 0;
+    for (const sha of shas) {
+      let text: string;
+      try {
+        text = git('show', `${sha}:carbon/${DEPLOY}`);
+      } catch {
+        continue; // the commit that deleted it
+      }
+      versions += 1;
+      expect(RETIRED_WORKFLOWS[DEPLOY], `${DEPLOY} at ${sha.slice(0, 8)}`).toContain(
+        hashContent(text),
+      );
+    }
+    expect(versions).toBe(RETIRED_WORKFLOWS[DEPLOY].size);
   });
 });

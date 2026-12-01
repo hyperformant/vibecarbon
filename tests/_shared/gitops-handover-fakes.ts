@@ -2,8 +2,8 @@
  * The steps deployK8sGitOps takes around its own render, commit and push, as
  * fakes that pass: each cluster deployed by this version and not run by Flux
  * yet, the vibecarbon/deploy branch built from the commit on main and its
- * image served, a public package, a lock that sets up, and a handover that
- * writes nothing. For the tests that run the deploy's git half for real
+ * image served, a public package, a lock that sets up, nothing an earlier
+ * vibecarbon left at GitHub, and a handover that writes nothing. For the tests that run the deploy's git half for real
  * (gitops-handover, gitops-push-through-hooks, flux-placeholders);
  * gitops-refusal-writes-nothing.test.ts runs the checks themselves against a
  * fake GitHub and fake clusters.
@@ -93,6 +93,17 @@ export async function deployBranchGuardFake(orig: () => Promise<unknown>) {
     guardDeployBranch: vi.fn(async () => {
       handoverSteps.push('lock');
       return { locked: true, store: 'environment', keyId: 1, removed: [] };
+    }),
+  };
+}
+
+/** retired-gitops-copies.js: nothing an earlier vibecarbon left at GitHub. */
+export async function retiredCopiesFake(orig: () => Promise<unknown>) {
+  return {
+    ...((await orig()) as Record<string, unknown>),
+    removeRetiredGitopsCopies: vi.fn(async () => {
+      handoverSteps.push('retired copies');
+      return { removed: [], failed: [], kept: [] };
     }),
   };
 }

@@ -43,6 +43,9 @@ vi.mock('../../../src/lib/deploy/k8s/ghcr-pull-secret.js', async (orig) =>
 vi.mock('../../../src/lib/deploy/k8s/deploy-branch-guard.js', async (orig) =>
   (await import('../../_shared/gitops-handover-fakes.js')).deployBranchGuardFake(orig),
 );
+vi.mock('../../../src/lib/deploy/k8s/retired-gitops-copies.js', async (orig) =>
+  (await import('../../_shared/gitops-handover-fakes.js')).retiredCopiesFake(orig),
+);
 
 const github = await import('../../../src/lib/github-environments.js');
 const { handOverCluster } = await import('../../../src/lib/deploy/k8s/flux-handover.js');
@@ -150,7 +153,14 @@ describe('deployK8sGitOps hands the cluster to Flux itself', () => {
     // Every check first, then the lock, the push, the branch built from the
     // pushed commit, and only then the cluster. A fresh commit has no build
     // yet, so the branch is read once, after the push.
-    expect(handoverSteps).toEqual(['ready prod', 'pull', 'lock', 'built', 'handover prod']);
+    expect(handoverSteps).toEqual([
+      'ready prod',
+      'pull',
+      'lock',
+      'retired copies',
+      'built',
+      'handover prod',
+    ]);
     const { assertAppImageBuilt } = await import('../../../src/lib/deploy/k8s/ghcr-pull-secret.js');
     expect(vi.mocked(assertAppImageBuilt).mock.calls[0][0]).toMatchObject({
       owner: 'acme',
@@ -175,6 +185,7 @@ describe('deployK8sGitOps hands the cluster to Flux itself', () => {
       'ready prod-standby',
       'pull',
       'lock',
+      'retired copies',
       'built',
       'handover prod-primary',
       'handover prod-standby',
