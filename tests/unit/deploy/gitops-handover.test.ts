@@ -152,17 +152,22 @@ describe('deployK8sGitOps hands the cluster to Flux itself', () => {
     expect(originHadMain).toEqual([true]);
     // Every check first, then the lock, the push, the branch built from the
     // pushed commit, and only then the cluster. A fresh commit has no build
-    // yet, so the branch is read once, after the push.
+    // yet, so the branch is read once, after the push, and the pull
+    // credential is asked for only once it is there (a run that stops at
+    // the branch asks nothing).
     expect(handoverSteps).toEqual([
       'ready prod',
-      'pull',
       'lock',
       'retired copies',
-      'built',
+      'branch',
+      'pull',
+      'image',
       'handover prod',
     ]);
-    const { assertAppImageBuilt } = await import('../../../src/lib/deploy/k8s/ghcr-pull-secret.js');
-    expect(vi.mocked(assertAppImageBuilt).mock.calls[0][0]).toMatchObject({
+    const { assertDeployBranchBuilt } = await import(
+      '../../../src/lib/deploy/k8s/ghcr-pull-secret.js'
+    );
+    expect(vi.mocked(assertDeployBranchBuilt).mock.calls[0][0]).toMatchObject({
       owner: 'acme',
       repo: 'proj',
       environment: 'prod',
@@ -183,10 +188,11 @@ describe('deployK8sGitOps hands the cluster to Flux itself', () => {
     expect(handoverSteps).toEqual([
       'ready prod-primary',
       'ready prod-standby',
-      'pull',
       'lock',
       'retired copies',
-      'built',
+      'branch',
+      'pull',
+      'image',
       'handover prod-primary',
       'handover prod-standby',
     ]);
@@ -205,14 +211,50 @@ describe('deployK8sGitOps hands the cluster to Flux itself', () => {
     expect(subject).toMatch(/^deploy\(prod\): k8s\/ for flux @ /);
   });
 
-  it("a handover failure fails the command with Flux's words", async () => {
+  it("a handover failure fails the command with each side's state, then Flux's words", async () => {
     const { project } = gitopsProject();
-    vi.mocked(handOverCluster).mockRejectedValue(new Error('flux did not finish'));
+    vi.mocked(handOverCluster).mockRejectedValue(
+      Object.assign(new Error('flux did not finish'), { handoverStep: 'sync' }),
+    );
     const err = await deploy(project).then(
       () => null,
       (e: Error) => e,
     );
-    expect(err?.message).toBe('flux did not finish');
+    expect(err?.message).toBe(
+      'flux on prod has its new key and follows vibecarbon/deploy, but has not finished ' +
+        'applying it.\nflux did not finish',
+    );
+  });
+
+  it('a pair given standby first is still handed over primary first', async () => {
+    const { project } = gitopsProject();
+    await deploy(project, [
+      { envName: 'prod-primary', role: 'standby' },
+      { envName: 'prod-standby', role: 'primary' },
+    ]);
+    // After a failover the -standby stack is the primary: it goes first.
+    expect(handoverSteps.filter((step) => step.startsWith('handover'))).toEqual([
+      'handover prod-standby',
+      'handover prod-primary',
+    ]);
+  });
+
+  it('a rerun with nothing to push checks the branch, the credential and the image before any write, then once more after the lock', async () => {
+    const { project } = gitopsProject();
+    await deploy(project);
+    resetHandoverSteps();
+    expect(await deploy(project)).toEqual({ committed: false, pushed: false });
+    expect(handoverSteps).toEqual([
+      'ready prod',
+      'branch',
+      'pull',
+      'image',
+      'lock',
+      'retired copies',
+      'branch',
+      'image',
+      'handover prod',
+    ]);
   });
 
   it('what the handover warns of is printed once its spinner is done, and the run goes on', async () => {

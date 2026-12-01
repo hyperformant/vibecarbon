@@ -89,12 +89,33 @@ export async function handOverCluster({
   warn,
 }) {
   const env = { ...process.env, KUBECONFIG: kubeconfigPath };
-  await installFluxIfAbsent({ env });
-  await rotateFluxDeployKey({ env, owner, repo, envName, ...(warn && { warn }) });
-  await ensureGhcrPullSecretOn({ env, pull: ghcrPull });
-  await applyFluxRoot({ env, projectDir });
-  await awaitFluxReconcile({ env, envName, kubeconfigPath });
-  await settleCountsAfterHandover({ env, projectDir, role, kubectl });
+  await atStep('install', () => installFluxIfAbsent({ env }));
+  await atStep('key', () =>
+    rotateFluxDeployKey({ env, owner, repo, envName, ...(warn && { warn }) }),
+  );
+  await atStep('pull', () => ensureGhcrPullSecretOn({ env, pull: ghcrPull }));
+  await atStep('root', () => applyFluxRoot({ env, projectDir }));
+  await atStep('sync', () => awaitFluxReconcile({ env, envName, kubeconfigPath }));
+  await atStep('counts', () => settleCountsAfterHandover({ env, projectDir, role, kubectl }));
+}
+
+/**
+ * Run one handover step; an error it throws carries the step's name as
+ * `handoverStep`, so the caller can say what that cluster holds now.
+ *
+ * @template T
+ * @param {'install'|'key'|'pull'|'root'|'sync'|'counts'} step
+ * @param {() => Promise<T>} fn
+ * @returns {Promise<T>}
+ */
+async function atStep(step, fn) {
+  try {
+    return await fn();
+  } catch (err) {
+    const error = err instanceof Error ? err : new Error(String(err));
+    if (!('handoverStep' in error)) Object.assign(error, { handoverStep: step });
+    throw error;
+  }
 }
 
 /**

@@ -234,12 +234,25 @@ describe('configure cicd <k8s env> lets the operator in first', () => {
     expect(m.deploy).not.toHaveBeenCalled();
   });
 
-  it('a handover that stops fails the command with its words, and the outro is not said', async () => {
-    m.deploy.mockRejectedValue(
-      new Error('nothing on prod changed: prod is not handed to flux yet.\nno branch yet'),
-    );
-    await expect(run()).rejects.toThrow(/^nothing on prod changed/);
+  it('a handover that stops prints its words and exits 1, with no crash report and no outro', async () => {
+    const words = 'nothing on prod changed: prod is not handed to flux yet.\nno branch yet';
+    m.deploy.mockRejectedValue(new Error(words));
+    // Exit 1 from here, so the error never reaches cli.js's reportCrash,
+    // which would send the domain and the cluster names.
+    await expect(run()).rejects.toEqual(new Exit(1));
+    expect(said(m.log.error)).toEqual([words]);
     expect(m.outro).not.toHaveBeenCalled();
+  });
+
+  it('a bug in the handover still crashes, so it is reported', async () => {
+    m.deploy.mockRejectedValue(new TypeError("Cannot read properties of undefined (reading 'x')"));
+    await expect(run()).rejects.toBeInstanceOf(TypeError);
+    // One wrapped by a stop is a bug too.
+    m.deploy.mockRejectedValue(
+      new Error('stopped', { cause: new ReferenceError('x is not defined') }),
+    );
+    await expect(run()).rejects.toThrow('stopped');
+    expect(m.log.error).not.toHaveBeenCalled();
   });
 });
 

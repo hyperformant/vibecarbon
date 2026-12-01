@@ -437,24 +437,30 @@ never left with one side changed and the other not:
    the Secret whether Flux runs the cluster or not;
 2. it points `k8s/` at your owner and repo and commits `k8s/`, on your
    machine only;
-3. when `main` already has that commit, the `vibecarbon/deploy` branch is
+3. origin's `main` has no commit your checkout lacks, since the push below
+   would be refused. If it has, pull first (`git pull --rebase origin main`),
+   then run `configure cicd` again;
+4. when `main` already has that commit, the `vibecarbon/deploy` branch is
    there and was built from it or a later commit. A branch from an earlier
    build carries `main`'s older `k8s/`, which Flux would run until the next
    build;
-4. how the clusters pull your app image (below), asked at most once;
-5. when it read the branch, the image the branch pins is on `ghcr.io`, since
-   Flux rolls the app to it.
+5. when it read the branch, how the clusters pull your app image (below),
+   asked at most once, and that the image the branch pins is on `ghcr.io`,
+   since Flux rolls the app to it.
 
-Before 3 it also reads, without changing anything, whether the build already
+Before 4 it also reads, without changing anything, whether the build already
 has its deploy key (below). If GitHub can't answer that read, the run stops
 there with nothing changed and tells you to run it again.
 
 A refusal says first what each cluster holds: nothing on either changed, and
-Flux keeps running `vibecarbon/deploy` on any side an earlier run handed over.
-At GitHub a refused run changes nothing either, with one exception: where the
-build has no deploy key yet (below), a refusal at 3 or 5 sets the key up
-first, since the build it tells you to wait for needs it. If that setup stops
-too, the refusal keeps its own reason and adds the setup's.
+on any side an earlier run handed over Flux keeps following the branch it
+follows there (`vibecarbon/deploy`, or `main` on a cluster an older
+vibecarbon's deploy workflow handed over). At GitHub a refused run changes
+nothing either, with one exception: where the build has no deploy key yet
+(below), a refusal at 4 or 5 sets the key up first, since the build it tells
+you to wait for needs it. If that setup stops too, the refusal keeps its own
+reason and adds the setup's. A refusal, or any stop the command explains,
+prints and exits 1; it is not sent as a crash report.
 
 Then it makes its changes, in this order:
 
@@ -468,11 +474,14 @@ Then it makes its changes, in this order:
    pushed commit has gone green, the command stops here, telling you to wait
    for the build, then run it again. A run that pushed a new commit always
    stops here, a first run included; the next run has nothing new to push, so
-   it goes on. A build that ran before the lock gave it its key could not make
-   the branch, so when there is no branch and nothing new to push, run the
-   build workflow on `main` from the Actions tab.
+   it goes on. A run that pushed asks how the clusters pull your image only
+   here, once the branch is there, so the run that stops to wait asks nothing
+   and the next asks once. A build that ran before the lock gave it its key
+   could not make the branch, so when there is no branch and nothing new to
+   push, run the build workflow on `main` from the Actions tab.
 
-Then it hands each cluster over in turn, the primary first. On each it:
+Then it hands each cluster over in turn, the primary first (after a failover,
+that is the `-standby` stack). On each it:
 
 1. installs Flux v2.10.0 with `kubectl`, unless Flux is already there (you
    don't need the `flux` CLI), and waits for its four controllers either way;
@@ -483,14 +492,20 @@ Then it hands each cluster over in turn, the primary first. On each it:
 5. has Flux fetch with the new key and apply what it fetched, and waits for it:
    up to 3 minutes for the fetch, and up to 10 for the apply (the
    `Kustomization`'s own `timeout`). If Flux says it can't, the command prints
-   what Flux said and the `kubectl` to look closer, on that cluster, and which
-   cluster Flux already has;
+   what Flux said and the `kubectl` to look closer, on that cluster;
 6. puts back the pod counts vibecarbon keeps, as a deploy writes them: a
    k8s-ha standby's app and add-ons at zero, a serving cluster's app at 2 and
    each add-on at 1 when it has fewer. Flux's first apply resets a count its
    own manifests or `kubectl` wrote to 1 (the branch declares none), so on a
    cluster an older `configure cicd` handed to Flux, a standby's app runs one
    pod for that moment.
+
+If a step stops part way, the command says what each cluster holds before
+why: the clusters Flux already has and runs `vibecarbon/deploy` on, how far
+the one that stopped got (Flux keeping its old key and branch, a new key but
+not the app yet, or `vibecarbon/deploy` applied but not finished), and that a
+cluster after it was not touched. Run it again once the cause is fixed: each
+step is safe to repeat.
 
 **The deploy key.** Each cluster gets its own read-only deploy key on your
 repo, titled `vibecarbon flux <cluster>`: `vibecarbon flux prod`, or

@@ -79,9 +79,6 @@ export async function ghcrPullSecretFake(orig: () => Promise<unknown>) {
     assertPinnedImageServed: vi.fn(async () => {
       handoverSteps.push('image');
     }),
-    assertAppImageBuilt: vi.fn(async () => {
-      handoverSteps.push('built');
-    }),
   };
 }
 

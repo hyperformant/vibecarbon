@@ -17,8 +17,10 @@
  * reads.
  */
 import { execFileSync } from 'node:child_process';
-import { basename } from 'node:path';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { gitSafeEnv } from '../../../src/lib/command.js';
 import {
   type FakeHandoverCluster,
@@ -27,12 +29,15 @@ import {
   readyHandoverCluster,
 } from '../../_shared/flux-handover-cluster.js';
 import { createdK8sProject, withGitOrigin } from '../../_shared/gitops-project.js';
+import { createTempDir } from '../../_shared/temp-dir.js';
 
 /** Every read and write, in order: `read: ...` or `write: ...`. */
 const h = vi.hoisted(() => ({
   events: [] as string[],
-  /** Each cluster by its kubeconfig's name, and whether Flux runs it. */
-  clusters: {} as Record<string, { live: FakeHandoverCluster; flux: boolean }>,
+  /** Each cluster by its kubeconfig's name, whether Flux runs it, and the branch it follows. */
+  clusters: {} as Record<string, { live: FakeHandoverCluster; flux: boolean; branch: string }>,
+  /** A handover step that fails on one side, or null. */
+  failAt: null as null | { step: 'install' | 'key' | 'sync'; side: string },
   github: {
     branch: true,
     source: 'c'.repeat(40),
@@ -75,6 +80,11 @@ vi.mock('../../../src/lib/deploy/k8s/k3s.js', async (orig) => ({
       h.events.push(`read: flux on ${side}`);
       return cluster.flux ? 'customresourcedefinition.apiextensions.k8s.io/kustomizations\n' : '';
     }
+    // The source vibecarbon-base reads, and the branch that source follows.
+    if (argv.some((a) => a.startsWith('jsonpath={.spec.sourceRef'))) {
+      return cluster.flux ? 'GitRepository//vibecarbon' : '';
+    }
+    if (argv.includes('gitrepositories.source.toolkit.fluxcd.io')) return cluster.branch;
     if (argv.includes('kustomizations.kustomize.toolkit.fluxcd.io')) {
       return cluster.flux ? '{"spec":{}}' : '';
     }
@@ -88,6 +98,9 @@ vi.mock('../../../src/lib/deploy/k8s/k3s.js', async (orig) => ({
 vi.mock('../../../src/lib/deploy/k8s/flux-bootstrap.js', async (orig) => ({
   ...((await orig()) as Record<string, unknown>),
   installFluxIfAbsent: async ({ env }: { env: NodeJS.ProcessEnv }) => {
+    if (h.failAt?.step === 'install' && h.failAt.side === sideOf(env)) {
+      throw new Error('flux controllers did not come up');
+    }
     h.events.push(`write: flux install on ${sideOf(env)}`);
     return 'installed';
   },
@@ -97,11 +110,18 @@ vi.mock('../../../src/lib/deploy/k8s/flux-bootstrap.js', async (orig) => ({
   awaitFluxReconcile: async ({ env }: { env: NodeJS.ProcessEnv }) => {
     h.events.push(`write: flux sync on ${sideOf(env)}`);
     h.clusters[sideOf(env)].flux = true;
+    h.clusters[sideOf(env)].branch = 'vibecarbon/deploy';
+    if (h.failAt?.step === 'sync' && h.failAt.side === sideOf(env)) {
+      throw new Error('flux did not finish applying vibecarbon/deploy');
+    }
   },
 }));
 vi.mock('../../../src/lib/deploy/k8s/flux-deploy-key.js', async (orig) => ({
   ...((await orig()) as Record<string, unknown>),
   rotateFluxDeployKey: async ({ env }: { env: NodeJS.ProcessEnv }) => {
+    if (h.failAt?.step === 'key' && h.failAt.side === sideOf(env)) {
+      throw new Error('github did not take the deploy key');
+    }
     h.events.push(`write: flux read key for ${sideOf(env)}`);
     return { keyId: 42, removed: [] };
   },
@@ -202,6 +222,7 @@ vi.mock('../../../src/lib/fetch-retry.js', () => ({
   },
 }));
 
+const github = await import('../../../src/lib/github-environments.js');
 const { deployK8sGitOps } = await import('../../../src/lib/deploy/k8s/gitops-deploy.js');
 
 const SIDES = [
@@ -217,8 +238,11 @@ function gitopsProject() {
   return { project, origin };
 }
 
-/** One run for the k8s-ha pair, its error kept, git's push lines off the terminal. */
-async function run(project: string) {
+/** One run (the k8s-ha pair unless sides are given), its error kept, git's push lines off the terminal. */
+async function run(
+  project: string,
+  sides: Array<{ envName: string; role?: 'primary' | 'standby' }> = SIDES,
+) {
   const pushLines = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
   try {
     await deployK8sGitOps({
@@ -227,7 +251,7 @@ async function run(project: string) {
       projectName: 'shop',
       githubOwner: 'acme',
       githubRepo: 'shop',
-      sides: SIDES.map((side) => ({ ...side, kubeconfigPath: `/kube/${side.envName}` })),
+      sides: sides.map((side) => ({ ...side, kubeconfigPath: `/kube/${side.envName}` })),
       domain: 'shop.example.com',
     });
     return null;
@@ -239,6 +263,27 @@ async function run(project: string) {
 }
 
 const writes = () => h.events.filter((e) => e.startsWith('write: '));
+
+/** Every file of the working tree but .git, with a hash of its content. */
+function tree(dir: string, base = dir): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    if (entry.name === '.git') return [];
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return tree(path, base);
+    const hash = createHash('sha256').update(readFileSync(path)).digest('hex').slice(0, 12);
+    return [`${path.slice(base.length + 1)} ${hash}`];
+  });
+}
+
+/** A commit on origin's main that this checkout does not have, from another clone. */
+function commitOnOrigin(origin: string) {
+  const other = join(createTempDir('vc-gitops-other-'), 'clone');
+  execFileSync('git', ['clone', '-q', origin, other], { env: gitSafeEnv() });
+  writeFileSync(join(other, 'NOTES.md'), 'from someone else\n');
+  git(other, 'add', 'NOTES.md');
+  git(other, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'notes');
+  git(other, 'push', '-q', 'origin', 'HEAD:main');
+}
 const originMain = (origin: string) => {
   try {
     return git(origin, 'rev-parse', '--verify', '-q', 'refs/heads/main');
@@ -258,8 +303,12 @@ async function handedOver() {
 
 beforeEach(() => {
   h.events.length = 0;
+  h.failAt = null;
   h.clusters = Object.fromEntries(
-    SIDES.map((side) => [side.envName, { live: readyHandoverCluster(), flux: false }]),
+    [...SIDES, { envName: 'prod' }].map((side) => [
+      side.envName,
+      { live: readyHandoverCluster(), flux: false, branch: '' },
+    ]),
   );
   Object.assign(h.github, {
     branch: true,
@@ -273,12 +322,23 @@ beforeEach(() => {
   });
 });
 
+afterEach(() => {
+  // Nothing here goes through the GitHub environment helpers: the lock and
+  // the retired copies are their own fakes, and nothing else may write there.
+  for (const [name, fn] of Object.entries(github)) {
+    if (vi.isMockFunction(fn)) expect(fn, name).not.toHaveBeenCalled();
+  }
+});
+
 describe('a refused k8s-ha handover writes nothing to either cluster', () => {
   it("a rerun whose branch was built before main's commit: no key, Secret or Flux write, nothing at GitHub", async () => {
     const { project, origin } = await handedOver();
     const head = originMain(origin);
+    const before = tree(project);
     h.github.compare = 'behind';
     const err = await run(project);
+    // Nothing in the working tree changed either.
+    expect(tree(project)).toEqual(before);
     const [state, reason] = String(err?.message).split('\n');
     // Flux already runs both sides from the first run, and keeps doing so.
     expect(state).toBe(
@@ -314,10 +374,26 @@ describe('a refused k8s-ha handover writes nothing to either cluster', () => {
     expect(writes()).toEqual([]);
   });
 
+  it('a cluster an older vibecarbon handed over is named with the branch its flux follows', async () => {
+    const { project } = await handedOver();
+    // v0.54.1's deploy workflow pointed Flux at main.
+    h.clusters['prod-primary'].branch = 'main';
+    h.github.compare = 'behind';
+    const err = await run(project);
+    expect(String(err?.message).split('\n')[0]).toBe(
+      'nothing on either cluster changed: flux already runs prod-primary from an earlier ' +
+        'handover and keeps following main there, and flux already runs prod-standby from an ' +
+        'earlier handover and keeps following vibecarbon/deploy there.',
+    );
+    expect(writes()).toEqual([]);
+  });
+
   it('an image ghcr does not have: nothing written, the pull credential asked for once', async () => {
     const { project } = await handedOver();
+    const before = tree(project);
     h.github.manifest = 404;
     const err = await run(project);
+    expect(tree(project)).toEqual(before);
     expect(String(err?.message).split('\n')[1]).toMatch(
       /^the image vibecarbon\/deploy pins, ghcr\.io\/acme\/shop@sha256:d1d1.*, is not in ghcr\.io/,
     );
@@ -389,12 +465,70 @@ describe('a refused k8s-ha handover writes nothing to either cluster', () => {
       'write: push to main',
     ]);
     expect(originMain(origin)).toBe(git(project, 'rev-parse', 'HEAD'));
+    // The pull credential is asked for only once the branch is there: this
+    // run would ask for a token only to stop, and the next run ask again.
+    expect(h.events).not.toContain('read: pull credential');
+  });
+
+  for (const [relation, setUp] of [
+    ['behind', () => {}],
+    // A commit here that origin lacks, too.
+    [
+      'diverged',
+      (project: string) => {
+        writeFileSync(join(project, 'LOCAL.md'), 'mine\n');
+        git(project, 'add', 'LOCAL.md');
+        git(project, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'local');
+      },
+    ],
+  ] as const) {
+    it(`origin's main ${relation}: refused before any write, the lock included, saying to pull first`, async () => {
+      const { project, origin } = await handedOver();
+      commitOnOrigin(origin);
+      setUp(project);
+      const head = originMain(origin);
+      // Even where the build has no key yet: there is nothing to wait for.
+      h.github.lockInPlace = false;
+      const err = await run(project);
+      expect(String(err?.message).split('\n')).toEqual([
+        'nothing on either cluster changed: flux already runs prod-primary and prod-standby ' +
+          'from an earlier handover and keeps following vibecarbon/deploy there.',
+        "origin's main has commits this checkout does not, so the push of the k8s/ tree would " +
+          'be refused. pull them first, then run this again:',
+        'git pull --rebase origin main',
+        'vibecarbon configure cicd prod',
+      ]);
+      expect(writes()).toEqual([]);
+      expect(originMain(origin)).toBe(head);
+      expect(h.events).not.toContain('read: lock in place');
+    });
+  }
+
+  it('a single cluster: refused at the branch after the push, saying what it holds', async () => {
+    const { project } = gitopsProject();
+    h.github.compare = 'behind';
+    const err = await run(project, [{ envName: 'prod' }]);
+    expect(String(err?.message).split('\n')[0]).toBe(
+      'nothing on prod changed: prod is not handed to flux yet.',
+    );
+    expect(writes()).toEqual([
+      'write: lock, the key kept',
+      'write: remove retired copies',
+      'write: push to main',
+    ]);
+    expect(h.events.filter((e) => e.includes(' on prod'))).toEqual([
+      'read: address on prod',
+      'read: flux on prod',
+    ]);
   });
 
   it('a side an older deploy left: refused before anything is committed, written or pushed', async () => {
     const { project, origin } = gitopsProject();
     h.clusters['prod-standby'].live = oldHandoverCluster();
+    const before = tree(project);
     const err = await run(project);
+    // Not even k8s/ was rewritten: the clusters are read before anything here changes.
+    expect(tree(project)).toEqual(before);
     expect(err?.message).toMatch(/^prod-standby is not ready for flux: /);
     expect(writes()).toEqual([]);
     expect(originMain(origin)).toBeNull();
@@ -414,8 +548,13 @@ describe('a k8s-ha handover that passes', () => {
       'read: address on prod-standby',
       'read: flux on prod-standby',
       'read: lock in place',
-      'read: pull credential',
     ]);
+    // A run that pushes asks for the pull credential once the branch is
+    // there, after the push, and still before any cluster.
+    const pullAt = h.events.indexOf('read: pull credential');
+    expect(pullAt).toBeGreaterThan(h.events.indexOf('write: push to main'));
+    expect(pullAt).toBeGreaterThan(h.events.lastIndexOf('read: branch'));
+    expect(pullAt).toBeLessThan(h.events.indexOf('write: flux install on prod-primary'));
     const primary = (step: string) => h.events.indexOf(`write: ${step} on prod-primary`);
     const standby = (step: string) => h.events.indexOf(`write: ${step} on prod-standby`);
     // The lock and the push, the branch and image after them, then each side whole.
@@ -440,5 +579,41 @@ describe('a k8s-ha handover that passes', () => {
       expect(writes()).toContain(`write: flux root on ${side.envName}`);
       expect(h.clusters[side.envName].flux).toBe(true);
     }
+  });
+});
+
+describe('a handover that stops part way says what each side holds', () => {
+  it('the standby stops at its sync: the primary runs the branch, the standby has its key but not the app', async () => {
+    const { project } = gitopsProject();
+    h.failAt = { step: 'sync', side: 'prod-standby' };
+    const err = await run(project);
+    expect(String(err?.message).split('\n')).toEqual([
+      'flux has prod-primary and runs vibecarbon/deploy there. flux on prod-standby has its new ' +
+        'key and follows vibecarbon/deploy, but has not finished applying it.',
+      'flux did not finish applying vibecarbon/deploy',
+    ]);
+  });
+
+  it('a rerun whose primary stops at the install: it keeps its old key, and the standby was not touched', async () => {
+    const { project } = await handedOver();
+    h.failAt = { step: 'install', side: 'prod-primary' };
+    const err = await run(project);
+    expect(String(err?.message).split('\n')).toEqual([
+      'flux on prod-primary keeps following vibecarbon/deploy with the key it had. ' +
+        'prod-standby was not touched: flux keeps following vibecarbon/deploy there.',
+      'flux controllers did not come up',
+    ]);
+    expect(writes().filter((w) => w.endsWith('prod-standby'))).toEqual([]);
+  });
+
+  it('a first run whose primary stops at its key: flux is there, the app is not, and the standby is not handed over', async () => {
+    const { project } = gitopsProject();
+    h.failAt = { step: 'key', side: 'prod-primary' };
+    const err = await run(project);
+    expect(String(err?.message).split('\n')).toEqual([
+      'flux is installed on prod-primary but not handed the app yet. prod-standby is not ' +
+        'handed to flux yet.',
+      'github did not take the deploy key',
+    ]);
   });
 });

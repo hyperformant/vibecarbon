@@ -57,7 +57,8 @@ vi.mock('../../../src/lib/deploy/k8s/k3s.js', async (orig) => ({
 
 const {
   GHCR_PULL_SECRET,
-  assertAppImageBuilt,
+  assertDeployBranchBuilt,
+  assertPinnedImageServed,
   builtFromPushOrLater,
   readDeployBranch,
   ensureGhcrPullSecretOn,
@@ -933,17 +934,26 @@ describe('the app image Flux rolls to is built before the handover', () => {
     return {
       ...reg,
       deployBranch,
-      run: () =>
-        assertAppImageBuilt({
+      // Both checks, in the order configure cicd runs them: the branch, then
+      // the image it pins.
+      run: async () => {
+        const { digest } = await assertDeployBranchBuilt({
+          owner: 'Acme',
+          repo: 'Shop',
+          environment: 'prod',
+          pushed,
+          deployBranch,
+          ...(builtFrom && { builtFrom }),
+        });
+        await assertPinnedImageServed({
           owner: 'Acme',
           repo: 'Shop',
           pull,
           environment: 'prod',
-          pushed,
+          digest,
           fetcher: reg.fetcher,
-          deployBranch,
-          ...(builtFrom && { builtFrom }),
-        }),
+        });
+      },
     };
   };
   const NOT_BUILT =

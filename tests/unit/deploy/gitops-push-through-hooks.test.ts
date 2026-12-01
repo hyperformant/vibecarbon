@@ -236,7 +236,9 @@ describe('configure cicd commits and pushes through the project hooks', () => {
     const { project, origin } = hookedProject({ modules: false, preCommit: unguarded });
     const run = await deploy(project);
     expect(run.error?.message).toBe(
-      'git commit stopped at your pre-commit hook, which runs tools from node_modules, and this ' +
+      // What each cluster holds first: nothing changed there.
+      'nothing on prod changed: prod is not handed to flux yet.\n' +
+        'git commit stopped at your pre-commit hook, which runs tools from node_modules, and this ' +
         'project has none yet. run npm install in it, then rerun vibecarbon configure cicd prod',
     );
     // What the hook printed is shown once, above the line, not under the spinner.
@@ -266,7 +268,9 @@ describe('configure cicd commits and pushes through the project hooks', () => {
     const { project, origin } = hookedProject();
     const run = await deploy(project);
     expect(run.error?.message).toBe(
-      'git commit stopped, and what git and your pre-commit hook (lint and the secret scan) ' +
+      // What each cluster holds first: nothing changed there.
+      'nothing on prod changed: prod is not handed to flux yet.\n' +
+        'git commit stopped, and what git and your pre-commit hook (lint and the secret scan) ' +
         'printed is above. fix what it names, then rerun vibecarbon configure cicd prod',
     );
     const printed = String(shown.mock.calls[0]?.[0]);
@@ -282,7 +286,9 @@ describe('configure cicd commits and pushes through the project hooks', () => {
     const { project, origin } = hookedProject();
     const run = await deploy(project);
     expect(run.error?.message).toBe(
-      'git push to origin main stopped, and what git and your pre-push hook (the tests) printed ' +
+      // What each cluster holds first: nothing changed there.
+      'nothing on prod changed: prod is not handed to flux yet.\n' +
+        'git push to origin main stopped, and what git and your pre-push hook (the tests) printed ' +
         'is above. fix what it names, then rerun vibecarbon configure cicd prod',
     );
     expect(String(shown.mock.calls[0]?.[0])).toContain('HOOK-NOISE from npm run test:prepush');

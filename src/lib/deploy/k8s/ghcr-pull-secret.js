@@ -61,8 +61,9 @@ function trailer(message, key) {
  * main commit and pinned image its trailers record (`Vibecarbon-Source:`,
  * `Vibecarbon-Image:`, written by the build workflow's deploy-branch job).
  * Null when the branch does not exist: GitHub answers 404 for a ref it does
- * not have, and the deploy key was just added to this repo, so it is not
- * the repo that is missing. Any other gh failure is thrown.
+ * not have, and the repo itself is there: configure cicd reads the branch
+ * before its writes only once origin's main already has HEAD, and after them
+ * only once its push went through. Any other gh failure is thrown.
  *
  * @param {{ owner: string, repo: string,
  *   gh?: (args: string[]) => Promise<string | undefined> }} args
@@ -271,35 +272,6 @@ export async function assertPinnedImageServed({
     `ghcr.io answered ${status} when asked whether ${ref} is built, which says neither yes nor ` +
       'no. try again in a minute.',
   );
-}
-
-/**
- * Both checks, in order: the branch (assertDeployBranchBuilt), then the image
- * it pins (assertPinnedImageServed). Read only.
- *
- * @param {{ owner: string, repo: string, pull: import('../ghcr-pull.js').GhcrPull,
- *   environment: string, pushed: string, fetcher?: typeof fetchWithRetry,
- *   deployBranch?: typeof readDeployBranch, builtFrom?: typeof builtFromPushOrLater }} args
- */
-export async function assertAppImageBuilt({
-  owner,
-  repo,
-  pull,
-  environment,
-  pushed,
-  fetcher = fetchWithRetry,
-  deployBranch = readDeployBranch,
-  builtFrom = builtFromPushOrLater,
-}) {
-  const { digest } = await assertDeployBranchBuilt({
-    owner,
-    repo,
-    environment,
-    pushed,
-    deployBranch,
-    builtFrom,
-  });
-  await assertPinnedImageServed({ owner, repo, pull, environment, digest, fetcher });
 }
 
 /**

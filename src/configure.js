@@ -1603,6 +1603,7 @@ export async function runConfigureCicd(envName) {
   const {
     deployK8sGitOps,
     gitopsTargets,
+    isGitopsStop,
     noteUnreadTokenSecrets,
     refuseUnreadyGitopsProject,
     resolveOwnerAndRepo,
@@ -1696,19 +1697,28 @@ export async function runConfigureCicd(envName) {
   // cluster, then the lock on vibecarbon/deploy, the push and each handover
   // (deployK8sGitOps). A k8s-ha pair is never left with one side re-keyed.
   const domain = envConfig.domain || envConfig.dns?.domain || null;
-  await deployK8sGitOps({
-    projectDir: cwd,
-    environment: envName,
-    projectName: projectConfig.projectName,
-    githubOwner: repoRef.owner,
-    githubRepo: repoRef.name,
-    sides: handed.map(({ envName: side, kubeconfigPath, role }) => ({
-      envName: side,
-      kubeconfigPath,
-      role,
-    })),
-    domain,
-  });
+  try {
+    await deployK8sGitOps({
+      projectDir: cwd,
+      environment: envName,
+      projectName: projectConfig.projectName,
+      githubOwner: repoRef.owner,
+      githubRepo: repoRef.name,
+      sides: handed.map(({ envName: side, kubeconfigPath, role }) => ({
+        envName: side,
+        kubeconfigPath,
+        role,
+      })),
+      domain,
+    });
+  } catch (err) {
+    // A refusal or a stop it explains is the command's answer: printed, then
+    // exit 1, and never a crash report, which would carry the domain and the
+    // cluster names. A bug still crashes (isGitopsStop).
+    if (!isGitopsStop(err)) throw err;
+    p.log.error(err.message);
+    process.exit(1);
+  }
 
   const env = environmentForStack(envName);
   const into = handed.map((target) => target.envName).join(' and ');

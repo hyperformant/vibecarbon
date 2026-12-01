@@ -83,6 +83,61 @@ export async function readGitOps({ env, kubectl }) {
   return { strips: strippedByPatches(kustomization?.spec?.patches) };
 }
 
+const GITREPOSITORY_CRD = 'gitrepositories.source.toolkit.fluxcd.io';
+
+/**
+ * The branch Flux follows for the app on a cluster it runs: the
+ * GitRepository `vibecarbon-base` takes its source from, and that
+ * GitRepository's `spec.ref.branch`. vibecarbon/deploy on a cluster
+ * `configure cicd` handed over; `main` on one an older vibecarbon's deploy
+ * workflow handed over. Only what a refusal says rests on it, so a read that
+ * fails, or a source that is not a GitRepository, is null rather than a stop.
+ *
+ * @param {{ env: NodeJS.ProcessEnv,
+ *   kubectl: (argv: string[], opts: object) => Promise<string | undefined> }} args
+ * @returns {Promise<string | null>}
+ */
+export async function readFollowedBranch({ env, kubectl }) {
+  const { namespace, name } = FLUX_BASE_KUSTOMIZATION;
+  try {
+    const ref = String(
+      (await kubectl(
+        [
+          '-n',
+          namespace,
+          'get',
+          KUSTOMIZATION_CRD,
+          name,
+          '--ignore-not-found',
+          '-o',
+          'jsonpath={.spec.sourceRef.kind}/{.spec.sourceRef.namespace}/{.spec.sourceRef.name}',
+        ],
+        { env, captureStdout: true, description: `gitops: the source ${namespace}/${name} reads` },
+      )) ?? '',
+    ).trim();
+    const [kind, sourceNamespace, source] = ref.split('/');
+    if (kind !== 'GitRepository' || !source) return null;
+    const branch = String(
+      (await kubectl(
+        [
+          '-n',
+          sourceNamespace || namespace,
+          'get',
+          GITREPOSITORY_CRD,
+          source,
+          '--ignore-not-found',
+          '-o',
+          'jsonpath={.spec.ref.branch}',
+        ],
+        { env, captureStdout: true, description: `gitops: the branch ${source} follows` },
+      )) ?? '',
+    ).trim();
+    return branch || null;
+  } catch {
+    return null;
+  }
+}
+
 /** Documents of a multi-document YAML stream, split on `---` lines. */
 const documents = (text) => text.split(/^---[ \t]*$/m);
 
