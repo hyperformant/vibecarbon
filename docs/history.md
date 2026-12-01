@@ -2440,7 +2440,7 @@ check, the pathspec, the branch stop and the diverged stop are
 mutation-checked), and
 `tests/unit/template/biome-schema-local.test.ts`.
 
-### 2026-12: stalled resizes, GitOps rollouts, the deploy branch lock
+### 2026-12: stalled resizes, GitOps rollouts, the deploy branch lock, Scaleway prices
 
 #### 2026-12-01: Every command stops on a stalled resize, and a server that stops answering counts (#635)
 
@@ -2736,6 +2736,57 @@ checks and the pull credential, before the handover's missing-branch
 refusal), and the stale-workflow refusal in
 `tests/unit/deploy/gitops-handover.test.ts`.
 
+#### 2026-12-01: Scaleway prices come from the product catalog, and a zero price is never a price (#NNN)
+
+Scaleway's server prices now come from its public product catalog
+(`GET /product-catalog/v2alpha1/public-catalog/products`, Instances, per
+zone, every page), joined to each type by the billing `sku` the Instance API
+gives it: the hourly retail price (by the minute for GPU types) x 730
+(`ScalewayProvider.productMonthlyPrice`). The Instance API still gives the
+specs, arch and availability. Every catalog price parse, for every provider,
+and `priceFor` itself read through `catalogPrice` (`src/lib/sizing.js`): a
+missing, zero, negative or non-finite price is unknown, so it sorts after
+the known ones, and a catalog with none known picks in declared order with
+no monthly price, as the offline catalog does. A failed product catalog page
+fails the whole fetch, as a failed Instance page does, and the fallback
+catalog stands. The README's cost grid is refreshed.
+
+**Why:** on 2026-12-01 the Instance API answered `monthly_price: 0` and
+`hourly_price: 0` for every type, with or without a token (Scaleway's Go SDK
+marks both deprecated), and the parse stored any number. Every Scaleway
+type ranked as free: a new project's defaults came from a tie
+(BASIC3-X2C-4G, €28.80, for compose and the master, where DEV1-M is €14.74),
+and `scripts/cost-grid.js` priced Scaleway compose at €7.10, the IPv4 and
+root volume alone. The product catalog's hourly prices x 730 are exactly
+what the Instance API used to say (DEV1-M 14.74308 = €0.020196 x 730), and
+730 is the basis of the grid's IPv4 and volume figures too. v2alpha1 is the
+only version there is: the Go SDK has no other, and v1, v2 and v2beta1
+answer 404.
+
+**Do not undo:** do not read the Instance API's `monthly_price` or
+`hourly_price` again, even as a fallback: they are deprecated and 0. Do not
+take 0 as a price anywhere: a server the provider will not price must rank
+as unknown, never as free. A declared `IPV4_MONTHLY` of 0 (DigitalOcean,
+Linode and Vultr include the address in the plan) is a stated fact, not a
+catalog read, and stays. Do not join on the product name or `offer_id`: the
+API docs' own example names a product "POP2-HC-2C-4G Instance", and retired
+types' `offer_id` drops the dash (VC1L); the sku is the billing system's key
+on both sides.
+
+**Guard:** `tests/unit/providers/zero-price-census.test.ts` (each registered
+provider's own parse fed a type priced 0, negative and missing beside a
+priced one, a registry check so a new provider needs a row, the Hetzner
+pricing, cost-grid and e2e cost snapshot parses, and every provider's
+seeded catalog with every price 0 picking in declared order with no
+monthly; mutation-checked against DigitalOcean's old parse and the old
+`priceFor`), the Scaleway fetch tests in
+`tests/unit/providers/price-for.test.ts` (against
+`tests/unit/fixtures/catalogs/scaleway-product-catalog.json`, hand-written
+from the 2026-12-01 answers: two zones, a second page, a GPU type priced by
+the minute, the fr-par-1 defaults DEV1-M and DEV1-S, a catalog that prices
+nothing, and a failed first or later page), and the `catalogPrice` row in
+`tests/unit/lib/shared-helper-consumers.test.ts`.
+
 ## Added and later removed
 
 | What | Removed | Why |
@@ -2806,6 +2857,7 @@ refusal), and the stale-workflow refusal in
 | Linode | Released addresses are reissued within minutes | A logged address may belong to someone else |
 | Linode | Labels are cut at 50 characters; every image boots as "localhost" | Find by label and id; hostnames are set at boot |
 | Linode | Two VPCs may share a range | No range allocation is needed, unlike DigitalOcean |
+| Scaleway | The Instance API's server prices are deprecated, and answered 0 for every type on 2026-12-01 | Prices come from the product catalog by sku; a price of 0 is unknown for every provider |
 | Vultr | Nameservers remember that a name did not exist | Same rule: never look up before create |
 | Vultr | A main IP cannot be detached until its server is gone, and the provider's instance delete returns first | k8s clusters have no reserved IP; the domain points at the master |
 | Vultr | A fresh server can refuse NVMe block storage for good ("not compatible with this server", 400), seen on vc2-4c-8gb in ewr | The db wait stops on it after 120 s and logs Vultr's view; nothing retries |
