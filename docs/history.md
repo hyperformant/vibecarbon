@@ -2736,7 +2736,7 @@ checks and the pull credential, before the handover's missing-branch
 refusal), and the stale-workflow refusal in
 `tests/unit/deploy/gitops-handover.test.ts`.
 
-#### 2026-12-01: Scaleway prices come from the product catalog, and a zero price is never a price (#NNN)
+#### 2026-12-01: Scaleway prices come from the product catalog, and a zero price is never a price (#638)
 
 Scaleway's server prices now come from its public product catalog
 (`GET /product-catalog/v2alpha1/public-catalog/products`, Instances, per
