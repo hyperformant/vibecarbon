@@ -46,7 +46,7 @@ import { certManagerLogArgv } from './lib/deploy/k8s/acme-challenges.js';
 import { isComposeTier, resolveTier } from './lib/deploy/tier-registry.js';
 import { buildHostKeyOpts } from './lib/host-keys.js';
 import { DIAG_BUSYBOX_IMAGE, DIAG_NETSHOOT_IMAGE } from './lib/images.js';
-import { resolveKubeconfigPath } from './lib/kubeconfig.js';
+import { clusterKubeconfigs } from './lib/kubeconfig.js';
 import { ensureOperatorIpAccessWarn } from './lib/operator-ip.js';
 import { assertInProjectDir } from './lib/project-guard.js';
 import { providerFor, providerIdFor, resolveProviderToken } from './lib/providers/index.js';
@@ -81,6 +81,9 @@ export const SPEC = {
   description: [
     'Streams sections to stdout AND writes the full report to:',
     '  ~/.vibecarbon/diag-<env>-<timestamp>.txt',
+    '',
+    'On a k8s-ha pair it reads both clusters, the same sections on each, and',
+    'labels every section with the cluster, its side and its role.',
   ].join('\n'),
   positional: [
     {
@@ -759,24 +762,53 @@ export async function diagnoseCompose(ctx) {
 }
 
 /**
- * Kubernetes state dump — the historical `diagnose` behavior, unchanged. Pulled
- * into its own function so run() can dispatch between this and diagnoseCompose
- * on the env's deploy mode. Exported for symmetry with diagnoseCompose (the
- * dispatch test injects a stub in its place).
+ * A cluster's label in the report: its stack, the side it was born as and the
+ * role it holds now. Null for an environment with one cluster, whose report
+ * reads as it always has.
  *
- * @param {{report: Report, cmdEnv: object, kubeconfig: string, sshKey: string, controlplaneIp: string|null, Provider: object, providerId: string, sectionsToRun: string[]}} ctx
+ * @param {{ stack: string, side: string|null, role: string }} cluster
+ * @returns {string|null}
+ */
+export function clusterLabel({ stack, side, role }) {
+  return side ? `${stack}: ${side} side, role ${role}` : null;
+}
+
+/**
+ * The report as one cluster's sections write it: every section title and
+ * warning carries the cluster's label, so the two clusters of a pair can never
+ * be told apart by position alone. Everything else is the report's own.
+ *
+ * @param {Report} report
+ * @param {string|null} label
+ * @returns {Report}
+ */
+function labelledReport(report, label) {
+  if (!label) return report;
+  return Object.assign(Object.create(report), {
+    section: (title) => report.section(`${title} [${label}]`),
+    warn: (text) => report.warn(`${label}: ${text}`),
+  });
+}
+
+/**
+ * Kubernetes state dump. Pulled into its own function so run() can dispatch
+ * between this and diagnoseCompose on the env's deploy mode. Exported for
+ * symmetry with diagnoseCompose (the dispatch test injects a stub in its
+ * place).
+ *
+ * `clusters` is every cluster of the environment (a k8s-ha pair has two),
+ * each with its kubeconfig, master and label: the kubectl sections run once
+ * per cluster, the same ones on each, every one labelled. The provider
+ * sections (hcloud) are the account's and run once. Without `clusters`, the
+ * one cluster `kubeconfig` and `controlplaneIp` name.
+ *
+ * @param {{report: Report, cmdEnv: object, kubeconfig?: string, sshKey: string, controlplaneIp?: string|null, clusters?: Array<{label: string|null, kubeconfig: string, controlplaneIp: string|null}>, Provider: object, providerId: string, sectionsToRun: string[]}} ctx
  */
 export async function diagnoseK8s(ctx) {
-  const {
-    report,
-    cmdEnv,
-    kubeconfig,
-    sshKey,
-    controlplaneIp,
-    Provider,
-    providerId,
-    sectionsToRun,
-  } = ctx;
+  const { report, cmdEnv, sshKey, Provider, providerId, sectionsToRun } = ctx;
+  const clusters = ctx.clusters ?? [
+    { label: null, kubeconfig: ctx.kubeconfig, controlplaneIp: ctx.controlplaneIp },
+  ];
 
   // hcloud section is Hetzner-only (R9 gate). requestedHcloud tracks the
   // user's ask so an explicit `diagnose <env> hcloud` on another provider
@@ -789,21 +821,23 @@ export async function diagnoseK8s(ctx) {
 
   if (requestedHcloud && !includesHcloud) report.warn(hcloudGateSkipNote(providerId));
   if (includesHcloud) diagnoseHcloud(report, cmdEnv);
-  if (needsKubectl) {
+  if (!needsKubectl) return;
+  for (const { label, kubeconfig, controlplaneIp } of clusters) {
+    const out = labelledReport(report, label);
     if (!existsSync(kubeconfig)) {
-      report.warn(
+      out.warn(
         `Skipping kubectl-based sections: kubeconfig not found at ${kubeconfig}. Run a deploy first.`,
       );
-    } else {
-      if (sectionsToRun.includes('nodes'))
-        diagnoseNodes(report, cmdEnv, kubeconfig, sshKey, controlplaneIp);
-      if (sectionsToRun.includes('pods')) diagnosePods(report, cmdEnv, kubeconfig);
-      if (sectionsToRun.includes('tls')) diagnoseTls(report, cmdEnv, kubeconfig);
-      if (sectionsToRun.includes('network')) diagnoseNetwork(report, cmdEnv, kubeconfig, Provider);
-      if (sectionsToRun.includes('egress'))
-        diagnoseEgress(report, cmdEnv, kubeconfig, sshKey, controlplaneIp, Provider);
-      if (sectionsToRun.includes('flux')) diagnoseFlux(report, cmdEnv, kubeconfig);
+      continue;
     }
+    if (sectionsToRun.includes('nodes'))
+      diagnoseNodes(out, cmdEnv, kubeconfig, sshKey, controlplaneIp);
+    if (sectionsToRun.includes('pods')) diagnosePods(out, cmdEnv, kubeconfig);
+    if (sectionsToRun.includes('tls')) diagnoseTls(out, cmdEnv, kubeconfig);
+    if (sectionsToRun.includes('network')) diagnoseNetwork(out, cmdEnv, kubeconfig, Provider);
+    if (sectionsToRun.includes('egress'))
+      diagnoseEgress(out, cmdEnv, kubeconfig, sshKey, controlplaneIp, Provider);
+    if (sectionsToRun.includes('flux')) diagnoseFlux(out, cmdEnv, kubeconfig);
   }
 }
 
@@ -886,10 +920,16 @@ export async function run(args) {
 
   const cwd = process.cwd();
   const envConfig = loadProjectConfig()?.environments?.[envName];
-  // The serving cluster's: a k8s-ha pair has no kubeconfig-<env>.
-  const { path: kubeconfig } = resolveKubeconfigPath(cwd, envName, envConfig);
   const sshKey = sshKeyPathFor(envName, cwd);
   const controlplaneIp = readControlplaneIp(envName);
+  // Every cluster of the env, the serving one first: a k8s-ha pair has two,
+  // and no kubeconfig-<env>. The standby's master is the role standby's.
+  const clusters = clusterKubeconfigs(cwd, envName, envConfig).map((cluster) => ({
+    label: clusterLabel(cluster),
+    kubeconfig: cluster.path,
+    controlplaneIp:
+      cluster.role === 'primary' ? controlplaneIp : (envConfig?.ha?.standby?.masterIp ?? null),
+  }));
 
   // Resolved once per flow — see providerFor() in lib/providers/index.js.
   const Provider = providerFor(envConfig);
@@ -939,9 +979,15 @@ export async function run(args) {
         ]
       : [
           `# sections:   ${sectionsToRun.join(', ')}`,
-          `# kubeconfig: ${kubeconfig} ${existsSync(kubeconfig) ? '(found)' : '(MISSING)'}`,
+          ...clusters.flatMap((cl) => {
+            const of = cl.label ? `  [${cl.label}]` : '';
+            const found = existsSync(cl.kubeconfig) ? '(found)' : '(MISSING)';
+            return [
+              `# kubeconfig: ${cl.kubeconfig} ${found}${of}`,
+              `# masterIP:   ${cl.controlplaneIp ?? '(unknown)'}${of}`,
+            ];
+          }),
           `# sshKey:     ${sshKey} ${existsSync(sshKey) ? '(found)' : '(MISSING)'}`,
-          `# masterIP:   ${controlplaneIp ?? '(unknown)'}`,
         ]),
     `# provider:   ${providerId}${providerToken ? ' (authenticated)' : ' (NOT AUTHENTICATED)'}`,
   ].join('\n');
@@ -957,9 +1003,8 @@ export async function run(args) {
     sshKeyPath: sshKey,
     // k8s collector fields
     cmdEnv: env,
-    kubeconfig,
+    clusters,
     sshKey,
-    controlplaneIp,
     Provider,
     providerId,
     sectionsToRun,

@@ -28,10 +28,11 @@ import { parseFlagsOrExit } from './lib/cli/parse-flags.js';
 import { c } from './lib/colors.js';
 import { loadProjectConfig } from './lib/config.js';
 import { knownHostsPath } from './lib/host-keys.js';
-import { resolveKubeconfigPath } from './lib/kubeconfig.js';
+import { clusterKubeconfigs, resolveKubeconfigPath } from './lib/kubeconfig.js';
 import { ensureOperatorIpAccessWarn } from './lib/operator-ip.js';
 import { assertInProjectDir } from './lib/project-guard.js';
 import { providerFor, providerIdFor, resolveProviderToken } from './lib/providers/index.js';
+import { shEscape } from './lib/shell.js';
 import { sshKeyPathFor } from './lib/ssh.js';
 import { makeTempDir, removeTempDir } from './lib/temp-dir.js';
 
@@ -48,6 +49,46 @@ export function buildShellTryHint(providerId) {
   const parts = ['kubectl get nodes -o wide', 'ssh root@<ip> journalctl -u k3s'];
   if (providerId === 'hetzner') parts.push('hcloud server list');
   return `Try: ${parts.join('   |   ')}`;
+}
+
+/**
+ * On a k8s-ha pair, KUBECONFIG is the role primary's cluster, and the role
+ * standby's cluster has a kubeconfig of its own. Proof run 3 (2026-12-01):
+ * the shell named only the one, so reaching the standby meant knowing the
+ * file layout. The banner names both clusters by stack, side and role,
+ * exports both paths (VC_PRIMARY_KUBECONFIG, VC_STANDBY_KUBECONFIG), and
+ * prints the command that points kubectl at the standby, and the one back,
+ * each ending its line. An environment with one cluster gets nothing.
+ *
+ * Pure but for `exists`, so it is testable without spawning the shell.
+ *
+ * @param {Array<{ stack: string, side: string|null, role: string, path: string }>} clusters - clusterKubeconfigs's
+ * @param {(path: string) => boolean} [exists]
+ * @returns {{ env: Record<string, string>, lines: string[] }}
+ */
+export function pairShellBanner(clusters, exists = existsSync) {
+  const primary = clusters.find((cl) => cl.role === 'primary');
+  const standby = clusters.find((cl) => cl.role === 'standby');
+  if (!primary || !standby) return { env: {}, lines: [] };
+  const missing = exists(standby.path) ? '' : '  (not found: a deploy fetches it)';
+  const say = (text) => `echo ${shEscape(text)}`;
+  return {
+    env: { VC_PRIMARY_KUBECONFIG: primary.path, VC_STANDBY_KUBECONFIG: standby.path },
+    lines: [
+      'echo ""',
+      say(
+        `  KUBECONFIG is the role primary's cluster, ${primary.stack} (${primary.side} side), the one serving your app.`,
+      ),
+      say(
+        `  the role standby's cluster, ${standby.stack} (${standby.side} side), has its own kubeconfig:`,
+      ),
+      say(`  VC_STANDBY_KUBECONFIG=${standby.path}${missing}`),
+      say('  to point kubectl at the standby, run:'),
+      say('  export KUBECONFIG="$VC_STANDBY_KUBECONFIG"'),
+      say('  and to come back to the primary:'),
+      say('  export KUBECONFIG="$VC_PRIMARY_KUBECONFIG"'),
+    ],
+  };
 }
 
 // Static help text (SPEC is built once, at module load, before any argv is
@@ -73,6 +114,10 @@ export const SPEC = {
     `  ${shellSpecProvider.CLI_TOKEN_ENV}     From ${shellSpecProvider.TOKEN_ENV} (env or .env.local)`,
     `  ${shellSpecProvider.K8S_ASSETS.networkEnvVar}   From .vibecarbon.json (if present)`,
     '  VC_ENV           Environment name (so PS1 can reference it)',
+    '',
+    "On a k8s-ha pair, KUBECONFIG is the role primary's cluster. The banner",
+    "names the standby's kubeconfig and the command that points kubectl at it:",
+    '  VC_PRIMARY_KUBECONFIG, VC_STANDBY_KUBECONFIG   each cluster by its role',
   ].join('\n'),
   positional: [
     {
@@ -105,6 +150,8 @@ export async function run(args) {
   const envConfig = loadProjectConfig()?.environments?.[envName];
   // The serving cluster's: a k8s-ha pair has no kubeconfig-<env>.
   const { path: kubeconfig } = resolveKubeconfigPath(cwd, envName, envConfig);
+  // A k8s-ha pair's other cluster: named, never exported as KUBECONFIG.
+  const pair = pairShellBanner(clusterKubeconfigs(cwd, envName, envConfig));
   const sshKey = sshKeyPathFor(envName, cwd);
 
   // Warn but don't bail if either is missing — the operator may be
@@ -151,6 +198,7 @@ export async function run(args) {
     VC_SSH_KEY: sshKey,
     VC_ENV: envName,
     VC_KNOWN_HOSTS: khPath,
+    ...pair.env,
   };
   // Provider-owned env bag — see BaseProvider.buildIacEnv (the census bans
   // hand-writing the CLI_TOKEN_ENV env assignment outside base.js).
@@ -194,6 +242,7 @@ export async function run(args) {
             : `echo "  ${networkEnvVar}=<unset>"`,
         ]
       : []),
+    ...pair.lines,
     'echo ""',
     `echo "${buildShellTryHint(providerIdFor(envConfig))}"`,
     'echo "ssh/scp are pre-configured (BatchMode + per-env known_hosts); no password prompts."',

@@ -141,6 +141,45 @@ export function resolveKubeconfigPath(projectDir, environment, envConfig) {
 }
 
 /**
+ * Every cluster of an environment with its kubeconfig, the serving one first,
+ * for a reader that covers them all (diagnose) or names the other (shell). A
+ * k8s-ha pair has two: each side by the stack it was born as
+ * (`<env>-primary`, `<env>-standby`, which is also its `side`), with the
+ * role it holds now, so after a failover the standby side is the role
+ * primary. The role primary's kubeconfig is resolveKubeconfigPath's, the one
+ * every reader of the serving cluster uses. Any other environment has one
+ * cluster, the role primary, with no side.
+ *
+ * Proof run 3 (2026-12-01): on k8s-ha, diagnose read only the role
+ * primary's cluster and shell named only its kubeconfig, so the standby's
+ * nodes, pods, certificates and Flux were never looked at.
+ *
+ * @param {string} projectDir
+ * @param {string} environment
+ * @param {object} [envConfig] - the environment's record
+ * @returns {Array<{ stack: string, side: 'primary'|'standby'|null, role: 'primary'|'standby', path: string }>}
+ */
+export function clusterKubeconfigs(projectDir, environment, envConfig) {
+  const serving = resolveKubeconfigPath(projectDir, environment, envConfig).path;
+  if (tierOrNull(envConfig) !== 'k8s-ha') {
+    return [{ stack: environment, side: null, role: 'primary', path: serving }];
+  }
+  const born = { primary: `${environment}-primary`, standby: `${environment}-standby` };
+  const primaryStack = envConfig?.ha?.primary?.stack ?? born.primary;
+  const standbyStack = primaryStack === born.primary ? born.standby : born.primary;
+  const sideOf = (stack) => (stack === born.primary ? 'primary' : 'standby');
+  return [
+    { stack: primaryStack, side: sideOf(primaryStack), role: 'primary', path: serving },
+    {
+      stack: standbyStack,
+      side: sideOf(standbyStack),
+      role: 'standby',
+      path: localKubeconfigPath(projectDir, standbyStack),
+    },
+  ];
+}
+
+/**
  * Replace `path` with what `fill(tmp)` leaves in a temp file beside it, by a
  * rename, so a reader sees the old file or the new one, never a partial one.
  * The temp is created 0600 before anything is written into it (the content
