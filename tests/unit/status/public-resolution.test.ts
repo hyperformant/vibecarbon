@@ -25,6 +25,7 @@ import {
 } from '../../../src/lib/deploy/public-dns-lookup.js';
 import { checkTls } from '../../../src/lib/status/tls-row.js';
 import { checkRemoteHealth } from '../../../src/status.js';
+import { recordedEnv } from '../../_shared/recorded-env.js';
 import { makeCert } from '../deploy/_tls-fixtures.js';
 
 const DOMAIN = 'd4.do.appcarbon.invalid';
@@ -114,7 +115,11 @@ describe('status TLS row', () => {
   it('verifies the chain through the public lookup while the system resolver says ENOTFOUND', async () => {
     const tls = await checkTls(
       DOMAIN,
-      { envName: 'prod', envConfig: { deployMode: 'k8s-ha', domain: DOMAIN }, projectName: 'demo' },
+      {
+        envName: 'prod',
+        envConfig: recordedEnv('k8s-ha', { domain: DOMAIN }),
+        projectName: 'demo',
+      },
       { lookup: publicKnows(), port, ca: [ca] },
     );
     expect(tls.state).toBe('trusted');
@@ -123,7 +128,11 @@ describe('status TLS row', () => {
   it('only the system resolver left: names ENOTFOUND (the control)', async () => {
     const tls = await checkTls(
       DOMAIN,
-      { envName: 'prod', envConfig: { deployMode: 'k8s-ha', domain: DOMAIN }, projectName: 'demo' },
+      {
+        envName: 'prod',
+        envConfig: recordedEnv('k8s-ha', { domain: DOMAIN }),
+        projectName: 'demo',
+      },
       { lookup: nobodyKnows(), port, ca: [ca] },
     );
     expect(tls.state).toBe('untrusted');

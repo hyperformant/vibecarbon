@@ -14,7 +14,7 @@ describe('vibecarbon diagnose', () => {
   let project: string;
   let stubs: ExecStubs;
   beforeEach(() => {
-    project = realProject({ deployMode: 'k8s', envs: ['prod'], withDeployedState: true });
+    project = realProject({ envs: ['prod'], withDeployedState: true });
     stubs = installExecStubs([
       {
         command: 'kubectl',

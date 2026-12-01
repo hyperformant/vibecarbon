@@ -36,11 +36,26 @@ vi.mock('../../../src/lib/github-environments.js', async (orig) =>
     Object.keys((await orig()) as Record<string, unknown>).map((name) => [name, vi.fn()]),
   ),
 );
-// The cluster half of the deploy (flux-handover.test.ts); this file reads
-// what it pushes.
-vi.mock('../../../src/lib/deploy/k8s/flux-handover.js', () => ({
-  handOverCluster: vi.fn(async () => {}),
-}));
+// The cluster half of the deploy and its GitHub checks (flux-handover.test.ts,
+// gitops-refusal-writes-nothing.test.ts); this file reads what it pushes.
+vi.mock('../../../src/lib/deploy/k8s/flux-handover.js', async () =>
+  (await import('../../_shared/gitops-handover-fakes.js')).fluxHandoverFake(),
+);
+vi.mock('../../../src/lib/deploy/k8s/gitops-cluster.js', async (orig) =>
+  (await import('../../_shared/gitops-handover-fakes.js')).gitopsClusterFake(orig),
+);
+vi.mock('../../../src/lib/deploy/ghcr-pull.js', async (orig) =>
+  (await import('../../_shared/gitops-handover-fakes.js')).ghcrPullFake(orig),
+);
+vi.mock('../../../src/lib/deploy/k8s/ghcr-pull-secret.js', async (orig) =>
+  (await import('../../_shared/gitops-handover-fakes.js')).ghcrPullSecretFake(orig),
+);
+vi.mock('../../../src/lib/deploy/k8s/deploy-branch-guard.js', async (orig) =>
+  (await import('../../_shared/gitops-handover-fakes.js')).deployBranchGuardFake(orig),
+);
+vi.mock('../../../src/lib/deploy/k8s/retired-gitops-copies.js', async (orig) =>
+  (await import('../../_shared/gitops-handover-fakes.js')).retiredCopiesFake(orig),
+);
 
 const github = await import('../../../src/lib/github-environments.js');
 const { deployK8sGitOps } = await import('../../../src/lib/deploy/k8s/gitops-deploy.js');
@@ -253,7 +268,7 @@ describe('deployK8sGitOps refuses a tree Flux would apply with a token', () => {
         projectDir: project,
         environment: 'prod',
         projectName: 'proj',
-        kubeconfigPath: join(project, 'kubeconfig'),
+        sides: [{ envName: 'prod', kubeconfigPath: join(project, 'kubeconfig') }],
         githubOwner: 'acme',
       });
     } finally {

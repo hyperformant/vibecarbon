@@ -4,10 +4,13 @@
  *
  * stale-deploy-ignore: historical context — describes what this file replaced.
  * It replaced the ~2000 LOC imperative `applyKubernetesManifests`, and then
- * the deploy.yml workflow it seeded GitHub Environments for, with:
- *   1. Point the customer's k8s/ tree at the real owner and repo.
- *   2. git add k8s/ && git commit && git push.
- *   3. Hand the cluster to Flux from this machine (handOverCluster in
+ * the deploy.yml workflow it seeded GitHub Environments for, with
+ * deployK8sGitOps, once per environment:
+ *   1. Check every cluster of it, the branch Flux follows and the image it
+ *      pins, before the first write at GitHub or on a cluster.
+ *   2. Point the customer's k8s/ tree at the real owner and repo, commit it,
+ *      lock vibecarbon/deploy to main's builds, and push.
+ *   3. Hand each cluster to Flux from this machine (handOverCluster in
  *      ./flux-handover.js): install Flux, give it the cluster's own
  *      read-only deploy key, put the app image's pull Secret in place (a
  *      private package's), apply the root GitRepository and Kustomization,
@@ -22,11 +25,12 @@
  * cloud provider token goes there: `vibecarbon deploy` hands it to the
  * cluster itself (applyCloudSecrets in ./k3s.js).
  *
- * What an earlier vibecarbon copied to GitHub is named once per run and
- * never deleted here: the repo's provider token secret
- * (noteUnreadTokenSecrets) and the secrets and variables it seeded into each
- * GitHub Environment for its deploy.yml, with that workflow file
- * (noteLeftoverGitopsCopies).
+ * What an earlier vibecarbon copied to GitHub for its push-model deploy.yml
+ * (the secrets and variables it seeded into each cluster's GitHub
+ * Environment, KUBECONFIG_B64 among them) is removed once the run's checks
+ * pass (removeRetiredGitopsCopies in ./retired-gitops-copies.js); the
+ * repo's provider token secret is named once per run (noteUnreadTokenSecrets),
+ * and `vibecarbon upgrade` removes the workflow file itself.
  * Flux reconciles the rest from the vibecarbon/deploy branch: main's newest
  * green build, with the app image pinned to the digest it pushed (the build
  * workflow's deploy-branch job). A `vibecarbon deploy` on such a cluster
@@ -34,27 +38,39 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as p from '@clack/prompts';
 import { spinner } from '../../cli/progress.js';
 import { gitSafeEnv } from '../../command.js';
 import { environmentForStack } from '../../environment-name.js';
-import {
-  listEnvironmentSecretNames,
-  listEnvironmentVariables,
-  listRepoSecretNames,
-} from '../../github-environments.js';
+import { listRepoSecretNames } from '../../github-environments.js';
 import {
   commitThroughHooks,
   GitStepError,
   hooksSkippedNote,
-  originHasHead,
+  originRelation,
   pushThroughHooks,
 } from '../../project-git.js';
 import { GITHUB_REF_FILES, originGitHubRepo, writeGitHubRefs } from '../../template-edits.js';
-import { DEPLOY_BRANCH_ENVIRONMENT, DEPLOY_BRANCH_KEY_SECRET } from './deploy-branch-guard.js';
-import { handOverCluster } from './flux-handover.js';
+import { resolveGhcrPull } from '../ghcr-pull.js';
+import { tierOrNull } from '../tier-registry.js';
+import {
+  DEPLOY_BRANCH_ENVIRONMENT,
+  DEPLOY_BRANCH_KEY_SECRET,
+  GUARD_UNKNOWN,
+  guardDeployBranch,
+  readDeployBranchGuard,
+} from './deploy-branch-guard.js';
+import { assertReadyForFlux, handOverCluster } from './flux-handover.js';
+import {
+  assertDeployBranchBuilt,
+  assertPinnedImageServed,
+  clusterStores,
+} from './ghcr-pull-secret.js';
+import { readFollowedBranch, readGitOps } from './gitops-cluster.js';
+import { runKubectlWithRetry } from './k3s.js';
+import { readerOf, removeRetiredGitopsCopies, workflowFiles } from './retired-gitops-copies.js';
 import { staleSiteUrlReaders, staleSiteUrlRefusal } from './site-url-readers.js';
 import {
   describeFluxPlaceholders,
@@ -318,19 +334,21 @@ export function refuseUnreadyGitopsProject(projectDir, { environment }) {
 }
 
 /**
- * Commit the k8s/ tree and push it to origin's main, through the project's
- * own hooks (src/lib/project-git.js): what they print stays off the spinner
- * and is shown only if a step stops. A rerun that changed nothing pushes
- * nothing once origin's main is HEAD already, so it does not sit through the
- * pre-push test suite again.
+ * Commit the k8s/ tree, through the project's own hooks
+ * (src/lib/project-git.js): what they print stays off the spinner and is
+ * shown only if the commit stops. Local only; the push sends it.
  *
  * @param {string} cwd - the project
  * @param {string} message - the commit message
  * @param {string} rerun - the command that does this again
- * @returns {{ committed: boolean, pushed: boolean }}
- * @throws {GitStepError} when the commit or the push stopped
+ * @returns {{ committed: boolean,
+ *   relation: ReturnType<typeof originRelation> }} whether a new commit was
+ *   made, and where origin's main stands against HEAD after it
+ *   (originRelation): `same` needs no push, and `behind`, `diverged` or
+ *   `unknown` would have the push refused
+ * @throws {GitStepError} when the commit stopped
  */
-function commitAndPushManifests(cwd, message, rerun) {
+function commitManifests(cwd, message, rerun) {
   // Stage and commit only k8s/: anything else the builder has staged stays
   // staged and out of the deploy commit.
   execFileSync('git', ['add', 'k8s/'], { cwd, env: gitSafeEnv() });
@@ -351,89 +369,52 @@ function commitAndPushManifests(cwd, message, rerun) {
 
   if (committed) commitThroughHooks(cwd, message, { rerun, paths: ['k8s/'] });
   // With no new commit, HEAD may still be ahead of origin (a commit an
-  // earlier run made and could not push), so look before skipping.
-  if (!committed && originHasHead(cwd, 'main')) return { committed, pushed: false };
-  pushThroughHooks(cwd, 'main', { rerun });
-  return { committed, pushed: true };
+  // earlier run made and could not push), so look before skipping. A rerun
+  // that changed nothing pushes nothing once origin's main is HEAD already,
+  // so it does not sit through the pre-push test suite again. A look that
+  // fails (null) leaves it to the push.
+  return { committed, relation: originRelation(cwd, 'main') };
 }
 
-/**
- * The repo's Actions secret the retired deploy.yml once wrote kube-system/hcloud
- * from, on every provider: an earlier deployK8sGitOps seeded it from the
- * operator's HETZNER_API_TOKEN, whatever the environment's provider.
- */
-const LEGACY_TOKEN_SECRET = 'HETZNER_API_TOKEN';
+/** Where origin's main stands that a push of HEAD would be refused. */
+const PUSH_REFUSED = new Set(['behind', 'diverged', 'unknown']);
+
+/** The full sha of the project's HEAD. */
+const headOf = (cwd) =>
+  execFileSync('git', ['rev-parse', 'HEAD'], { cwd, env: gitSafeEnv(), encoding: 'utf-8' }).trim();
 
 /**
- * Every workflow GitHub would run for this project, as text: each
- * .github/workflows/*.yml or *.yaml in the working tree and in the HEAD
- * commit (what a push sends). A project with no commit, or no workflow
- * directory, has fewer; none is an empty list.
- *
- * @param {string} projectDir
- * @returns {string[]}
+ * The repo-level Actions secrets an earlier deployK8sGitOps wrote for its
+ * push-model deploy workflow (seedOrgSecrets), v0.39.15 to v0.50.1: the
+ * operator's HETZNER_API_TOKEN, each DNS_PROVIDERS row's token, and the
+ * object-storage pair as S3_ACCESS_KEY and S3_SECRET_KEY, a key that reaches
+ * the backups and state buckets. v0.51 and v0.52 wrote HETZNER_API_TOKEN
+ * alone. FROZEN, read from those tags: the seeding is gone, so a provider
+ * added later never widens it. They may also be names an operator set for a
+ * workflow of their own, so they are only ever named, never deleted.
  */
-function workflowTexts(projectDir) {
-  const dir = join(projectDir, '.github', 'workflows');
-  const isWorkflow = (name) => /\.ya?ml$/.test(name);
-  const texts = [];
-  if (existsSync(dir)) {
-    for (const name of readdirSync(dir).filter(isWorkflow)) {
-      try {
-        texts.push(readFileSync(join(dir, name), 'utf-8'));
-      } catch {
-        // A directory named *.yml, say: no workflow.
-      }
-    }
-  }
-  const git = (args) =>
-    execFileSync('git', args, {
-      cwd: projectDir,
-      env: gitSafeEnv(),
-      encoding: 'utf-8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-    });
-  let committed = [];
-  try {
-    committed = git(['ls-tree', '--name-only', 'HEAD', '.github/workflows/'])
-      .split('\n')
-      .filter((path) => isWorkflow(path));
-  } catch {
-    // No commit yet: the working tree's are all there are.
-  }
-  for (const path of committed) {
-    try {
-      texts.push(git(['show', `HEAD:${path}`]));
-    } catch {
-      // A submodule or another entry `git show` can't print as a file.
-    }
-  }
-  return texts;
-}
-
-/**
- * Whether a workflow's text reads this Actions secret by name,
- * `secrets.NAME` or `secrets['NAME']` (a whole `toJSON(secrets)` is not a
- * read of one: the retired deploy.yml took the cloud tokens out of it).
- *
- * @param {string} text
- * @param {string} name - an Actions secret name, [A-Z0-9_]
- */
-function readsSecret(text, name) {
-  return new RegExp(`\\bsecrets\\s*(?:\\.\\s*${name}\\b|\\[\\s*['"]${name}['"]\\s*\\])`).test(text);
-}
+const RETIRED_REPO_SECRETS = Object.freeze([
+  'HETZNER_API_TOKEN',
+  'CLOUDFLARE_API_TOKEN',
+  'DIGITALOCEAN_API_TOKEN',
+  'LINODE_API_TOKEN',
+  'VULTR_API_TOKEN',
+  'SCALEWAY_SECRET_KEY',
+  'S3_ACCESS_KEY',
+  'S3_SECRET_KEY',
+]);
 
 /** Each gh call a note makes, at most this long: a stalled gh holds up no setup for advice. */
 const NOTE_GH_TIMEOUT_MS = 20_000;
 
 /**
- * Say once, without deleting anything, which provider token secrets the
- * repo still holds at GitHub that no workflow reads: LEGACY_TOKEN_SECRET,
- * which an earlier vibecarbon seeded, and the environment's own token
+ * Say once, without deleting anything, which token and key secrets the repo
+ * still holds at GitHub that no workflow reads: RETIRED_REPO_SECRETS, which
+ * an earlier vibecarbon wrote there, and the environment's own token
  * variable (ProviderClass.TOKEN_ENV), should one be there. A secret a
- * workflow still reads (workflowTexts, readsSecret) is not named: that one
- * is the operator's own, or the old deploy.yml's, which
- * noteLeftoverGitopsCopies names, and once it is gone this names the
+ * workflow still reads (workflowFiles, readerOf: by name, or every name at
+ * once) is not named: that one is the operator's own, or the old
+ * deploy.yml's, which upgrade removes, and once it is gone this names the
  * secret. Names only: `gh secret list` returns no value. A list that fails
  * says nothing, since the note is only advice.
  *
@@ -444,261 +425,228 @@ const NOTE_GH_TIMEOUT_MS = 20_000;
  * @returns {Promise<string[]>} the secrets it named
  */
 export async function noteUnreadTokenSecrets({ projectDir, ProviderClass }) {
-  const candidates = [...new Set([LEGACY_TOKEN_SECRET, ProviderClass.TOKEN_ENV].filter(Boolean))];
+  const candidates = [
+    ...new Set([...RETIRED_REPO_SECRETS, ProviderClass.TOKEN_ENV].filter(Boolean)),
+  ];
   let listed;
   try {
     listed = await listRepoSecretNames({ timeout: NOTE_GH_TIMEOUT_MS });
   } catch {
     return [];
   }
-  const texts = workflowTexts(projectDir);
+  const readers = workflowFiles(projectDir);
   const unread = candidates.filter(
-    (name) => listed.includes(name) && !texts.some((text) => readsSecret(text, name)),
+    (name) => listed.includes(name) && !readerOf(readers, { kind: 'secrets', name }),
   );
   if (unread.length === 0) return [];
   const one = unread.length === 1;
   const it = one ? 'it' : 'them';
   p.log.info(
-    `Your repo still has ${one ? `a ${unread[0]} Actions secret` : `${unread.join(' and ')} Actions secrets`}, ` +
-      `and no workflow in .github/workflows reads ${it}. \`vibecarbon deploy\` hands your cloud ` +
-      `API token to the cluster itself and puts no copy at GitHub any more, so ` +
-      `${one ? 'that copy is' : 'those copies are'} one more place a token lives, and nothing ` +
-      `keeps ${it} current. Delete ${it} when you like with ` +
-      `${unread.map((name) => `\`gh secret delete ${name}\``).join(' and ')}; this command ` +
-      `leaves ${it} alone.`,
+    [
+      `your repo still has ${one ? `a ${unread[0]} actions secret` : `${andList(unread)} actions secrets`}, ` +
+        `and no workflow in .github/workflows reads ${it}. an earlier vibecarbon copied ` +
+        `${one ? 'one by that name' : 'ones by those names'} there for its old deploy workflow; ` +
+        '`vibecarbon deploy` hands your cloud API token to the cluster itself and puts no copy at ' +
+        `github any more, so ${one ? 'that copy is' : 'those copies are'} one more place a ` +
+        `token or key lives, and nothing keeps ${it} current. ${one ? 'it' : 'they'} may also ` +
+        `be ${one ? 'a name' : 'names'} you set yourself, so this command leaves ${it} alone. ` +
+        `delete ${it} when you like with:`,
+      ...unread.map((name) => `gh secret delete ${name}`),
+    ].join('\n'),
   );
   return unread;
 }
-
-/**
- * Every name the retired GitHub Environment seeding ever wrote for deploy.yml
- * (seedEnvironmentSecrets and uploadKubeconfig, fed by deployK8sGitOps and
- * buildPerEnvSecrets, and the TLS re-seed after a failover): the names
- * noteLeftoverGitopsCopies may name, and no others. A name the seeding never
- * wrote is the operator's own.
- *
- * Read from git history, every version of src/lib/deploy/k8s/gitops-deploy.js
- * and src/lib/github-environments.js from 32afb12d to deac42c2, with the
- * feature keys of every src/lib/config-registry.js version in that range
- * (32afb12d, 075a91df, 932266fe, 0e327785, 717211ef, c30d120c, 14c0895e,
- * 3a000149, 12c76b22, deac42c2). FROZEN: the seeding is gone, so a key the
- * registry or SECRET_KEYS gains later must never widen this list.
- *
- * Left out: three secrets of the stack before 0e327785 and one feature key of
- * its auth server, whose names the terminology census keeps out of src
- * (tests/unit/lib/terminology-census.test.ts). Any Environment that holds
- * them was seeded before 0e327785 and holds KUBECONFIG_B64 too, so the note
- * still names it.
- */
-const RETIRED_GITOPS_COPIES = Object.freeze({
-  secrets: Object.freeze([
-    // Every version, 32afb12d to deac42c2.
-    'KUBECONFIG_B64',
-    'DB_PASSWORD',
-    'ADMIN_EMAIL',
-    'ADMIN_PASSWORD',
-    // Before the lean stack, 32afb12d to f2058f5d (0e327785 dropped them).
-    'DB_ENC_KEY',
-    'JWT_SECRET',
-    'LOGFLARE_API_KEY',
-    'PG_META_CRYPTO_KEY',
-    'VAULT_ENC_KEY',
-    // From 0e327785.
-    'BETTER_AUTH_SECRET',
-    'METABASE_DB_PASSWORD',
-    'N8N_DB_PASSWORD',
-    // From 717211ef: the app's own role and its storage pair.
-    'APP_DB_PASSWORD',
-    'S3_ACCESS_KEY',
-    'S3_SECRET_KEY',
-    // From 4b02b38d.
-    'N8N_ENCRYPTION_KEY',
-    // From 6095af55.
-    'VIBECARBON_ENV',
-    // The registry's feature keys (featureSecretKeys, featureConfigKeys), the
-    // union over every version above.
-    'STRIPE_SECRET_KEY',
-    'STRIPE_WEBHOOK_SECRET',
-    'STRIPE_PRICE_STARTER',
-    'STRIPE_PRICE_PRO',
-    'PADDLE_API_KEY',
-    'PADDLE_WEBHOOK_SECRET',
-    'PADDLE_ENVIRONMENT',
-    'PADDLE_PRICE_STARTER',
-    'PADDLE_PRICE_PRO',
-    'POLAR_ACCESS_TOKEN',
-    'POLAR_WEBHOOK_SECRET',
-    'POLAR_ORGANIZATION_ID',
-    'POLAR_PRICE_STARTER',
-    'POLAR_PRICE_PRO',
-    'BILLING_PROVIDER',
-    'GOOGLE_ENABLED',
-    'GOOGLE_CLIENT_ID',
-    'GOOGLE_CLIENT_SECRET',
-    'MICROSOFT_ENABLED',
-    'MICROSOFT_CLIENT_ID',
-    'MICROSOFT_CLIENT_SECRET',
-    'MICROSOFT_TENANT_ID',
-    'SMTP_HOST',
-    'SMTP_PORT',
-    'SMTP_USER',
-    'SMTP_PASS',
-    'SMTP_ADMIN_EMAIL',
-    'SMTP_SENDER_NAME',
-    // From 932266fe.
-    'ACME_CA_SERVER',
-    'ALLOWED_SSH_IPS',
-  ]),
-  vars: Object.freeze([
-    // Every version.
-    'SITE_URL',
-    // 32afb12d to 8b3c41f7 (c30d120c dropped it).
-    'DNS_PROVIDER',
-    // 32afb12d to c198a4fd (e237e3ea dropped it).
-    'HCLOUD_NETWORK_ID',
-    // From 63717682.
-    'BACKUP_SCHEDULE',
-    'BACKUP_RETENTION_DAYS',
-    // From 8b3c41f7, also written by the failover re-seed.
-    'TLS_SNAPSHOT_S3_PREFIX',
-    'TLS_CERT_ISSUER',
-    'TLS_CERT_EFFECTIVE_ISSUER',
-    'TLS_CERT_DNS_NAMES',
-    // From 14c0895e.
-    'KUBECTL_IMAGE',
-    'TRAEFIK_VERSION',
-  ]),
-});
-
-/** The workflow an earlier `configure cicd` installed, which nothing dispatches now. */
-const RETIRED_DEPLOY_WORKFLOW = '.github/workflows/deploy.yml';
-
-/** `n word`, with an s past one. */
-const counted = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** `a`, `a and b`, `a, b and c`. */
 const andList = (items) =>
   items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
 
 /**
- * Say once, without deleting anything, what an earlier vibecarbon copied to
- * GitHub for its deploy.yml and nothing reads now: in each GitHub
- * Environment named (one per cluster: `prod`, or `prod-primary` and
- * `prod-standby`), the secrets and variables its seeding wrote
- * (RETIRED_GITOPS_COPIES), KUBECONFIG_B64 (cluster-admin credentials) first;
- * and the workflow file itself, when the repo still has it. A name the old
- * seeding never wrote is the operator's own and is left out. Names only:
- * `gh secret list` and `gh variable list` return no value. Each gh call is
- * bounded, and any failure says nothing, since the note is only advice.
+ * The branch each side Flux already runs follows (readFollowedBranch), keyed
+ * by stack; a side Flux does not run is absent, and one whose branch could
+ * not be read is null.
  *
- * @param {{ projectDir: string, envNames: string[] }} args
- * @returns {Promise<string[]>} each copy it named, as `<env>:<NAME>`, then the
- *   workflow file when named
+ * @typedef {Map<string, string | null>} FluxRuns
  */
-export async function noteLeftoverGitopsCopies({ projectDir, envNames }) {
-  const bound = { timeout: NOTE_GH_TIMEOUT_MS };
-  const found = [];
-  try {
-    for (const env of envNames) {
-      const [secrets, vars] = await Promise.all([
-        listEnvironmentSecretNames(env, bound),
-        listEnvironmentVariables(env, bound),
-      ]);
-      const ours = (names, kind) =>
-        RETIRED_GITOPS_COPIES[kind].filter((name) => names.includes(name));
-      const secretNames = ours(secrets, 'secrets');
-      const varNames = ours(vars, 'vars');
-      if (secretNames.length + varNames.length > 0) found.push({ env, secretNames, varNames });
-    }
-  } catch {
-    return [];
-  }
-  const workflow = existsSync(join(projectDir, RETIRED_DEPLOY_WORKFLOW));
-  if (found.length === 0 && !workflow) return [];
-  if (found.length === 0) {
-    // One repo file, nothing at GitHub's settings: say so, not "copies".
-    p.log.info(
-      `your repo still has ${RETIRED_DEPLOY_WORKFLOW}, the deploy workflow an earlier vibecarbon ` +
-        'installed. nothing dispatches it now: vibecarbon deploy applies your secrets from ' +
-        '.env.local, and flux pulls from inside the cluster. this command leaves it alone, so ' +
-        `remove it when you like with: git rm ${RETIRED_DEPLOY_WORKFLOW}`,
-    );
-    return [RETIRED_DEPLOY_WORKFLOW];
-  }
 
-  const kubeconfig = 'KUBECONFIG_B64 (admin access to the cluster)';
-  const parts = found.map(({ env, secretNames, varNames }) => {
-    const hasKubeconfig = secretNames.includes('KUBECONFIG_B64');
-    const others = secretNames.length - (hasKubeconfig ? 1 : 0);
-    const items = [
-      ...(hasKubeconfig ? [kubeconfig] : []),
-      ...(others > 0 ? [counted(others, hasKubeconfig ? 'more secret' : 'secret')] : []),
-      ...(varNames.length > 0 ? [counted(varNames.length, 'variable')] : []),
-    ];
-    return `${env} has ${andList(items)}`;
-  });
-  if (workflow)
-    parts.push(`${parts.length > 0 ? 'and ' : ''}your repo has ${RETIRED_DEPLOY_WORKFLOW}`);
-
-  const withKubeconfig = found.find(({ secretNames }) => secretNames.includes('KUBECONFIG_B64'));
-  const withSecret = found.find(({ secretNames }) => secretNames.length > 0);
-  const example = withKubeconfig
-    ? `gh secret delete KUBECONFIG_B64 --env ${withKubeconfig.env}`
-    : withSecret
-      ? `gh secret delete ${withSecret.secretNames[0]} --env ${withSecret.env}`
-      : `gh variable delete ${found[0].varNames[0]} --env ${found[0].env}`;
-  p.log.info(
-    `github still holds copies an earlier vibecarbon made for its old deploy workflow: ${parts.join('; ')}. ` +
-      'nothing reads them now: vibecarbon deploy applies your secrets from .env.local, and flux ' +
-      'pulls from inside the cluster. this command leaves them alone, so delete them when you ' +
-      `like, for example: ${example}`,
-  );
-  return [
-    ...found.flatMap(({ env, secretNames, varNames }) =>
-      [...secretNames, ...varNames].map((name) => `${env}:${name}`),
-    ),
-    ...(workflow ? [RETIRED_DEPLOY_WORKFLOW] : []),
-  ];
+/**
+ * "<names> <verb> <branch> there", one clause per branch the sides follow,
+ * so a cluster an older vibecarbon handed over (following main) is never
+ * said to follow vibecarbon/deploy.
+ *
+ * @param {string[]} names - sides Flux already runs
+ * @param {FluxRuns} fluxRuns
+ * @param {(names: string, branch: string) => string} clause
+ * @returns {string[]}
+ */
+function followingClauses(names, fluxRuns, clause) {
+  /** @type {Map<string, string[]>} */
+  const byBranch = new Map();
+  for (const name of names) {
+    const branch = fluxRuns.get(name) ?? 'the branch it had';
+    byBranch.set(branch, [...(byBranch.get(branch) ?? []), name]);
+  }
+  return [...byBranch].map(([branch, group]) => clause(andList(group), branch));
 }
 
 /**
- * GitOps on a running cluster: point k8s/ at the real owner and repo, commit
- * and push, then hand the cluster to Flux and wait for its first sync.
- * Nothing goes to GitHub but the push.
+ * The first line of a refusal that stops deployK8sGitOps before any cluster
+ * write: what it left on each cluster, which is nothing, and which of them
+ * Flux already runs from an earlier handover, with the branch it keeps
+ * following there. The reason comes on the next line, so its command still
+ * ends its line.
+ *
+ * @param {Array<{ envName: string }>} sides
+ * @param {FluxRuns} fluxRuns
+ * @returns {string}
+ */
+function clustersUnchangedLine(sides, fluxRuns) {
+  const running = sides.filter((side) => fluxRuns.has(side.envName)).map((s) => s.envName);
+  const fresh = sides.filter((side) => !fluxRuns.has(side.envName)).map((s) => s.envName);
+  const parts = [
+    ...followingClauses(
+      running,
+      fluxRuns,
+      (names, branch) =>
+        `flux already runs ${names} from an earlier handover and keeps following ${branch} there`,
+    ),
+    ...(fresh.length > 0
+      ? [`${andList(fresh)} ${fresh.length === 1 ? 'is' : 'are'} not handed to flux yet`]
+      : []),
+  ];
+  const where = sides.length === 1 ? sides[0].envName : 'either cluster';
+  return `nothing on ${where} changed: ${parts.join(', and ')}.`;
+}
+
+/**
+ * The first line of a handover that stopped part way: each side's state.
+ * The sides handed over already run FLUX_DEPLOY_BRANCH; the one that failed
+ * is said by the step it stopped at (handOverCluster's `handoverStep`) and
+ * whether Flux ran it before; the sides after it were not touched.
+ *
+ * @param {{ sides: Array<{ envName: string }>, handed: string[], failed: string,
+ *   step: string | undefined, fluxRuns: FluxRuns }} args
+ * @returns {string}
+ */
+function handoverStopLine({ sides, handed, failed, step, fluxRuns }) {
+  const sentences = [];
+  if (handed.length > 0) {
+    sentences.push(`flux has ${andList(handed)} and runs ${FLUX_DEPLOY_BRANCH} there.`);
+  }
+  const ran = fluxRuns.has(failed);
+  const was = fluxRuns.get(failed) ?? 'the branch it had';
+  const states = {
+    install: ran
+      ? `flux on ${failed} keeps following ${was} with the key it had`
+      : `${failed} is not handed to flux yet, though flux may be partly installed there`,
+    key: ran
+      ? `flux on ${failed} keeps following ${was}, with the key it had or its new one`
+      : `flux is installed on ${failed} but not handed the app yet`,
+    pull: ran
+      ? `flux on ${failed} has its new key and keeps following ${was}`
+      : `flux is installed on ${failed} with its key but not handed the app yet`,
+    root: `flux on ${failed} has its new key, and may already follow ${FLUX_DEPLOY_BRANCH} there`,
+    sync:
+      `flux on ${failed} has its new key and follows ${FLUX_DEPLOY_BRANCH}, but has not ` +
+      'finished applying it',
+    counts:
+      `flux has ${failed} and runs ${FLUX_DEPLOY_BRANCH}, but the pod counts vibecarbon keeps ` +
+      'were not put back there',
+  };
+  sentences.push(`${states[step] ?? `${failed} may be partly handed to flux`}.`);
+  const after = sides.slice(sides.findIndex((side) => side.envName === failed) + 1);
+  const running = after.filter((side) => fluxRuns.has(side.envName)).map((s) => s.envName);
+  const fresh = after.filter((side) => !fluxRuns.has(side.envName)).map((s) => s.envName);
+  sentences.push(
+    ...followingClauses(
+      running,
+      fluxRuns,
+      (names, branch) =>
+        `${names} ${names.includes(' and ') ? 'were' : 'was'} not touched: flux keeps ` +
+        `following ${branch} there.`,
+    ),
+  );
+  if (fresh.length > 0) {
+    sentences.push(
+      `${andList(fresh)} ${fresh.length === 1 ? 'is' : 'are'} not handed to flux yet.`,
+    );
+  }
+  return sentences.join(' ');
+}
+
+/**
+ * GitOps on an environment's running clusters: point k8s/ at the real owner
+ * and repo, commit and push it, lock FLUX_DEPLOY_BRANCH to main's builds,
+ * then hand each cluster (one, or a k8s-ha pair, primary first) to Flux and
+ * wait for its first sync.
+ *
+ * Every check that can refuse the run comes before the first write at GitHub
+ * or on any cluster, for every side at once:
+ *   1. the project (refuseUnreadyGitopsProject): local files only;
+ *   2. each cluster, read only: deployed by this version (assertReadyForFlux),
+ *      and whether Flux already runs it (readGitOps) and on which branch
+ *      (readFollowedBranch), for what a refusal says;
+ *   3. the deploy commit, made here and not pushed, and origin's main: one
+ *      with commits this checkout lacks would refuse the push, so it is
+ *      refused here;
+ *   4. whether the build already has its key (readDeployBranchGuard);
+ *   5. when main already has the commit, the branch: there, made by the
+ *      build, from main's commit or a later one (assertDeployBranchBuilt);
+ *      then the pull credential (resolveGhcrPull: each cluster's stored
+ *      token, or an ask), and the image the branch pins, served to it
+ *      (assertPinnedImageServed).
+ * Then the writes: the lock (guardDeployBranch), the push, and each cluster
+ * (handOverCluster). Between the push and the first cluster, the branch and
+ * its image are checked once more: the one check that can only run after
+ * GitHub changed, since the push's own build is what makes the branch (and
+ * the run that first locks it deletes one no build made). On a run that
+ * pushes, the pull credential is asked for there, after the branch is read:
+ * that run usually stops at the branch until the build is green, so asking
+ * before it would ask twice. It still runs before any cluster write.
+ *
+ * A stop before any cluster write starts with what each cluster holds
+ * (clustersUnchangedLine), never "not handed to flux" for a side Flux already
+ * runs; one during the handovers says each side's state (handoverStopLine).
+ *
+ * A refusal at 5 sets the lock up first only when the read at 4 said, for
+ * certain, that the key is not there: the build the refusal says to wait for
+ * needs it. With the key in place, a refused run changes nothing at GitHub,
+ * and the lock on a run that goes on keeps that key, so a build running now
+ * still moves the branch. A read GitHub could not answer refuses, with
+ * nothing changed, and says to run again.
  *
  * @param {object} args
  * @param {string} args.projectDir - customer repo root
- * @param {string} args.environment - the cluster's stack: "prod", or "prod-primary" / "prod-standby"
+ * @param {string} args.environment - the environment ("prod"), named in the
+ *   rerun commands and the deploy commit
  * @param {string} args.projectName
- * @param {string} args.kubeconfigPath - path to kubeconfig fetched from the cluster
- * @param {string} [args.githubOwner] - the repo's owner, when `gh repo view` cannot say
- * @param {import('../ghcr-pull.js').GhcrPull} args.ghcrPull - the app image's pull
- *   credential, resolved once for every cluster of the environment (resolveGhcrPull); the
- *   handover puts it in this cluster's ghcr-pull-secret
+ * @param {Array<{ envName: string, kubeconfigPath: string, role?: 'primary' | 'standby' }>} args.sides -
+ *   each cluster to hand over: its stack ("prod", or "prod-primary" /
+ *   "prod-standby"), the kubeconfig fetched from it, and its role in a k8s-ha
+ *   pair (gitopsTargets; a standby's counts are held at zero after the
+ *   handover). Handed over by role, the primary first.
+ * @param {string} [args.githubOwner] - the repo's owner, when origin cannot say
+ * @param {string} [args.githubRepo] - the repo's name, when origin cannot say
  * @param {boolean} [args.skipCi] - mark the deploy commit [skip ci]
  * @param {string | null} [args.domain] - the environment's domain: the app on
- *   the cluster must have `https://<domain>` as its address before Flux takes
+ *   each cluster must have `https://<domain>` as its address before Flux takes
  *   it over (assertReadyForFlux)
- * @param {'primary' | 'standby'} [args.role] - the cluster's role in a k8s-ha
- *   pair (gitopsTargets); a standby's counts are held at zero after the handover
- * @returns {Promise<{ committed: boolean, pushed: boolean }>} whether a new deploy
- *   commit was made, and whether a push went to origin (a rerun can push a
- *   commit an earlier run made)
+ * @returns {Promise<{ committed: boolean, pushed: boolean, handed: string[] }>} whether
+ *   a new deploy commit was made, whether a push went to origin (a rerun can
+ *   push a commit an earlier run made), and each side Flux now has. A stop
+ *   during the handovers carries `handed` too: the sides done before it.
  */
 export async function deployK8sGitOps(args) {
-  const {
-    projectDir,
-    environment,
-    projectName,
-    kubeconfigPath,
-    skipCi = false,
-    ghcrPull,
-    domain = null,
-    role = 'primary',
-  } = args;
+  const { projectDir, environment, projectName, skipCi = false, domain = null } = args;
+  const rerun = `vibecarbon configure cicd ${environment}`;
+  // The primary first, whatever order the stacks come in: after a failover
+  // the `-standby` stack is the primary.
+  const sides = [...args.sides].sort(
+    (a, b) => Number(a.role === 'standby') - Number(b.role === 'standby'),
+  );
 
-  // Before anything is written or committed: a tree Flux would apply with a
-  // token in it, and a cluster file that clones over https or follows
+  // 1. Before anything is written or committed: a tree Flux would apply with
+  // a token in it, and a cluster file that clones over https or follows
   // another branch, fail here.
   refuseUnreadyGitopsProject(projectDir, { environment });
 
@@ -709,110 +657,354 @@ export async function deployK8sGitOps(args) {
     p.log.warn(obsWarning);
   }
 
-  const s = spinner();
-  const skipCiStr = skipCi ? ' [skip ci]' : '';
-
-  // 1. Point the repo's k8s/ at the real owner and repo. The image itself is
-  // the build workflow's to pin: its deploy-branch job writes the digest of
-  // each green build of main into FLUX_DEPLOY_BRANCH, which Flux follows. The
-  // db StatefulSet is NOT rendered here: its values are per-cluster, so it
-  // stays with the CLI's deploy and the Flux base Kustomization drops it from
-  // its build (k8s/flux/clusters/*/vibecarbon.yaml).
-  s.start('Rendering manifests for GitOps deploy');
   // Flux GitRepository URL + every ghcr.io image ref bakes in owner/repo at
   // create time as <project>/<project>. Rewrite to the real pair before we
   // commit, otherwise Flux source-controller 403s cloning the nonexistent
   // github.com/<project>/<project> and Kustomizations never reconcile.
-  const resolvedRepo = resolveOwnerAndRepo(projectDir);
-  const repoOwner = args.githubOwner || resolvedRepo?.owner;
-  const repoName = resolvedRepo?.name || projectName;
-  if (!repoOwner) {
+  const resolvedRepo = args.githubOwner && args.githubRepo ? null : resolveOwnerAndRepo(projectDir);
+  const owner = args.githubOwner || resolvedRepo?.owner;
+  const repo = args.githubRepo || resolvedRepo?.name || projectName;
+  if (!owner) {
     throw new Error(
       `GitOps deploy: could not resolve GitHub owner for ${projectDir}. ` +
         `Run 'gh repo view' or 'git remote get-url origin' and ensure origin points at github.com.`,
     );
   }
-  writeGitHubRefs(projectDir, {
-    projectName,
-    owner: repoOwner,
-    repo: repoName,
-    files: GITOPS_REF_FILES,
-  });
-  s.stop('Manifests rendered');
 
-  // 2. git add/commit/push — this is the deploy. What git and the project's
-  // hooks print is shown only when a step stops, above the line that says
-  // which one and what to do.
+  const s = spinner();
+  const names = andList(sides.map((side) => side.envName));
+
+  // 2. Every cluster, read only, before any is touched: one an older deploy
+  // left would start the app on the wrong address under Flux, and which ones
+  // Flux already runs, and on which branch, is what a stop below must say.
+  /** @type {FluxRuns} */
+  const fluxRuns = new Map();
+  s.start(`Checking that ${names} can go to flux`);
+  for (const side of sides) {
+    try {
+      await assertReadyForFlux({
+        envName: side.envName,
+        kubeconfigPath: side.kubeconfigPath,
+        domain,
+      });
+      const env = { ...process.env, KUBECONFIG: side.kubeconfigPath };
+      if (await readGitOps({ env, kubectl: runKubectlWithRetry })) {
+        fluxRuns.set(side.envName, await readFollowedBranch({ env, kubectl: runKubectlWithRetry }));
+      }
+    } catch (err) {
+      s.error(`${side.envName} cannot go to flux yet`);
+      throw err;
+    }
+  }
+  s.stop('Deployed by this version, ready for flux');
+  /** A stop before any cluster write, with what each cluster holds said first. */
+  const refused = (err) =>
+    Object.assign(new Error(`${clustersUnchangedLine(sides, fluxRuns)}\n${err.message}`), {
+      cause: err,
+    });
+
+  // 3. Point the repo's k8s/ at the real owner and repo, and commit it here.
+  // The image itself is the build workflow's to pin: its deploy-branch job
+  // writes the digest of each green build of main into FLUX_DEPLOY_BRANCH,
+  // which Flux follows. The db StatefulSet is NOT rendered here: its values
+  // are per-cluster, so it stays with the CLI's deploy and the Flux base
+  // Kustomization drops it from its build (k8s/flux/clusters/*/vibecarbon.yaml).
+  s.start('Rendering manifests for GitOps deploy');
+  writeGitHubRefs(projectDir, { projectName, owner, repo, files: GITOPS_REF_FILES });
+  s.stop('Manifests rendered');
   // git runs synchronously here, so the spinner holds still while the
-  // project's hooks run (the pre-push one is its whole test suite): the line
-  // says so up front.
-  s.start('Committing + pushing the k8s/ tree (your git hooks run first: lint, then your tests)');
+  // project's pre-commit hook runs: the line says so up front. What git and
+  // the hooks print is shown only when a step stops, above the line that
+  // says which one and what to do.
+  s.start('Committing the k8s/ tree (your git hooks run first: lint)');
+  const skipCiStr = skipCi ? ' [skip ci]' : '';
   const commitMsg = `deploy(${environment}): k8s/ for flux @ ${new Date().toISOString()}${skipCiStr}`;
-  let sent;
+  let made;
   try {
-    sent = commitAndPushManifests(
-      projectDir,
-      commitMsg,
-      `vibecarbon configure cicd ${environmentForStack(environment)}`,
-    );
+    made = commitManifests(projectDir, commitMsg, rerun);
   } catch (err) {
     if (!(err instanceof GitStepError)) throw err;
-    s.error('the k8s/ tree did not reach origin');
+    s.error('the k8s/ tree was not committed');
     if (err.output.trim()) p.log.message(err.output.trimEnd());
-    throw err;
+    throw refused(err);
   }
-  if (sent.committed) s.stop('Pushed new deploy commit');
-  else if (sent.pushed) s.stop('Tree already clean, pushed what origin did not have');
+  const needsPush = made.relation !== 'same';
+  if (made.committed) s.stop('Committed the k8s/ tree');
+  else if (needsPush) s.stop('Tree already clean, with a commit origin does not have yet');
   else s.stop('Tree already clean, and origin main has it, nothing to push');
+  // Origin's main has commits this checkout lacks: the push would be
+  // refused, after the lock. Said now, before any write, and with no lock:
+  // there is no build to wait for until the push goes through.
+  if (PUSH_REFUSED.has(made.relation)) {
+    throw refused(
+      new Error(
+        "origin's main has commits this checkout does not, so the push of the k8s/ tree would " +
+          'be refused. pull them first, then run this again:\n' +
+          `git pull --rebase origin main\n${rerun}`,
+      ),
+    );
+  }
+  // What origin's main will have: the branch Flux follows must be built from
+  // it or a later commit, never from main's older k8s/.
+  const pushed = headOf(projectDir);
+
+  // 4. Whether the build already has its key, read before any write: a
+  // refusal below sets the lock up only where it is certainly missing, and
+  // the lock keeps a key a running build holds.
+  let guard;
+  try {
+    guard = await readDeployBranchGuard({ owner, repo });
+  } catch (err) {
+    if (err?.code !== GUARD_UNKNOWN) throw err;
+    throw refused(
+      new Error(
+        `${err.message}, so nothing changed at github either. try again in a minute: ${rerun}`,
+        { cause: err },
+      ),
+    );
+  }
+  const keep = guard.inPlace ? { store: guard.store, keyId: guard.keyId } : null;
+
+  /**
+   * Stop on a refusal from a check before the writes. The build the refusal
+   * waits for needs the lock's key, so where the read found none it is set
+   * up first; otherwise nothing at GitHub changes. A lock that stops too
+   * keeps the refusal's reason, with its own after it.
+   */
+  const refuseBeforeWrites = async (err) => {
+    if (!guard.inPlace) {
+      try {
+        await lockDeployBranch({ owner, repo, environment, keep: null });
+      } catch (lockErr) {
+        throw refused(
+          new Error(
+            `${err.message}\nthe lock on ${FLUX_DEPLOY_BRANCH} that the build needs for that ` +
+              `stopped too: ${lockErr.message}`,
+            { cause: err },
+          ),
+        );
+      }
+    }
+    throw refused(err);
+  };
+  /**
+   * What the clusters pull a private app image with, once for every side:
+   * both sides of k8s-ha get the same token, so the operator is asked at
+   * most once, and not at all for a public package or a token a cluster
+   * already holds that still passes the checks. The handover stores it on
+   * each cluster, so a later run asks nothing.
+   */
+  const resolvePull = async () => {
+    try {
+      return await resolveGhcrPull({
+        owner,
+        repo,
+        projectName,
+        envName: environment,
+        stores: clusterStores(
+          sides.map(({ envName, kubeconfigPath }) => ({ envName, kubeconfigPath })),
+        ),
+        keptAs: 'in the cluster as ghcr-pull-secret',
+      });
+    } catch (err) {
+      throw refused(err);
+    }
+  };
+  /** The image the branch pins, asked with the pull credential. */
+  const checkImage = async (pull, digest, stop) => {
+    s.start('Checking that ghcr.io serves the image it pins');
+    try {
+      await assertPinnedImageServed({ owner, repo, pull, environment, digest });
+    } catch (err) {
+      s.error(`ghcr.io does not serve the image ${FLUX_DEPLOY_BRANCH} pins`);
+      await stop(err);
+    }
+    s.stop('ghcr.io serves it');
+  };
+
+  // 5. With nothing new for main, the branch, the credential and the image
+  // can all be checked now, before any write: a build from this commit or a
+  // later one may have made the branch already.
+  let ghcrPull = null;
+  if (!needsPush) {
+    s.start(`Reading ${FLUX_DEPLOY_BRANCH} on ${owner}/${repo}`);
+    let built;
+    try {
+      built = await assertDeployBranchBuilt({ owner, repo, environment, pushed });
+    } catch (err) {
+      s.error(`${FLUX_DEPLOY_BRANCH} is not ready for flux`);
+      await refuseBeforeWrites(err);
+    }
+    s.stop(`${FLUX_DEPLOY_BRANCH} is built from ${pushed.slice(0, 7)} or later`);
+    ghcrPull = await resolvePull();
+    await checkImage(ghcrPull, built.digest, refuseBeforeWrites);
+  }
+
+  // The writes. First the lock, before the push: the build that push starts
+  // needs its key to make the branch. A key the build has already is kept.
+  try {
+    await lockDeployBranch({ owner, repo, environment, keep });
+  } catch (err) {
+    throw refused(err);
+  }
+
+  // What an earlier vibecarbon copied to GitHub for its push-model deploy
+  // workflow, a cluster-admin kubeconfig among it: nothing reads it now.
+  // Here, with the other writes at GitHub, so a refused run leaves it too;
+  // a failure is said and stops nothing.
+  await removeRetiredGitopsCopies({
+    projectDir,
+    owner,
+    repo,
+    envNames: [environment, ...sides.map((side) => side.envName)],
+    rerun,
+  });
+
+  if (needsPush) {
+    s.start('Pushing the k8s/ tree (your pre-push hook runs first: your tests)');
+    try {
+      pushThroughHooks(projectDir, 'main', { rerun });
+    } catch (err) {
+      if (!(err instanceof GitStepError)) throw err;
+      s.error('the k8s/ tree did not reach origin');
+      if (err.output.trim()) p.log.message(err.output.trimEnd());
+      throw refused(err);
+    }
+    s.stop(made.committed ? 'Pushed new deploy commit' : 'Pushed what origin did not have');
+  }
   const skipped =
-    sent.committed || sent.pushed
-      ? hooksSkippedNote(projectDir, { committed: sent.committed })
+    made.committed || needsPush
+      ? hooksSkippedNote(projectDir, { committed: made.committed })
       : null;
   if (skipped) p.log.warn(skipped);
-  // What origin's main now has: the branch Flux follows must be built from
-  // it or a later commit (assertAppImageBuilt), never from main's older k8s/.
-  const pushed = execFileSync('git', ['rev-parse', 'HEAD'], {
-    cwd: projectDir,
-    env: gitSafeEnv(),
-    encoding: 'utf-8',
-  }).trim();
 
-  // 3. Hand the cluster to Flux from here, after the push: its first sync
-  // reads FLUX_DEPLOY_BRANCH, which the build of main moves. The firewall
-  // admits the operator's address, so this machine reaches the k8s API where
-  // a GitHub runner never could. Flux clones the
-  // repo the refs were just pointed at, with a deploy key on that repo.
-  // What a step warns of and carries on past is printed once the spinner is
-  // done, so no line lands under it.
-  const warnings = [];
-  const sayWarnings = () => {
-    for (const line of warnings) p.log.warn(line);
-  };
-  s.start(`handing ${environment} to flux`);
+  // The branch and its image once more, after the lock and the push, before
+  // any cluster: the push's build is what makes the branch from this commit,
+  // so a run that pushed stops here until it is green. That run asks for the
+  // pull credential only once the branch is there.
+  s.start(`Checking ${FLUX_DEPLOY_BRANCH} once more`);
+  let built;
   try {
-    await handOverCluster({
-      projectDir,
-      envName: environment,
-      kubeconfigPath,
-      owner: repoOwner,
-      repo: repoName,
-      ghcrPull,
-      pushed,
-      domain,
-      role,
-      warn: (line) => warnings.push(line),
+    built = await assertDeployBranchBuilt({ owner, repo, environment, pushed });
+  } catch (err) {
+    s.error(`${FLUX_DEPLOY_BRANCH} is not ready for flux`);
+    throw refused(err);
+  }
+  s.stop(`${FLUX_DEPLOY_BRANCH} is built from ${pushed.slice(0, 7)} or later`);
+  ghcrPull ??= await resolvePull();
+  await checkImage(ghcrPull, built.digest, (err) => {
+    throw refused(err);
+  });
+
+  // Each cluster handed to Flux from here, the primary first. The firewall
+  // admits the operator's address, so this machine reaches the k8s API where
+  // a GitHub runner never could. Flux clones the repo the refs were just
+  // pointed at, with a deploy key on that repo. What a step warns of and
+  // carries on past is printed once the spinner is done, so no line lands
+  // under it.
+  const handed = [];
+  for (const side of sides) {
+    const warnings = [];
+    const sayWarnings = () => {
+      for (const line of warnings) p.log.warn(line);
+    };
+    s.start(`handing ${side.envName} to flux`);
+    try {
+      await handOverCluster({
+        projectDir,
+        envName: side.envName,
+        kubeconfigPath: side.kubeconfigPath,
+        owner,
+        repo,
+        ghcrPull,
+        role: side.role ?? 'primary',
+        warn: (line) => warnings.push(line),
+      });
+    } catch (err) {
+      s.error(`flux has not finished taking over ${side.envName}`);
+      sayWarnings();
+      const state = handoverStopLine({
+        sides,
+        handed,
+        failed: side.envName,
+        step: err?.handoverStep,
+        fluxRuns,
+      });
+      throw Object.assign(new Error(`${state}\n${err?.message ?? err}`), {
+        cause: err,
+        handed: [...handed],
+      });
+    }
+    handed.push(side.envName);
+    s.stop(
+      `flux has ${side.envName} and runs ${FLUX_DEPLOY_BRANCH}, so from here on a push to main deploys once its build is green`,
+    );
+    sayWarnings();
+  }
+
+  return { committed: made.committed, pushed: needsPush, handed };
+}
+
+/** What a bug in the code throws: a crash, unlike every stop deployK8sGitOps explains. */
+const BUG_ERRORS = [TypeError, ReferenceError, SyntaxError, RangeError];
+
+/**
+ * Whether an error deployK8sGitOps threw is one of its stops: a refusal, or a
+ * failure it says the cause and the next step of (each cluster's state
+ * first). The caller prints it and exits 1; it is not a crash, and a crash
+ * report would carry the domain, the app's address and the cluster names in
+ * its message. An error a bug threw, here or as the cause of one, is a crash.
+ *
+ * @param {unknown} err
+ * @returns {boolean}
+ */
+export function isGitopsStop(err) {
+  let e = err;
+  for (let depth = 0; e && depth < 8; depth++) {
+    if (BUG_ERRORS.some((Bug) => e instanceof Bug)) return false;
+    e = /** @type {{ cause?: unknown }} */ (e).cause;
+  }
+  return err instanceof Error;
+}
+
+/**
+ * The lock on FLUX_DEPLOY_BRANCH (guardDeployBranch), with its spinner: what
+ * it says is printed once the spinner is done. A lock that stops throws, and
+ * nothing after it runs.
+ *
+ * @param {{ owner: string, repo: string, environment: string,
+ *   keep: { store: 'environment'|'repository', keyId: number } | null }} args - keep: the
+ *   build's key, found in place before any write (readDeployBranchGuard)
+ */
+async function lockDeployBranch({ owner, repo, environment, keep }) {
+  const lines = [];
+  const sayLines = () => {
+    for (const [level, line] of lines) p.log[level](line);
+  };
+  const s = spinner();
+  s.start(`Locking ${FLUX_DEPLOY_BRANCH} on ${owner}/${repo} to builds of main`);
+  let guarded;
+  try {
+    guarded = await guardDeployBranch({
+      owner,
+      repo,
+      environment,
+      keep,
+      info: (line) => lines.push(['info', line]),
+      warn: (line) => lines.push(['warn', line]),
     });
   } catch (err) {
-    s.error(`flux has not taken over ${environment}`);
-    sayWarnings();
+    s.error(`${FLUX_DEPLOY_BRANCH} was not locked`);
+    sayLines();
     throw err;
   }
+  const key = guarded.kept ? 'the key it has' : 'a new key';
   s.stop(
-    `flux has ${environment} and runs ${FLUX_DEPLOY_BRANCH}, so from here on a push to main deploys once its build is green`,
+    guarded.locked
+      ? `Only a build of main can move ${FLUX_DEPLOY_BRANCH}, with ${key}`
+      : `The build has ${key}, but ${FLUX_DEPLOY_BRANCH} is not locked here (below)`,
   );
-  sayWarnings();
-
-  return sent;
+  sayLines();
 }
 
 /**
@@ -827,8 +1019,9 @@ export async function deployK8sGitOps(args) {
  * @returns {Array<{ suffix: 'primary'|'standby'|null, envName: string, role: 'primary'|'standby' }>}
  */
 export function gitopsTargets(envName, envConfig) {
-  const isHA = envConfig?.deployMode === 'kubernetes-ha' || envConfig?.deployMode === 'k8s-ha';
-  if (!isHA) return [{ suffix: null, envName, role: 'primary' }];
+  // The recorded shape (`kubernetes` plus `ha.enabled`), read through the
+  // tier registry: a literal mode here once missed every real k8s-ha record.
+  if (tierOrNull(envConfig) !== 'k8s-ha') return [{ suffix: null, envName, role: 'primary' }];
   const primaryStack = envConfig.ha?.primary?.stack ?? `${envName}-primary`;
   const roleOf = (stack) => (stack === primaryStack ? 'primary' : 'standby');
   return ['primary', 'standby'].map((suffix) => ({

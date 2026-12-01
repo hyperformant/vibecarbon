@@ -41,9 +41,12 @@
  * Reading never blocks or fails a deploy: a 3 s bound, and any problem means
  * the bundled copy and one quiet note.
  *
- * Dependency-free apart from images.js: scripts/version-channel.mjs runs this
- * validator on what it is about to publish, in a CI job with no install step.
+ * Dependency-free apart from images.js and deploy/tier-registry.js (which
+ * imports nothing): scripts/version-channel.mjs runs this validator on what
+ * it is about to publish, in a CI job with no install step.
  */
+
+import { isK8sTier, tierOrNull } from './deploy/tier-registry.js';
 import {
   activateImageSet,
   bundledImageSet,
@@ -315,7 +318,7 @@ async function readCapped(res) {
  * @returns {import('./images.js').ImageSet | null}
  */
 function preChannelImageSet(envConfig) {
-  const live = envConfig?.deployMode === 'kubernetes' && envConfig.deployedAt;
+  const live = isK8sTier(tierOrNull(envConfig)) && envConfig.deployedAt;
   if (!live || envConfig.imageSet) return null;
   return { ...bundledImageSet(), kubernetes: { ...PRE_CHANNEL_KUBERNETES } };
 }
@@ -354,7 +357,7 @@ export async function resolveDeployImageSet({
   const recorded = recordedImageSet(envConfig, note) ?? preChannelImageSet(envConfig);
   // A cluster already built with a version stays on it.
   const existingCluster =
-    k8s && envConfig?.deployMode === 'kubernetes' && (recorded || envConfig.deployedAt);
+    k8s && isK8sTier(tierOrNull(envConfig)) && (recorded || envConfig.deployedAt);
   const set = chooseImageSet({
     channel,
     bundled,

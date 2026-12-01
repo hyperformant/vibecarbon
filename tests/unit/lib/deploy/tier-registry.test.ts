@@ -7,6 +7,7 @@ import {
   resolveTier,
   TIERS,
 } from '../../../../src/lib/deploy/tier-registry.js';
+import { readRepoFile } from '../../../_shared/source-files.js';
 
 describe('resolveTier', () => {
   it.each([
@@ -48,5 +49,16 @@ describe('pulumiStackEnvs', () => {
     ['k8s-ha', ['e1-primary', 'e1-standby']],
   ])('%s -> %j', (tier, envs) => {
     expect(pulumiStackEnvs(tier, 'e1')).toEqual(envs);
+  });
+});
+
+describe('the registry stays importable with no install step', () => {
+  it('imports nothing, and version-channel.js, which CI runs before any install, imports only it and images.js', () => {
+    expect(readRepoFile('src/lib/deploy/tier-registry.js')).not.toMatch(/^import /m);
+    const channel = readRepoFile('src/lib/version-channel.js');
+    const from = [...channel.matchAll(/^import [^;]*? from '([^']+)';/gms)].map((m) => m[1]);
+    expect(from.sort()).toEqual(['./deploy/tier-registry.js', './images.js']);
+    // Its own header says so.
+    expect(channel).toContain('Dependency-free apart from images.js and deploy/tier-registry.js');
   });
 });

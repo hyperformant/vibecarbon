@@ -28,7 +28,7 @@ import { parseFlagsOrExit } from './lib/cli/parse-flags.js';
 import { c } from './lib/colors.js';
 import { loadProjectConfig } from './lib/config.js';
 import { knownHostsPath } from './lib/host-keys.js';
-import { localKubeconfigPath } from './lib/kubeconfig.js';
+import { resolveKubeconfigPath } from './lib/kubeconfig.js';
 import { ensureOperatorIpAccessWarn } from './lib/operator-ip.js';
 import { assertInProjectDir } from './lib/project-guard.js';
 import { providerFor, providerIdFor, resolveProviderToken } from './lib/providers/index.js';
@@ -102,7 +102,9 @@ export async function run(args) {
 
   const envName = /** @type {string|undefined} */ (positional.env) ?? 'prod';
   const cwd = process.cwd();
-  const kubeconfig = localKubeconfigPath(cwd, envName);
+  const envConfig = loadProjectConfig()?.environments?.[envName];
+  // The serving cluster's: a k8s-ha pair has no kubeconfig-<env>.
+  const { path: kubeconfig } = resolveKubeconfigPath(cwd, envName, envConfig);
   const sshKey = sshKeyPathFor(envName, cwd);
 
   // Warn but don't bail if either is missing — the operator may be
@@ -117,7 +119,6 @@ export async function run(args) {
     console.error('  Per-node ssh debug will not work until deploy has run.');
   }
 
-  const envConfig = loadProjectConfig()?.environments?.[envName];
   // Resolved once per flow — see providerFor() in lib/providers/index.js.
   const Provider = providerFor(envConfig);
   const providerToken = resolveProviderToken(providerIdFor(envConfig)) ?? null;

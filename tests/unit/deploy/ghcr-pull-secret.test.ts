@@ -57,7 +57,8 @@ vi.mock('../../../src/lib/deploy/k8s/k3s.js', async (orig) => ({
 
 const {
   GHCR_PULL_SECRET,
-  assertAppImageBuilt,
+  assertDeployBranchBuilt,
+  assertPinnedImageServed,
   builtFromPushOrLater,
   readDeployBranch,
   ensureGhcrPullSecretOn,
@@ -933,17 +934,26 @@ describe('the app image Flux rolls to is built before the handover', () => {
     return {
       ...reg,
       deployBranch,
-      run: () =>
-        assertAppImageBuilt({
+      // Both checks, in the order configure cicd runs them: the branch, then
+      // the image it pins.
+      run: async () => {
+        const { digest } = await assertDeployBranchBuilt({
+          owner: 'Acme',
+          repo: 'Shop',
+          environment: 'prod',
+          pushed,
+          deployBranch,
+          ...(builtFrom && { builtFrom }),
+        });
+        await assertPinnedImageServed({
           owner: 'Acme',
           repo: 'Shop',
           pull,
-          envName: 'prod-standby',
-          pushed,
+          environment: 'prod',
+          digest,
           fetcher: reg.fetcher,
-          deployBranch,
-          ...(builtFrom && { builtFrom }),
-        }),
+        });
+      },
     };
   };
   const NOT_BUILT =
@@ -957,8 +967,8 @@ describe('the app image Flux rolls to is built before the handover', () => {
     expect(err?.message).toBe(
       'Acme/Shop has no vibecarbon/deploy branch yet, and that branch is what flux runs: the ' +
         'build workflow makes it on main once the tests pass and the image is pushed, with the ' +
-        'image pinned to that build. so prod-standby was not handed to flux. on a first run this ' +
-        'is expected: the push to main starts that build once ' +
+        'image pinned to that build. on a first run this is expected: the push to main starts ' +
+        'that build once ' +
         '.github/workflows/vibecarbon-build.yml is committed (commit and push it if it is not). ' +
         'a build that ran before this command gave it its key could not make the branch, so with ' +
         'nothing new to push, run the build workflow on main from the actions tab. ' +
@@ -998,9 +1008,9 @@ describe('the app image Flux rolls to is built before the handover', () => {
     const err = await run().catch((e) => e);
     expect(err?.message).toBe(
       `the vibecarbon/deploy branch was built from ${c1.slice(0, 7)}, not from ` +
-        `${c2.slice(0, 7)} (the commit this run pushed to main, with your k8s/) or a commit ` +
-        "after it. handed over now, flux would run that older build's k8s/ and app until the " +
-        'next build, so prod-standby was not handed to flux. wait for the build of ' +
+        `${c2.slice(0, 7)} (the commit on main with your k8s/) or a commit after it. handed ` +
+        "over now, flux would run that older build's k8s/ and app until the next build. wait " +
+        'for the build of ' +
         `${c2.slice(0, 7)} to go green in the actions tab (if it fails, fix it and push), then ` +
         'run this again: vibecarbon configure cicd prod',
     );
@@ -1081,8 +1091,8 @@ describe('the app image Flux rolls to is built before the handover', () => {
         .catch((e) => e);
       expect(err?.message, JSON.stringify(opts)).toBe(
         'ghcr.io no longer lets anyone pull ghcr.io/acme/shop, so it may have turned private since ' +
-          'this run began, and prod-standby was not handed to flux. a rerun asks for a pull token ' +
-          'if it needs one: vibecarbon configure cicd prod',
+          'this run began. a rerun asks for a pull token if it needs one: vibecarbon configure ' +
+          'cicd prod',
       );
     }
   });
@@ -1273,16 +1283,19 @@ describe('readDeployBranch reads what the build workflow recorded', () => {
 });
 
 describe('configure cicd', () => {
-  it('configure cicd resolves the pull credential once, before its per-cluster loop, and hands it to each cluster', () => {
-    const src = readFileSync(join(REPO_ROOT, 'src/configure.js'), 'utf8');
-    const body = src.slice(src.indexOf('export async function runConfigureCicd('));
+  it('the handover resolves the pull credential once, before its per-cluster loop, and hands it to each cluster', () => {
+    const src = readFileSync(join(REPO_ROOT, 'src/lib/deploy/k8s/gitops-deploy.js'), 'utf8');
+    const body = src.slice(src.indexOf('export async function deployK8sGitOps('));
     const fn = body.slice(0, body.indexOf('\n}\n'));
     expect(fn.match(/resolveGhcrPull\(/g)).toHaveLength(1);
     const resolveAt = fn.indexOf('resolveGhcrPull(');
-    const loopAt = fn.lastIndexOf('for (const target of handed) {');
+    const loopAt = fn.lastIndexOf('for (const side of sides) {');
     expect(loopAt).toBeGreaterThan(-1);
     expect(resolveAt).toBeLessThan(loopAt);
-    const call = fn.slice(fn.indexOf('await deployK8sGitOps({'));
+    const call = fn.slice(fn.indexOf('await handOverCluster({'));
     expect(call.slice(0, call.indexOf('});'))).toMatch(/\bghcrPull,\n/);
+    // configure cicd leaves it to the handover, which asks after every read.
+    const configure = readFileSync(join(REPO_ROOT, 'src/configure.js'), 'utf8');
+    expect(configure).not.toMatch(/resolveGhcrPull\(/);
   });
 });

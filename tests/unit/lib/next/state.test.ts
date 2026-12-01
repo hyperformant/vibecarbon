@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { operatorSecretKeys } from '../../../../src/lib/config-registry.js';
 import { detectProjectState } from '../../../../src/lib/next/state.js';
+import { recordedEnv } from '../../../_shared/recorded-env.js';
 import { createTempDir } from '../../../_shared/temp-dir.js';
 
 /** No-op stand-ins so a test never shells out to docker or loads configure.js. */
@@ -225,7 +226,7 @@ describe('detectProjectState', () => {
       {
         name: 'prod',
         status: 'deployed',
-        deployMode: null,
+        tier: null,
         region: null,
         domain: null,
         deployedAt: null,
@@ -241,7 +242,7 @@ describe('detectProjectState', () => {
         projectName: 'acme',
         environments: {
           staging: { status: 'deployed', deployMode: 'compose' },
-          prod: { status: 'deployed', deployMode: 'k8s' },
+          prod: { status: 'deployed', deployMode: 'kubernetes' },
         },
       }),
     );
@@ -251,6 +252,31 @@ describe('detectProjectState', () => {
       (e) => e.name,
     );
     expect(names).toEqual(['staging', 'prod']);
+  });
+
+  it('names each environment by the tier its record reads as: a k8s-ha pair is k8s-ha, not kubernetes', async () => {
+    dir = createTempDir('next-state-');
+    writeFileSync(
+      join(dir, '.vibecarbon.json'),
+      JSON.stringify({
+        projectName: 'acme',
+        environments: {
+          prod: { status: 'deployed', ...recordedEnv('k8s-ha') },
+          staging: { status: 'deployed', ...recordedEnv('k8s') },
+        },
+      }),
+    );
+    writeFileSync(join(dir, 'docker-compose.yml'), 'services: {}\n');
+    const result = await detectProjectState(dir, baseDeps());
+    expect(
+      (result as { environments: Array<{ name: string; tier: string }> }).environments.map((e) => [
+        e.name,
+        e.tier,
+      ]),
+    ).toEqual([
+      ['prod', 'k8s-ha'],
+      ['staging', 'k8s'],
+    ]);
   });
 
   it('returns a deploying status as-is, leaving step decisions to the caller', async () => {
@@ -270,7 +296,7 @@ describe('detectProjectState', () => {
       {
         name: 'prod',
         status: 'deploying',
-        deployMode: 'compose',
+        tier: 'compose',
         region: 'fsn1',
         domain: null,
         deployedAt: null,

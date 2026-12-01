@@ -201,3 +201,49 @@ describe('workingTreeDirty', () => {
     expect(workingTreeDirty()).toBeNull();
   });
 });
+
+describe('the Changes lines on a cluster flux runs (fluxShipsCode)', () => {
+  it('compares no commit and builds nothing: says ci/cd ships the code, and that edits here wait on main', () => {
+    gitResponds({ 'status --porcelain': ' M src/app.ts\n M src/db.ts\n?? .vibecarbon.json\n' });
+    const delta = collectDeployDelta({
+      deployMode: 'kubernetes',
+      cicd: true,
+      deployedCommit: 'abc',
+    });
+    expect(delta).toEqual({ cicd: true, dirtyCount: 2 });
+    // No commit read: nothing here says what runs.
+    expect(mocked.mock.calls.map(([argv]) => (argv as string[]).slice(1).join(' '))).toEqual([
+      'status --porcelain',
+    ]);
+    const lines = formatDeployDeltaLines(delta);
+    expect(lines).toEqual([
+      'Code:      ci/cd ships it: a green build of main is the deploy',
+      '⚠ 2 uncommitted files ship once on main and its build is green',
+    ]);
+    expect(lines.join('\n')).not.toMatch(/included in this build|none recorded/);
+  });
+
+  it('a clean tree, or no git here: the one line', () => {
+    expect(formatDeployDeltaLines({ cicd: true, dirtyCount: 0 })).toHaveLength(1);
+    gitResponds({ 'status --porcelain': null });
+    const delta = collectDeployDelta({
+      deployMode: 'kubernetes',
+      ha: { enabled: true },
+      cicd: true,
+    });
+    expect(delta).toEqual({ cicd: true, dirtyCount: null });
+    expect(formatDeployDeltaLines(delta)).toEqual([
+      'Code:      ci/cd ships it: a green build of main is the deploy',
+    ]);
+  });
+
+  it('a compose env never reads as one flux runs, marker or not', () => {
+    gitResponds({
+      'rev-parse HEAD': 'ccccccc1111',
+      'log --format=%s -1 HEAD': 'new',
+      'status --porcelain': '',
+    });
+    const delta = collectDeployDelta({ deployMode: 'compose', cicd: true });
+    expect(delta).not.toHaveProperty('cicd');
+  });
+});

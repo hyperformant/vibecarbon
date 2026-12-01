@@ -4,7 +4,7 @@
  */
 
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import * as p from '@clack/prompts';
 import {
   backupStorageConfig,
@@ -21,7 +21,7 @@ import { loadProjectConfig, registerProject, updateProjectConfig } from '../conf
 import { writeLogDetail } from '../deploy-logger.js';
 import { getDnsProvider, hasAutomatedDns, operatorConfigForDns } from '../dns-provider.js';
 import { clearDestroyedRecord } from '../env-identity.js';
-import { localKubeconfigPath } from '../kubeconfig.js';
+import { localKubeconfigPath, resolveKubeconfigPath } from '../kubeconfig.js';
 import { readOperatorVar } from '../operator-env.js';
 import { ensureOperatorIpAccess } from '../operator-ip.js';
 import { perfAsync, perfTimer } from '../perf.js';
@@ -69,6 +69,7 @@ import { requireDeployKey } from './deploy-key.js';
 import { resolveDockerHubCreds } from './docker-hub.js';
 import { DEGRADED_CAUSE, preserveSafetyFields } from './env-safety-fields.js';
 import { assertNoFailoverInFlight, haSeedRecord, readReplicaState } from './failover-guard.js';
+import { fluxShipsCode, recordShippedCode } from './flux-ships-code.js';
 import { fenceInfoLines } from './hetzner-app-key-fence.js';
 import {
   checkReissueAfterRestore,
@@ -512,27 +513,43 @@ export function assertBucketReady(result, role) {
   );
 }
 
-/**
- * Where the SERVING cluster's kubeconfig lives. Exported for unit tests.
- *
- * HA deploys split into kubeconfig-<env>-primary / -standby; standalone uses
- * just kubeconfig-<env>. The cluster that decides whether the domain serves
- * is the one holding the PRIMARY ROLE — and stacks keep their birth names
- * while roles flip at failover (envConfig.ha.primary.stack is the role
- * pointer), so "prefer the -primary FILE" is only right until the first
- * failover. d4 run 7 RCA (2026-08-28): during the post-failover reconverge,
- * the health probe's ACME watchdog keyed off the -primary file and inspected
- * the DEMOTED cluster — all certs Ready, nothing to repair — while the
- * SERVING (`-standby`-named) cluster's invalid Order sat unrepairable for
- * the probe's whole 20-minute budget. Follow the role first; fall back to
- * the old file preference for configs that never recorded one. Returns the
- * standalone path when nothing exists so the caller surfaces a
- * file-not-found rather than a silent skip.
- *
- * @param {string} environment
- * @param {{ha?: {primary?: {stack?: string}}}} [envConfig]
- */
 const isHaTier = (tier) => tier === 'compose-ha' || tier === 'k8s-ha';
+
+/**
+ * The code a deploy shipped, as the environment records it: the commit it
+ * built from (`deployedCommit`, null outside a git repo) and whether
+ * uncommitted edits were part of the build (`deployedDirty`), which the next
+ * deploy's Changes summary and `status` read back. Null on a cluster Flux
+ * runs (deployK3s read it from the cluster: `gitops`, on the primary of a
+ * k8s-ha pair): the build workflow ships main's builds there, this deploy
+ * shipped no code, and a commit an earlier deploy recorded no longer says
+ * what runs, so the caller drops it.
+ *
+ * @param {{ tier: string, deployResult: object, readHead?: () => string|null, readDirty?: () => boolean|null }} args
+ * @returns {{ deployedCommit: string|null, deployedDirty: boolean|null } | null}
+ */
+export function shippedCodeRecord({
+  tier,
+  deployResult,
+  readHead = gitHead,
+  readDirty = workingTreeDirty,
+}) {
+  if (fluxShipsCode({ tier, deployResult: deployResult ?? {} })) return null;
+  return { deployedCommit: readHead(), deployedDirty: readDirty() };
+}
+
+/** The checkout's HEAD, or null outside a git repo. */
+function gitHead() {
+  try {
+    return runCommand(['git', 'rev-parse', 'HEAD'], {
+      encoding: 'utf-8',
+      silent: true,
+      cleanEnv: true,
+    }).trim();
+  } catch {
+    return null;
+  }
+}
 
 /**
  * The note a k8s deploy ends with: where its kubeconfig is, the master, and
@@ -654,19 +671,6 @@ export async function liftStrandedFenceAtEntry({
       );
     }
   }
-}
-
-export function resolveKubeconfigPath(environment, envConfig) {
-  const roleStack = envConfig?.ha?.primary?.stack;
-  const candidates = [
-    ...(roleStack ? [localKubeconfigPath(process.cwd(), roleStack)] : []),
-    localKubeconfigPath(process.cwd(), `${environment}-primary`),
-    localKubeconfigPath(process.cwd(), environment),
-  ];
-  return {
-    path: candidates.find((c) => existsSync(c)) ?? candidates[candidates.length - 1],
-    candidates,
-  };
 }
 
 /**
@@ -1463,7 +1467,7 @@ export async function executeDeployment(args, gatheredConfig) {
         // of re-picking from a catalog whose prices may have moved (the
         // prompts take a recorded type over the role default). Compose is one
         // host (`serverType`); k8s records each role, as the final save does.
-        ...(deployMode === 'kubernetes'
+        ...(isK8sTier(tier)
           ? {
               ...(masterServerType ? { masterServerType } : {}),
               ...(dbServerType ? { dbServerType } : {}),
@@ -1491,7 +1495,7 @@ export async function executeDeployment(args, gatheredConfig) {
               endpoint: backupS3Config.endpoint,
             }
           : (backupsRecordOf(existingEnv) ?? backupsRecordOf(envConfig) ?? undefined),
-        ...(deployMode === 'compose-ha' || (deployMode === 'kubernetes' && secondaryRegion)
+        ...(tier === 'compose-ha' || (isK8sTier(tier) && secondaryRegion)
           ? {
               ha: {
                 ...(existingEnv.ha ?? {}),
@@ -1501,7 +1505,7 @@ export async function executeDeployment(args, gatheredConfig) {
                 // that fails later places the same standby (the fan-out keeps
                 // a recorded type). A worker with nothing stocked is not
                 // recorded; the fan-out falls back and says so.
-                ...(deployMode === 'compose-ha'
+                ...(tier === 'compose-ha'
                   ? pendingStandbyRecord(secondaryRegion, gatheredConfig.standbyServerTypes)
                   : standbyTypesRecord(existingEnv.ha, gatheredConfig.standbyServerTypes)),
               },
@@ -2593,7 +2597,7 @@ export async function executeDeployment(args, gatheredConfig) {
   if (isK8sTier(tier)) {
     // Flux runs the app on a cluster `configure cicd` handed over: this
     // deploy shipped no code there (deployK3s said so as it went).
-    const gitops = Boolean(deployResult.primary?.gitops ?? deployResult.gitops);
+    const gitops = fluxShipsCode({ tier, deployResult });
     p.log.success(
       gitops
         ? 'Deploy complete. Infrastructure, secrets and config are applied; ci/cd ships the code.'
@@ -2657,7 +2661,11 @@ export async function executeDeployment(args, gatheredConfig) {
       // is the hard one. The TLS phase (verifyK8sTls, below) then gives the
       // CA one first look with full verification and the ACME watchdog: a
       // miss finishes the deploy with TLS pending instead of failing it.
-      const { path: probeKubeconfig } = resolveKubeconfigPath(environment, envConfig);
+      const { path: probeKubeconfig } = resolveKubeconfigPath(
+        process.cwd(),
+        environment,
+        envConfig,
+      );
       const probeResult = await perfAsync('deploy.health.probe', () =>
         probePublicHealth(domain, { timeoutMs: 1_200_000, verifyTls: false }),
       );
@@ -2696,6 +2704,7 @@ export async function executeDeployment(args, gatheredConfig) {
         // from validated config, but we still avoid shell-string interp.
         try {
           const { path: kubeconfig, candidates: kubeconfigCandidates } = resolveKubeconfigPath(
+            process.cwd(),
             environment,
             envConfig,
           );
@@ -2803,11 +2812,17 @@ export async function executeDeployment(args, gatheredConfig) {
               `\n--- curl -kv https://${domain}/api/health (GET) ---\n${curlPodIp}\n`,
           );
         } catch (diagErr) {
+          // The serving cluster's file, from the project: k8s-ha has no
+          // kubeconfig-<env>, and none lives under ~/.
+          const servingKubeconfig = relative(
+            process.cwd(),
+            resolveKubeconfigPath(process.cwd(), environment, envConfig).path,
+          );
           p.log.error(
             `Deploy completed but the app is not serving traffic. Check:\n` +
               `  - DNS: dig +short ${domain}\n` +
-              `  - Pods: kubectl --kubeconfig ~/.vibecarbon/kubeconfig-${environment} get pods -A\n` +
-              `  - Certs: kubectl --kubeconfig ~/.vibecarbon/kubeconfig-${environment} get certificate -n vibecarbon\n` +
+              `  - Pods: kubectl --kubeconfig ${servingKubeconfig} get pods -A\n` +
+              `  - Certs: kubectl --kubeconfig ${servingKubeconfig} get certificate -n vibecarbon\n` +
               `(Auto-diagnostic capture failed: ${diagErr instanceof Error ? diagErr.message : String(diagErr)})`,
           );
         }
@@ -2983,17 +2998,8 @@ export async function executeDeployment(args, gatheredConfig) {
     }
   }
 
-  let deployedCommit = null;
-  try {
-    deployedCommit = runCommand(['git', 'rev-parse', 'HEAD'], {
-      encoding: 'utf-8',
-      silent: true,
-      cleanEnv: true,
-    }).trim();
-  } catch {}
-  // Whether uncommitted edits were part of this build — read back by the next
-  // deploy's Changes summary so "same commit as live" can be qualified.
-  const deployedDirty = workingTreeDirty();
+  // The code this deploy shipped, or null on a cluster Flux runs.
+  const shipped = shippedCodeRecord({ tier, deployResult });
 
   // Persist backupS3 alongside the storage-s3 block. restore, backup, status,
   // destroy, failover and scale all read it through backupsTargetOf from
@@ -3205,7 +3211,7 @@ export async function executeDeployment(args, gatheredConfig) {
       // delete of `worker-1`, replacing master+database along the way
       // (etcd loss). Master/database/worker types are also persisted so
       // the per-role split survives across deploy → scale.
-      ...(deployMode === 'kubernetes' && {
+      ...(isK8sTier(tier) && {
         masterServerType,
         dbServerType,
         workerServerType,
@@ -3237,8 +3243,6 @@ export async function executeDeployment(args, gatheredConfig) {
       deployedAt: deployResult.reconvergeIncomplete
         ? persistedEnvConfig.deployedAt
         : new Date().toISOString(),
-      deployedCommit,
-      ...(deployedDirty !== null && { deployedDirty }),
       // bucketCreatedAt only on a provider that fences a pasted key (the fence
       // reads it as proof a deploy finished); the fence marks the sync above
       // wrote to disk; the app key's record (R9, no secret) so destroy can
@@ -3253,6 +3257,9 @@ export async function executeDeployment(args, gatheredConfig) {
       backup: { ...backupConfig, ...backupLineage },
       services,
     };
+    // The commit this deploy shipped; on a cluster Flux runs, the mark that
+    // ci/cd ships the code in its place, as this deploy read the cluster.
+    recordShippedCode(nextEnv, shipped);
     // The TLS verdict this deploy reported, else the one on disk (none: no key).
     const tls = finalSaveTls(deployResult, persistedEnvConfig);
     if (tls) nextEnv.tls = tls;

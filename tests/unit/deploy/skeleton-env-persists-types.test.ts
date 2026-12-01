@@ -11,6 +11,8 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { tierOrNull } from '../../../src/lib/deploy/tier-registry.js';
+import { recordedEnv } from '../../_shared/recorded-env.js';
 import { seedCatalog } from '../helpers/catalog-fixtures.js';
 import { projectConfigStore } from '../helpers/project-config-store.js';
 
@@ -176,7 +178,12 @@ describe('the skeleton save records the sizes the deploy picked', () => {
       dbServerType: 'cpx12',
       workerServerType: 'cpx22',
       secondaryRegion: 'nbg1',
+      // The real save, read as every reader reads it, and the shape
+      // recordedEnv('k8s-ha') stands for.
+      ha: { enabled: true, failoverRegion: 'nbg1' },
     });
+    expect(tierOrNull(env)).toBe('k8s-ha');
+    expect(env).toMatchObject(recordedEnv('k8s-ha', { secondaryRegion: 'nbg1' }));
   });
 
   it('k8s-ha: the resolved standby types are recorded under ha.standby, so a rerun reuses them', async () => {

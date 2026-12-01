@@ -24,8 +24,9 @@
  * just downloads more.
  */
 import { randomBytes } from 'node:crypto';
-import { chmodSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
+import { tierOrNull } from './deploy/tier-registry.js';
 
 const FIELD = 'disable-compression';
 
@@ -108,6 +109,35 @@ export function operatorKubeconfigText(k3sYaml, masterIp) {
  */
 export function localKubeconfigPath(projectDir, stack) {
   return join(projectDir, '.vibecarbon', `kubeconfig-${stack}`);
+}
+
+/**
+ * The kubeconfig of the cluster that serves an environment, for a reader
+ * that names the environment and not a stack (diagnose, shell, the deploy's
+ * health checks). A k8s-ha pair has no `kubeconfig-<env>`: each side is its
+ * own stack, so the role primary's (`ha.primary.stack`, `<env>-standby`
+ * after a failover) comes first, then `<env>-primary`, then `<env>` (single
+ * k8s). The first that exists; with none, the one the record says should be
+ * there, so a "missing" message names a real path.
+ *
+ * The role, not the stack name: stacks keep their birth names while roles
+ * flip at failover. d4 run 7 RCA (2026-08-28): keyed off the -primary file,
+ * the health probe's ACME watchdog inspected the demoted cluster while the
+ * serving one's invalid Order sat unrepaired for the probe's whole budget.
+ *
+ * @param {string} projectDir
+ * @param {string} environment
+ * @param {object} [envConfig] - the environment's record
+ * @returns {{ path: string, candidates: string[] }}
+ */
+export function resolveKubeconfigPath(projectDir, environment, envConfig) {
+  const roleStack = envConfig?.ha?.primary?.stack;
+  const stacks = [
+    ...new Set([...(roleStack ? [roleStack] : []), `${environment}-primary`, environment]),
+  ];
+  const candidates = stacks.map((stack) => localKubeconfigPath(projectDir, stack));
+  const expected = tierOrNull(envConfig) === 'k8s-ha' ? candidates[0] : candidates.at(-1);
+  return { path: candidates.find((c) => existsSync(c)) ?? expected, candidates };
 }
 
 /**

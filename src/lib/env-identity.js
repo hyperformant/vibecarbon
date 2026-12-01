@@ -19,6 +19,8 @@
  * it; a sibling key is invisible to all of them by construction.
  */
 
+import { isHATier, tierOrNull } from './deploy/tier-registry.js';
+
 /** Fields that survive a destroy. Everything else is runtime state. */
 export const ENV_IDENTITY_FIELDS = Object.freeze([
   'provider',
@@ -49,6 +51,12 @@ export const ENV_IDENTITY_FIELDS = Object.freeze([
 const ENV_IDENTITY_S3_FIELDS = Object.freeze(['bucket', 'bucketPin', 'region']);
 
 /**
+ * The identity subset, with the tier's HA bit: `ha` holds the pair's live
+ * topology (stacks, the fence, the journals), so only `ha: { enabled: true }`
+ * survives, which is what makes a recorded `kubernetes` a k8s-ha pair
+ * (tierOrNull). Without it a destroyed k8s-ha environment came back as one
+ * single cluster.
+ *
  * @param {Record<string, unknown>} envConfig - a live `environments.<env>` block
  * @returns {Record<string, unknown>} the identity subset (only fields present)
  */
@@ -58,6 +66,7 @@ export function envIdentityOf(envConfig) {
   for (const key of ENV_IDENTITY_FIELDS) {
     if (envConfig?.[key] !== undefined) out[key] = envConfig[key];
   }
+  if (isHATier(tierOrNull(envConfig))) out.ha = { enabled: true };
   if (out.s3) {
     const s3 = /** @type {Record<string, unknown>} */ (out.s3);
     /** @type {Record<string, unknown>} */
@@ -109,6 +118,12 @@ export function resolveEnvSeed(projectConfig, envName) {
     backupsNotFound: _backupsNotFound,
     ...identity
   } = recorded;
+  // A record a version before the HA bit was kept wrote (envIdentityOf):
+  // `kubernetes` with a standby region, which only a k8s-ha deploy records,
+  // was a pair, and comes back as one.
+  if (tierOrNull(identity) === 'k8s' && identity.secondaryRegion) {
+    identity.ha = { enabled: true };
+  }
   if (!backupsPurged) return { envConfig: identity, fromDestroyed: { destroyedAt } };
   const { backupS3: _purged, ...kept } = identity;
   return { envConfig: kept, fromDestroyed: { destroyedAt } };

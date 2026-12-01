@@ -7,7 +7,7 @@ import { assertExitWith, destroyRealProject, realProject, runCli } from '../../_
 describe('vibecarbon scale', () => {
   let project: string;
   beforeEach(() => {
-    project = realProject({ deployMode: 'k8s', envs: ['prod'], withDeployedState: true });
+    project = realProject({ envs: ['prod'], withDeployedState: true });
   });
   afterEach(() => {
     destroyRealProject(project);

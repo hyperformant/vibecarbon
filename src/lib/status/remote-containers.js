@@ -18,6 +18,7 @@
 
 import { existsSync as fsExistsSync } from 'node:fs';
 import { resolvePrimary } from '../cli/resolve-primary.js';
+import { tierOrNull } from '../deploy/tier-registry.js';
 import {
   ADDON_STATUS_READ_CMD,
   backgroundAddons,
@@ -75,12 +76,14 @@ function pickHaPair(envConfig, env) {
 export function planContainerTargets(envConfig, { env } = {}) {
   const servers = envConfig?.servers || [];
   if (servers.length === 0) return [];
-  const mode = envConfig.deployMode || 'compose';
+  // The recorded shape, read through the tier registry: k8s-ha is
+  // `kubernetes` plus `ha.enabled`, and a record with no mode is compose.
+  const tier = envConfig.deployMode ? tierOrNull(envConfig) : 'compose';
   const target = (s, kind) => ({ serverName: s.name || s.ip || '', ip: s.ip || '', kind });
 
-  if (mode === 'compose') return [target(resolvePrimary(envConfig, { env }) ?? {}, 'compose')];
-  if (mode === 'compose-ha') return pickHaPair(envConfig, env).map((s) => target(s, 'compose'));
-  if (mode === 'kubernetes-ha') return pickHaPair(envConfig, env).map((s) => target(s, 'k8s'));
+  if (tier === 'compose') return [target(resolvePrimary(envConfig, { env }) ?? {}, 'compose')];
+  if (tier === 'compose-ha') return pickHaPair(envConfig, env).map((s) => target(s, 'compose'));
+  if (tier === 'k8s-ha') return pickHaPair(envConfig, env).map((s) => target(s, 'k8s'));
   // kubernetes: the control plane, which resolvePrimary names (the master
   // entry, or the only server for configs that never recorded roles).
   return [target(resolvePrimary(envConfig, { env }) ?? {}, 'k8s')];
@@ -341,7 +344,7 @@ export async function checkRemoteContainers(envName, envConfig, projectName, dep
                 keyPath,
                 d,
                 // planContainerTargets lists a compose-ha pair primary first.
-                envConfig.deployMode === 'compose-ha' && t !== targets[0] ? [] : expectedAddons,
+                tierOrNull(envConfig) === 'compose-ha' && t !== targets[0] ? [] : expectedAddons,
                 attemptId,
               );
         return [t.serverName, value];

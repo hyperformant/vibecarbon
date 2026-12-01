@@ -122,7 +122,9 @@ describe('app phase', () => {
     const k8s = SRC.slice(SRC.indexOf('// --- Verifiable success gate for k8s ---'));
     const call = k8s.slice(k8s.indexOf('verifyK8sTls('), k8s.indexOf('verifyK8sTls(') + 600);
     expect(call).toMatch(/kubeconfig: probeKubeconfig/);
-    expect(k8s).toMatch(/resolveKubeconfigPath\(environment, envConfig\)/);
+    expect(k8s).toMatch(
+      /resolveKubeconfigPath\(\s*process\.cwd\(\),\s*environment,\s*envConfig,?\s*\)/,
+    );
   });
 
   it('the only verification opt-out of the public probe is the verifyTls: false branch', () => {

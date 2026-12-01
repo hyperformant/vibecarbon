@@ -73,7 +73,7 @@ import {
   verifyStreaming,
   watchDbAttach,
 } from './lib/deploy/replication.js';
-import { resolveTier } from './lib/deploy/tier-registry.js';
+import { isComposeTier, resolveTier, tierOrNull } from './lib/deploy/tier-registry.js';
 import {
   composeDbMountsWalgRoleDir,
   podMountsWalgRoleDir,
@@ -401,7 +401,7 @@ export async function run(args, deps = {}) {
   }
 
   const projectName = projectConfig.projectName || 'project';
-  const isCompose = envConfig.deployMode === 'compose' || envConfig.deployMode === 'compose-ha';
+  const isCompose = isComposeTier(tierOrNull(envConfig));
 
   // The base backups come from the stop sentinels in the backup bucket, read
   // here in the CLI (H3), so restore needs the bucket's credentials locally:
@@ -773,7 +773,7 @@ export async function assertComposeRestoreTargets({
   probeRoleBind = composeDbMountsWalgRoleDir,
 }) {
   const probeNodes = [serverIp];
-  if (envConfig.deployMode === 'compose-ha') {
+  if (tierOrNull(envConfig) === 'compose-ha') {
     const standbyIp = envConfig.servers?.find((sv) => sv.role === 'standby')?.ip;
     if (standbyIp && standbyIp !== serverIp) probeNodes.push(standbyIp);
   }
@@ -965,7 +965,7 @@ export async function runComposeRestore({
   // deploy's reconverge (compose/ha-role-swap.js): restore never re-seeds there,
   // it says why and names `vibecarbon deploy`. A failover still in flight never
   // gets here: the restore refuses up front.
-  if (envConfig.deployMode === 'compose-ha') {
+  if (tierOrNull(envConfig) === 'compose-ha') {
     const primary = resolvePrimary(envConfig, { env: envName })?.entry;
     const standby = envConfig.servers?.find((sv) => sv.role === 'standby');
     if (

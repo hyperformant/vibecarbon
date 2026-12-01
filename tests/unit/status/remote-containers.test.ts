@@ -8,6 +8,7 @@ import {
   podDisplayName,
   rowsFromPods,
 } from '../../../src/lib/status/remote-containers.js';
+import { recordedEnv } from '../../_shared/recorded-env.js';
 import { withSshContract } from '../../_shared/ssh-contract.js';
 
 describe('planContainerTargets', () => {
@@ -93,13 +94,14 @@ describe('planContainerTargets', () => {
 
   it('kubernetes-ha: primary and standby cluster masters, kind k8s', () => {
     expect(
-      planContainerTargets({
-        deployMode: 'kubernetes-ha',
-        servers: [
-          { name: 'primary', role: 'primary', ip: '1.1.1.1', dbIp: '3.3.3.3', region: 'fsn1' },
-          { name: 'standby', role: 'standby', ip: '2.2.2.2', dbIp: '4.4.4.4', region: 'hel1' },
-        ],
-      }),
+      planContainerTargets(
+        recordedEnv('k8s-ha', {
+          servers: [
+            { name: 'primary', role: 'primary', ip: '1.1.1.1', dbIp: '3.3.3.3', region: 'fsn1' },
+            { name: 'standby', role: 'standby', ip: '2.2.2.2', dbIp: '4.4.4.4', region: 'hel1' },
+          ],
+        }),
+      ),
     ).toEqual([
       { serverName: 'primary', ip: '1.1.1.1', kind: 'k8s' },
       { serverName: 'standby', ip: '2.2.2.2', kind: 'k8s' },
@@ -110,18 +112,19 @@ describe('planContainerTargets', () => {
     // swapHaRoles (failover.js) swaps ha.primary/ha.standby and the servers[] roles;
     // the primary is read from ha.primary.masterIp.
     expect(
-      planContainerTargets({
-        deployMode: 'kubernetes-ha',
-        ha: {
-          enabled: true,
-          primary: { masterIp: '2.2.2.2', dbIp: '4.4.4.4', region: 'hel1' },
-          standby: { masterIp: '1.1.1.1', dbIp: '3.3.3.3', region: 'fsn1' },
-        },
-        servers: [
-          { name: 'primary', ip: '1.1.1.1', dbIp: '3.3.3.3', region: 'fsn1' },
-          { name: 'standby', ip: '2.2.2.2', dbIp: '4.4.4.4', region: 'hel1' },
-        ],
-      }),
+      planContainerTargets(
+        recordedEnv('k8s-ha', {
+          ha: {
+            enabled: true,
+            primary: { masterIp: '2.2.2.2', dbIp: '4.4.4.4', region: 'hel1' },
+            standby: { masterIp: '1.1.1.1', dbIp: '3.3.3.3', region: 'fsn1' },
+          },
+          servers: [
+            { name: 'primary', ip: '1.1.1.1', dbIp: '3.3.3.3', region: 'fsn1' },
+            { name: 'standby', ip: '2.2.2.2', dbIp: '4.4.4.4', region: 'hel1' },
+          ],
+        }),
+      ),
     ).toEqual([
       { serverName: 'standby', ip: '2.2.2.2', kind: 'k8s' },
       { serverName: 'primary', ip: '1.1.1.1', kind: 'k8s' },

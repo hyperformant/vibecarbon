@@ -1,3 +1,5 @@
+import { tierOrNull } from '../deploy/tier-registry.js';
+
 /**
  * Raised when an HA environment's persisted roles do not name exactly one
  * primary, or two records of the primary disagree. Acting on a guess here
@@ -60,7 +62,7 @@ export function resolvePrimary(envConfig, { env } = {}) {
   }
 
   const isHa =
-    envConfig?.deployMode === 'compose-ha' ||
+    tierOrNull(envConfig) === 'compose-ha' ||
     envConfig?.ha?.enabled === true ||
     !!envConfig?.secondaryRegion ||
     !!envConfig?.ha?.failoverRegion ||

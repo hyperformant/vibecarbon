@@ -6084,8 +6084,12 @@ export function startAppImageBuild({
   // abort(): a deploy that fails while this runs reaps the docker build
   // (deployK3s), instead of leaving it running after the error.
   const reap = new AbortController();
-  const build = perfAsync(`deploy.${perfPrefix}.image.localBuild`, () =>
-    d.buildAppImage(projectDir, projectName, false, domain, { quiet: true, signal: reap.signal }),
+  // A build this deploy stopped is timed as `(stopped)`, not `(failed)`.
+  const build = perfAsync(
+    `deploy.${perfPrefix}.image.localBuild`,
+    () =>
+      d.buildAppImage(projectDir, projectName, false, domain, { quiet: true, signal: reap.signal }),
+    { signal: reap.signal },
   );
   // Awaited (and its failure thrown) by deliverAppImage; this only keeps a
   // build that fails while Pulumi is still running from being an
@@ -6357,10 +6361,81 @@ export async function resolveStackK3sToken(programConfig, opts = {}) {
   });
 }
 
+/** The read before the early build waits this long on each kubectl: no retry. */
+const FLUX_PROBE_TIMEOUT_MS = 8_000;
+
+/**
+ * Whether Flux runs this cluster's app, asked before the early build would
+ * start (deployK3s step 1b), so a deploy on a cluster `configure cicd` handed
+ * over never starts a docker build only to stop it. Only a cluster on record
+ * with its kubeconfig here can be asked: each kubectl runs once, bounded,
+ * and silent. True only when the cluster says so. A new cluster, a missing
+ * kubeconfig, or an API that does not answer in time is false, and the build
+ * starts as it always has. Step 5d's read, after provisioning, still
+ * decides: it stops a build started here on a cluster Flux runs, and builds
+ * the image a skipped build would have on one it does not.
+ *
+ * @param {{ priorCluster: boolean, kubeconfigPath: string, deps?: object }} args
+ * @returns {Promise<boolean>}
+ */
+export async function fluxRunsBeforeBuild({ priorCluster, kubeconfigPath, deps = {} }) {
+  const d = { existsSync, readGitOps, runCommandAsync, ...deps };
+  if (!priorCluster || !d.existsSync(kubeconfigPath)) return false;
+  try {
+    const gitops = await d.readGitOps({
+      env: { ...process.env, KUBECONFIG: kubeconfigPath },
+      kubectl: (args, { env }) =>
+        d.runCommandAsync(['kubectl', ...args], {
+          env,
+          silent: true,
+          timeout: FLUX_PROBE_TIMEOUT_MS,
+        }),
+    });
+    return Boolean(gitops);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The early build, started only once the Flux probe says no, so the probe
+ * runs alongside step 2 and Pulumi instead of before them. `settled` is what
+ * `start` returned (startAppImageBuild's build), or null where the probe said
+ * Flux runs the app or the deploy stopped first; a `start` that throws
+ * rejects it, and step 5d's await surfaces that. `abort()` stops a build
+ * that started and keeps one from starting after it.
+ *
+ * @template T
+ * @param {{ probe: () => Promise<boolean>, start: () => T }} args
+ * @returns {{ settled: Promise<T|null>, abort: () => void }}
+ */
+export function earlyBuildAfterFluxProbe({ probe, start }) {
+  let stopped = false;
+  /** @type {any} */
+  let started = null;
+  const settled = Promise.resolve()
+    .then(probe)
+    .catch(() => false)
+    .then((flux) => {
+      if (flux || stopped) return null;
+      started = start();
+      return started;
+    });
+  // Awaited at 5d; a deploy that fails before then never awaits it.
+  settled.catch(() => {});
+  return {
+    settled,
+    abort: () => {
+      stopped = true;
+      started?.abort?.();
+    },
+  };
+}
+
 /**
  * Stop what a failed deploy started in the background, before its error is
- * rethrown. `early` is whatever startAppImageBuild returned: null, a skipped
- * build with no abort, or a running build.
+ * rethrown. `early` is earlyBuildAfterFluxProbe's handle, whose abort stops
+ * the build startAppImageBuild began, or keeps it from starting.
  * @param {{early?: {abort?: () => void}|null, stopClusterAutoscaler?: () => Promise<void>}} inFlight
  */
 export async function reapInFlight(inFlight) {
@@ -6451,20 +6526,35 @@ async function deployK3sSteps(options, inFlight) {
     progressLog(unreadableMessage({ tool: 'kubectl', raw: kubectlVersionText }));
   }
 
-  // 1b. The app image build, started now so it runs while Pulumi provisions
+  // 1b. The app image build, started early so it runs while Pulumi provisions
   //     the cluster (startAppImageBuild); deliverAppImage takes it below. The
   //     master IP the last provisioning recorded lets an unchanged rerun skip
-  //     it, as its build gate will.
-  const early = startAppImageBuild({
-    role: options.role,
-    state,
-    projectDir,
-    projectName: options.projectName,
-    domain: options.domain,
-    priorMasterPrivateIp: state.getStepResult('k3s-infra')?.masterPrivateIp,
-    perfPrefix,
+  //     it, as its build gate will. A cluster on record that Flux runs ships
+  //     no image from here, so it is asked first (fluxRunsBeforeBuild) and no
+  //     build starts there; 5d below still decides. The ask runs alongside
+  //     step 2 and Pulumi (earlyBuildAfterFluxProbe), so it delays neither.
+  const priorInfra = state.getStepResult('k3s-infra');
+  const earlyBuild = earlyBuildAfterFluxProbe({
+    probe: async () =>
+      planImageDelivery({ role: options.role }).build &&
+      (await perfAsync(`deploy.${perfPrefix}.gitops.probe`, () =>
+        fluxRunsBeforeBuild({
+          priorCluster: Boolean(priorInfra),
+          kubeconfigPath: localKubeconfigPath(projectDir, options.environment),
+        }),
+      )),
+    start: () =>
+      startAppImageBuild({
+        role: options.role,
+        state,
+        projectDir,
+        projectName: options.projectName,
+        domain: options.domain,
+        priorMasterPrivateIp: priorInfra?.masterPrivateIp,
+        perfPrefix,
+      }),
   });
-  inFlight.early = early;
+  inFlight.early = earlyBuild;
 
   // 2. SSH key
   const { privateKeyPath, publicKey } = options.sharedSshKeyPath
@@ -6967,7 +7057,7 @@ async function deployK3sSteps(options, inFlight) {
     readGitOps({ env: { ...process.env, KUBECONFIG: kubeconfig }, kubectl: runKubectlWithRetry }),
   );
   if (gitops) {
-    early?.abort?.();
+    earlyBuild.abort();
     s.stop(
       options.role === 'standby'
         ? 'Flux runs the app here too, from the same branch as the primary'
@@ -6983,6 +7073,7 @@ async function deployK3sSteps(options, inFlight) {
   // registry. None on a cluster Flux runs.
   // The span is the wait for it: the early build's own time is
   // `image.localBuild`.
+  const early = gitops ? null : await earlyBuild.settled;
   const imageTag = gitops
     ? null
     : await perfAsync(`deploy.${perfPrefix}.image.ready`, () =>

@@ -38,8 +38,10 @@ const {
   DEPLOY_BRANCH_KEY_TITLE,
   DEPLOY_BRANCH_RULESET,
   deployBranchRuleset,
+  GUARD_UNKNOWN,
   generateDeployBranchKeyPair,
   guardDeployBranch,
+  readDeployBranchGuard,
 } = await import('../../../src/lib/deploy/k8s/deploy-branch-guard.js');
 
 /** What runCommandAsync throws for a gh that exited 1 with this stderr. */
@@ -87,6 +89,10 @@ type GitHub = {
   failKeyDelete: string | null;
   failKeyAdd: string | null;
   failSecretDelete: string | null;
+  /** stderr for each GET the guard's read makes, or null when it answers. */
+  readFails: Partial<Record<'gate' | 'environment' | 'repository' | 'keys', string>>;
+  /** How many of the next lists of the deploy keys fail. */
+  keyListFails: number;
   nextId: number;
 };
 
@@ -122,6 +128,8 @@ function newGitHub(over: Partial<GitHub> = {}): GitHub {
     failKeyDelete: null,
     failKeyAdd: null,
     failSecretDelete: null,
+    readFails: {},
+    keyListFails: 0,
     nextId: 500,
     ...over,
   };
@@ -165,6 +173,24 @@ function fake(gh: GitHub) {
     const method = a.includes('-X') ? a[a.indexOf('-X') + 1] : 'GET';
     const path = a.find((x) => x.startsWith('repos/')) ?? '';
     const lines = (items: unknown[]) => items.map((item) => `${JSON.stringify(item)}\n`).join('');
+    if (method === 'GET' && path === `${REPO}/actions/variables/${DEPLOY_BRANCH_GATE_VARIABLE}`) {
+      if (gh.readFails.gate) fail(gh.readFails.gate);
+      const value = gh.variables[DEPLOY_BRANCH_GATE_VARIABLE];
+      if (value === undefined) fail('gh: Not Found (HTTP 404)');
+      return `${value}\n`;
+    }
+    if (method === 'GET' && path === `${ENV_PATH}/secrets/${DEPLOY_BRANCH_KEY_SECRET}`) {
+      if (gh.readFails.environment) fail(gh.readFails.environment);
+      if (gh.environmentRefused) fail(gh.environmentRefused);
+      if (!gh.secrets.has('environment')) fail('gh: Not Found (HTTP 404)');
+      return `${DEPLOY_BRANCH_KEY_SECRET}\n`;
+    }
+    if (method === 'GET' && path === `${REPO}/actions/secrets/${DEPLOY_BRANCH_KEY_SECRET}`) {
+      if (gh.readFails.repository) fail(gh.readFails.repository);
+      if (!gh.secrets.has('repository')) fail('gh: Not Found (HTTP 404)');
+      return `${DEPLOY_BRANCH_KEY_SECRET}\n`;
+    }
+    if (method === 'GET' && path === `${REPO}/keys` && gh.readFails.keys) fail(gh.readFails.keys);
     if (method === 'GET' && path === REPO) {
       if (gh.adminRefused) fail(gh.adminRefused);
       return `${gh.admin}\n`;
@@ -222,6 +248,10 @@ function fake(gh: GitHub) {
       return `${path.split('/').at(-1)}\n`;
     }
     if (path === `${REPO}/keys`) {
+      if (method === 'GET' && gh.keyListFails > 0) {
+        gh.keyListFails--;
+        fail('gh: Server Error (HTTP 502)');
+      }
       if (method === 'GET') return lines(gh.keys);
       if (gh.failKeyAdd) fail(gh.failKeyAdd);
       const title = a[a.indexOf('-f') + 1].replace(/^title=/, '');
@@ -335,7 +365,7 @@ const hasSshKeygen = (() => {
 })();
 
 /** The guard, with what it said collected. */
-async function guard(gh: GitHub) {
+async function guard(gh: GitHub, keep: { store: 'environment' | 'repository' } | null = null) {
   h.gh = fake(gh);
   const infos: string[] = [];
   const warns: string[] = [];
@@ -343,6 +373,7 @@ async function guard(gh: GitHub) {
     owner: 'acme',
     repo: 'shop',
     environment: 'prod',
+    keep,
     info: (line: string) => infos.push(line),
     warn: (line: string) => warns.push(line),
   }).then(
@@ -451,7 +482,13 @@ describe('guardDeployBranch: a first setup', () => {
     expect(h.calls.some(({ argv }) => argv.some((x) => x.includes(secretBody.slice(40, 80))))).toBe(
       false,
     );
-    expect(value).toEqual({ locked: true, store: 'environment', keyId: 502, removed: [] });
+    expect(value).toEqual({
+      locked: true,
+      store: 'environment',
+      keyId: 502,
+      removed: [],
+      kept: false,
+    });
     expect(infos).toEqual([]);
     expect(warns).toEqual([]);
   });
@@ -691,7 +728,13 @@ describe('guardDeployBranch: a rerun', () => {
     expect(gh.rulesetBodies).toEqual([VERIFIED_RULESET]);
     expect(gh.policies).toEqual([{ id: 20, name: 'main', type: 'branch' }]);
     expect(gh.keys.map((key) => key.id)).toEqual([3, 500]);
-    expect(value).toEqual({ locked: true, store: 'environment', keyId: 500, removed: [5, 6] });
+    expect(value).toEqual({
+      locked: true,
+      store: 'environment',
+      keyId: 500,
+      removed: [5, 6],
+      kept: false,
+    });
     expect(warns).toEqual([]);
   });
 
@@ -726,11 +769,12 @@ describe('guardDeployBranch: a rerun', () => {
     const { value, error, warns } = await guard(gh);
     expect(error).toBeNull();
     expect(value?.removed).toEqual([]);
+    // Named once, by id with its own command, and not again as another writer.
     expect(warns).toEqual([
       'the build has its new deploy key, but an old "vibecarbon deploy branch" key on acme/shop ' +
-        'was not removed (gh: Server Error (HTTP 500)). it opens nothing now that the secret ' +
-        'holds the new one, and the next configure cicd removes it. to remove it now, find its ' +
-        'id with gh repo deploy-key list',
+        'was not removed (gh: Server Error (HTTP 500)). it can still move vibecarbon/deploy, ' +
+        'though the secret no longer holds its private half, and the next configure cicd ' +
+        'removes it. to remove it now:\ngh repo deploy-key delete 5 --repo acme/shop',
     ]);
   });
 });
@@ -781,7 +825,13 @@ describe("guardDeployBranch: where this repo's plan can't lock the branch", () =
     // push it again, and deleting it would only cost a build.
     expect(gh.branch).toBe(true);
     expect(gh.variables).toEqual({ VIBECARBON_GITOPS: 'true' });
-    expect(value).toEqual({ locked: false, store: 'environment', keyId: 501, removed: [] });
+    expect(value).toEqual({
+      locked: false,
+      store: 'environment',
+      keyId: 501,
+      removed: [],
+      kept: false,
+    });
     expect(warns).toEqual([]);
   });
 
@@ -815,7 +865,13 @@ describe("guardDeployBranch: where this repo's plan can't lock the branch", () =
     // The same deploy key and the same workflow: the job reads the secret by
     // name, and only one copy of it exists.
     expect([...gh.secrets]).toEqual(['repository']);
-    expect(value).toEqual({ locked: false, store: 'repository', keyId: 500, removed: [] });
+    expect(value).toEqual({
+      locked: false,
+      store: 'repository',
+      keyId: 500,
+      removed: [],
+      kept: false,
+    });
   });
 
   it('an environment refused by the plan alone: a repo secret, under the ruleset', async () => {
@@ -958,5 +1014,191 @@ describe('guardDeployBranch: other deploy keys that can write', () => {
       }),
     );
     expect(unlocked.warns).toEqual([]);
+  });
+});
+
+describe('readDeployBranchGuard: whether the build already has its key, read only', () => {
+  /** The read, against a fake GitHub, and every gh call it made. */
+  async function read(gh: GitHub) {
+    h.gh = fake(gh);
+    h.calls.length = 0;
+    const answer = await readDeployBranchGuard({ owner: 'acme', repo: 'shop' }).then(
+      (value) => ({ value, error: null as (Error & { code?: string }) | null }),
+      (error: Error & { code?: string }) => ({ value: null, error }),
+    );
+    // Reads only: no method but GET, no secret or variable set.
+    for (const { argv } of h.calls) {
+      expect(argv, argv.join(' ')).not.toContain('-X');
+      expect(argv.slice(1, 3), argv.join(' ')).not.toEqual(['secret', 'set']);
+      expect(argv.slice(1, 3), argv.join(' ')).not.toEqual(['variable', 'set']);
+    }
+    return answer;
+  }
+  const WRITE_KEY = { id: 5, title: DEPLOY_BRANCH_KEY_TITLE, read_only: false };
+  const inPlace = (over: Partial<GitHub> = {}) =>
+    newGitHub({
+      variables: { [DEPLOY_BRANCH_GATE_VARIABLE]: 'true' },
+      secrets: new Set(['environment']),
+      keys: [WRITE_KEY],
+      ...over,
+    });
+
+  it('all there, the key in the environment: in place', async () => {
+    expect((await read(inPlace())).value).toEqual({
+      inPlace: true,
+      store: 'environment',
+      keyId: 5,
+    });
+  });
+
+  it('the environment has none (404) or the plan refuses it (403): the repo secret counts', async () => {
+    const missing = inPlace({ secrets: new Set(['repository']) });
+    expect((await read(missing)).value).toEqual({ inPlace: true, store: 'repository', keyId: 5 });
+    // A plan without environments answers the environment's read with its 403.
+    const plan = inPlace({ secrets: new Set(['repository']), environmentRefused: PLAN });
+    expect((await read(plan)).value).toEqual({ inPlace: true, store: 'repository', keyId: 5 });
+  });
+
+  it('a definite no: no secret, the gate unset or false, no key, only a read-only one, or two', async () => {
+    const no = { value: { inPlace: false }, error: null };
+    expect(await read(inPlace({ secrets: new Set() }))).toEqual(no);
+    expect(await read(inPlace({ variables: {} }))).toEqual(no);
+    expect(await read(inPlace({ variables: { [DEPLOY_BRANCH_GATE_VARIABLE]: 'false' } }))).toEqual(
+      no,
+    );
+    expect(await read(inPlace({ keys: [] }))).toEqual(no);
+    expect(
+      await read(inPlace({ keys: [{ id: 5, title: DEPLOY_BRANCH_KEY_TITLE, read_only: true }] })),
+    ).toEqual(no);
+    expect(
+      await read(inPlace({ keys: [{ id: 6, title: 'someone else', read_only: false }] })),
+    ).toEqual(no);
+    // Two with the title (one an earlier run left): each can move the branch,
+    // and which one the secret holds can't be read, so neither is kept.
+    expect(
+      await read(
+        inPlace({ keys: [WRITE_KEY, { id: 6, title: DEPLOY_BRANCH_KEY_TITLE, read_only: false }] }),
+      ),
+    ).toEqual(no);
+    // A read-only key with the title is one of the two as well: it can't push,
+    // but the title is reserved, so only a new key leaves one known key.
+    expect(
+      await read(
+        inPlace({ keys: [WRITE_KEY, { id: 6, title: DEPLOY_BRANCH_KEY_TITLE, read_only: true }] }),
+      ),
+    ).toEqual(no);
+  });
+
+  it('any read github does not answer is no answer: thrown, never counted as missing', async () => {
+    const BUSY = 'gh: Server Error (HTTP 502)';
+    for (const step of ['gate', 'environment', 'repository', 'keys'] as const) {
+      const gh = inPlace({
+        readFails: { [step]: BUSY },
+        // The repo secret is read only when the environment has none.
+        ...(step === 'repository' && { secrets: new Set() }),
+      });
+      const { value, error } = await read(gh);
+      expect(value, step).toBeNull();
+      expect(error?.code, step).toBe(GUARD_UNKNOWN);
+      expect(error?.message, step).toMatch(
+        /^github could not say whether .* on acme\/shop \(gh: Server Error \(HTTP 502\)\)$/,
+      );
+    }
+    // A 403 that is not the plan's is no answer either.
+    const denied = await read(inPlace({ readFails: { environment: 'gh: Forbidden (HTTP 403)' } }));
+    expect(denied.error?.code).toBe(GUARD_UNKNOWN);
+  });
+});
+
+describe('guardDeployBranch: a rerun that finds the key in place keeps it', () => {
+  const WRITE_KEY = { id: 5, title: DEPLOY_BRANCH_KEY_TITLE, read_only: false };
+  const KEEP = { store: 'environment' as const, keyId: 5 };
+  const placed = (over: Partial<GitHub> = {}) =>
+    newGitHub({
+      rulesets: [{ id: 8, name: DEPLOY_BRANCH_RULESET, source_type: 'Repository' }],
+      keys: [WRITE_KEY],
+      secrets: new Set(['environment']),
+      variables: { [DEPLOY_BRANCH_GATE_VARIABLE]: 'true' },
+      ...over,
+    });
+
+  it('one key with the title: puts the environment, ruleset and variable right, and adds, sets and deletes no key', async () => {
+    const gh = placed();
+    const { value, error, warns } = await guard(gh, KEEP);
+    expect(error).toBeNull();
+    expect(steps()).toEqual([
+      'GET /',
+      'PUT /environment',
+      'GET /environment/deployment-branch-policies',
+      'POST /environment/deployment-branch-policies',
+      'GET /rulesets',
+      'PUT /rulesets/8',
+      'GET /keys',
+      `variable set ${DEPLOY_BRANCH_GATE_VARIABLE}`,
+      'secret delete repo',
+    ]);
+    // A build running now holds the key, so it still moves the branch.
+    expect(gh.keys.map((key) => key.id)).toEqual([5]);
+    expect(gh.lastSecret).toBeNull();
+    expect(value).toEqual({
+      locked: true,
+      store: 'environment',
+      keyId: null,
+      removed: [],
+      kept: true,
+    });
+    expect(warns).toEqual([]);
+  });
+
+  it('two with the title by now (one raced in): a new key, and every other one with the title removed', async () => {
+    const gh = placed({
+      keys: [WRITE_KEY, { id: 6, title: DEPLOY_BRANCH_KEY_TITLE, read_only: false }],
+    });
+    const { value, error, warns } = await guard(gh, KEEP);
+    expect(error).toBeNull();
+    expect(steps()).toContain('POST /keys');
+    expect(gh.lastSecret).not.toBeNull();
+    // Exactly one key with the title left: the new one the secret holds.
+    const titled = gh.keys.filter((key) => key.title === DEPLOY_BRANCH_KEY_TITLE);
+    expect(titled.map((key) => key.id)).toEqual([value?.keyId]);
+    expect(value).toMatchObject({ kept: false, removed: [5, 6] });
+    expect(warns).toEqual([]);
+  });
+
+  it("a key list github doesn't answer here: a new key, since only that leaves one known key", async () => {
+    // The read before any write listed one key; the lock's own list fails.
+    const gh = placed({ keyListFails: 1 });
+    const { value, error } = await guard(gh, KEEP);
+    expect(error).toBeNull();
+    expect(steps()).toContain('POST /keys');
+    expect(gh.keys.map((key) => key.id)).toEqual([value?.keyId]);
+    expect(value).toMatchObject({ kept: false, removed: [5] });
+  });
+
+  it('a spare write key with the title that will not go is named as a writer, never counted as ours', async () => {
+    const gh = placed({
+      keys: [WRITE_KEY, { id: 6, title: DEPLOY_BRANCH_KEY_TITLE, read_only: false }],
+      failKeyDelete: 'gh: Server Error (HTTP 500)',
+    });
+    const { value, warns } = await guard(gh, KEEP);
+    expect(value).toMatchObject({ kept: false, removed: [] });
+    expect(warns).toEqual([
+      'the build has its new deploy key, but old "vibecarbon deploy branch" keys on acme/shop ' +
+        'were not removed (gh: Server Error (HTTP 500)). each can still move vibecarbon/deploy, ' +
+        'though the secret no longer holds their private half, and the next configure cicd ' +
+        'removes them. to remove them now:\ngh repo deploy-key delete 5 --repo acme/shop\n' +
+        'gh repo deploy-key delete 6 --repo acme/shop',
+    ]);
+  });
+
+  it('a key kept in a repo secret where the environment now works is moved, with a new key', async () => {
+    const gh = placed({ secrets: new Set(['repository']), rulesets: [] });
+    const { value, error } = await guard(gh, { store: 'repository', keyId: 5 });
+    expect(error).toBeNull();
+    // A repo secret is readable from every branch; the only way to move a key is a new one.
+    expect(steps()).toContain('POST /keys');
+    expect([...gh.secrets]).toEqual(['environment']);
+    expect(value).toMatchObject({ store: 'environment', kept: false });
+    expect(gh.keys.map((key) => key.id)).toEqual([value?.keyId]);
   });
 });

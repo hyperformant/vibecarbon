@@ -48,7 +48,7 @@ function haEnv(
   standby: Record<string, unknown>,
 ): Record<string, unknown> {
   return {
-    deployMode: 'kubernetes-ha',
+    deployMode: 'kubernetes',
     region: 'nbg1',
     secondaryRegion: 'hel1',
     ha: { enabled: true, failoverRegion: 'hel1', primary, standby },

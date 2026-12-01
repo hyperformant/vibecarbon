@@ -15,8 +15,14 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { resolveKubeconfigPath } from '../../../src/lib/deploy/orchestrator.js';
+import { resolveKubeconfigPath as resolveIn } from '../../../src/lib/kubeconfig.js';
+import { recordedEnv } from '../../_shared/recorded-env.js';
+import { REPO_ROOT, readRepoFile, sourceFiles } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
+
+/** The serving kubeconfig for `environment`, from the project made below. */
+const resolveKubeconfigPath = (environment: string, envConfig?: object) =>
+  resolveIn(process.cwd(), environment, envConfig);
 
 let dir: string;
 afterEach(() => {
@@ -64,5 +70,60 @@ describe('resolveKubeconfigPath', () => {
     makeProject([]);
     const { path } = resolveKubeconfigPath('d4', undefined);
     expect(path.endsWith('kubeconfig-d4')).toBe(true);
+  });
+});
+
+describe('a k8s-ha environment is found by every reader that names the environment', () => {
+  it('nothing on disk: a k8s-ha record names the role primary file, never a kubeconfig-<env> no pair has', () => {
+    makeProject([]);
+    const { path } = resolveKubeconfigPath(
+      'prod',
+      recordedEnv('k8s-ha', { ha: { primary: { stack: 'prod-standby' } } }),
+    );
+    expect(path.endsWith('kubeconfig-prod-standby')).toBe(true);
+    expect(resolveKubeconfigPath('prod', recordedEnv('k8s')).path.endsWith('kubeconfig-prod')).toBe(
+      true,
+    );
+  });
+
+  it('diagnose and shell read the serving cluster kubeconfig, through the one resolver', () => {
+    for (const file of ['src/diagnose.js', 'src/shell.js']) {
+      const src = readRepoFile(file);
+      expect(src, file).toContain(
+        'const { path: kubeconfig } = resolveKubeconfigPath(cwd, envName, envConfig);',
+      );
+      expect(src, file).not.toContain('localKubeconfigPath');
+    }
+  });
+});
+
+/**
+ * The census: a kubeconfig file is named in one place (kubeconfig.js), and
+ * every caller of localKubeconfigPath hands it a stack, never an environment
+ * name that on k8s-ha has no file. A new caller lands here, to be read once.
+ */
+describe('kubeconfig path census', () => {
+  const STACK_CALLERS: Record<string, string> = {
+    'src/configure.js': "each gitopsTargets side's stack",
+    'src/scale.js': "the side's clusterEnv",
+    'src/destroy.js': '<env>, <env>-primary and <env>-standby, every file that may exist',
+    'src/lib/deploy/orchestrator.js': 'each stack of the plan',
+    'src/lib/deploy/k8s/k3s.js': "deployK3s's environment, which is the side's stack",
+  };
+
+  const listSourceFiles = () =>
+    sourceFiles(join(REPO_ROOT, 'src'), { exts: ['.js'], relativeTo: REPO_ROOT });
+
+  it('only kubeconfig.js builds a kubeconfig-<name> path', () => {
+    const builders = listSourceFiles().filter((file) => /kubeconfig-\$\{/.test(readRepoFile(file)));
+    expect(builders).toEqual(['src/lib/kubeconfig.js']);
+  });
+
+  it('localKubeconfigPath is called only where the name is a stack', () => {
+    const callers = listSourceFiles().filter(
+      (file) =>
+        file !== 'src/lib/kubeconfig.js' && /localKubeconfigPath\(/.test(readRepoFile(file)),
+    );
+    expect(callers.sort()).toEqual(Object.keys(STACK_CALLERS).sort());
   });
 });

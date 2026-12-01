@@ -11,6 +11,7 @@
  */
 
 import { runCommand } from '../command.js';
+import { fluxShipsCode } from './flux-ships-code.js';
 
 const SUBJECT_LIMIT = 5;
 
@@ -38,6 +39,12 @@ const short = (sha) => (sha ? sha.slice(0, 7) : sha);
  * formatDeployDeltaLines so it can be unit-tested without git.
  */
 export function collectDeployDelta(envConfig) {
+  // Flux runs the app (fluxShipsCode): this deploy builds nothing, so there
+  // is no commit to compare, only whether edits here are waiting on main.
+  if (fluxShipsCode({ envConfig })) {
+    const dirty = tryGit(['status', '--porcelain']);
+    return { cicd: true, dirtyCount: dirty === null ? null : shipDirtyLines(dirty).length };
+  }
   const deployedSha = envConfig?.deployedCommit || null;
   const currentSha = tryGit(['rev-parse', 'HEAD']);
   if (currentSha === null) {
@@ -108,6 +115,19 @@ const PLAIN = {
 export function formatDeployDeltaLines(delta, style = {}) {
   if (!delta) return [];
   const st = { ...PLAIN, ...style };
+  if (delta.cicd) {
+    const n = delta.dirtyCount;
+    return [
+      `Code:      ${st.subject('ci/cd ships it: a green build of main is the deploy')}`,
+      ...(n > 0
+        ? [
+            st.warn(
+              `⚠ ${n} uncommitted ${n === 1 ? 'file ships' : 'files ship'} once on main and its build is green`,
+            ),
+          ]
+        : []),
+    ];
+  }
   const lines = [];
   const { deployed, current, commitsAhead, dirtyCount, subjects } = delta;
 

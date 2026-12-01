@@ -68,7 +68,7 @@ function env(overrides: Record<string, unknown> = {}) {
   return {
     name: 'prod',
     status: 'deployed',
-    deployMode: 'compose',
+    tier: 'compose',
     region: null,
     domain: null,
     deployedAt: null,

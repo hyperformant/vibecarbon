@@ -213,7 +213,7 @@ describe('stateLines', () => {
         {
           name: 'prod',
           status: 'deployed',
-          deployMode: 'compose',
+          tier: 'compose',
           region: 'fsn1',
           domain: 'example.com',
           deployedAt: '2026-09-20T12:00:00.000Z',
@@ -235,7 +235,7 @@ describe('stateLines', () => {
         {
           name: 'prod',
           status: 'deployed',
-          deployMode: 'compose',
+          tier: 'compose',
           region: 'fsn1',
           domain: null,
           deployedAt: '2026-09-19T12:00:00.000Z',
@@ -257,7 +257,7 @@ describe('stateLines', () => {
         {
           name: 'prod',
           status: 'deployed',
-          deployMode: 'compose',
+          tier: 'compose',
           region: 'fsn1',
           domain: 'example.com',
           deployedAt: '2026-09-15T12:00:00.000Z',
@@ -279,7 +279,7 @@ describe('stateLines', () => {
         {
           name: 'prod',
           status: 'deployed',
-          deployMode: 'compose',
+          tier: 'compose',
           region: null,
           domain: null,
           deployedAt: '2026-09-23T12:00:00.000Z',
@@ -301,7 +301,7 @@ describe('stateLines', () => {
         {
           name: 'prod',
           status: 'deployed',
-          deployMode: 'compose',
+          tier: 'compose',
           region: 'fsn1',
           domain: null,
           deployedAt: 'not a date',
@@ -323,7 +323,7 @@ describe('stateLines', () => {
         {
           name: 'stg',
           status: 'deploying',
-          deployMode: 'compose',
+          tier: 'compose',
           region: 'fsn1',
           domain: null,
           deployedAt: null,
@@ -331,5 +331,27 @@ describe('stateLines', () => {
       ],
     };
     expect(stateLines(state)).toContain('Deployed: none');
+  });
+});
+
+describe('stateLines names the tier', () => {
+  it('a k8s-ha environment reads k8s-ha, not the kubernetes its record says', () => {
+    const state = {
+      kind: 'project' as const,
+      project: { name: 'acme' },
+      localDev: { dockerAvailable: true, running: [] },
+      configured: { any: false, features: [], providers: false },
+      environments: [
+        {
+          name: 'prod',
+          status: 'deployed',
+          tier: 'k8s-ha',
+          region: 'nbg1',
+          domain: null,
+          deployedAt: null,
+        },
+      ],
+    };
+    expect(stateLines(state)).toContain('Deployed: prod (k8s-ha, nbg1)');
   });
 });

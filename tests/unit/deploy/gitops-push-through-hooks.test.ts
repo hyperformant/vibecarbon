@@ -31,7 +31,24 @@ vi.mock('../../../src/lib/github-environments.js', async (orig) =>
     Object.keys((await orig()) as Record<string, unknown>).map((name) => [name, vi.fn()]),
   ),
 );
-vi.mock('../../../src/lib/deploy/k8s/flux-handover.js', () => ({ handOverCluster: vi.fn() }));
+vi.mock('../../../src/lib/deploy/k8s/flux-handover.js', async () =>
+  (await import('../../_shared/gitops-handover-fakes.js')).fluxHandoverFake(),
+);
+vi.mock('../../../src/lib/deploy/k8s/gitops-cluster.js', async (orig) =>
+  (await import('../../_shared/gitops-handover-fakes.js')).gitopsClusterFake(orig),
+);
+vi.mock('../../../src/lib/deploy/ghcr-pull.js', async (orig) =>
+  (await import('../../_shared/gitops-handover-fakes.js')).ghcrPullFake(orig),
+);
+vi.mock('../../../src/lib/deploy/k8s/ghcr-pull-secret.js', async (orig) =>
+  (await import('../../_shared/gitops-handover-fakes.js')).ghcrPullSecretFake(orig),
+);
+vi.mock('../../../src/lib/deploy/k8s/deploy-branch-guard.js', async (orig) =>
+  (await import('../../_shared/gitops-handover-fakes.js')).deployBranchGuardFake(orig),
+);
+vi.mock('../../../src/lib/deploy/k8s/retired-gitops-copies.js', async (orig) =>
+  (await import('../../_shared/gitops-handover-fakes.js')).retiredCopiesFake(orig),
+);
 
 const { handOverCluster } = await import('../../../src/lib/deploy/k8s/flux-handover.js');
 const { deployK8sGitOps } = await import('../../../src/lib/deploy/k8s/gitops-deploy.js');
@@ -116,9 +133,8 @@ async function deploy(project: string, environment = 'prod') {
       projectDir: project,
       environment,
       projectName: 'proj',
-      kubeconfigPath: join(project, 'kubeconfig'),
+      sides: [{ envName: environment, kubeconfigPath: join(project, 'kubeconfig') }],
       githubOwner: 'acme',
-      ghcrPull: { mode: 'public' },
     }).then(
       (value) => ({ value, error: null as Error | null }),
       (error: Error) => ({ value: null, error }),
@@ -144,7 +160,7 @@ describe('configure cicd commits and pushes through the project hooks', () => {
     const { project, origin } = hookedProject();
     const run = await deploy(project);
     expect(run.error).toBeNull();
-    expect(run.value).toEqual({ committed: true, pushed: true });
+    expect(run.value).toMatchObject({ committed: true, pushed: true });
     // Both hooks ran, and git still went through them.
     expect(npmCalls()).toEqual(['run lint', 'run test:prepush']);
     expect(originMain(origin)).toBe(git(project, 'rev-parse', 'HEAD'));
@@ -163,7 +179,7 @@ describe('configure cicd commits and pushes through the project hooks', () => {
 
     const rerun = await deploy(project);
     expect(rerun.error).toBeNull();
-    expect(rerun.value).toEqual({ committed: false, pushed: false });
+    expect(rerun.value).toMatchObject({ committed: false, pushed: false });
     // Only the first run's two hook calls: no commit, no push, no tests.
     expect(npmCalls()).toEqual(['run lint', 'run test:prepush']);
     expect(git(project, 'rev-parse', 'HEAD')).toBe(head);
@@ -183,7 +199,7 @@ describe('configure cicd commits and pushes through the project hooks', () => {
 
     const run = await deploy(project);
     expect(run.error).toBeNull();
-    expect(run.value).toEqual({ committed: true, pushed: true });
+    expect(run.value).toMatchObject({ committed: true, pushed: true });
     const files = git(project, 'show', '--name-only', '--format=', 'HEAD').split('\n');
     expect(files.length).toBeGreaterThan(0);
     expect(files.every((f) => f.startsWith('k8s/'))).toBe(true);
@@ -192,7 +208,7 @@ describe('configure cicd commits and pushes through the project hooks', () => {
 
     // With nothing new under k8s/, the staged file alone makes no commit.
     const rerun = await deploy(project);
-    expect(rerun.value).toEqual({ committed: false, pushed: false });
+    expect(rerun.value).toMatchObject({ committed: false, pushed: false });
   });
 
   it("the skip reads origin's push URL, so a fetch mirror that has HEAD does not stop the push", async () => {
@@ -206,7 +222,7 @@ describe('configure cicd commits and pushes through the project hooks', () => {
     git(project, 'config', 'remote.origin.pushurl', pushTo);
     const rerun = await deploy(project);
     expect(rerun.error).toBeNull();
-    expect(rerun.value).toEqual({ committed: false, pushed: true });
+    expect(rerun.value).toMatchObject({ committed: false, pushed: true });
     expect(originMain(pushTo)).toBe(git(project, 'rev-parse', 'HEAD'));
     expect(originMain(origin)).toBe(git(project, 'rev-parse', 'HEAD'));
   });
@@ -220,7 +236,9 @@ describe('configure cicd commits and pushes through the project hooks', () => {
     const { project, origin } = hookedProject({ modules: false, preCommit: unguarded });
     const run = await deploy(project);
     expect(run.error?.message).toBe(
-      'git commit stopped at your pre-commit hook, which runs tools from node_modules, and this ' +
+      // What each cluster holds first: nothing changed there.
+      'nothing on prod changed: prod is not handed to flux yet.\n' +
+        'git commit stopped at your pre-commit hook, which runs tools from node_modules, and this ' +
         'project has none yet. run npm install in it, then rerun vibecarbon configure cicd prod',
     );
     // What the hook printed is shown once, above the line, not under the spinner.
@@ -248,9 +266,11 @@ describe('configure cicd commits and pushes through the project hooks', () => {
   it('a lint failure stops the commit with one line naming the hook and the rerun', async () => {
     stubNpm({ lint: 1 });
     const { project, origin } = hookedProject();
-    const run = await deploy(project, 'prod-primary');
+    const run = await deploy(project);
     expect(run.error?.message).toBe(
-      'git commit stopped, and what git and your pre-commit hook (lint and the secret scan) ' +
+      // What each cluster holds first: nothing changed there.
+      'nothing on prod changed: prod is not handed to flux yet.\n' +
+        'git commit stopped, and what git and your pre-commit hook (lint and the secret scan) ' +
         'printed is above. fix what it names, then rerun vibecarbon configure cicd prod',
     );
     const printed = String(shown.mock.calls[0]?.[0]);
@@ -266,7 +286,9 @@ describe('configure cicd commits and pushes through the project hooks', () => {
     const { project, origin } = hookedProject();
     const run = await deploy(project);
     expect(run.error?.message).toBe(
-      'git push to origin main stopped, and what git and your pre-push hook (the tests) printed ' +
+      // What each cluster holds first: nothing changed there.
+      'nothing on prod changed: prod is not handed to flux yet.\n' +
+        'git push to origin main stopped, and what git and your pre-push hook (the tests) printed ' +
         'is above. fix what it names, then rerun vibecarbon configure cicd prod',
     );
     expect(String(shown.mock.calls[0]?.[0])).toContain('HOOK-NOISE from npm run test:prepush');
@@ -278,7 +300,7 @@ describe('configure cicd commits and pushes through the project hooks', () => {
     const rerun = await deploy(project);
     expect(rerun.error).toBeNull();
     // Nothing new to commit, and the commit the first run left is pushed.
-    expect(rerun.value).toEqual({ committed: false, pushed: true });
+    expect(rerun.value).toMatchObject({ committed: false, pushed: true });
     expect(originMain(origin)).toBe(git(project, 'rev-parse', 'HEAD'));
     expect(handOverCluster).toHaveBeenCalledTimes(1);
   });

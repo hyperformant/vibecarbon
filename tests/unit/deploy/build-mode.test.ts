@@ -42,16 +42,13 @@ describe('resolveBuildMode (post-PR-5: collapsed flag soup)', () => {
 
   describe('k8s mode is always local-first', () => {
     it('returns "local" for kubernetes regardless of args or CI/CD state', () => {
+      // k8s-ha is recorded as `kubernetes` plus ha.enabled, so this covers
+      // both k8s tiers: the deploy passes the recorded deployMode.
       // The k3s pivot (2026-04-25) made k8s local-first by default.
       // PR 5 removed the --gitops flag that used to opt into the push path —
       // GitOps now layers on top via `vibecarbon configure cicd <env>`.
       expect(resolveBuildMode({}, cwdWithWorkflow, 'kubernetes')).toBe('local');
       expect(resolveBuildMode({}, cwdWithoutWorkflow, 'kubernetes')).toBe('local');
-    });
-
-    it('returns "local" for kubernetes-ha regardless of args or CI/CD state', () => {
-      expect(resolveBuildMode({}, cwdWithWorkflow, 'kubernetes-ha')).toBe('local');
-      expect(resolveBuildMode({}, cwdWithoutWorkflow, 'kubernetes-ha')).toBe('local');
     });
 
     it('ignores prompt-set direct/push hints for k8s', () => {

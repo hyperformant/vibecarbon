@@ -423,49 +423,89 @@ that is up still gets Flux; with no kubeconfig at all, the command stops and
 names the files. A deploy from your machine fetches them. The k8s API admits
 only your saved addresses, so first it lets your address through the firewall
 of each cluster it hands over, as `deploy` does (a run with no terminal counts
-as `-y`, see [access](#access)). Next it reads each cluster it hands over and
-stops, before any of them gets Flux, when its app Secret does not hold
-`https://<domain>` as the app's address: only a deploy with this version
-writes it there, and the app Flux runs reads it from there. Run
-`vibecarbon deploy <env>` once with this version, then `configure cicd`
-again. That one deploy is enough on a cluster an older `configure cicd`
-already handed to Flux too, since a deploy writes the Secret whether Flux
-runs the cluster or not. Then, once per run, it names what an
-earlier vibecarbon left at GitHub, works out how the clusters pull your
-app image, and locks `vibecarbon/deploy` so only a build of `main` can move
-it (all below). Then, on each cluster it hands over, it:
+as `-y`, see [access](#access)).
 
-1. points `k8s/` at your owner and repo, commits `k8s/` and pushes your
-   current HEAD to `main` (`git push origin HEAD:main`), so the first sync
-   reads it. Run it from `main`: any other commit on your branch goes to
-   `main` too;
-2. installs Flux v2.10.0 with `kubectl`, unless Flux is already there (you
-   don't need the `flux` CLI), and waits for its four controllers either way;
-3. gives Flux a new read-only deploy key of that cluster's own (below);
-4. puts the image pull Secret in place when your image is private, and
-   deletes one an earlier run stored when it is public;
-5. checks that the `vibecarbon/deploy` branch is there, that it was built
-   from the commit step 1 pushed or a later one, and that the image it pins
-   is on `ghcr.io`, since Flux rolls the app to it. A branch from an earlier
+Next it checks everything that can stop it, for every cluster it hands over,
+before it changes anything at GitHub or on any cluster, so a k8s-ha pair is
+never left with one side changed and the other not:
+
+1. each cluster's app Secret holds `https://<domain>` as the app's address.
+   Only a deploy with this version writes it there, and the app Flux runs
+   reads it from there. Run `vibecarbon deploy <env>` once with this version,
+   then `configure cicd` again. That one deploy is enough on a cluster an
+   older `configure cicd` already handed to Flux too, since a deploy writes
+   the Secret whether Flux runs the cluster or not;
+2. it points `k8s/` at your owner and repo and commits `k8s/`, on your
+   machine only;
+3. origin's `main` has no commit your checkout lacks, since the push below
+   would be refused. If it has, pull first (`git pull --rebase origin main`),
+   then run `configure cicd` again;
+4. when `main` already has that commit, the `vibecarbon/deploy` branch is
+   there and was built from it or a later commit. A branch from an earlier
    build carries `main`'s older `k8s/`, which Flux would run until the next
-   build. Until the build of that commit has gone green, the command stops
-   before it applies the cluster file, telling you to wait for the build,
-   then run it again. A run whose step 1 pushed a new commit always stops
-   here, a first run included; the next run has nothing new to push, so it
-   goes on. A build that ran before the lock gave it its key could not make
-   the branch, so when there is no branch and nothing new to push, run the
-   build workflow on `main` from the Actions tab;
-6. applies the root `GitRepository` and `Kustomization` from the cluster file;
-7. has Flux fetch with the new key and apply what it fetched, and waits for it:
+   build;
+5. when it read the branch, how the clusters pull your app image (below),
+   asked at most once, and that the image the branch pins is on `ghcr.io`,
+   since Flux rolls the app to it.
+
+Before 4 it also reads, without changing anything, whether the build already
+has its deploy key (below). If GitHub can't answer that read, the run stops
+there with nothing changed and tells you to run it again.
+
+A refusal says first what each cluster holds: nothing on either changed, and
+on any side an earlier run handed over Flux keeps following the branch it
+follows there (`vibecarbon/deploy`, or `main` on a cluster an older
+vibecarbon's deploy workflow handed over). At GitHub a refused run changes
+nothing either, with one exception: where the build has no deploy key yet
+(below), a refusal at 4 or 5 sets the key up first, since the build it tells
+you to wait for needs it. If that setup stops too, the refusal keeps its own
+reason and adds the setup's. A refusal, or any stop the command explains,
+prints and exits 1; it is not sent as a crash report.
+
+Then it makes its changes, in this order:
+
+1. locks `vibecarbon/deploy` so only a build of `main` can move it (below);
+2. pushes your current HEAD to `main` (`git push origin HEAD:main`) when
+   origin doesn't have it. Run it from `main`: any other commit on your branch
+   goes to `main` too;
+3. checks the branch and its image once more. This is the one check that runs
+   after GitHub changed, since the push's own build is what makes the branch,
+   and it still runs before any cluster is touched. Until the build of the
+   pushed commit has gone green, the command stops here, telling you to wait
+   for the build, then run it again. A run that pushed a new commit always
+   stops here, a first run included; the next run has nothing new to push, so
+   it goes on. A run that pushed asks how the clusters pull your image only
+   here, once the branch is there, so the run that stops to wait asks nothing
+   and the next asks once. A build that ran before the lock gave it its key
+   could not make the branch, so when there is no branch and nothing new to
+   push, run the build workflow on `main` from the Actions tab.
+
+Then it hands each cluster over in turn, the primary first (after a failover,
+that is the `-standby` stack). On each it:
+
+1. installs Flux v2.10.0 with `kubectl`, unless Flux is already there (you
+   don't need the `flux` CLI), and waits for its four controllers either way;
+2. gives Flux a new read-only deploy key of that cluster's own (below);
+3. puts the image pull Secret in place when your image is private, and
+   deletes one an earlier run stored when it is public;
+4. applies the root `GitRepository` and `Kustomization` from the cluster file;
+5. has Flux fetch with the new key and apply what it fetched, and waits for it:
    up to 3 minutes for the fetch, and up to 10 for the apply (the
    `Kustomization`'s own `timeout`). If Flux says it can't, the command prints
    what Flux said and the `kubectl` to look closer, on that cluster;
-8. puts back the pod counts vibecarbon keeps, as a deploy writes them: a
+6. puts back the pod counts vibecarbon keeps, as a deploy writes them: a
    k8s-ha standby's app and add-ons at zero, a serving cluster's app at 2 and
    each add-on at 1 when it has fewer. Flux's first apply resets a count its
    own manifests or `kubectl` wrote to 1 (the branch declares none), so on a
    cluster an older `configure cicd` handed to Flux, a standby's app runs one
    pod for that moment.
+
+If a step stops part way, the command says what each cluster holds before
+why: the clusters Flux already has and runs `vibecarbon/deploy` on, how far
+the one that stopped got (Flux keeping its old key and branch, a new key but
+not the app yet, or `vibecarbon/deploy` applied but not finished), and that a
+cluster after it was not touched. Run it again once the cause is fixed: each
+step is safe to repeat.
 
 **The deploy key.** Each cluster gets its own read-only deploy key on your
 repo, titled `vibecarbon flux <cluster>`: `vibecarbon flux prod`, or
@@ -486,9 +526,16 @@ them:
 
 - **A deploy key with write access**, titled `vibecarbon deploy branch`. It
   is what the build's `deploy-branch` job pushes the branch with, over ssh,
-  trusting only GitHub's published host keys. Every run rotates it the way it
-  rotates Flux's keys: a new key, then every other key with that exact title
-  removed. Its private half is never written to disk.
+  trusting only GitHub's published host keys. A run that finds it in place,
+  the one key with that title and with write access, keeps it, so a build
+  running at that moment still moves the branch. Otherwise the run adds a new
+  key, then removes every other key with that exact title: two or more with
+  it (one a failed or raced earlier run left) can each move the branch, and
+  GitHub never says which one the secret holds, so only a new key leaves one
+  known key. So does a run that can't list the keys once it is past every
+  check. One kept in a repo secret on a repo that now has environments is
+  replaced too, since a repo secret is readable from every branch and only a
+  new key can move it. Its private half is never written to disk.
 - **An Actions environment, `vibecarbon-deploy`**, that only `main` may
   deploy to. The key's private half lives only in its `VIBECARBON_DEPLOY_KEY`
   secret, so a workflow someone pushes on another branch can't read it. The
@@ -574,14 +621,61 @@ flux now runs vibecarbon/deploy on prod. a push to main deploys once its build i
 On k8s-ha it names both sides (`prod-primary and prod-standby`), or only the
 side it handed over, and which it skipped.
 
-**What an earlier vibecarbon left at GitHub.** Older versions installed a
-`deploy.yml` workflow, copied secrets (among them `KUBECONFIG_B64`, admin
-access to the cluster) and variables into a GitHub Environment per cluster, and
-copied a provider token into an Actions secret. Nothing reads them now. Each
-run names what it finds, once: the Environment copies by the names those
-versions wrote, so a secret you made yourself is never named; the workflow
-file, if your repo still has it; and a provider token secret no workflow reads.
-It deletes nothing, and gives you a command to delete them yourself.
+**What an earlier vibecarbon left at GitHub.** Versions up to v0.54.1
+installed a `deploy.yml` workflow and copied the app's secrets and settings,
+and the cluster's kubeconfig as `KUBECONFIG_B64`, into a GitHub Environment per
+cluster (`prod`, or `prod-primary` and `prod-standby`), for that workflow to
+apply from a runner. Nothing reads them now. Once its checks pass, with its
+other changes at GitHub (after the lock, before the push), each run removes
+those copies, and says what it removed in one line:
+
+- only in a GitHub Environment named for one of the environment's clusters
+  that holds `KUBECONFIG_B64`, which those versions always wrote with the
+  rest. One without it isn't known to be vibecarbon's, so nothing in it is
+  touched. The `vibecarbon-deploy` environment is never touched;
+- only the names those versions wrote: a secret or variable of your own stays;
+- never one a workflow still reads, in any case (GitHub matches
+  `secrets.db_password` to `DB_PASSWORD`). A workflow that reads every name
+  at once keeps every copy: `toJSON(secrets)` or `toJSON(vars)`, a lookup by
+  an expression such as `secrets[matrix.name]`, `secrets: inherit`, or a
+  reusable workflow from another repo, whose reads can't be seen from here.
+  It reads the workflows in your working tree and in your last commit, not
+  other branches. A `deploy.yml` exactly as a release installed it doesn't
+  count, since nothing dispatches it and `upgrade` removes it; one you
+  changed does (it reads every secret at once), so the run keeps every copy
+  and names the file;
+- `KUBECONFIG_B64` last, and only once every other copy in that Environment
+  is gone. While one stays (GitHub refused it, or a workflow reads it),
+  `KUBECONFIG_B64` stays with it, so the next run finds the rest;
+- the Environment itself only once it is empty: no secret, no variable, no
+  protection rule and no branch policy left. A workflow that names it gets it
+  back, as GitHub makes any environment a job names. One that still holds
+  names of no known copy stays, and the run names them.
+
+If GitHub refuses a removal (it needs admin rights on the repo), or a
+workflow still reads a copy, the run names each copy left and why, then says
+to run it again, with one `gh` command per copy to remove them by hand, and
+goes on: the handover doesn't need the copies gone. The repo-level Actions
+secrets versions v0.39.15 to v0.50.1 wrote (`HETZNER_API_TOKEN`, each DNS
+provider's token, and the object-storage pair as `S3_ACCESS_KEY` and
+`S3_SECRET_KEY`), and the environment's own provider token, are named when
+no workflow reads them, never removed: they may be names you set yourself.
+
+Removing `KUBECONFIG_B64` from GitHub doesn't revoke it: the credential still
+works on the cluster. The k8s API admits only your saved addresses (see
+[access](#access)), so a copy is no use from anywhere else, but anyone who
+could run a workflow in your repo could read that secret while it was there.
+If you think someone did, vibecarbon has no command that revokes a cluster's
+admin credential. Build the cluster again instead, since a new cluster issues
+its own, and seed its database from your backups. Take a fresh backup first,
+so the newest writes are in it, then hand the new cluster to Flux:
+
+```bash
+vibecarbon backup <env>
+vibecarbon destroy <env>
+vibecarbon deploy <env> -restore latest
+vibecarbon configure cicd <env>
+```
 
 Naming a Compose environment does stage 1 and stops there, successfully. Flux
 is a Kubernetes controller that reconciles from inside the cluster, so there is
@@ -597,8 +691,16 @@ After stage 2, Flux fetches `vibecarbon/deploy` every minute and applies
 about a minute after its build goes green. `vibecarbon deploy <env>` reads from
 the cluster that Flux runs it, and then builds no image and rolls out no code:
 it says so in one line, runs the infrastructure as always, and applies only
-what Flux leaves to it (above). When a secret changed it still restarts the
-app, in a way Flux keeps.
+what Flux leaves to it (above). On a cluster deployed from this machine it
+asks the cluster before the docker build would start, while it provisions, so
+no build starts. It records no deployed commit either, since the code that
+runs is whatever `main` last built: `configure cicd` records, once Flux has
+the cluster (on k8s-ha, the primary), that ci/cd ships the code, and each
+deploy keeps that matched to what it read from the cluster. So `vibecarbon
+status` says ci/cd ships the code, with the command that shows `main`'s last
+build, and the deploy summary says the same, never that your uncommitted files
+go into this build. When a secret changed it still restarts the app, in a way
+Flux keeps.
 
 Replica counts are the autoscaler's and vibecarbon's, never Flux's: the app
 and add-on Deployments in `k8s/base` declare none, so Flux doesn't put back a
@@ -608,8 +710,8 @@ fewer, and never lowers what the autoscaler set. A cluster deployed by an
 earlier vibecarbon dips to one app pod for a moment on its first deploy with
 this version, since the count it last applied is gone from the manifest.
 `configure cicd` refuses such a cluster until that deploy has run (above),
-and after the handover it writes the counts again (step 8), so Flux finds
-every count vibecarbon's.
+and after the handover it writes the counts again (its last step on each
+cluster), so Flux finds every count vibecarbon's.
 
 ---
 
@@ -637,7 +739,7 @@ Files are classified into three categories:
 
 The add-ons you installed with `vibecarbon add` are upgraded too: their compose, Kubernetes and volume files are compared against the add-on as this CLI ships it, under the same three categories. Each add-on's integration doc stays yours.
 
-Some files the CLI edits after `create`: `vibecarbon configure cicd` points the image references and the Flux repository URL at your GitHub owner and repo, and `vibecarbon add` lists an add-on in `k8s/base/kustomization.yaml`. `upgrade` counts those edits as its own, so a file only the CLI changed is replaced like an untouched one, and every version it writes or offers keeps them. If you take one of those edits back out (an add-on entry you removed by hand, say), the file counts as yours and is offered for review. A CI workflow `configure cicd` installed before it was tracked is replaced when it is exactly a copy some release installed; one you changed is offered for review. On a GitOps project, if a file you kept would make Flux apply a placeholder it can't fill, `upgrade` names the file, the placeholder and what to do before you push; and if the Flux cluster file you kept still has Flux clone over `https://`, it says so, since `configure cicd` refuses it, and names the `ssh://` url to change it to.
+Some files the CLI edits after `create`: `vibecarbon configure cicd` points the image references and the Flux repository URL at your GitHub owner and repo, and `vibecarbon add` lists an add-on in `k8s/base/kustomization.yaml`. `upgrade` counts those edits as its own, so a file only the CLI changed is replaced like an untouched one, and every version it writes or offers keeps them. If you take one of those edits back out (an add-on entry you removed by hand, say), the file counts as yours and is offered for review. A CI workflow `configure cicd` installed before it was tracked is replaced when it is exactly a copy some release installed; one you changed is offered for review. The push-model `.github/workflows/deploy.yml` that versions up to v0.54.1 installed in every mode is removed when it is exactly a copy some release installed, since nothing dispatches it now; one you changed that still reads `KUBECONFIG_B64` stays, and `upgrade` says why it is dead and that while a workflow reads it, `configure cicd` keeps that credential at GitHub; remove it and commit that before you run `configure cicd` again, since it reads the workflows in your last commit too. Commit the removal with the rest of the upgrade. On a GitOps project, if a file you kept would make Flux apply a placeholder it can't fill, `upgrade` names the file, the placeholder and what to do before you push; and if the Flux cluster file you kept still has Flux clone over `https://`, it says so, since `configure cicd` refuses it, and names the `ssh://` url to change it to.
 
 A project created before sign-in moved into the app gets a `BETTER_AUTH_SECRET` in `.env.local` and `.env`, and `upgrade` warns you that a server you already deployed needs a fresh database: accounts are not carried over, and the old tables still point at the previous auth service. Run `vibecarbon backup` if you want a copy of the old data, then `vibecarbon destroy` and `vibecarbon deploy`.
 
@@ -713,6 +815,13 @@ the interactive prompt or `.vibecarbon.json`. Power users who want one-shot
 scripted deploys configure `.vibecarbon.json` once and re-run with `-y` to skip
 confirmations.
 
+A running environment keeps its mode: `-mode` naming the one it runs deploys
+it as always, and naming another stops before anything is asked or touched,
+with the commands that rebuild it in the new mode from a backup (a deploy
+changes no running environment's servers, stacks or database layout). An
+environment you destroyed comes back in the mode it ran, a k8s-ha pair as a
+pair, unless `-mode` names another, which the deploy says in one line.
+
 {/* BEGIN GENERATED: flags deploy */}
 | Flag | Description |
 |------|-------------|
@@ -721,7 +830,7 @@ confirmations.
 | `-provider <id>` | Cloud provider for a NEW environment (existing environments keep their binding). Required with -y on a new environment. |
 | `-region <id>` | Primary region (provider-specific, e.g. hel1 on Hetzner, nyc3 on DigitalOcean) |
 | `-standby-region <id>` | HA standby/failover region (defaults to a same-continent partner of -region) |
-| `-mode <mode>` | Deploy mode for a new environment: compose, k8s, or k8s-ha |
+| `-mode <mode>` | Deploy mode for a new environment, or one you destroyed: compose, k8s, or k8s-ha. A running environment keeps the mode it runs |
 | `-server-type <id>` | Server type (provider-specific, e.g. cpx22). Compose: the whole box; k8s: blanket for master/database/worker unless .vibecarbon.json sets them per role. Without it a scripted deploy takes the region default. |
 | `-full` | Clear resume state and redo every step from scratch |
 | `-restore <latest\|base\|timestamp>` | Disaster recovery: seed a new database from your wal-g backups in S3. Pass latest for the newest backup and all WAL, a base backup name (e.g. base_000000010000000000000004) for that backup and all WAL, or an ISO-8601 timestamp for point-in-time recovery. The restored database keeps its migration history, so the app applies only newer migrations. k8s and k8s-ha only, onto a fresh or destroyed environment. |
@@ -780,7 +889,8 @@ The following are deleted from the environment's cloud provider: servers and
 all data on them, volumes (orphaned PVCs), firewalls, and SSH keys (deployment
 keys only) — plus DNS records and health checks at whichever DNS provider the
 environment uses. GitHub is left alone: destroy changes nothing there, including
-a GitHub environment an earlier vibecarbon made. A k8s environment that ran
+a GitHub environment an earlier vibecarbon made (`configure cicd` removes what
+that one holds). A k8s environment that ran
 `configure cicd` leaves each cluster's `vibecarbon flux <cluster>` deploy key on
 your repo. A left key opens nothing, since its private half was only in the
 destroyed cluster, and a later `configure cicd` for a cluster of the same name

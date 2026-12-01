@@ -22,6 +22,7 @@ import {
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { recordedEnv } from '../../_shared/recorded-env.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
 /** Test seam: make the next rename throw, simulating a crash after the tmp write. */
@@ -103,22 +104,22 @@ async function deadPid() {
   return child.pid as number;
 }
 
-const haEnv = () => ({
-  deployMode: 'k8s-ha',
-  region: 'fsn1',
-  secondaryRegion: 'nbg1',
-  replication: 'streaming',
-  servers: [
-    { name: 'myapp-prod-primary', role: 'primary', ip: '10.0.0.1' },
-    { name: 'myapp-prod-standby', role: 'standby', ip: '10.0.0.2' },
-  ],
-  ha: {
-    enabled: true,
-    primary: { stack: 'prod-primary', region: 'fsn1' },
-    standby: { stack: 'prod-standby', region: 'nbg1' },
-    failoverInFlight: { id: 'j1', target: 'standby' },
-  },
-});
+const haEnv = () =>
+  recordedEnv('k8s-ha', {
+    region: 'fsn1',
+    secondaryRegion: 'nbg1',
+    replication: 'streaming',
+    servers: [
+      { name: 'myapp-prod-primary', role: 'primary', ip: '10.0.0.1' },
+      { name: 'myapp-prod-standby', role: 'standby', ip: '10.0.0.2' },
+    ],
+    ha: {
+      enabled: true,
+      primary: { stack: 'prod-primary', region: 'fsn1' },
+      standby: { stack: 'prod-standby', region: 'nbg1' },
+      failoverInFlight: { id: 'j1', target: 'standby' },
+    },
+  });
 
 beforeEach(() => {
   dir = createTempDir('vc-update-config-');

@@ -39,6 +39,7 @@ import {
   failoverInFlightNextStep,
   swappedSinceLastDeploy,
 } from '../failover-guard.js';
+import { tierOrNull } from '../tier-registry.js';
 
 const PRIMARY = 'primary';
 const STANDBY = 'standby';
@@ -110,7 +111,7 @@ function stackIdentityOf(entry, projectName, environment) {
  * }}
  */
 export function detectComposeHaRoleSwap({ projectName, environment, envConfig } = {}) {
-  if (envConfig?.deployMode !== 'compose-ha') return null;
+  if (tierOrNull(envConfig) !== 'compose-ha') return null;
   const servers = Array.isArray(envConfig.servers) ? envConfig.servers : [];
   if (servers.length !== 2) return null;
 
@@ -277,7 +278,7 @@ function reconvergeNode(entry, stack) {
  * @throws one line naming `vibecarbon failover` while a failover journal is set
  */
 export function planComposeHaReconverge({ projectName, environment, envConfig } = {}) {
-  if (envConfig?.deployMode !== 'compose-ha') return null;
+  if (tierOrNull(envConfig) !== 'compose-ha') return null;
   assertNoFailoverInFlight({ environment, envConfig });
   const swapped = detectComposeHaRoleSwap({ projectName, environment, envConfig });
   if (!swapped && !swappedSinceLastDeploy(envConfig)) return null;

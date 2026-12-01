@@ -11,7 +11,7 @@
  * clone via `cp -a` (~50ms). Tests can then mutate the clone freely
  * without affecting other tests.
  *
- * Per-test customization (deployMode, multi-env, no-git) is applied
+ * Per-test customization (multi-env, no-git, deployed state) is applied
  * to the clone after copy — way cheaper than re-running create with
  * different args.
  */
@@ -25,14 +25,7 @@ import { createTempDir } from '../../_shared/temp-dir.js';
 
 const CLI_PATH = join(REPO_ROOT, 'src', 'cli.js');
 
-type DeployMode = 'compose' | 'compose-ha' | 'k8s' | 'k8s-ha';
-
 export interface RealProjectOptions {
-  /**
-   * Set deployMode in .vibecarbon.json. Default: leaves whatever
-   * `vibecarbon create` writes (compose).
-   */
-  deployMode?: DeployMode;
   /**
    * If false, removes .git after cloning. Default true (= keeps git
    * state from cached project, which itself was created without -git).
@@ -119,9 +112,6 @@ export function realProject(opts: RealProjectOptions = {}): string {
   const configPath = join(clonePath, '.vibecarbon.json');
   const config = JSON.parse(readFileSync(configPath, 'utf-8'));
 
-  if (opts.deployMode) {
-    config.deployMode = opts.deployMode;
-  }
   if (opts.envs) {
     config.envs = Object.fromEntries(
       opts.envs.map((env) => [env, { region: 'nbg1', domain: `${env}.example.com` }]),

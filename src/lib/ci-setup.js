@@ -23,6 +23,7 @@ import { exitCancelled } from './cli/exit-guard.js';
 import { spinner } from './cli/progress.js';
 import { checkDependency, gitSafeEnv, runCommand } from './command.js';
 import { loadProjectConfig } from './config.js';
+import { isK8sTier, tierOrNull } from './deploy/tier-registry.js';
 import {
   commitThroughHooks,
   currentBranch,
@@ -128,8 +129,8 @@ export function ciAvailable(cwd = process.cwd()) {
  * to a new `vibecarbon configure cicd <env>` subcommand (PR 7).
  */
 export function resolveBuildMode(args = {}, cwd = process.cwd(), deployMode = null) {
-  const isK8s = deployMode === 'kubernetes' || deployMode === 'kubernetes-ha';
-  if (isK8s) return 'local';
+  // The deployMode the record holds, read through the tier registry.
+  if (isK8sTier(tierOrNull({ deployMode }))) return 'local';
   if (args.direct && args.push) {
     throw new Error('Cannot pass both direct and push build modes. Pick one.');
   }

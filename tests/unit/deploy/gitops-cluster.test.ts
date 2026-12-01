@@ -16,6 +16,7 @@ import {
   gitopsDeployNotice,
   mixedGitOpsMessage,
   readFluxHandoverBlockers,
+  readFollowedBranch,
   readGitOps,
   strippedByPatches,
 } from '../../../src/lib/deploy/k8s/gitops-cluster.js';
@@ -281,5 +282,46 @@ describe("readFluxHandoverBlockers: does the app secret hold the app's address?"
     ).resolves.toEqual([
       "its app secret has http://localhost:5173 as the app's address, not an https address",
     ]);
+  });
+});
+
+describe('readFollowedBranch names the branch Flux follows for the app', () => {
+  /** A cluster whose vibecarbon-base reads `ref` (kind/namespace/name) and whose GitRepositories follow `branches`. */
+  function cluster(ref: string, branches: Record<string, string> = {}) {
+    const calls: string[][] = [];
+    const kubectl = vi.fn(async (argv: string[]) => {
+      calls.push(argv);
+      if (argv.some((a) => a.startsWith('jsonpath={.spec.sourceRef'))) return ref;
+      if (argv.some((a) => a === 'gitrepositories.source.toolkit.fluxcd.io')) {
+        return branches[`${argv[1]}/${argv[4]}`] ?? '';
+      }
+      throw new Error(`unexpected kubectl ${argv.join(' ')}`);
+    });
+    return { calls, kubectl };
+  }
+
+  it('the GitRepository the Kustomization reads, in flux-system when it names no namespace', async () => {
+    const handed = cluster('GitRepository//vibecarbon', {
+      'flux-system/vibecarbon': 'vibecarbon/deploy',
+    });
+    await expect(readFollowedBranch({ env: {}, kubectl: handed.kubectl })).resolves.toBe(
+      'vibecarbon/deploy',
+    );
+    // An older vibecarbon's deploy workflow pointed it at main.
+    const older = cluster('GitRepository/apps/site', { 'apps/site': 'main' });
+    await expect(readFollowedBranch({ env: {}, kubectl: older.kubectl })).resolves.toBe('main');
+    // Reads only.
+    for (const argv of [...handed.calls, ...older.calls]) expect(argv).toContain('get');
+  });
+
+  it('a source that is not a GitRepository, one with no branch, or a read that fails is null', async () => {
+    const oci = cluster('OCIRepository//vibecarbon');
+    await expect(readFollowedBranch({ env: {}, kubectl: oci.kubectl })).resolves.toBeNull();
+    const tagged = cluster('GitRepository//vibecarbon');
+    await expect(readFollowedBranch({ env: {}, kubectl: tagged.kubectl })).resolves.toBeNull();
+    const down = vi.fn(async () => {
+      throw new Error('the server is currently unable to handle the request');
+    });
+    await expect(readFollowedBranch({ env: {}, kubectl: down })).resolves.toBeNull();
   });
 });

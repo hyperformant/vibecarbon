@@ -6,27 +6,26 @@
  * run with no terminal is headless (`yes`), as `deploy -y` is.
  *
  * Which clusters it hands over is read from the environment's record
- * (gitopsTargets) and each cluster's own kubeconfig: a k8s-ha environment
- * has one per side, `kubeconfig-<env>-primary` and `-standby`. A side whose
- * kubeconfig is not here is skipped, said once and in the outro; with none
- * here, the command stops naming each path. The gate, the leftover notes and
- * the pull credential cover only the sides handed over.
+ * (gitopsTargets, through the tier registry: k8s-ha is recorded as
+ * `kubernetes` plus `ha.enabled`) and each cluster's own kubeconfig: a k8s-ha
+ * environment has one per side, `kubeconfig-<env>-primary` and `-standby`. A
+ * side whose kubeconfig is not here is skipped, said once and in the outro;
+ * with none here, the command stops naming each path. The gate and the
+ * handover cover only the sides handed over.
  *
  * The project's own refusals (a Flux tree with a placeholder, a cluster file
  * still on https) are local, so they come before the gate and before any
  * token is asked for.
  *
- * The lock on vibecarbon/deploy (guardDeployBranch) is set up once per run,
- * after every check that can refuse the run, so a refused run changes
- * nothing at GitHub, and before the per-cluster handover: that pushes to
- * main, whose build needs the key to make the branch, and it is there that
- * a first run stops for want of the branch.
+ * Every side then goes to one deployK8sGitOps, which checks each cluster,
+ * the branch and the image before its first write and locks vibecarbon/deploy
+ * before its push (gitops-refusal-writes-nothing.test.ts runs it).
  *
  * Drives the real runConfigureCicd in a temp project: Stage 1's GitHub calls,
- * the gate, the notes, the pull credential and the per-cluster handover are
- * fakes; gitopsTargets and refuseUnreadyGitopsProject are real.
+ * the gate, the notes and the handover are fakes; gitopsTargets and
+ * refuseUnreadyGitopsProject are real.
  */
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -40,10 +39,6 @@ const m = vi.hoisted(() => ({
   gate: vi.fn(),
   deploy: vi.fn(),
   note: vi.fn(),
-  leftover: vi.fn(),
-  pull: vi.fn(),
-  ready: vi.fn(),
-  guard: vi.fn(),
   log: {
     info: vi.fn(),
     step: vi.fn(),
@@ -95,31 +90,11 @@ vi.mock('../../../src/lib/operator-ip-gate.js', () => ({ requireEnvOperatorIpAcc
 vi.mock('../../../src/lib/deploy/k8s/gitops-deploy.js', async (orig) => ({
   ...((await orig()) as Record<string, unknown>),
   deployK8sGitOps: m.deploy,
-  noteLeftoverGitopsCopies: m.leftover,
   noteUnreadTokenSecrets: m.note,
   resolveOwnerAndRepo: () => ({ owner: 'acme', name: 'proj' }),
 }));
-vi.mock('../../../src/lib/deploy/ghcr-pull.js', () => ({
-  resolveGhcrPull: m.pull,
-}));
-// The read of each cluster before any is handed over (flux-handover.test.ts
-// has it against a fake cluster).
-vi.mock('../../../src/lib/deploy/k8s/flux-handover.js', async (orig) => ({
-  ...((await orig()) as Record<string, unknown>),
-  assertReadyForFlux: m.ready,
-}));
-// The lock on vibecarbon/deploy (deploy-branch-guard.test.ts has it against
-// a fake GitHub).
-vi.mock('../../../src/lib/deploy/k8s/deploy-branch-guard.js', async (orig) => ({
-  ...((await orig()) as Record<string, unknown>),
-  guardDeployBranch: m.guard,
-}));
 
 const { runConfigureCicd } = await import('../../../src/configure.js');
-
-/** The places the pull credential was asked to look for a stored token. */
-const storeNames = () =>
-  (m.pull.mock.calls[0][0].stores as { name: string }[]).map((store) => store.name);
 
 const envConfig = {
   status: 'deployed',
@@ -133,7 +108,7 @@ const envConfig = {
 const haEnvConfig = {
   status: 'deployed',
   provider: 'hetzner',
-  deployMode: 'kubernetes-ha',
+  deployMode: 'kubernetes',
   region: 'nbg1',
   secondaryRegion: 'fsn1',
   domain: 'app.example.test',
@@ -193,24 +168,9 @@ beforeEach(() => {
     m.order.push('note');
     return [];
   });
-  m.leftover.mockImplementation(async () => {
-    m.order.push('leftover');
-    return [];
-  });
-  m.pull.mockImplementation(async () => {
-    m.order.push('pull');
-    return { mode: 'public' };
-  });
-  m.deploy.mockImplementation(async () => {
+  m.deploy.mockImplementation(async ({ sides }: { sides: Array<{ envName: string }> }) => {
     m.order.push('deploy');
-    return { pushed: true };
-  });
-  m.ready.mockImplementation(async ({ envName }: { envName: string }) => {
-    m.order.push(`ready ${envName}`);
-  });
-  m.guard.mockImplementation(async () => {
-    m.order.push('guard');
-    return { locked: true, store: 'environment', keyId: 1, removed: [] };
+    return { committed: true, pushed: true, handed: sides.map((side) => side.envName) };
   });
 });
 
@@ -225,32 +185,25 @@ describe('configure cicd <k8s env> lets the operator in first', () => {
   it('gates the environment before any GitOps step, headless without a terminal', async () => {
     setTTY(undefined);
     await run();
-    // The pull credential once, before the per-cluster handover gets it.
-    expect(m.order).toEqual(['gate', 'ready prod', 'note', 'leftover', 'pull', 'guard', 'deploy']);
-    expect(m.guard).toHaveBeenCalledTimes(1);
-    expect(m.guard.mock.calls[0][0]).toMatchObject({
-      owner: 'acme',
-      repo: 'proj',
+    // One handover for the environment, after the gate and the notes.
+    expect(m.order).toEqual(['gate', 'note', 'deploy']);
+    expect(m.deploy).toHaveBeenCalledTimes(1);
+    expect(m.deploy.mock.calls[0][0]).toEqual({
+      projectDir: dir,
       environment: 'prod',
-    });
-    // The cluster is read for the environment's address, and the deploy gets
-    // it for the handover's own read.
-    expect(m.ready.mock.calls[0][0]).toMatchObject({
-      envName: 'prod',
-      kubeconfigPath: expect.stringMatching(/\.vibecarbon\/kubeconfig-prod$/),
+      projectName: 'proj',
+      githubOwner: 'acme',
+      githubRepo: 'proj',
+      sides: [
+        {
+          envName: 'prod',
+          kubeconfigPath: expect.stringMatching(/\.vibecarbon\/kubeconfig-prod$/),
+          role: 'primary',
+        },
+      ],
+      // The cluster is read for the environment's address before Flux gets it.
       domain: 'app.example.test',
     });
-    expect(m.deploy.mock.calls[0][0].domain).toBe('app.example.test');
-    expect(m.deploy.mock.calls[0][0].role).toBe('primary');
-    expect(m.pull.mock.calls[0][0]).toMatchObject({
-      owner: 'acme',
-      repo: 'proj',
-      projectName: 'proj',
-      envName: 'prod',
-      keptAs: 'in the cluster as ghcr-pull-secret',
-    });
-    expect(storeNames()).toEqual(["in prod's cluster"]);
-    expect(m.deploy.mock.calls[0][0].ghcrPull).toEqual({ mode: 'public' });
     expect(m.gate).toHaveBeenCalledWith({
       projectConfig: m.projectConfig,
       envName: 'prod',
@@ -278,61 +231,74 @@ describe('configure cicd <k8s env> lets the operator in first', () => {
     m.gate.mockRejectedValue(new Error('the firewall check failed'));
     await expect(run()).rejects.toThrow('the firewall check failed');
     expect(m.note).not.toHaveBeenCalled();
-    expect(m.pull).not.toHaveBeenCalled();
     expect(m.deploy).not.toHaveBeenCalled();
-    expect(m.guard).not.toHaveBeenCalled();
+  });
+
+  it('a handover that stops prints its words and exits 1, with no crash report and no outro', async () => {
+    const words = 'nothing on prod changed: prod is not handed to flux yet.\nno branch yet';
+    m.deploy.mockRejectedValue(new Error(words));
+    // Exit 1 from here, so the error never reaches cli.js's reportCrash,
+    // which would send the domain and the cluster names.
+    await expect(run()).rejects.toEqual(new Exit(1));
+    expect(said(m.log.error)).toEqual([words]);
+    expect(m.outro).not.toHaveBeenCalled();
+  });
+
+  it('a bug in the handover still crashes, so it is reported', async () => {
+    m.deploy.mockRejectedValue(new TypeError("Cannot read properties of undefined (reading 'x')"));
+    await expect(run()).rejects.toBeInstanceOf(TypeError);
+    // One wrapped by a stop is a bug too.
+    m.deploy.mockRejectedValue(
+      new Error('stopped', { cause: new ReferenceError('x is not defined') }),
+    );
+    await expect(run()).rejects.toThrow('stopped');
+    expect(m.log.error).not.toHaveBeenCalled();
   });
 });
 
-describe('configure cicd <k8s env> locks vibecarbon/deploy before the push whose build makes it', () => {
-  // The handover's own refusal when the branch is missing (assertAppImageBuilt).
-  const NO_BRANCH =
-    'acme/proj has no vibecarbon/deploy branch yet, and that branch is what flux runs';
+describe('configure cicd records that ci/cd ships the code once flux has the side that serves', () => {
+  /** prod as .vibecarbon.json now holds it. */
+  const recorded = () =>
+    JSON.parse(readFileSync(join(dir, '.vibecarbon.json'), 'utf-8')).environments.prod;
 
-  it('a first run stops for want of the branch only after the lock is set up, so the build it waits for can make it', async () => {
-    m.deploy.mockImplementation(async () => {
-      m.order.push('deploy');
-      throw new Error(NO_BRANCH);
-    });
-    await expect(run()).rejects.toThrow(NO_BRANCH);
-    expect(m.order).toEqual(['gate', 'ready prod', 'note', 'leftover', 'pull', 'guard', 'deploy']);
-  });
-
-  it('a pull credential that stops the run stops it before anything changes at GitHub', async () => {
-    m.pull.mockRejectedValue(new Error('the token was refused'));
-    await expect(run()).rejects.toThrow(new Exit(1));
-    expect(m.guard).not.toHaveBeenCalled();
-    expect(m.deploy).not.toHaveBeenCalled();
-  });
-
-  it('a lock that stops the run stops it before the push and the handover', async () => {
-    m.guard.mockImplementation(async () => {
-      m.order.push('guard');
-      throw new Error('main is protected on acme/proj, but github would not set up the ruleset');
-    });
-    await expect(run()).rejects.toThrow(new Exit(1));
-    expect(m.order).toEqual(['gate', 'ready prod', 'note', 'leftover', 'pull', 'guard']);
-    expect(said(m.log.error)).toEqual([
-      'main is protected on acme/proj, but github would not set up the ruleset',
-    ]);
-    expect(m.deploy).not.toHaveBeenCalled();
-  });
-
-  it('what the lock says comes after its spinner, before the handover', async () => {
-    m.guard.mockImplementation(
-      async ({ info, warn }: { info: (l: string) => void; warn: (l: string) => void }) => {
-        m.order.push('guard');
-        info('vibecarbon/deploy is not locked here: ...');
-        warn('github lets every deploy key with write access move vibecarbon/deploy: ...');
-        return { locked: false, store: 'repository', keyId: 1, removed: [] };
-      },
-    );
+  it('a handover that finishes: cicd set, and the commit an earlier deploy recorded dropped', async () => {
+    project({ ...envConfig, deployedCommit: 'a'.repeat(40), deployedDirty: false }, ['prod']);
     await run();
-    expect(said(m.log.info)).toContain('vibecarbon/deploy is not locked here: ...');
-    expect(said(m.log.warn)).toEqual([
-      'github lets every deploy key with write access move vibecarbon/deploy: ...',
-    ]);
-    expect(m.deploy).toHaveBeenCalledTimes(1);
+    expect(recorded()).toMatchObject({ cicd: true });
+    expect(recorded()).not.toHaveProperty('deployedCommit');
+    expect(recorded()).not.toHaveProperty('deployedDirty');
+  });
+
+  it('a stop after the primary was handed over records it; a stop before records nothing', async () => {
+    project({ ...haEnvConfig, deployedCommit: 'a'.repeat(40) }, ['prod-primary', 'prod-standby']);
+    m.deploy.mockRejectedValueOnce(
+      Object.assign(new Error('flux has prod-primary and runs vibecarbon/deploy there.'), {
+        handed: ['prod-primary'],
+      }),
+    );
+    await expect(run()).rejects.toEqual(new Exit(1));
+    expect(recorded()).toMatchObject({ cicd: true });
+
+    project({ ...haEnvConfig, deployedCommit: 'a'.repeat(40) }, ['prod-primary', 'prod-standby']);
+    m.deploy.mockRejectedValueOnce(
+      Object.assign(new Error('nothing on prod changed'), { handed: [] }),
+    );
+    await expect(run()).rejects.toEqual(new Exit(1));
+    expect(recorded()).not.toHaveProperty('cicd');
+    expect(recorded()).toHaveProperty('deployedCommit');
+  });
+
+  it('after a failover only the promoted standby counts: the old primary alone records nothing', async () => {
+    const swapped = {
+      ...haEnvConfig,
+      ha: { ...haEnvConfig.ha, primary: { stack: 'prod-standby' } },
+    };
+    project(swapped, ['prod-primary']);
+    await run();
+    expect(recorded()).not.toHaveProperty('cicd');
+    project(swapped, ['prod-standby']);
+    await run();
+    expect(recorded()).toMatchObject({ cicd: true });
   });
 });
 
@@ -340,71 +306,65 @@ describe('configure cicd <k8s-ha env> hands over each side whose kubeconfig is h
   const PRIMARY = /\.vibecarbon\/kubeconfig-prod-primary$/;
   const STANDBY = /\.vibecarbon\/kubeconfig-prod-standby$/;
 
-  it('with both per-side kubeconfigs it hands over both, with one pull credential', async () => {
+  it('a k8s-ha record as the deploy writes it finds both kubeconfigs and hands over both sides', async () => {
+    // `kubernetes` plus ha.enabled: no deploy records `k8s-ha`.
+    expect(haEnvConfig.deployMode).toBe('kubernetes');
+    expect(haEnvConfig.ha.enabled).toBe(true);
     project(haEnvConfig, ['prod-primary', 'prod-standby']);
     await run();
-    expect(m.order).toEqual([
-      'gate',
-      'ready prod-primary',
-      'ready prod-standby',
-      'note',
-      'leftover',
-      'pull',
-      'guard',
-      'deploy',
-      'deploy',
-    ]);
-    expect(m.pull).toHaveBeenCalledTimes(1);
-    // Once for the repo, not once per side: both sides follow the one branch.
-    expect(m.guard).toHaveBeenCalledTimes(1);
-    expect(m.guard.mock.calls[0][0].environment).toBe('prod');
-    expect(storeNames()).toEqual(["in prod-primary's cluster", "in prod-standby's cluster"]);
+    expect(m.order).toEqual(['gate', 'note', 'deploy']);
+    // One handover, both sides in it: every check covers both before either
+    // is written, and both follow the one branch.
+    expect(m.deploy).toHaveBeenCalledTimes(1);
+    const [handover] = m.deploy.mock.calls[0];
+    expect(handover.environment).toBe('prod');
     // Each side with its role, so the handover holds the standby's counts at
     // zero once Flux has applied the branch.
-    expect(m.deploy.mock.calls.map(([a]) => [a.environment, a.kubeconfigPath, a.role])).toEqual([
+    expect(
+      handover.sides.map((s: { envName: string; kubeconfigPath: string; role: string }) => [
+        s.envName,
+        s.kubeconfigPath,
+        s.role,
+      ]),
+    ).toEqual([
       ['prod-primary', expect.stringMatching(PRIMARY), 'primary'],
       ['prod-standby', expect.stringMatching(STANDBY), 'standby'],
     ]);
-    for (const [a] of m.deploy.mock.calls) expect(a.ghcrPull).toEqual({ mode: 'public' });
     expect(m.gate.mock.calls[0][0]).toMatchObject({
       envName: 'prod',
       sides: ['prod-primary', 'prod-standby'],
     });
-    expect(m.leftover.mock.calls[0][0].envNames).toEqual(['prod-primary', 'prod-standby']);
     expect(said(m.log.warn)).toEqual([]);
+    expect(said(m.log.error)).toEqual([]);
     expect(said(m.outro)).toEqual([
       expect.stringContaining('flux now runs vibecarbon/deploy on prod-primary and prod-standby.'),
     ]);
   });
 
-  it('a side not deployed with this version stops the run before either side is handed over', async () => {
-    project(haEnvConfig, ['prod-primary', 'prod-standby']);
-    m.ready.mockImplementation(async ({ envName }: { envName: string }) => {
-      m.order.push(`ready ${envName}`);
-      if (envName === 'prod-standby') {
-        throw new Error('prod-standby was last deployed by an older vibecarbon: ...');
-      }
-    });
-    await expect(run()).rejects.toThrow(new Exit(1));
-    expect(m.order).toEqual(['gate', 'ready prod-primary', 'ready prod-standby']);
-    expect(said(m.log.error)).toEqual([
-      'prod-standby was last deployed by an older vibecarbon: ...',
+  it('after a failover the promoted standby is handed over as the primary', async () => {
+    project({ ...haEnvConfig, ha: { ...haEnvConfig.ha, primary: { stack: 'prod-standby' } } }, [
+      'prod-primary',
+      'prod-standby',
     ]);
-    expect(m.pull).not.toHaveBeenCalled();
-    // A refused handover changes nothing at GitHub.
-    expect(m.guard).not.toHaveBeenCalled();
-    expect(m.deploy).not.toHaveBeenCalled();
+    await run();
+    const [handover] = m.deploy.mock.calls[0];
+    expect(
+      handover.sides.map((s: { envName: string; role: string }) => [s.envName, s.role]),
+    ).toEqual([
+      ['prod-primary', 'standby'],
+      ['prod-standby', 'primary'],
+    ]);
   });
 
   it("with only the primary's it hands over the primary, and the warning and the outro name the standby as skipped", async () => {
     project(haEnvConfig, ['prod-primary']);
     await run();
     expect(m.deploy).toHaveBeenCalledTimes(1);
-    expect(m.deploy.mock.calls[0][0]).toMatchObject({ environment: 'prod-primary' });
-    // The gate, the notes and the pull credential cover the primary only.
+    expect(m.deploy.mock.calls[0][0].sides.map((s: { envName: string }) => s.envName)).toEqual([
+      'prod-primary',
+    ]);
+    // The gate, the notes and the handover cover the primary only.
     expect(m.gate.mock.calls[0][0].sides).toEqual(['prod-primary']);
-    expect(m.leftover.mock.calls[0][0].envNames).toEqual(['prod-primary']);
-    expect(storeNames()).toEqual(["in prod-primary's cluster"]);
     // Said once, before the gate: which side, why, and how to fetch it.
     expect(said(m.log.warn)).toEqual([
       'skipping prod-standby: its kubeconfig (.vibecarbon/kubeconfig-prod-standby) is not on ' +
@@ -427,7 +387,6 @@ describe('configure cicd <k8s-ha env> hands over each side whose kubeconfig is h
     // The record already has the mode, so the command has no -mode flag.
     expect(message).toMatch(/: vibecarbon deploy prod$/);
     expect(m.gate).not.toHaveBeenCalled();
-    expect(m.pull).not.toHaveBeenCalled();
     expect(m.deploy).not.toHaveBeenCalled();
   });
 
@@ -467,9 +426,6 @@ describe('configure cicd refuses what is wrong in the project before it asks any
     expect(m.prompt).not.toHaveBeenCalled();
     expect(m.gate).not.toHaveBeenCalled();
     expect(m.note).not.toHaveBeenCalled();
-    expect(m.leftover).not.toHaveBeenCalled();
-    expect(m.pull).not.toHaveBeenCalled();
-    expect(m.guard).not.toHaveBeenCalled();
     expect(m.deploy).not.toHaveBeenCalled();
   });
 });

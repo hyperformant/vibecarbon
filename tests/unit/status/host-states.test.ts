@@ -228,7 +228,7 @@ describe('checkHostStates', () => {
     const hosts = await checkHostStates(
       'production',
       {
-        deployMode: 'kubernetes-ha',
+        deployMode: 'kubernetes',
         ha: { enabled: true, primary: { masterIp: '1.1.1.1' }, standby: { masterIp: '2.2.2.2' } },
         servers: [
           { name: 'p', ip: '1.1.1.1', role: 'primary' },

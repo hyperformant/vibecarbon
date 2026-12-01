@@ -1559,21 +1559,18 @@ export async function runConfigureCicd(envName) {
   // those manifests' scripts parse. A scaffold from before that file reads a
   // role env this CLI no longer sets. Checked before Stage 1, so nothing is
   // installed for a project Flux could not run.
-  {
-    const { isK8sTier, resolveTier } = await import('./lib/deploy/tier-registry.js');
-    // An unknown deployMode is not a k8s env; the mode check below speaks for it.
-    let tier = null;
+  // The tier as the record holds it (`kubernetes` plus `ha.enabled` is
+  // k8s-ha); an unknown deployMode is not a k8s env, and the mode check
+  // below speaks for it.
+  const { isK8sTier, tierOrNull } = await import('./lib/deploy/tier-registry.js');
+  const tier = tierOrNull(envConfig);
+  if (isK8sTier(tier)) {
+    const { assertScaffoldSupportsRoleFile } = await import('./lib/deploy/preflight.js');
     try {
-      tier = resolveTier(envConfig);
-    } catch {}
-    if (tier && isK8sTier(tier)) {
-      const { assertScaffoldSupportsRoleFile } = await import('./lib/deploy/preflight.js');
-      try {
-        assertScaffoldSupportsRoleFile(cwd, tier);
-      } catch (err) {
-        p.log.error(err.message);
-        process.exit(1);
-      }
+      assertScaffoldSupportsRoleFile(cwd, tier);
+    } catch (err) {
+      p.log.error(err.message);
+      process.exit(1);
     }
   }
 
@@ -1591,14 +1588,9 @@ export async function runConfigureCicd(envName) {
   // install: the workflow Stage 1 just wrote builds its image on every push
   // to main, and `vibecarbon deploy <env>` in push mode ships that image.
   // That is a finished setup, so this exits 0.
-  const isK8s =
-    envConfig.deployMode === 'kubernetes' ||
-    envConfig.deployMode === 'kubernetes-ha' ||
-    envConfig.deployMode === 'k8s' ||
-    envConfig.deployMode === 'k8s-ha';
-  if (!isK8s) {
+  if (!isK8sTier(tier)) {
     p.log.info(
-      `${envName} is ${envConfig.deployMode || 'unknown'} mode, and flux runs only on kubernetes, so there is no flux step to add.`,
+      `${envName} is ${tier ?? envConfig.deployMode ?? 'an unknown'} mode, and flux runs only on kubernetes, so there is no flux step to add.`,
     );
     p.outro(
       c.success(
@@ -1611,7 +1603,7 @@ export async function runConfigureCicd(envName) {
   const {
     deployK8sGitOps,
     gitopsTargets,
-    noteLeftoverGitopsCopies,
+    isGitopsStop,
     noteUnreadTokenSecrets,
     refuseUnreadyGitopsProject,
     resolveOwnerAndRepo,
@@ -1676,31 +1668,6 @@ export async function runConfigureCicd(envName) {
     sides: handed.map((target) => target.envName),
   });
 
-  // Each cluster must have been deployed by this version before Flux takes
-  // it: an older deploy left the app's address in the shared ConfigMap and
-  // its pod counts as kubectl's, and Flux would start the app on the wrong
-  // address or the wrong number of pods. Every side is read before any is
-  // handed over, so a k8s-ha pair is never left half Flux's.
-  const domain = envConfig.domain || envConfig.dns?.domain || null;
-  {
-    const { assertReadyForFlux } = await import('./lib/deploy/k8s/flux-handover.js');
-    const s = spinner();
-    s.start(`Checking that ${handed.map((target) => target.envName).join(' and ')} can go to flux`);
-    for (const target of handed) {
-      try {
-        await assertReadyForFlux({
-          envName: target.envName,
-          kubeconfigPath: target.kubeconfigPath,
-          domain,
-        });
-      } catch (err) {
-        s.error(err.message);
-        process.exit(1);
-      }
-    }
-    s.stop('Deployed by this version, ready for flux');
-  }
-
   // Stage 2: hand each cluster to Flux from this machine. This is the body
   // that orchestrator.js used to run inline when --gitops was passed
   // (deleted in PR 5).
@@ -1708,21 +1675,12 @@ export async function runConfigureCicd(envName) {
   const { getProviderClass } = await import('./lib/providers/index.js');
   const ProviderClass = getProviderClass((envConfig.provider || 'hetzner').toLowerCase());
 
-  // Once per run, not per cluster: the copies an earlier vibecarbon left at
-  // GitHub that nothing reads any more, the provider token secret and what
-  // it seeded into the GitHub Environment of each cluster handed over.
+  // Once per run, not per cluster: a provider token secret an earlier
+  // vibecarbon left at GitHub that no workflow reads, named. What it seeded
+  // into each cluster's GitHub Environment for its old deploy workflow is
+  // deployK8sGitOps's to remove, once its checks pass.
   await noteUnreadTokenSecrets({ projectDir: cwd, ProviderClass });
-  await noteLeftoverGitopsCopies({
-    projectDir: cwd,
-    envNames: handed.map((target) => target.envName),
-  });
 
-  // Once per run too: what the clusters handed over pull a private app image
-  // with. Both sides of k8s-ha get the same token, so the operator is asked
-  // at most once, and not at all for a public package or a token a cluster
-  // already holds that still passes the checks.
-  const { resolveGhcrPull } = await import('./lib/deploy/ghcr-pull.js');
-  const { clusterStores } = await import('./lib/deploy/k8s/ghcr-pull-secret.js');
   const recorded = projectConfig.github;
   const repoRef =
     resolveOwnerAndRepo(cwd) ??
@@ -1733,73 +1691,45 @@ export async function runConfigureCicd(envName) {
     );
     process.exit(1);
   }
-  let ghcrPull;
+
+  // Every side at once: each cluster read, the branch, the pull credential
+  // and the image all checked before the first write at GitHub or on any
+  // cluster, then the lock on vibecarbon/deploy, the push and each handover
+  // (deployK8sGitOps). A k8s-ha pair is never left with one side re-keyed.
+  const domain = envConfig.domain || envConfig.dns?.domain || null;
+  // Once Flux has the side that serves, the record says ci/cd ships the code
+  // (status and the deploy summary read it), on a stop part way too.
+  const { recordFluxShipsCode } = await import('./lib/deploy/flux-ships-code.js');
+  const { updateProjectConfig } = await import('./lib/config.js');
+  const primary = targets.find((target) => target.role === 'primary')?.envName ?? envName;
+  const record = (sides) =>
+    updateProjectConfig(
+      (config) => recordFluxShipsCode(config, { environment: envName, primary, handed: sides }),
+      cwd,
+    );
   try {
-    ghcrPull = await resolveGhcrPull({
-      owner: repoRef.owner,
-      repo: repoRef.name,
+    const { handed: done = [] } = await deployK8sGitOps({
+      projectDir: cwd,
+      environment: envName,
       projectName: projectConfig.projectName,
-      envName,
-      stores: clusterStores(
-        handed.map(({ envName: cluster, kubeconfigPath }) => ({
-          envName: cluster,
-          kubeconfigPath,
-        })),
-      ),
-      keptAs: 'in the cluster as ghcr-pull-secret',
+      githubOwner: repoRef.owner,
+      githubRepo: repoRef.name,
+      sides: handed.map(({ envName: side, kubeconfigPath, role }) => ({
+        envName: side,
+        kubeconfigPath,
+        role,
+      })),
+      domain,
     });
+    record(done);
   } catch (err) {
+    // A refusal or a stop it explains is the command's answer: printed, then
+    // exit 1, and never a crash report, which would carry the domain and the
+    // cluster names. A bug still crashes (isGitopsStop).
+    if (!isGitopsStop(err)) throw err;
+    if (Array.isArray(err.handed)) record(err.handed);
     p.log.error(err.message);
     process.exit(1);
-  }
-
-  // Once per run, for the repo: only a build of main may move
-  // vibecarbon/deploy, the branch every cluster here follows
-  // (deploy-branch-guard.js). After every check above that can refuse the
-  // run, so a refused run changes nothing at GitHub, and before the push to
-  // main below: the build that push starts needs the key to make the branch
-  // the handover then waits for.
-  {
-    const { guardDeployBranch } = await import('./lib/deploy/k8s/deploy-branch-guard.js');
-    const lines = [];
-    const sayLines = () => {
-      for (const [level, line] of lines) p.log[level](line);
-    };
-    const s = spinner();
-    s.start(`Locking vibecarbon/deploy on ${repoRef.owner}/${repoRef.name} to builds of main`);
-    let guarded;
-    try {
-      guarded = await guardDeployBranch({
-        owner: repoRef.owner,
-        repo: repoRef.name,
-        environment: envName,
-        info: (line) => lines.push(['info', line]),
-        warn: (line) => lines.push(['warn', line]),
-      });
-    } catch (err) {
-      s.error(err.message);
-      sayLines();
-      process.exit(1);
-    }
-    s.stop(
-      guarded.locked
-        ? 'Only a build of main can move vibecarbon/deploy, with a new key'
-        : 'The build has a new key, but vibecarbon/deploy is not locked here (below)',
-    );
-    sayLines();
-  }
-
-  for (const target of handed) {
-    p.log.info(`Configuring GitOps for ${c.bold(target.envName)}`);
-    await deployK8sGitOps({
-      projectDir: cwd,
-      environment: target.envName,
-      projectName: projectConfig.projectName,
-      kubeconfigPath: target.kubeconfigPath,
-      ghcrPull,
-      domain,
-      role: target.role,
-    });
   }
 
   const env = environmentForStack(envName);

@@ -46,7 +46,7 @@ import { certManagerLogArgv } from './lib/deploy/k8s/acme-challenges.js';
 import { isComposeTier, resolveTier } from './lib/deploy/tier-registry.js';
 import { buildHostKeyOpts } from './lib/host-keys.js';
 import { DIAG_BUSYBOX_IMAGE, DIAG_NETSHOOT_IMAGE } from './lib/images.js';
-import { localKubeconfigPath } from './lib/kubeconfig.js';
+import { resolveKubeconfigPath } from './lib/kubeconfig.js';
 import { ensureOperatorIpAccessWarn } from './lib/operator-ip.js';
 import { assertInProjectDir } from './lib/project-guard.js';
 import { providerFor, providerIdFor, resolveProviderToken } from './lib/providers/index.js';
@@ -885,11 +885,12 @@ export async function run(args) {
   const sectionsToRun = requested === 'all' ? SECTIONS : [requested];
 
   const cwd = process.cwd();
-  const kubeconfig = localKubeconfigPath(cwd, envName);
+  const envConfig = loadProjectConfig()?.environments?.[envName];
+  // The serving cluster's: a k8s-ha pair has no kubeconfig-<env>.
+  const { path: kubeconfig } = resolveKubeconfigPath(cwd, envName, envConfig);
   const sshKey = sshKeyPathFor(envName, cwd);
   const controlplaneIp = readControlplaneIp(envName);
 
-  const envConfig = loadProjectConfig()?.environments?.[envName];
   // Resolved once per flow — see providerFor() in lib/providers/index.js.
   const Provider = providerFor(envConfig);
   const providerToken = resolveProviderToken(providerIdFor(envConfig)) ?? null;

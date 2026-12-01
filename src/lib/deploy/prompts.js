@@ -55,7 +55,13 @@ import { collectDeployDelta, formatDeployDeltaLines } from './delta.js';
 import { assertK8sBaseCurrent } from './k8s/site-url-readers.js';
 import { assertOperatorConfig, assertScaffoldSupportsRoleFile } from './preflight.js';
 import { haStacksFrom, k8sStandbyTypes } from './standby-types.js';
-import { OFFERED_TIERS, resolveTier } from './tier-registry.js';
+import {
+  isComposeTier,
+  isHATier,
+  OFFERED_TIERS,
+  resolveTier,
+  tierOrNull,
+} from './tier-registry.js';
 import {
   DEFAULT_WORKER_MAX,
   DEFAULT_WORKER_MIN,
@@ -209,23 +215,75 @@ export async function resolveProvider(args, envConfig) {
 }
 
 /**
- * Resolve deploy mode (compose vs kubernetes) based on args and existing config.
+ * The mode a `-mode` flag names, as the record writes it, or null with none.
+ * Not filtered by SUPPORTED_TIERS here: an unsupported flag-selected tier
+ * passes through and is caught loudly by assertTierSupported() at
+ * orchestrator entry instead of silently here.
  */
-export async function resolveDeployMode(args, envConfig) {
-  // Respect existing environment's deploy mode + HA setting
-  if (envConfig.deployMode) {
-    return { deployMode: envConfig.deployMode, ha: envConfig.ha?.enabled || false };
-  }
-
-  // HA modes: resolve from CLI flags. Not filtered by
-  // SUPPORTED_TIERS here — an unsupported flag-selected tier passes
-  // through and is caught loudly by assertTierSupported() at orchestrator
-  // entry instead of silently here.
+function modeFromFlags(args) {
   if (args.compose && args.ha) return { deployMode: 'compose-ha', ha: true };
   if (args.compose) return { deployMode: 'compose', ha: false };
   if (args.k8s && args.ha) return { deployMode: 'kubernetes', ha: true };
   if (args.k8s) return { deployMode: 'kubernetes', ha: false };
   if (args.ha) return { deployMode: 'kubernetes', ha: true };
+  return null;
+}
+
+/**
+ * Resolve the deploy mode from `-mode` and the environment's record.
+ *
+ * With a mode on record:
+ *   - no `-mode`: the record's, its HA bit read as the tier registry reads it;
+ *   - `-mode` naming the same tier: that;
+ *   - `-mode` naming another tier, on a record `destroy` left (`seeded`): the
+ *     flag, said in one line, since that environment no longer exists and a
+ *     rebuild may change its mode as it may its region;
+ *   - `-mode` naming another tier on a live environment: refused before
+ *     anything is asked or touched. A deploy never changes a running
+ *     environment's mode (servers, stacks and the database live by it), and
+ *     before this the flag was dropped without a word, so `-mode k8s-ha`
+ *     on a k8s record deployed one cluster.
+ *
+ * @param {object} args - buildLegacyArgs' shape (compose, k8s, ha, yes)
+ * @param {object} envConfig - the environment's record, or its seed
+ * @param {{ seeded?: boolean, environment?: string }} [options] - whether the
+ *   record is the identity a destroy left, and the environment's name
+ */
+export async function resolveDeployMode(args, envConfig, { seeded = false, environment } = {}) {
+  const flagged = modeFromFlags(args);
+  if (envConfig.deployMode) {
+    const was = tierOrNull(envConfig);
+    const recorded = {
+      deployMode: envConfig.deployMode,
+      ha: was ? isHATier(was) : Boolean(envConfig.ha?.enabled),
+    };
+    if (!flagged || !was) return recorded;
+    const asked = resolveTier(flagged);
+    if (asked === was) return recorded;
+    const name = environment ?? '<env>';
+    if (seeded) {
+      p.log.info(`-mode ${asked} replaces the ${was} the destroyed ${name} ran.`);
+      return flagged;
+    }
+    // The database comes back from the backup: deploy -restore on a k8s
+    // tier, a restore after the deploy on compose (-restore is k8s only).
+    const rebuild = isComposeTier(asked)
+      ? [`vibecarbon deploy ${name} -mode ${asked}`, `vibecarbon restore ${name} -source latest`]
+      : [`vibecarbon deploy ${name} -mode ${asked} -restore latest`];
+    p.log.error(
+      [
+        `${name} runs ${was}, and a deploy keeps a running environment's mode, so -mode ` +
+          `${asked} would deploy ${was} again. to rebuild it as ${asked}, back it up, destroy ` +
+          'it, then deploy it with the new mode and its data from that backup:',
+        `vibecarbon backup ${name}`,
+        `vibecarbon destroy ${name}`,
+        ...rebuild,
+      ].join('\n'),
+    );
+    process.exit(1);
+  }
+
+  if (flagged) return flagged;
 
   // Non-interactive: default to compose when --yes and no mode flags
   if (args.yes) {
@@ -799,7 +857,10 @@ export async function gatherDeploymentConfig(args) {
   // to DigitalOcean.
   assertValidRegionFlag(args, Provider);
 
-  const { deployMode, ha } = await resolveDeployMode(args, envConfig);
+  const { deployMode, ha } = await resolveDeployMode(args, envConfig, {
+    seeded: Boolean(seed.fromDestroyed),
+    environment,
+  });
 
   const deployTier = resolveTier({ deployMode, ha });
 
@@ -825,7 +886,7 @@ export async function gatherDeploymentConfig(args) {
     process.exit(1);
   }
 
-  const isComposeDeploy = deployMode === 'compose' || deployMode === 'compose-ha';
+  const isComposeDeploy = isComposeTier(tierOrNull({ deployMode }));
   const config = {
     environment,
     // envConfig carries the provider chosen by a prior (possibly resumed)

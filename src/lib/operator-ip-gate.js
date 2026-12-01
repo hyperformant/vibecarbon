@@ -16,6 +16,7 @@
  */
 
 import * as p from '@clack/prompts';
+import { isHATier, tierOrNull } from './deploy/tier-registry.js';
 import { ensureOperatorIpAccess, FirewallPushError } from './operator-ip.js';
 import { providerIdFor, resolveProviderToken } from './providers/index.js';
 
@@ -96,7 +97,7 @@ export async function requireEnvOperatorIpAccess({
   await requireOperatorIpAccess({
     projectConfig,
     environment: envName,
-    isHA: envConfig.deployMode === 'compose-ha' || !!envConfig.ha?.enabled,
+    isHA: isHATier(tierOrNull(envConfig)),
     apiToken: resolveProviderToken(providerIdFor(envConfig)),
     yes,
     ...(sides && { sides }),

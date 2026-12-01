@@ -160,10 +160,14 @@ const SPAWNERS: Record<string, Spawner> = {
   'src/lib/deploy/orchestrator.js': {
     side: 'operator',
     resolves: true,
-    kubeconfig: 'resolveKubeconfigPath, built on localKubeconfigPath',
+    kubeconfig: 'resolveKubeconfigPath (kubeconfig.js), built on localKubeconfigPath',
   },
   'src/scale.js': { side: 'operator', resolves: true, kubeconfig: 'localKubeconfigPath' },
-  'src/diagnose.js': { side: 'operator', resolves: true, kubeconfig: 'localKubeconfigPath' },
+  'src/diagnose.js': {
+    side: 'operator',
+    resolves: true,
+    kubeconfig: "resolveKubeconfigPath: the serving cluster's, on k8s-ha too",
+  },
   'src/lib/csi-volumes.js': {
     side: 'operator',
     kubeconfig: 'the path destroy.js resolved through localKubeconfigPath',
@@ -246,7 +250,7 @@ describe('kubectl/helm read a kubeconfig with compression off', () => {
       if (!spawner.resolves) continue;
       const text = SRC.find((s) => s.file === file)?.text ?? '';
       expect(text, file).toMatch(
-        /import \{[^}]*\b(localKubeconfigPath|upgradeKubeconfig)\b[^}]*\} from '[./a-z0-9-]*kubeconfig\.js'/,
+        /import \{[^}]*\b(localKubeconfigPath|resolveKubeconfigPath|upgradeKubeconfig)\b[^}]*\} from '[./a-z0-9-]*kubeconfig\.js'/,
       );
     }
   });

@@ -370,7 +370,7 @@ async function scaleCompose(environment, envConfig, projectConfig, options = {})
   const pad = 18;
   const configLines = [
     `${'Environment'.padEnd(pad)} ${c.bold(environment)}`,
-    `${'Deploy mode'.padEnd(pad)} ${c.bold(envConfig.deployMode)}`,
+    `${'Deploy mode'.padEnd(pad)} ${c.bold(tier)}`,
     `${'Region'.padEnd(pad)} ${c.bold(region)}`,
     `${'Server type'.padEnd(pad)} ${c.bold(currentType)}`,
   ];
