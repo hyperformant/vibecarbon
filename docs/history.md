@@ -3144,10 +3144,13 @@ upgrade left stay.
 
 On a k8s-ha pair, `diagnose` reads both clusters, the same kubectl sections
 on each through its own kubeconfig and master, every section labelled
-`<stack>: <side> side, role <role>`. A cluster whose api does not answer
-a 5 s probe is said once, labelled, and its kubectl sections skipped; the
-report is written as it is collected, and a Ctrl-C ends the run with 130
-and keeps it. `shell` keeps the role primary's
+`<stack>: <side> side, role <role>`. A cluster no request reaches (a
+connection error, or no answer to a 15 s probe) is said once, labelled,
+in kubectl's words with the command that reads it by hand, and its
+kubectl sections skipped; one that answers, even "not ready", is read.
+The report is written as it is collected, and a Ctrl-C ends the run with
+130 and keeps it, deleting the egress section's pod first (or saying the
+command that does). `shell` keeps the role primary's
 KUBECONFIG and names the standby's kubeconfig with
 `export KUBECONFIG="$VC_STANDBY_KUBECONFIG"` and the command back
 (`clusterKubeconfigs` in `src/lib/kubeconfig.js`).
