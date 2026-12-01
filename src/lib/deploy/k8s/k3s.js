@@ -4626,28 +4626,6 @@ export async function finishDeployRestore({ env, restore, environment, operatorE
 }
 
 /**
- * Apply cert-manager + the app and infra Secrets + the project's k8s/infra +
- * k8s/base kustomizations (the db StatefulSet included, rendered), wait for
- * the db, deliver the app image into the master's registry (primary only),
- * patch the app deployment to that image, and wait for rollout.
- *
- * Local-first by default — no Flux on the deploy path; Flux is opt-in
- * via `vibecarbon configure cicd`.
- *
- * @param {{kubeconfig: string, projectDir: string, projectName: string, imageTag: string, dbImageTag: string, envLocal: Record<string,string>, domain: string, s3Config?: {accessKey: string, secretKey: string, bucket: string, endpoint: string, region: string}, backupTarget?: import('../../backups-bucket.js').BackupsTarget|null, backupConfig?: {schedule?: string, retentionDays?: number}, restore?: {backup: string, target: string, recoveryConf: string, sizeBytes: number}|null, apiToken?: string, providerId?: string, ProviderClass?: typeof import('../../providers/base.js').BaseProvider, region?: string, environment?: string, minWorkers?: number, maxWorkers?: number, caBoundsMin?: number, sshKeyName?: string, workerServerType?: string, k3sToken?: string, masterIp?: string, sshKeyPath?: string, basePull?: Promise<unknown>, onNamespaceReady?: () => void, masterPrivateIp?: string, vpcCidr?: string, role?: 'primary'|'standby'}} args
- *   `restore` is the resolved `deploy -restore` point (resolveDeployRestorePoint,
- *   src/lib/walg/restore-base.js). With it the restore marker goes into the
- *   infra Secret before the db StatefulSet applies, so the db pod's
- *   walg-restore init fetches that backup on its first boot; the db wait is
- *   sized from the backup, and the restored primary must promote and prove
- *   writable (finishDeployRestore) before the marker is cleared and the app
- *   rolls. The app's migrate init container then applies what the backup
- *   lacks.
- * @returns {Promise<{ tlsRestoredAt: string|null }>} when this apply's TLS
- *   restore wrote Secret/vibecarbon-tls (null when it wrote nothing), for the
- *   TLS phase's re-issue check (tls-reissue-watch.js)
- */
-/**
  * Wait for Traefik's rollout after its pods are recycled. Not fatal: a slow
  * Traefik serves the old certificate a little longer, and the deploy goes on.
  * kubectl's output goes to the deploy log only (runKubectlWithRetry says
@@ -4692,6 +4670,28 @@ export async function waitForTraefikRollout({
   }
 }
 
+/**
+ * Apply cert-manager + the app and infra Secrets + the project's k8s/infra +
+ * k8s/base kustomizations (the db StatefulSet included, rendered), wait for
+ * the db, deliver the app image into the master's registry (primary only),
+ * patch the app deployment to that image, and wait for rollout.
+ *
+ * Local-first by default — no Flux on the deploy path; Flux is opt-in
+ * via `vibecarbon configure cicd`.
+ *
+ * @param {{kubeconfig: string, projectDir: string, projectName: string, imageTag: string, dbImageTag: string, envLocal: Record<string,string>, domain: string, s3Config?: {accessKey: string, secretKey: string, bucket: string, endpoint: string, region: string}, backupTarget?: import('../../backups-bucket.js').BackupsTarget|null, backupConfig?: {schedule?: string, retentionDays?: number}, restore?: {backup: string, target: string, recoveryConf: string, sizeBytes: number}|null, apiToken?: string, providerId?: string, ProviderClass?: typeof import('../../providers/base.js').BaseProvider, region?: string, environment?: string, minWorkers?: number, maxWorkers?: number, caBoundsMin?: number, sshKeyName?: string, workerServerType?: string, k3sToken?: string, masterIp?: string, sshKeyPath?: string, basePull?: Promise<unknown>, onNamespaceReady?: () => void, masterPrivateIp?: string, vpcCidr?: string, role?: 'primary'|'standby'}} args
+ *   `restore` is the resolved `deploy -restore` point (resolveDeployRestorePoint,
+ *   src/lib/walg/restore-base.js). With it the restore marker goes into the
+ *   infra Secret before the db StatefulSet applies, so the db pod's
+ *   walg-restore init fetches that backup on its first boot; the db wait is
+ *   sized from the backup, and the restored primary must promote and prove
+ *   writable (finishDeployRestore) before the marker is cleared and the app
+ *   rolls. The app's migrate init container then applies what the backup
+ *   lacks.
+ * @returns {Promise<{ tlsRestoredAt: string|null }>} when this apply's TLS
+ *   restore wrote Secret/vibecarbon-tls (null when it wrote nothing), for the
+ *   TLS phase's re-issue check (tls-reissue-watch.js)
+ */
 export async function applyK3sManifests({
   kubeconfig,
   projectDir,

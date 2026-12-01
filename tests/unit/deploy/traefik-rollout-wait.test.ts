@@ -9,6 +9,7 @@ import { chmodSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { waitForTraefikRollout } from '../../../src/lib/deploy/k8s/k3s.js';
+import { readRepoFile } from '../../_shared/source-files.js';
 import { cleanupTempDir, createTempDir } from '../../_shared/temp-dir.js';
 
 const PROGRESS =
@@ -57,5 +58,25 @@ describe('waitForTraefikRollout', () => {
     const { logged, warned } = await run(kubectlThat(done, '', 0));
     expect(logged).toContain(done);
     expect(warned).toEqual([]);
+  });
+});
+
+// Re-review of #642: waitForTraefikRollout went in between applyK3sManifests
+// and its doc block, which then sat above another doc block, on nothing.
+describe("k3s.js keeps each function's doc block on its function", () => {
+  const src = readRepoFile('src/lib/deploy/k8s/k3s.js');
+
+  it("applyK3sManifests' doc block is the one right above it", () => {
+    const fn = src.indexOf('export async function applyK3sManifests(');
+    const doc = src.slice(src.lastIndexOf('/**', fn), fn);
+    expect(doc).toMatch(/^\/\*\*\n \* Apply cert-manager \+ the app and infra Secrets/);
+    expect(doc).toMatch(/\*\/\n$/);
+  });
+
+  it('no function doc block sits detached above another doc block', () => {
+    const detached = [...src.matchAll(/\/\*\*((?:(?!\*\/)[\s\S])*?)\*\/[ \t]*\n\s*\/\*\*/g)]
+      .filter(([, body]) => /@(param|returns)\b/.test(body) && !/@(typedef|callback)\b/.test(body))
+      .map((m) => `k3s.js:${src.slice(0, m.index).split('\n').length}`);
+    expect(detached).toEqual([]);
   });
 });
