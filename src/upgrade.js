@@ -802,8 +802,9 @@ async function main(cliArgs) {
     const fileExists = existsSync(projectFilePath);
 
     // A file create never puts in a project (the build workflow configure
-    // cicd installs) is kept current where it is, and never added.
-    if (!fileExists && !upgradeAddsWhenMissing(relPath, policy)) continue;
+    // cicd installs) is kept current where it is, and added back only where
+    // the manifest says CI/CD is on.
+    if (!fileExists && !upgradeAddsWhenMissing(relPath, policy, manifest)) continue;
 
     // Handle binary files
     if (isBinaryFile(relPath)) {

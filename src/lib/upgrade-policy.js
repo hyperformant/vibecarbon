@@ -4,6 +4,7 @@
 
 import { readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { CICD_WORKFLOW_FILES } from './ci-setup.js';
 import { projectPathFor } from './template-paths.js';
 
 // Files that can be auto-replaced when unmodified by the user
@@ -199,26 +200,33 @@ export function getAddonFilePolicy(relativePath, src) {
   return 'safe';
 }
 
-// Shipped and kept current once installed, but never added to a project that
-// has none: `vibecarbon configure cicd` installs the build workflow, create
-// does not (src/lib/ci-setup.js CICD_WORKFLOW_FILES). Upgrade adding it would
-// turn on GitHub builds of a project that never set up CI/CD; a project that
-// did and lacks it removed it, and configure cicd installs it again.
-const UPDATE_ONLY_PATTERNS = ['.github/workflows/**'];
-
 /**
  * Does upgrade add this path to a project that does not have it? A safe or
- * merge file, unless it is update-only. Every such path is one create puts in
- * a fresh project (tests/integration/cli/upgrade/upgrade-adds-census.test.ts),
- * so create and upgrade agree on what a project holds.
+ * merge file, unless it is a workflow `vibecarbon configure cicd` installs
+ * (src/lib/ci-setup.js CICD_WORKFLOW_FILES), which create does not: that one
+ * is kept current where it is, and added only to a project whose manifest
+ * says CI/CD is on (`cicdEnabled`), which lost it. Adding it anywhere else
+ * would turn on GitHub builds of a project that never set up CI/CD (proof
+ * run 3). Every other template workflow is added like any file, so one
+ * create copies reaches existing projects too.
+ *
+ * tests/integration/cli/upgrade/upgrade-adds-census.test.ts holds both
+ * directions: every path upgrade may add is one create puts in a fresh
+ * project, and every path create puts there is one upgrade may add.
  *
  * @param {string} relativePath - Path relative to project root
  * @param {'safe' | 'merge' | 'never'} [policy] - an add-on file's own policy
+ * @param {{ cicdEnabled?: boolean }} [manifest] - the project's .vibecarbon.json
  * @returns {boolean}
  */
-export function upgradeAddsWhenMissing(relativePath, policy = getFilePolicy(relativePath)) {
+export function upgradeAddsWhenMissing(
+  relativePath,
+  policy = getFilePolicy(relativePath),
+  { cicdEnabled = false } = {},
+) {
   if (policy === 'never') return false;
-  return !matchesAny(relativePath, UPDATE_ONLY_PATTERNS);
+  if (CICD_WORKFLOW_FILES.includes(relativePath)) return cicdEnabled === true;
+  return true;
 }
 
 /**

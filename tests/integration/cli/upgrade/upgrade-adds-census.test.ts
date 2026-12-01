@@ -54,6 +54,26 @@ describe('upgrade adds only what create puts in a fresh project', () => {
     expect(mayAdd.filter((rel) => !existsSync(join(project, rel)))).toEqual([]);
   });
 
+  it('every path create puts in a fresh project is one upgrade may add, so none goes missing for good', () => {
+    // The other direction (review of #642): an update-only rule broader than
+    // the workflows configure cicd installs would keep a file create copies
+    // from every project that lost it, and the check above stays green.
+    const shipped = new Set(getUpgradeableFiles(TEMPLATE));
+    const created = filesUnder(project).filter((rel) => shipped.has(rel));
+    expect(created).toContain('Dockerfile');
+    expect(created.filter((rel) => !upgradeAddsWhenMissing(rel))).toEqual([]);
+  });
+
+  it('a project whose manifest says CI/CD is on gets back a build workflow it lost', () => {
+    const configPath = join(project, '.vibecarbon.json');
+    const config = JSON.parse(readFileSync(configPath, 'utf-8'));
+    writeFileSync(configPath, `${JSON.stringify({ ...config, cicdEnabled: true }, null, 2)}\n`);
+    const build = join(project, '.github/workflows/vibecarbon-build.yml');
+    expect(existsSync(build)).toBe(false);
+    assertSuccess(runCli('upgrade', ['-y'], { cwd: project, timeoutMs: 120_000 }));
+    expect(readFileSync(build, 'utf-8')).toContain('deploy-branch:');
+  });
+
   it('upgrade -y on a fresh project adds no file of its own', () => {
     const before = new Set(filesUnder(project));
     assertSuccess(runCli('upgrade', ['-y'], { cwd: project, timeoutMs: 120_000 }));

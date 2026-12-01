@@ -8,6 +8,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { CICD_WORKFLOW_FILES } from '../../../src/lib/ci-setup.js';
 import {
   getFilePolicy,
   getUpgradeableFiles,
@@ -43,12 +44,25 @@ describe('getFilePolicy', () => {
     expect(getUpgradeableFiles(TEMPLATE).filter((f) => f.startsWith('cloud-init/'))).toEqual([]);
   });
 
-  it('keeps the build workflow current but never adds it: configure cicd installs it, create does not', () => {
-    expect(getFilePolicy('.github/workflows/vibecarbon-build.yml')).toBe('safe');
-    expect(upgradeAddsWhenMissing('.github/workflows/vibecarbon-build.yml')).toBe(false);
+  it('keeps the build workflow current, and adds it back only where the manifest says CI/CD is on', () => {
+    const build = '.github/workflows/vibecarbon-build.yml';
+    expect(getFilePolicy(build)).toBe('safe');
+    expect(upgradeAddsWhenMissing(build)).toBe(false);
+    expect(upgradeAddsWhenMissing(build, 'safe', {})).toBe(false);
+    expect(upgradeAddsWhenMissing(build, 'safe', { cicdEnabled: false })).toBe(false);
+    expect(upgradeAddsWhenMissing(build, 'safe', { cicdEnabled: true })).toBe(true);
     expect(upgradeAddsWhenMissing('Dockerfile')).toBe(true);
     expect(upgradeAddsWhenMissing('docker-compose.yml')).toBe(true);
     expect(upgradeAddsWhenMissing('src/server/index.ts')).toBe(false);
+  });
+
+  it('only the workflows configure cicd installs are kept from a project that lacks them (review of #642)', () => {
+    // A template workflow create copies (a test workflow, say) reaches an
+    // existing project like any other file: a glob over .github/workflows/
+    // kept every one of them out.
+    for (const rel of CICD_WORKFLOW_FILES) expect(upgradeAddsWhenMissing(rel)).toBe(false);
+    expect(upgradeAddsWhenMissing('.github/workflows/test.yml')).toBe(true);
+    expect(upgradeAddsWhenMissing('.github/workflows/nested/lint.yml')).toBe(true);
   });
 
   it('classifies drizzle.config.ts as safe, so a project created without it gets it', () => {
