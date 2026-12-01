@@ -218,15 +218,17 @@ describe('configure cicd names a token secret still at GitHub that no workflow r
     }
   });
 
-  it('configure cicd asks once, before its per-cluster loop, with the environment provider', () => {
+  it('configure cicd asks once, before the handover of every cluster, with the environment provider', () => {
     const src = readFileSync('src/configure.js', 'utf8');
     const body = src.slice(src.indexOf('export async function runConfigureCicd('));
     const fn = body.slice(0, body.indexOf('\n}\n'));
     expect(fn.match(/noteUnreadTokenSecrets\(/g)).toHaveLength(1);
     const noteAt = fn.indexOf('await noteUnreadTokenSecrets({ projectDir: cwd, ProviderClass });');
-    const loopAt = fn.lastIndexOf('for (const target of handed) {');
+    // One handover for the environment, every side in it.
+    expect(fn.match(/await deployK8sGitOps\(\{/g)).toHaveLength(1);
+    const handoverAt = fn.indexOf('await deployK8sGitOps({');
     expect(noteAt).toBeGreaterThan(-1);
-    expect(noteAt).toBeLessThan(loopAt);
+    expect(noteAt).toBeLessThan(handoverAt);
     // The deploy itself needs no provider: it copies nothing to GitHub.
     const call = fn.slice(fn.indexOf('await deployK8sGitOps({'));
     expect(call.slice(0, call.indexOf('});'))).not.toMatch(/\bProviderClass\b/);

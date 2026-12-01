@@ -2,7 +2,10 @@
  * Who can move vibecarbon/deploy, the branch Flux applies: only a build of
  * main. `configure cicd <env>` sets this up once per run (guardDeployBranch),
  * after every check that can refuse the run and before its push to main, so
- * the build that push starts can make the branch the handover waits for.
+ * the build that push starts can make the branch the handover waits for. A
+ * run refused before then sets it up only when it is not in place yet
+ * (deployBranchGuardInPlace), since the build the refusal says to wait for
+ * needs the key; with it in place, a refused run changes nothing here.
  *
  * Four things at GitHub, each made or put right on every run:
  * - a write deploy key titled DEPLOY_BRANCH_KEY_TITLE, new every run. Its
@@ -510,6 +513,57 @@ function unlockedLine({ slug, rerun, envOk, rulesetOk }) {
     'github pro, team or enterprise, and a public one on any plan. to lock both, protect main ' +
     `there, then run ${rerun}`
   );
+}
+
+/**
+ * Whether a build of main can already move FLUX_DEPLOY_BRANCH without this
+ * run: the gate variable reads `true`, the key's secret is there (in the
+ * environment, or the repo where the plan has no environments), and a write
+ * deploy key with DEPLOY_BRANCH_KEY_TITLE is on the repo. Read only: names
+ * and flags, never a secret's value (GitHub returns none).
+ *
+ * A run whose branch check refuses asks this before it stops: the build it
+ * says to wait for needs the key, so where the lock was never set up (or
+ * any part is gone) the run sets it up first (guardDeployBranch), and where
+ * it is in place, the run stops having changed nothing at GitHub. An answer
+ * that says neither (a failed read) counts as not in place: setting the lock
+ * up again is safe, while a build with no key would leave the operator
+ * waiting for a branch it can never make.
+ *
+ * @param {{ owner: string, repo: string }} args
+ * @returns {Promise<boolean>}
+ */
+export async function deployBranchGuardInPlace({ owner, repo }) {
+  const slug = `repos/${owner}/${repo}`;
+  try {
+    const gate = String(
+      (await gh([
+        'api',
+        `${slug}/actions/variables/${DEPLOY_BRANCH_GATE_VARIABLE}`,
+        '--jq',
+        '.value',
+      ])) ?? '',
+    ).trim();
+    if (gate !== 'true') return false;
+    let secret = false;
+    for (const path of [
+      `${slug}/environments/${DEPLOY_BRANCH_ENVIRONMENT}/secrets/${DEPLOY_BRANCH_KEY_SECRET}`,
+      `${slug}/actions/secrets/${DEPLOY_BRANCH_KEY_SECRET}`,
+    ]) {
+      try {
+        await gh(['api', path, '--jq', '.name']);
+        secret = true;
+        break;
+      } catch (err) {
+        if (!answered(err, 404)) throw err;
+      }
+    }
+    if (!secret) return false;
+    const keys = await listDeployKeys({ owner, repo, access: true });
+    return keys.some((key) => key.title === DEPLOY_BRANCH_KEY_TITLE && key.readOnly === false);
+  } catch {
+    return false;
+  }
 }
 
 /**

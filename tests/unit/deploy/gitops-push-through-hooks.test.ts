@@ -31,7 +31,21 @@ vi.mock('../../../src/lib/github-environments.js', async (orig) =>
     Object.keys((await orig()) as Record<string, unknown>).map((name) => [name, vi.fn()]),
   ),
 );
-vi.mock('../../../src/lib/deploy/k8s/flux-handover.js', () => ({ handOverCluster: vi.fn() }));
+vi.mock('../../../src/lib/deploy/k8s/flux-handover.js', async () =>
+  (await import('../../_shared/gitops-handover-fakes.js')).fluxHandoverFake(),
+);
+vi.mock('../../../src/lib/deploy/k8s/gitops-cluster.js', async (orig) =>
+  (await import('../../_shared/gitops-handover-fakes.js')).gitopsClusterFake(orig),
+);
+vi.mock('../../../src/lib/deploy/ghcr-pull.js', async (orig) =>
+  (await import('../../_shared/gitops-handover-fakes.js')).ghcrPullFake(orig),
+);
+vi.mock('../../../src/lib/deploy/k8s/ghcr-pull-secret.js', async (orig) =>
+  (await import('../../_shared/gitops-handover-fakes.js')).ghcrPullSecretFake(orig),
+);
+vi.mock('../../../src/lib/deploy/k8s/deploy-branch-guard.js', async (orig) =>
+  (await import('../../_shared/gitops-handover-fakes.js')).deployBranchGuardFake(orig),
+);
 
 const { handOverCluster } = await import('../../../src/lib/deploy/k8s/flux-handover.js');
 const { deployK8sGitOps } = await import('../../../src/lib/deploy/k8s/gitops-deploy.js');
@@ -116,9 +130,8 @@ async function deploy(project: string, environment = 'prod') {
       projectDir: project,
       environment,
       projectName: 'proj',
-      kubeconfigPath: join(project, 'kubeconfig'),
+      sides: [{ envName: environment, kubeconfigPath: join(project, 'kubeconfig') }],
       githubOwner: 'acme',
-      ghcrPull: { mode: 'public' },
     }).then(
       (value) => ({ value, error: null as Error | null }),
       (error: Error) => ({ value: null, error }),
@@ -248,7 +261,7 @@ describe('configure cicd commits and pushes through the project hooks', () => {
   it('a lint failure stops the commit with one line naming the hook and the rerun', async () => {
     stubNpm({ lint: 1 });
     const { project, origin } = hookedProject();
-    const run = await deploy(project, 'prod-primary');
+    const run = await deploy(project);
     expect(run.error?.message).toBe(
       'git commit stopped, and what git and your pre-commit hook (lint and the secret scan) ' +
         'printed is above. fix what it names, then rerun vibecarbon configure cicd prod',

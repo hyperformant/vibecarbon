@@ -1668,31 +1668,6 @@ export async function runConfigureCicd(envName) {
     sides: handed.map((target) => target.envName),
   });
 
-  // Each cluster must have been deployed by this version before Flux takes
-  // it: an older deploy left the app's address in the shared ConfigMap and
-  // its pod counts as kubectl's, and Flux would start the app on the wrong
-  // address or the wrong number of pods. Every side is read before any is
-  // handed over, so a k8s-ha pair is never left half Flux's.
-  const domain = envConfig.domain || envConfig.dns?.domain || null;
-  {
-    const { assertReadyForFlux } = await import('./lib/deploy/k8s/flux-handover.js');
-    const s = spinner();
-    s.start(`Checking that ${handed.map((target) => target.envName).join(' and ')} can go to flux`);
-    for (const target of handed) {
-      try {
-        await assertReadyForFlux({
-          envName: target.envName,
-          kubeconfigPath: target.kubeconfigPath,
-          domain,
-        });
-      } catch (err) {
-        s.error(err.message);
-        process.exit(1);
-      }
-    }
-    s.stop('Deployed by this version, ready for flux');
-  }
-
   // Stage 2: hand each cluster to Flux from this machine. This is the body
   // that orchestrator.js used to run inline when --gitops was passed
   // (deleted in PR 5).
@@ -1709,12 +1684,6 @@ export async function runConfigureCicd(envName) {
     envNames: handed.map((target) => target.envName),
   });
 
-  // Once per run too: what the clusters handed over pull a private app image
-  // with. Both sides of k8s-ha get the same token, so the operator is asked
-  // at most once, and not at all for a public package or a token a cluster
-  // already holds that still passes the checks.
-  const { resolveGhcrPull } = await import('./lib/deploy/ghcr-pull.js');
-  const { clusterStores } = await import('./lib/deploy/k8s/ghcr-pull-secret.js');
   const recorded = projectConfig.github;
   const repoRef =
     resolveOwnerAndRepo(cwd) ??
@@ -1725,74 +1694,25 @@ export async function runConfigureCicd(envName) {
     );
     process.exit(1);
   }
-  let ghcrPull;
-  try {
-    ghcrPull = await resolveGhcrPull({
-      owner: repoRef.owner,
-      repo: repoRef.name,
-      projectName: projectConfig.projectName,
-      envName,
-      stores: clusterStores(
-        handed.map(({ envName: cluster, kubeconfigPath }) => ({
-          envName: cluster,
-          kubeconfigPath,
-        })),
-      ),
-      keptAs: 'in the cluster as ghcr-pull-secret',
-    });
-  } catch (err) {
-    p.log.error(err.message);
-    process.exit(1);
-  }
 
-  // Once per run, for the repo: only a build of main may move
-  // vibecarbon/deploy, the branch every cluster here follows
-  // (deploy-branch-guard.js). After every check above that can refuse the
-  // run, so a refused run changes nothing at GitHub, and before the push to
-  // main below: the build that push starts needs the key to make the branch
-  // the handover then waits for.
-  {
-    const { guardDeployBranch } = await import('./lib/deploy/k8s/deploy-branch-guard.js');
-    const lines = [];
-    const sayLines = () => {
-      for (const [level, line] of lines) p.log[level](line);
-    };
-    const s = spinner();
-    s.start(`Locking vibecarbon/deploy on ${repoRef.owner}/${repoRef.name} to builds of main`);
-    let guarded;
-    try {
-      guarded = await guardDeployBranch({
-        owner: repoRef.owner,
-        repo: repoRef.name,
-        environment: envName,
-        info: (line) => lines.push(['info', line]),
-        warn: (line) => lines.push(['warn', line]),
-      });
-    } catch (err) {
-      s.error(err.message);
-      sayLines();
-      process.exit(1);
-    }
-    s.stop(
-      guarded.locked
-        ? 'Only a build of main can move vibecarbon/deploy, with a new key'
-        : 'The build has a new key, but vibecarbon/deploy is not locked here (below)',
-    );
-    sayLines();
-  }
-
-  for (const target of handed) {
-    p.log.info(`Configuring GitOps for ${c.bold(target.envName)}`);
-    await deployK8sGitOps({
-      projectDir: cwd,
-      environment: target.envName,
-      projectName: projectConfig.projectName,
-      kubeconfigPath: target.kubeconfigPath,
-      ghcrPull,
-      domain,
-      role: target.role,
-    });
-  }
+  // Every side at once: each cluster read, the branch, the pull credential
+  // and the image all checked before the first write at GitHub or on any
+  // cluster, then the lock on vibecarbon/deploy, the push and each handover
+  // (deployK8sGitOps). A k8s-ha pair is never left with one side re-keyed.
+  const domain = envConfig.domain || envConfig.dns?.domain || null;
+  await deployK8sGitOps({
+    projectDir: cwd,
+    environment: envName,
+    projectName: projectConfig.projectName,
+    githubOwner: repoRef.owner,
+    githubRepo: repoRef.name,
+    sides: handed.map(({ envName: side, kubeconfigPath, role }) => ({
+      envName: side,
+      kubeconfigPath,
+      role,
+    })),
+    domain,
+  });
 
   const env = environmentForStack(envName);
   const into = handed.map((target) => target.envName).join(' and ');

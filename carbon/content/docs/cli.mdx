@@ -423,44 +423,64 @@ that is up still gets Flux; with no kubeconfig at all, the command stops and
 names the files. A deploy from your machine fetches them. The k8s API admits
 only your saved addresses, so first it lets your address through the firewall
 of each cluster it hands over, as `deploy` does (a run with no terminal counts
-as `-y`, see [access](#access)). Next it reads each cluster it hands over and
-stops, before any of them gets Flux, when its app Secret does not hold
-`https://<domain>` as the app's address: only a deploy with this version
-writes it there, and the app Flux runs reads it from there. Run
-`vibecarbon deploy <env>` once with this version, then `configure cicd`
-again. That one deploy is enough on a cluster an older `configure cicd`
-already handed to Flux too, since a deploy writes the Secret whether Flux
-runs the cluster or not. Then, once per run, it names what an
-earlier vibecarbon left at GitHub, works out how the clusters pull your
-app image, and locks `vibecarbon/deploy` so only a build of `main` can move
-it (all below). Then, on each cluster it hands over, it:
+as `-y`, see [access](#access)).
 
-1. points `k8s/` at your owner and repo, commits `k8s/` and pushes your
-   current HEAD to `main` (`git push origin HEAD:main`), so the first sync
-   reads it. Run it from `main`: any other commit on your branch goes to
-   `main` too;
-2. installs Flux v2.10.0 with `kubectl`, unless Flux is already there (you
-   don't need the `flux` CLI), and waits for its four controllers either way;
-3. gives Flux a new read-only deploy key of that cluster's own (below);
-4. puts the image pull Secret in place when your image is private, and
-   deletes one an earlier run stored when it is public;
-5. checks that the `vibecarbon/deploy` branch is there, that it was built
-   from the commit step 1 pushed or a later one, and that the image it pins
-   is on `ghcr.io`, since Flux rolls the app to it. A branch from an earlier
+Next it checks everything that can stop it, for every cluster it hands over,
+before it changes anything at GitHub or on any cluster, so a k8s-ha pair is
+never left with one side changed and the other not:
+
+1. each cluster's app Secret holds `https://<domain>` as the app's address.
+   Only a deploy with this version writes it there, and the app Flux runs
+   reads it from there. Run `vibecarbon deploy <env>` once with this version,
+   then `configure cicd` again. That one deploy is enough on a cluster an
+   older `configure cicd` already handed to Flux too, since a deploy writes
+   the Secret whether Flux runs the cluster or not;
+2. it points `k8s/` at your owner and repo and commits `k8s/`, on your
+   machine only;
+3. when `main` already has that commit, the `vibecarbon/deploy` branch is
+   there and was built from it or a later commit. A branch from an earlier
    build carries `main`'s older `k8s/`, which Flux would run until the next
-   build. Until the build of that commit has gone green, the command stops
-   before it applies the cluster file, telling you to wait for the build,
-   then run it again. A run whose step 1 pushed a new commit always stops
-   here, a first run included; the next run has nothing new to push, so it
-   goes on. A build that ran before the lock gave it its key could not make
+   build;
+4. how the clusters pull your app image (below), asked at most once;
+5. when it read the branch, the image the branch pins is on `ghcr.io`, since
+   Flux rolls the app to it.
+
+A refusal says first what each cluster holds: nothing on either changed, and
+Flux keeps running `vibecarbon/deploy` on any side an earlier run handed over.
+At GitHub a refused run changes nothing either, with one exception: on a repo
+where `vibecarbon/deploy` is not locked yet (below), a refusal at 3 or 5 locks
+it first, since the build it tells you to wait for needs the lock's key.
+
+Then it makes its changes, in this order:
+
+1. locks `vibecarbon/deploy` so only a build of `main` can move it (below);
+2. pushes your current HEAD to `main` (`git push origin HEAD:main`) when
+   origin doesn't have it. Run it from `main`: any other commit on your branch
+   goes to `main` too;
+3. checks the branch and its image once more. This is the one check that runs
+   after GitHub changed, since the push's own build is what makes the branch,
+   and it still runs before any cluster is touched. Until the build of the
+   pushed commit has gone green, the command stops here, telling you to wait
+   for the build, then run it again. A run that pushed a new commit always
+   stops here, a first run included; the next run has nothing new to push, so
+   it goes on. A build that ran before the lock gave it its key could not make
    the branch, so when there is no branch and nothing new to push, run the
-   build workflow on `main` from the Actions tab;
-6. applies the root `GitRepository` and `Kustomization` from the cluster file;
-7. has Flux fetch with the new key and apply what it fetched, and waits for it:
+   build workflow on `main` from the Actions tab.
+
+Then it hands each cluster over in turn, the primary first. On each it:
+
+1. installs Flux v2.10.0 with `kubectl`, unless Flux is already there (you
+   don't need the `flux` CLI), and waits for its four controllers either way;
+2. gives Flux a new read-only deploy key of that cluster's own (below);
+3. puts the image pull Secret in place when your image is private, and
+   deletes one an earlier run stored when it is public;
+4. applies the root `GitRepository` and `Kustomization` from the cluster file;
+5. has Flux fetch with the new key and apply what it fetched, and waits for it:
    up to 3 minutes for the fetch, and up to 10 for the apply (the
    `Kustomization`'s own `timeout`). If Flux says it can't, the command prints
-   what Flux said and the `kubectl` to look closer, on that cluster;
-8. puts back the pod counts vibecarbon keeps, as a deploy writes them: a
+   what Flux said and the `kubectl` to look closer, on that cluster, and which
+   cluster Flux already has;
+6. puts back the pod counts vibecarbon keeps, as a deploy writes them: a
    k8s-ha standby's app and add-ons at zero, a serving cluster's app at 2 and
    each add-on at 1 when it has fewer. Flux's first apply resets a count its
    own manifests or `kubectl` wrote to 1 (the branch declares none), so on a
@@ -608,8 +628,8 @@ fewer, and never lowers what the autoscaler set. A cluster deployed by an
 earlier vibecarbon dips to one app pod for a moment on its first deploy with
 this version, since the count it last applied is gone from the manifest.
 `configure cicd` refuses such a cluster until that deploy has run (above),
-and after the handover it writes the counts again (step 8), so Flux finds
-every count vibecarbon's.
+and after the handover it writes the counts again (its last step on each
+cluster), so Flux finds every count vibecarbon's.
 
 ---
 

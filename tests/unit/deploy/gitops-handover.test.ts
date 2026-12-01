@@ -1,11 +1,12 @@
 /**
- * `configure cicd <env>` hands the cluster to Flux from the operator's
+ * `configure cicd <env>` hands each cluster to Flux from the operator's
  * machine (handOverCluster) instead of dispatching a GitHub workflow that
  * would reach the cluster from a runner the firewall never lets in. The push
- * comes first: Flux's first sync reads main, and the push is all that goes
- * to GitHub. Runs deployK8sGitOps for real (a real git repo and a local bare
- * origin) with the GitHub calls and the handover faked, and its spinner and
- * git's push lines kept off the terminal.
+ * comes first: Flux's first sync reads the branch the push's build makes,
+ * and nothing is copied to GitHub. Runs deployK8sGitOps for real (a real git
+ * repo and a local bare origin) with the GitHub checks, the lock and the
+ * handover faked (tests/_shared/gitops-handover-fakes.ts), and its spinner
+ * and git's push lines kept off the terminal.
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -27,10 +28,27 @@ vi.mock('../../../src/lib/github-environments.js', async (orig) =>
     Object.keys((await orig()) as Record<string, unknown>).map((name) => [name, vi.fn()]),
   ),
 );
-vi.mock('../../../src/lib/deploy/k8s/flux-handover.js', () => ({ handOverCluster: vi.fn() }));
+vi.mock('../../../src/lib/deploy/k8s/flux-handover.js', async () =>
+  (await import('../../_shared/gitops-handover-fakes.js')).fluxHandoverFake(),
+);
+vi.mock('../../../src/lib/deploy/k8s/gitops-cluster.js', async (orig) =>
+  (await import('../../_shared/gitops-handover-fakes.js')).gitopsClusterFake(orig),
+);
+vi.mock('../../../src/lib/deploy/ghcr-pull.js', async (orig) =>
+  (await import('../../_shared/gitops-handover-fakes.js')).ghcrPullFake(orig),
+);
+vi.mock('../../../src/lib/deploy/k8s/ghcr-pull-secret.js', async (orig) =>
+  (await import('../../_shared/gitops-handover-fakes.js')).ghcrPullSecretFake(orig),
+);
+vi.mock('../../../src/lib/deploy/k8s/deploy-branch-guard.js', async (orig) =>
+  (await import('../../_shared/gitops-handover-fakes.js')).deployBranchGuardFake(orig),
+);
 
 const github = await import('../../../src/lib/github-environments.js');
 const { handOverCluster } = await import('../../../src/lib/deploy/k8s/flux-handover.js');
+const { handoverSteps, recordHandover, resetHandoverSteps } = await import(
+  '../../_shared/gitops-handover-fakes.js'
+);
 const { BUILD_WORKFLOW, deployK8sGitOps, gitopsTargets, refuseUnreadyGitopsProject } = await import(
   '../../../src/lib/deploy/k8s/gitops-deploy.js'
 );
@@ -67,10 +85,13 @@ function gitopsProject() {
   return made;
 }
 
-/** The pull credential configure cicd resolved, handed through as it is. */
-const GHCR_PULL = { mode: 'token', username: 'octo', token: 'pull-token-fixture' };
+/** The pull credential the handover resolved (the fake's public package). */
+const GHCR_PULL = { mode: 'public' };
 
-const deploy = async (project: string) => {
+const deploy = async (
+  project: string,
+  sides: Array<{ envName: string; role?: 'primary' | 'standby' }> = [{ envName: 'prod' }],
+) => {
   // git push reports to stderr, which execFileSync passes on to ours.
   const pushLines = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
   try {
@@ -78,23 +99,30 @@ const deploy = async (project: string) => {
       projectDir: project,
       environment: 'prod',
       projectName: 'proj',
-      kubeconfigPath: join(project, 'kubeconfig'),
+      sides: sides.map((side) => ({
+        ...side,
+        kubeconfigPath: join(project, `kubeconfig-${side.envName}`),
+      })),
       githubOwner: 'acme',
-      ghcrPull: GHCR_PULL,
     });
   } finally {
     pushLines.mockRestore();
   }
 };
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  resetHandoverSteps();
+  vi.mocked(handOverCluster).mockImplementation(recordHandover as never);
+});
 
 describe('deployK8sGitOps hands the cluster to Flux itself', () => {
   it('pushes first, then hands the cluster to Flux, and copies nothing to GitHub', async () => {
     const { project, origin } = gitopsProject();
     const originHadMain: boolean[] = [];
-    vi.mocked(handOverCluster).mockImplementation(async () => {
+    vi.mocked(handOverCluster).mockImplementation(async (args) => {
       originHadMain.push(hasMain(origin));
+      await recordHandover(args);
     });
     const result = await deploy(project);
     expect(handOverCluster).toHaveBeenCalledTimes(1);
@@ -110,22 +138,60 @@ describe('deployK8sGitOps hands the cluster to Flux itself', () => {
     expect(handOverCluster).toHaveBeenCalledWith({
       projectDir: project,
       envName: 'prod',
-      kubeconfigPath: join(project, 'kubeconfig'),
+      kubeconfigPath: join(project, 'kubeconfig-prod'),
       owner: 'acme',
       repo: 'proj',
       ghcrPull: GHCR_PULL,
-      pushed: originMain,
-      // No domain or role given here; configure cicd passes the
-      // environment's domain and each side's role (gitopsTargets).
-      domain: null,
+      // No role given here; configure cicd passes each side's (gitopsTargets).
       role: 'primary',
       warn: expect.any(Function),
     });
-    expect(vi.mocked(handOverCluster).mock.calls[0][0].ghcrPull).toBe(GHCR_PULL);
     expect(originHadMain).toEqual([true]);
+    // Every check first, then the lock, the push, the branch built from the
+    // pushed commit, and only then the cluster. A fresh commit has no build
+    // yet, so the branch is read once, after the push.
+    expect(handoverSteps).toEqual(['ready prod', 'pull', 'lock', 'built', 'handover prod']);
+    const { assertAppImageBuilt } = await import('../../../src/lib/deploy/k8s/ghcr-pull-secret.js');
+    expect(vi.mocked(assertAppImageBuilt).mock.calls[0][0]).toMatchObject({
+      owner: 'acme',
+      repo: 'proj',
+      environment: 'prod',
+      pushed: originMain,
+    });
     // No secret, variable or kubeconfig copy, and no workflow to dispatch.
     expect(githubCalls()).toEqual([]);
     expect(result).toEqual({ committed: true, pushed: true });
+  });
+
+  it('a k8s-ha pair: one commit, both sides checked before either is handed over, each with its role', async () => {
+    const { project } = gitopsProject();
+    const result = await deploy(project, [
+      { envName: 'prod-primary', role: 'primary' },
+      { envName: 'prod-standby', role: 'standby' },
+    ]);
+    expect(result).toEqual({ committed: true, pushed: true });
+    expect(handoverSteps).toEqual([
+      'ready prod-primary',
+      'ready prod-standby',
+      'pull',
+      'lock',
+      'built',
+      'handover prod-primary',
+      'handover prod-standby',
+    ]);
+    expect(
+      vi.mocked(handOverCluster).mock.calls.map(([a]) => [a.envName, a.kubeconfigPath, a.role]),
+    ).toEqual([
+      ['prod-primary', join(project, 'kubeconfig-prod-primary'), 'primary'],
+      ['prod-standby', join(project, 'kubeconfig-prod-standby'), 'standby'],
+    ]);
+    // One deploy commit for the environment, named for it.
+    const subject = execFileSync('git', ['log', '-1', '--format=%s'], {
+      cwd: project,
+      env: gitSafeEnv(),
+      encoding: 'utf-8',
+    });
+    expect(subject).toMatch(/^deploy\(prod\): k8s\/ for flux @ /);
   });
 
   it("a handover failure fails the command with Flux's words", async () => {

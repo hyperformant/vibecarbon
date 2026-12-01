@@ -344,7 +344,7 @@ describe('configure cicd names what an earlier vibecarbon left at GitHub, once, 
     expect(infos).toEqual([]);
   });
 
-  it('configure cicd notes it once per run, beside the token note, before its per-cluster loop', () => {
+  it('configure cicd notes it once per run, beside the token note, before its one handover', () => {
     const src = readRepoFile('src/configure.js');
     const body = src.slice(src.indexOf('export async function runConfigureCicd('));
     const fn = body.slice(0, body.indexOf('\n}\n'));
@@ -355,6 +355,6 @@ describe('configure cicd names what an earlier vibecarbon left at GitHub, once, 
       /await noteLeftoverGitopsCopies\(\{\s*projectDir: cwd,\s*envNames: handed\.map\(\(target\) => target\.envName\),\s*\}\);/,
     );
     expect(noteAt).toBeGreaterThan(fn.indexOf('await noteUnreadTokenSecrets('));
-    expect(noteAt).toBeLessThan(fn.lastIndexOf('for (const target of handed) {'));
+    expect(noteAt).toBeLessThan(fn.indexOf('await deployK8sGitOps({'));
   });
 });
