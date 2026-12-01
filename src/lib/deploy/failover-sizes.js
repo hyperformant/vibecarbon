@@ -1,25 +1,30 @@
 /**
- * Failover keeps every server at the size it runs.
+ * Failover never resizes a server.
  *
  * A k8s-ha failover brings up the pilot-light standby: it converges the
  * standby's stack to the workers it needs (failover.js
  * provisionStandbyCapacity). A resize there is the worst place for a stall:
  * Vultr left a resizing server off or unanswering on its old plan for an
  * hour three times (lib/iac/resize-stall.js), and during a failover the app
- * waits on the standby. So the converge asks for no size change: each server
- * the standby's stack holds keeps the size its state says it runs (read after
- * the refresh an up runs first, lib/iac/index.js readStackServerSizes), and
- * the record in .vibecarbon.json counts only where it agrees. Workers the
- * failover adds take the existing workers' size, since a program gives every
- * worker of a cluster one size. The converge's preview refuses any plan that
- * still changes a server's size (converge-cluster.js keepServerTypes).
+ * waits on the standby. So the converge asks for no size change: the master
+ * and the database server keep the size the standby stack's state says they
+ * run (read after the refresh an up runs first, lib/iac/index.js
+ * readStackServerSizes), and the record in .vibecarbon.json counts only
+ * where it agrees. The workers come up on the size the failover asks for
+ * (`-server-type`, else ha.standbyWorkerSpec): a program gives every worker
+ * of a cluster one size, so workers already up on another size are removed
+ * first, by a converge to 0 workers, which deletes and never resizes. The
+ * converge's preview refuses any plan that still changes a server's size
+ * (converge-cluster.js keepServerTypes): a guard that should never fire.
  *
- * Once the failover has finished, the promoted side may run other sizes than
- * the old primary did: promotedSizeReport says which, and the `vibecarbon
- * scale` line that matches them.
+ * Once the failover has finished, the promoted side may run smaller servers
+ * than the old primary did: promotedSizeReport says which, and the
+ * `vibecarbon scale` line that sizes them up. It never suggests a downsize.
  *
  * Pure: no I/O. The lines are the user's.
  */
+
+import { link } from '../colors.js';
 
 /** The roles a k8s-ha cluster runs, in the order the lines name them. */
 const ROLES = /** @type {const} */ (['master', 'db', 'worker']);
@@ -27,24 +32,12 @@ const ROLES = /** @type {const} */ (['master', 'db', 'worker']);
 /** How a line names each role's server. */
 const NOUN = { master: 'master', db: 'database server', worker: 'workers' };
 
+/** Where a report is filed. */
+const ISSUES_URL = 'https://github.com/hyperformant/vibecarbon/issues';
+
 /** Why failover never resizes, as each line that says it does not gives it. */
 export const NEVER_RESIZES_WHY =
   'failover never resizes a server, since a resize that stalls would hold up the failover';
-
-/**
- * How to go on when the standby cannot be brought up without a resize: size
- * the standby first with scale, which sizes both clusters and takes the
- * standby back to no workers (scale.js, the standby's minWorkers 0).
- * @param {string} envName
- * @returns {string} ends with the command on its own line
- */
-export function sizeStandbyFirstHint(envName) {
-  return (
-    'to go on, size the standby first, then run this failover again. scale sizes both ' +
-    'clusters and takes the standby back to no workers, so the failover finds nothing to ' +
-    `resize:\n  vibecarbon scale ${envName}`
-  );
-}
 
 /** @param {string|null|undefined} a @param {string|null|undefined} b */
 function sameType(a, b) {
@@ -63,34 +56,42 @@ function workers(n) {
  * - master and db: the size the server runs; the record only where the
  *   state holds no size for it (or `servers` is null: nothing was read). A
  *   record that disagrees gets one line.
- * - workers: with none on the standby, `-server-type` when given, else the
- *   recorded worker spec, as before. With some, the size they run: a program
- *   gives every worker of a cluster one size, so a new one matches them, and
- *   `-server-type` waits for the scale line at the end (one line says so).
- *   Workers on more than one size cannot all keep theirs: `refusal` says so,
- *   and nothing may be converged.
+ * - workers: `override` (`-server-type`), else `workerType`. Workers
+ *   already up on any other size are named in `drain`: the failover
+ *   converges the standby to 0 workers first (it deletes them, never resizes
+ *   them), one line says so, and every worker then comes up on one size.
+ *   Workers already on it stay.
+ * - `resuming` (the standby is already promoted, failover.js mode 'resume'):
+ *   the workers the unfinished run brought up may carry the promoted app, so
+ *   without `-server-type` they stay on the one size they run, and only an
+ *   explicit `-server-type` (or workers on more than one size) removes them.
  *
  * @param {object} args
  * @param {Array<{ name: string, role: string|null, type: string|null }>|null} args.servers
  * @param {{ master?: string, db?: string }} args.record - ha.standby.masterServerType / dbServerType
  * @param {string} args.workerType - ha.standbyWorkerSpec.serverType
- * @param {string|null} [args.override] - `failover -server-type`
+ * @param {string|null} [args.override] - `-server-type`
+ * @param {boolean} [args.resuming]
  * @returns {{
  *   master: string|undefined, db: string|undefined, worker: string,
- *   live: boolean, existingWorkers: number, lines: string[], refusal: string[]|null,
+ *   live: boolean, drain: string[], lines: string[],
  * }}
  */
-export function keptStandbySizes({ servers, record, workerType, override = null }) {
-  const requestedWorker = override || workerType;
+export function keptStandbySizes({
+  servers,
+  record,
+  workerType,
+  override = null,
+  resuming = false,
+}) {
   if (!Array.isArray(servers)) {
     return {
       master: record.master,
       db: record.db,
-      worker: requestedWorker,
+      worker: override || workerType,
       live: false,
-      existingWorkers: 0,
+      drain: [],
       lines: [],
-      refusal: null,
     };
   }
   /** @type {string[]} */
@@ -111,85 +112,89 @@ export function keptStandbySizes({ servers, record, workerType, override = null 
   const master = keep('master');
   const db = keep('db');
 
-  const existing = servers.filter((s) => s.role === 'worker' && s.type);
-  const types = [...new Set(existing.map((s) => /** @type {string} */ (s.type)))];
-  if (types.length > 1) {
-    const bySize = types
-      .map(
-        (t) =>
-          `${t}: ${existing
-            .filter((s) => s.type === t)
-            .map((s) => s.name)
-            .join(', ')}`,
-      )
-      .join('; ');
-    return {
-      master,
-      db,
-      worker: requestedWorker,
-      live: true,
-      existingWorkers: existing.length,
-      lines,
-      refusal: [
-        `the standby's workers run more than one size (${bySize}), and a cluster's workers all ` +
-          `take one size, so this failover can't bring them up without resizing one. ` +
-          `${NEVER_RESIZES_WHY}. nothing was changed.`,
-      ],
-    };
+  const existing = servers.filter((s) => s.role === 'worker');
+  const n = existing.length;
+  const running = [...new Set(existing.map((s) => s.type?.toLowerCase() ?? null))];
+  if (resuming && !override && n > 0 && running.length === 1 && running[0]) {
+    const type = /** @type {string} */ (existing[0].type);
+    if (!sameType(type, workerType)) {
+      lines.push(
+        `the standby's ${workers(n)} ${n === 1 ? 'runs' : 'run'} ${type}, as the unfinished run ` +
+          `of this failover brought ${n === 1 ? 'it' : 'them'} up, so ${n === 1 ? 'it stays' : 'they stay'}: ` +
+          `the promoted app may run on ${n === 1 ? 'it' : 'them'}. pass -server-type to replace ${n === 1 ? 'it' : 'them'}.`,
+      );
+    }
+    return { master, db, worker: type, live: true, drain: [], lines };
   }
-  if (types.length === 0) {
-    return {
-      master,
-      db,
-      worker: requestedWorker,
-      live: true,
-      existingWorkers: 0,
-      lines,
-      refusal: null,
-    };
+  const wanted = override || workerType;
+  const off = existing.filter((s) => !sameType(s.type, wanted));
+  if (off.length === 0) {
+    return { master, db, worker: wanted, live: true, drain: [], lines };
   }
-  const [running] = types;
-  if (override && !sameType(override, running)) {
-    lines.push(
-      `-server-type ${override} can't apply to this failover: the standby already runs ` +
-        `${workers(existing.length)} on ${running}, a cluster's workers all take one size, and ` +
-        `${NEVER_RESIZES_WHY}. it goes into the scale line at the end instead.`,
-    );
-  } else if (!override && workerType && !sameType(workerType, running)) {
-    const one = existing.length === 1;
-    lines.push(
-      `the standby's ${workers(existing.length)} ${one ? 'runs' : 'run'} ${running}, not ` +
-        `${workerType} as .vibecarbon.json records for ${one ? 'it' : 'them'}, so every worker ` +
-        `stays on or starts at ${running}: a cluster's workers all take one size, and ` +
-        `${NEVER_RESIZES_WHY}.`,
-    );
-  }
+  const sizes = [...new Set(off.map((s) => s.type ?? 'an unknown size'))].join(' and ');
+  const runs = (k) => (k === 1 ? 'runs' : 'run');
+  const lead =
+    off.length === n
+      ? `the standby's ${workers(n)} ${runs(n)} ${sizes}`
+      : `${off.length} of the standby's ${workers(n)} ${runs(off.length)} ${sizes}`;
+  const them = n === 1 ? 'it' : n === 2 ? 'both' : `all ${n}`;
+  lines.push(
+    `${lead}, not the ${wanted} this failover brings up, so it removes ${them} first and ` +
+      `starts every worker on ${wanted}: a cluster's workers all take one size, and ` +
+      `${NEVER_RESIZES_WHY}.`,
+  );
   return {
     master,
     db,
-    worker: running,
+    worker: wanted,
     live: true,
-    existingWorkers: existing.length,
+    drain: existing.map((s) => s.name),
     lines,
-    refusal: null,
   };
 }
 
 /**
  * The lines for a converge's refusal to resize (converge-cluster.js
  * ServerResizeRefusedError): what it would have resized, and why failover
- * won't. The hint is sizeStandbyFirstHint.
+ * won't. The hint is resizeGuardHint. `drained`: the failover had removed
+ * the standby's workers first (keptStandbySizes `drain`), its only change.
  * @param {Array<{ name: string, role: string|null, from: string, to: string }>} resizes
+ * @param {{ drained?: boolean }} [opts]
  * @returns {string[]}
  */
-export function resizeRefusalLines(resizes) {
+export function resizeRefusalLines(resizes, { drained = false } = {}) {
+  const what = resizes.length === 1 ? 'a server' : `${resizes.length} servers`;
   return [
-    `failover stopped before changing anything: bringing up the standby would have resized ` +
-      `${resizes.length === 1 ? 'a server' : `${resizes.length} servers`}, and ${NEVER_RESIZES_WHY}.`,
+    (drained
+      ? `failover stopped after removing the standby's workers and before resizing anything: `
+      : 'failover stopped before changing anything: ') +
+      `bringing up the standby would have resized ${what}, and ${NEVER_RESIZES_WHY}.`,
     ...resizes.map(
       (r) => `${r.name}${r.role ? ` (${r.role})` : ''} would have gone from ${r.from} to ${r.to}`,
     ),
   ];
+}
+
+/**
+ * The hint under a resize refusal. The failover hands the converge each
+ * server's size as its state says it runs, from the very refresh the preview
+ * plans on, so the refusal is a guard that should never fire: a bug in
+ * vibecarbon. It never points at scale, which converges the primary first
+ * and refuses while a failover is in flight.
+ * @param {string} rerunCommand - this failover as the operator gave it
+ * @param {{ drained?: boolean }} [opts] - as resizeRefusalLines'
+ * @returns {string} ends with the command on its own line
+ */
+export function resizeGuardHint(rerunCommand, { drained = false } = {}) {
+  const changed = drained
+    ? 'the primary is untouched, and the standby lost only the workers failover removed first, which the next run brings up again.'
+    : 'nothing was changed.';
+  return (
+    `this check should never fire, so it is a bug in vibecarbon: please report it at ` +
+    `${link(ISSUES_URL)} with this log so it gets fixed. ${changed} a newer vibecarbon may ` +
+    `already fix it, so update with npm i -g vibecarbon and run the same failover again:` +
+    `\n  ${rerunCommand}`
+  );
 }
 
 /**
@@ -210,20 +215,42 @@ export function oldPrimarySizes(envConfig) {
 }
 
 /**
- * After a failover: each role the promoted side runs on another size than the
- * old primary did (or, for the workers, than `-server-type` asked for: the
- * size they were made on when none ran yet, else one the failover could not
- * apply), and the `vibecarbon scale` line that matches them. Null when
- * nothing differs.
+ * Whether `now` is smaller than `ran`: both specs known, no more vCPU or RAM
+ * than it, and less of one. A type with more of either is no smaller, so the
+ * line that sizes it to `ran` is never a downsize.
+ * @param {{ vcpu?: number, ram?: number } | null | undefined} now
+ * @param {{ vcpu?: number, ram?: number } | null | undefined} ran
+ */
+function smaller(now, ran) {
+  if (![now?.vcpu, now?.ram, ran?.vcpu, ran?.ram].every((v) => typeof v === 'number')) {
+    return false;
+  }
+  const a = /** @type {{ vcpu: number, ram: number }} */ (now);
+  const b = /** @type {{ vcpu: number, ram: number }} */ (ran);
+  return a.vcpu <= b.vcpu && a.ram <= b.ram && (a.vcpu < b.vcpu || a.ram < b.ram);
+}
+
+/** `2 vCPU, 4 GB`. */
+function specText(spec) {
+  return `${spec.vcpu} vCPU, ${spec.ram} GB`;
+}
+
+/**
+ * After a failover: each role the promoted side runs on a smaller server
+ * than the old primary did, and the `vibecarbon scale` line that sizes them
+ * up. Null when none does. A role that runs bigger, or a size whose specs
+ * are unknown, is never a line: the line would be a downsize, or a guess.
+ * The workers are left out when `-server-type` chose their size.
  *
  * scale sizes both clusters of a pair, and only after a deploy has rebuilt
  * the old primary as the standby (scale.js assertScaleNotRetired). Its one
- * flag, `-type`, sizes every role, so it is the line only when every role
- * then lands on that one type (the old primary, already on it, is left as it
- * is). Otherwise the line is the bare command, which asks for each role. A
- * type the promoted region does not sell (`sold` returns false) is one scale
- * refuses there: that role's line says so and the command leaves it out.
- * `sold` returns null when the catalog was not read.
+ * flag, `-type`, sizes every role on both, so it is the line only when it
+ * changes nothing but these roles: every role then lands on one type, which
+ * the old primary already runs for each. Otherwise the line is the bare
+ * command, which asks for each role. A type the promoted region does not
+ * sell (`sold` returns false) is one scale refuses there: that role's line
+ * says so and the command leaves it out. `sold` returns null when the
+ * catalog was not read.
  *
  * @param {object} args
  * @param {string} args.envName
@@ -231,6 +258,7 @@ export function oldPrimarySizes(envConfig) {
  * @param {{ master?: string, db?: string, worker?: string }} args.promoted - what it runs
  * @param {{ master?: string, db?: string, worker?: string }} args.oldPrimary - oldPrimarySizes
  * @param {string|null} [args.serverTypeOverride] - the failover's `-server-type`
+ * @param {(type: string) => { vcpu?: number, ram?: number } | null | undefined} args.specOf
  * @param {(type: string) => boolean|null} [args.sold]
  * @returns {{ heading: string, roles: string[], next: string|null, command: string|null } | null}
  */
@@ -240,46 +268,51 @@ export function promotedSizeReport({
   promoted,
   oldPrimary,
   serverTypeOverride = null,
+  specOf,
   sold = () => null,
 }) {
-  /** @type {Array<{ role: 'master'|'db'|'worker', now: string, target: string, sellable: boolean }>} */
+  /** @type {Array<{ role: 'master'|'db'|'worker', target: string, sellable: boolean }>} */
   const gaps = [];
   /** @type {string[]} */
   const roles = [];
   for (const role of ROLES) {
+    if (role === 'worker' && serverTypeOverride) continue;
     const now = promoted[role];
     const ran = oldPrimary[role];
-    const asked = role === 'worker' ? serverTypeOverride : null;
-    const target = asked || ran;
-    if (!now || !target || sameType(now, target)) continue;
-    const sellable = sold(target) !== false;
-    gaps.push({ role, now, target, sellable });
-    const was = asked
-      ? `${ran ? `, the old primary ran ${ran}` : ''}, and you asked for ${asked} with -server-type`
-      : `, the old primary ran ${ran}`;
+    if (!now || !ran || sameType(now, ran)) continue;
+    const nowSpec = specOf(now);
+    const ranSpec = specOf(ran);
+    if (!smaller(nowSpec, ranSpec)) continue;
+    const sellable = sold(ran) !== false;
+    gaps.push({ role, target: ran, sellable });
     const unsold = sellable
       ? ''
-      : `; ${promotedRegion ?? 'its region'} doesn't sell ${target}, so scale can't put the ${NOUN[role]} on it there`;
-    roles.push(`${NOUN[role]}: ${now} now${was}${unsold}`);
+      : `; ${promotedRegion ?? 'its region'} doesn't sell ${ran}, so scale can't put the ${NOUN[role]} on it there`;
+    roles.push(
+      `${NOUN[role]}: ${now} (${specText(nowSpec)}) now, the old primary ran ${ran} ` +
+        `(${specText(ranSpec)})${unsold}`,
+    );
   }
   if (gaps.length === 0) return null;
 
   const heading =
-    `failover kept every server at the size it ran, since a resize that stalls would have held it up. ` +
-    `the promoted side runs other sizes than the old primary:`;
+    'the promoted side runs smaller servers than the old primary did. failover never resizes ' +
+    'a server, since a resize that stalls would hold it up, so size them up when it suits you:';
   const actionable = gaps.filter((g) => g.sellable);
   if (actionable.length === 0) return { heading, roles, next: null, command: null };
 
   const desired = { master: promoted.master, db: promoted.db, worker: promoted.worker };
   for (const g of actionable) desired[g.role] = g.target;
   const one = desired.master;
-  const uniform = ROLES.every((role) => sameType(desired[role], one));
+  const uniform = ROLES.every(
+    (role) => sameType(desired[role], one) && sameType(oldPrimary[role], one),
+  );
   const dbRestart = actionable.some((g) => g.role === 'db')
     ? ' sizing the database server restarts it once, so pick a quiet time.'
     : '';
   const after =
-    `to match, run this once vibecarbon deploy ${envName} has rebuilt the old primary as ` +
-    'the standby, since scale waits for that';
+    `run this once \`vibecarbon deploy ${envName}\` has rebuilt the old primary as the ` +
+    'standby, since scale waits for that';
   if (uniform) {
     return {
       heading,

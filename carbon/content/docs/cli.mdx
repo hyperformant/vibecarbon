@@ -1058,11 +1058,12 @@ Behavior depends on deployment topology:
 | HA + manual DNS | Promotes standby DB, prints DNS update instructions |
 | Single server | Prints backup/restore recovery steps (failover is a no-op) |
 
-On Kubernetes HA, failover keeps every server at the size it runs, so it
-never waits on a resize. If the promoted side runs smaller servers than the
-old primary did, failover ends with the `vibecarbon scale` line that sizes
-it up. Run it once `vibecarbon deploy` has rebuilt the old primary as the
-standby.
+On Kubernetes HA, failover never resizes a server, so it never waits on a
+resize. The standby's master and database server keep the size they run, and
+workers on another type than the failover's are replaced. If the promoted side
+runs smaller servers than the old primary did, failover ends with the
+`vibecarbon scale` line that sizes it up. Run it once `vibecarbon deploy` has
+rebuilt the old primary as the standby.
 
 {/* BEGIN GENERATED: flags failover */}
 | Flag | Description |
@@ -1074,7 +1075,7 @@ standby.
 | `-allow-degraded` | Only applies together with -force-unproven (refused on its own): also accept a standby the last deploy flagged degraded |
 | `-abort` | Call off a failover that is stuck mid-flight: stops the standby database, and the old primary serves again |
 | `-env <name>` | Environment seed (alternative to positional) |
-| `-server-type <id>` | Server type for the workers failover adds while the standby runs none (e.g. cx33). Servers already up keep their size, since a resize could stall the failover |
+| `-server-type <id>` | Server type for the standby's workers (e.g. cx33). Workers up on another type are replaced, never resized, since a resize could stall the failover |
 | `-confirm <value>` | Production only: supply the type-to-confirm value on the command line (scripts / no TTY) |
 {/* END GENERATED: flags failover */}
 

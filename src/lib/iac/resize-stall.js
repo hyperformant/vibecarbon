@@ -351,7 +351,7 @@ const COMMANDS = Object.freeze({
   failover: {
     noun: 'failover',
     rerun:
-      'it keeps every server at the size it runs then, so it asks for no resize, and goes on with the failover',
+      'it reads the size each server runs then and asks for no resize, so it goes on with the failover',
   },
 });
 

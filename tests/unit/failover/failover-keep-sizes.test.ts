@@ -1,7 +1,8 @@
 /**
  * Failover never resizes a server (lib/deploy/failover-sizes.js), on every
- * converge it runs: the up, the 0-worker revert, and a rerun or resumed
- * failover that finds workers an earlier run made.
+ * converge it runs: the drain of workers on another size, the up, the
+ * 0-worker revert, and a rerun or resumed failover that finds workers an
+ * earlier run made.
  *
  * Behavioral, end to end below the cloud: provisionStandbyCapacity runs the
  * REAL convergeClusterInfra (as makeDefaultConverge binds it), the real
@@ -16,11 +17,16 @@
  *
  * Each standby below is a way a failover used to resize:
  *   (1) an env with no ha.standby types, which fell back to the primary's;
- *   (2) workers already on another size (a rerun, `-server-type`, drift);
+ *   (2) workers already on another size (a rerun, `-server-type`, drift):
+ *       removed by a converge to 0 workers, then all brought up on one size;
  *   (3) a record behind the servers (a scale that stalled or failed before
  *       its save, or a resize the provider finished late);
  *   and the backstop: a regression that hands the converge a size the
  *   server does not run is refused at the preview, before the up.
+ *
+ * The drain and the up plan from the state the size read refreshed: the up
+ * skips its own refresh (stateRefreshed), so the preview and the up see the
+ * same state. The revert never does.
  *
  * Sentinels only: no passphrase, token or key here is real.
  */
@@ -70,6 +76,14 @@ let previews: Array<Array<Record<string, unknown>>> = [];
 let applied: Array<{ op: string; name: string; from?: string; to?: string }> = [];
 /** The next up rejects after applying this many creates (the revert path). */
 let upFailsAfterCreates: number | null = null;
+/** The options each up ran with (stateRefreshed), in order. */
+let upOptions: Array<Record<string, unknown>> = [];
+/** Runs once after the next up, failed or not: a change the provider makes behind the stack. */
+let afterUp: (() => void) | null = null;
+/** The worker Nodes registered with the cluster: a deleted machine's Node stays until kubectl deletes it. */
+let workerNodes: string[] = [];
+/** Every `kubectl delete node` the step ran, by the names it deleted. */
+let nodeDeletes: string[][] = [];
 
 const urnOf = (name: string) => `urn:pulumi:e4-standby::proj::${HCLOUD}::${name}`;
 const inputsOf = (s: Server) => ({ name: s.name, serverType: s.size, labels: { role: s.role } });
@@ -84,7 +98,11 @@ function exported() {
   }));
 }
 
-/** What Pulumi would plan for a program config against the state. */
+/**
+ * What Pulumi would plan for a program config against the state: the
+ * program declares workers 1..minWorkers, so a worker past that is a delete
+ * whatever it runs, and any declared server on another size is an update.
+ */
 function planFor(cfg: Record<string, unknown>) {
   const sizeOf: Record<Role, unknown> = {
     master: cfg.masterServerType,
@@ -92,7 +110,10 @@ function planFor(cfg: Record<string, unknown>) {
     worker: cfg.workerServerType,
   };
   const events: Array<Record<string, unknown>> = [];
+  const want = Number(cfg.minWorkers);
+  const workers = standby.filter((s) => s.role === 'worker');
   for (const s of standby) {
+    if (s.role === 'worker' && workers.indexOf(s) >= want) continue;
     const to = String(sizeOf[s.role]);
     if (to !== s.size) {
       events.push({
@@ -104,8 +125,6 @@ function planFor(cfg: Record<string, unknown>) {
       });
     }
   }
-  const workers = standby.filter((s) => s.role === 'worker');
-  const want = Number(cfg.minWorkers);
   for (let i = workers.length; i < want; i += 1) {
     const name = `proj-e4-standby-worker-${i + 1}`;
     events.push({
@@ -121,7 +140,8 @@ function planFor(cfg: Record<string, unknown>) {
   return events;
 }
 
-const upStackMock = vi.fn(async () => {
+const upStackMock = vi.fn(async (...a: unknown[]) => {
+  upOptions.push((a[2] ?? {}) as Record<string, unknown>);
   const cfg = programs[programs.length - 1];
   let creates = 0;
   for (const e of planFor(cfg)) {
@@ -134,16 +154,21 @@ const upStackMock = vi.fn(async () => {
     } else if (e.op === 'create') {
       if (upFailsAfterCreates !== null && creates >= upFailsAfterCreates) {
         upFailsAfterCreates = null;
+        afterUp?.();
+        afterUp = null;
         throw new Error('error: resource_unavailable');
       }
       creates += 1;
       applied.push({ op: 'create', name, to });
       standby.push({ name, role: 'worker', size: String(to) });
+      if (!workerNodes.includes(name)) workerNodes.push(name);
     } else if (e.op === 'delete') {
       applied.push({ op: 'delete', name });
       standby = standby.filter((x) => x.name !== name);
     }
   }
+  afterUp?.();
+  afterUp = null;
   return {
     outputs: { masterIp: '10.0.0.9', k3sToken: 'SENTINEL-k3s-token' },
     summary: {},
@@ -151,7 +176,7 @@ const upStackMock = vi.fn(async () => {
 });
 
 vi.mock('../../../src/lib/iac/index.js', () => ({
-  upStack: (...a: unknown[]) => upStackMock(...(a as [])),
+  upStack: (...a: unknown[]) => upStackMock(...a),
   getStackOutputs: async () => ({ k3sToken: 'SENTINEL-k3s-token' }),
   getOrCreateStack: async () => ({
     preview: async ({ onEvent }: { onEvent: (e: unknown) => void }) => {
@@ -208,18 +233,31 @@ async function converge(args: Record<string, unknown>) {
   });
 }
 
-/** The cluster's nodes once the converge has run: every worker in the stack, Ready. */
+/**
+ * The cluster's nodes: every registered worker Node, Ready while its machine
+ * is in the stack and NotReady once it is gone. `kubectl delete node`
+ * removes them.
+ */
 function kubectl() {
-  return vi.fn(async (argv: string[]) =>
-    getNodesOutput(
+  return vi.fn(async (argv: string[]) => {
+    if (argv[0] === 'delete' && argv[1] === 'node') {
+      const names = argv.slice(2).filter((a) => !a.startsWith('-'));
+      nodeDeletes.push(names);
+      workerNodes = workerNodes.filter((n) => !names.includes(n));
+      return '';
+    }
+    return getNodesOutput(
       [
         { name: 'proj-e4-standby-master', labels: MASTER_LABELS },
         { name: 'proj-e4-standby-db', labels: DB_LABELS },
-        ...standby.filter((s) => s.role === 'worker').map((s) => ({ name: s.name })),
+        ...workerNodes.map((name) => ({
+          name,
+          status: standby.some((s) => s.name === name) ? 'Ready' : 'NotReady',
+        })),
       ],
       argv,
-    ),
-  );
+    );
+  });
 }
 
 /** The primary's record, at the top level and on ha.primary: bigger than the standby. */
@@ -247,6 +285,7 @@ function provision(
   over: {
     envConfig?: ReturnType<typeof envConfig>;
     serverTypeOverride?: string;
+    resuming?: boolean;
     readStandbySizes?: () => Promise<unknown>;
   } = {},
 ) {
@@ -258,15 +297,22 @@ function provision(
     servers: { primary: { ip: '10.0.0.1' }, standby: { ip: '10.0.0.9', dbIp: '10.0.0.10' } },
     workerSpec: env.ha.standbyWorkerSpec,
     ...(over.serverTypeOverride && { serverTypeOverride: over.serverTypeOverride }),
+    ...(over.resuming && { resuming: true }),
     deps: {
       converge,
       kubectl: kubectl(),
       sleep: async () => {},
+      // As readStackServerSizes reads it: after a refresh that finished.
       readStandbySizes:
-        over.readStandbySizes ?? (async () => serverSizesInState(exported() as never)),
+        over.readStandbySizes ??
+        (async () => ({ servers: serverSizesInState(exported() as never), refreshed: true })),
     },
   } as never);
 }
+
+/** The minWorkers each converge ran with, in order. */
+const minWorkersRun = () =>
+  convergeCalls.map((a) => (a.overrides as { minWorkers: number }).minWorkers);
 
 /** No converge planned, and no up applied, a size change of a server that exists. */
 function expectNoResize() {
@@ -297,6 +343,10 @@ beforeEach(() => {
   applied = [];
   convergeCalls = [];
   upFailsAfterCreates = null;
+  upOptions = [];
+  afterUp = null;
+  workerNodes = [];
+  nodeDeletes = [];
   upStackMock.mockClear();
   said = [];
   for (const level of ['info', 'message', 'warn', 'error', 'success', 'step'] as const) {
@@ -306,7 +356,17 @@ beforeEach(() => {
   }
 });
 
-describe('failover keeps every standby server at the size it runs', () => {
+/** A worker an earlier run made: its machine in the stack, its Node registered. */
+function addWorker(n: number, size: string) {
+  const name = `proj-e4-standby-worker-${n}`;
+  standby.push({ name, role: 'worker', size });
+  workerNodes.push(name);
+}
+
+const WHY =
+  'failover never resizes a server, since a resize that stalls would hold up the failover.';
+
+describe('failover never resizes a standby server', () => {
   it('(1) no ha.standby types recorded: master and db keep what they run, not the primary types', async () => {
     const result = await provision();
 
@@ -335,41 +395,115 @@ describe('failover keeps every standby server at the size it runs', () => {
     expect(result).toMatchObject({ sizes: { master: 'cx23', db: 'cx33', worker: 'cx23' } });
     expect(said).toContain(
       "the standby's database server runs cx33, not cx23 as .vibecarbon.json records, so it " +
-        'stays on cx33: failover never resizes a server, since a resize that stalls would hold up ' +
-        'the failover.',
+        `stays on cx33: ${WHY}`,
     );
   });
 
-  it('(2) a rerun that finds a worker an earlier run made on another size: every worker takes its size', async () => {
-    standby.push({ name: 'proj-e4-standby-worker-1', role: 'worker', size: 'cpx31' });
+  it('(2) a rerun that finds a worker on another size: removed first, then every worker comes up on the spec', async () => {
+    addWorker(1, 'cpx31');
     const result = await provision();
 
     expectNoResize();
-    expect(applied).toEqual([{ op: 'create', name: 'proj-e4-standby-worker-2', to: 'cpx31' }]);
-    expect(result).toMatchObject({ sizes: { worker: 'cpx31' } });
+    // The drain to 0 workers, then the up: a delete and two creates, never an update.
+    expect(minWorkersRun()).toEqual([0, 2]);
+    expect(applied).toEqual([
+      { op: 'delete', name: 'proj-e4-standby-worker-1' },
+      { op: 'create', name: 'proj-e4-standby-worker-1', to: 'cx23' },
+      { op: 'create', name: 'proj-e4-standby-worker-2', to: 'cx23' },
+    ]);
+    // Its Node went with it, or the new worker-1 could not join.
+    expect(nodeDeletes).toEqual([['proj-e4-standby-worker-1']]);
+    expect(result).toMatchObject({ sizes: { worker: 'cx23' } });
     expect(said).toContain(
-      "the standby's 1 worker runs cpx31, not cx23 as .vibecarbon.json records for it, so " +
-        "every worker stays on or starts at cpx31: a cluster's workers all take one size, and " +
-        'failover never resizes a server, since a resize that stalls would hold up the failover.',
+      "the standby's 1 worker runs cpx31, not the cx23 this failover brings up, so it removes " +
+        "it first and starts every worker on cx23: a cluster's workers all take one size, and " +
+        WHY,
     );
   });
 
-  it('(2) -server-type with workers already up: it waits for the scale line at the end, and says why', async () => {
-    standby.push({ name: 'proj-e4-standby-worker-1', role: 'worker', size: 'cx23' });
+  it('(2) -server-type with workers already up: it applies, by removing them first, never by a resize', async () => {
+    addWorker(1, 'cx23');
     const result = await provision({ serverTypeOverride: 'cpx41' });
 
     expectNoResize();
-    expect(applied).toEqual([{ op: 'create', name: 'proj-e4-standby-worker-2', to: 'cx23' }]);
+    expect(minWorkersRun()).toEqual([0, 2]);
+    expect(applied).toEqual([
+      { op: 'delete', name: 'proj-e4-standby-worker-1' },
+      { op: 'create', name: 'proj-e4-standby-worker-1', to: 'cpx41' },
+      { op: 'create', name: 'proj-e4-standby-worker-2', to: 'cpx41' },
+    ]);
     expect(result).toEqual({
       provisioned: true,
-      sizes: { master: 'cx23', db: 'cx23', worker: 'cx23' },
+      sizes: { master: 'cx23', db: 'cx23', worker: 'cpx41' },
     });
     expect(said).toContain(
-      "-server-type cpx41 can't apply to this failover: the standby already runs 1 worker on " +
-        "cx23, a cluster's workers all take one size, and failover never resizes a server, since " +
-        'a resize that stalls would hold up the failover. it goes into the scale line at the end ' +
-        'instead.',
+      "the standby's 1 worker runs cx23, not the cpx41 this failover brings up, so it removes " +
+        "it first and starts every worker on cpx41: a cluster's workers all take one size, and " +
+        WHY,
     );
+  });
+
+  it('workers already on the size it asks for stay, and no drain runs', async () => {
+    addWorker(1, 'cx23');
+    const result = await provision();
+
+    expectNoResize();
+    expect(minWorkersRun()).toEqual([2]);
+    expect(applied).toEqual([{ op: 'create', name: 'proj-e4-standby-worker-2', to: 'cx23' }]);
+    expect(nodeDeletes).toEqual([]);
+    expect(result).toMatchObject({ sizes: { worker: 'cx23' } });
+  });
+
+  it('workers on more than one size: all removed first, then brought up on one, with no refusal', async () => {
+    addWorker(1, 'cx23');
+    addWorker(2, 'cpx31');
+    const result = await provision();
+
+    expectNoResize();
+    expect(minWorkersRun()).toEqual([0, 2]);
+    expect(applied).toEqual([
+      { op: 'delete', name: 'proj-e4-standby-worker-1' },
+      { op: 'delete', name: 'proj-e4-standby-worker-2' },
+      { op: 'create', name: 'proj-e4-standby-worker-1', to: 'cx23' },
+      { op: 'create', name: 'proj-e4-standby-worker-2', to: 'cx23' },
+    ]);
+    expect(nodeDeletes).toEqual([['proj-e4-standby-worker-1', 'proj-e4-standby-worker-2']]);
+    expect(result).toMatchObject({ provisioned: true, sizes: { worker: 'cx23' } });
+    expect(said).toContain(
+      "1 of the standby's 2 workers runs cpx31, not the cx23 this failover brings up, so it " +
+        "removes both first and starts every worker on cx23: a cluster's workers all take one " +
+        `size, and ${WHY}`,
+    );
+    expect(said.join('\n')).not.toMatch(/vibecarbon scale/);
+  });
+
+  it('a resumed failover keeps the workers its unfinished run brought up: they may carry the promoted app', async () => {
+    addWorker(1, 'cpx31');
+    const result = await provision({ resuming: true });
+
+    expectNoResize();
+    expect(minWorkersRun()).toEqual([2]);
+    expect(applied).toEqual([{ op: 'create', name: 'proj-e4-standby-worker-2', to: 'cpx31' }]);
+    expect(nodeDeletes).toEqual([]);
+    expect(result).toMatchObject({ sizes: { worker: 'cpx31' } });
+    expect(said).toContain(
+      "the standby's 1 worker runs cpx31, as the unfinished run of this failover brought it " +
+        'up, so it stays: the promoted app may run on it. pass -server-type to replace it.',
+    );
+  });
+
+  it('a resumed failover with -server-type replaces them: the operator asked for it', async () => {
+    addWorker(1, 'cpx31');
+    const result = await provision({ resuming: true, serverTypeOverride: 'cpx41' });
+
+    expectNoResize();
+    expect(minWorkersRun()).toEqual([0, 2]);
+    expect(applied.map((a) => `${a.op} ${a.to ?? ''}`.trim())).toEqual([
+      'delete',
+      'create cpx41',
+      'create cpx41',
+    ]);
+    expect(result).toMatchObject({ sizes: { worker: 'cpx41' } });
   });
 
   it('-server-type with no workers yet: they are created on it, nothing existing is resized', async () => {
@@ -391,9 +525,7 @@ describe('failover keeps every standby server at the size it runs', () => {
 
     expect(err).toBeInstanceOf(AbortProvisioningError);
     // The up and the revert, both converged on what runs.
-    expect(convergeCalls.map((a) => (a.overrides as { minWorkers: number }).minWorkers)).toEqual([
-      2, 0,
-    ]);
+    expect(minWorkersRun()).toEqual([2, 0]);
     expectNoResize();
     expect(applied).toEqual([
       { op: 'create', name: 'proj-e4-standby-worker-1', to: 'cx23' },
@@ -402,25 +534,30 @@ describe('failover keeps every standby server at the size it runs', () => {
     expect(standby.map((s) => s.size)).toEqual(['cx23', 'cx23']);
   });
 
-  it('workers on more than one size: refused before any converge, with the way on', async () => {
-    standby.push(
-      { name: 'proj-e4-standby-worker-1', role: 'worker', size: 'cx23' },
-      { name: 'proj-e4-standby-worker-2', role: 'worker', size: 'cpx31' },
-    );
+  it('a revert whose preview would resize is refused too, and its lines name the server and call it a bug', async () => {
+    upFailsAfterCreates = 1;
+    // The provider finishes a db resize behind the stack while the up fails.
+    afterUp = () => {
+      standby[1].size = 'cx33';
+    };
     const err = (await provision().catch((e: unknown) => e)) as InstanceType<
       typeof AbortProvisioningError
     >;
 
     expect(err).toBeInstanceOf(AbortProvisioningError);
-    expect(convergeCalls).toEqual([]);
-    expect(programs).toEqual([]);
-    expect(err.logLines).toEqual([
-      "the standby's workers run more than one size (cx23: proj-e4-standby-worker-1; cpx31: " +
-        "proj-e4-standby-worker-2), and a cluster's workers all take one size, so this failover " +
-        "can't bring them up without resizing one. failover never resizes a server, since a " +
-        'resize that stalls would hold up the failover. nothing was changed.',
+    expect(minWorkersRun()).toEqual([2, 0]);
+    // The revert's preview planned the db's resize; its up never ran.
+    expect(previews[1].filter((e) => e.op === 'update')).toHaveLength(1);
+    expect(upStackMock).toHaveBeenCalledTimes(1);
+    expect(applied).toEqual([{ op: 'create', name: 'proj-e4-standby-worker-1', to: 'cx23' }]);
+    expect(standby.find((s) => s.role === 'db')?.size).toBe('cx33');
+    expect(err.logLines?.slice(1)).toEqual([
+      `Revert to 0 workers FAILED (its preview would have resized a server, and ${WHY.slice(0, -1)}; ` +
+        'this is a bug in vibecarbon, please report it with this log).',
+      'proj-e4-standby-db (db) would have gone from cx33 to cx23',
+      'Leftover workers may exist in stack e4-standby; re-run `vibecarbon failover e4` ' +
+        '(optionally with `-server-type <id>`) or `vibecarbon destroy e4` to clean up.',
     ]);
-    expect(err.hint?.endsWith('\n  vibecarbon scale e4')).toBe(true);
   });
 
   it("the standby's state can't be read: refused before any converge", async () => {
@@ -439,12 +576,51 @@ describe('failover keeps every standby server at the size it runs', () => {
   });
 });
 
+describe('the drain and the up plan from the state the size read refreshed', () => {
+  it('both skip their own refresh after a read that refreshed', async () => {
+    addWorker(1, 'cpx31');
+    await provision();
+
+    expect(convergeCalls.map((a) => a.stateRefreshed)).toEqual([true, true]);
+    // What reaches upStack, and so prepareStackForUp (iac/stack-refresh-skip.test.ts).
+    expect(upOptions.map((o) => o.stateRefreshed)).toEqual([true, true]);
+  });
+
+  it('the revert refreshes for itself: its up follows a failed one', async () => {
+    upFailsAfterCreates = 1;
+    await provision().catch(() => {});
+
+    expect(minWorkersRun()).toEqual([2, 0]);
+    expect(convergeCalls.map((a) => a.stateRefreshed)).toEqual([true, undefined]);
+    expect(upOptions.map((o) => o.stateRefreshed)).toEqual([true, undefined]);
+  });
+
+  it('a read whose refresh failed: the up refreshes for itself', async () => {
+    await provision({
+      readStandbySizes: async () => ({
+        servers: serverSizesInState(exported() as never),
+        refreshed: false,
+      }),
+    });
+
+    expect(convergeCalls.map((a) => a.stateRefreshed)).toEqual([undefined]);
+    expect(upOptions.map((o) => o.stateRefreshed)).toEqual([undefined]);
+  });
+});
+
 describe('the backstop: a converge that would still resize is refused at its preview', () => {
+  const HINT_HEAD =
+    'this check should never fire, so it is a bug in vibecarbon: please report it at ' +
+    'https://github.com/hyperformant/vibecarbon/issues with this log so it gets fixed.';
+  const HINT_TAIL =
+    'a newer vibecarbon may already fix it, so update with npm i -g vibecarbon and run the ' +
+    'same failover again:\n  vibecarbon failover e4';
+
   // A regression stand-in: nothing read from the state, so the converge
   // takes the record, which is behind the servers. The preview plans the
   // db's resize; the converge refuses it before the up, and failover does
   // not revert (nothing changed).
-  it('refuses before the up, names the server, and says to size the standby first', async () => {
+  it('refuses before the up, names the server, and calls itself a bug, never pointing at scale', async () => {
     standby[1].size = 'cx33';
     const err = (await provision({
       envConfig: envConfig({ masterServerType: 'cx23', dbServerType: 'cx23' }),
@@ -459,14 +635,34 @@ describe('the backstop: a converge that would still resize is refused at its pre
     expect(applied).toEqual([]);
     expect(err.logLines).toEqual([
       'failover stopped before changing anything: bringing up the standby would have resized a ' +
-        'server, and failover never resizes a server, since a resize that stalls would hold up ' +
-        'the failover.',
+        `server, and ${WHY}`,
       'proj-e4-standby-db (db) would have gone from cx33 to cx23',
     ]);
+    expect(err.hint).toBe(`${HINT_HEAD} nothing was changed. ${HINT_TAIL}`);
+    expect(err.hint).not.toMatch(/vibecarbon scale/);
+  });
+
+  it('a resize that lands between the drain and the up is caught by the up preview, and says what changed', async () => {
+    addWorker(1, 'cpx31');
+    // The provider finishes a db resize behind the stack right after the drain.
+    afterUp = () => {
+      standby[1].size = 'cx33';
+    };
+    const err = (await provision().catch((e: unknown) => e)) as InstanceType<
+      typeof AbortProvisioningError
+    >;
+
+    expect(err).toBeInstanceOf(AbortProvisioningError);
+    expect(minWorkersRun()).toEqual([0, 2]);
+    expect(upStackMock).toHaveBeenCalledTimes(1);
+    expect(applied).toEqual([{ op: 'delete', name: 'proj-e4-standby-worker-1' }]);
+    expect(err.logLines?.[0]).toBe(
+      "failover stopped after removing the standby's workers and before resizing anything: " +
+        `bringing up the standby would have resized a server, and ${WHY}`,
+    );
     expect(err.hint).toBe(
-      'to go on, size the standby first, then run this failover again. scale sizes both ' +
-        'clusters and takes the standby back to no workers, so the failover finds nothing to ' +
-        'resize:\n  vibecarbon scale e4',
+      `${HINT_HEAD} the primary is untouched, and the standby lost only the workers failover ` +
+        `removed first, which the next run brings up again. ${HINT_TAIL}`,
     );
   });
 });

@@ -275,7 +275,7 @@ describe('convergeClusterInfra', () => {
         },
       ]);
       expect((err as { logLines: string[] }).logLines).toEqual([
-        'Refusing to failover: the preview of e4-standby would resize a server, and this failover keeps every server at the size it runs. Nothing was changed. Inspect with: pulumi preview --stack e4-standby',
+        'Refusing to failover: the preview of e4-standby would resize a server, which this failover never does. Nothing was changed. Inspect with: pulumi preview --stack e4-standby',
         '  proj-e4-standby-db (db): vc2-1c-2gb to vc2-4c-8gb',
       ]);
       expect(upStackMock).not.toHaveBeenCalled();
@@ -294,6 +294,19 @@ describe('convergeClusterInfra', () => {
       await convergeClusterInfra({ ...baseArgs(), Provider });
       expect(upStackMock).toHaveBeenCalledTimes(1);
     });
+  });
+
+  // Failover's up plans from the state its size read just refreshed
+  // (index.js prepareStackForUp `stateRefreshed`): passed to upStack only
+  // when the caller sets it, so scale, deploy and every other converge
+  // refresh first as before.
+  it('(b3) hands upStack stateRefreshed only when the caller sets it', async () => {
+    const { Provider } = makeProvider();
+    await convergeClusterInfra({ ...baseArgs(), Provider });
+    await convergeClusterInfra({ ...baseArgs(), Provider, stateRefreshed: true });
+    expect(upStackMock).toHaveBeenCalledTimes(2);
+    expect(upStackMock.mock.calls[0][2]).not.toHaveProperty('stateRefreshed');
+    expect(upStackMock.mock.calls[1][2]).toMatchObject({ stateRefreshed: true });
   });
 
   it('(c) flows overrides.minWorkers into buildProgramConfig', async () => {

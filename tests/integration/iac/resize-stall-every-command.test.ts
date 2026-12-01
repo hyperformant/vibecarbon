@@ -23,8 +23,9 @@
  *   (d) a failover's read of what the standby runs (readStackServerSizes),
  *       after a resize the cloud finished late: it refreshes first, as the up
  *       does, so it reads the size the server runs, not the one the stopped
- *       up left in the state, and an up built on what it read resizes
- *       nothing (lib/deploy/failover-sizes.js).
+ *       up left in the state, and an up built on the size it read, planning
+ *       from the state that read refreshed (stateRefreshed), resizes nothing
+ *       (lib/deploy/failover-sizes.js).
  *
  * Skipped locally where no pulumi CLI is installed. Under CI the integration
  * job installs it, and a missing CLI fails this test instead of skipping it.
@@ -437,13 +438,18 @@ describe.runIf(hasPulumi || process.env.CI)('the stall watch on every up (real e
     const db = { urn: expect.stringMatching(/::db$/), name: 'stalltest-prod-db', role: 'db' };
     expect(serverSizesInState((await stateOf('rd')).resources)).toEqual([{ ...db, type: 'small' }]);
 
-    // (d) The failover's read refreshes first, as its up will.
-    expect(await readStackServerSizes('rd', opts)).toEqual([{ ...db, type: 'big' }]);
+    // (d) The failover's read refreshes first, and says it did.
+    const read = await readStackServerSizes('rd', opts);
+    expect(read).toEqual({ servers: [{ ...db, type: 'big' }], refreshed: true });
+    const dbSize = String(read.servers.find((s) => s.role === 'db')?.type);
 
-    // Its converge, built on what it read, with a worker: creates, resizes nothing.
+    // Its converge, built on the size it read, with a worker, planning from
+    // the state that read refreshed (no second refresh): creates, resizes
+    // nothing.
     const nextId = readCloud().next;
-    const up = await upStack('rd', program('big', 1), {
+    const up = await upStack('rd', program(dbSize, 1), {
       ...opts,
+      stateRefreshed: true,
       resizeStall: { command: 'failover', rerunCommand: FAILOVER, side: 'standby' },
     });
     const changes = changesOf(up.summary);

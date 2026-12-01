@@ -203,8 +203,9 @@ async function run(opts: RunOpts = {}) {
         creds: {},
       };
     },
-    provision: async () => {
+    provision: async (a: { resuming?: boolean }) => {
       order.push('provision');
+      captured.provisionResuming = a?.resuming;
       return { provisioned: true as const };
     },
     isPrimaryReady: async () => primaryReachable,
@@ -375,8 +376,11 @@ describe('failoverHA state matrix', () => {
   afterEach(() => vi.restoreAllMocks());
 
   it('planned: quiesce, proven pods gone, then the database fence, all before the catch-up gate', async () => {
-    const { order, thrown } = await run();
+    const { order, thrown, captured } = await run();
     expect(thrown).toBeUndefined();
+    // A first run is no resume: provisioning brings the workers up on the
+    // size the failover asks for (failover-keep-sizes.test.ts).
+    expect(captured.provisionResuming).toBe(false);
     expect(order.indexOf('quiesce')).toBeLessThan(order.indexOf('quiesceConfirmed'));
     expect(order.indexOf('quiesceConfirmed')).toBeLessThan(order.indexOf('dbFence'));
     expect(order.indexOf('dbFence')).toBeLessThan(order.indexOf('catchup'));
@@ -490,7 +494,7 @@ describe('failoverHA state matrix', () => {
   });
 
   it('out of recovery with a journal naming this target resumes: no reseed, no promote; DNS and swap run', async () => {
-    const { order, thrown } = await run({
+    const { order, thrown, captured } = await run({
       standbyState: streamingStandby({ inRecovery: false, receiverStatus: null }),
       envConfig: baseEnvConfig({
         ha: {
@@ -508,6 +512,10 @@ describe('failoverHA state matrix', () => {
     expect(order).not.toContain('reseed');
     expect(order).not.toContain('promote');
     expect(order).not.toContain('journal');
+    // Provisioning knows it resumes: the workers the unfinished run brought
+    // up may carry the promoted app, so they keep their size
+    // (failover-keep-sizes.test.ts).
+    expect(captured.provisionResuming).toBe(true);
     // A resumed run never un-fences the old primary: the standby is promoted.
     expect(order).not.toContain('unquiesce');
     expect(order).toContain('dns');

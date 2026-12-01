@@ -313,8 +313,14 @@ describe('k8s-ha failover with mixed standby types (DigitalOcean sfo3 + tor1)', 
   it('failover records the sizes the promoted side runs, and the redeploy builds it on them', async () => {
     const first = await fanOut(store.current?.state.disk.environments.prod);
     saveSuccess(first.ctx);
-    const runs = { master: INTEL.master, db: 's-2vcpu-4gb-intel', worker: INTEL.worker };
-    expect(store.current?.state.disk.environments.prod.ha.standby.dbServerType).toBe(INTEL.db);
+    // Master and db both run other sizes than their record: each swap write
+    // (master and db) is what carries its own into the new primary's record.
+    const runs = { master: 's-4vcpu-8gb-intel', db: 's-2vcpu-4gb-intel', worker: INTEL.worker };
+    const before = store.current?.state.disk.environments.prod.ha.standby;
+    expect(before.masterServerType).toBe(INTEL.master);
+    expect(before.dbServerType).toBe(INTEL.db);
+    expect(runs.master).not.toBe(INTEL.master);
+    expect(runs.db).not.toBe(INTEL.db);
 
     swapHaRoles('prod', {
       masterServerType: runs.master,
