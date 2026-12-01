@@ -179,6 +179,34 @@ function buildLegacyArgs(values, positional) {
 }
 
 /**
+ * The command that runs this deploy again, as the operator gave it: what a
+ * stalled resize's hint ends with (lib/iac/resize-stall.js). Flags in the
+ * order help lists them, the environment by name. `-full` is left out: the
+ * rerun should pick up where the stopped deploy left off, and every step
+ * before the stop has just run.
+ *
+ * @param {string} environment
+ * @param {Record<string, any>} values - parsed flag values
+ */
+export function deployRerunCommand(environment, values) {
+  const valued = [
+    'provider',
+    'region',
+    'standby-region',
+    'mode',
+    'server-type',
+    'restore',
+    'lineage',
+  ];
+  return [
+    `vibecarbon deploy ${environment}`,
+    ...valued.filter((name) => values[name]).map((name) => `-${name} ${values[name]}`),
+    ...(values['allow-degraded'] ? ['-allow-degraded'] : []),
+    ...(values.y ? ['-y'] : []),
+  ].join(' ');
+}
+
+/**
  * Main command function. Args are pre-parsed in run() — parse errors and
  * -h/-v resolve there, BEFORE the deploy log wrapper, so a bare help
  * invocation doesn't create a log file or print the log-path epilogue.
@@ -274,6 +302,12 @@ async function main(values, positional) {
   // Asked here, before the env-scoped preflight below, so every gate checks
   // the environment the operator actually picked.
   args.env = await promptEnvironmentName(args);
+  // What a resize the provider stalls is told to rerun (lib/iac/resize-stall.js):
+  // this deploy, as the operator gave it. Every Pulumi up of the deploy names it.
+  args.resizeStall = {
+    command: values.restore ? 'restore' : 'deploy',
+    rerunCommand: deployRerunCommand(normalizeEnvName(args.env || 'prod'), values),
+  };
 
   // 0e. Gate 1 (operator config hygiene, spec §3): refuse a malformed
   // operator credential before the FIRST network call this command makes.

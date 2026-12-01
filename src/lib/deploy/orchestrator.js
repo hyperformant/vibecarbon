@@ -2281,6 +2281,9 @@ export async function executeDeployment(args, gatheredConfig) {
       // The environment as the operator names it: HA clusters deploy under their
       // stack names, and the commands an error prints must use this one.
       operatorEnv: environment,
+      // What a stalled resize's stop names (lib/iac/resize-stall.js): this
+      // command and the line that reruns it (deploy.js). Every up passes it on.
+      resizeStall: args.resizeStall ?? null,
       // Finding #1: hard-gate k8s-HA replication unless the operator opts into a
       // warm/degraded standby via `deploy -allow-degraded`.
       allowDegraded: !!args.allowDegraded,
@@ -2321,6 +2324,8 @@ export async function executeDeployment(args, gatheredConfig) {
       composeLocalBuildPromise,
       stateBackend,
       attemptId,
+      // The compose provision's up names it too (lib/iac/resize-stall.js).
+      resizeStall: args.resizeStall ?? null,
     };
 
     // All four tiers are now plan-driven: planDeploy(tier) → runPlan → EFFECTS.

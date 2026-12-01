@@ -106,6 +106,8 @@ async function provisionServer(ctx) {
         // Recover stale-EMPTY outputs reads in place (read-only poll inside
         // upStack) — the hard gate below stays as the loud last resort.
         requiredOutputs: ['serverIp'],
+        // What a stalled resize's stop names (lib/iac/resize-stall.js).
+        resizeStall: ctx.resizeStall,
       }),
     );
     // Hard gate: a stale S3 state read after a throttled stack-create can

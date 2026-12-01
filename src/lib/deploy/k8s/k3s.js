@@ -6534,6 +6534,9 @@ async function deployK3sSteps(options, inFlight) {
         // failed e1's restore re-deploy twice on 2026-08-06/07. A provider
         // without a floating IP (K8S_FLOATING_IP false) outputs none.
         requiredOutputs,
+        // A stalled resize's stop names this deploy and this cluster's side
+        // (lib/iac/resize-stall.js).
+        resizeStall: { ...options.resizeStall, side: options.role ?? null },
       }),
     );
     const missing = requiredOutputs.filter((key) => !outputs[key]);

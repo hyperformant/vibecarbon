@@ -43,7 +43,7 @@ import {
   SERVER_RESOURCE_TYPES,
 } from './create-timeout.js';
 import { requirePulumiProject } from './pulumi-project.js';
-import { createResizeStallWatch, ResizeStallError } from './resize-stall.js';
+import { createResizeStallWatch, ResizeStallError, serversInState } from './resize-stall.js';
 import { createResourceTimer } from './resource-timing.js';
 import { dropStackResources } from './retired-resources.js';
 import { createDropletPlanRecorder, sizeUnavailableError } from './size-unavailable.js';
@@ -1304,22 +1304,35 @@ async function prepareStackForUp(stackName, program, options) {
 }
 
 /**
- * The stall watch for this up (lib/iac/resize-stall.js), or null: only when
- * the caller asks for it (a scale, `options.resizeStall.rerunCommand`) and
- * the provider declares one (RESIZE_STALL_WATCH). The timings are a test
- * seam; production passes none.
+ * The stall watch for this up (lib/iac/resize-stall.js), or null: every up
+ * whose provider declares one (RESIZE_STALL_WATCH) is watched, whatever
+ * command started it, so no caller can leave a resize unwatched. What the
+ * caller passes in `options.resizeStall` only words the stop: `command`
+ * (scale, deploy, restore or failover), `rerunCommand` (the line the hint
+ * ends with) and `side` (the cluster's, on k8s-ha). An up that names none
+ * stops all the same, in words that fit any command;
+ * tests/unit/iac/resize-stall-every-up-census.test.ts holds every caller to
+ * naming its own. The timings are a test seam; production passes none.
  */
 function resizeStallWatchFor(options) {
   const { resizeStall, provider: providerId } = options;
-  if (!resizeStall?.rerunCommand || !providerId) return null;
+  if (!providerId) return null;
   const Provider = getProviderClass(providerId);
   if (!Provider.RESIZE_STALL_WATCH?.planInput) return null;
-  const provider = getProvider(providerId, options.providerToken);
-  const { rerunCommand, side, thresholdMs, pollMs, terminateAfterMs } = resizeStall;
+  const { command, rerunCommand, side, thresholdMs, pollMs, terminateAfterMs } = resizeStall ?? {};
+  // Made on the first read, so an up with no resize never builds one: a
+  // provider that refuses its token throws there, which the watch takes as a
+  // failed read, never into the up.
+  let provider = null;
   return createResizeStallWatch({
     Provider,
-    readResizeState: (serverId) => provider.readResizeState(serverId),
-    rerunCommand,
+    readResizeState: (serverId) => {
+      provider ??= getProvider(providerId, options.providerToken);
+      return provider.readResizeState(serverId);
+    },
+    // A caller that names no command gets the wording that fits any.
+    command: command ?? null,
+    rerunCommand: rerunCommand ?? null,
     side: side ?? null,
     ...(thresholdMs != null && { thresholdMs }),
     ...(pollMs != null && { pollMs }),
@@ -2290,6 +2303,26 @@ async function stateBucketConfirmedMissing(err, options) {
   } catch {
     return false;
   }
+}
+
+/**
+ * How many servers of `role` stack `stackName` holds, read from its state
+ * without an update: what an up the resize-stall watch stopped left standing
+ * (resize-stall.js serversInState says why the outputs cannot tell).
+ * @param {string} stackName
+ * @param {string} role
+ * @param {{ provider: string, providerToken?: string, s3Config?: object, projectName: string }} options
+ * @returns {Promise<number>}
+ */
+export async function countStackServers(stackName, role, options) {
+  const stack = await getOrCreateStack(stackName, async () => ({}), {
+    ...options,
+    requireExisting: true,
+  });
+  const state =
+    takeProbedDeployment(stack) ??
+    (await withStateBackendRetry(() => stack.exportStack(), `server count ${stackName}`));
+  return serversInState(state?.deployment?.resources, role);
 }
 
 /**

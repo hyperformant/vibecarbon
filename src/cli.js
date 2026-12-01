@@ -460,6 +460,10 @@ if (isEntryPoint) {
   main().then(command.done, (error) => {
     command.done();
     console.error(c.error('Error:'), error.message);
+    // An error that names its own next step (a stalled resize's, from a
+    // deploy: lib/iac/resize-stall.js) says it last, its command on the
+    // last line.
+    if (typeof error?.hint === 'string') console.error(error.hint);
     process.exit(1);
   });
 }

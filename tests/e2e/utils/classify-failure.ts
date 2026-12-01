@@ -200,16 +200,20 @@ export const CODE_PATTERNS: Array<{ pattern: RegExp; reason: string }> = [
     pattern: /refused to attach the db volume \S+ to the database node/,
     reason: 'provider refused the db volume attach',
   },
-  // A scale's in-place resize the provider left powered off on its old plan
-  // for RESIZE_STALL_MINUTES, which stops the scale (ResizeStallError,
-  // src/lib/iac/resize-stall.js). Vultr runs 45994716507 and 46026681963
+  // An in-place resize the provider left down on its old plan for
+  // RESIZE_STALL_MINUTES, which stops the up of whatever command ran it
+  // (ResizeStallError, src/lib/iac/resize-stall.js): scale, deploy,
+  // deploy -restore or failover. Vultr runs 45994716507 and 46026681963
   // (2026-11-27): a worker, then the database server, never came back from
-  // a resize until the scale's hour ran out. Held out of INFRA_PATTERNS for
-  // the attach refusal's reason above: an auto-retry reruns the scenario on
-  // new servers and would hide the stall behind a green row, and no retry
-  // was approved. Matched on OUR sentence, which only that error writes.
+  // a resize until the scale's hour ran out; run 46515843791 (2026-11-30)
+  // left the database server running on its old plan and not answering.
+  // The sentence says `powered off`, `unreachable`, or `powered off or
+  // unreachable`. Held out of INFRA_PATTERNS for the attach refusal's reason
+  // above: an auto-retry reruns the scenario on new servers and would hide
+  // the stall behind a green row, and no retry was approved. Matched on OUR
+  // sentence, which only that error writes.
   {
-    pattern: /powered off and still on \S+ for \d+ minutes?, since \d\d:\d\d UTC/,
+    pattern: /(?:powered off|unreachable) and still on \S+ for \d+ minutes?, since \d\d:\d\d UTC/,
     reason: 'provider stalled a resize',
   },
   // Project quota cap. Distinct from `resource_unavailable` (capacity —

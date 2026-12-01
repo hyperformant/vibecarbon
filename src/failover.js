@@ -98,6 +98,7 @@ import { slotDropSkippedNote } from './lib/deploy/replication-slot.js';
 import { haTierOf, reconcileRetiredFence } from './lib/deploy/retired-fence.js';
 import { stateS3Fields } from './lib/deploy/s3-record.js';
 import { DB_LINEAGE_SQL, parseDbLineage } from './lib/deploy/standby-lineage.js';
+import { StateTracker } from './lib/deploy/state.js';
 import { OFFERED_TIERS } from './lib/deploy/tier-registry.js';
 import { DR_S3_CLIENT_OPTIONS } from './lib/deploy/tls-snapshot.js';
 import {
@@ -1255,13 +1256,15 @@ export async function gatePromotedApiReadiness(domain, promotedIp, sshKeyPath, s
 export class AbortProvisioningError extends Error {
   /**
    * @param {string} message
-   * @param {{ cause?: unknown, logLines?: string[] }} [opts]
+   * @param {{ cause?: unknown, logLines?: string[], hint?: string }} [opts]
+   *   `hint`: the next step, when the failure names its own (a stalled resize's).
    */
-  constructor(message, { cause, logLines } = {}) {
+  constructor(message, { cause, logLines, hint } = {}) {
     super(message);
     this.name = 'AbortProvisioningError';
     if (cause !== undefined) this.cause = cause;
     this.logLines = Array.isArray(logLines) && logLines.length ? logLines : [message];
+    if (typeof hint === 'string') this.hint = hint;
   }
 }
 
@@ -1461,6 +1464,9 @@ export async function preflightPilotFailover(_envName, envConfig, deps = {}) {
  * serving primary is untouched. On failure it best-effort converges the standby
  * back to 0 workers and throws AbortProvisioningError; if the revert ALSO fails
  * it reports the leftover state (stack name + cleanup command) before throwing.
+ * A resize the provider stalled (lib/iac/resize-stall.js) is the one failure
+ * it does not revert: that converge would touch the stuck server again, and
+ * the rerun its hint names uses the workers this one made.
  *
  * @param {object} args
  * @param {string} args.envName
@@ -1469,10 +1475,14 @@ export async function preflightPilotFailover(_envName, envConfig, deps = {}) {
  * @param {{ standby: { ip: string, dbIp?: string } }} args.servers
  * @param {{ count: number, serverType: string }} args.workerSpec  Persisted spec.
  * @param {string|null} [args.serverTypeOverride]  `-server-type` — wins over spec.
- * @param {{ converge?: Function, kubectl?: Function, sleep?: Function, creds?: any }} [args.deps]
+ * @param {string|null} [args.rerunCommand]  This failover as the operator gave it: a stalled
+ *   resize's hint ends with it (failoverRerunCommand).
+ * @param {{ converge?: Function, kubectl?: Function, sleep?: Function, creds?: any, countStandbyWorkers?: () => Promise<number|null>, standbyLedger?: { invalidateStep: (step: string) => void } }} [args.deps]
  *   `deps.creds` is the preflight-resolved provider/token/S3 bundle, threaded in
  *   so this step never re-prompts for object-storage credentials (Task 9 review
  *   finding #1 — an operator without a creds file is prompted at most once).
+ *   `countStandbyWorkers` and `standbyLedger` stand in for the state read and
+ *   the deploy ledger a stalled resize's stop uses (standbyStallLines).
  * @returns {Promise<{ provisioned: true }>}
  */
 export async function provisionStandbyCapacity(args) {
@@ -1491,6 +1501,7 @@ async function _provisionStandbyCapacityImpl({
   servers,
   workerSpec,
   serverTypeOverride,
+  rerunCommand = null,
   deps = {},
 }) {
   const standbyStack = envConfig.ha?.standby?.stack;
@@ -1610,8 +1621,11 @@ async function _provisionStandbyCapacityImpl({
     clusterRegion,
     environment: envName,
     isHA: true,
-    // DR-flavored abort wording (the converge module defaults to 'scale').
+    // DR-flavored abort wording (the converge module defaults to 'scale'),
+    // which a stalled resize's stop also names, with this rerun line.
     action: 'failover',
+    rerunCommand,
+    side: 'standby',
     // Pin the standby's resolved master/database types on both the up and the
     // revert (see standbyMasterType/standbyDbType above). The per-call
     // overrides (minWorkers/workerServerType) win when spread last.
@@ -1710,6 +1724,27 @@ async function _provisionStandbyCapacityImpl({
         { cause: err, logLines: [err.message] },
       );
     }
+    // The provider stalled a resize of a standby server and the watch stopped
+    // the up (lib/iac/resize-stall.js). No revert: it would reach the stuck
+    // server through the same stack again (a db or master's resize planned
+    // once more, a worker's delete in the middle of one), and the rerun the
+    // hint names wants the workers this run made. By name, as above.
+    if (err?.name === 'ResizeStallError') {
+      throw new AbortProvisioningError(`Failover aborted: ${err.message}`, {
+        cause: err,
+        logLines: await standbyStallLines({
+          err,
+          envName,
+          envConfig,
+          projectConfig,
+          standbyStack,
+          count,
+          creds,
+          deps,
+        }),
+        hint: err.hint,
+      });
+    }
     // Generic abort: ANY provisioning failure converges the standby back to 0
     // workers (the primary is still serving and was never touched), then aborts.
     const cause = firstErrorLine(err);
@@ -1758,6 +1793,123 @@ async function _provisionStandbyCapacityImpl({
       { cause: err, logLines },
     );
   }
+}
+
+/**
+ * How many workers the standby stack's state holds, or null with no
+ * credentials to read it (a test that injects the converge).
+ * @param {{ envConfig: object, standbyStack: string, creds: any, projectName: string }} args
+ * @returns {Promise<number|null>}
+ */
+async function countStandbyWorkers({ envConfig, standbyStack, creds, projectName }) {
+  if (!creds) return null;
+  const { countStackServers } = await import('./lib/iac/index.js');
+  return countStackServers(standbyStack, 'worker', {
+    provider: providerIdFor(envConfig),
+    providerToken: creds.apiToken,
+    s3Config: buildStateS3Config(envConfig, creds.s3Creds),
+    projectName,
+  });
+}
+
+/**
+ * What a failover stopped by a stalled resize says about the standby it left:
+ * how many workers it has running (read from the standby stack's state, since
+ * the stopped up may have made fewer than it asked for), why they stay, and
+ * how to take the standby back to 0 workers if the operator calls the
+ * failover off.
+ *
+ * That way is a deploy (standDownLines), which converges each cluster to its
+ * role, a standby to 0 workers. Its ledger would skip the standby's infra
+ * step, though: the step's inputs (0 workers) are what they were, while the
+ * failover changed what it produced. So the step is forgotten here, and the
+ * next deploy runs the standby's up (StateTracker.invalidateStep says when
+ * to).
+ *
+ * @param {object} args
+ * @param {Error & { resizeStall?: { providerName?: string } }} args.err - the ResizeStallError
+ * @param {string} args.envName
+ * @param {object} args.envConfig
+ * @param {{ projectName: string }} args.projectConfig
+ * @param {string} args.standbyStack
+ * @param {number} args.count - the workers the failover asked for
+ * @param {any} args.creds - null when a test injects the converge
+ * @param {{ countStandbyWorkers?: () => Promise<number|null>, standbyLedger?: { invalidateStep: (step: string) => void } }} args.deps
+ * @returns {Promise<string[]>}
+ */
+async function standbyStallLines({
+  err,
+  envName,
+  envConfig,
+  projectConfig,
+  standbyStack,
+  count,
+  creds,
+  deps,
+}) {
+  // A ledger that cannot be written leaves the deploy skipping the step, so
+  // the line that names the deploy is left out.
+  let deployReconciles = true;
+  try {
+    (
+      deps.standbyLedger ?? new StateTracker(projectConfig.projectName, standbyStack)
+    ).invalidateStep('k3s-infra');
+  } catch {
+    deployReconciles = false;
+  }
+  const readCount =
+    deps.countStandbyWorkers ??
+    (() =>
+      countStandbyWorkers({
+        envConfig,
+        standbyStack,
+        creds,
+        projectName: projectConfig.projectName,
+      }));
+  const left = await readCount().catch(() => null);
+  if (left === 0) {
+    return [err.message, 'The standby has no workers running, so it holds nothing to take back.'];
+  }
+  const providerName = err.resizeStall?.providerName ?? providerFor(envConfig).NAME;
+  const workers = (n) => `${n} worker${n === 1 ? '' : 's'}`;
+  const one = left === 1;
+  const held =
+    left == null
+      ? `This failover asked for ${workers(count)} on the standby, and how many it made before the ` +
+        'stop could not be read. Whatever it made is left running,'
+      : `The standby has ${workers(left)} running, left as ${one ? 'it is' : 'they are'}`;
+  return [
+    err.message,
+    `${held} rather than taken back to 0: that converge would reach the stuck server again, ` +
+      `and the rerun uses ${one ? 'it' : 'them'}. ${providerName} bills each worker until it is removed.`,
+    ...(deployReconciles ? standDownLines({ envName, envConfig, providerName }) : []),
+  ];
+}
+
+/**
+ * How to call off a failover a stalled resize stopped, and take the standby
+ * back to 0 workers: a deploy, which converges each cluster to its role. A
+ * deploy refuses while the failover's journal is set (failover-guard.js
+ * assertNoFailoverInFlight), as it is when this run resumed an earlier one,
+ * so then `failover -abort` comes first, as that refusal names it.
+ * @param {{ envName: string, envConfig: object, providerName: string }} args
+ * @returns {string[]}
+ */
+function standDownLines({ envName, envConfig, providerName }) {
+  const wait = `wait until ${providerName} has finished or reverted the resize`;
+  if (!envConfig?.ha?.failoverInFlight) {
+    return [
+      `To call the failover off instead, ${wait}, then run a deploy, which converges each ` +
+        `cluster to its role and so takes the standby back to 0 workers: vibecarbon deploy ${envName}`,
+    ];
+  }
+  return [
+    "This failover's journal is set, from an earlier run of it, so a deploy refuses until the " +
+      `failover is finished or called off. To call it off instead, ${wait}, then run: ` +
+      `vibecarbon failover ${envName} -abort`,
+    'After that, a deploy converges each cluster to its role and so takes the standby back to ' +
+      `0 workers: vibecarbon deploy ${envName}`,
+  ];
 }
 
 /**
@@ -2661,15 +2813,20 @@ export async function failoverHA(
       servers,
       workerSpec,
       serverTypeOverride: parsed.serverType,
+      rerunCommand: failoverRerunCommand(envName, parsed),
       deps: { creds },
     });
   } catch (err) {
     const lines = Array.isArray(err?.logLines) ? err.logLines : [firstErrorLine(err)];
     p.log.error('Failover aborted before any change to the primary; it is still serving.');
     for (const line of lines) p.log.message(`  ${line}`);
+    // A failure that names its own next step (a stalled resize) says it;
+    // the rest get the generic one.
     p.log.info(
-      `Nothing to clean up on the primary. Resolve the issue and re-run ` +
-        `\`vibecarbon failover ${envName}\` (optionally with \`-server-type <id>\`).`,
+      typeof err?.hint === 'string'
+        ? err.hint
+        : `Nothing to clean up on the primary. Resolve the issue and re-run ` +
+            `\`vibecarbon failover ${envName}\` (optionally with \`-server-type <id>\`).`,
     );
     process.exit(1);
   }
@@ -3400,6 +3557,26 @@ export async function runFailoverAbort({ envName, envConfig, projectConfig, pars
 // ============================================================================
 // MAIN
 // ============================================================================
+
+/**
+ * The command that runs this failover again, as the operator gave it: what a
+ * stalled resize's hint ends with (lib/iac/resize-stall.js). `-confirm` is
+ * left out: production's type-to-confirm is meant to be given each time, so
+ * the rerun asks again (or, with no terminal, says to pass it).
+ *
+ * @param {string} envName
+ * @param {{ serverType?: string|null, forceUnproven?: boolean, forceUnplanned?: boolean, allowDegraded?: boolean, yes?: boolean }} parsed
+ */
+export function failoverRerunCommand(envName, parsed) {
+  return [
+    `vibecarbon failover ${envName}`,
+    ...(parsed.serverType ? [`-server-type ${parsed.serverType}`] : []),
+    ...(parsed.forceUnproven ? ['-force-unproven'] : []),
+    ...(parsed.forceUnplanned ? ['-force-unplanned'] : []),
+    ...(parsed.allowDegraded ? ['-allow-degraded'] : []),
+    ...(parsed.yes ? ['-y'] : []),
+  ].join(' ');
+}
 
 export async function run(args) {
   const { values, positional, handled } = parseFlagsOrExit(args, SPEC);
