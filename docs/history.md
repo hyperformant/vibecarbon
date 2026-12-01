@@ -2705,7 +2705,9 @@ unlocked and protected paths, unreadable protection, not an admin, other
 write keys, and the key's format read back by `ssh-keygen`),
 `tests/unit/deploy/deploy-branch-writer-census.test.ts` (every workflow job
 that pushes the branch uses the environment's key over pinned ssh, nothing
-else reads the secret, and bite tests), `tests/unit/deploy/deploy-branch-workflow.test.ts`
+else reads the secret, no workflow that can reach it runs on
+`pull_request_target` or `workflow_run`, which run as main for a branch main
+never reviewed, and bite tests), `tests/unit/deploy/deploy-branch-workflow.test.ts`
 (the job's shape, the pinned host keys against GitHub's published
 fingerprints, and its script pushing through a stand-in ssh), the lock's
 place in `tests/unit/configure/cicd-operator-ip-gate.test.ts` (after the

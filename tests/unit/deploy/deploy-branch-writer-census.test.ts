@@ -16,7 +16,10 @@
  * - trust only the pinned host keys: StrictHostKeyChecking=yes, its own
  *   known_hosts file, no global one, never accept-new, no ssh-keyscan;
  * - run no action but checkout beside the key.
- * And no job but one in that environment names the secret.
+ * And no job but one in that environment names the secret, and no workflow
+ * with such a job runs on `pull_request_target` or `workflow_run`: both run
+ * with main as `github.ref`, which the environment lets through, on behalf
+ * of a branch main never reviewed.
  *
  * Read from every workflow the template ships and this repo's own. The bite
  * tests break the real job one way at a time.
@@ -40,7 +43,23 @@ type Job = {
   env?: Record<string, unknown>;
   steps?: Step[];
 };
-type Workflow = { permissions?: string | Record<string, string>; jobs?: Record<string, Job> };
+type Workflow = {
+  on?: unknown;
+  true?: unknown;
+  permissions?: string | Record<string, string>;
+  jobs?: Record<string, Job>;
+};
+
+/** Triggers that run as main for a change main never reviewed. */
+const UNREVIEWED_TRIGGERS = ['pull_request_target', 'workflow_run'];
+
+/** A workflow's trigger names (js-yaml reads a bare `on:` key as `true`). */
+function triggers(workflow: Workflow): string[] {
+  const on = workflow.on ?? workflow.true;
+  if (typeof on === 'string') return [on];
+  if (Array.isArray(on)) return on.map(String);
+  return on && typeof on === 'object' ? Object.keys(on) : [];
+}
 
 const DIRS = ['carbon/.github/workflows', '.github/workflows'];
 const BUILD = 'carbon/.github/workflows/vibecarbon-build.yml';
@@ -76,6 +95,11 @@ function census(text: string, file: string) {
       problems.push(
         `${where} reads ${DEPLOY_BRANCH_KEY_SECRET} outside ${DEPLOY_BRANCH_ENVIRONMENT}`,
       );
+    }
+    if (inEnvironment || SECRET_REF.test(all)) {
+      for (const trigger of triggers(workflow).filter((t) => UNREVIEWED_TRIGGERS.includes(t))) {
+        problems.push(`${where} can reach the key from ${trigger}`);
+      }
     }
     const pushes = /\bgit\b[^\n]*\bpush\b/.test(runs);
     const otherActions = actions.filter((uses) => !/^actions\/checkout@/.test(uses));
@@ -199,6 +223,17 @@ describe('census bite: each way the job could go wrong is caught', () => {
         ),
       ),
     ).toEqual([`${where} runs some/action@v1 beside the key`]);
+  });
+
+  it('a trigger that runs as main for an unreviewed branch', () => {
+    for (const trigger of UNREVIEWED_TRIGGERS) {
+      const on = `on:\n  ${trigger}:\n`;
+      expect(bite(text.replace(/^on:\n/m, on))).toEqual([
+        `${where} can reach the key from ${trigger}`,
+      ]);
+    }
+    // The census reads the real triggers: push and workflow_dispatch.
+    expect(triggers(loadYaml(text) as Workflow)).toEqual(['push', 'workflow_dispatch']);
   });
 
   it('a new job that pushes the branch with the run token, or reads the key outside the environment', () => {
