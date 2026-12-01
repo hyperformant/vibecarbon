@@ -50,6 +50,7 @@ import { clusterKubeconfigs } from './lib/kubeconfig.js';
 import { ensureOperatorIpAccessWarn } from './lib/operator-ip.js';
 import { assertInProjectDir } from './lib/project-guard.js';
 import { providerFor, providerIdFor, resolveProviderToken } from './lib/providers/index.js';
+import { shEscape } from './lib/shell.js';
 import { sshKeyPathFor, sshRun } from './lib/ssh.js';
 import { vibecarbonHome } from './lib/vibecarbon-home.js';
 
@@ -125,13 +126,17 @@ export const SPEC = {
  * it, but this process's own SIGINT handler runs only when the event loop
  * turns, which a run of synchronous reads never lets it do: diagnose went on
  * to the next read as if nothing happened. A child stopped by SIGINT ends
- * the run here with 130, as runCommandAsync does, and the report file
- * already holds what was collected (Report writes as it goes).
+ * the run here with 130, as runCommandAsync does, once what the run made
+ * in the cluster is gone (onInterrupt), and the report file already holds
+ * what was collected (Report writes as it goes).
+ *
+ * `timedOut`: the child was stopped at `timeoutMs`, so it never answered.
  *
  * @param {string} cmd
  * @param {string[]} args
  * @param {NodeJS.ProcessEnv} env
  * @param {{ timeoutMs?: number }} [options]
+ * @returns {{ ok: boolean, stdout: string, stderr: string, timedOut: boolean }}
  */
 function safeRun(cmd, args, env, { timeoutMs = 60_000 } = {}) {
   try {
@@ -141,15 +146,42 @@ function safeRun(cmd, args, env, { timeoutMs = 60_000 } = {}) {
       stdio: ['ignore', 'pipe', 'pipe'],
       timeout: timeoutMs,
     });
-    return { ok: true, stdout: out, stderr: '' };
+    return { ok: true, stdout: out, stderr: '', timedOut: false };
   } catch (err) {
-    if (err?.signal === 'SIGINT' || err?.status === 130) process.exit(130);
+    if (err?.signal === 'SIGINT' || err?.status === 130) interrupted();
     return {
       ok: false,
       stdout: err?.stdout?.toString() ?? '',
       stderr: err?.stderr?.toString() ?? err?.message ?? String(err),
+      timedOut: err?.code === 'ETIMEDOUT',
     };
   }
+}
+
+/**
+ * What a Ctrl-C undoes before the run ends: each entry removes something
+ * this run made in a cluster (the egress section's pod). Synchronous, and
+ * bounded: the operator asked to stop.
+ *
+ * @type {Array<() => void>}
+ */
+const onInterrupt = [];
+
+/** A Ctrl-C stopped a read: undo what the run made, then end with 130. */
+function interrupted() {
+  for (const undo of onInterrupt.splice(0).reverse()) {
+    try {
+      undo();
+    } catch {
+      // Each undo says for itself what it could not do.
+    }
+  }
+  process.exit(130);
+}
+
+/** A command line to paste: each word quoted only where the shell needs it. */
+function commandLine(argv) {
+  return argv.map((word) => (/^[\w@%+=:,./-]+$/.test(word) ? word : shEscape(word))).join(' ');
 }
 
 /**
@@ -576,6 +608,11 @@ function diagnoseEgress(report, env, kubeconfig, sshKey, controlplaneIp, Provide
     'echo "## I. ping -M do -s 1372 1.1.1.1 (vxlan-MTU 1400 OK)"; ping -M do -s 1372 -c1 -W2 1.1.1.1 2>&1 | tail -2; echo',
     'echo "## J. ping -M do -s 1444 1.1.1.1 (full-MTU 1472; expect FAIL on Hetzner private)"; ping -M do -s 1444 -c1 -W2 1.1.1.1 2>&1 | tail -2; echo',
   ].join('; ');
+  // A Ctrl-C in the create, the wait or the battery removes the pod before
+  // the run ends (review of #642): `sleep 300` with --restart=Never would
+  // otherwise stay in the default namespace as a Completed pod.
+  const removeOnInterrupt = () => removeEgressPod(report, env, kubeconfig, podName);
+  onInterrupt.push(removeOnInterrupt);
   kube(
     report,
     'create pod',
@@ -617,6 +654,7 @@ function diagnoseEgress(report, env, kubeconfig, sshKey, controlplaneIp, Provide
     ['-n', 'default', 'exec', podName, '--', 'sh', '-c', battery],
     env,
   );
+  onInterrupt.splice(onInterrupt.indexOf(removeOnInterrupt), 1);
   kube(
     report,
     'cleanup pod',
@@ -624,6 +662,50 @@ function diagnoseEgress(report, env, kubeconfig, sshKey, controlplaneIp, Provide
     ['-n', 'default', 'delete', 'pod', podName, '--wait=false', '--grace-period=1'],
     env,
   );
+}
+
+/** How long a Ctrl-C waits for the egress pod's delete before it says how to finish it. */
+const EGRESS_CLEANUP_SEC = 5;
+
+/**
+ * Delete the egress section's pod on the way out of a Ctrl-C, within
+ * EGRESS_CLEANUP_SEC. When that fails or runs out of time, say the command
+ * that removes it, last on its own line.
+ */
+function removeEgressPod(report, env, kubeconfig, podName) {
+  const remove = ['kubectl', '--kubeconfig', kubeconfig, '-n', 'default', 'delete', 'pod', podName];
+  try {
+    execFileSync(
+      remove[0],
+      [
+        ...remove.slice(1),
+        '--ignore-not-found',
+        '--wait=false',
+        '--grace-period=1',
+        `--request-timeout=${EGRESS_CLEANUP_SEC}s`,
+      ],
+      {
+        env,
+        encoding: 'utf-8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+        timeout: (EGRESS_CLEANUP_SEC + 2) * 1000,
+      },
+    );
+    report.warn(`stopped: removed the egress pod ${podName} first`);
+  } catch (err) {
+    const why =
+      err?.code === 'ETIMEDOUT'
+        ? `no answer within ${EGRESS_CLEANUP_SEC}s`
+        : String(err?.stderr ?? err?.message ?? err)
+            .trim()
+            .split('\n')
+            .pop()
+            ?.trim();
+    report.warn(
+      `stopped, but the egress pod ${podName} may still be in the cluster (${why}). ` +
+        `remove it with:\n${commandLine(remove)}`,
+    );
+  }
 }
 
 function diagnoseFlux(report, env, kubeconfig) {
@@ -811,8 +893,31 @@ function labelledReport(report, label) {
   });
 }
 
-/** How long diagnose gives a cluster's api to answer before skipping its kubectl sections. */
-const API_PROBE_SEC = 5;
+/** How long diagnose gives a cluster's api server to answer before skipping its kubectl sections. */
+const API_PROBE_SEC = 15;
+
+/**
+ * kubectl's words for a request that never reached an api server: no
+ * connection, no TLS, no answer in time. An answer of any HTTP status (a
+ * not-ready /readyz, a 401) reached it.
+ */
+const API_UNREACHED =
+  /Unable to connect to the server|The connection to the server .* was refused|\bdial tcp\b|connection refused|i\/o timeout|no route to host|network is unreachable|no such host|TLS handshake timeout|Client\.Timeout exceeded|context deadline exceeded/;
+
+/**
+ * Could the probe not reach the api server at all? Only then are a
+ * cluster's kubectl sections skipped (review of #642): a server that answers,
+ * even "not ready", is a broken cluster, which is what diagnose is for.
+ *
+ * @param {{ ok: boolean, stderr: string, timedOut: boolean }} probe - safeRun's
+ * @returns {boolean}
+ */
+function apiUnreached(probe) {
+  if (probe.ok) return false;
+  if (probe.timedOut) return true;
+  if (/Error from server/.test(probe.stderr)) return false;
+  return API_UNREACHED.test(probe.stderr);
+}
 
 /**
  * Kubernetes state dump. Pulled into its own function so run() can dispatch
@@ -854,9 +959,9 @@ export async function diagnoseK8s(ctx) {
       );
       continue;
     }
-    // One short read first: a cluster that does not answer would make each
+    // One bounded read first: a cluster no request reaches would make each
     // of its reads wait out its own timeout, a minute apiece (review of #642).
-    const reachable = safeRun(
+    const probe = safeRun(
       'kubectl',
       [
         '--kubeconfig',
@@ -869,11 +974,13 @@ export async function diagnoseK8s(ctx) {
       cmdEnv,
       { timeoutMs: (API_PROBE_SEC + 5) * 1000 },
     );
-    if (!reachable.ok) {
-      const why = reachable.stderr.trim().split('\n').pop()?.trim();
+    if (apiUnreached(probe)) {
+      const why = probe.timedOut
+        ? `no answer within ${API_PROBE_SEC}s`
+        : probe.stderr.trim().split('\n').pop()?.trim();
       out.warn(
-        `Skipping kubectl-based sections: the cluster's api did not answer within ${API_PROBE_SEC}s, ` +
-          `so every read would wait out its timeout${why ? ` (${why})` : ''}`,
+        `Skipping kubectl-based sections: its api server could not be reached (${why}). ` +
+          `to reach it by hand once it answers:\n${commandLine(['kubectl', '--kubeconfig', kubeconfig, 'get', 'nodes'])}`,
       );
       continue;
     }
