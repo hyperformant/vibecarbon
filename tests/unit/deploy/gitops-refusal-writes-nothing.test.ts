@@ -132,7 +132,9 @@ vi.mock('../../../src/lib/deploy/k8s/deploy-branch-guard.js', async (orig) => {
           { code: real.GUARD_UNKNOWN },
         );
       }
-      return h.github.lockInPlace ? { inPlace: true, store: 'environment' } : { inPlace: false };
+      return h.github.lockInPlace
+        ? { inPlace: true, store: 'environment', keyId: 5 }
+        : { inPlace: false };
     },
     guardDeployBranch: async ({ keep }: { keep: unknown }) => {
       h.github.lockKept.push(keep);
@@ -423,7 +425,7 @@ describe('a k8s-ha handover that passes', () => {
       'write: remove retired copies',
       'write: push to main',
     ]);
-    expect(h.github.lockKept).toEqual([{ store: 'environment' }]);
+    expect(h.github.lockKept).toEqual([{ store: 'environment', keyId: 5 }]);
     const imageAt = h.events.lastIndexOf('read: image');
     expect(imageAt).toBeGreaterThan(h.events.indexOf('write: push to main'));
     expect(primary('flux install')).toBeGreaterThan(imageAt);

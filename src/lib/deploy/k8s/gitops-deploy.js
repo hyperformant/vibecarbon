@@ -624,7 +624,7 @@ export async function deployK8sGitOps(args) {
       ),
     );
   }
-  const keep = guard.inPlace ? { store: guard.store } : null;
+  const keep = guard.inPlace ? { store: guard.store, keyId: guard.keyId } : null;
 
   // 4. With nothing new for main, the branch can be read now, before any
   // write: a build from this commit or a later one may have made it already.
@@ -794,7 +794,7 @@ export async function deployK8sGitOps(args) {
  * nothing after it runs.
  *
  * @param {{ owner: string, repo: string, environment: string,
- *   keep: { store: 'environment'|'repository' } | null }} args - keep: the
+ *   keep: { store: 'environment'|'repository', keyId: number } | null }} args - keep: the
  *   build's key, found in place before any write (readDeployBranchGuard)
  */
 async function lockDeployBranch({ owner, repo, environment, keep }) {

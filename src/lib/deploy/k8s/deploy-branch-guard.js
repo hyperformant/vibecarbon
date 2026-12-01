@@ -12,8 +12,11 @@
  *
  * Four things at GitHub, each made or put right on every run:
  * - a write deploy key titled DEPLOY_BRANCH_KEY_TITLE. A run whose read found
- *   it in place keeps it: a build already running holds it, and a new key
- *   would leave that build unable to move the branch. Otherwise a new one:
+ *   it in place, the one key with that title, keeps it: a build already
+ *   running holds it, and a new key would leave that build unable to move
+ *   the branch. Two or more with that title (one a failed or raced earlier
+ *   run left) can each move the branch, and which one the secret holds can't
+ *   be read, so that run, like one that found none, makes a new one:
  *   its private half goes only into the Actions secret
  *   DEPLOY_BRANCH_KEY_SECRET of the environment DEPLOY_BRANCH_ENVIRONMENT,
  *   and it reaches gh on stdin, never argv or disk; this process keeps no
@@ -528,9 +531,12 @@ export const GUARD_UNKNOWN = 'DEPLOY_BRANCH_GUARD_UNKNOWN';
  * Whether a build of main can already move FLUX_DEPLOY_BRANCH without this
  * run, and where its key's secret is: the gate variable reads `true`, the
  * key's secret is there (in the environment, or the repo where the plan
- * offers no environments), and a write deploy key with
- * DEPLOY_BRANCH_KEY_TITLE is on the repo. Read only: GETs of names and flags,
- * never a secret's value (GitHub returns none).
+ * offers no environments), and exactly one deploy key has
+ * DEPLOY_BRANCH_KEY_TITLE, with write access. Two or more with that title is
+ * not in place: each can move the branch, and GitHub never says which public
+ * key the secret's private half matches, so only a new key leaves one known
+ * key. Read only: GETs of names and flags, never a secret's value (GitHub
+ * returns none).
  *
  * Only a definite answer counts. A 404 is "not there". The environment's
  * secret answering the plan's 403 (planRefused) is no environment, as the
@@ -542,7 +548,8 @@ export const GUARD_UNKNOWN = 'DEPLOY_BRANCH_GUARD_UNKNOWN';
  * branch no build can make.
  *
  * @param {{ owner: string, repo: string }} args
- * @returns {Promise<{ inPlace: true, store: 'environment'|'repository' } | { inPlace: false }>}
+ * @returns {Promise<{ inPlace: true, store: 'environment'|'repository', keyId: number }
+ *   | { inPlace: false }>} keyId: the one key with the title
  * @throws {Error & { code: string }} when GitHub gave no definite answer
  */
 export async function readDeployBranchGuard({ owner, repo }) {
@@ -597,17 +604,30 @@ export async function readDeployBranchGuard({ owner, repo }) {
   } catch (err) {
     throw unknown(`the "${DEPLOY_BRANCH_KEY_TITLE}" deploy key is there`, err);
   }
-  const keyThere = keys.some(
-    (key) => key.title === DEPLOY_BRANCH_KEY_TITLE && key.readOnly === false,
-  );
-  return keyThere ? { inPlace: true, store } : { inPlace: false };
+  const only = onlyBranchKey(keys);
+  return only ? { inPlace: true, store, keyId: only.id } : { inPlace: false };
+}
+
+/**
+ * The one deploy key titled DEPLOY_BRANCH_KEY_TITLE, when it is the only key
+ * with that title and has write access; else null.
+ *
+ * @param {Array<{ id: number, title: string, readOnly: boolean }>} keys
+ */
+function onlyBranchKey(keys) {
+  const titled = keys.filter((key) => key.title === DEPLOY_BRANCH_KEY_TITLE);
+  return titled.length === 1 && titled[0].readOnly === false ? titled[0] : null;
 }
 
 /**
  * Make sure only a build of main can move FLUX_DEPLOY_BRANCH (see the
  * header), and give that build a key: the one it has (`keep`, from
- * readDeployBranchGuard) when that is in the store this run picks, else a
- * new one. Nothing here touches a cluster.
+ * readDeployBranchGuard) when that is in the store this run picks and is
+ * still, listed again here, the one key with its title, else a new one. A
+ * list that fails here makes a new one too: by now every check has passed,
+ * and a new key, with every other key of that title removed, is the one
+ * state known to leave a single key that can move the branch. Nothing here
+ * touches a cluster.
  *
  * Order: admin first, so a run that can't finish changes nothing. Then the
  * environment and the ruleset. A part this repo's plan lacks (planRefused)
@@ -629,7 +649,7 @@ export async function readDeployBranchGuard({ owner, repo }) {
  * is named once (`warn`): GitHub lets it move the branch too.
  *
  * @param {{ owner: string, repo: string, environment: string,
- *   keep?: { store: 'environment'|'repository' } | null,
+ *   keep?: { store: 'environment'|'repository', keyId: number } | null,
  *   info?: (line: string) => void, warn?: (line: string) => void }} args -
  *   environment is the one named in the rerun command (`prod`)
  * @returns {Promise<{ locked: boolean, store: 'environment'|'repository',
@@ -704,10 +724,13 @@ export async function guardDeployBranch({
 
   const store = envOk ? 'environment' : 'repository';
   if (keep?.store === store) {
-    await setGateVariable({ owner, repo, rerun, kept: true });
-    await removeOtherCopy({ owner, repo, envOk, warn });
-    warnOtherWriters({ slug, rulesetOk, keys: await listOtherKeys({ owner, repo }), warn });
-    return { locked, store, keyId: null, removed: [], kept: true };
+    const keys = await listKeysOrNull({ owner, repo });
+    if (keys && onlyBranchKey(keys)?.id === keep.keyId) {
+      await setGateVariable({ owner, repo, rerun, kept: true });
+      await removeOtherCopy({ owner, repo, envOk, warn });
+      warnOtherWriters({ slug, rulesetOk, keys, ours: keep.keyId, warn });
+      return { locked, store, keyId: null, removed: [], kept: true };
+    }
   }
   const { privateKey, publicKey } = generateDeployBranchKeyPair();
   let keyId;
@@ -752,12 +775,13 @@ export async function guardDeployBranch({
   } catch (err) {
     warn(
       `the build has its new deploy key, but the deploy keys on ${slug} could not be listed ` +
-        `(${why(err)}), so any old "${DEPLOY_BRANCH_KEY_TITLE}" key is still there. it opens ` +
-        'nothing now that the secret holds the new one, and the next configure cicd removes it. ' +
-        'to remove it now, find its id with gh repo deploy-key list',
+        `(${why(err)}), so any old "${DEPLOY_BRANCH_KEY_TITLE}" key is still there, and can ` +
+        'still move the branch, though nothing keeps its private half. the next configure cicd ' +
+        'removes it. to remove it now, find its id with gh repo deploy-key list',
     );
-    return { locked, store, keyId, removed };
+    return { locked, store, keyId, removed, kept: false };
   }
+  /** @type {Array<{ id: number, reason: string }>} */
   const failedRemovals = [];
   for (const key of keys) {
     if (key.title !== DEPLOY_BRANCH_KEY_TITLE || key.id === keyId) continue;
@@ -765,18 +789,32 @@ export async function guardDeployBranch({
       await gh(['api', '-X', 'DELETE', `repos/${owner}/${repo}/keys/${key.id}`]);
       removed.push(key.id);
     } catch (err) {
-      failedRemovals.push(why(err));
+      failedRemovals.push({ id: key.id, reason: why(err) });
     }
   }
   if (failedRemovals.length > 0) {
+    const one = failedRemovals.length === 1;
     warn(
-      `the build has its new deploy key, but an old "${DEPLOY_BRANCH_KEY_TITLE}" key on ${slug} ` +
-        `was not removed (${[...new Set(failedRemovals)].join('; ')}). it opens nothing now that ` +
-        'the secret holds the new one, and the next configure cicd removes it. to remove it now, ' +
-        'find its id with gh repo deploy-key list',
+      [
+        `the build has its new deploy key, but ${one ? 'an old' : 'old'} ` +
+          `"${DEPLOY_BRANCH_KEY_TITLE}" ${one ? 'key' : 'keys'} on ${slug} ` +
+          `${one ? 'was' : 'were'} not removed ` +
+          `(${[...new Set(failedRemovals.map((f) => f.reason))].join('; ')}). ` +
+          `${one ? 'it' : 'each'} can still move ${FLUX_DEPLOY_BRANCH}, though the secret no ` +
+          `longer holds ${one ? 'its' : 'their'} private half, and the next configure cicd ` +
+          `removes ${one ? 'it' : 'them'}. to remove ${one ? 'it' : 'them'} now:`,
+        ...failedRemovals.map((f) => `gh repo deploy-key delete ${f.id} --repo ${slug}`),
+      ].join('\n'),
     );
   }
-  warnOtherWriters({ slug, rulesetOk, keys, warn });
+  warnOtherWriters({
+    slug,
+    rulesetOk,
+    keys: keys.filter((key) => !removed.includes(key.id)),
+    ours: keyId,
+    said: failedRemovals.map((f) => f.id),
+    warn,
+  });
   return { locked, store, keyId, removed, kept: false };
 }
 
@@ -828,30 +866,32 @@ async function removeOtherCopy({ owner, repo, envOk, warn }) {
 }
 
 /**
- * The deploy keys on the repo, for the writers line, or [] when the list
- * fails: that line is advice, and a kept key needs nothing else from it.
+ * The deploy keys on the repo, or null when the list fails: the kept-key
+ * path then makes a new key instead (guardDeployBranch).
  *
  * @param {{ owner: string, repo: string }} args
  */
-async function listOtherKeys({ owner, repo }) {
+async function listKeysOrNull({ owner, repo }) {
   try {
     return await listDeployKeys({ owner, repo, access: true });
   } catch {
-    return [];
+    return null;
   }
 }
 
 /**
- * With the ruleset in place, name once every other write deploy key: GitHub
- * lets each of them move the branch too.
+ * With the ruleset in place, name once every write deploy key but the
+ * build's own (`ours`): GitHub lets each of them move the branch too. A
+ * spare key with DEPLOY_BRANCH_KEY_TITLE counts as one of them, not as ours;
+ * `said` are the ones a warning already named.
  *
  * @param {{ slug: string, rulesetOk: boolean,
  *   keys: Array<{ id: number, title: string, readOnly: boolean }>,
- *   warn: (line: string) => void }} args
+ *   ours: number, said?: number[], warn: (line: string) => void }} args
  */
-function warnOtherWriters({ slug, rulesetOk, keys, warn }) {
+function warnOtherWriters({ slug, rulesetOk, keys, ours, said = [], warn }) {
   const writers = keys.filter(
-    (key) => key.title !== DEPLOY_BRANCH_KEY_TITLE && key.readOnly === false,
+    (key) => key.readOnly === false && key.id !== ours && !said.includes(key.id),
   );
   if (!rulesetOk || writers.length === 0) return;
   const one = writers.length === 1;

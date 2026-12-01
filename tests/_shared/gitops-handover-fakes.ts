@@ -89,7 +89,7 @@ export async function ghcrPullSecretFake(orig: () => Promise<unknown>) {
 export async function deployBranchGuardFake(orig: () => Promise<unknown>) {
   return {
     ...((await orig()) as Record<string, unknown>),
-    readDeployBranchGuard: vi.fn(async () => ({ inPlace: true, store: 'environment' })),
+    readDeployBranchGuard: vi.fn(async () => ({ inPlace: true, store: 'environment', keyId: 5 })),
     guardDeployBranch: vi.fn(async () => {
       handoverSteps.push('lock');
       return { locked: true, store: 'environment', keyId: null, removed: [], kept: true };

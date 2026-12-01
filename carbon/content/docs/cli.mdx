@@ -511,12 +511,16 @@ them:
 
 - **A deploy key with write access**, titled `vibecarbon deploy branch`. It
   is what the build's `deploy-branch` job pushes the branch with, over ssh,
-  trusting only GitHub's published host keys. A run that finds it in place
-  keeps it, so a build running at that moment still moves the branch. A run
-  that finds none adds a new key, then removes every other key with that exact
-  title. One kept in a repo secret on a repo that now has environments is
-  replaced, since a repo secret is readable from every branch and only a new
-  key can move it. Its private half is never written to disk.
+  trusting only GitHub's published host keys. A run that finds it in place,
+  the one key with that title and with write access, keeps it, so a build
+  running at that moment still moves the branch. Otherwise the run adds a new
+  key, then removes every other key with that exact title: two or more with
+  it (one a failed or raced earlier run left) can each move the branch, and
+  GitHub never says which one the secret holds, so only a new key leaves one
+  known key. So does a run that can't list the keys once it is past every
+  check. One kept in a repo secret on a repo that now has environments is
+  replaced too, since a repo secret is readable from every branch and only a
+  new key can move it. Its private half is never written to disk.
 - **An Actions environment, `vibecarbon-deploy`**, that only `main` may
   deploy to. The key's private half lives only in its `VIBECARBON_DEPLOY_KEY`
   secret, so a workflow someone pushes on another branch can't read it. The
