@@ -17,6 +17,13 @@
  * every resource and reports "not found" for the ones that are gone, so the
  * preview only has to be honest about which items are confirmed by a finished
  * deploy step and which are just recorded.
+ *
+ * A red bullet is a deletion this destroy performs for this environment; a
+ * green one is kept, and a yellow one is kept but asks something of you.
+ * tests/unit/destroy/destroy-preview-deletions.test.ts holds every kind of
+ * red line to the teardown step that deletes it. GitHub gets a kept line:
+ * destroy changes nothing there (it listed "Environment: <env>" as deleted
+ * until proof run 3, a leftover of the delete #591 removed).
  */
 
 import { existsSync, readFileSync } from 'node:fs';
@@ -120,14 +127,15 @@ export function destroyPreviewBody({
     : '';
 
   // The env's own app storage key (security plan R9): every destroy revokes
-  // a minted one; a pasted Hetzner key can only be deleted in the console.
+  // a minted one; a pasted Hetzner key can only be deleted in the console, so
+  // its line is kept, with the step it asks of you.
   const appKey = envConfig.s3?.appKey;
   const appKeyBlock = appKey?.id
     ? `${c.bold('Storage Key:')}
     ${
       appKey.scoping === 'mint'
         ? `${c.error('•')} App storage key ${appKey.id} (WILL BE REVOKED)`
-        : `${c.error('•')} App storage key ${appKey.id} (pasted: stays denied in the bucket fences; delete it in the console, then forget it)`
+        : `${c.warning('•')} App storage key ${appKey.id} (pasted: stays denied in the bucket fences; delete it in the console, then forget it)`
     }
 `
     : '';
@@ -174,7 +182,7 @@ ${sshKeyLine}
 ${dnsBlock}
 ${storageBlock}${appKeyBlock}${backupBlock}
 ${c.bold('GitHub:')}
-    ${c.error('•')} Environment: ${envName}
+    ${c.success('•')} left alone: destroy changes nothing there, so your repo, its environments, secrets and deploy keys stay
 ${footer}
 ${c.danger('WARNING: All data on these servers will be permanently lost!')}
   `;
