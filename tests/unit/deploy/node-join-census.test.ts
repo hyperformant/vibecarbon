@@ -453,6 +453,8 @@ const NODE_READERS: Record<string, string> = {
   'lib/deploy/k8s/k3s.js:masterNodeServerId': "one read of the master's provider id",
   'lib/deploy/k8s/k3s.js:clusterNodeListArgs': "the db wait's failure diagnosis, read once",
   'diagnose.js:diagnoseNodes': 'the diagnose report, read once',
+  'diagnose.js:diagnoseK8s':
+    "never run: the command a skipped side's warning prints, to read that side by hand",
   'lib/update/inventory.js:listClusterNodes': "update's inventory, read once",
   'lib/update/execute.js:releaseLeftoverCordons': 'one read, to release cordon marks',
   'lib/update/execute.js:restartServer':

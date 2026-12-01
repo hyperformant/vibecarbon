@@ -4,6 +4,7 @@
 
 import { readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { CICD_WORKFLOW_FILES } from './ci-setup.js';
 import { projectPathFor } from './template-paths.js';
 
 // Files that can be auto-replaced when unmodified by the user
@@ -21,7 +22,11 @@ const SAFE_PATTERNS = [
   'k8s/base/**',
   'k8s/infra/**',
   'k8s/flux/**',
-  'cloud-init/**',
+  // Not cloud-init/: the CLI boots servers from its own bundled copy
+  // (src/lib/iac/cloud-init.js CLOUD_INIT_DIR, compose's userData read), and
+  // nothing reads a project's. create never copied it, yet upgrade added all
+  // of it to every project it ran on (proof run 3: 21 files). Copies an
+  // earlier upgrade left are the user's now: never touched, never deleted.
   '.github/workflows/**',
   // Node line for the project. Safe to replace: it's a version pin we own,
   // and .github/workflows/vibecarbon-build.yml (also SAFE) reads it via
@@ -193,6 +198,35 @@ export function getAddonFilePolicy(relativePath, src) {
   if (matchesAny(relativePath, ADDON_NEVER_PATTERNS)) return 'never';
   if (matchesAny(relativePath, MERGE_PATTERNS)) return 'merge';
   return 'safe';
+}
+
+/**
+ * Does upgrade add this path to a project that does not have it? A safe or
+ * merge file, unless it is a workflow `vibecarbon configure cicd` installs
+ * (src/lib/ci-setup.js CICD_WORKFLOW_FILES), which create does not: that one
+ * is kept current where it is, and added only to a project whose manifest
+ * says CI/CD is on (`cicdEnabled`), which lost it. Adding it anywhere else
+ * would turn on GitHub builds of a project that never set up CI/CD (proof
+ * run 3). Every other template workflow is added like any file, so one
+ * create copies reaches existing projects too.
+ *
+ * tests/integration/cli/upgrade/upgrade-adds-census.test.ts holds both
+ * directions: every path upgrade may add is one create puts in a fresh
+ * project, and every path create puts there is one upgrade may add.
+ *
+ * @param {string} relativePath - Path relative to project root
+ * @param {'safe' | 'merge' | 'never'} [policy] - an add-on file's own policy
+ * @param {{ cicdEnabled?: boolean }} [manifest] - the project's .vibecarbon.json
+ * @returns {boolean}
+ */
+export function upgradeAddsWhenMissing(
+  relativePath,
+  policy = getFilePolicy(relativePath),
+  { cicdEnabled = false } = {},
+) {
+  if (policy === 'never') return false;
+  if (CICD_WORKFLOW_FILES.includes(relativePath)) return cicdEnabled === true;
+  return true;
 }
 
 /**

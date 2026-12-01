@@ -141,10 +141,12 @@ describe('deployK3s: the base pull starts at infra-ready and reaches the deliver
     expect(deploy).toMatch(/basePull\?\.catch\(\(\) => \{\}\)/);
   });
 
-  it('only an operator-built image pulls a base: a standby pulls none', () => {
+  it('only an operator-built image pulls a base: a standby, and an environment Flux ships the code of, pull none', () => {
+    // runtimeBaseToPull decides (k8s-image-delivery.test.ts drives it), from
+    // the role and the record the deploy started from.
     const ref = deploy.slice(deploy.indexOf('const baseRef ='));
     expect(ref.slice(0, ref.indexOf(';'))).toMatch(
-      /^const baseRef = planImageDelivery\(\{ role: options\.role \}\)\.deliver\s+\? readRuntimeBaseRef\(projectDir\)\s+: null$/,
+      /^const baseRef = runtimeBaseToPull\(\{\s+role: options\.role,\s+envConfig: options\.envConfig,\s+projectDir,\s+readRef: readRuntimeBaseRef,\s+\}\)$/,
     );
     const pull = deploy.slice(deploy.indexOf('const basePull ='));
     expect(pull.slice(0, pull.indexOf(';'))).toMatch(/^const basePull = baseRef\s+\?/);

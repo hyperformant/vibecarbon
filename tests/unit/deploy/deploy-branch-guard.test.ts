@@ -1182,7 +1182,7 @@ describe('guardDeployBranch: a rerun that finds the key in place keeps it', () =
     const gh = placed({
       keys: [WRITE_KEY, { id: 6, title: DEPLOY_BRANCH_KEY_TITLE, read_only: false }],
     });
-    const { value, error, warns } = await guard(gh, KEEP);
+    const { value, error, infos, warns } = await guard(gh, KEEP);
     expect(error).toBeNull();
     expect(steps()).toContain('POST /keys');
     expect(gh.lastSecret).not.toBeNull();
@@ -1190,7 +1190,25 @@ describe('guardDeployBranch: a rerun that finds the key in place keeps it', () =
     const titled = gh.keys.filter((key) => key.title === DEPLOY_BRANCH_KEY_TITLE);
     expect(titled.map((key) => key.id)).toEqual([value?.keyId]);
     expect(value).toMatchObject({ kept: false, removed: [5, 6] });
+    // Proof run 3 (D2): the rotation that removed a spare key said only
+    // "The build has a new key". It says how many it found and removed, and why.
+    expect(infos).toEqual([
+      'found 2 older "vibecarbon deploy branch" keys on acme/shop and removed all 2: ' +
+        'vibecarbon keeps exactly one key with that title, the new one only the build holds, ' +
+        'so no other copy can move vibecarbon/deploy',
+    ]);
     expect(warns).toEqual([]);
+  });
+
+  it('one older key removed is said in the singular', async () => {
+    // The read before any write listed one key; the lock's own list fails.
+    const gh = placed({ keyListFails: 1 });
+    const { infos } = await guard(gh, KEEP);
+    expect(infos).toEqual([
+      'found 1 older "vibecarbon deploy branch" key on acme/shop and removed it: ' +
+        'vibecarbon keeps exactly one key with that title, the new one only the build holds, ' +
+        'so no other copy can move vibecarbon/deploy',
+    ]);
   });
 
   it("a key list github doesn't answer here: a new key, since only that leaves one known key", async () => {
@@ -1208,8 +1226,13 @@ describe('guardDeployBranch: a rerun that finds the key in place keeps it', () =
       keys: [WRITE_KEY, { id: 6, title: DEPLOY_BRANCH_KEY_TITLE, read_only: false }],
       failKeyDelete: 'gh: Server Error (HTTP 500)',
     });
-    const { value, warns } = await guard(gh, KEEP);
+    const { value, infos, warns } = await guard(gh, KEEP);
     expect(value).toMatchObject({ kept: false, removed: [] });
+    expect(infos).toEqual([
+      'found 2 older "vibecarbon deploy branch" keys on acme/shop and could not remove them ' +
+        '(below): vibecarbon keeps exactly one key with that title, the new one only the build ' +
+        'holds, so no other copy can move vibecarbon/deploy',
+    ]);
     expect(warns).toEqual([
       'the build has its new deploy key, but old "vibecarbon deploy branch" keys on acme/shop ' +
         'were not removed (gh: Server Error (HTTP 500)). each can still move vibecarbon/deploy, ' +

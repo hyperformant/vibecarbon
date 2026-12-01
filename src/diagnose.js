@@ -35,7 +35,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseFlagsOrExit } from './lib/cli/parse-flags.js';
 import { AmbiguousPrimaryError, resolvePrimary } from './lib/cli/resolve-primary.js';
@@ -46,10 +46,11 @@ import { certManagerLogArgv } from './lib/deploy/k8s/acme-challenges.js';
 import { isComposeTier, resolveTier } from './lib/deploy/tier-registry.js';
 import { buildHostKeyOpts } from './lib/host-keys.js';
 import { DIAG_BUSYBOX_IMAGE, DIAG_NETSHOOT_IMAGE } from './lib/images.js';
-import { resolveKubeconfigPath } from './lib/kubeconfig.js';
+import { clusterKubeconfigs } from './lib/kubeconfig.js';
 import { ensureOperatorIpAccessWarn } from './lib/operator-ip.js';
 import { assertInProjectDir } from './lib/project-guard.js';
 import { providerFor, providerIdFor, resolveProviderToken } from './lib/providers/index.js';
+import { shEscape } from './lib/shell.js';
 import { sshKeyPathFor, sshRun } from './lib/ssh.js';
 import { vibecarbonHome } from './lib/vibecarbon-home.js';
 
@@ -81,6 +82,9 @@ export const SPEC = {
   description: [
     'Streams sections to stdout AND writes the full report to:',
     '  ~/.vibecarbon/diag-<env>-<timestamp>.txt',
+    '',
+    'On a k8s-ha pair it reads both clusters, the same sections on each, and',
+    'labels every section with the cluster, its side and its role.',
   ].join('\n'),
   positional: [
     {
@@ -117,56 +121,108 @@ export const SPEC = {
  * Run a command, returning { ok, stdout, stderr }. Never throws —
  * failures get captured into stderr/exitCode so a single broken command
  * doesn't break the whole report.
+ *
+ * Except a Ctrl-C. It reaches the child too (one process group) and stops
+ * it, but this process's own SIGINT handler runs only when the event loop
+ * turns, which a run of synchronous reads never lets it do: diagnose went on
+ * to the next read as if nothing happened. A child stopped by SIGINT ends
+ * the run here with 130, as runCommandAsync does, once what the run made
+ * in the cluster is gone (onInterrupt), and the report file already holds
+ * what was collected (Report writes as it goes).
+ *
+ * `timedOut`: the child was stopped at `timeoutMs`, so it never answered.
+ *
+ * @param {string} cmd
+ * @param {string[]} args
+ * @param {NodeJS.ProcessEnv} env
+ * @param {{ timeoutMs?: number }} [options]
+ * @returns {{ ok: boolean, stdout: string, stderr: string, timedOut: boolean }}
  */
-function safeRun(cmd, args, env) {
+function safeRun(cmd, args, env, { timeoutMs = 60_000 } = {}) {
   try {
     const out = execFileSync(cmd, args, {
       env,
       encoding: 'utf-8',
       stdio: ['ignore', 'pipe', 'pipe'],
-      timeout: 60_000,
+      timeout: timeoutMs,
     });
-    return { ok: true, stdout: out, stderr: '' };
+    return { ok: true, stdout: out, stderr: '', timedOut: false };
   } catch (err) {
+    if (err?.signal === 'SIGINT' || err?.status === 130) interrupted();
     return {
       ok: false,
       stdout: err?.stdout?.toString() ?? '',
       stderr: err?.stderr?.toString() ?? err?.message ?? String(err),
+      timedOut: err?.code === 'ETIMEDOUT',
     };
   }
 }
 
+/**
+ * What a Ctrl-C undoes before the run ends: each entry removes something
+ * this run made in a cluster (the egress section's pod). Synchronous, and
+ * bounded: the operator asked to stop.
+ *
+ * @type {Array<() => void>}
+ */
+const onInterrupt = [];
+
+/** A Ctrl-C stopped a read: undo what the run made, then end with 130. */
+function interrupted() {
+  for (const undo of onInterrupt.splice(0).reverse()) {
+    try {
+      undo();
+    } catch {
+      // Each undo says for itself what it could not do.
+    }
+  }
+  process.exit(130);
+}
+
+/** A command line to paste: each word quoted only where the shell needs it. */
+function commandLine(argv) {
+  return argv.map((word) => (/^[\w@%+=:,./-]+$/.test(word) ? word : shEscape(word))).join(' ');
+}
+
+/**
+ * The report, printed as it is collected and, given a file, written to it
+ * line by line: a run stopped part way (a Ctrl-C, a crash) keeps what it had
+ * collected, where a write at the end kept nothing (review of #642).
+ */
 class Report {
-  constructor() {
+  /** @param {string|null} [file] */
+  constructor(file = null) {
     this.lines = [];
+    this.file = file;
+  }
+  add(text) {
+    if (this.file) appendFileSync(this.file, this.lines.length > 0 ? `\n${text}` : text);
+    this.lines.push(text);
   }
   section(title) {
     const banner = `\n${'='.repeat(72)}\n  ${title}\n${'='.repeat(72)}\n`;
-    this.lines.push(banner);
+    this.add(banner);
     console.log(banner);
   }
   subsection(title) {
     const banner = `\n--- ${title} ---`;
-    this.lines.push(banner);
+    this.add(banner);
     console.log(banner);
   }
   command(label, cmd, args) {
-    this.lines.push(`\n# $ ${cmd} ${args.join(' ')}  (${label})`);
+    this.add(`\n# $ ${cmd} ${args.join(' ')}  (${label})`);
     console.log(c.dim(`# $ ${cmd} ${args.join(' ')}`));
   }
   output(text) {
     if (!text) return;
-    this.lines.push(text.trimEnd());
+    this.add(text.trimEnd());
     process.stdout.write(text);
     if (!text.endsWith('\n')) process.stdout.write('\n');
   }
   warn(text) {
     const line = `${c.warning('!')} ${text}`;
-    this.lines.push(`! ${text}`);
+    this.add(`! ${text}`);
     console.log(line);
-  }
-  toString() {
-    return this.lines.join('\n');
   }
 }
 
@@ -552,6 +608,11 @@ function diagnoseEgress(report, env, kubeconfig, sshKey, controlplaneIp, Provide
     'echo "## I. ping -M do -s 1372 1.1.1.1 (vxlan-MTU 1400 OK)"; ping -M do -s 1372 -c1 -W2 1.1.1.1 2>&1 | tail -2; echo',
     'echo "## J. ping -M do -s 1444 1.1.1.1 (full-MTU 1472; expect FAIL on Hetzner private)"; ping -M do -s 1444 -c1 -W2 1.1.1.1 2>&1 | tail -2; echo',
   ].join('; ');
+  // A Ctrl-C in the create, the wait or the battery removes the pod before
+  // the run ends (review of #642): `sleep 300` with --restart=Never would
+  // otherwise stay in the default namespace as a Completed pod.
+  const removeOnInterrupt = () => removeEgressPod(report, env, kubeconfig, podName);
+  onInterrupt.push(removeOnInterrupt);
   kube(
     report,
     'create pod',
@@ -593,6 +654,7 @@ function diagnoseEgress(report, env, kubeconfig, sshKey, controlplaneIp, Provide
     ['-n', 'default', 'exec', podName, '--', 'sh', '-c', battery],
     env,
   );
+  onInterrupt.splice(onInterrupt.indexOf(removeOnInterrupt), 1);
   kube(
     report,
     'cleanup pod',
@@ -600,6 +662,50 @@ function diagnoseEgress(report, env, kubeconfig, sshKey, controlplaneIp, Provide
     ['-n', 'default', 'delete', 'pod', podName, '--wait=false', '--grace-period=1'],
     env,
   );
+}
+
+/** How long a Ctrl-C waits for the egress pod's delete before it says how to finish it. */
+const EGRESS_CLEANUP_SEC = 5;
+
+/**
+ * Delete the egress section's pod on the way out of a Ctrl-C, within
+ * EGRESS_CLEANUP_SEC. When that fails or runs out of time, say the command
+ * that removes it, last on its own line.
+ */
+function removeEgressPod(report, env, kubeconfig, podName) {
+  const remove = ['kubectl', '--kubeconfig', kubeconfig, '-n', 'default', 'delete', 'pod', podName];
+  try {
+    execFileSync(
+      remove[0],
+      [
+        ...remove.slice(1),
+        '--ignore-not-found',
+        '--wait=false',
+        '--grace-period=1',
+        `--request-timeout=${EGRESS_CLEANUP_SEC}s`,
+      ],
+      {
+        env,
+        encoding: 'utf-8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+        timeout: (EGRESS_CLEANUP_SEC + 2) * 1000,
+      },
+    );
+    report.warn(`stopped: removed the egress pod ${podName} first`);
+  } catch (err) {
+    const why =
+      err?.code === 'ETIMEDOUT'
+        ? `no answer within ${EGRESS_CLEANUP_SEC}s`
+        : String(err?.stderr ?? err?.message ?? err)
+            .trim()
+            .split('\n')
+            .pop()
+            ?.trim();
+    report.warn(
+      `stopped, but the egress pod ${podName} may still be in the cluster (${why}). ` +
+        `remove it with:\n${commandLine(remove)}`,
+    );
+  }
 }
 
 function diagnoseFlux(report, env, kubeconfig) {
@@ -759,24 +865,79 @@ export async function diagnoseCompose(ctx) {
 }
 
 /**
- * Kubernetes state dump — the historical `diagnose` behavior, unchanged. Pulled
- * into its own function so run() can dispatch between this and diagnoseCompose
- * on the env's deploy mode. Exported for symmetry with diagnoseCompose (the
- * dispatch test injects a stub in its place).
+ * A cluster's label in the report: its stack, the side it was born as and the
+ * role it holds now. Null for an environment with one cluster, whose report
+ * reads as it always has.
  *
- * @param {{report: Report, cmdEnv: object, kubeconfig: string, sshKey: string, controlplaneIp: string|null, Provider: object, providerId: string, sectionsToRun: string[]}} ctx
+ * @param {{ stack: string, side: string|null, role: string }} cluster
+ * @returns {string|null}
+ */
+export function clusterLabel({ stack, side, role }) {
+  return side ? `${stack}: ${side} side, role ${role}` : null;
+}
+
+/**
+ * The report as one cluster's sections write it: every section title and
+ * warning carries the cluster's label, so the two clusters of a pair can never
+ * be told apart by position alone. Everything else is the report's own.
+ *
+ * @param {Report} report
+ * @param {string|null} label
+ * @returns {Report}
+ */
+function labelledReport(report, label) {
+  if (!label) return report;
+  return Object.assign(Object.create(report), {
+    section: (title) => report.section(`${title} [${label}]`),
+    warn: (text) => report.warn(`${label}: ${text}`),
+  });
+}
+
+/** How long diagnose gives a cluster's api server to answer before skipping its kubectl sections. */
+const API_PROBE_SEC = 15;
+
+/**
+ * kubectl's words for a request that never reached an api server: no
+ * connection, no TLS, no answer in time. An answer of any HTTP status (a
+ * not-ready /readyz, a 401) reached it.
+ */
+const API_UNREACHED =
+  /Unable to connect to the server|The connection to the server .* was refused|\bdial tcp\b|connection refused|i\/o timeout|no route to host|network is unreachable|no such host|TLS handshake timeout|Client\.Timeout exceeded|context deadline exceeded/;
+
+/**
+ * Could the probe not reach the api server at all? Only then are a
+ * cluster's kubectl sections skipped (review of #642): a server that answers,
+ * even "not ready", is a broken cluster, which is what diagnose is for.
+ *
+ * @param {{ ok: boolean, stderr: string, timedOut: boolean }} probe - safeRun's
+ * @returns {boolean}
+ */
+function apiUnreached(probe) {
+  if (probe.ok) return false;
+  if (probe.timedOut) return true;
+  if (/Error from server/.test(probe.stderr)) return false;
+  return API_UNREACHED.test(probe.stderr);
+}
+
+/**
+ * Kubernetes state dump. Pulled into its own function so run() can dispatch
+ * between this and diagnoseCompose on the env's deploy mode. Exported for
+ * symmetry with diagnoseCompose (the dispatch test injects a stub in its
+ * place).
+ *
+ * `clusters` is every cluster of the environment (a k8s-ha pair has two),
+ * each with its kubeconfig, master and label: the kubectl sections run once
+ * per cluster, the same ones on each, every one labelled. The provider
+ * sections (hcloud) are the account's and run once. Without `clusters`, the
+ * one cluster `kubeconfig` and `controlplaneIp` name.
+ *
+ * @param {{report: Report, cmdEnv: object, kubeconfig?: string, sshKey: string, controlplaneIp?: string|null, clusters?: Array<{label: string|null, kubeconfig: string, controlplaneIp: string|null}>, Provider: object, providerId: string, sectionsToRun: string[]}} ctx
  */
 export async function diagnoseK8s(ctx) {
-  const {
-    report,
-    cmdEnv,
-    kubeconfig,
-    sshKey,
-    controlplaneIp,
-    Provider,
-    providerId,
-    sectionsToRun,
-  } = ctx;
+  const { report, cmdEnv, sshKey, Provider, providerId, sectionsToRun } = ctx;
+  const clusters = ctx.clusters ?? [
+    { label: null, kubeconfig: ctx.kubeconfig, controlplaneIp: ctx.controlplaneIp },
+  ];
 
   // hcloud section is Hetzner-only (R9 gate). requestedHcloud tracks the
   // user's ask so an explicit `diagnose <env> hcloud` on another provider
@@ -789,21 +950,48 @@ export async function diagnoseK8s(ctx) {
 
   if (requestedHcloud && !includesHcloud) report.warn(hcloudGateSkipNote(providerId));
   if (includesHcloud) diagnoseHcloud(report, cmdEnv);
-  if (needsKubectl) {
+  if (!needsKubectl) return;
+  for (const { label, kubeconfig, controlplaneIp } of clusters) {
+    const out = labelledReport(report, label);
     if (!existsSync(kubeconfig)) {
-      report.warn(
+      out.warn(
         `Skipping kubectl-based sections: kubeconfig not found at ${kubeconfig}. Run a deploy first.`,
       );
-    } else {
-      if (sectionsToRun.includes('nodes'))
-        diagnoseNodes(report, cmdEnv, kubeconfig, sshKey, controlplaneIp);
-      if (sectionsToRun.includes('pods')) diagnosePods(report, cmdEnv, kubeconfig);
-      if (sectionsToRun.includes('tls')) diagnoseTls(report, cmdEnv, kubeconfig);
-      if (sectionsToRun.includes('network')) diagnoseNetwork(report, cmdEnv, kubeconfig, Provider);
-      if (sectionsToRun.includes('egress'))
-        diagnoseEgress(report, cmdEnv, kubeconfig, sshKey, controlplaneIp, Provider);
-      if (sectionsToRun.includes('flux')) diagnoseFlux(report, cmdEnv, kubeconfig);
+      continue;
     }
+    // One bounded read first: a cluster no request reaches would make each
+    // of its reads wait out its own timeout, a minute apiece (review of #642).
+    const probe = safeRun(
+      'kubectl',
+      [
+        '--kubeconfig',
+        kubeconfig,
+        'get',
+        '--raw',
+        '/readyz',
+        `--request-timeout=${API_PROBE_SEC}s`,
+      ],
+      cmdEnv,
+      { timeoutMs: (API_PROBE_SEC + 5) * 1000 },
+    );
+    if (apiUnreached(probe)) {
+      const why = probe.timedOut
+        ? `no answer within ${API_PROBE_SEC}s`
+        : probe.stderr.trim().split('\n').pop()?.trim();
+      out.warn(
+        `Skipping kubectl-based sections: its api server could not be reached (${why}). ` +
+          `to reach it by hand once it answers:\n${commandLine(['kubectl', '--kubeconfig', kubeconfig, 'get', 'nodes'])}`,
+      );
+      continue;
+    }
+    if (sectionsToRun.includes('nodes'))
+      diagnoseNodes(out, cmdEnv, kubeconfig, sshKey, controlplaneIp);
+    if (sectionsToRun.includes('pods')) diagnosePods(out, cmdEnv, kubeconfig);
+    if (sectionsToRun.includes('tls')) diagnoseTls(out, cmdEnv, kubeconfig);
+    if (sectionsToRun.includes('network')) diagnoseNetwork(out, cmdEnv, kubeconfig, Provider);
+    if (sectionsToRun.includes('egress'))
+      diagnoseEgress(out, cmdEnv, kubeconfig, sshKey, controlplaneIp, Provider);
+    if (sectionsToRun.includes('flux')) diagnoseFlux(out, cmdEnv, kubeconfig);
   }
 }
 
@@ -886,10 +1074,16 @@ export async function run(args) {
 
   const cwd = process.cwd();
   const envConfig = loadProjectConfig()?.environments?.[envName];
-  // The serving cluster's: a k8s-ha pair has no kubeconfig-<env>.
-  const { path: kubeconfig } = resolveKubeconfigPath(cwd, envName, envConfig);
   const sshKey = sshKeyPathFor(envName, cwd);
   const controlplaneIp = readControlplaneIp(envName);
+  // Every cluster of the env, the serving one first: a k8s-ha pair has two,
+  // and no kubeconfig-<env>. The standby's master is the role standby's.
+  const clusters = clusterKubeconfigs(cwd, envName, envConfig).map((cluster) => ({
+    label: clusterLabel(cluster),
+    kubeconfig: cluster.path,
+    controlplaneIp:
+      cluster.role === 'primary' ? controlplaneIp : (envConfig?.ha?.standby?.masterIp ?? null),
+  }));
 
   // Resolved once per flow — see providerFor() in lib/providers/index.js.
   const Provider = providerFor(envConfig);
@@ -920,11 +1114,15 @@ export async function run(args) {
     .map((s) => s?.ip)
     .filter(Boolean);
 
-  const report = new Report();
+  // Written as it is collected, so stopping early keeps what it has.
+  const diagDir = vibecarbonHome();
+  if (!existsSync(diagDir)) mkdirSync(diagDir, { recursive: true });
+  const ts = new Date().toISOString();
+  const outFile = join(diagDir, `diag-${envName}-${ts.replace(/[:.]/g, '-')}.txt`);
+  const report = new Report(outFile);
 
   // Header so the saved report is self-describing. Tier-aware: compose reports
   // its server IPs + compose SSH key; k8s reports kubeconfig + control-plane IP.
-  const ts = new Date().toISOString();
   const header = [
     '# vibecarbon diagnose',
     `# env:        ${envName}`,
@@ -939,14 +1137,23 @@ export async function run(args) {
         ]
       : [
           `# sections:   ${sectionsToRun.join(', ')}`,
-          `# kubeconfig: ${kubeconfig} ${existsSync(kubeconfig) ? '(found)' : '(MISSING)'}`,
+          ...clusters.flatMap((cl) => {
+            const of = cl.label ? `  [${cl.label}]` : '';
+            const found = existsSync(cl.kubeconfig) ? '(found)' : '(MISSING)';
+            return [
+              `# kubeconfig: ${cl.kubeconfig} ${found}${of}`,
+              `# masterIP:   ${cl.controlplaneIp ?? '(unknown)'}${of}`,
+            ];
+          }),
           `# sshKey:     ${sshKey} ${existsSync(sshKey) ? '(found)' : '(MISSING)'}`,
-          `# masterIP:   ${controlplaneIp ?? '(unknown)'}`,
         ]),
     `# provider:   ${providerId}${providerToken ? ' (authenticated)' : ' (NOT AUTHENTICATED)'}`,
   ].join('\n');
   console.log(header);
-  report.lines.push(header);
+  report.add(header);
+  console.log(
+    c.dim(`saving the report as it goes, so stopping early keeps what it has: ${outFile}`),
+  );
 
   await dispatchDiagnose({
     report,
@@ -957,18 +1164,12 @@ export async function run(args) {
     sshKeyPath: sshKey,
     // k8s collector fields
     cmdEnv: env,
-    kubeconfig,
+    clusters,
     sshKey,
-    controlplaneIp,
     Provider,
     providerId,
     sectionsToRun,
   });
 
-  // Persist
-  const diagDir = vibecarbonHome();
-  if (!existsSync(diagDir)) mkdirSync(diagDir, { recursive: true });
-  const outFile = join(diagDir, `diag-${envName}-${ts.replace(/[:.]/g, '-')}.txt`);
-  writeFileSync(outFile, report.toString());
   console.log(`\n${c.success('✓')} Report saved: ${outFile}`);
 }

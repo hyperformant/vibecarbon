@@ -87,15 +87,26 @@ const SPEC = {
     'ENVIRONMENT VARIABLES',
     '  Provider API token env (HETZNER_API_TOKEN, DIGITALOCEAN_API_TOKEN)  Enables live server status checks',
   ].join('\n'),
+  positional: [
+    {
+      name: 'env',
+      optional: true,
+      description: 'Show only this environment (same as -env)',
+    },
+  ],
   flags: [
     { name: 'h', boolean: true, description: 'Show this help' },
     { name: 'v', boolean: true, description: 'Show version' },
-    { name: 'env', value: '<name>', description: 'Show only a specific environment' },
+    {
+      name: 'env',
+      value: '<name>',
+      description: 'Show only a specific environment (alternative to positional)',
+    },
     { name: 'json', boolean: true, description: 'Machine-readable JSON output' },
   ],
   examples: [
     { command: 'vibecarbon status', description: 'Show full project status' },
-    { command: 'vibecarbon status -env prod', description: 'Show only production' },
+    { command: 'vibecarbon status prod', description: 'Show only production' },
     { command: 'vibecarbon status -json', description: 'JSON output for CI / scripting' },
   ],
 };
@@ -1718,7 +1729,7 @@ async function showGlobalStatus(args) {
 // ============================================================================
 
 async function main(argv = []) {
-  const { values, handled } = parseFlagsOrExit(argv, SPEC);
+  const { values, positional, handled } = parseFlagsOrExit(argv, SPEC);
   if (handled) return;
 
   // Translate to legacy args shape so the rest of main() doesn't need
@@ -1727,7 +1738,11 @@ async function main(argv = []) {
   // stdout isn't a TTY (CI / piped). Operators who want explicit local
   // checks can still get them by running on a TTY without `-json`.
   const args = {
-    env: /** @type {string|null} */ (values.env),
+    // Every env-scoped command takes the env as its positional; -env stays.
+    env:
+      /** @type {string|undefined} */ (positional.env) ||
+      /** @type {string|null} */ (values.env) ||
+      null,
     json: !!values.json,
     noLocal: !!values.json || !process.stdout.isTTY,
   };

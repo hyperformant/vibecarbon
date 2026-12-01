@@ -15,7 +15,10 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { resolveKubeconfigPath as resolveIn } from '../../../src/lib/kubeconfig.js';
+import {
+  clusterKubeconfigs,
+  resolveKubeconfigPath as resolveIn,
+} from '../../../src/lib/kubeconfig.js';
 import { recordedEnv } from '../../_shared/recorded-env.js';
 import { REPO_ROOT, readRepoFile, sourceFiles } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
@@ -87,12 +90,79 @@ describe('a k8s-ha environment is found by every reader that names the environme
   });
 
   it('diagnose and shell read the serving cluster kubeconfig, through the one resolver', () => {
+    // shell exports the serving one; diagnose reads every cluster, the serving
+    // one first, through clusterKubeconfigs, whose first is the resolver's.
+    expect(readRepoFile('src/shell.js')).toContain(
+      'const { path: kubeconfig } = resolveKubeconfigPath(cwd, envName, envConfig);',
+    );
+    expect(readRepoFile('src/diagnose.js')).toContain(
+      'clusterKubeconfigs(cwd, envName, envConfig)',
+    );
     for (const file of ['src/diagnose.js', 'src/shell.js']) {
-      const src = readRepoFile(file);
-      expect(src, file).toContain(
-        'const { path: kubeconfig } = resolveKubeconfigPath(cwd, envName, envConfig);',
+      expect(readRepoFile(file), file).not.toContain('localKubeconfigPath');
+    }
+  });
+});
+
+/**
+ * Proof run 3 (2026-12-01): on k8s-ha, diagnose read only the role primary's
+ * cluster and shell named only its kubeconfig. clusterKubeconfigs names
+ * both, each with the side it was born as and the role it holds now.
+ */
+describe('clusterKubeconfigs: every cluster of an environment, the serving one first', () => {
+  const clusters = (environment: string, envConfig?: object) =>
+    clusterKubeconfigs(process.cwd(), environment, envConfig).map(({ path, ...rest }) => ({
+      ...rest,
+      file: path.split('/').at(-1),
+    }));
+
+  it('a pair before a failover: the primary side serves', () => {
+    makeProject(['kubeconfig-e4-primary', 'kubeconfig-e4-standby']);
+    expect(
+      clusters('e4', recordedEnv('k8s-ha', { ha: { primary: { stack: 'e4-primary' } } })),
+    ).toEqual([
+      { stack: 'e4-primary', side: 'primary', role: 'primary', file: 'kubeconfig-e4-primary' },
+      { stack: 'e4-standby', side: 'standby', role: 'standby', file: 'kubeconfig-e4-standby' },
+    ]);
+  });
+
+  it('a pair after a failover: the standby side is the role primary, and comes first', () => {
+    makeProject(['kubeconfig-e4-primary', 'kubeconfig-e4-standby']);
+    const record = recordedEnv('k8s-ha', {
+      ha: { primary: { stack: 'e4-standby' }, standby: { stack: 'e4-primary' } },
+    });
+    expect(clusters('e4', record)).toEqual([
+      { stack: 'e4-standby', side: 'standby', role: 'primary', file: 'kubeconfig-e4-standby' },
+      { stack: 'e4-primary', side: 'primary', role: 'standby', file: 'kubeconfig-e4-primary' },
+    ]);
+  });
+
+  it('a pair that recorded no stacks yet: the birth names, nothing on disk needed', () => {
+    makeProject([]);
+    expect(clusters('e4', recordedEnv('k8s-ha')).map((c) => c.file)).toEqual([
+      'kubeconfig-e4-primary',
+      'kubeconfig-e4-standby',
+    ]);
+  });
+
+  it('single k8s has one cluster, with no side', () => {
+    makeProject(['kubeconfig-e3']);
+    expect(clusters('e3', recordedEnv('k8s'))).toEqual([
+      { stack: 'e3', side: null, role: 'primary', file: 'kubeconfig-e3' },
+    ]);
+  });
+
+  it("the serving cluster's kubeconfig is always resolveKubeconfigPath's", () => {
+    makeProject(['kubeconfig-e4-primary', 'kubeconfig-e4-standby', 'kubeconfig-e3']);
+    for (const [environment, record] of [
+      ['e4', recordedEnv('k8s-ha', { ha: { primary: { stack: 'e4-standby' } } })],
+      ['e4', recordedEnv('k8s-ha')],
+      ['e3', recordedEnv('k8s')],
+      ['e3', undefined],
+    ] as const) {
+      expect(clusterKubeconfigs(process.cwd(), environment, record)[0].path).toBe(
+        resolveKubeconfigPath(environment, record).path,
       );
-      expect(src, file).not.toContain('localKubeconfigPath');
     }
   });
 });

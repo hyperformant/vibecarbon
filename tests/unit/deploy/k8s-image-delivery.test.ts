@@ -8,6 +8,7 @@ import {
   parseLocalRegistryRef,
   planImageDelivery,
   registryImageTag,
+  runtimeBaseToPull,
   standbyImageRef,
 } from '../../../src/lib/deploy/k8s/image-delivery.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
@@ -76,6 +77,58 @@ describe('image-delivery helpers', () => {
     expect(planImageDelivery({ role: 'primary' })).toEqual(operator);
     expect(planImageDelivery({})).toEqual(operator);
   });
+  // Proof run 3: a GitOps deploy pulled the app's runtime base onto the
+  // master, though no image is delivered there and nothing on a Flux cluster
+  // runs that base.
+  describe('runtimeBaseToPull: the base the delivery uses, and only where one is delivered', () => {
+    const BASE = 'node:24-slim';
+    const readRef = (dir: string) => (dir === '/p' ? BASE : null);
+    const k8s = { deployMode: 'kubernetes' };
+
+    it('an operator-built image on a cluster the deploy delivers to pulls its base', () => {
+      expect(
+        runtimeBaseToPull({ role: 'primary', envConfig: k8s, projectDir: '/p', readRef }),
+      ).toBe(BASE);
+      expect(runtimeBaseToPull({ envConfig: null, projectDir: '/p', readRef })).toBe(BASE);
+      // A record that once had Flux and no longer does (cicd dropped).
+      expect(
+        runtimeBaseToPull({ envConfig: { ...k8s, cicd: false }, projectDir: '/p', readRef }),
+      ).toBe(BASE);
+    });
+
+    it('an environment Flux ships the code of pulls none, on k8s and on a k8s-ha primary', () => {
+      for (const ha of [false, { enabled: true }]) {
+        expect(
+          runtimeBaseToPull({
+            role: 'primary',
+            envConfig: { ...k8s, ha, cicd: true },
+            projectDir: '/p',
+            readRef,
+          }),
+        ).toBeNull();
+      }
+    });
+
+    it('a standby pulls none, and never reads the Dockerfile', () => {
+      let read = 0;
+      const counting = () => {
+        read += 1;
+        return BASE;
+      };
+      expect(
+        runtimeBaseToPull({ role: 'standby', envConfig: k8s, projectDir: '/p', readRef: counting }),
+      ).toBeNull();
+      expect(
+        runtimeBaseToPull({
+          envConfig: { ...k8s, cicd: true },
+          projectDir: '/p',
+          readRef: counting,
+        }),
+      ).toBeNull();
+      expect(read).toBe(0);
+    });
+  });
+
   it('the digest helper sends the full Accept list and reads the header case-insensitively', () => {
     expect(MANIFEST_DIGEST_SH).toContain(MANIFEST_ACCEPT);
     expect(MANIFEST_DIGEST_SH).toMatch(/curl -fsSI/);

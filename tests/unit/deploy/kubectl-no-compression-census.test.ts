@@ -250,7 +250,7 @@ describe('kubectl/helm read a kubeconfig with compression off', () => {
       if (!spawner.resolves) continue;
       const text = SRC.find((s) => s.file === file)?.text ?? '';
       expect(text, file).toMatch(
-        /import \{[^}]*\b(localKubeconfigPath|resolveKubeconfigPath|upgradeKubeconfig)\b[^}]*\} from '[./a-z0-9-]*kubeconfig\.js'/,
+        /import \{[^}]*\b(clusterKubeconfigs|localKubeconfigPath|resolveKubeconfigPath|upgradeKubeconfig)\b[^}]*\} from '[./a-z0-9-]*kubeconfig\.js'/,
       );
     }
   });

@@ -14,7 +14,7 @@
  * isn't a TTY.
  */
 
-import { spawnSync } from 'node:child_process';
+import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { REPO_ROOT } from '../../_shared/source-files.js';
@@ -111,4 +111,19 @@ export function runCli(verb: string, flags: string[], opts: RunOptions = {}): Ru
     stdout: stripAnsi(result.stdout),
     stderr: stripAnsi(result.stderr),
   };
+}
+
+/**
+ * Start the CLI without waiting for it, in a process group of its own, so a
+ * test can stop it the way a terminal's Ctrl-C does: SIGINT to the whole
+ * group, `process.kill(-child.pid, 'SIGINT')`, which reaches the CLI and
+ * whatever child it is waiting on. Same env as runCli. Output is piped.
+ */
+export function spawnCli(verb: string, flags: string[], opts: RunOptions = {}): ChildProcess {
+  return spawn(process.execPath, [CLI_PATH, ...argvFor(verb, flags)], {
+    cwd: opts.cwd ?? process.cwd(),
+    env: childEnv(opts),
+    detached: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
 }

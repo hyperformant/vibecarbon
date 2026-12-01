@@ -440,7 +440,7 @@ describe('deployK8sGitOps needs a build workflow that moves vibecarbon/deploy', 
     }
   });
 
-  it('no workflow at all is refused, and the shipped one passes', () => {
+  it('no workflow at all is refused naming configure cicd, which installs it, and the shipped one passes', () => {
     const { project } = gitopsProject();
     // The shipped job runs only where configure cicd set its variable, and
     // still counts as the job that moves the branch.
@@ -449,8 +449,13 @@ describe('deployK8sGitOps needs a build workflow that moves vibecarbon/deploy', 
     );
     expect(() => refuseUnreadyGitopsProject(project, { environment: 'prod' })).not.toThrow();
     rmSync(workflowOf(project));
+    // Review of #642: upgrade adds it back only where the manifest says
+    // CI/CD is on, so "take the new workflow with vibecarbon upgrade" could
+    // add nothing.
     expect(() => refuseUnreadyGitopsProject(project, { environment: 'prod' })).toThrow(
-      refusal('is missing'),
+      `${BUILD_WORKFLOW} is missing, so a green build of main never moves vibecarbon/deploy and ` +
+        'flux would have nothing to run. configure cicd installs it again and names what to ' +
+        'commit and push to main: vibecarbon configure cicd prod',
     );
   });
 });

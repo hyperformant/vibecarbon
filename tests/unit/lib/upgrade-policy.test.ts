@@ -8,9 +8,16 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { getFilePolicy, getUpgradeableFiles } from '../../../src/lib/upgrade-policy.js';
-import { readRepoFile } from '../../_shared/source-files.js';
+import { CICD_WORKFLOW_FILES } from '../../../src/lib/ci-setup.js';
+import {
+  getFilePolicy,
+  getUpgradeableFiles,
+  upgradeAddsWhenMissing,
+} from '../../../src/lib/upgrade-policy.js';
+import { REPO_ROOT, readRepoFile } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
+
+const TEMPLATE = join(REPO_ROOT, 'carbon');
 
 describe('getFilePolicy', () => {
   it('classifies infra files as safe', () => {
@@ -21,7 +28,6 @@ describe('getFilePolicy', () => {
     expect(getFilePolicy('volumes/s3/garage.toml')).toBe('safe');
     expect(getFilePolicy('k8s/base/deep/nested/file.yaml')).toBe('safe');
     expect(getFilePolicy('.github/workflows/vibecarbon-build.yml')).toBe('safe');
-    expect(getFilePolicy('cloud-init/docker-ce-setup.yaml')).toBe('safe');
     // The compose db entrypoint docker-compose.yml mounts: missing, the db
     // container gets a directory there and never starts. The rest of
     // volumes/db stays never.
@@ -30,6 +36,33 @@ describe('getFilePolicy', () => {
     // wal-archive.sh: stranded, an upgraded project backs up nothing.
     expect(getFilePolicy('volumes/db/walg-env.sh')).toBe('safe');
     expect(getFilePolicy('volumes/db/wal-archive.sh')).toBe('safe');
+  });
+
+  it('leaves cloud-init/ alone: the CLI boots servers from its own copy, and create never copied one (proof run 3)', () => {
+    expect(getFilePolicy('cloud-init/docker-ce-setup.yaml')).toBe('never');
+    expect(getFilePolicy('cloud-init/k3s/master-init.sh')).toBe('never');
+    expect(getUpgradeableFiles(TEMPLATE).filter((f) => f.startsWith('cloud-init/'))).toEqual([]);
+  });
+
+  it('keeps the build workflow current, and adds it back only where the manifest says CI/CD is on', () => {
+    const build = '.github/workflows/vibecarbon-build.yml';
+    expect(getFilePolicy(build)).toBe('safe');
+    expect(upgradeAddsWhenMissing(build)).toBe(false);
+    expect(upgradeAddsWhenMissing(build, 'safe', {})).toBe(false);
+    expect(upgradeAddsWhenMissing(build, 'safe', { cicdEnabled: false })).toBe(false);
+    expect(upgradeAddsWhenMissing(build, 'safe', { cicdEnabled: true })).toBe(true);
+    expect(upgradeAddsWhenMissing('Dockerfile')).toBe(true);
+    expect(upgradeAddsWhenMissing('docker-compose.yml')).toBe(true);
+    expect(upgradeAddsWhenMissing('src/server/index.ts')).toBe(false);
+  });
+
+  it('only the workflows configure cicd installs are kept from a project that lacks them (review of #642)', () => {
+    // A template workflow create copies (a test workflow, say) reaches an
+    // existing project like any other file: a glob over .github/workflows/
+    // kept every one of them out.
+    for (const rel of CICD_WORKFLOW_FILES) expect(upgradeAddsWhenMissing(rel)).toBe(false);
+    expect(upgradeAddsWhenMissing('.github/workflows/test.yml')).toBe(true);
+    expect(upgradeAddsWhenMissing('.github/workflows/nested/lint.yml')).toBe(true);
   });
 
   it('classifies drizzle.config.ts as safe, so a project created without it gets it', () => {

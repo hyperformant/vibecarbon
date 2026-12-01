@@ -81,10 +81,19 @@ vi.mock('../../../src/lib/command.js', async (orig) => ({
   runCommand: () => '',
 }));
 vi.mock('../../../src/lib/ci-setup.js', () => ({
+  // Stage 1 is faked, so only .vibecarbon.json is read before it (cicd-uncommitted.test.ts drives the line).
+  CICD_WRITTEN_FILES: [],
   detectGitHubUsername: () => 'acme',
   getGitHubRepo: () => ({ owner: 'acme', name: 'proj' }),
   installWorkflowFile: () => false,
   updateImageReferences: () => {},
+}));
+// The end-of-run note reads git; these runs end inside a faked Stage 2, so
+// it has nothing to say (cicd-uncommitted.test.ts drives the line).
+vi.mock('../../../src/lib/uncommitted-changes.js', () => ({
+  snapshotFiles: () => new Map(),
+  uncommittedChanges: () => [],
+  uncommittedChangesLine: () => null,
 }));
 vi.mock('../../../src/lib/operator-ip-gate.js', () => ({ requireEnvOperatorIpAccess: m.gate }));
 vi.mock('../../../src/lib/deploy/k8s/gitops-deploy.js', async (orig) => ({

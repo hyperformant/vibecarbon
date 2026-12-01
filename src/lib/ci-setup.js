@@ -32,7 +32,7 @@ import {
   originRelation,
   pushThroughHooks,
 } from './project-git.js';
-import { recordInstalledFile, writeGitHubRefs } from './template-edits.js';
+import { GITHUB_REF_FILES, recordInstalledFile, writeGitHubRefs } from './template-edits.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -488,6 +488,14 @@ export function detectGitHubUsername() {
 
 /** The files the build workflow needs on GitHub: the workflow and the .nvmrc it reads. */
 const CI_FILES = [PROJECT_WORKFLOW_PATH, PROJECT_NODE_VERSION_PATH];
+
+/**
+ * The project files `configure cicd` may write besides .vibecarbon.json: the
+ * GitHub refs in compose and k8s, and the build workflow with its .nvmrc.
+ * Its end names those it changed and left uncommitted
+ * (uncommitted-changes.js).
+ */
+export const CICD_WRITTEN_FILES = Object.freeze([...GITHUB_REF_FILES, ...CI_FILES]);
 
 /**
  * The branch CI builds images from. The shipped build workflow runs on a push

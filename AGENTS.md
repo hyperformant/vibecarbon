@@ -23,7 +23,7 @@ vibecarbon create <project-name>  # Create a new Vibecarbon project
 vibecarbon up                     # Start the local development environment
 vibecarbon down                   # Stop the local development environment
 vibecarbon down -orphans          # Remove local stacks whose project folder is gone or moved
-vibecarbon status                 # Show project and deployment status
+vibecarbon status [env]           # Show project and deployment status
 vibecarbon reset                  # Reset the local environment (removes all data)
 vibecarbon add [feature]          # Add features (observability, redis)
 vibecarbon remove [feature]       # Remove features from a project

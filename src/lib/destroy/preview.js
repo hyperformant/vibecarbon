@@ -17,13 +17,28 @@
  * every resource and reports "not found" for the ones that are gone, so the
  * preview only has to be honest about which items are confirmed by a finished
  * deploy step and which are just recorded.
+ *
+ * A red bullet is a deletion this destroy performs for this environment; a
+ * green one is kept, and a yellow one is kept but asks something of you.
+ * tests/unit/destroy/destroy-preview-deletions.test.ts holds both directions:
+ * every kind of red line to the teardown step that deletes it, and every
+ * kind of thing a tier's teardown deletes (each resource its Pulumi programs
+ * create, and what it deletes outside them) to a red line here. Some are
+ * drawn as a group ("any load balancer the cluster's cloud controller
+ * made"): the preview reads no API, so it says what destroy deletes of that
+ * kind, not how many there are. GitHub gets a kept line:
+ * destroy changes nothing there (it listed "Environment: <env>" as deleted
+ * until proof run 3, a leftover of the delete #591 removed).
  */
 
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { backupsTargetOf } from '../backups-bucket.js';
 import { c } from '../colors.js';
+import { haSshKeyName } from '../deploy/k8s/ha-ssh-key.js';
+import { tierOrNull } from '../deploy/tier-registry.js';
 import { DNS_PROVIDERS, hasAutomatedDns } from '../dns-provider.js';
+import { providerFor } from '../providers/index.js';
 
 const MAY_NOT_EXIST = 'recorded in .vibecarbon.json, may not exist';
 
@@ -83,15 +98,66 @@ export function destroyPreviewBody({
     return caveat(known);
   };
 
+  const red = (text) => `    ${c.error('•')} ${text}`;
+  // What the teardown deletes beyond the recorded servers depends on the
+  // tier: a cluster's pulumi destroy and sweeps take its network, volumes
+  // and the rest with it (destroyK8sTier). An unrecorded mode has no teardown.
+  const tier = tierOrNull(envConfig);
+  const cluster = tier === 'k8s' || tier === 'k8s-ha';
+  const theCluster = tier === 'k8s-ha' ? "each cluster's" : "the cluster's";
+
   const serverList =
-    servers.map((s) => `    ${c.error('•')} ${s.name} (${s.ip})`).join('\n') || '    None';
-  const firewallList =
-    servers.map((s) => `    ${c.error('•')} ${s.name}-fw`).join('\n') || '    None';
+    [
+      ...servers.map((s) => red(`${s.name} (${s.ip})`)),
+      // cleanupAutoscalerWorkers, and pulumi destroy's placement group or tag.
+      ...(cluster
+        ? [
+            red(`any worker ${theCluster} autoscaler added`),
+            red(`any placement group or tag that groups ${theCluster} servers`),
+          ]
+        : []),
+    ].join('\n') || '    None';
+  const firewallList = servers.map((s) => red(`${s.name}-fw`)).join('\n') || '    None';
 
   // SSH-key line: every tier's real key name starts with this
   // `${projectName}-${envName}` slug (the suffix is tier-dependent: `-key`,
-  // `-ha-key`, `-${location}-key`).
-  const sshKeyLine = `    ${c.error('•')} ${projectName}-${envName}${mark(sshKeyKnown)}`;
+  // `-${location}-key`). A pair also shares one key both clusters boot
+  // from, made outside pulumi, which destroy deletes by its own name.
+  const sshKeyLine = [
+    red(`${projectName}-${envName}${mark(sshKeyKnown)}`),
+    ...(tier === 'k8s-ha'
+      ? [red(`${haSshKeyName(projectName, envName)}, shared by both clusters${mark(sshKeyKnown)}`)]
+      : []),
+  ].join('\n');
+
+  // A cluster's volumes (cleanupOrphanedVolumes, after pulumi destroy
+  // detached them), and its network: the private network pulumi made, the
+  // load balancers its cloud controller made (cleanupLoadBalancers), and any
+  // floating or reserved IP. A compose server holds one only where the
+  // provider gives it one (Scaleway's flexible IP, sweepTaggedReservedIps).
+  const address = red('any floating or reserved IP the environment holds');
+  const volumeBlock = cluster
+    ? `${c.bold('Volumes:')}
+${red(`every volume ${theCluster} pods claimed, the database's included`)}
+
+`
+    : '';
+  const networkLines = cluster
+    ? [
+        red(`${theCluster} private network${mark(sshKeyKnown)}`),
+        address,
+        red(`any load balancer ${theCluster} cloud controller made`),
+      ]
+    : providerFor(envConfig).COMPOSE_FLOATING_IP === true
+      ? [address]
+      : [];
+  const networkBlock =
+    networkLines.length > 0
+      ? `${c.bold('Networks:')}
+${networkLines.join('\n')}
+
+`
+      : '';
 
   const dnsBlock = hasAutomatedDns(envConfig.dns?.provider)
     ? `${c.bold(`${DNS_PROVIDERS[envConfig.dns.provider].name} Resources:`)}
@@ -120,14 +186,15 @@ export function destroyPreviewBody({
     : '';
 
   // The env's own app storage key (security plan R9): every destroy revokes
-  // a minted one; a pasted Hetzner key can only be deleted in the console.
+  // a minted one; a pasted Hetzner key can only be deleted in the console, so
+  // its line is kept, with the step it asks of you.
   const appKey = envConfig.s3?.appKey;
   const appKeyBlock = appKey?.id
     ? `${c.bold('Storage Key:')}
     ${
       appKey.scoping === 'mint'
         ? `${c.error('•')} App storage key ${appKey.id} (WILL BE REVOKED)`
-        : `${c.error('•')} App storage key ${appKey.id} (pasted: stays denied in the bucket fences; delete it in the console, then forget it)`
+        : `${c.warning('•')} App storage key ${appKey.id} (pasted: stays denied in the bucket fences; delete it in the console, then forget it)`
     }
 `
     : '';
@@ -171,10 +238,10 @@ ${firewallList}
 ${c.bold('SSH Keys:')}
 ${sshKeyLine}
 
-${dnsBlock}
+${volumeBlock}${networkBlock}${dnsBlock}
 ${storageBlock}${appKeyBlock}${backupBlock}
 ${c.bold('GitHub:')}
-    ${c.error('•')} Environment: ${envName}
+    ${c.success('•')} left alone: destroy changes nothing there, so your repo, its environments, secrets and deploy keys stay
 ${footer}
 ${c.danger('WARNING: All data on these servers will be permanently lost!')}
   `;

@@ -819,6 +819,13 @@ export async function guardDeployBranch({
       failedRemovals.push({ id: key.id, reason: why(err) });
     }
   }
+  // Said whenever an older key with the title was there (proof run 3: a
+  // rotation that removed the operator's spare key said only "The build has
+  // a new key"). A first setup finds none and says nothing more.
+  const found = removed.length + failedRemovals.length;
+  if (found > 0) {
+    info(rotatedKeysLine({ slug, found, removed: removed.length }));
+  }
   if (failedRemovals.length > 0) {
     const one = failedRemovals.length === 1;
     warn(
@@ -843,6 +850,35 @@ export async function guardDeployBranch({
     warn,
   });
   return { locked, store, keyId, removed, kept: false };
+}
+
+/**
+ * What a rotation did to the older keys with DEPLOY_BRANCH_KEY_TITLE: how
+ * many it found beside the new one, how many it removed, and why. One key
+ * with that title is kept, the new one whose private half only the build's
+ * secret holds, so no other copy (a spare someone added, a key an earlier
+ * run made) can move the branch. A removal that failed is the warning after
+ * this line, with its own command.
+ *
+ * @param {{ slug: string, found: number, removed: number }} args
+ * @returns {string}
+ */
+function rotatedKeysLine({ slug, found, removed }) {
+  const keys = found === 1 ? 'key' : 'keys';
+  const them = found === 1 ? 'it' : 'them';
+  const gone =
+    removed === found
+      ? found === 1
+        ? 'removed it'
+        : `removed all ${found}`
+      : removed === 0
+        ? `could not remove ${them} (below)`
+        : `removed ${removed} of them (the rest below)`;
+  return (
+    `found ${found} older "${DEPLOY_BRANCH_KEY_TITLE}" ${keys} on ${slug} and ${gone}: ` +
+    'vibecarbon keeps exactly one key with that title, the new one only the build holds, so ' +
+    `no other copy can move ${FLUX_DEPLOY_BRANCH}`
+  );
 }
 
 /**

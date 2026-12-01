@@ -296,8 +296,18 @@ function refuseStaleBuildWorkflow(projectDir, environment) {
         `and push it to main. then rerun vibecarbon configure cicd ${environmentForStack(environment)}`,
     );
   }
+  // Gone altogether, upgrade does not bring it back to a project whose
+  // manifest never turned CI/CD on: configure cicd is what installs it.
+  if (text === null) {
+    throw new Error(
+      `${BUILD_WORKFLOW} is missing, so a green build of main never moves ` +
+        `${FLUX_DEPLOY_BRANCH} and flux would have nothing to run. configure cicd installs it ` +
+        'again and names what to commit and push to main: ' +
+        `vibecarbon configure cicd ${environmentForStack(environment)}`,
+    );
+  }
   throw new Error(
-    `${BUILD_WORKFLOW} ${text === null ? 'is missing' : 'has no deploy-branch job'}, so a green ` +
+    `${BUILD_WORKFLOW} has no deploy-branch job, so a green ` +
       `build of main never moves ${FLUX_DEPLOY_BRANCH} and flux would have nothing to run. take ` +
       'the new workflow with vibecarbon upgrade (if you changed yours, upgrade -y leaves the new ' +
       `one beside it as ${BUILD_WORKFLOW}.upgrade-new to merge), then commit and push it to main. ` +

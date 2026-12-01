@@ -60,6 +60,7 @@ import { renderTlsCertificateManifest } from '../../../../carbon/scripts/render-
 import { backupStorageConfig } from '../../backups-bucket.js';
 import { progressLog, spinner } from '../../cli/progress.js';
 import { checkDependency, runCommandAsync } from '../../command.js';
+import { writeLogDetail } from '../../deploy-logger.js';
 import { parseDotenv } from '../../dotenv.js';
 import { environmentForStack } from '../../environment-name.js';
 import { buildHostKeyOptsForPath, knownHostsPath, seedKnownHosts } from '../../host-keys.js';
@@ -172,6 +173,7 @@ import {
   parseLocalRegistryRef,
   planImageDelivery,
   registryImageTag,
+  runtimeBaseToPull,
   standbyImageRef,
 } from './image-delivery.js';
 import { infraFloatingIp } from './ingress-ip.js';
@@ -691,6 +693,16 @@ const KUBECTL_ON_MASTER_TIMEOUT_MS = 300_000;
  * `secret`: the output holds a Secret's data, so a failure neither echoes
  * it under CI or DEBUG nor carries it (runCommandAsync's `secret`).
  *
+ * kubectl's stdout ("deployment.apps/app patched (no change)", "secret/x
+ * configured") goes to the deploy log, never the terminal: the operator
+ * reads what the step means from its spinner or progress line, and raw
+ * object lines between them were noise (proof run 3). Each output lands on
+ * its own line: the ssh path trims kubectl's trailing newline, which glued
+ * consecutive outputs into one terminal line ("…configureddeployment.apps/…").
+ * Outside a deploy (configure cicd, failover) there is no log, and the lines
+ * go nowhere. A failure's stderr still reaches the terminal, and its tail
+ * rides on the thrown error.
+ *
  * @param {string[]} args kubectl argv
  * @param {{env?: NodeJS.ProcessEnv, input?: string, captureStdout?: boolean, description?: string, on?: {ip: string, sshKeyPath: string}, secret?: boolean}} options
  * @returns {Promise<string>} stdout (always returned; empty when nothing was emitted)
@@ -732,15 +744,14 @@ export async function runKubectlWithRetry(
                 ...(signal && { signal }),
                 ...(secret && { secret: true }),
               }));
-          // Stream captured stdout through to the operator's terminal so the
-          // success path looks identical to the legacy `stdio: 'inherit'` shape.
-          // captureStdout suppresses stdout streaming because the caller wants
+          // kubectl's own lines go to the deploy log only (see above).
+          // captureStdout keeps them out of it too, because the caller wants
           // the bytes (e.g. `kubectl get -o jsonpath`); a secret read never
-          // streams.
-          if (!captureStdout && !secret && out) process.stdout.write(out);
+          // logs.
+          if (!captureStdout && !secret && out) writeLogDetail(out);
           return out;
         } catch (err) {
-          if (!captureStdout && err.stdout) process.stdout.write(err.stdout);
+          if (!captureStdout && err.stdout) writeLogDetail(err.stdout);
           if (err.stderr) process.stderr.write(err.stderr);
           if (KUBECTL_TRANSIENT_PATTERN.test(kubectlErrorHaystack(err))) {
             await assertOperatorIpUnchanged();
@@ -835,8 +846,11 @@ export async function applyKustomization(dir, { env, master, description, render
 // 2026-07-27).
 //
 // So: capture with `silent: true` (pipes), then re-emit through
-// `process.stdout.write` so the tee sees every byte. Same shape
-// `runKubectlWithRetry` already uses for its success path.
+// `process.stdout.write` so the tee sees every byte. A diagnostic goes to
+// the terminal and the deploy log both: it is printed because something
+// failed, and the operator reads it there. That is the opposite of
+// `runKubectlWithRetry`'s routine kubectl output, which writeLogDetail sends
+// to the deploy log only.
 
 /** Lines kept from any single diagnostic capture (a log file, not a database). */
 export const DIAGNOSTIC_TAIL_LINES = 50;
@@ -4612,6 +4626,51 @@ export async function finishDeployRestore({ env, restore, environment, operatorE
 }
 
 /**
+ * Wait for Traefik's rollout after its pods are recycled. Not fatal: a slow
+ * Traefik serves the old certificate a little longer, and the deploy goes on.
+ * kubectl's output goes to the deploy log only (runKubectlWithRetry says
+ * why), all of it, a failure's stderr too. A failure warns on the terminal
+ * with kubectl's last stderr line, so the warning says why: piped and
+ * ignored, the reason went nowhere at all (review of #642).
+ *
+ * @param {object} options
+ * @param {NodeJS.ProcessEnv} options.env - kubectl's env (KUBECONFIG)
+ * @param {typeof runCommandAsync} [options.run]
+ * @param {(text: string) => void} [options.log] - the deploy log
+ * @param {(line: string) => void} [options.warn] - the terminal
+ */
+export async function waitForTraefikRollout({
+  env,
+  run = runCommandAsync,
+  log = writeLogDetail,
+  warn = progressLog,
+}) {
+  try {
+    const out = await run(
+      ['kubectl', '-n', 'vibecarbon', 'rollout', 'status', 'deployment/traefik', '--timeout=120s'],
+      { silent: true, env },
+    );
+    if (typeof out === 'string' && out) log(out);
+  } catch (err) {
+    if (err?.stdout) log(err.stdout);
+    if (err?.stderr) log(err.stderr);
+    const why =
+      String(err?.stderr ?? '')
+        .trim()
+        .split('\n')
+        .pop()
+        ?.trim() ||
+      String(err?.message ?? err)
+        .split('\n')[0]
+        .trim();
+    warn(
+      '[k3s] traefik post-apply restart warning: kubectl rollout status deployment/traefik ' +
+        `did not complete within 120s: ${why}`,
+    );
+  }
+}
+
+/**
  * Apply cert-manager + the app and infra Secrets + the project's k8s/infra +
  * k8s/base kustomizations (the db StatefulSet included, rendered), wait for
  * the db, deliver the app image into the master's registry (primary only),
@@ -5232,12 +5291,27 @@ export async function applyK3sManifests({
           `--timeout=${timeoutSec}s`,
           deploy,
         ],
-        { stdio: 'inherit', env },
+        // Piped: "condition met" goes to the deploy log, not the terminal
+        // (runKubectlWithRetry says why), and a failed wait's stderr rides
+        // on its error, which the poll below keeps as the last one.
+        { stdio: ['ignore', 'pipe', 'pipe'], env },
       );
+      let stdout = '';
+      let stderr = '';
+      child.stdout?.on('data', (chunk) => {
+        stdout += chunk;
+      });
+      child.stderr?.on('data', (chunk) => {
+        stderr += chunk;
+      });
       child.on('error', reject);
-      child.on('exit', (code) =>
-        code === 0 ? resolveFn() : reject(new Error(`kubectl wait ${deploy} exited ${code}`)),
-      );
+      child.on('close', (code) => {
+        if (stdout) writeLogDetail(stdout);
+        if (stderr) writeLogDetail(stderr);
+        if (code === 0) return resolveFn();
+        const why = stderr.trim().slice(-500);
+        reject(new Error(`kubectl wait ${deploy} exited ${code}${why ? `: ${why}` : ''}`));
+      });
     });
   const waitDeployAvailable = async (deploy) => {
     const deadline = Date.now() + CERT_MANAGER_READY_BUDGET_MS;
@@ -5838,13 +5912,14 @@ export async function applyK3sManifests({
   //    restore re-deploy with "Unable to connect to the server: net/http:
   //    TLS handshake timeout" — the apiserver was still cycling certs after
   //    the cluster came up. Pods rolled out fine within 2 minutes; kubectl
-  //    just bailed on the first connect. We can't use runKubectlWithRetry
-  //    here because rollout-status genuinely needs live stdout (operator
-  //    sees per-replica progress over a 10min window). Hand-rolled retry
-  //    keeps inherited stdout, captures stderr through a pipe so the
-  //    transient-error pattern can fire, and short-circuits non-transient
-  //    failures (real rollout failures or the deployment not existing
-  //    surface immediately, not after 3×retry).
+  //    just bailed on the first connect. Its per-replica progress over a
+  //    10 min window goes to the deploy log line by line as it arrives (not
+  //    the terminal: runKubectlWithRetry says why), which a buffered
+  //    runKubectlWithRetry would only write at the end. The hand-rolled
+  //    retry captures stderr through a pipe so the transient-error pattern
+  //    can fire, and short-circuits non-transient failures (real rollout
+  //    failures or the deployment not existing surface immediately, not
+  //    after 3×retry).
   if (pilotStandby) {
     // Step 5 already patched this Deployment to replicas:0 — there's no
     // rollout to wait on.
@@ -5871,15 +5946,26 @@ export async function applyK3sManifests({
       // Async (spawn-based) — `kubectl rollout status --timeout=600s` can wait
       // up to 10 minutes for pods to roll. spawnSync would block Node's event
       // loop the whole time; in HA the parallel standby branch's perf substep
-      // numbers would all be inflated by primary's rollout-wait. Stream stdout
-      // to operator (inherit), pipe stderr so the transient-error classifier
-      // can fire (KUBECTL_TRANSIENT_PATTERN check below).
+      // numbers would all be inflated by primary's rollout-wait. Stdout goes
+      // to the deploy log a whole line at a time, stderr is piped so the
+      // transient-error classifier can fire (KUBECTL_TRANSIENT_PATTERN check
+      // below).
       const runRollout = () =>
         new Promise((resolve, reject) => {
           const child = spawn('kubectl', rolloutArgs, {
             env,
-            stdio: ['ignore', 'inherit', 'pipe'],
+            stdio: ['ignore', 'pipe', 'pipe'],
             signal: rolloutAbort.signal,
+          });
+          let partial = '';
+          child.stdout?.on('data', (chunk) => {
+            const lines = (partial + chunk).split('\n');
+            partial = lines.pop() ?? '';
+            if (lines.length > 0) writeLogDetail(lines.join('\n'));
+          });
+          child.stdout?.on('end', () => {
+            if (partial) writeLogDetail(partial);
+            partial = '';
           });
           let stderrBuf = '';
           child.stderr?.on('data', (chunk) => {
@@ -6005,27 +6091,7 @@ export async function applyK3sManifests({
         ],
         { env, description: 'applyK3sManifests: kubectl delete pod traefik' },
       );
-      // ignoreError: true means this resolves null/false on failure instead
-      // of throwing — check explicitly and warn so the non-fatal-failure
-      // signal isn't silently dropped (the outer catch below only fires on
-      // a THROWN error, e.g. from the delete-pod call above).
-      const ok = await runCommandAsync(
-        [
-          'kubectl',
-          '-n',
-          'vibecarbon',
-          'rollout',
-          'status',
-          'deployment/traefik',
-          '--timeout=120s',
-        ],
-        { silent: false, ignoreError: true, env },
-      );
-      if (ok === null || ok === false) {
-        progressLog(
-          '[k3s] traefik post-apply restart warning: kubectl rollout status deployment/traefik did not complete within 120s',
-        );
-      }
+      await waitForTraefikRollout({ env });
     });
   } catch (err) {
     progressLog(`[k3s] traefik post-apply restart warning: ${err.message?.split('\n')[0] || err}`);
@@ -6874,14 +6940,18 @@ async function deployK3sSteps(options, inFlight) {
   // The app's runtime base, pulled onto the master now so the layer delta in
   // applyK3sManifests, minutes later, sends only the app's own layers (ruling
   // R3). Only an operator-built image has one (a standby copies the primary's
-  // image), and a Dockerfile without the RUNTIME_IMAGE ARG has none: the delta
-  // then sends every layer, the same algorithm. Not awaited here: deliverImage
-  // awaits it and owns its failure; the catch only keeps a pull that fails
-  // before then from surfacing as an unhandledRejection.
+  // image, and an environment Flux ships the code of delivers none:
+  // runtimeBaseToPull), and a Dockerfile without the RUNTIME_IMAGE ARG has
+  // none: the delta then sends every layer, the same algorithm. Not awaited
+  // here: deliverImage awaits it and owns its failure; the catch only keeps a
+  // pull that fails before then from surfacing as an unhandledRejection.
   const { readRuntimeBaseRef } = await import('../image.js');
-  const baseRef = planImageDelivery({ role: options.role }).deliver
-    ? readRuntimeBaseRef(projectDir)
-    : null;
+  const baseRef = runtimeBaseToPull({
+    role: options.role,
+    envConfig: options.envConfig,
+    projectDir,
+    readRef: readRuntimeBaseRef,
+  });
   const basePull = baseRef
     ? perfAsync(`deploy.${perfPrefix}.image.basePull`, () =>
         pullK3sRuntimeBase({ masterIp, sshKeyPath: privateKeyPath, baseRef }),

@@ -83,3 +83,13 @@ describe('FEATURES — Providers is first (B1)', () => {
     expect(lines.join('\n')).not.toContain('abcdefghijklmnop');
   });
 });
+
+// Proof run 3: configure cicd's "Next:" commit line came mid-run (Stage 1),
+// on every run. The menu entry says what Stage 1 left once it finishes, as
+// the subcommand does at every end (cicd-uncommitted.test.ts drives both).
+describe('the configure menu entry notes what Stage 1 left to commit', () => {
+  it('runs Stage 1 through promptCicdFromMenu', () => {
+    const cicd = configure.FEATURES.find((f: { value: string }) => f.value === 'cicd');
+    expect(cicd?.promptFn?.name).toBe('promptCicdFromMenu');
+  });
+});

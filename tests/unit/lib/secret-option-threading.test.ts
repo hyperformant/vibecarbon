@@ -10,6 +10,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({
   calls: [] as Array<{ argv: string[]; opts: { secret?: boolean } }>,
   answer: 'vc-secret-bytes' as string,
+  logged: [] as string[],
+}));
+
+// kubectl's stdout goes to the deploy log, never the terminal
+// (kubectl-terminal-output-census): this is where a non-secret read lands.
+vi.mock('../../../src/lib/deploy-logger.js', async (orig) => ({
+  ...((await orig()) as Record<string, unknown>),
+  writeLogDetail: (text: string) => h.logged.push(text),
 }));
 
 vi.mock('../../../src/lib/command.js', async (orig) => ({
@@ -29,6 +37,7 @@ const KEY = '/tmp/vc-threading/deploy_key_prod';
 
 beforeEach(() => {
   h.calls.length = 0;
+  h.logged.length = 0;
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -63,12 +72,15 @@ describe('secret: true reaches runCommandAsync', () => {
     expect(secretOf()).toEqual([true, true, undefined]);
   });
 
-  it('runKubectlWithRetry never streams a secret read to the terminal', async () => {
+  it('runKubectlWithRetry never puts a secret read on the terminal or in the deploy log', async () => {
     const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     await runKubectlWithRetry(['get', 'secret', 'x', '-o', 'json'], { secret: true });
     expect(write.mock.calls.map((c) => String(c[0])).join('')).not.toContain(h.answer);
-    // Without secret (and without captureStdout) the output is streamed, as before.
+    expect(h.logged).toEqual([]);
+    // Without secret (and without captureStdout) the output goes to the log
+    // only, never the terminal either.
     await runKubectlWithRetry(['get', 'pods'], {});
-    expect(write.mock.calls.map((c) => String(c[0])).join('')).toContain(h.answer);
+    expect(h.logged).toEqual([h.answer]);
+    expect(write.mock.calls.map((c) => String(c[0])).join('')).not.toContain(h.answer);
   });
 });
