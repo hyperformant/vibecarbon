@@ -65,7 +65,7 @@ describe('k8s app and infra Secrets', () => {
       // intent, primary or standby). `environment` is the stack name the app's
       // restart notice prints as `vibecarbon update <env>` (buildAppSecretData
       // strips the role suffix); the Secret never gets a VC_ENV key.
-      /applyVibecarbonSecrets\(\{\s*kubeconfig,\s*envLocal,\s*s3Config,\s*backupTarget,\s*restore,\s*walgRole,\s*environment,?\s*\}\)/,
+      /applyVibecarbonSecrets\(\{\s*kubeconfig,\s*envLocal,\s*s3Config,\s*backupTarget,\s*restore,\s*walgRole,\s*environment,\s*domain,?\s*\}\)/,
     );
     expect(k3s).not.toMatch(/VC_ENV\s*=/);
   });

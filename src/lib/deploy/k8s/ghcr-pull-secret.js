@@ -11,51 +11,112 @@
  * package that has gone public deletes a stored token, so none sits in a
  * cluster unchecked.
  *
- * Before the handover gives Flux the root, assertAppImageBuilt asks ghcr,
- * with the same credential, whether the app image Flux rolls to
- * (FLUX_APP_TAG) is built yet.
+ * Before the handover gives Flux the root, assertAppImageBuilt reads the
+ * branch Flux follows (FLUX_DEPLOY_BRANCH) for the image its last build
+ * pinned, and asks ghcr, with the same credential, whether that image is
+ * there.
  *
  * The token goes only into Authorization headers to api.github.com and
  * ghcr.io, and into the Secret's manifest on kubectl's stdin. It is never in
  * a URL, an argv, a file, a log or an error message.
  */
 
+import { runCommandAsync } from '../../command.js';
 import { environmentForStack } from '../../environment-name.js';
 import { fetchWithRetry } from '../../fetch-retry.js';
 import { ghcrBearer, ghcrEndpoints, MANIFEST_TYPES } from '../ghcr-pull.js';
 import { replaceWholeSecret } from './flux-bootstrap.js';
 import { runKubectlWithRetry, secretManifest } from './k3s.js';
+import { FLUX_DEPLOY_BRANCH } from './unrendered-placeholders.js';
 
 /** The Secret the app's ServiceAccount pulls with. */
 export const GHCR_PULL_SECRET = 'ghcr-pull-secret';
 
-/**
- * The tag Flux rolls the app to: every app image line in k8s/base names it
- * (carbon/k8s/base/app/deployment.yaml, pinned by
- * tests/unit/deploy/flux-app-tag-census.test.ts), and the build workflow
- * pushes it on every build of main.
- */
-export const FLUX_APP_TAG = 'main';
-
 const NAMESPACE = 'vibecarbon';
 
+/** How long one gh call may take before it counts as hung. */
+const GH_TIMEOUT_MS = 60_000;
+
+/** A pinned app image: `ghcr.io/<owner>/<repo>@sha256:<64 hex>`. */
+const PINNED_IMAGE = /^(ghcr\.io\/[a-z0-9._/-]+)@(sha256:[0-9a-f]{64})$/;
+
+/** A trailer's value in a commit message (its last paragraph), or null. */
+function trailer(message, key) {
+  const last =
+    String(message ?? '')
+      .trim()
+      .split(/\n\s*\n/)
+      .pop() ?? '';
+  const m = last.match(new RegExp(`^${key}:[ \\t]*(\\S+)[ \\t]*$`, 'm'));
+  return m ? m[1] : null;
+}
+
 /**
- * Refuse to give a cluster to Flux before the app image Flux rolls the app
- * Deployment to (`ghcr.io/<owner>/<repo>:main`, FLUX_APP_TAG) is built. Until
- * the build workflow has run on main that tag does not exist, so the app's
- * pods would sit in ImagePullBackOff and the first sync would wait out its
- * budget saying only that it is still in progress.
+ * The commit FLUX_DEPLOY_BRANCH points at, read through gh (the repo's API,
+ * which configure cicd already uses for the deploy key): its sha, and the
+ * main commit and pinned image its trailers record (`Vibecarbon-Source:`,
+ * `Vibecarbon-Image:`, written by the build workflow's deploy-branch job).
+ * Null when the branch does not exist: GitHub answers 404 for a ref it does
+ * not have, and the deploy key was just added to this repo, so it is not
+ * the repo that is missing. Any other gh failure is thrown.
+ *
+ * @param {{ owner: string, repo: string,
+ *   gh?: (args: string[]) => Promise<string | undefined> }} args
+ * @returns {Promise<{ sha: string, source: string | null, image: string | null } | null>}
+ */
+export async function readDeployBranch({
+  owner,
+  repo,
+  gh = (args) =>
+    runCommandAsync(['gh', ...args], { cleanEnv: true, silent: true, timeout: GH_TIMEOUT_MS }),
+}) {
+  let sha;
+  try {
+    sha = String(
+      (await gh([
+        'api',
+        `repos/${owner}/${repo}/git/ref/heads/${FLUX_DEPLOY_BRANCH}`,
+        '--jq',
+        '.object.sha',
+      ])) ?? '',
+    ).trim();
+  } catch (err) {
+    if (/HTTP 404/.test(String(err?.stderr ?? ''))) return null;
+    throw err;
+  }
+  const message = await gh([
+    'api',
+    `repos/${owner}/${repo}/git/commits/${sha}`,
+    '--jq',
+    '.message',
+  ]);
+  return {
+    sha,
+    source: trailer(message, 'Vibecarbon-Source'),
+    image: trailer(message, 'Vibecarbon-Image'),
+  };
+}
+
+/**
+ * Refuse to give a cluster to Flux before the build workflow has pinned an
+ * app image for it. Flux follows FLUX_DEPLOY_BRANCH, which the build of
+ * main makes once its tests pass and its image is pushed: until then there
+ * is nothing for Flux to run, and the first sync would wait out its budget
+ * saying only that it is still in progress. Then the image that branch pins
+ * (its `Vibecarbon-Image:` trailer, by digest) must be one ghcr serves to
+ * this cluster's credential, or the app's pods would sit in
+ * ImagePullBackOff.
  *
  * Asked with the credential the cluster pulls with: anonymously for a public
  * package, through the token's Basic exchange (ghcrBearer) otherwise, then a
- * HEAD of the tag's manifest. 200 is built; 404, or a 401 to an anonymous
+ * HEAD of the digest's manifest. 200 is there; 404, or a 401 to an anonymous
  * probe (a package not published), is not, and refuses; 5xx or 429 says to
  * try again. The token goes only into the exchange's Authorization header,
  * never a URL or an error.
  *
  * @param {{ owner: string, repo: string, pull: import('../ghcr-pull.js').GhcrPull, envName: string,
- *   fetcher?: typeof fetchWithRetry }} args - envName is the cluster's stack
- *   (`prod`, `prod-standby`); pull is resolveGhcrPull's
+ *   fetcher?: typeof fetchWithRetry, deployBranch?: typeof readDeployBranch }} args - envName
+ *   is the cluster's stack (`prod`, `prod-standby`); pull is resolveGhcrPull's
  */
 export async function assertAppImageBuilt({
   owner,
@@ -63,10 +124,32 @@ export async function assertAppImageBuilt({
   pull,
   envName,
   fetcher = fetchWithRetry,
+  deployBranch = readDeployBranch,
 }) {
   const { image, manifest } = ghcrEndpoints(owner, repo);
-  const ref = `${image}:${FLUX_APP_TAG}`;
   const env = environmentForStack(envName);
+  const rerun = `vibecarbon configure cicd ${env}`;
+  const branch = await deployBranch({ owner, repo });
+  if (!branch) {
+    throw new Error(
+      `${owner}/${repo} has no ${FLUX_DEPLOY_BRANCH} branch yet, and that branch is what flux ` +
+        `runs: the build workflow makes it on main once the tests pass and the image is pushed, ` +
+        `with the image pinned to that build. so ${envName} was not handed to flux. commit and ` +
+        'push .github/workflows to main if it is not there, wait for the build to go green in ' +
+        `the actions tab, then run this again: ${rerun}`,
+    );
+  }
+  const pinned = PINNED_IMAGE.exec(branch.image ?? '');
+  if (!pinned || pinned[1] !== image) {
+    throw new Error(
+      `the ${FLUX_DEPLOY_BRANCH} branch (${branch.sha.slice(0, 7)}) does not say which ${image} ` +
+        'build it runs, so it was not made by the build workflow, and flux would run whatever ' +
+        `it holds. delete the branch, push to main, wait for the build to go green, then run ` +
+        `this again: ${rerun}`,
+    );
+  }
+  const digest = pinned[2];
+  const ref = `${image}@${digest}`;
   const anonymous = pull?.mode === 'public';
   const basic = anonymous
     ? undefined
@@ -76,7 +159,7 @@ export async function assertAppImageBuilt({
     bearer === null
       ? null
       : (
-          await fetcher(manifest(FLUX_APP_TAG), {
+          await fetcher(manifest(digest), {
             method: 'HEAD',
             headers: { Authorization: `Bearer ${bearer}`, Accept: MANIFEST_TYPES },
             label: 'ghcr.io',
@@ -95,9 +178,9 @@ export async function assertAppImageBuilt({
   }
   if (status === 404) {
     throw new Error(
-      `your app image ${ref} is not built yet, so flux would roll the app to an image that does ` +
-        'not exist. commit and push .github/workflows to main, wait for its first build in the ' +
-        `actions tab, then run vibecarbon configure cicd ${env}`,
+      `the image ${FLUX_DEPLOY_BRANCH} pins, ${ref}, is not in ghcr.io, so flux would roll the ` +
+        'app to an image that does not exist. push to main, wait for its build to go green in ' +
+        `the actions tab, then run this again: ${rerun}`,
     );
   }
   if (status === 429 || status >= 500) {

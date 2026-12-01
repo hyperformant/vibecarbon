@@ -58,6 +58,7 @@ import {
   recordSystemIdentifier as realRecordSystemIdentifier,
   swappedSinceLastDeploy,
 } from './lib/deploy/failover-guard.js';
+import { APP_REPLICAS, replicasCommand, replicasPatchArgv } from './lib/deploy/k8s/replicas.js';
 import { assertScaffoldSupportsRoleFile } from './lib/deploy/preflight.js';
 import {
   assertLiveDbGuardSupportsReseed,
@@ -194,15 +195,11 @@ const SPEC = {
 // RESTORE OPERATIONS (k8s mode)
 // ============================================================================
 
+// The app's count goes through replicasPatchArgv (replicas.js): a plain
+// `kubectl scale` on a cluster Flux runs would be taken over by Flux and
+// set back to one pod on its next reconcile, mid-restore.
 async function scaleDownApp(ip, sshKeyPath) {
-  await sshKubectl(ip, sshKeyPath, [
-    'scale',
-    'deployment',
-    'app',
-    '-n',
-    'vibecarbon',
-    '--replicas=0',
-  ]);
+  await sshKubectl(ip, sshKeyPath, replicasPatchArgv({ name: 'app', replicas: 0 }));
 
   try {
     await sshKubectl(ip, sshKeyPath, [
@@ -219,14 +216,7 @@ async function scaleDownApp(ip, sshKeyPath) {
 }
 
 async function scaleUpApp(ip, sshKeyPath) {
-  await sshKubectl(ip, sshKeyPath, [
-    'scale',
-    'deployment',
-    'app',
-    '-n',
-    'vibecarbon',
-    '--replicas=2',
-  ]);
+  await sshKubectl(ip, sshKeyPath, replicasPatchArgv({ name: 'app', replicas: APP_REPLICAS }));
 }
 
 /**
@@ -657,10 +647,10 @@ export async function run(args, deps = {}) {
     s.stop('Restore failed');
     p.log.error(error.message);
     if (!isCompose) {
-      p.log.warn('The app deployment may need to be manually scaled back up:');
-      p.log.info(
-        `  ssh root@${serverIp} "kubectl scale deployment app -n vibecarbon --replicas=2"`,
+      p.log.warn(
+        `The app deployment may need to be scaled back up. On ${serverIp} (ssh root@${serverIp}), run:`,
       );
+      p.log.info(`  ${replicasCommand({ name: 'app', replicas: APP_REPLICAS })}`);
     }
     process.exit(1);
   }
@@ -1309,7 +1299,7 @@ export async function runK8sRestore({
         `  ${inDb} sh -c '${RETIRE_PREVIOUS_SH}'`,
         `  kubectl -n vibecarbon patch secret vibecarbon-infra-secrets --type=merge -p '${JSON.stringify({ stringData: restoreMarkerStringData(null) })}'`,
         `  ${inDb} sh -c '${REMOVE_DISCARD_SH}'`,
-        '  kubectl scale deployment app -n vibecarbon --replicas=2',
+        `  ${replicasCommand({ name: 'app', replicas: APP_REPLICAS })}`,
       ].join('\n'),
     );
   }

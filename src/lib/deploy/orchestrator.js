@@ -540,11 +540,14 @@ const isHaTier = (tier) => tier === 'compose-ha' || tier === 'k8s-ha';
  * writes one per side, named for each side's stack (`kubeconfig-<env>-primary`
  * and `-standby`, fetchKubeconfig) and none for the environment itself.
  *
+ * A cluster Flux already runs (`gitops`) gets no line suggesting
+ * `configure cicd`: it has been run.
+ *
  * @param {{ projectDir: string, environment: string, ha: boolean,
- *   masterIp?: string | null }} args
+ *   masterIp?: string | null, gitops?: boolean }} args
  * @returns {string[]} the lines, for formatCommandNote
  */
-export function k8sReadyNoteLines({ projectDir, environment, ha, masterIp }) {
+export function k8sReadyNoteLines({ projectDir, environment, ha, masterIp, gitops = false }) {
   const stacks = ha ? [`${environment}-primary`, `${environment}-standby`] : [environment];
   const [first, ...rest] = stacks.map((stack) => localKubeconfigPath(projectDir, stack));
   return [
@@ -556,9 +559,13 @@ export function k8sReadyNoteLines({ projectDir, environment, ha, masterIp }) {
     `  vibecarbon shell ${environment}    # bash with KUBECONFIG set`,
     `  vibecarbon diagnose ${environment} # full cluster state dump`,
     `  vibecarbon destroy ${environment}  # tear down when done`,
-    '',
-    `# To let Flux pull your repo into ${ha ? 'both clusters' : 'the cluster'}:`,
-    `  vibecarbon configure cicd ${environment}`,
+    ...(gitops
+      ? []
+      : [
+          '',
+          `# To let Flux pull your repo into ${ha ? 'both clusters' : 'the cluster'}:`,
+          `  vibecarbon configure cicd ${environment}`,
+        ]),
   ];
 }
 
@@ -2584,7 +2591,14 @@ export async function executeDeployment(args, gatheredConfig) {
   }
 
   if (isK8sTier(tier)) {
-    p.log.success('Local-first deploy complete. App is delivered + running on the cluster.');
+    // Flux runs the app on a cluster `configure cicd` handed over: this
+    // deploy shipped no code there (deployK3s said so as it went).
+    const gitops = Boolean(deployResult.primary?.gitops ?? deployResult.gitops);
+    p.log.success(
+      gitops
+        ? 'Deploy complete. Infrastructure, secrets and config are applied; ci/cd ships the code.'
+        : 'Local-first deploy complete. App is delivered + running on the cluster.',
+    );
     p.note(
       formatCommandNote(
         k8sReadyNoteLines({
@@ -2592,6 +2606,7 @@ export async function executeDeployment(args, gatheredConfig) {
           environment,
           ha: isHaTier(tier),
           masterIp: deployResult.primary?.masterIp || deployResult.masterIp,
+          gitops,
         }),
       ),
       'Cluster + app ready',

@@ -5,8 +5,7 @@
  * stale-deploy-ignore: historical context — describes what this file replaced.
  * It replaced the ~2000 LOC imperative `applyKubernetesManifests`, and then
  * the deploy.yml workflow it seeded GitHub Environments for, with:
- *   1. Render deploy-time-varying manifests into the customer's k8s/ tree
- *      (the image tag in the app Deployment, the real owner and repo).
+ *   1. Point the customer's k8s/ tree at the real owner and repo.
  *   2. git add k8s/ && git commit && git push.
  *   3. Hand the cluster to Flux from this machine (handOverCluster in
  *      ./flux-handover.js): install Flux, give it the cluster's own
@@ -28,11 +27,14 @@
  * (noteUnreadTokenSecrets) and the secrets and variables it seeded into each
  * GitHub Environment for its deploy.yml, with that workflow file
  * (noteLeftoverGitopsCopies).
- * Flux reconciles the rest from the committed k8s/ tree.
+ * Flux reconciles the rest from the vibecarbon/deploy branch: main's newest
+ * green build, with the app image pinned to the digest it pushed (the build
+ * workflow's deploy-branch job). A `vibecarbon deploy` on such a cluster
+ * builds no image and applies only what Flux leaves it (gitops-cluster.js).
  */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as p from '@clack/prompts';
 import { spinner } from '../../cli/progress.js';
@@ -55,8 +57,10 @@ import { handOverCluster } from './flux-handover.js';
 import {
   describeFluxPlaceholders,
   FLUX_CLUSTER_FILE,
+  FLUX_DEPLOY_BRANCH,
   fluxHttpsSource,
   fluxPlaceholders,
+  fluxSourceBranch,
 } from './unrendered-placeholders.js';
 
 /**
@@ -87,19 +91,6 @@ export function observabilityGitopsWarning(projectDir) {
     'It deploys only via a direct `vibecarbon deploy` (k3s) today. Grafana/Prometheus/Loki ' +
     'will be absent from this gitops deployment until that wiring lands.'
   );
-}
-
-/**
- * Render `{{PLACEHOLDER}}` tokens in a text file in-place. Used to bake
- * the deploy-time image tag + domain into manifests before committing.
- */
-function renderInPlace(path, vars) {
-  if (!existsSync(path)) return;
-  let content = readFileSync(path, 'utf-8');
-  for (const [key, value] of Object.entries(vars)) {
-    content = content.replaceAll(`{{${key}}}`, String(value ?? ''));
-  }
-  writeFileSync(path, content);
 }
 
 /**
@@ -139,9 +130,6 @@ export function resolveOwnerAndRepo(projectDir) {
  */
 const GITOPS_REF_FILES = GITHUB_REF_FILES.filter((rel) => rel.startsWith('k8s/'));
 
-/** The app Deployment, where the GitOps deploy renders `{{IMAGE_TAG}}`. */
-const APP_DEPLOYMENT = 'k8s/base/app/deployment.yaml';
-
 /**
  * Refuse, before anything is written or committed, a tree Flux would apply
  * with a `{{TOKEN}}` still in it: Flux cannot fill one, and it reaches the
@@ -151,16 +139,9 @@ const APP_DEPLOYMENT = 'k8s/base/app/deployment.yaml';
  * replaced where it is.
  *
  * @param {string} projectDir
- * @param {{ fills?: Record<string, string[]> }} [opts] - tokens this deploy
- *   fills itself before it commits, per file (the app's `{{IMAGE_TAG}}`)
  */
-function refuseFluxPlaceholders(projectDir, { fills = {} } = {}) {
-  const findings = fluxPlaceholders(projectDir)
-    .map((f) => ({
-      ...f,
-      placeholders: f.placeholders.filter((p) => !(fills[f.file] ?? []).includes(p)),
-    }))
-    .filter((f) => f.placeholders.length > 0);
+function refuseFluxPlaceholders(projectDir) {
+  const findings = fluxPlaceholders(projectDir);
   if (findings.length === 0) return;
   const steps = [];
   const upgrade = [...new Set(findings.filter((f) => f.upgradeStrips).map((f) => f.via))];
@@ -204,25 +185,47 @@ function refuseHttpsFluxSource(projectDir, environment) {
 }
 
 /**
- * Refuse, before anything is written, committed or asked for, a project Flux
- * could not run as it is: a tree it would apply with a `{{TOKEN}}` still in
- * it (refuseFluxPlaceholders), or a cluster file that still clones over
- * https (refuseHttpsFluxSource). Both read local files only and change
- * nothing, so `configure cicd <env>` runs this before the firewall gate and
- * the pull token ask, and deployK8sGitOps runs it again first thing for any
- * other caller.
+ * Refuse, before anything is written or committed, a Flux cluster file whose
+ * GitRepository follows a branch other than FLUX_DEPLOY_BRANCH. Only that
+ * branch carries the app image pinned to the digest of a green build of
+ * main: on main the image line names a tag every node resolves from its own
+ * cache, so a new build would reach only the nodes that never pulled one.
+ * A project with no cluster file is refused elsewhere (applyFluxRoot).
  *
  * @param {string} projectDir
- * @param {{ environment: string, imageTag?: string }} opts - environment is
- *   the cluster or the environment (`prod`, `prod-standby`), named in the
- *   rerun command; imageTag, when given, is a token the deploy fills in the
- *   app Deployment itself before it commits
+ * @param {string} environment - the cluster (`prod`, `prod-standby`)
  */
-export function refuseUnreadyGitopsProject(projectDir, { environment, imageTag }) {
-  refuseFluxPlaceholders(projectDir, {
-    fills: imageTag ? { [APP_DEPLOYMENT]: ['{{IMAGE_TAG}}'] } : {},
-  });
+function refuseOffBranchFluxSource(projectDir, environment) {
+  const branch = fluxSourceBranch(projectDir);
+  if (branch === undefined || branch === FLUX_DEPLOY_BRANCH) return;
+  throw new Error(
+    `${FLUX_CLUSTER_FILE} has flux follow ${branch ? `the ${branch} branch` : 'no branch'}, but your ` +
+      `app reaches a cluster through ${FLUX_DEPLOY_BRANCH}: the build of main pins each new image ` +
+      `there. setting its ref to branch: ${FLUX_DEPLOY_BRANCH} is enough. the new cluster file ` +
+      'has that branch too: take it with vibecarbon upgrade (upgrade -y may have left it beside ' +
+      `yours as ${FLUX_CLUSTER_FILE}.upgrade-new). ` +
+      `then rerun vibecarbon configure cicd ${environmentForStack(environment)}`,
+  );
+}
+
+/**
+ * Refuse, before anything is written, committed or asked for, a project Flux
+ * could not run as it is: a tree it would apply with a `{{TOKEN}}` still in
+ * it (refuseFluxPlaceholders), a cluster file that still clones over https
+ * (refuseHttpsFluxSource), or one that follows a branch other than
+ * FLUX_DEPLOY_BRANCH (refuseOffBranchFluxSource). All read local files only
+ * and change nothing, so `configure cicd <env>` runs this before the
+ * firewall gate and the pull token ask, and deployK8sGitOps runs it again
+ * first thing for any other caller.
+ *
+ * @param {string} projectDir
+ * @param {{ environment: string }} opts - the cluster or the environment
+ *   (`prod`, `prod-standby`), named in the rerun command
+ */
+export function refuseUnreadyGitopsProject(projectDir, { environment }) {
+  refuseFluxPlaceholders(projectDir);
   refuseHttpsFluxSource(projectDir, environment);
+  refuseOffBranchFluxSource(projectDir, environment);
 }
 
 /**
@@ -570,16 +573,15 @@ export async function noteLeftoverGitopsCopies({ projectDir, envNames }) {
 }
 
 /**
- * GitOps on a running cluster: render the image tag and the real owner and
- * repo into k8s/, commit and push, then hand the cluster to Flux and wait for
- * its first sync. Nothing goes to GitHub but the push.
+ * GitOps on a running cluster: point k8s/ at the real owner and repo, commit
+ * and push, then hand the cluster to Flux and wait for its first sync.
+ * Nothing goes to GitHub but the push.
  *
  * @param {object} args
  * @param {string} args.projectDir - customer repo root
  * @param {string} args.environment - the cluster's stack: "prod", or "prod-primary" / "prod-standby"
  * @param {string} args.projectName
  * @param {string} args.kubeconfigPath - path to kubeconfig fetched from the cluster
- * @param {string} [args.imageTag] - specific image tag to bake into app Deployment (default "main")
  * @param {string} [args.githubOwner] - the repo's owner, when `gh repo view` cannot say
  * @param {import('../ghcr-pull.js').GhcrPull} args.ghcrPull - the app image's pull
  *   credential, resolved once for every cluster of the environment (resolveGhcrPull); the
@@ -590,19 +592,12 @@ export async function noteLeftoverGitopsCopies({ projectDir, envNames }) {
  *   commit an earlier run made)
  */
 export async function deployK8sGitOps(args) {
-  const {
-    projectDir,
-    environment,
-    projectName,
-    kubeconfigPath,
-    imageTag,
-    skipCi = false,
-    ghcrPull,
-  } = args;
+  const { projectDir, environment, projectName, kubeconfigPath, skipCi = false, ghcrPull } = args;
 
   // Before anything is written or committed: a tree Flux would apply with a
-  // token in it, and a cluster file that still clones over https, fail here.
-  refuseUnreadyGitopsProject(projectDir, { environment, imageTag });
+  // token in it, and a cluster file that clones over https or follows
+  // another branch, fail here.
+  refuseUnreadyGitopsProject(projectDir, { environment });
 
   // H-9: loudly warn (before any spinner) if observability is installed — the
   // gitops path won't reconcile it until its Flux wiring lands (tracked follow-up).
@@ -614,12 +609,12 @@ export async function deployK8sGitOps(args) {
   const s = spinner();
   const skipCiStr = skipCi ? ' [skip ci]' : '';
 
-  // 1. Render the image tag into the repo. The app Deployment manifest uses
-  // {{GITHUB_OWNER}}/{{PROJECT_NAME}} from create time — we add {{IMAGE_TAG}}
-  // rendering so Flux pulls the exact tag the CI build just published. The db
-  // StatefulSet is NOT rendered here: its values are per-cluster, so it stays
-  // with the CLI's deploy and the Flux base Kustomization drops it from its
-  // build (k8s/flux/clusters/*/vibecarbon.yaml).
+  // 1. Point the repo's k8s/ at the real owner and repo. The image itself is
+  // the build workflow's to pin: its deploy-branch job writes the digest of
+  // each green build of main into FLUX_DEPLOY_BRANCH, which Flux follows. The
+  // db StatefulSet is NOT rendered here: its values are per-cluster, so it
+  // stays with the CLI's deploy and the Flux base Kustomization drops it from
+  // its build (k8s/flux/clusters/*/vibecarbon.yaml).
   s.start('Rendering manifests for GitOps deploy');
   // Flux GitRepository URL + every ghcr.io image ref bakes in owner/repo at
   // create time as <project>/<project>. Rewrite to the real pair before we
@@ -640,14 +635,6 @@ export async function deployK8sGitOps(args) {
     repo: repoName,
     files: GITOPS_REF_FILES,
   });
-  const appDeployment = join(projectDir, APP_DEPLOYMENT);
-  if (existsSync(appDeployment) && imageTag) {
-    // Only substitute — don't touch tags that are already concrete. The
-    // default template uses `:main`; callers passing a pinned imageTag can
-    // rewrite that via renderInPlace if the template exposes {{IMAGE_TAG}}
-    // (follow-up: switch template to use {{IMAGE_TAG}} so SHAs can pin).
-    renderInPlace(appDeployment, { IMAGE_TAG: imageTag });
-  }
   s.stop('Manifests rendered');
 
   // 2. git add/commit/push — this is the deploy. What git and the project's
@@ -657,7 +644,7 @@ export async function deployK8sGitOps(args) {
   // project's hooks run (the pre-push one is its whole test suite): the line
   // says so up front.
   s.start('Committing + pushing the k8s/ tree (your git hooks run first: lint, then your tests)');
-  const commitMsg = `deploy(${environment}): ${imageTag || 'latest'} @ ${new Date().toISOString()}${skipCiStr}`;
+  const commitMsg = `deploy(${environment}): k8s/ for flux @ ${new Date().toISOString()}${skipCiStr}`;
   let sent;
   try {
     sent = commitAndPushManifests(
@@ -681,7 +668,7 @@ export async function deployK8sGitOps(args) {
   if (skipped) p.log.warn(skipped);
 
   // 3. Hand the cluster to Flux from here, after the push: its first sync
-  // reads main. The firewall admits the operator's address, so this machine
+  // reads FLUX_DEPLOY_BRANCH, which the build of main moves. The firewall admits the operator's address, so this machine
   // reaches the k8s API where a GitHub runner never could. Flux clones the
   // repo the refs were just pointed at, with a deploy key on that repo.
   // What a step warns of and carries on past is printed once the spinner is
@@ -706,7 +693,9 @@ export async function deployK8sGitOps(args) {
     sayWarnings();
     throw err;
   }
-  s.stop(`flux has ${environment}, so a push under k8s/ to main deploys it from here on`);
+  s.stop(
+    `flux has ${environment} and runs ${FLUX_DEPLOY_BRANCH}, so from here on a push to main deploys once its build is green`,
+  );
   sayWarnings();
 
   return sent;

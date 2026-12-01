@@ -231,7 +231,7 @@ describe('deployK8sGitOps refuses a tree Flux would apply with a token', () => {
         .map((rel) => [rel, readFileSync(join(dir, rel), 'utf-8')]),
     );
 
-  const deploy = async (project: string, imageTag?: string) => {
+  const deploy = async (project: string) => {
     // git push reports to stderr, which execFileSync passes on to ours.
     const pushLines = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     try {
@@ -240,7 +240,6 @@ describe('deployK8sGitOps refuses a tree Flux would apply with a token', () => {
         environment: 'prod',
         projectName: 'proj',
         kubeconfigPath: join(project, 'kubeconfig'),
-        imageTag,
         githubOwner: 'acme',
       });
     } finally {
@@ -301,14 +300,20 @@ describe('deployK8sGitOps refuses a tree Flux would apply with a token', () => {
     expect(git(origin, 'show', 'main:k8s/base/kustomization.yaml')).toContain('  - redis/\n');
   });
 
-  it('the image tag it fills itself is no reason to stop', async () => {
+  // The build workflow pins the image on vibecarbon/deploy; this deploy
+  // fills no image tag, so {{IMAGE_TAG}} is a token like any other.
+  it('an {{IMAGE_TAG}} token stops it like any other: it fills no image tag', async () => {
     const { project, origin } = gitopsProject();
     edit(project, 'k8s/base/app/deployment.yaml', (t) =>
       t.replace(/image: ghcr\.io\/proj\/proj:main/g, 'image: ghcr.io/proj/proj:{{IMAGE_TAG}}'),
     );
-    await deploy(project, 'sha-abc123');
-    expect(git(origin, 'show', 'main:k8s/base/app/deployment.yaml')).toContain(
-      'image: ghcr.io/acme/proj:sha-abc123\n',
+    const err = await deploy(project).then(
+      () => null,
+      (e: Error) => e,
     );
+    expect(err?.message).toContain(
+      'k8s/base/app/deployment.yaml would reach the cluster with {{IMAGE_TAG}}',
+    );
+    expect(() => git(origin, 'rev-parse', '--verify', '-q', 'main')).toThrow();
   });
 });

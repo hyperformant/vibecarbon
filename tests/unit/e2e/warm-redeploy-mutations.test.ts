@@ -62,7 +62,7 @@ describe('mutateConfigMapManifest (against the real template)', () => {
 
   it('preserves the keys the deploy depends on', () => {
     const out = mutateConfigMapManifest(template, 'e2e-warm-abc');
-    for (const key of ['SITE_URL', 'DB_HOST', 'DB_PORT']) {
+    for (const key of ['DB_HOST', 'DB_PORT', 'DB_NAME']) {
       expect(out).toContain(`${key}:`);
     }
     // The backup retention is per environment: not in the shared base ConfigMap.

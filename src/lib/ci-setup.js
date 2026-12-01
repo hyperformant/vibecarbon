@@ -148,7 +148,7 @@ export function resolveBuildMode(args = {}, cwd = process.cwd(), deployMode = nu
  * Resolve the short git SHA for the current HEAD. Falls back to 'latest' if
  * the project isn't a git repo.
  */
-export function getImageTag(cwd = process.cwd()) {
+function getImageTag(cwd = process.cwd()) {
   try {
     const sha = runCommand(['git', 'rev-parse', '--short', 'HEAD'], {
       silent: true,

@@ -182,6 +182,59 @@ describe('deployK8sGitOps hands the cluster to Flux itself', () => {
   });
 });
 
+describe('deployK8sGitOps hands Flux the branch the build pins', () => {
+  // A cluster file from before the vibecarbon/deploy branch follows main,
+  // where the image line names a tag each node resolves from its own cache.
+  it.each([
+    ['main', '    branch: main\n', 'the main branch'],
+    ['a tag', '    tag: v1.0.0\n', 'no branch'],
+  ])(
+    'a cluster file that follows %s is refused before anything is written',
+    async (_, ref, said) => {
+      vi.mocked(handOverCluster).mockResolvedValue(undefined);
+      const { project, origin } = gitopsProject();
+      const clusterFile = join(project, FLUX_CLUSTER_FILE);
+      const text = readFileSync(clusterFile, 'utf-8');
+      expect(text).toContain('    branch: vibecarbon/deploy\n');
+      const off = text.replace('    branch: vibecarbon/deploy\n', ref);
+      writeFileSync(clusterFile, off);
+      const err = await deploy(project).then(
+        () => null,
+        (e: Error) => e,
+      );
+      expect(err?.message).toBe(
+        `${FLUX_CLUSTER_FILE} has flux follow ${said}, but your app reaches a cluster through ` +
+          'vibecarbon/deploy: the build of main pins each new image there. setting its ref to ' +
+          'branch: vibecarbon/deploy is enough. the new cluster file has that branch too: take it ' +
+          `with vibecarbon upgrade (upgrade -y may have left it beside yours as ${FLUX_CLUSTER_FILE}.upgrade-new). ` +
+          'then rerun vibecarbon configure cicd prod',
+      );
+      // configure cicd asks the same question before its gate.
+      expect(() => refuseUnreadyGitopsProject(project, { environment: 'prod-standby' })).toThrow(
+        err?.message,
+      );
+      expect(readFileSync(clusterFile, 'utf-8')).toBe(off);
+      expect(hasMain(origin)).toBe(false);
+      expect(handOverCluster).not.toHaveBeenCalled();
+    },
+  );
+
+  it('a commented-out branch line is not the one flux reads', async () => {
+    const { project } = gitopsProject();
+    const clusterFile = join(project, FLUX_CLUSTER_FILE);
+    writeFileSync(
+      clusterFile,
+      readFileSync(clusterFile, 'utf-8').replace(
+        '    branch: vibecarbon/deploy\n',
+        '    # branch: vibecarbon/deploy\n    branch: main\n',
+      ),
+    );
+    expect(() => refuseUnreadyGitopsProject(project, { environment: 'prod' })).toThrow(
+      /has flux follow the main branch/,
+    );
+  });
+});
+
 describe('gitopsTargets', () => {
   it('reads the roles from ha.primary.stack, so a failed-over pair hands the promoted side over as primary', () => {
     expect(gitopsTargets('prod', { deployMode: 'k8s-ha' })).toEqual([

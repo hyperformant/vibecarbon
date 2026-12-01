@@ -88,6 +88,11 @@ const github =
   } = {}) =>
   (argv: string[]) => {
     if (argv[2] === 'meta') return `${HOST_KEYS.join('\n')}\n`;
+    // The handover's app image check: the branch Flux follows, built.
+    if (argv[2]?.endsWith('/git/ref/heads/vibecarbon/deploy')) return `${'b'.repeat(40)}\n`;
+    if (argv[2]?.includes('/git/commits/')) {
+      return `deploy\n\nVibecarbon-Source: ${'a'.repeat(40)}\nVibecarbon-Image: ghcr.io/acme/shop@sha256:${'d1'.repeat(32)}\n`;
+    }
     if (argv.includes('POST')) return `${added}\n`;
     if (argv.includes('--paginate')) {
       return [...keys, { id: added, title }].map((k) => `${JSON.stringify(k)}\n`).join('');
@@ -119,6 +124,8 @@ const steps = () =>
       return object ? `kubectl ${verb} ${object}` : `kubectl ${verb}`;
     }
     if (argv[2] === 'meta') return 'gh meta';
+    if (argv[2]?.includes('/git/ref/')) return 'gh deploy branch';
+    if (argv[2]?.includes('/git/commits/')) return 'gh deploy commit';
     if (argv.includes('POST')) return 'gh POST';
     if (argv.includes('--paginate')) return 'gh list';
     if (argv.includes('DELETE')) return `gh DELETE ${argv.at(-1)?.split('/').at(-1)}`;
@@ -553,6 +560,9 @@ describe('handOverCluster with the deploy key', () => {
       'gh DELETE 7',
       // A public package: no pull Secret, and a stale one is deleted.
       'kubectl delete secret',
+      // The image Flux runs: the branch's pinned build (the HEAD is fetch).
+      'gh deploy branch',
+      'gh deploy commit',
       'kubectl apply',
       'kubectl annotate gitrepository/vibecarbon',
       'kubectl wait gitrepository/vibecarbon',

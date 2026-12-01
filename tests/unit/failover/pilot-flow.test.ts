@@ -1398,8 +1398,10 @@ describe('failoverHA step order', () => {
     expect(order).toContain('dns');
     const hint = warn.mock.calls.map((c) => String(c[0])).find((w) => /Not starting/.test(w));
     expect(hint).toContain('n8n');
+    // The by-hand start writes each count as failover does (replicasCommand),
+    // one shell word for ssh.
     expect(hint).toContain(
-      "ssh root@10.0.0.9 'kubectl -n vibecarbon scale deployment/n8n --replicas=1 && kubectl -n vibecarbon scale deployment/metabase --replicas=1'",
+      `ssh root@10.0.0.9 'kubectl -n vibecarbon patch deployment/n8n --type=merge -p '\\''{"spec":{"replicas":1}}'\\'' --field-manager=flux-client-side-apply && kubectl -n vibecarbon patch deployment/metabase --type=merge -p '\\''{"spec":{"replicas":1}}'\\'' --field-manager=flux-client-side-apply'`,
     );
     warn.mockRestore();
   });

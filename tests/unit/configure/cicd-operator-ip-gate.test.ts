@@ -78,7 +78,6 @@ vi.mock('../../../src/lib/command.js', async (orig) => ({
 vi.mock('../../../src/lib/ci-setup.js', () => ({
   detectGitHubUsername: () => 'acme',
   getGitHubRepo: () => ({ owner: 'acme', name: 'proj' }),
-  getImageTag: () => 'main',
   installWorkflowFile: () => false,
   updateImageReferences: () => {},
 }));
@@ -214,7 +213,9 @@ describe('configure cicd <k8s env> lets the operator in first', () => {
     });
     expect(said(m.outro)).toEqual([
       expect.stringContaining(
-        'flux now pulls main into prod. push under k8s/ to deploy. after you change a secret, run vibecarbon deploy prod',
+        'flux now runs vibecarbon/deploy on prod. a push to main deploys once its build is green: ' +
+          'the build pins your image there. after you change a secret or the infrastructure, run ' +
+          'vibecarbon deploy prod',
       ),
     ]);
   });
@@ -257,7 +258,7 @@ describe('configure cicd <k8s-ha env> hands over each side whose kubeconfig is h
     expect(m.leftover.mock.calls[0][0].envNames).toEqual(['prod-primary', 'prod-standby']);
     expect(said(m.log.warn)).toEqual([]);
     expect(said(m.outro)).toEqual([
-      expect.stringContaining('flux now pulls main into prod-primary and prod-standby.'),
+      expect.stringContaining('flux now runs vibecarbon/deploy on prod-primary and prod-standby.'),
     ]);
   });
 
@@ -277,9 +278,9 @@ describe('configure cicd <k8s-ha env> hands over each side whose kubeconfig is h
         'vibecarbon deploy prod\nthen hand it over with: vibecarbon configure cicd prod',
     ]);
     const [outro] = said(m.outro);
-    expect(outro).toContain('flux now pulls main into prod-primary.');
+    expect(outro).toContain('flux now runs vibecarbon/deploy on prod-primary.');
     expect(outro).toContain('prod-standby was skipped');
-    expect(outro).not.toMatch(/into [^.]*prod-standby/);
+    expect(outro).not.toMatch(/on [^.]*prod-standby/);
     expect(outro).toMatch(/run vibecarbon deploy prod$/);
   });
 

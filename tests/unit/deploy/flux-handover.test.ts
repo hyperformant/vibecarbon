@@ -3,13 +3,18 @@
  * environment's own kubeconfig. The steps themselves are flux-bootstrap.js's,
  * flux-deploy-key.js's and ghcr-pull-secret.js's, pinned in their own tests;
  * here they are fakes, except the app image check (assertAppImageBuilt),
- * which runs for real against a fake ghcr.io.
+ * which runs for real against a fake GitHub (gh, for the vibecarbon/deploy
+ * branch) and a fake ghcr.io.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const steps = vi.hoisted(() => [] as Array<{ step: string; o: Record<string, unknown> }>);
-/** ghcr's answer to the HEAD of the app image's :main manifest. */
-const ghcr = vi.hoisted(() => ({ manifest: 200 }));
+/**
+ * ghcr's answer to the HEAD of the manifest the vibecarbon/deploy branch
+ * pins, and whether GitHub has that branch.
+ */
+const ghcr = vi.hoisted(() => ({ manifest: 200, branch: true }));
+const DIGEST = `sha256:${'d1'.repeat(32)}`;
 
 vi.mock('../../../src/lib/deploy/k8s/flux-bootstrap.js', () => ({
   installFluxIfAbsent: vi.fn(async (o: Record<string, unknown>) => {
@@ -39,13 +44,34 @@ vi.mock('../../../src/lib/deploy/k8s/ghcr-pull-secret.js', async (orig) => ({
   }),
 }));
 
+// GitHub, through gh: the branch head, then its commit's trailers.
+vi.mock('../../../src/lib/command.js', async (orig) => ({
+  ...((await orig()) as Record<string, unknown>),
+  runCommandAsync: vi.fn(async (argv: string[]) => {
+    if (argv[2]?.endsWith('/git/ref/heads/vibecarbon/deploy')) {
+      steps.push({ step: 'branch read', o: {} });
+      if (!ghcr.branch) {
+        throw Object.assign(new Error('gh failed'), { stderr: 'gh: Not Found (HTTP 404)' });
+      }
+      return `${'b'.repeat(40)}\n`;
+    }
+    if (argv[2]?.includes('/git/commits/')) {
+      return `deploy\n\nVibecarbon-Source: ${'a'.repeat(40)}\nVibecarbon-Image: ghcr.io/acme/shop@${`sha256:${'d1'.repeat(32)}`}\n`;
+    }
+    throw new Error(`unexpected command ${argv.join(' ')}`);
+  }),
+}));
+
 // ghcr.io: an anonymous pull token, then the manifest's answer.
 vi.mock('../../../src/lib/fetch-retry.js', () => ({
   fetchWithRetry: vi.fn(async (url: string, init: { method?: string } = {}) => {
     if (url.startsWith('https://ghcr.io/token?')) {
       return new Response(JSON.stringify({ token: 'anon-bearer' }), { status: 200 });
     }
-    if (url === 'https://ghcr.io/v2/acme/shop/manifests/main' && init.method === 'HEAD') {
+    if (
+      url === `https://ghcr.io/v2/acme/shop/manifests/sha256:${'d1'.repeat(32)}` &&
+      init.method === 'HEAD'
+    ) {
       steps.push({ step: 'image check', o: { url } });
       return new Response(null, { status: ghcr.manifest });
     }
@@ -70,6 +96,7 @@ const handOver = () =>
 beforeEach(() => {
   steps.length = 0;
   ghcr.manifest = 200;
+  ghcr.branch = true;
 });
 
 describe('handOverCluster', () => {
@@ -84,11 +111,14 @@ describe('handOverCluster', () => {
       'install',
       'deploy key',
       'pull secret',
+      'branch read',
       'image check',
       'root',
       'sync',
     ]);
-    for (const { step, o } of steps.filter((s) => s.step !== 'image check')) {
+    for (const { step, o } of steps.filter(
+      (s) => s.step !== 'image check' && s.step !== 'branch read',
+    )) {
       expect((o.env as NodeJS.ProcessEnv).KUBECONFIG, step).toBe(kubeconfigPath);
     }
     // The key is this cluster's own, named for it, on the project's repo.
@@ -96,9 +126,9 @@ describe('handOverCluster', () => {
     // The pull credential configure cicd resolved once, public included:
     // that call writes nothing (ghcr-pull-secret.test.ts).
     expect(steps[2].o.pull).toBe(ghcrPull);
-    expect(steps[4].o.projectDir).toBe('/project');
+    expect(steps[5].o.projectDir).toBe('/project');
     // The sync names the cluster and its kubeconfig in what it prints.
-    expect(steps[5].o).toMatchObject({ envName: 'prod-standby', kubeconfigPath });
+    expect(steps[6].o).toMatchObject({ envName: 'prod-standby', kubeconfigPath });
   });
 
   it('an app image not built yet refuses after the pull Secret, before the root and the sync', async () => {
@@ -108,9 +138,9 @@ describe('handOverCluster', () => {
       (e: Error) => e,
     );
     expect(err?.message).toBe(
-      'your app image ghcr.io/acme/shop:main is not built yet, so flux would roll the app to an ' +
-        'image that does not exist. commit and push .github/workflows to main, wait for its first ' +
-        'build in the actions tab, then run vibecarbon configure cicd prod',
+      `the image vibecarbon/deploy pins, ghcr.io/acme/shop@${DIGEST}, is not in ghcr.io, so ` +
+        'flux would roll the app to an image that does not exist. push to main, wait for its ' +
+        'build to go green in the actions tab, then run this again: vibecarbon configure cicd prod',
     );
     // The Secret is in place, so the rerun finds the token and asks nothing;
     // the root never went on, so Flux never rolls the app to a missing image.
@@ -118,7 +148,27 @@ describe('handOverCluster', () => {
       'install',
       'deploy key',
       'pull secret',
+      'branch read',
       'image check',
+    ]);
+  });
+
+  it('no vibecarbon/deploy branch yet stops before the root: push to main, wait, rerun', async () => {
+    ghcr.branch = false;
+    const err = await handOver().then(
+      () => null,
+      (e: Error) => e,
+    );
+    expect(err?.message).toMatch(/^acme\/shop has no vibecarbon\/deploy branch yet/);
+    expect(err?.message).toMatch(
+      /push \.github\/workflows to main if it is not there, wait for the build to go green in the actions tab, then run this again: vibecarbon configure cicd prod$/,
+    );
+    // Nothing asked ghcr, and the root never went on: Flux has no branch to follow.
+    expect(steps.map((s) => s.step)).toEqual([
+      'install',
+      'deploy key',
+      'pull secret',
+      'branch read',
     ]);
   });
 

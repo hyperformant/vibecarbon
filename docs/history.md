@@ -2440,7 +2440,7 @@ check, the pathspec, the branch stop and the diverged stop are
 mutation-checked), and
 `tests/unit/template/biome-schema-local.test.ts`.
 
-### 2026-12: stalled resizes
+### 2026-12: stalled resizes, GitOps rollouts
 
 #### 2026-12-01: Every command stops on a stalled resize, and a server that stops answering counts (#635)
 
@@ -2514,6 +2514,77 @@ state, its outputs still the last finished up's),
 `tests/unit/failover/pilot-flow.test.ts` (the workers left, the ledger step
 forgotten, the deploy line) and
 `tests/unit/deploy/deploy-rerun-command.test.ts`.
+
+#### 2026-12-01: A push to main rolls out on a GitOps cluster, and the CLI stops fighting Flux (#NNN)
+
+The build workflow gained a `deploy-branch` job: once the tests pass and the
+image is pushed on a push to `main`, it builds one commit, main's HEAD with
+every app image line under `k8s/` pinned to the digest just pushed, records
+its source and image as `Vibecarbon-Source:` and `Vibecarbon-Image:`
+trailers, and force-pushes it to `vibecarbon/deploy` with a lease. Flux's
+GitRepository follows that branch. The job runs one at a time and skips when
+the branch already carries a newer source that is still on main; a source no
+longer on main does nothing, and a reset of main deploys the older commit.
+`configure cicd` refuses a cluster file following another branch, and its
+image check reads the branch (`gh`) and HEADs the pinned digest at ghcr: no
+branch yet stops with push to main, wait for the build, run it again.
+
+`vibecarbon deploy` reads from the cluster whether Flux runs it (the
+Kustomization CRD, then `flux-system/vibecarbon-base`). There it builds,
+delivers and patches in no image, applies only what `vibecarbon-base` strips
+from its build, still writes both Secrets and runs Pulumi, and says in one
+line that ci/cd rolls out the code. The app and add-on Deployments declare no
+`replicas:`; every CLI write of a count (deploy's floor raise and standby
+zero, restore, failover, the retired fence) is a merge patch of
+`spec.replicas` alone under the `flux-client-side-apply` field manager
+(`src/lib/deploy/k8s/replicas.js`), as is the app's Secret-versions patch.
+`SITE_URL` moved from the shared `vibecarbon-config` ConfigMap into the app
+Secret, which the app, n8n and Metabase read it from by key; a deploy refuses
+a `k8s/base` that still reads it from the ConfigMap and names `vibecarbon
+upgrade`, since nothing fills the ConfigMap's placeholder now. The dead
+`{{IMAGE_TAG}}` render in `gitops-deploy.js` is gone.
+
+**Why:** a code read after #591: the build pushed `:main`, the manifests Flux
+applied never changed, and `imagePullPolicy: IfNotPresent` meant only nodes
+without a cached copy pulled a new build, so a push rolled out nowhere, or to
+some pods. `vibecarbon deploy` on a GitOps cluster sideloaded and patched a
+laptop image, reported success, and Flux put `:main` back within ten minutes.
+Flux owned `replicas: 2`, so it fought the HPA and undid the standby's zero
+and restore's scale-down. Flux's server-side apply takes over fields written
+by any `kubectl`-named manager (`kubectl scale`, a plain `kubectl patch`) and
+removes those its manifests leave out, but keeps `flux-client-side-apply`'s
+(Flux FAQ, "Why are kubectl edits rolled back by Flux?"). #591 is in no
+release (`git tag --contains 1e2bc176` is empty), so no released cluster runs
+Flux.
+
+**Do not undo:** do not point Flux at `main` or pin `:main` again: a tag every
+node caches is the bug. Do not let the job push to main, or run on tag
+builds. Do not drop the source check for the concurrency groups alone: a
+newer push cancels an older run, but a rerun of an older build (the actions
+tab's "Re-run jobs") still finishes after it. Do not put `replicas:` back on a
+Deployment Flux applies, or write a count with `kubectl scale` or a plain
+patch: Flux would take it over and remove it. Do not have `deploy` decide
+GitOps from local config: the cluster is the record, from any checkout.
+A cluster deployed by an earlier CLI dips to one app pod once on its first
+deploy with this version (the three-way merge drops the count it last
+applied); that deploy also moves the count to `flux-client-side-apply`, so
+run it before `configure cicd`.
+
+**Guard:** `tests/unit/deploy/deploy-branch-workflow.test.ts` (the job's shape,
+and its own script against throwaway git repositories: every order of three
+builds ends on the newest, a reset of main, a source off main, the template's
+own `k8s/`, no digest), `tests/unit/deploy/gitops-cluster.test.ts` (the read
+against a fake cluster, and the Flux and CLI split of the template's base
+under real `kubectl kustomize`), `tests/unit/deploy/gitops-deploy-guard.test.ts`,
+the GitOps cases in `tests/unit/deploy/k3s-apply-manifests-ordering.test.ts`,
+`tests/unit/deploy/replicas.test.ts`, the `vibecarbon-config` key check in
+`tests/unit/deploy/auth-config-wiring.test.ts`, the stale `SITE_URL` refusal in
+`tests/unit/deploy/k8s-addon-pvc-storage-class.test.ts`,
+`tests/unit/deploy/flux-owned-writers-census.test.ts`
+(every write Flux could undo is recorded with its reason), and the branch
+cases in `tests/unit/deploy/ghcr-pull-secret.test.ts`,
+`tests/unit/deploy/flux-handover.test.ts` and
+`tests/unit/deploy/gitops-handover.test.ts`.
 
 ## Added and later removed
 

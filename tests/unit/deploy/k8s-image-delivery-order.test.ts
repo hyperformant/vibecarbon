@@ -85,7 +85,9 @@ describe('applyK3sManifests: the one delivery', () => {
   });
 
   it('is gated by role: a standby (planImageDelivery deliver false) starts none', () => {
-    expect(body).toContain('const { deliver } = planImageDelivery({ role });');
+    expect(body).toContain(
+      'const { deliver } = planImageDelivery({ role, gitops: Boolean(gitops) });',
+    );
     expect(body).toMatch(/if \(deliver\) \{[\s\S]{0,1200}deliveryPromise = perfAsync\(/);
   });
 

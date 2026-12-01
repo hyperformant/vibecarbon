@@ -328,7 +328,7 @@ describe('runK8sRestore — planner statistics', () => {
     );
     const analyzeIdx = calls.findIndex((c) => /exec .*psql.* ANALYZE/.test(c));
     const readyIdx = calls.findIndex((c) => c.includes('pg_isready'));
-    const scaleUpIdx = calls.findIndex((c) => /scale .*--replicas=[1-9]/.test(c));
+    const scaleUpIdx = calls.findIndex((c) => /patch deployment\/app .*"replicas":[1-9]/.test(c));
     expect(analyzeIdx, `no ANALYZE in:\n${calls.join('\n')}`).toBeGreaterThan(-1);
     expect(analyzeIdx).toBeGreaterThan(readyIdx);
     if (scaleUpIdx > -1) expect(analyzeIdx).toBeLessThan(scaleUpIdx);
@@ -414,8 +414,8 @@ describe('runK8sRestore: the restored primary is proven writable before the app 
     vi.mocked(ssh.sshKubectl).mockImplementation(
       async (_ip: string, _k: string, argv: string[]) => {
         if (
-          argv.includes('scale') &&
-          argv.some((a) => a.startsWith('--replicas=') && a !== '--replicas=0')
+          argv.includes('deployment/app') &&
+          argv.some((a) => /^\{"spec":\{"replicas":[1-9]\d*\}\}$/.test(a))
         ) {
           order.push('scaleUp');
         }

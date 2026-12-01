@@ -19,11 +19,16 @@ metadata:
   name: vibecarbon
   namespace: flux-system
 spec:
-  # 1-min poll keeps the "git push → reconcile" feedback loop tight.
+  # A 1-min poll: a moved branch reaches the cluster within a minute.
   interval: 1m
   url: ssh://git@github.com/{{GITHUB_OWNER}}/{{PROJECT_NAME}}
+  # Never main: vibecarbon/deploy is main's newest green build with the app
+  # image pinned to the digest it pushed, rebuilt by the build workflow
+  # (.github/workflows/vibecarbon-build.yml, job deploy-branch) after the
+  # tests pass and the image is pushed. So a push to main deploys once its
+  # build is green, and every node runs that exact build.
   ref:
-    branch: main
+    branch: vibecarbon/deploy
   # Written by `vibecarbon configure cicd`: this cluster's own read-only
   # deploy key (identity, identity.pub) and GitHub's published host keys
   # (known_hosts). Each run puts a new key in and removes the old one.

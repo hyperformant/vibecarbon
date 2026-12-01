@@ -412,6 +412,9 @@ const REGISTRY = [
     helper: 'sourceFiles',
     definition: 'tests/_shared/source-files.ts',
     consumers: [
+      // The k8s/base Flux builds, shared by the placeholder census and the
+      // GitOps split test (gitops-cluster.test.ts).
+      'tests/_shared/flux-base-build.ts',
       'tests/_shared/user-surfaces.ts',
       'tests/unit/autoscaler/image-ref.test.ts',
       'tests/unit/cli/no-positional-primary-census.test.ts',
@@ -437,7 +440,6 @@ const REGISTRY = [
       'tests/unit/deploy/db-in-pod-stop-census.test.ts',
       'tests/unit/deploy/db-sts-boot-timeout-census.test.ts',
       'tests/unit/deploy/deploy-key-census.test.ts',
-      'tests/unit/deploy/flux-base-placeholder-census.test.ts',
       'tests/unit/deploy/flux-placeholders.test.ts',
       'tests/unit/deploy/host-key-seed-parallel-census.test.ts',
       'tests/unit/deploy/hostport-binding-census.test.ts',

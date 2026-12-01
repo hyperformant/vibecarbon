@@ -31,7 +31,8 @@ describe('deriveScaleUpList', () => {
 
   it('follows the manifest when its replica count changes', () => {
     const list = deriveScaleUpList({
-      appManifestText: appManifestText.replace(/^(\s*)replicas:\s*\d+/m, '$1replicas: 4'),
+      // The template declares none (replicas.js); a project may set its own.
+      appManifestText: appManifestText.replace(/^spec:\n/m, 'spec:\n  replicas: 4\n'),
     });
     expect(list[0]).toEqual({ name: 'app', namespace: 'vibecarbon', replicas: 4 });
   });
@@ -56,7 +57,7 @@ describe('deriveScaleUpList', () => {
         {
           name: 'n8n',
           namespace: 'vibecarbon',
-          manifestText: manifest('n8n').replace(/^(\s*)replicas:\s*\d+/m, '$1replicas: 3'),
+          manifestText: manifest('n8n').replace(/^spec:\n/m, 'spec:\n  replicas: 3\n'),
         },
         { name: 'metabase', namespace: 'vibecarbon', manifestText: 'kind: Deployment\n' },
       ],

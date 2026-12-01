@@ -6,7 +6,11 @@ metadata:
     app: vibecarbon-app
     component: application
 spec:
-  replicas: 2
+  # No `replicas:` on purpose. The count is the HPA's (hpa.yaml, 2 to 10) and
+  # the CLI's: `vibecarbon deploy` raises it to 2 when it is lower and holds a
+  # k8s-ha standby at 0, and restore and failover scale it. A count here would
+  # make it Flux's on a cluster handed over with `vibecarbon configure cicd`,
+  # and Flux would put it back on every reconcile, undoing all of those.
   # 900s (15m) — cold k8s deploys race the rollout window: `kubectl set image`
   # triggers the rollout BEFORE the db StatefulSet is Ready (a cold CSI attach
   # plus the image pull), and the app's readiness probe (/api/health/ready)
@@ -124,18 +128,21 @@ spec:
         env:
         - name: NODE_ENV
           value: production
+        # The public origin, https://<domain>: per environment, so it lives in
+        # the Secret `vibecarbon deploy <env>` writes, never in this shared
+        # tree (a GitOps cluster gets the same k8s/base as every other env).
         - name: SITE_URL
           valueFrom:
-            configMapKeyRef:
-              name: vibecarbon-config
+            secretKeyRef:
+              name: vibecarbon-app-secrets
               key: SITE_URL
         # Auth runs in-process (src/server/auth/): its public URL is SITE_URL,
         # and BETTER_AUTH_SECRET (session signing key) arrives through the
         # vibecarbon-app-secrets envFrom above.
         - name: BETTER_AUTH_URL
           valueFrom:
-            configMapKeyRef:
-              name: vibecarbon-config
+            secretKeyRef:
+              name: vibecarbon-app-secrets
               key: SITE_URL
         # The API server talks to Postgres directly (src/server/db/client.ts),
         # as its own role, app_service, with APP_DB_PASSWORD from the app's

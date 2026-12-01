@@ -1,9 +1,14 @@
 name: Build & Push
 
 # Builds the app image on every push to main and every tagged release, then
-# publishes to GitHub Container Registry. `vibecarbon deploy` pulls from this
-# registry — no deploy logic lives in CI. This keeps CI fast and focused, and
-# lets users deploy from their laptop (or a CI runner) against any cluster.
+# publishes to GitHub Container Registry. Nothing here connects to a server
+# or a cluster: `vibecarbon deploy` runs from your machine, and a k8s cluster
+# handed to Flux (`vibecarbon configure cicd <env>`) pulls on its own.
+#
+# On main, once the image is pushed, the deploy-branch job moves the
+# vibecarbon/deploy branch to main's commit with the app image pinned to the
+# digest just built. That branch is what Flux follows, so on a cluster
+# handed to Flux a green build of main is the deploy.
 
 on:
   push:
@@ -14,6 +19,11 @@ on:
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
+
+# Read-only unless a job says otherwise: build writes packages, and
+# deploy-branch alone writes contents (its one branch).
+permissions:
+  contents: read
 
 env:
   REGISTRY: ghcr.io
@@ -52,6 +62,9 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      # The pushed image's digest: what deploy-branch pins.
+      digest: ${{ steps.push.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
 
@@ -90,7 +103,8 @@ jobs:
             type=sha,format=short,prefix=
             type=raw,value=latest,enable={{is_default_branch}}
 
-      - uses: docker/build-push-action@v6
+      - id: push
+        uses: docker/build-push-action@v6
         with:
           context: .
           platforms: linux/amd64
@@ -113,3 +127,97 @@ jobs:
           # install step reuse the `npm ci` layer (biggest single layer).
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  # Flux follows vibecarbon/deploy, never main, on a cluster handed over with
+  # `vibecarbon configure cicd <env>`. This job rebuilds that branch from each
+  # green build of main: one commit on top of main's, with every app image
+  # line under k8s/ pinned to the digest the build job just pushed, so every
+  # node runs that exact build. The commit records its source in a
+  # `Vibecarbon-Source:` trailer and is force-pushed over the last one; main
+  # itself never gets a bot commit, and Flux's deploy key stays read-only.
+  #
+  # The push uses this run's GITHUB_TOKEN. GitHub starts no workflow run for
+  # a push made with GITHUB_TOKEN (workflow_dispatch and repository_dispatch
+  # are the only exceptions), and this workflow only runs for main and v*
+  # tags anyway, so moving the branch never starts a build: there is no loop.
+  # A tag build does not move it.
+  deploy-branch:
+    needs: [build]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # The only job that may write to the repo. It runs git and nothing from
+    # the project (no npm, no build), and pushes one branch.
+    permissions:
+      contents: write
+    # One move at a time: a running move is never cancelled, and the next
+    # waits for it (GitHub keeps the newest one waiting). A newer push to
+    # main cancels this whole run (the concurrency above); the source check
+    # in the step keeps a rerun of an older build from putting back an
+    # older commit.
+    concurrency:
+      group: vibecarbon-deploy-branch
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Pin the app image and move vibecarbon/deploy
+        shell: bash
+        env:
+          BRANCH: vibecarbon/deploy
+          SOURCE: ${{ github.sha }}
+          REPOSITORY: ${{ github.repository }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          # ghcr paths are lowercase, whatever case the repo name has.
+          image="ghcr.io/${REPOSITORY,,}"
+          if ! [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::the build job reported no image digest (got '$DIGEST'), so there is nothing to pin"
+            exit 1
+          fi
+          git fetch --no-tags --quiet origin "+refs/heads/main:refs/remotes/origin/main"
+          # A rerun of a build whose commit a force-push took off main.
+          if ! git merge-base --is-ancestor "$SOURCE" refs/remotes/origin/main; then
+            echo "::notice::$SOURCE is no longer on main, so $BRANCH stays where it is"
+            exit 0
+          fi
+          # The branch's current commit, and the main commit it was built
+          # from. An empty lease means it must not exist yet when we push.
+          lease=""
+          deployed=""
+          if git fetch --no-tags --quiet origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH" 2>/dev/null; then
+            lease=$(git rev-parse "refs/remotes/origin/$BRANCH")
+            deployed=$(git log -1 --format='%(trailers:key=Vibecarbon-Source,valueonly)' "$lease" | sed -n 1p | tr -d '[:space:]')
+          fi
+          # Older than what the branch carries: an older build finishing
+          # late. A deployed commit no longer on main (main was reset to an
+          # older commit) does not count, so a reset of main deploys.
+          if [ -n "$deployed" ] && [ "$deployed" != "$SOURCE" ] \
+            && git cat-file -e "$deployed^{commit}" 2>/dev/null \
+            && git merge-base --is-ancestor "$SOURCE" "$deployed" \
+            && git merge-base --is-ancestor "$deployed" refs/remotes/origin/main; then
+            echo "::notice::$BRANCH already runs $deployed, which is newer than $SOURCE, so it stays"
+            exit 0
+          fi
+          git checkout --quiet --detach "$SOURCE"
+          # Every app image line under k8s/: ghcr.io/<owner>/<repo> with a
+          # tag, a digest or neither, quoted or not, in any case.
+          repo_re=$(printf '%s' "$REPOSITORY" | sed 's/[.]/\\./g')
+          line_re="^([[:space:]]*(- )?image:[[:space:]]*)[\"']?ghcr\.io/${repo_re}(:[^\"'[:space:]]*|@sha256:[0-9a-f]{64})?[\"']?([[:space:]]*(#.*)?)$"
+          files=()
+          if [ -d k8s ]; then
+            mapfile -t files < <(grep -rlIiE --include='*.yaml' --include='*.yml' "$line_re" k8s || true)
+          fi
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::notice::no image line under k8s/ names $image, so $BRANCH stays where it is. vibecarbon configure cicd points k8s/ at this repository"
+            exit 0
+          fi
+          sed -E -i "s~$line_re~\1$image@$DIGEST\4~I" "${files[@]}"
+          # Both trailers in the message's last paragraph, where git reads them.
+          trailers=$(printf 'Vibecarbon-Source: %s\nVibecarbon-Image: %s' "$SOURCE" "$image@$DIGEST")
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit --quiet --allow-empty -m "deploy: $image@$DIGEST" -m "$trailers" -- "${files[@]}"
+          git push --quiet --force-with-lease="refs/heads/$BRANCH:$lease" origin "HEAD:refs/heads/$BRANCH"
+          echo "::notice::$BRANCH now runs $SOURCE with $image@$DIGEST"

@@ -61,6 +61,34 @@ export function fluxHttpsSource(projectDir) {
   return m ? { url: m[1], ssh: `ssh://git@github.com/${m[2]}` } : null;
 }
 
+/**
+ * The branch Flux follows: main's newest green build with the app image
+ * pinned to the digest it pushed. The build workflow's deploy-branch job
+ * (carbon/.github/workflows/vibecarbon-build.yml) force-pushes it; main
+ * itself never gets a bot commit.
+ */
+export const FLUX_DEPLOY_BRANCH = 'vibecarbon/deploy';
+
+/**
+ * The branch the Flux cluster file's GitRepository follows (`ref.branch`),
+ * or null when it names none (a tag, a commit, or no `ref:`). Undefined when
+ * the project has no cluster file.
+ *
+ * @param {string} projectDir
+ * @returns {string | null | undefined}
+ */
+export function fluxSourceBranch(projectDir) {
+  const path = join(projectDir, FLUX_CLUSTER_FILE);
+  if (!existsSync(path)) return undefined;
+  const repo = documents(readFileSync(path, 'utf-8')).find(
+    (doc) => kindOf(doc) === 'GitRepository',
+  );
+  if (!repo) return null;
+  const lines = uncommented(repo).split('\n');
+  const at = lines.findIndex((l) => /^[ \t]+ref:[ \t]*$/.test(l));
+  return at === -1 ? null : (childFields(lines, at).branch ?? null);
+}
+
 const PLACEHOLDER = /\{\{[A-Z0-9_]+\}\}/g;
 const KUSTOMIZATION_FILES = ['kustomization.yaml', 'kustomization.yml', 'Kustomization'];
 
