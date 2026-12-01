@@ -535,6 +535,44 @@ export function assertBucketReady(result, role) {
 const isHaTier = (tier) => tier === 'compose-ha' || tier === 'k8s-ha';
 
 /**
+ * The code a deploy shipped, as the environment records it: the commit it
+ * built from (`deployedCommit`, null outside a git repo) and whether
+ * uncommitted edits were part of the build (`deployedDirty`), which the next
+ * deploy's Changes summary and `status` read back. Null on a cluster Flux
+ * runs (deployK3s read it from the cluster: `gitops`, on the primary of a
+ * k8s-ha pair): the build workflow ships main's builds there, this deploy
+ * shipped no code, and a commit an earlier deploy recorded no longer says
+ * what runs, so the caller drops it.
+ *
+ * @param {{ tier: string, deployResult: object, readHead?: () => string|null, readDirty?: () => boolean|null }} args
+ * @returns {{ deployedCommit: string|null, deployedDirty: boolean|null } | null}
+ */
+export function shippedCodeRecord({
+  tier,
+  deployResult,
+  readHead = gitHead,
+  readDirty = workingTreeDirty,
+}) {
+  if ((isK8sTier(tier) && deployResult?.primary?.gitops) ?? deployResult?.gitops) {
+    return null;
+  }
+  return { deployedCommit: readHead(), deployedDirty: readDirty() };
+}
+
+/** The checkout's HEAD, or null outside a git repo. */
+function gitHead() {
+  try {
+    return runCommand(['git', 'rev-parse', 'HEAD'], {
+      encoding: 'utf-8',
+      silent: true,
+      cleanEnv: true,
+    }).trim();
+  } catch {
+    return null;
+  }
+}
+
+/**
  * The note a k8s deploy ends with: where its kubeconfig is, the master, and
  * what to run next. A single cluster has one kubeconfig; a k8s-ha deploy
  * writes one per side, named for each side's stack (`kubeconfig-<env>-primary`
@@ -2983,17 +3021,8 @@ export async function executeDeployment(args, gatheredConfig) {
     }
   }
 
-  let deployedCommit = null;
-  try {
-    deployedCommit = runCommand(['git', 'rev-parse', 'HEAD'], {
-      encoding: 'utf-8',
-      silent: true,
-      cleanEnv: true,
-    }).trim();
-  } catch {}
-  // Whether uncommitted edits were part of this build — read back by the next
-  // deploy's Changes summary so "same commit as live" can be qualified.
-  const deployedDirty = workingTreeDirty();
+  // The code this deploy shipped, or null on a cluster Flux runs.
+  const shipped = shippedCodeRecord({ tier, deployResult });
 
   // Persist backupS3 alongside the storage-s3 block. restore, backup, status,
   // destroy, failover and scale all read it through backupsTargetOf from
@@ -3237,8 +3266,8 @@ export async function executeDeployment(args, gatheredConfig) {
       deployedAt: deployResult.reconvergeIncomplete
         ? persistedEnvConfig.deployedAt
         : new Date().toISOString(),
-      deployedCommit,
-      ...(deployedDirty !== null && { deployedDirty }),
+      ...(shipped && { deployedCommit: shipped.deployedCommit }),
+      ...(shipped && shipped.deployedDirty !== null && { deployedDirty: shipped.deployedDirty }),
       // bucketCreatedAt only on a provider that fences a pasted key (the fence
       // reads it as proof a deploy finished); the fence marks the sync above
       // wrote to disk; the app key's record (R9, no secret) so destroy can
@@ -3253,6 +3282,12 @@ export async function executeDeployment(args, gatheredConfig) {
       backup: { ...backupConfig, ...backupLineage },
       services,
     };
+    // On a cluster Flux runs, a commit an earlier deploy recorded no longer
+    // says what runs (shippedCodeRecord).
+    if (!shipped) {
+      delete nextEnv.deployedCommit;
+      delete nextEnv.deployedDirty;
+    }
     // The TLS verdict this deploy reported, else the one on disk (none: no key).
     const tls = finalSaveTls(deployResult, persistedEnvConfig);
     if (tls) nextEnv.tls = tls;

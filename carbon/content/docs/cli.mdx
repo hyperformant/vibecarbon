@@ -648,8 +648,10 @@ After stage 2, Flux fetches `vibecarbon/deploy` every minute and applies
 about a minute after its build goes green. `vibecarbon deploy <env>` reads from
 the cluster that Flux runs it, and then builds no image and rolls out no code:
 it says so in one line, runs the infrastructure as always, and applies only
-what Flux leaves to it (above). When a secret changed it still restarts the
-app, in a way Flux keeps.
+what Flux leaves to it (above). It asks the cluster before it would start the
+docker build, so none starts. It records no deployed commit either, since the
+code that runs is whatever `main` last built. When a secret changed it still
+restarts the app, in a way Flux keeps.
 
 Replica counts are the autoscaler's and vibecarbon's, never Flux's: the app
 and add-on Deployments in `k8s/base` declare none, so Flux doesn't put back a

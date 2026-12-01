@@ -6357,6 +6357,42 @@ export async function resolveStackK3sToken(programConfig, opts = {}) {
   });
 }
 
+/** The read before the early build waits this long on each kubectl: no retry. */
+const FLUX_PROBE_TIMEOUT_MS = 8_000;
+
+/**
+ * Whether Flux runs this cluster's app, asked before the early build would
+ * start (deployK3s step 1b), so a deploy on a cluster `configure cicd` handed
+ * over never starts a docker build only to stop it. Only a cluster on record
+ * with its kubeconfig here can be asked: each kubectl runs once, bounded,
+ * and silent. True only when the cluster says so. A new cluster, a missing
+ * kubeconfig, or an API that does not answer in time is false, and the build
+ * starts as it always has. Step 5d's read, after provisioning, still
+ * decides: it stops a build started here on a cluster Flux runs, and builds
+ * the image a skipped build would have on one it does not.
+ *
+ * @param {{ priorCluster: boolean, kubeconfigPath: string, deps?: object }} args
+ * @returns {Promise<boolean>}
+ */
+export async function fluxRunsBeforeBuild({ priorCluster, kubeconfigPath, deps = {} }) {
+  const d = { existsSync, readGitOps, runCommandAsync, ...deps };
+  if (!priorCluster || !d.existsSync(kubeconfigPath)) return false;
+  try {
+    const gitops = await d.readGitOps({
+      env: { ...process.env, KUBECONFIG: kubeconfigPath },
+      kubectl: (args, { env }) =>
+        d.runCommandAsync(['kubectl', ...args], {
+          env,
+          silent: true,
+          timeout: FLUX_PROBE_TIMEOUT_MS,
+        }),
+    });
+    return Boolean(gitops);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Stop what a failed deploy started in the background, before its error is
  * rethrown. `early` is whatever startAppImageBuild returned: null, a skipped
@@ -6454,16 +6490,29 @@ async function deployK3sSteps(options, inFlight) {
   // 1b. The app image build, started now so it runs while Pulumi provisions
   //     the cluster (startAppImageBuild); deliverAppImage takes it below. The
   //     master IP the last provisioning recorded lets an unchanged rerun skip
-  //     it, as its build gate will.
-  const early = startAppImageBuild({
-    role: options.role,
-    state,
-    projectDir,
-    projectName: options.projectName,
-    domain: options.domain,
-    priorMasterPrivateIp: state.getStepResult('k3s-infra')?.masterPrivateIp,
-    perfPrefix,
-  });
+  //     it, as its build gate will. A cluster on record that Flux runs ships
+  //     no image from here, so it is asked first (fluxRunsBeforeBuild) and no
+  //     build starts there; 5d below still decides.
+  const priorInfra = state.getStepResult('k3s-infra');
+  const fluxRanBefore =
+    planImageDelivery({ role: options.role }).build &&
+    (await perfAsync(`deploy.${perfPrefix}.gitops.probe`, () =>
+      fluxRunsBeforeBuild({
+        priorCluster: Boolean(priorInfra),
+        kubeconfigPath: localKubeconfigPath(projectDir, options.environment),
+      }),
+    ));
+  const early = fluxRanBefore
+    ? null
+    : startAppImageBuild({
+        role: options.role,
+        state,
+        projectDir,
+        projectName: options.projectName,
+        domain: options.domain,
+        priorMasterPrivateIp: priorInfra?.masterPrivateIp,
+        perfPrefix,
+      });
   inFlight.early = early;
 
   // 2. SSH key
