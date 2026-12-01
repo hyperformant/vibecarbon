@@ -960,6 +960,8 @@ describe('the app image Flux rolls to is built before the handover', () => {
         'image pinned to that build. so prod-standby was not handed to flux. on a first run this ' +
         'is expected: the push to main starts that build once ' +
         '.github/workflows/vibecarbon-build.yml is committed (commit and push it if it is not). ' +
+        'a build that ran before this command gave it its key could not make the branch, so with ' +
+        'nothing new to push, run the build workflow on main from the actions tab. ' +
         'wait for the build to go green in the actions tab, then run this again: vibecarbon ' +
         'configure cicd prod',
     );
@@ -999,8 +1001,8 @@ describe('the app image Flux rolls to is built before the handover', () => {
         `${c2.slice(0, 7)} (the commit this run pushed to main, with your k8s/) or a commit ` +
         "after it. handed over now, flux would run that older build's k8s/ and app until the " +
         'next build, so prod-standby was not handed to flux. wait for the build of ' +
-        `${c2.slice(0, 7)} to go green in the actions tab, then run this again: vibecarbon ` +
-        'configure cicd prod',
+        `${c2.slice(0, 7)} to go green in the actions tab (if it fails, fix it and push), then ` +
+        'run this again: vibecarbon configure cicd prod',
     );
     expect(fetched).toEqual([]);
   });

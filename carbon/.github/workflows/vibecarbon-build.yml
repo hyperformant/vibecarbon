@@ -22,8 +22,9 @@ on:
 # on the newest green build of main. A rerun (attempt 2 or later) waits its
 # turn instead of cancelling the newest run's jobs.
 
-# Read-only unless a job says otherwise: build writes packages, and
-# deploy-branch alone writes contents (its one branch).
+# Read-only everywhere: build writes packages, and nothing writes contents
+# with this run's GITHUB_TOKEN. deploy-branch pushes its one branch with a
+# deploy key that only a run on main can read.
 permissions:
   contents: read
 
@@ -142,24 +143,34 @@ jobs:
   # line under k8s/ pinned to the digest the build job just pushed, so every
   # node runs that exact build. The commit records its source in a
   # `Vibecarbon-Source:` trailer and is force-pushed over the last one; main
-  # itself never gets a bot commit, and Flux's deploy key stays read-only.
+  # itself never gets a bot commit, and Flux's deploy keys stay read-only.
   #
-  # The push uses this run's GITHUB_TOKEN. GitHub starts no workflow run for
-  # a push made with GITHUB_TOKEN (workflow_dispatch and repository_dispatch
-  # are the only exceptions), and this workflow only runs for main and v*
-  # tags anyway, so moving the branch never starts a build: there is no loop.
-  # A tag build does not move it.
+  # Only this job can move the branch. `configure cicd <env>` gives the repo
+  # a ruleset that lets nobody create, move or delete it but a deploy key,
+  # and a write deploy key whose private half is the VIBECARBON_DEPLOY_KEY
+  # secret of the vibecarbon-deploy environment, which only main may deploy
+  # to. A GITHUB_TOKEN can't be the gate: anyone with write access gets one
+  # with contents: write by pushing a workflow on their own branch. So this
+  # job pushes over ssh with that key, against GitHub's published host keys,
+  # and its GITHUB_TOKEN only reads.
+  #
+  # A push with a deploy key starts the workflows that run on that branch;
+  # this one runs only for main and v* tags, so moving the branch never
+  # starts it: there is no loop. A tag build does not move it.
   deploy-branch:
     needs: [build]
-    if: github.ref == 'refs/heads/main'
+    # Only on a repo `configure cicd <env>` set up, which sets
+    # VIBECARBON_GITOPS: any other project (compose, or k8s before it) skips
+    # this job, so it names no environment, which GitHub would create, and
+    # records no deployment.
+    if: github.ref == 'refs/heads/main' && vars.VIBECARBON_GITOPS == 'true'
     runs-on: ubuntu-latest
-    # The only job that may write to the repo. It runs git and nothing from
-    # the project (no npm, no build), and pushes one branch. GITHUB_TOKEN has
-    # no workflows permission, so GitHub may refuse a push whose workflow
-    # files no other branch has (a rerun of an old build after main changed
-    # one): push to main again, and the next build moves the branch.
+    # The key lives here, and only main may deploy to it.
+    environment: vibecarbon-deploy
+    # It runs git and nothing from the project (no npm, no build), and its
+    # token reads only: the push goes with the environment's key.
     permissions:
-      contents: write
+      contents: read
     # One move at a time, and a running move is never cancelled: the next
     # waits for it (GitHub keeps the newest one waiting, and a newer push
     # does not cancel this job). The source check in the step keeps a rerun
@@ -178,6 +189,13 @@ jobs:
           SOURCE: ${{ github.sha }}
           REPOSITORY: ${{ github.repository }}
           DIGEST: ${{ needs.build.outputs.digest }}
+          DEPLOY_KEY: ${{ secrets.VIBECARBON_DEPLOY_KEY }}
+          # GitHub's published ssh host keys (docs: "GitHub's SSH key
+          # fingerprints"), pinned: the push trusts these and nothing else.
+          GITHUB_HOST_KEYS: |
+            github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+            github.com ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEmKSENjQEezOmxkZMy7opKgwFB9nkt5YRrYMjNuG5N87uRgg6CLrbo5wAdT/y6v0mKV0U2w0WZ2YB/++Tpockg=
+            github.com ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCj7ndNxQowgcQnjshcLrqPEiiphnt+VTTvDP6mHBL9j1aNUkY4Ue1gvwnGLVlOhGeYrnZaMgRK6+PKCUXaDbC7qtbW8gIkhL7aGCsOr/C56SJMy/BCZfxd1nWzAOxSDPgVsmerOBYfNqltV9/hWCqBywINIR+5dIg6JTJ72pcEpEjcYgXkE2YEFXV1JHnsKgbLWNlhScqb2UmyRkQyytRLtL+38TGxkxCflmO+5Z8CSSNY7GidjMIZ7Q4zMjA2n1nGrlTDkzwDCsw+wqFPGQA179cnfGWOWRVruj16z6XyvxvjJwbz0wQZ75XK5tKSb7FNyeIEs4TT4jk+S4dhPeAUC5y+bDYirYgM4GC7uEnztnZyaVWQ7B381AK4Qdrwt51ZqExKbQpTUNn+EjqoTwvqNj4kqx5QUCI0ThS/YkOxJCXmPUWZbhjpCg56i+2aB6CmK2JGhn57K5mj0MNdBXA4/WnwH6XoPWJzK5Nyu2zB3nAZp+S5hpQs+p1vN1/wsjk=
         run: |
           set -euo pipefail
           # ghcr paths are lowercase, whatever case the repo name has.
@@ -231,11 +249,35 @@ jobs:
             echo "::notice::no image line under k8s/ names $image, so $BRANCH stays where it is. vibecarbon configure cicd points k8s/ at this repository"
             exit 0
           fi
+          # The key `configure cicd <env>` gave this job. Without one, a
+          # branch a cluster runs can't move, so the build fails; with no
+          # branch yet, nothing runs it, and the build stays green.
+          if [ -z "${DEPLOY_KEY:-}" ]; then
+            if [ -n "$lease" ]; then
+              echo "::error::this job has no VIBECARBON_DEPLOY_KEY, so $BRANCH cannot move and this build does not deploy. a new key comes with vibecarbon configure cicd <env>"
+              exit 1
+            fi
+            echo "::notice::no VIBECARBON_DEPLOY_KEY yet, so $BRANCH is not made. the key comes with vibecarbon configure cicd <env>"
+            exit 0
+          fi
           sed -E -i "s~$line_re~\1$image@$DIGEST\4~I" "${files[@]}"
           # Both trailers in the message's last paragraph, where git reads them.
           trailers=$(printf 'Vibecarbon-Source: %s\nVibecarbon-Image: %s' "$SOURCE" "$image@$DIGEST")
           git -c user.name='github-actions[bot]' \
             -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
             commit --quiet --allow-empty -m "deploy: $image@$DIGEST" -m "$trailers" -- "${files[@]}"
-          git push --quiet --force-with-lease="refs/heads/$BRANCH:$lease" origin "HEAD:refs/heads/$BRANCH"
+          # The push: ssh with the job's key, against the pinned host keys
+          # only, never one learned on the way. The key sits in a private
+          # temp directory that is removed when the step ends.
+          ssh_dir=$(mktemp -d "${RUNNER_TEMP:-/tmp}/vibecarbon-deploy.XXXXXX")
+          trap 'rm -rf "$ssh_dir"' EXIT
+          (umask 077 && printf '%s\n' "$DEPLOY_KEY" > "$ssh_dir/key")
+          printf '%s\n' "$GITHUB_HOST_KEYS" > "$ssh_dir/known_hosts"
+          export GIT_SSH_COMMAND="ssh -i '$ssh_dir/key' -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile='$ssh_dir/known_hosts' -o GlobalKnownHostsFile=/dev/null"
+          # Every configure cicd run rotates the key: a build that read the
+          # old one before the run and pushes after it is refused here.
+          if ! git push --quiet --force-with-lease="refs/heads/$BRANCH:$lease" "git@github.com:$REPOSITORY.git" "HEAD:refs/heads/$BRANCH"; then
+            echo "::error::github refused the push to $BRANCH. if vibecarbon configure cicd ran during this build, it replaced the deploy key this job had read, so the old one no longer works. the next push to main moves the branch with the new key, or rerun this job"
+            exit 1
+          fi
           echo "::notice::$BRANCH now runs $SOURCE with $image@$DIGEST"

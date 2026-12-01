@@ -92,7 +92,10 @@ export const SPEC = {
     '               on the vibecarbon/deploy branch, and the cluster pulls',
     '               that branch with its own read-only deploy key, so a push',
     '               to main is the deploy and nothing at GitHub ever connects',
-    '               to it. Run it again any time: each run rotates the key.',
+    '               to it. Only a build of main can move that branch: the run',
+    '               locks it with a ruleset and a write key that only builds',
+    '               of main can read. Run it again any time: each run rotates',
+    '               the keys.',
     '               Secrets stay with `vibecarbon deploy <env>`, which',
     '               applies them from .env.local and builds no image there.',
     '               A Compose env has no Flux step, so naming one installs',
@@ -1748,6 +1751,42 @@ export async function runConfigureCicd(envName) {
   } catch (err) {
     p.log.error(err.message);
     process.exit(1);
+  }
+
+  // Once per run, for the repo: only a build of main may move
+  // vibecarbon/deploy, the branch every cluster here follows
+  // (deploy-branch-guard.js). After every check above that can refuse the
+  // run, so a refused run changes nothing at GitHub, and before the push to
+  // main below: the build that push starts needs the key to make the branch
+  // the handover then waits for.
+  {
+    const { guardDeployBranch } = await import('./lib/deploy/k8s/deploy-branch-guard.js');
+    const lines = [];
+    const sayLines = () => {
+      for (const [level, line] of lines) p.log[level](line);
+    };
+    const s = spinner();
+    s.start(`Locking vibecarbon/deploy on ${repoRef.owner}/${repoRef.name} to builds of main`);
+    let guarded;
+    try {
+      guarded = await guardDeployBranch({
+        owner: repoRef.owner,
+        repo: repoRef.name,
+        environment: envName,
+        info: (line) => lines.push(['info', line]),
+        warn: (line) => lines.push(['warn', line]),
+      });
+    } catch (err) {
+      s.error(err.message);
+      sayLines();
+      process.exit(1);
+    }
+    s.stop(
+      guarded.locked
+        ? 'Only a build of main can move vibecarbon/deploy, with a new key'
+        : 'The build has a new key, but vibecarbon/deploy is not locked here (below)',
+    );
+    sayLines();
   }
 
   for (const target of handed) {

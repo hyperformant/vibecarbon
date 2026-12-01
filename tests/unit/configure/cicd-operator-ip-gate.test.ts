@@ -16,6 +16,12 @@
  * still on https) are local, so they come before the gate and before any
  * token is asked for.
  *
+ * The lock on vibecarbon/deploy (guardDeployBranch) is set up once per run,
+ * after every check that can refuse the run, so a refused run changes
+ * nothing at GitHub, and before the per-cluster handover: that pushes to
+ * main, whose build needs the key to make the branch, and it is there that
+ * a first run stops for want of the branch.
+ *
  * Drives the real runConfigureCicd in a temp project: Stage 1's GitHub calls,
  * the gate, the notes, the pull credential and the per-cluster handover are
  * fakes; gitopsTargets and refuseUnreadyGitopsProject are real.
@@ -37,6 +43,7 @@ const m = vi.hoisted(() => ({
   leftover: vi.fn(),
   pull: vi.fn(),
   ready: vi.fn(),
+  guard: vi.fn(),
   log: {
     info: vi.fn(),
     step: vi.fn(),
@@ -100,6 +107,12 @@ vi.mock('../../../src/lib/deploy/ghcr-pull.js', () => ({
 vi.mock('../../../src/lib/deploy/k8s/flux-handover.js', async (orig) => ({
   ...((await orig()) as Record<string, unknown>),
   assertReadyForFlux: m.ready,
+}));
+// The lock on vibecarbon/deploy (deploy-branch-guard.test.ts has it against
+// a fake GitHub).
+vi.mock('../../../src/lib/deploy/k8s/deploy-branch-guard.js', async (orig) => ({
+  ...((await orig()) as Record<string, unknown>),
+  guardDeployBranch: m.guard,
 }));
 
 const { runConfigureCicd } = await import('../../../src/configure.js');
@@ -195,6 +208,10 @@ beforeEach(() => {
   m.ready.mockImplementation(async ({ envName }: { envName: string }) => {
     m.order.push(`ready ${envName}`);
   });
+  m.guard.mockImplementation(async () => {
+    m.order.push('guard');
+    return { locked: true, store: 'environment', keyId: 1, removed: [] };
+  });
 });
 
 afterEach(() => {
@@ -209,7 +226,13 @@ describe('configure cicd <k8s env> lets the operator in first', () => {
     setTTY(undefined);
     await run();
     // The pull credential once, before the per-cluster handover gets it.
-    expect(m.order).toEqual(['gate', 'ready prod', 'note', 'leftover', 'pull', 'deploy']);
+    expect(m.order).toEqual(['gate', 'ready prod', 'note', 'leftover', 'pull', 'guard', 'deploy']);
+    expect(m.guard).toHaveBeenCalledTimes(1);
+    expect(m.guard.mock.calls[0][0]).toMatchObject({
+      owner: 'acme',
+      repo: 'proj',
+      environment: 'prod',
+    });
     // The cluster is read for the environment's address, and the deploy gets
     // it for the handover's own read.
     expect(m.ready.mock.calls[0][0]).toMatchObject({
@@ -257,6 +280,59 @@ describe('configure cicd <k8s env> lets the operator in first', () => {
     expect(m.note).not.toHaveBeenCalled();
     expect(m.pull).not.toHaveBeenCalled();
     expect(m.deploy).not.toHaveBeenCalled();
+    expect(m.guard).not.toHaveBeenCalled();
+  });
+});
+
+describe('configure cicd <k8s env> locks vibecarbon/deploy before the push whose build makes it', () => {
+  // The handover's own refusal when the branch is missing (assertAppImageBuilt).
+  const NO_BRANCH =
+    'acme/proj has no vibecarbon/deploy branch yet, and that branch is what flux runs';
+
+  it('a first run stops for want of the branch only after the lock is set up, so the build it waits for can make it', async () => {
+    m.deploy.mockImplementation(async () => {
+      m.order.push('deploy');
+      throw new Error(NO_BRANCH);
+    });
+    await expect(run()).rejects.toThrow(NO_BRANCH);
+    expect(m.order).toEqual(['gate', 'ready prod', 'note', 'leftover', 'pull', 'guard', 'deploy']);
+  });
+
+  it('a pull credential that stops the run stops it before anything changes at GitHub', async () => {
+    m.pull.mockRejectedValue(new Error('the token was refused'));
+    await expect(run()).rejects.toThrow(new Exit(1));
+    expect(m.guard).not.toHaveBeenCalled();
+    expect(m.deploy).not.toHaveBeenCalled();
+  });
+
+  it('a lock that stops the run stops it before the push and the handover', async () => {
+    m.guard.mockImplementation(async () => {
+      m.order.push('guard');
+      throw new Error('main is protected on acme/proj, but github would not set up the ruleset');
+    });
+    await expect(run()).rejects.toThrow(new Exit(1));
+    expect(m.order).toEqual(['gate', 'ready prod', 'note', 'leftover', 'pull', 'guard']);
+    expect(said(m.log.error)).toEqual([
+      'main is protected on acme/proj, but github would not set up the ruleset',
+    ]);
+    expect(m.deploy).not.toHaveBeenCalled();
+  });
+
+  it('what the lock says comes after its spinner, before the handover', async () => {
+    m.guard.mockImplementation(
+      async ({ info, warn }: { info: (l: string) => void; warn: (l: string) => void }) => {
+        m.order.push('guard');
+        info('vibecarbon/deploy is not locked here: ...');
+        warn('github lets every deploy key with write access move vibecarbon/deploy: ...');
+        return { locked: false, store: 'repository', keyId: 1, removed: [] };
+      },
+    );
+    await run();
+    expect(said(m.log.info)).toContain('vibecarbon/deploy is not locked here: ...');
+    expect(said(m.log.warn)).toEqual([
+      'github lets every deploy key with write access move vibecarbon/deploy: ...',
+    ]);
+    expect(m.deploy).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -274,10 +350,14 @@ describe('configure cicd <k8s-ha env> hands over each side whose kubeconfig is h
       'note',
       'leftover',
       'pull',
+      'guard',
       'deploy',
       'deploy',
     ]);
     expect(m.pull).toHaveBeenCalledTimes(1);
+    // Once for the repo, not once per side: both sides follow the one branch.
+    expect(m.guard).toHaveBeenCalledTimes(1);
+    expect(m.guard.mock.calls[0][0].environment).toBe('prod');
     expect(storeNames()).toEqual(["in prod-primary's cluster", "in prod-standby's cluster"]);
     // Each side with its role, so the handover holds the standby's counts at
     // zero once Flux has applied the branch.
@@ -311,6 +391,8 @@ describe('configure cicd <k8s-ha env> hands over each side whose kubeconfig is h
       'prod-standby was last deployed by an older vibecarbon: ...',
     ]);
     expect(m.pull).not.toHaveBeenCalled();
+    // A refused handover changes nothing at GitHub.
+    expect(m.guard).not.toHaveBeenCalled();
     expect(m.deploy).not.toHaveBeenCalled();
   });
 
@@ -387,6 +469,7 @@ describe('configure cicd refuses what is wrong in the project before it asks any
     expect(m.note).not.toHaveBeenCalled();
     expect(m.leftover).not.toHaveBeenCalled();
     expect(m.pull).not.toHaveBeenCalled();
+    expect(m.guard).not.toHaveBeenCalled();
     expect(m.deploy).not.toHaveBeenCalled();
   });
 });

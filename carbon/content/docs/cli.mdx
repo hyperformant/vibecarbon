@@ -376,12 +376,13 @@ branch is what a cluster's Flux follows, so every node runs the same build.
 `main` never gets that commit, a build of a `v*` tag never moves the branch,
 and a build that finishes after a newer one leaves the newer one in place.
 A newer push cancels an older run's test and build, never a move already
-under way. The job pushes with the run's own `GITHUB_TOKEN`, which starts no
-other run. Once the branch exists, a build that finds no image line of your
+under way. That job runs only on a repo stage 2 has set up (it sets the
+`VIBECARBON_GITOPS` Actions variable), and pushes over ssh with a key only a
+build of `main` can read, which stage 2 also makes (see below). Anywhere
+else, a compose project included, the job is skipped and your build stays
+green. Once the branch exists, a build that finds no image line of your
 repo under `k8s/` fails instead of going green (after a rename, run
-`configure cicd <env>` again so `k8s/` names the new path). A compose project
-gets the branch too, since `k8s/` names your image in every mode; nothing
-reads it until a cluster runs Flux. Stage 1 also points the image references and the
+`configure cicd <env>` again so `k8s/` names the new path). Stage 1 also points the image references and the
 Flux repository URL (`ssh://git@github.com/<owner>/<repo>`) at your GitHub
 owner and repo, and marks `cicdEnabled: true` in `.vibecarbon.json`, where it
 also records that owner and repo (`github`). It runs in every deploy mode, and
@@ -430,8 +431,9 @@ writes it there, and the app Flux runs reads it from there. Run
 again. That one deploy is enough on a cluster an older `configure cicd`
 already handed to Flux too, since a deploy writes the Secret whether Flux
 runs the cluster or not. Then, once per run, it names what an
-earlier vibecarbon left at GitHub and works out how the clusters pull your
-app image (both below). Then, on each cluster it hands over, it:
+earlier vibecarbon left at GitHub, works out how the clusters pull your
+app image, and locks `vibecarbon/deploy` so only a build of `main` can move
+it (all below). Then, on each cluster it hands over, it:
 
 1. points `k8s/` at your owner and repo, commits `k8s/` and pushes your
    current HEAD to `main` (`git push origin HEAD:main`), so the first sync
@@ -450,7 +452,9 @@ app image (both below). Then, on each cluster it hands over, it:
    before it applies the cluster file, telling you to wait for the build,
    then run it again. A run whose step 1 pushed a new commit always stops
    here, a first run included; the next run has nothing new to push, so it
-   goes on;
+   goes on. A build that ran before the lock gave it its key could not make
+   the branch, so when there is no branch and nothing new to push, run the
+   build workflow on `main` from the Actions tab;
 6. applies the root `GitRepository` and `Kustomization` from the cluster file;
 7. has Flux fetch with the new key and apply what it fetched, and waits for it:
    up to 3 minutes for the fetch, and up to 10 for the apply (the
@@ -474,6 +478,47 @@ other title is never touched. If writing the Secret fails, no key is removed,
 since the cluster may hold either one; the next run removes the one it doesn't
 write. If removing an old key fails, the run says so and goes on: Flux already
 has the new key, an old one opens nothing, and the next run removes it. Adding a deploy key needs admin rights on the repo.
+
+**Who can move `vibecarbon/deploy`.** Flux runs whatever that branch holds,
+so only a build of `main` may move it, never a branch someone pushed. Each
+run sets up four things on your repo, and needs admin rights on it for
+them:
+
+- **A deploy key with write access**, titled `vibecarbon deploy branch`. It
+  is what the build's `deploy-branch` job pushes the branch with, over ssh,
+  trusting only GitHub's published host keys. Every run rotates it the way it
+  rotates Flux's keys: a new key, then every other key with that exact title
+  removed. Its private half is never written to disk.
+- **An Actions environment, `vibecarbon-deploy`**, that only `main` may
+  deploy to. The key's private half lives only in its `VIBECARBON_DEPLOY_KEY`
+  secret, so a workflow someone pushes on another branch can't read it. The
+  run owns its deployment branches: it keeps `main` as the only one and
+  removes any other you add. Reviewers or a wait timer you add stay.
+- **A ruleset on `vibecarbon/deploy`** that lets nobody create, move,
+  force-push or delete the branch except a deploy key with write access. A
+  workflow's own `GITHUB_TOKEN` can't be the gate: anyone who can push to
+  your repo can give one write access from a branch of their own. The run
+  that first makes it deletes a `vibecarbon/deploy` already there, since no
+  build of `main` could have made one without the key. Unless GitHub then
+  confirms the branch is gone, since a branch that is back means something
+  else can push it, the run takes the ruleset off again and stops, and the
+  next run starts clean.
+- **The `VIBECARBON_GITOPS` variable**, which turns on the build's
+  `deploy-branch` job.
+
+A rerun updates the environment and the ruleset in place. GitHub lets every
+deploy key with write access through that ruleset, so if your repo has others,
+the run names them, since each could change what Flux runs. On a private repo
+on GitHub's free plan there are no rulesets and no branch protection (Pro,
+Team and Enterprise have them, and a public repo on any plan), so the branch
+can't be locked there, and neither can `main`: anyone who can push to `main`
+can already change what Flux runs, so nothing is lost. The run says so in one
+line and goes on, and the key still lives in the environment, so only a
+build of `main` holds it. Only where GitHub refuses the environment itself
+for the plan does the key go into a repo secret of the same name. If `main`
+is protected and the plan lacks a part of the lock, or GitHub fails any part
+for another reason, the run stops before it makes a key, rather than leave a
+way around `main`'s review or move the key out of the environment.
 
 **Pulling a private image.** If anyone can pull your app image, nothing is
 asked and nothing is stored, and a token an earlier run stored is deleted. Otherwise (an image not published yet counts too)
