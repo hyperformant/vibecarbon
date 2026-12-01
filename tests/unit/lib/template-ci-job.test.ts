@@ -9,9 +9,12 @@
  * (docs/history.md, 2026-11-30). This pins the job to that shape, so it cannot
  * drift back into carbon/.
  */
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { load as loadYaml } from 'js-yaml';
 import { describe, expect, it } from 'vitest';
-import { readRepoFile } from '../../_shared/source-files.js';
+import { PARKED_FEATURES } from '../../../src/add.js';
+import { REPO_ROOT, readRepoFile } from '../../_shared/source-files.js';
 
 type Step = { name?: string; run?: string; 'working-directory'?: string; uses?: string };
 type Job = { defaults?: { run?: { 'working-directory'?: string } }; steps?: Step[] };
@@ -93,6 +96,41 @@ describe('test.yml template job', () => {
     };
     for (const name of scripts) visit(name);
     expect([...run].sort()).toEqual([...defined].sort());
+  });
+
+  // An add-on's k8s workloads pass the project's security test only through
+  // its own declaration (carbon/tests/structural/security-invariants.test.ts).
+  // The observability add-on failed that test in every project that took it,
+  // with nothing here red, because no project here ever had an add-on.
+  it('runs the pre-push hook, after the build, with each k8s add-on `add` offers installed', () => {
+    const at = indexOf('src/cli.js" add');
+    expect(at).toBeGreaterThan(indexOf('npm run build'));
+    expect(steps[at]?.['working-directory']).toBe(IN_PROJECT);
+    const run = steps[at]?.run ?? '';
+
+    const offered = readdirSync(join(REPO_ROOT, 'services'), { withFileTypes: true })
+      .filter((e) => e.isDirectory() && !PARKED_FEATURES.includes(e.name))
+      .map((e) => e.name)
+      .filter((name) => {
+        const { files = {} } = JSON.parse(readRepoFile('services', name, 'manifest.json')) as {
+          files?: Record<string, string>;
+        };
+        return Object.keys(files).some((from) => from.startsWith('k8s'));
+      });
+    expect(offered).toContain('observability');
+    const looped = /^\s*for addon in ([\w -]+); do$/m.exec(run)?.[1].trim().split(/\s+/);
+    expect(looped?.sort()).toEqual(offered.sort());
+
+    // Each one in, the hook as git runs it, and out again, in that order.
+    const order = [
+      '"$GITHUB_WORKSPACE/src/cli.js" add "$addon" -y',
+      './.git/hooks/pre-push origin none < /dev/null',
+      '"$GITHUB_WORKSPACE/src/cli.js" remove "$addon" -y',
+    ].map((cmd) => {
+      expect(run, cmd).toContain(cmd);
+      return run.indexOf(cmd);
+    });
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
 
   it('runs no step in carbon/ but the shipped-lockfile audit', () => {

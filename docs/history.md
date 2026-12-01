@@ -2440,7 +2440,7 @@ check, the pathspec, the branch stop and the diverged stop are
 mutation-checked), and
 `tests/unit/template/biome-schema-local.test.ts`.
 
-### 2026-12: stalled resizes, GitOps rollouts, the deploy branch lock, Scaleway prices
+### 2026-12: stalled resizes, GitOps rollouts, the deploy branch lock, Scaleway prices, add-on workloads
 
 #### 2026-12-01: Every command stops on a stalled resize, and a server that stops answering counts (#635)
 
@@ -2800,6 +2800,48 @@ of the count), the `catalogPrice` row in
 `tests/unit/scripts/cost-grid.test.ts` a check that no Scaleway root volume
 and no StorageClass parameter asks for an IOPS class, so a move to 15K
 has to move the grid's volume price with it.
+
+#### 2026-12-01: An add-on's k8s workloads pass a project's security test only through the add-on's own declaration (#NNN)
+
+A project's security test (`carbon/tests/structural/security-invariants.test.ts`)
+allowed an exact list of k8s workloads, the stack's six, so a project that
+took an add-on with k8s manifests failed it. Each such add-on now declares
+its workloads in `services/<add-on>/k8s/addon-workloads.json`, which `add`
+copies to `k8s/base/<add-on>/`, and the test allows the stack's six plus
+exactly what each add-on `.vibecarbon.json` records as installed declares.
+A declared workload must sit in its add-on's directory and have no way in
+from outside the cluster (a Traefik route or an Ingress to a Service that
+selects its pods, a LoadBalancer or NodePort Service, a host port) unless
+the add-on declares it public and says why, and then every way in carries
+`admin-auth`, which must ask the app for a `super_admin`. Grafana, Metabase
+and n8n are declared public behind `admin-auth`; Prometheus, Loki and Redis
+are not public. The test now parses the manifests, placeholders read as
+plain words, instead of matching lines. The Template Tests job runs the
+project's pre-push hook with each add-on `add` offers that ships k8s files
+installed, then removes it.
+
+**Why:** a project with the observability add-on failed its own test
+(`grafana`, `loki` and `prometheus` beside the six; seen at v0.54.1), which
+refused its pre-push hook and the build workflow's `npm run test:security`,
+so its CI/CD built no image. The Template Tests job (#632) never installed
+an add-on, so nothing here was red. `tests/` is never upgraded, so a project
+that took an add-on before this takes the new test and
+`tests/_helpers/k8s-workloads.ts` by hand; `vibecarbon upgrade` brings the
+add-on's declaration.
+
+**Do not undo:** do not add an add-on's workloads to the stack's list, or
+allow whatever sits under `k8s/base/<add-on>/`: a declaration counts only
+while `.vibecarbon.json` records its add-on, and the routing check is what
+keeps an admin console like Grafana behind `admin-auth`. Keep the
+declaration inside the add-on's `k8s/` directory: `add` and `upgrade` copy
+that directory from the manifest's files map, and `remove` deletes it with
+the add-on.
+
+**Guard:** the test itself, with `tests/unit/template/addon-workloads.test.ts`
+(each add-on's declaration against its manifests, parked add-ons included,
+through the same helper) and the add-on step in
+`tests/unit/lib/template-ci-job.test.ts` (the job's list against every
+offered add-on that ships k8s files).
 
 ## Added and later removed
 

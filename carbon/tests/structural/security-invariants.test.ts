@@ -1,6 +1,16 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { parseAllDocuments } from 'yaml';
+import {
+  adminAuthMiddlewares,
+  type DeclaredWorkload,
+  exposureProblems,
+  type K8sDoc,
+  neutralizePlaceholders,
+  waysInTo,
+  workloadsOf,
+} from '../_helpers/k8s-workloads';
 
 /**
  * Security invariants — the dev-time net.
@@ -144,41 +154,105 @@ describe('Routing: the app is the only public data path', () => {
     }
   });
 
+  // Every k8s manifest under k8s/, parsed. A file that does not parse fails
+  // this whole file; it never drops out of the checks below unseen.
+  const k8sDocs: K8sDoc[] = yamlUnder('k8s').flatMap((file) =>
+    parseAllDocuments(neutralizePlaceholders(read(file))).map((d) => {
+      if (d.errors.length > 0) throw new Error(`${file}: ${d.errors[0].message}`);
+      return { file, doc: d.toJS() };
+    })
+  );
   // Every workload (and Helm release) the k8s manifests define, as
   // `<Kind>/<name>`: the k8s twin of the compose service list.
-  const k8sWorkloads = () =>
-    yamlUnder('k8s').flatMap((f) =>
-      uncommented(read(f))
-        .split(/^---\s*$/m)
-        .flatMap((doc) => {
-          const kind = doc.match(/^kind: (Deployment|StatefulSet|DaemonSet|HelmRelease)\s*$/m)?.[1];
-          const name = doc.match(/^metadata:\n(?: {2}.*\n)*? {2}name: (\S+)/m)?.[1];
-          return kind && name ? [`${kind}/${name}`] : [];
-        })
-    );
+  const k8sWorkloads = () => workloadsOf(k8sDocs).map((w) => w.id);
+
+  // The stack's own workloads. Postgres is our own StatefulSet (k8s/base/db);
+  // everything else is the app, its edge and the platform.
+  const BASE_WORKLOADS = [
+    'Deployment/app',
+    'Deployment/cluster-autoscaler',
+    'Deployment/local-registry',
+    // HA only: the hostNetwork socat relay that carries replication over
+    // the WireGuard tunnel (wg0 to the db's loopback hostPort). No
+    // Service, no ingress, nothing public. It was a bare Pod, which this
+    // walk never matched, until HA-correctness Task 7 made it a Deployment.
+    'Deployment/repl-gateway',
+    'Deployment/traefik',
+    'StatefulSet/db',
+  ];
+
+  // An add-on (`vibecarbon add`) brings workloads of its own, and they get in
+  // only through what the add-on declares: k8s/base/<add-on>/addon-workloads.json,
+  // shipped with its k8s files, names each one and says why when one is
+  // public. Only the add-ons .vibecarbon.json records as installed count, so
+  // a declaration on its own lets nothing in.
+  const installedAddons = exists('.vibecarbon.json')
+    ? Object.keys(
+        (JSON.parse(read('.vibecarbon.json')) as { services?: Record<string, unknown> })
+          .services ?? {}
+      )
+        .filter((name) => /^[a-z0-9-]+$/.test(name))
+        .sort()
+    : [];
+  const addonDeclarations = installedAddons.flatMap((addon) => {
+    const file = `k8s/base/${addon}/addon-workloads.json`;
+    // A record with no k8s files (cicd is configuration, not an add-on)
+    // declares nothing.
+    if (!exists(file)) return [];
+    const { workloads } = JSON.parse(read(file)) as { workloads: DeclaredWorkload[] };
+    return [{ addon, workloads }];
+  });
 
   it('no k8s workload is a gateway, database API or admin console', () => {
-    // The k8s twin of the compose check above. Postgres is our own StatefulSet
-    // (k8s/base/db); everything else is the app, its edge and the platform.
-    expect(k8sWorkloads().sort()).toEqual(
-      [
-        'Deployment/app',
-        'Deployment/cluster-autoscaler',
-        'Deployment/local-registry',
-        // HA only: the hostNetwork socat relay that carries replication over
-        // the WireGuard tunnel (wg0 to the db's loopback hostPort). No
-        // Service, no ingress, nothing public. It was a bare Pod, which this
-        // walk never matched, until HA-correctness Task 7 made it a Deployment.
-        'Deployment/repl-gateway',
-        'Deployment/traefik',
-        'StatefulSet/db',
-      ].sort()
+    // The k8s twin of the compose check above: the stack's own workloads,
+    // and exactly those the installed add-ons declare.
+    const declared = addonDeclarations.flatMap(({ workloads }) =>
+      workloads.map((w) => `${w.kind}/${w.name}`)
     );
+    expect(
+      k8sWorkloads().sort(),
+      'A workload under k8s/ that is not part of the stack must be declared by the ' +
+        'installed add-on that ships it (k8s/base/<add-on>/addon-workloads.json). An add-on ' +
+        'installed before it shipped that file gets it from `vibecarbon upgrade`.'
+    ).toEqual([...BASE_WORKLOADS, ...declared].sort());
+  });
+
+  it("an add-on's workloads live in its own directory, and are public only where it says why, behind admin-auth", () => {
+    const workloads = workloadsOf(k8sDocs);
+    const problems = addonDeclarations.flatMap(({ addon, workloads: declared }) => [
+      ...declared.flatMap((d) => {
+        const w = workloads.find((x) => x.id === `${d.kind}/${d.name}`);
+        return w && !w.file.startsWith(`k8s/base/${addon}/`)
+          ? [`${w.id} is declared by ${addon} but defined in ${w.file}`]
+          : [];
+      }),
+      ...exposureProblems(addon, declared, k8sDocs),
+    ]);
+    expect(problems).toEqual([]);
+  });
+
+  it('every admin-auth middleware asks the app for a super_admin', () => {
+    const middlewares = adminAuthMiddlewares(k8sDocs);
+    expect(middlewares.map((m) => m.file)).toContain('k8s/base/traefik/middleware.yaml');
+    for (const { file, address } of middlewares) {
+      expect(address, file).toMatch(/\/api\/_internal\/verify-role\?role=super_admin$/);
+    }
   });
 
   it('the workload check sees the db StatefulSet', () => {
     // Guards the parser above against silently matching nothing.
     expect(k8sWorkloads()).toContain('StatefulSet/db');
+  });
+
+  it('the way-in check sees the route to the app', () => {
+    // Guards the route walk above: the app is public through the edge, by design.
+    const app = workloadsOf(k8sDocs).find((w) => w.id === 'Deployment/app');
+    expect(
+      app &&
+        waysInTo(app, k8sDocs)
+          .map((way) => way.via)
+          .join('\n')
+    ).toContain('k8s/base/traefik/ingressroute.yaml');
   });
 
   it('the service-name check sees a top-level service key', () => {

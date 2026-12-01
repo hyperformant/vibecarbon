@@ -544,6 +544,7 @@ The app has **one public origin** (the apex). Traefik sends every path there: th
      - "traefik.http.routers.myservice.middlewares="
    ```
 3. Use `Host(\`myservice.localhost\`)` for the routing rule
+4. On Kubernetes, route it through an IngressRoute whose middlewares include `admin-auth`. `tests/structural/security-invariants.test.ts` lets in a k8s workload only when it is part of the stack or declared by an installed add-on (`k8s/base/<add-on>/addon-workloads.json`, with a `public` reason for one reachable from outside the cluster), and fails any way in to a declared workload that skips `admin-auth`.
 
 ### ForwardAuth Middleware Reference
 
