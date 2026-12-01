@@ -16,10 +16,10 @@
  * - a repository ruleset on refs/heads/vibecarbon/deploy (creation, update,
  *   deletion, non_fast_forward) whose only bypass is a deploy key. Found by
  *   its name and updated in place, never made twice. The run that first
- *   makes it deletes the branch first, and stops if the branch is back once
- *   the ruleset is there: before the key exists no build can make that
- *   branch, so one already there was pushed by someone else, and Flux must
- *   never be handed it.
+ *   makes it deletes the branch first; unless GitHub then confirms the
+ *   branch is gone (a 404), it takes the ruleset off again and stops:
+ *   before the key exists no build can make that branch, so one already
+ *   there was pushed by someone else, and Flux must never be handed it.
  * - the repo variable DEPLOY_BRANCH_GATE_VARIABLE, which turns the build's
  *   deploy-branch job on, so a project that never ran `configure cicd` (a
  *   compose one) names no environment and pushes no branch.
@@ -109,7 +109,7 @@ const planRefused = (err) =>
   answered(err, 403) &&
   /upgrade to github pro|make this repository public/i.test(String(err?.stderr ?? ''));
 
-/** The error for a vibecarbon/deploy that came back while the ruleset was made. */
+/** The error for a vibecarbon/deploy the first lock could not confirm gone. */
 const RACED = 'DEPLOY_BRANCH_RACED';
 
 /** gh `--jq '... | @json'` output, one JSON object per line. */
@@ -298,27 +298,9 @@ async function ensureDeployEnvironment({ owner, repo }) {
 const deployRef = (owner, repo, kind) =>
   `repos/${owner}/${repo}/git/${kind}/heads/${FLUX_DEPLOY_BRANCH}`;
 
-/**
- * The ruleset, found by its name among the repo's own (an organization's
- * are listed too, and left alone) and updated in place, or made once.
- *
- * The run that makes it deletes FLUX_DEPLOY_BRANCH first (gone already, a
- * 404 or 422, is fine): no build of main can make that branch before this
- * run gives it a key, so one that is there was pushed by a writer, or by an
- * older workflow, and the handover would give it to Flux. Before the
- * ruleset, because its deletion rule binds admins too. Then the branch is
- * read once more: back means something else can push it (another write
- * deploy key, or a push at that very moment). The ruleset just made is
- * deleted again, so the next run takes this path once more and deletes the
- * branch first, rather than finding the ruleset and keeping the branch; then
- * the run stops (an error with code RACED). If that delete fails, the stop
- * says to delete the ruleset by hand, and why.
- *
- * @param {{ owner: string, repo: string, rerun: string }} args
- * @returns {Promise<{ id: number, created: boolean }>}
- */
-async function ensureDeployRuleset({ owner, repo, rerun }) {
-  const listed = jsonLines(
+/** The repo's own rulesets, as id, name and source_type. */
+async function listRulesets({ owner, repo }) {
+  return jsonLines(
     await gh([
       'api',
       `repos/${owner}/${repo}/rulesets`,
@@ -328,19 +310,45 @@ async function ensureDeployRuleset({ owner, repo, rerun }) {
     ]),
     'its rulesets',
   );
-  const ours = listed.find(
-    (r) => r?.source_type === 'Repository' && r.name === DEPLOY_BRANCH_RULESET,
-  );
+}
+
+/** Whether a listed ruleset is ours: the repo's own, by its name. */
+const isOurs = (r) => r?.source_type === 'Repository' && r.name === DEPLOY_BRANCH_RULESET;
+
+/** A ruleset id gh printed, or null when it printed none that can be used. */
+function rulesetId(out) {
+  const id = Number(String(out ?? '').trim());
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+/**
+ * The ruleset, found by its name among the repo's own (an organization's
+ * are listed too, and left alone) and updated in place, or made once.
+ *
+ * The run that makes it deletes FLUX_DEPLOY_BRANCH first (gone already, a
+ * 404 or 422, is fine): no build of main can make that branch before this
+ * run gives it a key, so one that is there was pushed by a writer, or by an
+ * older workflow, and the handover would give it to Flux. Before the
+ * ruleset, because its deletion rule binds admins too. Then the branch is
+ * read once more, and only a 404 counts as gone. Back means something else
+ * can push it (another write deploy key, or a push at that very moment); a
+ * read that fails otherwise, or a POST that names no ruleset id, leaves it
+ * unchecked. Either way the ruleset just made comes off again (by its id,
+ * or by its name when GitHub named no id), so the next run takes this path
+ * once more and deletes the branch first, rather than finding the ruleset
+ * and keeping the branch; then the run stops (an error with code RACED). If
+ * that delete fails, the stop says to delete the ruleset by hand, and why.
+ *
+ * @param {{ owner: string, repo: string, rerun: string }} args
+ * @returns {Promise<{ id: number, created: boolean }>}
+ */
+async function ensureDeployRuleset({ owner, repo, rerun }) {
+  const slug = `${owner}/${repo}`;
+  const ours = (await listRulesets({ owner, repo })).find(isOurs);
   const body = JSON.stringify(deployBranchRuleset());
-  if (!ours) {
-    try {
-      await gh(['api', '-X', 'DELETE', deployRef(owner, repo, 'refs')]);
-    } catch (err) {
-      if (!answered(err, 404, 422)) throw err;
-    }
-  }
-  const out = ours
-    ? await gh(
+  if (ours) {
+    const id = rulesetId(
+      await gh(
         [
           'api',
           '-X',
@@ -352,44 +360,70 @@ async function ensureDeployRuleset({ owner, repo, rerun }) {
           '.id',
         ],
         body,
-      )
-    : await gh(
-        ['api', '-X', 'POST', `repos/${owner}/${repo}/rulesets`, '--input', '-', '--jq', '.id'],
-        body,
-      );
-  const id = Number(String(out ?? '').trim());
-  if (!Number.isSafeInteger(id) || id <= 0) throw new Error('github did not answer with its id');
-  if (!ours) {
-    let back = true;
+      ),
+    );
+    if (id === null) throw new Error('github did not answer with its id');
+    return { id, created: false };
+  }
+
+  try {
+    await gh(['api', '-X', 'DELETE', deployRef(owner, repo, 'refs')]);
+  } catch (err) {
+    if (!answered(err, 404, 422)) throw err;
+  }
+  const id = rulesetId(
+    await gh(
+      ['api', '-X', 'POST', `repos/${owner}/${repo}/rulesets`, '--input', '-', '--jq', '.id'],
+      body,
+    ),
+  );
+  // Only a 404 says the branch is gone; anything else leaves it in doubt.
+  let doubt = null;
+  let back = false;
+  if (id === null) {
+    doubt =
+      `github made the lock on ${FLUX_DEPLOY_BRANCH} on ${slug} without saying which ruleset ` +
+      'it is, so the branch could not be checked, and nothing was handed to flux';
+  } else {
     try {
       await gh(['api', deployRef(owner, repo, 'ref'), '--jq', '.ref']);
+      back = true;
+      doubt =
+        `${FLUX_DEPLOY_BRANCH} came back on ${slug} the moment its lock was made, so something ` +
+        'else can push it: another deploy key with write access, or someone pushing at that ' +
+        'very moment. nothing was handed to flux';
     } catch (err) {
-      if (!answered(err, 404)) throw err;
-      back = false;
-    }
-    if (back) {
-      const came =
-        `${FLUX_DEPLOY_BRANCH} came back on ${owner}/${repo} the moment its lock was made, so ` +
-        'something else can push it: another deploy key with write access, or someone pushing ' +
-        'at that very moment. nothing was handed to flux';
-      let message;
-      try {
-        await gh(['api', '-X', 'DELETE', `repos/${owner}/${repo}/rulesets/${id}`]);
-        message =
-          `${came}, and the lock was taken off again, so the next run starts clean and deletes ` +
-          'the branch before it locks it. check the deploy keys on the repo (gh repo ' +
-          `deploy-key list), then run this again: ${rerun}`;
-      } catch (err) {
-        message =
-          `${came}. the lock could not be taken off again (${why(err)}), and while it stays, ` +
-          'the next run keeps that branch instead of deleting it first. delete the ' +
-          `"${DEPLOY_BRANCH_RULESET}" ruleset in the repo's settings, check the deploy keys on ` +
-          `the repo (gh repo deploy-key list), then run this again: ${rerun}`;
+      if (!answered(err, 404)) {
+        doubt =
+          `github did not confirm that ${FLUX_DEPLOY_BRANCH} was gone on ${slug} once its lock ` +
+          `was made (${why(err)}), so nothing was handed to flux`;
       }
-      throw Object.assign(new Error(message), { code: RACED });
     }
   }
-  return { id, created: !ours };
+  if (doubt === null) return { id, created: true };
+
+  let message;
+  try {
+    const made =
+      id !== null ? [id] : (await listRulesets({ owner, repo })).filter(isOurs).map((r) => r.id);
+    for (const rid of made) {
+      await gh(['api', '-X', 'DELETE', `repos/${owner}/${repo}/rulesets/${rid}`]);
+    }
+    message = back
+      ? `${doubt}, and the lock was taken off again, so the next run starts clean and deletes ` +
+        'the branch before it locks it. check the deploy keys on the repo (gh repo ' +
+        `deploy-key list), then run this again: ${rerun}`
+      : `${doubt}. the lock was taken off again, since a branch github did not confirm was gone ` +
+        'must not stay behind it, so the next run starts clean and deletes the branch before ' +
+        `it locks it. run this again: ${rerun}`;
+  } catch (err) {
+    message =
+      `${doubt}. the lock could not be taken off again (${why(err)}), and while it stays, ` +
+      'the next run keeps that branch instead of deleting it first. delete the ' +
+      `"${DEPLOY_BRANCH_RULESET}" ruleset in the repo's settings, check the deploy keys on ` +
+      `the repo (gh repo deploy-key list), then run this again: ${rerun}`;
+  }
+  throw Object.assign(new Error(message), { code: RACED });
 }
 
 /**

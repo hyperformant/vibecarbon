@@ -77,6 +77,10 @@ type GitHub = {
   failVariable: string | null;
   /** stderr for a refused delete of a ruleset, or null when it takes it. */
   failRulesetDelete: string | null;
+  /** stderr for a failed read of vibecarbon/deploy, or null when it answers. */
+  refReadFails: string | null;
+  /** The ruleset POST answers with no id (it is made all the same). */
+  postNoId: boolean;
   /** the active rules on main, or stderr for a read that fails */
   mainRules: string[] | string;
   failSecretSet: string | null;
@@ -111,6 +115,8 @@ function newGitHub(over: Partial<GitHub> = {}): GitHub {
     variables: {},
     failVariable: null,
     failRulesetDelete: null,
+    refReadFails: null,
+    postNoId: false,
     mainRules: [],
     failSecretSet: null,
     failKeyDelete: null,
@@ -191,7 +197,8 @@ function fake(gh: GitHub) {
       gh.rulesetBodies.push(JSON.parse(input ?? ''));
       gh.rulesets.push({ id: gh.nextId, name: DEPLOY_BRANCH_RULESET, source_type: 'Repository' });
       if (gh.branchRaced) gh.branch = true;
-      return `${gh.nextId++}\n`;
+      const made = gh.nextId++;
+      return gh.postNoId ? '\n' : `${made}\n`;
     }
     if (path === `${REPO}/git/refs/heads/vibecarbon/deploy` && method === 'DELETE') {
       if (!gh.branch) fail('gh: Reference does not exist (HTTP 422)');
@@ -199,6 +206,7 @@ function fake(gh: GitHub) {
       return '';
     }
     if (path === `${REPO}/git/ref/heads/vibecarbon/deploy` && method === 'GET') {
+      if (gh.refReadFails) fail(gh.refReadFails);
       if (!gh.branch) fail('gh: Not Found (HTTP 404)');
       return 'refs/heads/vibecarbon/deploy\n';
     }
@@ -511,6 +519,77 @@ describe('guardDeployBranch: a first setup', () => {
     );
     expect(steps().at(-1)).toBe('DELETE /rulesets/501');
     expect(gh.keys).toEqual([]);
+  });
+
+  it('a 404 on the read is the one answer that counts as gone, and the lock stays', async () => {
+    const gh = newGitHub({ branch: true });
+    const { value, error } = await guard(gh);
+    expect(error).toBeNull();
+    expect(steps()).toContain('GET /git/ref/heads/vibecarbon/deploy');
+    expect(steps().some((step) => step.startsWith('DELETE /rulesets'))).toBe(false);
+    expect(gh.rulesets.map((r) => r.name)).toEqual([DEPLOY_BRANCH_RULESET]);
+    expect(value?.locked).toBe(true);
+  });
+
+  it('a read of the branch that fails with anything but a 404 takes the lock off and stops', async () => {
+    const gh = newGitHub({ refReadFails: 'gh: Server Error (HTTP 502)' });
+    const { error } = await guard(gh);
+    expect(error?.message).toBe(
+      'github did not confirm that vibecarbon/deploy was gone on acme/shop once its lock was ' +
+        'made (gh: Server Error (HTTP 502)), so nothing was handed to flux. the lock was taken ' +
+        'off again, since a branch github did not confirm was gone must not stay behind it, so ' +
+        'the next run starts clean and deletes the branch before it locks it. run this again: ' +
+        'vibecarbon configure cicd prod',
+    );
+    expect(steps().slice(-4)).toEqual([
+      'DELETE /git/refs/heads/vibecarbon/deploy',
+      'POST /rulesets',
+      'GET /git/ref/heads/vibecarbon/deploy',
+      'DELETE /rulesets/501',
+    ]);
+    expect(gh.rulesets).toEqual([]);
+    expect(gh.keys).toEqual([]);
+    // Only a 404 counts as gone: the first setup above goes on after one.
+  });
+
+  it('a POST that names no ruleset id: the lock comes off by its name, and the run stops', async () => {
+    const gh = newGitHub({
+      postNoId: true,
+      rulesets: [{ id: 7, name: 'vibecarbon deploy branch', source_type: 'Organization' }],
+    });
+    const { error } = await guard(gh);
+    expect(error?.message).toBe(
+      'github made the lock on vibecarbon/deploy on acme/shop without saying which ruleset it ' +
+        'is, so the branch could not be checked, and nothing was handed to flux. the lock was ' +
+        'taken off again, since a branch github did not confirm was gone must not stay behind ' +
+        'it, so the next run starts clean and deletes the branch before it locks it. run this ' +
+        'again: vibecarbon configure cicd prod',
+    );
+    expect(steps().slice(-4)).toEqual([
+      'DELETE /git/refs/heads/vibecarbon/deploy',
+      'POST /rulesets',
+      'GET /rulesets',
+      'DELETE /rulesets/501',
+    ]);
+    // The organization's ruleset of the same name is not ours, and stays.
+    expect(gh.rulesets.map((r) => r.id)).toEqual([7]);
+    expect(gh.keys).toEqual([]);
+  });
+
+  it('a lock that will not come off after an unchecked read: the by-hand line', async () => {
+    const gh = newGitHub({
+      refReadFails: 'gh: Server Error (HTTP 502)',
+      failRulesetDelete: 'gh: Server Error (HTTP 503)',
+    });
+    const { error } = await guard(gh);
+    expect(error?.message).toBe(
+      'github did not confirm that vibecarbon/deploy was gone on acme/shop once its lock was ' +
+        'made (gh: Server Error (HTTP 502)), so nothing was handed to flux. the lock could not ' +
+        'be taken off again (gh: Server Error (HTTP 503)), and while it stays, the next run ' +
+        'keeps that branch instead of deleting it first. delete the "vibecarbon deploy branch" ' +
+        "ruleset in the repo's settings, check the deploy keys on the repo (gh repo deploy-key " +
+        'list), then run this again: vibecarbon configure cicd prod',
+    );
   });
 
   it('a gate variable github would not set stops the run before flux gets the cluster', async () => {
