@@ -280,7 +280,7 @@ const COMMANDS = Object.freeze({
   failover: {
     noun: 'failover',
     rerun:
-      'it asks for the same resize under the same watch, so it stops again if the resize stalls again, and otherwise goes on to promote the standby',
+      'it asks for the resize again only if it was reverted, under the same watch, and stops again if that one stalls too; otherwise it goes on with the failover',
   },
 });
 

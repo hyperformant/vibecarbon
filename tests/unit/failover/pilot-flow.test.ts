@@ -38,6 +38,7 @@ import {
   swapHaRoles,
   waitForWorkersReady,
 } from '../../../src/failover.js';
+import { assertNoFailoverInFlight } from '../../../src/lib/deploy/failover-guard.js';
 import { waitForStandbyCaughtUp } from '../../../src/lib/deploy/replication.js';
 import { StateTracker } from '../../../src/lib/deploy/state.js';
 import { ConvergeBuildError } from '../../../src/lib/iac/converge-cluster.js';
@@ -275,6 +276,55 @@ describe('provisionStandbyCapacity', () => {
         throw new Error('state backend unreachable');
       }),
     ).toEqual(unread);
+  });
+
+  // A deploy refuses while a failover journal is set (failover-guard.js
+  // assertNoFailoverInFlight), as it is when this run resumed an earlier one,
+  // so the stop names `failover -abort` first, the way that refusal does.
+  it('a stalled resize on a failover whose journal is set names the abort before the deploy', async () => {
+    const journaled = {
+      ...base,
+      envConfig: {
+        ...base.envConfig,
+        ha: { ...base.envConfig.ha, failoverInFlight: { startedAt: '2026-11-30T21:00:00Z' } },
+      },
+    };
+    const err = await provisionStandbyCapacity({
+      ...journaled,
+      rerunCommand: 'vibecarbon failover e4 -y',
+      deps: {
+        converge: vi.fn().mockRejectedValueOnce(standbyStall()),
+        kubectl: vi.fn(),
+        countStandbyWorkers: async () => 2,
+        standbyLedger: { invalidateStep: vi.fn() },
+      },
+    }).catch((e) => e);
+    expect(err.logLines.slice(2)).toEqual([
+      "This failover's journal is set, from an earlier run of it, so a deploy refuses until the failover is finished or called off. To call it off instead, wait until Vultr has finished or reverted the resize, then run: vibecarbon failover e4 -abort",
+      'After that, a deploy converges each cluster to its role and so takes the standby back to 0 workers: vibecarbon deploy e4',
+    ]);
+    // The deploy refuses with this journal, and names the same abort.
+    expect(() =>
+      assertNoFailoverInFlight({ environment: 'e4', envConfig: journaled.envConfig }),
+    ).toThrow('`vibecarbon failover e4 -abort`');
+    // Without one, the deploy is named alone, and it does not refuse.
+    const plain = await provisionStandbyCapacity({
+      ...base,
+      rerunCommand: 'vibecarbon failover e4 -y',
+      deps: {
+        converge: vi.fn().mockRejectedValueOnce(standbyStall()),
+        kubectl: vi.fn(),
+        countStandbyWorkers: async () => 2,
+        standbyLedger: { invalidateStep: vi.fn() },
+      },
+    }).catch((e) => e);
+    expect(plain.logLines.slice(2)).toEqual([
+      'To call the failover off instead, wait until Vultr has finished or reverted the resize, then run a deploy, which converges each cluster to its role and so takes the standby back to 0 workers: vibecarbon deploy e4',
+    ]);
+    expect(plain.logLines.join('\n')).not.toContain('-abort');
+    expect(() =>
+      assertNoFailoverInFlight({ environment: 'e4', envConfig: base.envConfig }),
+    ).not.toThrow();
   });
 
   it('a stalled resize whose deploy ledger cannot be written names no deploy, which would skip the standby', async () => {

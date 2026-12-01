@@ -1819,11 +1819,12 @@ async function countStandbyWorkers({ envConfig, standbyStack, creds, projectName
  * how to take the standby back to 0 workers if the operator calls the
  * failover off.
  *
- * That way is a deploy, which converges each cluster to its role, a standby to
- * 0 workers. Its ledger would skip the standby's infra step, though: the
- * step's inputs (0 workers) are what they were, while the failover changed
- * what it produced. So the step is forgotten here, and the next deploy runs
- * the standby's up (StateTracker.invalidateStep says when to).
+ * That way is a deploy (standDownLines), which converges each cluster to its
+ * role, a standby to 0 workers. Its ledger would skip the standby's infra
+ * step, though: the step's inputs (0 workers) are what they were, while the
+ * failover changed what it produced. So the step is forgotten here, and the
+ * next deploy runs the standby's up (StateTracker.invalidateStep says when
+ * to).
  *
  * @param {object} args
  * @param {Error & { resizeStall?: { providerName?: string } }} args.err - the ResizeStallError
@@ -1881,13 +1882,33 @@ async function standbyStallLines({
     err.message,
     `${held} rather than taken back to 0: that converge would reach the stuck server again, ` +
       `and the rerun uses ${one ? 'it' : 'them'}. ${providerName} bills each worker until it is removed.`,
-    ...(deployReconciles
-      ? [
-          `To call the failover off instead, wait until ${providerName} has finished or reverted ` +
-            'the resize, then run a deploy, which converges each cluster to its role and so takes ' +
-            `the standby back to 0 workers: vibecarbon deploy ${envName}`,
-        ]
-      : []),
+    ...(deployReconciles ? standDownLines({ envName, envConfig, providerName }) : []),
+  ];
+}
+
+/**
+ * How to call off a failover a stalled resize stopped, and take the standby
+ * back to 0 workers: a deploy, which converges each cluster to its role. A
+ * deploy refuses while the failover's journal is set (failover-guard.js
+ * assertNoFailoverInFlight), as it is when this run resumed an earlier one,
+ * so then `failover -abort` comes first, as that refusal names it.
+ * @param {{ envName: string, envConfig: object, providerName: string }} args
+ * @returns {string[]}
+ */
+function standDownLines({ envName, envConfig, providerName }) {
+  const wait = `wait until ${providerName} has finished or reverted the resize`;
+  if (!envConfig?.ha?.failoverInFlight) {
+    return [
+      `To call the failover off instead, ${wait}, then run a deploy, which converges each ` +
+        `cluster to its role and so takes the standby back to 0 workers: vibecarbon deploy ${envName}`,
+    ];
+  }
+  return [
+    "This failover's journal is set, from an earlier run of it, so a deploy refuses until the " +
+      `failover is finished or called off. To call it off instead, ${wait}, then run: ` +
+      `vibecarbon failover ${envName} -abort`,
+    'After that, a deploy converges each cluster to its role and so takes the standby back to ' +
+      `0 workers: vibecarbon deploy ${envName}`,
   ];
 }
 
