@@ -846,8 +846,11 @@ export async function applyKustomization(dir, { env, master, description, render
 // 2026-07-27).
 //
 // So: capture with `silent: true` (pipes), then re-emit through
-// `process.stdout.write` so the tee sees every byte. Same shape
-// `runKubectlWithRetry` already uses for its success path.
+// `process.stdout.write` so the tee sees every byte. A diagnostic goes to
+// the terminal and the deploy log both: it is printed because something
+// failed, and the operator reads it there. That is the opposite of
+// `runKubectlWithRetry`'s routine kubectl output, which writeLogDetail sends
+// to the deploy log only.
 
 /** Lines kept from any single diagnostic capture (a log file, not a database). */
 export const DIAGNOSTIC_TAIL_LINES = 50;
@@ -4644,6 +4647,51 @@ export async function finishDeployRestore({ env, restore, environment, operatorE
  *   restore wrote Secret/vibecarbon-tls (null when it wrote nothing), for the
  *   TLS phase's re-issue check (tls-reissue-watch.js)
  */
+/**
+ * Wait for Traefik's rollout after its pods are recycled. Not fatal: a slow
+ * Traefik serves the old certificate a little longer, and the deploy goes on.
+ * kubectl's output goes to the deploy log only (runKubectlWithRetry says
+ * why), all of it, a failure's stderr too. A failure warns on the terminal
+ * with kubectl's last stderr line, so the warning says why: piped and
+ * ignored, the reason went nowhere at all (review of #642).
+ *
+ * @param {object} options
+ * @param {NodeJS.ProcessEnv} options.env - kubectl's env (KUBECONFIG)
+ * @param {typeof runCommandAsync} [options.run]
+ * @param {(text: string) => void} [options.log] - the deploy log
+ * @param {(line: string) => void} [options.warn] - the terminal
+ */
+export async function waitForTraefikRollout({
+  env,
+  run = runCommandAsync,
+  log = writeLogDetail,
+  warn = progressLog,
+}) {
+  try {
+    const out = await run(
+      ['kubectl', '-n', 'vibecarbon', 'rollout', 'status', 'deployment/traefik', '--timeout=120s'],
+      { silent: true, env },
+    );
+    if (typeof out === 'string' && out) log(out);
+  } catch (err) {
+    if (err?.stdout) log(err.stdout);
+    if (err?.stderr) log(err.stderr);
+    const why =
+      String(err?.stderr ?? '')
+        .trim()
+        .split('\n')
+        .pop()
+        ?.trim() ||
+      String(err?.message ?? err)
+        .split('\n')[0]
+        .trim();
+    warn(
+      '[k3s] traefik post-apply restart warning: kubectl rollout status deployment/traefik ' +
+        `did not complete within 120s: ${why}`,
+    );
+  }
+}
+
 export async function applyK3sManifests({
   kubeconfig,
   projectDir,
@@ -6043,30 +6091,7 @@ export async function applyK3sManifests({
         ],
         { env, description: 'applyK3sManifests: kubectl delete pod traefik' },
       );
-      // ignoreError: true means this resolves null/false on failure instead
-      // of throwing — check explicitly and warn so the non-fatal-failure
-      // signal isn't silently dropped (the outer catch below only fires on
-      // a THROWN error, e.g. from the delete-pod call above).
-      // Silent: its "successfully rolled out" goes to the deploy log, not
-      // the terminal (runKubectlWithRetry says why).
-      const ok = await runCommandAsync(
-        [
-          'kubectl',
-          '-n',
-          'vibecarbon',
-          'rollout',
-          'status',
-          'deployment/traefik',
-          '--timeout=120s',
-        ],
-        { silent: true, ignoreError: true, env },
-      );
-      if (typeof ok === 'string' && ok) writeLogDetail(ok);
-      if (ok === null || ok === false) {
-        progressLog(
-          '[k3s] traefik post-apply restart warning: kubectl rollout status deployment/traefik did not complete within 120s',
-        );
-      }
+      await waitForTraefikRollout({ env });
     });
   } catch (err) {
     progressLog(`[k3s] traefik post-apply restart warning: ${err.message?.split('\n')[0] || err}`);
