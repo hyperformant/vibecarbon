@@ -21,9 +21,18 @@ const SHAPES: Record<Tier, { deployMode: string; ha?: { enabled: true } }> = {
 };
 
 /**
+ * The standby region a k8s-ha record carries when a test names none: every
+ * k8s-ha deploy records one (`secondaryRegion`, and `ha.failoverRegion` from
+ * it), and readers key off it (checkReplication, scale's display).
+ */
+export const K8S_HA_STANDBY_REGION = 'hel1';
+
+/**
  * The record for `tier`, with `rest` laid over it. `rest.ha` is merged into
  * the tier's own `ha` (an HA record keeps `enabled: true`), and `rest` can
- * never set `deployMode`: the tier decides it.
+ * never set `deployMode`: the tier decides it. A k8s-ha record has its
+ * standby region, as the deploy's save writes it: `secondaryRegion` (the one
+ * given, else K8S_HA_STANDBY_REGION) and `ha.failoverRegion` from it.
  */
 export function recordedEnv<T extends Record<string, unknown>>(
   tier: Tier,
@@ -32,8 +41,15 @@ export function recordedEnv<T extends Record<string, unknown>>(
   const shape = SHAPES[tier];
   const extraHa =
     rest.ha && typeof rest.ha === 'object' ? (rest.ha as Record<string, unknown>) : null;
-  const ha = shape.ha ? { ...extraHa, ...shape.ha } : extraHa;
-  return { ...rest, deployMode: shape.deployMode, ...(ha ? { ha } : {}) } as T & {
-    deployMode: string;
-  };
+  const standby =
+    tier === 'k8s-ha' ? ((rest.secondaryRegion as string) ?? K8S_HA_STANDBY_REGION) : null;
+  const ha = shape.ha
+    ? { ...(standby ? { failoverRegion: standby } : {}), ...extraHa, ...shape.ha }
+    : extraHa;
+  return {
+    ...rest,
+    deployMode: shape.deployMode,
+    ...(standby ? { secondaryRegion: standby } : {}),
+    ...(ha ? { ha } : {}),
+  } as T & { deployMode: string };
 }

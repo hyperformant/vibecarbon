@@ -1590,7 +1590,7 @@ export async function runConfigureCicd(envName) {
   // That is a finished setup, so this exits 0.
   if (!isK8sTier(tier)) {
     p.log.info(
-      `${envName} is ${envConfig.deployMode || 'unknown'} mode, and flux runs only on kubernetes, so there is no flux step to add.`,
+      `${envName} is ${tier ?? envConfig.deployMode ?? 'an unknown'} mode, and flux runs only on kubernetes, so there is no flux step to add.`,
     );
     p.outro(
       c.success(

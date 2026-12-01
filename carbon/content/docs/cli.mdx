@@ -815,6 +815,13 @@ the interactive prompt or `.vibecarbon.json`. Power users who want one-shot
 scripted deploys configure `.vibecarbon.json` once and re-run with `-y` to skip
 confirmations.
 
+A running environment keeps its mode: `-mode` naming the one it runs deploys
+it as always, and naming another stops before anything is asked or touched,
+with the commands that rebuild it in the new mode from a backup (a deploy
+changes no running environment's servers, stacks or database layout). An
+environment you destroyed comes back in the mode it ran, a k8s-ha pair as a
+pair, unless `-mode` names another, which the deploy says in one line.
+
 {/* BEGIN GENERATED: flags deploy */}
 | Flag | Description |
 |------|-------------|
@@ -823,7 +830,7 @@ confirmations.
 | `-provider <id>` | Cloud provider for a NEW environment (existing environments keep their binding). Required with -y on a new environment. |
 | `-region <id>` | Primary region (provider-specific, e.g. hel1 on Hetzner, nyc3 on DigitalOcean) |
 | `-standby-region <id>` | HA standby/failover region (defaults to a same-continent partner of -region) |
-| `-mode <mode>` | Deploy mode for a new environment: compose, k8s, or k8s-ha |
+| `-mode <mode>` | Deploy mode for a new environment, or one you destroyed: compose, k8s, or k8s-ha. A running environment keeps the mode it runs |
 | `-server-type <id>` | Server type (provider-specific, e.g. cpx22). Compose: the whole box; k8s: blanket for master/database/worker unless .vibecarbon.json sets them per role. Without it a scripted deploy takes the region default. |
 | `-full` | Clear resume state and redo every step from scratch |
 | `-restore <latest\|base\|timestamp>` | Disaster recovery: seed a new database from your wal-g backups in S3. Pass latest for the newest backup and all WAL, a base backup name (e.g. base_000000010000000000000004) for that backup and all WAL, or an ISO-8601 timestamp for point-in-time recovery. The restored database keeps its migration history, so the app applies only newer migrations. k8s and k8s-ha only, onto a fresh or destroyed environment. |

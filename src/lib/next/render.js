@@ -68,13 +68,13 @@ function relativeDate(deployedAt, now) {
 }
 
 /**
- * @param {{ name: string, deployMode: string|null, region: string|null,
+ * @param {{ name: string, tier: string|null, region: string|null,
  *   domain: string|null, deployedAt: string|null }} env
  * @param {Date} now
  * @returns {string}
  */
 function deployedLine(env, now) {
-  const parts = [env.deployMode, env.region, env.domain].filter((part) => part !== null);
+  const parts = [env.tier, env.region, env.domain].filter((part) => part !== null);
   if (env.deployedAt) {
     const relative = relativeDate(env.deployedAt, now);
     if (relative) parts.push(`deployed ${relative}`);

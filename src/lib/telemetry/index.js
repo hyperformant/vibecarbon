@@ -6,6 +6,7 @@
  */
 
 import { c, link } from '../colors.js';
+import { tierOrNull } from '../deploy/tier-registry.js';
 import { ensureProjectId, loadManifest, manifestExists } from '../project.js';
 import { VERSION } from '../version.js';
 import { sanitizeError } from './sanitize.js';
@@ -37,7 +38,9 @@ function projectContext(cwd) {
     return {
       project_id: projectId,
       provider: envCfg.provider || null,
-      deploy_target: envCfg.deployMode || null,
+      // The tier, which is what the endpoint accepts: the record says
+      // `kubernetes` for both k8s tiers (k8s-ha adds ha.enabled).
+      deploy_target: tierOrNull(envCfg),
     };
   } catch {
     return { project_id: null, provider: null, deploy_target: null };

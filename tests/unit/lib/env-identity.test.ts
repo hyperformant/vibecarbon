@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ENV_IDENTITY_FIELDS, envIdentityOf } from '../../../src/lib/env-identity.js';
+import { recordedEnv } from '../../_shared/recorded-env.js';
 
 /**
  * The fields of an environment that describe WHAT it is (placement, domain,
@@ -10,10 +11,10 @@ import { ENV_IDENTITY_FIELDS, envIdentityOf } from '../../../src/lib/env-identit
  * 2026-09-15); deploy reads it back and clears it once the env is live.
  */
 describe('envIdentityOf', () => {
-  const live = {
+  // A k8s-ha pair as its deploy records it.
+  const live = recordedEnv('k8s-ha', {
     provider: 'hetzner',
     envName: 'prod',
-    deployMode: 'compose',
     domain: 'app.example.com',
     dnsProvider: 'cloudflare',
     dns: { provider: 'cloudflare', zoneId: 'z1' },
@@ -40,16 +41,18 @@ describe('envIdentityOf', () => {
     deployedCommit: 'edd67e5',
     lastAttempt: '2026-08-30T15:29:56Z',
     deployedDirty: false,
-    ha: { enabled: true, primary: { masterIp: '1.1.1.1' } },
+    ha: { enabled: true, failoverRegion: 'hil', primary: { masterIp: '1.1.1.1' } },
     networkId: '123',
-  };
+  });
 
-  it('keeps placement, domain, DNS, backup bucket and server sizing', () => {
+  it('keeps placement, domain, DNS, backup bucket, server sizing and the HA bit', () => {
     const id = envIdentityOf(live);
     expect(id).toEqual({
       provider: 'hetzner',
       envName: 'prod',
-      deployMode: 'compose',
+      deployMode: 'kubernetes',
+      // The tier's bit, no topology: a destroyed pair comes back as a pair.
+      ha: { enabled: true },
       domain: 'app.example.com',
       dnsProvider: 'cloudflare',
       dns: { provider: 'cloudflare', zoneId: 'z1' },
@@ -74,11 +77,17 @@ describe('envIdentityOf', () => {
       'deployedCommit',
       'lastAttempt',
       'deployedDirty',
-      'ha',
       'networkId',
     ]) {
       expect(id, k).not.toHaveProperty(k);
     }
+    expect(id.ha).toEqual({ enabled: true });
+    // A single cluster or server keeps no `ha` at all.
+    expect(envIdentityOf(recordedEnv('k8s', { region: 'ash' }))).not.toHaveProperty('ha');
+    expect(envIdentityOf(recordedEnv('compose-ha'))).toEqual({
+      deployMode: 'compose-ha',
+      ha: { enabled: true },
+    });
   });
 
   it('omits identity fields the env never had rather than writing undefined', () => {

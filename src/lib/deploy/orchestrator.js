@@ -4,7 +4,7 @@
  */
 
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import * as p from '@clack/prompts';
 import {
   backupStorageConfig,
@@ -21,7 +21,7 @@ import { loadProjectConfig, registerProject, updateProjectConfig } from '../conf
 import { writeLogDetail } from '../deploy-logger.js';
 import { getDnsProvider, hasAutomatedDns, operatorConfigForDns } from '../dns-provider.js';
 import { clearDestroyedRecord } from '../env-identity.js';
-import { localKubeconfigPath } from '../kubeconfig.js';
+import { localKubeconfigPath, resolveKubeconfigPath } from '../kubeconfig.js';
 import { readOperatorVar } from '../operator-env.js';
 import { ensureOperatorIpAccess } from '../operator-ip.js';
 import { perfAsync, perfTimer } from '../perf.js';
@@ -513,26 +513,6 @@ export function assertBucketReady(result, role) {
   );
 }
 
-/**
- * Where the SERVING cluster's kubeconfig lives. Exported for unit tests.
- *
- * HA deploys split into kubeconfig-<env>-primary / -standby; standalone uses
- * just kubeconfig-<env>. The cluster that decides whether the domain serves
- * is the one holding the PRIMARY ROLE — and stacks keep their birth names
- * while roles flip at failover (envConfig.ha.primary.stack is the role
- * pointer), so "prefer the -primary FILE" is only right until the first
- * failover. d4 run 7 RCA (2026-08-28): during the post-failover reconverge,
- * the health probe's ACME watchdog keyed off the -primary file and inspected
- * the DEMOTED cluster — all certs Ready, nothing to repair — while the
- * SERVING (`-standby`-named) cluster's invalid Order sat unrepairable for
- * the probe's whole 20-minute budget. Follow the role first; fall back to
- * the old file preference for configs that never recorded one. Returns the
- * standalone path when nothing exists so the caller surfaces a
- * file-not-found rather than a silent skip.
- *
- * @param {string} environment
- * @param {{ha?: {primary?: {stack?: string}}}} [envConfig]
- */
 const isHaTier = (tier) => tier === 'compose-ha' || tier === 'k8s-ha';
 
 /**
@@ -691,19 +671,6 @@ export async function liftStrandedFenceAtEntry({
       );
     }
   }
-}
-
-export function resolveKubeconfigPath(environment, envConfig) {
-  const roleStack = envConfig?.ha?.primary?.stack;
-  const candidates = [
-    ...(roleStack ? [localKubeconfigPath(process.cwd(), roleStack)] : []),
-    localKubeconfigPath(process.cwd(), `${environment}-primary`),
-    localKubeconfigPath(process.cwd(), environment),
-  ];
-  return {
-    path: candidates.find((c) => existsSync(c)) ?? candidates[candidates.length - 1],
-    candidates,
-  };
 }
 
 /**
@@ -2694,7 +2661,11 @@ export async function executeDeployment(args, gatheredConfig) {
       // is the hard one. The TLS phase (verifyK8sTls, below) then gives the
       // CA one first look with full verification and the ACME watchdog: a
       // miss finishes the deploy with TLS pending instead of failing it.
-      const { path: probeKubeconfig } = resolveKubeconfigPath(environment, envConfig);
+      const { path: probeKubeconfig } = resolveKubeconfigPath(
+        process.cwd(),
+        environment,
+        envConfig,
+      );
       const probeResult = await perfAsync('deploy.health.probe', () =>
         probePublicHealth(domain, { timeoutMs: 1_200_000, verifyTls: false }),
       );
@@ -2733,6 +2704,7 @@ export async function executeDeployment(args, gatheredConfig) {
         // from validated config, but we still avoid shell-string interp.
         try {
           const { path: kubeconfig, candidates: kubeconfigCandidates } = resolveKubeconfigPath(
+            process.cwd(),
             environment,
             envConfig,
           );
@@ -2840,11 +2812,17 @@ export async function executeDeployment(args, gatheredConfig) {
               `\n--- curl -kv https://${domain}/api/health (GET) ---\n${curlPodIp}\n`,
           );
         } catch (diagErr) {
+          // The serving cluster's file, from the project: k8s-ha has no
+          // kubeconfig-<env>, and none lives under ~/.
+          const servingKubeconfig = relative(
+            process.cwd(),
+            resolveKubeconfigPath(process.cwd(), environment, envConfig).path,
+          );
           p.log.error(
             `Deploy completed but the app is not serving traffic. Check:\n` +
               `  - DNS: dig +short ${domain}\n` +
-              `  - Pods: kubectl --kubeconfig ~/.vibecarbon/kubeconfig-${environment} get pods -A\n` +
-              `  - Certs: kubectl --kubeconfig ~/.vibecarbon/kubeconfig-${environment} get certificate -n vibecarbon\n` +
+              `  - Pods: kubectl --kubeconfig ${servingKubeconfig} get pods -A\n` +
+              `  - Certs: kubectl --kubeconfig ${servingKubeconfig} get certificate -n vibecarbon\n` +
               `(Auto-diagnostic capture failed: ${diagErr instanceof Error ? diagErr.message : String(diagErr)})`,
           );
         }

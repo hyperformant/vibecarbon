@@ -52,8 +52,9 @@ describe('recordCommandStart', () => {
     ]);
     expect(body.command).toBe('deploy');
     expect(body.provider).toBe('hetzner');
-    // The mode as recorded: k8s-ha is `kubernetes` with ha.enabled.
-    expect(body.deploy_target).toBe('kubernetes');
+    // The tier, as the endpoint takes it: the record says `kubernetes` with
+    // ha.enabled, which it would refuse.
+    expect(body.deploy_target).toBe('k8s-ha');
     expect(body.node_version).toMatch(/^\d+\.\d+$/);
     expect(init.body).not.toContain('secret-name'); // project name never leaves
   });

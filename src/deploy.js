@@ -74,7 +74,8 @@ const SPEC = {
       // Every tier still deploys; help and the error name only the offered ones.
       enum: TIERS,
       helpEnum: OFFERED_TIERS,
-      description: 'Deploy mode for a new environment: compose, k8s, or k8s-ha',
+      description:
+        'Deploy mode for a new environment, or one you destroyed: compose, k8s, or k8s-ha. A running environment keeps the mode it runs',
     },
     {
       name: 'server-type',

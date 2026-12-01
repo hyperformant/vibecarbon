@@ -41,8 +41,9 @@
  * Reading never blocks or fails a deploy: a 3 s bound, and any problem means
  * the bundled copy and one quiet note.
  *
- * Dependency-free apart from images.js: scripts/version-channel.mjs runs this
- * validator on what it is about to publish, in a CI job with no install step.
+ * Dependency-free apart from images.js and deploy/tier-registry.js (which
+ * imports nothing): scripts/version-channel.mjs runs this validator on what
+ * it is about to publish, in a CI job with no install step.
  */
 
 import { isK8sTier, tierOrNull } from './deploy/tier-registry.js';

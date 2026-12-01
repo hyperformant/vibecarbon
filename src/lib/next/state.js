@@ -25,6 +25,7 @@
 
 import { findProjectRoot, hasDockerCompose, loadProjectConfig } from '../config.js';
 import { operatorSecretKeys } from '../config-registry.js';
+import { tierOrNull } from '../deploy/tier-registry.js';
 import { loadEnvVariables } from '../project.js';
 import { STATE_PASSPHRASE_KEY } from '../state-passphrase.js';
 import { composeRunningServices } from '../status/compose-ps.js';
@@ -50,7 +51,7 @@ import { composeRunningServices } from '../status/compose-ps.js';
  *     project: { name: string },
  *     localDev: { dockerAvailable: boolean, running: string[] },
  *     configured: { any: boolean, features: string[], providers: boolean },
- *     environments: Array<{ name: string, status: string|null, deployMode: string|null,
+ *     environments: Array<{ name: string, status: string|null, tier: string|null,
  *                           region: string|null, domain: string|null, deployedAt: string|null }> }>}
  */
 export async function detectProjectState(cwd = process.cwd(), deps = {}) {
@@ -113,7 +114,9 @@ export async function detectProjectState(cwd = process.cwd(), deps = {}) {
     ([name, envConfig]) => ({
       name,
       status: envConfig?.status ?? null,
-      deployMode: envConfig?.deployMode ?? null,
+      // The tier the record reads as (k8s-ha is `kubernetes` plus
+      // ha.enabled); a mode this CLI never records, as written.
+      tier: tierOrNull(envConfig) ?? envConfig?.deployMode ?? null,
       region: envConfig?.region ?? null,
       domain: envConfig?.domain ?? null,
       deployedAt: envConfig?.deployedAt ?? null,

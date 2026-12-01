@@ -19,8 +19,11 @@ const clackMock = await vi.hoisted(async () => {
 vi.mock('@clack/prompts', () => clackMock);
 
 import { resolveDeployMode } from '../../../src/lib/deploy/prompts.js';
+import { resolveTier } from '../../../src/lib/deploy/tier-registry.js';
+import { envIdentityOf, resolveEnvSeed } from '../../../src/lib/env-identity.js';
 import { BaseProvider } from '../../../src/lib/providers/base.js';
 import { PROVIDERS } from '../../../src/lib/providers/index.js';
+import { recordedEnv } from '../../_shared/recorded-env.js';
 
 const noFlags = { compose: false, k8s: false, ha: false, yes: false };
 
@@ -163,5 +166,129 @@ describe('resolveDeployMode', () => {
     expect(exitSpy).toHaveBeenCalledWith(130);
     expect(clackMock.cancel).toHaveBeenCalledWith('Operation cancelled.');
     exitSpy.mockRestore();
+  });
+});
+
+describe('resolveDeployMode: a recorded mode and an explicit -mode', () => {
+  class Exit extends Error {}
+  const run = async (flags: Record<string, boolean>, env: object, seeded = false) => {
+    clackMock.log.error.mockClear();
+    clackMock.log.info.mockClear();
+    const exit = vi.spyOn(process, 'exit').mockImplementation((() => {
+      throw new Exit();
+    }) as never);
+    try {
+      return await resolveDeployMode({ ...noFlags, ...flags }, env, {
+        seeded,
+        environment: 'prod',
+      });
+    } finally {
+      exit.mockRestore();
+    }
+  };
+  const said = (fn: { mock: { calls: unknown[][] } }) => fn.mock.calls.map((c) => String(c[0]));
+
+  it('the record wins with no -mode, its HA bit read as the tier registry reads it', async () => {
+    expect(await run({}, recordedEnv('k8s-ha'))).toEqual({ deployMode: 'kubernetes', ha: true });
+    // A hand-written boolean is HA to every reader, and so here.
+    expect(await run({}, { deployMode: 'kubernetes', ha: true })).toEqual({
+      deployMode: 'kubernetes',
+      ha: true,
+    });
+  });
+
+  it('-mode naming the tier on record deploys it', async () => {
+    expect(await run({ k8s: true, ha: true }, recordedEnv('k8s-ha'))).toEqual({
+      deployMode: 'kubernetes',
+      ha: true,
+    });
+    expect(await run({ k8s: true }, recordedEnv('k8s'))).toEqual({
+      deployMode: 'kubernetes',
+      ha: false,
+    });
+  });
+
+  it('-mode naming another tier on a live environment refuses, with the rebuild, before anything is asked', async () => {
+    await expect(run({ k8s: true, ha: true }, recordedEnv('k8s'))).rejects.toBeInstanceOf(Exit);
+    expect(said(clackMock.log.error)).toEqual([
+      [
+        "prod runs k8s, and a deploy keeps a running environment's mode, so -mode k8s-ha would " +
+          'deploy k8s again. to rebuild it as k8s-ha, back it up, destroy it, then deploy it ' +
+          'with the new mode and its data from that backup:',
+        'vibecarbon backup prod',
+        'vibecarbon destroy prod',
+        'vibecarbon deploy prod -mode k8s-ha -restore latest',
+      ].join('\n'),
+    ]);
+    expect(clackMock.select).not.toHaveBeenCalled();
+    // To compose, the data comes back with restore (deploy -restore is k8s only).
+    await expect(run({ compose: true }, recordedEnv('k8s-ha'))).rejects.toBeInstanceOf(Exit);
+    expect(said(clackMock.log.error)[0].split('\n').slice(-2)).toEqual([
+      'vibecarbon deploy prod -mode compose',
+      'vibecarbon restore prod -source latest',
+    ]);
+  });
+
+  it('-mode on the record a destroy left wins, said in one line', async () => {
+    expect(await run({ k8s: true, ha: true }, recordedEnv('k8s'), true)).toEqual({
+      deployMode: 'kubernetes',
+      ha: true,
+    });
+    expect(said(clackMock.log.info)).toEqual([
+      '-mode k8s-ha replaces the k8s the destroyed prod ran.',
+    ]);
+    expect(clackMock.log.error).not.toHaveBeenCalled();
+  });
+});
+
+describe('a destroyed k8s-ha environment comes back as k8s-ha (envIdentityOf, resolveEnvSeed)', () => {
+  const live = {
+    ...recordedEnv('k8s-ha'),
+    provider: 'hetzner',
+    region: 'nbg1',
+    secondaryRegion: 'hel1',
+    ha: {
+      enabled: true,
+      failoverRegion: 'hel1',
+      primary: { stack: 'prod-primary', region: 'nbg1' },
+      standby: { stack: 'prod-standby', region: 'hel1' },
+    },
+  };
+  const destroyed = (identity: object) => ({
+    environments: {},
+    destroyedEnvironments: { prod: { ...identity, destroyedAt: '2026-11-30T00:00:00Z' } },
+  });
+
+  it('the identity keeps the HA bit and no topology, and the seed deploys k8s-ha again', async () => {
+    const identity = envIdentityOf(live);
+    expect(identity.ha).toEqual({ enabled: true });
+    const seed = resolveEnvSeed(destroyed(identity), 'prod');
+    expect(seed.fromDestroyed).not.toBeNull();
+    const mode = await resolveDeployMode(noFlags, seed.envConfig, {
+      seeded: true,
+      environment: 'prod',
+    });
+    expect(resolveTier(mode)).toBe('k8s-ha');
+  });
+
+  it('a record an earlier version wrote, without the bit, is a pair by its standby region', async () => {
+    const { ha: _bit, ...legacy } = envIdentityOf(live);
+    expect(legacy.secondaryRegion).toBe('hel1');
+    expect(resolveTier(legacy)).toBe('k8s');
+    const seed = resolveEnvSeed(destroyed(legacy), 'prod');
+    expect(resolveTier(await resolveDeployMode(noFlags, seed.envConfig, { seeded: true }))).toBe(
+      'k8s-ha',
+    );
+  });
+
+  it('single k8s and compose come back as they were', async () => {
+    for (const tier of ['k8s', 'compose'] as const) {
+      const identity = envIdentityOf({ ...recordedEnv(tier), provider: 'hetzner', region: 'nbg1' });
+      expect(identity).not.toHaveProperty('ha');
+      const seed = resolveEnvSeed(destroyed(identity), 'prod');
+      expect(resolveTier(await resolveDeployMode(noFlags, seed.envConfig, { seeded: true }))).toBe(
+        tier,
+      );
+    }
   });
 });

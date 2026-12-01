@@ -271,7 +271,8 @@ one, delete it by hand.)
 **2. (Older CLIs only) Re-seed the environment block.** `destroy` removes
 `environments.<env>` from `.vibecarbon.json` and records what the
 environment *was* — provider, domain, DNS zone, backup bucket and schedule,
-region, server types — under `destroyedEnvironments.<env>`. A later
+region, server types, and its mode (a k8s-ha pair comes back as a pair) —
+under `destroyedEnvironments.<env>`. A later
 `deploy <env>` seeds from that record (it says so: "Re-using the settings of
 the previous prod environment…"), flags override it, and it is cleared once
 the environment is live again. So step 2 is normally nothing: go straight to

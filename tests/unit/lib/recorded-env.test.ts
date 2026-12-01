@@ -2,7 +2,9 @@
  * tests/_shared/recorded-env.ts builds an environment record in the shape the
  * CLI writes it. Held here to the writer itself: prompts.js resolveDeployMode
  * decides `deployMode` and the HA flag a deploy records, for each `-mode`, and
- * the tier registry reads that record back as the tier asked for.
+ * the tier registry reads that record back as the tier asked for. The whole
+ * k8s-ha shape, its standby region with it, is held to the deploy's real save
+ * in tests/unit/deploy/skeleton-env-persists-types.test.ts.
  */
 import { describe, expect, it } from 'vitest';
 import { resolveDeployMode } from '../../../src/lib/deploy/prompts.js';
@@ -12,7 +14,7 @@ import {
   TIERS,
   tierOrNull,
 } from '../../../src/lib/deploy/tier-registry.js';
-import { recordedEnv, type Tier } from '../../_shared/recorded-env.js';
+import { K8S_HA_STANDBY_REGION, recordedEnv, type Tier } from '../../_shared/recorded-env.js';
 
 /** The `-mode` flag of each tier, as deploy.js buildLegacyArgs turns it into args. */
 const FLAGS: Record<Tier, Record<string, boolean>> = {
@@ -42,7 +44,18 @@ describe('recordedEnv', () => {
     expect(record).toEqual({
       deployMode: 'kubernetes',
       region: 'nbg1',
-      ha: { enabled: true, primary: { stack: 'prod-standby' } },
+      secondaryRegion: K8S_HA_STANDBY_REGION,
+      ha: {
+        enabled: true,
+        failoverRegion: K8S_HA_STANDBY_REGION,
+        primary: { stack: 'prod-standby' },
+      },
+    });
+    // A standby region given is the one recorded, in both places.
+    expect(recordedEnv('k8s-ha', { secondaryRegion: 'fsn1' })).toEqual({
+      deployMode: 'kubernetes',
+      secondaryRegion: 'fsn1',
+      ha: { enabled: true, failoverRegion: 'fsn1' },
     });
     expect(recordedEnv('k8s', { region: 'nbg1' })).toEqual({
       deployMode: 'kubernetes',

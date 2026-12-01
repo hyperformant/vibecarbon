@@ -194,7 +194,9 @@ describe('vibecarbon add', () => {
     });
   });
 
-  describe('feature add (k8s mode)', () => {
+  // Any project: the k8s manifests an add-on brings are the same whatever
+  // mode its environments run (the project here is a compose one).
+  describe("feature add: the add-on's k8s manifests", () => {
     it('add observability (CLI/direct k3s path) isolates in its own namespace, NOT wired into base', () => {
       destroyRealProject(project);
       project = realProject(); // cicdEnabled defaults to falsy

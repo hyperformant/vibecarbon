@@ -17,6 +17,7 @@
  * role swap (swapHaRoles) and the redeploy's read-back (haStacksFrom).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { recordedEnv } from '../../_shared/recorded-env.js';
 import { seedCatalog } from '../helpers/catalog-fixtures.js';
 import { type Config, projectConfigStore } from '../helpers/project-config-store.js';
 
@@ -159,15 +160,16 @@ describe('k8s-ha failover with mixed standby types (DigitalOcean sfo3 + tor1)', 
     store.current = projectConfigStore({
       projectName: 'myapp',
       environments: {
-        prod: {
+        // A k8s-ha pair as its deploy records it.
+        prod: recordedEnv('k8s-ha', {
           provider: 'digitalocean',
-          deployMode: 'kubernetes',
           region: 'sfo3',
           secondaryRegion: 'tor1',
           masterServerType: AMD.master,
           dbServerType: AMD.db,
           workerServerType: AMD.worker,
-        },
+          ha: { failoverRegion: 'tor1' },
+        }),
       },
     });
   });
@@ -253,9 +255,10 @@ describe('k8s-ha failover with mixed standby types (DigitalOcean sfo3 + tor1)', 
       dbServerType: INTEL.db,
       workerServerType: INTEL.worker,
     });
-    // destroy keeps the identity only (no ha record); the redeploy starts from it.
+    // destroy keeps the identity only (of ha, the tier's bit, none of the
+    // pair's topology); the redeploy starts from it, as a pair again.
     const identity = envIdentityOf(env);
-    expect(identity).not.toHaveProperty('ha');
+    expect(identity.ha).toEqual({ enabled: true });
     const rebuilt = await fanOut(identity);
     expect(rebuilt.primary).toEqual({ ...first.standby });
     // The rebuilt sfo3 standby follows the tor1 primary's class (-intel, sold

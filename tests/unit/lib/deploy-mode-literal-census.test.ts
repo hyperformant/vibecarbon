@@ -13,10 +13,15 @@
  *
  * Rules, read from the code (vite's parseAst), so a comment never counts:
  *   1. In src/ and scripts/, outside tier-registry.js, nothing compares a
- *      `deployMode` (an identifier or a `.deployMode` read, or a name bound
- *      from one) with a string: no `===`/`!==`/`==`/`!=`, no `case`, no
- *      `[...].includes(deployMode)`, no `deployMode.startsWith(...)`. Read the
- *      tier (resolveTier, tierOrNull, the is*Tier predicates) instead.
+ *      `deployMode` (an identifier or a `.deployMode` read, a call on one
+ *      such as `.toLowerCase()`, or a name bound from one, followed through
+ *      every alias to a fixed point: `const`, `let` then `=`, a destructure,
+ *      a parameter default) with anything but `undefined` or `null`: no
+ *      `===`/`!==`/`==`/`!=` with a string or a named constant, no `case`,
+ *      no `.includes(deployMode)`, `.has(deployMode)`, `.indexOf(deployMode)`
+ *      or `/re/.test(deployMode)`, no `deployMode.startsWith(...)`, and no
+ *      lookup keyed by it (`SIDES[deployMode]`). Read the tier (resolveTier,
+ *      tierOrNull, the is*Tier predicates) instead.
  *   2. A `tier` (an identifier or a `.tier` read) is never compared with a
  *      mode string that is not a tier id (`kubernetes`, `kubernetes-ha`), so
  *      a mode never stands in for a tier.
@@ -25,6 +30,12 @@
  *      tests/_shared/recorded-env.ts builds the record for a tier. The
  *      exceptions below are the tests of a refusal of a value no deploy
  *      writes, each with its reason.
+ *   4. In tests/, an object written with a `deployMode` is a record some tier
+ *      writes: one with a `secondaryRegion` (only an HA deploy records it)
+ *      names its mode as a string, and on `kubernetes` carries
+ *      `ha: { enabled: true }` beside it, else it reads as one cluster with a
+ *      standby region no deploy leaves (k8s-ha-failover-mixed-types built
+ *      that); a `compose` record has no `ha`. recordedEnv builds them right.
  */
 import { parseAst } from 'vite';
 import { describe, expect, it } from 'vitest';
@@ -100,38 +111,126 @@ function stringOf(n: AstNode): string | null {
 
 /**
  * Whether `n` reads the field `field` (`field`, `x.field`, `x?.field`, or a
- * name in `aliases`), also as either side of `a || b` / `a ?? b`.
+ * name in `aliases`), also as either side of `a || b` / `a ?? b`, the
+ * branches of `c ? a : b`, and a method called on one (`mode.toLowerCase()`,
+ * `String(mode)` is a call on nothing and passes).
  */
 function reads(n: AstNode, field: string, aliases: ReadonlySet<string>): boolean {
   const node = bare(n);
   if (!node) return false;
   if (node.type === 'Identifier') return node.name === field || aliases.has(node.name);
-  if (node.type === 'MemberExpression') return memberName(node) === field;
+  if (node.type === 'MemberExpression') {
+    return memberName(node) === field;
+  }
   if (node.type === 'LogicalExpression') {
     return reads(node.left, field, aliases) || reads(node.right, field, aliases);
+  }
+  if (node.type === 'ConditionalExpression') {
+    return reads(node.consequent, field, aliases) || reads(node.alternate, field, aliases);
+  }
+  if (node.type === 'CallExpression') {
+    const callee = bare(node.callee);
+    return callee?.type === 'MemberExpression' && reads(callee.object, field, aliases);
   }
   return false;
 }
 
-/** Names bound from a `deployMode` read: `const mode = cfg.deployMode || 'x'`, `{ deployMode: mode }`. */
+/**
+ * Names bound from a `deployMode` read, followed to a fixed point:
+ * `const mode = cfg.deployMode || 'x'`, then `const m = mode`; `m =
+ * cfg.deployMode`; `{ deployMode: mode } = cfg`; `(mode = cfg.deployMode) =>`.
+ */
 function aliasesOf(ast: AstNode, field: string): Set<string> {
   const names = new Set<string>();
-  walkAst(ast, (n, ancestors) => {
-    if (n.type === 'VariableDeclarator' && n.id?.type === 'Identifier' && n.init) {
-      if (reads(n.init, field, new Set())) names.add(n.id.name);
-    }
-    // A destructure only: `{ deployMode: tier }` in an object literal writes
-    // the field, it does not read it.
-    const parent = ancestors[ancestors.length - 1];
-    if (n.type === 'Property' && parent?.type === 'ObjectPattern') {
-      const key = n.key?.type === 'Identifier' ? n.key.name : n.key?.value;
-      const value = n.value?.type === 'AssignmentPattern' ? n.value.left : n.value;
-      if (key === field && value?.type === 'Identifier' && value.name !== field) {
-        names.add(value.name);
+  let size = -1;
+  while (names.size !== size) {
+    size = names.size;
+    walkAst(ast, (n, ancestors) => {
+      if (n.type === 'VariableDeclarator' && n.id?.type === 'Identifier' && n.init) {
+        if (reads(n.init, field, names)) names.add(n.id.name);
+      }
+      if (n.type === 'AssignmentExpression' && n.left?.type === 'Identifier') {
+        if (reads(n.right, field, names)) names.add(n.left.name);
+      }
+      if (n.type === 'AssignmentPattern' && n.left?.type === 'Identifier') {
+        if (reads(n.right, field, names)) names.add(n.left.name);
+      }
+      // A destructure only: `{ deployMode: tier }` in an object literal writes
+      // the field, it does not read it.
+      const parent = ancestors[ancestors.length - 1];
+      if (n.type === 'Property' && parent?.type === 'ObjectPattern') {
+        const key = n.key?.type === 'Identifier' ? n.key.name : n.key?.value;
+        const value = n.value?.type === 'AssignmentPattern' ? n.value.left : n.value;
+        if (key === field && value?.type === 'Identifier' && value.name !== field) {
+          names.add(value.name);
+        }
+      }
+    });
+  }
+  return names;
+}
+
+/** `undefined` or `null`: the one thing a deployMode may be compared with (is there one). */
+function isNothing(n: AstNode): boolean {
+  const node = bare(n);
+  return (
+    (node?.type === 'Identifier' && node.name === 'undefined') ||
+    (node?.type === 'Literal' && node.value === null && !node.regex) ||
+    (node?.type === 'UnaryExpression' && node.operator === 'void')
+  );
+}
+
+/** What `n` is, for a hit: a string as itself, anything else as its source. */
+function shown(text: string, n: AstNode): string {
+  const value = stringOf(n);
+  if (value !== null) return value;
+  return `<${text.slice(n.start, n.end).replace(/\s+/g, ' ')}>`;
+}
+
+const LOOKUPS = new Set(['includes', 'has', 'indexOf', 'lastIndexOf', 'test', 'get']);
+
+/**
+ * Rule 1's reading: each comparison of a `field` read with anything but
+ * nothing, and each lookup keyed by one, as `line: 'value'` (`<source>` for
+ * what is not a string).
+ */
+function modeDecisions(path: string, text: string, field: string): string[] {
+  const ast = parse(path, text);
+  const aliases = aliasesOf(ast, field);
+  const lineOf = (pos: number) => text.slice(0, pos).split('\n').length;
+  const hits: string[] = [];
+  const hit = (node: AstNode, value: string) => hits.push(`${lineOf(node.start)}: '${value}'`);
+  walkAst(ast, (n) => {
+    if (n.type === 'BinaryExpression' && COMPARE.has(n.operator)) {
+      for (const [a, b] of [
+        [n.left, n.right],
+        [n.right, n.left],
+      ] as Array<[AstNode, AstNode]>) {
+        if (reads(a, field, aliases) && !isNothing(b)) hit(n, shown(text, b));
       }
     }
+    if (n.type === 'SwitchStatement' && reads(n.discriminant, field, aliases)) {
+      for (const c of n.cases) if (c.test && !isNothing(c.test)) hit(c, shown(text, c.test));
+    }
+    if (n.type === 'CallExpression') {
+      const callee = bare(n.callee);
+      const method = memberName(callee);
+      if (
+        method &&
+        LOOKUPS.has(method) &&
+        n.arguments.some((a: AstNode) => reads(a, field, aliases))
+      ) {
+        hit(n, `<${method}>`);
+      }
+      if (method && STRING_TESTS.has(method) && reads(callee.object, field, aliases)) {
+        hit(n, stringOf(n.arguments[0]) ?? `<${method}>`);
+      }
+    }
+    if (n.type === 'MemberExpression' && n.computed && reads(n.property, field, aliases)) {
+      hit(n, '<lookup>');
+    }
   });
-  return names;
+  return hits;
 }
 
 const COMPARE = new Set(['===', '!==', '==', '!=']);
@@ -199,6 +298,52 @@ function writtenModes(path: string, text: string): string[] {
   return hits;
 }
 
+/**
+ * Rule 4: each object a test writes with a `deployMode` that no tier writes
+ * in that shape, as `line: why`.
+ */
+function wrongShapes(path: string, text: string): string[] {
+  const ast = parse(path, text);
+  const lineOf = (pos: number) => text.slice(0, pos).split('\n').length;
+  const hits: string[] = [];
+  const keyOf = (prop: AstNode) =>
+    prop.type === 'Property'
+      ? prop.key?.type === 'Identifier'
+        ? prop.key.name
+        : prop.key?.value
+      : null;
+  walkAst(ast, (n) => {
+    if (n.type !== 'ObjectExpression') return;
+    const props = new Map<string, AstNode>();
+    for (const prop of n.properties) {
+      const key = keyOf(prop);
+      if (typeof key === 'string') props.set(key, prop.value);
+    }
+    if (!props.has('deployMode')) return;
+    const mode = stringOf(props.get('deployMode') as AstNode);
+    // What `ha` says, where the literal shows it: on (`true`, or an object
+    // with `enabled: true`), off (absent, `false`, an object without it), or
+    // unknown (a variable: a gathered config's boolean, not a record).
+    const ha = props.has('ha') ? bare(props.get('ha') as AstNode) : null;
+    const haOn =
+      (ha?.type === 'Literal' && ha.value === true) ||
+      (ha?.type === 'ObjectExpression' &&
+        ha.properties.some(
+          (prop: AstNode) => keyOf(prop) === 'enabled' && bare(prop.value)?.value === true,
+        ));
+    const haOff = !ha || ha.type === 'Literal' || ha.type === 'ObjectExpression' ? !haOn : false;
+    const at = lineOf(n.start);
+    if (props.has('secondaryRegion') && mode === null) {
+      hits.push(`${at}: a standby region with a deployMode named by a variable`);
+    }
+    if (props.has('secondaryRegion') && mode === 'kubernetes' && haOff) {
+      hits.push(`${at}: kubernetes with a standby region and no ha.enabled`);
+    }
+    if (mode === 'compose' && haOn) hits.push(`${at}: compose with ha.enabled`);
+  });
+  return hits;
+}
+
 const hitValue = (hit: string) => hit.slice(hit.indexOf("'") + 1, -1);
 
 const codeFiles = (root: string) =>
@@ -241,6 +386,62 @@ describe('the census reads the shapes it is for', () => {
     ]);
   });
 
+  it('rule 1 finds what a literal-only reading missed: a constant, a set, a lookup, a regex, aliases, a call', () => {
+    const text = [
+      "const K8S_HA = 'kubernetes-ha'; if (cfg.deployMode === K8S_HA) go();",
+      "if (new Set(['compose']).has(cfg.deployMode)) go();",
+      'const side = SIDES[cfg.deployMode];',
+      'if (/-ha$/.test(cfg.deployMode)) go();',
+      "const a = cfg.deployMode; const b = a; if (b === 'compose') go();",
+      "let m; m = cfg.deployMode; if (m === 'compose') go();",
+      "if (cfg.deployMode?.toLowerCase() === 'compose') go();",
+      "function f(mode = cfg.deployMode) { return mode === 'compose'; }",
+      'if (MODES.indexOf(cfg.deployMode) > 0) go();',
+    ].join('\n');
+    expect(modeDecisions('x.js', text, 'deployMode')).toEqual([
+      "1: '<K8S_HA>'",
+      "2: '<has>'",
+      "3: '<lookup>'",
+      "4: '<test>'",
+      "5: 'compose'",
+      "6: 'compose'",
+      "7: 'compose'",
+      "8: 'compose'",
+      "9: '<indexOf>'",
+    ]);
+  });
+
+  it('rule 1 lets a deployMode be asked whether it is there', () => {
+    const text = [
+      'if (cfg.deployMode === undefined) skeleton();',
+      'if (cfg.deployMode == null || cfg.deployMode !== void 0) go();',
+      'if (!cfg.deployMode) go();',
+      'const tier = tierOrNull({ deployMode: cfg.deployMode });',
+    ].join('\n');
+    expect(modeDecisions('x.js', text, 'deployMode')).toEqual([]);
+  });
+
+  it('rule 4 finds a record no tier writes', () => {
+    const text = [
+      "const a = { deployMode: 'kubernetes', secondaryRegion: 'hel1' };",
+      "const b = { deployMode: 'kubernetes', secondaryRegion: 'hel1', ha: { enabled: true } };",
+      "const c = { deployMode: mode, secondaryRegion: 'hel1' };",
+      "const d = { deployMode: 'compose', ha: { enabled: true } };",
+      "const e = { deployMode: 'compose-ha', secondaryRegion: 'hel1', ha: { enabled: true } };",
+      "const f = { ...recordedEnv('k8s-ha'), secondaryRegion: 'hel1' };",
+      // A compose scale's fence is a real compose record; a gathered config's `ha` is a boolean.
+      "const g = { deployMode: 'compose', ha: { writeFence: MARKER } };",
+      "const h = { deployMode: 'kubernetes', ha, secondaryRegion };",
+      "const i = { deployMode: 'kubernetes', ha: false, secondaryRegion: 'hel1' };",
+    ].join('\n');
+    expect(wrongShapes('x.ts', text)).toEqual([
+      '1: kubernetes with a standby region and no ha.enabled',
+      '3: a standby region with a deployMode named by a variable',
+      '4: compose with ha.enabled',
+      '9: kubernetes with a standby region and no ha.enabled',
+    ]);
+  });
+
   it('passes over a comment, a string, a read of the tier and a record it writes', () => {
     const text = [
       "// deployMode === 'k8s-ha' was the bug",
@@ -272,11 +473,11 @@ describe('deployMode is read through the tier registry', () => {
     expect(files.length).toBeGreaterThan(200);
   });
 
-  it('no file but the registry compares a deployMode with a string', () => {
+  it('no file but the registry compares a deployMode with anything but nothing, or keys a lookup by it', () => {
     const found = files
       .filter((path) => path !== REGISTRY)
       .flatMap((path) =>
-        comparedStrings(path, readRepoFile(path), 'deployMode').map((hit) => `${path}:${hit}`),
+        modeDecisions(path, readRepoFile(path), 'deployMode').map((hit) => `${path}:${hit}`),
       );
     expect(found).toEqual([]);
   });
@@ -310,6 +511,13 @@ describe('a test builds only the records the CLI writes', () => {
         .filter((hit) => !recorded(hitValue(hit)) && !allowed(path, hitValue(hit)))
         .map((hit) => `${path}:${hit}`);
     });
+    expect(found).toEqual([]);
+  });
+
+  it('every record a test writes with a deployMode has the shape its tier writes', () => {
+    const found = files.flatMap((path) =>
+      wrongShapes(path, readRepoFile(path)).map((hit) => `${path}:${hit}`),
+    );
     expect(found).toEqual([]);
   });
 
