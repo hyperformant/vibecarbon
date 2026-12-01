@@ -2515,7 +2515,7 @@ state, its outputs still the last finished up's),
 forgotten, the deploy line) and
 `tests/unit/deploy/deploy-rerun-command.test.ts`.
 
-#### 2026-12-01: A push to main rolls out on a GitOps cluster, and the CLI stops fighting Flux (#NNN)
+#### 2026-12-01: A push to main rolls out on a GitOps cluster, and the CLI stops fighting Flux (#636)
 
 The build workflow gained a `deploy-branch` job: once the tests pass and the
 image is pushed on a push to `main`, it builds one commit, main's HEAD with
