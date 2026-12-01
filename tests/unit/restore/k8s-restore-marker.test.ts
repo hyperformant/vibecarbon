@@ -88,9 +88,9 @@ beforeEach(() => {
       events.push('retirePrev');
     } else if (line.includes('rm -rf /var/lib/postgresql/data/.vc-discard')) {
       events.push('rmDiscard');
-    } else if (argv[0] === 'scale' && line.includes('--replicas=0')) {
+    } else if (line.includes('patch deployment/app') && line.includes('"replicas":0')) {
       events.push('scaleDown');
-    } else if (argv[0] === 'scale') {
+    } else if (line.includes('patch deployment/app') && line.includes('"replicas"')) {
       events.push('scaleUp');
     }
     return '';
@@ -200,7 +200,7 @@ describe('runK8sRestore: an unproven restore keeps the marker and .vc-prev (I4)'
     const retire = msg.indexOf('mkdir -p /var/lib/postgresql/data/.vc-discard');
     const clear = msg.indexOf('"RESTORE_BACKUP":""');
     const remove = msg.indexOf('rm -rf /var/lib/postgresql/data/.vc-discard');
-    const scale = msg.indexOf('--replicas=2');
+    const scale = msg.indexOf('"replicas":2');
     expect(check).toBeGreaterThan(-1);
     expect(msg).toMatch(/expect off/);
     expect(retire).toBeGreaterThan(check);

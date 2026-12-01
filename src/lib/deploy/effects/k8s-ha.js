@@ -49,6 +49,7 @@ import { sshKeyPathFor } from '../../ssh.js';
 import { createPrefixedTracker } from '../../tracker.js';
 import { requireDeployKey } from '../deploy-key.js';
 import { requireDnsSetup } from '../dns-result.js';
+import { mixedGitOpsMessage } from '../k8s/gitops-cluster.js';
 import { copyAppImageToStandby } from '../k8s/ha/image-copy.js';
 import {
   configurePrimaryForReplication,
@@ -360,12 +361,23 @@ async function haK8sProvisionClusters(ctx) {
   // once onImageBuilt has resolved it).
   // A failed cluster settles its namespace signal false, so early prep ends
   // instead of waiting on a namespace that will not come.
+  // A primary Flux runs builds no image: a standby that waits for one is a
+  // standby Flux does not run (one Flux runs never waits), so it is told why.
   primaryPromise.then(
     (r) => {
       primaryInfra.resolve(r);
       namespaceReady.primary.resolve(true);
       if (r?.imageTag) primaryImage.resolve(r.imageTag);
-      else primaryImage.reject(new Error('primary image unavailable: primary reported no image'));
+      else if (r?.gitops) {
+        primaryImage.reject(
+          new Error(
+            mixedGitOpsMessage({
+              environment: options.operatorEnv ?? options.environment,
+              fluxSide: 'primary',
+            }),
+          ),
+        );
+      } else primaryImage.reject(new Error('primary image unavailable: primary reported no image'));
     },
     () => {
       primaryInfra.resolve(null);
@@ -559,9 +571,12 @@ async function haK8sProvisionClusters(ctx) {
     // wg0 is up: start the image copy now, beside the primary's replication
     // config and the replication setup. The copy-standby-image step settles
     // it; the catch only keeps a failure that lands before then from reading
-    // as an unhandled rejection.
-    ctx.standbyImageCopy = startStandbyImageCopy(ctx);
-    ctx.standbyImageCopy.catch(() => {});
+    // as an unhandled rejection. A standby Flux runs has nothing to copy: it
+    // pulls the image Flux runs from ghcr.
+    if (!ctx.standbyResult.gitops) {
+      ctx.standbyImageCopy = startStandbyImageCopy(ctx);
+      ctx.standbyImageCopy.catch(() => {});
+    }
   }
   ctx.primaryReplicationConfigured = await primaryConfig;
 }
@@ -835,6 +850,23 @@ async function haK8sVerifyStreaming(ctx) {
 async function haK8sCopyStandbyImage(ctx) {
   const s = ctx.s;
   ctx.standbyImageMissing = false;
+  // Flux runs the standby's app: it pulls the image the build workflow
+  // pinned from ghcr, so there is nothing to copy. A primary Flux does not
+  // run beside it runs a laptop build the standby never gets: said, not
+  // fatal, since each side serves.
+  if (ctx.standbyResult.gitops) {
+    if (!ctx.primaryResult.gitops) {
+      p.log.warn(
+        mixedGitOpsMessage({
+          environment: ctx.options.operatorEnv ?? ctx.options.environment,
+          fluxSide: 'standby',
+        }),
+      );
+    }
+    s.start('Checking the standby app image');
+    s.stop('Standby pulls the app image flux runs, nothing to copy');
+    return;
+  }
   s.start('Copying the app image to the standby');
   try {
     const { digest } = await (ctx.standbyImageCopy ?? startStandbyImageCopy(ctx));

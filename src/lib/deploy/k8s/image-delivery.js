@@ -44,9 +44,12 @@ export function standbyImageRef({ primaryRef, standbyMasterPrivateIp }) {
  * What a deploy does about the app image, by HA role. The operator builds it
  * and delivers it once (`deliver`: a layer delta into the master's registry,
  * which every node pulls from). A k8s-ha standby does neither: it copies the
- * primary's image into its own registry.
+ * primary's image into its own registry. A cluster Flux runs (`gitops`,
+ * gitops-cluster.js) does nothing with it at all: the build workflow pins
+ * the image on the branch Flux follows, and Flux rolls it out.
  */
-export function planImageDelivery({ role } = {}) {
+export function planImageDelivery({ role, gitops = false } = {}) {
+  if (gitops) return { build: false, deliver: false, awaitPeerImage: false };
   if (role === 'standby') return { build: false, deliver: false, awaitPeerImage: true };
   return { build: true, deliver: true, awaitPeerImage: false };
 }

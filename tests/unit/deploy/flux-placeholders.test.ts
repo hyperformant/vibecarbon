@@ -15,6 +15,7 @@ import { gitSafeEnv } from '../../../src/lib/command.js';
 import {
   describeFluxPlaceholders,
   fluxClusterFilesApplied,
+  fluxDeclaredReplicas,
   fluxPlaceholders,
   unrenderedPlaceholders,
 } from '../../../src/lib/deploy/k8s/unrendered-placeholders.js';
@@ -120,6 +121,19 @@ describe('fluxPlaceholders', () => {
     expect(BASE_ADDONS.length).toBeGreaterThan(2);
     const dir = withBaseAddons(createdProject());
     expect(fluxPlaceholders(dir)).toEqual([]);
+    // Nor does it declare a pod count anywhere Flux applies: those are the
+    // CLI's (Traefik, which declares one, is stripped).
+    const bare = withBaseAddons(createdProject());
+    expect(fluxDeclaredReplicas(bare)).toEqual([]);
+    edit(bare, PRIMARY, (t) =>
+      t.replace(
+        /^( +)- patch: \|\n\1 {4}\$patch: delete\n\1 {4}apiVersion: apps\/v1\n\1 {4}kind: Deployment\n\1 {4}metadata:\n\1 {6}name: traefik\n[\s\S]*?name: traefik\n/m,
+        '',
+      ),
+    );
+    expect(fluxDeclaredReplicas(bare)).toEqual([
+      { file: 'k8s/base/traefik/deployment.yaml', name: 'traefik' },
+    ]);
     // Each add-on claim keeps {{K8S_STORAGE_CLASS}} for the deploy to render,
     // and only the cluster file's strip keeps it off the cluster.
     const claims = sourceFiles(join(dir, 'k8s/base'))
@@ -158,7 +172,7 @@ describe('fluxPlaceholders', () => {
   it('a project with no workflow still has its cluster file checked', () => {
     // The CLI applies the cluster file itself, so no workflow has to name it.
     const dir = createdProject();
-    expect(existsSync(join(dir, '.github'))).toBe(false);
+    rmSync(join(dir, '.github'), { recursive: true });
     expect(fluxClusterFilesApplied(dir)).toEqual([PRIMARY]);
   });
 
@@ -231,7 +245,7 @@ describe('deployK8sGitOps refuses a tree Flux would apply with a token', () => {
         .map((rel) => [rel, readFileSync(join(dir, rel), 'utf-8')]),
     );
 
-  const deploy = async (project: string, imageTag?: string) => {
+  const deploy = async (project: string) => {
     // git push reports to stderr, which execFileSync passes on to ours.
     const pushLines = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     try {
@@ -240,7 +254,6 @@ describe('deployK8sGitOps refuses a tree Flux would apply with a token', () => {
         environment: 'prod',
         projectName: 'proj',
         kubeconfigPath: join(project, 'kubeconfig'),
-        imageTag,
         githubOwner: 'acme',
       });
     } finally {
@@ -301,14 +314,20 @@ describe('deployK8sGitOps refuses a tree Flux would apply with a token', () => {
     expect(git(origin, 'show', 'main:k8s/base/kustomization.yaml')).toContain('  - redis/\n');
   });
 
-  it('the image tag it fills itself is no reason to stop', async () => {
+  // The build workflow pins the image on vibecarbon/deploy; this deploy
+  // fills no image tag, so {{IMAGE_TAG}} is a token like any other.
+  it('an {{IMAGE_TAG}} token stops it like any other: it fills no image tag', async () => {
     const { project, origin } = gitopsProject();
     edit(project, 'k8s/base/app/deployment.yaml', (t) =>
       t.replace(/image: ghcr\.io\/proj\/proj:main/g, 'image: ghcr.io/proj/proj:{{IMAGE_TAG}}'),
     );
-    await deploy(project, 'sha-abc123');
-    expect(git(origin, 'show', 'main:k8s/base/app/deployment.yaml')).toContain(
-      'image: ghcr.io/acme/proj:sha-abc123\n',
+    const err = await deploy(project).then(
+      () => null,
+      (e: Error) => e,
     );
+    expect(err?.message).toContain(
+      'k8s/base/app/deployment.yaml would reach the cluster with {{IMAGE_TAG}}',
+    );
+    expect(() => git(origin, 'rev-parse', '--verify', '-q', 'main')).toThrow();
   });
 });

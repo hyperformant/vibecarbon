@@ -92,8 +92,10 @@ const NOT_A_PROBE: Record<string, string> = {
     'VITE_PUBLIC_URL baked into the client build',
   'lib/deploy/k8s/k3s.js:buildK3sBuildInputs': 'siteUrl handed to the image build',
   'lib/deploy/k8s/k3s.js:applyObservabilitySecrets': 'SITE_URL in the grafana-config ConfigMap',
-  'lib/deploy/k8s/k3s.js:applyK3sManifests':
-    'SITE_URL patched into the vibecarbon-config ConfigMap',
+  'lib/deploy/k8s/k3s.js:buildAppSecretData':
+    'SITE_URL written into the app Secret; the app serves it, the CLI never requests it',
+  'lib/deploy/k8s/gitops-cluster.js:readFluxHandoverBlockers':
+    'the SITE_URL the app Secret must hold before the Flux handover, compared and named, never requested',
   'lib/deploy/orchestrator.js:envCorsOrigins':
     'the bucket CORS origin the browser sends, a header value, not a request',
 };

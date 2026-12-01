@@ -13,8 +13,9 @@ labels:
 configMapGenerator:
   - name: vibecarbon-config
     behavior: merge
+    # No SITE_URL: the app's address is per environment, in the app Secret
+    # `vibecarbon deploy <env>` writes (vibecarbon-app-secrets).
     literals:
-      - SITE_URL={{DOMAIN}}
       - PROJECT_NAME=vibecarbon
       # The `db` Service in front of the db StatefulSet (base/db/service.yaml).
       - DB_HOST=db

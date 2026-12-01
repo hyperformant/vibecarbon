@@ -12,10 +12,9 @@ kind: ConfigMap
 metadata:
   name: vibecarbon-config
 data:
-  # Site Configuration — SITE_URL is patched in by deploy code once the
-  # real domain is known (before-domain-known default is the placeholder
-  # below; deploy patches to https://<domain> via kubectlPatch).
-  SITE_URL: "https://app.example.com"
+  # No SITE_URL here: it is the environment's own (https://<domain>), and
+  # this tree is shared by every environment Flux reconciles from the
+  # branch. `vibecarbon deploy <env>` writes it into vibecarbon-app-secrets.
   PROJECT_NAME: "vibecarbon"
 
   # Database: the `db` Service in front of the db StatefulSet

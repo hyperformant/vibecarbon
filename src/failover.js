@@ -70,6 +70,7 @@ import { clusterProbe } from './lib/deploy/k8s/node-join-probe.js';
 import { nodeRead, nodeReadOverSsh } from './lib/deploy/k8s/node-join-read.js';
 import { WORKER_NODE_SELECTOR } from './lib/deploy/k8s/node-roles.js';
 import { awaitCertManagerLeader } from './lib/deploy/k8s/readiness.js';
+import { replicasCommand, replicasPatchArgv } from './lib/deploy/k8s/replicas.js';
 import {
   k8sTlsRestoreLine,
   liveK8sTlsIdentity,
@@ -142,6 +143,7 @@ import { assertInProjectDir } from './lib/project-guard.js';
 import { providerFor, providerIdFor, resolveProviderToken } from './lib/providers/index.js';
 import { pollUntil } from './lib/retry.js';
 import { declaredAddonNames, k8sPrimaryOnlyWorkloads } from './lib/services/standby-policy.js';
+import { shEscape } from './lib/shell.js';
 import { getPostgresPod, sshKeyPathFor, sshKubectl, sshRun } from './lib/ssh.js';
 import { createTracker } from './lib/tracker.js';
 import { useRecordedImageSet } from './lib/version-channel.js';
@@ -995,14 +997,14 @@ export async function scaleDeployments(ip, sshKeyPath, deployments, replicas, la
     const ns = dep.namespace || 'vibecarbon';
     const target = replicas === 'up' ? (dep.replicas ?? 1) : replicas;
     try {
-      await kubectl(ip, sshKeyPath, [
-        'scale',
-        'deployment',
-        dep.name,
-        '-n',
-        ns,
-        `--replicas=${target}`,
-      ]);
+      // A patch of the count alone, under the field manager Flux leaves
+      // alone (replicas.js): a `kubectl scale` on a cluster Flux runs would
+      // be set back to one pod on its next reconcile.
+      await kubectl(
+        ip,
+        sshKeyPath,
+        replicasPatchArgv({ namespace: ns, name: dep.name, replicas: target }),
+      );
       reached = true;
     } catch (err) {
       if (typeof err?.status === 'number' && err.status !== 255) reached = true;
@@ -3215,16 +3217,19 @@ export async function failoverHA(
   // a slow one after the DNS flip.
   if (primaryOnlyAddons.length > 0 && oldPrimaryStillWriting) {
     const startCmd = primaryOnlyAddons
-      .map(
-        (d) =>
-          `kubectl -n ${d.namespace || 'vibecarbon'} scale deployment/${d.name} --replicas=${d.replicas ?? 1}`,
+      .map((d) =>
+        replicasCommand({
+          namespace: d.namespace || 'vibecarbon',
+          name: d.name,
+          replicas: d.replicas ?? 1,
+        }),
       )
       .join(' && ');
     p.log.warn(
       `Not starting the primary-only add-ons (${primaryOnlyAddons.map((d) => d.name).join(', ')}) ` +
         `on the promoted cluster: the old primary (${servers.primary.ip}) answered but did not ` +
         'scale everything down, so both would run them. Once its app tier and add-ons are at ' +
-        `zero, start them: ssh root@${servers.standby.ip} '${startCmd}'`,
+        `zero, start them: ssh root@${servers.standby.ip} ${shEscape(startCmd)}`,
     );
   } else if (primaryOnlyAddons.length > 0) {
     s.start('Starting the primary-only add-ons on the promoted cluster');

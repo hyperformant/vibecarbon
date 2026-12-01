@@ -28,9 +28,11 @@
  * fence uses, so every writer is covered, app, add-ons and pg_cron alike, and
  * open sessions are terminated). A db in recovery cannot write and is left
  * alone. Besides that the fence holds the retired side's writers at zero (k8s:
- * the app and every deployed add-on through `kubectl scale --replicas=0`,
- * never a patch that would roll pods, after suspending any Flux Kustomization
- * that would scale them back; compose: the app and the primary-only add-ons)
+ * the app and every deployed add-on through a patch of `spec.replicas` alone
+ * (replicasPatchArgv, k8s/replicas.js), which rolls no pods, after suspending
+ * any Flux Kustomization; written under the field manager Flux leaves alone,
+ * so the zero also holds once Flux is resumed; compose: the app and the
+ * primary-only add-ons)
  * and the standby wal-g role (k8s: the intent ConfigMap and the live role
  * file; compose: the host role file).
  *
@@ -60,6 +62,7 @@ import { sshKeyPathFor, sshKubectl } from '../ssh.js';
 import { sshRun as composeSshRun } from './compose/index.js';
 import { dbExecArgv } from './db-workload.js';
 import { swappedSinceLastDeploy } from './failover-guard.js';
+import { FLUX_KEPT_FIELD_MANAGER, replicasPatchArgv } from './k8s/replicas.js';
 import {
   attachRefusalsOf,
   fenceDatabaseWrites,
@@ -275,7 +278,7 @@ const listItems = (out) => {
  * The fenced workloads not at zero, as `{kind, name, namespace}`. One read per
  * namespace beyond the app's (the app namespace rides the probe's main read);
  * a workload that does not exist counts as zero. A namespace whose read fails
- * lists all its workloads: the zero step scales them anyway (kubectl scale is
+ * lists all its workloads: the zero step patches them anyway (the patch is
  * idempotent and a NotFound counts as zero), so one unreadable add-on
  * namespace never keeps the app from being zeroed.
  */
@@ -468,6 +471,10 @@ function k8sBackend({ kubectl, psqlFor, zeroWorkloads, workloads, warn, attachRe
       {
         key: 'marker',
         what: 'the retired marker in vibecarbon-config',
+        // Flux applies vibecarbon-config, and this runs before its
+        // Kustomizations are suspended: under the field manager Flux leaves
+        // alone, so a reconcile in between (or a resumed Flux) keeps the
+        // marker.
         apply: (ip) =>
           attempt(() =>
             kubectl(ip, [
@@ -477,6 +484,7 @@ function k8sBackend({ kubectl, psqlFor, zeroWorkloads, workloads, warn, attachRe
               'configmap',
               'vibecarbon-config',
               '--type=merge',
+              `--field-manager=${FLUX_KEPT_FIELD_MANAGER}`,
               '-p',
               JSON.stringify({ data: { [RETIRED_ROLE_KEY]: RETIRED_ROLE } }),
             ]),
@@ -521,21 +529,24 @@ function k8sBackend({ kubectl, psqlFor, zeroWorkloads, workloads, warn, attachRe
         apply: (ip, state) =>
           zeroWorkloads
             ? zeroWorkloads(ip)
-            : // kubectl scale, never a patch or set image: those would roll pods.
-              // Every workload is tried (the app first), so one failing add-on
+            : // The count alone, never the pod template or image: those would
+              // roll pods. Under the field manager Flux leaves alone
+              // (replicasPatchArgv), so resuming Flux keeps the zero. Every
+              // workload is tried (the app first), so one failing add-on
               // namespace never leaves the app running; NotFound is zero.
               attempt(async () => {
                 let ok = true;
                 for (const w of state.workloadsToZero) {
                   try {
-                    await kubectl(ip, [
-                      '-n',
-                      w.namespace,
-                      'scale',
-                      w.kind.toLowerCase(),
-                      w.name,
-                      '--replicas=0',
-                    ]);
+                    await kubectl(
+                      ip,
+                      replicasPatchArgv({
+                        namespace: w.namespace,
+                        kind: w.kind,
+                        name: w.name,
+                        replicas: 0,
+                      }),
+                    );
                   } catch (err) {
                     if (!NOT_FOUND.test(String(err?.message ?? err))) ok = false;
                   }

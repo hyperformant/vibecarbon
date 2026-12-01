@@ -5,11 +5,13 @@
  * separate auth service to map them onto.
  */
 
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { load as loadYaml } from 'js-yaml';
 import { describe, expect, it } from 'vitest';
 import { APP_RUNTIME_KEYS } from '../../../src/lib/deploy/app-runtime-env.js';
 import { COMPOSE_REQUIRED_ENV_FALLBACK } from '../../../src/lib/project.js';
-import { readRepoFile } from '../../_shared/source-files.js';
+import { REPO_ROOT, readRepoFile } from '../../_shared/source-files.js';
 
 type ComposeService = { env_file?: string[]; environment?: string[] };
 // Compose's merge tags (`!reset`, `!override`) are not YAML core; drop them.
@@ -75,10 +77,49 @@ describe('k8s: the app pod reads auth config from vibecarbon-app-secrets', () =>
     expect(deployment).toMatch(/envFrom:[\s\S]*?- secretRef:\s+name: vibecarbon-app-secrets/);
   });
 
-  it('pins BETTER_AUTH_URL to the SITE_URL config key', () => {
-    expect(deployment).toMatch(
-      /- name: BETTER_AUTH_URL\s+valueFrom:\s+configMapKeyRef:\s+name: vibecarbon-config\s+key: SITE_URL/,
+  // SITE_URL is per environment, so it is in the Secret the deploy writes
+  // (buildAppSecretData), never in the k8s/base every environment on a Flux
+  // branch shares.
+  it('pins SITE_URL and BETTER_AUTH_URL to the SITE_URL key of vibecarbon-app-secrets', () => {
+    for (const name of ['SITE_URL', 'BETTER_AUTH_URL']) {
+      expect(deployment).toMatch(
+        new RegExp(
+          `- name: ${name}\\s+valueFrom:\\s+secretKeyRef:\\s+name: vibecarbon-app-secrets\\s+key: SITE_URL`,
+        ),
+      );
+    }
+    expect(readRepoFile('carbon/k8s/base/config/configmap.yaml')).not.toMatch(/^\s*SITE_URL:/m);
+  });
+
+  // A key reference the ConfigMap lacks keeps the pod from starting
+  // (CreateContainerConfigError): when SITE_URL left vibecarbon-config, the
+  // n8n and Metabase add-ons still read it there.
+  it('every vibecarbon-config key a Deployment reads is in the ConfigMap', () => {
+    const cm = loadYaml(readRepoFile('carbon/k8s/base/config/configmap.yaml')) as {
+      data: Record<string, string>;
+    };
+    const files = [
+      'carbon/k8s/base/app/deployment.yaml',
+      ...readdirSync(join(REPO_ROOT, 'services'))
+        .map((addon) => `services/${addon}/k8s/deployment.yaml`)
+        .filter((rel) => existsSync(join(REPO_ROOT, rel))),
+    ];
+    const refs = files.flatMap((rel) =>
+      [
+        ...readRepoFile(rel).matchAll(/configMapKeyRef:\s+name: vibecarbon-config\s+key: (\S+)/g),
+      ].map((m) => `${rel}: ${m[1]}`),
     );
+    expect(files.length).toBeGreaterThan(3);
+    expect(refs.filter((ref) => !(ref.split(': ')[1] in cm.data))).toEqual([]);
+    // SITE_URL is the add-ons' too, from the app Secret by that key alone.
+    for (const rel of [
+      'services/n8n/k8s/deployment.yaml',
+      'services/metabase/k8s/deployment.yaml',
+    ]) {
+      expect(readRepoFile(rel), rel).toMatch(
+        /secretKeyRef:\s+name: vibecarbon-app-secrets\s+key: SITE_URL/,
+      );
+    }
   });
 
   // vibecarbon-app-secrets is built from APP_RUNTIME_KEYS by every deploy, a

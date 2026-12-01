@@ -27,8 +27,8 @@
  * What each mutation targets, and why that target:
  *
  *   - ConfigMap (`k8s/base/config/configmap.yaml`): an ADDITIVE key on
- *     `vibecarbon-config`. Additive because deploy patches `SITE_URL` on this
- *     same object (kubectlPatch) and the base kustomization's `labels` block
+ *     `vibecarbon-config`. Additive because the app reads this object's keys
+ *     by name and the base kustomization's `labels` block
  *     propagates to selectors — a new leaf key collides with neither, and
  *     nothing in-cluster reconciles it away. Observable with one jsonpath read.
  *     Deliberately NOT `spec.replicas` on the app Deployment: an HPA owns that

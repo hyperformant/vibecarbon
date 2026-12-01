@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { load } from 'js-yaml';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEPLOY_OWNED_CERTIFICATES } from '../../../src/lib/deploy/k8s/acme-order-recovery.js';
+import { replicasPatchArgv } from '../../../src/lib/deploy/k8s/replicas.js';
 import {
   DB_LABELS,
   type FakeNode,
@@ -147,6 +148,11 @@ let dbAtBaseApply: { kustomization: string; hostPortPatch: string | null } | nul
 // base>` saw it, parsed.
 // biome-ignore lint/suspicious/noExplicitAny: parsed YAML
 let certificateAtBaseApply: any = null;
+// What `kubectl kustomize <rendered base>` prints, or null for nothing (the
+// GitOps cases give it a build to split).
+let baseBuildOut: string | null = null;
+// What the replica-count read prints (`name=count` lines, raiseReplicasTo).
+let deploymentCountsOut = '';
 
 function makeGate() {
   let release!: () => void;
@@ -330,6 +336,20 @@ function installSpawnMock() {
       if (/k8s-base/.test(target) && existsSync(certificate)) {
         certificateAtBaseApply = load(readFileSync(certificate, 'utf-8'));
       }
+      if (/k8s-base/.test(target) && baseBuildOut !== null) {
+        return fakeChild({ stdout: baseBuildOut, argv: full }) as unknown as ReturnType<
+          typeof spawn
+        >;
+      }
+    }
+    if (
+      cmd === 'kubectl' &&
+      argv.includes('deployments') &&
+      argv.some((a) => a.startsWith('jsonpath={range .items[*]}{.metadata.name}='))
+    ) {
+      return fakeChild({ stdout: deploymentCountsOut, argv: full }) as unknown as ReturnType<
+        typeof spawn
+      >;
     }
     if (
       cmd === 'kubectl' &&
@@ -649,6 +669,9 @@ async function waitFor(cond: () => boolean, timeoutMs: number) {
   return cond();
 }
 
+/** A write of a replica count alone (replicasPatchArgv), not an image patch. */
+const isReplicasPatch = (a: string[]) =>
+  a.some((x) => typeof x === 'string' && /^\{"spec":\{"replicas":\d+\}\}$/.test(x));
 const isDbRolloutWait = (a: string[]) =>
   a[0] === 'kubectl' && a.includes('rollout') && a.includes('statefulset/db');
 const isObservabilityApply = (a: string[]) =>
@@ -901,7 +924,10 @@ describe('applyK3sManifests deploy-time optimizations', () => {
     a[1] === 'kustomize' &&
     a.some((x) => typeof x === 'string' && x.includes('cluster-autoscaler'));
   const isAppPatch = (a: string[]) =>
-    a[0] === 'kubectl' && a.includes('patch') && a.includes('deployment/app');
+    a[0] === 'kubectl' &&
+    a.includes('patch') &&
+    a.includes('deployment/app') &&
+    !isReplicasPatch(a);
   const isDelivery = (a: string[]) => a[0] === 'deliverImage';
 
   const isRegistryPush = (a: string[]) => a[0] === 'registryPush';
@@ -1672,17 +1698,23 @@ describe('applyK3sManifests pilot-standby role', () => {
     expect(del, 'primary must never reap its live workers').toBeUndefined();
   });
 
-  const zeroPatchArgv = (ns: string, name: string) => [
-    'kubectl',
-    '-n',
-    ns,
-    'patch',
-    'deployment',
-    name,
-    '--type=merge',
-    '-p',
-    JSON.stringify({ spec: { replicas: 0 } }),
-  ];
+  // The app's zero goes through replicasPatchArgv (the field manager Flux
+  // leaves alone); the autoscaler's, in kube-system and in no Flux tree, is a
+  // plain patch.
+  const zeroPatchArgv = (ns: string, name: string) =>
+    ns === 'vibecarbon'
+      ? ['kubectl', ...replicasPatchArgv({ namespace: ns, name, replicas: 0 })]
+      : [
+          'kubectl',
+          '-n',
+          ns,
+          'patch',
+          'deployment',
+          name,
+          '--type=merge',
+          '-p',
+          JSON.stringify({ spec: { replicas: 0 } }),
+        ];
 
   it('standby role zeroes app + CA and skips app-tier steps', async () => {
     const { applyK3sManifests } = await k3sPromise;
@@ -1773,16 +1805,11 @@ describe('applyK3sManifests pilot-standby role', () => {
       leftoverObservability = false;
     }
     expect(cmdCalls.some(isObservabilityApply)).toBe(false);
-    // Each Deployment the observability manifest declares, by kubectl scale.
+    // Each Deployment the observability manifest declares, by a replicas patch.
     for (const name of ['grafana', 'prometheus', 'loki']) {
       expect(cmdCalls).toContainEqual([
         'kubectl',
-        '-n',
-        'vibecarbon-observability',
-        'scale',
-        'deployment',
-        name,
-        '--replicas=0',
+        ...replicasPatchArgv({ namespace: 'vibecarbon-observability', name, replicas: 0 }),
       ]);
     }
     expect(cmdCalls.some((a) => a.includes('scale') && a.includes('--all'))).toBe(false);
@@ -1805,12 +1832,7 @@ describe('applyK3sManifests pilot-standby role', () => {
     for (const name of ['grafana', 'prometheus', 'loki']) {
       expect(cmdCalls).toContainEqual([
         'kubectl',
-        '-n',
-        'vibecarbon-observability',
-        'scale',
-        'deployment',
-        name,
-        '--replicas=0',
+        ...replicasPatchArgv({ namespace: 'vibecarbon-observability', name, replicas: 0 }),
       ]);
     }
   });
@@ -2168,7 +2190,11 @@ describe('applyK3sManifests image delivery by role', () => {
       ),
     ).toBe(true);
     const patch = cmdCalls.find(
-      (a) => a[0] === 'kubectl' && a.includes('patch') && a.includes('deployment/app'),
+      (a) =>
+        a[0] === 'kubectl' &&
+        a.includes('patch') &&
+        a.includes('deployment/app') &&
+        !isReplicasPatch(a),
     );
     expect(patch).toBeDefined();
     const body = JSON.parse(String(patch?.[(patch?.indexOf('-p') ?? -2) + 1]));
@@ -2518,7 +2544,11 @@ describe('a changed app Secret rolls deployment/app', () => {
 
   const appPatches = () =>
     cmdCalls.filter(
-      (a) => a[0] === 'kubectl' && a.includes('patch') && a.includes('deployment/app'),
+      (a) =>
+        a[0] === 'kubectl' &&
+        a.includes('patch') &&
+        a.includes('deployment/app') &&
+        !isReplicasPatch(a),
     );
   const rvReads = () =>
     cmdCalls.filter(
@@ -2586,6 +2616,142 @@ describe('a changed app Secret rolls deployment/app', () => {
       /resourceVersion of Secret\/vibecarbon-app-secrets/,
     );
     expect(appPatches()).toHaveLength(0);
+  });
+});
+
+describe('applyK3sManifests on a cluster Flux runs (gitops)', () => {
+  // A rendered k8s/base as `kubectl kustomize` prints it: the app is Flux's,
+  // the db, Traefik and the claims are the CLI's (the template's strips).
+  const BUILD = [
+    'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: vibecarbon-config\n  namespace: vibecarbon\n',
+    'apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: app\n  namespace: vibecarbon\nspec:\n  template:\n    spec:\n      containers:\n        - name: app\n          image: ghcr.io/acme/proj:main\n',
+    'apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: db\n  namespace: vibecarbon\n',
+    'apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: traefik\n  namespace: vibecarbon\n',
+    'apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: redis-data\n  namespace: vibecarbon\n',
+  ].join('---\n');
+  const STRIPS = [
+    { kind: 'StatefulSet', name: 'db' },
+    { kind: 'Deployment', name: 'traefik' },
+    { kind: 'PersistentVolumeClaim', name: null },
+  ];
+
+  beforeEach(() => {
+    vi.mocked(spawn).mockReset();
+    cmdCalls = [];
+    stdinCalls = [];
+    deliverGate = null;
+    deliverError = null;
+    baseBuildOut = BUILD;
+    deploymentCountsOut = '';
+    installSpawnMock();
+  });
+  afterEach(() => {
+    baseBuildOut = null;
+    deploymentCountsOut = '';
+  });
+
+  /**
+   * The stdin of the `apply -f -` that follows the base render (run on the
+   * master over ssh, so its argv is the remote command).
+   */
+  const baseApplyInput = () => {
+    const render = cmdCalls.findIndex(
+      (a) => a[0] === 'kubectl' && a[1] === 'kustomize' && a.some((x) => /k8s-base/.test(x)),
+    );
+    return stdinCalls.find((c) => c.seq > render && /\bapply\b.*-f\b/.test(c.argv.join(' ')))?.data;
+  };
+  const appTemplatePatch = () =>
+    cmdCalls.find(
+      (a) =>
+        a[0] === 'kubectl' &&
+        a.includes('patch') &&
+        a.includes('deployment/app') &&
+        !isReplicasPatch(a),
+    );
+
+  it('applies only what Flux leaves to the CLI, delivers no image and patches in none', async () => {
+    const { applyK3sManifests } = await k3sPromise;
+    await applyK3sManifests({
+      ...baseArgs(makeProjectDir()),
+      imageTag: null,
+      gitops: { strips: STRIPS },
+    });
+    const input = String(baseApplyInput());
+    expect(input).toContain('kind: StatefulSet\nmetadata:\n  name: db');
+    expect(input).toContain('kind: Deployment\nmetadata:\n  name: traefik');
+    expect(input).toContain('kind: PersistentVolumeClaim');
+    // Flux's objects, the app among them, are left to Flux.
+    expect(input).not.toContain('name: app\n');
+    expect(input).not.toContain('vibecarbon-config');
+    expect(input).not.toContain('ghcr.io/acme/proj');
+    expect(deliverImage).not.toHaveBeenCalled();
+    // The app patch carries the Secret versions only, under the manager Flux
+    // leaves alone, so a changed Secret still rolls the app and Flux keeps it.
+    const patch = appTemplatePatch();
+    expect(patch).toBeDefined();
+    expect(patch).toContain('--field-manager=flux-client-side-apply');
+    const body = JSON.parse(String(patch?.[(patch?.indexOf('-p') ?? -2) + 1]));
+    expect(Object.keys(body.spec.template)).toEqual(['metadata']);
+    expect(Object.keys(body.spec.template.metadata.annotations)).toHaveLength(1);
+    expect(JSON.stringify(body)).not.toMatch(/image/);
+    // Nothing writes the app's image any other way.
+    expect(
+      cmdCalls.some(
+        (a) =>
+          a[0] === 'kubectl' &&
+          a.includes('set') &&
+          a.includes('image') &&
+          a.some((x) => /deployment\/app/.test(x)),
+      ),
+    ).toBe(false);
+  });
+
+  it('a cluster without Flux applies the whole base and patches the delivered image in', async () => {
+    const { applyK3sManifests } = await k3sPromise;
+    const args = baseArgs(makeProjectDir());
+    await applyK3sManifests(args);
+    expect(baseApplyInput()).toBe(BUILD);
+    expect(deliverImage).toHaveBeenCalledTimes(1);
+    const patch = appTemplatePatch();
+    const body = JSON.parse(String(patch?.[(patch?.indexOf('-p') ?? -2) + 1]));
+    expect(body.spec.template.spec.containers[0].image).toBe(args.imageTag);
+  });
+
+  it('either way the serving cluster raises the app to its floor, under the manager Flux leaves alone', async () => {
+    const { applyK3sManifests } = await k3sPromise;
+    deploymentCountsOut = 'app=1\ndb-proxy=1\n';
+    await applyK3sManifests({
+      ...baseArgs(makeProjectDir()),
+      imageTag: null,
+      gitops: { strips: STRIPS },
+    });
+    expect(cmdCalls).toContainEqual([
+      'kubectl',
+      ...replicasPatchArgv({ name: 'app', replicas: 2 }),
+    ]);
+    // An HPA's higher count is never lowered.
+    cmdCalls = [];
+    deploymentCountsOut = 'app=6\n';
+    await applyK3sManifests({
+      ...baseArgs(makeProjectDir()),
+      imageTag: null,
+      gitops: { strips: STRIPS },
+    });
+    expect(cmdCalls.some(isReplicasPatch)).toBe(false);
+  });
+
+  it('a standby Flux runs is held at zero by the same patch', async () => {
+    const { applyK3sManifests } = await k3sPromise;
+    await applyK3sManifests({
+      ...baseArgs(makeProjectDir()),
+      role: 'standby',
+      imageTag: null,
+      gitops: { strips: STRIPS },
+    });
+    expect(cmdCalls).toContainEqual([
+      'kubectl',
+      ...replicasPatchArgv({ name: 'app', replicas: 0 }),
+    ]);
   });
 });
 

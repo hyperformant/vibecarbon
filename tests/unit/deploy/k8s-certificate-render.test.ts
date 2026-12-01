@@ -100,16 +100,13 @@ describe('renderK8sBase renders the Certificate', () => {
     try {
       const cert = readFileSync(join(out, 'traefik', 'certificate.yaml'), 'utf-8');
       expect(cert).toBe(renderTlsCertificateManifest(TLS));
-      // The only file of the rendered tree still naming the placeholder
-      // domain is the vibecarbon-config SITE_URL, which the deploy patches
-      // right after the apply (and Flux owns; a separate follow-up).
+      // No file of the rendered tree names the placeholder domain: the app's
+      // SITE_URL is in the Secret the deploy writes (buildAppSecretData), not
+      // in vibecarbon-config, which Flux applies from a shared tree.
       const leftovers = sourceFiles(out)
         .filter((f) => /app\.example\.com/.test(readFileSync(f, 'utf-8')))
         .map((f) => relative(out, f));
-      expect(leftovers).toEqual(['config/configmap.yaml']);
-      expect(readFileSync(join(out, 'config', 'configmap.yaml'), 'utf-8')).toMatch(
-        /SITE_URL: "https:\/\/app\.example\.com"/,
-      );
+      expect(leftovers).toEqual([]);
     } finally {
       rmSync(out, { recursive: true, force: true });
     }

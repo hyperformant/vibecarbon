@@ -3,7 +3,8 @@
  *
  * The pilot standby runs only its db. Every declared add-on is zeroed there
  * (primary-only ones write to the primary database; with-app-tier ones follow
- * the zeroed app tier), by `kubectl scale`, never a patch that would roll pods.
+ * the zeroed app tier), by a patch of `spec.replicas` alone under the field
+ * manager Flux leaves alone (replicasPatchArgv), which rolls no pods.
  * The zero lands straight after the app's own zero patch, so the window between
  * `apply -k` and the zero is the app's. The observability step only clears
  * the retired grafana-tls Certificate now; the scaling comes from the
@@ -14,6 +15,7 @@ import {
   settleObservabilityOnStandby,
   zeroWorkloadsOnStandby,
 } from '../../../src/lib/deploy/k8s/k3s.js';
+import { replicasPatchArgv } from '../../../src/lib/deploy/k8s/replicas.js';
 import { k8sStandbyZeroedWorkloads } from '../../../src/lib/services/standby-policy.js';
 import { readRepoFile } from '../../_shared/source-files.js';
 
@@ -37,7 +39,7 @@ function fakeKubectl(existing: string[]) {
 }
 
 describe('zeroWorkloadsOnStandby', () => {
-  it('scales only the workloads that exist, with kubectl scale', async () => {
+  it('zeroes only the workloads that exist, with a replicas patch Flux keeps', async () => {
     const { calls, kubectl } = fakeKubectl(['n8n']);
     const zeroed = await zeroWorkloadsOnStandby({
       env: {},
@@ -46,7 +48,8 @@ describe('zeroWorkloadsOnStandby', () => {
     });
     expect(zeroed).toEqual(['n8n']);
     const mutating = calls.filter((a) => !a.includes('get'));
-    expect(mutating).toEqual([['-n', 'vibecarbon', 'scale', 'deployment', 'n8n', '--replicas=0']]);
+    expect(mutating).toEqual([replicasPatchArgv({ name: 'n8n', replicas: 0 })]);
+    expect(mutating[0]).toContain('--field-manager=flux-client-side-apply');
     expect(calls).toContainEqual([
       '-n',
       'vibecarbon',
@@ -57,7 +60,10 @@ describe('zeroWorkloadsOnStandby', () => {
       '-o',
       'name',
     ]);
-    for (const a of calls) expect(a).not.toContain('patch');
+    // Nothing but the count: no pod template field, so no pod rolls.
+    expect(JSON.parse(mutating[0][mutating[0].indexOf('-p') + 1])).toEqual({
+      spec: { replicas: 0 },
+    });
   });
 
   it('zeroes the observability Deployments in their own namespace', async () => {
@@ -68,14 +74,9 @@ describe('zeroWorkloadsOnStandby', () => {
       kubectl,
     });
     expect(zeroed).toEqual(['grafana', 'prometheus', 'loki']);
-    expect(calls.filter((a) => a.includes('scale'))).toContainEqual([
-      '-n',
-      'vibecarbon-observability',
-      'scale',
-      'deployment',
-      'grafana',
-      '--replicas=0',
-    ]);
+    expect(calls).toContainEqual(
+      replicasPatchArgv({ namespace: 'vibecarbon-observability', name: 'grafana', replicas: 0 }),
+    );
   });
 
   it('an empty list returns [] and makes no call', async () => {
@@ -124,8 +125,8 @@ describe('settleObservabilityOnStandby with a leftover stack', () => {
       leftoverWorkloads: k8sStandbyZeroedWorkloads(['observability']),
       kubectl,
     });
-    const scaled = calls.filter((a) => a.includes('scale')).map((a) => a[4]);
-    expect(scaled).toEqual(['grafana', 'loki']);
+    const scaled = calls.filter((a) => a.includes('patch')).map((a) => a[3]);
+    expect(scaled).toEqual(['deployment/grafana', 'deployment/loki']);
   });
 
   it('without the namespace nothing is read for the leftovers', async () => {

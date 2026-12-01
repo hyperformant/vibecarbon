@@ -6,11 +6,14 @@
  * accepts is reused. GitHub, ghcr.io and kubectl are fakes here: the fetcher
  * is keyed by URL, kubectl answers from a Secret per kubeconfig.
  */
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { load } from 'js-yaml';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { gitSafeEnv } from '../../../src/lib/command.js';
 import { REPO_ROOT } from '../../_shared/source-files.js';
+import { createTempDir } from '../../_shared/temp-dir.js';
 
 type KubectlCall = { argv: string[]; input?: string; env?: NodeJS.ProcessEnv };
 const h = vi.hoisted(() => ({
@@ -53,9 +56,10 @@ vi.mock('../../../src/lib/deploy/k8s/k3s.js', async (orig) => ({
 }));
 
 const {
-  FLUX_APP_TAG,
   GHCR_PULL_SECRET,
   assertAppImageBuilt,
+  builtFromPushOrLater,
+  readDeployBranch,
   ensureGhcrPullSecretOn,
   clusterStores,
   ghcrPullSecretManifest,
@@ -81,7 +85,10 @@ const OLD_TOKEN = `ghp_${'vcpullold'.padEnd(36, 'Z')}`;
 
 const TOKEN_URL = 'https://ghcr.io/token?scope=repository:acme/shop:pull&service=ghcr.io';
 const TAGS_URL = 'https://ghcr.io/v2/acme/shop/tags/list';
-const MANIFEST_URL = 'https://ghcr.io/v2/acme/shop/manifests/main';
+/** The digest the vibecarbon/deploy branch pins (its Vibecarbon-Image trailer). */
+const DIGEST = `sha256:${'d1'.repeat(32)}`;
+const MANIFEST_URL = `https://ghcr.io/v2/acme/shop/manifests/${DIGEST}`;
+const SOURCE = 'a'.repeat(40);
 const USER_URL = 'https://api.github.com/user';
 
 const basic = (user: string, token: string) =>
@@ -107,8 +114,9 @@ const forToken = <T>(value: PerToken<T>, token: string): T =>
  * Basic token (exchange, then tags); `user` is api.github.com's status for
  * the token's /user call, and `scopes` the x-oauth-scopes header it sends
  * (null: no header, a fine-grained token). `user` and `scopes` may be keyed
- * by token. `manifest` is ghcr's answer to the HEAD of the app image's
- * `:main` manifest, for the anonymous pull token and for a token's.
+ * by token. `manifest` is ghcr's answer to the HEAD of the manifest of the
+ * digest the deploy branch pins, for the anonymous pull token and for a
+ * token's.
  */
 function registry({
   anonymous = { token: 200, tags: 401 },
@@ -906,33 +914,121 @@ describe('resolveGhcrPull', () => {
 describe('the app image Flux rolls to is built before the handover', () => {
   const PUBLIC = { mode: 'public' as const };
   const PRIVATE = { mode: 'token' as const, username: 'octo', token: TOKEN };
+  /** The branch as the build workflow leaves it: its image pinned by digest. */
+  const BUILT_BRANCH = {
+    sha: 'b'.repeat(40),
+    source: SOURCE,
+    image: `ghcr.io/acme/shop@${DIGEST}`,
+  };
   const check = (
     pull: typeof PUBLIC | typeof PRIVATE,
     opts: Parameters<typeof registry>[0] = {},
+    branch: typeof BUILT_BRANCH | null = BUILT_BRANCH,
+    // This run pushed the commit the branch was built from, unless a test
+    // says otherwise; builtFrom answers from a real history when one does.
+    { pushed = SOURCE, builtFrom = undefined as never } = {},
   ) => {
     const reg = registry(opts);
+    const deployBranch = vi.fn(async () => branch);
     return {
       ...reg,
+      deployBranch,
       run: () =>
         assertAppImageBuilt({
           owner: 'Acme',
           repo: 'Shop',
           pull,
           envName: 'prod-standby',
+          pushed,
           fetcher: reg.fetcher,
+          deployBranch,
+          ...(builtFrom && { builtFrom }),
         }),
     };
   };
   const NOT_BUILT =
-    'your app image ghcr.io/acme/shop:main is not built yet, so flux would roll the app to an ' +
-    'image that does not exist. commit and push .github/workflows to main, wait for its first ' +
-    'build in the actions tab, then run vibecarbon configure cicd prod';
+    `the image vibecarbon/deploy pins, ghcr.io/acme/shop@${DIGEST}, is not in ghcr.io, so flux ` +
+    'would roll the app to an image that does not exist. push to main, wait for its build to go ' +
+    'green in the actions tab, then run this again: vibecarbon configure cicd prod';
 
-  it('the tag is the one every app image line in k8s/base names', () => {
-    expect(FLUX_APP_TAG).toBe('main');
+  it('no vibecarbon/deploy branch yet refuses before asking ghcr: push to main, wait, rerun', async () => {
+    const { fetched, run } = check(PRIVATE, {}, null);
+    const err = await run().catch((e) => e);
+    expect(err?.message).toBe(
+      'Acme/Shop has no vibecarbon/deploy branch yet, and that branch is what flux runs: the ' +
+        'build workflow makes it on main once the tests pass and the image is pushed, with the ' +
+        'image pinned to that build. so prod-standby was not handed to flux. on a first run this ' +
+        'is expected: the push to main starts that build once ' +
+        '.github/workflows/vibecarbon-build.yml is committed (commit and push it if it is not). ' +
+        'wait for the build to go green in the actions tab, then run this again: vibecarbon ' +
+        'configure cicd prod',
+    );
+    expect(fetched).toEqual([]);
   });
 
-  it('a built tag carries on: one HEAD of the manifest, asking for every image type', async () => {
+  it('a branch the build workflow did not make (no pinned image of this repo) refuses', async () => {
+    for (const image of [
+      null,
+      'ghcr.io/acme/shop:main',
+      `ghcr.io/other/shop@${DIGEST}`,
+      'ghcr.io/acme/shop@sha256:short',
+    ]) {
+      const { fetched, run } = check(PRIVATE, {}, { ...BUILT_BRANCH, image } as never);
+      const err = await run().catch((e) => e);
+      expect(err?.message, String(image)).toMatch(
+        /^the vibecarbon\/deploy branch \(bbbbbbb\) does not say which ghcr\.io\/acme\/shop build it runs/,
+      );
+      expect(err?.message).toMatch(/then run this again: vibecarbon configure cicd prod$/);
+      // The next green build replaces such a branch, so nothing is to delete.
+      expect(err?.message).toContain('the next green build of main replaces it');
+      expect(fetched).toEqual([]);
+    }
+  });
+
+  it("a branch built before this run's push refuses before asking ghcr: wait for that build, rerun", async () => {
+    const { c1, c2, builtFrom } = history();
+    const { fetched, run } = check(
+      PUBLIC,
+      {},
+      { ...BUILT_BRANCH, source: c1 },
+      { pushed: c2, builtFrom },
+    );
+    const err = await run().catch((e) => e);
+    expect(err?.message).toBe(
+      `the vibecarbon/deploy branch was built from ${c1.slice(0, 7)}, not from ` +
+        `${c2.slice(0, 7)} (the commit this run pushed to main, with your k8s/) or a commit ` +
+        "after it. handed over now, flux would run that older build's k8s/ and app until the " +
+        'next build, so prod-standby was not handed to flux. wait for the build of ' +
+        `${c2.slice(0, 7)} to go green in the actions tab, then run this again: vibecarbon ` +
+        'configure cicd prod',
+    );
+    expect(fetched).toEqual([]);
+  });
+
+  it("a branch built from this run's push, or from a newer push, carries on to ghcr", async () => {
+    const { c2, c3, builtFrom } = history();
+    for (const source of [c2, c3]) {
+      const { fetched, run } = check(
+        PUBLIC,
+        {},
+        { ...BUILT_BRANCH, source },
+        { pushed: c2, builtFrom },
+      );
+      await expect(run()).resolves.toBeUndefined();
+      expect(fetched.map((f) => f.url)).toEqual([TOKEN_URL, MANIFEST_URL]);
+    }
+  });
+
+  it('a branch that names no source was not made by the build workflow, and refuses', async () => {
+    const { fetched, run } = check(PUBLIC, {}, { ...BUILT_BRANCH, source: null } as never);
+    const err = await run().catch((e) => e);
+    expect(err?.message).toMatch(
+      /^the vibecarbon\/deploy branch \(bbbbbbb\) does not say which ghcr\.io\/acme\/shop build it runs/,
+    );
+    expect(fetched).toEqual([]);
+  });
+
+  it('a built digest carries on: one HEAD of its manifest, asking for every image type', async () => {
     for (const [pull, auth] of [
       [PUBLIC, undefined],
       [PRIVATE, basic('octo', TOKEN)],
@@ -940,7 +1036,8 @@ describe('the app image Flux rolls to is built before the handover', () => {
       const { fetcher, fetched, run } = check(pull);
       await expect(run()).resolves.toBeUndefined();
       // The same exchange as the other probes, anonymous or with the token's
-      // Basic pair, then the manifest, lowercased like every ghcr path.
+      // Basic pair, then the pinned digest's manifest, lowercased like every
+      // ghcr path.
       expect(fetched.map((f) => f.url)).toEqual([TOKEN_URL, MANIFEST_URL]);
       expect(fetched[0].headers.Authorization).toBe(auth);
       const [, init] = fetcher.mock.calls[1] as [
@@ -958,7 +1055,7 @@ describe('the app image Flux rolls to is built before the handover', () => {
     }
   });
 
-  it('a tag not built yet refuses, saying to push the workflow and wait for its build', async () => {
+  it('a pinned digest ghcr does not have refuses, saying to push and wait for the build', async () => {
     for (const [pull, opts] of [
       [PRIVATE, { manifest: { anonymous: 200, token: 404 } }],
       [PUBLIC, { manifest: { anonymous: 404, token: 200 } }],
@@ -1031,6 +1128,148 @@ describe('the app image Flux rolls to is built before the handover', () => {
   });
 });
 
+/**
+ * A real history, and GitHub's compare over it (`base...head`: identical,
+ * ahead when head descends from base, behind, or diverged): main is
+ * c1, c2, c3, and `side` forks off c1, as a reset of main would leave it.
+ */
+function history() {
+  const dir = createTempDir('vc-deploy-branch-history-');
+  const git = (...args: string[]) =>
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'user.name=t',
+        '-c',
+        'user.email=t@example.invalid',
+        '-c',
+        'commit.gpgsign=false',
+        ...args,
+      ],
+      { cwd: dir, env: gitSafeEnv(), encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] },
+    ).trim();
+  const commit = (m: string) => {
+    git('commit', '-q', '--allow-empty', '-m', m);
+    return git('rev-parse', 'HEAD');
+  };
+  git('init', '-q', '-b', 'main');
+  const c1 = commit('c1');
+  const c2 = commit('c2');
+  const c3 = commit('c3');
+  git('checkout', '-q', '-b', 'side', c1);
+  const side = commit('side');
+  const ancestor = (a: string, b: string) => {
+    try {
+      git('merge-base', '--is-ancestor', a, b);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const calls: string[][] = [];
+  const gh = vi.fn(async (args: string[]) => {
+    calls.push(args);
+    const [base, head] = (args[1].match(/\/compare\/([^?]+)/)?.[1] ?? '').split('...');
+    if (![c1, c2, c3, side].includes(head)) {
+      throw Object.assign(new Error('gh failed'), { stderr: 'gh: Not Found (HTTP 404)' });
+    }
+    if (base === head) return 'identical\n';
+    if (ancestor(base, head)) return 'ahead\n';
+    if (ancestor(head, base)) return 'behind\n';
+    return 'diverged\n';
+  });
+  const builtFrom = (o: { owner: string; repo: string; source: string; pushed: string }) =>
+    builtFromPushOrLater({ ...o, gh });
+  return { c1, c2, c3, side, gh, calls, builtFrom };
+}
+
+describe("builtFromPushOrLater: is the branch built from this run's push or a later one?", () => {
+  const ask = (h: ReturnType<typeof history>, source: string, pushed: string) =>
+    builtFromPushOrLater({ owner: 'acme', repo: 'shop', source, pushed, gh: h.gh });
+
+  it('the push itself or a newer push is; one before it, or one a reset of main left, is not', async () => {
+    const h = history();
+    await expect(ask(h, h.c3, h.c2)).resolves.toBe(true);
+    await expect(ask(h, h.c1, h.c2)).resolves.toBe(false);
+    await expect(ask(h, h.side, h.c2)).resolves.toBe(false);
+    // Asked of GitHub, the push as the base: GitHub has a newer push this
+    // machine may never have fetched.
+    expect(h.calls[0]).toEqual([
+      'api',
+      `repos/acme/shop/compare/${h.c2}...${h.c3}?per_page=1`,
+      '--jq',
+      '.status',
+    ]);
+  });
+
+  it('the same commit asks GitHub nothing', async () => {
+    const h = history();
+    await expect(ask(h, h.c2, h.c2)).resolves.toBe(true);
+    expect(h.calls).toEqual([]);
+  });
+
+  it('a source GitHub does not have (404) is not; any other failure is thrown', async () => {
+    const h = history();
+    await expect(ask(h, 'f'.repeat(40), h.c2)).resolves.toBe(false);
+    const down = vi.fn(async () => {
+      throw Object.assign(new Error('gh failed'), { stderr: 'gh: Server Error (HTTP 502)' });
+    });
+    await expect(
+      builtFromPushOrLater({ owner: 'acme', repo: 'shop', source: h.c1, pushed: h.c2, gh: down }),
+    ).rejects.toThrow('gh failed');
+  });
+});
+
+describe('readDeployBranch reads what the build workflow recorded', () => {
+  const SHA = 'c'.repeat(40);
+  const MESSAGE =
+    `deploy: ghcr.io/acme/shop@${DIGEST}\n\n` +
+    `Vibecarbon-Source: ${SOURCE}\nVibecarbon-Image: ghcr.io/acme/shop@${DIGEST}\n`;
+
+  it('the branch head, and the source and image its trailers record', async () => {
+    const calls: string[][] = [];
+    const gh = vi.fn(async (args: string[]) => {
+      calls.push(args);
+      return args[1].includes('/git/ref/') ? `${SHA}\n` : MESSAGE;
+    });
+    await expect(readDeployBranch({ owner: 'acme', repo: 'shop', gh })).resolves.toEqual({
+      sha: SHA,
+      source: SOURCE,
+      image: `ghcr.io/acme/shop@${DIGEST}`,
+    });
+    expect(calls).toEqual([
+      ['api', 'repos/acme/shop/git/ref/heads/vibecarbon/deploy', '--jq', '.object.sha'],
+      ['api', `repos/acme/shop/git/commits/${SHA}`, '--jq', '.message'],
+    ]);
+  });
+
+  it('a trailer only counts in the last paragraph', async () => {
+    const gh = vi.fn(async (args: string[]) =>
+      args[1].includes('/git/ref/')
+        ? SHA
+        : `deploy\n\nVibecarbon-Image: ghcr.io/acme/shop@${DIGEST}\n\nsome later note\n`,
+    );
+    const branch = await readDeployBranch({ owner: 'acme', repo: 'shop', gh });
+    expect(branch).toEqual({ sha: SHA, source: null, image: null });
+  });
+
+  it('a branch GitHub does not have (404) is null; any other failure is thrown', async () => {
+    const missing = vi.fn(async () => {
+      throw Object.assign(new Error('gh failed'), { stderr: 'gh: Not Found (HTTP 404)' });
+    });
+    await expect(readDeployBranch({ owner: 'acme', repo: 'shop', gh: missing })).resolves.toBe(
+      null,
+    );
+    const down = vi.fn(async () => {
+      throw Object.assign(new Error('gh failed'), { stderr: 'gh: Server Error (HTTP 502)' });
+    });
+    await expect(readDeployBranch({ owner: 'acme', repo: 'shop', gh: down })).rejects.toThrow(
+      'gh failed',
+    );
+  });
+});
+
 describe('configure cicd', () => {
   it('configure cicd resolves the pull credential once, before its per-cluster loop, and hands it to each cluster', () => {
     const src = readFileSync(join(REPO_ROOT, 'src/configure.js'), 'utf8');
@@ -1038,7 +1277,7 @@ describe('configure cicd', () => {
     const fn = body.slice(0, body.indexOf('\n}\n'));
     expect(fn.match(/resolveGhcrPull\(/g)).toHaveLength(1);
     const resolveAt = fn.indexOf('resolveGhcrPull(');
-    const loopAt = fn.indexOf('for (const target of handed) {');
+    const loopAt = fn.lastIndexOf('for (const target of handed) {');
     expect(loopAt).toBeGreaterThan(-1);
     expect(resolveAt).toBeLessThan(loopAt);
     const call = fn.slice(fn.indexOf('await deployK8sGitOps({'));

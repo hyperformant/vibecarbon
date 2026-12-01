@@ -15,8 +15,9 @@
  *     archive_command can see);
  *   - its database read-only (default_transaction_read_only via ALTER SYSTEM,
  *     every writer covered), unless it is in recovery;
- *   - its writers at zero (k8s: `kubectl scale`, never a patch that rolls pods,
- *     after suspending any Flux Kustomization that would scale it back);
+ *   - its writers at zero (k8s: a patch of `spec.replicas` alone under the
+ *     field manager Flux leaves alone, never a pod template change that rolls
+ *     pods, after suspending any Flux Kustomization);
  *   - the standby wal-g role (k8s: the intent ConfigMap and the live role file).
  * The reconciler reads first and writes only what is missing, so a fenced side
  * costs no writes.
@@ -27,6 +28,7 @@ import { join } from 'node:path';
 import { load as loadYaml } from 'js-yaml';
 import { describe, expect, it } from 'vitest';
 import { failoverFenceServices } from '../../../src/lib/deploy/compose/ha.js';
+import { replicasPatchArgv } from '../../../src/lib/deploy/k8s/replicas.js';
 import {
   clearRetiredFence,
   FLUX_SUSPENDED_BY,
@@ -279,9 +281,9 @@ function fakeCluster(
       writes.push('clearDbMarker');
       return 'OK';
     }
-    if (argv.includes('scale')) {
-      const name = argv[argv.indexOf('scale') + 2];
-      const replicas = Number(a.match(/--replicas=(\d+)/)?.[1]);
+    if (argv.includes('patch') && /"replicas"/.test(a)) {
+      const name = String(argv[argv.indexOf('patch') + 1]).split('/')[1];
+      const replicas = JSON.parse(argv[argv.indexOf('-p') + 1]).spec.replicas;
       if (name === 'app') state.replicas = replicas;
       else if (name in state.addons) state.addons[name] = replicas;
       else throw new Error(`Error from server (NotFound): deployments.apps "${name}" not found`);
@@ -428,12 +430,13 @@ describe('reconcileRetiredFence (k8s-ha)', () => {
     ]);
     expect(cluster.argvs.some((a) => a.includes('set') || a.includes('rollout'))).toBe(false);
     expect(cluster.db.readOnly).toBe(true);
-    // The app is zeroed with `kubectl scale`, never a patch or set image that
-    // would roll its pods.
-    const appWrites = cluster.argvs.filter((a) => a.join(' ').includes('app'));
+    // The app is zeroed by its count alone (replicasPatchArgv), never a pod
+    // template change or set image that would roll its pods.
+    expect(cluster.argvs).toContainEqual(replicasPatchArgv({ name: 'app', replicas: 0 }));
+    const appWrites = cluster.argvs.filter((a) => a.includes('deployment/app'));
     for (const a of appWrites) {
-      expect(a).not.toContain('patch');
       expect(a).not.toContain('image');
+      if (a.includes('patch')) expect(a).toEqual(replicasPatchArgv({ name: 'app', replicas: 0 }));
     }
 
     cluster.writes.length = 0;
@@ -554,9 +557,13 @@ describe('reconcileRetiredFence (k8s-ha)', () => {
       'scale n8n 0',
       'scale redis 0',
     ]);
-    // kubectl scale only: a patch or set image would roll the pods.
-    for (const a of cluster.argvs.filter((x) => x.includes('n8n') || x.includes('redis'))) {
-      expect(a).not.toContain('patch');
+    // The count alone: a template patch or set image would roll the pods.
+    for (const a of cluster.argvs.filter(
+      (x) =>
+        x.includes('patch') && (x.includes('deployment/n8n') || x.includes('deployment/redis')),
+    )) {
+      expect(JSON.parse(a[a.indexOf('-p') + 1])).toEqual({ spec: { replicas: 0 } });
+      expect(a).toContain('--field-manager=flux-client-side-apply');
     }
     // A fenced cluster reads clean; one add-on scaled back up reads as missing.
     cluster.writes.length = 0;
@@ -587,7 +594,7 @@ describe('reconcileRetiredFence (k8s-ha)', () => {
     expect(cluster.writes).toContain('scale app 0');
     // Its declared Deployments are scaled blind; absent ones answer NotFound.
     expect(
-      cluster.argvs.some((a) => a.includes('vibecarbon-observability') && a.includes('scale')),
+      cluster.argvs.some((a) => a.includes('vibecarbon-observability') && a.includes('patch')),
     ).toBe(true);
     expect(result.fenced).toEqual([RETIRED_IP]);
   });

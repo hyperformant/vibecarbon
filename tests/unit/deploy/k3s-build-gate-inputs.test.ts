@@ -366,7 +366,7 @@ describe('deployK3s wires the content-aware gate end to end', () => {
     expect(K3S_SRC).not.toContain("'k3s-sideload'");
     // The call sits inside its `image.ready` perf span (k3s-deploy-markers.test.ts).
     expect(deployBody).toMatch(
-      /const imageTag = await perfAsync\(`deploy\.\$\{perfPrefix\}\.image\.ready`, \(\) =>\s+deliverAppImage\(\{/,
+      /const imageTag = gitops\s+\? null\s+: await perfAsync\(`deploy\.\$\{perfPrefix\}\.image\.ready`, \(\) =>\s+deliverAppImage\(\{/,
     );
     const applyCall = deployBody.slice(deployBody.indexOf('buildK3sApplyInputs({'));
     expect(applyCall.slice(0, applyCall.indexOf('});'))).toContain('imageTag,');

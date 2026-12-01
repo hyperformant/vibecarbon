@@ -320,6 +320,18 @@ describe('applyKustomization', () => {
     expect(applied.writtenStdin.join('')).toBe('image: real\n');
   });
 
+  it('applies nothing when `render` leaves nothing (kubectl refuses an empty apply)', async () => {
+    spawnMock.mockReturnValueOnce(ok(rendered));
+    const out = await applyKustomization('/tmp/rendered-base', {
+      env,
+      master,
+      description: 'base',
+      render: () => '',
+    });
+    expect(out).toBe('');
+    expect(spawnMock).toHaveBeenCalledTimes(1);
+  });
+
   it('retries a blip on the master the same way as one seen from here', async () => {
     spawnMock
       .mockReturnValueOnce(ok(rendered))

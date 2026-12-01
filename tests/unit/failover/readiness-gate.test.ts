@@ -272,8 +272,8 @@ describe('scaleDeployments reports whether the cluster answered and what failed'
   it('kubectl ran but n8n would not scale: reached, n8n failed, a missing one is skipped', async () => {
     vi.spyOn(p.log, 'warn').mockImplementation(() => {});
     const kubectl = vi.fn(async (_ip: string, _k: string, argv: string[]) => {
-      if (argv.includes('n8n')) throw exitErr(1, 'Error from server (Forbidden)');
-      if (argv.includes('gone')) throw exitErr(1, 'deployments.apps "gone" not found');
+      if (argv.includes('deployment/n8n')) throw exitErr(1, 'Error from server (Forbidden)');
+      if (argv.includes('deployment/gone')) throw exitErr(1, 'deployments.apps "gone" not found');
       return 'scaled';
     });
     await expect(scaleDeployments('1.1.1.1', '/k', LIST, 0, 'x', { kubectl })).resolves.toEqual({

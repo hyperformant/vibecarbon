@@ -96,6 +96,7 @@ import {
 import {
   declaredAddonNames,
   enabledK8sAddonNames,
+  k8sFailoverAddonWorkloads,
   k8sStandbyZeroedWorkloads,
 } from '../../services/standby-policy.js';
 import { shEscape } from '../../shell.js';
@@ -165,6 +166,7 @@ import { DEPLOY_OWNED_CERTIFICATES } from './acme-order-recovery.js';
 import { logAttachRefusalView } from './attach-refusal-view.js';
 import { carbonAutoscalerSecretYaml } from './autoscaler-secret.js';
 import { podWarningClause, readDbPodWarnings } from './db-pod-warning.js';
+import { cliOwnedManifests, gitopsDeployNotice, readGitOps } from './gitops-cluster.js';
 import {
   MANIFEST_DIGEST_SH,
   parseLocalRegistryRef,
@@ -201,7 +203,15 @@ import {
   kubectlSkewNotice,
   watchAppMigrationFailure,
 } from './readiness.js';
+import {
+  ADDON_REPLICAS,
+  APP_REPLICAS,
+  FLUX_KEPT_FIELD_MANAGER,
+  raiseReplicasTo,
+  replicasPatchArgv,
+} from './replicas.js';
 import { recordRetiredReservedIps } from './retired-reserved-ip.js';
+import { staleSiteUrlReaders, staleSiteUrlRefusal } from './site-url-readers.js';
 import { tlsApplyTimingLines, tlsRestoreTimingLine } from './tls-reissue-watch.js';
 import { k8sTlsRestoreLine, quietKubectl, restoreK8sTlsSecret } from './tls-restore.js';
 import { assertTokenSeesCluster, newTokenChecks } from './token-sees-cluster.js';
@@ -777,7 +787,9 @@ export async function runKubectlWithRetry(
  * The render stays here: the directory is usually a temp copy on this machine,
  * and it is why this needs only `kubectl kustomize` locally. Applying one or
  * two objects stays local (runKubectlWithRetry): an ssh handshake costs about
- * what they save.
+ * what they save. A `render` that leaves nothing (a GitOps cluster whose
+ * Flux build strips none of these objects) applies nothing: kubectl refuses
+ * an apply with no objects.
  *
  * @param {string} dir  kustomization directory on this machine
  * @param {{env: NodeJS.ProcessEnv, master: {ip: string, sshKeyPath: string}, description: string, render?: (manifests: string) => string, signal?: AbortSignal}} options
@@ -790,9 +802,12 @@ export async function applyKustomization(dir, { env, master, description, render
     description: `${description} (render)`,
     ...(signal && { signal }),
   });
+  const input = render ? render(manifests) : manifests;
+  // Only a render can leave nothing (a kustomize build always has objects).
+  if (render && !String(input).trim()) return '';
   return runKubectlWithRetry(['apply', '-f', '-'], {
     on: master,
-    input: render ? render(manifests) : manifests,
+    input,
     description,
     ...(signal && { signal }),
   });
@@ -1836,26 +1851,31 @@ function redisPassword(envLocal) {
  * token ever lands here. Pure, so the contents are testable without a cluster.
  *
  * `environment` becomes VIBECARBON_ENV, the operator's name for the restart
- * notice.
+ * notice. `domain` becomes SITE_URL, `https://<domain>`, as compose's
+ * bundle sets it (bundle.js): the app's public origin is per environment, so
+ * it lives here and not in k8s/base, which every environment on a Flux
+ * branch shares (the app Deployment reads it by key, as SITE_URL and
+ * BETTER_AUTH_URL, and the n8n and Metabase add-ons by that key alone).
+ * Without one, .env.local's SITE_URL stays.
  *
  * No VC_ENV: compose's WAL-G prefix reads it, but k8s renders WALG_S3_PREFIX_BASE
  * from s3Config.walgPrefix (buildDbManifestValues) and nothing in carbon/k8s
  * reads it; in k8s-ha the stack env (prod-primary) is not even the env's name.
  *
- * @param {{envLocal: Record<string,string>, s3Config?: {accessKey: string, secretKey: string, bucket: string, endpoint: string, region: string}, environment?: string}} args
+ * @param {{envLocal: Record<string,string>, s3Config?: {accessKey: string, secretKey: string, bucket: string, endpoint: string, region: string}, environment?: string, domain?: string}} args
  * @returns {Record<string,string>}
  */
-export function buildAppSecretData({ envLocal, s3Config, environment }) {
+export function buildAppSecretData({ envLocal, s3Config, environment, domain }) {
   /** @type {Record<string,string>} */
   const extras = appStorageCredential({ s3Config });
   const redis = redisPassword(envLocal);
   if (redis) extras.REDIS_URL = `redis://:${redis}@redis:6379`;
+  const serverEnv = { ...envLocal };
   // VIBECARBON_ENV: the operator's environment name, for the restart notice's
   // `vibecarbon update <env>` hint (k8s-ha stack names lose their role suffix).
-  return buildAppRuntimeEnv(
-    environment ? { ...envLocal, VIBECARBON_ENV: environmentForStack(environment) } : envLocal,
-    extras,
-  );
+  if (environment) serverEnv.VIBECARBON_ENV = environmentForStack(environment);
+  if (domain) serverEnv.SITE_URL = `https://${domain}`;
+  return buildAppRuntimeEnv(serverEnv, extras);
 }
 
 /**
@@ -2930,6 +2950,7 @@ export async function applyVibecarbonSecrets({
   restore,
   walgRole,
   environment,
+  domain,
 }) {
   const env = { ...process.env, KUBECONFIG: kubeconfig };
   // Ensure the namespace exists before we try to land a Secret in it.
@@ -2947,7 +2968,7 @@ export async function applyVibecarbonSecrets({
     description: 'applyVibecarbonSecrets: kubectl apply namespace/vibecarbon',
   });
   const secrets = {
-    'vibecarbon-app-secrets': buildAppSecretData({ envLocal, s3Config, environment }),
+    'vibecarbon-app-secrets': buildAppSecretData({ envLocal, s3Config, environment, domain }),
     'vibecarbon-infra-secrets': buildInfraSecretData({
       envLocal,
       s3Config,
@@ -4085,6 +4106,14 @@ export function renderK8sBase(
         'StatefulSet; run `vibecarbon upgrade` to bring the k8s manifests up to date.',
     );
   }
+  // The app's public origin left the shared vibecarbon-config ConfigMap for
+  // the app Secret (buildAppSecretData), and no deploy patches the ConfigMap
+  // now: a tree still reading it there would start the app on the base's
+  // https://app.example.com placeholder.
+  // The deploy's preflight refuses this before any server exists
+  // (assertK8sBaseCurrent); this is the backstop for every other caller.
+  const staleOrigin = staleSiteUrlRefusal(staleSiteUrlReaders(dir));
+  if (staleOrigin) throw new Error(`renderK8sBase: ${staleOrigin}`);
   // The registry's hostPort binds only this address (hostIP). A missing
   // value would render the literal `undefined`, and a hostIP that is not an
   // address of the master leaves every node's image pull with nothing to dial.
@@ -4213,10 +4242,12 @@ const OBSERVABILITY_NAMESPACE = 'vibecarbon-observability';
 /**
  * Pilot-light standby: hold every declared add-on workload at zero. Each
  * `{kind, name, namespace}` (from `k8sStandbyZeroedWorkloads`) that exists is
- * scaled to 0 with `kubectl scale`, never a patch (the HA ruling: a patch or
- * set image would roll pods); one that does not exist (an add-on namespace
- * never applied on this cluster) is skipped. The pod templates stay as
- * applied, so a promotion only scales them back up.
+ * set to 0 replicas with a patch of `spec.replicas` alone (replicasPatchArgv),
+ * never of its pod template or image (the HA ruling: those would roll pods),
+ * under the field manager Flux leaves alone, so a standby Flux runs stays at
+ * zero; one that does not exist (an add-on namespace never applied on this
+ * cluster) is skipped. The pod templates stay as applied, so a promotion
+ * only scales them back up.
  *
  * @param {{ env: Record<string, string|undefined>, workloads: Array<{kind: string, name: string, namespace: string}>, kubectl?: typeof runKubectlWithRetry }} args
  * @returns {Promise<string[]>} the workload names it zeroed
@@ -4233,7 +4264,7 @@ export async function zeroWorkloadsOnStandby({ env, workloads, kubectl = runKube
       })) ?? '',
     ).trim();
     if (!found) continue;
-    await kubectl(['-n', namespace, 'scale', type, name, '--replicas=0'], {
+    await kubectl(replicasPatchArgv({ namespace, kind: type, name, replicas: 0 }), {
       env,
       description: `applyK3sManifests: zero ${namespace}/${name} (pilot standby)`,
     });
@@ -4698,6 +4729,11 @@ export async function applyK3sManifests({
   // the provider refused to attach it and the refusal held (deployK3s:
   // logAttachRefusalView). Bounded, and never throws.
   describeAttachRefusal,
+  // A cluster Flux runs (readGitOps, gitops-cluster.js): `{ strips }`, the
+  // objects of k8s/base Flux leaves to the CLI, or null. On one, no image is
+  // delivered or patched in (imageTag is null), only those objects of the
+  // base are applied, and a changed Secret still rolls the app (step 6).
+  gitops = null,
 }) {
   if (!masterIp) throw new Error('applyK3sManifests: masterIp required');
   if (!sshKeyPath) throw new Error('applyK3sManifests: sshKeyPath required');
@@ -4821,7 +4857,7 @@ export async function applyK3sManifests({
   // A registry that never serves fails the deploy at its own wait; this only
   // keeps the rejected signal from being an unhandledRejection.
   registryServing.promise.catch(() => {});
-  const { deliver } = planImageDelivery({ role });
+  const { deliver } = planImageDelivery({ role, gitops: Boolean(gitops) });
   let deliveryPromise = null;
   if (deliver) {
     // `deploy.<prefix>.image.deliver` now spans the transfer AND the wait for
@@ -5291,6 +5327,7 @@ export async function applyK3sManifests({
       restore,
       walgRole,
       environment,
+      domain,
     }),
   );
   onNamespaceReady?.();
@@ -5409,11 +5446,17 @@ export async function applyK3sManifests({
         progressLog(`[k3s] ${await tlsRestoreTimingLine(timingKubectl, tlsRestoredAt)}`);
       }
     }
+    // On a cluster Flux runs, only what its Kustomization strips from its
+    // build: the rest is Flux's, from the branch it follows, and applying
+    // this checkout's copy would undo it until Flux's next reconcile.
     await perfAsync(`deploy.${perfPrefix}.applyBase`, () =>
       applyKustomization(baseDir, {
         env,
         master,
-        description: 'applyK3sManifests: apply k8s/base',
+        description: gitops
+          ? 'applyK3sManifests: apply the part of k8s/base flux leaves to the cli'
+          : 'applyK3sManifests: apply k8s/base',
+        ...(gitops && { render: (manifests) => cliOwnedManifests(manifests, gitops.strips) }),
       }),
     );
     if (!pilotStandby) {
@@ -5434,25 +5477,15 @@ export async function applyK3sManifests({
     description: 'applyK3sManifests: kubectl apply ConfigMap/vibecarbon-backup-settings',
   });
   if (pilotStandby) {
-    // Pilot-light: nothing app-tier runs on the 2-node standby. Declarative
-    // zero via the same patch-at-deploy pattern as the placeholder patches
-    // below (TYPE and NAME as separate argv tokens, matching kubectl's own
-    // `patch TYPE NAME` form). Step 6 below still patches the image of this
-    // Deployment so its pod template is failover-ready the moment CA (or
-    // an operator) scales it back to 1.
-    await runKubectlWithRetry(
-      [
-        '-n',
-        'vibecarbon',
-        'patch',
-        'deployment',
-        'app',
-        '--type=merge',
-        '-p',
-        JSON.stringify({ spec: { replicas: 0 } }),
-      ],
-      { env, description: 'applyK3sManifests: zero app deployment (pilot standby)' },
-    );
+    // Pilot-light: nothing app-tier runs on the 2-node standby. The count is
+    // written under the field manager Flux leaves alone (replicas.js), so a
+    // standby Flux runs stays at zero too. Step 6 below still patches the
+    // image of this Deployment so its pod template is failover-ready the
+    // moment CA (or an operator) scales it back up.
+    await runKubectlWithRetry(replicasPatchArgv({ name: 'app', replicas: 0 }), {
+      env,
+      description: 'applyK3sManifests: zero app deployment (pilot standby)',
+    });
     // Every declared add-on follows (primary-only ones write to the primary's
     // database; with-app-tier ones follow the zeroed app tier), in the same
     // window after the apply as the app. Failover scales the app-namespace
@@ -5488,6 +5521,25 @@ export async function applyK3sManifests({
         description: `applyK3sManifests: reap stale worker Node object ${node} (pilot standby)`,
       });
     }
+  } else {
+    // The serving cluster runs its app tier: the manifests declare no count
+    // (replicas.js), so a new Deployment starts with one pod, and one a
+    // standby's zero or an interrupted restore left at 0 would stay there.
+    // Raised to the floor only, never lowered: the HPA owns the count above
+    // it.
+    const raised = await raiseReplicasTo({
+      env,
+      kubectl: runKubectlWithRetry,
+      workloads: [
+        { name: 'app', replicas: APP_REPLICAS },
+        ...k8sFailoverAddonWorkloads(enabledK8sAddonNames(projectDir)).map((w) => ({
+          namespace: w.namespace,
+          name: w.name,
+          replicas: ADDON_REPLICAS,
+        })),
+      ],
+    });
+    if (raised.length > 0) progressLog(`[k3s] raised ${raised.join(', ')} to their floor`);
   }
   // 5a. M3 Task 9c: provider-conditional S3-egress VPC CIDR allowance.
   //     MUST run before the registry-pod readiness wait (5b' below) — on
@@ -5545,24 +5597,11 @@ export async function applyK3sManifests({
     registryServing.reject(err);
     throw err;
   }
-  // 5b. Patch the vibecarbon-config SITE_URL that the base/ kustomization
-  //     ships with its `app.example.com` placeholder. (The vibecarbon-tls
-  //     Certificate is no longer patched here: renderK8sBase renders it with
-  //     this deploy's names and issuer before the apply, so cert-manager
-  //     never acts on the placeholder.)
-  await runKubectlWithRetry(
-    [
-      '-n',
-      'vibecarbon',
-      'patch',
-      'configmap',
-      'vibecarbon-config',
-      '--type=merge',
-      '-p',
-      JSON.stringify({ data: { SITE_URL: `https://${domain}` } }),
-    ],
-    { env, description: 'applyK3sManifests: kubectl patch configmap/vibecarbon-config' },
-  );
+  // 5b. No SITE_URL patch: the app's public origin is in vibecarbon-app-secrets
+  //     (buildAppSecretData), written in step 4, not in vibecarbon-config,
+  //     which Flux applies from a tree every environment shares. (Nor is the
+  //     vibecarbon-tls Certificate patched: renderK8sBase renders it with
+  //     this deploy's names and issuer before the apply.)
   // 5c'. Isolated observability stack (H-9). Applied SEPARATELY from k8s/base for
   //      the SAME reason as cluster-autoscaler above: base/'s parent kustomization
   //      sets `namespace: vibecarbon`, whose namespace transformer would override
@@ -5727,6 +5766,13 @@ export async function applyK3sManifests({
   //    rolls the pods even when the image tag is unchanged; one template
   //    change, one roll. Both containers: the app and its migrate init
   //    container run one image.
+  //    On a cluster Flux runs, the image is Flux's (the build workflow pins
+  //    it on the branch Flux follows): this patch writes only the Secret
+  //    versions, so a changed Secret still rolls the app. Both ways it is
+  //    written under the field manager Flux leaves alone (replicas.js), the
+  //    Flux FAQ's way to keep a restart annotation: written as a plain
+  //    `kubectl patch`, Flux would take the annotation over on its next
+  //    reconcile and remove it, rolling the app back onto the old values.
   if (deliveryPromise) await deliveryPromise;
   // An autoscaler that has already failed stops the deploy before the app is
   // touched. One still coming up does not hold it.
@@ -5739,10 +5785,12 @@ export async function applyK3sManifests({
             [APP_SECRETS_SHA_ANNOTATION]: await readAppSecretVersions({ env }),
           },
         },
-        spec: {
-          containers: [{ name: 'app', image: imageTag }],
-          initContainers: [{ name: 'migrate', image: imageTag }],
-        },
+        ...(!gitops && {
+          spec: {
+            containers: [{ name: 'app', image: imageTag }],
+            initContainers: [{ name: 'migrate', image: imageTag }],
+          },
+        }),
       },
     },
   };
@@ -5755,10 +5803,13 @@ export async function applyK3sManifests({
       '--type=strategic',
       '-p',
       JSON.stringify(appTemplatePatch),
+      `--field-manager=${FLUX_KEPT_FIELD_MANAGER}`,
     ],
     {
       env,
-      description: 'applyK3sManifests: kubectl patch deployment/app (image, secret versions)',
+      description: gitops
+        ? 'applyK3sManifests: kubectl patch deployment/app (secret versions)'
+        : 'applyK3sManifests: kubectl patch deployment/app (image, secret versions)',
     },
   );
   // 7. Wait for the db StatefulSet (applied with base in step 5), gating the
@@ -6228,12 +6279,15 @@ export async function primaryRegistryHasImage({ masterIp, sshKeyPath, imageTag, 
  * registry that lost the tag must re-run it, or no node can pull it and the
  * standby copy has nothing to read. A probe that throws keeps the hash
  * decision (state.shouldSkipWithVerify); a standby delivers nothing and skips
- * on the hash.
+ * on the hash, and so does a cluster Flux runs (`gitops`), which delivers
+ * nothing either.
  *
  * @returns {Promise<boolean>}
  */
-export async function shouldSkipK3sApply({ state, applyInputs, role, imageInRegistry }) {
-  if (!planImageDelivery({ role }).deliver) return state.shouldSkip('k3s-apply', applyInputs);
+export async function shouldSkipK3sApply({ state, applyInputs, role, imageInRegistry, gitops }) {
+  if (!planImageDelivery({ role, gitops }).deliver) {
+    return state.shouldSkip('k3s-apply', applyInputs);
+  }
   return state.shouldSkipWithVerify('k3s-apply', applyInputs, imageInRegistry);
 }
 
@@ -6324,7 +6378,7 @@ export async function reapInFlight(inFlight) {
  * `vibecarbon` namespace exists, so the HA fan-out can start on signals.
  *
  * @param {K3sDeployOptions} options
- * @returns {Promise<{masterIp: string, floatingIp?: string, dbIp: string, dbPrivateIp: string, masterPrivateIp: string, workerIps: string[], networkId: string|number, kubeconfig: string, sshKeyPath: string, imageTag: string}>}
+ * @returns {Promise<{masterIp: string, floatingIp?: string, dbIp: string, dbPrivateIp: string, masterPrivateIp: string, workerIps: string[], networkId: string|number, kubeconfig: string, sshKeyPath: string, imageTag: string|null, gitops: boolean}>}
  *   `floatingIp` only on a provider with K8S_FLOATING_IP: the domain's
  *   address is clusterIngressIp of this result (k8s/ingress-ip.js).
  */
@@ -6902,26 +6956,49 @@ async function deployK3sSteps(options, inFlight) {
     );
   }
 
+  // 5d. Whether Flux runs this cluster's app (`configure cicd` handed it
+  //     over), read from the cluster itself (readGitOps), so it holds from
+  //     any checkout on any machine. On one, the app image is the build
+  //     workflow's, pinned on the branch Flux follows: the early build stops,
+  //     nothing is delivered or patched in, and applyK3sManifests applies
+  //     only what Flux leaves to the CLI. Infra above ran as always.
+  s.start('Checking whether flux runs the app here');
+  const gitops = await perfAsync(`deploy.${perfPrefix}.gitops.read`, () =>
+    readGitOps({ env: { ...process.env, KUBECONFIG: kubeconfig }, kubectl: runKubectlWithRetry }),
+  );
+  if (gitops) {
+    early?.abort?.();
+    s.stop(
+      options.role === 'standby'
+        ? 'Flux runs the app here too, from the same branch as the primary'
+        : gitopsDeployNotice(options.operatorEnv ?? options.environment),
+    );
+  } else {
+    s.stop('This deploy ships the app image');
+  }
+
   // 6-7. The app image: finish the build started before provisioning (or
   // build it now), or, on a k8s-ha standby, take the primary's ref
   // (deliverAppImage). applyK3sManifests delivers a built one to the master's
-  // registry.
+  // registry. None on a cluster Flux runs.
   // The span is the wait for it: the early build's own time is
   // `image.localBuild`.
-  const imageTag = await perfAsync(`deploy.${perfPrefix}.image.ready`, () =>
-    deliverAppImage({
-      early,
-      role: options.role,
-      peerImageRef: options.peerImageRef,
-      onImageBuilt: options.onImageBuilt,
-      state,
-      projectDir,
-      projectName: options.projectName,
-      domain: options.domain,
-      masterPrivateIp,
-      spinner: s,
-    }),
-  );
+  const imageTag = gitops
+    ? null
+    : await perfAsync(`deploy.${perfPrefix}.image.ready`, () =>
+        deliverAppImage({
+          early,
+          role: options.role,
+          peerImageRef: options.peerImageRef,
+          onImageBuilt: options.onImageBuilt,
+          state,
+          projectDir,
+          projectName: options.projectName,
+          domain: options.domain,
+          masterPrivateIp,
+          spinner: s,
+        }),
+      );
 
   // 8. Apply manifests (the db StatefulSet included) + roll out the app.
   // The gate folds the CONTENT of BOTH applied manifest trees (the project
@@ -6961,6 +7038,7 @@ async function deployK3sSteps(options, inFlight) {
     state,
     applyInputs,
     role: options.role,
+    gitops: Boolean(gitops),
     imageInRegistry: () =>
       primaryRegistryHasImage({ masterIp, sshKeyPath: privateKeyPath, imageTag }),
   });
@@ -6969,7 +7047,11 @@ async function deployK3sSteps(options, inFlight) {
   let tlsRestoredAt = null;
   if (!skipApply) {
     state.startStep('k3s-apply', applyInputs);
-    s.start('Applying k8s manifests + starting the database + rolling out app');
+    s.start(
+      gitops
+        ? 'Applying secrets, config and the manifests flux leaves to the cli'
+        : 'Applying k8s manifests + starting the database + rolling out app',
+    );
     const envLocal = loadEnvLocal(join(projectDir, '.env.local'));
     const applied = await perfAsync(`deploy.${perfPrefix}.applyManifests`, () =>
       applyK3sManifests({
@@ -7035,11 +7117,13 @@ async function deployK3sSteps(options, inFlight) {
         nodesJoined,
         // A refused volume attach that held: the provider's view, logged.
         describeAttachRefusal,
+        // A cluster Flux runs: what it leaves to the CLI, or null.
+        gitops,
       }),
     );
     tlsRestoredAt = applied?.tlsRestoredAt ?? null;
     state.completeStep('k3s-apply');
-    s.stop('App rolled out');
+    s.stop(gitops ? 'Secrets and config applied, flux runs the app' : 'App rolled out');
   } else {
     // Skipped apply: a prior one created the namespace.
     signalNamespaceReady();
@@ -7128,7 +7212,10 @@ async function deployK3sSteps(options, inFlight) {
     networkId,
     kubeconfig,
     sshKeyPath: privateKeyPath,
+    // null on a cluster Flux runs: the build workflow ships its image.
     imageTag,
+    // Whether Flux runs this cluster's app (readGitOps).
+    gitops: Boolean(gitops),
     tlsRestoredAt,
   };
 }

@@ -88,13 +88,15 @@ export const SPEC = {
     '  cicd         Install the GitHub Actions build workflow, so every push',
     '               to main builds your app image. Works in every deploy mode.',
     '  cicd <env>   The same, then hand <env> to Flux when it is a k8s or',
-    '               k8s-ha cluster. The cluster pulls your repo with its own',
-    '               read-only deploy key, so a push under k8s/ is the deploy',
-    '               and nothing at GitHub ever connects to it. Run it again',
-    '               any time: each run rotates the key. Secrets stay with',
-    '               `vibecarbon deploy <env>`, which applies them from',
-    '               .env.local. A Compose env has no Flux step, so naming one',
-    '               installs the workflow and stops there.',
+    '               k8s-ha cluster. Each green build of main pins its image',
+    '               on the vibecarbon/deploy branch, and the cluster pulls',
+    '               that branch with its own read-only deploy key, so a push',
+    '               to main is the deploy and nothing at GitHub ever connects',
+    '               to it. Run it again any time: each run rotates the key.',
+    '               Secrets stay with `vibecarbon deploy <env>`, which',
+    '               applies them from .env.local and builds no image there.',
+    '               A Compose env has no Flux step, so naming one installs',
+    '               the workflow and stops there.',
     '',
     'STORAGE SUBCOMMAND',
     "  storage <env> Paste a second Hetzner object storage key for <env>'s app.",
@@ -1649,13 +1651,11 @@ export async function runConfigureCicd(envName) {
 
   // The project's own refusals, before the firewall gate, the notes and the
   // pull token ask: a Flux tree with a placeholder in it, or a cluster file
-  // that still clones over https, is refused with nothing asked or touched.
-  // They read local files only; deployK8sGitOps runs them again for any
-  // other caller.
-  const { getImageTag } = await import('./lib/ci-setup.js');
-  const imageTag = getImageTag(cwd);
+  // that still clones over https or follows a branch other than
+  // vibecarbon/deploy, is refused with nothing asked or touched. They read
+  // local files only; deployK8sGitOps runs them again for any other caller.
   try {
-    refuseUnreadyGitopsProject(cwd, { environment: envName, imageTag });
+    refuseUnreadyGitopsProject(cwd, { environment: envName });
   } catch (err) {
     p.log.error(err.message);
     process.exit(1);
@@ -1672,6 +1672,31 @@ export async function runConfigureCicd(envName) {
     yes: !process.stdin.isTTY,
     sides: handed.map((target) => target.envName),
   });
+
+  // Each cluster must have been deployed by this version before Flux takes
+  // it: an older deploy left the app's address in the shared ConfigMap and
+  // its pod counts as kubectl's, and Flux would start the app on the wrong
+  // address or the wrong number of pods. Every side is read before any is
+  // handed over, so a k8s-ha pair is never left half Flux's.
+  const domain = envConfig.domain || envConfig.dns?.domain || null;
+  {
+    const { assertReadyForFlux } = await import('./lib/deploy/k8s/flux-handover.js');
+    const s = spinner();
+    s.start(`Checking that ${handed.map((target) => target.envName).join(' and ')} can go to flux`);
+    for (const target of handed) {
+      try {
+        await assertReadyForFlux({
+          envName: target.envName,
+          kubeconfigPath: target.kubeconfigPath,
+          domain,
+        });
+      } catch (err) {
+        s.error(err.message);
+        process.exit(1);
+      }
+    }
+    s.stop('Deployed by this version, ready for flux');
+  }
 
   // Stage 2: hand each cluster to Flux from this machine. This is the body
   // that orchestrator.js used to run inline when --gitops was passed
@@ -1732,8 +1757,9 @@ export async function runConfigureCicd(envName) {
       environment: target.envName,
       projectName: projectConfig.projectName,
       kubeconfigPath: target.kubeconfigPath,
-      imageTag,
       ghcrPull,
+      domain,
+      role: target.role,
     });
   }
 
@@ -1745,7 +1771,9 @@ export async function runConfigureCicd(envName) {
       : ` ${skipped.map((target) => target.envName).join(' and ')} ${skipped.length === 1 ? 'was' : 'were'} skipped, with no kubeconfig here.`;
   p.outro(
     c.success(
-      `flux now pulls main into ${into}.${left} push under k8s/ to deploy. after you change a secret, run vibecarbon deploy ${env}`,
+      `flux now runs vibecarbon/deploy on ${into}.${left} a push to main deploys once its build ` +
+        'is green: the build pins your image there. after you change a secret or the ' +
+        `infrastructure, run vibecarbon deploy ${env}`,
     ),
   );
 }

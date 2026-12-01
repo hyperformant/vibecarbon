@@ -5,7 +5,11 @@ metadata:
   labels:
     app: redis
 spec:
-  replicas: 1
+  # No `replicas:` on purpose: one pod, written by the CLI. `vibecarbon
+  # deploy` raises it to 1 when it is lower and holds a k8s-ha standby at 0,
+  # and failover scales it back up. A count here would make it Flux's on a
+  # cluster handed over with `vibecarbon configure cicd`, and Flux would put
+  # it back on every reconcile, undoing the standby's zero.
   selector:
     matchLabels:
       app: redis

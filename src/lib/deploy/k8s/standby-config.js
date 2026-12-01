@@ -1,8 +1,13 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { enabledK8sAddonNames, k8sFailoverAddonWorkloads } from '../../services/standby-policy.js';
+import { ADDON_REPLICAS, APP_REPLICAS } from './replicas.js';
 
-/** The first `replicas:` a manifest declares, or `fallback` when it has none. */
+/**
+ * The first `replicas:` a manifest declares, or `fallback` when it has none.
+ * The template's app and add-on Deployments declare none (replicas.js says
+ * why), so the fallback is the count unless a project set its own.
+ */
 const manifestReplicas = (text, fallback) =>
   Number(text.match(/^\s*replicas:\s*(\d+)/m)?.[1] ?? fallback);
 
@@ -34,11 +39,15 @@ const manifestReplicas = (text, fallback) =>
  */
 export function deriveScaleUpList({ appManifestText, addons = [] }) {
   return [
-    { name: 'app', namespace: 'vibecarbon', replicas: manifestReplicas(appManifestText, 2) },
+    {
+      name: 'app',
+      namespace: 'vibecarbon',
+      replicas: manifestReplicas(appManifestText, APP_REPLICAS),
+    },
     ...addons.map((a) => ({
       name: a.name,
       namespace: a.namespace,
-      replicas: manifestReplicas(a.manifestText, 1),
+      replicas: manifestReplicas(a.manifestText, ADDON_REPLICAS),
       // Not awaited by the pre-DNS-flip rollout gate; checked after the flip.
       addon: true,
     })),
