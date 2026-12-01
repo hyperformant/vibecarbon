@@ -4,20 +4,36 @@
  * the branch Flux follows, to main's commit with the app image pinned to the
  * digest just pushed.
  *
- * Two halves. The shape: which job may write to the repo, when it runs, what
- * it waits on, and that its branch is the one the CLI and the cluster file
- * name. The ordering property, run for real: the job's own script, pulled
- * out of the workflow, against throwaway git repositories (a bare origin and
- * a full clone, as actions/checkout with fetch-depth 0 leaves it). Whatever
- * order builds of main finish in, the branch ends on the newest one; an older
+ * Two halves. The shape: no job's GITHUB_TOKEN writes to the repo, the job
+ * takes its key from the vibecarbon-deploy environment and pushes over ssh
+ * trusting only GitHub's published host keys, when it runs, what it waits
+ * on, and that its branch is the one the CLI and the cluster file name. The
+ * ordering property, run for real: the job's own script, pulled out of the
+ * workflow, against throwaway git repositories (a bare origin and a full
+ * clone, as actions/checkout with fetch-depth 0 leaves it), its push going
+ * through a stand-in `ssh` that records what it was handed. Whatever order
+ * builds of main finish in, the branch ends on the newest one; an older
  * build finishing late never puts an older commit back, while a main reset
  * to an older commit does deploy it.
  */
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import {
+  chmodSync,
+  cpSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { load as loadYaml } from 'js-yaml';
 import { beforeAll, describe, expect, it } from 'vitest';
+import {
+  DEPLOY_BRANCH_ENVIRONMENT,
+  DEPLOY_BRANCH_KEY_SECRET,
+} from '../../../src/lib/deploy/k8s/deploy-branch-guard.js';
 import { FLUX_DEPLOY_BRANCH } from '../../../src/lib/deploy/k8s/unrendered-placeholders.js';
 import { gitScrubbedEnv } from '../../_shared/git-env.js';
 import { REPO_ROOT, readRepoFile, sourceFiles } from '../../_shared/source-files.js';
@@ -33,6 +49,7 @@ type Step = {
   env?: Record<string, string>;
 };
 type Job = {
+  environment?: string | { name: string };
   needs?: string | string[];
   if?: string;
   permissions?: Record<string, string>;
@@ -51,6 +68,8 @@ const WORKFLOW = 'carbon/.github/workflows/vibecarbon-build.yml';
 const workflow = loadYaml(readRepoFile(WORKFLOW)) as Workflow;
 const job = workflow.jobs['deploy-branch'];
 const pinStep = (job?.steps ?? []).find((s) => s.run) as Step;
+/** The host keys the job pins, as the workflow writes them. */
+const HOST_KEYS = String(pinStep?.env?.GITHUB_HOST_KEYS ?? '');
 /** A literal GitHub expression, without tripping the template-string lint. */
 const expr = (inner: string) => `$${'{{'} ${inner} }}`;
 
@@ -63,14 +82,18 @@ describe('the deploy-branch job: its shape', () => {
     expect(workflow.jobs.build.needs).toEqual(['test']);
   });
 
-  it('is the only job that may write to the repo, and it writes nothing else', () => {
+  it('takes its key from the main-only environment, and no GITHUB_TOKEN writes to the repo', () => {
+    // A GITHUB_TOKEN can't be the gate: any writer gets one with contents:
+    // write from a workflow on their own branch. So none writes here.
     expect(workflow.permissions).toEqual({ contents: 'read' });
-    expect(job.permissions).toEqual({ contents: 'write' });
+    expect(job.permissions).toEqual({ contents: 'read' });
     for (const [name, other] of Object.entries(workflow.jobs)) {
-      if (name === 'deploy-branch') continue;
       expect(other.permissions?.contents ?? 'read', name).toBe('read');
     }
-    // git and nothing from the project: no action but checkout, no npm.
+    expect(job.environment).toBe(DEPLOY_BRANCH_ENVIRONMENT);
+    expect(DEPLOY_BRANCH_ENVIRONMENT).toBe('vibecarbon-deploy');
+    // git and nothing from the project: no action but checkout, no npm, so
+    // nothing the project ships runs beside the key.
     expect(job.steps?.filter((s) => s.uses).map((s) => s.uses)).toEqual(['actions/checkout@v4']);
     expect(pinStep.run).not.toMatch(/\bnpm\b|\bnpx\b|\bnode\b/);
   });
@@ -84,6 +107,8 @@ describe('the deploy-branch job: its shape', () => {
       SOURCE: expr('github.sha'),
       REPOSITORY: expr('github.repository'),
       DIGEST: expr('needs.build.outputs.digest'),
+      DEPLOY_KEY: expr(`secrets.${DEPLOY_BRANCH_KEY_SECRET}`),
+      GITHUB_HOST_KEYS: HOST_KEYS,
     });
     // Every value reaches the script as an env var, never spliced into it.
     expect(pinStep.run).not.toContain('${{');
@@ -112,12 +137,41 @@ describe('the deploy-branch job: its shape', () => {
     });
   });
 
-  it('pushes with a lease on what it read, never to main', () => {
+  it('pushes over ssh with a lease on what it read, never to main', () => {
     expect(pinStep.run).toContain(
-      'git push --quiet --force-with-lease="refs/heads/$BRANCH:$lease" origin "HEAD:refs/heads/$BRANCH"',
+      'git push --quiet --force-with-lease="refs/heads/$BRANCH:$lease" "git@github.com:$REPOSITORY.git" "HEAD:refs/heads/$BRANCH"',
     );
     expect(pinStep.run?.match(/git push/g)).toHaveLength(1);
     expect(pinStep.run).not.toMatch(/refs\/heads\/main\b(?!:refs\/remotes)/);
+  });
+
+  it("trusts GitHub's published host keys and nothing else", () => {
+    const ssh = /export GIT_SSH_COMMAND="([^"]*)"/.exec(String(pinStep.run))?.[1] ?? '';
+    for (const option of [
+      "-i '$ssh_dir/key'",
+      '-o IdentitiesOnly=yes',
+      '-o BatchMode=yes',
+      '-o StrictHostKeyChecking=yes',
+      "-o UserKnownHostsFile='$ssh_dir/known_hosts'",
+      '-o GlobalKnownHostsFile=/dev/null',
+    ]) {
+      expect(ssh).toContain(option);
+    }
+    expect(pinStep.run).not.toMatch(/accept-new|StrictHostKeyChecking=no|ssh-keyscan/);
+    // GitHub's fingerprints, as its docs publish them ("GitHub's SSH key
+    // fingerprints"), checked 2026-12-01.
+    const fingerprints = HOST_KEYS.trim()
+      .split('\n')
+      .map((line) => {
+        const [host, type, key] = line.split(' ');
+        const sha = createHash('sha256').update(Buffer.from(key, 'base64')).digest('base64');
+        return `${host} ${type} SHA256:${sha.replace(/=+$/, '')}`;
+      });
+    expect(fingerprints).toEqual([
+      'github.com ssh-ed25519 SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU',
+      'github.com ecdsa-sha2-nistp256 SHA256:p2QAMXNIC1TJYWeIOttrVc98/R1BUFWu3/LiyKgUfQM',
+      'github.com ssh-rsa SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s',
+    ]);
   });
 });
 
@@ -193,22 +247,90 @@ function repos(n: number, { deployment = DEPLOYMENT, template = false } = {}): R
   return { origin, work, commits };
 }
 
-/** The job's step, run as GitHub runs a `shell: bash` step, in the clone. */
-function runStep(work: string, source: string, digest: string) {
-  const script = join(work, '..', 'step.sh');
+/**
+ * A stand-in `ssh` for git's push: it records what it was handed (its
+ * arguments, the key file's mode and bytes, the known_hosts it was pointed
+ * at), then serves the push from the local origin, as GitHub would serve
+ * `git@github.com:Acme/Shop.App.git`. The key is a test string, not a key.
+ */
+const FAKE_SSH = `#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\\n' "$@" > "$FAKE_SSH_LOG/args"
+key="" known="" prev=""
+for a in "$@"; do
+  if [ "$prev" = "-i" ]; then key="$a"; fi
+  case "$a" in UserKnownHostsFile=*) known="\${a#UserKnownHostsFile=}" ;; esac
+  prev="$a"
+done
+stat -c '%a' "$key" > "$FAKE_SSH_LOG/key-mode" 2>/dev/null || stat -f '%Lp' "$key" > "$FAKE_SSH_LOG/key-mode"
+cp "$key" "$FAKE_SSH_LOG/key"
+cp "$known" "$FAKE_SSH_LOG/known_hosts"
+command="\${!#}"
+if [ "$command" != "git-receive-pack 'Acme/Shop.App.git'" ]; then
+  echo "fake ssh: unexpected $command" >&2
+  exit 1
+fi
+exec git receive-pack "$FAKE_ORIGIN"
+`;
+
+/** What the stand-in ssh saw on the last push, or null when nothing was pushed. */
+function sshSaw(log: string) {
+  if (!readdirSync(log).includes('args')) return null;
+  const read = (name: string) => readFileSync(join(log, name), 'utf-8');
+  return {
+    args: read('args').trimEnd().split('\n'),
+    keyMode: read('key-mode').trim(),
+    key: read('key'),
+    knownHosts: read('known_hosts'),
+  };
+}
+
+/** The key the step is handed, a test string: no real key is made or printed here. */
+const TEST_KEY = 'test-deploy-key';
+
+/**
+ * The job's step, run as GitHub runs a `shell: bash` step, in the clone,
+ * with `ssh` on PATH the stand-in. `key` is the secret the job gets (empty
+ * when the environment has none).
+ */
+function runStep(work: string, source: string, digest: string, { key = TEST_KEY } = {}) {
+  const root = join(work, '..');
+  const script = join(root, 'step.sh');
   writeFileSync(script, String(pinStep.run));
+  const bin = join(root, 'bin');
+  const log = join(root, 'ssh-log');
+  const runnerTemp = join(root, 'runner-temp');
+  for (const dir of [bin, log, runnerTemp]) mkdirSync(dir, { recursive: true });
+  for (const name of readdirSync(log)) rmSync(join(log, name));
+  writeFileSync(join(bin, 'ssh'), FAKE_SSH);
+  chmodSync(join(bin, 'ssh'), 0o755);
+  const base = gitScrubbedEnv({ isolateConfig: true });
+  // The step sets its own; one from the operator's shell must not stand in.
+  delete base.GIT_SSH_COMMAND;
+  delete base.GIT_SSH;
   const r = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', script], {
     cwd: work,
     env: {
-      ...gitScrubbedEnv({ isolateConfig: true }),
+      ...base,
+      PATH: `${bin}:${base.PATH ?? ''}`,
       BRANCH: FLUX_DEPLOY_BRANCH,
       SOURCE: source,
       REPOSITORY: 'Acme/Shop.App',
       DIGEST: digest,
+      DEPLOY_KEY: key,
+      GITHUB_HOST_KEYS: HOST_KEYS,
+      RUNNER_TEMP: runnerTemp,
+      FAKE_SSH_LOG: log,
+      FAKE_ORIGIN: join(root, 'origin.git'),
     },
     encoding: 'utf-8',
   });
-  return { status: r.status, out: `${r.stdout}${r.stderr}` };
+  return {
+    status: r.status,
+    out: `${r.stdout}${r.stderr}`,
+    ssh: sshSaw(log),
+    leftInTemp: readdirSync(runnerTemp),
+  };
 }
 
 /** What origin's vibecarbon/deploy holds: its parent and its trailers. */
@@ -259,6 +381,32 @@ describe('the deploy-branch job: what it does to the branch', () => {
     expect(d?.deployment).not.toMatch(/shop\.app:main/i);
     // Main never gets the bot commit.
     expect(git(r.origin, 'rev-parse', 'main')).toBe(c3);
+  });
+
+  it("the push goes over ssh to github.com with the job's key, trusting only the pinned host keys", () => {
+    const own = repos(1);
+    const { status, out, ssh, leftInTemp } = runStep(own.work, own.commits[0], DIGEST(3));
+    expect(status, out).toBe(0);
+    expect(deployed(own.origin)?.source).toBe(own.commits[0]);
+    const args = ssh?.args ?? [];
+    expect(args.at(-2)).toBe('git@github.com');
+    expect(args.at(-1)).toBe("git-receive-pack 'Acme/Shop.App.git'");
+    const opts = args.flatMap((arg, i) => (args[i - 1] === '-o' ? [arg] : []));
+    expect(opts).toEqual(
+      expect.arrayContaining([
+        'IdentitiesOnly=yes',
+        'BatchMode=yes',
+        'StrictHostKeyChecking=yes',
+        'GlobalKnownHostsFile=/dev/null',
+      ]),
+    );
+    expect(args[args.indexOf('-i') + 1]).toMatch(/\/runner-temp\/vibecarbon-deploy\.[^/]+\/key$/);
+    // The key file is the secret's, readable by the runner's user alone,
+    // and it is gone once the step ends.
+    expect(ssh?.keyMode).toBe('600');
+    expect(ssh?.key).toBe(`${TEST_KEY}\n`);
+    expect(ssh?.knownHosts.trim()).toBe(HOST_KEYS.trim());
+    expect(leftInTemp).toEqual([]);
   });
 
   it('an older build finishing late leaves the newer one in place', () => {
@@ -377,6 +525,32 @@ describe('the deploy-branch job: main reset, and what it refuses', () => {
     expect(out).toContain(
       `::error::no image line under k8s/ names ${IMAGE}, so ${FLUX_DEPLOY_BRANCH} cannot move`,
     );
+    expect(deployed(r.origin)).toEqual(before);
+  });
+
+  it('no key yet and no branch: nothing is pushed, and the build stays green', () => {
+    // A project before `configure cicd <env>` gave the job its key, or a
+    // compose project: nothing runs the branch.
+    const r = repos(1);
+    const { status, out, ssh } = runStep(r.work, r.commits[0], DIGEST(1), { key: '' });
+    expect(status, out).toBe(0);
+    expect(out).toContain(
+      `::notice::no ${DEPLOY_BRANCH_KEY_SECRET} yet, so ${FLUX_DEPLOY_BRANCH} is not made. the key comes with vibecarbon configure cicd <env>`,
+    );
+    expect(ssh).toBeNull();
+    expect(deployed(r.origin)).toBeNull();
+  });
+
+  it('no key and a branch a cluster runs: the build fails, and the branch stays', () => {
+    const r = repos(2);
+    expect(runStep(r.work, r.commits[0], DIGEST(1)).status).toBe(0);
+    const before = deployed(r.origin);
+    const { status, out, ssh } = runStep(r.work, r.commits[1], DIGEST(2), { key: '' });
+    expect(status, out).toBe(1);
+    expect(out).toContain(
+      `::error::this job has no ${DEPLOY_BRANCH_KEY_SECRET}, so ${FLUX_DEPLOY_BRANCH} cannot move and this build does not deploy. a new key comes with vibecarbon configure cicd <env>`,
+    );
+    expect(ssh).toBeNull();
     expect(deployed(r.origin)).toEqual(before);
   });
 

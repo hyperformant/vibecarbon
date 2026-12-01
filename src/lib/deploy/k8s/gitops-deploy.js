@@ -53,6 +53,7 @@ import {
   pushThroughHooks,
 } from '../../project-git.js';
 import { GITHUB_REF_FILES, originGitHubRepo, writeGitHubRefs } from '../../template-edits.js';
+import { DEPLOY_BRANCH_ENVIRONMENT, DEPLOY_BRANCH_KEY_SECRET } from './deploy-branch-guard.js';
 import { handOverCluster } from './flux-handover.js';
 import { staleSiteUrlReaders, staleSiteUrlRefusal } from './site-url-readers.js';
 import {
@@ -243,7 +244,10 @@ export const BUILD_WORKFLOW = '.github/workflows/vibecarbon-build.yml';
  * existed (stage 1 never replaces a workflow that is there), or one changed
  * by hand that `upgrade` left beside a new copy. Its green builds would never
  * make the branch, so the handover's "push to main, wait for the build, run
- * this again" would stop the same way on every rerun. A missing workflow is
+ * this again" would stop the same way on every rerun. So is one whose job
+ * still pushes with the run's GITHUB_TOKEN instead of the key in the
+ * DEPLOY_BRANCH_ENVIRONMENT environment: the ruleset this run puts on the
+ * branch (deploy-branch-guard.js) refuses that push. A missing workflow is
  * refused too: stage 1 installs it before this runs.
  *
  * @param {string} projectDir
@@ -256,7 +260,24 @@ function refuseStaleBuildWorkflow(projectDir, environment) {
     `^[ \\t]+BRANCH:[ \\t]*["']?${FLUX_DEPLOY_BRANCH}["']?[ \\t]*$`,
     'm',
   );
-  if (text !== null && /^ {2}deploy-branch:[ \t]*$/m.test(text) && branchLine.test(text)) return;
+  const moves = text !== null && /^ {2}deploy-branch:[ \t]*$/m.test(text) && branchLine.test(text);
+  const keyed =
+    moves &&
+    new RegExp(`^ {4}environment:[ \\t]*["']?${DEPLOY_BRANCH_ENVIRONMENT}["']?[ \\t]*$`, 'm').test(
+      text,
+    ) &&
+    text.includes(`secrets.${DEPLOY_BRANCH_KEY_SECRET}`);
+  if (keyed) return;
+  if (moves) {
+    throw new Error(
+      `${BUILD_WORKFLOW}'s deploy-branch job pushes ${FLUX_DEPLOY_BRANCH} with the run's ` +
+        `GITHUB_TOKEN, which the lock this command puts on that branch refuses, so a green build ` +
+        'of main would never move it. take the new workflow, which pushes with a key only a ' +
+        'build of main can read, with vibecarbon upgrade (if you changed yours, upgrade -y ' +
+        `leaves the new one beside it as ${BUILD_WORKFLOW}.upgrade-new to merge), then commit ` +
+        `and push it to main. then rerun vibecarbon configure cicd ${environmentForStack(environment)}`,
+    );
+  }
   throw new Error(
     `${BUILD_WORKFLOW} ${text === null ? 'is missing' : 'has no deploy-branch job'}, so a green ` +
       `build of main never moves ${FLUX_DEPLOY_BRANCH} and flux would have nothing to run. take ` +

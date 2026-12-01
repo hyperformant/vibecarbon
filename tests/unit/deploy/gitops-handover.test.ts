@@ -295,6 +295,27 @@ describe('deployK8sGitOps needs a build workflow that moves vibecarbon/deploy', 
     );
   });
 
+  it('a deploy-branch job that pushes without the environment key is refused, naming upgrade', () => {
+    // The lock configure cicd puts on the branch lets only a deploy key
+    // through, so a job pushing with the run's GITHUB_TOKEN never moves it.
+    const { project } = gitopsProject();
+    const text = readFileSync(workflowOf(project), 'utf-8');
+    const noEnvironment = text.replace('    environment: vibecarbon-deploy\n', '');
+    const noKey = text.replace(/^ {10}DEPLOY_KEY: .*\n/m, '');
+    for (const stale of [noEnvironment, noKey]) {
+      expect(stale).not.toBe(text);
+      writeFileSync(workflowOf(project), stale);
+      expect(() => refuseUnreadyGitopsProject(project, { environment: 'prod' })).toThrow(
+        `${BUILD_WORKFLOW}'s deploy-branch job pushes vibecarbon/deploy with the run's ` +
+          'GITHUB_TOKEN, which the lock this command puts on that branch refuses, so a green ' +
+          'build of main would never move it. take the new workflow, which pushes with a key ' +
+          'only a build of main can read, with vibecarbon upgrade (if you changed yours, ' +
+          `upgrade -y leaves the new one beside it as ${BUILD_WORKFLOW}.upgrade-new to merge), ` +
+          'then commit and push it to main. then rerun vibecarbon configure cicd prod',
+      );
+    }
+  });
+
   it('no workflow at all is refused, and the shipped one passes', () => {
     const { project } = gitopsProject();
     expect(() => refuseUnreadyGitopsProject(project, { environment: 'prod' })).not.toThrow();

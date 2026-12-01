@@ -32,7 +32,7 @@ const gh = (args, { timeout = GH_TIMEOUT_MS } = {}) =>
   runCommandAsync(['gh', ...args], { cleanEnv: true, silent: true, timeout });
 
 /** One SSH wire-format field: a big-endian uint32 length, then the bytes. */
-function sshField(bytes) {
+export function sshField(bytes) {
   const length = Buffer.alloc(4);
   length.writeUInt32BE(bytes.length);
   return Buffer.concat([length, bytes]);
@@ -95,12 +95,14 @@ export function deployKeyTitle(envName) {
 }
 
 /**
- * Add a read-only deploy key to the repo.
+ * Add a deploy key to the repo: read-only unless `readOnly` is false (the
+ * build's key for vibecarbon/deploy, deploy-branch-guard.js; Flux's never).
  *
- * @param {{ owner: string, repo: string, title: string, publicKey: string }} args
+ * @param {{ owner: string, repo: string, title: string, publicKey: string,
+ *   readOnly?: boolean }} args
  * @returns {Promise<number>} the key's id
  */
-export async function addDeployKey({ owner, repo, title, publicKey }) {
+export async function addDeployKey({ owner, repo, title, publicKey, readOnly = true }) {
   const out = await gh([
     'api',
     '-X',
@@ -111,7 +113,7 @@ export async function addDeployKey({ owner, repo, title, publicKey }) {
     '-f',
     `key=${publicKey}`,
     '-F',
-    'read_only=true',
+    `read_only=${readOnly === false ? 'false' : 'true'}`,
     '--jq',
     '.id',
   ]);
@@ -130,18 +132,20 @@ export async function addDeployKey({ owner, repo, title, publicKey }) {
  * with a tab or a newline in it stays inside its own line's string, so no
  * title can pass for another key. The title is filtered here, not in the
  * fixed jq expression, so no title is ever spliced into one. An answer that
- * is not one key per line is refused rather than guessed at.
+ * is not one key per line is refused rather than guessed at. With `access`,
+ * each key also says whether it is read-only (`readOnly`), and one that does
+ * not say is refused the same way.
  *
- * @param {{ owner: string, repo: string }} args
- * @returns {Promise<Array<{ id: number, title: string }>>}
+ * @param {{ owner: string, repo: string, access?: boolean }} args
+ * @returns {Promise<Array<{ id: number, title: string, readOnly?: boolean }>>}
  */
-export async function listDeployKeys({ owner, repo }) {
+export async function listDeployKeys({ owner, repo, access = false }) {
   const out = await gh([
     'api',
     `repos/${owner}/${repo}/keys`,
     '--paginate',
     '--jq',
-    '.[] | {id, title} | @json',
+    access ? '.[] | {id, title, read_only} | @json' : '.[] | {id, title} | @json',
   ]);
   return String(out ?? '')
     .split('\n')
@@ -153,13 +157,20 @@ export async function listDeployKeys({ owner, repo }) {
       } catch {
         key = null;
       }
-      if (!Number.isSafeInteger(key?.id) || key.id <= 0 || typeof key.title !== 'string') {
+      if (
+        !Number.isSafeInteger(key?.id) ||
+        key.id <= 0 ||
+        typeof key.title !== 'string' ||
+        (access && typeof key.read_only !== 'boolean')
+      ) {
         throw new Error(
           `gh api repos/${owner}/${repo}/keys did not answer with its deploy keys, so no old key ` +
             'was removed. the next configure cicd tries again.',
         );
       }
-      return { id: key.id, title: key.title };
+      return access
+        ? { id: key.id, title: key.title, readOnly: key.read_only }
+        : { id: key.id, title: key.title };
     });
 }
 
