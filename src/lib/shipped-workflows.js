@@ -33,13 +33,43 @@ export const SHIPPED_WORKFLOWS = Object.freeze({
 });
 
 /**
- * Whether `content` is, byte for byte, a version of the CI workflow at
- * `rel` that `configure cicd` installed.
+ * Every version of a template test that `create` copied before upgrade
+ * shipped it, by checksum of its bytes: the same gap as the workflows above.
+ * Until tests/structural/security-invariants.test.ts became safe to upgrade
+ * (src/lib/upgrade-policy.js), create recorded no checksum for it, so a
+ * project's untouched copy looked like one the user edited, and `upgrade -y`
+ * would leave the old test, which fails beside an add-on's new workload
+ * declaration. A copy listed here is the CLI's to replace.
+ *
+ * The list is closed: every project created since records the checksum.
+ * tests/unit/lib/shipped-workflows.test.ts checks it against git history up
+ * to 37bce2b8, the last template without that record.
+ *
+ * @type {Readonly<Record<string, Set<string>>>}
+ */
+export const SHIPPED_UNRECORDED_TESTS = Object.freeze({
+  'tests/structural/security-invariants.test.ts': new Set([
+    'sha256:dd6f2512b6b64ffe96be181b898a76678af4e3196983c536f216589be68ea088', // 32afb12d 2026-08-22
+    'sha256:4982ffa0bdde222c3937af6add608dcb47503792c0ec4af14b23073b4daefd28', // 0e327785 2026-10-16
+    'sha256:e187f837a5f6be4b2bd43803b374c166fb3aebf8ac44c5db12c616edfc5e78f0', // f5559bfd 2026-10-31
+    'sha256:c48b7c97795d0ad23a8243d5ca819be747254150640198018852fda2e1ef1860', // c30d120c 2026-11-04
+    'sha256:898c17d3a6e0868626984f38379c39e50cc50c7a4fdc7c6c2312afc21b8a55a9', // 3a000149 2026-11-07
+  ]),
+});
+
+/**
+ * Whether `content` is, byte for byte, a version of the file at `rel` the
+ * CLI put there without recording its checksum: a CI workflow `configure
+ * cicd` installed, or a template test `create` copied before upgrade
+ * shipped it.
  *
  * @param {string} rel - project-relative path
  * @param {string} content
  * @returns {boolean}
  */
 export function isShippedWorkflow(rel, content) {
-  return Object.hasOwn(SHIPPED_WORKFLOWS, rel) && SHIPPED_WORKFLOWS[rel].has(hashContent(content));
+  const hash = hashContent(content);
+  return [SHIPPED_WORKFLOWS, SHIPPED_UNRECORDED_TESTS].some(
+    (shipped) => Object.hasOwn(shipped, rel) && shipped[rel].has(hash),
+  );
 }

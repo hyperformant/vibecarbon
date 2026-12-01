@@ -2824,10 +2824,18 @@ installed, then removes it.
 (`grafana`, `loki` and `prometheus` beside the six; seen at v0.54.1), which
 refused its pre-push hook and the build workflow's `npm run test:security`,
 so its CI/CD built no image. The Template Tests job (#632) never installed
-an add-on, so nothing here was red. `tests/` is never upgraded, so a project
-that took an add-on before this takes the new test and
-`tests/_helpers/k8s-workloads.ts` by hand; `vibecarbon upgrade` brings the
-add-on's declaration.
+an add-on, so nothing here was red.
+
+`vibecarbon upgrade` brings an existing project all three. The test and
+`tests/_helpers/k8s-workloads.ts` are the only template tests upgrade
+ships (SAFE_PATTERNS, `src/lib/upgrade-policy.js`), since they move in
+lockstep with the declaration it ships as the add-on's file: an old test
+beside a new declaration, or the reverse, fails the hook and the build.
+`create` recorded no checksum for the test before, so a copy from then is
+known by its bytes (`SHIPPED_UNRECORDED_TESTS`,
+`src/lib/shipped-workflows.js`, closed at 37bce2b8): an untouched one is
+replaced, and one the user changed keeps their edit with the new version
+beside it as `.upgrade-new`.
 
 **Do not undo:** do not add an add-on's workloads to the stack's list, or
 allow whatever sits under `k8s/base/<add-on>/`: a declaration counts only
@@ -2836,12 +2844,22 @@ keeps an admin console like Grafana behind `admin-auth`. Keep the
 declaration inside the add-on's `k8s/` directory: `add` and `upgrade` copy
 that directory from the manifest's files map, and `remove` deletes it with
 the add-on.
+Do not widen the safe patterns to `tests/structural/**` or `tests/**`: the
+other structural tests check the project's own code (db access, i18n
+parity, route indexing), and upgrade adds a missing safe file back without
+a prompt, which would undo a test the user deleted on purpose.
 
 **Guard:** the test itself, with `tests/unit/template/addon-workloads.test.ts`
 (each add-on's declaration against its manifests, parked add-ons included,
 through the same helper) and the add-on step in
 `tests/unit/lib/template-ci-job.test.ts` (the job's list against every
-offered add-on that ships k8s files).
+offered add-on that ships k8s files). For upgrade:
+`tests/unit/lib/upgrade-test-lockstep-census.test.ts` (a template test
+that reads `addon-workloads.json` ships, and so does every file a shipped
+test imports), `tests/unit/lib/shipped-workflows.test.ts` (the listed
+versions are exactly those git history holds up to 37bce2b8), and the
+upgrade suite's two runs of a project from before this
+(`tests/integration/cli/upgrade/upgrade.test.ts`), untouched and edited.
 
 ## Added and later removed
 
