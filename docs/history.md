@@ -2440,7 +2440,7 @@ check, the pathspec, the branch stop and the diverged stop are
 mutation-checked), and
 `tests/unit/template/biome-schema-local.test.ts`.
 
-### 2026-12: stalled resizes, GitOps rollouts, the deploy branch lock, Scaleway prices
+### 2026-12: stalled resizes, GitOps rollouts, the deploy branch lock, Scaleway prices, the k8s-ha handover
 
 #### 2026-12-01: Every command stops on a stalled resize, and a server that stops answering counts (#635)
 
@@ -2801,6 +2801,89 @@ of the count), the `catalogPrice` row in
 and no StorageClass parameter asks for an IOPS class, so a move to 15K
 has to move the grid's volume price with it.
 
+#### 2026-12-01: Configure cicd hands over a real k8s-ha pair, checks before it writes, and clears the old push model's copies (#640)
+
+Four fixes from the second real-infrastructure proof of the GitOps mode.
+
+`configure cicd` reads an environment's mode through the tier registry
+(`resolveTier`, `tierOrNull` and `RECORDED_DEPLOY_MODES` in
+`src/lib/deploy/tier-registry.js`), so a k8s-ha pair, recorded as
+`deployMode: 'kubernetes'` plus `ha.enabled`, is handed over as two
+clusters. So does every other place in `src/` that compared a deployMode
+with a string, `status` among them.
+
+`deployK8sGitOps` (`src/lib/deploy/k8s/gitops-deploy.js`) takes every side
+of the environment and runs every check that can refuse the run before its
+first write, at GitHub or on a cluster: each cluster ready for Flux and
+whether Flux runs it already, the local commit, and the branch and the
+image it pins. Then come the writes: the lock, the push, and each
+cluster's handover, which now only writes. The branch and image are
+checked once more after the push, because the push's build is what makes
+the branch, and that check still comes before any cluster write. A refusal
+says what each cluster holds.
+
+`configure cicd` removes what the old push model (v0.54.1 and earlier)
+seeded into each cluster's GitHub Environment
+(`src/lib/deploy/k8s/retired-gitops-copies.js`), after the lock and before
+the push, in one line: the secrets, `KUBECONFIG_B64` last, then the
+variables, then the Environment once it is empty with no protection rule
+and no branch policy. It touches only an Environment named for one of the
+environment's clusters that holds `KUBECONFIG_B64`, only the frozen list of
+names the old seeding wrote, never a name a workflow still reads, and
+never `vibecarbon-deploy`. A 404 is a copy already gone; any other failure
+is one warning with the `gh` command that finishes it, and the run goes
+on. `vibecarbon upgrade` removes `.github/workflows/deploy.yml` when it is
+byte for byte one a release shipped (`RETIRED_WORKFLOWS` in
+`src/lib/shipped-workflows.js`), and warns about one that changed since.
+
+`vibecarbon deploy` asks a cluster on record whether Flux runs it before
+it would start the early docker build (`fluxRunsBeforeBuild` in
+`src/lib/deploy/k8s/k3s.js`), and records no `deployedCommit` or
+`deployedDirty` on a cluster Flux runs (`shippedCodeRecord` in
+`src/lib/deploy/orchestrator.js`).
+
+**Why:** the proof found `configure cicd` taking a real k8s-ha pair for one
+cluster and looping on its own advice; a refused k8s-ha run that had
+already rotated the deploy branch's write key and re-keyed the primary's
+Flux Secret, then said the primary was not handed over while Flux ran
+there; a v0.54.1 `KUBECONFIG_B64`, a cluster-admin credential nothing uses
+now, named and left at GitHub; and a GitOps deploy that started a docker
+build, stopped it 7 s later as `image.localBuild ... (failed)`, and
+recorded a commit it never shipped. The tests had built the same
+unwritable `k8s-ha` record the code compared with, so they agreed with the
+bug.
+
+**Do not undo:** do not compare a deployMode with a string outside the
+tier registry: the writer records `kubernetes` plus `ha.enabled`, never
+`k8s-ha`. Do not put a write before a check that can refuse the run, on
+any side: a refused run must change nothing. Do not remove copies from an
+Environment without `KUBECONFIG_B64`: a `prod` Environment of the
+operator's own may hold a `DB_PASSWORD` of its own. Do not delete
+`KUBECONFIG_B64` before the rest: it is the sign the next run looks for.
+Do not delete an Environment that still holds anything or has rules. Do
+not let upgrade remove a `deploy.yml` that is not byte for byte one a
+release shipped. Do not record a commit on a deploy that shipped no code.
+Removing the copy does not revoke the credential on the cluster, and the
+CLI has no command that does: the `configure cicd` docs say to rebuild
+(`destroy`, then `deploy -restore latest`) for anyone worried.
+
+**Guard:** `tests/unit/lib/deploy-mode-literal-census.test.ts` (no
+deployMode compared with a string outside the registry, no test writing a
+mode the CLI never records) and `tests/unit/lib/recorded-env.test.ts`
+(held to `resolveDeployMode`);
+`tests/unit/deploy/gitops-refusal-writes-nothing.test.ts` (the real
+`deployK8sGitOps` and `handOverCluster` against two fake clusters and a
+fake GitHub: a refused k8s-ha run makes no key, Secret, Flux or count
+write; bite-checked by moving the lock before the branch check);
+`tests/unit/deploy/gitops-retired-copies.test.ts` (a fake `gh`: present,
+k8s-ha with the lock's Environment, absent, unsigned, an operator's own
+names and rules, a 404 race, a permission failure, a list failure,
+workflow readers, and the frozen list against v0.54.1's seeding in git);
+`tests/unit/lib/shipped-workflows.test.ts` (`RETIRED_WORKFLOWS` against
+git history) and the retired-workflow cases in
+`tests/integration/cli/upgrade/upgrade.test.ts`; and the Flux probe and
+shipped-code record in `tests/unit/deploy/gitops-deploy-guard.test.ts`.
+
 ## Added and later removed
 
 | What | Removed | Why |
@@ -2827,7 +2910,7 @@ has to move the grid's volume price with it.
 | Template `k8s:apply` and `k8s:delete` scripts | 2026-11-18 | Defaulted to an overlay the template does not ship |
 | `carbon/src/shared/types.ts` | 2026-11-18 | Unused hand copy of the schema that had drifted |
 | Per-provider k3s `*db-init.sh` scripts | 2026-11-18 | The worker script with three flags; now rendered from it |
-| The GitOps deploy workflow (`deploy.yml`) and its GitHub Environment copies | 2026-11-26 | Its runner could not reach the cluster; Flux pulls instead |
+| The GitOps deploy workflow (`deploy.yml`) and its GitHub Environment copies | 2026-11-26 | Its runner could not reach the cluster; Flux pulls instead. Since #640 `configure cicd` removes the copies and `upgrade` the workflow |
 
 ## Problems that keep coming back
 
