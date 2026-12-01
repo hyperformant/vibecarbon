@@ -2338,7 +2338,7 @@ provider decides), the Vultr read in
 watched-program rows in
 `tests/unit/iac/server-create-timeouts-census.test.ts`.
 
-Replaced in part on 2026-12-01 (#NNN): every up is watched, not only the
+Replaced in part on 2026-12-01 (#635): every up is watched, not only the
 scale's, and a server Vultr reports running on its old plan that stops
 answering counts as down too.
 
@@ -2442,7 +2442,7 @@ mutation-checked), and
 
 ### 2026-12: stalled resizes
 
-#### 2026-12-01: Every command stops on a stalled resize, and a server that stops answering counts (#NNN)
+#### 2026-12-01: Every command stops on a stalled resize, and a server that stops answering counts (#635)
 
 The stall watch (#631) moved into runUp, the one place a Pulumi update
 runs (`src/lib/iac/index.js`), and arms on the provider alone: a deploy, a
