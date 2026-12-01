@@ -99,6 +99,13 @@ describe('deployK8sGitOps hands the cluster to Flux itself', () => {
     expect(handOverCluster).toHaveBeenCalledTimes(1);
     // The repo the deploy key goes on: the owner given, the repo the
     // project is named for (no GitHub remote to ask here).
+    // The commit the push left on origin's main: the branch Flux follows
+    // must be built from it or a later one.
+    const originMain = execFileSync('git', ['rev-parse', 'refs/heads/main'], {
+      cwd: origin,
+      env: gitSafeEnv(),
+      encoding: 'utf-8',
+    }).trim();
     expect(handOverCluster).toHaveBeenCalledWith({
       projectDir: project,
       envName: 'prod',
@@ -106,6 +113,7 @@ describe('deployK8sGitOps hands the cluster to Flux itself', () => {
       owner: 'acme',
       repo: 'proj',
       ghcrPull: GHCR_PULL,
+      pushed: originMain,
       // No domain or role given here; configure cicd passes the
       // environment's domain and each side's role (gitopsTargets).
       domain: null,

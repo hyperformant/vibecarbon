@@ -442,12 +442,15 @@ app image (both below). Then, on each cluster it hands over, it:
 3. gives Flux a new read-only deploy key of that cluster's own (below);
 4. puts the image pull Secret in place when your image is private, and
    deletes one an earlier run stored when it is public;
-5. checks that the `vibecarbon/deploy` branch is there and that the image it
-   pins is on `ghcr.io`, since Flux rolls the app to it. Until a build of
-   `main` has gone green there is no branch, and the command stops before it
-   applies the cluster file, telling you to wait for the build, then run it
-   again. A first run always stops here: its own push to `main` starts that
-   first build;
+5. checks that the `vibecarbon/deploy` branch is there, that it was built
+   from the commit step 1 pushed or a later one, and that the image it pins
+   is on `ghcr.io`, since Flux rolls the app to it. A branch from an earlier
+   build carries `main`'s older `k8s/`, which Flux would run until the next
+   build. Until the build of that commit has gone green, the command stops
+   before it applies the cluster file, telling you to wait for the build,
+   then run it again. A run whose step 1 pushed a new commit always stops
+   here, a first run included; the next run has nothing new to push, so it
+   goes on;
 6. applies the root `GitRepository` and `Kustomization` from the cluster file;
 7. has Flux fetch with the new key and apply what it fetched, and waits for it:
    up to 3 minutes for the fetch, and up to 10 for the apply (the

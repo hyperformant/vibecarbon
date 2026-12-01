@@ -2554,6 +2554,27 @@ other than 1) went too: on that cluster Flux's own manager owns every count,
 and the old Flux puts each declared one back, so no deploy could move them.
 Writing them after the first apply moves every one.
 
+Review round 3 found the handover could give Flux a branch built from
+`main`'s older `k8s/`: `deployK8sGitOps` pushes the upgraded `k8s/` and hands
+over seconds later, long before that push's build, so Flux's first apply
+was whatever branch an earlier build left. The CLI's own hints (stage 1's
+"commit and push" the workflow, the missing `deploy-branch` refusal) make
+exactly such a branch: the new workflow over the old base, whose app reads
+`SITE_URL` from the ConfigMap (`https://app.example.com`) and declares
+`replicas: 2`, which would undo the count step on a standby. Now
+`deployK8sGitOps` passes the sha its push left on origin's `main`, and
+`assertAppImageBuilt` refuses before the root unless the branch's
+`Vibecarbon-Source:` is that commit or a later one
+(`builtFromPushOrLater`: GitHub's compare, `identical` or `ahead`; a branch
+with no source is not the workflow's). It stops, as no branch at all does,
+rather than waiting: the build runs the project's tests and can fail, and a
+rerun pushes nothing new, so it passes once the build is green. "Source
+contains the push" was chosen over comparing the `k8s/` trees: it is one
+call and one sentence to explain, and Flux then runs exactly the build of
+the code the operator has; a tree compare would save the wait only on a
+push that changed nothing under `k8s/`, which a handover after
+`vibecarbon upgrade` never is.
+
 `vibecarbon deploy` reads from the cluster whether Flux runs it (the
 Kustomization CRD, then `flux-system/vibecarbon-base`). There it builds,
 delivers and patches in no image, applies only what `vibecarbon-base` strips
@@ -2600,7 +2621,9 @@ applied). Do not drop the handover read of the app Secret, or Flux starts
 the app on .env.local's address. Do not refuse on what the live app reads or
 on who owns a count: neither is something a deploy can change on a cluster
 an older Flux runs. Do not move the count step before Flux's first apply:
-that apply is what resets them.
+that apply is what resets them. Do not drop the source check or let it
+accept a branch built before the push: the count step and the address both
+assume Flux's first apply is the pushed `k8s/`.
 
 **Guard:** `tests/unit/deploy/deploy-branch-workflow.test.ts` (the job's shape,
 and its own script against throwaway git repositories: every order of three
@@ -2617,7 +2640,11 @@ preflight's place in the prompts),
 `tests/unit/deploy/flux-owned-writers-census.test.ts`
 (every write Flux could undo is recorded with its reason), the branch cases
 in `tests/unit/deploy/ghcr-pull-secret.test.ts`, the older-cluster cases in
-`tests/unit/deploy/flux-handover.test.ts` (an older `configure cicd`'s
+`tests/unit/deploy/flux-handover.test.ts` (a branch built before the push
+stops before the root with the counts untouched, one built from the push
+or a newer push hands over; `builtFromPushOrLater` is checked against a
+real history in `tests/unit/deploy/ghcr-pull-secret.test.ts`; an older
+`configure cicd`'s
 cluster passes after one deploy, and its counts end where the CLI keeps
 them, per role, after Flux's first apply; the fake is
 `tests/_shared/flux-handover-cluster.ts`) and

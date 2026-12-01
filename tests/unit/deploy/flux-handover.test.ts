@@ -24,11 +24,19 @@ import { createTempDir } from '../../_shared/temp-dir.js';
 const steps = vi.hoisted(() => [] as Array<{ step: string; o: Record<string, unknown> }>);
 /** What Flux's first apply does to the cluster the test hands over. */
 const sync = vi.hoisted(() => ({ applies: (): void => {} }));
+/** The commit the caller's push left on origin's main. */
+const PUSHED = 'a'.repeat(40);
 /**
  * ghcr's answer to the HEAD of the manifest the vibecarbon/deploy branch
- * pins, and whether GitHub has that branch.
+ * pins, whether GitHub has that branch, the main commit it was built from,
+ * and GitHub's compare of that source against PUSHED.
  */
-const ghcr = vi.hoisted(() => ({ manifest: 200, branch: true }));
+const ghcr = vi.hoisted(() => ({
+  manifest: 200,
+  branch: true,
+  source: 'a'.repeat(40),
+  compare: 'identical',
+}));
 const DIGEST = `sha256:${'d1'.repeat(32)}`;
 
 vi.mock('../../../src/lib/deploy/k8s/flux-bootstrap.js', () => ({
@@ -60,7 +68,8 @@ vi.mock('../../../src/lib/deploy/k8s/ghcr-pull-secret.js', async (orig) => ({
   }),
 }));
 
-// GitHub, through gh: the branch head, then its commit's trailers.
+// GitHub, through gh: the branch head, then its commit's trailers, then
+// (unless the source is PUSHED itself) the compare of the two.
 vi.mock('../../../src/lib/command.js', async (orig) => ({
   ...((await orig()) as Record<string, unknown>),
   runCommandAsync: vi.fn(async (argv: string[]) => {
@@ -72,7 +81,11 @@ vi.mock('../../../src/lib/command.js', async (orig) => ({
       return `${'b'.repeat(40)}\n`;
     }
     if (argv[2]?.includes('/git/commits/')) {
-      return `deploy\n\nVibecarbon-Source: ${'a'.repeat(40)}\nVibecarbon-Image: ghcr.io/acme/shop@${`sha256:${'d1'.repeat(32)}`}\n`;
+      return `deploy\n\nVibecarbon-Source: ${ghcr.source}\nVibecarbon-Image: ghcr.io/acme/shop@${`sha256:${'d1'.repeat(32)}`}\n`;
+    }
+    if (argv[2]?.startsWith(`repos/acme/shop/compare/${'a'.repeat(40)}...${ghcr.source}`)) {
+      steps.push({ step: 'source check', o: {} });
+      return `${ghcr.compare}\n`;
     }
     throw new Error(`unexpected command ${argv.join(' ')}`);
   }),
@@ -116,6 +129,7 @@ const handOver = (role?: 'primary' | 'standby') =>
     owner: 'acme',
     repo: 'shop',
     ghcrPull,
+    pushed: PUSHED,
     domain: 'shop.example.com',
     ...(role && { role }),
     kubectl: async (argv: string[], o: { env?: NodeJS.ProcessEnv } = {}) => {
@@ -130,6 +144,8 @@ beforeEach(() => {
   reads.length = 0;
   ghcr.manifest = 200;
   ghcr.branch = true;
+  ghcr.source = PUSHED;
+  ghcr.compare = 'identical';
   live = readyHandoverCluster();
   sync.applies = () => fluxAppliesTheBranch(live);
 });
@@ -167,6 +183,48 @@ describe('handOverCluster on a cluster whose app secret a deploy with this versi
         'https://shop.example.com.',
     );
     expect(steps).toEqual([]);
+  });
+});
+
+describe("handOverCluster gives flux only a branch built from this run's push or a later one", () => {
+  // configure cicd pushed the upgraded k8s/ to main as PUSHED, seconds ago.
+  // A branch an earlier build made (the workflow pushed alone, say, as the
+  // stage 1 hint has it) carries main's older k8s/: the app reading
+  // SITE_URL from the ConfigMap, and `replicas: 2` on a standby.
+
+  it('one built before the push stops before the root: flux keeps what it had, counts untouched', async () => {
+    live = oldFluxHandoverCluster();
+    deployWithThisVersion(live);
+    const before = countsOf(live);
+    ghcr.source = 'c'.repeat(40);
+    ghcr.compare = 'behind';
+    await expect(handOver('standby')).rejects.toThrow(
+      'the vibecarbon/deploy branch was built from ccccccc, not from aaaaaaa (the commit this ' +
+        'run pushed to main, with your k8s/) or a commit after it.',
+    );
+    expect(steps.map((x) => x.step)).toEqual([
+      'install',
+      'deploy key',
+      'pull secret',
+      'branch read',
+      'source check',
+    ]);
+    expect(countsOf(live)).toEqual(before);
+  });
+
+  it('one built from the push itself hands over, asking github nothing more', async () => {
+    await handOver();
+    const at = steps.map((x) => x.step);
+    expect(at).not.toContain('source check');
+    expect(at).toContain('root');
+  });
+
+  it('one built from a newer push hands over too', async () => {
+    ghcr.source = 'e'.repeat(40);
+    ghcr.compare = 'ahead';
+    await handOver();
+    const at = steps.map((x) => x.step);
+    expect(at.slice(3, 7)).toEqual(['branch read', 'source check', 'image check', 'root']);
   });
 });
 

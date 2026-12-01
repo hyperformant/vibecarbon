@@ -6,11 +6,14 @@
  * accepts is reused. GitHub, ghcr.io and kubectl are fakes here: the fetcher
  * is keyed by URL, kubectl answers from a Secret per kubeconfig.
  */
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { load } from 'js-yaml';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { gitSafeEnv } from '../../../src/lib/command.js';
 import { REPO_ROOT } from '../../_shared/source-files.js';
+import { createTempDir } from '../../_shared/temp-dir.js';
 
 type KubectlCall = { argv: string[]; input?: string; env?: NodeJS.ProcessEnv };
 const h = vi.hoisted(() => ({
@@ -55,6 +58,7 @@ vi.mock('../../../src/lib/deploy/k8s/k3s.js', async (orig) => ({
 const {
   GHCR_PULL_SECRET,
   assertAppImageBuilt,
+  builtFromPushOrLater,
   readDeployBranch,
   ensureGhcrPullSecretOn,
   clusterStores,
@@ -920,6 +924,9 @@ describe('the app image Flux rolls to is built before the handover', () => {
     pull: typeof PUBLIC | typeof PRIVATE,
     opts: Parameters<typeof registry>[0] = {},
     branch: typeof BUILT_BRANCH | null = BUILT_BRANCH,
+    // This run pushed the commit the branch was built from, unless a test
+    // says otherwise; builtFrom answers from a real history when one does.
+    { pushed = SOURCE, builtFrom = undefined as never } = {},
   ) => {
     const reg = registry(opts);
     const deployBranch = vi.fn(async () => branch);
@@ -932,8 +939,10 @@ describe('the app image Flux rolls to is built before the handover', () => {
           repo: 'Shop',
           pull,
           envName: 'prod-standby',
+          pushed,
           fetcher: reg.fetcher,
           deployBranch,
+          ...(builtFrom && { builtFrom }),
         }),
     };
   };
@@ -974,6 +983,49 @@ describe('the app image Flux rolls to is built before the handover', () => {
       expect(err?.message).toContain('the next green build of main replaces it');
       expect(fetched).toEqual([]);
     }
+  });
+
+  it("a branch built before this run's push refuses before asking ghcr: wait for that build, rerun", async () => {
+    const { c1, c2, builtFrom } = history();
+    const { fetched, run } = check(
+      PUBLIC,
+      {},
+      { ...BUILT_BRANCH, source: c1 },
+      { pushed: c2, builtFrom },
+    );
+    const err = await run().catch((e) => e);
+    expect(err?.message).toBe(
+      `the vibecarbon/deploy branch was built from ${c1.slice(0, 7)}, not from ` +
+        `${c2.slice(0, 7)} (the commit this run pushed to main, with your k8s/) or a commit ` +
+        "after it. handed over now, flux would run that older build's k8s/ and app until the " +
+        'next build, so prod-standby was not handed to flux. wait for the build of ' +
+        `${c2.slice(0, 7)} to go green in the actions tab, then run this again: vibecarbon ` +
+        'configure cicd prod',
+    );
+    expect(fetched).toEqual([]);
+  });
+
+  it("a branch built from this run's push, or from a newer push, carries on to ghcr", async () => {
+    const { c2, c3, builtFrom } = history();
+    for (const source of [c2, c3]) {
+      const { fetched, run } = check(
+        PUBLIC,
+        {},
+        { ...BUILT_BRANCH, source },
+        { pushed: c2, builtFrom },
+      );
+      await expect(run()).resolves.toBeUndefined();
+      expect(fetched.map((f) => f.url)).toEqual([TOKEN_URL, MANIFEST_URL]);
+    }
+  });
+
+  it('a branch that names no source was not made by the build workflow, and refuses', async () => {
+    const { fetched, run } = check(PUBLIC, {}, { ...BUILT_BRANCH, source: null } as never);
+    const err = await run().catch((e) => e);
+    expect(err?.message).toMatch(
+      /^the vibecarbon\/deploy branch \(bbbbbbb\) does not say which ghcr\.io\/acme\/shop build it runs/,
+    );
+    expect(fetched).toEqual([]);
   });
 
   it('a built digest carries on: one HEAD of its manifest, asking for every image type', async () => {
@@ -1073,6 +1125,99 @@ describe('the app image Flux rolls to is built before the handover', () => {
         if (url === MANIFEST_URL) expect(JSON.stringify(headers)).not.toContain(TOKEN);
       }
     }
+  });
+});
+
+/**
+ * A real history, and GitHub's compare over it (`base...head`: identical,
+ * ahead when head descends from base, behind, or diverged): main is
+ * c1, c2, c3, and `side` forks off c1, as a reset of main would leave it.
+ */
+function history() {
+  const dir = createTempDir('vc-deploy-branch-history-');
+  const git = (...args: string[]) =>
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'user.name=t',
+        '-c',
+        'user.email=t@example.invalid',
+        '-c',
+        'commit.gpgsign=false',
+        ...args,
+      ],
+      { cwd: dir, env: gitSafeEnv(), encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] },
+    ).trim();
+  const commit = (m: string) => {
+    git('commit', '-q', '--allow-empty', '-m', m);
+    return git('rev-parse', 'HEAD');
+  };
+  git('init', '-q', '-b', 'main');
+  const c1 = commit('c1');
+  const c2 = commit('c2');
+  const c3 = commit('c3');
+  git('checkout', '-q', '-b', 'side', c1);
+  const side = commit('side');
+  const ancestor = (a: string, b: string) => {
+    try {
+      git('merge-base', '--is-ancestor', a, b);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const calls: string[][] = [];
+  const gh = vi.fn(async (args: string[]) => {
+    calls.push(args);
+    const [base, head] = (args[1].match(/\/compare\/([^?]+)/)?.[1] ?? '').split('...');
+    if (![c1, c2, c3, side].includes(head)) {
+      throw Object.assign(new Error('gh failed'), { stderr: 'gh: Not Found (HTTP 404)' });
+    }
+    if (base === head) return 'identical\n';
+    if (ancestor(base, head)) return 'ahead\n';
+    if (ancestor(head, base)) return 'behind\n';
+    return 'diverged\n';
+  });
+  const builtFrom = (o: { owner: string; repo: string; source: string; pushed: string }) =>
+    builtFromPushOrLater({ ...o, gh });
+  return { c1, c2, c3, side, gh, calls, builtFrom };
+}
+
+describe("builtFromPushOrLater: is the branch built from this run's push or a later one?", () => {
+  const ask = (h: ReturnType<typeof history>, source: string, pushed: string) =>
+    builtFromPushOrLater({ owner: 'acme', repo: 'shop', source, pushed, gh: h.gh });
+
+  it('the push itself or a newer push is; one before it, or one a reset of main left, is not', async () => {
+    const h = history();
+    await expect(ask(h, h.c3, h.c2)).resolves.toBe(true);
+    await expect(ask(h, h.c1, h.c2)).resolves.toBe(false);
+    await expect(ask(h, h.side, h.c2)).resolves.toBe(false);
+    // Asked of GitHub, the push as the base: GitHub has a newer push this
+    // machine may never have fetched.
+    expect(h.calls[0]).toEqual([
+      'api',
+      `repos/acme/shop/compare/${h.c2}...${h.c3}?per_page=1`,
+      '--jq',
+      '.status',
+    ]);
+  });
+
+  it('the same commit asks GitHub nothing', async () => {
+    const h = history();
+    await expect(ask(h, h.c2, h.c2)).resolves.toBe(true);
+    expect(h.calls).toEqual([]);
+  });
+
+  it('a source GitHub does not have (404) is not; any other failure is thrown', async () => {
+    const h = history();
+    await expect(ask(h, 'f'.repeat(40), h.c2)).resolves.toBe(false);
+    const down = vi.fn(async () => {
+      throw Object.assign(new Error('gh failed'), { stderr: 'gh: Server Error (HTTP 502)' });
+    });
+    await expect(
+      builtFromPushOrLater({ owner: 'acme', repo: 'shop', source: h.c1, pushed: h.c2, gh: down }),
+    ).rejects.toThrow('gh failed');
   });
 });
 

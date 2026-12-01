@@ -542,6 +542,8 @@ describe('handOverCluster with the deploy key', () => {
       repo: 'shop',
       // A public package: the pull Secret step writes nothing.
       ghcrPull: { mode: 'public' },
+      // The branch was built from the commit this run pushed.
+      pushed: 'a'.repeat(40),
       // Deployed by this version (flux-handover.test.ts reads the refusal).
       kubectl: handoverKubectl(readyHandoverCluster()),
     }).then(

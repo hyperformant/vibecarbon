@@ -57,14 +57,15 @@ export async function assertReadyForFlux({
  * pull Secret also comes before the root, so the app pods the first sync
  * starts pull with it. The app image check comes after the pull Secret, so a
  * rerun once the image is built finds the stored token and asks nothing, and
- * before the root, so Flux never rolls the app to an image that is not there.
+ * before the root, so Flux never rolls the app to an image that is not there,
+ * or to a branch built before this run's push (main's older k8s/).
  * The sync then proves GitHub takes the new key: Flux is asked to fetch with
  * it. Last, the counts Flux's first apply reset are put back
  * (settleCountsAfterHandover).
  *
  * @param {{ projectDir: string, envName: string, kubeconfigPath: string,
  *   owner: string, repo: string,
- *   ghcrPull: import('../ghcr-pull.js').GhcrPull, domain?: string | null,
+ *   ghcrPull: import('../ghcr-pull.js').GhcrPull, pushed: string, domain?: string | null,
  *   role?: 'primary' | 'standby', kubectl?: typeof runKubectlWithRetry,
  *   warn?: (line: string) => void }} args - envName names the cluster in what
  *   the operator reads (`prod`, `prod-standby`) and in its key's title;
@@ -72,7 +73,9 @@ export async function assertReadyForFlux({
  *   clones; ghcrPull is the pull credential configure cicd resolved once for
  *   every cluster of the environment; warn takes what a step says and carries
  *   on past (an old deploy key it could not remove), for the caller to print
- *   once its spinner is done; domain is the environment's, the address the
+ *   once its spinner is done; pushed is the sha of the commit the caller's
+ *   push left on origin's main, which the branch must be built from or after;
+ *   domain is the environment's, the address the
  *   app must have; role is this cluster's in a k8s-ha pair (a standby's
  *   counts are held at zero after the first sync)
  */
@@ -83,6 +86,7 @@ export async function handOverCluster({
   owner,
   repo,
   ghcrPull,
+  pushed,
   domain = null,
   role = 'primary',
   kubectl = runKubectlWithRetry,
@@ -93,7 +97,7 @@ export async function handOverCluster({
   await installFluxIfAbsent({ env });
   await rotateFluxDeployKey({ env, owner, repo, envName, ...(warn && { warn }) });
   await ensureGhcrPullSecretOn({ env, pull: ghcrPull });
-  await assertAppImageBuilt({ owner, repo, pull: ghcrPull, envName });
+  await assertAppImageBuilt({ owner, repo, pull: ghcrPull, envName, pushed });
   await applyFluxRoot({ env, projectDir });
   await awaitFluxReconcile({ env, envName, kubeconfigPath });
   await settleCountsAfterHandover({ env, projectDir, role, kubectl });
@@ -105,7 +109,8 @@ export async function handOverCluster({
  * cluster's raised to their floor (never lowered), each a patch of
  * `spec.replicas` alone under the manager Flux leaves alone (replicas.js).
  *
- * Why after the first apply: the branch's base declares no count, and Flux
+ * Why after the first apply: the branch's base (built from this run's push
+ * or later, assertAppImageBuilt) declares no count, and Flux
  * removes a field it or kubectl owned that its manifests leave out, so a
  * count goes back to the default, 1. That is every count on a cluster an
  * older `configure cicd` handed to Flux following main (its base declared

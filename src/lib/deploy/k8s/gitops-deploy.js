@@ -748,6 +748,13 @@ export async function deployK8sGitOps(args) {
       ? hooksSkippedNote(projectDir, { committed: sent.committed })
       : null;
   if (skipped) p.log.warn(skipped);
+  // What origin's main now has: the branch Flux follows must be built from
+  // it or a later commit (assertAppImageBuilt), never from main's older k8s/.
+  const pushed = execFileSync('git', ['rev-parse', 'HEAD'], {
+    cwd: projectDir,
+    env: gitSafeEnv(),
+    encoding: 'utf-8',
+  }).trim();
 
   // 3. Hand the cluster to Flux from here, after the push: its first sync
   // reads FLUX_DEPLOY_BRANCH, which the build of main moves. The firewall
@@ -769,6 +776,7 @@ export async function deployK8sGitOps(args) {
       owner: repoOwner,
       repo: repoName,
       ghcrPull,
+      pushed,
       domain,
       role,
       warn: (line) => warnings.push(line),

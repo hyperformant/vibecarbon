@@ -12,9 +12,9 @@
  * cluster unchecked.
  *
  * Before the handover gives Flux the root, assertAppImageBuilt reads the
- * branch Flux follows (FLUX_DEPLOY_BRANCH) for the image its last build
- * pinned, and asks ghcr, with the same credential, whether that image is
- * there.
+ * branch Flux follows (FLUX_DEPLOY_BRANCH): it must be built from the commit
+ * this run pushed or a later one, and ghcr, asked with the same credential,
+ * must have the image it pins.
  *
  * The token goes only into Authorization headers to api.github.com and
  * ghcr.io, and into the Secret's manifest on kubectl's stdin. It is never in
@@ -36,6 +36,10 @@ const NAMESPACE = 'vibecarbon';
 
 /** How long one gh call may take before it counts as hung. */
 const GH_TIMEOUT_MS = 60_000;
+
+/** gh, quiet and with a clean env, for the repo's API. */
+const ghApi = (args) =>
+  runCommandAsync(['gh', ...args], { cleanEnv: true, silent: true, timeout: GH_TIMEOUT_MS });
 
 /** A pinned app image: `ghcr.io/<owner>/<repo>@sha256:<64 hex>`. */
 const PINNED_IMAGE = /^(ghcr\.io\/[a-z0-9._/-]+)@(sha256:[0-9a-f]{64})$/;
@@ -64,12 +68,7 @@ function trailer(message, key) {
  *   gh?: (args: string[]) => Promise<string | undefined> }} args
  * @returns {Promise<{ sha: string, source: string | null, image: string | null } | null>}
  */
-export async function readDeployBranch({
-  owner,
-  repo,
-  gh = (args) =>
-    runCommandAsync(['gh', ...args], { cleanEnv: true, silent: true, timeout: GH_TIMEOUT_MS }),
-}) {
+export async function readDeployBranch({ owner, repo, gh = ghApi }) {
   let sha;
   try {
     sha = String(
@@ -98,14 +97,53 @@ export async function readDeployBranch({
 }
 
 /**
+ * Whether `source` is `pushed` or a commit after it, asked of GitHub (the
+ * compare API, `git log pushed..source` there): `identical` or `ahead` is
+ * yes; `behind` (source is older) or `diverged` (a source a reset of main
+ * left behind) is no. A commit GitHub does not have (404) is no too; any
+ * other gh failure is thrown. GitHub, not the local clone: a newer push by
+ * someone else is a commit this machine may never have fetched.
+ *
+ * @param {{ owner: string, repo: string, source: string, pushed: string,
+ *   gh?: (args: string[]) => Promise<string | undefined> }} args
+ * @returns {Promise<boolean>}
+ */
+export async function builtFromPushOrLater({ owner, repo, source, pushed, gh = ghApi }) {
+  if (source === pushed) return true;
+  let status;
+  try {
+    status = String(
+      (await gh([
+        'api',
+        `repos/${owner}/${repo}/compare/${pushed}...${source}?per_page=1`,
+        '--jq',
+        '.status',
+      ])) ?? '',
+    ).trim();
+  } catch (err) {
+    if (/HTTP 404/.test(String(err?.stderr ?? ''))) return false;
+    throw err;
+  }
+  return status === 'identical' || status === 'ahead';
+}
+
+/**
  * Refuse to give a cluster to Flux before the build workflow has pinned an
- * app image for it. Flux follows FLUX_DEPLOY_BRANCH, which the build of
+ * app image for it, from the commit this run pushed. Flux follows FLUX_DEPLOY_BRANCH, which the build of
  * main makes once its tests pass and its image is pushed: until then there
  * is nothing for Flux to run, and the first sync would wait out its budget
- * saying only that it is still in progress. Then the image that branch pins
- * (its `Vibecarbon-Image:` trailer, by digest) must be one ghcr serves to
- * this cluster's credential, or the app's pods would sit in
- * ImagePullBackOff.
+ * saying only that it is still in progress. Then the branch must be built
+ * from `pushed` (the commit with the k8s/ this run pushed to main) or a
+ * later commit (its `Vibecarbon-Source:` trailer, builtFromPushOrLater): a
+ * branch from an older build carries main's older k8s/ (before an upgrade,
+ * one that reads SITE_URL from the ConfigMap and declares `replicas:`), and
+ * Flux would run that until the next build moved the branch. Like no branch
+ * at all, this stops with what to wait for rather than waiting here: the
+ * build runs the project's tests and pushes an image, which takes minutes
+ * and can fail, and a rerun pushes nothing new, so it passes once the build
+ * is green. Last, the image that branch pins (its `Vibecarbon-Image:`
+ * trailer, by digest) must be one ghcr serves to this cluster's credential,
+ * or the app's pods would sit in ImagePullBackOff.
  *
  * Asked with the credential the cluster pulls with: anonymously for a public
  * package, through the token's Basic exchange (ghcrBearer) otherwise, then a
@@ -115,16 +153,20 @@ export async function readDeployBranch({
  * never a URL or an error.
  *
  * @param {{ owner: string, repo: string, pull: import('../ghcr-pull.js').GhcrPull, envName: string,
- *   fetcher?: typeof fetchWithRetry, deployBranch?: typeof readDeployBranch }} args - envName
- *   is the cluster's stack (`prod`, `prod-standby`); pull is resolveGhcrPull's
+ *   pushed: string, fetcher?: typeof fetchWithRetry, deployBranch?: typeof readDeployBranch,
+ *   builtFrom?: typeof builtFromPushOrLater }} args - envName is the cluster's stack
+ *   (`prod`, `prod-standby`); pull is resolveGhcrPull's; pushed is the full sha of the
+ *   commit this run's push left on origin's main
  */
 export async function assertAppImageBuilt({
   owner,
   repo,
   pull,
   envName,
+  pushed,
   fetcher = fetchWithRetry,
   deployBranch = readDeployBranch,
+  builtFrom = builtFromPushOrLater,
 }) {
   const { image, manifest } = ghcrEndpoints(owner, repo);
   const env = environmentForStack(envName);
@@ -141,12 +183,22 @@ export async function assertAppImageBuilt({
     );
   }
   const pinned = PINNED_IMAGE.exec(branch.image ?? '');
-  if (!pinned || pinned[1] !== image) {
+  if (!pinned || pinned[1] !== image || !branch.source) {
     throw new Error(
       `the ${FLUX_DEPLOY_BRANCH} branch (${branch.sha.slice(0, 7)}) does not say which ${image} ` +
         'build it runs, so it was not made by the build workflow, and flux would run whatever ' +
         'it holds. the next green build of main replaces it: push to main, wait for the build ' +
         `to go green in the actions tab, then run this again: ${rerun}`,
+    );
+  }
+  if (!(await builtFrom({ owner, repo, source: branch.source, pushed }))) {
+    const at = pushed.slice(0, 7);
+    throw new Error(
+      `the ${FLUX_DEPLOY_BRANCH} branch was built from ${branch.source.slice(0, 7)}, not from ` +
+        `${at} (the commit this run pushed to main, with your k8s/) or a commit after it. ` +
+        "handed over now, flux would run that older build's k8s/ and app until the next build, " +
+        `so ${envName} was not handed to flux. wait for the build of ${at} to go green in the ` +
+        `actions tab, then run this again: ${rerun}`,
     );
   }
   const digest = pinned[2];
