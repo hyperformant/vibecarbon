@@ -418,6 +418,93 @@ describe('fetchServerTypes captures prices', () => {
       },
     );
 
+    // fr-par-1 as it pages live (2026-12-01): a full first page that holds
+    // BASIC3-X2C-4G and retired products, and DEV1-M, DEV1-S and PLAY2 on
+    // the second. `count` is the total_count both pages carry; undefined
+    // leaves it out.
+    const BASIC3_SKU = '/instance/server/basic3_x2c_4g/fr-par-1';
+    const frPar1Products = fixture.productPages['fr-par-1'].flatMap(
+      (p: { products: unknown[] }) => p.products,
+    ) as Array<{ sku: string }>;
+    const retired = (n: number, from = 0) =>
+      Array.from({ length: n }, (_, i) => ({
+        sku: `/compute/retired_${from + i}/run_fr-par-1`,
+        locality: { zone: 'fr-par-1' },
+        price: { retail_price: { currency_code: 'EUR', units: 0, nanos: 0 } },
+        unit_of_measure: { unit: 'hour', size: 1 },
+        status: 'retired',
+      }));
+    function frPar1Page(page: number, count: unknown) {
+      const products =
+        page === 1
+          ? [frPar1Products.find((p) => p.sku === BASIC3_SKU), ...retired(99)]
+          : page === 2
+            ? frPar1Products.filter((p) => p.sku !== BASIC3_SKU)
+            : [];
+      return count === undefined ? { products } : { products, total_count: count };
+    }
+    const serveFrPar1 = (page: (n: number) => unknown) =>
+      serveFixture((url) => {
+        if (!url.startsWith(PRODUCTS) || !url.includes('zone=fr-par-1&'))
+          return jsonResp(bodyFor(url));
+        return jsonResp(page(Number(/[?&]page=(\d+)/.exec(url)?.[1])));
+      });
+    const productPage = (n: number) =>
+      `${PRODUCTS}?product_types=instance&zone=fr-par-1&page_size=100&page=${n}`;
+
+    it.each([
+      ['null', null],
+      ['0', 0],
+      ['missing', undefined],
+    ])(
+      'a total_count of %s beside a full page still reads the next page',
+      async (_label, count) => {
+        restore = snapshot(ScalewayProvider);
+        ScalewayProvider._locationTypes = null;
+        const calls = serveFrPar1((n) => frPar1Page(n, count));
+        expect(await ScalewayProvider.fetchServerTypes('tok')).toBe(true);
+        const urls = calls.map((c) => c.url);
+        expect(urls).toContain(productPage(2));
+        // Page 2 is short, so it is the last.
+        expect(urls).not.toContain(productPage(3));
+        // Page 1 alone prices BASIC3-X2C-4G only, and every role would take it.
+        expect(ScalewayProvider.priceFor('DEV1-M', 'fr-par-1')).toBe(14.74308);
+        expect(ScalewayProvider.getRegionDefaults('fr-par-1')).toEqual({
+          composeType: 'DEV1-M',
+          masterType: 'DEV1-M',
+          dbType: 'DEV1-S',
+          workerType: 'DEV1-M',
+        });
+      },
+    );
+
+    it('a product walk that reaches its 20-page bound fails the fetch, never a partial catalog', async () => {
+      restore = snapshot(ScalewayProvider);
+      ScalewayProvider._locationTypes = null;
+      // Every page full and no count: the walk never sees a last page.
+      const calls = serveFrPar1((n) => ({
+        products: n === 1 ? frPar1Page(1, null).products : retired(100, n * 100),
+        total_count: null,
+      }));
+      expect(await ScalewayProvider.fetchServerTypes('tok')).toBe(false);
+      const urls = calls.map((c) => c.url);
+      expect(urls).toContain(productPage(20));
+      expect(urls).not.toContain(productPage(21));
+      expect(ScalewayProvider._locationTypes).toBeNull();
+      expect(ScalewayProvider.priceFor('BASIC3-X2C-4G', 'fr-par-1')).toBeNull();
+    });
+
+    it('pages that run out short of a positive total_count fail the fetch', async () => {
+      restore = snapshot(ScalewayProvider);
+      ScalewayProvider._locationTypes = null;
+      // Page 1 holds 5 of the 9 products the count promises, and page 2 is empty.
+      serveFrPar1((n) =>
+        n === 1 ? fixture.productPages['fr-par-1'][0] : { products: [], total_count: 9 },
+      );
+      expect(await ScalewayProvider.fetchServerTypes('tok')).toBe(false);
+      expect(ScalewayProvider._locationTypes).toBeNull();
+    });
+
     it('issues every zone request before awaiting any', async () => {
       restore = snapshot(ScalewayProvider);
       ScalewayProvider._locationTypes = null;

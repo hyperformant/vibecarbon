@@ -1032,9 +1032,15 @@ export class ScalewayProvider extends BaseProvider {
       return null; // never reached the last page
     };
     // One zone's Instance products from the product catalog, every page;
-    // null when a page fails. The walk ends once it holds `total_count`
-    // products (a page short of the page size when the answer has no
-    // count), or on an empty page.
+    // null when a page fails or the walk comes up short. A `total_count`
+    // counts only when it is a positive number: the walk ends once it holds
+    // that many, and fails on an empty page before then. Without one (null,
+    // 0, missing) the walk goes on while pages come back full, as the
+    // Instance walk does: a null or 0 count beside a full first page must
+    // not end the walk there, since fr-par-1's DEV1-M, DEV1-S and PLAY2
+    // types are on its second page (2026-12-01). Bounded at 20 pages, like
+    // the Instance walk; a walk that reaches the bound fails, never a
+    // partial catalog.
     const walkProducts = async (zone) => {
       const products = [];
       for (let page = 1; page <= 20; page++) {
@@ -1046,9 +1052,13 @@ export class ScalewayProvider extends BaseProvider {
         const data = await response.json();
         const pageProducts = Array.isArray(data.products) ? data.products : [];
         products.push(...pageProducts);
-        const total = Number(data.total_count);
-        const last = Number.isFinite(total) ? products.length >= total : pageProducts.length < 100;
-        if (last || pageProducts.length === 0) return products;
+        const count = data.total_count;
+        if (typeof count === 'number' && Number.isFinite(count) && count > 0) {
+          if (products.length >= count) return products;
+          if (pageProducts.length === 0) return null; // the pages ran out short of the count
+        } else if (pageProducts.length < 100) {
+          return products;
+        }
       }
       return null; // never reached the last page
     };

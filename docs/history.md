@@ -2777,7 +2777,10 @@ Linode and Vultr include the address in the plan) is a stated fact, not a
 catalog read, and stays. Do not join on the product name or `offer_id`: the
 API docs' own example names a product "POP2-HC-2C-4G Instance", and retired
 types' `offer_id` drops the dash (VC1L); the sku is the billing system's key
-on both sides.
+on both sides. Do not end the product walk on a `total_count` that is not a
+positive number: fr-par-1's DEV1-M, DEV1-S and PLAY2 types are on its
+second page, so a walk that stopped after a full first page beside a null
+or 0 count would price BASIC3-X2C-4G alone, and every role would take it.
 
 **Guard:** `tests/unit/providers/zero-price-census.test.ts` (each registered
 provider's own parse fed a type priced 0, negative and missing beside a
@@ -2790,7 +2793,9 @@ monthly; mutation-checked against DigitalOcean's old parse and the old
 `tests/unit/fixtures/catalogs/scaleway-product-catalog.json`, hand-written
 from the 2026-12-01 answers: two zones, a second page, a GPU type priced by
 the minute, the fr-par-1 defaults DEV1-M and DEV1-S, a catalog that prices
-nothing, and a failed first or later page), the `catalogPrice` row in
+nothing, a failed first or later page, a `total_count` that is null, 0 or
+missing beside a full page, the 20-page bound, and pages that run out short
+of the count), the `catalogPrice` row in
 `tests/unit/lib/shared-helper-consumers.test.ts`, and in
 `tests/unit/scripts/cost-grid.test.ts` a check that no Scaleway root volume
 and no StorageClass parameter asks for an IOPS class, so a move to 15K
