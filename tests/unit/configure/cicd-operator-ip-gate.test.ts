@@ -81,6 +81,8 @@ vi.mock('../../../src/lib/command.js', async (orig) => ({
   runCommand: () => '',
 }));
 vi.mock('../../../src/lib/ci-setup.js', () => ({
+  // Stage 1 is faked, so only .vibecarbon.json is read before it (cicd-uncommitted.test.ts drives the line).
+  CICD_WRITTEN_FILES: [],
   detectGitHubUsername: () => 'acme',
   getGitHubRepo: () => ({ owner: 'acme', name: 'proj' }),
   installWorkflowFile: () => false,

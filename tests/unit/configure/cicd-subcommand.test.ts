@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as configure from '../../../src/configure.js';
 import { promptProviders } from '../../../src/lib/configure-providers.js';
+import { readRepoFile } from '../../_shared/source-files.js';
 
 // PR 7 added `vibecarbon configure cicd <env>` as a subcommand. The actual
 // body invokes process.exit() on missing pre-conditions and dynamic-imports
@@ -81,5 +82,42 @@ describe('FEATURES — Providers is first (B1)', () => {
     const lines = configure.FEATURES[0].summary({ HETZNER_API_TOKEN: 'abcdefghijklmnop' });
     expect(lines.some((l: string) => l.includes('HETZNER_API_TOKEN'))).toBe(true);
     expect(lines.join('\n')).not.toContain('abcdefghijklmnop');
+  });
+});
+
+// Proof run 3: configure cicd's "Next:" commit line came mid-run (Stage 1),
+// on every run. It is said once at the end now, however the run ends after
+// Stage 1: every exit and every outro there names what is left to commit
+// (cicd-uncommitted.test.ts drives the line itself).
+describe('configure cicd says what it left uncommitted at every end after Stage 1', () => {
+  const src = readRepoFile('src/configure.js');
+  const body = src.slice(
+    src.indexOf('export async function runConfigureCicd('),
+    src.indexOf('\nexport ', src.indexOf('export async function runConfigureCicd(') + 1),
+  );
+  const afterStage1 = body.slice(body.indexOf('const noteChanges = '));
+
+  it('each process.exit and outro after Stage 1 follows noteChanges', () => {
+    const ends = [...afterStage1.matchAll(/process\.exit\(1\)|p\.outro\(/g)];
+    expect(ends.length).toBeGreaterThanOrEqual(6);
+    for (const end of ends) {
+      const before = afterStage1.slice(0, end.index).trimEnd();
+      // The line before the end, or the error the stop prints just before it.
+      expect(
+        before.split('\n').slice(-1)[0].trim(),
+        afterStage1.slice(end.index ?? 0, (end.index ?? 0) + 40),
+      ).toBe('await noteChanges();');
+    }
+  });
+
+  it('Stage 1 prints no commit line of its own, and the menu entry notes what it left', () => {
+    const stage1 = src.slice(
+      src.indexOf('async function promptCicd()'),
+      src.indexOf('const CICD_COMMIT_MESSAGE'),
+    );
+    expect(stage1).not.toContain('Next:');
+    expect(stage1).not.toContain('git add');
+    const cicd = configure.FEATURES.find((f: { value: string }) => f.value === 'cicd');
+    expect(cicd?.promptFn?.name).toBe('promptCicdFromMenu');
   });
 });

@@ -28,7 +28,7 @@ import { introCommand } from './lib/cli/intro.js';
 import { parseFlagsOrExit } from './lib/cli/parse-flags.js';
 import { spinner } from './lib/cli/progress.js';
 import { c, link } from './lib/colors.js';
-import { loadProjectConfig } from './lib/config.js';
+import { CONFIG_FILE, loadProjectConfig } from './lib/config.js';
 import {
   featureKeys,
   featureSecretKeys,
@@ -1063,14 +1063,51 @@ async function promptCicd() {
     );
   }
 
-  p.log.info(
-    c.dim(
-      'Next: `git add .github/workflows .nvmrc && git commit && git push` to register the workflow with GitHub.',
-    ),
-  );
-
+  // What to commit is said once, at the end of the run (noteUncommittedChanges).
   // No env vars to merge — side-effects only.
   return {};
+}
+
+/** The commit message the end-of-run line's command uses. */
+const CICD_COMMIT_MESSAGE = 'chore: set up ci/cd';
+
+/**
+ * Every file configure cicd may write, read before it writes any, so its end
+ * can name the ones it changed (uncommitted-changes.js): the GitHub refs, the
+ * build workflow and its .nvmrc, and .vibecarbon.json (cicdEnabled, the
+ * GitHub pair, the workflow's checksum and, once Flux has the cluster, the
+ * cicd record).
+ * @param {string} cwd
+ */
+async function snapshotCicdFiles(cwd) {
+  const { CICD_WRITTEN_FILES } = await import('./lib/ci-setup.js');
+  const { snapshotFiles } = await import('./lib/uncommitted-changes.js');
+  return snapshotFiles(cwd, [...CICD_WRITTEN_FILES, CONFIG_FILE]);
+}
+
+/**
+ * At the end of a configure cicd run, however it ends after Stage 1: the
+ * files it changed that are still uncommitted, with the command that commits
+ * and pushes exactly those. Nothing when there are none (proof run 3: a
+ * "Next:" line on every run, committed or not, naming two of its files).
+ * @param {string} cwd
+ * @param {Map<string, string|null>} snapshot - snapshotCicdFiles's
+ */
+async function noteUncommittedChanges(cwd, snapshot) {
+  const { uncommittedChanges, uncommittedChangesLine } = await import(
+    './lib/uncommitted-changes.js'
+  );
+  const line = uncommittedChangesLine(uncommittedChanges(cwd, snapshot), CICD_COMMIT_MESSAGE);
+  if (line) p.log.info(line);
+}
+
+/** The configure menu's CI/CD entry: Stage 1, then what it left to commit. */
+async function promptCicdFromMenu() {
+  const cwd = process.cwd();
+  const snapshot = await snapshotCicdFiles(cwd);
+  const result = await promptCicd();
+  if (result !== null) await noteUncommittedChanges(cwd, snapshot);
+  return result;
 }
 
 // ---- Globalization ----
@@ -1227,7 +1264,7 @@ export const FEATURES = [
     value: 'cicd',
     label: 'CI/CD',
     hint: 'Build your app image with GitHub Actions',
-    promptFn: promptCicd,
+    promptFn: promptCicdFromMenu,
     isConfigured: (_env, ctx) => ctx?.projectConfig?.cicdEnabled === true,
     summary: () => [
       `${c.dim('cicdEnabled')} = true ${c.dim('(GitHub Actions build workflow installed)')}`,
@@ -1532,6 +1569,7 @@ export async function runConfigureCicd(envName) {
   // No env named: Stage 1 only. This is the whole feature for a Compose
   // project, and a valid starting point for a k8s one.
   if (!envName) {
+    const snapshot = await snapshotCicdFiles(cwd);
     const projectSide = await promptCicd();
     if (projectSide === null) {
       p.log.error(
@@ -1539,6 +1577,7 @@ export async function runConfigureCicd(envName) {
       );
       process.exit(1);
     }
+    await noteUncommittedChanges(cwd, snapshot);
     p.outro(
       c.success(
         'the build workflow is installed. to let a k8s cluster pull from your repo too, run vibecarbon configure cicd <env>',
@@ -1578,11 +1617,14 @@ export async function runConfigureCicd(envName) {
   // every mode. Deciding on Flux first is what used to turn a Compose user's
   // reasonable command into a hard failure for a feature they already had.
   p.log.step('Stage 1: install the GitHub Actions build workflow and mark cicdEnabled');
+  const snapshot = await snapshotCicdFiles(cwd);
   const projectSide = await promptCicd();
   if (projectSide === null) {
     p.log.error('Workflow installation aborted. Fix the gh-CLI / origin issues above and re-run.');
     process.exit(1);
   }
+  // Every end from here on says what this run changed and left uncommitted.
+  const noteChanges = () => noteUncommittedChanges(cwd, snapshot);
 
   // Stage 2 is Flux, a Kubernetes controller. A Compose project has nothing to
   // install: the workflow Stage 1 just wrote builds its image on every push
@@ -1592,6 +1634,7 @@ export async function runConfigureCicd(envName) {
     p.log.info(
       `${envName} is ${tier ?? envConfig.deployMode ?? 'an unknown'} mode, and flux runs only on kubernetes, so there is no flux step to add.`,
     );
+    await noteChanges();
     p.outro(
       c.success(
         `the build workflow builds your app image on every push to main, and a deploy in push mode ships it. to ship it now, run vibecarbon deploy ${envName}`,
@@ -1630,6 +1673,7 @@ export async function runConfigureCicd(envName) {
         `missing), so there is no cluster here to hand to flux. a deploy from this machine fetches ` +
         `${them(skipped)}: vibecarbon deploy ${envName}`,
     );
+    await noteChanges();
     process.exit(1);
   }
   if (skipped.length > 0) {
@@ -1654,6 +1698,7 @@ export async function runConfigureCicd(envName) {
     refuseUnreadyGitopsProject(cwd, { environment: envName });
   } catch (err) {
     p.log.error(err.message);
+    await noteChanges();
     process.exit(1);
   }
 
@@ -1690,6 +1735,7 @@ export async function runConfigureCicd(envName) {
     p.log.error(
       `could not tell which github repo ${envName} pulls its app image from. point origin at github.com, then run vibecarbon configure cicd ${envName}`,
     );
+    await noteChanges();
     process.exit(1);
   }
 
@@ -1750,6 +1796,7 @@ export async function runConfigureCicd(envName) {
       throw bug;
     }
     p.log.error(err.message);
+    await noteChanges();
     process.exit(1);
   }
   record(done);
@@ -1760,6 +1807,7 @@ export async function runConfigureCicd(envName) {
     skipped.length === 0
       ? ''
       : ` ${skipped.map((target) => target.envName).join(' and ')} ${skipped.length === 1 ? 'was' : 'were'} skipped, with no kubeconfig here.`;
+  await noteChanges();
   p.outro(
     c.success(
       `flux now runs vibecarbon/deploy on ${into}.${left} a push to main deploys once its build ` +
