@@ -2526,8 +2526,9 @@ GitRepository follows that branch. The job runs one at a time and skips when
 the branch already carries a newer source that is still on main; a source no
 longer on main does nothing, and a reset of main deploys the older commit. A
 newer push cancels an older run's test and build only (job-level groups, and
-a rerun waits instead of cancelling), so a finished build always moves the
-branch; once the branch exists, a build with no image line of the repo fails.
+a rerun waits instead of cancelling), never a move, so the branch ends on
+the newest green build; once the branch exists, a build with no image line
+of the repo fails.
 `configure cicd` refuses a cluster file following another branch, a build
 workflow with no `deploy-branch` job (naming `vibecarbon upgrade`) and a
 Deployment Flux applies that declares `replicas:`, and its image check reads
@@ -2535,11 +2536,23 @@ the branch (`gh`) and HEADs the pinned digest at ghcr: no branch yet stops
 with wait for the build, run it again, which a first run always does.
 
 Before any side gets Flux, `configure cicd` reads each cluster it hands over
-(`readFluxHandoverBlockers`, again in `handOverCluster`) and refuses one an
-older vibecarbon deployed last, naming `vibecarbon deploy <env>`: its app
-reads `SITE_URL` from the ConfigMap, its app Secret's `SITE_URL` is not
-`https://<domain>`, or a `kubectl*` manager owns a count other than 1 on a
-Deployment Flux applies.
+(`readFluxHandoverBlockers`, again in `handOverCluster`) and refuses one
+whose app Secret's `SITE_URL` is not `https://<domain>`, naming
+`vibecarbon deploy <env>`: only a deploy with this version writes it, in
+GitOps mode too. After Flux's first apply, the handover writes the counts
+again per role (`settleCountsAfterHandover`): the branch's base declares
+none, so that apply resets every count Flux's own manager or `kubectl` owned
+to 1.
+
+Review round 2 found the first version of that read looping: it also refused
+an app that reads `SITE_URL` from the ConfigMap, and on a cluster an older
+`configure cicd` handed to Flux following `main`, Flux keeps applying that
+app and a deploy (GitOps mode) never touches it, so "deploy once" never
+cleared it. What the live app reads does not matter, since Flux replaces it
+with the branch's. The count check (a `kubectl*` manager owning a count
+other than 1) went too: on that cluster Flux's own manager owns every count,
+and the old Flux puts each declared one back, so no deploy could move them.
+Writing them after the first apply moves every one.
 
 `vibecarbon deploy` reads from the cluster whether Flux runs it (the
 Kustomization CRD, then `flux-system/vibecarbon-base`). There it builds,
@@ -2583,10 +2596,11 @@ patch: Flux would take it over and remove it. Do not have `deploy` decide
 GitOps from local config: the cluster is the record, from any checkout.
 A cluster deployed by an earlier CLI dips to one app pod once on its first
 deploy with this version (the three-way merge drops the count it last
-applied, so the count changes, and the deploy's raise or zero then writes it
-under `flux-client-side-apply`): do not drop the handover read that refuses
-the cluster until that deploy has run, or Flux removes the count and starts
-the app on the ConfigMap's placeholder address.
+applied). Do not drop the handover read of the app Secret, or Flux starts
+the app on .env.local's address. Do not refuse on what the live app reads or
+on who owns a count: neither is something a deploy can change on a cluster
+an older Flux runs. Do not move the count step before Flux's first apply:
+that apply is what resets them.
 
 **Guard:** `tests/unit/deploy/deploy-branch-workflow.test.ts` (the job's shape,
 and its own script against throwaway git repositories: every order of three
@@ -2603,7 +2617,10 @@ preflight's place in the prompts),
 `tests/unit/deploy/flux-owned-writers-census.test.ts`
 (every write Flux could undo is recorded with its reason), the branch cases
 in `tests/unit/deploy/ghcr-pull-secret.test.ts`, the older-cluster cases in
-`tests/unit/deploy/flux-handover.test.ts` and
+`tests/unit/deploy/flux-handover.test.ts` (an older `configure cicd`'s
+cluster passes after one deploy, and its counts end where the CLI keeps
+them, per role, after Flux's first apply; the fake is
+`tests/_shared/flux-handover-cluster.ts`) and
 `tests/unit/configure/cicd-operator-ip-gate.test.ts` (refused before either
 side is handed over), and the workflow, branch and `replicas:` refusals in
 `tests/unit/deploy/gitops-handover.test.ts`.

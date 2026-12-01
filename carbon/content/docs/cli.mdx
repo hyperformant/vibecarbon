@@ -423,11 +423,13 @@ names the files. A deploy from your machine fetches them. The k8s API admits
 only your saved addresses, so first it lets your address through the firewall
 of each cluster it hands over, as `deploy` does (a run with no terminal counts
 as `-y`, see [access](#access)). Next it reads each cluster it hands over and
-stops, before any of them gets Flux, when one was last deployed by an older
-vibecarbon: its app still reads its address from the shared ConfigMap, its
-app Secret holds another address than `https://<domain>`, or `kubectl` owns
-a pod count Flux would remove. Run `vibecarbon deploy <env>` once with this
-version, then `configure cicd` again. Then, once per run, it names what an
+stops, before any of them gets Flux, when its app Secret does not hold
+`https://<domain>` as the app's address: only a deploy with this version
+writes it there, and the app Flux runs reads it from there. Run
+`vibecarbon deploy <env>` once with this version, then `configure cicd`
+again. That one deploy is enough on a cluster an older `configure cicd`
+already handed to Flux too, since a deploy writes the Secret whether Flux
+runs the cluster or not. Then, once per run, it names what an
 earlier vibecarbon left at GitHub and works out how the clusters pull your
 app image (both below). Then, on each cluster it hands over, it:
 
@@ -450,7 +452,13 @@ app image (both below). Then, on each cluster it hands over, it:
 7. has Flux fetch with the new key and apply what it fetched, and waits for it:
    up to 3 minutes for the fetch, and up to 10 for the apply (the
    `Kustomization`'s own `timeout`). If Flux says it can't, the command prints
-   what Flux said and the `kubectl` to look closer, on that cluster.
+   what Flux said and the `kubectl` to look closer, on that cluster;
+8. puts back the pod counts vibecarbon keeps, as a deploy writes them: a
+   k8s-ha standby's app and add-ons at zero, a serving cluster's app at 2 and
+   each add-on at 1 when it has fewer. Flux's first apply resets a count its
+   own manifests or `kubectl` wrote to 1 (the branch declares none), so on a
+   cluster an older `configure cicd` handed to Flux, a standby's app runs one
+   pod for that moment.
 
 **The deploy key.** Each cluster gets its own read-only deploy key on your
 repo, titled `vibecarbon flux <cluster>`: `vibecarbon flux prod`, or
@@ -551,8 +559,9 @@ scale-down. A deploy raises the app to 2 pods (an add-on to 1) when it has
 fewer, and never lowers what the autoscaler set. A cluster deployed by an
 earlier vibecarbon dips to one app pod for a moment on its first deploy with
 this version, since the count it last applied is gone from the manifest.
-`configure cicd` refuses such a cluster until that deploy has run (above), so
-Flux finds every count already vibecarbon's.
+`configure cicd` refuses such a cluster until that deploy has run (above),
+and after the handover it writes the counts again (step 8), so Flux finds
+every count vibecarbon's.
 
 ---
 

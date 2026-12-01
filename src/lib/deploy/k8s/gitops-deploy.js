@@ -658,6 +658,8 @@ export async function noteLeftoverGitopsCopies({ projectDir, envNames }) {
  * @param {string | null} [args.domain] - the environment's domain: the app on
  *   the cluster must have `https://<domain>` as its address before Flux takes
  *   it over (assertReadyForFlux)
+ * @param {'primary' | 'standby'} [args.role] - the cluster's role in a k8s-ha
+ *   pair (gitopsTargets); a standby's counts are held at zero after the handover
  * @returns {Promise<{ committed: boolean, pushed: boolean }>} whether a new deploy
  *   commit was made, and whether a push went to origin (a rerun can push a
  *   commit an earlier run made)
@@ -671,6 +673,7 @@ export async function deployK8sGitOps(args) {
     skipCi = false,
     ghcrPull,
     domain = null,
+    role = 'primary',
   } = args;
 
   // Before anything is written or committed: a tree Flux would apply with a
@@ -767,6 +770,7 @@ export async function deployK8sGitOps(args) {
       repo: repoName,
       ghcrPull,
       domain,
+      role,
       warn: (line) => warnings.push(line),
     });
   } catch (err) {

@@ -163,46 +163,20 @@ export function mixedGitOpsMessage({ environment, fluxSide }) {
 }
 
 /**
- * The Deployments in the vibecarbon namespace the CLI applies itself: the
- * cluster files strip them from Flux's build (`$patch: delete`), so a count
- * on them is never Flux's to remove. Pinned to both cluster files' strips in
- * gitops-cluster.test.ts.
- */
-export const CLI_APPLIED_DEPLOYMENTS = ['local-registry', 'traefik'];
-
-/** The one blocker that is not an older deploy: no app deployed at all. */
-const NO_APP_YET = 'it has no app deployment yet';
-
-/** A Deployment's count when Flux removes the field: the API's default. */
-const DEFAULT_REPLICAS = 1;
-
-/**
- * The managers whose fields Flux takes over and then removes when its
- * manifests leave them out (Flux FAQ, "Why are kubectl edits rolled back by
- * Flux?"): kubectl's own (`kubectl-client-side-apply` for an apply,
- * `kubectl-patch`, a plain `kubectl scale`). Not `flux-client-side-apply`,
- * the one Flux leaves alone and replicas.js writes under.
- */
-const FLUX_TAKES_OVER = /^kubectl(?:-|$)/;
-
-/**
  * Why a cluster is not ready to be handed to Flux, read from the cluster:
- * the last deploy there was by a vibecarbon from before this one, which
- * kept the app's address in the shared vibecarbon-config ConfigMap and
- * wrote pod counts as kubectl. Flux applies k8s/base from the branch, whose
- * app reads SITE_URL from the app Secret, and takes over and removes every
- * count kubectl owns. Handed over as it is, the app would start on whatever
- * address an old deploy copied from .env.local (often http://localhost:5173,
- * which breaks sign-in, OAuth and every form), and a k8s-ha standby's app
- * and add-ons would go from 0 to 1 pod. A deploy with this version writes
- * `https://<domain>` into the Secret, applies the app that reads it there,
- * and writes every count under the manager Flux leaves alone, so afterwards
- * this finds nothing.
+ * its app Secret (vibecarbon-app-secrets) does not hold the address
+ * `https://<domain>`. Flux applies k8s/base from the branch, whose app reads
+ * SITE_URL from that Secret (refuseUnreadyGitopsProject keeps the local
+ * base current, and configure cicd pushes it before the handover). Only a
+ * deploy with this version writes the address there; an older one copied
+ * .env.local's (often http://localhost:5173, which breaks sign-in, OAuth and
+ * every form). A deploy writes the Secret whether Flux runs the cluster or
+ * not, so one deploy clears this on a cluster no Flux runs and on one an
+ * older `configure cicd` handed to Flux following main alike.
  *
- * A count kubectl still owns at the default (1) is left out: Flux removing
- * it changes nothing. An add-on's count that sat at 1 through the first new
- * deploy stays kubectl's that way, since the deploy only writes a count it
- * changes.
+ * Only the Secret is read: what the live app reads SITE_URL from does not
+ * matter, since Flux replaces the app with the branch's, and the pod counts
+ * are put back after Flux's first apply (settleCountsAfterHandover).
  *
  * @param {{ env: NodeJS.ProcessEnv,
  *   kubectl: (argv: string[], opts: object) => Promise<string | undefined>,
@@ -213,89 +187,35 @@ const FLUX_TAKES_OVER = /^kubectl(?:-|$)/;
  *   cluster is ready
  */
 export async function readFluxHandoverBlockers({ env, kubectl, domain = null }) {
-  const read = async (argv, what) => {
-    const out = String(
-      (await kubectl(argv, { env, captureStdout: true, description: `handover: read ${what}` })) ??
-        '',
-    ).trim();
-    if (!out) return null;
-    try {
-      return JSON.parse(out);
-    } catch (err) {
-      throw new Error(
-        `kubectl answered with something other than json when asked for ${what}, so this run ` +
-          'cannot tell whether the cluster is ready for flux. run it again in a minute.',
-        { cause: err },
-      );
-    }
-  };
-  const blockers = [];
-  const deployments =
-    (await read(
-      ['-n', 'vibecarbon', 'get', 'deployments', '-o', 'json', '--show-managed-fields'],
-      'the deployments in vibecarbon',
-    )) ?? {};
-  const items = Array.isArray(deployments.items) ? deployments.items : [];
-  const app = items.find((d) => d?.metadata?.name === 'app');
-  if (!app) {
-    return [NO_APP_YET];
-  }
-
-  const siteUrl = (app.spec?.template?.spec?.containers ?? [])
-    .flatMap((ct) => ct?.env ?? [])
-    .find((e) => e?.name === 'SITE_URL');
-  const fromSecret = siteUrl?.valueFrom?.secretKeyRef;
-  if (fromSecret?.name !== 'vibecarbon-app-secrets' || fromSecret?.key !== 'SITE_URL') {
-    blockers.push(
-      'its app reads its address from the shared vibecarbon-config config map, not the app secret',
-    );
-  } else {
-    // The one key, not the Secret: its other values stay off this machine,
-    // and secret: true keeps even this one out of a failure's echo.
-    const encoded = String(
-      (await kubectl(
-        [
-          '-n',
-          'vibecarbon',
-          'get',
-          'secret',
-          'vibecarbon-app-secrets',
-          '-o',
-          'jsonpath={.data.SITE_URL}',
-        ],
-        {
-          env,
-          captureStdout: true,
-          secret: true,
-          description: "handover: read the app secret's address",
-        },
-      )) ?? '',
-    ).trim();
-    const value = encoded ? Buffer.from(encoded, 'base64').toString() : '';
-    const want = domain ? `https://${domain}` : null;
-    if (want ? value !== want : !/^https:\/\//.test(value)) {
-      blockers.push(
-        `its app secret has ${value ? `${value} as the app's address` : 'no app address'}, not ${want ?? 'an https address'}`,
-      );
-    }
-  }
-
-  const kubectlCounts = items
-    .filter((d) => !CLI_APPLIED_DEPLOYMENTS.includes(d?.metadata?.name))
-    .filter((d) => (d?.spec?.replicas ?? DEFAULT_REPLICAS) !== DEFAULT_REPLICAS)
-    .filter((d) =>
-      (d?.metadata?.managedFields ?? []).some(
-        (m) =>
-          FLUX_TAKES_OVER.test(String(m?.manager ?? '')) && m?.fieldsV1?.['f:spec']?.['f:replicas'],
-      ),
-    )
-    .map((d) => `${d.metadata.name} (${d.spec.replicas})`);
-  if (kubectlCounts.length > 0) {
-    blockers.push(
-      `kubectl owns the pod count of ${kubectlCounts.join(' and ')}, which flux would remove`,
-    );
-  }
-  return blockers;
+  // The one key: kubectl's jsonpath printer hands this process nothing else
+  // of the Secret, and secret: true keeps even this one out of a failure's
+  // echo. A cluster never deployed has no Secret, which reads as no address.
+  const encoded = String(
+    (await kubectl(
+      [
+        '-n',
+        'vibecarbon',
+        'get',
+        'secret',
+        'vibecarbon-app-secrets',
+        '--ignore-not-found',
+        '-o',
+        'jsonpath={.data.SITE_URL}',
+      ],
+      {
+        env,
+        captureStdout: true,
+        secret: true,
+        description: "handover: read the app secret's address",
+      },
+    )) ?? '',
+  ).trim();
+  const value = encoded ? Buffer.from(encoded, 'base64').toString() : '';
+  const want = domain ? `https://${domain}` : null;
+  if (want ? value === want : /^https:\/\//.test(value)) return [];
+  return [
+    `its app secret has ${value ? `${value} as the app's address` : 'no app address'}, not ${want ?? 'an https address'}`,
+  ];
 }
 
 /**
@@ -307,16 +227,10 @@ export async function readFluxHandoverBlockers({ env, kubectl, domain = null }) 
  * @returns {string}
  */
 export function fluxHandoverRefusal({ cluster, environment, blockers }) {
-  if (blockers.includes(NO_APP_YET)) {
-    return (
-      `${cluster} has no app on it yet, so there is nothing for flux to take over. deploy it ` +
-      `first: vibecarbon deploy ${environment}`
-    );
-  }
   return (
-    `${cluster} was last deployed by an older vibecarbon: ${blockers.join('; ')}. handed to flux ` +
-    'like this, the app would start on the wrong address or with the wrong number of pods. deploy ' +
-    "once with this version first, so flux finds the app's address and pod counts where it leaves " +
-    `them: vibecarbon deploy ${environment}`
+    `${cluster} is not ready for flux: ${blockers.join('; ')}. the app flux runs reads its ` +
+    'address from that secret, and a deploy with this version is what writes it there, so ' +
+    'handed over now the app would start on the wrong address. deploy once with this version, ' +
+    `then run configure cicd again: vibecarbon deploy ${environment}`
   );
 }

@@ -6,15 +6,24 @@
  * which runs for real against a fake GitHub (gh, for the vibecarbon/deploy
  * branch) and a fake ghcr.io.
  */
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  countsOf,
+  deployWithThisVersion,
   type FakeHandoverCluster,
+  fluxAppliesTheBranch,
   handoverKubectl,
+  oldFluxHandoverCluster,
   oldHandoverCluster,
   readyHandoverCluster,
 } from '../../_shared/flux-handover-cluster.js';
+import { createTempDir } from '../../_shared/temp-dir.js';
 
 const steps = vi.hoisted(() => [] as Array<{ step: string; o: Record<string, unknown> }>);
+/** What Flux's first apply does to the cluster the test hands over. */
+const sync = vi.hoisted(() => ({ applies: (): void => {} }));
 /**
  * ghcr's answer to the HEAD of the manifest the vibecarbon/deploy branch
  * pins, and whether GitHub has that branch.
@@ -32,6 +41,7 @@ vi.mock('../../../src/lib/deploy/k8s/flux-bootstrap.js', () => ({
   }),
   awaitFluxReconcile: vi.fn(async (o: Record<string, unknown>) => {
     steps.push({ step: 'sync', o });
+    sync.applies();
   }),
 }));
 
@@ -92,17 +102,25 @@ const ghcrPull = { mode: 'public' as const };
 /** The cluster the handover reads first (readFluxHandoverBlockers), and its reads. */
 let live: FakeHandoverCluster = readyHandoverCluster();
 const reads: Array<{ argv: string[]; env?: NodeJS.ProcessEnv }> = [];
-const handOver = () =>
+/** A project with the redis and n8n add-ons in k8s/base. */
+const projectDir = createTempDir('vc-flux-handover-');
+for (const addon of ['redis', 'n8n']) {
+  mkdirSync(join(projectDir, 'k8s', 'base', addon), { recursive: true });
+  writeFileSync(join(projectDir, 'k8s', 'base', addon, 'kustomization.yaml'), 'resources: []\n');
+}
+const handOver = (role?: 'primary' | 'standby') =>
   handOverCluster({
-    projectDir: '/project',
+    projectDir,
     envName: 'prod-standby',
     kubeconfigPath,
     owner: 'acme',
     repo: 'shop',
     ghcrPull,
     domain: 'shop.example.com',
+    ...(role && { role }),
     kubectl: async (argv: string[], o: { env?: NodeJS.ProcessEnv } = {}) => {
       reads.push({ argv, env: o.env });
+      if (argv.includes('patch')) steps.push({ step: 'count', o: { argv } });
       return handoverKubectl(live)(argv);
     },
   });
@@ -113,50 +131,99 @@ beforeEach(() => {
   ghcr.manifest = 200;
   ghcr.branch = true;
   live = readyHandoverCluster();
+  sync.applies = () => fluxAppliesTheBranch(live);
 });
 
-describe('handOverCluster on a cluster an older vibecarbon deployed last', () => {
+describe('handOverCluster on a cluster whose app secret a deploy with this version has not written', () => {
+  const refusal =
+    "prod-standby is not ready for flux: its app secret has http://localhost:5173 as the app's " +
+    'address, not https://shop.example.com. the app flux runs reads its address from that ' +
+    'secret, and a deploy with this version is what writes it there, so handed over now the ' +
+    'app would start on the wrong address. deploy once with this version, then run configure ' +
+    'cicd again: vibecarbon deploy prod';
+
   it('refuses before anything is installed or any key made, naming the deploy to run', async () => {
     live = oldHandoverCluster();
     const err = await handOver().then(
       () => null,
       (e: Error) => e,
     );
-    expect(err?.message).toBe(
-      'prod-standby was last deployed by an older vibecarbon: its app reads its address from the ' +
-        'shared vibecarbon-config config map, not the app secret; kubectl owns the pod count of ' +
-        'app (0) and n8n (0), which flux would remove. handed to flux like this, the app would ' +
-        'start on the wrong address or with the wrong number of pods. deploy once with this ' +
-        "version first, so flux finds the app's address and pod counts where it leaves them: " +
-        'vibecarbon deploy prod',
-    );
+    expect(err?.message).toBe(refusal);
     // Only the read: no Flux, no key, no Secret, no root.
     expect(steps).toEqual([]);
     expect(reads.map((r) => r.env?.KUBECONFIG)).toEqual([kubeconfigPath]);
   });
 
-  it('an app reading the secret that still holds the old address is refused too', async () => {
-    live = { ...readyHandoverCluster(), siteUrl: 'http://localhost:5173' };
-    await expect(handOver()).rejects.toThrow(
-      'prod-standby was last deployed by an older vibecarbon: its app secret has ' +
-        "http://localhost:5173 as the app's address, not https://shop.example.com.",
-    );
+  it('one an older configure cicd handed to flux following main is refused the same way', async () => {
+    live = oldFluxHandoverCluster();
+    await expect(handOver()).rejects.toThrow(refusal);
     expect(steps).toEqual([]);
   });
 
-  it('a cluster with no app yet is told to deploy first', async () => {
-    live = { deployments: null, siteUrl: null };
+  it('a cluster never deployed has no secret, and is told to deploy too', async () => {
+    live = { deployments: [], siteUrl: null };
     await expect(handOver()).rejects.toThrow(
-      'prod-standby has no app on it yet, so there is nothing for flux to take over. deploy it ' +
-        'first: vibecarbon deploy prod',
+      'prod-standby is not ready for flux: its app secret has no app address, not ' +
+        'https://shop.example.com.',
     );
     expect(steps).toEqual([]);
   });
+});
 
-  it('one this version deployed is handed over, after reading its deployments and app secret', async () => {
+describe('handOverCluster puts the counts back after flux first applies the branch', () => {
+  // The branch's base declares no count, so Flux's first apply takes every
+  // count its own manager or kubectl owned back to 1 (fluxAppliesTheBranch).
+
+  it('a cluster an older configure cicd handed to flux: one deploy, then a standby ends at zero, as the cli', async () => {
+    live = oldFluxHandoverCluster();
+    deployWithThisVersion(live);
+    await handOver('standby');
+    expect(countsOf(live)).toEqual([
+      'app=0@flux-client-side-apply',
+      'redis=0@flux-client-side-apply',
+      'n8n=0@flux-client-side-apply',
+      // Stripped from Flux's build: the cli's, untouched.
+      'traefik=2@kubectl-client-side-apply',
+    ]);
+    // After the sync, never before: Flux's apply is what reset them.
+    const at = steps.map((x) => x.step);
+    expect(at.indexOf('count')).toBeGreaterThan(at.indexOf('sync'));
+    // Flux leaves every one from now on.
+    fluxAppliesTheBranch(live);
+    expect(countsOf(live).slice(0, 3)).toEqual([
+      'app=0@flux-client-side-apply',
+      'redis=0@flux-client-side-apply',
+      'n8n=0@flux-client-side-apply',
+    ]);
+  });
+
+  it('the same cluster serving: the app back at its floor, an add-on left at its one pod', async () => {
+    live = oldFluxHandoverCluster();
+    deployWithThisVersion(live);
+    await handOver('primary');
+    expect(countsOf(live)).toEqual([
+      'app=2@flux-client-side-apply',
+      'redis=1@default',
+      'n8n=1@default',
+      'traefik=2@kubectl-client-side-apply',
+    ]);
+    fluxAppliesTheBranch(live);
+    expect(countsOf(live)[0]).toBe('app=2@flux-client-side-apply');
+  });
+
+  it('a cluster this version deployed keeps its counts, and the step writes nothing', async () => {
+    const count = (c: FakeHandoverCluster) => countsOf(c).map((x) => x.split('@')[0]);
+    await handOver('primary');
+    // redis at 1 goes from kubectl's to the default's, the same count.
+    expect(count(live)).toEqual(count(readyHandoverCluster()));
+    expect(steps.map((x) => x.step)).not.toContain('count');
+  });
+
+  it('a role left out is the serving one: nothing is zeroed', async () => {
+    live = oldFluxHandoverCluster();
+    deployWithThisVersion(live);
     await handOver();
-    expect(reads).toHaveLength(2);
-    expect(steps[0].step).toBe('install');
+    expect(countsOf(live)[0]).toBe('app=2@flux-client-side-apply');
   });
 });
 
@@ -187,7 +254,7 @@ describe('handOverCluster', () => {
     // The pull credential configure cicd resolved once, public included:
     // that call writes nothing (ghcr-pull-secret.test.ts).
     expect(steps[2].o.pull).toBe(ghcrPull);
-    expect(steps[5].o.projectDir).toBe('/project');
+    expect(steps[5].o.projectDir).toBe(projectDir);
     // The sync names the cluster and its kubeconfig in what it prints.
     expect(steps[6].o).toMatchObject({ envName: 'prod-standby', kubeconfigPath });
   });

@@ -17,10 +17,10 @@ on:
   workflow_dispatch:
 
 # A newer push cancels an older run's test and build, each in its own group,
-# so one finished build is never thrown away: its deploy-branch job always
-# runs, and the newest green build of main is the one the branch carries. A
-# rerun (attempt 2 or later) waits its turn instead of cancelling the newest
-# run's jobs.
+# and never a deploy-branch job. When moves queue up, GitHub keeps only the
+# newest waiting one, which is the newest finished build, so the branch ends
+# on the newest green build of main. A rerun (attempt 2 or later) waits its
+# turn instead of cancelling the newest run's jobs.
 
 # Read-only unless a job says otherwise: build writes packages, and
 # deploy-branch alone writes contents (its one branch).

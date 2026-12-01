@@ -146,7 +146,8 @@ then on the cluster pulls the `vibecarbon/deploy` branch, which the build
 workflow moves to each green build of `main` with the app image pinned to
 that build, and applies `k8s/base` itself, so nothing at GitHub ever connects
 to it. Deploy each cluster once with this version before you hand it over:
-`configure cicd` refuses one an older vibecarbon deployed last. Flux leaves your secrets, the database, the TLS
+`configure cicd` refuses one whose app Secret does not hold the app's address
+yet. Flux leaves your secrets, the database, the TLS
 certificate, the backup schedule and the Traefik and registry Deployments to
 `vibecarbon deploy`, so run it again after you change a secret. See
 [flux/README.md](flux/README.md) for the details.

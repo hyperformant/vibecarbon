@@ -218,6 +218,7 @@ describe('configure cicd <k8s env> lets the operator in first', () => {
       domain: 'app.example.test',
     });
     expect(m.deploy.mock.calls[0][0].domain).toBe('app.example.test');
+    expect(m.deploy.mock.calls[0][0].role).toBe('primary');
     expect(m.pull.mock.calls[0][0]).toMatchObject({
       owner: 'acme',
       repo: 'proj',
@@ -278,9 +279,11 @@ describe('configure cicd <k8s-ha env> hands over each side whose kubeconfig is h
     ]);
     expect(m.pull).toHaveBeenCalledTimes(1);
     expect(storeNames()).toEqual(["in prod-primary's cluster", "in prod-standby's cluster"]);
-    expect(m.deploy.mock.calls.map(([a]) => [a.environment, a.kubeconfigPath])).toEqual([
-      ['prod-primary', expect.stringMatching(PRIMARY)],
-      ['prod-standby', expect.stringMatching(STANDBY)],
+    // Each side with its role, so the handover holds the standby's counts at
+    // zero once Flux has applied the branch.
+    expect(m.deploy.mock.calls.map(([a]) => [a.environment, a.kubeconfigPath, a.role])).toEqual([
+      ['prod-primary', expect.stringMatching(PRIMARY), 'primary'],
+      ['prod-standby', expect.stringMatching(STANDBY), 'standby'],
     ]);
     for (const [a] of m.deploy.mock.calls) expect(a.ghcrPull).toEqual({ mode: 'public' });
     expect(m.gate.mock.calls[0][0]).toMatchObject({
@@ -294,7 +297,7 @@ describe('configure cicd <k8s-ha env> hands over each side whose kubeconfig is h
     ]);
   });
 
-  it('a side an older vibecarbon deployed stops the run before either side is handed over', async () => {
+  it('a side not deployed with this version stops the run before either side is handed over', async () => {
     project(haEnvConfig, ['prod-primary', 'prod-standby']);
     m.ready.mockImplementation(async ({ envName }: { envName: string }) => {
       m.order.push(`ready ${envName}`);

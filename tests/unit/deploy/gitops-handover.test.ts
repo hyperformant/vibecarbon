@@ -106,8 +106,10 @@ describe('deployK8sGitOps hands the cluster to Flux itself', () => {
       owner: 'acme',
       repo: 'proj',
       ghcrPull: GHCR_PULL,
-      // No domain given here; configure cicd passes the environment's.
+      // No domain or role given here; configure cicd passes the
+      // environment's domain and each side's role (gitopsTargets).
       domain: null,
+      role: 'primary',
       warn: expect.any(Function),
     });
     expect(vi.mocked(handOverCluster).mock.calls[0][0].ghcrPull).toBe(GHCR_PULL);

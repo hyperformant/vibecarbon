@@ -1759,6 +1759,7 @@ export async function runConfigureCicd(envName) {
       kubeconfigPath: target.kubeconfigPath,
       ghcrPull,
       domain,
+      role: target.role,
     });
   }
 
