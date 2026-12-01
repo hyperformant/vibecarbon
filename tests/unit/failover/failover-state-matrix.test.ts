@@ -134,6 +134,8 @@ interface RunOpts {
   listLagsAt?: string;
   /** Other A records the list holds at each name, besides the written one. */
   alsoListed?: string[];
+  /** The provisioning step (step 2) throws this. */
+  provisionThrows?: unknown;
 }
 
 /**
@@ -166,6 +168,7 @@ async function run(opts: RunOpts = {}) {
     wildcardWriteSays,
     listLagsAt,
     alsoListed = [],
+    provisionThrows,
   } = opts;
   const order: string[] = [];
   const captured: Record<string, unknown> = {};
@@ -206,6 +209,7 @@ async function run(opts: RunOpts = {}) {
     provision: async (a: { resuming?: boolean }) => {
       order.push('provision');
       captured.provisionResuming = a?.resuming;
+      if (provisionThrows) throw provisionThrows;
       return { provisioned: true as const };
     },
     isPrimaryReady: async () => primaryReachable,
@@ -1156,5 +1160,85 @@ describe('failoverHA promotes the ACME issuer only where DNS points (HTTP-01)', 
     expect(order).not.toContain('dns');
     expect(order).not.toContain('restoreTls');
     expect(order).not.toContain('promoteIssuer');
+  });
+});
+
+// A failover that stops at its provisioning step (step 2) says what state the
+// primary is in, and the way on, true for each mode it can stop in
+// (failover.js provisionAbortCopy). It once said "it is still serving" in
+// every mode, including a resume, whose standby an earlier run promoted.
+describe('a provisioning abort says what the primary is in, in every mode', () => {
+  /** What the run printed, as `<level> <text>`, and its step order. */
+  async function aborted(opts: RunOpts) {
+    const lines: string[] = [];
+    for (const level of ['info', 'message', 'warn', 'error', 'success', 'step'] as const) {
+      vi.spyOn(p.log, level).mockImplementation((m: string) => {
+        lines.push(`${level} ${m}`);
+      });
+    }
+    const { order } = await run({ provisionThrows: new Error('quota exceeded'), ...opts });
+    vi.restoreAllMocks();
+    vi.spyOn(process, 'cwd').mockReturnValue(noProjectDir);
+    expect(order.slice(-2)).toEqual(['provision', 'exit(1)']);
+    const at = lines.findIndex((l) => l.startsWith('error Failover aborted'));
+    expect(at).toBeGreaterThanOrEqual(0);
+    return { head: lines[at], hint: lines.at(-1) };
+  }
+
+  const journal = { target: 'standby', systemIdentifier: SYSID };
+
+  it('planned, a first run: the primary is untouched and serving', async () => {
+    const { head, hint } = await aborted({});
+    expect(head).toBe(
+      'error Failover aborted before any change to the primary; it is still serving.',
+    );
+    expect(hint).toBe(
+      'info Nothing to clean up on the primary. Resolve the issue and re-run `vibecarbon failover e4` (optionally with `-server-type <id>`).',
+    );
+  });
+
+  it('unplanned: never "still serving", since the primary did not answer', async () => {
+    const { head, hint } = await aborted({ primaryReachable: false });
+    expect(head).toBe(
+      'error Failover aborted before any change to the primary, which did not answer from here when it started.',
+    );
+    expect(head).not.toMatch(/serving/);
+    expect(hint).toMatch(/^info Nothing to clean up on the primary\./);
+  });
+
+  it("planned with an earlier run's journal: the primary stays quiesced, and the way on names -abort", async () => {
+    const { head, hint } = await aborted({
+      envConfig: baseEnvConfig({ ha: { failoverInFlight: journal } }),
+    });
+    expect(head).toBe(
+      'error Failover aborted before this run changed the primary. An earlier run of this failover journaled a promote that may still land, so the primary stays quiesced and the site may be down until this failover finishes or is called off.',
+    );
+    expect(hint).toBe(
+      'info Resolve the issue and re-run `vibecarbon failover e4` (optionally with `-server-type <id>`) to finish it, or call it off with `vibecarbon failover e4 -abort`.',
+    );
+  });
+
+  it("unplanned with an earlier run's journal: no claim about a quiesce it never saw", async () => {
+    const { head } = await aborted({
+      primaryReachable: false,
+      envConfig: baseEnvConfig({ ha: { failoverInFlight: journal } }),
+    });
+    expect(head).toBe(
+      'error Failover aborted before this run changed the primary, which did not answer from here when it started. An earlier run of this failover journaled a promote that may still land, so the site may be down until this failover finishes or is called off.',
+    );
+  });
+
+  it('resume: the standby is already promoted, so the rerun finishes it, with no -server-type', async () => {
+    const { head, hint } = await aborted({
+      standbyState: streamingStandby({ inRecovery: false, receiverStatus: null }),
+      envConfig: baseEnvConfig({ ha: { failoverInFlight: { id: 'j1', ...journal } } }),
+    });
+    expect(head).toBe(
+      'error Failover aborted before it finished: an earlier run of it already promoted the standby, and the old primary is out of service, so the site may be down until this failover finishes.',
+    );
+    expect(head).not.toMatch(/serving/);
+    expect(hint).toBe(
+      'info Resolve the issue and re-run `vibecarbon failover e4` to finish the failover.',
+    );
   });
 });

@@ -1824,6 +1824,47 @@ describe('failoverHA: the promoted sizes, said at the end', () => {
     expect(lines.join('\n')).not.toMatch(/vibecarbon scale|smaller servers/);
   });
 
+  it('a -server-type a resume kept out: the workers line, then the scale line for it, last', async () => {
+    const lines = await printed(async () => {
+      await runFailoverHA({
+        primaryReachable: true,
+        serverType: 'cx43',
+        primaryTypes: OLD_CX33,
+        provisioned: {
+          sizes: { master: 'cx33', db: 'cx33', worker: 'cx33' },
+          askedWorker: 'cx43',
+        },
+      });
+    });
+    const from = lines.findIndex((l) => l.includes("the promoted side's workers stayed on"));
+    expect(lines.slice(from)).toEqual([
+      "info the promoted side's workers stayed on cx33, not the cx43 you asked for with -server-type, since replacing them on a resume would have taken the app down. size them when it suits you:",
+      'message   workers: cx33 (4 vCPU, 8 GB) now, you asked for cx43 (8 vCPU, 16 GB)',
+      "info run this once `vibecarbon deploy e4` has rebuilt the old primary as the standby, since scale waits for that. scale's one flag sizes every role, so it asks instead: pick workers cx43.",
+      'message   vibecarbon scale e4',
+    ]);
+  });
+
+  it('a -server-type a resume kept out is carried even when DNS did not move, and nothing else is', async () => {
+    const lines = await printed(async () => {
+      await runFailoverHA({
+        primaryReachable: true,
+        serverType: 'cx43',
+        primaryTypes: OLD_CX33,
+        provisioned: {
+          sizes: { master: 'cx23', db: 'cx23', worker: 'cx33' },
+          askedWorker: 'cx43',
+        },
+        dnsFails: true,
+      });
+    });
+    const text = lines.join('\n');
+    expect(text).toContain('message   workers: cx33 (4 vCPU, 8 GB) now, you asked for cx43');
+    expect(text).toContain('message   vibecarbon scale e4');
+    // The smaller master and db wait for a failover whose DNS moved.
+    expect(text).not.toMatch(/smaller servers|database server: cx23/);
+  });
+
   it('a failover whose DNS did not move says nothing about sizes', async () => {
     const lines = await printed(async () => {
       await runFailoverHA({

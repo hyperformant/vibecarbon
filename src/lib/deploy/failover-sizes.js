@@ -63,8 +63,12 @@ function workers(n) {
  *   Workers already on it stay.
  * - `resuming` (the standby is already promoted, failover.js mode 'resume'):
  *   the workers the unfinished run brought up may carry the promoted app, so
- *   without `-server-type` they stay on the one size they run, and only an
- *   explicit `-server-type` (or workers on more than one size) removes them.
+ *   workers that all run one size stay on it, with or without `-server-type`.
+ *   A `-server-type` naming another size is `asked`: one line says it doesn't
+ *   apply, and the end report carries the scale line for it. Workers on more
+ *   than one size can't stay (a program gives them one), so they are drained
+ *   as on a first run, and the line says the app is down until the new ones
+ *   are Ready.
  *
  * @param {object} args
  * @param {Array<{ name: string, role: string|null, type: string|null }>|null} args.servers
@@ -72,9 +76,10 @@ function workers(n) {
  * @param {string} args.workerType - ha.standbyWorkerSpec.serverType
  * @param {string|null} [args.override] - `-server-type`
  * @param {boolean} [args.resuming]
+ * @param {string} [args.envName] - for the scale line a resume names
  * @returns {{
  *   master: string|undefined, db: string|undefined, worker: string,
- *   live: boolean, drain: string[], lines: string[],
+ *   live: boolean, drain: string[], lines: string[], asked: string|null,
  * }}
  */
 export function keptStandbySizes({
@@ -83,6 +88,7 @@ export function keptStandbySizes({
   workerType,
   override = null,
   resuming = false,
+  envName = '<env>',
 }) {
   if (!Array.isArray(servers)) {
     return {
@@ -92,6 +98,7 @@ export function keptStandbySizes({
       live: false,
       drain: [],
       lines: [],
+      asked: null,
     };
   }
   /** @type {string[]} */
@@ -114,22 +121,35 @@ export function keptStandbySizes({
 
   const existing = servers.filter((s) => s.role === 'worker');
   const n = existing.length;
+  const it = n === 1 ? 'it' : 'them';
   const running = [...new Set(existing.map((s) => s.type?.toLowerCase() ?? null))];
-  if (resuming && !override && n > 0 && running.length === 1 && running[0]) {
+  if (resuming && n > 0 && running.length === 1 && running[0]) {
     const type = /** @type {string} */ (existing[0].type);
-    if (!sameType(type, workerType)) {
+    const lead = `the standby's ${workers(n)} ${n === 1 ? 'runs' : 'run'} ${type}`;
+    if (override && !sameType(type, override)) {
       lines.push(
-        `the standby's ${workers(n)} ${n === 1 ? 'runs' : 'run'} ${type}, as the unfinished run ` +
-          `of this failover brought ${n === 1 ? 'it' : 'them'} up, so ${n === 1 ? 'it stays' : 'they stay'}: ` +
-          `the promoted app may run on ${n === 1 ? 'it' : 'them'}. pass -server-type to replace ${n === 1 ? 'it' : 'them'}.`,
+        `-server-type ${override} doesn't apply on a resume: ${lead}, and replacing ${it} would ` +
+          `take the promoted app down, so ${n === 1 ? 'it stays' : 'they stay'}. the scale line at ` +
+          `the end of this failover sizes ${it}.`,
+      );
+      return { master, db, worker: type, live: true, drain: [], lines, asked: override };
+    }
+    if (!override && !sameType(type, workerType)) {
+      lines.push(
+        `${lead}, as the unfinished run of this failover brought ${it} up, so ` +
+          `${n === 1 ? 'it stays' : 'they stay'}: the promoted app may run on ${it}. to change ` +
+          `${n === 1 ? 'its' : 'their'} size once the failover has finished, run this after ` +
+          `\`vibecarbon deploy ${envName}\` has rebuilt the old primary, since scale waits for ` +
+          `that. it sizes every role on both clusters to <id>, so leave off -type and -y to pick ` +
+          `each role's size:\n  vibecarbon scale ${envName} -type <id> -y`,
       );
     }
-    return { master, db, worker: type, live: true, drain: [], lines };
+    return { master, db, worker: type, live: true, drain: [], lines, asked: null };
   }
   const wanted = override || workerType;
   const off = existing.filter((s) => !sameType(s.type, wanted));
   if (off.length === 0) {
-    return { master, db, worker: wanted, live: true, drain: [], lines };
+    return { master, db, worker: wanted, live: true, drain: [], lines, asked: null };
   }
   const sizes = [...new Set(off.map((s) => s.type ?? 'an unknown size'))].join(' and ');
   const runs = (k) => (k === 1 ? 'runs' : 'run');
@@ -141,7 +161,12 @@ export function keptStandbySizes({
   lines.push(
     `${lead}, not the ${wanted} this failover brings up, so it removes ${them} first and ` +
       `starts every worker on ${wanted}: a cluster's workers all take one size, and ` +
-      `${NEVER_RESIZES_WHY}.`,
+      `${NEVER_RESIZES_WHY}.` +
+      // Only workers on more than one size (or of no known size) reach here
+      // on a resume: the promoted app may run on them.
+      (resuming
+        ? ` the promoted app may run on ${it}, so it is down until the new workers are Ready.`
+        : ''),
   );
   return {
     master,
@@ -150,6 +175,7 @@ export function keptStandbySizes({
     live: true,
     drain: existing.map((s) => s.name),
     lines,
+    asked: null,
   };
 }
 
@@ -242,6 +268,12 @@ function specText(spec) {
  * are unknown, is never a line: the line would be a downsize, or a guess.
  * The workers are left out when `-server-type` chose their size.
  *
+ * `askedWorker`: a `-server-type` a resumed failover could not apply, since
+ * replacing the workers would have taken the promoted app down
+ * (keptStandbySizes `asked`). The workers are then a line of their own, to
+ * the size asked for, bigger or smaller. `askedOnly` leaves out every other
+ * role: a failover whose DNS did not move says only this, under its error.
+ *
  * scale sizes both clusters of a pair, and only after a deploy has rebuilt
  * the old primary as the standby (scale.js assertScaleNotRetired). Its one
  * flag, `-type`, sizes every role on both, so it is the line only when it
@@ -258,6 +290,8 @@ function specText(spec) {
  * @param {{ master?: string, db?: string, worker?: string }} args.promoted - what it runs
  * @param {{ master?: string, db?: string, worker?: string }} args.oldPrimary - oldPrimarySizes
  * @param {string|null} [args.serverTypeOverride] - the failover's `-server-type`
+ * @param {string|null} [args.askedWorker] - a `-server-type` a resume could not apply
+ * @param {boolean} [args.askedOnly] - only the asked workers' line
  * @param {(type: string) => { vcpu?: number, ram?: number } | null | undefined} args.specOf
  * @param {(type: string) => boolean|null} [args.sold]
  * @returns {{ heading: string, roles: string[], next: string|null, command: string|null } | null}
@@ -268,6 +302,8 @@ export function promotedSizeReport({
   promoted,
   oldPrimary,
   serverTypeOverride = null,
+  askedWorker = null,
+  askedOnly = false,
   specOf,
   sold = () => null,
 }) {
@@ -275,7 +311,26 @@ export function promotedSizeReport({
   const gaps = [];
   /** @type {string[]} */
   const roles = [];
+  const unsoldNote = (role, type) =>
+    `; ${promotedRegion ?? 'its region'} doesn't sell ${type}, so scale can't put the ${NOUN[role]} on it there`;
+  const withSpec = (type) => {
+    const spec = specOf(type);
+    return typeof spec?.vcpu === 'number' && typeof spec?.ram === 'number'
+      ? `${type} (${specText(spec)})`
+      : type;
+  };
+  const asked = askedWorker && !sameType(askedWorker, promoted.worker) ? askedWorker : null;
   for (const role of ROLES) {
+    if (role === 'worker' && asked) {
+      const sellable = sold(asked) !== false;
+      gaps.push({ role, target: asked, sellable });
+      roles.push(
+        `workers: ${withSpec(String(promoted.worker))} now, you asked for ${withSpec(asked)}` +
+          (sellable ? '' : unsoldNote(role, asked)),
+      );
+      continue;
+    }
+    if (askedOnly) continue;
     if (role === 'worker' && serverTypeOverride) continue;
     const now = promoted[role];
     const ran = oldPrimary[role];
@@ -285,19 +340,24 @@ export function promotedSizeReport({
     if (!smaller(nowSpec, ranSpec)) continue;
     const sellable = sold(ran) !== false;
     gaps.push({ role, target: ran, sellable });
-    const unsold = sellable
-      ? ''
-      : `; ${promotedRegion ?? 'its region'} doesn't sell ${ran}, so scale can't put the ${NOUN[role]} on it there`;
     roles.push(
       `${NOUN[role]}: ${now} (${specText(nowSpec)}) now, the old primary ran ${ran} ` +
-        `(${specText(ranSpec)})${unsold}`,
+        `(${specText(ranSpec)})${sellable ? '' : unsoldNote(role, ran)}`,
     );
   }
   if (gaps.length === 0) return null;
 
-  const heading =
-    'the promoted side runs smaller servers than the old primary did. failover never resizes ' +
-    'a server, since a resize that stalls would hold it up, so size them up when it suits you:';
+  const smallerAlso = gaps.some((g) => g.role !== 'worker' || !asked);
+  const keptAsked =
+    `workers stayed on ${promoted.worker}, not the ${asked} you asked for with -server-type, ` +
+    'since replacing them on a resume would have taken the app down';
+  const heading = !asked
+    ? 'the promoted side runs smaller servers than the old primary did. failover never resizes ' +
+      'a server, since a resize that stalls would hold it up, so size them up when it suits you:'
+    : smallerAlso
+      ? 'the promoted side runs smaller servers than the old primary did, since failover never ' +
+        `resizes a server, and its ${keptAsked}. size them when it suits you:`
+      : `the promoted side's ${keptAsked}. size them when it suits you:`;
   const actionable = gaps.filter((g) => g.sellable);
   if (actionable.length === 0) return { heading, roles, next: null, command: null };
 

@@ -34,6 +34,7 @@ describe('keptStandbySizes', () => {
       live: false,
       drain: [],
       lines: [],
+      asked: null,
     });
   });
 
@@ -102,35 +103,79 @@ describe('keptStandbySizes', () => {
     ]);
   });
 
-  it('resuming without -server-type: the workers the unfinished run made keep their one size', () => {
+  it('resuming without -server-type: the workers the unfinished run made keep their one size, and the line names the real scale flag', () => {
     const servers = [...PILOT, server('w1', 'worker', 'cpx31'), server('w2', 'worker', 'cpx31')];
-    const kept = keptStandbySizes({ servers, record: {}, workerType: 'cx23', resuming: true });
-    expect(kept).toMatchObject({ worker: 'cpx31', drain: [] });
+    const kept = keptStandbySizes({
+      servers,
+      record: {},
+      workerType: 'cx23',
+      resuming: true,
+      envName: 'prod',
+    });
+    expect(kept).toMatchObject({ worker: 'cpx31', drain: [], asked: null });
     expect(kept.lines).toEqual([
-      "the standby's 2 workers run cpx31, as the unfinished run of this failover brought them up, so they stay: the promoted app may run on them. pass -server-type to replace them.",
+      "the standby's 2 workers run cpx31, as the unfinished run of this failover brought them up, so they stay: the promoted app may run on them. to change their size once the failover has finished, run this after `vibecarbon deploy prod` has rebuilt the old primary, since scale waits for that. it sizes every role on both clusters to <id>, so leave off -type and -y to pick each role's size:\n  vibecarbon scale prod -type <id> -y",
     ]);
+    expect(kept.lines[0]).not.toMatch(/pass -server-type/);
     // On the spec already: nothing to say.
     const onSpec = [...PILOT, server('w1', 'worker', 'cx23')];
     expect(
       keptStandbySizes({ servers: onSpec, record: {}, workerType: 'cx23', resuming: true }),
-    ).toMatchObject({ worker: 'cx23', drain: [], lines: [] });
+    ).toMatchObject({ worker: 'cx23', drain: [], lines: [], asked: null });
   });
 
-  it('resuming with -server-type, or with workers on more than one size: drained as on a first run', () => {
+  it('resuming with -server-type naming another size: the workers stay, and the type is asked for at the end', () => {
     const one = [...PILOT, server('w1', 'worker', 'cpx31')];
+    const kept = keptStandbySizes({
+      servers: one,
+      record: {},
+      workerType: 'cx23',
+      override: 'cpx41',
+      resuming: true,
+      envName: 'prod',
+    });
+    expect(kept).toMatchObject({ worker: 'cpx31', drain: [], asked: 'cpx41' });
+    expect(kept.lines).toEqual([
+      "-server-type cpx41 doesn't apply on a resume: the standby's 1 worker runs cpx31, and replacing it would take the promoted app down, so it stays. the scale line at the end of this failover sizes it.",
+    ]);
+    // The size they run: nothing to ask for.
     expect(
       keptStandbySizes({
         servers: one,
         record: {},
         workerType: 'cx23',
+        override: 'CPX31',
+        resuming: true,
+      }),
+    ).toMatchObject({ worker: 'cpx31', drain: [], lines: [], asked: null });
+  });
+
+  it('resuming with workers on more than one size: drained, and the line says the app is down until the new ones are Ready', () => {
+    const mixed = [...PILOT, server('w1', 'worker', 'cpx31'), server('w2', 'worker', 'cx23')];
+    const kept = keptStandbySizes({
+      servers: mixed,
+      record: {},
+      workerType: 'cx23',
+      resuming: true,
+    });
+    expect(kept).toMatchObject({ worker: 'cx23', drain: ['w1', 'w2'], asked: null });
+    expect(kept.lines).toEqual([
+      `1 of the standby's 2 workers runs cpx31, not the cx23 this failover brings up, so it removes both first and starts every worker on cx23: a cluster's workers all take one size, and ${NEVER_RESIZES_WHY}. the promoted app may run on them, so it is down until the new workers are Ready.`,
+    ]);
+    // With -server-type too: it applies, since they are replaced anyway.
+    expect(
+      keptStandbySizes({
+        servers: mixed,
+        record: {},
+        workerType: 'cx23',
         override: 'cpx41',
         resuming: true,
       }),
-    ).toMatchObject({ worker: 'cpx41', drain: ['w1'] });
-    const mixed = [...PILOT, server('w1', 'worker', 'cpx31'), server('w2', 'worker', 'cx23')];
+    ).toMatchObject({ worker: 'cpx41', drain: ['w1', 'w2'], asked: null });
+    // A first run's drain says nothing about the app: it is not on them yet.
     expect(
-      keptStandbySizes({ servers: mixed, record: {}, workerType: 'cx23', resuming: true }),
-    ).toMatchObject({ worker: 'cx23', drain: ['w1', 'w2'] });
+      keptStandbySizes({ servers: mixed, record: {}, workerType: 'cx23' }).lines[0],
+    ).not.toMatch(/promoted app/);
   });
 });
 
@@ -369,6 +414,100 @@ describe('promotedSizeReport', () => {
     expect(report?.roles).toHaveLength(1);
   });
 
+  it('a -server-type a resume kept out: the workers are a line to the size asked for, bigger or not', () => {
+    const report = promotedSizeReport({
+      envName: 'prod',
+      promotedRegion: 'ash',
+      promoted: { master: 'cx33', db: 'cx33', worker: 'cpx31' },
+      oldPrimary: OLD,
+      serverTypeOverride: 'cx43',
+      askedWorker: 'cx43',
+      specOf,
+    });
+    expect(report).toEqual({
+      heading:
+        "the promoted side's workers stayed on cpx31, not the cx43 you asked for with -server-type, since replacing them on a resume would have taken the app down. size them when it suits you:",
+      roles: ['workers: cpx31 (4 vCPU, 8 GB) now, you asked for cx43 (8 vCPU, 16 GB)'],
+      // -type cx43 would size the master and db too: it asks.
+      next: "run this once `vibecarbon deploy prod` has rebuilt the old primary as the standby, since scale waits for that. scale's one flag sizes every role, so it asks instead: pick workers cx43.",
+      command: 'vibecarbon scale prod',
+    });
+  });
+
+  it('a -server-type a resume kept out, when one -type fits every role on both clusters: that line', () => {
+    const report = promotedSizeReport({
+      envName: 'prod',
+      promotedRegion: 'ash',
+      promoted: { master: 'cx43', db: 'cx43', worker: 'cx33' },
+      oldPrimary: { master: 'cx43', db: 'cx43', worker: 'cx43' },
+      askedWorker: 'cx43',
+      specOf,
+    });
+    expect(report?.command).toBe('vibecarbon scale prod -type cx43 -y');
+    expect(report?.next).not.toMatch(/restarts/);
+  });
+
+  it('asked for and smaller roles together: one heading for both, every line', () => {
+    const report = promotedSizeReport({
+      envName: 'prod',
+      promotedRegion: 'ash',
+      promoted: { master: 'cx33', db: 'cx23', worker: 'cpx31' },
+      oldPrimary: OLD,
+      askedWorker: 'cx23',
+      specOf,
+    });
+    expect(report?.heading).toBe(
+      'the promoted side runs smaller servers than the old primary did, since failover never resizes a server, and its workers stayed on cpx31, not the cx23 you asked for with -server-type, since replacing them on a resume would have taken the app down. size them when it suits you:',
+    );
+    expect(report?.roles).toEqual([
+      'database server: cx23 (2 vCPU, 4 GB) now, the old primary ran cx33 (4 vCPU, 8 GB)',
+      'workers: cpx31 (4 vCPU, 8 GB) now, you asked for cx23 (2 vCPU, 4 GB)',
+    ]);
+  });
+
+  it('askedOnly (DNS did not move): only the asked workers, never the smaller roles', () => {
+    const report = promotedSizeReport({
+      envName: 'prod',
+      promotedRegion: 'ash',
+      promoted: { master: 'cx23', db: 'cx23', worker: 'cpx31' },
+      oldPrimary: OLD,
+      askedWorker: 'cx43',
+      askedOnly: true,
+      specOf,
+    });
+    expect(report?.roles).toEqual([
+      'workers: cpx31 (4 vCPU, 8 GB) now, you asked for cx43 (8 vCPU, 16 GB)',
+    ]);
+    expect(report?.heading).toMatch(/^the promoted side's workers stayed on cpx31/);
+    // Nothing asked for: nothing to say.
+    expect(
+      promotedSizeReport({
+        envName: 'prod',
+        promotedRegion: 'ash',
+        promoted: { master: 'cx23', db: 'cx23', worker: 'cpx31' },
+        oldPrimary: OLD,
+        askedOnly: true,
+        specOf,
+      }),
+    ).toBeNull();
+  });
+
+  it('an asked type with unknown specs, or one the region does not sell, is still said', () => {
+    const report = promotedSizeReport({
+      envName: 'prod',
+      promotedRegion: 'ash',
+      promoted: { master: 'cx33', db: 'cx33', worker: 'cx33' },
+      oldPrimary: OLD,
+      askedWorker: 'zz9',
+      specOf,
+      sold: (type) => type !== 'zz9',
+    });
+    expect(report?.roles).toEqual([
+      "workers: cx33 (4 vCPU, 8 GB) now, you asked for zz9; ash doesn't sell zz9, so scale can't put the workers on it there",
+    ]);
+    expect(report).toMatchObject({ next: null, command: null });
+  });
+
   it('every line it prints is lowercase, dash-free, and the command ends its line', () => {
     const report = promotedSizeReport({
       envName: 'prod',
@@ -393,12 +532,38 @@ describe('promotedSizeReport', () => {
       workerType: 'cx23',
       resuming: true,
     });
+    const resumedAsked = keptStandbySizes({
+      servers: [...PILOT, server('w', 'worker', 'cpx31')],
+      record: {},
+      workerType: 'cx23',
+      override: 'cx43',
+      resuming: true,
+    });
+    const resumedMixed = keptStandbySizes({
+      servers: [...PILOT, server('w1', 'worker', 'cpx31'), server('w2', 'worker', 'cx23')],
+      record: {},
+      workerType: 'cx23',
+      resuming: true,
+    });
+    const asked = promotedSizeReport({
+      envName: 'prod',
+      promotedRegion: 'ash',
+      promoted: { master: 'cx23', db: 'cx23', worker: 'cpx31' },
+      oldPrimary: { master: 'cx33', db: 'cx43', worker: 'cx33' },
+      askedWorker: 'cx43',
+      specOf,
+    });
     const lines = [
       report?.heading,
       ...(report?.roles ?? []),
       report?.next,
       ...kept.lines,
       ...resumed.lines,
+      ...resumedAsked.lines,
+      ...resumedMixed.lines,
+      asked?.heading,
+      ...(asked?.roles ?? []),
+      asked?.next,
       ...resizeRefusalLines([{ name: 'x', role: 'db', from: 'a', to: 'b' }]),
       ...resizeRefusalLines([{ name: 'x', role: 'db', from: 'a', to: 'b' }], { drained: true }),
       resizeGuardHint('vibecarbon failover prod'),
@@ -406,6 +571,10 @@ describe('promotedSizeReport', () => {
     ] as string[];
     expect(kept.lines).toHaveLength(2);
     expect(resumed.lines).toHaveLength(1);
+    expect(resumedAsked.lines).toHaveLength(1);
+    expect(resumedMixed.lines).toHaveLength(1);
+    // A line that hands a command ends with it, on its own line.
+    expect(resumed.lines[0].split('\n').at(-1)).toBe('  vibecarbon scale <env> -type <id> -y');
     for (const line of lines) {
       expect(line).not.toMatch(/[–—]/);
       expect(line[0]).toBe(line[0].toLowerCase());

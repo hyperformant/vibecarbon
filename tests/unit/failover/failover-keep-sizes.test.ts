@@ -80,6 +80,8 @@ let upFailsAfterCreates: number | null = null;
 let upOptions: Array<Record<string, unknown>> = [];
 /** Runs once after the next up, failed or not: a change the provider makes behind the stack. */
 let afterUp: (() => void) | null = null;
+/** The same, after the next up that fails only. */
+let afterFailedUp: (() => void) | null = null;
 /** The worker Nodes registered with the cluster: a deleted machine's Node stays until kubectl deletes it. */
 let workerNodes: string[] = [];
 /** Every `kubectl delete node` the step ran, by the names it deleted. */
@@ -156,6 +158,8 @@ const upStackMock = vi.fn(async (...a: unknown[]) => {
         upFailsAfterCreates = null;
         afterUp?.();
         afterUp = null;
+        afterFailedUp?.();
+        afterFailedUp = null;
         throw new Error('error: resource_unavailable');
       }
       creates += 1;
@@ -345,6 +349,7 @@ beforeEach(() => {
   upFailsAfterCreates = null;
   upOptions = [];
   afterUp = null;
+  afterFailedUp = null;
   workerNodes = [];
   nodeDeletes = [];
   upStackMock.mockClear();
@@ -485,25 +490,111 @@ describe('failover never resizes a standby server', () => {
     expect(minWorkersRun()).toEqual([2]);
     expect(applied).toEqual([{ op: 'create', name: 'proj-e4-standby-worker-2', to: 'cpx31' }]);
     expect(nodeDeletes).toEqual([]);
-    expect(result).toMatchObject({ sizes: { worker: 'cpx31' } });
+    expect(result).toEqual({
+      provisioned: true,
+      sizes: { master: 'cx23', db: 'cx23', worker: 'cpx31' },
+    });
     expect(said).toContain(
-      "the standby's 1 worker runs cpx31, as the unfinished run of this failover brought it " +
-        'up, so it stays: the promoted app may run on it. pass -server-type to replace it.',
+      "the standby's 1 worker runs cpx31, as the unfinished run of this failover brought it up, " +
+        'so it stays: the promoted app may run on it. to change its size once the failover has ' +
+        'finished, run this after `vibecarbon deploy e4` has rebuilt the old primary, since ' +
+        'scale waits for that. it sizes every role on both clusters to <id>, so leave off -type ' +
+        "and -y to pick each role's size:\n  vibecarbon scale e4 -type <id> -y",
     );
   });
 
-  it('a resumed failover with -server-type replaces them: the operator asked for it', async () => {
+  it('a resumed failover with -server-type keeps them too, and carries the type to the end', async () => {
     addWorker(1, 'cpx31');
     const result = await provision({ resuming: true, serverTypeOverride: 'cpx41' });
+
+    expectNoResize();
+    // No drain: the up only adds the second worker, on the size they run.
+    expect(minWorkersRun()).toEqual([2]);
+    expect(applied).toEqual([{ op: 'create', name: 'proj-e4-standby-worker-2', to: 'cpx31' }]);
+    expect(nodeDeletes).toEqual([]);
+    expect(result).toEqual({
+      provisioned: true,
+      sizes: { master: 'cx23', db: 'cx23', worker: 'cpx31' },
+      askedWorker: 'cpx41',
+    });
+    expect(said).toContain(
+      "-server-type cpx41 doesn't apply on a resume: the standby's 1 worker runs cpx31, and " +
+        'replacing it would take the promoted app down, so it stays. the scale line at the end ' +
+        'of this failover sizes it.',
+    );
+  });
+
+  it('a resumed failover over workers on more than one size drains them, and says the app is down until the new ones are Ready', async () => {
+    addWorker(1, 'cx23');
+    addWorker(2, 'cpx31');
+    const result = await provision({ resuming: true });
 
     expectNoResize();
     expect(minWorkersRun()).toEqual([0, 2]);
     expect(applied.map((a) => `${a.op} ${a.to ?? ''}`.trim())).toEqual([
       'delete',
-      'create cpx41',
-      'create cpx41',
+      'delete',
+      'create cx23',
+      'create cx23',
     ]);
-    expect(result).toMatchObject({ sizes: { worker: 'cpx41' } });
+    expect(result).toMatchObject({ sizes: { worker: 'cx23' } });
+    expect(result).not.toHaveProperty('askedWorker');
+    expect(said).toContain(
+      "1 of the standby's 2 workers runs cpx31, not the cx23 this failover brings up, so it " +
+        "removes both first and starts every worker on cx23: a cluster's workers all take one " +
+        `size, and ${WHY} the promoted app may run on them, so it is down until the new workers ` +
+        'are Ready.',
+    );
+  });
+
+  it('a resumed failover whose up fails keeps the workers it found: no converge to 0 takes the app away', async () => {
+    addWorker(1, 'cpx31');
+    upFailsAfterCreates = 0;
+    const err = (await provision({ resuming: true }).catch((e: unknown) => e)) as InstanceType<
+      typeof AbortProvisioningError
+    >;
+
+    expect(err).toBeInstanceOf(AbortProvisioningError);
+    // The up only: no revert.
+    expect(minWorkersRun()).toEqual([2]);
+    expect(applied).toEqual([]);
+    expect(standby.filter((s) => s.role === 'worker').map((s) => s.name)).toEqual([
+      'proj-e4-standby-worker-1',
+    ]);
+    expect(nodeDeletes).toEqual([]);
+    expect(err.logLines).toEqual([
+      'Provisioning failed (error: resource_unavailable). The standby keeps its workers rather ' +
+        'than going back to 0, since the promoted app may run on them, and the rerun that ' +
+        'finishes this failover uses them.',
+    ]);
+  });
+
+  it('a first run whose up fails still goes back to 0 workers', async () => {
+    addWorker(1, 'cx23');
+    upFailsAfterCreates = 0;
+    await provision().catch(() => {});
+    expect(minWorkersRun()).toEqual([2, 0]);
+    expect(standby.filter((s) => s.role === 'worker')).toEqual([]);
+  });
+
+  it('a resume whose revert fails says to finish the failover, never -server-type or destroy', async () => {
+    // Workers on two sizes: drained (the app is down anyway), so a failed
+    // up reverts, and the revert's preview refuses a late db resize.
+    addWorker(1, 'cx23');
+    addWorker(2, 'cpx31');
+    upFailsAfterCreates = 0;
+    afterFailedUp = () => {
+      standby[1].size = 'cx33';
+    };
+    const err = (await provision({ resuming: true }).catch((e: unknown) => e)) as InstanceType<
+      typeof AbortProvisioningError
+    >;
+
+    expect(minWorkersRun()).toEqual([0, 2, 0]);
+    expect(err.logLines?.at(-1)).toBe(
+      'Leftover workers may exist in stack e4-standby; re-run `vibecarbon failover e4` to ' +
+        'finish the failover.',
+    );
   });
 
   it('-server-type with no workers yet: they are created on it, nothing existing is resized', async () => {

@@ -3211,9 +3211,14 @@ line says so where they differ. The workers come up on `-server-type`, else
 changed `-server-type`, drift, or more than one size) are removed first by
 a converge to 0 workers, which deletes and never resizes, and their Nodes
 with them; then every worker comes up on the one size, so `-server-type`
-always applies. A resumed failover (the standby already promoted) keeps
-the workers its unfinished run made, which may carry the promoted app,
-unless `-server-type` names another size. The drain and the up plan from
+always applies, except on a resume. A resumed failover (the standby
+already promoted) keeps workers that all run one size, since the promoted
+app may run on them: without `-server-type` a line names the scale command
+that changes them later, and a `-server-type` naming another size is said
+not to apply and carried into the end report (even when DNS did not move).
+Workers on more than one size are drained on a resume too, and the line
+says the app is down until the new ones are Ready. A resume whose up fails
+keeps the workers it found rather than converging to 0. The drain and the up plan from
 the state the size read refreshed (`stateRefreshed`, passed only by
 failover, never by its revert): the up skips its own refresh, which saves
 10 to 37 s and closes the window in which a resize the provider finished
@@ -3237,7 +3242,12 @@ type whose specs are unknown. It says to run scale once `vibecarbon deploy
 sizing the database server restarts it once. A type the promoted region
 does not sell (read from the live catalog when it can be) is said plainly
 and left out. `swapHaRoles` records the promoted side's sizes as they run.
-The stall hint for a failover's rerun now says it asks for no resize.
+The stall hint for a failover's rerun now says it asks for no resize. A
+failover stopped at its provisioning step says what the primary is in for
+its mode (provisionAbortCopy): still serving on a planned first run; not
+answering on an unplanned one; quiesced by an earlier run with a journal,
+with `-abort` named; already replaced by the promoted standby on a resume.
+It used to say "it is still serving" in every mode.
 
 **Why:** a resize that stalls (Vultr kept a resizing server off or silent
 on its old plan for an hour three times, #631 and #635) is worst during a
@@ -3257,7 +3267,8 @@ failover, and that the end report could suggest a downsize.
 
 **Do not undo:** do not read the standby's sizes from the record, or from
 the state without the refresh. Do not size workers by resizing them: drain
-to 0, then up. Do not drain in a resumed failover without `-server-type`.
+to 0, then up. Do not drain or revert to 0 in a resumed failover over
+workers that all run one size, `-server-type` or not.
 Do not pass `stateRefreshed` from any other caller, from the revert, or
 after a read whose refresh failed. Do not drop `keepServerTypes` from a
 failover converge, the revert included. Do not give the size report a flag
@@ -3269,7 +3280,8 @@ the line only when it resizes nothing but the roles it names.
 built program against the state, and whose cluster keeps a deleted
 machine's Node: the up, the revert, the drain on a rerun, with
 `-server-type`, and with workers on two sizes, the resume that keeps its
-workers and the one with `-server-type` that does not, a record behind the
+workers with or without `-server-type`, drains mixed ones, and keeps them
+when its up fails, a record behind the
 servers, a failed read, which converges skip the refresh, and the backstop
 refusing before the up, after a drain, and in the revert),
 `tests/unit/iac/up-stack-state-refreshed.test.ts` (an up refreshes unless
@@ -3287,8 +3299,9 @@ each server's size in `sizeInput`, from its own role's type),
 `tests/unit/deploy/k8s-ha-failover-mixed-types.test.ts` (the swap records
 the master and database server as they run, and the redeploy builds on
 them), `tests/unit/failover/failover-state-matrix.test.ts` (provisioning
-knows a resume) and `tests/unit/failover/pilot-flow.test.ts` (where the
-report prints, and when it does not).
+knows a resume; the abort's words in each mode) and
+`tests/unit/failover/pilot-flow.test.ts` (where the report prints, and when
+it does not, a resume's kept-out `-server-type` included).
 
 ## Added and later removed
 
