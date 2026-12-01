@@ -75,6 +75,8 @@ type GitHub = {
   /** The repo's Actions variables. */
   variables: Record<string, string>;
   failVariable: string | null;
+  /** stderr for a refused delete of a ruleset, or null when it takes it. */
+  failRulesetDelete: string | null;
   /** the active rules on main, or stderr for a read that fails */
   mainRules: string[] | string;
   failSecretSet: string | null;
@@ -108,6 +110,7 @@ function newGitHub(over: Partial<GitHub> = {}): GitHub {
     branchRaced: false,
     variables: {},
     failVariable: null,
+    failRulesetDelete: null,
     mainRules: [],
     failSecretSet: null,
     failKeyDelete: null,
@@ -198,6 +201,12 @@ function fake(gh: GitHub) {
     if (path === `${REPO}/git/ref/heads/vibecarbon/deploy` && method === 'GET') {
       if (!gh.branch) fail('gh: Not Found (HTTP 404)');
       return 'refs/heads/vibecarbon/deploy\n';
+    }
+    if (path.startsWith(`${REPO}/rulesets/`) && method === 'DELETE') {
+      if (gh.failRulesetDelete) fail(gh.failRulesetDelete);
+      const id = Number(path.split('/').at(-1));
+      gh.rulesets = gh.rulesets.filter((ruleset) => ruleset.id !== id);
+      return '';
     }
     if (path.startsWith(`${REPO}/rulesets/`) && method === 'PUT') {
       if (gh.rulesetRefused) fail(gh.rulesetRefused);
@@ -452,18 +461,55 @@ describe('guardDeployBranch: a first setup', () => {
     expect(gh.branch).toBe(false);
   });
 
-  it('a branch pushed again while the ruleset was made stops the run before any key', async () => {
+  it('a branch back the moment the lock is made: the ruleset comes off again, and the run stops', async () => {
     const gh = newGitHub({ branch: true, branchRaced: true });
     const { error } = await guard(gh);
     expect(error?.message).toBe(
-      'vibecarbon/deploy came back on acme/shop while it was being locked, and only a deploy ' +
-        'key with write access could push it then, so nothing was handed to flux. find who ' +
-        'pushed it, remove any write deploy key you do not know (gh repo deploy-key list), and ' +
-        'delete the "vibecarbon deploy branch" ruleset in the repo\'s settings, so the next run ' +
-        'deletes the branch before it locks it again. then run this again: vibecarbon configure ' +
-        'cicd prod',
+      'vibecarbon/deploy came back on acme/shop the moment its lock was made, so something else ' +
+        'can push it: another deploy key with write access, or someone pushing at that very ' +
+        'moment. nothing was handed to flux, and the lock was taken off again, so the next run ' +
+        'starts clean and deletes the branch before it locks it. check the deploy keys on the ' +
+        'repo (gh repo deploy-key list), then run this again: vibecarbon configure cicd prod',
     );
-    expect(steps().at(-1)).toBe('GET /git/ref/heads/vibecarbon/deploy');
+    expect(steps().slice(-4)).toEqual([
+      'DELETE /git/refs/heads/vibecarbon/deploy',
+      'POST /rulesets',
+      'GET /git/ref/heads/vibecarbon/deploy',
+      'DELETE /rulesets/501',
+    ]);
+    expect(gh.rulesets).toEqual([]);
+    expect(gh.keys).toEqual([]);
+    expect(gh.secrets.size).toBe(0);
+
+    // The rerun finds no ruleset, so it deletes the branch before locking it.
+    h.calls.length = 0;
+    gh.branchRaced = false;
+    const rerun = await guard(gh);
+    expect(rerun.error).toBeNull();
+    expect(steps()).toContain('DELETE /git/refs/heads/vibecarbon/deploy');
+    expect(steps()).toContain('POST /rulesets');
+    expect(steps().some((step) => step.startsWith('PUT /rulesets'))).toBe(false);
+    expect(gh.branch).toBe(false);
+    expect(gh.rulesets.map((r) => r.name)).toEqual([DEPLOY_BRANCH_RULESET]);
+  });
+
+  it('a ruleset that will not come off again: the stop says to delete it by hand, and why', async () => {
+    const gh = newGitHub({
+      branch: true,
+      branchRaced: true,
+      failRulesetDelete: 'gh: Server Error (HTTP 502)',
+    });
+    const { error } = await guard(gh);
+    expect(error?.message).toBe(
+      'vibecarbon/deploy came back on acme/shop the moment its lock was made, so something else ' +
+        'can push it: another deploy key with write access, or someone pushing at that very ' +
+        'moment. nothing was handed to flux. the lock could not be taken off again (gh: Server ' +
+        'Error (HTTP 502)), and while it stays, the next run keeps that branch instead of ' +
+        'deleting it first. delete the "vibecarbon deploy branch" ruleset in the repo\'s ' +
+        'settings, check the deploy keys on the repo (gh repo deploy-key list), then run this ' +
+        'again: vibecarbon configure cicd prod',
+    );
+    expect(steps().at(-1)).toBe('DELETE /rulesets/501');
     expect(gh.keys).toEqual([]);
   });
 

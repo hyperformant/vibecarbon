@@ -499,8 +499,9 @@ them:
   workflow's own `GITHUB_TOKEN` can't be the gate: anyone who can push to
   your repo can give one write access from a branch of their own. The run
   that first makes it deletes a `vibecarbon/deploy` already there, since no
-  build of `main` could have made one without the key, and stops if the
-  branch is back once the ruleset is in place.
+  build of `main` could have made one without the key. If the branch is back
+  once the ruleset is in place, something else can push it, so the run takes
+  the ruleset off again and stops, and the next run starts clean.
 - **The `VIBECARBON_GITOPS` variable**, which turns on the build's
   `deploy-branch` job.
 

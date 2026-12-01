@@ -2664,7 +2664,8 @@ policies, one policy of type branch, any other removed); a ruleset on
 `refs/heads/vibecarbon/deploy` (`creation`, `update`, `deletion`,
 `non_fast_forward`) whose only bypass is `DeployKey`, found by name and
 updated in place, and on the run that first makes it, the branch is deleted
-before it and read again after it, stopping if it is back; a new ed25519
+before it and read again after it: back, the ruleset is deleted again so the
+next run starts clean, and the run stops; a new ed25519
 deploy key with write access, titled `vibecarbon deploy branch`, whose
 private half (OpenSSH's own format, which the runner's ssh reads) goes on
 `gh`'s stdin into the environment's `VIBECARBON_DEPLOY_KEY` secret; and the
@@ -2714,8 +2715,9 @@ refused run must change nothing at GitHub, and the push's build needs the
 key and the variable to make the branch.
 
 **Guard:** `tests/unit/deploy/deploy-branch-guard.test.ts` (against a fake
-GitHub: a first setup, a branch deleted before the first ruleset and one
-that comes back, a rerun that rotates and updates in place, a free private
+GitHub: a first setup, a branch deleted before the first ruleset, one that
+comes back (the ruleset taken off again, a rerun that deletes it first, and
+a rollback that fails), a rerun that rotates and updates in place, a free private
 repo keeping the key in the environment, the plan refusing the environment,
 a 502 or a 500 that stops, the protected path, unreadable protection, not an
 admin, the gate variable, other write keys, and the key's format read back

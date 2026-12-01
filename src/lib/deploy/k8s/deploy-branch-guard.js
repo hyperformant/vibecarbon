@@ -307,8 +307,12 @@ const deployRef = (owner, repo, kind) =>
  * run gives it a key, so one that is there was pushed by a writer, or by an
  * older workflow, and the handover would give it to Flux. Before the
  * ruleset, because its deletion rule binds admins too. Then the branch is
- * read once more: back means a deploy key pushed it in between, and the
- * run stops (an error with code RACED).
+ * read once more: back means something else can push it (another write
+ * deploy key, or a push at that very moment). The ruleset just made is
+ * deleted again, so the next run takes this path once more and deletes the
+ * branch first, rather than finding the ruleset and keeping the branch; then
+ * the run stops (an error with code RACED). If that delete fails, the stop
+ * says to delete the ruleset by hand, and why.
  *
  * @param {{ owner: string, repo: string, rerun: string }} args
  * @returns {Promise<{ id: number, created: boolean }>}
@@ -364,16 +368,25 @@ async function ensureDeployRuleset({ owner, repo, rerun }) {
       back = false;
     }
     if (back) {
-      throw Object.assign(
-        new Error(
-          `${FLUX_DEPLOY_BRANCH} came back on ${owner}/${repo} while it was being locked, and only a ` +
-            'deploy key with write access could push it then, so nothing was handed to flux. find ' +
-            'who pushed it, remove any write deploy key you do not know (gh repo deploy-key list), ' +
-            `and delete the "${DEPLOY_BRANCH_RULESET}" ruleset in the repo's settings, so the next ` +
-            `run deletes the branch before it locks it again. then run this again: ${rerun}`,
-        ),
-        { code: RACED },
-      );
+      const came =
+        `${FLUX_DEPLOY_BRANCH} came back on ${owner}/${repo} the moment its lock was made, so ` +
+        'something else can push it: another deploy key with write access, or someone pushing ' +
+        'at that very moment. nothing was handed to flux';
+      let message;
+      try {
+        await gh(['api', '-X', 'DELETE', `repos/${owner}/${repo}/rulesets/${id}`]);
+        message =
+          `${came}, and the lock was taken off again, so the next run starts clean and deletes ` +
+          'the branch before it locks it. check the deploy keys on the repo (gh repo ' +
+          `deploy-key list), then run this again: ${rerun}`;
+      } catch (err) {
+        message =
+          `${came}. the lock could not be taken off again (${why(err)}), and while it stays, ` +
+          'the next run keeps that branch instead of deleting it first. delete the ' +
+          `"${DEPLOY_BRANCH_RULESET}" ruleset in the repo's settings, check the deploy keys on ` +
+          `the repo (gh repo deploy-key list), then run this again: ${rerun}`;
+      }
+      throw Object.assign(new Error(message), { code: RACED });
     }
   }
   return { id, created: !ours };
