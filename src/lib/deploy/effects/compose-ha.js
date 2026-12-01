@@ -408,6 +408,8 @@ async function haProvisionServers(ctx) {
               // path is the MOST exposed member of the class: two parallel ups
               // against a possibly-fresh state bucket.
               requiredOutputs: ['serverIp'],
+              // What a stalled resize's stop names (lib/iac/resize-stall.js).
+              resizeStall: { ...ctx.resizeStall, side: 'primary' },
             }),
           ),
           perfAsync('deploy.ha.compose.iac.upStack.standby', () =>
@@ -419,6 +421,7 @@ async function haProvisionServers(ctx) {
               projectName,
               ledger: state,
               requiredOutputs: ['serverIp'],
+              resizeStall: { ...ctx.resizeStall, side: 'standby' },
             }),
           ),
         ]),

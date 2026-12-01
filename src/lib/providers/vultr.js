@@ -28,6 +28,7 @@
 
 import { canonicalCidr } from '../cidr.js';
 import { fetchWithRetry } from '../fetch-retry.js';
+import { tcpAnswers } from '../tcp-answers.js';
 import {
   BaseProvider,
   deleteVpcByName,
@@ -956,16 +957,27 @@ export class VultrProvider extends BaseProvider {
   /**
    * One read of a resizing instance for the stall watch (see
    * BaseProvider.readResizeState): GET /instances/{id} once, and only
-   * `power_status`, `plan`, `status` and `server_status`. Only `stopped` is
-   * powered off and only `running` on; a missing or other power state is
-   * unknown (null), which the watch takes as no news. `status` and
+   * `power_status`, `plan`, `status`, `server_status` and `main_ip`. Only
+   * `stopped` is powered off and only `running` on; a missing or other power
+   * state is unknown (null), which the watch takes as no news. `status` and
    * `server_status` go into `detail` as Vultr words them, beside
    * `power_status` (the stall of run 46026681963 read `power_status
    * stopped, status active, server_status ok`). The id comes from the
    * stack's state, a UUID; anything else is refused before a request.
+   *
+   * A running instance is also probed: whether it answers on its SSH port
+   * from this machine (lib/tcp-answers.js: a few connects, any of which
+   * answers). Run 46515843791's stalled database never read `stopped`: it
+   * stopped answering 16 minutes into its resize while Vultr reported it
+   * `running` on its old plan for the rest of the hour. The firewall lets
+   * this machine's address reach port 22 (the operator CIDRs), and the probe
+   * needs nothing on the server but its kernel, so it does not depend on the
+   * master, which may be the one resizing. With no public address, the
+   * probe does not run (`reachable: null`).
    * @param {string} serverId
+   * @param {{ answers?: typeof tcpAnswers }} [opts] - the probe, a test seam
    */
-  async readResizeState(serverId) {
+  async readResizeState(serverId, { answers = tcpAnswers } = {}) {
     if (!VULTR_BLOCK_ID.test(String(serverId))) {
       throw new Error(`${JSON.stringify(serverId)} is not a Vultr instance id`);
     }
@@ -976,10 +988,17 @@ export class VultrProvider extends BaseProvider {
       .filter((key) => typeof instance[key] === 'string' && instance[key] !== '')
       .map((key) => `${key} ${instance[key]}`)
       .join(', ');
+    const poweredOn = power === 'stopped' ? false : power === 'running' ? true : null;
+    const ip = VultrProvider.getPublicIP(instance);
     return {
-      poweredOn: power === 'stopped' ? false : power === 'running' ? true : null,
+      poweredOn,
       plan: typeof instance.plan === 'string' ? instance.plan : null,
       detail,
+      // Only a running instance is probed: one powered off, or in a state
+      // nobody knows, says what it says without it.
+      ...(poweredOn === true && {
+        reachable: ip ? await answers(ip, Number(SSH_PORT)) : null,
+      }),
     };
   }
 

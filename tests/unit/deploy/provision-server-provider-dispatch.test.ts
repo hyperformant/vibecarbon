@@ -71,8 +71,12 @@ const { knownHostsPathForKey } = await import('../../../src/lib/host-keys.js');
 /** A ledger that holds nothing: these tests stop at or before the up. */
 const noLedger = () => ({ invalidateStep: () => {} });
 
-async function upStackOptionsFor(envConfig: Record<string, unknown> | undefined) {
+async function upStackOptionsFor(
+  envConfig: Record<string, unknown> | undefined,
+  extra: Record<string, unknown> = {},
+) {
   const ctx: Record<string, unknown> = {
+    ...extra,
     projectConfig: { projectName: 'testapp', operatorCidrs: [{ cidr: '1.2.3.4/32' }] },
     environment: 'production',
     region: 'nbg1',
@@ -110,6 +114,14 @@ describe('provisionServer (plain compose) threads provider into upStack', () => 
   it('defaults to hetzner when envConfig carries no provider field', async () => {
     const options = await upStackOptionsFor({});
     expect(options.provider).toBe('hetzner');
+  });
+
+  // Every up is watched for a resize the provider stalls (lib/iac/index.js
+  // runUp); the deploy names itself and its rerun line for the stop's words.
+  it("hands the up the deploy's resize stall context", async () => {
+    const resizeStall = { command: 'deploy', rerunCommand: 'vibecarbon deploy production -y' };
+    const options = await upStackOptionsFor({ provider: 'vultr' }, { resizeStall });
+    expect(options.resizeStall).toBe(resizeStall);
   });
 });
 

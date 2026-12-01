@@ -705,6 +705,51 @@ describe('a resize the provider stalled is named, and never auto-retried', () =>
       category: 'unknown',
     });
   });
+
+  // Since 2026-11-30 every up is watched, and a server can stall on its old
+  // plan running and not answering (run 46515843791).
+  const stallOf = (over: Record<string, unknown>) =>
+    new ResizeStallError({
+      providerName: 'Vultr',
+      urn: 'urn:pulumi:civ3::p::vultr:index/instance:Instance::db',
+      id: 'd950c238-ad31-4798-8c4d-712bc383db7f',
+      name: 'citest-k8s-civ3-db',
+      role: 'db',
+      region: 'lax',
+      publicIp: '140.82.17.173',
+      oldPlan: 'vc2-1c-2gb',
+      newPlan: 'vc2-4c-8gb',
+      offMinutes: 20,
+      since: new Date('2026-11-30T21:59:00Z'),
+      reported: 'power_status running, status active, server_status ok',
+      ...over,
+    });
+
+  it.each([
+    ['unreachable', { stopped: false, unreachable: true, last: 'unreachable' }],
+    ['powered off or unreachable', { stopped: true, unreachable: true, last: 'stopped' }],
+  ])('a server %s on its old plan is named the same', (_label, downAs) => {
+    const quiet = stallOf({ downAs, rerunCommand: 'vibecarbon scale civ3 -type vc2-4c-8gb -y' });
+    const errorMessage = `Scale exited with code 1.\nSTDOUT tail: ■  ${quiet.message}\n●  ${quiet.hint}\n`;
+    expect(classifyFailure({ errorMessage })).toEqual(STALLED);
+  });
+
+  it("a deploy's stop is named through its Error line, a k8s-ha one through the fan-out's", () => {
+    const deploy = stallOf({
+      command: 'deploy',
+      rerunCommand: 'vibecarbon deploy civ3 -y',
+      downAs: { stopped: false, unreachable: true, last: 'unreachable' },
+    });
+    for (const detail of [
+      `Error: [step:provisionK8sCluster] ${deploy.message}\n${deploy.hint}`,
+      `Error: HA deploy failed — standby: [step:haK8sProvisionClusters] ${deploy.message}`,
+    ]) {
+      expect(
+        classifyFailure({ errorMessage: `deploy exited with code 1: ${detail}` }),
+        detail,
+      ).toEqual(STALLED);
+    }
+  });
 });
 
 describe('rollUpScenarioCategory', () => {

@@ -32,6 +32,7 @@ vi.mock('../../../src/lib/walg/post-promote-backup.js', async (orig) => ({
 import {
   AbortProvisioningError,
   failoverHA,
+  failoverRerunCommand,
   preflightPilotFailover,
   provisionStandbyCapacity,
   swapHaRoles,
@@ -40,6 +41,7 @@ import {
 import { waitForStandbyCaughtUp } from '../../../src/lib/deploy/replication.js';
 import { ConvergeBuildError } from '../../../src/lib/iac/converge-cluster.js';
 import { K3sTokenProbeError } from '../../../src/lib/iac/index.js';
+import { ResizeStallError } from '../../../src/lib/iac/resize-stall.js';
 import { StackHeldError } from '../../../src/lib/iac/stack-lock.js';
 import { StateMigrationError, StateUndecryptableError } from '../../../src/lib/iac/state-error.js';
 import { listedFlip, writtenFlip } from '../../_shared/dns-flip-fake.js';
@@ -98,6 +100,27 @@ const base = {
   },
   workerSpec: { count: 2, serverType: 'cx23' },
 };
+
+/** The stop of a standby worker's resize Vultr left powered off on its old plan. */
+function standbyStall() {
+  return new ResizeStallError({
+    providerName: 'Vultr',
+    urn: 'urn:pulumi:e4-standby::proj::vultr:index/instance:Instance::worker-1',
+    id: '0c1d2e3f-4a5b-4c6d-8e7f-90a1b2c3d4e5',
+    name: 'proj-e4-standby-worker-1',
+    role: 'worker',
+    region: 'ord',
+    publicIp: '45.76.1.2',
+    oldPlan: 'vc2-1c-2gb',
+    newPlan: 'vc2-4c-8gb',
+    offMinutes: 20,
+    since: new Date('2026-11-30T21:59:00Z'),
+    reported: 'power_status stopped, status active, server_status ok',
+    command: 'failover',
+    side: 'standby',
+    rerunCommand: 'vibecarbon failover e4 -y',
+  });
+}
 
 describe('provisionStandbyCapacity', () => {
   it('provisions workers via the IaC seam with the persisted spec', async () => {
@@ -185,6 +208,68 @@ describe('provisionStandbyCapacity', () => {
     expect(converge.mock.calls[1][0].overrides.minWorkers).toBe(0);
     // Provisioning failed before workers came up → zero cluster mutations.
     expectNoClusterWrites(kubectl);
+  });
+
+  // A resize the provider stalled (lib/iac/resize-stall.js), stopped by the
+  // watch on the failover's up: no revert, which would reach the stuck server
+  // through the same stack again, and the stop's own next step kept.
+  it('a stalled resize aborts without the revert, and keeps its next step', async () => {
+    const stall = standbyStall();
+    const kubectl = vi.fn();
+    const converge = vi.fn().mockRejectedValueOnce(stall);
+    const err = await provisionStandbyCapacity({
+      ...base,
+      rerunCommand: 'vibecarbon failover e4 -y',
+      deps: { converge, kubectl },
+    }).catch((e) => e);
+
+    expect(err).toBeInstanceOf(AbortProvisioningError);
+    expect(err.message).toBe(`Failover aborted: ${stall.message}`);
+    expect(err.cause).toBe(stall);
+    expect(err.hint).toBe(stall.hint);
+    expect(err.logLines).toEqual([
+      stall.message,
+      'The standby was left as it is, not taken back to 0 workers: that would reach the stuck server again, and the rerun uses the workers this run made.',
+    ]);
+    // The up only: no converge back to 0 workers.
+    expect(converge).toHaveBeenCalledTimes(1);
+    expectNoClusterWrites(kubectl);
+  });
+
+  it('the converge carries the rerun line and the standby side, for the stop to name', async () => {
+    const converge = vi.fn(async () => ({ outputs: {} }));
+    await provisionStandbyCapacity({
+      ...base,
+      rerunCommand: 'vibecarbon failover e4 -server-type cx33 -y',
+      deps: { converge, kubectl: readyKubectl(2) },
+    });
+    expect(converge).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'failover',
+        rerunCommand: 'vibecarbon failover e4 -server-type cx33 -y',
+        side: 'standby',
+      }),
+    );
+  });
+
+  it('the rerun after a stall converges again with the same request, and goes on once it lands', async () => {
+    // The first run: the up stalls and stops; nothing reverted. The rerun
+    // (the same command) asks for the same converge, under the same watch.
+    const calls: unknown[] = [];
+    const converge = vi.fn(async (a: unknown) => {
+      calls.push(a);
+      if (calls.length === 1) throw standbyStall();
+      return { outputs: {} };
+    });
+    const args = { ...base, rerunCommand: 'vibecarbon failover e4 -y' };
+    await expect(
+      provisionStandbyCapacity({ ...args, deps: { converge, kubectl: vi.fn() } }),
+    ).rejects.toBeInstanceOf(AbortProvisioningError);
+    await expect(
+      provisionStandbyCapacity({ ...args, deps: { converge, kubectl: readyKubectl(2) } }),
+    ).resolves.toEqual({ provisioned: true });
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toEqual(calls[0]);
   });
 
   // x86-64 standardization (2026-07-30). The persisted
@@ -839,8 +924,9 @@ async function runFailoverHA(opts: RunOpts) {
         ...(standbyOutputs ? { standbyOutputs } : {}),
       };
     },
-    provision: async (a: { deps?: { creds?: unknown } }) => {
+    provision: async (a: { deps?: { creds?: unknown }; rerunCommand?: unknown }) => {
       captured.provisionCreds = a?.deps?.creds;
+      captured.provisionRerun = a?.rerunCommand;
       order.push('provision');
       if (provisionThrows) throw provisionThrows;
       return { provisioned: true as const };
@@ -1330,6 +1416,47 @@ describe('failoverHA step order', () => {
     expect(printed).not.toContain('—');
   });
 
+  it('a stalled resize says its own next step, ending with the rerun line, instead of the generic one', async () => {
+    const abort = await provisionStandbyCapacity({
+      ...base,
+      rerunCommand: 'vibecarbon failover e4 -y',
+      deps: { converge: vi.fn().mockRejectedValue(standbyStall()), kubectl: vi.fn() },
+    }).catch((e) => e);
+    const info: string[] = [];
+    const lines: string[] = [];
+    const spies = (['error', 'warn', 'message', 'step', 'success'] as const).map((level) =>
+      vi.spyOn(p.log, level).mockImplementation((m: string) => {
+        lines.push(m);
+      }),
+    );
+    spies.push(
+      vi.spyOn(p.log, 'info').mockImplementation((m: string) => {
+        info.push(m);
+      }),
+    );
+    try {
+      const { order, captured } = await runFailoverHA({
+        primaryReachable: true,
+        provisionThrows: abort,
+      });
+      expect(order).toEqual(['preflight', 'provision', 'exit(1)']);
+      // The run hands provisioning its own rerun line (parsed: -y).
+      expect(captured.provisionRerun).toBe('vibecarbon failover e4 -y');
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+    expect(lines.join('\n')).toContain(
+      'so the failover stopped here rather than wait up to an hour on it.',
+    );
+    // The run's last word is the stop's next step, ending on its command.
+    expect(info.at(-1)).toBe(abort.hint);
+    expect(abort.hint).toContain(
+      'you can try starting proj-e4-standby-worker-1 in the Vultr console meanwhile',
+    );
+    expect(abort.hint.endsWith('\n  vibecarbon failover e4 -y')).toBe(true);
+    expect(info.join('\n')).not.toContain('Resolve the issue');
+  });
+
   it('provisioning abort is a clean exit: primary untouched, no promote/scale/dns/swap', async () => {
     const { order } = await runFailoverHA({
       primaryReachable: true,
@@ -1599,5 +1726,43 @@ describe('swapHaRoles', () => {
     // Role-agnostic pilot-light config is preserved untouched.
     expect(env.ha.standbyWorkerSpec).toEqual({ count: 2, serverType: 'cx23' });
     expect(env.ha.scaleUpList).toEqual(SCALE_UP_LIST);
+  });
+});
+
+describe('failoverRerunCommand', () => {
+  it('the failover as the operator gave it, its flags in a fixed order', () => {
+    expect(failoverRerunCommand('prod', {})).toBe('vibecarbon failover prod');
+    expect(
+      failoverRerunCommand('prod', {
+        serverType: 'vc2-4c-8gb',
+        forceUnproven: true,
+        forceUnplanned: true,
+        allowDegraded: true,
+        yes: true,
+      }),
+    ).toBe(
+      'vibecarbon failover prod -server-type vc2-4c-8gb -force-unproven -force-unplanned -allow-degraded -y',
+    );
+  });
+
+  it("leaves -confirm out: production's type-to-confirm is given each time", () => {
+    const line = failoverRerunCommand('production', { yes: true, confirm: 'production' } as never);
+    expect(line).toBe('vibecarbon failover production -y');
+    expect(line).not.toContain('-confirm');
+  });
+
+  it('every flag it writes is one failover takes', async () => {
+    const { SPEC } = await import('../../../src/failover.js');
+    const line = failoverRerunCommand('prod', {
+      serverType: 'x',
+      forceUnproven: true,
+      forceUnplanned: true,
+      allowDegraded: true,
+      yes: true,
+    });
+    const names = (SPEC as { flags: Array<{ name: string }> }).flags.map((f) => f.name);
+    const flags = line.match(/ -[a-z-]+/g) ?? [];
+    expect(flags).toHaveLength(5);
+    for (const flag of flags) expect(names, flag).toContain(flag.trim().slice(1));
   });
 });

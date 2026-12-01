@@ -95,6 +95,49 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+// A cluster whose up the resize stall watch stopped (lib/iac/resize-stall.js)
+// rejects with a next step of its own; the fan-out's error keeps it, for the
+// CLI to print after the error (src/cli.js), its command on the last line.
+describe('a stalled resize on one cluster keeps its next step through the fan-out', () => {
+  const stalled = (side: string) =>
+    Object.assign(
+      new Error(`Vultr has kept the database server ${side}-db ... so the deploy stopped here`),
+      {
+        name: 'ResizeStallError',
+        hint: `check the Vultr console first ...\n  vibecarbon deploy e4 -mode k8s-ha -y`,
+      },
+    );
+
+  it('the standby stalls: the error names both sides, and carries the hint', async () => {
+    deployK3s.mockImplementationOnce(async (opts: Record<string, unknown>) => {
+      (opts.onImageBuilt as (t: string) => void)(PRIMARY_REF);
+      return { ...clusterFor('e4-primary'), kubeconfig: '/tmp/kc', imageTag: PRIMARY_REF } as never;
+    });
+    deployK3s.mockImplementationOnce(async () => {
+      throw stalled('standby');
+    });
+    const err = await K8S_HA_EFFECTS.haK8sProvisionClusters(newCtx()).catch((e: Error) => e);
+    expect((err as Error).message).toMatch(
+      /^HA deploy failed — standby: Vultr has kept the database server standby-db/,
+    );
+    expect((err as Error & { hint?: string }).hint).toBe(
+      'check the Vultr console first ...\n  vibecarbon deploy e4 -mode k8s-ha -y',
+    );
+  });
+
+  it('a failure with no next step of its own carries none', async () => {
+    deployK3s.mockImplementationOnce(async () => {
+      throw new Error('pulumi up failed');
+    });
+    deployK3s.mockImplementationOnce(async (opts: Record<string, unknown>) => {
+      await (opts.peerImageRef as Promise<string>).catch(() => {});
+      return { ...clusterFor('e4-standby'), kubeconfig: '/tmp/kc' } as never;
+    });
+    const err = await K8S_HA_EFFECTS.haK8sProvisionClusters(newCtx()).catch((e: Error) => e);
+    expect(err).not.toHaveProperty('hint');
+  });
+});
+
 describe('the primary image ref flows to the standby', () => {
   it('passes onImageBuilt to the primary and the resolved ref to the standby', async () => {
     await K8S_HA_EFFECTS.haK8sProvisionClusters(newCtx());

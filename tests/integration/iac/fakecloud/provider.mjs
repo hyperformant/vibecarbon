@@ -17,7 +17,14 @@
  * A resize of a server whose id is in the cloud file's `stallResizes`
  * (resize-stall-cancel.test.ts) is one the cloud abandoned, as Vultr did in
  * runs 45994716507 and 46026681963: the server goes `power: 'off'` on its old
- * size and the update never returns.
+ * size and the update never returns. One in `quietResizes`
+ * (resize-stall-every-command.test.ts) is abandoned as in run 46515843791:
+ * the server stays on, on its old size, answers for a moment, then stops
+ * answering (`answers: false`), and the update never returns.
+ *
+ * A server create whose name is in `gateCreates` waits until the name is in
+ * `releaseCreates` too, so a test can hold a create in flight while an up is
+ * being stopped (resize-stall-every-command.test.ts).
  *
  * The other types (retired-resources-surgery.test.ts) are plain records under
  * `things[<type>][<id>]`: read returns the stored inputs, any input change is
@@ -110,6 +117,11 @@ const fakecloud = {
     return { changes: changed.length > 0, replaces: typeOf(urn) === ASSIGNMENT ? changed : [] };
   },
   async create(urn, inputs) {
+    const gated = (c) =>
+      typeOf(urn) === SERVER &&
+      (c.gateCreates ?? []).includes(inputs.name) &&
+      !(c.releaseCreates ?? []).includes(inputs.name);
+    while (gated(load())) await new Promise((r) => setTimeout(r, 100));
     const cloud = load();
     const n = cloud.next++;
     const type = typeOf(urn);
@@ -166,6 +178,14 @@ const fakecloud = {
         // and the update never returns (the plugin is killed with the up).
         cloud.servers[id].power = 'off';
         save(cloud);
+        await new Promise(() => {});
+      }
+      if ((cloud.quietResizes ?? []).includes(id)) {
+        // On, on its old size: answering for a moment, then not at all.
+        await new Promise((r) => setTimeout(r, 800));
+        const now = load();
+        now.servers[id].answers = false;
+        save(now);
         await new Promise(() => {});
       }
       cloud.servers[id].size = news.size;

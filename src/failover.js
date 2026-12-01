@@ -1255,13 +1255,15 @@ export async function gatePromotedApiReadiness(domain, promotedIp, sshKeyPath, s
 export class AbortProvisioningError extends Error {
   /**
    * @param {string} message
-   * @param {{ cause?: unknown, logLines?: string[] }} [opts]
+   * @param {{ cause?: unknown, logLines?: string[], hint?: string }} [opts]
+   *   `hint`: the next step, when the failure names its own (a stalled resize's).
    */
-  constructor(message, { cause, logLines } = {}) {
+  constructor(message, { cause, logLines, hint } = {}) {
     super(message);
     this.name = 'AbortProvisioningError';
     if (cause !== undefined) this.cause = cause;
     this.logLines = Array.isArray(logLines) && logLines.length ? logLines : [message];
+    if (typeof hint === 'string') this.hint = hint;
   }
 }
 
@@ -1461,6 +1463,9 @@ export async function preflightPilotFailover(_envName, envConfig, deps = {}) {
  * serving primary is untouched. On failure it best-effort converges the standby
  * back to 0 workers and throws AbortProvisioningError; if the revert ALSO fails
  * it reports the leftover state (stack name + cleanup command) before throwing.
+ * A resize the provider stalled (lib/iac/resize-stall.js) is the one failure
+ * it does not revert: that converge would touch the stuck server again, and
+ * the rerun its hint names uses the workers this one made.
  *
  * @param {object} args
  * @param {string} args.envName
@@ -1469,6 +1474,8 @@ export async function preflightPilotFailover(_envName, envConfig, deps = {}) {
  * @param {{ standby: { ip: string, dbIp?: string } }} args.servers
  * @param {{ count: number, serverType: string }} args.workerSpec  Persisted spec.
  * @param {string|null} [args.serverTypeOverride]  `-server-type` — wins over spec.
+ * @param {string|null} [args.rerunCommand]  This failover as the operator gave it: a stalled
+ *   resize's hint ends with it (failoverRerunCommand).
  * @param {{ converge?: Function, kubectl?: Function, sleep?: Function, creds?: any }} [args.deps]
  *   `deps.creds` is the preflight-resolved provider/token/S3 bundle, threaded in
  *   so this step never re-prompts for object-storage credentials (Task 9 review
@@ -1491,6 +1498,7 @@ async function _provisionStandbyCapacityImpl({
   servers,
   workerSpec,
   serverTypeOverride,
+  rerunCommand = null,
   deps = {},
 }) {
   const standbyStack = envConfig.ha?.standby?.stack;
@@ -1610,8 +1618,11 @@ async function _provisionStandbyCapacityImpl({
     clusterRegion,
     environment: envName,
     isHA: true,
-    // DR-flavored abort wording (the converge module defaults to 'scale').
+    // DR-flavored abort wording (the converge module defaults to 'scale'),
+    // which a stalled resize's stop also names, with this rerun line.
     action: 'failover',
+    rerunCommand,
+    side: 'standby',
     // Pin the standby's resolved master/database types on both the up and the
     // revert (see standbyMasterType/standbyDbType above). The per-call
     // overrides (minWorkers/workerServerType) win when spread last.
@@ -1709,6 +1720,22 @@ async function _provisionStandbyCapacityImpl({
         `Failover aborted, the primary is untouched. ${err.message}`,
         { cause: err, logLines: [err.message] },
       );
+    }
+    // The provider stalled a resize of a standby server and the watch stopped
+    // the up (lib/iac/resize-stall.js). No revert: it would reach the stuck
+    // server through the same stack again (a db or master's resize planned
+    // once more, a worker's delete in the middle of one), and the rerun the
+    // hint names wants the workers this run made. By name, as above.
+    if (err?.name === 'ResizeStallError') {
+      throw new AbortProvisioningError(`Failover aborted: ${err.message}`, {
+        cause: err,
+        logLines: [
+          err.message,
+          `The standby was left as it is, not taken back to 0 workers: that would reach the ` +
+            `stuck server again, and the rerun uses the workers this run made.`,
+        ],
+        hint: err.hint,
+      });
     }
     // Generic abort: ANY provisioning failure converges the standby back to 0
     // workers (the primary is still serving and was never touched), then aborts.
@@ -2661,15 +2688,20 @@ export async function failoverHA(
       servers,
       workerSpec,
       serverTypeOverride: parsed.serverType,
+      rerunCommand: failoverRerunCommand(envName, parsed),
       deps: { creds },
     });
   } catch (err) {
     const lines = Array.isArray(err?.logLines) ? err.logLines : [firstErrorLine(err)];
     p.log.error('Failover aborted before any change to the primary; it is still serving.');
     for (const line of lines) p.log.message(`  ${line}`);
+    // A failure that names its own next step (a stalled resize) says it;
+    // the rest get the generic one.
     p.log.info(
-      `Nothing to clean up on the primary. Resolve the issue and re-run ` +
-        `\`vibecarbon failover ${envName}\` (optionally with \`-server-type <id>\`).`,
+      typeof err?.hint === 'string'
+        ? err.hint
+        : `Nothing to clean up on the primary. Resolve the issue and re-run ` +
+            `\`vibecarbon failover ${envName}\` (optionally with \`-server-type <id>\`).`,
     );
     process.exit(1);
   }
@@ -3400,6 +3432,26 @@ export async function runFailoverAbort({ envName, envConfig, projectConfig, pars
 // ============================================================================
 // MAIN
 // ============================================================================
+
+/**
+ * The command that runs this failover again, as the operator gave it: what a
+ * stalled resize's hint ends with (lib/iac/resize-stall.js). `-confirm` is
+ * left out: production's type-to-confirm is meant to be given each time, so
+ * the rerun asks again (or, with no terminal, says to pass it).
+ *
+ * @param {string} envName
+ * @param {{ serverType?: string|null, forceUnproven?: boolean, forceUnplanned?: boolean, allowDegraded?: boolean, yes?: boolean }} parsed
+ */
+export function failoverRerunCommand(envName, parsed) {
+  return [
+    `vibecarbon failover ${envName}`,
+    ...(parsed.serverType ? [`-server-type ${parsed.serverType}`] : []),
+    ...(parsed.forceUnproven ? ['-force-unproven'] : []),
+    ...(parsed.forceUnplanned ? ['-force-unplanned'] : []),
+    ...(parsed.allowDegraded ? ['-allow-degraded'] : []),
+    ...(parsed.yes ? ['-y'] : []),
+  ].join(' ');
+}
 
 export async function run(args) {
   const { values, positional, handled } = parseFlagsOrExit(args, SPEC);

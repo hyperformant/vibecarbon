@@ -630,17 +630,70 @@ describe('VultrProvider.readResizeState', () => {
     expectReadOnly(1);
   });
 
-  it('`running` is powered on', async () => {
+  // Since run 46515843791 a running instance is also probed on its SSH port
+  // (lib/tcp-answers.js; the seam stands in for the network here), so this
+  // read gained `reachable` beside what it pinned before.
+  it('`running` is powered on, and probed on its SSH port at its public address', async () => {
     answer(VultrProvider.API_BASE, {
       [`/instances/${id}`]: ok({
         instance: { ...instance, power_status: 'running', plan: 'vc2-4c-8gb' },
       }),
     });
-    await expect(new VultrProvider('t').readResizeState(id)).resolves.toEqual({
+    const answers = vi.fn(async () => true);
+    await expect(new VultrProvider('t').readResizeState(id, { answers })).resolves.toEqual({
       poweredOn: true,
       plan: 'vc2-4c-8gb',
       detail: 'power_status running, status active, server_status ok',
+      reachable: true,
     });
+    expect(answers).toHaveBeenCalledExactlyOnceWith('144.202.9.194', 22);
+    expectReadOnly(1);
+  });
+
+  it('a running instance that does not answer reads as unreachable (run 46515843791)', async () => {
+    // The db at 22:43Z: running on its old plan, its SSH port timing out.
+    answer(VultrProvider.API_BASE, {
+      [`/instances/${id}`]: ok({
+        instance: {
+          ...instance,
+          main_ip: '140.82.17.173',
+          power_status: 'running',
+          server_status: 'ok',
+          plan: 'vc2-1c-2gb',
+        },
+      }),
+    });
+    const state = await new VultrProvider('t').readResizeState(id, { answers: async () => false });
+    expect(state).toEqual({
+      poweredOn: true,
+      plan: 'vc2-1c-2gb',
+      detail: 'power_status running, status active, server_status ok',
+      reachable: false,
+    });
+  });
+
+  it('a running instance with no public address is not probed: reachable is unknown', async () => {
+    answer(VultrProvider.API_BASE, {
+      [`/instances/${id}`]: ok({
+        instance: { ...instance, power_status: 'running', main_ip: '0.0.0.0' },
+      }),
+    });
+    const answers = vi.fn(async () => true);
+    const state = await new VultrProvider('t').readResizeState(id, { answers });
+    expect(state.reachable).toBeNull();
+    expect(answers).not.toHaveBeenCalled();
+  });
+
+  it('a stopped or unknown instance is never probed', async () => {
+    const answers = vi.fn(async () => true);
+    for (const power_status of ['stopped', 'starting']) {
+      answer(VultrProvider.API_BASE, {
+        [`/instances/${id}`]: ok({ instance: { ...instance, power_status } }),
+      });
+      const state = await new VultrProvider('t').readResizeState(id, { answers });
+      expect(state).not.toHaveProperty('reachable');
+    }
+    expect(answers).not.toHaveBeenCalled();
   });
 
   it.each([

@@ -549,7 +549,7 @@ describe('convergeClusterInfra', () => {
     expect((err as Error).message).not.toContain('buildLinodeK8sProgram');
   });
 
-  it('(k) a scale hands its rerun command to the up, which watches its resizes', async () => {
+  it('(k) each converge names its command and rerun line to the up, which watches its resizes', async () => {
     const { Provider } = makeProvider();
     await convergeClusterInfra({
       ...baseArgs(),
@@ -558,13 +558,26 @@ describe('convergeClusterInfra', () => {
       side: 'standby',
     });
     expect(upStackMock.mock.calls[0][2]).toMatchObject({
-      resizeStall: { rerunCommand: 'vibecarbon scale prod', side: 'standby' },
+      resizeStall: { command: 'scale', rerunCommand: 'vibecarbon scale prod', side: 'standby' },
     });
 
-    // Failover gives none: its up is not watched.
+    // Failover's up is watched too (it was not before 2026-11-30): its stop
+    // names the failover and its own rerun line.
     upStackMock.mockClear();
-    await convergeClusterInfra({ ...baseArgs(), Provider, action: 'failover' });
-    expect(upStackMock.mock.calls[0][2]).not.toHaveProperty('resizeStall');
+    await convergeClusterInfra({
+      ...baseArgs(),
+      Provider,
+      action: 'failover',
+      rerunCommand: 'vibecarbon failover prod -y',
+      side: 'standby',
+    });
+    expect(upStackMock.mock.calls[0][2]).toMatchObject({
+      resizeStall: {
+        command: 'failover',
+        rerunCommand: 'vibecarbon failover prod -y',
+        side: 'standby',
+      },
+    });
   });
 
   it('(k2) the stall stop keeps its lines and hint; any other up failure is cut to one line', async () => {

@@ -141,9 +141,10 @@ function priorMasterFrom(outputs) {
  * @param {string} [args.action]                 Operator-facing verb woven into abort wording
  *   (default 'scale'; failover passes 'failover' so a DR operator isn't told
  *   about "scaling"). Defaults keep scale's wording byte-identical.
- * @param {string|null} [args.rerunCommand]      The command that reruns this converge. Given (a
- *   scale gives it), the up watches each resizing server and stops on one its provider has left
- *   powered off on its old plan (lib/iac/resize-stall.js), ending its hint with this command.
+ * @param {string|null} [args.rerunCommand]      The command that reruns this converge, as the
+ *   operator gave it. Every up watches each resizing server and stops on one its provider has left
+ *   down on its old plan (lib/iac/resize-stall.js); the stop names `action` as the command and
+ *   ends its hint with this line.
  * @param {'primary'|'standby'|null} [args.side]  The cluster's side, which the stall message reads:
  *   a standby node's stall leaves the app up on the primary.
  * @returns {Promise<{ outputs: Record<string, unknown> }>}  Flattened upStack outputs.
@@ -553,7 +554,8 @@ export async function convergeClusterInfra({
         // primary and pilot-light standby alike — exports masterIp, so an
         // empty read here is always a stale frontend, never a real answer.
         requiredOutputs: ['masterIp'],
-        ...(rerunCommand && { resizeStall: { rerunCommand, side } }),
+        // The stall watch words its stop for this command (resize-stall.js).
+        resizeStall: { command: action, rerunCommand, side },
       }),
     );
     s.stop(`Infra updated (${label})`);

@@ -68,9 +68,13 @@ like. The suite tells you what is missing. The guard-decision table in
   fetch-retry / s3-base over writing a new one.
 - `tests/unit/iac/resize-stall-census.test.ts`: declare
   `RESIZE_STALL_WATCH`. Either your provider's resize can leave a server
-  powered off on its old plan while the provider keeps waiting (then name
-  the plan input and public IP output, and implement `readResizeState`), or
-  it cannot, and `notNeeded` says why in one line.
+  down on its old plan (powered off, or running and not answering) while
+  the provider keeps waiting (then name the plan input and public IP
+  output, and implement `readResizeState`, with `reachable` from
+  `src/lib/tcp-answers.js` if it can stall running), or it cannot, and
+  `notNeeded` says why in one line. Every up is watched once you declare
+  it; `tests/unit/iac/resize-stall-every-up-census.test.ts` fails if your
+  provider resizes a server any way but through `upStack`.
 
 ## 4. E2E wiring
 

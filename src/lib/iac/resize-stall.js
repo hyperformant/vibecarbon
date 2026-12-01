@@ -6,7 +6,12 @@
  * ---------------
  * `vibecarbon scale <env> -type <plan>` resizes each k8s node in place: the
  * scale's `pulumi up` changes the server's plan, and the provider then waits
- * for its API to report the new plan. On Vultr that wait is
+ * for its API to report the new plan. So can every other up that finds a
+ * server's plan different from its program's: a deploy with another
+ * -server-type, `deploy -restore` rerun on a stack it left, and failover's
+ * converge of the standby. Every up runs through lib/iac/index.js runUp,
+ * which arms this watch for each of them, whatever command started it
+ * (tests/unit/iac/resize-stall-every-up-census.test.ts). On Vultr that wait is
  * terraform-provider-vultr's waitForPlanUpgrade (600c4429056c, which
  * pulumi-vultr 2.27.1 bridges): it reads the instance's `plan` every few
  * seconds for up to an hour and reads nothing else, so it cannot see a resize
@@ -42,14 +47,32 @@
  * the database servers' 8.5 to 10.9.
  * RESIZE_STALL_MINUTES is 20: about twice the longest healthy time off seen
  * (9.2 minutes), while both stalls stayed off for 57 minutes or more. A stall
- * that starts two minutes in now stops about 22 minutes in, not 60. A server
- * still running on its old plan is a migration in progress and never stops
- * anything (the provider's own hour covers it). A read that fails, or one
- * whose power state is missing or unknown, says nothing either way: it
- * neither stops the scale nor restarts the clock. Vultr's `status` and
- * `server_status` ride along in the log and the error, so a later run can
- * tell whether a healthy cold migration shows something a stall does not
- * (the stall of run 46026681963 read `status active`, `server_status ok`).
+ * that starts two minutes in now stops about 22 minutes in, not 60. A read
+ * that fails, or one whose power state is missing or unknown, says nothing
+ * either way: it neither stops the up nor restarts the clock. Vultr's
+ * `status` and `server_status` ride along in the log and the error, so a
+ * later run can tell whether a healthy cold migration shows something a
+ * stall does not (the stall of run 46026681963 read `status active`,
+ * `server_status ok`).
+ *
+ * A THIRD SHAPE: RUNNING, AND NOT ANSWERING
+ * -----------------------------------------
+ * Run 46515843791 (2026-11-30, lax, k8s scale) stalled a database resize
+ * with the server never `stopped`: from about 16 minutes in, its node went
+ * NotReady and its SSH port timed out, while Vultr reported `status ok,
+ * power running, subscription active, plan vc2-1c-2gb` until the e2e gave
+ * up an hour in. So a down server is one still on its old plan that is
+ * either powered off or, powered on, does not answer: the provider's read
+ * reports `reachable` (Vultr: a TCP connect to the instance's SSH port from
+ * this machine, a few attempts, any of which answers; providers/vultr.js).
+ * The same 20 minutes hold: the healthy numbers above are Postgres's clean
+ * shutdown to the node's boot, so they time the guest down, and a guest
+ * that is down cannot answer either. Unreachable counts only for a server
+ * that answered from this machine earlier in the same up: one this machine
+ * was never let through to (an operator address the firewall does not
+ * allow) is not a server gone quiet. A running server that answers clears
+ * the clock; a running server whose probe could not run (no address, a
+ * local network error) is no news, like a failed read.
  *
  * HOW IT STOPS
  * ------------
@@ -191,15 +214,64 @@ export function resizeOf(metadata, { serverType, planInput, publicIpOutput }) {
 }
 
 /**
+ * How a server was down over its spell: `stopped` (powered off),
+ * `unreachable` (powered on, not answering), or both, each with the last one
+ * read. The message words the spell by it.
+ * @typedef {{ stopped: boolean, unreachable: boolean, last: 'stopped' | 'unreachable' }} DownAs
+ */
+
+/**
  * @typedef {Resize & {
  *   providerName: string,
  *   offMinutes: number,
  *   since: Date,
- *   rerunCommand: string,
+ *   rerunCommand: string | null,
  *   side?: 'primary' | 'standby' | null,
  *   reported?: string | null,
+ *   command?: StallCommand | null,
+ *   downAs?: DownAs,
  * }} StallDetails
  */
+
+/**
+ * The commands whose up can resize a server in place, as the stop names them
+ * and as their rerun goes on. `restore` is `vibecarbon deploy -restore`. A
+ * caller's up names its command in `options.resizeStall` (lib/iac/index.js
+ * runUp); tests/unit/iac/resize-stall-every-up-census.test.ts holds every
+ * caller to it.
+ * @typedef {'scale' | 'deploy' | 'restore' | 'failover'} StallCommand
+ */
+const COMMANDS = Object.freeze({
+  scale: {
+    noun: 'scale',
+    rerun: 'it resizes whatever is still on the old plan and finishes the rest',
+  },
+  deploy: {
+    noun: 'deploy',
+    rerun: 'it picks up where this one stopped and resizes whatever is still on the old plan',
+  },
+  restore: {
+    noun: 'deploy',
+    rerun:
+      'it picks up where this one stopped, resizes whatever is still on the old plan and goes on with the restore',
+  },
+  failover: {
+    noun: 'failover',
+    rerun:
+      'it asks for the same resize under the same watch, so it stops again if the resize stalls again, and otherwise goes on to promote the standby',
+  },
+});
+
+/** The command names an up's `resizeStall.command` may carry. */
+export const RESIZE_STALL_COMMANDS = Object.freeze(
+  /** @type {StallCommand[]} */ (Object.keys(COMMANDS)),
+);
+
+/** An up whose caller named no command: worded for any of them, with no command line. */
+const ANY_COMMAND = Object.freeze({
+  noun: 'run',
+  rerun: 'it resizes whatever is still on the old plan',
+});
 
 /** The role as the message names it. */
 function roleNoun(role) {
@@ -218,10 +290,17 @@ function roleNoun(role) {
  * The database server and the only master of the cluster serving traffic (the
  * primary, or the one cluster) take the app down with them.
  *
+ * A failover converges the standby it is moving the app to, which needs
+ * every one of its servers, whatever the role.
+ *
  * @param {string | null} role
  * @param {string | null | undefined} side
+ * @param {StallCommand | null} [command]
  */
-function impactOf(role, side) {
+function impactOf(role, side, command = null) {
+  if (command === 'failover') {
+    return ' It is on the standby cluster your app is failing over to, so the failover cannot finish until it is back.';
+  }
   if (side === 'standby') {
     if (role === 'worker') {
       return ' It is a worker on your standby cluster, so your app stays up on the primary, and the standby runs one worker short until it is back.';
@@ -245,13 +324,22 @@ function impactOf(role, side) {
  * whose side it is on and what being off means for the app, and the next
  * step, which ends with the command on its own line.
  *
- * What a rerun does (tests/integration/iac/resize-stall-cancel.test.ts): the
- * stopped scale recorded nothing, so the rerun plans the same change. Its
- * refresh reads the server's live plan and drops the stopped update, so a
- * server the provider finished is left alone and the scale goes on to its
- * checks and records the new plan, and one it reverted is resized again, in
- * place, under the same watch. Vibecarbon never starts a server, so one the
- * provider leaves powered off has to be started in its console first.
+ * What a rerun does (tests/integration/iac/resize-stall-cancel.test.ts and
+ * resize-stall-every-command.test.ts): the stopped command recorded nothing
+ * of the resize, so the rerun plans the same change. Its refresh reads the
+ * server's live plan and drops the stopped update, so a server the provider
+ * finished is left alone and the command goes on, and one it reverted is
+ * resized again, in place, under the same watch. Vibecarbon never starts a
+ * server, so one the provider leaves powered off has to be started in its
+ * console first.
+ *
+ * A failover is the one that cannot wait: the app may be down until it
+ * finishes. Its hint says how to get the server back without the resize (a
+ * start in the console, on the plan the provider still lists), and that the
+ * rerun asks for the same resize again. The provider's API documents a start
+ * of a stopped instance and nothing about one during a resize (Vultr:
+ * POST /instances/{id}/start, 204, or 400), so the hint says it may be
+ * refused.
  *
  * @param {StallDetails} details
  * @returns {{ message: string, hint: string }}
@@ -270,23 +358,63 @@ export function describeResizeStall({
   rerunCommand,
   side = null,
   reported = null,
+  command = 'scale',
+  downAs = { stopped: true, unreachable: false, last: 'stopped' },
 }) {
+  const how = (command && COMMANDS[command]) || ANY_COMMAND;
+  const { noun } = how;
   const facts = [`instance ${id}`, publicIp, region].filter(Boolean).join(', ');
   const at = `${since.toISOString().slice(11, 16)} UTC`;
-  const impact = impactOf(role, side);
-  const said = reported ? ` (${providerName} reports ${reported})` : '';
+  const answering = downAs.last === 'unreachable';
+  // A server that is on but not answering is unreachable, not off.
+  const impact = answering
+    ? impactOf(role, side, command).replace(' while it is off.', ' while it is unreachable.')
+    : impactOf(role, side, command);
+  const state = downAs.stopped
+    ? downAs.unreachable
+      ? 'powered off or unreachable'
+      : 'powered off'
+    : 'unreachable';
+  const quiet = 'it has not answered on its SSH port from here';
+  const said = reported
+    ? ` (${providerName} reports ${reported}${answering ? `, but ${quiet}` : ''})`
+    : answering
+      ? ` (${quiet})`
+      : '';
   const message =
-    `${providerName} has kept the ${roleNoun(role)} ${name} (${facts}) powered off and still on ` +
+    `${providerName} has kept the ${roleNoun(role)} ${name} (${facts}) ${state} and still on ` +
     `${oldPlan} for ${minutes(offMinutes)}, since ${at}, instead of resizing it to ${newPlan}${said}, ` +
-    'so the scale stopped here rather than wait up to an hour on it. A resize that stalls like ' +
+    `so the ${noun} stopped here rather than wait up to an hour on it. A resize that stalls like ` +
     `this is on ${providerName}'s side, not something in your project.${impact}`;
-  const hint =
+
+  const check =
     `check the ${providerName} console first: if it shows ${name} running on ${newPlan}, ` +
-    `${providerName} finished the resize late, so just run the same scale again. if not, open a ` +
-    `ticket with ${providerName} support quoting instance ${id} and ask them to finish or revert ` +
-    'the resize. once every server in this scale is running again (start one in the ' +
-    `${providerName} console if it stays off), run the same scale again: it resizes whatever is ` +
-    `still on the old plan and finishes the rest.\n  ${rerunCommand}`;
+    `${providerName} finished the resize late, so just run the same ${noun} again.`;
+  const ticket = answering
+    ? ` if not, open a ticket with ${providerName} support quoting instance ${id}: ${providerName} ` +
+      `reports it running on ${oldPlan}, but it does not answer, so ask them to finish or revert ` +
+      'the resize and bring it back.'
+    : ` if not, open a ticket with ${providerName} support quoting instance ${id} and ask them ` +
+      'to finish or revert the resize.';
+  const rerunLine = rerunCommand ? `\n  ${rerunCommand}` : '';
+  if (command === 'failover') {
+    const back = answering
+      ? `once ${name} answers again`
+      : `you can try starting ${name} in the ${providerName} console meanwhile: ` +
+        `${providerName} still lists it on ${oldPlan}, so a start that works should bring it back on ` +
+        `that plan without waiting for the resize, though ${providerName} documents no start ` +
+        `during a resize and may refuse one. once ${name} is running`;
+    return {
+      message,
+      hint: `${check}${ticket} ${back}, run the same failover again: ${how.rerun}.${rerunLine}`,
+    };
+  }
+  const back = answering
+    ? 'running and answering again'
+    : `running again (start one in the ${providerName} console if it stays off)`;
+  const hint =
+    `${check}${ticket} once every server in this ${noun} is ${back}, run the same ${noun} ` +
+    `again: ${how.rerun}.${rerunLine}`;
   return { message, hint };
 }
 
@@ -311,19 +439,31 @@ export class ResizeStallError extends Error {
  * One read of a resizing server. `poweredOn` is null when the provider's
  * power state is missing or one the class does not know: no news, like a
  * failed read. `detail` is what the provider reports, in its own words, for
- * the log and the error.
- * @typedef {{ poweredOn: boolean | null, plan: string | null, detail?: string }} ResizeState
+ * the log and the error. `reachable`, read only of a server powered on,
+ * says whether it answers on its SSH port from this machine: null when the
+ * probe could not run (no address, a local network error), left out by a
+ * provider that does not probe.
+ * @typedef {{ poweredOn: boolean | null, plan: string | null, detail?: string, reachable?: boolean | null }} ResizeState
  */
+
+/** How a down spell reads in a line: `powered off`, `unreachable`, or both. */
+function downWords(/** @type {DownAs} */ downAs) {
+  if (downAs.stopped && downAs.unreachable) return 'powered off or unreachable';
+  return downAs.stopped ? 'powered off' : 'unreachable';
+}
 
 /**
  * The watch one `up` keeps on its resizes.
  *
  * Hand `onEvent` the up's engine events, and
  * `signal` to `stack.up`. Each resize step starts a read of its server every
- * `pollMs`; its end (outputs or failure) stops them. A server read powered
- * off on its old plan starts a clock, any other read clears it, and a read
- * that fails or tells nothing (an unknown power state or no plan) leaves it
- * as it was. When a clock reaches `thresholdMs` the
+ * `pollMs`; its end (outputs or failure) stops them. A server read down on
+ * its old plan starts a clock: powered off, or powered on and not answering
+ * once it has answered earlier in this up. A read of it up, or on another
+ * plan, clears the clock, and a read that fails or tells nothing (an unknown
+ * power state, no plan, a probe that could not run) leaves it as it was. A
+ * server this machine never reached is read by its power alone, as before
+ * there was a probe. When a clock reaches `thresholdMs` the
  * watch records `stalled` and interrupts the up (see HOW IT STOPS above);
  * the caller throws `stalled` once the up returns.
  *
@@ -332,7 +472,8 @@ export class ResizeStallError extends Error {
  * @param {object} opts
  * @param {{ NAME: string, SERVER_RESOURCE_TYPE: string, RESIZE_STALL_WATCH: { planInput: string, publicIpOutput?: string } }} opts.Provider
  * @param {(serverId: string) => Promise<ResizeState>} opts.readResizeState
- * @param {string} opts.rerunCommand - the command the hint ends with
+ * @param {string | null} opts.rerunCommand - the command the hint ends with
+ * @param {StallCommand | null} [opts.command] - the command whose up this is, which the stop names
  * @param {'primary' | 'standby' | null} [opts.side] - the cluster's side on k8s-ha, which the message's impact reads
  * @param {number} [opts.thresholdMs]
  * @param {number} [opts.pollMs]
@@ -344,6 +485,7 @@ export function createResizeStallWatch({
   Provider,
   readResizeState,
   rerunCommand,
+  command = 'scale',
   side = null,
   thresholdMs = RESIZE_STALL_MINUTES * 60_000,
   pollMs = RESIZE_STALL_POLL_MS,
@@ -356,8 +498,17 @@ export function createResizeStallWatch({
     planInput: Provider.RESIZE_STALL_WATCH.planInput,
     publicIpOutput: Provider.RESIZE_STALL_WATCH.publicIpOutput,
   };
+  const noun = ((command && COMMANDS[command]) || ANY_COMMAND).noun;
   const signal = new EventTarget();
-  /** @type {Map<string, Resize & { offSince: number | null, detail: string | null }>} */
+  /**
+   * @typedef {Resize & {
+   *   offSince: number | null,
+   *   detail: string | null,
+   *   downAs: DownAs | null,
+   *   answered: boolean,
+   * }} Watched
+   */
+  /** @type {Map<string, Watched>} */
   const resizes = new Map();
   /** @type {Map<string, string>} urn -> op of every step in flight */
   const inFlight = new Map();
@@ -390,11 +541,12 @@ export function createResizeStallWatch({
     interrupt();
   };
 
-  /** @param {Resize & { offSince: number | null, detail: string | null }} resize @param {number} at */
+  /** @param {Watched} resize @param {number} at */
   const stop = (resize, at) => {
     stopPolling();
     const offSince = /** @type {number} */ (resize.offSince);
-    const { offSince: _offSince, detail, ...facts } = resize;
+    const downAs = /** @type {DownAs} */ (resize.downAs);
+    const { offSince: _offSince, detail, downAs: _downAs, answered: _answered, ...facts } = resize;
     const offMinutes = Math.floor((at - offSince) / 60_000);
     stalled = new ResizeStallError({
       ...facts,
@@ -402,11 +554,13 @@ export function createResizeStallWatch({
       offMinutes,
       since: new Date(offSince),
       rerunCommand,
+      command,
       side,
       reported: detail,
+      downAs,
     });
     log(
-      `[resize] ${resize.name} stayed powered off on ${resize.oldPlan} for ${minutes(offMinutes)}; stopping the scale`,
+      `[resize] ${resize.name} stayed ${downWords(downAs)} on ${resize.oldPlan} for ${minutes(offMinutes)}; stopping the ${noun}`,
     );
     interrupt();
     fallback = setTimeout(() => {
@@ -418,49 +572,93 @@ export function createResizeStallWatch({
   };
 
   const thresholdText = minutes(Math.round(thresholdMs / 60_000));
+  const QUIET = 'it does not answer on its SSH port';
+
+  /**
+   * What a read says of its server: `down` (and how), `up`, or `none` (no
+   * news). Records the server as having answered from here.
+   * @param {Watched} resize
+   * @param {ResizeState} state
+   * @returns {'stopped' | 'unreachable' | 'up' | 'none'}
+   */
+  const verdict = (resize, state) => {
+    if (state.plan !== resize.oldPlan) return 'up';
+    if (!state.poweredOn) return 'stopped';
+    if (state.reachable === true) {
+      resize.answered = true;
+      return 'up';
+    }
+    // Never reached from here: its power alone, which says it is on.
+    if (!resize.answered) return 'up';
+    return state.reachable === false ? 'unreachable' : 'none';
+  };
 
   const tick = async () => {
     if (ticking || stalled) return;
     ticking = true;
     try {
-      for (const resize of [...resizes.values()]) {
+      // Every server at once: a read that probes a silent server takes up to
+      // about 19 s (lib/tcp-answers.js), and one after another they would
+      // stretch the 30 s between reads for every server in the resize.
+      const watched = [...resizes.values()];
+      const states = await Promise.all(
+        watched.map((resize) =>
+          Promise.resolve()
+            .then(() => readResizeState(resize.id))
+            .catch(() => undefined),
+        ),
+      );
+      for (const [i, resize] of watched.entries()) {
         /** @type {ResizeState | undefined} */
-        let state;
-        try {
-          state = await readResizeState(resize.id);
-        } catch {
-          continue;
-        }
+        const state = states[i];
+        // A read that failed is no news.
+        if (state === undefined) continue;
         if (stalled || !resizes.has(resize.urn)) continue;
         // An unknown power state, or no plan, is no news either.
         if (typeof state?.poweredOn !== 'boolean' || typeof state?.plan !== 'string') continue;
+        const read = verdict(resize, state);
+        if (read === 'none') continue;
         const at = now();
         const detail = typeof state.detail === 'string' && state.detail ? state.detail : null;
-        const offOnOldPlan = !state.poweredOn && state.plan === resize.oldPlan;
         const said = detail ? ` (${detail})` : '';
-        if (!offOnOldPlan) {
+        if (read === 'up') {
           if (resize.offSince !== null) {
+            const answering = resize.downAs?.last === 'unreachable' && state.poweredOn;
             log(
-              state.plan === resize.oldPlan
-                ? `[resize] ${Provider.NAME} has ${resize.name} running again on ${resize.oldPlan}${said}; waiting for its resize to ${resize.newPlan}`
-                : `[resize] ${Provider.NAME} has ${resize.name} on ${state.plan} now${said}; waiting for its update to end`,
+              state.plan !== resize.oldPlan
+                ? `[resize] ${Provider.NAME} has ${resize.name} on ${state.plan} now${said}; waiting for its update to end`
+                : answering
+                  ? `[resize] ${resize.name} answers again on ${resize.oldPlan}${said}; waiting for its resize to ${resize.newPlan}`
+                  : `[resize] ${Provider.NAME} has ${resize.name} running again on ${resize.oldPlan}${said}; waiting for its resize to ${resize.newPlan}`,
             );
           }
           resize.offSince = null;
           resize.detail = null;
+          resize.downAs = null;
           continue;
         }
+        const quiet = read === 'unreachable' ? `, but ${QUIET}` : '';
         if (resize.offSince === null) {
           resize.offSince = at;
+          resize.downAs = { stopped: false, unreachable: false, last: read };
           log(
-            `[resize] ${Provider.NAME} has ${resize.name} powered off on ${resize.oldPlan}${said}; ` +
-              `a resize can keep it off for several minutes while ${Provider.NAME} moves it, so the ` +
-              `scale stops only if it stays off for ${thresholdText}`,
+            read === 'stopped'
+              ? `[resize] ${Provider.NAME} has ${resize.name} powered off on ${resize.oldPlan}${said}; ` +
+                  `a resize can keep it off for several minutes while ${Provider.NAME} moves it, so the ` +
+                  `${noun} stops only if it stays off for ${thresholdText}`
+              : `[resize] ${Provider.NAME} has ${resize.name} running on ${resize.oldPlan}${said}${quiet}; ` +
+                  `a resize can keep it down for several minutes while ${Provider.NAME} moves it, so the ` +
+                  `${noun} stops only if it stays down for ${thresholdText}`,
           );
-        } else if (detail && detail !== resize.detail) {
-          // What the provider says while it keeps the server off, as it changes.
-          log(`[resize] ${Provider.NAME} now reports ${resize.name} as ${detail}`);
+        } else if ((detail && detail !== resize.detail) || read !== resize.downAs?.last) {
+          // What the provider says while it keeps the server down, as it changes.
+          log(
+            `[resize] ${Provider.NAME} now reports ${resize.name} as ${detail ?? 'down'}${quiet}`,
+          );
         }
+        const downAs = /** @type {DownAs} */ (resize.downAs);
+        downAs[read] = true;
+        downAs.last = read;
         resize.detail = detail;
         if (at - resize.offSince >= thresholdMs) {
           stop(resize, at);
@@ -491,7 +689,13 @@ export function createResizeStallWatch({
         inFlight.set(pre.urn, pre.op);
         const resize = stalled ? null : resizeOf(pre, spec);
         if (resize) {
-          resizes.set(resize.urn, { ...resize, offSince: null, detail: null });
+          resizes.set(resize.urn, {
+            ...resize,
+            offSince: null,
+            detail: null,
+            downAs: null,
+            answered: false,
+          });
           if (!interval) {
             interval = setInterval(() => void tick(), pollMs);
             interval.unref?.();

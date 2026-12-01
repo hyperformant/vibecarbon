@@ -2338,6 +2338,10 @@ provider decides), the Vultr read in
 watched-program rows in
 `tests/unit/iac/server-create-timeouts-census.test.ts`.
 
+Replaced in part on 2026-12-01 (#NNN): every up is watched, not only the
+scale's, and a server Vultr reports running on its old plan that stops
+answering counts as down too.
+
 #### 2026-11-30: A project made the default way commits and pushes through its own hooks, and template tests run where a customer runs them (#632)
 
 The traefik access-log check moved from `carbon/tests/structural/` to
@@ -2436,6 +2440,63 @@ check, the pathspec, the branch stop and the diverged stop are
 mutation-checked), and
 `tests/unit/template/biome-schema-local.test.ts`.
 
+### 2026-12: stalled resizes
+
+#### 2026-12-01: Every command stops on a stalled resize, and a server that stops answering counts (#NNN)
+
+The stall watch (#631) moved into runUp, the one place a Pulumi update
+runs (`src/lib/iac/index.js`), and arms on the provider alone: a deploy, a
+`deploy -restore` and a failover's converge are watched as the scale was,
+and each stop names its own command and the line that runs it again. A
+server still on its old plan is down when it is powered off, as before, or
+when Vultr reports it running and it no longer answers on its SSH port from
+the operator's machine after answering earlier in the same up. 20 minutes
+of either, without a break, stops the up.
+
+**Why:** #631 watched only the scale, through a rerun command only the
+scale passed, and the other commands resize Vultr servers through the same
+update. Vultr run 46515843791 (2026-11-30, vultr/k8s scale in lax) showed a
+third shape: the database server stopped answering about 16 minutes into
+the scale's up (`ssh: connect to host 140.82.17.173 port 22: Connection
+timed out`, NodeNotReady from about 21:59Z) while Vultr reported `status
+ok, power running, subscription active, plan vc2-1c-2gb` for the rest of
+the hour, so the power-only watch never fired. The healthy numbers behind
+the 20 minutes (about 7.0 and 9.2 minutes down on the old plan) came from
+Postgres's log gaps, which is the guest's downtime, so they bound a quiet
+spell as well as a powered-off one. 20 minutes is about twice the longest;
+the stall stayed quiet for 44 minutes or more.
+
+**Do not undo:** do not count a running server as down on silence alone.
+It counts only after it answered earlier in the same up, so a machine the
+firewall does not let through (an operator off the operator CIDRs) never
+stops a resize. A probe that could not run (no address, no route, the
+network down, an ICMP unreachable) is no news, never silence, and one
+answered attempt clears the clock. Each read makes three attempts 2 s
+apart, because a home router drops SYNs in bursts. Probe the SSH port, not
+the Kubernetes API: the master may be the server resizing. A failover's
+stop does not take the standby back to 0 workers: that converge would
+reach the stuck server through the same stack again. The deploy's rerun
+line leaves out `-full`, and the failover's leaves out `-confirm`, which
+production asks for each time. Still no retry, no start and no replacement.
+
+**Guard:** `tests/unit/iac/resize-stall-every-up-census.test.ts` (the
+engine update in runUp alone, every upStack caller naming its command, no
+CLI up and no REST resize on any provider),
+`tests/unit/iac/up-stack-resize-stall-armed.test.ts` (armed with no caller
+context, not on the other four providers, a provider that cannot be built
+is a failed read), `tests/unit/iac/resize-stall-every-command.test.ts`
+(under each command: the healthy 9.2- and 18-minute resizes not stopped, a
+stall stopped at 22.0 minutes in that command's words, an hour of failed
+reads, a create in flight; run 46515843791's timeline stopped at 35.5
+minutes, quiet healthy resizes, one answer clearing the clock, a probe
+that could not run),
+`tests/integration/iac/resize-stall-every-command.test.ts` (the real
+engine: a failover's converge never terminated while a create is in
+flight, and its rerun resizing in place and creating nothing; a deploy's
+quiet stall and its rerun), `tests/unit/lib/tcp-answers.test.ts`, and the
+failover and deploy wiring in `tests/unit/failover/pilot-flow.test.ts` and
+`tests/unit/deploy/deploy-rerun-command.test.ts`.
+
 ## Added and later removed
 
 | What | Removed | Why |
@@ -2510,7 +2571,7 @@ mutation-checked), and
 | Vultr | A main IP cannot be detached until its server is gone, and the provider's instance delete returns first | k8s clusters have no reserved IP; the domain points at the master |
 | Vultr | A fresh server can refuse NVMe block storage for good ("not compatible with this server", 400), seen on vc2-4c-8gb in ewr | The db wait stops on it after 120 s and logs Vultr's view; nothing retries |
 | Vultr | Its 404 wording differs from what the provider's Read looks for, for instances, VPCs, reserved IPs and firewall rules | Those are read by id and dropped from the state before each refresh |
-| Vultr | An in-place resize can leave a server powered off on its old plan while the provider waits out its hour | A scale stops after 20 minutes of that and names the server; nothing retries |
+| Vultr | An in-place resize can leave a server on its old plan, powered off or running and not answering, while the provider waits out its hour | Every command's up stops after 20 minutes of that and names the server; nothing retries |
 | All | A fresh server may inherit a spent Docker Hub quota | Core images come from the GHCR mirror |
 
 ## Dated bridges

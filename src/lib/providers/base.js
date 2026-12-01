@@ -787,10 +787,11 @@ export class BaseProvider {
   static SERVER_RESOURCE_TYPE = '';
 
   /**
-   * Whether a scale's in-place resize of this provider's server needs the
-   * stall watch (lib/iac/resize-stall.js), which stops the up once a
-   * resizing server sits powered off on its old plan for
-   * RESIZE_STALL_MINUTES. Every provider decides
+   * Whether an in-place resize of this provider's server needs the stall
+   * watch (lib/iac/resize-stall.js), which stops the up, whatever command
+   * started it, once a resizing server sits down on its old plan (powered
+   * off, or powered on and not answering) for RESIZE_STALL_MINUTES. Every
+   * provider decides
    * (tests/unit/iac/resize-stall-census.test.ts):
    *   - `{ planInput, publicIpOutput }`: watched. `planInput` is the server
    *     input a resize changes, `publicIpOutput` the output holding its
@@ -808,8 +809,14 @@ export class BaseProvider {
    * a failed read throws, and the watch treats it, like a null power state,
    * as no news. Only a provider whose RESIZE_STALL_WATCH names a planInput
    * implements it.
+   *
+   * `reachable`, for a server powered on: whether it answers on its SSH port
+   * from this machine (lib/tcp-answers.js), null when the probe could not
+   * run. A provider whose resizes can stall with the server still reported
+   * running reads it (Vultr, run 46515843791); one that leaves it out is
+   * read by its power alone.
    * @param {string} _serverId
-   * @returns {Promise<{ poweredOn: boolean | null, plan: string | null, detail?: string }>}
+   * @returns {Promise<{ poweredOn: boolean | null, plan: string | null, detail?: string, reachable?: boolean | null }>}
    */
   async readResizeState(_serverId) {
     throw new Error(`${this.constructor.NAME} does not watch resizes`);
