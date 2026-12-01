@@ -77,6 +77,7 @@ describe('checkReplication reads the slot on the primary', () => {
       'prod',
       {
         deployMode: 'kubernetes',
+        secondaryRegion: 'hel1',
         ha: { enabled: true },
         servers: [{ name: 'primary', role: 'primary', ip: '10.1.2.2' }],
       },

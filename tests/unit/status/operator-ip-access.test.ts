@@ -130,6 +130,7 @@ describe('status and the operator address', () => {
       prod: {
         provider: 'hetzner',
         deployMode: 'kubernetes',
+        secondaryRegion: 'hel1',
         servers: [],
         ha: { enabled: true, primary: { ingressIp: '192.0.2.10' }, standby: {} },
       },

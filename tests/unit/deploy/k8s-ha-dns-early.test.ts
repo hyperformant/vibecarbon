@@ -90,7 +90,12 @@ beforeEach(() => {
     JSON.stringify({
       projectName: 'q',
       environments: {
-        e4: { deployMode: 'kubernetes', ha: { enabled: true }, status: 'deploying' },
+        e4: {
+          deployMode: 'kubernetes',
+          secondaryRegion: 'hel1',
+          ha: { enabled: true },
+          status: 'deploying',
+        },
       },
     }),
   );
@@ -282,6 +287,7 @@ describe('k8s-ha DNS: written once both ingress IPs are known', () => {
         environments: {
           e4: {
             deployMode: 'kubernetes',
+            secondaryRegion: 'hel1',
             status: 'deployed',
             ha: {
               enabled: true,

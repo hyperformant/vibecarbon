@@ -518,9 +518,11 @@ describe('gitopsTargets', () => {
     // a literal mode check once read that as one cluster named `prod`, so
     // configure cicd looked for kubeconfig-prod and never found either side.
     expect(
-      gitopsTargets('prod', { deployMode: 'kubernetes', ha: { enabled: true } }).map(
-        (t) => t.envName,
-      ),
+      gitopsTargets('prod', {
+        deployMode: 'kubernetes',
+        secondaryRegion: 'hel1',
+        ha: { enabled: true },
+      }).map((t) => t.envName),
     ).toEqual(['prod-primary', 'prod-standby']);
     expect(
       gitopsTargets('prod', { deployMode: 'kubernetes', ha: { enabled: false } }).map(

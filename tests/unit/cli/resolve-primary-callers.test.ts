@@ -75,6 +75,7 @@ describe('diagnose probes the role primary', () => {
   it('after a k8s-ha failover it picks the promoted master, not the server named primary', () => {
     const env = {
       deployMode: 'kubernetes',
+      secondaryRegion: 'hel1',
       ha: { enabled: true, primary: { masterIp: B }, standby: { masterIp: A } },
       servers: [
         { name: 'primary', role: 'standby', ip: A },

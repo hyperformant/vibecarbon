@@ -258,6 +258,7 @@ describe('deploy wizard HA standby', () => {
       args: { yes: true, region: 'sfo3', secondaryRegion: 'tor1' },
       envConfig: {
         deployMode: 'kubernetes',
+        secondaryRegion: 'tor1',
         ha: { enabled: true },
         masterServerType: 's-2vcpu-4gb-amd',
         dbServerType: 's-1vcpu-2gb-amd',

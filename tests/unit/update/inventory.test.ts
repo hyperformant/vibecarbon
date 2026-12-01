@@ -81,6 +81,7 @@ describe('listUpdateTargets', () => {
     );
     const cfg = {
       deployMode: 'kubernetes',
+      secondaryRegion: 'hel1',
       ha: { enabled: true, primary: { masterIp: '1.1.1.1' }, standby: { masterIp: '2.2.2.2' } },
       servers: [
         { name: 'a', ip: '1.1.1.1', role: 'primary' },
@@ -260,6 +261,7 @@ describe('listUpdateTargets', () => {
         'prod',
         {
           deployMode: 'kubernetes',
+          secondaryRegion: 'hel1',
           ha: { enabled: true, primary: { masterIp: '1.1.1.1' }, standby: { masterIp: '2.2.2.2' } },
           servers: [
             { name: 'a', ip: '1.1.1.1', role: 'primary' },
@@ -307,6 +309,7 @@ describe('listUpdateTargets', () => {
       );
       const cfg = {
         deployMode: 'kubernetes',
+        secondaryRegion: 'hel1',
         ha: { enabled: true, primary: { masterIp: '1.1.1.1' } },
         servers: [{ name: 'a', ip: '1.1.1.1', role: 'primary' }],
       };
@@ -327,6 +330,7 @@ describe('listUpdateTargets', () => {
       );
       const cfg = {
         deployMode: 'kubernetes',
+        secondaryRegion: 'hel1',
         ha: { enabled: true, standby: { masterIp: '2.2.2.2' } },
         servers: [],
       };
@@ -345,7 +349,10 @@ describe('listUpdateTargets', () => {
       ['compose', { deployMode: 'compose', servers: [] }],
       ['compose-ha', { deployMode: 'compose-ha', servers: [] }],
       ['k8s', { deployMode: 'kubernetes', servers: [] }],
-      ['k8s-ha', { deployMode: 'kubernetes', ha: { enabled: true }, servers: [] }],
+      [
+        'k8s-ha',
+        { deployMode: 'kubernetes', secondaryRegion: 'hel1', ha: { enabled: true }, servers: [] },
+      ],
     ])('%s with no servers recorded lists nothing and asks nothing', async (_tier, cfg) => {
       const sshKubectl = vi.fn();
       const r = await listUpdateTargets('prod', cfg, { sshKubectl });

@@ -35,6 +35,7 @@ const KEY = __filename;
 
 const envConfig = () => ({
   deployMode: 'kubernetes',
+  secondaryRegion: 'hel1',
   provider: 'hetzner',
   backup: { lineage: LINEAGE, schedule: '0 3 * * *' },
   ha: { enabled: true, primary: { masterIp: P }, standby: { masterIp: S } },

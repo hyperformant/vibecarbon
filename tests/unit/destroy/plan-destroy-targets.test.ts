@@ -14,7 +14,7 @@ describe('planDestroyTargets', () => {
 
   it('k8s-ha: primary+standby stack envs and cluster names', () => {
     const plan = planDestroyTargets(
-      { deployMode: 'kubernetes', ha: { enabled: true } },
+      { deployMode: 'kubernetes', secondaryRegion: 'hel1', ha: { enabled: true } },
       projectConfig,
       'e1',
     );
@@ -78,6 +78,7 @@ describe('planDestroyTargets', () => {
   it('ownedIps: includes both ha.primary.floatingIp and ha.standby.floatingIp for k8s-ha', () => {
     const envConfig = {
       deployMode: 'kubernetes',
+      secondaryRegion: 'hel1',
       ha: {
         enabled: true,
         primary: { floatingIp: '9.9.9.1' },
@@ -102,6 +103,7 @@ describe('planDestroyTargets', () => {
     const ha = planDestroyTargets(
       {
         deployMode: 'kubernetes',
+        secondaryRegion: 'hel1',
         ha: {
           enabled: true,
           primary: { ingressIp: '198.51.100.1' },

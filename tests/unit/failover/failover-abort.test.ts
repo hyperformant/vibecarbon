@@ -504,6 +504,7 @@ describe('compose-ha abort backend: the lineage read', () => {
 describe('k8s-ha abort backend', () => {
   const envConfig = {
     deployMode: 'kubernetes',
+    secondaryRegion: 'hel1',
     ha: {
       enabled: true,
       failoverInFlight: JOURNAL,
