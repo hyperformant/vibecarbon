@@ -318,6 +318,11 @@ describe('deployK8sGitOps needs a build workflow that moves vibecarbon/deploy', 
 
   it('no workflow at all is refused, and the shipped one passes', () => {
     const { project } = gitopsProject();
+    // The shipped job runs only where configure cicd set its variable, and
+    // still counts as the job that moves the branch.
+    expect(readFileSync(workflowOf(project), 'utf-8')).toContain(
+      "if: github.ref == 'refs/heads/main' && vars.VIBECARBON_GITOPS == 'true'\n",
+    );
     expect(() => refuseUnreadyGitopsProject(project, { environment: 'prod' })).not.toThrow();
     rmSync(workflowOf(project));
     expect(() => refuseUnreadyGitopsProject(project, { environment: 'prod' })).toThrow(

@@ -32,6 +32,7 @@ import { load as loadYaml } from 'js-yaml';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   DEPLOY_BRANCH_ENVIRONMENT,
+  DEPLOY_BRANCH_GATE_VARIABLE,
   DEPLOY_BRANCH_KEY_SECRET,
 } from '../../../src/lib/deploy/k8s/deploy-branch-guard.js';
 import { FLUX_DEPLOY_BRANCH } from '../../../src/lib/deploy/k8s/unrendered-placeholders.js';
@@ -77,7 +78,11 @@ describe('the deploy-branch job: its shape', () => {
   it('runs after the image is pushed, on main only (a v* tag build never moves the branch)', () => {
     expect(workflow.on.push).toEqual({ branches: ['main'], tags: ['v*'] });
     expect(job.needs).toEqual(['build']);
-    expect(job.if).toBe("github.ref == 'refs/heads/main'");
+    // ...and only on a repo configure cicd set up: anywhere else (compose)
+    // the job is skipped, so it names no environment GitHub would create.
+    expect(job.if).toBe(
+      `github.ref == 'refs/heads/main' && vars.${DEPLOY_BRANCH_GATE_VARIABLE} == 'true'`,
+    );
     // build waits on the tests, so the branch moves only for a green build.
     expect(workflow.jobs.build.needs).toEqual(['test']);
   });
@@ -266,6 +271,11 @@ stat -c '%a' "$key" > "$FAKE_SSH_LOG/key-mode" 2>/dev/null || stat -f '%Lp' "$ke
 cp "$key" "$FAKE_SSH_LOG/key"
 cp "$known" "$FAKE_SSH_LOG/known_hosts"
 command="\${!#}"
+if [ -n "\${FAKE_SSH_REFUSE:-}" ]; then
+  # GitHub, to a deploy key a configure cicd run has since replaced.
+  echo "git@github.com: Permission denied (publickey)." >&2
+  exit 255
+fi
 if [ "$command" != "git-receive-pack 'Acme/Shop.App.git'" ]; then
   echo "fake ssh: unexpected $command" >&2
   exit 1
@@ -291,9 +301,15 @@ const TEST_KEY = 'test-deploy-key';
 /**
  * The job's step, run as GitHub runs a `shell: bash` step, in the clone,
  * with `ssh` on PATH the stand-in. `key` is the secret the job gets (empty
- * when the environment has none).
+ * when the environment has none). `refused` has GitHub turn the key down,
+ * as it does a key a configure cicd run replaced mid-build.
  */
-function runStep(work: string, source: string, digest: string, { key = TEST_KEY } = {}) {
+function runStep(
+  work: string,
+  source: string,
+  digest: string,
+  { key = TEST_KEY, refused = false } = {},
+) {
   const root = join(work, '..');
   const script = join(root, 'step.sh');
   writeFileSync(script, String(pinStep.run));
@@ -322,6 +338,7 @@ function runStep(work: string, source: string, digest: string, { key = TEST_KEY 
       RUNNER_TEMP: runnerTemp,
       FAKE_SSH_LOG: log,
       FAKE_ORIGIN: join(root, 'origin.git'),
+      ...(refused && { FAKE_SSH_REFUSE: '1' }),
     },
     encoding: 'utf-8',
   });
@@ -406,6 +423,21 @@ describe('the deploy-branch job: what it does to the branch', () => {
     expect(ssh?.keyMode).toBe('600');
     expect(ssh?.key).toBe(`${TEST_KEY}\n`);
     expect(ssh?.knownHosts.trim()).toBe(HOST_KEYS.trim());
+    expect(leftInTemp).toEqual([]);
+  });
+
+  it('a key replaced mid-build: the push fails, saying why and what moves it', () => {
+    const own = repos(1);
+    const { status, out, leftInTemp } = runStep(own.work, own.commits[0], DIGEST(3), {
+      refused: true,
+    });
+    expect(status).toBe(1);
+    expect(out).toContain(
+      `::error::github refused the push to ${FLUX_DEPLOY_BRANCH}. if vibecarbon configure cicd ` +
+        'ran during this build, it replaced the deploy key this job had read, so the old one no ' +
+        'longer works. the next push to main moves the branch with the new key, or rerun this job',
+    );
+    expect(deployed(own.origin)).toBeNull();
     expect(leftInTemp).toEqual([]);
   });
 

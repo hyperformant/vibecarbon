@@ -1001,8 +1001,8 @@ describe('the app image Flux rolls to is built before the handover', () => {
         `${c2.slice(0, 7)} (the commit this run pushed to main, with your k8s/) or a commit ` +
         "after it. handed over now, flux would run that older build's k8s/ and app until the " +
         'next build, so prod-standby was not handed to flux. wait for the build of ' +
-        `${c2.slice(0, 7)} to go green in the actions tab, then run this again: vibecarbon ` +
-        'configure cicd prod',
+        `${c2.slice(0, 7)} to go green in the actions tab (if it fails, fix it and push), then ` +
+        'run this again: vibecarbon configure cicd prod',
     );
     expect(fetched).toEqual([]);
   });

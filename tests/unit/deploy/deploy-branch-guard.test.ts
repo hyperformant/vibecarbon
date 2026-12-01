@@ -33,6 +33,7 @@ vi.mock('../../../src/lib/command.js', async (orig) => ({
 
 const {
   DEPLOY_BRANCH_ENVIRONMENT,
+  DEPLOY_BRANCH_GATE_VARIABLE,
   DEPLOY_BRANCH_KEY_SECRET,
   DEPLOY_BRANCH_KEY_TITLE,
   DEPLOY_BRANCH_RULESET,
@@ -55,6 +56,8 @@ type GitHub = {
   policies: Array<{ id: number; name: string; type?: string }>;
   /** stderr for a refused ruleset write, or null when it takes it. */
   rulesetRefused: string | null;
+  /** stderr for a refused read of the rulesets, or null when it answers. */
+  rulesetsListRefused: string | null;
   rulesets: Array<{ id: number; name: string; source_type: string }>;
   /** The bodies of every ruleset write, parsed. */
   rulesetBodies: unknown[];
@@ -63,8 +66,15 @@ type GitHub = {
   secrets: Set<'environment' | 'repository'>;
   /** The last secret value set, kept here to be checked, never printed. */
   lastSecret: string | null;
-  /** classic protection on main, or a 404 for a main that doesn't exist. */
-  classic: 'true' | 'false' | '404';
+  /** classic protection on main, a 404 for a main that doesn't exist, or a plan refusal. */
+  classic: 'true' | 'false' | '404' | 'plan';
+  /** Whether vibecarbon/deploy exists. */
+  branch: boolean;
+  /** A write deploy key pushes vibecarbon/deploy while the ruleset is made. */
+  branchRaced: boolean;
+  /** The repo's Actions variables. */
+  variables: Record<string, string>;
+  failVariable: string | null;
   /** the active rules on main, or stderr for a read that fails */
   mainRules: string[] | string;
   failSecretSet: string | null;
@@ -76,6 +86,9 @@ type GitHub = {
 
 const REPO = 'repos/acme/shop';
 const ENV_PATH = `${REPO}/environments/${DEPLOY_BRANCH_ENVIRONMENT}`;
+/** GitHub's answer, through gh, to a feature this repo's plan lacks (probed 2026-12-01). */
+const PLAN =
+  'gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)';
 
 function newGitHub(over: Partial<GitHub> = {}): GitHub {
   return {
@@ -84,12 +97,17 @@ function newGitHub(over: Partial<GitHub> = {}): GitHub {
     environmentRefused: null,
     policies: [],
     rulesetRefused: null,
+    rulesetsListRefused: null,
     rulesets: [],
     rulesetBodies: [],
     keys: [],
     secrets: new Set(),
     lastSecret: null,
     classic: 'false',
+    branch: false,
+    branchRaced: false,
+    variables: {},
+    failVariable: null,
     mainRules: [],
     failSecretSet: null,
     failKeyDelete: null,
@@ -121,6 +139,20 @@ function fake(gh: GitHub) {
       gh.secrets.delete(store);
       return '';
     }
+    if (a[0] === 'variable') {
+      expect(a).toEqual([
+        'variable',
+        'set',
+        DEPLOY_BRANCH_GATE_VARIABLE,
+        '--body',
+        'true',
+        '--repo',
+        'acme/shop',
+      ]);
+      if (gh.failVariable) fail(gh.failVariable);
+      gh.variables[a[2]] = a[4];
+      return '';
+    }
     const method = a.includes('-X') ? a[a.indexOf('-X') + 1] : 'GET';
     const path = a.find((x) => x.startsWith('repos/')) ?? '';
     const lines = (items: unknown[]) => items.map((item) => `${JSON.stringify(item)}\n`).join('');
@@ -148,11 +180,24 @@ function fake(gh: GitHub) {
       return '';
     }
     if (path === `${REPO}/rulesets`) {
-      if (method === 'GET') return lines(gh.rulesets);
+      if (method === 'GET') {
+        if (gh.rulesetsListRefused) fail(gh.rulesetsListRefused);
+        return lines(gh.rulesets);
+      }
       if (gh.rulesetRefused) fail(gh.rulesetRefused);
       gh.rulesetBodies.push(JSON.parse(input ?? ''));
       gh.rulesets.push({ id: gh.nextId, name: DEPLOY_BRANCH_RULESET, source_type: 'Repository' });
+      if (gh.branchRaced) gh.branch = true;
       return `${gh.nextId++}\n`;
+    }
+    if (path === `${REPO}/git/refs/heads/vibecarbon/deploy` && method === 'DELETE') {
+      if (!gh.branch) fail('gh: Reference does not exist (HTTP 422)');
+      gh.branch = false;
+      return '';
+    }
+    if (path === `${REPO}/git/ref/heads/vibecarbon/deploy` && method === 'GET') {
+      if (!gh.branch) fail('gh: Not Found (HTTP 404)');
+      return 'refs/heads/vibecarbon/deploy\n';
     }
     if (path.startsWith(`${REPO}/rulesets/`) && method === 'PUT') {
       if (gh.rulesetRefused) fail(gh.rulesetRefused);
@@ -175,6 +220,7 @@ function fake(gh: GitHub) {
     }
     if (path === `${REPO}/branches/main`) {
       if (gh.classic === '404') fail('gh: Branch not found (HTTP 404)');
+      if (gh.classic === 'plan') fail(PLAN);
       return `${gh.classic}\n`;
     }
     if (path === `${REPO}/rules/branches/main`) {
@@ -190,6 +236,7 @@ const steps = () =>
   h.calls.map(({ argv }) => {
     const a = argv.slice(1);
     if (a[0] === 'secret') return `secret ${a[1]} ${a.includes('--env') ? 'environment' : 'repo'}`;
+    if (a[0] === 'variable') return `variable ${a[1]} ${a[2]}`;
     const method = a.includes('-X') ? a[a.indexOf('-X') + 1] : 'GET';
     const path = (a.find((x) => x.startsWith('repos/')) ?? '').replace(`${REPO}`, '');
     return `${method} ${path.replace(`/environments/${DEPLOY_BRANCH_ENVIRONMENT}`, '/environment') || '/'}`;
@@ -358,13 +405,18 @@ describe('guardDeployBranch: a first setup', () => {
       'GET /environment/deployment-branch-policies',
       'POST /environment/deployment-branch-policies',
       'GET /rulesets',
+      'DELETE /git/refs/heads/vibecarbon/deploy',
       'POST /rulesets',
+      'GET /git/ref/heads/vibecarbon/deploy',
       'POST /keys',
       'secret set environment',
+      `variable set ${DEPLOY_BRANCH_GATE_VARIABLE}`,
       'secret delete repo',
       'GET /keys',
     ]);
     expect(gh.policies).toEqual([{ id: 500, name: 'main', type: 'branch' }]);
+    // The build's deploy-branch job runs only where this is set.
+    expect(gh.variables).toEqual({ VIBECARBON_GITOPS: 'true' });
     expect(gh.rulesetBodies).toEqual([VERIFIED_RULESET]);
     expect(deployBranchRuleset()).toEqual(VERIFIED_RULESET);
     // One write key, ours, beside Flux's read-only one; its private half in
@@ -387,9 +439,49 @@ describe('guardDeployBranch: a first setup', () => {
     expect(warns).toEqual([]);
   });
 
+  it('a branch already there before the first lock is deleted before the ruleset is made', async () => {
+    // No build can make it before the key exists, so a writer pushed it.
+    const gh = newGitHub({ branch: true });
+    const { error } = await guard(gh);
+    expect(error).toBeNull();
+    const order = steps();
+    const at = (step: string) => order.indexOf(step);
+    expect(at('DELETE /git/refs/heads/vibecarbon/deploy')).toBeGreaterThan(at('GET /rulesets'));
+    expect(at('POST /rulesets')).toBe(at('DELETE /git/refs/heads/vibecarbon/deploy') + 1);
+    expect(at('GET /git/ref/heads/vibecarbon/deploy')).toBe(at('POST /rulesets') + 1);
+    expect(gh.branch).toBe(false);
+  });
+
+  it('a branch pushed again while the ruleset was made stops the run before any key', async () => {
+    const gh = newGitHub({ branch: true, branchRaced: true });
+    const { error } = await guard(gh);
+    expect(error?.message).toBe(
+      'vibecarbon/deploy came back on acme/shop while it was being locked, and only a deploy ' +
+        'key with write access could push it then, so nothing was handed to flux. find who ' +
+        'pushed it, remove any write deploy key you do not know (gh repo deploy-key list), and ' +
+        'delete the "vibecarbon deploy branch" ruleset in the repo\'s settings, so the next run ' +
+        'deletes the branch before it locks it again. then run this again: vibecarbon configure ' +
+        'cicd prod',
+    );
+    expect(steps().at(-1)).toBe('GET /git/ref/heads/vibecarbon/deploy');
+    expect(gh.keys).toEqual([]);
+  });
+
+  it('a gate variable github would not set stops the run before flux gets the cluster', async () => {
+    const gh = newGitHub({ failVariable: 'gh: Server Error (HTTP 502)' });
+    const { error } = await guard(gh);
+    expect(error?.message).toBe(
+      'github took the new deploy key on acme/shop but not the VIBECARBON_GITOPS variable (gh: ' +
+        'Server Error (HTTP 502)), which turns on the build job that moves vibecarbon/deploy, so ' +
+        'nothing was handed to flux. try again in a minute: vibecarbon configure cicd prod',
+    );
+    expect(steps().at(-1)).toBe(`variable set ${DEPLOY_BRANCH_GATE_VARIABLE}`);
+  });
+
   it('the names match: ours apart from Flux, the environment and the secret the job reads', () => {
     expect(DEPLOY_BRANCH_ENVIRONMENT).toBe('vibecarbon-deploy');
     expect(DEPLOY_BRANCH_KEY_SECRET).toBe('VIBECARBON_DEPLOY_KEY');
+    expect(DEPLOY_BRANCH_GATE_VARIABLE).toBe('VIBECARBON_GITOPS');
     expect(DEPLOY_BRANCH_KEY_TITLE).toBe('vibecarbon deploy branch');
     expect(DEPLOY_BRANCH_KEY_TITLE).not.toMatch(/^vibecarbon flux /);
   });
@@ -463,6 +555,7 @@ describe('guardDeployBranch: a rerun', () => {
       'PUT /rulesets/8',
       'POST /keys',
       'secret set environment',
+      `variable set ${DEPLOY_BRANCH_GATE_VARIABLE}`,
       'secret delete repo',
       'GET /keys',
       'DELETE /keys/5',
@@ -517,51 +610,112 @@ describe('guardDeployBranch: a rerun', () => {
   });
 });
 
-describe("guardDeployBranch: where github can't lock the branch", () => {
-  const PLAN =
-    'gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)';
+describe("guardDeployBranch: where this repo's plan can't lock the branch", () => {
+  // A private repo on GitHub Free, as probed on an organization's repo on
+  // 2026-12-01: environments, their branch policies and secrets work;
+  // rulesets and branch protection, read or write, answer the plan refusal.
+  const freePrivate = (over: Partial<GitHub> = {}) =>
+    newGitHub({ rulesetsListRefused: PLAN, rulesetRefused: PLAN, mainRules: PLAN, ...over });
+  const LOCKED_HERE =
+    "vibecarbon/deploy is not locked to main's builds on acme/shop: this repo's github plan " +
+    'offers no rulesets or branch protection, so anyone who can push a branch can push it.';
+  const NOTHING_LOST =
+    ' main is not protected either, so anyone who can push to main can already change what ' +
+    'flux runs, and nothing is lost.';
+  const TO_LOCK =
+    'github pro, team or enterprise, and a public one on any plan. to lock both, protect main ' +
+    'there, then run vibecarbon configure cicd prod';
 
-  it('main unprotected too: goes on with one line, the key in a repo secret', async () => {
-    const gh = newGitHub({
-      environmentRefused: PLAN,
-      rulesetRefused: PLAN,
-      secrets: new Set(['environment']),
-    });
+  it('a free private repo keeps the key in the main-only environment, and says the branch is open', async () => {
+    const gh = freePrivate({ branch: true, secrets: new Set(['repository']) });
     const { value, error, infos, warns } = await guard(gh);
     expect(error).toBeNull();
     expect(steps()).toEqual([
       'GET /',
       'PUT /environment',
+      'GET /environment/deployment-branch-policies',
+      'POST /environment/deployment-branch-policies',
       'GET /rulesets',
-      'POST /rulesets',
+      'GET /branches/main',
+      'GET /rules/branches/main',
+      'POST /keys',
+      'secret set environment',
+      `variable set ${DEPLOY_BRANCH_GATE_VARIABLE}`,
+      'secret delete repo',
+      'GET /keys',
+    ]);
+    expect(infos).toEqual([
+      `${LOCKED_HERE} the key the build pushes with is still main's alone, in the ` +
+        `vibecarbon-deploy environment.${NOTHING_LOST} a private repo gets rulesets on ${TO_LOCK}`,
+    ]);
+    // The key never leaves the environment for want of a ruleset, and a
+    // repo copy an earlier run left is removed.
+    expect([...gh.secrets]).toEqual(['environment']);
+    expect(gh.policies).toEqual([{ id: 500, name: 'main', type: 'branch' }]);
+    // No ruleset can follow, so the branch is not deleted: any writer could
+    // push it again, and deleting it would only cost a build.
+    expect(gh.branch).toBe(true);
+    expect(gh.variables).toEqual({ VIBECARBON_GITOPS: 'true' });
+    expect(value).toEqual({ locked: false, store: 'environment', keyId: 501, removed: [] });
+    expect(warns).toEqual([]);
+  });
+
+  it('a plan that refuses the branch read too counts as no protection', async () => {
+    const { error, value } = await guard(freePrivate({ classic: 'plan' }));
+    expect(error).toBeNull();
+    expect(value?.store).toBe('environment');
+  });
+
+  it('a plan that refuses the environment too: the key goes to a repo secret, and the line says so', async () => {
+    const gh = freePrivate({ environmentRefused: PLAN, secrets: new Set(['environment']) });
+    const { value, error, infos } = await guard(gh);
+    expect(error).toBeNull();
+    expect(steps()).toEqual([
+      'GET /',
+      'PUT /environment',
+      'GET /rulesets',
       'GET /branches/main',
       'GET /rules/branches/main',
       'POST /keys',
       'secret set repo',
+      `variable set ${DEPLOY_BRANCH_GATE_VARIABLE}`,
       'secret delete environment',
       'GET /keys',
     ]);
     expect(infos).toEqual([
-      "vibecarbon/deploy is not locked to main's builds on acme/shop: github would not set up " +
-        `the vibecarbon-deploy environment (${PLAN}) or the ruleset on vibecarbon/deploy ` +
-        `(${PLAN}). main is not protected either, so anyone who can push to main can already ` +
-        'change what flux runs, and nothing is lost. the build keeps its key in a repo secret ' +
-        'here. a private repo gets rulesets and environments on github pro, team or ' +
-        'enterprise, and a public one on any plan. to lock both, protect main there, then run ' +
-        'vibecarbon configure cicd prod',
+      `${LOCKED_HERE} it offers no environments either, so the build keeps its key in a repo ` +
+        `secret, which a workflow on any branch can read.${NOTHING_LOST} a private repo gets ` +
+        `rulesets and environments on ${TO_LOCK}`,
     ]);
     // The same deploy key and the same workflow: the job reads the secret by
     // name, and only one copy of it exists.
-    expect(gh.keys).toEqual([{ id: 500, title: 'vibecarbon deploy branch', read_only: false }]);
     expect([...gh.secrets]).toEqual(['repository']);
     expect(value).toEqual({ locked: false, store: 'repository', keyId: 500, removed: [] });
+  });
+
+  it('an environment refused by the plan alone: a repo secret, under the ruleset', async () => {
+    const gh = newGitHub({ environmentRefused: PLAN });
+    const { value, error, infos } = await guard(gh);
+    expect(error).toBeNull();
+    expect(infos).toEqual([
+      "vibecarbon/deploy has its ruleset on acme/shop, but this repo's github plan offers no " +
+        'environments, so the build keeps its key in a repo secret, which a workflow on any ' +
+        `branch can read, and with it move vibecarbon/deploy.${NOTHING_LOST} a private repo ` +
+        `gets environments on ${TO_LOCK}`,
+    ]);
+    expect(value?.store).toBe('repository');
+  });
+
+  it('an environment copy the plan will not even read is no copy, and says nothing', async () => {
+    const gh = freePrivate({ environmentRefused: PLAN, failSecretDelete: PLAN });
+    const { error, warns } = await guard(gh);
+    expect(error).toBeNull();
     expect(warns).toEqual([]);
   });
 
   it('a main that does not exist yet counts as unprotected unless a ruleset covers it', async () => {
-    const free = await guard(newGitHub({ rulesetRefused: PLAN, classic: '404' }));
-    expect(free.error).toBeNull();
-    expect(free.value?.locked).toBe(false);
+    const fresh = await guard(freePrivate({ classic: '404' }));
+    expect(fresh.error).toBeNull();
     h.calls.length = 0;
     const ruled = await guard(
       newGitHub({ rulesetRefused: PLAN, classic: '404', mainRules: ['pull_request'] }),
@@ -569,27 +723,17 @@ describe("guardDeployBranch: where github can't lock the branch", () => {
     expect(ruled.error?.message).toMatch(/^main is protected on acme\/shop/);
   });
 
-  it('environments where github refuses them leave no copy to remove, and say nothing of it', async () => {
-    const gh = newGitHub({ rulesetRefused: PLAN, failSecretDelete: 'gh: Forbidden (HTTP 403)' });
-    const { error, warns } = await guard(gh);
-    expect(error).toBeNull();
-    expect(warns).toEqual([]);
-  });
-
-  it('main protected: stops before any key exists, saying what github said', async () => {
+  it('main protected: stops before any key exists', async () => {
     for (const protection of [{ classic: 'true' as const }, { mainRules: ['pull_request'] }]) {
       h.calls.length = 0;
-      const gh = newGitHub({
-        rulesetRefused: 'gh: Resource not accessible (HTTP 403)',
-        ...protection,
-      });
+      const gh = newGitHub({ rulesetRefused: PLAN, ...protection });
       const { error, infos } = await guard(gh);
       expect(error?.message).toBe(
-        'main is protected on acme/shop, but github would not set up the ruleset on ' +
-          'vibecarbon/deploy (gh: Resource not accessible (HTTP 403)), which keeps ' +
-          "vibecarbon/deploy to main's builds. without it anyone who can push a branch could " +
-          "change what flux runs and skip main's review, so nothing was handed to flux. fix " +
-          'what github said, then run this again: vibecarbon configure cicd prod',
+        "main is protected on acme/shop, but this repo's github plan offers no rulesets, which " +
+          "keep vibecarbon/deploy to main's builds. without them anyone who can push a branch " +
+          "could change what flux runs and skip main's review, so nothing was handed to flux. a " +
+          'private repo gets them on github pro, team or enterprise, and a public one on any ' +
+          'plan. once it has them, run this again: vibecarbon configure cicd prod',
       );
       expect(steps().some((step) => step === 'POST /keys' || step.startsWith('secret'))).toBe(
         false,
@@ -600,18 +744,58 @@ describe("guardDeployBranch: where github can't lock the branch", () => {
   });
 
   it("main's protection unreadable: stops, rather than leave the branch open", async () => {
-    const gh = newGitHub({
-      environmentRefused: 'gh: Server Error (HTTP 502)',
-      mainRules: 'gh: Server Error (HTTP 502)',
-    });
+    const gh = freePrivate({ mainRules: 'gh: Server Error (HTTP 502)' });
     const { error } = await guard(gh);
     expect(error?.message).toBe(
-      'github would not set up the vibecarbon-deploy environment (gh: Server Error (HTTP 502)), ' +
-        "which keeps vibecarbon/deploy to main's builds, and could not say whether main is " +
-        'protected on acme/shop (gh: Server Error (HTTP 502)). so nothing was handed to flux, ' +
-        'rather than leave that branch open. try again in a minute: vibecarbon configure cicd prod',
+      "this repo's github plan offers no rulesets, and github could not say whether main is " +
+        'protected on acme/shop (gh: Server Error (HTTP 502)), so nothing was handed to flux, ' +
+        'rather than leave vibecarbon/deploy open. try again in a minute: vibecarbon configure ' +
+        'cicd prod',
     );
     expect(gh.keys).toEqual([]);
+  });
+});
+
+describe('guardDeployBranch: any other failure stops, and never moves the key', () => {
+  it('a 502 on the ruleset of a public repo stops before any key, the key left where it was', async () => {
+    for (const fault of [
+      { rulesetRefused: 'gh: Server Error (HTTP 502)' },
+      { rulesetsListRefused: 'gh: Server Error (HTTP 502)' },
+    ]) {
+      h.calls.length = 0;
+      const gh = newGitHub({ ...fault, secrets: new Set(['environment']) });
+      const { error, infos } = await guard(gh);
+      expect(error?.message).toBe(
+        'github would not set up the ruleset on vibecarbon/deploy on acme/shop (gh: Server ' +
+          'Error (HTTP 502)), which lets only a deploy key move it, so nothing was handed to ' +
+          'flux, and the key the build had still works. try again in a minute: vibecarbon ' +
+          'configure cicd prod',
+      );
+      expect(steps().some((step) => step === 'POST /keys' || step.startsWith('secret'))).toBe(
+        false,
+      );
+      expect([...gh.secrets]).toEqual(['environment']);
+      expect(infos).toEqual([]);
+    }
+  });
+
+  it('an environment github fails for any reason but the plan stops before the ruleset and any key', async () => {
+    for (const stderr of [
+      'gh: Server Error (HTTP 500)',
+      'gh: Resource not accessible by integration (HTTP 403)',
+    ]) {
+      h.calls.length = 0;
+      const gh = newGitHub({ environmentRefused: stderr, secrets: new Set(['environment']) });
+      const { error } = await guard(gh);
+      expect(error?.message).toBe(
+        `github would not set up the vibecarbon-deploy environment on acme/shop (${stderr}), ` +
+          "which keeps the build's key from every branch but main, so nothing was handed to " +
+          'flux, and the key the build had still works. try again in a minute: vibecarbon ' +
+          'configure cicd prod',
+      );
+      expect(steps()).toEqual(['GET /', 'PUT /environment']);
+      expect([...gh.secrets]).toEqual(['environment']);
+    }
   });
 });
 
@@ -643,7 +827,8 @@ describe('guardDeployBranch: other deploy keys that can write', () => {
     h.calls.length = 0;
     const unlocked = await guard(
       newGitHub({
-        rulesetRefused: 'gh: Upgrade (HTTP 403)',
+        rulesetsListRefused: PLAN,
+        mainRules: PLAN,
         keys: [{ id: 11, title: 'ci', read_only: false }],
       }),
     );

@@ -19,7 +19,10 @@
  * And no job but one in that environment names the secret, and no workflow
  * with such a job runs on `pull_request_target` or `workflow_run`: both run
  * with main as `github.ref`, which the environment lets through, on behalf
- * of a branch main never reviewed.
+ * of a branch main never reviewed. Nor does such a workflow call a reusable
+ * workflow (a job-level `uses:`): the file it calls is not this one, can
+ * name the environment itself, and with `secrets: inherit` gets the repo's
+ * secrets, where the key sits on a plan with no environments.
  *
  * Read from every workflow the template ships and this repo's own. The bite
  * tests break the real job one way at a time.
@@ -38,6 +41,7 @@ import { REPO_ROOT, readRepoFile } from '../../_shared/source-files.js';
 type Step = { uses?: string; run?: string; env?: Record<string, unknown>; with?: unknown };
 type Job = {
   if?: string;
+  uses?: string;
   environment?: string | { name?: string };
   permissions?: string | Record<string, string>;
   env?: Record<string, unknown>;
@@ -82,15 +86,24 @@ function census(text: string, file: string) {
   const workflow = loadYaml(text) as Workflow;
   const writers: string[] = [];
   const problems: string[] = [];
+  const inEnv = (job: Job) =>
+    (typeof job.environment === 'string' ? job.environment : job.environment?.name) ===
+    DEPLOY_BRANCH_ENVIRONMENT;
+  const reachesKey = Object.values(workflow.jobs ?? {}).some(
+    (job) => inEnv(job) || SECRET_REF.test(JSON.stringify(job)),
+  );
+  for (const [name, job] of Object.entries(workflow.jobs ?? {})) {
+    if (reachesKey && typeof job.uses === 'string') {
+      problems.push(`${file}:${name} calls ${job.uses} beside the key`);
+    }
+  }
   for (const [name, job] of Object.entries(workflow.jobs ?? {})) {
     const where = `${file}:${name}`;
     const all = JSON.stringify(job);
     const steps = job.steps ?? [];
     const runs = steps.map((step) => String(step.run ?? '')).join('\n');
     const actions = steps.map((step) => step.uses).filter((uses): uses is string => !!uses);
-    const environment =
-      typeof job.environment === 'string' ? job.environment : job.environment?.name;
-    const inEnvironment = environment === DEPLOY_BRANCH_ENVIRONMENT;
+    const inEnvironment = inEnv(job);
     if (SECRET_REF.test(all) && !inEnvironment) {
       problems.push(
         `${where} reads ${DEPLOY_BRANCH_KEY_SECRET} outside ${DEPLOY_BRANCH_ENVIRONMENT}`,
@@ -191,7 +204,7 @@ describe('census bite: each way the job could go wrong is caught', () => {
   it('a push to origin, with the run token', () => {
     expect(bite(text.replace('"git@github.com:$REPOSITORY.git"', 'origin'))).toEqual([
       expect.stringMatching(
-        new RegExp(`^${where} pushes other than over ssh to github.com: git push`),
+        new RegExp(`^${where} pushes other than over ssh to github.com: if ! git push .* origin`),
       ),
     ]);
   });
@@ -234,6 +247,21 @@ describe('census bite: each way the job could go wrong is caught', () => {
     }
     // The census reads the real triggers: push and workflow_dispatch.
     expect(triggers(loadYaml(text) as Workflow)).toEqual(['push', 'workflow_dispatch']);
+  });
+
+  it('a reusable workflow called beside the key', () => {
+    const call = [
+      '  helper:',
+      '    uses: ./.github/workflows/helper.yml',
+      '    secrets: inherit',
+      '',
+    ].join('\n');
+    expect(bite(`${text.trimEnd()}\n\n${call}`)).toEqual([
+      `${BUILD}:helper calls ./.github/workflows/helper.yml beside the key`,
+    ]);
+    // A workflow that cannot reach the key may call one.
+    const other = ['jobs:', '  helper:', '    uses: ./.github/workflows/helper.yml', ''].join('\n');
+    expect(census(other, 'other.yml').problems).toEqual([]);
   });
 
   it('a new job that pushes the branch with the run token, or reads the key outside the environment', () => {

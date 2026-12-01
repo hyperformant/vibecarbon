@@ -376,13 +376,13 @@ branch is what a cluster's Flux follows, so every node runs the same build.
 `main` never gets that commit, a build of a `v*` tag never moves the branch,
 and a build that finishes after a newer one leaves the newer one in place.
 A newer push cancels an older run's test and build, never a move already
-under way. The job pushes over ssh with a key only a build of `main` can
-read (stage 2 sets it up, see below), so until then it makes no branch and
-your build stays green. Once the branch exists, a build that finds no image line of your
+under way. That job runs only on a repo stage 2 has set up (it sets the
+`VIBECARBON_GITOPS` Actions variable), and pushes over ssh with a key only a
+build of `main` can read, which stage 2 also makes (see below). Anywhere
+else, a compose project included, the job is skipped and your build stays
+green. Once the branch exists, a build that finds no image line of your
 repo under `k8s/` fails instead of going green (after a rename, run
-`configure cicd <env>` again so `k8s/` names the new path). A compose project
-gets the branch too, since `k8s/` names your image in every mode; nothing
-reads it until a cluster runs Flux. Stage 1 also points the image references and the
+`configure cicd <env>` again so `k8s/` names the new path). Stage 1 also points the image references and the
 Flux repository URL (`ssh://git@github.com/<owner>/<repo>`) at your GitHub
 owner and repo, and marks `cicdEnabled: true` in `.vibecarbon.json`, where it
 also records that owner and repo (`github`). It runs in every deploy mode, and
@@ -481,7 +481,7 @@ has the new key, an old one opens nothing, and the next run removes it. Adding a
 
 **Who can move `vibecarbon/deploy`.** Flux runs whatever that branch holds,
 so only a build of `main` may move it, never a branch someone pushed. Each
-run sets up three things on your repo, and needs admin rights on it for
+run sets up four things on your repo, and needs admin rights on it for
 them:
 
 - **A deploy key with write access**, titled `vibecarbon deploy branch`. It
@@ -491,21 +491,32 @@ them:
   removed. Its private half is never written to disk.
 - **An Actions environment, `vibecarbon-deploy`**, that only `main` may
   deploy to. The key's private half lives only in its `VIBECARBON_DEPLOY_KEY`
-  secret, so a workflow someone pushes on another branch can't read it.
+  secret, so a workflow someone pushes on another branch can't read it. The
+  run owns its deployment branches: it keeps `main` as the only one and
+  removes any other you add. Reviewers or a wait timer you add stay.
 - **A ruleset on `vibecarbon/deploy`** that lets nobody create, move,
   force-push or delete the branch except a deploy key with write access. A
   workflow's own `GITHUB_TOKEN` can't be the gate: anyone who can push to
-  your repo can give one write access from a branch of their own.
+  your repo can give one write access from a branch of their own. The run
+  that first makes it deletes a `vibecarbon/deploy` already there, since no
+  build of `main` could have made one without the key, and stops if the
+  branch is back once the ruleset is in place.
+- **The `VIBECARBON_GITOPS` variable**, which turns on the build's
+  `deploy-branch` job.
 
 A rerun updates the environment and the ruleset in place. GitHub lets every
 deploy key with write access through that ruleset, so if your repo has others,
 the run names them, since each could change what Flux runs. On a private repo
-GitHub offers rulesets and environments only on its Pro, Team and Enterprise
-plans (on a public repo, on every plan). On the free plan `main` can't be
-protected either, so nothing is lost: the run says so in one line, keeps the
-key in a repo secret of the same name instead, and goes on. If `main` is
-protected and GitHub won't set up the lock, the run stops before it makes any
-key, rather than leave a way around `main`'s review.
+on GitHub's free plan there are no rulesets and no branch protection (Pro,
+Team and Enterprise have them, and a public repo on any plan), so the branch
+can't be locked there, and neither can `main`: anyone who can push to `main`
+can already change what Flux runs, so nothing is lost. The run says so in one
+line and goes on, and the key still lives in the environment, so only a
+build of `main` holds it. Only where GitHub refuses the environment itself
+for the plan does the key go into a repo secret of the same name. If `main`
+is protected and the plan lacks a part of the lock, or GitHub fails any part
+for another reason, the run stops before it makes a key, rather than leave a
+way around `main`'s review or move the key out of the environment.
 
 **Pulling a private image.** If anyone can pull your app image, nothing is
 asked and nothing is stored, and a token an earlier run stored is deleted. Otherwise (an image not published yet counts too)

@@ -200,7 +200,7 @@ export async function assertAppImageBuilt({
         `${at} (the commit this run pushed to main, with your k8s/) or a commit after it. ` +
         "handed over now, flux would run that older build's k8s/ and app until the next build, " +
         `so ${envName} was not handed to flux. wait for the build of ${at} to go green in the ` +
-        `actions tab, then run this again: ${rerun}`,
+        `actions tab (if it fails, fix it and push), then run this again: ${rerun}`,
     );
   }
   const digest = pinned[2];

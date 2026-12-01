@@ -159,10 +159,13 @@ jobs:
   # starts it: there is no loop. A tag build does not move it.
   deploy-branch:
     needs: [build]
-    if: github.ref == 'refs/heads/main'
+    # Only on a repo `configure cicd <env>` set up, which sets
+    # VIBECARBON_GITOPS: any other project (compose, or k8s before it) skips
+    # this job, so it names no environment, which GitHub would create, and
+    # records no deployment.
+    if: github.ref == 'refs/heads/main' && vars.VIBECARBON_GITOPS == 'true'
     runs-on: ubuntu-latest
-    # The key lives here. Referencing it also creates the environment on a
-    # repo that has none yet (with no key in it, nothing moves; see below).
+    # The key lives here, and only main may deploy to it.
     environment: vibecarbon-deploy
     # It runs git and nothing from the project (no npm, no build), and its
     # token reads only: the push goes with the environment's key.
@@ -271,5 +274,10 @@ jobs:
           (umask 077 && printf '%s\n' "$DEPLOY_KEY" > "$ssh_dir/key")
           printf '%s\n' "$GITHUB_HOST_KEYS" > "$ssh_dir/known_hosts"
           export GIT_SSH_COMMAND="ssh -i '$ssh_dir/key' -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile='$ssh_dir/known_hosts' -o GlobalKnownHostsFile=/dev/null"
-          git push --quiet --force-with-lease="refs/heads/$BRANCH:$lease" "git@github.com:$REPOSITORY.git" "HEAD:refs/heads/$BRANCH"
+          # Every configure cicd run rotates the key: a build that read the
+          # old one before the run and pushes after it is refused here.
+          if ! git push --quiet --force-with-lease="refs/heads/$BRANCH:$lease" "git@github.com:$REPOSITORY.git" "HEAD:refs/heads/$BRANCH"; then
+            echo "::error::github refused the push to $BRANCH. if vibecarbon configure cicd ran during this build, it replaced the deploy key this job had read, so the old one no longer works. the next push to main moves the branch with the new key, or rerun this job"
+            exit 1
+          fi
           echo "::notice::$BRANCH now runs $SOURCE with $image@$DIGEST"

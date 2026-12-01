@@ -4,7 +4,7 @@
  * after every check that can refuse the run and before its push to main, so
  * the build that push starts can make the branch the handover waits for.
  *
- * Three things at GitHub, each made or put right on every run:
+ * Four things at GitHub, each made or put right on every run:
  * - a write deploy key titled DEPLOY_BRANCH_KEY_TITLE, new every run. Its
  *   private half goes only into the Actions secret DEPLOY_BRANCH_KEY_SECRET
  *   of the environment DEPLOY_BRANCH_ENVIRONMENT, and it reaches gh on
@@ -15,7 +15,14 @@
  *   job names it, so only a run on main gets the key.
  * - a repository ruleset on refs/heads/vibecarbon/deploy (creation, update,
  *   deletion, non_fast_forward) whose only bypass is a deploy key. Found by
- *   its name and updated in place, never made twice.
+ *   its name and updated in place, never made twice. The run that first
+ *   makes it deletes the branch first, and stops if the branch is back once
+ *   the ruleset is there: before the key exists no build can make that
+ *   branch, so one already there was pushed by someone else, and Flux must
+ *   never be handed it.
+ * - the repo variable DEPLOY_BRANCH_GATE_VARIABLE, which turns the build's
+ *   deploy-branch job on, so a project that never ran `configure cicd` (a
+ *   compose one) names no environment and pushes no branch.
  *
  * Why a GITHUB_TOKEN can't be the gate: anyone with write access gets one
  * with `contents: write` by pushing a workflow on a branch of their own, and
@@ -25,13 +32,20 @@
  * (The `DeployKey` bypass covers every write deploy key on the repo, so one
  * that isn't ours is named once.)
  *
- * Where GitHub won't lock the branch (a private repo on the free plan gets
- * neither rulesets nor environments), main can't be protected either, so
- * nothing is lost: the run says so in one line and goes on, with the key in
- * a repo secret, the one place a job there can read it. The workflow is the
- * same everywhere: it reads the secret by name, and an environment's copy
- * wins over the repo's. Where main IS protected and the lock can't be made,
- * the run stops instead of leaving a way around main's review.
+ * Where the repo's plan lacks a part, GitHub says so with a 403 asking to
+ * "Upgrade to GitHub Pro or make this repository public" (planRefused). A
+ * private repo on GitHub Free answers that to rulesets and to branch
+ * protection, though it has environments (probed live on an organization's
+ * repo, 2026-12-01): the branch can't be locked there, and neither can main,
+ * so nothing is lost. The run says so in one line and goes on, with the key
+ * still in the environment, so only main's build holds it. Only when the
+ * plan refuses the environment itself does the key go into a repo secret
+ * of the same name, the one place a job there can read it; the workflow is
+ * the same everywhere, since it reads the secret by name and an
+ * environment's copy wins over the repo's. Where main IS protected and the
+ * plan refuses a part, the run stops instead of leaving a way around main's
+ * review. Any other failure stops the run too: a busy GitHub must never move
+ * the key out of the environment.
  */
 
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
@@ -51,6 +65,12 @@ export const DEPLOY_BRANCH_KEY_TITLE = 'vibecarbon deploy branch';
 
 /** The ruleset's name, the one thing that finds it again on a rerun. */
 export const DEPLOY_BRANCH_RULESET = 'vibecarbon deploy branch';
+
+/**
+ * The repo variable that turns the build's deploy-branch job on (`'true'`):
+ * only a repo `configure cicd` set up runs the job.
+ */
+export const DEPLOY_BRANCH_GATE_VARIABLE = 'VIBECARBON_GITOPS';
 
 /** The one branch whose builds may move FLUX_DEPLOY_BRANCH. */
 const SOURCE_BRANCH = 'main';
@@ -79,6 +99,18 @@ function why(err) {
 /** Whether a failed gh call was GitHub answering one of these HTTP statuses. */
 const answered = (err, ...codes) =>
   codes.some((code) => new RegExp(`HTTP ${code}\\b`).test(String(err?.stderr ?? '')));
+
+/**
+ * Whether a failed gh call was GitHub saying this repo's plan lacks the
+ * feature: 403, "Upgrade to GitHub Pro or make this repository public to
+ * enable this feature." Told apart from every other 403, which stops.
+ */
+const planRefused = (err) =>
+  answered(err, 403) &&
+  /upgrade to github pro|make this repository public/i.test(String(err?.stderr ?? ''));
+
+/** The error for a vibecarbon/deploy that came back while the ruleset was made. */
+const RACED = 'DEPLOY_BRANCH_RACED';
 
 /** gh `--jq '... | @json'` output, one JSON object per line. */
 function jsonLines(out, what) {
@@ -262,14 +294,26 @@ async function ensureDeployEnvironment({ owner, repo }) {
   }
 }
 
+/** The git ref API path of FLUX_DEPLOY_BRANCH. */
+const deployRef = (owner, repo, kind) =>
+  `repos/${owner}/${repo}/git/${kind}/heads/${FLUX_DEPLOY_BRANCH}`;
+
 /**
  * The ruleset, found by its name among the repo's own (an organization's
  * are listed too, and left alone) and updated in place, or made once.
  *
- * @param {{ owner: string, repo: string }} args
+ * The run that makes it deletes FLUX_DEPLOY_BRANCH first (gone already, a
+ * 404 or 422, is fine): no build of main can make that branch before this
+ * run gives it a key, so one that is there was pushed by a writer, or by an
+ * older workflow, and the handover would give it to Flux. Before the
+ * ruleset, because its deletion rule binds admins too. Then the branch is
+ * read once more: back means a deploy key pushed it in between, and the
+ * run stops (an error with code RACED).
+ *
+ * @param {{ owner: string, repo: string, rerun: string }} args
  * @returns {Promise<{ id: number, created: boolean }>}
  */
-async function ensureDeployRuleset({ owner, repo }) {
+async function ensureDeployRuleset({ owner, repo, rerun }) {
   const listed = jsonLines(
     await gh([
       'api',
@@ -284,6 +328,13 @@ async function ensureDeployRuleset({ owner, repo }) {
     (r) => r?.source_type === 'Repository' && r.name === DEPLOY_BRANCH_RULESET,
   );
   const body = JSON.stringify(deployBranchRuleset());
+  if (!ours) {
+    try {
+      await gh(['api', '-X', 'DELETE', deployRef(owner, repo, 'refs')]);
+    } catch (err) {
+      if (!answered(err, 404, 422)) throw err;
+    }
+  }
   const out = ours
     ? await gh(
         [
@@ -304,13 +355,35 @@ async function ensureDeployRuleset({ owner, repo }) {
       );
   const id = Number(String(out ?? '').trim());
   if (!Number.isSafeInteger(id) || id <= 0) throw new Error('github did not answer with its id');
+  if (!ours) {
+    let back = true;
+    try {
+      await gh(['api', deployRef(owner, repo, 'ref'), '--jq', '.ref']);
+    } catch (err) {
+      if (!answered(err, 404)) throw err;
+      back = false;
+    }
+    if (back) {
+      throw Object.assign(
+        new Error(
+          `${FLUX_DEPLOY_BRANCH} came back on ${owner}/${repo} while it was being locked, and only a ` +
+            'deploy key with write access could push it then, so nothing was handed to flux. find ' +
+            'who pushed it, remove any write deploy key you do not know (gh repo deploy-key list), ' +
+            `and delete the "${DEPLOY_BRANCH_RULESET}" ruleset in the repo's settings, so the next ` +
+            `run deletes the branch before it locks it again. then run this again: ${rerun}`,
+        ),
+        { code: RACED },
+      );
+    }
+  }
   return { id, created: !ours };
 }
 
 /**
  * Whether main is protected: classic branch protection, or any active rule
  * from a ruleset (the repo's or its organization's). A main that doesn't
- * exist yet has no classic protection; a read that fails otherwise throws.
+ * exist yet has no classic protection, and a plan that refuses rulesets
+ * (planRefused) has no rules on main; a read that fails otherwise throws.
  *
  * @param {{ owner: string, repo: string }} args
  * @returns {Promise<boolean>}
@@ -327,20 +400,24 @@ async function readMainProtected({ owner, repo }) {
     ).trim();
     if (classic === 'true') return true;
   } catch (err) {
-    if (!answered(err, 404)) throw err;
+    if (!answered(err, 404) && !planRefused(err)) throw err;
   }
-  const rules = String(
-    (await gh([
-      'api',
-      `repos/${owner}/${repo}/rules/branches/${SOURCE_BRANCH}`,
-      '--paginate',
-      '--jq',
-      '.[] | .type',
-    ])) ?? '',
-  )
-    .split('\n')
-    .filter((line) => line.trim());
-  return rules.length > 0;
+  let rules;
+  try {
+    rules = String(
+      (await gh([
+        'api',
+        `repos/${owner}/${repo}/rules/branches/${SOURCE_BRANCH}`,
+        '--paginate',
+        '--jq',
+        '.[] | .type',
+      ])) ?? '',
+    );
+  } catch (err) {
+    if (!planRefused(err)) throw err;
+    return false;
+  }
+  return rules.split('\n').some((line) => line.trim());
 }
 
 /**
@@ -359,19 +436,52 @@ const secretArgv = (verb, { owner, repo, store }) => [
 ];
 
 /**
+ * The one line for a repo whose plan lacks part of the lock, while main is
+ * not protected either: what is open, why that loses nothing, where the key
+ * is, and what would lock both.
+ *
+ * @param {{ slug: string, rerun: string, envOk: boolean, rulesetOk: boolean }} args
+ */
+function unlockedLine({ slug, rerun, envOk, rulesetOk }) {
+  const open = rulesetOk
+    ? `${FLUX_DEPLOY_BRANCH} has its ruleset on ${slug}, but this repo's github plan offers no ` +
+      'environments, so the build keeps its key in a repo secret, which a workflow on any ' +
+      `branch can read, and with it move ${FLUX_DEPLOY_BRANCH}.`
+    : `${FLUX_DEPLOY_BRANCH} is not locked to main's builds on ${slug}: this repo's github plan ` +
+      'offers no rulesets or branch protection, so anyone who can push a branch can push it.';
+  const key = rulesetOk
+    ? ''
+    : envOk
+      ? " the key the build pushes with is still main's alone, in the " +
+        `${DEPLOY_BRANCH_ENVIRONMENT} environment.`
+      : ' it offers no environments either, so the build keeps its key in a repo secret, which a ' +
+        'workflow on any branch can read.';
+  const lacks = [...(rulesetOk ? [] : ['rulesets']), ...(envOk ? [] : ['environments'])];
+  return (
+    `${open}${key} main is not protected either, so anyone who can push to main can already ` +
+    `change what flux runs, and nothing is lost. a private repo gets ${lacks.join(' and ')} on ` +
+    'github pro, team or enterprise, and a public one on any plan. to lock both, protect main ' +
+    `there, then run ${rerun}`
+  );
+}
+
+/**
  * Make sure only a build of main can move FLUX_DEPLOY_BRANCH (see the
  * header), and give that build a new key. Nothing here touches a cluster.
  *
  * Order: admin first, so a run that can't finish changes nothing. Then the
- * environment and the ruleset, and only then, when either could not be
- * made, main's protection decides: protected stops before any key exists;
- * unprotected says why in one line (`info`) and goes on with the key in a
- * repo secret. Then the key: added, its secret written, and the copy in the
- * other place removed; then every other key with its title, as Flux's
- * rotation does. A removal that fails only warns: the secret already holds
- * the new key, and the old private half is no longer kept. With the branch
- * locked, any other write deploy key is named once (`warn`): GitHub lets it
- * move the branch too.
+ * environment and the ruleset. A part this repo's plan lacks (planRefused)
+ * is noted; any other failure stops before a key exists, so a busy GitHub
+ * never moves the key. When the plan lacked a part, main's protection
+ * decides: protected stops; unprotected says why in one line (`info`) and
+ * goes on. The key's store follows the environment alone: its secret
+ * whenever the environment is there, a repo secret only when the plan
+ * refused the environment. Then the key: added, its secret written, the
+ * gate variable set, and the copy in the other store removed; then every
+ * other key with its title, as Flux's rotation does. A removal that fails
+ * only warns: the secret already holds the new key, and the old private half
+ * is no longer kept. With the ruleset in place, any other write deploy key
+ * is named once (`warn`): GitHub lets it move the branch too.
  *
  * @param {{ owner: string, repo: string, environment: string,
  *   info?: (line: string) => void, warn?: (line: string) => void }} args -
@@ -390,50 +500,61 @@ export async function guardDeployBranch({
   const rerun = `vibecarbon configure cicd ${environment}`;
   await assertRepoAdmin({ owner, repo, rerun });
 
-  const failed = [];
+  let envOk = true;
   try {
     await ensureDeployEnvironment({ owner, repo });
   } catch (err) {
-    failed.push(`the ${DEPLOY_BRANCH_ENVIRONMENT} environment (${why(err)})`);
+    if (!planRefused(err)) {
+      throw new Error(
+        `github would not set up the ${DEPLOY_BRANCH_ENVIRONMENT} environment on ${slug} ` +
+          `(${why(err)}), which keeps the build's key from every branch but main, so nothing was ` +
+          `handed to flux, and the key the build had still works. try again in a minute: ${rerun}`,
+      );
+    }
+    envOk = false;
   }
+  let rulesetOk = true;
   try {
-    await ensureDeployRuleset({ owner, repo });
+    await ensureDeployRuleset({ owner, repo, rerun });
   } catch (err) {
-    failed.push(`the ruleset on ${FLUX_DEPLOY_BRANCH} (${why(err)})`);
+    if (err?.code === RACED) throw err;
+    if (!planRefused(err)) {
+      throw new Error(
+        `github would not set up the ruleset on ${FLUX_DEPLOY_BRANCH} on ${slug} (${why(err)}), ` +
+          `which lets only a deploy key move it, so nothing was handed to flux, and the key the ` +
+          `build had still works. try again in a minute: ${rerun}`,
+      );
+    }
+    rulesetOk = false;
   }
-  const locked = failed.length === 0;
+  const locked = envOk && rulesetOk;
   if (!locked) {
-    const missing = failed.join(' or ');
-    const keep = failed.length === 1 ? 'keeps' : 'keep';
+    const lacks = [...(rulesetOk ? [] : ['rulesets']), ...(envOk ? [] : ['environments'])].join(
+      ' or ',
+    );
     let mainProtected;
     try {
       mainProtected = await readMainProtected({ owner, repo });
     } catch (err) {
       throw new Error(
-        `github would not set up ${missing}, which ${keep} ${FLUX_DEPLOY_BRANCH} to main's builds, ` +
-          `and could not say whether main is protected on ${slug} (${why(err)}). so nothing was ` +
-          `handed to flux, rather than leave that branch open. try again in a minute: ${rerun}`,
+        `this repo's github plan offers no ${lacks}, and github could not say whether main is ` +
+          `protected on ${slug} (${why(err)}), so nothing was handed to flux, rather than leave ` +
+          `${FLUX_DEPLOY_BRANCH} open. try again in a minute: ${rerun}`,
       );
     }
     if (mainProtected) {
       throw new Error(
-        `main is protected on ${slug}, but github would not set up ${missing}, which ${keep} ` +
-          `${FLUX_DEPLOY_BRANCH} to main's builds. without ${failed.length === 1 ? 'it' : 'them'} ` +
-          'anyone who can push a branch ' +
-          "could change what flux runs and skip main's review, so nothing was handed to flux. " +
-          `fix what github said, then run this again: ${rerun}`,
+        `main is protected on ${slug}, but this repo's github plan offers no ${lacks}, which ` +
+          `keep ${FLUX_DEPLOY_BRANCH} to main's builds. without them anyone who can push a branch ` +
+          "could change what flux runs and skip main's review, so nothing was handed to flux. a " +
+          'private repo gets them on github pro, team or enterprise, and a public one on any ' +
+          `plan. once it has them, run this again: ${rerun}`,
       );
     }
-    info(
-      `${FLUX_DEPLOY_BRANCH} is not locked to main's builds on ${slug}: github would not set up ` +
-        `${missing}. main is not protected either, so anyone who can push to main can already ` +
-        'change what flux runs, and nothing is lost. the build keeps its key in a repo secret ' +
-        'here. a private repo gets rulesets and environments on github pro, team or ' +
-        `enterprise, and a public one on any plan. to lock both, protect main there, then run ${rerun}`,
-    );
+    info(unlockedLine({ slug, rerun, envOk, rulesetOk }));
   }
 
-  const store = locked ? 'environment' : 'repository';
+  const store = envOk ? 'environment' : 'repository';
   const { privateKey, publicKey } = generateDeployBranchKeyPair();
   let keyId;
   try {
@@ -467,12 +588,23 @@ export async function guardDeployBranch({
         `it had, if any. the next run replaces both: ${rerun}`,
     );
   }
+  // The build runs its deploy-branch job only where this is set, so a
+  // project that never ran configure cicd names no environment.
+  try {
+    await gh(['variable', 'set', DEPLOY_BRANCH_GATE_VARIABLE, '--body', 'true', '--repo', slug]);
+  } catch (err) {
+    throw new Error(
+      `github took the new deploy key on ${slug} but not the ${DEPLOY_BRANCH_GATE_VARIABLE} ` +
+        `variable (${why(err)}), which turns on the build job that moves ${FLUX_DEPLOY_BRANCH}, ` +
+        `so nothing was handed to flux. try again in a minute: ${rerun}`,
+    );
+  }
 
   // One copy only: the environment's would win over a stale repo one, and a
-  // repo one would be readable from every branch. Where GitHub won't do
-  // environments here (403) or there is none (404), there is no copy to
-  // remove, and none a job could read.
-  const other = locked ? 'repository' : 'environment';
+  // repo one would be readable from every branch. Where the plan refuses
+  // environments (403) or there is none (404), there is no copy to remove,
+  // and none a job could read.
+  const other = envOk ? 'repository' : 'environment';
   try {
     await gh(secretArgv('delete', { owner, repo, store: other }));
   } catch (err) {
@@ -522,7 +654,7 @@ export async function guardDeployBranch({
   const writers = keys.filter(
     (key) => key.title !== DEPLOY_BRANCH_KEY_TITLE && key.readOnly === false,
   );
-  if (locked && writers.length > 0) {
+  if (rulesetOk && writers.length > 0) {
     const one = writers.length === 1;
     warn(
       `github lets every deploy key with write access move ${FLUX_DEPLOY_BRANCH}, and ${slug} ` +
