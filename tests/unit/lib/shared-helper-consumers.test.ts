@@ -41,6 +41,27 @@ import { REPO_ROOT, readRepoFile } from '../../_shared/source-files.js';
 
 const REGISTRY = [
   {
+    // What counts as a price: every catalog price parse, and priceFor's
+    // backstop, read through it, so a provider answering 0 (Scaleway's
+    // Instance API, 2026-12-01) never prices a server as free.
+    helper: 'catalogPrice',
+    definition: 'src/lib/sizing.js',
+    consumers: [
+      'src/lib/providers/base.js', // priceFor
+      'src/lib/providers/hetzner.js', // parseCatalog + parsePricing
+      'src/lib/providers/digitalocean.js',
+      'src/lib/providers/linode.js',
+      'src/lib/providers/vultr.js',
+      'src/lib/providers/scaleway.js', // productMonthlyPrice
+      'scripts/cost-grid.js', // parseHetznerExtras
+      'tests/e2e/metrics/hetzner-prices.ts', // the e2e cost snapshot
+    ],
+    deepTests: [
+      'tests/unit/providers/zero-price-census.test.ts',
+      'tests/unit/providers/price-for.test.ts',
+    ],
+  },
+  {
     helper: 'listHetznerPages',
     definition: 'src/lib/providers/hetzner-pagination.js',
     consumers: [

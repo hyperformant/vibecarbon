@@ -61,6 +61,7 @@ import { canonicalIpRange } from '../cidr.js';
 import { fetchWithRetry } from '../fetch-retry.js';
 import { readOperatorVar } from '../operator-env.js';
 import { pollUntil } from '../retry.js';
+import { catalogPrice } from '../sizing.js';
 import {
   BaseProvider,
   deleteFailure,
@@ -594,16 +595,20 @@ export class ScalewayProvider extends BaseProvider {
   // this map is real data, same shape as DO's/Vultr's.
   static _locationTypes = null;
 
-  // Monthly prices captured by fetchServerTypes() from the same payload
-  // (`monthly_price`, EUR): type → zone → price. null until a live fetch.
+  // Monthly prices captured by fetchServerTypes() from the product catalog
+  // (EUR, the hourly retail price x HOURS_PER_MONTH), joined to each type by
+  // its billing `sku`: type → zone → price, null for a type the catalog does
+  // not price. null until a live fetch. Not the Instance API's
+  // `monthly_price`: Scaleway deprecated it, and on 2026-12-01 it was 0 for
+  // every type.
   static _prices = null;
 
   // Compose candidates (see BaseProvider.ROLE_CANDIDATES). Offline keeps
   // the audited default first; live, the cheapest orderable one wins
-  // (DEV1-M at €14.74 on 2026-10-22, with BASIC3-X2C-4G `scarce` in both
-  // Paris zones). DEV1-M takes the 40 GB SBS root the compose program
-  // provisions: its volumes_constraint.min_size is 0 (no local volume
-  // required) and it has block bandwidth.
+  // (DEV1-M at €14.74 on 2026-10-22 and 2026-12-01, with BASIC3-X2C-4G
+  // `scarce` in both Paris zones). DEV1-M takes the 40 GB SBS root the
+  // compose program provisions: its volumes_constraint.min_size is 0 (no
+  // local volume required) and it has block bandwidth.
   // The k8s roles: the master and workers take the compose candidates, and
   // the db takes the smallest 2 GB type of each CPU class (DEV1-S €6.55,
   // PLAY2-PICO €10.42 on 2026-10-22), BASIC3-X2C-4G last since no smaller
@@ -634,6 +639,17 @@ export class ScalewayProvider extends BaseProvider {
   // Billed flexible IPv4 per server per month, EUR: zonal flexible IPv4 at
   // €0.005/h x 730 h (scaleway.com/en/pricing, read 2026-10-22).
   static IPV4_MONTHLY = 3.65;
+
+  /**
+   * Hours in the month every Scaleway monthly figure is priced at: the
+   * product catalog's hourly server prices (productMonthlyPrice), the IPv4
+   * above and the grid's volumes (scripts/cost-grid.js). The Instance API's
+   * old `monthly_price` was the same hourly price x 730 (DEV1-M 14.74308 =
+   * €0.020196 x 730 in the 2026-10-22 capture), so the prices stay where
+   * they were.
+   * @type {number}
+   */
+  static HOURS_PER_MONTH = 730;
 
   // Prices are in EUR.
   static CURRENCY = '€';
@@ -975,14 +991,24 @@ export class ScalewayProvider extends BaseProvider {
   /**
    * Fetch the per-zone server-type catalog from the PUBLIC
    * `GET /instance/v1/zones/{zone}/products/servers` endpoint and its
-   * `/availability` twin, for every REGIONS zone (the audit's "no type
-   * exists everywhere" finding makes the zone axis real data). All eight
-   * walks start together under one Promise.all. Each is page-walked at
-   * per_page=100 (the fr-par-1 catalog is 136 types, so a single page
-   * silently truncates). Any failed page fails the whole fetch, so the
-   * fallback catalog survives an incomplete walk; so does an empty one.
-   * @param {string} apiToken - sent as X-Auth-Token when given (the
-   *   endpoint is public; the header only aids rate-limit accounting)
+   * `/availability` twin, and the prices from the public product catalog
+   * (`GET /product-catalog/v2alpha1/public-catalog/products`, filtered to
+   * Instances in the zone), for every REGIONS zone (the audit's "no type
+   * exists everywhere" finding makes the zone axis real data). All twelve
+   * walks start together under one Promise.all. Each reads every page, 100
+   * to a page (the fr-par-1 catalog is 136 types, so a single page silently
+   * truncates). Any failed page fails the whole fetch, so the fallback
+   * catalog survives an incomplete walk, prices included; so does an empty
+   * Instance catalog. A product catalog that prices nothing leaves every
+   * type unpriced, and the picks fall back to declared order.
+   *
+   * The product catalog is v2alpha1, the only version Scaleway publishes
+   * (its Go SDK has no other, and v1, v2 and v2beta1 answer 404); the
+   * Instance API's own `monthly_price` and `hourly_price` are deprecated
+   * and were 0 for every type on 2026-12-01.
+   * @param {string} apiToken - sent as X-Auth-Token to the Instance API
+   *   when given (the endpoint is public; the header only aids rate-limit
+   *   accounting). The product catalog needs no credential, so gets none.
    * @returns {Promise<boolean>} true if live data was loaded
    */
   static async fetchServerTypes(apiToken) {
@@ -1005,20 +1031,46 @@ export class ScalewayProvider extends BaseProvider {
       }
       return null; // never reached the last page
     };
+    // One zone's Instance products from the product catalog, every page;
+    // null when a page fails. The walk ends once it holds `total_count`
+    // products (a page short of the page size when the answer has no
+    // count), or on an empty page.
+    const walkProducts = async (zone) => {
+      const products = [];
+      for (let page = 1; page <= 20; page++) {
+        const response = await fetchWithRetry(
+          `${ScalewayProvider.API_BASE}/product-catalog/v2alpha1/public-catalog/products` +
+            `?product_types=instance&zone=${zone}&page_size=100&page=${page}`,
+        );
+        if (!response.ok) return null;
+        const data = await response.json();
+        const pageProducts = Array.isArray(data.products) ? data.products : [];
+        products.push(...pageProducts);
+        const total = Number(data.total_count);
+        const last = Number.isFinite(total) ? products.length >= total : pageProducts.length < 100;
+        if (last || pageProducts.length === 0) return products;
+      }
+      return null; // never reached the last page
+    };
 
     try {
       const zones = Object.keys(ScalewayProvider.REGIONS);
       const walked = await Promise.all(
         zones.map(async (zone) => {
           const base = `/instance/v1/zones/${zone}/products/servers`;
-          const [servers, availability] = await Promise.all([
+          const [servers, availability, products] = await Promise.all([
             walk(base),
             walk(`${base}/availability`),
+            walkProducts(zone),
           ]);
-          return { zone, servers, availability };
+          return { zone, servers, availability, products };
         }),
       );
-      if (walked.some((z) => z.servers === null || z.availability === null)) return false;
+      if (
+        walked.some((z) => z.servers === null || z.availability === null || z.products === null)
+      ) {
+        return false;
+      }
 
       const catalog = ScalewayProvider.parseCatalog(
         Object.fromEntries(
@@ -1032,6 +1084,7 @@ export class ScalewayProvider extends BaseProvider {
             },
           ]),
         ),
+        walked.flatMap((z) => z.products),
       );
       if (Object.keys(catalog.SERVER_TYPES).length === 0) return false;
 
@@ -1043,10 +1096,50 @@ export class ScalewayProvider extends BaseProvider {
   }
 
   /**
+   * How many of each time unit the product catalog may price an Instance
+   * by (`unit_of_measure.unit`) make an hour: servers are priced by the
+   * hour, GPU types by the minute (L4-1-24G, 2026-12-01), and the API's unit
+   * list also has second, day and month. A unit that is not a time
+   * (gigabyte, request, ...) prices no server.
+   * @type {Record<string, number>}
+   */
+  static PRICE_UNITS_PER_HOUR = {
+    second: 3600,
+    minute: 60,
+    hour: 1,
+    day: 1 / 24,
+    month: 1 / ScalewayProvider.HOURS_PER_MONTH,
+  };
+
+  /**
+   * The monthly price, in EUR, of one product-catalog entry: its retail
+   * price (`units` whole euros plus `nanos` billionths, the API's Money
+   * type) for `size` of its unit, as an hourly price x HOURS_PER_MONTH.
+   * Null when it is not a price: another currency, a unit that is not a
+   * time, a size that is not positive, or an amount catalogPrice refuses
+   * (zero, as on the retired DEV1-XS, or negative).
+   * @param {object} product - one `products[]` entry
+   * @returns {number|null}
+   */
+  static productMonthlyPrice(product) {
+    const money = product?.price?.retail_price;
+    if (money?.currency_code !== 'EUR') return null;
+    const unit = product?.unit_of_measure?.unit;
+    if (!Object.hasOwn(ScalewayProvider.PRICE_UNITS_PER_HOUR, unit)) return null;
+    const size = Number(product.unit_of_measure.size ?? 1);
+    if (!Number.isFinite(size) || size <= 0) return null;
+    // Whole nanos first, divided once at the end, so 20196000 nanos an hour
+    // is exactly the 14.74308 the Instance API used to say.
+    const nanos = Number(money.units ?? 0) * 1e9 + Number(money.nanos ?? 0);
+    const perHour = ScalewayProvider.PRICE_UNITS_PER_HOUR[unit];
+    return catalogPrice((nanos * perHour * ScalewayProvider.HOURS_PER_MONTH) / (size * 1e9));
+  }
+
+  /**
    * The catalog statics fetchServerTypes sets, from each zone's
-   * products/servers map and availability map. Pure, so the unit fixtures
-   * load through the same filters as the live path
-   * (tests/unit/helpers/catalog-fixtures.ts).
+   * products/servers map and availability map, and the product catalog's
+   * Instance products. Pure, so the unit fixtures load through the same
+   * filters as the live path (tests/unit/helpers/catalog-fixtures.ts).
    *
    * Records every type's arch (arm64 too) in `_typeArch`, so
    * isArmServerType can classify a typed-in SKU by what Scaleway says it is.
@@ -1055,14 +1148,24 @@ export class ScalewayProvider extends BaseProvider {
    * ARM-free own catalog). A type whose availability is `shortage` is left
    * out of that zone's orderable set; `scarce` can still be placed.
    *
+   * A type's price in a zone is the product whose `sku` is the type's own
+   * billing `sku` there (productMonthlyPrice), else null; the Instance
+   * API's `monthly_price` is never read.
+   *
    * @param {Record<string, {servers: Record<string, object>, availability: Record<string, string>}>} zones
+   * @param {object[]} [products] - product catalog `products[]` entries, any zones
    * @returns {{SERVER_TYPES: object, _locationTypes: Record<string, Set<string>>, _prices: Record<string, Record<string, number|null>>, _typeArch: Record<string, string>}}
    */
-  static parseCatalog(zones) {
+  static parseCatalog(zones, products = []) {
     const types = {};
     const locationTypes = {};
     const prices = {};
     const typeArch = {};
+    const priceBySku = new Map();
+    for (const product of products) {
+      if (typeof product?.sku !== 'string') continue;
+      priceBySku.set(product.sku, ScalewayProvider.productMonthlyPrice(product));
+    }
     for (const [zone, { servers, availability }] of Object.entries(zones)) {
       for (const [name, spec] of Object.entries(servers)) {
         if (spec.arch) typeArch[name.toUpperCase()] = spec.arch;
@@ -1078,7 +1181,7 @@ export class ScalewayProvider extends BaseProvider {
             ScalewayProvider.COMPOSE_ROOT_VOLUME_GB,
         };
         if (!prices[name]) prices[name] = {};
-        prices[name][zone] = typeof spec.monthly_price === 'number' ? spec.monthly_price : null;
+        prices[name][zone] = (typeof spec.sku === 'string' && priceBySku.get(spec.sku)) || null;
         if (availability?.[name] === 'shortage') continue;
         if (!locationTypes[zone]) locationTypes[zone] = new Set();
         locationTypes[zone].add(name);

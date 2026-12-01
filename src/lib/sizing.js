@@ -9,9 +9,30 @@
  * (`priceFor(type, location)`), and states its billed IPv4 per server
  * (`IPV4_MONTHLY`, or the live `_ipv4Monthly` where its API states it). This
  * module is the one picker over those: it never calls a provider API itself.
+ *
+ * A price is a positive, finite amount (`catalogPrice`). Every catalog parse
+ * and `priceFor` reads its prices through it, so a provider whose API says a
+ * server costs 0 has that server unpriced, never free: an unknown price sorts
+ * after the known ones, and a catalog with none known picks in declared
+ * order, as the offline catalog does.
  */
 
 import { filterAmd64Types } from './server-types.js';
+
+/**
+ * `value` as a catalog price, or null when it is not one: missing, not a
+ * finite number (or a numeric string, as Hetzner states its prices), zero or
+ * negative. On 2026-12-01 Scaleway's Instance API answered 0 for every
+ * server (its prices are deprecated there); read as a price, that ranked
+ * every server as free and priced the README grid at the IPv4 alone.
+ *
+ * @param {unknown} value
+ * @returns {number|null}
+ */
+export function catalogPrice(value) {
+  const amount = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+  return typeof amount === 'number' && Number.isFinite(amount) && amount > 0 ? amount : null;
+}
 
 /**
  * Minimum RAM per role, in GB: measured peak x 2, rounded up to the next RAM

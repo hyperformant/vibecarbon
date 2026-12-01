@@ -22,6 +22,7 @@
 import { fetchWithRetry } from '../fetch-retry.js';
 import { describeSizeUnavailable, SIZE_UNAVAILABLE_MESSAGE } from '../iac/size-unavailable.js';
 import { readOperatorVar } from '../operator-env.js';
+import { catalogPrice } from '../sizing.js';
 import {
   BaseProvider,
   deleteFailure,
@@ -634,7 +635,8 @@ export class DigitalOceanProvider extends BaseProvider {
    * The catalog statics fetchServerTypes sets, from the `/v2/sizes` entries
    * it walked. Pure, so the unit fixtures load through the same filter as
    * the live path (tests/unit/helpers/catalog-fixtures.ts). Drops
-   * `available: false` sizes.
+   * `available: false` sizes. A `price_monthly` that is not a price
+   * (catalogPrice: missing, zero or negative) is null.
    * @param {object[]} sizes
    * @returns {{SERVER_TYPES: object, _locationTypes: Record<string, Set<string>>, _prices: Record<string, number|null>}}
    */
@@ -658,7 +660,7 @@ export class DigitalOceanProvider extends BaseProvider {
         locationTypes[region].add(s.slug);
       }
 
-      prices[s.slug] = typeof s.price_monthly === 'number' ? s.price_monthly : null;
+      prices[s.slug] = catalogPrice(s.price_monthly);
     }
 
     return { SERVER_TYPES: types, _locationTypes: locationTypes, _prices: prices };

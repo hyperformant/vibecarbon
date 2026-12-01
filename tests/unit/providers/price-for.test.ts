@@ -2,11 +2,13 @@
  * Live prices and the role defaults they drive, per provider.
  *
  * `fetchServerTypes` captures each type's monthly price from the catalog
- * payload it already reads (no extra request), `priceFor(type, location)`
+ * payload it already reads (no extra request; Scaleway from its product
+ * catalog, walked beside the Instance catalog), `priceFor(type, location)`
  * answers from that capture, and `getRegionDefaults` picks the cheapest
  * orderable candidate per role (src/lib/sizing.js). The fixtures are the
  * 2026-10-22 provider catalogs (tests/unit/fixtures/catalogs), loaded through
- * the providers' own `parseCatalog`.
+ * the providers' own `parseCatalog`, and Scaleway's hand-written 2026-12-01
+ * product catalog.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DigitalOceanProvider } from '../../../src/lib/providers/digitalocean.js';
@@ -14,7 +16,7 @@ import { HetznerProvider } from '../../../src/lib/providers/hetzner.js';
 import { LinodeProvider } from '../../../src/lib/providers/linode.js';
 import { ScalewayProvider } from '../../../src/lib/providers/scaleway.js';
 import { VultrProvider } from '../../../src/lib/providers/vultr.js';
-import { pickRoleType, ROLE_MIN_RAM_GB } from '../../../src/lib/sizing.js';
+import { cheapestRoleSet, pickRoleType, ROLE_MIN_RAM_GB } from '../../../src/lib/sizing.js';
 import {
   readCatalogFixture,
   seedCatalog,
@@ -277,15 +279,27 @@ describe('fetchServerTypes captures prices', () => {
   });
 
   describe('Scaleway', () => {
-    const fixture = readCatalogFixture('2026-10-22/scaleway');
+    // Hand-written from the 2026-12-01 answers: the Instance API says 0 for
+    // every type, and the product catalog has the prices, fr-par-1's over
+    // two pages.
+    const fixture = readCatalogFixture('scaleway-product-catalog');
     const zones = Object.keys(ScalewayProvider.REGIONS);
+    const PRODUCTS = 'https://api.scaleway.com/product-catalog/v2alpha1/public-catalog/products';
 
-    /** The API's shape for one URL: products/servers, or its availability. */
+    /**
+     * The API's answer to one URL: a product catalog page, products/servers,
+     * or its availability. A zone the fixture leaves out answers nothing.
+     */
     function bodyFor(url: string) {
-      const zone = /zones\/([^/]+)\//.exec(url)?.[1] as string;
       const page = Number(/[?&]page=(\d+)/.exec(url)?.[1] ?? 1);
-      if (page > 1) return { servers: {} };
+      if (url.startsWith(PRODUCTS)) {
+        const zone = /[?&]zone=([^&]+)/.exec(url)?.[1] as string;
+        const pages = fixture.productPages[zone] ?? [];
+        return pages[page - 1] ?? { products: [], total_count: pages[0]?.total_count ?? 0 };
+      }
+      const zone = /zones\/([^/]+)\//.exec(url)?.[1] as string;
       const z = fixture.zones[zone];
+      if (page > 1 || !z) return { servers: {} };
       if (url.includes('/availability')) {
         return {
           servers: Object.fromEntries(
@@ -296,20 +310,113 @@ describe('fetchServerTypes captures prices', () => {
       return { servers: z.servers };
     }
 
-    it('per zone, from monthly_price; a shortage type is not orderable', async () => {
-      restore = snapshot(ScalewayProvider);
-      ScalewayProvider._locationTypes = null;
+    /** Point fetchServerTypes at the fixture, and record what it asked for. */
+    function serveFixture(answer: (url: string) => unknown = (url) => jsonResp(bodyFor(url))) {
+      const calls: Array<{ url: string; init: unknown }> = [];
       vi.stubGlobal(
         'fetch',
-        vi.fn(async (url: string) => jsonResp(bodyFor(url))),
+        vi.fn(async (url: string, init?: unknown) => {
+          calls.push({ url, init });
+          return answer(url);
+        }),
+      );
+      return calls;
+    }
+
+    it('per zone, from the product catalog over every page, never the Instance API', async () => {
+      restore = snapshot(ScalewayProvider);
+      ScalewayProvider._locationTypes = null;
+      const calls = serveFixture();
+      const urls = () => calls.map((c) => c.url);
+      expect(await ScalewayProvider.fetchServerTypes('tok')).toBe(true);
+      // The Instance API's own price is 0, and is not read.
+      expect(fixture.zones['fr-par-1'].servers['DEV1-M'].monthly_price).toBe(0);
+      // €0.020196 an hour x 730, the figure the Instance API used to give.
+      expect(ScalewayProvider.priceFor('DEV1-M', 'fr-par-1')).toBe(14.74308);
+      expect(ScalewayProvider.priceFor('BASIC3-X2C-4G', 'nl-ams-1')).toBe(28.79777);
+      // DEV1-L and L4-1-24G are on fr-par-1's second page; L4-1-24G is priced
+      // by the minute: €0.013125 x 60 x 730.
+      expect(urls()).toContain(
+        `${PRODUCTS}?product_types=instance&zone=fr-par-1&page_size=100&page=2`,
+      );
+      expect(ScalewayProvider.priceFor('DEV1-L', 'fr-par-1')).toBe(31.2732);
+      expect(ScalewayProvider.priceFor('L4-1-24G', 'fr-par-1')).toBe(574.875);
+      // nl-ams-1's one page holds its total_count, so its walk stops there.
+      expect(urls()).not.toContain(
+        `${PRODUCTS}?product_types=instance&zone=nl-ams-1&page_size=100&page=2`,
+      );
+      // A type is priced only where the product catalog prices its sku.
+      expect(ScalewayProvider.priceFor('L4-1-24G', 'nl-ams-1')).toBeNull();
+      // The product catalog is public: no credential goes to it.
+      const productCalls = calls.filter((c) => c.url.startsWith(PRODUCTS));
+      expect(productCalls.length).toBeGreaterThan(0);
+      for (const { init } of productCalls) expect(JSON.stringify(init ?? {})).not.toContain('tok');
+      // Availability still comes from the Instance API: scarce can be
+      // placed, shortage cannot.
+      expect(ScalewayProvider._locationTypes['fr-par-1'].has('BASIC3-X2C-4G')).toBe(true);
+      expect(fixture.zones['fr-par-1'].availability['L4-1-24G']).toBe('shortage');
+      expect(ScalewayProvider._locationTypes['fr-par-1'].has('L4-1-24G')).toBe(false);
+    });
+
+    it('fr-par-1 defaults are the cheapest types that fit again: DEV1-M, and DEV1-S for the db', async () => {
+      restore = snapshot(ScalewayProvider);
+      ScalewayProvider._locationTypes = null;
+      serveFixture();
+      expect(await ScalewayProvider.fetchServerTypes('tok')).toBe(true);
+      expect(ScalewayProvider.getRegionDefaults('fr-par-1')).toEqual({
+        composeType: 'DEV1-M',
+        masterType: 'DEV1-M',
+        dbType: 'DEV1-S',
+        workerType: 'DEV1-M',
+      });
+      // Servers plus €3.65 billed IPv4 each: 14.74 + 3.65, and
+      // 2 x 14.74 + 6.55 + 3 x 3.65.
+      expect(cheapestRoleSet(ScalewayProvider, 'fr-par-1', ['compose'])).toEqual({
+        types: { compose: 'DEV1-M' },
+        monthly: 18.39,
+      });
+      expect(
+        cheapestRoleSet(ScalewayProvider, 'fr-par-1', ['master', 'db', 'worker'])?.monthly,
+      ).toBe(46.99);
+    });
+
+    it('a product catalog that prices nothing leaves the picks in declared order, unpriced', async () => {
+      restore = snapshot(ScalewayProvider);
+      ScalewayProvider._locationTypes = null;
+      serveFixture((url) =>
+        jsonResp(url.startsWith(PRODUCTS) ? { products: [], total_count: 0 } : bodyFor(url)),
       );
       expect(await ScalewayProvider.fetchServerTypes('tok')).toBe(true);
-      expect(ScalewayProvider.priceFor('DEV1-M', 'fr-par-1')).toBeCloseTo(14.74, 2);
-      expect(ScalewayProvider.priceFor('BASIC3-X2C-4G', 'nl-ams-1')).toBeCloseTo(28.8, 2);
-      expect(ScalewayProvider._locationTypes['fr-par-1'].has('BASIC3-X2C-4G')).toBe(true); // scarce
-      expect(fixture.zones['fr-par-1'].availability['COMPUTE3-X32C-64G']).toBe('shortage');
-      expect(ScalewayProvider._locationTypes['fr-par-1'].has('COMPUTE3-X32C-64G')).toBe(false);
+      expect(ScalewayProvider.priceFor('DEV1-M', 'fr-par-1')).toBeNull();
+      // What an offline catalog picks: the declared order, not a free server.
+      expect(ScalewayProvider.getRegionDefaults('fr-par-1')).toEqual({
+        composeType: 'BASIC3-X2C-4G',
+        masterType: 'BASIC3-X2C-4G',
+        dbType: 'DEV1-S',
+        workerType: 'BASIC3-X2C-4G',
+      });
+      expect(cheapestRoleSet(ScalewayProvider, 'fr-par-1', ['compose'])?.monthly).toBeNull();
     });
+
+    it.each([
+      ['its first page', 1],
+      ['a later page', 2],
+    ])(
+      'a product catalog that fails on %s fails the fetch, so the fallback catalog stands',
+      async (_label, failing) => {
+        restore = snapshot(ScalewayProvider);
+        ScalewayProvider._locationTypes = null;
+        serveFixture((url) =>
+          url.startsWith(PRODUCTS) && url.endsWith(`&page=${failing}`)
+            ? jsonResp({}, 403)
+            : jsonResp(bodyFor(url)),
+        );
+        expect(await ScalewayProvider.fetchServerTypes('tok')).toBe(false);
+        expect(ScalewayProvider._locationTypes).toBeNull();
+        expect(ScalewayProvider.priceFor('DEV1-M', 'fr-par-1')).toBeNull();
+        expect(ScalewayProvider.getRegionDefaults('fr-par-1').composeType).toBe('BASIC3-X2C-4G');
+      },
+    );
 
     it('issues every zone request before awaiting any', async () => {
       restore = snapshot(ScalewayProvider);
@@ -328,8 +435,8 @@ describe('fetchServerTypes captures prices', () => {
       );
       const done = ScalewayProvider.fetchServerTypes('tok');
       await new Promise((r) => setImmediate(r));
-      // Nothing has answered yet, and every zone's servers and availability
-      // walk has already started.
+      // Nothing has answered yet, and every zone's servers, availability and
+      // product catalog walk has already started.
       const firstPages = urls.filter((u) => /[?&]page=1(&|$)/.test(u));
       for (const zone of zones) {
         expect(firstPages).toContain(
@@ -337,6 +444,9 @@ describe('fetchServerTypes captures prices', () => {
         );
         expect(firstPages).toContain(
           `https://api.scaleway.com/instance/v1/zones/${zone}/products/servers/availability?per_page=100&page=1`,
+        );
+        expect(firstPages).toContain(
+          `${PRODUCTS}?product_types=instance&zone=${zone}&page_size=100&page=1`,
         );
       }
       // Drain: answer every request, including later pages as they arrive.

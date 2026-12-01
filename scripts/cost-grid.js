@@ -29,6 +29,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { OFFERED_TIERS } from '../src/lib/deploy/tier-registry.js';
 import { PROVIDERS } from '../src/lib/providers/index.js';
 import {
+  catalogPrice,
   cheapestDefaultRegion,
   cheapestRoleSet,
   formatMonthly,
@@ -185,7 +186,9 @@ function currencyCode(symbol) {
 
 /**
  * The Hetzner floating IP and volume prices from a `/v1/pricing` body. Either
- * is null when the body does not state it, and the declared table stands.
+ * is null when the body does not state it, and the declared table stands. A
+ * price that is not one (catalogPrice: zero or negative too) counts as not
+ * stated, so a broken answer never prices the extra at nothing.
  *
  * @param {unknown} payload
  * @returns {{floatingIpMonthly: Record<string, number>|null, volumePerGbMonthly: number|null}}
@@ -197,14 +200,13 @@ export function parseHetznerExtras(payload) {
     : null;
   let floatingIpMonthly = null;
   for (const entry of ipv4?.prices ?? []) {
-    const monthly = Number(entry?.price_monthly?.net);
-    if (!entry?.location || !Number.isFinite(monthly)) continue;
+    const monthly = catalogPrice(entry?.price_monthly?.net);
+    if (!entry?.location || monthly === null) continue;
     floatingIpMonthly = { ...floatingIpMonthly, [entry.location]: monthly };
   }
-  const perGb = Number(pricing?.volume?.price_per_gb_month?.net);
   return {
     floatingIpMonthly,
-    volumePerGbMonthly: pricing?.volume && Number.isFinite(perGb) ? perGb : null,
+    volumePerGbMonthly: catalogPrice(pricing?.volume?.price_per_gb_month?.net),
   };
 }
 
