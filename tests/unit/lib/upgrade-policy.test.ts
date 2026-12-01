@@ -77,6 +77,24 @@ describe('getFilePolicy', () => {
     expect(getFilePolicy('tests/structural/template-migrations-census.test.ts')).toBe('never');
   });
 
+  // The security test reads each add-on's addon-workloads.json, which upgrade
+  // ships as the add-on's file, so it and its helper ship too. No other test:
+  // the rest check the project's own code, and a missing safe file comes back.
+  it('ships the k8s security test and its helper, and no other template test', () => {
+    expect(getFilePolicy('tests/structural/security-invariants.test.ts')).toBe('safe');
+    expect(getFilePolicy('tests/_helpers/k8s-workloads.ts')).toBe('safe');
+    for (const f of [
+      'tests/structural/db-access-census.test.ts',
+      'tests/structural/i18n-parity.test.ts',
+      'tests/structural/route-indexing.test.ts',
+      'tests/structural/x.test.ts',
+      'tests/_helpers/app.ts',
+      'tests/unit/server/x.test.ts',
+    ]) {
+      expect(getFilePolicy(f), f).toBe('never');
+    }
+  });
+
   it('defaults unclassified paths to never', () => {
     expect(getFilePolicy('some-random-file.txt')).toBe('never');
     expect(getFilePolicy('docs/notes.md')).toBe('never');

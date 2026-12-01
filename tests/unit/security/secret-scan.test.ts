@@ -7,6 +7,7 @@ import {
   scanContent,
   scanTree,
 } from '../../../src/lib/secret-scan.js';
+import { fakeSecret, randomString, UPPER_ALNUM } from '../../_shared/fake-secrets.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
 describe('secret-scan', () => {
@@ -240,7 +241,7 @@ describe('secret-scan', () => {
   describe('Scaleway', () => {
     // Access key: SCW + 17 uppercase alphanumerics (SDK validator
     // ^SCW[A-Z0-9]{17}$) — the prefix is distinctive, so NO context gate.
-    const ACCESS_KEY = 'SCWN63TF9BMCPVNARV5A'; // Scaleway's own docs example
+    const ACCESS_KEY = `SCW${randomString(17, UPPER_ALNUM)}`;
     const SECRET_UUID = '7363616c-6577-6179-8888-746573746b65';
 
     it('flags an access key anywhere — no context needed (self-prefixed)', () => {
@@ -249,7 +250,7 @@ describe('secret-scan', () => {
     });
 
     it('does NOT flag a 20-char uppercase run without the SCW prefix', () => {
-      const f = scanContent('checksum: ABCN63TF9BMCPVNARV5A');
+      const f = scanContent(`checksum: ABC${ACCESS_KEY.slice(3)}`);
       expect(f.some((x) => x.ruleId === 'scaleway-access-key')).toBe(false);
     });
 
@@ -322,7 +323,7 @@ describe('secret-scan', () => {
 
   describe('Generic secret assignment', () => {
     it('flags high-entropy values assigned to secret-named variables', () => {
-      const f = scanContent('api_key = "x9P2vK7qLm3nB8fHjR4tWyZcUaEdSgIo"');
+      const f = scanContent(`api_key = "${fakeSecret()}"`);
       expect(f.some((x) => x.ruleId === 'generic-secret-assignment')).toBe(true);
     });
 
@@ -410,24 +411,18 @@ describe('secret-scan', () => {
     it('skips local-only env files when there is no .git directory', () => {
       // These are universally gitignored; without git there is no
       // .gitignore to honor, so the scanner must skip them by name.
-      writeFileSync(join(dir, '.env'), 'DB_PASSWORD="FbZoUqXQ2Fltli48JUWecIcW3fMEHlxV"\n');
-      writeFileSync(join(dir, '.env.local'), 'API_KEY="yLBO6riWx1J5ag051BEABD6la2TmVsa7"\n');
-      writeFileSync(
-        join(dir, '.env.production.local'),
-        'SECRET="rxc4HxGpDTMIqhkqsb8kQJRsnQaB8N3E2XJg640"\n',
-      );
+      writeFileSync(join(dir, '.env'), `DB_PASSWORD="${fakeSecret()}"\n`);
+      writeFileSync(join(dir, '.env.local'), `API_KEY="${fakeSecret()}"\n`);
+      writeFileSync(join(dir, '.env.production.local'), `SECRET="${fakeSecret(39)}"\n`);
 
       const findings = scanTree(dir);
       expect(findings).toEqual([]);
     });
 
     it('still scans .env.example (committed) and other non-env files', () => {
-      writeFileSync(join(dir, '.env'), 'PASSWORD="FbZoUqXQ2Fltli48JUWecIcW3fMEHlxV"\n');
-      writeFileSync(join(dir, '.env.example'), 'PASSWORD="FbZoUqXQ2Fltli48JUWecIcW3fMEHlxV"\n');
-      writeFileSync(
-        join(dir, 'config.js'),
-        'export const PASSWORD = "FbZoUqXQ2Fltli48JUWecIcW3fMEHlxV";\n',
-      );
+      writeFileSync(join(dir, '.env'), `PASSWORD="${fakeSecret()}"\n`);
+      writeFileSync(join(dir, '.env.example'), `PASSWORD="${fakeSecret()}"\n`);
+      writeFileSync(join(dir, 'config.js'), `export const PASSWORD = "${fakeSecret()}";\n`);
 
       const findings = scanTree(dir);
       const files = findings.map((f) => f.file).sort();
@@ -449,10 +444,7 @@ describe('secret-scan', () => {
     });
 
     it('exits 1 and names the refused action when the tree has secrets', async () => {
-      writeFileSync(
-        join(dir, 'config.js'),
-        'export const PASSWORD = "FbZoUqXQ2Fltli48JUWecIcW3fMEHlxV";\n',
-      );
+      writeFileSync(join(dir, 'config.js'), `export const PASSWORD = "${fakeSecret()}";\n`);
       const stderr: string[] = [];
       vi.spyOn(process.stderr, 'write').mockImplementation((s) => {
         stderr.push(String(s));

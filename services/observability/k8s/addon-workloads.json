@@ -1,0 +1,18 @@
+{
+  "_comment": "The k8s workloads this add-on brings into a project. The project's security test (tests/structural/security-invariants.test.ts) lets exactly these in, and only while .vibecarbon.json records the add-on as installed. A workload reachable from outside the cluster says why in `public`, and every way in to it must pass admin-auth first.",
+  "workloads": [
+    {
+      "kind": "Deployment",
+      "name": "grafana",
+      "public": "Grafana's dashboards at /admin/grafana, for the project's super admins: its one route passes admin-auth, which asks the app for a super_admin before Traefik forwards the request."
+    },
+    {
+      "kind": "Deployment",
+      "name": "loki"
+    },
+    {
+      "kind": "Deployment",
+      "name": "prometheus"
+    }
+  ]
+}

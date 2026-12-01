@@ -358,6 +358,26 @@ jobs:
         working-directory: ${{ env.PROJECT_DIR }}
         run: npm run build
 
+      # An add-on with k8s manifests brings workloads of its own, and the
+      # project's security test lets in exactly those the add-on declares
+      # (k8s/base/<add-on>/addon-workloads.json), each held to the same
+      # routing rule as the stack's. The pre-push hook runs here with each
+      # one installed, then it comes out again. tests/unit/lib/template-ci-job.test.ts
+      # checks this list against every add-on `add` offers that ships k8s
+      # files; tests/unit/template/addon-workloads.test.ts checks every
+      # declaration, parked add-ons too, against its manifests.
+      - name: Run the project's pre-push hook with each k8s add-on
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          for addon in observability redis; do
+            echo "::group::$addon"
+            node "$GITHUB_WORKSPACE/src/cli.js" add "$addon" -y
+            ./.git/hooks/pre-push origin none < /dev/null
+            node "$GITHUB_WORKSPACE/src/cli.js" remove "$addon" -y
+            echo "::endgroup::"
+          done
+        timeout-minutes: 10
+
   # The app image builds on this commit's node runtime base. carbon/Dockerfile's
   # runner is FROM the ref src/lib/images.js pins (NODE_RUNTIME_IMAGE), which
   # publish-node-runtime-image.yml publishes only on main, so a branch that
