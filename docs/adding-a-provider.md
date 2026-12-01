@@ -27,7 +27,10 @@ like. The suite tells you what is missing. The guard-decision table in
   `SERVER_TYPES`, `FALLBACK_SERVER_TYPES` and `_locationTypes`, that suits a
   provider with no ARM line; override them only if you sell ARM (see
   Hetzner). `listServers` has one too: the `items` of your
-  `listServersDetailed`.
+  `listServersDetailed`. Read every price your `parseCatalog` captures
+  through `catalogPrice` (`src/lib/sizing.js`), so a price of 0 counts as
+  unknown, never free; `tests/unit/providers/zero-price-census.test.ts`
+  stays red until it has a row feeding your parse a zero-priced type.
 - `src/lib/providers/<id>-<storage>.js`: `extends S3CompatibleProvider`
   with `ENDPOINTS`, `REGIONS` (slug → human description map: the S3
   contract suite rejects arrays), and `resolveS3Region`. Keep it thin; all

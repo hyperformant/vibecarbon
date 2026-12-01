@@ -9,7 +9,7 @@
 
 import { fetchWithRetry } from '../fetch-retry.js';
 import { pollUntil } from '../retry.js';
-import { standbyStandIn } from '../sizing.js';
+import { catalogPrice, standbyStandIn } from '../sizing.js';
 import {
   BaseProvider,
   deleteFailure,
@@ -679,8 +679,7 @@ export class HetznerProvider extends BaseProvider {
 
       prices[t.name] = {};
       for (const p of t.prices || []) {
-        const monthly = Number(p?.price_monthly?.net);
-        prices[t.name][p.location] = Number.isFinite(monthly) ? monthly : null;
+        prices[t.name][p.location] = catalogPrice(p?.price_monthly?.net);
       }
     }
 
@@ -712,7 +711,9 @@ export class HetznerProvider extends BaseProvider {
    *
    * `currency` is the symbol for `pricing.currency`: EUR is `€`, USD is `$`,
    * any other code is the code and a space (`CHF 7.09`). `ipv4Monthly` is
-   * the net monthly price per location of `pricing.primary_ips` type ipv4.
+   * the net monthly price per location of `pricing.primary_ips` type ipv4,
+   * leaving out a location whose price is not one (catalogPrice: a primary
+   * IPv4 is billed, so a 0 is a broken answer, and IPV4_MONTHLY stands).
    * Either is null when the body does not state it.
    *
    * @param {unknown} payload - the `/v1/pricing` response body
@@ -729,8 +730,8 @@ export class HetznerProvider extends BaseProvider {
       : null;
     let ipv4Monthly = null;
     for (const entry of ipv4?.prices ?? []) {
-      const monthly = Number(entry?.price_monthly?.net);
-      if (!entry?.location || !Number.isFinite(monthly)) continue;
+      const monthly = catalogPrice(entry?.price_monthly?.net);
+      if (!entry?.location || monthly === null) continue;
       ipv4Monthly = { ...ipv4Monthly, [entry.location]: monthly };
     }
     return { currency, ipv4Monthly };

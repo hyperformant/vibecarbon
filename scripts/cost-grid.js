@@ -29,6 +29,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { OFFERED_TIERS } from '../src/lib/deploy/tier-registry.js';
 import { PROVIDERS } from '../src/lib/providers/index.js';
 import {
+  catalogPrice,
   cheapestDefaultRegion,
   cheapestRoleSet,
   formatMonthly,
@@ -135,27 +136,40 @@ export const BILLING_EXTRAS = {
     },
   },
   scaleway: {
-    // The 40 GB SBS root volume every compose server boots from.
+    // Both volumes are Block Storage (SBS) at 5,000 IOPS, so both bill as
+    // the product catalog's "Volume Low Latency 5K"
+    // (/storage/block/volume-low-latency-5k/<zone>): €0.000129999 per GB,
+    // billed by the hour, the same in all four zones on 2026-12-01. Neither
+    // asks for an IOPS class. The root volume is an `sbs_volume` with no
+    // IOPS (the compose and k8s programs, createServer), which Scaleway
+    // creates at 5,000 IOPS; the db PVC is on scaleway-block-vibecarbon,
+    // a StorageClass with no parameters, which the CSI driver (v0.3.6)
+    // leaves to the Block API's default, 5,000 IOPS. The catalog's other
+    // 5K entry, "Volume SSD" (volume-bssd), is the Instance API's legacy
+    // b_ssd type, which vibecarbon never creates.
+    //
+    // The 40 GB root volume every server boots from.
     rootVolume: {
-      perGbHour: 0.000118,
+      perGbHour: 0.000129999,
       gb: 40,
       hoursPerMonth: 730,
-      source: 'https://www.scaleway.com/en/pricing/storage/',
-      checked: '2026-10-22',
-      // Which SBS SKU the root volume bills as is not confirmed on an invoice.
+      source:
+        'https://api.scaleway.com/product-catalog/v2alpha1/public-catalog/products?product_types=block_storage&zone=fr-par-1',
+      checked: '2026-12-01',
+      // The SKU follows from the volume's type and IOPS; no invoice shows it yet.
       verified: false,
-      note: '€3.45/mo as SBS 5K (the price used); €3.80/mo if it bills as Low Latency 5K',
+      note: 'Volume Low Latency 5K, the SKU of an SBS volume at the default 5,000 IOPS; not yet confirmed on an invoice',
     },
     // The db PVC, 10Gi, one per cluster. 10Gi is 10.74 GB.
     volume: {
-      perGbHour: 0.000118,
+      perGbHour: 0.000129999,
       gb: 11,
       hoursPerMonth: 730,
-      source: 'https://www.scaleway.com/en/pricing/storage/',
-      // The SBS 5K rate the root volume reads on the same page, 2026-10-22.
-      checked: '2026-10-22',
+      source:
+        'https://api.scaleway.com/product-catalog/v2alpha1/public-catalog/products?product_types=block_storage&zone=fr-par-1',
+      checked: '2026-12-01',
       verified: false,
-      note: 'the 10Gi db volume is 10.74 GB, billed as 11 if the API rounds up to whole GB; SBS 5K price, as the root volume',
+      note: 'the 10Gi db volume is 10.74 GB, billed as 11 if the API rounds up to whole GB; Volume Low Latency 5K, as the root volume, not yet confirmed on an invoice',
     },
     objectStorage: {
       text: 'usage-based (cents at this size)',
@@ -185,7 +199,9 @@ function currencyCode(symbol) {
 
 /**
  * The Hetzner floating IP and volume prices from a `/v1/pricing` body. Either
- * is null when the body does not state it, and the declared table stands.
+ * is null when the body does not state it, and the declared table stands. A
+ * price that is not one (catalogPrice: zero or negative too) counts as not
+ * stated, so a broken answer never prices the extra at nothing.
  *
  * @param {unknown} payload
  * @returns {{floatingIpMonthly: Record<string, number>|null, volumePerGbMonthly: number|null}}
@@ -197,14 +213,13 @@ export function parseHetznerExtras(payload) {
     : null;
   let floatingIpMonthly = null;
   for (const entry of ipv4?.prices ?? []) {
-    const monthly = Number(entry?.price_monthly?.net);
-    if (!entry?.location || !Number.isFinite(monthly)) continue;
+    const monthly = catalogPrice(entry?.price_monthly?.net);
+    if (!entry?.location || monthly === null) continue;
     floatingIpMonthly = { ...floatingIpMonthly, [entry.location]: monthly };
   }
-  const perGb = Number(pricing?.volume?.price_per_gb_month?.net);
   return {
     floatingIpMonthly,
-    volumePerGbMonthly: pricing?.volume && Number.isFinite(perGb) ? perGb : null,
+    volumePerGbMonthly: catalogPrice(pricing?.volume?.price_per_gb_month?.net),
   };
 }
 

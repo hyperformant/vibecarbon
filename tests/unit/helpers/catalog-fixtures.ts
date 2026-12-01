@@ -14,6 +14,11 @@ import { REPO_ROOT } from '../../_shared/source-files.js';
  * `flux-hetzner-cx23-hel1` is synthetic and has no file: it is the 2026-10-22
  * Hetzner catalog with `cx23` set orderable in hel1 only, the shape Hetzner
  * showed on 2026-10-20, derived in `DERIVED_FIXTURES` below.
+ * `scaleway-product-catalog` is hand-written from the 2026-12-01 shape of
+ * Scaleway's Instance and product catalog answers (two zones, a second
+ * product page, a GPU type priced by the minute); Scaleway's prices come
+ * from the product catalog since then, and its `productPages` are the pages
+ * a fetch test serves.
  *
  * The loader hands the fixture's payload to the provider's own
  * `parseCatalog`, the pure step `fetchServerTypes` runs on what it walked, so
@@ -70,6 +75,63 @@ const PAYLOAD_KEY: Record<string, string> = {
   scaleway: 'zones',
 };
 
+/**
+ * A Scaleway fixture's product catalog: every product on its `productPages`
+ * (zone -> the pages the API answered, in order).
+ */
+function scalewayFixtureProducts(fixture: Json): Json[] {
+  return Object.values<Json[]>(fixture.productPages ?? {}).flatMap((pages) =>
+    pages.flatMap((page) => page.products ?? []),
+  );
+}
+
+/**
+ * A Scaleway capture from before prices came from the product catalog, as
+ * `parseCatalog` reads it now. The 2026-10-22 capture's servers carry the
+ * Instance API's `monthly_price`, which was the hourly retail price x 730
+ * (DEV1-M 14.74308 = €0.020196 x 730), and no billing `sku`. Each type gets
+ * its sku in its zone (`/instance/server/<type>/<zone>`, the shape every
+ * type's sku had on 2026-12-01) and, where it had a price, the hourly product
+ * that price came from, so the capture stays the one copy of that catalog.
+ * Of its 465 type-zone prices, 438 were the same in the product catalog on
+ * 2026-12-01, every role candidate among them.
+ */
+function restateScalewayCapture(zones: Json): [Json, Json[]] {
+  const products: Json[] = [];
+  const withSku: Json = {};
+  for (const [zone, { servers, ...rest }] of Object.entries<Json>(zones)) {
+    const restated: Json = {};
+    for (const [name, spec] of Object.entries<Json>(servers)) {
+      const sku = `/instance/server/${name.toLowerCase().replaceAll('-', '_')}/${zone}`;
+      restated[name] = { ...spec, sku };
+      if (!(spec.monthly_price > 0)) continue;
+      const nanos = Math.round((spec.monthly_price / 730) * 1e9);
+      products.push({
+        sku,
+        locality: { zone },
+        price: {
+          retail_price: {
+            currency_code: 'EUR',
+            units: Math.floor(nanos / 1e9),
+            nanos: nanos % 1e9,
+          },
+        },
+        unit_of_measure: { unit: 'hour', size: 1 },
+      });
+    }
+    withSku[zone] = { ...rest, servers: restated };
+  }
+  return [withSku, products];
+}
+
+/** What `parseCatalog` takes for `fixture`: its walked payload, and Scaleway's product catalog. */
+function parseCatalogArgs(fixture: Json): Json[] {
+  const payload = fixture[PAYLOAD_KEY[fixture.provider]];
+  if (fixture.provider !== 'scaleway') return [payload];
+  if (fixture.productPages) return [payload, scalewayFixtureProducts(fixture)];
+  return restateScalewayCapture(payload);
+}
+
 const SEEDED_KEYS = [
   'SERVER_TYPES',
   '_locationTypes',
@@ -107,7 +169,7 @@ export function seedCatalog(
   if (!key) throw new Error(`catalog fixture ${fixtureName} names no known provider`);
   const ProviderClass = getProviderClass(fixture.provider);
   const seed = {
-    ...ProviderClass.parseCatalog(fixture[key]),
+    ...ProviderClass.parseCatalog(...parseCatalogArgs(fixture)),
     _currency: null,
     _ipv4Monthly: null,
   };

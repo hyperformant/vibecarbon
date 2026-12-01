@@ -13,7 +13,12 @@
  * tests then walk you through the rest.
  */
 
-import { cheapestStandbyRegion, regionRoleDefaults, standbyStandIn } from '../sizing.js';
+import {
+  catalogPrice,
+  cheapestStandbyRegion,
+  regionRoleDefaults,
+  standbyStandIn,
+} from '../sizing.js';
 
 /**
  * Whether a DELETE's HTTP status is the provider refusing it (4xx). A 5xx,
@@ -1804,7 +1809,9 @@ export class BaseProvider {
   static _locationTypes = null;
 
   /**
-   * Monthly price of `type` in `location` from the live capture (`_prices`).
+   * Monthly price of `type` in `location` from the live capture (`_prices`),
+   * through catalogPrice (src/lib/sizing.js): a captured 0 is no price, the
+   * same backstop for every provider whatever its parse let through.
    * @param {string} type
    * @param {string} location
    * @returns {number|null} null before a live fetch, or for an unpriced type
@@ -1814,8 +1821,8 @@ export class BaseProvider {
     // assertAmd64ServerType below for why `this` must stay).
     // biome-ignore lint/complexity/noThisInStatic: deliberately polymorphic
     const price = this._prices?.[type];
-    if (typeof price === 'number') return price;
-    return typeof price?.[location] === 'number' ? price[location] : null;
+    if (price !== null && typeof price === 'object') return catalogPrice(price[location]);
+    return catalogPrice(price);
   }
 
   /**

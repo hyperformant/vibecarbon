@@ -6,8 +6,12 @@
  * type Hetzner adds or renames (cpx22 replaced cpx21) is priced the day it
  * appears, instead of the collector warning "No pricing data" until someone
  * edits a hand-kept list. A type is priced at its first listed location
- * (the EU one); the snapshot is an estimate, not an invoice.
+ * (the EU one); the snapshot is an estimate, not an invoice. A price that is
+ * not one (catalogPrice: zero or negative too) leaves the type unpriced, so
+ * the collector warns instead of recording a server as free.
  */
+
+import { catalogPrice } from '../../../src/lib/sizing.js';
 
 export type TypePrice = { hourly: number; monthly: number };
 
@@ -31,9 +35,9 @@ export function parseTypePrices(pages: ServerTypesBody[]): Map<string, TypePrice
   for (const page of pages) {
     for (const t of page.server_types ?? []) {
       const first = t.prices?.[0];
-      const hourly = Number(first?.price_hourly?.net);
-      const monthly = Number(first?.price_monthly?.net);
-      if (!t.name || !Number.isFinite(hourly) || !Number.isFinite(monthly)) continue;
+      const hourly = catalogPrice(first?.price_hourly?.net);
+      const monthly = catalogPrice(first?.price_monthly?.net);
+      if (!t.name || hourly === null || monthly === null) continue;
       out.set(t.name, { hourly, monthly });
     }
   }

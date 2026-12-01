@@ -15,6 +15,7 @@
  */
 
 import { fetchWithRetry } from '../fetch-retry.js';
+import { catalogPrice } from '../sizing.js';
 import {
   BaseProvider,
   deleteFailure,
@@ -661,7 +662,9 @@ export class LinodeProvider extends BaseProvider {
    * and their per-region scarcity would need an availability axis
    * GET /linode/types doesn't carry. The catalog is global, so every REGIONS
    * key maps to the same full slug set (see _locationTypes' doc for why the
-   * shared shape is kept).
+   * shared shape is kept). A region's price that is not a price
+   * (catalogPrice: missing, zero or negative) is null, never the base price
+   * a region uplift would undercut.
    * @param {object[]} types
    * @returns {{SERVER_TYPES: object, _locationTypes: Record<string, Set<string>>, _prices: Record<string, Record<string, number|null>>}}
    */
@@ -680,7 +683,7 @@ export class LinodeProvider extends BaseProvider {
       prices[t.id] = Object.fromEntries(
         regions.map((region) => {
           const monthly = region in overrides ? overrides[region] : t.price?.monthly;
-          return [region, typeof monthly === 'number' ? monthly : null];
+          return [region, catalogPrice(monthly)];
         }),
       );
     }

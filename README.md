@@ -328,15 +328,15 @@ You pay your cloud provider directly, and vibecarbon starts every new project on
 
 | Provider | compose | k8s | k8s-ha |
 |---|---|---|---|
-| Hetzner (USD account) | $23.59 (nbg1) | $65.61 (nbg1) | $107.64 (nbg1 + fsn1) |
-| DigitalOcean | $24 (nyc3) | $61 (nyc3) | $98 (nyc3 + tor1) |
+| Hetzner (USD account) | $20.09 (hel1) | $56.11 (hel1) | $98.14 (hel1 + fsn1) |
+| DigitalOcean | $24 (nyc3) | $61 (nyc3) | $98 (nyc3 + sfo3) |
 | Vultr | $20 (ewr) | $51 (ewr) | $82 (ewr + ord) |
 | Linode | $24 (us-iad) | $65.96 (us-iad) | $107.93 (us-iad + us-ord) |
-| Scaleway | €21.84 (fr-par-1) | €58.27 (fr-par-1) | €94.71 (fr-par-1 + nl-ams-1) |
+| Scaleway | €22.19 (fr-par-1) | €59.42 (fr-par-1) | €96.65 (fr-par-1 + nl-ams-1) |
 
 Plus object storage for backups and uploads, billed once per provider account and shared by every project on it: Hetzner $7.99 (this USD account; €6.49 on EUR accounts), DigitalOcean $5, Vultr $18, Linode $5, Scaleway usage-based (cents at this size).
 
-<sub>Prices and availability from each provider's API on 22 October 2026, excluding VAT. Each server has at least twice its measured peak RAM, and compose servers never go below 4 GB. Totals include billed public IPv4 (Hetzner, Scaleway), the k8s ingress IP and database volume, and Scaleway's 40 GB root volume. The region in a cell is where a new project deploys by default, the cheapest location on the provider's home continent; HA standbys sit in a second location on the same continent, and both sides of an HA pair run the same class of server whenever both locations sell one. Peak RAM was measured 20 October 2026 on Hetzner with the observability add-on running, so a default install uses less. Hetzner bills this account in USD; EUR accounts are billed in EUR. Hetzner's cheaper cx23 comes and goes from stock in the EU, and new deploys pick it automatically when it is in stock.</sub>
+<sub>Prices and availability from each provider's API on 1 December 2026, excluding VAT. Each server has at least twice its measured peak RAM, and compose servers never go below 4 GB. Totals include billed public IPv4 (Hetzner, Scaleway), the k8s ingress IP and database volume, and Scaleway's 40 GB root volume. The region in a cell is where a new project deploys by default, the cheapest location on the provider's home continent; HA standbys sit in a second location on the same continent, and both sides of an HA pair run the same class of server whenever both locations sell one. Peak RAM was measured 20 October 2026 on Hetzner with the observability add-on running, so a default install uses less. Hetzner bills this account in USD; EUR accounts are billed in EUR. Hetzner's cheaper cx23 comes and goes from stock in the EU, and new deploys pick it automatically when it is in stock.</sub>
 <!-- END:cost-grid -->
 
 ---

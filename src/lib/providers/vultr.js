@@ -28,6 +28,7 @@
 
 import { canonicalCidr } from '../cidr.js';
 import { fetchWithRetry } from '../fetch-retry.js';
+import { catalogPrice } from '../sizing.js';
 import { tcpAnswers } from '../tcp-answers.js';
 import {
   BaseProvider,
@@ -609,7 +610,8 @@ export class VultrProvider extends BaseProvider {
   /**
    * The catalog statics fetchServerTypes sets, from the `/v2/plans` entries
    * it walked. Pure, so the unit fixtures load through the same code as the
-   * live path (tests/unit/helpers/catalog-fixtures.ts).
+   * live path (tests/unit/helpers/catalog-fixtures.ts). A location's price
+   * that is not a price (catalogPrice: missing, zero or negative) is null.
    * @param {object[]} plans
    * @returns {{SERVER_TYPES: object, _locationTypes: Record<string, Set<string>>, _prices: Record<string, Record<string, number|null>>}}
    */
@@ -628,7 +630,7 @@ export class VultrProvider extends BaseProvider {
         if (!locationTypes[region]) locationTypes[region] = new Set();
         locationTypes[region].add(plan.id);
         const monthly = plan.location_cost?.[region]?.monthly_cost ?? plan.monthly_cost;
-        prices[plan.id][region] = typeof monthly === 'number' ? monthly : null;
+        prices[plan.id][region] = catalogPrice(monthly);
       }
     }
     return { SERVER_TYPES: types, _locationTypes: locationTypes, _prices: prices };
