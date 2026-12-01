@@ -9,19 +9,21 @@
  *
  * A declaration that drifts from the manifests beside it fails every project
  * that installs the add-on, at its next push. This reads each add-on's bundle
- * the way that test reads a project (the same helper), for every add-on with
- * k8s files, parked ones included: test.yml's template job installs only the
- * ones `add` offers, and runs the project's pre-push hook with each.
+ * the way that test reads a project (the same helper, and the same `yaml`
+ * parser), for every add-on with k8s files, parked ones included: test.yml's
+ * template job installs only the ones `add` offers, and runs the project's
+ * pre-push hook with each. The add-on's manifest names the same workloads
+ * again for failover (`standby.k8s`), so the two are held to each other too.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { loadAll } from 'js-yaml';
 import { describe, expect, it } from 'vitest';
+import { parseAllDocuments } from 'yaml';
 import {
   type DeclaredWorkload,
   exposureProblems,
   type K8sDoc,
-  neutralizePlaceholders,
+  k8sDocsOf,
   waysInTo,
   workloadsOf,
 } from '../../../carbon/tests/_helpers/k8s-workloads.js';
@@ -34,12 +36,13 @@ function docsUnder(dir: string): K8sDoc[] {
   return readdirSync(dir, { recursive: true, encoding: 'utf-8' })
     .filter((rel) => /\.ya?ml$/.test(rel))
     .sort()
-    .flatMap((rel) => {
-      const file = relative(REPO_ROOT, join(dir, rel));
-      return loadAll(neutralizePlaceholders(readFileSync(join(dir, rel), 'utf-8')))
-        .filter((doc) => doc != null)
-        .map((doc) => ({ file, doc }));
-    });
+    .flatMap((rel) =>
+      k8sDocsOf(
+        relative(REPO_ROOT, join(dir, rel)),
+        readFileSync(join(dir, rel), 'utf-8'),
+        parseAllDocuments,
+      ),
+    );
 }
 
 /** Each add-on whose manifest copies k8s files, with those mappings. */
@@ -48,13 +51,16 @@ const k8sAddons = readdirSync(SERVICES, { withFileTypes: true })
   .map((e) => e.name)
   .sort()
   .flatMap((name) => {
-    const { files = {} } = JSON.parse(
+    const { files = {}, standby } = JSON.parse(
       readFileSync(join(SERVICES, name, 'manifest.json'), 'utf-8'),
-    ) as { files?: Record<string, string> };
+    ) as {
+      files?: Record<string, string>;
+      standby?: { k8s?: { kind: string; name: string }[] };
+    };
     const k8s = Object.entries(files).filter(
       ([from, to]) => from.startsWith('k8s') || to.startsWith('k8s'),
     );
-    return k8s.length > 0 ? [{ name, k8s }] : [];
+    return k8s.length > 0 ? [{ name, k8s, standbyK8s: standby?.k8s }] : [];
   });
 
 const baseDocs = docsUnder(join(REPO_ROOT, 'carbon', 'k8s'));
@@ -66,7 +72,7 @@ describe('add-on k8s workload declarations', () => {
     );
   });
 
-  describe.each(k8sAddons)('$name', ({ name, k8s }) => {
+  describe.each(k8sAddons)('$name', ({ name, k8s, standbyK8s }) => {
     const dir = join(SERVICES, name, 'k8s');
     const docs = docsUnder(dir);
     const declared = (
@@ -85,6 +91,13 @@ describe('add-on k8s workload declarations', () => {
           .map((w) => w.id)
           .sort(),
       );
+    });
+
+    it("names the same workloads as its manifest's standby.k8s, which failover scales", () => {
+      expect(
+        (standbyK8s ?? []).map((w) => `${w.kind}/${w.name}`).sort(),
+        `services/${name}/manifest.json standby.k8s`,
+      ).toEqual(declared.map((w) => `${w.kind}/${w.name}`).sort());
     });
 
     it('declares public only what can be reached, says why, and puts admin-auth on every way in', () => {

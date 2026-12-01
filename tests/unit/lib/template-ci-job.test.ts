@@ -16,7 +16,14 @@ import { describe, expect, it } from 'vitest';
 import { PARKED_FEATURES } from '../../../src/add.js';
 import { REPO_ROOT, readRepoFile } from '../../_shared/source-files.js';
 
-type Step = { name?: string; run?: string; 'working-directory'?: string; uses?: string };
+type Step = {
+  name?: string;
+  run?: string;
+  'working-directory'?: string;
+  uses?: string;
+  if?: string;
+  'continue-on-error'?: unknown;
+};
 type Job = { defaults?: { run?: { 'working-directory'?: string } }; steps?: Step[] };
 
 const workflow = loadYaml(readRepoFile('.github', 'workflows', 'test.yml')) as {
@@ -106,6 +113,9 @@ describe('test.yml template job', () => {
     const at = indexOf('src/cli.js" add');
     expect(at).toBeGreaterThan(indexOf('npm run build'));
     expect(steps[at]?.['working-directory']).toBe(IN_PROJECT);
+    // It runs on every push, and its failure fails the job.
+    expect(steps[at]?.if).toBeUndefined();
+    expect(steps[at]?.['continue-on-error']).toBeUndefined();
     const run = steps[at]?.run ?? '';
 
     const offered = readdirSync(join(REPO_ROOT, 'services'), { withFileTypes: true })

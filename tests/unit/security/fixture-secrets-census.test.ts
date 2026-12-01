@@ -1,130 +1,35 @@
 /**
- * Census: no test fixture passes for an issued credential.
+ * Census: no file in the repo passes for an issued credential.
  *
  * A fixture that has to look like a credential (a scanner must flag it, a
  * redactor must strip it) is built when the test runs, with
- * tests/_shared/fake-secrets.ts, or it is plainly made up: a marker word
- * (fake, example, test, ...), a run (BBBB, 0000), a sequence (qRsT, 1234) or a
- * repeated unit ('f00d'.repeat(16)). A literal that looks issued cannot be
- * told from a real credential: not by a reviewer, not by a secret scanner, and
- * a real one pasted in as a fixture reads exactly the same.
+ * tests/_shared/fake-secrets.ts, or it is plainly made up, all through: a
+ * marker word (fake, example, test, ...), fewer than eight distinct
+ * characters, or runs (BBBB), sequences (qRsT, 1234) and repeated units
+ * ('f00d'.repeat(16)) over at least a quarter of it. A literal that looks
+ * issued cannot be told from a real credential, not by a reviewer and not by
+ * a secret scanner. tests/_shared/issued-looking.ts holds the shapes and the
+ * ways of writing one down that count.
  *
- * Scope: every file git tracks under tests/ and carbon/tests/. It never opens
- * a .env* file. Two kinds of value are refused:
- *  - a provider-prefixed token anywhere in a file (AKIA..., ghp_...,
- *    sk_live_..., xoxb-..., dckr_pat_..., dop_v1_..., SCW..., K10...::);
- *  - an unprefixed provider shape written as the value of a name that ends in
- *    TOKEN, KEY, SECRET or PASSWORD: Cloudflare's 40 characters, an AWS or S3
- *    secret key's 40, Hetzner's and Linode's 64, Vultr's 36 upper-case, an S3
- *    access key id's 20, a UUID for a secret, or any other value of 24 or more
- *    letters and digits that mixes upper case, lower case and digits.
- * A public key is not a secret, so a name like `peerPubKey` is passed over.
+ * Scope: every file git tracks, the tracked .env* examples included, less
+ * the lockfiles and binaries the secret scanner skips. An untracked file,
+ * like the e2e suite's own tests/.env.e2e, is never opened. One value is
+ * exempt by name: the template's local S3 key pair, public by design, which
+ * the dev Garage container and the CLI share (read here from the compose
+ * file, never written down).
  */
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
 import { skipsPath } from '../../../src/lib/secret-scan-rules.js';
 import { fakeCloudflareToken, randomString, UPPER_ALNUM } from '../../_shared/fake-secrets.js';
+import { type Finding, issuedLooking, madeUp } from '../../_shared/issued-looking.js';
 import { REPO_ROOT } from '../../_shared/source-files.js';
 
-const PREFIXED: Array<[rule: string, pattern: RegExp]> = [
-  ['aws-access-key-id', /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g],
-  ['github-token', /\bgh[pousr]_[A-Za-z0-9]{36,}\b/g],
-  ['github-fine-grained-pat', /\bgithub_pat_[A-Za-z0-9_]{60,}\b/g],
-  ['stripe-key', /\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{20,}\b/g],
-  ['slack-token', /\bxox[abeprs]-[A-Za-z0-9-]{10,}\b/g],
-  ['docker-hub-pat', /\bdckr_pat_[A-Za-z0-9_-]{27}(?![A-Za-z0-9_-])/g],
-  ['npm-token', /\bnpm_[A-Za-z0-9]{36}\b/g],
-  ['digitalocean-token', /\bdo[por]_v1_[a-f0-9]{64}\b/g],
-  ['scaleway-access-key', /\bSCW[A-Z0-9]{17}\b/g],
-  ['google-api-key', /\bAIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])/g],
-  ['anthropic-key', /\bsk-ant-[A-Za-z0-9_-]{40,}/g],
-  ['openai-key', /\bsk-(?:proj-)?[A-Za-z0-9]{20,}\b/g],
-  ['pulumi-token', /\bpul-[a-f0-9]{40}\b/g],
-  ['k3s-token', /\bK10[a-f0-9]{64}::/g],
-];
-
-const mixed = (v: string) => /[A-Z]/.test(v) && /[a-z]/.test(v) && /\d/.test(v);
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/** First match wins, so a value is reported under its most specific shape. */
-const ASSIGNED: Array<[rule: string, matches: (value: string, name: string) => boolean]> = [
-  ['cloudflare-api-token', (v) => /^[A-Za-z0-9_-]{40}$/.test(v) && mixed(v)],
-  ['aws-or-s3-secret-key', (v) => /^[A-Za-z0-9/+]{40}$/.test(v) && mixed(v)],
-  ['hetzner-or-linode-token', (v) => /^[A-Za-z0-9]{64}$/.test(v)],
-  ['vultr-api-key', (v) => /^[A-Z0-9]{36}$/.test(v) && /[A-Z]/.test(v) && /\d/.test(v)],
-  ['s3-access-key-id', (v) => /^[A-Z0-9]{20}$/.test(v) && /[A-Z]/.test(v) && /\d/.test(v)],
-  ['uuid-secret', (v, name) => /secret/i.test(name) && UUID.test(v)],
-  ['high-entropy-secret', (v) => v.length >= 24 && /^[A-Za-z0-9_\-+/=]+$/.test(v) && mixed(v)],
-];
-
-/** A name ending in token, key, secret or password, then `=`, `:` or `=>`, then the value. */
-const ASSIGNMENT =
-  /\b([A-Za-z0-9_]*?(?:token|key|secret|password))s?\b\\?["'`]?\s*(?:[:=]|=>)\s*\\?["'`]?([A-Za-z0-9_\-+/=]+)/gi;
-const PUBLIC_KEY_NAME = /pub(?:lic)?_?key$/i;
-
-const MARKER =
-  /fake|dummy|example|sample|placeholder|test|mock|stub|canary|sentinel|redact|notreal|changeme|bogus|invalid|xxx/i;
-
-/** The longest run of characters that step by one, either way, ignoring case: 4 for qRsT, 1234, dcba. */
-function longestStep(value: string): number {
-  const s = value.toLowerCase();
-  let best = 1;
-  let up = 1;
-  let down = 1;
-  for (let i = 1; i < s.length; i++) {
-    const alnum = /[a-z0-9]/.test(s[i]) && /[a-z0-9]/.test(s[i - 1]);
-    const step = s.charCodeAt(i) - s.charCodeAt(i - 1);
-    up = alnum && step === 1 ? up + 1 : 1;
-    down = alnum && step === -1 ? down + 1 : 1;
-    best = Math.max(best, up, down);
-  }
-  return best;
-}
-
-/**
- * Plainly made up: no reader could take it for an issued credential. The
- * thresholds are four, not three: a random 40-character token holds a
- * three-step run like `k1m` about one time in sixteen, and one of four about
- * one time in six hundred.
- */
-function madeUp(value: string): boolean {
-  return (
-    MARKER.test(value) ||
-    /(.)\1{3}/.test(value) ||
-    longestStep(value) >= 4 ||
-    /(.{2,8})\1{2}/.test(value)
-  );
-}
-
-interface Finding {
-  line: number;
-  rule: string;
-  value: string;
-}
-
-/** Every issued-looking literal in `text`, with its 1-based line. */
-function issuedLooking(text: string): Finding[] {
-  const lineAt = (index: number) => text.slice(0, index).split('\n').length;
-  const found: Finding[] = [];
-  for (const [rule, pattern] of PREFIXED) {
-    for (const m of text.matchAll(pattern)) {
-      if (!madeUp(m[0])) found.push({ line: lineAt(m.index), rule, value: m[0] });
-    }
-  }
-  for (const m of text.matchAll(ASSIGNMENT)) {
-    const [, name, value] = m;
-    if (PUBLIC_KEY_NAME.test(name) || madeUp(value)) continue;
-    const shape = ASSIGNED.find(([, matches]) => matches(value, name));
-    if (shape) found.push({ line: lineAt(m.index), rule: shape[0], value });
-  }
-  return found;
-}
-
-/** A finding as a reviewer may see it: where, which shape, and never the value whole. */
-const masked = (file: string, f: Finding) =>
-  `${file}:${f.line}  ${f.rule}  ${f.value.slice(0, 4)}... (${f.value.length} characters)`;
+const HEX = '0123456789abcdef';
 
 /** A value of the shape `make` builds that no reader would take for made up. */
 function issued(make: () => string): string {
@@ -133,66 +38,190 @@ function issued(make: () => string): string {
     if (!madeUp(value)) return value;
   }
 }
+const hetznerToken = () => issued(() => randomString(64));
+const rulesIn = (text: string) => issuedLooking(text).map((f) => f.rule);
 
-const SCOPE = ['tests', 'carbon/tests'];
+/**
+ * A finding as a reviewer may see it: where, which shape, and never the value
+ * whole. In a .env* file, not a character of it.
+ */
+const masked = (file: string, f: Finding) =>
+  basename(file).startsWith('.env')
+    ? `${file}:${f.line}  ${f.rule}`
+    : `${file}:${f.line}  ${f.rule}  ${f.value.slice(0, 4)}... (${f.value.length} characters)`;
 
-const files = execFileSync('git', ['ls-files', ...SCOPE], { cwd: REPO_ROOT, encoding: 'utf-8' })
+/** The template's local S3 key pair: the dev Garage container's, public by design. */
+const garage = (
+  parse(readFileSync(join(REPO_ROOT, 'carbon', 'docker-compose.override.yml'), 'utf-8')) as {
+    services: { s3: { environment: Record<string, string> } };
+  }
+).services.s3.environment;
+const EXEMPT = new Set([garage.GARAGE_DEFAULT_ACCESS_KEY, garage.GARAGE_DEFAULT_SECRET_KEY]);
+
+const files = execFileSync('git', ['ls-files'], { cwd: REPO_ROOT, encoding: 'utf-8' })
   .split('\n')
   .filter(Boolean)
-  .filter((f) => !basename(f).startsWith('.env') && !skipsPath(f));
+  .filter((f) => !skipsPath(f));
 
 describe('the fixture-secret check itself', () => {
-  it('refuses a generated Cloudflare-shaped token written into a fixture, as one once was', () => {
-    // The line exactly as tests/integration/cli/_global/not-in-project.test.ts
-    // once carried it, with a value of the same shape made here.
+  it('refuses a generated Cloudflare-shaped token in a dotenv-line fixture', () => {
     const line = `      'CLOUDFLARE_API_TOKEN="${issued(fakeCloudflareToken)}"\\n',`;
-    expect(issuedLooking(line).map((f) => f.rule)).toContain('cloudflare-api-token');
+    expect(rulesIn(line)).toContain('cloudflare-api-token');
   });
 
-  it('passes the same fixture when the test builds the value, or when it is plainly made up', () => {
+  it('passes the same fixture when the test builds the value, or when it is made up all through', () => {
     const built = '`CLOUDFLARE_API_TOKEN="$' + '{fakeCloudflareToken()}"\\n`';
     expect(issuedLooking(built)).toEqual([]);
+    const random = issued(fakeCloudflareToken);
     for (const fake of [
-      `${issued(fakeCloudflareToken).slice(0, 36)}qRsT`,
-      `${issued(fakeCloudflareToken).slice(0, 36)}0000`,
+      `FAKE${random.slice(4)}`,
+      `${random.slice(0, 33)}Example`,
+      `${random.slice(0, 28)}000000000000`,
+      `${random.slice(0, 30)}qRsTuVwXyZ`,
+      'f00d'.repeat(10),
       `aB3${'x9Z'.repeat(12)}c`,
-      `FAKE${issued(fakeCloudflareToken).slice(4)}`,
     ]) {
-      expect(issuedLooking(`CLOUDFLARE_API_TOKEN="${fake}"`)).toEqual([]);
+      expect(issuedLooking(`CLOUDFLARE_API_TOKEN="${fake}"`), fake.slice(0, 4)).toEqual([]);
     }
   });
 
-  it('refuses a provider-prefixed token wherever it is written', () => {
-    const hex = '0123456789abcdef';
-    for (const [rule, make] of [
-      ['github-token', () => `ghp_${randomString(36)}`],
-      ['aws-access-key-id', () => `AKIA${randomString(16, UPPER_ALNUM)}`],
-      ['scaleway-access-key', () => `SCW${randomString(17, UPPER_ALNUM)}`],
-      ['digitalocean-token', () => `dop_v1_${randomString(64, hex)}`],
-    ] as const) {
-      expect(issuedLooking(`see ${issued(make)} in prose`).map((f) => f.rule)).toContain(rule);
-    }
-  });
-
-  it('refuses an unprefixed shape only as the value of a secret-named key', () => {
-    const token = issued(() => randomString(64));
-    expect(issuedLooking(`const HCLOUD_TOKEN = '${token}';`).map((f) => f.rule)).toEqual([
+  it('passes hex that spells text, as a phrase hex-encoded by hand does, and refuses random hex', () => {
+    const spelt = Buffer.from('a phrase spelt out in hex by hand').toString('hex').slice(0, 64);
+    expect(issuedLooking(`LINODE_TOKEN=${spelt}`)).toEqual([]);
+    const h = Buffer.from('scaleway fixture').toString('hex');
+    const uuid = `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+    expect(issuedLooking(`SCW_SECRET_KEY=${uuid}`)).toEqual([]);
+    expect(rulesIn(`LINODE_TOKEN=${issued(() => randomString(64, HEX))}`)).toEqual([
       'hetzner-or-linode-token',
     ]);
+  });
+
+  it('refuses a value with only a short made-up run in it: chance puts those in real ones', () => {
+    const random = issued(fakeCloudflareToken).slice(0, 36);
+    for (const tail of ['qRsT', '0000', 'xxxx']) {
+      expect(rulesIn(`CLOUDFLARE_API_TOKEN="${random}${tail}"`)).toEqual(['cloudflare-api-token']);
+    }
+    // A marker word in random case is no marker: random letters spell one.
+    expect(rulesIn(`CLOUDFLARE_API_TOKEN="${random.slice(0, 32)}tEsTfAkE"`)).toEqual([
+      'cloudflare-api-token',
+    ]);
+  });
+
+  it('passes almost no generated value of each issued shape as made up', () => {
+    // The report on #639 measured 20,000 of each; this keeps the bound.
+    const shapes: Array<[string, () => string]> = [
+      ['linode 64 hex', () => randomString(64, HEX)],
+      ['hetzner 64', () => randomString(64)],
+      ['scaleway secret uuid', () => randomUUID()],
+      ['cloudflare 40', fakeCloudflareToken],
+      ['vultr 36', () => randomString(36, UPPER_ALNUM)],
+      ['s3 access key id 20', () => randomString(20, UPPER_ALNUM)],
+      ['aws access key body 16', () => randomString(16, UPPER_ALNUM)],
+    ];
+    for (const [shape, make] of shapes) {
+      let passed = 0;
+      for (let i = 0; i < 2000; i++) if (madeUp(make())) passed++;
+      expect(passed, `${shape}: ${passed} of 2000 passed as made up`).toBeLessThanOrEqual(10);
+    }
+  });
+
+  it('refuses a provider-prefixed token wherever it is written, judged on its body', () => {
+    const DIGITS = '0123456789';
+    for (const [rule, prefix, body] of [
+      ['github-token', 'ghp_', () => randomString(36)],
+      ['aws-access-key-id', 'AKIA', () => randomString(16, UPPER_ALNUM)],
+      ['scaleway-access-key', 'SCW', () => randomString(17, UPPER_ALNUM)],
+      ['digitalocean-token', 'dop_v1_', () => randomString(64, HEX)],
+      // The prefix's own "test" marks nothing: a test-mode key is still a key.
+      ['stripe-key', 'sk_test_', () => randomString(24)],
+      ['stripe-webhook-secret', 'whsec_', () => randomString(32)],
+      [
+        'slack-app-token',
+        'xapp-1-',
+        () =>
+          `A${randomString(10, UPPER_ALNUM)}-${randomString(13, DIGITS)}-${randomString(64, HEX)}`,
+      ],
+      [
+        'slack-webhook-url',
+        'https://hooks.slack.com/services/',
+        () =>
+          `T${randomString(10, UPPER_ALNUM)}/B${randomString(10, UPPER_ALNUM)}/${randomString(24)}`,
+      ],
+    ] as const) {
+      expect(rulesIn(`see ${prefix}${issued(body)} in prose`), rule).toContain(rule);
+    }
+    // Slack's docs placeholder (zeros and X), built here: GitHub's push
+    // protection refuses even that URL written whole.
+    const placeholder = `T${'0'.repeat(8)}/B${'0'.repeat(8)}/${'X'.repeat(24)}`;
+    expect(issuedLooking(`https://hooks.slack.com/services/${placeholder}`)).toEqual([]);
+  });
+
+  it('refuses an unprefixed shape only where a credential goes', () => {
+    const token = hetznerToken();
+    expect(rulesIn(`const HCLOUD_TOKEN = '${token}';`)).toEqual(['hetzner-or-linode-token']);
     expect(issuedLooking(`const IMAGE_DIGEST = '${token}';`)).toEqual([]);
     expect(issuedLooking(`peerPubKey: '${token}',`)).toEqual([]);
   });
-});
 
-describe('test fixtures', () => {
-  it('the scope holds both test trees', () => {
-    expect(files).toContain('tests/integration/cli/_global/not-in-project.test.ts');
-    expect(files.some((f) => f.startsWith('carbon/tests/'))).toBe(true);
+  it('refuses each way the repo writes a credential down', () => {
+    const token = hetznerToken();
+    const uuid = issued(randomUUID);
+    for (const [idiom, line, rule] of [
+      ['vi.stubEnv', `vi.stubEnv('HETZNER_API_TOKEN', '${token}');`, 'hetzner-or-linode-token'],
+      [
+        'a Bearer header',
+        `headers: { Authorization: 'Bearer ${token}' },`,
+        'hetzner-or-linode-token',
+      ],
+      ['an X-Auth-Token header', `headers: { 'X-Auth-Token': '${uuid}' },`, 'uuid-secret'],
+      ['a CLI argument list', `run(['deploy', '--token', '${token}']);`, 'hetzner-or-linode-token'],
+      ['a command line', `$ vibecarbon deploy --token ${token}`, 'hetzner-or-linode-token'],
+      ['a suffixed name', `HCLOUD_TOKEN_E2E=${token}`, 'hetzner-or-linode-token'],
+      [
+        'an id suffix',
+        `AWS_ACCESS_KEY_ID: '${issued(() => randomString(20, UPPER_ALNUM))}'`,
+        's3-access-key-id',
+      ],
+      [
+        'a provider-keyed map',
+        `const tokens = { hetzner: '${token}' };`,
+        'hetzner-or-linode-token',
+      ],
+      ['a UUID API key', `SCW_API_KEY=${uuid}`, 'uuid-secret'],
+      ['a UUID secret', `SCW_SECRET_KEY: '${uuid}'`, 'uuid-secret'],
+    ] as const) {
+      expect(rulesIn(line), idiom).toEqual([rule]);
+    }
   });
 
-  it('no file git tracks under tests/ or carbon/tests/ holds an issued-looking credential', () => {
+  it('passes a UUID under a name for an identifier, and a JWT after Bearer', () => {
+    expect(issuedLooking(`const unsubscribeToken = '${randomUUID()}';`)).toEqual([]);
+    expect(issuedLooking(`{ token: '${randomUUID()}' }`)).toEqual([]);
+    const jwt = `eyJ${randomString(32)}.${randomString(40)}.${randomString(43)}`;
+    expect(issuedLooking(`Authorization: 'Bearer ${jwt}'`)).toEqual([]);
+  });
+});
+
+describe('the tracked tree', () => {
+  it('the scope holds every tracked file the scanner reads, the .env examples too, and nothing untracked', () => {
+    expect(files).toContain('tests/integration/cli/_global/not-in-project.test.ts');
+    expect(files).toContain('tests/.env.e2e.example');
+    expect(files).toContain('docs/history.md');
+    expect(files).toContain('src/create.js');
+    expect(files.some((f) => f.startsWith('carbon/tests/'))).toBe(true);
+    expect(files).not.toContain('tests/.env.e2e');
+  });
+
+  it('the exemption holds the template local S3 key pair, and only that', () => {
+    expect(EXEMPT.size).toBe(2);
+    for (const key of EXEMPT) expect(typeof key === 'string' && key.length >= 20).toBe(true);
+  });
+
+  it('no file git tracks holds an issued-looking credential', () => {
     const offenders = files.flatMap((file) =>
-      issuedLooking(readFileSync(join(REPO_ROOT, file), 'utf-8')).map((f) => masked(file, f)),
+      issuedLooking(readFileSync(join(REPO_ROOT, file), 'utf-8'))
+        .filter((f) => !EXEMPT.has(f.value))
+        .map((f) => masked(file, f)),
     );
     expect(
       offenders,

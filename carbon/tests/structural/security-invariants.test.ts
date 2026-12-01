@@ -3,11 +3,12 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseAllDocuments } from 'yaml';
 import {
-  adminAuthMiddlewares,
+  adminAuthFiles,
+  adminAuthProblems,
   type DeclaredWorkload,
   exposureProblems,
   type K8sDoc,
-  neutralizePlaceholders,
+  k8sDocsOf,
   waysInTo,
   workloadsOf,
 } from '../_helpers/k8s-workloads';
@@ -52,7 +53,7 @@ describe('RLS: every public table is protected', () => {
     }
     const rlsEnabled = new Set<string>();
     for (const m of sql.matchAll(
-      /ALTER TABLE\s+(?:public\.)?"?(\w+)"?\s+ENABLE ROW LEVEL SECURITY/gi,
+      /ALTER TABLE\s+(?:public\.)?"?(\w+)"?\s+ENABLE ROW LEVEL SECURITY/gi
     )) {
       rlsEnabled.add(m[1].toLowerCase());
     }
@@ -60,7 +61,7 @@ describe('RLS: every public table is protected', () => {
     expect(
       unprotected,
       `Tables created without RLS: ${unprotected.join(', ')}. Add ` +
-        `ALTER TABLE <t> ENABLE ROW LEVEL SECURITY + policies in the same migration.`,
+        `ALTER TABLE <t> ENABLE ROW LEVEL SECURITY + policies in the same migration.`
     ).toEqual([]);
   });
 });
@@ -73,7 +74,7 @@ describe('RLS: write policies are scoped correctly', () => {
   it('every UPDATE/INSERT policy declares a WITH CHECK', () => {
     const offenders: string[] = [];
     for (const m of sql.matchAll(
-      /CREATE POLICY\s+"([^"]+)"\s+ON\s+[\w."]+\s+FOR\s+(UPDATE|INSERT)([\s\S]*?);/gi,
+      /CREATE POLICY\s+"([^"]+)"\s+ON\s+[\w."]+\s+FOR\s+(UPDATE|INSERT)([\s\S]*?);/gi
     )) {
       const [, name, op, body] = m;
       if (!/WITH CHECK/i.test(body)) offenders.push(`${name} (${op})`);
@@ -81,7 +82,7 @@ describe('RLS: write policies are scoped correctly', () => {
     expect(
       offenders,
       `Policies missing WITH CHECK: ${offenders.join('; ')}. A write policy ` +
-        `without WITH CHECK lets a user move a row out of their own scope.`,
+        `without WITH CHECK lets a user move a row out of their own scope.`
     ).toEqual([]);
   });
 
@@ -105,14 +106,14 @@ describe('RLS: write policies are scoped correctly', () => {
 
 // The routing surfaces: every compose file plus the Traefik dynamic config.
 const composeFiles = readdirSync(ROOT).filter((f) => /^docker-compose.*\.ya?ml$/.test(f));
-const yamlUnder = (function walk(dir: string): string[] {
+const yamlUnder = function walk(dir: string): string[] {
   if (!exists(dir)) return [];
   return readdirSync(join(ROOT, dir), { withFileTypes: true }).flatMap((e) => {
     const rel = `${dir}/${e.name}`;
     if (e.isDirectory()) return walk(rel);
     return /\.ya?ml$/.test(e.name) ? [rel] : [];
   });
-});
+};
 // YAML comments (`#`), for the routing files.
 const uncommented = (text: string) => text.replace(/^\s*#.*$/gm, '');
 
@@ -154,32 +155,50 @@ describe('Routing: the app is the only public data path', () => {
     }
   });
 
-  // Every k8s manifest under k8s/, parsed. A file that does not parse fails
-  // this whole file; it never drops out of the checks below unseen.
+  // Every k8s manifest under k8s/, parsed, placeholders read as words. A file
+  // that does not parse fails this whole file (it names the file), so it never
+  // drops out of the checks below unseen.
   const k8sDocs: K8sDoc[] = yamlUnder('k8s').flatMap((file) =>
-    parseAllDocuments(neutralizePlaceholders(read(file))).map((d) => {
-      if (d.errors.length > 0) throw new Error(`${file}: ${d.errors[0].message}`);
-      return { file, doc: d.toJS() };
-    })
+    k8sDocsOf(file, read(file), parseAllDocuments)
   );
-  // Every workload (and Helm release) the k8s manifests define, as
-  // `<Kind>/<name>`: the k8s twin of the compose service list.
+  // Every workload (and Helm release) the k8s manifests define, bare Pods,
+  // Jobs and CronJobs included, as `<Kind>/<name>`: the k8s twin of the
+  // compose service list.
   const k8sWorkloads = () => workloadsOf(k8sDocs).map((w) => w.id);
 
   // The stack's own workloads. Postgres is our own StatefulSet (k8s/base/db);
-  // everything else is the app, its edge and the platform.
+  // everything else is the app, its edge, its backups and the platform.
   const BASE_WORKLOADS = [
+    'CronJob/backup',
     'Deployment/app',
     'Deployment/cluster-autoscaler',
     'Deployment/local-registry',
     // HA only: the hostNetwork socat relay that carries replication over
     // the WireGuard tunnel (wg0 to the db's loopback hostPort). No
-    // Service, no ingress, nothing public. It was a bare Pod, which this
-    // walk never matched, until HA-correctness Task 7 made it a Deployment.
+    // Service, no ingress, nothing public.
     'Deployment/repl-gateway',
     'Deployment/traefik',
+    // HA only: the standby's relay to the primary's registry over WireGuard.
+    'Pod/registry-relay',
     'StatefulSet/db',
   ];
+
+  // The only ways in from outside the cluster the stack's own workloads have,
+  // each by design, without the file it is in. The app is left out: it is
+  // public through the edge. Every other workload of the stack has none, so an
+  // add-on's route or Service to the db, say, fails here.
+  const BASE_WAYS_IN: Record<string, string[]> = {
+    // The edge itself.
+    'Deployment/traefik': ['hostPort 443', 'hostPort 80'],
+    // On the node's own network by design: the relays that carry replication
+    // and the registry over WireGuard, and the autoscaler, which reaches its
+    // provider sidecar on the node's loopback.
+    'Deployment/repl-gateway': ['hostNetwork'],
+    'Pod/registry-relay': ['hostNetwork'],
+    'Deployment/cluster-autoscaler': ['hostNetwork'],
+    // Bound to the master's private IP only, for the nodes' image pulls.
+    'Deployment/local-registry': ['hostPort 5000 on MASTER_PRIVATE_IP'],
+  };
 
   // An add-on (`vibecarbon add`) brings workloads of its own, and they get in
   // only through what the add-on declares: k8s/base/<add-on>/addon-workloads.json,
@@ -188,8 +207,8 @@ describe('Routing: the app is the only public data path', () => {
   // a declaration on its own lets nothing in.
   const installedAddons = exists('.vibecarbon.json')
     ? Object.keys(
-        (JSON.parse(read('.vibecarbon.json')) as { services?: Record<string, unknown> })
-          .services ?? {}
+        (JSON.parse(read('.vibecarbon.json')) as { services?: Record<string, unknown> }).services ??
+          {}
       )
         .filter((name) => /^[a-z0-9-]+$/.test(name))
         .sort()
@@ -231,17 +250,31 @@ describe('Routing: the app is the only public data path', () => {
     expect(problems).toEqual([]);
   });
 
-  it('every admin-auth middleware asks the app for a super_admin', () => {
-    const middlewares = adminAuthMiddlewares(k8sDocs);
-    expect(middlewares.map((m) => m.file)).toContain('k8s/base/traefik/middleware.yaml');
-    for (const { file, address } of middlewares) {
-      expect(address, file).toMatch(/\/api\/_internal\/verify-role\?role=super_admin$/);
-    }
+  it("the stack's own workloads have no way in from outside the cluster but the ones they are built with", () => {
+    const withoutFile = (via: string) => via.replace(/ \([^)]*\)$/, '');
+    const found = workloadsOf(k8sDocs)
+      .filter((w) => BASE_WORKLOADS.includes(w.id) && w.id !== 'Deployment/app')
+      .map((w) => [
+        w.id,
+        waysInTo(w, k8sDocs)
+          .map((way) => withoutFile(way.via))
+          .sort(),
+      ]);
+    expect(Object.fromEntries(found)).toEqual(
+      Object.fromEntries(found.map(([id]) => [id, BASE_WAYS_IN[id as string] ?? []]))
+    );
   });
 
-  it('the workload check sees the db StatefulSet', () => {
+  it('every admin-auth middleware asks the app for a super_admin, at the app itself', () => {
+    expect(adminAuthFiles(k8sDocs)).toContain('k8s/base/traefik/middleware.yaml');
+    expect(adminAuthProblems(k8sDocs)).toEqual([]);
+  });
+
+  it('the workload check sees the db StatefulSet, and the bare Pod and CronJob kinds', () => {
     // Guards the parser above against silently matching nothing.
-    expect(k8sWorkloads()).toContain('StatefulSet/db');
+    expect(k8sWorkloads()).toEqual(
+      expect.arrayContaining(['StatefulSet/db', 'Pod/registry-relay', 'CronJob/backup'])
+    );
   });
 
   it('the way-in check sees the route to the app', () => {
@@ -386,7 +419,7 @@ describe('Super-admin routes: the role check always comes with the aal2 rule', (
     expect(
       offenders,
       `Inline super-admin checks skip the aal2 rule: ${offenders.join(', ')}. ` +
-        'Use requireSuperAdmin or checkSuperAdmin from middleware/requireSuperAdmin.ts.',
+        'Use requireSuperAdmin or checkSuperAdmin from middleware/requireSuperAdmin.ts.'
     ).toEqual([]);
   });
 

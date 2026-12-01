@@ -2807,16 +2807,27 @@ A project's security test (`carbon/tests/structural/security-invariants.test.ts`
 allowed an exact list of k8s workloads, the stack's six, so a project that
 took an add-on with k8s manifests failed it. Each such add-on now declares
 its workloads in `services/<add-on>/k8s/addon-workloads.json`, which `add`
-copies to `k8s/base/<add-on>/`, and the test allows the stack's six plus
+copies to `k8s/base/<add-on>/`, and the test allows the stack's own plus
 exactly what each add-on `.vibecarbon.json` records as installed declares.
+The list counts every kind that runs pods (bare Pods, Jobs, CronJobs and
+ReplicaSets too), so the stack's own is eight: the six, the HA registry
+relay Pod and the backup CronJob.
 A declared workload must sit in its add-on's directory and have no way in
-from outside the cluster (a Traefik route or an Ingress to a Service that
-selects its pods, a LoadBalancer or NodePort Service, a host port) unless
-the add-on declares it public and says why, and then every way in carries
-`admin-auth`, which must ask the app for a `super_admin`. Grafana, Metabase
-and n8n are declared public behind `admin-auth`; Prometheus, Loki and Redis
-are not public. The test now parses the manifests, placeholders read as
-plain words, instead of matching lines. The Template Tests job runs the
+from outside the cluster (a Traefik route, straight or through a
+TraefikService, or an Ingress to a Service that selects its pods, a
+LoadBalancer or NodePort Service, a Service's externalIPs, a host port or
+the node's network) unless the add-on declares it public and says why, and
+then every way in carries `admin-auth`. A HelmRelease, whose pods the
+manifests do not show, is declared public or not at all. Every `admin-auth`
+asks the app's own super_admin check, at that one address. The stack's own
+workloads keep exactly the ways in they are built with (the edge's host
+ports, the relays' and the autoscaler's node network, the registry's port
+on the master's private IP), so an add-on's route to the db fails too.
+Grafana, Metabase and n8n are declared public behind `admin-auth`;
+Prometheus, Loki and Redis are not public. Each declaration names the same
+workloads as its manifest's `standby.k8s`. The test now parses the
+manifests with the `yaml` package, placeholders read as plain words,
+instead of matching lines. The Template Tests job runs the
 project's pre-push hook with each add-on `add` offers that ships k8s files
 installed, then removes it.
 
@@ -2850,8 +2861,11 @@ parity, route indexing), and upgrade adds a missing safe file back without
 a prompt, which would undo a test the user deleted on purpose.
 
 **Guard:** the test itself, with `tests/unit/template/addon-workloads.test.ts`
-(each add-on's declaration against its manifests, parked add-ons included,
-through the same helper) and the add-on step in
+(each add-on's declaration against its manifests and its `standby.k8s`,
+parked add-ons included, through the same helper and parser),
+`tests/unit/template/k8s-workloads-helper.test.ts` (one synthetic failing
+case for each way in, each kind and each rule of the helper) and the add-on
+step in
 `tests/unit/lib/template-ci-job.test.ts` (the job's list against every
 offered add-on that ships k8s files). For upgrade:
 `tests/unit/lib/upgrade-test-lockstep-census.test.ts` (a template test
