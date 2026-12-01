@@ -306,16 +306,12 @@ describe('k3s.js diagnostics wiring (structural pin)', () => {
     // `silent: false` + `ignoreError: true` is precisely the shape that wrote
     // to the terminal and left the 2026-07-31 deploy log with a bare header:
     // `stdio: 'inherit'` never passes through withDeployLog's patched
-    // process.stdout.write. The ONE remaining site is the traefik
-    // rollout-status WAIT, which is kept inherited on purpose so its live
-    // progress is visible (same rule as runKubectlWithRetry's header) — it is
-    // a wait, not a capture. Any NEW match means a capture regressed.
+    // process.stdout.write. The traefik rollout-status wait that was the one
+    // inherited site is silent too since proof run 3: kubectl's lines go to
+    // the deploy log, never the terminal (kubectl-terminal-output-census).
+    // Any match means a capture regressed.
     const text = await src();
-    const matches = [...text.matchAll(/silent:\s*false,\s*ignoreError:\s*true/g)];
-    expect(matches).toHaveLength(1);
-    const preceding = text.slice(Math.max(0, (matches[0].index ?? 0) - 300), matches[0].index);
-    expect(preceding).toContain("'rollout'");
-    expect(preceding).toContain("'status'");
+    expect([...text.matchAll(/silent:\s*false\s*[,}]/g)]).toHaveLength(0);
   });
 });
 

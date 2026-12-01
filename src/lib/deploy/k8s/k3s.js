@@ -60,6 +60,7 @@ import { renderTlsCertificateManifest } from '../../../../carbon/scripts/render-
 import { backupStorageConfig } from '../../backups-bucket.js';
 import { progressLog, spinner } from '../../cli/progress.js';
 import { checkDependency, runCommandAsync } from '../../command.js';
+import { writeLogDetail } from '../../deploy-logger.js';
 import { parseDotenv } from '../../dotenv.js';
 import { environmentForStack } from '../../environment-name.js';
 import { buildHostKeyOptsForPath, knownHostsPath, seedKnownHosts } from '../../host-keys.js';
@@ -691,6 +692,16 @@ const KUBECTL_ON_MASTER_TIMEOUT_MS = 300_000;
  * `secret`: the output holds a Secret's data, so a failure neither echoes
  * it under CI or DEBUG nor carries it (runCommandAsync's `secret`).
  *
+ * kubectl's stdout ("deployment.apps/app patched (no change)", "secret/x
+ * configured") goes to the deploy log, never the terminal: the operator
+ * reads what the step means from its spinner or progress line, and raw
+ * object lines between them were noise (proof run 3). Each output lands on
+ * its own line: the ssh path trims kubectl's trailing newline, which glued
+ * consecutive outputs into one terminal line ("…configureddeployment.apps/…").
+ * Outside a deploy (configure cicd, failover) there is no log, and the lines
+ * go nowhere. A failure's stderr still reaches the terminal, and its tail
+ * rides on the thrown error.
+ *
  * @param {string[]} args kubectl argv
  * @param {{env?: NodeJS.ProcessEnv, input?: string, captureStdout?: boolean, description?: string, on?: {ip: string, sshKeyPath: string}, secret?: boolean}} options
  * @returns {Promise<string>} stdout (always returned; empty when nothing was emitted)
@@ -732,15 +743,14 @@ export async function runKubectlWithRetry(
                 ...(signal && { signal }),
                 ...(secret && { secret: true }),
               }));
-          // Stream captured stdout through to the operator's terminal so the
-          // success path looks identical to the legacy `stdio: 'inherit'` shape.
-          // captureStdout suppresses stdout streaming because the caller wants
+          // kubectl's own lines go to the deploy log only (see above).
+          // captureStdout keeps them out of it too, because the caller wants
           // the bytes (e.g. `kubectl get -o jsonpath`); a secret read never
-          // streams.
-          if (!captureStdout && !secret && out) process.stdout.write(out);
+          // logs.
+          if (!captureStdout && !secret && out) writeLogDetail(out);
           return out;
         } catch (err) {
-          if (!captureStdout && err.stdout) process.stdout.write(err.stdout);
+          if (!captureStdout && err.stdout) writeLogDetail(err.stdout);
           if (err.stderr) process.stderr.write(err.stderr);
           if (KUBECTL_TRANSIENT_PATTERN.test(kubectlErrorHaystack(err))) {
             await assertOperatorIpUnchanged();
@@ -5232,12 +5242,27 @@ export async function applyK3sManifests({
           `--timeout=${timeoutSec}s`,
           deploy,
         ],
-        { stdio: 'inherit', env },
+        // Piped: "condition met" goes to the deploy log, not the terminal
+        // (runKubectlWithRetry says why), and a failed wait's stderr rides
+        // on its error, which the poll below keeps as the last one.
+        { stdio: ['ignore', 'pipe', 'pipe'], env },
       );
+      let stdout = '';
+      let stderr = '';
+      child.stdout?.on('data', (chunk) => {
+        stdout += chunk;
+      });
+      child.stderr?.on('data', (chunk) => {
+        stderr += chunk;
+      });
       child.on('error', reject);
-      child.on('exit', (code) =>
-        code === 0 ? resolveFn() : reject(new Error(`kubectl wait ${deploy} exited ${code}`)),
-      );
+      child.on('close', (code) => {
+        if (stdout) writeLogDetail(stdout);
+        if (stderr) writeLogDetail(stderr);
+        if (code === 0) return resolveFn();
+        const why = stderr.trim().slice(-500);
+        reject(new Error(`kubectl wait ${deploy} exited ${code}${why ? `: ${why}` : ''}`));
+      });
     });
   const waitDeployAvailable = async (deploy) => {
     const deadline = Date.now() + CERT_MANAGER_READY_BUDGET_MS;
@@ -5838,13 +5863,14 @@ export async function applyK3sManifests({
   //    restore re-deploy with "Unable to connect to the server: net/http:
   //    TLS handshake timeout" — the apiserver was still cycling certs after
   //    the cluster came up. Pods rolled out fine within 2 minutes; kubectl
-  //    just bailed on the first connect. We can't use runKubectlWithRetry
-  //    here because rollout-status genuinely needs live stdout (operator
-  //    sees per-replica progress over a 10min window). Hand-rolled retry
-  //    keeps inherited stdout, captures stderr through a pipe so the
-  //    transient-error pattern can fire, and short-circuits non-transient
-  //    failures (real rollout failures or the deployment not existing
-  //    surface immediately, not after 3×retry).
+  //    just bailed on the first connect. Its per-replica progress over a
+  //    10 min window goes to the deploy log line by line as it arrives (not
+  //    the terminal: runKubectlWithRetry says why), which a buffered
+  //    runKubectlWithRetry would only write at the end. The hand-rolled
+  //    retry captures stderr through a pipe so the transient-error pattern
+  //    can fire, and short-circuits non-transient failures (real rollout
+  //    failures or the deployment not existing surface immediately, not
+  //    after 3×retry).
   if (pilotStandby) {
     // Step 5 already patched this Deployment to replicas:0 — there's no
     // rollout to wait on.
@@ -5871,15 +5897,26 @@ export async function applyK3sManifests({
       // Async (spawn-based) — `kubectl rollout status --timeout=600s` can wait
       // up to 10 minutes for pods to roll. spawnSync would block Node's event
       // loop the whole time; in HA the parallel standby branch's perf substep
-      // numbers would all be inflated by primary's rollout-wait. Stream stdout
-      // to operator (inherit), pipe stderr so the transient-error classifier
-      // can fire (KUBECTL_TRANSIENT_PATTERN check below).
+      // numbers would all be inflated by primary's rollout-wait. Stdout goes
+      // to the deploy log a whole line at a time, stderr is piped so the
+      // transient-error classifier can fire (KUBECTL_TRANSIENT_PATTERN check
+      // below).
       const runRollout = () =>
         new Promise((resolve, reject) => {
           const child = spawn('kubectl', rolloutArgs, {
             env,
-            stdio: ['ignore', 'inherit', 'pipe'],
+            stdio: ['ignore', 'pipe', 'pipe'],
             signal: rolloutAbort.signal,
+          });
+          let partial = '';
+          child.stdout?.on('data', (chunk) => {
+            const lines = (partial + chunk).split('\n');
+            partial = lines.pop() ?? '';
+            if (lines.length > 0) writeLogDetail(lines.join('\n'));
+          });
+          child.stdout?.on('end', () => {
+            if (partial) writeLogDetail(partial);
+            partial = '';
           });
           let stderrBuf = '';
           child.stderr?.on('data', (chunk) => {
@@ -6009,6 +6046,8 @@ export async function applyK3sManifests({
       // of throwing — check explicitly and warn so the non-fatal-failure
       // signal isn't silently dropped (the outer catch below only fires on
       // a THROWN error, e.g. from the delete-pod call above).
+      // Silent: its "successfully rolled out" goes to the deploy log, not
+      // the terminal (runKubectlWithRetry says why).
       const ok = await runCommandAsync(
         [
           'kubectl',
@@ -6019,8 +6058,9 @@ export async function applyK3sManifests({
           'deployment/traefik',
           '--timeout=120s',
         ],
-        { silent: false, ignoreError: true, env },
+        { silent: true, ignoreError: true, env },
       );
+      if (typeof ok === 'string' && ok) writeLogDetail(ok);
       if (ok === null || ok === false) {
         progressLog(
           '[k3s] traefik post-apply restart warning: kubectl rollout status deployment/traefik did not complete within 120s',
