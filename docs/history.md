@@ -2652,7 +2652,7 @@ them, per role, after Flux's first apply; the fake is
 side is handed over), and the workflow, branch and `replicas:` refusals in
 `tests/unit/deploy/gitops-handover.test.ts`.
 
-#### 2026-12-01: Only a build of main can move vibecarbon/deploy (#NNN)
+#### 2026-12-01: Only a build of main can move vibecarbon/deploy (#637)
 
 `configure cicd <env>` now locks `vibecarbon/deploy`, the branch Flux
 applies, so only a build of `main` can move it
