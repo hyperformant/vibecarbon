@@ -391,6 +391,7 @@ describe('a stale token an earlier vibecarbon left on a compose server', () => {
       mode: 'token',
       username: 'octo',
       token: TOKEN,
+      stored: true,
     });
     expect(warned()).toEqual([
       "the token on prod-primary's server can also gist, read:org, repo, workflow, so it gets replaced.",

@@ -401,7 +401,11 @@ async function newPullToken({
 }
 
 /**
- * @typedef {{ mode: 'public' } | { mode: 'token', username: string, token: string }} GhcrPull
+ * `stored`: the token came from a store (a cluster's Secret, a server's
+ * login) rather than this run, so a rerun finds it there again.
+ *
+ * @typedef {{ mode: 'public' }
+ *   | { mode: 'token', username: string, token: string, stored?: true }} GhcrPull
  */
 
 /**
@@ -454,7 +458,7 @@ export async function resolveGhcrPull({
     const shortfall = await storedTokenShortfall({ owner, repo, stored, fetcher });
     if (!shortfall) {
       warnStale(stale, ghTokenLeft);
-      return { mode: 'token', ...stored };
+      return { mode: 'token', ...stored, stored: true };
     }
     stale.push(`the token ${store.name} ${shortfall.said}`);
     if (shortfall.ghToken && where.ghTokenLeft) ghTokenLeft = where.ghTokenLeft;

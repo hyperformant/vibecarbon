@@ -263,9 +263,14 @@ export async function assertPinnedImageServed({
     );
   }
   if (!anonymous && (status === null || status === 401 || status === 403)) {
+    // A token this run asked for is stored only by the handover, after this
+    // check, so the rerun asks for it again; a stored one it checks again.
     throw new Error(
-      `ghcr.io turned down the pull token when asked whether ${ref} is built. a rerun checks ` +
-        `the stored token again and asks for a new one if ghcr still turns it down: ${rerun}`,
+      `ghcr.io turned down the pull token when asked whether ${ref} is built. ` +
+        (pull.stored
+          ? 'a rerun checks the stored token again and asks for a new one if ghcr still turns ' +
+            `it down: ${rerun}`
+          : `it was not stored, so a rerun asks for it again: ${rerun}`),
     );
   }
   throw new Error(

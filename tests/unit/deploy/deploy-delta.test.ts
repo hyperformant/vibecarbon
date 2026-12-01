@@ -218,9 +218,12 @@ describe('the Changes lines on a cluster flux runs (fluxShipsCode)', () => {
     const lines = formatDeployDeltaLines(delta);
     expect(lines).toEqual([
       'Code:      ci/cd ships it: a green build of main is the deploy',
-      '⚠ 2 uncommitted files ship once on main and its build is green',
+      '⚠ 2 uncommitted files ship once they are on main and its build is green',
     ]);
     expect(lines.join('\n')).not.toMatch(/included in this build|none recorded/);
+    expect(formatDeployDeltaLines({ cicd: true, dirtyCount: 1 })[1]).toBe(
+      '⚠ 1 uncommitted file ships once it is on main and its build is green',
+    );
   });
 
   it('a clean tree, or no git here: the one line', () => {
@@ -228,6 +231,7 @@ describe('the Changes lines on a cluster flux runs (fluxShipsCode)', () => {
     gitResponds({ 'status --porcelain': null });
     const delta = collectDeployDelta({
       deployMode: 'kubernetes',
+      secondaryRegion: 'hel1',
       ha: { enabled: true },
       cicd: true,
     });

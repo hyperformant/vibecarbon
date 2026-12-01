@@ -247,12 +247,40 @@ describe('configure cicd <k8s env> lets the operator in first', () => {
   it('a bug in the handover still crashes, so it is reported', async () => {
     m.deploy.mockRejectedValue(new TypeError("Cannot read properties of undefined (reading 'x')"));
     await expect(run()).rejects.toBeInstanceOf(TypeError);
-    // One wrapped by a stop is a bug too.
+    // One wrapped by a stop is a bug too, and the crash report gets the bug
+    // itself: the stop's lines name the stacks, and never reach it.
+    const bug = new ReferenceError('x is not defined');
     m.deploy.mockRejectedValue(
-      new Error('stopped', { cause: new ReferenceError('x is not defined') }),
+      new Error(
+        'nothing on prod-primary changed: prod-primary is not handed to flux yet.\nstopped',
+        { cause: new Error('the lock on app.example.test stopped', { cause: bug }) },
+      ),
     );
-    await expect(run()).rejects.toThrow('stopped');
+    const err = await run().then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(err).toBe(bug);
+    expect(String((err as Error).message)).not.toMatch(/prod-primary|app\.example\.test/);
     expect(m.log.error).not.toHaveBeenCalled();
+  });
+
+  it('a record that cannot be written after a finished handover is said, and the run still succeeds', async () => {
+    // Flux has every side: a failed note in .vibecarbon.json is no handover stop.
+    m.deploy.mockImplementationOnce(async () => {
+      writeFileSync(join(dir, '.vibecarbon.json'), '{ not json\n');
+      return { committed: true, pushed: true, handed: ['prod'] };
+    });
+    await run();
+    expect(m.log.error).not.toHaveBeenCalled();
+    expect(said(m.log.warn)).toEqual([
+      expect.stringMatching(
+        /^flux has prod, but vibecarbon could not note in \.vibecarbon\.json that ci\/cd ships the code there \(.*is not valid JSON.*\), so status may still name the last deployed commit\. the next deploy reads the cluster and notes it: vibecarbon deploy prod$/,
+      ),
+    ]);
+    expect(said(m.outro)).toEqual([
+      expect.stringContaining('flux now runs vibecarbon/deploy on prod.'),
+    ]);
   });
 });
 

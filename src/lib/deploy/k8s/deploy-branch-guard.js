@@ -214,6 +214,24 @@ export function deployBranchRuleset() {
   };
 }
 
+/** The error code of a run by someone without admin rights on the repo. */
+export const NOT_ADMIN = 'DEPLOY_BRANCH_NOT_ADMIN';
+
+/** `.permissions.admin` for the signed-in user, as gh prints it: `true`, `false` or nothing. */
+const readRepoAdmin = async ({ owner, repo }) =>
+  String((await gh(['api', `repos/${owner}/${repo}`, '--jq', '.permissions.admin'])) ?? '').trim();
+
+/** Why a run by someone without admin rights stops, and who can finish it. */
+const notAdmin = ({ owner, repo, rerun }) =>
+  Object.assign(
+    new Error(
+      `keeping ${FLUX_DEPLOY_BRANCH} to main's builds needs admin rights on ${owner}/${repo}: ` +
+        'it adds a deploy key, an environment and a ruleset there. ask an admin to give you ' +
+        `admin, or to run ${rerun}`,
+    ),
+    { code: NOT_ADMIN },
+  );
+
 /**
  * Stop a run by someone who can't manage the repo before it changes
  * anything: the deploy key, the environment and the ruleset all need admin.
@@ -224,22 +242,14 @@ export function deployBranchRuleset() {
 async function assertRepoAdmin({ owner, repo, rerun }) {
   let admin;
   try {
-    admin = String(
-      (await gh(['api', `repos/${owner}/${repo}`, '--jq', '.permissions.admin'])) ?? '',
-    ).trim();
+    admin = await readRepoAdmin({ owner, repo });
   } catch (err) {
     throw new Error(
       `github would not say what you may change on ${owner}/${repo} (${why(err)}), so nothing ` +
         `was changed there or handed to flux. try again in a minute: ${rerun}`,
     );
   }
-  if (admin === 'false') {
-    throw new Error(
-      `keeping ${FLUX_DEPLOY_BRANCH} to main's builds needs admin rights on ${owner}/${repo}: ` +
-        'it adds a deploy key, an environment and a ruleset there. ask an admin to give you ' +
-        `admin, or to run ${rerun}`,
-    );
-  }
+  if (admin === 'false') throw notAdmin({ owner, repo, rerun });
 }
 
 /**
@@ -538,6 +548,12 @@ export const GUARD_UNKNOWN = 'DEPLOY_BRANCH_GUARD_UNKNOWN';
  * key. Read only: GETs of names and flags, never a secret's value (GitHub
  * returns none).
  *
+ * Whether the signed-in user may manage the repo is read first: the lock
+ * needs admin on every run, and GitHub hides the deploy keys from anyone
+ * else (a 404), so a teammate with write access is told to ask an admin,
+ * never to try again. A run whose `admin` reads `false` throws with `code`
+ * NOT_ADMIN; one GitHub says nothing of goes on, as assertRepoAdmin does.
+ *
  * Only a definite answer counts. A 404 is "not there". The environment's
  * secret answering the plan's 403 (planRefused) is no environment, as the
  * guard's own delete treats it, so the repo secret is read next. Any other
@@ -547,18 +563,29 @@ export const GUARD_UNKNOWN = 'DEPLOY_BRANCH_GUARD_UNKNOWN';
  * build holds, or skip it, which would leave the operator waiting for a
  * branch no build can make.
  *
- * @param {{ owner: string, repo: string }} args
+ * @param {{ owner: string, repo: string, environment: string }} args -
+ *   environment is the one named in the rerun command (`prod`)
  * @returns {Promise<{ inPlace: true, store: 'environment'|'repository', keyId: number }
  *   | { inPlace: false }>} keyId: the one key with the title
- * @throws {Error & { code: string }} when GitHub gave no definite answer
+ * @throws {Error & { code: string }} when GitHub gave no definite answer, or
+ *   the user has no admin rights on the repo
  */
-export async function readDeployBranchGuard({ owner, repo }) {
+export async function readDeployBranchGuard({ owner, repo, environment }) {
   const slug = `repos/${owner}/${repo}`;
   const unknown = (what, err) =>
     Object.assign(
       new Error(`github could not say whether ${what} on ${owner}/${repo} (${why(err)})`),
       { code: GUARD_UNKNOWN, cause: err },
     );
+  let admin;
+  try {
+    admin = await readRepoAdmin({ owner, repo });
+  } catch (err) {
+    throw unknown('you have admin rights', err);
+  }
+  if (admin === 'false') {
+    throw notAdmin({ owner, repo, rerun: `vibecarbon configure cicd ${environment}` });
+  }
   let gate;
   try {
     gate = String(

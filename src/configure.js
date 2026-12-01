@@ -1602,6 +1602,7 @@ export async function runConfigureCicd(envName) {
 
   const {
     deployK8sGitOps,
+    gitopsBug,
     gitopsTargets,
     isGitopsStop,
     noteUnreadTokenSecrets,
@@ -1702,13 +1703,27 @@ export async function runConfigureCicd(envName) {
   const { recordFluxShipsCode } = await import('./lib/deploy/flux-ships-code.js');
   const { updateProjectConfig } = await import('./lib/config.js');
   const primary = targets.find((target) => target.role === 'primary')?.envName ?? envName;
-  const record = (sides) =>
-    updateProjectConfig(
-      (config) => recordFluxShipsCode(config, { environment: envName, primary, handed: sides }),
-      cwd,
-    );
+  // Outside the handover's own errors: Flux has the side whatever the record
+  // says, so a record that can't be written is said, and stops nothing.
+  const record = (sides) => {
+    if (!sides.includes(primary)) return;
+    try {
+      updateProjectConfig(
+        (config) => recordFluxShipsCode(config, { environment: envName, primary, handed: sides }),
+        cwd,
+      );
+    } catch (err) {
+      p.log.warn(
+        `flux has ${primary}, but vibecarbon could not note in .vibecarbon.json that ci/cd ` +
+          `ships the code there (${err?.message ?? err}), so status may still name the last ` +
+          'deployed commit. the next deploy reads the cluster and notes it: ' +
+          `vibecarbon deploy ${environmentForStack(envName)}`,
+      );
+    }
+  };
+  let done;
   try {
-    const { handed: done = [] } = await deployK8sGitOps({
+    ({ handed: done = [] } = await deployK8sGitOps({
       projectDir: cwd,
       environment: envName,
       projectName: projectConfig.projectName,
@@ -1720,17 +1735,18 @@ export async function runConfigureCicd(envName) {
         role,
       })),
       domain,
-    });
-    record(done);
+    }));
   } catch (err) {
     // A refusal or a stop it explains is the command's answer: printed, then
     // exit 1, and never a crash report, which would carry the domain and the
-    // cluster names. A bug still crashes (isGitopsStop).
-    if (!isGitopsStop(err)) throw err;
+    // cluster names. A bug still crashes (isGitopsStop), as the bug itself:
+    // the stop that wraps one names the stacks (gitopsBug).
+    if (!isGitopsStop(err)) throw gitopsBug(err);
     if (Array.isArray(err.handed)) record(err.handed);
     p.log.error(err.message);
     process.exit(1);
   }
+  record(done);
 
   const env = environmentForStack(envName);
   const into = handed.map((target) => target.envName).join(' and ');

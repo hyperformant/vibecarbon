@@ -14,7 +14,7 @@
  * Reads real git repos; only the GitHub API calls are stubbed.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { gitSafeEnv } from '../../../src/lib/command.js';
@@ -151,15 +151,34 @@ describe('configure cicd names a token secret still at GitHub that no workflow r
   });
 
   it('a workflow that reads every secret at once reads these too: none is named', async () => {
-    const { dir } = project('note-all', TEMPLATE_WORKFLOW);
-    writeFileSync(
-      join(dir, '.github/workflows/all.yml'),
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: a workflow's own expressions
-      'on: push\njobs:\n  t:\n    runs-on: ubuntu-latest\n    env:\n      ALL: ${{ toJSON(secrets) }}\n',
-    );
-    listed('HETZNER_API_TOKEN', 'S3_SECRET_KEY');
-    expect(await note(dir)).toEqual([]);
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a workflow's own expressions
+    for (const read of ['${{ toJSON(secrets) }}', "${{ join(secrets.*, ',') }}"]) {
+      const { dir } = project(`note-all-${read.length}`, TEMPLATE_WORKFLOW);
+      writeFileSync(
+        join(dir, '.github/workflows/all.yml'),
+        `on: push\njobs:\n  t:\n    runs-on: ubuntu-latest\n    env:\n      ALL: ${read}\n`,
+      );
+      listed('HETZNER_API_TOKEN', 'S3_SECRET_KEY');
+      expect(await note(dir), read).toEqual([]);
+    }
     expect(infos).toEqual([]);
+  });
+
+  it('the retired deploy.yml exactly as a release shipped it reads nothing, before or after upgrade removes it', async () => {
+    const V0541 = readFileSync('tests/fixtures/deploy-workflow-v0.54.1.yml', 'utf-8');
+    // Still there, and still committed.
+    const { dir } = project('note-retired', V0541);
+    listed('HETZNER_API_TOKEN', 'S3_SECRET_KEY');
+    expect(await note(dir)).toEqual(['HETZNER_API_TOKEN', 'S3_SECRET_KEY']);
+    // upgrade removed it, and HEAD still holds it until that is committed.
+    const removed = project('note-retired-removed', V0541, '');
+    rmSync(join(removed.dir, '.github/workflows/deploy.yml'));
+    listed('HETZNER_API_TOKEN');
+    expect(await note(removed.dir)).toEqual(['HETZNER_API_TOKEN']);
+    // One someone changed is a workflow like any other: it reads every secret.
+    const changed = project('note-retired-changed', `${V0541}# ours\n`);
+    listed('HETZNER_API_TOKEN');
+    expect(await note(changed.dir)).toEqual([]);
   });
 
   it('a secret no one has: no line', async () => {

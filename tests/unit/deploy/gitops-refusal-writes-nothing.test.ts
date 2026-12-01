@@ -47,6 +47,8 @@ const h = vi.hoisted(() => ({
     lockInPlace: true,
     /** stderr for a read of the lock GitHub can't answer, or null. */
     lockReadFails: null as string | null,
+    /** The signed-in user has no admin rights on the repo. */
+    notAdmin: false,
     /** stderr for a lock that stops, or null. */
     lockFails: null as string | null,
     /** What the last lock was asked to keep. */
@@ -144,8 +146,18 @@ vi.mock('../../../src/lib/deploy/k8s/deploy-branch-guard.js', async (orig) => {
   const real = (await orig()) as Record<string, unknown>;
   return {
     ...real,
-    readDeployBranchGuard: async () => {
+    readDeployBranchGuard: async ({ environment }: { environment: string }) => {
       h.events.push('read: lock in place');
+      if (h.github.notAdmin) {
+        throw Object.assign(
+          new Error(
+            "keeping vibecarbon/deploy to main's builds needs admin rights on acme/shop: it adds " +
+              'a deploy key, an environment and a ruleset there. ask an admin to give you admin, ' +
+              `or to run vibecarbon configure cicd ${environment}`,
+          ),
+          { code: real.NOT_ADMIN },
+        );
+      }
       if (h.github.lockReadFails) {
         throw Object.assign(
           new Error(`github could not say whether VIBECARBON_GITOPS is set on acme/shop (x)`),
@@ -317,6 +329,7 @@ beforeEach(() => {
     manifest: 200,
     lockInPlace: true,
     lockReadFails: null,
+    notAdmin: false,
     lockFails: null,
     lockKept: [],
   });
@@ -430,6 +443,23 @@ describe('a refused k8s-ha handover writes nothing to either cluster', () => {
     expect(h.events).not.toContain('read: branch');
   });
 
+  it('someone without admin rights: refused before any write with the admin line, never told to try again', async () => {
+    const { project } = await handedOver();
+    h.github.branch = false;
+    h.github.lockInPlace = false;
+    h.github.notAdmin = true;
+    const err = await run(project);
+    expect(String(err?.message).split('\n')).toEqual([
+      'nothing on either cluster changed: flux already runs prod-primary and prod-standby from ' +
+        'an earlier handover and keeps following vibecarbon/deploy there.',
+      "keeping vibecarbon/deploy to main's builds needs admin rights on acme/shop: it adds a " +
+        'deploy key, an environment and a ruleset there. ask an admin to give you admin, or to ' +
+        'run vibecarbon configure cicd prod',
+    ]);
+    expect(writes()).toEqual([]);
+    expect(h.events).not.toContain('read: branch');
+  });
+
   it('a lock that stops while a refusal sets it up keeps the refusal reason, with its own after', async () => {
     const { project } = await handedOver();
     h.github.branch = false;
@@ -443,6 +473,28 @@ describe('a refused k8s-ha handover writes nothing to either cluster', () => {
         'key to acme/shop needs admin rights on the repo.',
     );
     expect(writes()).toEqual([]);
+  });
+
+  it('the lock itself stopping, after every check passed: what each cluster holds comes first', async () => {
+    const { project, origin } = await handedOver();
+    const head = originMain(origin);
+    h.github.lockFails =
+      'github would not set up the vibecarbon-deploy environment on acme/shop (gh: Server Error ' +
+      "(HTTP 502)), which keeps the build's key from every branch but main, so nothing was " +
+      'handed to flux, and the key the build had still works. try again in a minute: ' +
+      'vibecarbon configure cicd prod';
+    h.github.lockKept = [];
+    const err = await run(project);
+    expect(String(err?.message).split('\n')).toEqual([
+      'nothing on either cluster changed: flux already runs prod-primary and prod-standby from ' +
+        'an earlier handover and keeps following vibecarbon/deploy there.',
+      h.github.lockFails,
+    ]);
+    // Every check before it ran, and it is the main lock, keeping the key in place.
+    expect(h.events).toContain('read: image');
+    expect(h.github.lockKept).toEqual([{ store: 'environment', keyId: 5 }]);
+    expect(writes()).toEqual([]);
+    expect(originMain(origin)).toBe(head);
   });
 
   it('a run that pushes: the lock, then the push, then the branch check stops it before either cluster', async () => {
@@ -503,6 +555,28 @@ describe('a refused k8s-ha handover writes nothing to either cluster', () => {
       expect(h.events).not.toContain('read: lock in place');
     });
   }
+
+  it("origin's main git cannot read: refused before any write, the lock included, saying what to check", async () => {
+    const { project, origin } = await handedOver();
+    const head = originMain(origin);
+    // A push url that answers nothing: no network, a login git would ask for.
+    git(project, 'remote', 'set-url', '--push', 'origin', join(createTempDir('vc-gone-'), 'x.git'));
+    h.github.lockInPlace = false;
+    const err = await run(project);
+    expect(String(err?.message).split('\n')).toEqual([
+      'nothing on either cluster changed: flux already runs prod-primary and prod-standby ' +
+        'from an earlier handover and keeps following vibecarbon/deploy there.',
+      "git could not read origin's main (no origin remote, no network, or a login it would have " +
+        'to ask for), so this run cannot tell whether the push of the k8s/ tree would go through, ' +
+        'and nothing changed at github. make sure this answers:',
+      'git ls-remote origin main',
+      'then run this again:',
+      'vibecarbon configure cicd prod',
+    ]);
+    expect(writes()).toEqual([]);
+    expect(originMain(origin)).toBe(head);
+    expect(h.events).not.toContain('read: lock in place');
+  });
 
   it('a single cluster: refused at the branch after the push, saying what it holds', async () => {
     const { project } = gitopsProject();
