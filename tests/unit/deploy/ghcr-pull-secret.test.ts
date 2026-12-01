@@ -948,9 +948,11 @@ describe('the app image Flux rolls to is built before the handover', () => {
     expect(err?.message).toBe(
       'Acme/Shop has no vibecarbon/deploy branch yet, and that branch is what flux runs: the ' +
         'build workflow makes it on main once the tests pass and the image is pushed, with the ' +
-        'image pinned to that build. so prod-standby was not handed to flux. commit and push ' +
-        '.github/workflows to main if it is not there, wait for the build to go green in the ' +
-        'actions tab, then run this again: vibecarbon configure cicd prod',
+        'image pinned to that build. so prod-standby was not handed to flux. on a first run this ' +
+        'is expected: the push to main starts that build once ' +
+        '.github/workflows/vibecarbon-build.yml is committed (commit and push it if it is not). ' +
+        'wait for the build to go green in the actions tab, then run this again: vibecarbon ' +
+        'configure cicd prod',
     );
     expect(fetched).toEqual([]);
   });
@@ -968,6 +970,8 @@ describe('the app image Flux rolls to is built before the handover', () => {
         /^the vibecarbon\/deploy branch \(bbbbbbb\) does not say which ghcr\.io\/acme\/shop build it runs/,
       );
       expect(err?.message).toMatch(/then run this again: vibecarbon configure cicd prod$/);
+      // The next green build replaces such a branch, so nothing is to delete.
+      expect(err?.message).toContain('the next green build of main replaces it');
       expect(fetched).toEqual([]);
     }
   });
@@ -1128,7 +1132,7 @@ describe('configure cicd', () => {
     const fn = body.slice(0, body.indexOf('\n}\n'));
     expect(fn.match(/resolveGhcrPull\(/g)).toHaveLength(1);
     const resolveAt = fn.indexOf('resolveGhcrPull(');
-    const loopAt = fn.indexOf('for (const target of handed) {');
+    const loopAt = fn.lastIndexOf('for (const target of handed) {');
     expect(loopAt).toBeGreaterThan(-1);
     expect(resolveAt).toBeLessThan(loopAt);
     const call = fn.slice(fn.indexOf('await deployK8sGitOps({'));

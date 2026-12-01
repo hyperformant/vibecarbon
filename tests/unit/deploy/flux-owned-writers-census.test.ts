@@ -9,9 +9,13 @@
  * `replicas: 2`, a standby's zero and restore's scale-down were all silently
  * undone within minutes.
  *
- * So each place in src/ that writes a replica count, a workload's image, a
- * rollout restart, an app Deployment patch, or applies a kustomization tree,
- * is listed here with why it is safe. Two answers are the usual ones:
+ * So each place in src/ that writes a replica count, a workload's image or
+ * env, a rollout restart or undo, an app Deployment patch or edit, a label or
+ * annotation in the vibecarbon namespace, the shared vibecarbon-config
+ * ConfigMap, or applies a kustomization tree, is listed here with why it is
+ * safe. Not read: a plain `apply -f` of a whole object (applyVibecarbonSecrets
+ * re-applies the vibecarbon Namespace that k8s/base also carries, which is
+ * annotation churn only). Two answers are the usual ones:
  *
  *   - it writes through replicas.js (replicasPatchArgv / replicasCommand /
  *     raiseReplicasTo): a patch of the count alone under
@@ -38,10 +42,18 @@ import { REPO_ROOT, sourceFiles } from '../../_shared/source-files.js';
 type Kind =
   | 'scale'
   | 'set image'
+  | 'set env'
   | 'rollout restart'
+  | 'rollout undo'
   | 'replicas patch'
   | 'app patch'
+  | 'metadata write'
+  | 'config write'
   | 'apply kustomization';
+
+/** A Deployment named `name`, in any of the forms kubectl reads. */
+const DEPLOYMENT_REF = /^(?:deployments?|deploy)(?:\.apps)?\/(.+)$/;
+const DEPLOYMENT_KIND = /^(?:deployments?|deploy)(?:\.apps)?$/;
 
 /** Flux owns none of it: in no tree Flux applies, or stripped from its build. */
 const NOT_FLUX = 'not an object Flux applies';
@@ -72,6 +84,13 @@ const RECORDED: Record<string, string> = {
   // where Flux does not run (gitops), both under flux-client-side-apply.
   'lib/deploy/k8s/k3s.js:applyK3sManifests app patch':
     'the image only off GitOps; under flux-client-side-apply, so Flux keeps the Secret-version annotation that rolls the app',
+  // vibecarbon-config is Flux's. The retired marker is written before the
+  // fence suspends Flux, so under the manager Flux leaves alone; clearing it
+  // deletes the key, which leaves Flux no field to take over.
+  'lib/deploy/retired-fence.js:apply config write':
+    'the retired marker, under flux-client-side-apply so a reconcile before the suspend keeps it',
+  'lib/deploy/retired-fence.js:clearRetiredFence config write':
+    'removes the retired marker (a merge-patch null): nothing is left for Flux to take over',
   // Kustomization trees.
   'lib/deploy/k8s/k3s.js:<module> apply kustomization': 'applyKustomization itself',
   'lib/deploy/k8s/k3s.js:applyK3sManifests apply kustomization':
@@ -113,10 +132,27 @@ function kindsOf(n: Node, anc: Node[]): Kind[] {
       kinds.push('scale');
     }
     if (at('set') !== -1 && words[at('set') + 1] === 'image') kinds.push('set image');
+    if (at('set') !== -1 && words[at('set') + 1] === 'env') kinds.push('set env');
     if (at('rollout') !== -1 && words[at('rollout') + 1] === 'restart')
       kinds.push('rollout restart');
-    if (at('patch') !== -1 && words.some((w: string | null) => w === 'deployment/app')) {
-      kinds.push('app patch');
+    if (at('rollout') !== -1 && words[at('rollout') + 1] === 'undo') kinds.push('rollout undo');
+    // `deployment/app`, `deploy/app`, `deployments.apps/app`, or the kind and
+    // the name as two words.
+    const namesApp = words.some(
+      (w: string | null, i: number) =>
+        w?.match(DEPLOYMENT_REF)?.[1] === 'app' ||
+        (w !== null && DEPLOYMENT_KIND.test(w) && words[i + 1] === 'app'),
+    );
+    if ((at('patch') !== -1 || at('edit') !== -1) && namesApp) kinds.push('app patch');
+    // A label or annotation on anything in the vibecarbon namespace, where
+    // Flux applies.
+    if ((at('annotate') !== -1 || at('label') !== -1) && at('vibecarbon') !== -1) {
+      kinds.push('metadata write');
+    }
+    // The shared ConfigMap is Flux's: any write to it.
+    const writes = ['patch', 'apply', 'create', 'replace', 'edit', 'set'].some((v) => at(v) !== -1);
+    if (writes && words.some((w: string | null) => /\bvibecarbon-config\b/.test(w ?? ''))) {
+      kinds.push('config write');
     }
   }
   // Strings, in an argv or not: a by-hand line is a write too.
@@ -125,6 +161,11 @@ function kindsOf(n: Node, anc: Node[]): Kind[] {
     if (/\bscale\b[^\n]*--replicas/.test(t)) kinds.push('scale');
     if (/\bset image\b/.test(t)) kinds.push('set image');
     if (/\brollout restart\b/.test(t)) kinds.push('rollout restart');
+    if (/\brollout undo\b/.test(t)) kinds.push('rollout undo');
+    if (/\bset env\b/.test(t)) kinds.push('set env');
+    if (/\b(?:patch|edit|apply|create|replace)\b[^\n]*\bvibecarbon-config\b/.test(t)) {
+      kinds.push('config write');
+    }
   }
   // `{ spec: { replicas } }`
   if (
@@ -151,6 +192,9 @@ const SRC = join(REPO_ROOT, 'src');
 /** replicas.js is the sanctioned writer; everything else is read. */
 const HELPER = 'lib/deploy/k8s/replicas.js';
 
+/** Each scale hit's own source text, to read the workload it names. */
+const scaleTexts = new Map<string, string[]>();
+
 function census(files: Array<{ rel: string; code: string }>) {
   const hits = new Map<string, string>();
   for (const { rel, code } of files) {
@@ -158,6 +202,9 @@ function census(files: Array<{ rel: string; code: string }>) {
     walkAst(parseAst(code), (n, anc) => {
       for (const kind of kindsOf(n, anc)) {
         const key = `${rel}:${enclosingFunction(anc)} ${kind}`;
+        if (kind === 'scale') {
+          scaleTexts.set(key, [...(scaleTexts.get(key) ?? []), code.slice(n.start, n.end)]);
+        }
         if (!hits.has(key))
           hits.set(key, `src/${rel}:${code.slice(0, n.start).split('\n').length}`);
       }
@@ -194,10 +241,19 @@ describe('census: every write Flux could undo has decided how it does not', () =
 
   it('the app tier counts go through replicas.js: no plain scale or replicas patch of them', () => {
     const appTier = /\b(app|redis|metabase|n8n)\b/;
+    // The workload a scale names, as `deployment/app` or two words.
+    const scalesAppTier =
+      /\b(?:deployments?|deploy)(?:\.apps)?(?:\/|['"`]\s*,\s*['"`]|\s+)(?:app|redis|metabase|n8n)\b/;
     for (const [key, at] of hits) {
       if (!/ (scale|replicas patch)$/.test(key)) continue;
       expect(`${RECORDED[key]}`, `${key} (${at})`).not.toMatch(appTier);
+      for (const t of scaleTexts.get(key) ?? [])
+        expect(t, `${key} (${at})`).not.toMatch(scalesAppTier);
     }
+    // Bite: the read sees both forms.
+    expect("['scale', 'deployment', 'app', '--replicas=2']").toMatch(scalesAppTier);
+    expect('kubectl scale deployment/redis --replicas=0').toMatch(scalesAppTier);
+    expect('kubectl scale statefulset/db --replicas=0').not.toMatch(scalesAppTier);
   });
 
   it('bite: each shape is caught, and a write through replicas.js is not', () => {
@@ -223,6 +279,27 @@ describe('census: every write Flux could undo has decided how it does not', () =
     expect(
       one("function f() { k(['-n', 'vibecarbon', 'patch', 'deployment/app', '-p', p]); }"),
     ).toEqual(['x.js:f app patch']);
+    expect(one("function f() { k(['patch', 'deploy', 'app', '-p', p]); }")).toEqual([
+      'x.js:f app patch',
+    ]);
+    expect(one("function f() { k(['edit', 'deployments.apps/app']); }")).toEqual([
+      'x.js:f app patch',
+    ]);
+    expect(one("function f() { k(['set', 'env', 'deployment/redis', 'A=1']); }")).toEqual([
+      'x.js:f set env',
+    ]);
+    expect(one("function f() { k(['rollout', 'undo', 'deployment/app']); }")).toEqual([
+      'x.js:f rollout undo',
+    ]);
+    expect(one("function f() { k(['-n', 'vibecarbon', 'annotate', 'svc/app', 'a=b']); }")).toEqual([
+      'x.js:f metadata write',
+    ]);
+    expect(
+      one("function f() { k(['patch', 'configmap', 'vibecarbon-config', '-p', p]); }"),
+    ).toEqual(['x.js:f config write']);
+    expect(one('const hint = () => "kubectl edit configmap vibecarbon-config";')).toEqual([
+      'x.js:hint config write',
+    ]);
     expect(one('async function f() { await applyKustomization(dir, {}); }')).toEqual([
       'x.js:f apply kustomization',
     ]);

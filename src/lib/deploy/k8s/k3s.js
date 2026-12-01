@@ -211,6 +211,7 @@ import {
   replicasPatchArgv,
 } from './replicas.js';
 import { recordRetiredReservedIps } from './retired-reserved-ip.js';
+import { staleSiteUrlReaders, staleSiteUrlRefusal } from './site-url-readers.js';
 import { tlsApplyTimingLines, tlsRestoreTimingLine } from './tls-reissue-watch.js';
 import { k8sTlsRestoreLine, quietKubectl, restoreK8sTlsSecret } from './tls-restore.js';
 import { assertTokenSeesCluster, newTokenChecks } from './token-sees-cluster.js';
@@ -786,7 +787,9 @@ export async function runKubectlWithRetry(
  * The render stays here: the directory is usually a temp copy on this machine,
  * and it is why this needs only `kubectl kustomize` locally. Applying one or
  * two objects stays local (runKubectlWithRetry): an ssh handshake costs about
- * what they save.
+ * what they save. A `render` that leaves nothing (a GitOps cluster whose
+ * Flux build strips none of these objects) applies nothing: kubectl refuses
+ * an apply with no objects.
  *
  * @param {string} dir  kustomization directory on this machine
  * @param {{env: NodeJS.ProcessEnv, master: {ip: string, sshKeyPath: string}, description: string, render?: (manifests: string) => string, signal?: AbortSignal}} options
@@ -799,9 +802,12 @@ export async function applyKustomization(dir, { env, master, description, render
     description: `${description} (render)`,
     ...(signal && { signal }),
   });
+  const input = render ? render(manifests) : manifests;
+  // Only a render can leave nothing (a kustomize build always has objects).
+  if (render && !String(input).trim()) return '';
   return runKubectlWithRetry(['apply', '-f', '-'], {
     on: master,
-    input: render ? render(manifests) : manifests,
+    input,
     description,
     ...(signal && { signal }),
   });
@@ -4104,15 +4110,10 @@ export function renderK8sBase(
   // the app Secret (buildAppSecretData), and no deploy patches the ConfigMap
   // now: a tree still reading it there would start the app on the base's
   // https://app.example.com placeholder.
-  const staleOrigin = staleSiteUrlReaders(dir);
-  if (staleOrigin.length > 0) {
-    throw new Error(
-      `renderK8sBase: ${staleOrigin.map((rel) => `k8s/base/${rel}`).join(', ')} read SITE_URL ` +
-        'from the vibecarbon-config ConfigMap, which no deploy fills in any more (the origin is in ' +
-        'vibecarbon-app-secrets), so the app would start on a placeholder address. take the new ' +
-        'manifests with: vibecarbon upgrade',
-    );
-  }
+  // The deploy's preflight refuses this before any server exists
+  // (assertK8sBaseCurrent); this is the backstop for every other caller.
+  const staleOrigin = staleSiteUrlRefusal(staleSiteUrlReaders(dir));
+  if (staleOrigin) throw new Error(`renderK8sBase: ${staleOrigin}`);
   // The registry's hostPort binds only this address (hostIP). A missing
   // value would render the literal `undefined`, and a hostIP that is not an
   // address of the master leaves every node's image pull with nothing to dial.
@@ -4134,22 +4135,6 @@ export function renderK8sBase(
     throw err;
   }
   return rendered;
-}
-
-/**
- * The manifests under a k8s/base tree that still read SITE_URL from the
- * vibecarbon-config ConfigMap (a tree from before it moved to the app
- * Secret), relative to `dir`, sorted.
- *
- * @param {string} dir
- * @returns {string[]}
- */
-function staleSiteUrlReaders(dir) {
-  const reads = /configMapKeyRef:\s+name:\s*["']?vibecarbon-config["']?\s+key:\s*["']?SITE_URL\b/;
-  return readdirSync(dir, { recursive: true, encoding: 'utf-8' })
-    .filter((rel) => /\.ya?ml$/.test(rel))
-    .filter((rel) => reads.test(readFileSync(join(dir, rel), 'utf-8')))
-    .sort();
 }
 
 /**
@@ -6985,11 +6970,11 @@ async function deployK3sSteps(options, inFlight) {
     early?.abort?.();
     s.stop(
       options.role === 'standby'
-        ? 'flux runs the app here too, from the same branch as the primary'
+        ? 'Flux runs the app here too, from the same branch as the primary'
         : gitopsDeployNotice(options.operatorEnv ?? options.environment),
     );
   } else {
-    s.stop('this deploy ships the app image');
+    s.stop('This deploy ships the app image');
   }
 
   // 6-7. The app image: finish the build started before provisioning (or

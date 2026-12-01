@@ -52,6 +52,7 @@ import { VERSION } from '../version.js';
 import { walgPrefixFor } from '../walg/restore-base.js';
 import { composeHaStackOf } from './compose/ha-role-swap.js';
 import { collectDeployDelta, formatDeployDeltaLines } from './delta.js';
+import { assertK8sBaseCurrent } from './k8s/site-url-readers.js';
 import { assertOperatorConfig, assertScaffoldSupportsRoleFile } from './preflight.js';
 import { haStacksFrom, k8sStandbyTypes } from './standby-types.js';
 import { OFFERED_TIERS, resolveTier } from './tier-registry.js';
@@ -818,6 +819,7 @@ export async function gatherDeploymentConfig(args) {
   // before that file reads a role env this CLI no longer sets.
   try {
     assertScaffoldSupportsRoleFile(process.cwd(), deployTier);
+    assertK8sBaseCurrent(process.cwd(), deployTier);
   } catch (err) {
     p.log.error(err instanceof Error ? err.message : String(err));
     process.exit(1);

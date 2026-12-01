@@ -8,10 +8,11 @@
  * git's push lines kept off the terminal.
  */
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as p from '@clack/prompts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { CICD_WORKFLOW_FILES } from '../../../src/lib/ci-setup.js';
 import { gitSafeEnv } from '../../../src/lib/command.js';
 import { createdK8sProject, withGitOrigin } from '../../_shared/gitops-project.js';
 
@@ -29,7 +30,7 @@ vi.mock('../../../src/lib/deploy/k8s/flux-handover.js', () => ({ handOverCluster
 
 const github = await import('../../../src/lib/github-environments.js');
 const { handOverCluster } = await import('../../../src/lib/deploy/k8s/flux-handover.js');
-const { deployK8sGitOps, gitopsTargets, refuseUnreadyGitopsProject } = await import(
+const { BUILD_WORKFLOW, deployK8sGitOps, gitopsTargets, refuseUnreadyGitopsProject } = await import(
   '../../../src/lib/deploy/k8s/gitops-deploy.js'
 );
 const { FLUX_CLUSTER_FILE } = await import(
@@ -105,6 +106,8 @@ describe('deployK8sGitOps hands the cluster to Flux itself', () => {
       owner: 'acme',
       repo: 'proj',
       ghcrPull: GHCR_PULL,
+      // No domain given here; configure cicd passes the environment's.
+      domain: null,
       warn: expect.any(Function),
     });
     expect(vi.mocked(handOverCluster).mock.calls[0][0].ghcrPull).toBe(GHCR_PULL);
@@ -204,10 +207,10 @@ describe('deployK8sGitOps hands Flux the branch the build pins', () => {
       );
       expect(err?.message).toBe(
         `${FLUX_CLUSTER_FILE} has flux follow ${said}, but your app reaches a cluster through ` +
-          'vibecarbon/deploy: the build of main pins each new image there. setting its ref to ' +
-          'branch: vibecarbon/deploy is enough. the new cluster file has that branch too: take it ' +
-          `with vibecarbon upgrade (upgrade -y may have left it beside yours as ${FLUX_CLUSTER_FILE}.upgrade-new). ` +
-          'then rerun vibecarbon configure cicd prod',
+          'vibecarbon/deploy: the build of main pins each new image there. set its ref to ' +
+          'branch: vibecarbon/deploy, or take the new cluster file, which has that branch, with ' +
+          'vibecarbon upgrade (upgrade -y may have left it beside yours as ' +
+          `${FLUX_CLUSTER_FILE}.upgrade-new). then rerun vibecarbon configure cicd prod`,
       );
       // configure cicd asks the same question before its gate.
       expect(() => refuseUnreadyGitopsProject(project, { environment: 'prod-standby' })).toThrow(
@@ -232,6 +235,104 @@ describe('deployK8sGitOps hands Flux the branch the build pins', () => {
     expect(() => refuseUnreadyGitopsProject(project, { environment: 'prod' })).toThrow(
       /has flux follow the main branch/,
     );
+  });
+});
+
+describe('deployK8sGitOps needs a build workflow that moves vibecarbon/deploy', () => {
+  // A workflow stage 1 installed before the deploy-branch job existed, or
+  // one changed by hand: its green builds never make the branch, so the
+  // handover's "push, wait for the build, run this again" would loop.
+  const workflowOf = (project: string) => join(project, BUILD_WORKFLOW);
+  const refusal = (what: string) =>
+    `${BUILD_WORKFLOW} ${what}, so a green build of main never moves vibecarbon/deploy and flux ` +
+    'would have nothing to run. take the new workflow with vibecarbon upgrade (if you changed ' +
+    `yours, upgrade -y leaves the new one beside it as ${BUILD_WORKFLOW}.upgrade-new to merge), ` +
+    'then commit and push it to main. then rerun vibecarbon configure cicd prod';
+
+  it('is the workflow ci-setup installs', () => {
+    expect(CICD_WORKFLOW_FILES).toContain(BUILD_WORKFLOW);
+  });
+
+  it('a workflow with no deploy-branch job is refused before anything is written', async () => {
+    vi.mocked(handOverCluster).mockResolvedValue(undefined);
+    const { project, origin } = gitopsProject();
+    const text = readFileSync(workflowOf(project), 'utf-8');
+    const old = text.slice(0, text.indexOf('\n  deploy-branch:\n') + 1);
+    expect(old).not.toBe(text);
+    writeFileSync(workflowOf(project), old);
+    const err = await deploy(project).then(
+      () => null,
+      (e: Error) => e,
+    );
+    expect(err?.message).toBe(refusal('has no deploy-branch job'));
+    expect(() => refuseUnreadyGitopsProject(project, { environment: 'prod' })).toThrow(
+      err?.message,
+    );
+    expect(hasMain(origin)).toBe(false);
+    expect(handOverCluster).not.toHaveBeenCalled();
+  });
+
+  it('a deploy-branch job that moves another branch is refused too', () => {
+    const { project } = gitopsProject();
+    const text = readFileSync(workflowOf(project), 'utf-8');
+    expect(text).toContain('BRANCH: vibecarbon/deploy\n');
+    writeFileSync(
+      workflowOf(project),
+      text.replace('BRANCH: vibecarbon/deploy\n', 'BRANCH: deploy\n'),
+    );
+    expect(() => refuseUnreadyGitopsProject(project, { environment: 'prod' })).toThrow(
+      refusal('has no deploy-branch job'),
+    );
+  });
+
+  it('no workflow at all is refused, and the shipped one passes', () => {
+    const { project } = gitopsProject();
+    expect(() => refuseUnreadyGitopsProject(project, { environment: 'prod' })).not.toThrow();
+    rmSync(workflowOf(project));
+    expect(() => refuseUnreadyGitopsProject(project, { environment: 'prod' })).toThrow(
+      refusal('is missing'),
+    );
+  });
+});
+
+describe('deployK8sGitOps refuses a k8s/base from before the address moved', () => {
+  it('one still reading SITE_URL from the config map is refused before anything is written', () => {
+    const { project } = gitopsProject();
+    const app = join(project, 'k8s', 'base', 'app', 'deployment.yaml');
+    const text = readFileSync(app, 'utf-8');
+    const old = text.replace(
+      /secretKeyRef:\n(\s+)name: vibecarbon-app-secrets\n(\s+)key: SITE_URL/,
+      'configMapKeyRef:\n$1name: vibecarbon-config\n$2key: SITE_URL',
+    );
+    expect(old).not.toBe(text);
+    writeFileSync(app, old);
+    expect(() => refuseUnreadyGitopsProject(project, { environment: 'prod' })).toThrow(
+      /^k8s\/base\/app\/deployment\.yaml reads SITE_URL from the vibecarbon-config config map.*: vibecarbon upgrade$/,
+    );
+  });
+});
+
+describe('deployK8sGitOps refuses a Deployment that declares its pod count', () => {
+  it('a replicas: line in a Deployment Flux applies is refused; a stripped one is not', () => {
+    const { project } = gitopsProject();
+    expect(() => refuseUnreadyGitopsProject(project, { environment: 'prod' })).not.toThrow();
+    // Traefik declares one, but Flux strips it: the CLI applies Traefik.
+    const traefik = readFileSync(
+      join(project, 'k8s', 'base', 'traefik', 'deployment.yaml'),
+      'utf-8',
+    );
+    expect(traefik).toMatch(/^ {2}replicas:/m);
+    const app = join(project, 'k8s', 'base', 'app', 'deployment.yaml');
+    const text = readFileSync(app, 'utf-8');
+    writeFileSync(app, text.replace(/^spec:\n/m, 'spec:\n  replicas: 3\n'));
+    expect(() => refuseUnreadyGitopsProject(project, { environment: 'prod' })).toThrow(
+      'app (k8s/base/app/deployment.yaml) declares replicas:, and flux would put that count back ' +
+        'every minute, over the autoscaler, a standby at zero and a restore. vibecarbon writes ' +
+        'each count itself: remove the replicas: line, commit it, then run this again',
+    );
+    // A pod template's own fields are not the Deployment's count.
+    writeFileSync(app, text.replace(/^spec:\n/m, 'spec:\n  # replicas: 3\n'));
+    expect(() => refuseUnreadyGitopsProject(project, { environment: 'prod' })).not.toThrow();
   });
 });
 

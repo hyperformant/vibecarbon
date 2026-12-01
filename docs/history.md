@@ -2524,10 +2524,22 @@ its source and image as `Vibecarbon-Source:` and `Vibecarbon-Image:`
 trailers, and force-pushes it to `vibecarbon/deploy` with a lease. Flux's
 GitRepository follows that branch. The job runs one at a time and skips when
 the branch already carries a newer source that is still on main; a source no
-longer on main does nothing, and a reset of main deploys the older commit.
-`configure cicd` refuses a cluster file following another branch, and its
-image check reads the branch (`gh`) and HEADs the pinned digest at ghcr: no
-branch yet stops with push to main, wait for the build, run it again.
+longer on main does nothing, and a reset of main deploys the older commit. A
+newer push cancels an older run's test and build only (job-level groups, and
+a rerun waits instead of cancelling), so a finished build always moves the
+branch; once the branch exists, a build with no image line of the repo fails.
+`configure cicd` refuses a cluster file following another branch, a build
+workflow with no `deploy-branch` job (naming `vibecarbon upgrade`) and a
+Deployment Flux applies that declares `replicas:`, and its image check reads
+the branch (`gh`) and HEADs the pinned digest at ghcr: no branch yet stops
+with wait for the build, run it again, which a first run always does.
+
+Before any side gets Flux, `configure cicd` reads each cluster it hands over
+(`readFluxHandoverBlockers`, again in `handOverCluster`) and refuses one an
+older vibecarbon deployed last, naming `vibecarbon deploy <env>`: its app
+reads `SITE_URL` from the ConfigMap, its app Secret's `SITE_URL` is not
+`https://<domain>`, or a `kubectl*` manager owns a count other than 1 on a
+Deployment Flux applies.
 
 `vibecarbon deploy` reads from the cluster whether Flux runs it (the
 Kustomization CRD, then `flux-system/vibecarbon-base`). There it builds,
@@ -2539,9 +2551,11 @@ zero, restore, failover, the retired fence) is a merge patch of
 `spec.replicas` alone under the `flux-client-side-apply` field manager
 (`src/lib/deploy/k8s/replicas.js`), as is the app's Secret-versions patch.
 `SITE_URL` moved from the shared `vibecarbon-config` ConfigMap into the app
-Secret, which the app, n8n and Metabase read it from by key; a deploy refuses
-a `k8s/base` that still reads it from the ConfigMap and names `vibecarbon
-upgrade`, since nothing fills the ConfigMap's placeholder now. The dead
+Secret, which the app and the add-ons read it from by key; a deploy refuses
+a `k8s/base` that still reads it from the ConfigMap in its preflight, before
+any server exists, and names `vibecarbon upgrade`, since nothing fills the
+ConfigMap's placeholder now (`site-url-readers.js`; `configure cicd` and
+`renderK8sBase` ask too). The dead
 `{{IMAGE_TAG}}` render in `gitops-deploy.js` is gone.
 
 **Why:** a code read after #591: the build pushed `:main`, the manifests Flux
@@ -2560,15 +2574,19 @@ Flux.
 **Do not undo:** do not point Flux at `main` or pin `:main` again: a tag every
 node caches is the bug. Do not let the job push to main, or run on tag
 builds. Do not drop the source check for the concurrency groups alone: a
-newer push cancels an older run, but a rerun of an older build (the actions
-tab's "Re-run jobs") still finishes after it. Do not put `replicas:` back on a
+finished older build still moves the branch, and a rerun of an older build
+(the actions tab's "Re-run jobs") finishes after a newer one. Do not put the
+cancel back on the whole run: a newer push that then goes red would leave
+the newest green build undeployed. Do not put `replicas:` back on a
 Deployment Flux applies, or write a count with `kubectl scale` or a plain
 patch: Flux would take it over and remove it. Do not have `deploy` decide
 GitOps from local config: the cluster is the record, from any checkout.
 A cluster deployed by an earlier CLI dips to one app pod once on its first
 deploy with this version (the three-way merge drops the count it last
-applied); that deploy also moves the count to `flux-client-side-apply`, so
-run it before `configure cicd`.
+applied, so the count changes, and the deploy's raise or zero then writes it
+under `flux-client-side-apply`): do not drop the handover read that refuses
+the cluster until that deploy has run, or Flux removes the count and starts
+the app on the ConfigMap's placeholder address.
 
 **Guard:** `tests/unit/deploy/deploy-branch-workflow.test.ts` (the job's shape,
 and its own script against throwaway git repositories: every order of three
@@ -2580,10 +2598,14 @@ the GitOps cases in `tests/unit/deploy/k3s-apply-manifests-ordering.test.ts`,
 `tests/unit/deploy/replicas.test.ts`, the `vibecarbon-config` key check in
 `tests/unit/deploy/auth-config-wiring.test.ts`, the stale `SITE_URL` refusal in
 `tests/unit/deploy/k8s-addon-pvc-storage-class.test.ts`,
+`tests/unit/deploy/site-url-readers.test.ts` (either key order, and the
+preflight's place in the prompts),
 `tests/unit/deploy/flux-owned-writers-census.test.ts`
-(every write Flux could undo is recorded with its reason), and the branch
-cases in `tests/unit/deploy/ghcr-pull-secret.test.ts`,
+(every write Flux could undo is recorded with its reason), the branch cases
+in `tests/unit/deploy/ghcr-pull-secret.test.ts`, the older-cluster cases in
 `tests/unit/deploy/flux-handover.test.ts` and
+`tests/unit/configure/cicd-operator-ip-gate.test.ts` (refused before either
+side is handed over), and the workflow, branch and `replicas:` refusals in
 `tests/unit/deploy/gitops-handover.test.ts`.
 
 ## Added and later removed

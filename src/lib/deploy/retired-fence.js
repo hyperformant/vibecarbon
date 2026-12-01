@@ -62,7 +62,7 @@ import { sshKeyPathFor, sshKubectl } from '../ssh.js';
 import { sshRun as composeSshRun } from './compose/index.js';
 import { dbExecArgv } from './db-workload.js';
 import { swappedSinceLastDeploy } from './failover-guard.js';
-import { replicasPatchArgv } from './k8s/replicas.js';
+import { FLUX_KEPT_FIELD_MANAGER, replicasPatchArgv } from './k8s/replicas.js';
 import {
   attachRefusalsOf,
   fenceDatabaseWrites,
@@ -471,6 +471,10 @@ function k8sBackend({ kubectl, psqlFor, zeroWorkloads, workloads, warn, attachRe
       {
         key: 'marker',
         what: 'the retired marker in vibecarbon-config',
+        // Flux applies vibecarbon-config, and this runs before its
+        // Kustomizations are suspended: under the field manager Flux leaves
+        // alone, so a reconcile in between (or a resumed Flux) keeps the
+        // marker.
         apply: (ip) =>
           attempt(() =>
             kubectl(ip, [
@@ -480,6 +484,7 @@ function k8sBackend({ kubectl, psqlFor, zeroWorkloads, workloads, warn, attachRe
               'configmap',
               'vibecarbon-config',
               '--type=merge',
+              `--field-manager=${FLUX_KEPT_FIELD_MANAGER}`,
               '-p',
               JSON.stringify({ data: { [RETIRED_ROLE_KEY]: RETIRED_ROLE } }),
             ]),

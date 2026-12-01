@@ -36,7 +36,7 @@ type Job = {
   needs?: string | string[];
   if?: string;
   permissions?: Record<string, string>;
-  concurrency?: { group?: string; 'cancel-in-progress'?: boolean };
+  concurrency?: { group?: string; 'cancel-in-progress'?: boolean | string };
   outputs?: Record<string, string>;
   steps?: Step[];
 };
@@ -95,10 +95,17 @@ describe('the deploy-branch job: its shape', () => {
       group: 'vibecarbon-deploy-branch',
       'cancel-in-progress': false,
     });
-    expect(workflow.concurrency).toEqual({
-      group: `build-${expr('github.ref')}`,
-      'cancel-in-progress': true,
-    });
+    // A newer push cancels an older run's test and build, never its
+    // deploy-branch: a finished build always moves the branch (the source
+    // check keeps the order), and a rerun waits instead of cancelling the
+    // newest run.
+    expect(workflow.concurrency).toBeUndefined();
+    for (const name of ['test', 'build']) {
+      expect(workflow.jobs[name].concurrency, name).toEqual({
+        group: `${name}-${expr('github.ref')}`,
+        'cancel-in-progress': expr("github.run_attempt == '1'"),
+      });
+    }
     expect(job.steps?.[0]).toEqual({
       uses: 'actions/checkout@v4',
       with: { 'fetch-depth': 0 },
@@ -347,6 +354,30 @@ describe('the deploy-branch job: main reset, and what it refuses', () => {
     expect(status, out).toBe(0);
     expect(out).toContain('no image line under k8s/ names ghcr.io/acme/shop.app');
     expect(deployed(r.origin)).toBeNull();
+  });
+
+  it('a branch that exists and a tree with no image line for this repo fails the build', () => {
+    // A renamed or moved repository: the image lines still name the old path,
+    // and a green build would leave the cluster on the last one.
+    const r = repos(1);
+    expect(runStep(r.work, r.commits[0], DIGEST(1)).status).toBe(0);
+    const before = deployed(r.origin);
+    git(r.work, 'config', 'user.name', 'dev');
+    git(r.work, 'config', 'user.email', 'dev@example.com');
+    git(r.work, 'checkout', '--quiet', 'main');
+    writeFileSync(
+      join(r.work, 'k8s', 'base', 'app', 'deployment.yaml'),
+      DEPLOYMENT.replace(/shop\.app/gi, 'elsewhere'),
+    );
+    git(r.work, 'commit', '--quiet', '-am', 'renamed');
+    git(r.work, 'push', '--quiet', 'origin', 'main');
+    const renamed = git(r.work, 'rev-parse', 'HEAD');
+    const { status, out } = runStep(r.work, renamed, DIGEST(2));
+    expect(status, out).toBe(1);
+    expect(out).toContain(
+      `::error::no image line under k8s/ names ${IMAGE}, so ${FLUX_DEPLOY_BRANCH} cannot move`,
+    );
+    expect(deployed(r.origin)).toEqual(before);
   });
 
   it('no digest from the build is an error, before anything is pushed', () => {

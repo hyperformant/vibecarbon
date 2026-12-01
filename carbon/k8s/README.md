@@ -142,8 +142,11 @@ From your machine, the command installs Flux on each cluster (a k8s-ha standby
 too), gives it a read-only deploy key of its own on your repo, adds the app
 image's pull Secret when the image is private, applies
 `flux/clusters/primary/vibecarbon.yaml`, and waits for the first sync. From
-then on the cluster pulls `main` and applies `k8s/base` itself, so nothing at
-GitHub ever connects to it. Flux leaves your secrets, the database, the TLS
+then on the cluster pulls the `vibecarbon/deploy` branch, which the build
+workflow moves to each green build of `main` with the app image pinned to
+that build, and applies `k8s/base` itself, so nothing at GitHub ever connects
+to it. Deploy each cluster once with this version before you hand it over:
+`configure cicd` refuses one an older vibecarbon deployed last. Flux leaves your secrets, the database, the TLS
 certificate, the backup schedule and the Traefik and registry Deployments to
 `vibecarbon deploy`, so run it again after you change a secret. See
 [flux/README.md](flux/README.md) for the details.
@@ -223,9 +226,10 @@ This promotes the standby database to primary, scales up services in the standby
 To failover manually with kubectl:
 
 ```bash
-# Scale up standby
+# Scale up standby. Written under the field manager Flux leaves alone: on a
+# cluster Flux runs, it takes over a plain `kubectl scale` and removes it.
 export KUBECONFIG=kubeconfig-hel1.yaml
-kubectl scale deployment app --replicas=2 -n vibecarbon
+kubectl -n vibecarbon patch deployment/app --type=merge -p '{"spec":{"replicas":2}}' --field-manager=flux-client-side-apply
 ```
 
 ## Monitoring (Optional)

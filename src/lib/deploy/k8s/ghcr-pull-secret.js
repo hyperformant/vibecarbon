@@ -134,9 +134,10 @@ export async function assertAppImageBuilt({
     throw new Error(
       `${owner}/${repo} has no ${FLUX_DEPLOY_BRANCH} branch yet, and that branch is what flux ` +
         `runs: the build workflow makes it on main once the tests pass and the image is pushed, ` +
-        `with the image pinned to that build. so ${envName} was not handed to flux. commit and ` +
-        'push .github/workflows to main if it is not there, wait for the build to go green in ' +
-        `the actions tab, then run this again: ${rerun}`,
+        `with the image pinned to that build. so ${envName} was not handed to flux. on a first ` +
+        'run this is expected: the push to main starts that build once ' +
+        '.github/workflows/vibecarbon-build.yml is committed (commit and push it if it is not). ' +
+        `wait for the build to go green in the actions tab, then run this again: ${rerun}`,
     );
   }
   const pinned = PINNED_IMAGE.exec(branch.image ?? '');
@@ -144,8 +145,8 @@ export async function assertAppImageBuilt({
     throw new Error(
       `the ${FLUX_DEPLOY_BRANCH} branch (${branch.sha.slice(0, 7)}) does not say which ${image} ` +
         'build it runs, so it was not made by the build workflow, and flux would run whatever ' +
-        `it holds. delete the branch, push to main, wait for the build to go green, then run ` +
-        `this again: ${rerun}`,
+        'it holds. the next green build of main replaces it: push to main, wait for the build ' +
+        `to go green in the actions tab, then run this again: ${rerun}`,
     );
   }
   const digest = pinned[2];

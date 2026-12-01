@@ -16,9 +16,11 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
-concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
+# A newer push cancels an older run's test and build, each in its own group,
+# so one finished build is never thrown away: its deploy-branch job always
+# runs, and the newest green build of main is the one the branch carries. A
+# rerun (attempt 2 or later) waits its turn instead of cancelling the newest
+# run's jobs.
 
 # Read-only unless a job says otherwise: build writes packages, and
 # deploy-branch alone writes contents (its one branch).
@@ -32,6 +34,9 @@ env:
 jobs:
   test:
     runs-on: ubuntu-latest
+    concurrency:
+      group: test-${{ github.ref }}
+      cancel-in-progress: ${{ github.run_attempt == '1' }}
     steps:
       - uses: actions/checkout@v4
       # Node comes from this project's .nvmrc — the same file your local nvm /
@@ -59,6 +64,9 @@ jobs:
   build:
     needs: [test]
     runs-on: ubuntu-latest
+    concurrency:
+      group: build-${{ github.ref }}
+      cancel-in-progress: ${{ github.run_attempt == '1' }}
     permissions:
       contents: read
       packages: write
@@ -146,14 +154,16 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     # The only job that may write to the repo. It runs git and nothing from
-    # the project (no npm, no build), and pushes one branch.
+    # the project (no npm, no build), and pushes one branch. GITHUB_TOKEN has
+    # no workflows permission, so GitHub may refuse a push whose workflow
+    # files no other branch has (a rerun of an old build after main changed
+    # one): push to main again, and the next build moves the branch.
     permissions:
       contents: write
-    # One move at a time: a running move is never cancelled, and the next
-    # waits for it (GitHub keeps the newest one waiting). A newer push to
-    # main cancels this whole run (the concurrency above); the source check
-    # in the step keeps a rerun of an older build from putting back an
-    # older commit.
+    # One move at a time, and a running move is never cancelled: the next
+    # waits for it (GitHub keeps the newest one waiting, and a newer push
+    # does not cancel this job). The source check in the step keeps a rerun
+    # of an older build from putting back an older commit.
     concurrency:
       group: vibecarbon-deploy-branch
       cancel-in-progress: false
@@ -209,7 +219,15 @@ jobs:
           if [ -d k8s ]; then
             mapfile -t files < <(grep -rlIiE --include='*.yaml' --include='*.yml' "$line_re" k8s || true)
           fi
+          # No branch yet: a project that does not run on flux. A branch
+          # that exists is what a cluster runs, so a build that cannot move
+          # it fails instead of going green (a renamed or moved repository,
+          # or a hand-edited image line).
           if [ "${#files[@]}" -eq 0 ]; then
+            if [ -n "$lease" ]; then
+              echo "::error::no image line under k8s/ names $image, so $BRANCH cannot move and this build does not deploy. if the repository was renamed or moved, vibecarbon configure cicd <env> points k8s/ at it again; push that to main"
+              exit 1
+            fi
             echo "::notice::no image line under k8s/ names $image, so $BRANCH stays where it is. vibecarbon configure cicd points k8s/ at this repository"
             exit 0
           fi

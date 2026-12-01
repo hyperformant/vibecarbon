@@ -11,6 +11,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { load } from 'js-yaml';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { handoverKubectl, readyHandoverCluster } from '../../_shared/flux-handover-cluster.js';
 import { REPO_ROOT } from '../../_shared/source-files.js';
 
 type Call = { tool: 'gh' | 'kubectl'; argv: string[]; input?: string; env?: NodeJS.ProcessEnv };
@@ -541,6 +542,8 @@ describe('handOverCluster with the deploy key', () => {
       repo: 'shop',
       // A public package: the pull Secret step writes nothing.
       ghcrPull: { mode: 'public' },
+      // Deployed by this version (flux-handover.test.ts reads the refusal).
+      kubectl: handoverKubectl(readyHandoverCluster()),
     }).then(
       () => null,
       (e: Error) => e,

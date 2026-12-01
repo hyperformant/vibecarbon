@@ -355,6 +355,6 @@ describe('configure cicd names what an earlier vibecarbon left at GitHub, once, 
       /await noteLeftoverGitopsCopies\(\{\s*projectDir: cwd,\s*envNames: handed\.map\(\(target\) => target\.envName\),\s*\}\);/,
     );
     expect(noteAt).toBeGreaterThan(fn.indexOf('await noteUnreadTokenSecrets('));
-    expect(noteAt).toBeLessThan(fn.indexOf('for (const target of handed) {'));
+    expect(noteAt).toBeLessThan(fn.lastIndexOf('for (const target of handed) {'));
   });
 });

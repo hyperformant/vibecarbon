@@ -61,10 +61,6 @@ const ALLOWED: Record<string, string> = {
   // script's output (the other S3 classifier is case-insensitive).
   'src/lib/providers/s3-base.js::/TimeoutError|ETIMEDOUT|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ECONNRESET/':
     'S3 client error codes on a local SDK error',
-  // A key a k8s/base manifest reads from a ConfigMap (renderK8sBase's stale
-  // tree refusal), matched in the project's own files, not command output.
-  [String.raw`src/lib/deploy/k8s/k3s.js::/configMapKeyRef:\s+name:\s*["']?vibecarbon-config["']?\s+key:\s*["']?SITE_URL\b/`]:
-    'a ConfigMap key in a manifest file the deploy reads',
 };
 
 interface Literal {

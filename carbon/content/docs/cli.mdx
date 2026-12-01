@@ -375,7 +375,13 @@ in `k8s/` pinned to the exact build it just pushed (`@sha256:...`). That
 branch is what a cluster's Flux follows, so every node runs the same build.
 `main` never gets that commit, a build of a `v*` tag never moves the branch,
 and a build that finishes after a newer one leaves the newer one in place.
-The job pushes with the run's own `GITHUB_TOKEN`, which starts no other run. Stage 1 also points the image references and the
+A newer push cancels an older run's test and build, never a move already
+under way. The job pushes with the run's own `GITHUB_TOKEN`, which starts no
+other run. Once the branch exists, a build that finds no image line of your
+repo under `k8s/` fails instead of going green (after a rename, run
+`configure cicd <env>` again so `k8s/` names the new path). A compose project
+gets the branch too, since `k8s/` names your image in every mode; nothing
+reads it until a cluster runs Flux. Stage 1 also points the image references and the
 Flux repository URL (`ssh://git@github.com/<owner>/<repo>`) at your GitHub
 owner and repo, and marks `cicdEnabled: true` in `.vibecarbon.json`, where it
 also records that owner and repo (`github`). It runs in every deploy mode, and
@@ -395,9 +401,14 @@ names the file to fill in. A cluster file that still has Flux clone over
 enough, or take the new file from `vibecarbon upgrade` (`upgrade -y` may have
 left it beside yours as `vibecarbon.yaml.upgrade-new`). So is one whose
 `GitRepository` follows a branch other than `vibecarbon/deploy` (one from
-before that branch follows `main`): setting its `ref` to
-`branch: vibecarbon/deploy` is enough, or take the new file the same way. An
-add-on's volume (redis,
+before that branch follows `main`): set its `ref` to
+`branch: vibecarbon/deploy`, or take the new file the same way. So is a build
+workflow with no `deploy-branch` job (one stage 1 installed before it
+existed, or one you changed): its green builds never move the branch, so take
+the new workflow with `vibecarbon upgrade` and push it to `main`. And so is a
+`k8s/base` that still reads the app's address (`SITE_URL`) from the shared
+`vibecarbon-config` ConfigMap: no deploy fills it in any more, so take the new
+manifests with `vibecarbon upgrade`. An add-on's volume (redis,
 for example) is not Flux's: the claim names your provider's storage class, so
 `vibecarbon deploy <env>` creates it, like the database's.
 
@@ -411,9 +422,14 @@ that is up still gets Flux; with no kubeconfig at all, the command stops and
 names the files. A deploy from your machine fetches them. The k8s API admits
 only your saved addresses, so first it lets your address through the firewall
 of each cluster it hands over, as `deploy` does (a run with no terminal counts
-as `-y`, see [access](#access)). Then, once per run, it names what an earlier
-vibecarbon left at GitHub and works out how the clusters pull your app image
-(both below). Then, on each cluster it hands over, it:
+as `-y`, see [access](#access)). Next it reads each cluster it hands over and
+stops, before any of them gets Flux, when one was last deployed by an older
+vibecarbon: its app still reads its address from the shared ConfigMap, its
+app Secret holds another address than `https://<domain>`, or `kubectl` owns
+a pod count Flux would remove. Run `vibecarbon deploy <env>` once with this
+version, then `configure cicd` again. Then, once per run, it names what an
+earlier vibecarbon left at GitHub and works out how the clusters pull your
+app image (both below). Then, on each cluster it hands over, it:
 
 1. points `k8s/` at your owner and repo, commits `k8s/` and pushes your
    current HEAD to `main` (`git push origin HEAD:main`), so the first sync
@@ -427,8 +443,9 @@ vibecarbon left at GitHub and works out how the clusters pull your app image
 5. checks that the `vibecarbon/deploy` branch is there and that the image it
    pins is on `ghcr.io`, since Flux rolls the app to it. Until a build of
    `main` has gone green there is no branch, and the command stops before it
-   applies the cluster file, telling you to push to `main`, wait for the
-   build, then run it again;
+   applies the cluster file, telling you to wait for the build, then run it
+   again. A first run always stops here: its own push to `main` starts that
+   first build;
 6. applies the root `GitRepository` and `Kustomization` from the cluster file;
 7. has Flux fetch with the new key and apply what it fetched, and waits for it:
    up to 3 minutes for the fetch, and up to 10 for the apply (the
@@ -533,9 +550,9 @@ count the autoscaler raised, a k8s-ha standby's zero, or a restore's
 scale-down. A deploy raises the app to 2 pods (an add-on to 1) when it has
 fewer, and never lowers what the autoscaler set. A cluster deployed by an
 earlier vibecarbon dips to one app pod for a moment on its first deploy with
-this version, since the count it last applied is gone from the manifest; run
-that deploy before `configure cicd`, so Flux finds every count already
-vibecarbon's.
+this version, since the count it last applied is gone from the manifest.
+`configure cicd` refuses such a cluster until that deploy has run (above), so
+Flux finds every count already vibecarbon's.
 
 ---
 

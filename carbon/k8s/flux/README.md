@@ -35,11 +35,13 @@ The GitRepository follows `vibecarbon/deploy`, never `main`. The build workflow 
 
 `vibecarbon deploy <env>` reads from the cluster whether Flux runs it (the `vibecarbon-base` Kustomization). If so it builds no image and patches none in: it runs the infrastructure, writes both Secrets and applies only the objects `vibecarbon-base` strips (below). A changed Secret still restarts the app: the annotation that does it is written under the `flux-client-side-apply` field manager, which Flux leaves alone.
 
-**Replica counts are not Flux's.** The app and add-on Deployments declare no `replicas:`, so Flux never puts back a count the autoscaler raised, a k8s-ha standby's zero or a restore's scale-down. The CLI writes each count as a patch of `spec.replicas` alone under `flux-client-side-apply` (a plain `kubectl scale` would be taken over by Flux and removed on its next reconcile). If you scale by hand on a GitOps cluster, write it the same way:
+**Replica counts are not Flux's.** The app and add-on Deployments declare no `replicas:`, so Flux never puts back a count the autoscaler raised, a k8s-ha standby's zero or a restore's scale-down. The CLI writes each count as a patch of `spec.replicas` alone under `flux-client-side-apply` (a plain `kubectl scale` would be taken over by Flux and removed on its next reconcile). The app's count is the autoscaler's (2 to 10), so scale its limits in `app/hpa.yaml` instead. To scale an add-on by hand on a GitOps cluster, write it the same way:
 
 ```bash
-kubectl -n vibecarbon patch deployment/app --type=merge -p '{"spec":{"replicas":3}}' --field-manager=flux-client-side-apply
+kubectl -n vibecarbon patch deployment/<add-on> --type=merge -p '{"spec":{"replicas":0}}' --field-manager=flux-client-side-apply
 ```
+
+**Before the first handover**, deploy the cluster once with this version: `configure cicd` refuses a cluster an older vibecarbon deployed last, since its app reads its address from the shared ConfigMap and kubectl owns its pod counts, and Flux would start the app on the wrong address or the wrong number of pods.
 2. **Database**: the Postgres StatefulSet is part of `k8s/base` (`k8s/base/db/`), but it carries per-cluster deploy-time placeholders, so the `vibecarbon-base` Kustomization drops it from its build (`$patch: delete`) and only health-checks the live `statefulset/db` the CLI's deploy created. That Kustomization uses an explicit `healthChecks` list and no `wait: true`, because Flux ignores `healthChecks` whenever `wait` is on, and `wait` only covers objects Flux applied itself. The db's Services and NetworkPolicy are reconciled by Flux like the rest of base. No chart, no HelmRelease.
 
    **GitOps never updates the database.** A push changes everything in base except the db StatefulSet. After an upgrade that touches the database (a db image bump, a changed `k8s/base/backup/configmap-walg.yaml`, any edit to `k8s/base/db/statefulset.yaml`), run `vibecarbon deploy <env>` from the CLI so the StatefulSet is re-rendered and rolled.

@@ -112,6 +112,9 @@ const ALLOW: { why: string; sites: string[] }[] = [
       'src/lib/iac/create-timeout.js status statusUrl',
       'src/lib/deploy/ghcr-pull.js githubTokenScopes READ_PACKAGES_TOKEN_PAGE',
       'src/lib/deploy/ghcr-pull.js pullTokenProblem READ_PACKAGES_TOKEN_PAGE',
+      // The address the app Secret must hold, compared, then named in the
+      // handover refusal (fluxHandoverRefusal throws it).
+      'src/lib/deploy/k8s/gitops-cluster.js want https://{*}',
       // The read from the inside's sentence, which ends a NodesNeverJoinedError line.
       'src/lib/deploy/k8s/node-join-read.js httpsPhrase K3S_INSTALL_URL',
     ],

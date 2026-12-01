@@ -158,25 +158,18 @@ function kustomizationFile(dir) {
 }
 
 /**
- * Every placeholder the kustomization at `dir` builds, per file: the
- * kustomization files themselves and each resource document, followed
- * through nested kustomizations. A document whose `kind` and
+ * What the kustomization at `dir` builds: the kustomization files themselves
+ * (`kustomization: true`, the whole file) and each resource document,
+ * followed through nested kustomizations. A document whose `kind` and
  * `metadata.name` are in `strip` is not built (a Flux `$patch: delete`).
  * Remote resources are not read.
  *
  * @param {string} dir
- * @param {{ root?: string, strip?: Array<{ kind: string, name: string }> }} [opts]
- *   `root` makes the reported paths relative to it (default: `dir`)
- * @returns {Array<{ file: string, placeholders: string[] }>}
+ * @param {Array<{ kind: string, name: string | null }>} strip
+ * @returns {Array<{ path: string, doc: string, kustomization: boolean }>}
  */
-export function unrenderedPlaceholders(dir, { root = dir, strip = [] } = {}) {
-  const found = new Map();
-  const note = (path, text) => {
-    const hits = text.match(PLACEHOLDER);
-    if (!hits) return;
-    const file = relative(root, path);
-    found.set(file, [...new Set([...(found.get(file) ?? []), ...hits])]);
-  };
+function builtDocuments(dir, strip) {
+  const out = [];
   // A strip with no name takes every object of its kind.
   const stripped = (doc) =>
     strip.some(({ kind, name }) => kind === kindOf(doc) && (name == null || name === nameOf(doc)));
@@ -186,7 +179,7 @@ export function unrenderedPlaceholders(dir, { root = dir, strip = [] } = {}) {
     if (!kfile || seen.has(kfile)) return;
     seen.add(kfile);
     const ktext = readFileSync(kfile, 'utf-8');
-    note(kfile, uncommented(ktext));
+    out.push({ path: kfile, doc: ktext, kustomization: true });
     for (const entry of resourcesOf(ktext)) {
       if (entry.includes('://')) continue;
       const path = join(kdir, entry);
@@ -196,11 +189,31 @@ export function unrenderedPlaceholders(dir, { root = dir, strip = [] } = {}) {
         continue;
       }
       for (const doc of documents(readFileSync(path, 'utf-8'))) {
-        if (!stripped(doc)) note(path, uncommented(doc));
+        if (!stripped(doc)) out.push({ path, doc, kustomization: false });
       }
     }
   };
   visit(dir);
+  return out;
+}
+
+/**
+ * Every placeholder the kustomization at `dir` builds, per file
+ * (builtDocuments).
+ *
+ * @param {string} dir
+ * @param {{ root?: string, strip?: Array<{ kind: string, name: string }> }} [opts]
+ *   `root` makes the reported paths relative to it (default: `dir`)
+ * @returns {Array<{ file: string, placeholders: string[] }>}
+ */
+export function unrenderedPlaceholders(dir, { root = dir, strip = [] } = {}) {
+  const found = new Map();
+  for (const { path, doc } of builtDocuments(dir, strip)) {
+    const hits = uncommented(doc).match(PLACEHOLDER);
+    if (!hits) continue;
+    const file = relative(root, path);
+    found.set(file, [...new Set([...(found.get(file) ?? []), ...hits])]);
+  }
   return [...found].map(([file, placeholders]) => ({ file, placeholders }));
 }
 
@@ -300,6 +313,20 @@ export function fluxClusterFilesApplied(projectDir) {
  * @returns {Array<{ file: string, placeholders: string[] }>}
  */
 function builtPlaceholders(projectDir, clusterText) {
+  return fluxKustomizations(projectDir, clusterText).flatMap(({ dir, strip }) =>
+    unrenderedPlaceholders(dir, { root: projectDir, strip }),
+  );
+}
+
+/**
+ * Each Flux Kustomization in a cluster file's text that builds a path in the
+ * project: the directory, and what it strips.
+ *
+ * @param {string} projectDir
+ * @param {string} clusterText
+ * @returns {Array<{ dir: string, strip: Array<{ kind: string, name: string | null }> }>}
+ */
+function fluxKustomizations(projectDir, clusterText) {
   const out = [];
   for (const doc of documents(clusterText)) {
     if (kindOf(doc) !== 'Kustomization') continue;
@@ -308,7 +335,33 @@ function builtPlaceholders(projectDir, clusterText) {
     const dir = join(projectDir, unquote(m[1]));
     const inRepo = relative(projectDir, dir);
     if (inRepo.startsWith('..') || isAbsolute(inRepo) || !existsSync(dir)) continue;
-    out.push(...unrenderedPlaceholders(dir, { root: projectDir, strip: strippedByFlux(doc) }));
+    out.push({ dir, strip: strippedByFlux(doc) });
+  }
+  return out;
+}
+
+/**
+ * The Deployments Flux applies from this project that declare a pod count
+ * (`spec.replicas`). Flux puts a declared count back on every reconcile, over
+ * the autoscaler's, a k8s-ha standby's zero and a restore's scale-down, so
+ * the shipped manifests declare none; this finds one a project added back.
+ *
+ * @param {string} projectDir
+ * @returns {Array<{ file: string, name: string }>} file relative to the project
+ */
+export function fluxDeclaredReplicas(projectDir) {
+  const out = [];
+  for (const via of fluxClusterFilesApplied(projectDir)) {
+    const text = readFileSync(join(projectDir, via), 'utf-8');
+    for (const { dir, strip } of fluxKustomizations(projectDir, text)) {
+      for (const { path, doc, kustomization } of builtDocuments(dir, strip)) {
+        if (kustomization || kindOf(doc) !== 'Deployment') continue;
+        const lines = uncommented(doc).split('\n');
+        const spec = lines.findIndex((l) => /^spec:\s*$/.test(l));
+        if (spec === -1 || !('replicas' in childFields(lines, spec))) continue;
+        out.push({ file: relative(projectDir, path), name: nameOf(doc) ?? '?' });
+      }
+    }
   }
   return out;
 }

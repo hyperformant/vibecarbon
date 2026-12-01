@@ -1673,6 +1673,31 @@ export async function runConfigureCicd(envName) {
     sides: handed.map((target) => target.envName),
   });
 
+  // Each cluster must have been deployed by this version before Flux takes
+  // it: an older deploy left the app's address in the shared ConfigMap and
+  // its pod counts as kubectl's, and Flux would start the app on the wrong
+  // address or the wrong number of pods. Every side is read before any is
+  // handed over, so a k8s-ha pair is never left half Flux's.
+  const domain = envConfig.domain || envConfig.dns?.domain || null;
+  {
+    const { assertReadyForFlux } = await import('./lib/deploy/k8s/flux-handover.js');
+    const s = spinner();
+    s.start(`Checking that ${handed.map((target) => target.envName).join(' and ')} can go to flux`);
+    for (const target of handed) {
+      try {
+        await assertReadyForFlux({
+          envName: target.envName,
+          kubeconfigPath: target.kubeconfigPath,
+          domain,
+        });
+      } catch (err) {
+        s.error(err.message);
+        process.exit(1);
+      }
+    }
+    s.stop('Deployed by this version, ready for flux');
+  }
+
   // Stage 2: hand each cluster to Flux from this machine. This is the body
   // that orchestrator.js used to run inline when --gitops was passed
   // (deleted in PR 5).
@@ -1733,6 +1758,7 @@ export async function runConfigureCicd(envName) {
       projectName: projectConfig.projectName,
       kubeconfigPath: target.kubeconfigPath,
       ghcrPull,
+      domain,
     });
   }
 

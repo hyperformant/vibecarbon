@@ -54,10 +54,12 @@ import {
 } from '../../project-git.js';
 import { GITHUB_REF_FILES, originGitHubRepo, writeGitHubRefs } from '../../template-edits.js';
 import { handOverCluster } from './flux-handover.js';
+import { staleSiteUrlReaders, staleSiteUrlRefusal } from './site-url-readers.js';
 import {
   describeFluxPlaceholders,
   FLUX_CLUSTER_FILE,
   FLUX_DEPLOY_BRANCH,
+  fluxDeclaredReplicas,
   fluxHttpsSource,
   fluxPlaceholders,
   fluxSourceBranch,
@@ -162,6 +164,25 @@ function refuseFluxPlaceholders(projectDir) {
 }
 
 /**
+ * Refuse a Deployment Flux applies that declares a pod count
+ * (fluxDeclaredReplicas): Flux would put it back on every reconcile, over
+ * the autoscaler's count, a k8s-ha standby's zero (the standby would run the
+ * app) and a restore's scale-down.
+ *
+ * @param {string} projectDir
+ */
+function refuseFluxDeclaredReplicas(projectDir) {
+  const declared = fluxDeclaredReplicas(projectDir);
+  if (declared.length === 0) return;
+  const named = declared.map(({ file, name }) => `${name} (${file})`).join(', ');
+  throw new Error(
+    `${named} ${declared.length === 1 ? 'declares' : 'declare'} replicas:, and flux would put ` +
+      'that count back every minute, over the autoscaler, a standby at zero and a restore. ' +
+      'vibecarbon writes each count itself: remove the replicas: line, commit it, then run this again',
+  );
+}
+
+/**
  * Refuse, before anything is written or committed, a Flux cluster file that
  * still clones the repo over https. Its Secret held the deploy workflow's
  * GITHUB_TOKEN, which GitHub revokes when the job ends; the cluster file this
@@ -201,9 +222,46 @@ function refuseOffBranchFluxSource(projectDir, environment) {
   throw new Error(
     `${FLUX_CLUSTER_FILE} has flux follow ${branch ? `the ${branch} branch` : 'no branch'}, but your ` +
       `app reaches a cluster through ${FLUX_DEPLOY_BRANCH}: the build of main pins each new image ` +
-      `there. setting its ref to branch: ${FLUX_DEPLOY_BRANCH} is enough. the new cluster file ` +
-      'has that branch too: take it with vibecarbon upgrade (upgrade -y may have left it beside ' +
-      `yours as ${FLUX_CLUSTER_FILE}.upgrade-new). ` +
+      `there. set its ref to branch: ${FLUX_DEPLOY_BRANCH}, or take the new cluster file, which ` +
+      'has that branch, with vibecarbon upgrade (upgrade -y may have left it beside yours as ' +
+      `${FLUX_CLUSTER_FILE}.upgrade-new). ` +
+      `then rerun vibecarbon configure cicd ${environmentForStack(environment)}`,
+  );
+}
+
+/**
+ * The build workflow `configure cicd` installs, as the project has it (one
+ * of ci-setup.js's CICD_WORKFLOW_FILES, pinned equal in
+ * gitops-handover.test.ts; not imported, so this module stays clear of
+ * ci-setup's own imports).
+ */
+export const BUILD_WORKFLOW = '.github/workflows/vibecarbon-build.yml';
+
+/**
+ * Refuse, before anything is written or committed, a build workflow with no
+ * job that moves FLUX_DEPLOY_BRANCH: one stage 1 installed before that job
+ * existed (stage 1 never replaces a workflow that is there), or one changed
+ * by hand that `upgrade` left beside a new copy. Its green builds would never
+ * make the branch, so the handover's "push to main, wait for the build, run
+ * this again" would stop the same way on every rerun. A missing workflow is
+ * refused too: stage 1 installs it before this runs.
+ *
+ * @param {string} projectDir
+ * @param {string} environment - the cluster (`prod`, `prod-standby`)
+ */
+function refuseStaleBuildWorkflow(projectDir, environment) {
+  const path = join(projectDir, BUILD_WORKFLOW);
+  const text = existsSync(path) ? readFileSync(path, 'utf-8').replace(/\r\n/g, '\n') : null;
+  const branchLine = new RegExp(
+    `^[ \\t]+BRANCH:[ \\t]*["']?${FLUX_DEPLOY_BRANCH}["']?[ \\t]*$`,
+    'm',
+  );
+  if (text !== null && /^ {2}deploy-branch:[ \t]*$/m.test(text) && branchLine.test(text)) return;
+  throw new Error(
+    `${BUILD_WORKFLOW} ${text === null ? 'is missing' : 'has no deploy-branch job'}, so a green ` +
+      `build of main never moves ${FLUX_DEPLOY_BRANCH} and flux would have nothing to run. take ` +
+      'the new workflow with vibecarbon upgrade (if you changed yours, upgrade -y leaves the new ' +
+      `one beside it as ${BUILD_WORKFLOW}.upgrade-new to merge), then commit and push it to main. ` +
       `then rerun vibecarbon configure cicd ${environmentForStack(environment)}`,
   );
 }
@@ -211,9 +269,12 @@ function refuseOffBranchFluxSource(projectDir, environment) {
 /**
  * Refuse, before anything is written, committed or asked for, a project Flux
  * could not run as it is: a tree it would apply with a `{{TOKEN}}` still in
- * it (refuseFluxPlaceholders), a cluster file that still clones over https
- * (refuseHttpsFluxSource), or one that follows a branch other than
- * FLUX_DEPLOY_BRANCH (refuseOffBranchFluxSource). All read local files only
+ * it (refuseFluxPlaceholders), one that still reads the app's address from
+ * the shared ConfigMap (site-url-readers.js), a Deployment that declares a
+ * pod count Flux would keep putting back, a cluster file that still clones over https
+ * (refuseHttpsFluxSource), a build workflow that never moves
+ * FLUX_DEPLOY_BRANCH (refuseStaleBuildWorkflow), or a cluster file that
+ * follows another branch (refuseOffBranchFluxSource). All read local files only
  * and change nothing, so `configure cicd <env>` runs this before the
  * firewall gate and the pull token ask, and deployK8sGitOps runs it again
  * first thing for any other caller.
@@ -224,7 +285,14 @@ function refuseOffBranchFluxSource(projectDir, environment) {
  */
 export function refuseUnreadyGitopsProject(projectDir, { environment }) {
   refuseFluxPlaceholders(projectDir);
+  // Flux applies k8s/base from the branch as it is: one that still reads
+  // the app's address from the shared ConfigMap would start the app on the
+  // placeholder there.
+  const staleAddress = staleSiteUrlRefusal(staleSiteUrlReaders(join(projectDir, 'k8s', 'base')));
+  if (staleAddress) throw new Error(staleAddress);
+  refuseFluxDeclaredReplicas(projectDir);
   refuseHttpsFluxSource(projectDir, environment);
+  refuseStaleBuildWorkflow(projectDir, environment);
   refuseOffBranchFluxSource(projectDir, environment);
 }
 
@@ -587,12 +655,23 @@ export async function noteLeftoverGitopsCopies({ projectDir, envNames }) {
  *   credential, resolved once for every cluster of the environment (resolveGhcrPull); the
  *   handover puts it in this cluster's ghcr-pull-secret
  * @param {boolean} [args.skipCi] - mark the deploy commit [skip ci]
+ * @param {string | null} [args.domain] - the environment's domain: the app on
+ *   the cluster must have `https://<domain>` as its address before Flux takes
+ *   it over (assertReadyForFlux)
  * @returns {Promise<{ committed: boolean, pushed: boolean }>} whether a new deploy
  *   commit was made, and whether a push went to origin (a rerun can push a
  *   commit an earlier run made)
  */
 export async function deployK8sGitOps(args) {
-  const { projectDir, environment, projectName, kubeconfigPath, skipCi = false, ghcrPull } = args;
+  const {
+    projectDir,
+    environment,
+    projectName,
+    kubeconfigPath,
+    skipCi = false,
+    ghcrPull,
+    domain = null,
+  } = args;
 
   // Before anything is written or committed: a tree Flux would apply with a
   // token in it, and a cluster file that clones over https or follows
@@ -668,8 +747,9 @@ export async function deployK8sGitOps(args) {
   if (skipped) p.log.warn(skipped);
 
   // 3. Hand the cluster to Flux from here, after the push: its first sync
-  // reads FLUX_DEPLOY_BRANCH, which the build of main moves. The firewall admits the operator's address, so this machine
-  // reaches the k8s API where a GitHub runner never could. Flux clones the
+  // reads FLUX_DEPLOY_BRANCH, which the build of main moves. The firewall
+  // admits the operator's address, so this machine reaches the k8s API where
+  // a GitHub runner never could. Flux clones the
   // repo the refs were just pointed at, with a deploy key on that repo.
   // What a step warns of and carries on past is printed once the spinner is
   // done, so no line lands under it.
@@ -686,6 +766,7 @@ export async function deployK8sGitOps(args) {
       owner: repoOwner,
       repo: repoName,
       ghcrPull,
+      domain,
       warn: (line) => warnings.push(line),
     });
   } catch (err) {

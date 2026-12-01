@@ -7,6 +7,12 @@
  * branch) and a fake ghcr.io.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  type FakeHandoverCluster,
+  handoverKubectl,
+  oldHandoverCluster,
+  readyHandoverCluster,
+} from '../../_shared/flux-handover-cluster.js';
 
 const steps = vi.hoisted(() => [] as Array<{ step: string; o: Record<string, unknown> }>);
 /**
@@ -83,6 +89,9 @@ const { handOverCluster } = await import('../../../src/lib/deploy/k8s/flux-hando
 
 const kubeconfigPath = '/project/.vibecarbon/kubeconfig-prod-standby';
 const ghcrPull = { mode: 'public' as const };
+/** The cluster the handover reads first (readFluxHandoverBlockers), and its reads. */
+let live: FakeHandoverCluster = readyHandoverCluster();
+const reads: Array<{ argv: string[]; env?: NodeJS.ProcessEnv }> = [];
 const handOver = () =>
   handOverCluster({
     projectDir: '/project',
@@ -91,12 +100,64 @@ const handOver = () =>
     owner: 'acme',
     repo: 'shop',
     ghcrPull,
+    domain: 'shop.example.com',
+    kubectl: async (argv: string[], o: { env?: NodeJS.ProcessEnv } = {}) => {
+      reads.push({ argv, env: o.env });
+      return handoverKubectl(live)(argv);
+    },
   });
 
 beforeEach(() => {
   steps.length = 0;
+  reads.length = 0;
   ghcr.manifest = 200;
   ghcr.branch = true;
+  live = readyHandoverCluster();
+});
+
+describe('handOverCluster on a cluster an older vibecarbon deployed last', () => {
+  it('refuses before anything is installed or any key made, naming the deploy to run', async () => {
+    live = oldHandoverCluster();
+    const err = await handOver().then(
+      () => null,
+      (e: Error) => e,
+    );
+    expect(err?.message).toBe(
+      'prod-standby was last deployed by an older vibecarbon: its app reads its address from the ' +
+        'shared vibecarbon-config config map, not the app secret; kubectl owns the pod count of ' +
+        'app (0) and n8n (0), which flux would remove. handed to flux like this, the app would ' +
+        'start on the wrong address or with the wrong number of pods. deploy once with this ' +
+        "version first, so flux finds the app's address and pod counts where it leaves them: " +
+        'vibecarbon deploy prod',
+    );
+    // Only the read: no Flux, no key, no Secret, no root.
+    expect(steps).toEqual([]);
+    expect(reads.map((r) => r.env?.KUBECONFIG)).toEqual([kubeconfigPath]);
+  });
+
+  it('an app reading the secret that still holds the old address is refused too', async () => {
+    live = { ...readyHandoverCluster(), siteUrl: 'http://localhost:5173' };
+    await expect(handOver()).rejects.toThrow(
+      'prod-standby was last deployed by an older vibecarbon: its app secret has ' +
+        "http://localhost:5173 as the app's address, not https://shop.example.com.",
+    );
+    expect(steps).toEqual([]);
+  });
+
+  it('a cluster with no app yet is told to deploy first', async () => {
+    live = { deployments: null, siteUrl: null };
+    await expect(handOver()).rejects.toThrow(
+      'prod-standby has no app on it yet, so there is nothing for flux to take over. deploy it ' +
+        'first: vibecarbon deploy prod',
+    );
+    expect(steps).toEqual([]);
+  });
+
+  it('one this version deployed is handed over, after reading its deployments and app secret', async () => {
+    await handOver();
+    expect(reads).toHaveLength(2);
+    expect(steps[0].step).toBe('install');
+  });
 });
 
 describe('handOverCluster', () => {
@@ -161,7 +222,7 @@ describe('handOverCluster', () => {
     );
     expect(err?.message).toMatch(/^acme\/shop has no vibecarbon\/deploy branch yet/);
     expect(err?.message).toMatch(
-      /push \.github\/workflows to main if it is not there, wait for the build to go green in the actions tab, then run this again: vibecarbon configure cicd prod$/,
+      /on a first run this is expected: .* wait for the build to go green in the actions tab, then run this again: vibecarbon configure cicd prod$/,
     );
     // Nothing asked ghcr, and the root never went on: Flux has no branch to follow.
     expect(steps.map((s) => s.step)).toEqual([

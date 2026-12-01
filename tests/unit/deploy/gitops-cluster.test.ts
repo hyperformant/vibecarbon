@@ -11,14 +11,22 @@
 import { loadAll } from 'js-yaml';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  CLI_APPLIED_DEPLOYMENTS,
   cliOwnedManifests,
   FLUX_BASE_KUSTOMIZATION,
   gitopsDeployNotice,
   mixedGitOpsMessage,
+  readFluxHandoverBlockers,
   readGitOps,
   strippedByPatches,
 } from '../../../src/lib/deploy/k8s/gitops-cluster.js';
 import { type Doc, fluxBasePatches, fluxBuild } from '../../_shared/flux-base-build.js';
+import {
+  type FakeHandoverCluster,
+  handoverKubectl,
+  oldHandoverCluster,
+  readyHandoverCluster,
+} from '../../_shared/flux-handover-cluster.js';
 
 const STRIPS = [
   { kind: 'StatefulSet', name: 'db' },
@@ -186,7 +194,7 @@ describe('what a GitOps deploy says', () => {
   it('one line: ci/cd ships the code, a push to main deploys it', () => {
     const line = gitopsDeployNotice('prod');
     expect(line).toBe(
-      'ci/cd rolls out your code on prod: a push to main deploys it once its build is green, so ' +
+      'CI/CD rolls out your code on prod: a push to main deploys it once its build is green, so ' +
         'this deploy builds no image and applies only infrastructure, secrets and config',
     );
     expect(line).not.toMatch(/[–—\n]/);
@@ -196,6 +204,132 @@ describe('what a GitOps deploy says', () => {
     expect(mixedGitOpsMessage({ environment: 'prod', fluxSide: 'standby' })).toBe(
       'flux runs the app on the standby cluster of prod but not on the primary, so the two would ' +
         'run different builds. hand both to flux with: vibecarbon configure cicd prod',
+    );
+  });
+});
+
+describe('readFluxHandoverBlockers: was the cluster last deployed by this version?', () => {
+  const blockers = (cluster: FakeHandoverCluster, domain: string | null = 'shop.example.com') => {
+    const argvs: string[][] = [];
+    const secretOpts: unknown[] = [];
+    const kubectl = vi.fn(async (argv: string[], opts: { secret?: boolean }) => {
+      argvs.push(argv);
+      if (argv.includes('secret')) secretOpts.push(opts?.secret);
+      return handoverKubectl(cluster)(argv);
+    });
+    return {
+      argvs,
+      secretOpts,
+      result: readFluxHandoverBlockers({ env: {}, kubectl, domain }),
+    };
+  };
+
+  it('the Deployments the CLI applies are the ones both cluster files strip', () => {
+    for (const cluster of ['primary', 'standby']) {
+      const deployments = strippedByPatches(fluxBasePatches(cluster))
+        .filter((s) => s.kind === 'Deployment')
+        .map((s) => s.name);
+      expect(deployments.sort(), cluster).toEqual([...CLI_APPLIED_DEPLOYMENTS].sort());
+    }
+  });
+
+  it('a cluster this version deployed has none, and is read in two calls', async () => {
+    const { argvs, secretOpts, result } = blockers(readyHandoverCluster());
+    await expect(result).resolves.toEqual([]);
+    expect(argvs).toEqual([
+      ['-n', 'vibecarbon', 'get', 'deployments', '-o', 'json', '--show-managed-fields'],
+      // The one key, never the whole Secret, and marked secret.
+      [
+        '-n',
+        'vibecarbon',
+        'get',
+        'secret',
+        'vibecarbon-app-secrets',
+        '-o',
+        'jsonpath={.data.SITE_URL}',
+      ],
+    ]);
+    expect(secretOpts).toEqual([true]);
+  });
+
+  it('one an older vibecarbon deployed: the address in the config map and kubectl counts', async () => {
+    const { argvs, result } = blockers(oldHandoverCluster());
+    await expect(result).resolves.toEqual([
+      'its app reads its address from the shared vibecarbon-config config map, not the app secret',
+      'kubectl owns the pod count of app (0) and n8n (0), which flux would remove',
+    ]);
+    // The Secret is not read: the app does not read its address there.
+    expect(argvs).toHaveLength(1);
+  });
+
+  it('the address must be https://<domain>, or any https address when there is no domain', async () => {
+    const wrong = { ...readyHandoverCluster(), siteUrl: 'https://other.example.com' };
+    await expect(blockers(wrong).result).resolves.toEqual([
+      "its app secret has https://other.example.com as the app's address, not https://shop.example.com",
+    ]);
+    await expect(blockers(wrong, null).result).resolves.toEqual([]);
+    const none = { ...readyHandoverCluster(), siteUrl: null };
+    await expect(blockers(none, null).result).resolves.toEqual([
+      'its app secret has no app address, not an https address',
+    ]);
+  });
+
+  it('a count is a blocker only when kubectl owns it and flux removing it would change it', async () => {
+    const ready = readyHandoverCluster();
+    const deployments = ready.deployments ?? [];
+    const cases: Array<[string, (typeof deployments)[number], boolean]> = [
+      // kubectl owns 1: removing it leaves the default, 1.
+      [
+        'kubectl at 1',
+        { name: 'redis', replicas: 1, owners: [{ manager: 'kubectl', replicas: true }] },
+        false,
+      ],
+      // flux-client-side-apply owns 0: Flux leaves it.
+      [
+        'ours at 0',
+        {
+          name: 'n8n',
+          replicas: 0,
+          owners: [{ manager: 'flux-client-side-apply', replicas: true }],
+        },
+        false,
+      ],
+      // kubectl-patch owns 0 (an old standby zero).
+      [
+        'kubectl-patch at 0',
+        { name: 'n8n', replicas: 0, owners: [{ manager: 'kubectl-patch', replicas: true }] },
+        true,
+      ],
+      // kubectl owns the template, not the count.
+      [
+        'kubectl, not the count',
+        { name: 'n8n', replicas: 0, owners: [{ manager: 'kubectl', replicas: false }] },
+        false,
+      ],
+      // The CLI applies Traefik itself: its count is never Flux's.
+      [
+        'traefik',
+        { name: 'traefik', replicas: 3, owners: [{ manager: 'kubectl', replicas: true }] },
+        false,
+      ],
+      // A manager whose name only starts like kubectl's is not kubectl.
+      [
+        'kubectlish',
+        { name: 'n8n', replicas: 0, owners: [{ manager: 'kubectlx', replicas: true }] },
+        false,
+      ],
+    ];
+    for (const [what, extra, blocked] of cases) {
+      const cluster = { ...ready, deployments: [...deployments, extra] };
+      const got = await blockers(cluster).result;
+      expect(got.length > 0, what).toBe(blocked);
+    }
+  });
+
+  it('an answer that is not json stops the run instead of guessing', async () => {
+    const kubectl = vi.fn(async () => 'Error from server (InternalError)');
+    await expect(readFluxHandoverBlockers({ env: {}, kubectl })).rejects.toThrow(
+      'kubectl answered with something other than json when asked for the deployments in vibecarbon',
     );
   });
 });

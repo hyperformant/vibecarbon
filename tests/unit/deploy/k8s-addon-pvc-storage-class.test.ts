@@ -155,7 +155,7 @@ describe('renderK8sBase renders the whole tree k8s/base apply reads', () => {
     writeFileSync(join(root, 'app', 'deployment.yaml'), old('app'));
     writeFileSync(join(root, 'n8n', 'deployment.yaml'), old('n8n'));
     expect(() => renderK8sBase(root, values(), undefined, TEST_TLS)).toThrow(
-      'renderK8sBase: k8s/base/app/deployment.yaml, k8s/base/n8n/deployment.yaml read SITE_URL from the vibecarbon-config ConfigMap',
+      'renderK8sBase: k8s/base/app/deployment.yaml, k8s/base/n8n/deployment.yaml read SITE_URL from the vibecarbon-config config map',
     );
     expect(() => renderK8sBase(root, values(), undefined, TEST_TLS)).toThrow(
       /take the new manifests with: vibecarbon upgrade$/,

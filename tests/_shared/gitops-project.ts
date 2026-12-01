@@ -16,9 +16,20 @@ const CARBON_K8S = join(REPO_ROOT, 'carbon', 'k8s');
 const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', args, { cwd, env: gitSafeEnv(), encoding: 'utf-8' }).trim();
 
-/** A project's k8s/ tree as `vibecarbon create` lays it down. */
+/** The build workflow `configure cicd`'s stage 1 installs. */
+const BUILD_WORKFLOW = '.github/workflows/vibecarbon-build.yml';
+
+/**
+ * A project's k8s/ tree as `vibecarbon create` lays it down, and the build
+ * workflow stage 1 installs before the GitOps steps run.
+ */
 export function createdK8sProject(): string {
   const dir = createTempDir('vc-gitops-project-');
+  mkdirSync(join(dir, dirname(BUILD_WORKFLOW)), { recursive: true });
+  writeFileSync(
+    join(dir, BUILD_WORKFLOW),
+    readFileSync(join(REPO_ROOT, 'carbon', BUILD_WORKFLOW), 'utf-8'),
+  );
   const fill = Object.keys(PLACEHOLDERS).filter((k) => !SECRET_PLACEHOLDERS.has(k));
   for (const src of sourceFiles(CARBON_K8S)) {
     let text = readFileSync(src, 'utf-8');

@@ -24,6 +24,8 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BUILD_WORKFLOW } from '../../../src/lib/deploy/k8s/gitops-deploy.js';
+import { readRepoFile } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
 const m = vi.hoisted(() => ({
@@ -34,6 +36,7 @@ const m = vi.hoisted(() => ({
   note: vi.fn(),
   leftover: vi.fn(),
   pull: vi.fn(),
+  ready: vi.fn(),
   log: {
     info: vi.fn(),
     step: vi.fn(),
@@ -92,6 +95,12 @@ vi.mock('../../../src/lib/deploy/k8s/gitops-deploy.js', async (orig) => ({
 vi.mock('../../../src/lib/deploy/ghcr-pull.js', () => ({
   resolveGhcrPull: m.pull,
 }));
+// The read of each cluster before any is handed over (flux-handover.test.ts
+// has it against a fake cluster).
+vi.mock('../../../src/lib/deploy/k8s/flux-handover.js', async (orig) => ({
+  ...((await orig()) as Record<string, unknown>),
+  assertReadyForFlux: m.ready,
+}));
 
 const { runConfigureCicd } = await import('../../../src/configure.js');
 
@@ -139,6 +148,9 @@ const setTTY = (value: boolean | undefined) =>
 function project(prod: Record<string, unknown>, kubeconfigs: string[]) {
   m.projectConfig = { projectName: 'proj', environments: { prod } };
   writeFileSync(join(dir, '.vibecarbon.json'), `${JSON.stringify(m.projectConfig)}\n`);
+  // The build workflow stage 1 installed (mocked here), as this version ships it.
+  mkdirSync(join(dir, '.github', 'workflows'), { recursive: true });
+  writeFileSync(join(dir, BUILD_WORKFLOW), readRepoFile(`carbon/${BUILD_WORKFLOW}`));
   for (const stack of kubeconfigs) {
     writeFileSync(join(dir, '.vibecarbon', `kubeconfig-${stack}`), 'apiVersion: v1\n');
   }
@@ -180,6 +192,9 @@ beforeEach(() => {
     m.order.push('deploy');
     return { pushed: true };
   });
+  m.ready.mockImplementation(async ({ envName }: { envName: string }) => {
+    m.order.push(`ready ${envName}`);
+  });
 });
 
 afterEach(() => {
@@ -194,7 +209,15 @@ describe('configure cicd <k8s env> lets the operator in first', () => {
     setTTY(undefined);
     await run();
     // The pull credential once, before the per-cluster handover gets it.
-    expect(m.order).toEqual(['gate', 'note', 'leftover', 'pull', 'deploy']);
+    expect(m.order).toEqual(['gate', 'ready prod', 'note', 'leftover', 'pull', 'deploy']);
+    // The cluster is read for the environment's address, and the deploy gets
+    // it for the handover's own read.
+    expect(m.ready.mock.calls[0][0]).toMatchObject({
+      envName: 'prod',
+      kubeconfigPath: expect.stringMatching(/\.vibecarbon\/kubeconfig-prod$/),
+      domain: 'app.example.test',
+    });
+    expect(m.deploy.mock.calls[0][0].domain).toBe('app.example.test');
     expect(m.pull.mock.calls[0][0]).toMatchObject({
       owner: 'acme',
       repo: 'proj',
@@ -243,7 +266,16 @@ describe('configure cicd <k8s-ha env> hands over each side whose kubeconfig is h
   it('with both per-side kubeconfigs it hands over both, with one pull credential', async () => {
     project(haEnvConfig, ['prod-primary', 'prod-standby']);
     await run();
-    expect(m.order).toEqual(['gate', 'note', 'leftover', 'pull', 'deploy', 'deploy']);
+    expect(m.order).toEqual([
+      'gate',
+      'ready prod-primary',
+      'ready prod-standby',
+      'note',
+      'leftover',
+      'pull',
+      'deploy',
+      'deploy',
+    ]);
     expect(m.pull).toHaveBeenCalledTimes(1);
     expect(storeNames()).toEqual(["in prod-primary's cluster", "in prod-standby's cluster"]);
     expect(m.deploy.mock.calls.map(([a]) => [a.environment, a.kubeconfigPath])).toEqual([
@@ -260,6 +292,23 @@ describe('configure cicd <k8s-ha env> hands over each side whose kubeconfig is h
     expect(said(m.outro)).toEqual([
       expect.stringContaining('flux now runs vibecarbon/deploy on prod-primary and prod-standby.'),
     ]);
+  });
+
+  it('a side an older vibecarbon deployed stops the run before either side is handed over', async () => {
+    project(haEnvConfig, ['prod-primary', 'prod-standby']);
+    m.ready.mockImplementation(async ({ envName }: { envName: string }) => {
+      m.order.push(`ready ${envName}`);
+      if (envName === 'prod-standby') {
+        throw new Error('prod-standby was last deployed by an older vibecarbon: ...');
+      }
+    });
+    await expect(run()).rejects.toThrow(new Exit(1));
+    expect(m.order).toEqual(['gate', 'ready prod-primary', 'ready prod-standby']);
+    expect(said(m.log.error)).toEqual([
+      'prod-standby was last deployed by an older vibecarbon: ...',
+    ]);
+    expect(m.pull).not.toHaveBeenCalled();
+    expect(m.deploy).not.toHaveBeenCalled();
   });
 
   it("with only the primary's it hands over the primary, and the warning and the outro name the standby as skipped", async () => {

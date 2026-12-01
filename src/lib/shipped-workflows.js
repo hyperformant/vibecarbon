@@ -25,6 +25,7 @@ export const SHIPPED_WORKFLOWS = Object.freeze({
     'sha256:db1ef1a0d7451cf32acbf109ef1b42472bb98418a0a7a811d2d4818c3be08e01', // 075a91df 2026-08-23
     'sha256:3e4bb3db0a846b59189bdf4413ddb44c574bac797a057ba3010ee7f1166339c2', // 0e327785 2026-10-16
     'sha256:7eb99729d68fcf9157bda67ff2db835727e2767fbd12f4295b216d7f651690f6', // the vibecarbon/deploy branch 2026-11-30
+    'sha256:2208028de6ff754496543ed0c41f56f47431e699a5c0cd4e9335585b21d4c075', // job-level cancel, fails a stuck move 2026-11-30
   ]),
 });
 

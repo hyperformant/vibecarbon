@@ -15,6 +15,7 @@ import { gitSafeEnv } from '../../../src/lib/command.js';
 import {
   describeFluxPlaceholders,
   fluxClusterFilesApplied,
+  fluxDeclaredReplicas,
   fluxPlaceholders,
   unrenderedPlaceholders,
 } from '../../../src/lib/deploy/k8s/unrendered-placeholders.js';
@@ -120,6 +121,19 @@ describe('fluxPlaceholders', () => {
     expect(BASE_ADDONS.length).toBeGreaterThan(2);
     const dir = withBaseAddons(createdProject());
     expect(fluxPlaceholders(dir)).toEqual([]);
+    // Nor does it declare a pod count anywhere Flux applies: those are the
+    // CLI's (Traefik, which declares one, is stripped).
+    const bare = withBaseAddons(createdProject());
+    expect(fluxDeclaredReplicas(bare)).toEqual([]);
+    edit(bare, PRIMARY, (t) =>
+      t.replace(
+        /^( +)- patch: \|\n\1 {4}\$patch: delete\n\1 {4}apiVersion: apps\/v1\n\1 {4}kind: Deployment\n\1 {4}metadata:\n\1 {6}name: traefik\n[\s\S]*?name: traefik\n/m,
+        '',
+      ),
+    );
+    expect(fluxDeclaredReplicas(bare)).toEqual([
+      { file: 'k8s/base/traefik/deployment.yaml', name: 'traefik' },
+    ]);
     // Each add-on claim keeps {{K8S_STORAGE_CLASS}} for the deploy to render,
     // and only the cluster file's strip keeps it off the cluster.
     const claims = sourceFiles(join(dir, 'k8s/base'))
@@ -158,7 +172,7 @@ describe('fluxPlaceholders', () => {
   it('a project with no workflow still has its cluster file checked', () => {
     // The CLI applies the cluster file itself, so no workflow has to name it.
     const dir = createdProject();
-    expect(existsSync(join(dir, '.github'))).toBe(false);
+    rmSync(join(dir, '.github'), { recursive: true });
     expect(fluxClusterFilesApplied(dir)).toEqual([PRIMARY]);
   });
 
