@@ -14,7 +14,7 @@ import { isK8sTier, tierOrNull } from './tier-registry.js';
  * configure cicd writes it once the primary side is handed over, and each
  * deploy's final save sets or drops it by what it read from the cluster.
  */
-export const CICD_FIELD = 'cicd';
+const CICD_FIELD = 'cicd';
 
 /**
  * From a deploy's result when there is one (deployK3s read the cluster:

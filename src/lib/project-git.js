@@ -297,15 +297,3 @@ export function originRelation(cwd, branch) {
   if (gitSucceeds(cwd, ['merge-base', '--is-ancestor', 'HEAD', tip])) return 'behind';
   return 'diverged';
 }
-
-/**
- * Whether origin's `branch` is HEAD already (originRelation). A look that
- * fails answers false, and the push goes ahead.
- *
- * @param {string} cwd
- * @param {string} branch
- * @returns {boolean}
- */
-export function originHasHead(cwd, branch) {
-  return originRelation(cwd, branch) === 'same';
-}
