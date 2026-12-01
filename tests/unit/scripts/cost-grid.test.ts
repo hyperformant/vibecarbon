@@ -7,6 +7,8 @@
  * snapshot, with each location picked as the deploy wizard picks it for a new project.
  */
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   BILLING_EXTRAS,
@@ -24,6 +26,7 @@ import { HetznerProvider } from '../../../src/lib/providers/hetzner.js';
 import { LinodeProvider } from '../../../src/lib/providers/linode.js';
 import { ScalewayProvider } from '../../../src/lib/providers/scaleway.js';
 import { VultrProvider } from '../../../src/lib/providers/vultr.js';
+import { REPO_ROOT } from '../../_shared/source-files.js';
 import { readCatalogFixture, seedCatalog } from '../helpers/catalog-fixtures.js';
 
 const fixture = {
@@ -150,7 +153,7 @@ describe('on the 2026-10-22 catalogs', () => {
     [
       ScalewayProvider,
       'scaleway',
-      '| Scaleway | €21.84 (fr-par-1) | €58.27 (fr-par-1) | €94.71 (fr-par-1 + nl-ams-1) |',
+      '| Scaleway | €22.19 (fr-par-1) | €59.42 (fr-par-1) | €96.65 (fr-par-1 + nl-ams-1) |',
     ],
   ] as const;
 
@@ -247,23 +250,23 @@ describe('on the 2026-10-22 catalogs', () => {
       locations: ['us-iad', 'us-ord'],
     });
     expect(computeEnvMonthly(ScalewayProvider, 'compose')).toEqual({
-      monthly: 21.84,
+      monthly: 22.19,
       locations: ['fr-par-1'],
     });
     expect(computeEnvMonthly(ScalewayProvider, 'compose-ha')).toEqual({
-      monthly: 43.68,
+      monthly: 44.38,
       locations: ['fr-par-1', 'nl-ams-1'],
     });
     // DEV1-M twice and DEV1-S, each with a billed IPv4 and a 40 GB root
     // volume, plus the db volume: 2 * 14.74308 + 6.55248 + 3 * 3.65 +
-    // 3 * 3.4456 + 0.000118 * 11 * 730.
+    // 3 * 3.7959708 + 0.000129999 * 11 * 730.
     expect(computeEnvMonthly(ScalewayProvider, 'k8s')).toEqual({
-      monthly: 58.27,
+      monthly: 59.42,
       locations: ['fr-par-1'],
     });
     // Plus a standby DEV1-M and DEV1-S, two IPv4, two roots and its own volume.
     expect(computeEnvMonthly(ScalewayProvider, 'k8s-ha')).toEqual({
-      monthly: 94.71,
+      monthly: 96.65,
       locations: ['fr-par-1', 'nl-ams-1'],
     });
   });
@@ -382,28 +385,59 @@ describe('billing extras', () => {
     expect(extrasFor(DigitalOceanProvider).perCluster('nyc3')).toBe(0.1 * 10);
   });
 
-  it('the Scaleway root volume price is marked unverified, with both SKUs it may bill as', () => {
+  // The product catalog's Volume Low Latency 5K, read 2026-12-01: €0.000129999
+  // per GB, billed by the hour, in all four zones.
+  const LOW_LATENCY_5K = {
+    perGbHour: 0.000129999,
+    hoursPerMonth: 730,
+    source:
+      'https://api.scaleway.com/product-catalog/v2alpha1/public-catalog/products?product_types=block_storage&zone=fr-par-1',
+    checked: '2026-12-01',
+    verified: false,
+  };
+
+  it('the Scaleway root volume is priced as Volume Low Latency 5K from the product catalog, unverified', () => {
     const root = BILLING_EXTRAS.scaleway.rootVolume as Record<string, unknown>;
-    expect(root.verified).toBe(false);
-    expect(String(root.note)).toMatch(/€3\.45/);
-    expect(String(root.note)).toMatch(/€3\.80/);
-    expect(String(root.note)).toMatch(/Low Latency 5K/);
+    expect(root).toMatchObject({ ...LOW_LATENCY_5K, gb: 40 });
+    expect(String(root.note)).toMatch(/Volume Low Latency 5K/);
+    expect(String(root.note)).toMatch(/not yet confirmed on an invoice/);
+    // One per server: 40 x 0.000129999 x 730 = €3.80.
+    expect(extrasFor(ScalewayProvider).perServer).toBeCloseTo(0.000129999 * 40 * 730, 10);
   });
 
-  it('the Scaleway db volume names its source and date, and is marked unverified', () => {
+  it('the Scaleway db volume is priced as the root volume is, unverified', () => {
     const volume = BILLING_EXTRAS.scaleway.volume as Record<string, unknown>;
-    expect(volume).toMatchObject({
-      perGbHour: 0.000118,
-      gb: 11,
-      hoursPerMonth: 730,
-      source: 'https://www.scaleway.com/en/pricing/storage/',
-      checked: '2026-10-22',
-      verified: false,
-    });
+    expect(volume).toMatchObject({ ...LOW_LATENCY_5K, gb: 11 });
     expect(String(volume.note)).toMatch(/10\.74 GB, billed as 11/);
+    expect(String(volume.note)).toMatch(/Volume Low Latency 5K/);
     // One per cluster, on top of the root volume every server carries.
-    expect(extrasFor(ScalewayProvider).perCluster('fr-par-1')).toBeCloseTo(0.000118 * 11 * 730, 10);
-    expect(extrasFor(ScalewayProvider).perServer).toBeCloseTo(0.000118 * 40 * 730, 10);
+    expect(extrasFor(ScalewayProvider).perCluster('fr-par-1')).toBeCloseTo(
+      0.000129999 * 11 * 730,
+      10,
+    );
+  });
+
+  it('every Scaleway volume vibecarbon creates takes the default 5,000 IOPS, the class the grid prices', () => {
+    // Volume Low Latency 5K is the SKU of an SBS volume at 5,000 IOPS, the
+    // default for both: a root `sbs_volume` that names no IOPS, and a CSI
+    // volume from a StorageClass with no parameters. Asking for 15,000
+    // anywhere bills Volume Low Latency 15K, so it has to move the grid too.
+    const read = (path: string) => readFileSync(join(REPO_ROOT, path), 'utf8');
+    for (const path of [
+      'src/lib/iac/programs/scaleway-compose.js',
+      'src/lib/iac/programs/scaleway-k8s.js',
+      'src/lib/providers/scaleway.js',
+    ]) {
+      const source = read(path);
+      expect(source, path).toMatch(/volume_?[tT]ype: 'sbs_volume'/);
+      expect(source, path).not.toMatch(/iops/i);
+    }
+    // The StorageClass the k3s master applies: the heredoc kubectl reads.
+    const init = read('carbon/cloud-init/k3s/scaleway-master-init.sh');
+    const storageClass = init.match(/<< SCEOF\n([\s\S]*?)\nSCEOF/)?.[1] ?? '';
+    expect(storageClass).toMatch(/name: scaleway-block-vibecarbon/);
+    expect(storageClass).toMatch(/provisioner: csi\.scaleway\.com/);
+    expect(storageClass).not.toMatch(/parameters|iops/i);
   });
 
   it('every declared extra names its source and the date it was checked', () => {

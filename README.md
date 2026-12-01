@@ -328,11 +328,11 @@ You pay your cloud provider directly, and vibecarbon starts every new project on
 
 | Provider | compose | k8s | k8s-ha |
 |---|---|---|---|
-| Hetzner (USD account) | $7.09 (hel1) | $25.61 (hel1) | $101.64 (nbg1 + hel1) |
+| Hetzner (USD account) | $20.09 (hel1) | $56.11 (hel1) | $98.14 (hel1 + fsn1) |
 | DigitalOcean | $24 (nyc3) | $61 (nyc3) | $98 (nyc3 + sfo3) |
 | Vultr | $20 (ewr) | $51 (ewr) | $82 (ewr + ord) |
 | Linode | $24 (us-iad) | $65.96 (us-iad) | $107.93 (us-iad + us-ord) |
-| Scaleway | €21.84 (fr-par-1) | €58.27 (fr-par-1) | €94.71 (fr-par-1 + nl-ams-1) |
+| Scaleway | €22.19 (fr-par-1) | €59.42 (fr-par-1) | €96.65 (fr-par-1 + nl-ams-1) |
 
 Plus object storage for backups and uploads, billed once per provider account and shared by every project on it: Hetzner $7.99 (this USD account; €6.49 on EUR accounts), DigitalOcean $5, Vultr $18, Linode $5, Scaleway usage-based (cents at this size).
 

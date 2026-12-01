@@ -2749,7 +2749,13 @@ missing, zero, negative or non-finite price is unknown, so it sorts after
 the known ones, and a catalog with none known picks in declared order with
 no monthly price, as the offline catalog does. A failed product catalog page
 fails the whole fetch, as a failed Instance page does, and the fallback
-catalog stands. The README's cost grid is refreshed.
+catalog stands. The README's cost grid is refreshed, and its Scaleway root
+and db volumes are priced as the product catalog's Volume Low Latency 5K
+(€0.000129999 per GB-hour), the SKU of the SBS volume at the default 5,000
+IOPS that both are. The grid used €0.000118, read from the pricing page on
+2026-10-22, and no block storage product in the catalog carries that rate
+today. That moves Scaleway's row from €21.84 / €58.27 / €94.71 to
+€22.19 / €59.42 / €96.65.
 
 **Why:** on 2026-12-01 the Instance API answered `monthly_price: 0` and
 `hourly_price: 0` for every type, with or without a token (Scaleway's Go SDK
@@ -2784,8 +2790,11 @@ monthly; mutation-checked against DigitalOcean's old parse and the old
 `tests/unit/fixtures/catalogs/scaleway-product-catalog.json`, hand-written
 from the 2026-12-01 answers: two zones, a second page, a GPU type priced by
 the minute, the fr-par-1 defaults DEV1-M and DEV1-S, a catalog that prices
-nothing, and a failed first or later page), and the `catalogPrice` row in
-`tests/unit/lib/shared-helper-consumers.test.ts`.
+nothing, and a failed first or later page), the `catalogPrice` row in
+`tests/unit/lib/shared-helper-consumers.test.ts`, and in
+`tests/unit/scripts/cost-grid.test.ts` a check that no Scaleway root volume
+and no StorageClass parameter asks for an IOPS class, so a move to 15K
+has to move the grid's volume price with it.
 
 ## Added and later removed
 
