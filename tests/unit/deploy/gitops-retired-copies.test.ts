@@ -31,8 +31,8 @@ import { createTempDir } from '../../_shared/temp-dir.js';
 /** GitHub as the fake gh sees it: each Environment, and what fails. */
 const gh = vi.hoisted(() => ({
   envs: {} as Record<string, { secrets: string[]; vars: string[]; rules?: boolean }>,
-  /** stderr for a call whose argv joined with spaces matches, by pattern. */
-  fail: [] as Array<{ match: RegExp; stderr: string }>,
+  /** stderr for a call whose argv joined with spaces matches, by pattern, after what `race` does. */
+  fail: [] as Array<{ match: RegExp; stderr: string; race?: () => void }>,
   calls: [] as string[],
 }));
 
@@ -42,7 +42,10 @@ vi.mock('../../../src/lib/command.js', async (orig) => ({
     const line = argv.join(' ');
     gh.calls.push(line);
     const failure = gh.fail.find((f) => f.match.test(line));
-    if (failure) throw Object.assign(new Error('gh failed'), { stderr: failure.stderr });
+    if (failure) {
+      failure.race?.();
+      throw Object.assign(new Error('gh failed'), { stderr: failure.stderr });
+    }
     const missing = () =>
       Object.assign(new Error('gh failed'), { stderr: 'gh: Not Found (HTTP 404)' });
     if (argv[2] === 'list') {
@@ -297,7 +300,13 @@ describe('configure cicd removes what v0.54.1 copied to GitHub for its deploy wo
   };
 
   const remove = (envNames: string[], projectDir = project()) =>
-    removeRetiredGitopsCopies({ projectDir, owner: 'acme', repo: 'shop', envNames });
+    removeRetiredGitopsCopies({
+      projectDir,
+      owner: 'acme',
+      repo: 'shop',
+      envNames,
+      rerun: `vibecarbon configure cicd ${envNames[0]}`,
+    });
 
   const deletes = () => gh.calls.filter((c) => c.includes('-X DELETE'));
 
@@ -386,6 +395,12 @@ describe('configure cicd removes what v0.54.1 copied to GitHub for its deploy wo
     expect(gh.calls).not.toContain('gh api -X DELETE repos/acme/shop/environments/prod');
     expect(gh.calls).not.toContain('gh api -X DELETE repos/acme/shop/environments/staging');
     expect(infos[0]).toContain("prod's KUBECONFIG_B64, 40 more secrets and 9 variables; staging's");
+    // What keeps prod is named, from what github lists, with the command to look.
+    expect(infos.slice(1)).toEqual([
+      'the github environment prod still holds DEPLOY_TOKEN, REPL_PASSWORD and MY_VAR, which ' +
+        'this version does not know an earlier vibecarbon copied there, so it stays. look with: ' +
+        'gh secret list --env prod --repo acme/shop',
+    ]);
     expect(warns).toEqual([]);
   });
 
@@ -396,10 +411,16 @@ describe('configure cicd removes what v0.54.1 copied to GitHub for its deploy wo
     gh.fail.push({
       match: /environments\/prod\/secrets\/DB_PASSWORD$/,
       stderr: 'gh: Not Found (HTTP 404)',
+      race: () => {
+        gh.envs.prod.secrets = gh.envs.prod.secrets.filter((n) => n !== 'DB_PASSWORD');
+      },
     });
     gh.fail.push({
       match: /-X DELETE repos\/acme\/shop\/environments\/prod$/,
       stderr: 'gh: Not Found (HTTP 404)',
+      race: () => {
+        delete gh.envs.prod;
+      },
     });
     const result = await remove(['prod']);
     expect(result.failed).toEqual([]);
@@ -409,7 +430,7 @@ describe('configure cicd removes what v0.54.1 copied to GitHub for its deploy wo
     expect(infos).toHaveLength(1);
   });
 
-  it('a permission failure: said once with what gh said and the command, every other copy still removed, and the run goes on', async () => {
+  it('a permission failure on KUBECONFIG_B64: said once with what gh said, the rerun and the command, every other copy still removed', async () => {
     gh.envs.prod = seeded();
     gh.envs.staging = seeded();
     gh.fail.push({
@@ -422,15 +443,63 @@ describe('configure cicd removes what v0.54.1 copied to GitHub for its deploy wo
     expect(gh.envs.prod).toEqual({ secrets: ['KUBECONFIG_B64'], vars: [], rules: undefined });
     expect(gh.envs.staging).toBeUndefined();
     expect(warns).toEqual([
-      "could not remove prod's KUBECONFIG_B64 from github (gh said: gh: Must have admin rights to " +
-        'Repository. (HTTP 403)), so it stays. KUBECONFIG_B64 is a cluster-admin credential nothing ' +
-        'uses. delete them with gh, for example: gh secret delete KUBECONFIG_B64 --env prod --repo acme/shop',
+      [
+        'could not remove these copies an earlier vibecarbon made at github for its old deploy ' +
+          'workflow (gh said: gh: Must have admin rights to Repository. (HTTP 403)), so they stay:',
+        'prod: KUBECONFIG_B64 (secret)',
+        'KUBECONFIG_B64 is a cluster-admin credential, and nothing vibecarbon runs needs it now.',
+        'run this again:',
+        'vibecarbon configure cicd prod',
+        'or delete each with gh:',
+        'gh secret delete KUBECONFIG_B64 --env prod --repo acme/shop',
+      ].join('\n'),
     ]);
-    expect(warns[0].endsWith('gh secret delete KUBECONFIG_B64 --env prod --repo acme/shop')).toBe(
-      true,
-    );
     expect(infos).toHaveLength(1);
     expect(infos[0]).toContain("prod's 40 secrets and 9 variables; staging's KUBECONFIG_B64");
+  });
+
+  it('a copy that fails mid way: KUBECONFIG_B64 stays with it, the warning names each one left, and the rerun finishes the job', async () => {
+    gh.envs.prod = seeded();
+    gh.fail.push(
+      { match: /environments\/prod\/secrets\/DB_PASSWORD$/, stderr: 'gh: Server Error (HTTP 502)' },
+      { match: /environments\/prod\/variables\/SITE_URL$/, stderr: 'gh: Server Error (HTTP 502)' },
+    );
+    const first = await remove(['prod']);
+    expect(first.failed).toEqual(['prod:DB_PASSWORD', 'prod:SITE_URL']);
+    // The sign the Environment is vibecarbon's stays while a copy does.
+    expect(gh.envs.prod).toEqual({
+      secrets: ['DB_PASSWORD', 'KUBECONFIG_B64'],
+      vars: ['SITE_URL'],
+      rules: undefined,
+    });
+    expect(deletes()).not.toContain(
+      'gh api -X DELETE repos/acme/shop/environments/prod/secrets/KUBECONFIG_B64',
+    );
+    expect(warns).toEqual([
+      [
+        'could not remove these copies an earlier vibecarbon made at github for its old deploy ' +
+          'workflow (gh said: gh: Server Error (HTTP 502)), so they stay:',
+        'prod: DB_PASSWORD (secret) and SITE_URL (variable)',
+        'KUBECONFIG_B64, a cluster-admin credential nothing vibecarbon runs needs now, stays in ' +
+          'prod with them, so the next run finds them.',
+        'run this again:',
+        'vibecarbon configure cicd prod',
+        'or delete each with gh:',
+        'gh secret delete DB_PASSWORD --env prod --repo acme/shop',
+        'gh variable delete SITE_URL --env prod --repo acme/shop',
+        'gh secret delete KUBECONFIG_B64 --env prod --repo acme/shop',
+      ].join('\n'),
+    ]);
+
+    // The rerun the warning says to run, once github answers: it finishes.
+    gh.fail = [];
+    warns.length = 0;
+    const second = await remove(['prod']);
+    expect(new Set(second.removed)).toEqual(
+      new Set(['prod:DB_PASSWORD', 'prod:SITE_URL', 'prod:KUBECONFIG_B64', 'prod']),
+    );
+    expect(gh.envs.prod).toBeUndefined();
+    expect(warns).toEqual([]);
   });
 
   it('a list GitHub refuses: said with the command to look, and the next Environment still cleaned', async () => {
@@ -461,18 +530,41 @@ describe('configure cicd removes what v0.54.1 copied to GitHub for its deploy wo
     });
     const result = await remove(['prod'], dir);
     expect(result.kept).toEqual(['prod:DB_PASSWORD', 'prod:SITE_URL']);
+    // KUBECONFIG_B64 stays with them, so a later run finds them.
     expect(gh.envs.prod).toEqual({
-      secrets: ['DB_PASSWORD'],
+      secrets: ['DB_PASSWORD', 'KUBECONFIG_B64'],
       vars: ['SITE_URL'],
       rules: undefined,
     });
-    expect(result.removed).toContain('prod:KUBECONFIG_B64');
+    expect(result.removed).not.toContain('prod:KUBECONFIG_B64');
     expect(warns).toEqual([
-      "kept prod's 1 secret and 1 variable at github, copies an earlier vibecarbon made for its " +
-        'old deploy workflow, since .github/workflows/migrate.yml reads them. once no workflow ' +
-        'reads them, run this again, or delete them with gh, for example: gh secret delete ' +
-        'DB_PASSWORD --env prod --repo acme/shop',
+      [
+        'kept these copies an earlier vibecarbon made at github for its old deploy workflow, ' +
+          'since a workflow still reads them:',
+        'prod: DB_PASSWORD (secret) and SITE_URL (variable), since .github/workflows/migrate.yml ' +
+          'reads them',
+        'KUBECONFIG_B64, a cluster-admin credential nothing vibecarbon runs needs now, stays in ' +
+          'prod with them, so the next run finds them.',
+        'once no workflow reads them, run this again:',
+        'vibecarbon configure cicd prod',
+        'or delete each with gh:',
+        'gh secret delete DB_PASSWORD --env prod --repo acme/shop',
+        'gh variable delete SITE_URL --env prod --repo acme/shop',
+        'gh secret delete KUBECONFIG_B64 --env prod --repo acme/shop',
+      ].join('\n'),
     ]);
+
+    // Once that workflow is gone, the rerun the warning says finishes the job.
+    warns.length = 0;
+    const after = await remove(['prod'], project());
+    expect(after.removed).toEqual([
+      'prod:DB_PASSWORD',
+      'prod:SITE_URL',
+      'prod:KUBECONFIG_B64',
+      'prod',
+    ]);
+    expect(gh.envs.prod).toBeUndefined();
+    expect(warns).toEqual([]);
 
     // A deploy.yml someone changed is a reader like any other: the
     // cluster-admin credential stays, and the warning says what it is.
@@ -483,14 +575,97 @@ describe('configure cicd removes what v0.54.1 copied to GitHub for its deploy wo
       [DEPLOY_WORKFLOW]: `${readRepoFile('tests/fixtures/deploy-workflow-v0.54.1.yml')}# ours\n`,
     });
     const kept = await remove(['prod'], changed);
-    expect(kept.kept).toContain('prod:KUBECONFIG_B64');
-    expect(gh.envs.prod.secrets).toContain('KUBECONFIG_B64');
+    // It reads every secret at once (toJSON(secrets)), so every copy stays:
+    // the app's secrets it applies with them.
+    expect(deletes()).toEqual([]);
+    expect(gh.envs.prod).toEqual(seeded());
+    // Every copy kept, by name; KUBECONFIG_B64 stays with them.
+    expect(kept.kept).toHaveLength(V0541_SECRETS.length - 1 + V0541_VARS.length);
+    const line = warns[0].split('\n')[1];
+    expect(line.startsWith('prod: ')).toBe(true);
+    expect(line).toContain(' (secrets) and ');
+    expect(
+      line.endsWith(
+        ` (variables), since ${DEPLOY_WORKFLOW} reads every one at once, with toJSON(secrets)`,
+      ),
+    ).toBe(true);
+    for (const name of [...V0541_SECRETS, ...V0541_VARS].filter((n) => n !== 'KUBECONFIG_B64')) {
+      expect(line).toMatch(new RegExp(`[ ,]${name}[ ,]`));
+    }
     expect(warns[0]).toContain(
-      `since ${DEPLOY_WORKFLOW} reads them. KUBECONFIG_B64 is a cluster-admin credential`,
+      '\nKUBECONFIG_B64, a cluster-admin credential nothing vibecarbon runs needs now, stays in ' +
+        'prod with them, so the next run finds them.\n',
     );
-    expect(warns[0].endsWith('gh secret delete KUBECONFIG_B64 --env prod --repo acme/shop')).toBe(
-      true,
+    expect(warns[0].split('\n').at(-1)).toBe(
+      'gh secret delete KUBECONFIG_B64 --env prod --repo acme/shop',
     );
+  });
+
+  for (const [what, workflow, how] of [
+    [
+      'the whole secrets context as json',
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: a workflow's own expressions
+      'jobs:\n  s:\n    environment: prod\n    env:\n      ALL: ${{ toJSON(secrets) }}\n',
+      'toJSON(secrets)',
+    ],
+    [
+      'the whole vars context as json',
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: a workflow's own expressions
+      'jobs:\n  s:\n    env:\n      ALL: ${{ toJson(VARS) }}\n',
+      'toJSON(vars)',
+    ],
+    [
+      'a lookup by expression',
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: a workflow's own expressions
+      'jobs:\n  s:\n    env:\n      V: ${{ secrets[matrix.name] }}\n',
+      'a secrets[...] lookup by expression',
+    ],
+    [
+      'every secret handed to a reusable workflow',
+      'jobs:\n  call:\n    uses: ./.github/workflows/ship.yml\n    secrets: inherit\n',
+      'secrets: inherit',
+    ],
+    [
+      'a reusable workflow from another repo',
+      'jobs:\n  call:\n    uses: acme/ops/.github/workflows/ship.yml@v1\n',
+      'a reusable workflow from another repo',
+    ],
+  ] as const) {
+    it(`a workflow that reads every name at once (${what}) keeps every copy, and says why`, async () => {
+      gh.envs.prod = seeded();
+      const result = await remove(['prod'], project({ '.github/workflows/sync.yml': workflow }));
+      expect(deletes()).toEqual([]);
+      expect(result.removed).toEqual([]);
+      expect(gh.envs.prod).toEqual(seeded());
+      expect(warns).toHaveLength(1);
+      expect(warns[0]).toContain(
+        `since .github/workflows/sync.yml reads every one at once, with ${how}`,
+      );
+    });
+  }
+
+  it('a name read in another case is read: github matches names whatever their case', async () => {
+    gh.envs.prod = seeded();
+    const dir = project({
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: a workflow's own expressions
+      '.github/workflows/db.yml': 'jobs:\n  d:\n    env:\n      DB: ${{ Secrets.db_password }}\n',
+    });
+    const result = await remove(['prod'], dir);
+    expect(result.kept).toEqual(['prod:DB_PASSWORD']);
+    expect(gh.envs.prod.secrets).toEqual(['DB_PASSWORD', 'KUBECONFIG_B64']);
+  });
+
+  it('a retired deploy.yml checked out with CRLF line endings reads nothing either', async () => {
+    gh.envs.prod = seeded();
+    const dir = project({
+      [DEPLOY_WORKFLOW]: readRepoFile('tests/fixtures/deploy-workflow-v0.54.1.yml').replace(
+        /\n/g,
+        '\r\n',
+      ),
+    });
+    const result = await remove(['prod'], dir);
+    expect(result.kept).toEqual([]);
+    expect(gh.envs.prod).toBeUndefined();
   });
 
   it('the list is frozen: it follows neither SECRET_KEYS nor the registry', () => {
@@ -508,7 +683,7 @@ describe('configure cicd removes what v0.54.1 copied to GitHub for its deploy wo
     expect(fn.match(/removeRetiredGitopsCopies\(/g)).toHaveLength(1);
     const at = fn.indexOf('await removeRetiredGitopsCopies(');
     expect(at).toBeGreaterThan(
-      fn.indexOf('await lockDeployBranch({ owner, repo, environment });\n\n'),
+      fn.indexOf('await lockDeployBranch({ owner, repo, environment, keep });'),
     );
     expect(at).toBeLessThan(fn.indexOf('pushThroughHooks('));
     expect(fn).toContain('envNames: [environment, ...sides.map((side) => side.envName)],');
@@ -565,6 +740,37 @@ describe('v0.54.1 wrote these names', () => {
       ].map((m) => m[1]);
       for (const name of varNames) expect(V0541_VARS).toContain(name);
       expect(src).toContain('uploadKubeconfig(environment, kubeconfigPath)');
+      // The TLS_CERT_* vars it spread in (gitopsTlsCertificateVars).
+      const tls = src.match(/@returns \{\{ (TLS_CERT_ISSUER: string[^}]*)\}\}/)?.[1] ?? '';
+      const tlsNames = [...tls.matchAll(/([A-Z][A-Z0-9_]+):/g)].map((m) => m[1]);
+      expect(tlsNames.length).toBe(3);
+      for (const name of tlsNames) expect(V0541_VARS).toContain(name);
+    },
+  );
+
+  it.skipIf(shallow || !hasTag)(
+    "every feature key v0.54.1's own registry fed the seeding is on the list",
+    async () => {
+      // The release's registry itself, which imports nothing: the keys
+      // buildPerEnvSecrets spread in (featureSecretKeys, featureConfigKeys).
+      const registry = execFileSync('git', ['show', 'v0.54.1:src/lib/config-registry.js'], {
+        cwd: REPO_ROOT,
+        env: gitSafeEnv(),
+        encoding: 'utf-8',
+      });
+      expect(registry).not.toMatch(/^import /m);
+      const file = join(createTempDir('vc-registry-v0541-'), 'config-registry.mjs');
+      writeFileSync(file, registry);
+      const old = (await import(file)) as {
+        featureSecretKeys: () => string[];
+        featureConfigKeys: () => string[];
+      };
+      const keys = [...new Set([...old.featureSecretKeys(), ...old.featureConfigKeys()])];
+      expect(keys.length).toBeGreaterThan(20);
+      // All of them. (The four names the terminology census keeps out of
+      // every file here came from seedings before v0.50.0; an Environment
+      // still holding them is named from GitHub's own listing.)
+      expect(keys.filter((name) => !V0541_SECRETS.includes(name))).toEqual([]);
     },
   );
 });

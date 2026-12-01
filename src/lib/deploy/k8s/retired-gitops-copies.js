@@ -195,18 +195,72 @@ export function workflowFiles(projectDir) {
 
 /**
  * Whether a workflow's text reads this Actions secret or variable by name,
- * `secrets.NAME` or `secrets['NAME']` (`vars.` for a variable). A whole
- * `toJSON(secrets)` is not a read of one: the retired deploy.yml took the
- * cloud tokens out of it.
+ * `secrets.NAME` or `secrets['NAME']` (`vars.` for a variable), in any case:
+ * GitHub's expressions match context and property names whatever their case
+ * (`secrets.db_password` reads DB_PASSWORD).
  *
  * @param {string} text
  * @param {'secrets'|'vars'} context
  * @param {string} name - an Actions secret or variable name, [A-Z0-9_]
  */
-export function readsName(text, context, name) {
-  return new RegExp(`\\b${context}\\s*(?:\\.\\s*${name}\\b|\\[\\s*['"]${name}['"]\\s*\\])`).test(
-    text,
-  );
+function readsName(text, context, name) {
+  return new RegExp(
+    `\\b${context}\\s*(?:\\.\\s*${name}\\b|\\[\\s*['"]${name}['"]\\s*\\])`,
+    'i',
+  ).test(text);
+}
+
+/**
+ * The ways a workflow reads every Actions secret or variable at once, each
+ * with the words a warning names it by: the whole context as json, a lookup
+ * by an expression (`secrets[matrix.name]`), every secret handed to a
+ * reusable workflow, and a reusable workflow from another repo, whose own
+ * reads can't be seen here (a job of its with an `environment:` reads that
+ * Environment's names directly). A false match keeps copies; it never
+ * removes one.
+ */
+const READS_EVERY = [
+  [/\btoJSON\s*\(\s*(secrets|vars)\s*\)/i, (m) => `toJSON(${m[1].toLowerCase()})`],
+  [/\b(secrets|vars)\s*\[\s*(?!['"])/i, (m) => `a ${m[1].toLowerCase()}[...] lookup by expression`],
+  [/^\s*secrets\s*:\s*inherit\b/im, () => 'secrets: inherit'],
+  [
+    /^\s*(?:-\s*)?uses\s*:\s*['"]?(?!\.\/)[^\s'"#]*\/\.github\/workflows\/[^\s'"#]+/im,
+    () => 'a reusable workflow from another repo',
+  ],
+];
+
+/**
+ * How a workflow reads every Actions secret or variable at once
+ * (READS_EVERY), or null when it reads them one name at a time, if at all.
+ *
+ * @param {string} text
+ * @returns {string | null}
+ */
+function readsEvery(text) {
+  for (const [pattern, words] of READS_EVERY) {
+    const m = text.match(pattern);
+    if (m) return words(m);
+  }
+  return null;
+}
+
+/**
+ * The workflow that reads an entry, and how: one that reads every name at
+ * once reads them all; otherwise the first that names it. Null when none
+ * reads it.
+ *
+ * @param {Array<{ path: string, text: string }>} readers
+ * @param {{ kind: string, name: string }} entry
+ * @returns {{ path: string, how: string | null } | null}
+ */
+export function readerOf(readers, { kind, name }) {
+  for (const file of readers) {
+    const how = readsEvery(file.text);
+    if (how) return { path: file.path, how };
+  }
+  const context = kind === 'secrets' ? 'secrets' : 'vars';
+  const file = readers.find((f) => readsName(f.text, context, name));
+  return file ? { path: file.path, how: null } : null;
 }
 
 /** What a failed gh call said, on one line: its stderr, else its message. */
@@ -215,21 +269,22 @@ function ghSaid(err) {
   return said.split('\n').find((line) => line.trim()) ?? 'no reason given';
 }
 
-/** `n word`, with an s past one. */
-const counted = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-
 /** `a`, `a and b`, `a, b and c`. */
 const andList = (items) =>
   items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
 
+/** `n word`, with an s past one. */
+const counted = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
 /**
- * An Environment's entries as one phrase: KUBECONFIG_B64 by name, the rest
- * counted (`prod's KUBECONFIG_B64, 12 more secrets and 9 variables`).
+ * What was removed from an Environment, as one phrase: KUBECONFIG_B64 by
+ * name, the rest counted (`prod's KUBECONFIG_B64, 12 more secrets and 9
+ * variables`). What stays is named in full (namesOf).
  *
  * @param {string} envName
- * @param {Array<{ kind: 'secrets'|'variables', name: string }>} entries
+ * @param {Array<{ kind: string, name: string }>} entries
  */
-function describeEntries(envName, entries) {
+function describeRemoved(envName, entries) {
   const hasSignature = entries.some((e) => e.kind === 'secrets' && e.name === SIGNATURE);
   const secrets = entries.filter((e) => e.kind === 'secrets' && e.name !== SIGNATURE).length;
   const vars = entries.filter((e) => e.kind === 'variables').length;
@@ -241,16 +296,29 @@ function describeEntries(envName, entries) {
   return `${envName}'s ${andList(items)}`;
 }
 
+/**
+ * An Environment's entries by name, secrets then variables:
+ * `KUBECONFIG_B64 and DB_PASSWORD (secrets) and SITE_URL (variable)`.
+ *
+ * @param {Array<{ kind: string, name: string }>} entries
+ */
+function namesOf(entries) {
+  const parts = [];
+  for (const kind of ['secrets', 'variables']) {
+    const names = entries.filter((e) => e.kind === kind).map((e) => e.name);
+    if (names.length > 0) {
+      parts.push(`${names.join(', ')} (${names.length === 1 ? kind.slice(0, -1) : kind})`);
+    }
+  }
+  return parts.join(' and ');
+}
+
 /** The gh command that deletes one entry, or the Environment, by hand. */
 function deleteCommand({ envName, kind, name }, repo) {
   if (kind === 'environment') return `gh api -X DELETE repos/${repo}/environments/${envName}`;
   const noun = kind === 'secrets' ? 'secret' : 'variable';
   return `gh ${noun} delete ${name} --env ${envName} --repo ${repo}`;
 }
-
-/** The entry an example command names: KUBECONFIG_B64 first, then the first. */
-const exampleOf = (entries) =>
-  entries.find((e) => e.kind === 'secrets' && e.name === SIGNATURE) ?? entries[0];
 
 /**
  * Remove what an earlier vibecarbon copied to GitHub for its push-model
@@ -267,11 +335,16 @@ const exampleOf = (entries) =>
  *   lock's own Environment (DEPLOY_BRANCH_ENVIRONMENT);
  * - only the names the seeding wrote. A name it never wrote is the
  *   operator's own;
- * - never one a workflow still reads (workflowFiles, readsName), other than
+ * - never one a workflow still reads (workflowFiles, readerOf), other than
  *   a copy of the retired deploy.yml exactly as it shipped, which nothing
- *   dispatches and upgrade removes: that one stays, and is named;
- * - KUBECONFIG_B64 last, so a run cut short leaves the signature and the
- *   next run finishes the job;
+ *   dispatches and upgrade removes. A workflow that reads every name at once
+ *   (toJSON(secrets), a lookup by expression, `secrets: inherit`, a reusable
+ *   workflow from another repo) keeps every copy. What stays is named, with
+ *   the workflow that reads it;
+ * - KUBECONFIG_B64 last, and only once every other copy in that Environment
+ *   is gone: one that failed or a workflow reads keeps it there, so a run
+ *   cut short or left with copies always leaves the signature, and the next
+ *   run finds the rest;
  * - the Environment only when `configure cicd` made it (it held the
  *   signature, and its name is a cluster's: v0.54.1 made it with a bare PUT)
  *   and it is then empty: no secret, no variable, no protection rule, no
@@ -280,17 +353,26 @@ const exampleOf = (entries) =>
  *
  * A 404 on a delete is a copy already gone (a run beside this one took it).
  * Any other failure, a 403 for a token without admin rights say, is said in
- * one warning with the gh command to finish by hand, and stops nothing: the
- * handover does not need these copies gone.
+ * one warning that names each copy left, with the rerun and one gh command
+ * per copy, and stops nothing: the handover does not need these copies gone.
+ * An Environment left holding names of no known copy is named, with the
+ * command to look.
  *
- * @param {{ projectDir: string, owner: string, repo: string, envNames: string[] }} args
+ * @param {{ projectDir: string, owner: string, repo: string, envNames: string[],
+ *   rerun?: string }} args - rerun: the command that runs this again
  * @returns {Promise<{
  *   removed: string[],
  *   failed: string[],
  *   kept: string[],
  * }>} each entry as `<env>:<NAME>`, and an Environment removed as `<env>`
  */
-export async function removeRetiredGitopsCopies({ projectDir, owner, repo, envNames }) {
+export async function removeRetiredGitopsCopies({
+  projectDir,
+  owner,
+  repo,
+  envNames,
+  rerun = `vibecarbon configure cicd ${envNames[0]}`,
+}) {
   const slug = `${owner}/${repo}`;
   const bound = { timeout: GH_TIMEOUT_MS, repo: slug };
   const result = { removed: [], failed: [], kept: [] };
@@ -298,8 +380,12 @@ export async function removeRetiredGitopsCopies({ projectDir, owner, repo, envNa
   const removed = [];
   /** @type {Array<{ envName: string, kind: string, name: string, reason: string }>} */
   const failed = [];
-  /** @type {Array<{ envName: string, kind: string, name: string, by: string }>} */
+  /** @type {Array<{ envName: string, kind: string, name: string, by: string, how: string | null }>} */
   const kept = [];
+  /** Environments whose KUBECONFIG_B64 stays because another copy there did. */
+  const held = new Set();
+  /** @type {Array<{ envName: string, names: string[] }>} */
+  const others = [];
   /** @type {Array<{ envName: string, reason: string }>} */
   const unread = [];
 
@@ -330,16 +416,14 @@ export async function removeRetiredGitopsCopies({ projectDir, owner, repo, envNa
         ...RETIRED_GITOPS_COPIES.vars
           .filter((name) => vars.includes(name))
           .map((name) => ({ kind: 'variables', name })),
-        { kind: 'secrets', name: SIGNATURE },
       ];
       const done = { envName, entries: [], environment: false };
-      for (const entry of entries) {
-        const reader = readers.find((file) =>
-          readsName(file.text, entry.kind === 'secrets' ? 'secrets' : 'vars', entry.name),
-        );
+      /** Remove one copy, or keep it for the workflow that reads it. */
+      const take = async (entry) => {
+        const reader = readerOf(readers, entry);
         if (reader) {
-          kept.push({ envName, ...entry, by: reader.path });
-          continue;
+          kept.push({ envName, ...entry, by: reader.path, how: reader.how });
+          return;
         }
         try {
           await deleteEnvironmentEntry({ ...bound, envName, ...entry });
@@ -347,17 +431,22 @@ export async function removeRetiredGitopsCopies({ projectDir, owner, repo, envNa
         } catch (err) {
           failed.push({ envName, ...entry, reason: ghSaid(err) });
         }
-      }
+      };
+      for (const entry of entries) await take(entry);
       const untouched = (list) => !list.some((e) => e.envName === envName);
+      // The signature last, and only once every other copy here is gone:
+      // while one is left, it is how the next run knows to finish the job.
+      if (untouched(failed) && untouched(kept)) await take({ kind: 'secrets', name: SIGNATURE });
+      else held.add(envName);
       if (untouched(failed) && untouched(kept)) {
         try {
           const [left, leftVars] = await Promise.all([
             listEnvironmentSecretNames(envName, bound),
             listEnvironmentVariables(envName, bound),
           ]);
-          if (
-            left.length === 0 &&
-            leftVars.length === 0 &&
+          if (left.length > 0 || leftVars.length > 0) {
+            others.push({ envName, names: [...left, ...leftVars] });
+          } else if (
             (await environmentHasRules({ ...bound, envName })) === false &&
             (await deleteEmptyEnvironment({ ...bound, envName })) === 'deleted'
           ) {
@@ -379,7 +468,7 @@ export async function removeRetiredGitopsCopies({ projectDir, owner, repo, envNa
 
   if (removed.length > 0) {
     const parts = removed.map(({ envName, entries, environment }) => {
-      const what = entries.length > 0 ? describeEntries(envName, entries) : null;
+      const what = entries.length > 0 ? describeRemoved(envName, entries) : null;
       const env = environment ? `the ${envName} environment, left empty` : null;
       return andList([what, env].filter(Boolean));
     });
@@ -394,38 +483,83 @@ export async function removeRetiredGitopsCopies({ projectDir, owner, repo, envNa
           : ''),
     );
   }
+  for (const { envName, names } of others) {
+    p.log.info(
+      `the github environment ${envName} still holds ${andList(names)}, which this version does ` +
+        `not know an earlier vibecarbon copied there, so it stays. look with: gh secret list ` +
+        `--env ${envName} --repo ${slug}`,
+    );
+  }
+  /**
+   * What a warning ends on: where the signature stays, that the next run
+   * finds what is left, then the rerun and one gh command per copy left.
+   */
+  const ending = (left, { once = '' } = {}) => {
+    const envs = [...new Set(left.map((e) => e.envName))];
+    const signed = envs.filter(
+      (envName) =>
+        held.has(envName) ||
+        left.some((e) => e.envName === envName && e.kind === 'secrets' && e.name === SIGNATURE),
+    );
+    const heldHere = envs.filter((envName) => held.has(envName));
+    const lines = [];
+    if (heldHere.length > 0) {
+      lines.push(
+        `${SIGNATURE}, a cluster-admin credential nothing vibecarbon runs needs now, stays in ` +
+          `${andList(heldHere)} with them, so the next run finds them.`,
+      );
+    } else if (signed.length > 0) {
+      lines.push(
+        `${SIGNATURE} is a cluster-admin credential, and nothing vibecarbon runs needs it now.`,
+      );
+    }
+    if (signed.length > 0) lines.push(`${once}run this again:`, rerun, 'or delete each with gh:');
+    else lines.push('delete each with gh:');
+    for (const entry of left) lines.push(deleteCommand(entry, slug));
+    for (const envName of heldHere) {
+      lines.push(deleteCommand({ envName, kind: 'secrets', name: SIGNATURE }, slug));
+    }
+    return lines;
+  };
   if (failed.length > 0) {
     const reasons = [...new Set(failed.map((f) => f.reason))].join('; ');
-    const byEnv = Object.entries(Object.groupBy(failed, (f) => f.envName));
-    const what = byEnv.map(([envName, list]) => {
-      const entries = list.filter((f) => f.kind !== 'environment');
-      const env = list.some((f) => f.kind === 'environment')
-        ? [`the ${envName} environment, left empty`]
-        : [];
-      return andList([...(entries.length > 0 ? [describeEntries(envName, entries)] : []), ...env]);
-    });
-    const credential = failed.some((f) => f.name === SIGNATURE)
-      ? ` ${SIGNATURE} is a cluster-admin credential nothing uses.`
-      : '';
+    const lines = Object.entries(Object.groupBy(failed, (f) => f.envName)).flatMap(
+      ([envName, list]) => [
+        ...(list.some((f) => f.kind !== 'environment')
+          ? [`${envName}: ${namesOf(list.filter((f) => f.kind !== 'environment'))}`]
+          : []),
+        ...(list.some((f) => f.kind === 'environment')
+          ? [`the ${envName} environment, left empty`]
+          : []),
+      ],
+    );
     p.log.warn(
-      `could not remove ${what.join('; ')} from github (gh said: ${reasons}), so ` +
-        `${failed.length === 1 ? 'it stays' : 'they stay'}.${credential} delete them with gh, ` +
-        `for example: ${deleteCommand(exampleOf(failed), slug)}`,
+      [
+        'could not remove these copies an earlier vibecarbon made at github for its old deploy ' +
+          `workflow (gh said: ${reasons}), so they stay:`,
+        ...lines,
+        ...ending(failed),
+      ].join('\n'),
     );
   }
   if (kept.length > 0) {
-    const by = [...new Set(kept.map((k) => k.by))];
-    const what = Object.entries(Object.groupBy(kept, (k) => k.envName)).map(([envName, list]) =>
-      describeEntries(envName, list),
+    const groups = Object.values(
+      Object.groupBy(kept, (k) => `${k.envName}\n${k.by}\n${k.how ?? ''}`),
     );
-    const credential = kept.some((k) => k.name === SIGNATURE)
-      ? ` ${SIGNATURE} is a cluster-admin credential, and nothing vibecarbon runs needs it now.`
-      : '';
+    const lines = groups.map((group) => {
+      const { envName, by, how } = group[0];
+      const reads = how
+        ? `${by} reads every one at once, with ${how}`
+        : `${by} reads ${group.length === 1 ? 'it' : 'them'}`;
+      return `${envName}: ${namesOf(group)}, since ${reads}`;
+    });
     p.log.warn(
-      `kept ${what.join('; ')} at github, copies an earlier vibecarbon made for its old deploy ` +
-        `workflow, since ${andList(by)} ${by.length === 1 ? 'reads' : 'read'} them.${credential} ` +
-        `once no workflow reads them, run this again, or delete them with gh, for example: ` +
-        deleteCommand(exampleOf(kept), slug),
+      [
+        'kept these copies an earlier vibecarbon made at github for its old deploy workflow, ' +
+          'since a workflow still reads them:',
+        ...lines,
+        ...ending(kept, { once: 'once no workflow reads them, ' }),
+      ].join('\n'),
     );
   }
   if (unread.length > 0) {

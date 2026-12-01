@@ -46,6 +46,7 @@ import {
   fluxHttpsSource,
   fluxPlaceholders,
 } from './lib/deploy/k8s/unrendered-placeholders.js';
+import { isK8sTier, tierOrNull } from './lib/deploy/tier-registry.js';
 import { resolveDisplayName } from './lib/display-name.js';
 import { parseDotenv } from './lib/dotenv.js';
 import {
@@ -570,20 +571,27 @@ const RETIRED_DEPLOY_WORKFLOW = '.github/workflows/deploy.yml';
  * the cluster. Upgrade owns the template files' lifecycle by checksum, so it
  * is the one to take it out:
  *
- * - byte for byte a version some release installed (RETIRED_WORKFLOWS): the
- *   CLI's own copy, removed, as upgrade replaces any other file of its own;
- * - otherwise, one configure recorded installing (`recorded`) or one that
- *   reads KUBECONFIG_B64 as every version did: changed since, so it stays,
- *   and upgrade warns why it is dead and what keeping it costs;
+ * - byte for byte a version some release installed (RETIRED_WORKFLOWS, CRLF
+ *   line endings too): the CLI's own copy, removed, as upgrade replaces any
+ *   other file of its own;
+ * - otherwise, one that still reads KUBECONFIG_B64: changed since, so it
+ *   stays, and upgrade warns why it is dead and what keeping it costs (the
+ *   copy at GitHub stays while it reads it). Whether configure recorded
+ *   installing it (`recorded`) only words the warning: a recorded copy that
+ *   no longer reads KUBECONFIG_B64 is the user's own now;
  * - anything else is the user's own workflow, and upgrade says nothing.
+ *
+ * configure cicd reads the workflows of the last commit too, so a removal
+ * counts once it is committed. Flux is named only where an environment runs
+ * k8s (`k8s`).
  *
  * A path through a symlink is never read or removed.
  *
  * @param {string} cwd
- * @param {{ dryRun: boolean, recorded: boolean }} opts
+ * @param {{ dryRun: boolean, recorded: boolean, k8s: boolean }} opts
  * @returns {'removed' | 'kept' | null}
  */
-function retireDeployWorkflow(cwd, { dryRun, recorded }) {
+function retireDeployWorkflow(cwd, { dryRun, recorded, k8s }) {
   const rel = RETIRED_DEPLOY_WORKFLOW;
   const path = join(cwd, rel);
   let content;
@@ -593,9 +601,10 @@ function retireDeployWorkflow(cwd, { dryRun, recorded }) {
   } catch {
     return null;
   }
-  const dead =
-    'nothing dispatches it now: flux pulls your k8s/ from inside the cluster, and vibecarbon ' +
-    'deploy applies your secrets from .env.local.';
+  const dead = k8s
+    ? 'nothing dispatches it now: flux pulls your k8s/ from inside the cluster, and vibecarbon ' +
+      'deploy applies your secrets from .env.local.'
+    : 'nothing dispatches it now: vibecarbon deploy applies your secrets from .env.local.';
   if (isRetiredWorkflow(rel, content)) {
     if (!dryRun) unlinkSync(path);
     p.log.info(
@@ -604,15 +613,18 @@ function retireDeployWorkflow(cwd, { dryRun, recorded }) {
     );
     return 'removed';
   }
-  if (!recorded && !/\bKUBECONFIG_B64\b/.test(content)) return null;
+  if (!/\bKUBECONFIG_B64\b/i.test(content)) return null;
   const what = recorded
     ? `${rel} is the deploy workflow an earlier vibecarbon installed, changed since, so ` +
       `upgrade leaves it to you. ${dead}`
     : `${rel} reads KUBECONFIG_B64 like the deploy workflow an earlier vibecarbon installed, ` +
       `so upgrade leaves it to you. if it is that workflow, ${dead}`;
   p.log.warn(
-    `${what} while a workflow reads KUBECONFIG_B64, configure cicd keeps that cluster-admin ` +
-      `credential at github. remove the workflow with: git rm ${rel}`,
+    k8s
+      ? `${what} while a workflow reads KUBECONFIG_B64, configure cicd keeps that cluster-admin ` +
+          'credential at github, and it reads the workflows in your last commit too, so remove ' +
+          `the workflow and commit that before you run configure cicd again:\ngit rm ${rel}`
+      : `${what} remove it with:\ngit rm ${rel}`,
   );
   return 'kept';
 }
@@ -1300,6 +1312,7 @@ async function main(cliArgs) {
   retireDeployWorkflow(cwd, {
     dryRun: args.dryRun,
     recorded: Object.hasOwn(storedChecksums, RETIRED_DEPLOY_WORKFLOW),
+    k8s: Object.values(manifest.environments ?? {}).some((env) => isK8sTier(tierOrNull(env))),
   });
 
   // A GitOps project whose Flux cluster files were left as they were while

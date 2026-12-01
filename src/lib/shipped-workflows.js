@@ -81,12 +81,18 @@ export const RETIRED_WORKFLOWS = Object.freeze({
 
 /**
  * Whether `content` is, byte for byte, a version of the retired workflow at
- * `rel` that `configure cicd` installed (RETIRED_WORKFLOWS).
+ * `rel` that `configure cicd` installed (RETIRED_WORKFLOWS), or one with
+ * CRLF line endings: a Windows checkout with core.autocrlf writes the same
+ * file that way.
  *
  * @param {string} rel - project-relative path
  * @param {string} content
  * @returns {boolean}
  */
 export function isRetiredWorkflow(rel, content) {
-  return Object.hasOwn(RETIRED_WORKFLOWS, rel) && RETIRED_WORKFLOWS[rel].has(hashContent(content));
+  if (!Object.hasOwn(RETIRED_WORKFLOWS, rel)) return false;
+  const versions = RETIRED_WORKFLOWS[rel];
+  return (
+    versions.has(hashContent(content)) || versions.has(hashContent(content.replace(/\r\n/g, '\n')))
+  );
 }

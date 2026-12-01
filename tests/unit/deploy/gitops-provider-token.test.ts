@@ -99,11 +99,13 @@ describe('configure cicd names a token secret still at GitHub that no workflow r
     listed('KUBECONFIG_B64', 'HETZNER_API_TOKEN');
     expect(await note(dir)).toEqual(['HETZNER_API_TOKEN']);
     expect(infos).toEqual([
-      'Your repo still has a HETZNER_API_TOKEN Actions secret, and no workflow in ' +
-        '.github/workflows reads it. `vibecarbon deploy` hands your cloud API token to the ' +
-        'cluster itself and puts no copy at GitHub any more, so that copy is one more place a ' +
-        'token lives, and nothing keeps it current. Delete it when you like with ' +
-        '`gh secret delete HETZNER_API_TOKEN`; this command leaves it alone.',
+      'your repo still has a HETZNER_API_TOKEN actions secret, and no workflow in ' +
+        '.github/workflows reads it. an earlier vibecarbon copied one by that name there for ' +
+        'its old deploy workflow; `vibecarbon deploy` hands your cloud API token to the cluster ' +
+        'itself and puts no copy at github any more, so that copy is one more place a token or ' +
+        'key lives, and nothing keeps it current. it may also be a name you set yourself, so ' +
+        'this command leaves it alone. delete it when you like with:\n' +
+        'gh secret delete HETZNER_API_TOKEN',
     ]);
     expect(vi.mocked(github.listRepoSecretNames)).toHaveBeenCalledTimes(1);
     // Bounded: a stalled gh holds up no setup for advice.
@@ -125,14 +127,39 @@ describe('configure cicd names a token secret still at GitHub that no workflow r
     ]);
     expect(infos).toHaveLength(1);
     expect(infos[0]).toContain(
-      'Your repo still has HETZNER_API_TOKEN and DIGITALOCEAN_API_TOKEN Actions secrets, and no ' +
+      'your repo still has HETZNER_API_TOKEN and DIGITALOCEAN_API_TOKEN actions secrets, and no ' +
         'workflow in .github/workflows reads them.',
     );
     expect(infos[0]).toContain(
-      '`gh secret delete HETZNER_API_TOKEN` and `gh secret delete DIGITALOCEAN_API_TOKEN`; this ' +
-        'command leaves them alone.',
+      'this command leaves them alone. delete them when you like with:\n' +
+        'gh secret delete HETZNER_API_TOKEN\ngh secret delete DIGITALOCEAN_API_TOKEN',
     );
     expect(otherCalls()).toEqual([]);
+  });
+
+  it("names every repo secret v0.39.15 to v0.50.1 wrote, the object-storage pair among them, and none of the operator's own", async () => {
+    const { dir } = project('note-org', TEMPLATE_WORKFLOW);
+    listed('CLOUDFLARE_API_TOKEN', 'S3_ACCESS_KEY', 'S3_SECRET_KEY', 'MY_DEPLOY_TOKEN');
+    expect(await note(dir)).toEqual(['CLOUDFLARE_API_TOKEN', 'S3_ACCESS_KEY', 'S3_SECRET_KEY']);
+    // One command a line, each ending its line.
+    expect(infos[0].split('\n').slice(1)).toEqual([
+      'gh secret delete CLOUDFLARE_API_TOKEN',
+      'gh secret delete S3_ACCESS_KEY',
+      'gh secret delete S3_SECRET_KEY',
+    ]);
+    expect(otherCalls()).toEqual([]);
+  });
+
+  it('a workflow that reads every secret at once reads these too: none is named', async () => {
+    const { dir } = project('note-all', TEMPLATE_WORKFLOW);
+    writeFileSync(
+      join(dir, '.github/workflows/all.yml'),
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: a workflow's own expressions
+      'on: push\njobs:\n  t:\n    runs-on: ubuntu-latest\n    env:\n      ALL: ${{ toJSON(secrets) }}\n',
+    );
+    listed('HETZNER_API_TOKEN', 'S3_SECRET_KEY');
+    expect(await note(dir)).toEqual([]);
+    expect(infos).toEqual([]);
   });
 
   it('a secret no one has: no line', async () => {
@@ -208,9 +235,13 @@ describe('configure cicd names a token secret still at GitHub that no workflow r
       'the CLI puts no copy of the token at GitHub. An earlier one did',
       "whatever the environment's provider",
       'Nothing dispatches that old deploy.yml now: `vibecarbon upgrade` removes it when it is ' +
-        'exactly a copy some release installed, and warns about one you changed.',
-      'Once no workflow reads the secret, `configure cicd` names it each time it runs, with ' +
-        '`gh secret delete HETZNER_API_TOKEN`, and leaves deleting it to you.',
+        'exactly a copy some release installed, and warns about one you changed that still ' +
+        'reads `KUBECONFIG_B64`.',
+      "Versions v0.39.15 to v0.50.1 also seeded each DNS provider's token there, and the " +
+        'object-storage key pair as `S3_ACCESS_KEY` and `S3_SECRET_KEY`',
+      'Once no workflow reads one of these secrets, `configure cicd` names it each time it runs, ' +
+        'with `gh secret delete <name>`, and leaves deleting it to you, since it may be a name ' +
+        'you set yourself.',
       `On a ${retiringList} cluster nothing reads \`kube-system/hcloud\`, and a deploy removes it`,
       'so rotate that token too.',
     ]) {

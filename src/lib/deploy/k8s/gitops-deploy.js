@@ -70,7 +70,7 @@ import {
 } from './ghcr-pull-secret.js';
 import { readFollowedBranch, readGitOps } from './gitops-cluster.js';
 import { runKubectlWithRetry } from './k3s.js';
-import { readsName, removeRetiredGitopsCopies, workflowFiles } from './retired-gitops-copies.js';
+import { readerOf, removeRetiredGitopsCopies, workflowFiles } from './retired-gitops-copies.js';
 import { staleSiteUrlReaders, staleSiteUrlRefusal } from './site-url-readers.js';
 import {
   describeFluxPlaceholders,
@@ -384,23 +384,38 @@ const headOf = (cwd) =>
   execFileSync('git', ['rev-parse', 'HEAD'], { cwd, env: gitSafeEnv(), encoding: 'utf-8' }).trim();
 
 /**
- * The repo's Actions secret the retired deploy.yml once wrote kube-system/hcloud
- * from, on every provider: an earlier deployK8sGitOps seeded it from the
- * operator's HETZNER_API_TOKEN, whatever the environment's provider.
+ * The repo-level Actions secrets an earlier deployK8sGitOps wrote for its
+ * push-model deploy workflow (seedOrgSecrets), v0.39.15 to v0.50.1: the
+ * operator's HETZNER_API_TOKEN, each DNS_PROVIDERS row's token, and the
+ * object-storage pair as S3_ACCESS_KEY and S3_SECRET_KEY, a key that reaches
+ * the backups and state buckets. v0.51 and v0.52 wrote HETZNER_API_TOKEN
+ * alone. FROZEN, read from those tags: the seeding is gone, so a provider
+ * added later never widens it. They may also be names an operator set for a
+ * workflow of their own, so they are only ever named, never deleted.
  */
-const LEGACY_TOKEN_SECRET = 'HETZNER_API_TOKEN';
+const RETIRED_REPO_SECRETS = Object.freeze([
+  'HETZNER_API_TOKEN',
+  'CLOUDFLARE_API_TOKEN',
+  'DIGITALOCEAN_API_TOKEN',
+  'LINODE_API_TOKEN',
+  'VULTR_API_TOKEN',
+  'SCALEWAY_SECRET_KEY',
+  'S3_ACCESS_KEY',
+  'S3_SECRET_KEY',
+]);
 
 /** Each gh call a note makes, at most this long: a stalled gh holds up no setup for advice. */
 const NOTE_GH_TIMEOUT_MS = 20_000;
 
 /**
- * Say once, without deleting anything, which provider token secrets the
- * repo still holds at GitHub that no workflow reads: LEGACY_TOKEN_SECRET,
- * which an earlier vibecarbon seeded, and the environment's own token
+ * Say once, without deleting anything, which token and key secrets the repo
+ * still holds at GitHub that no workflow reads: RETIRED_REPO_SECRETS, which
+ * an earlier vibecarbon wrote there, and the environment's own token
  * variable (ProviderClass.TOKEN_ENV), should one be there. A secret a
- * workflow still reads (workflowFiles, readsName) is not named: that one
- * is the operator's own, or the old deploy.yml's, which upgrade removes,
- * and once it is gone this names the secret. Names only: `gh secret list` returns no value. A list that fails
+ * workflow still reads (workflowFiles, readerOf: by name, or every name at
+ * once) is not named: that one is the operator's own, or the old
+ * deploy.yml's, which upgrade removes, and once it is gone this names the
+ * secret. Names only: `gh secret list` returns no value. A list that fails
  * says nothing, since the note is only advice.
  *
  * @param {{
@@ -410,28 +425,34 @@ const NOTE_GH_TIMEOUT_MS = 20_000;
  * @returns {Promise<string[]>} the secrets it named
  */
 export async function noteUnreadTokenSecrets({ projectDir, ProviderClass }) {
-  const candidates = [...new Set([LEGACY_TOKEN_SECRET, ProviderClass.TOKEN_ENV].filter(Boolean))];
+  const candidates = [
+    ...new Set([...RETIRED_REPO_SECRETS, ProviderClass.TOKEN_ENV].filter(Boolean)),
+  ];
   let listed;
   try {
     listed = await listRepoSecretNames({ timeout: NOTE_GH_TIMEOUT_MS });
   } catch {
     return [];
   }
-  const texts = workflowFiles(projectDir).map((file) => file.text);
+  const readers = workflowFiles(projectDir);
   const unread = candidates.filter(
-    (name) => listed.includes(name) && !texts.some((text) => readsName(text, 'secrets', name)),
+    (name) => listed.includes(name) && !readerOf(readers, { kind: 'secrets', name }),
   );
   if (unread.length === 0) return [];
   const one = unread.length === 1;
   const it = one ? 'it' : 'them';
   p.log.info(
-    `Your repo still has ${one ? `a ${unread[0]} Actions secret` : `${unread.join(' and ')} Actions secrets`}, ` +
-      `and no workflow in .github/workflows reads ${it}. \`vibecarbon deploy\` hands your cloud ` +
-      `API token to the cluster itself and puts no copy at GitHub any more, so ` +
-      `${one ? 'that copy is' : 'those copies are'} one more place a token lives, and nothing ` +
-      `keeps ${it} current. Delete ${it} when you like with ` +
-      `${unread.map((name) => `\`gh secret delete ${name}\``).join(' and ')}; this command ` +
-      `leaves ${it} alone.`,
+    [
+      `your repo still has ${one ? `a ${unread[0]} actions secret` : `${andList(unread)} actions secrets`}, ` +
+        `and no workflow in .github/workflows reads ${it}. an earlier vibecarbon copied ` +
+        `${one ? 'one by that name' : 'ones by those names'} there for its old deploy workflow; ` +
+        '`vibecarbon deploy` hands your cloud API token to the cluster itself and puts no copy at ' +
+        `github any more, so ${one ? 'that copy is' : 'those copies are'} one more place a ` +
+        `token or key lives, and nothing keeps ${it} current. ${one ? 'it' : 'they'} may also ` +
+        `be ${one ? 'a name' : 'names'} you set yourself, so this command leaves ${it} alone. ` +
+        `delete ${it} when you like with:`,
+      ...unread.map((name) => `gh secret delete ${name}`),
+    ].join('\n'),
   );
   return unread;
 }
@@ -835,6 +856,7 @@ export async function deployK8sGitOps(args) {
     owner,
     repo,
     envNames: [environment, ...sides.map((side) => side.envName)],
+    rerun,
   });
 
   if (needsPush) {
