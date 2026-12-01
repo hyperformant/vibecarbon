@@ -217,8 +217,8 @@ it first lets your current address through the firewall, as `shell` and
 # Full status
 vibecarbon status
 
-# Specific environment
-vibecarbon status -env prod
+# Specific environment (-env prod works too)
+vibecarbon status prod
 
 # Machine-readable JSON for CI/scripting
 vibecarbon status -json
@@ -232,7 +232,7 @@ example `HETZNER_API_TOKEN` or `DIGITALOCEAN_API_TOKEN`).
 {/* BEGIN GENERATED: flags status */}
 | Flag | Description |
 |------|-------------|
-| `-env <name>` | Show only a specific environment |
+| `-env <name>` | Show only a specific environment (alternative to positional) |
 | `-json` | Machine-readable JSON output |
 {/* END GENERATED: flags status */}
 

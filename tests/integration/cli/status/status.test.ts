@@ -51,6 +51,27 @@ describe('vibecarbon status', () => {
     if (r.exitCode === null) throw new Error(`status timed out`);
   });
 
+  it('<env> as a positional filters like -env (proof run 3 typed `status e4`)', () => {
+    const configPath = join(project, '.vibecarbon.json');
+    const config = JSON.parse(readFileSync(configPath, 'utf-8'));
+    // Nothing deployed: no server for status to reach.
+    config.environments = {
+      prod: { deployMode: 'compose', servers: [] },
+      staging: { deployMode: 'compose', servers: [] },
+    };
+    writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
+    const envsOf = (args: string[]) => {
+      const r = runCli('status', [...args, '-json'], { cwd: project, timeoutMs: 30_000 });
+      assertSuccess(r);
+      return Object.keys(JSON.parse(r.stdout.trim()).environments ?? {});
+    };
+    expect(envsOf(['staging'])).toEqual(['staging']);
+    expect(envsOf(['-env', 'staging'])).toEqual(['staging']);
+    // A name that is not there is refused by the same filter.
+    const missing = runCli('status', ['nope', '-json'], { cwd: project, timeoutMs: 30_000 });
+    assertExitWith(missing, 1, /Environment 'nope' not found/);
+  });
+
   it('-json includes remote container health, "no ssh key" without a deploy key', () => {
     destroyRealProject(project);
     project = realProject({ envs: ['prod'] });

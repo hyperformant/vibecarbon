@@ -50,7 +50,7 @@ export const COMMANDS = [
   {
     name: 'status',
     category: 'dev',
-    usage: '',
+    usage: '[env]',
     loadSpec: async () => (await import('../../status.js')).SPEC,
   },
   {

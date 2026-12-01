@@ -40,9 +40,9 @@ describe('iter-step runs each step with arguments its command accepts', () => {
     }
   });
 
-  it('diagnose gets the rig env and no -y; status gets neither', async () => {
+  it('diagnose and status get the rig env and no -y', async () => {
     expect(await iterStepCliArgs('diagnose', ENV, [])).toEqual(['diagnose', ENV]);
-    expect(await iterStepCliArgs('status', ENV, [])).toEqual(['status']);
+    expect(await iterStepCliArgs('status', ENV, [])).toEqual(['status', ENV]);
     expect(await iterStepCliArgs('destroy', ENV, [])).toEqual(['destroy', ENV, '-y']);
   });
 

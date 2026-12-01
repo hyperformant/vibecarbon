@@ -132,7 +132,7 @@ vibecarbon <command> [options]
 | **`up`** | Start the local development environment |
 | **`down`** | Stop the local development environment |
 | **`down -orphans`** | Remove local stacks whose project folder is gone or moved |
-| **`status`** | Show project and deployment status |
+| **`status [env]`** | Show project and deployment status |
 | **`reset`** | Reset the local environment (removes all data) |
 | **`add [feature]`** | Add features (observability, redis) |
 | **`remove [feature]`** | Remove features from a project |

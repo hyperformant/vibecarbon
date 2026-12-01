@@ -39,8 +39,8 @@ export async function iterStepCliArgs(step, envPrefix, extraArgs) {
       ? [...extraArgs, '-action', 'create']
       : extraArgs;
   // The env positional and `-y` go only to a command whose spec declares them.
-  // `status` reads the env from the project dir (iter-step runs there) and
-  // `diagnose` never prompts, so neither takes `-y`.
+  // Every env command takes the positional (status too, since proof run 3),
+  // and `status` and `diagnose` never prompt, so neither takes `-y`.
   const entry = COMMANDS.find((c) => c.name === step);
   if (!entry) throw new Error(`no vibecarbon command named "${step}"`);
   const spec = await entry.loadSpec();
