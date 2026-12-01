@@ -645,7 +645,8 @@ those copies, and says what it removed in one line:
   keeps anything. Where a job names it, one that reads every name at once
   keeps every copy: `toJSON(secrets)` or `toJSON(vars)`, a lookup by an
   expression such as `secrets[matrix.name]`, or the `secrets.*` filter. A
-  reusable workflow from another repo keeps every copy too, since its jobs
+  reusable workflow from another repo keeps every copy too, wherever a
+  workflow names one (`org/repo/.github/workflows/x.yml@v1`), since its jobs
   may name the Environment and its reads can't be seen from here, and the run
   says that is why. A workflow whose jobs the run can't tell apart (YAML
   anchors, say) counts as a whole. It reads the workflows in your working

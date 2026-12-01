@@ -739,6 +739,8 @@ describe('configure cicd removes what v0.54.1 copied to GitHub for its deploy wo
     ['the block form', '\n      name: prod\n      url: https://shop.example.com'],
     ['the flow form', '{ name: "prod", url: https://shop.example.com }'],
     ['a name in another case', 'Prod'],
+    // GitHub's YAML decodes the escape to prod; this reads it as may name any.
+    ['a double-quoted name with an escape', '"pro\\x64"'],
     // biome-ignore lint/suspicious/noTemplateCurlyInString: a workflow's own expressions
     ['an expression it may resolve to', '${{ matrix.target }}'],
     // biome-ignore lint/suspicious/noTemplateCurlyInString: a workflow's own expressions
@@ -755,6 +757,24 @@ describe('configure cicd removes what v0.54.1 copied to GitHub for its deploy wo
       const result = await remove(['prod'], dir);
       expect(result.kept).toEqual(['prod:DB_PASSWORD']);
       expect(gh.envs.prod.secrets).toEqual(['DB_PASSWORD', 'KUBECONFIG_B64']);
+    });
+  }
+
+  for (const [what, environment] of [
+    ['the block form', '\n      name: staging\n      url: https://staging.example.com'],
+    ['the flow form', '{ name: staging, url: https://staging.example.com }'],
+  ] as const) {
+    it(`a job whose environment names another one in ${what} reads none of its copies`, async () => {
+      gh.envs.prod = seeded();
+      const dir = project({
+        '.github/workflows/db.yml':
+          `jobs:\n  d:\n    runs-on: ubuntu-latest\n    environment: ${environment}\n    steps:\n` +
+          // biome-ignore lint/suspicious/noTemplateCurlyInString: a workflow's own expressions
+          '    - run: ./db\n      env:\n        DB: ${{ secrets.DB_PASSWORD }}\n',
+      });
+      const result = await remove(['prod'], dir);
+      expect(result.kept).toEqual([]);
+      expect(gh.envs.prod).toBeUndefined();
     });
   }
 
@@ -851,6 +871,35 @@ describe('configure cicd removes what v0.54.1 copied to GitHub for its deploy wo
         "project, so vibecarbon can't see what it reads",
     );
   });
+
+  for (const [what, workflow] of [
+    [
+      'a job written as a flow mapping',
+      'jobs:\n  call: { uses: acme/ops/.github/workflows/ship.yml@v1 }\n',
+    ],
+    ['a quoted uses key', 'jobs:\n  call:\n    "uses": acme/ops/.github/workflows/ship.yml@v1\n'],
+    [
+      'a folded scalar',
+      'jobs:\n  call:\n    uses: >-\n      acme/ops/.github/workflows/ship.yml@v1\n',
+    ],
+    [
+      'an alias',
+      'x-ref: &r acme/ops/.github/workflows/ship.yml@v1\njobs:\n  call:\n    uses: *r\n',
+    ],
+  ] as const) {
+    it(`a reusable workflow from another repo called through ${what} keeps every copy`, async () => {
+      gh.envs.prod = seeded();
+      const result = await remove(['prod'], project({ '.github/workflows/sync.yml': workflow }));
+      // Every copy kept, KUBECONFIG_B64 with them.
+      expect(deletes()).toEqual([]);
+      expect(result.kept).toContain('prod:DB_PASSWORD');
+      expect(gh.envs.prod).toEqual(seeded());
+      expect(warns[0]).toContain(
+        'since .github/workflows/sync.yml calls acme/ops/.github/workflows/ship.yml@v1, a workflow ' +
+          "in another repo that vibecarbon can't read, and a job there may run in the prod environment",
+      );
+    });
+  }
 
   it('a reusable workflow from another repo still keeps every copy, KUBECONFIG_B64 among them, and the warning says why', async () => {
     gh.envs.prod = seeded();

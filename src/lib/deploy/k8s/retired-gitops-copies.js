@@ -230,12 +230,16 @@ const READS_EVERY = [
 const PASSES_EVERY = /^\s*secrets\s*:\s*inherit\b/im;
 
 /**
- * A job calling a reusable workflow from another repo
- * (`uses: org/repo/.github/workflows/x.yml@v1`), its reference in group 1.
- * Its reads can't be seen here, and a job of its may name any Environment.
+ * A reference to a reusable workflow from another repo
+ * (`org/repo/.github/workflows/x.yml@v1`), anywhere in the text, its
+ * reference in group 1. Its reads can't be seen here, and a job of its may
+ * name any Environment. Not only after a `uses:` at the start of a line: a
+ * flow mapping (`{ uses: ... }`), a quoted key, a folded scalar or an alias
+ * calls it just the same, and a reference that calls nothing (a comment)
+ * only keeps copies.
  */
 const CALLS_ANOTHER_REPO =
-  /^\s*(?:-\s*)?uses\s*:\s*['"]?((?!\.\/)[^\s'"#]*\/\.github\/workflows\/[^\s'"#]+)/im;
+  /(?:^|[\s'"{:,*&])([\w.-]+\/[\w.-]+\/\.github\/workflows\/[^\s'"#,}\]@]+@[^\s'"#,}\]]+)/m;
 
 /** A job calling a reusable workflow in this repo, its path (`.github/...`) in group 1. */
 const CALLS_THIS_REPO = /^\s*(?:-\s*)?uses\s*:\s*['"]?\.\/(\.github\/workflows\/[^\s'"#]+)/gim;
@@ -292,7 +296,12 @@ function scalarOf(raw) {
   const value = raw.trim();
   if (value.startsWith("'"))
     return value.match(/^'((?:[^']|'')*)'/)?.[1].replace(/''/g, "'") ?? null;
-  if (value.startsWith('"')) return value.match(/^"((?:[^"\\]|\\.)*)"/)?.[1] ?? null;
+  // A double-quoted scalar with an escape (`"pro\x64"`) is decoded by
+  // GitHub's YAML, not here: it may name any.
+  if (value.startsWith('"')) {
+    const quoted = value.match(/^"((?:[^"\\]|\\.)*)"/)?.[1] ?? null;
+    return quoted === null || quoted.includes('\\') ? null : quoted;
+  }
   const plain = value.replace(/\s#.*$/, '').trim();
   return plain === '' || /^[|>[{!&*%@`]/.test(plain) ? null : plain;
 }
