@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { load as parseYaml } from 'js-yaml';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { writeBackupFence } from '../../../src/lib/deploy/backup-fence.js';
 import { composeRestoreScript } from '../../../src/lib/deploy/compose/index.js';
@@ -70,9 +71,15 @@ const SB_VOL = `${NAME}-sb-data`;
 const DB_IMAGE = resolveDbImage({ warn: () => {} }).ref;
 const GARAGE_IMAGE =
   'dxflrs/garage:v2.5.0@sha256:677e5b758e4425a325b811c425c026bf35a4bf42f7ddbaa773de3f4fd779a5a5';
-// Garage's fixed dev key (carbon/docker-compose.override.yml), never a real credential.
-const ACCESS_KEY = 'GK6c6f63616c2d6465762d7333';
-const SECRET_KEY = '6c6f63616c2d6465762d73332d7365637265742d6e6f742d666f722d70726f64';
+// Garage's fixed dev key, never a real credential, read from where the dev
+// stack's Garage imports it so the two cannot drift.
+const GARAGE_ENV = (
+  parseYaml(readRepoFile('carbon', 'docker-compose.override.yml')) as {
+    services: { s3: { environment: Record<string, string> } };
+  }
+).services.s3.environment;
+const ACCESS_KEY = GARAGE_ENV.GARAGE_DEFAULT_ACCESS_KEY;
+const SECRET_KEY = GARAGE_ENV.GARAGE_DEFAULT_SECRET_KEY;
 const BUCKET = NAME;
 const PREFIX = 'backups/proj/prod/walg';
 const PGDATA = '/var/lib/postgresql/data';
