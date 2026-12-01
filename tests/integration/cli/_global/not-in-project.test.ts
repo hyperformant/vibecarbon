@@ -1,6 +1,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { scanContent } from '../../../../src/lib/secret-scan-rules.js';
+import { fakeCloudflareToken } from '../../../_shared/fake-secrets.js';
 import { createTempDir } from '../../../_shared/temp-dir.js';
 import { runCli } from '../../_harness/index.js';
 
@@ -59,11 +61,12 @@ describe('vibecarbon — outside a project directory: canonical refusal', () => 
     // Plant a value the secret-scanner WOULD flag if it ran. If any of
     // the assertions below find "Refusing to" or "secrets detected" in
     // the output, that means the command let a secret-scan walk the
-    // unrelated parent tree.
-    writeFileSync(
-      join(tmp, 'leaky.env'),
-      'CLOUDFLARE_API_TOKEN="rMPctubolw3N83LIYdSUiISpQmMI_ZCgiwY8sD6U"\n',
-    );
+    // unrelated parent tree. The value is made here, shaped like a
+    // Cloudflare token, and checked against the scanner's own rules: a
+    // plant the scanner would pass over proves nothing.
+    const planted = `CLOUDFLARE_API_TOKEN="${fakeCloudflareToken()}"\n`;
+    expect(scanContent(planted).map((f) => f.ruleId)).toContain('cloudflare-api-token');
+    writeFileSync(join(tmp, 'leaky.env'), planted);
   });
 
   for (const { name, argv } of IN_PROJECT_COMMANDS) {

@@ -58,6 +58,19 @@ const SAFE_PATTERNS = [
   '.claude/settings.json',
   '.claude/hooks/**',
   '.claude/agents/**',
+  // The project's k8s security test and the helper it reads manifests with.
+  // The test lets in exactly the workloads each installed add-on declares in
+  // k8s/base/<add-on>/addon-workloads.json, a file upgrade already ships as
+  // the add-on's, so the two move in lockstep: an old test beside a new
+  // add-on, or the reverse, fails the project's pre-push hook and its build.
+  // These two only, never tests/structural/** or tests/**: the other
+  // structural tests check the project's own code (db access, i18n parity,
+  // route indexing), and a safe file that is missing is added back without a
+  // prompt, which would undo a test the user deleted on purpose.
+  // tests/unit/lib/upgrade-test-lockstep-census.test.ts keeps a shipped
+  // test's helpers shipped with it.
+  'tests/structural/security-invariants.test.ts',
+  'tests/_helpers/k8s-workloads.ts',
 ];
 
 // Template-owned files under a NEVER directory that upgrade must still ship:

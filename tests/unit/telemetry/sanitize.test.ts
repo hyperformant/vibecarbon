@@ -29,7 +29,7 @@ describe('sanitizeText', () => {
   });
 
   it('redacts long hex/base64 runs and token= / key=-shaped substrings', () => {
-    expect(sanitizeText('auth failed for token=hcloud_9aB3xY7kQ2mN8pL4', home)).toBe(
+    expect(sanitizeText('auth failed for token=hcloud_FAKEfakeFAKEfake', home)).toBe(
       'auth failed for token=[redacted]',
     );
     expect(sanitizeText('bad sig 3f8a2b6e1c4d4e5f9a7b8c9d0e1f2a3b4c5d6e7f', home)).toBe(
