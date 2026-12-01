@@ -41,6 +41,7 @@ const {
   GUARD_UNKNOWN,
   generateDeployBranchKeyPair,
   guardDeployBranch,
+  NOT_ADMIN,
   readDeployBranchGuard,
 } = await import('../../../src/lib/deploy/k8s/deploy-branch-guard.js');
 
@@ -1022,7 +1023,11 @@ describe('readDeployBranchGuard: whether the build already has its key, read onl
   async function read(gh: GitHub) {
     h.gh = fake(gh);
     h.calls.length = 0;
-    const answer = await readDeployBranchGuard({ owner: 'acme', repo: 'shop' }).then(
+    const answer = await readDeployBranchGuard({
+      owner: 'acme',
+      repo: 'shop',
+      environment: 'prod',
+    }).then(
       (value) => ({ value, error: null as (Error & { code?: string }) | null }),
       (error: Error & { code?: string }) => ({ value: null, error }),
     );
@@ -1107,6 +1112,29 @@ describe('readDeployBranchGuard: whether the build already has its key, read onl
     // A 403 that is not the plan's is no answer either.
     const denied = await read(inPlace({ readFails: { environment: 'gh: Forbidden (HTTP 403)' } }));
     expect(denied.error?.code).toBe(GUARD_UNKNOWN);
+    // Nor is a read of who may manage the repo.
+    const busy = await read(inPlace({ adminRefused: BUSY }));
+    expect(busy.error?.code).toBe(GUARD_UNKNOWN);
+    expect(busy.error?.message).toBe(
+      'github could not say whether you have admin rights on acme/shop (gh: Server Error (HTTP 502))',
+    );
+  });
+
+  it('someone without admin rights is told to ask an admin, before the deploy keys github hides from them', async () => {
+    // A teammate with write access on a repo an admin set up: the gate and
+    // the secret read fine, and the key list answers 404, so "try again"
+    // would never change.
+    const { value, error } = await read(inPlace({ admin: 'false' }));
+    expect(value).toBeNull();
+    expect(error?.code).toBe(NOT_ADMIN);
+    expect(error?.message).toBe(
+      "keeping vibecarbon/deploy to main's builds needs admin rights on acme/shop: it adds a " +
+        'deploy key, an environment and a ruleset there. ask an admin to give you admin, or to ' +
+        'run vibecarbon configure cicd prod',
+    );
+    expect(h.calls.map(({ argv }) => argv.slice(1, 3).join(' '))).toEqual(['api repos/acme/shop']);
+    // One whose rights github does not say goes on, as the lock does.
+    expect((await read(inPlace({ admin: '' }))).value).toMatchObject({ inPlace: true });
   });
 });
 

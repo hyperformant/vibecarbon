@@ -8,6 +8,8 @@
  * frozen to what git history holds.
  */
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { hashContent } from '../../../src/lib/checksum.js';
 import { CICD_WORKFLOW_FILES } from '../../../src/lib/ci-setup.js';
@@ -41,6 +43,17 @@ const DEPLOY = '.github/workflows/deploy.yml';
 const V0541 = readRepoFile('tests/fixtures/deploy-workflow-v0.54.1.yml');
 
 describe('RETIRED_WORKFLOWS', () => {
+  it('its comment names this file as its check, and every unit test shipped-workflows.js names is there', () => {
+    const src = readRepoFile('src/lib/shipped-workflows.js');
+    const comment = src.slice(0, src.indexOf('export const RETIRED_WORKFLOWS'));
+    const own = comment.slice(comment.lastIndexOf('/**'));
+    expect(own).toMatch(/tests\/unit\/lib\/retired-workflows\.test\.ts checks/);
+    // tests/structural/ is a generated project's own suite, not this repo's.
+    const named = [...src.matchAll(/\btests\/unit\/[\w./-]+\.test\.ts\b/g)].map((m) => m[0]);
+    expect(named.length).toBeGreaterThan(1);
+    for (const path of named) expect(existsSync(join(REPO_ROOT, path)), path).toBe(true);
+  });
+
   it('is the retired deploy workflow only, and none the template still ships', () => {
     expect(Object.keys(RETIRED_WORKFLOWS)).toEqual([DEPLOY]);
     for (const rel of Object.keys(RETIRED_WORKFLOWS)) {

@@ -13,6 +13,7 @@ import {
   recordShippedCode,
 } from '../../../src/lib/deploy/flux-ships-code.js';
 import { recordedEnv } from '../../_shared/recorded-env.js';
+import { readRepoFile } from '../../_shared/source-files.js';
 
 describe('fluxShipsCode', () => {
   it("a deploy's own read of the cluster decides for that run: gitops, the primary's on k8s-ha", () => {
@@ -76,6 +77,25 @@ describe("configure cicd's record (recordFluxShipsCode)", () => {
       handed: ['prod-standby'],
     });
     expect(swapped.environments.prod).toMatchObject({ cicd: true });
+  });
+
+  it('a failover onto a side flux never had keeps the mark until a deploy reads it, and the docs say so', () => {
+    // configure cicd handed over the primary alone: the mark is set.
+    const c = config(recordedEnv('k8s-ha'));
+    recordFluxShipsCode(c, {
+      environment: 'prod',
+      primary: 'prod-primary',
+      handed: ['prod-primary'],
+    });
+    expect(c.environments.prod).toMatchObject({ cicd: true });
+    // A failover changes no mark; the next deploy reads the new primary.
+    expect(fluxShipsCode({ envConfig: c.environments.prod })).toBe(true);
+    const docs = readRepoFile('carbon/content/docs/cli.mdx').replace(/\s+/g, ' ');
+    expect(docs).toContain(
+      'On k8s-ha, if `configure cicd` handed over only the primary (it skipped or stopped before ' +
+        'the standby) and a failover then promotes the standby, the record still says ci/cd ' +
+        'ships the code until the next deploy reads the new primary and finds no Flux there',
+    );
   });
 
   it('an environment gone from the record is left alone', () => {

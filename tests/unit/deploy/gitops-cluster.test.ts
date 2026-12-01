@@ -20,6 +20,7 @@ import {
   readGitOps,
   strippedByPatches,
 } from '../../../src/lib/deploy/k8s/gitops-cluster.js';
+import { isGitopsStop } from '../../../src/lib/deploy/k8s/gitops-deploy.js';
 import { type Doc, fluxBasePatches, fluxBuild } from '../../_shared/flux-base-build.js';
 import {
   deployWithThisVersion,
@@ -177,11 +178,15 @@ describe('readGitOps reads the cluster', () => {
     await expect(readGitOps({ env: {}, kubectl })).resolves.toEqual({ strips: [] });
   });
 
-  it('an answer that is not json stops the deploy instead of guessing', async () => {
+  it('an answer that is not json stops the deploy instead of guessing, as a stop and not a bug', async () => {
     const { kubectl } = cluster({ base: 'Error from server (InternalError)' });
-    await expect(readGitOps({ env: {}, kubectl })).rejects.toThrow(
-      'kubectl answered with something other than json when asked for flux-system/vibecarbon-base',
+    const err = await readGitOps({ env: {}, kubectl }).catch((e) => e);
+    expect(err?.message).toMatch(
+      /^kubectl answered with something other than json when asked for flux-system\/vibecarbon-base/,
     );
+    // configure cicd prints a stop's words; a SyntaxError cause made it a bug.
+    expect(err?.cause).toBeUndefined();
+    expect(isGitopsStop(err)).toBe(true);
   });
 
   it('a kubectl that fails stops the deploy with its error', async () => {

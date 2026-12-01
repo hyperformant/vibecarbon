@@ -163,6 +163,19 @@ describe('a deploy on a cluster Flux runs starts no docker build', () => {
     expect(timedOut).toHaveBeenCalledTimes(1);
   });
 
+  it('-full forgets the cluster here, so a build starts and 5d stops it, and the docs say so', () => {
+    // -full clears the resume state, k3s-infra with it, so the probe has no
+    // cluster on record and answers no (above).
+    expect(readRepoFile('src/lib/deploy/orchestrator.js')).toMatch(
+      /if \(args\.full\) \{\s*state\.clear\(\);/,
+    );
+    expect(deployBody).toContain('priorCluster: Boolean(priorInfra),');
+    expect(readRepoFile('carbon/content/docs/cli.mdx').replace(/\s+/g, ' ')).toContain(
+      'so no build starts, unless `-full` cleared what this machine knows of the cluster: then ' +
+        'a build starts, and stops once the deploy reads Flux on the cluster.',
+    );
+  });
+
   it('deployK3s asks before the early build, alongside step 2 and Pulumi, and leaves 5d to decide', () => {
     const wrap = deployBody.indexOf('const earlyBuild = earlyBuildAfterFluxProbe({');
     const probe = deployBody.indexOf('fluxRunsBeforeBuild({');

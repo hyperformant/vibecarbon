@@ -122,7 +122,7 @@ export function formatDeployDeltaLines(delta, style = {}) {
       ...(n > 0
         ? [
             st.warn(
-              `⚠ ${n} uncommitted ${n === 1 ? 'file ships' : 'files ship'} once on main and its build is green`,
+              `⚠ ${n} uncommitted ${n === 1 ? 'file ships once it is' : 'files ship once they are'} on main and its build is green`,
             ),
           ]
         : []),

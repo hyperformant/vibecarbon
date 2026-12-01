@@ -16,8 +16,9 @@ describe('resolveTier', () => {
     [{ deployMode: 'compose-ha' }, 'compose-ha'],
     [{ deployMode: 'kubernetes' }, 'k8s'],
     [{ deployMode: 'kubernetes', ha: false }, 'k8s'],
+    // A boolean ha is resolveDeployMode's gathered config; a record has ha.enabled.
     [{ deployMode: 'kubernetes', ha: true }, 'k8s-ha'],
-    [{ deployMode: 'kubernetes', ha: { enabled: true } }, 'k8s-ha'],
+    [{ deployMode: 'kubernetes', secondaryRegion: 'hel1', ha: { enabled: true } }, 'k8s-ha'],
   ])('%j -> %s', (cfg, tier) => {
     expect(resolveTier(cfg)).toBe(tier);
   });

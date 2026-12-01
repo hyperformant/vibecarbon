@@ -515,7 +515,7 @@ describe('compose scale: the new server ghcr.io login', () => {
     }
     expect(h.events).toContain('pull:9.9.9.9');
     expect(h.ghcrLogins).toEqual([
-      { ip: '9.9.9.9', pull: { mode: 'token', username: 'octo', token: TOKEN } },
+      { ip: '9.9.9.9', pull: { mode: 'token', username: 'octo', token: TOKEN, stored: true } },
     ]);
     expect(h.password).not.toHaveBeenCalled();
   });
@@ -584,7 +584,7 @@ describe('compose scale: the new server ghcr.io login', () => {
     // One resolve: the primary's login passed, so the standby's was never read.
     expect(h.events.filter((e) => e.startsWith('ghcrRead:'))).toEqual(['ghcrRead:1.1.1.1']);
     expect(readsBeforeCreate[0]).toBe('ghcrRead:1.1.1.1');
-    const pull = { mode: 'token', username: 'octo', token: TOKEN };
+    const pull = { mode: 'token', username: 'octo', token: TOKEN, stored: true };
     expect(h.ghcrLogins.length).toBeGreaterThanOrEqual(1);
     expect(h.ghcrLogins.every((l) => JSON.stringify(l.pull) === JSON.stringify(pull))).toBe(true);
     expect(h.password).not.toHaveBeenCalled();
@@ -614,7 +614,7 @@ describe('compose scale: the old server .env is read once, before anything is bu
     expect(h.events.some((e) => e.startsWith('localBuild:') || e.startsWith('delta:'))).toBe(false);
     expect(h.state.setupImage).toBe('ghcr.io/acme/shop:abc');
     expect(h.ghcrLogins).toEqual([
-      { ip: '9.9.9.9', pull: { mode: 'token', username: 'octo', token: TOKEN } },
+      { ip: '9.9.9.9', pull: { mode: 'token', username: 'octo', token: TOKEN, stored: true } },
     ]);
   });
 

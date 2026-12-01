@@ -112,6 +112,7 @@ const k8sHa = () => ({
   status: 'deployed',
   provider: 'hetzner',
   deployMode: 'kubernetes',
+  secondaryRegion: 'ash',
   region: 'nbg1',
   ha: {
     enabled: true,

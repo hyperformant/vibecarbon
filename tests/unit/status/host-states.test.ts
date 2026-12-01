@@ -229,6 +229,7 @@ describe('checkHostStates', () => {
       'production',
       {
         deployMode: 'kubernetes',
+        secondaryRegion: 'hel1',
         ha: { enabled: true, primary: { masterIp: '1.1.1.1' }, standby: { masterIp: '2.2.2.2' } },
         servers: [
           { name: 'p', ip: '1.1.1.1', role: 'primary' },

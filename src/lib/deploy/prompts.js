@@ -265,17 +265,40 @@ export async function resolveDeployMode(args, envConfig, { seeded = false, envir
       p.log.info(`-mode ${asked} replaces the ${was} the destroyed ${name} ran.`);
       return flagged;
     }
+    // A first deploy that stopped part way left its record (the skeleton)
+    // and what it made, but never a database: nothing to back up or restore.
+    if (envConfig.status === 'deploying' && !envConfig.deployedAt) {
+      p.log.error(
+        [
+          `${name}'s first deploy as ${was} stopped before it finished, and a deploy keeps the ` +
+            `mode on record, so -mode ${asked} would deploy ${was} again. it has no data to ` +
+            `keep yet, so to start it over as ${asked}, destroy what that deploy made, then ` +
+            'deploy it with the new mode:',
+          `vibecarbon destroy ${name}`,
+          `vibecarbon deploy ${name} -mode ${asked}`,
+        ].join('\n'),
+      );
+      process.exit(1);
+    }
     // The database comes back from the backup: deploy -restore on a k8s
     // tier, a restore after the deploy on compose (-restore is k8s only).
+    // That restore finds the new database's backups beside the old one's,
+    // and asks which (resolveRestoreLineage), so the line says which to pick.
     const rebuild = isComposeTier(asked)
-      ? [`vibecarbon deploy ${name} -mode ${asked}`, `vibecarbon restore ${name} -source latest`]
+      ? [
+          `vibecarbon deploy ${name} -mode ${asked}`,
+          `vibecarbon restore ${name} -source latest`,
+          'since the new database keeps backups too, restore asks which lineage to restore and ' +
+            "prints a command for each: run the one for the old database's lineage, not the " +
+            'one recorded for this environment.',
+        ]
       : [`vibecarbon deploy ${name} -mode ${asked} -restore latest`];
     p.log.error(
       [
         `${name} runs ${was}, and a deploy keeps a running environment's mode, so -mode ` +
           `${asked} would deploy ${was} again. to rebuild it as ${asked}, back it up, destroy ` +
           'it, then deploy it with the new mode and its data from that backup:',
-        `vibecarbon backup ${name}`,
+        `vibecarbon backup ${name} -action create`,
         `vibecarbon destroy ${name}`,
         ...rebuild,
       ].join('\n'),
@@ -316,8 +339,9 @@ export async function resolveDeployMode(args, envConfig, { seeded = false, envir
     return OFFERED_TIERS.includes(tier) && Provider.SUPPORTED_TIERS.includes(tier);
   });
 
+  // The option's tier decides: k8s-ha records as kubernetes with ha on.
   const chosen = (mode) =>
-    mode === 'kubernetes-ha'
+    MODE_OPTION_TIER[mode] === 'k8s-ha'
       ? { deployMode: 'kubernetes', ha: true }
       : { deployMode: mode, ha: false };
 

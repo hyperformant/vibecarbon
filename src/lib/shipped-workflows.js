@@ -84,7 +84,7 @@ export function isShippedWorkflow(rel, content) {
  * deploy.yml, which reached the cluster with a cluster-admin kubeconfig
  * copied to GitHub (KUBECONFIG_B64). Nothing dispatches it now. FROZEN: every
  * version git history holds, from the first public release to the commit
- * that deleted it (1e2bc176); tests/unit/lib/shipped-workflows.test.ts checks
+ * that deleted it (1e2bc176); tests/unit/lib/retired-workflows.test.ts checks
  * the list against git.
  *
  * @type {Readonly<Record<string, Set<string>>>}

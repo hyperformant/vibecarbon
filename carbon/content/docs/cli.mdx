@@ -635,12 +635,22 @@ those copies, and says what it removed in one line:
   touched. The `vibecarbon-deploy` environment is never touched;
 - only the names those versions wrote: a secret or variable of your own stays;
 - never one a workflow still reads, in any case (GitHub matches
-  `secrets.db_password` to `DB_PASSWORD`). A workflow that reads every name
-  at once keeps every copy: `toJSON(secrets)` or `toJSON(vars)`, a lookup by
-  an expression such as `secrets[matrix.name]`, `secrets: inherit`, or a
-  reusable workflow from another repo, whose reads can't be seen from here.
-  It reads the workflows in your working tree and in your last commit, not
-  other branches. A `deploy.yml` exactly as a release installed it doesn't
+  `secrets.db_password` to `DB_PASSWORD`). GitHub hands a job an
+  Environment's secrets and variables only when the job names that
+  Environment, so a read counts only in a job whose `environment:` names it
+  (or is an expression the run can't work out), in a reusable workflow in
+  this repo that such a job calls, or in one that names it itself. A read
+  anywhere else gets your repo's own secret of that name, never the copy, and
+  `secrets: inherit` passes on only repo and organization secrets, so neither
+  keeps anything. Where a job names it, one that reads every name at once
+  keeps every copy: `toJSON(secrets)` or `toJSON(vars)`, a lookup by an
+  expression such as `secrets[matrix.name]`, or the `secrets.*` filter. A
+  reusable workflow from another repo keeps every copy too, wherever a
+  workflow names one (`org/repo/.github/workflows/x.yml@v1`), since its jobs
+  may name the Environment and its reads can't be seen from here, and the run
+  says that is why. A workflow whose jobs the run can't tell apart (YAML
+  anchors, say) counts as a whole. It reads the workflows in your working
+  tree and in your last commit, not other branches. A `deploy.yml` exactly as a release installed it doesn't
   count, since nothing dispatches it and `upgrade` removes it; one you
   changed does (it reads every secret at once), so the run keeps every copy
   and names the file;
@@ -693,13 +703,20 @@ the cluster that Flux runs it, and then builds no image and rolls out no code:
 it says so in one line, runs the infrastructure as always, and applies only
 what Flux leaves to it (above). On a cluster deployed from this machine it
 asks the cluster before the docker build would start, while it provisions, so
-no build starts. It records no deployed commit either, since the code that
+no build starts, unless `-full` cleared what this machine knows of the
+cluster: then a build starts, and stops once the deploy reads Flux on the
+cluster. It records no deployed commit either, since the code that
 runs is whatever `main` last built: `configure cicd` records, once Flux has
 the cluster (on k8s-ha, the primary), that ci/cd ships the code, and each
 deploy keeps that matched to what it read from the cluster. So `vibecarbon
 status` says ci/cd ships the code, with the command that shows `main`'s last
 build, and the deploy summary says the same, never that your uncommitted files
-go into this build. When a secret changed it still restarts the app, in a way
+go into this build. On k8s-ha, if `configure cicd` handed over only the
+primary (it skipped or stopped before the standby) and a failover then
+promotes the standby, the record still says ci/cd ships the code until the
+next deploy reads the new primary and finds no Flux there, so `status` says
+so until then. Running `configure cicd <env>` again hands the standby over
+too. When a secret changed it still restarts the app, in a way
 Flux keeps.
 
 Replica counts are the autoscaler's and vibecarbon's, never Flux's: the app

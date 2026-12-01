@@ -165,6 +165,7 @@ const HEALTHY_BY_TIER: Record<string, Record<string, unknown>> = {
   },
   'k8s-ha': {
     deployMode: 'kubernetes',
+    secondaryRegion: 'fsn1',
     ha: {
       enabled: true,
       primary: { stack: `${ENV}-primary`, region: 'nbg1' },

@@ -59,6 +59,7 @@ describe('assertScaleNotRetired', () => {
         environment: 'prod',
         envConfig: {
           deployMode: 'kubernetes',
+          secondaryRegion: 'hel1',
           deployedAt: '2026-10-01T00:00:00.000Z',
           lastFailover: '2026-10-05T00:00:00.000Z',
           ha: {

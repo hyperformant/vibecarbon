@@ -52,6 +52,7 @@ import {
   originRelation,
   pushThroughHooks,
 } from '../../project-git.js';
+import { isRetiredWorkflow } from '../../shipped-workflows.js';
 import { GITHUB_REF_FILES, originGitHubRepo, writeGitHubRefs } from '../../template-edits.js';
 import { resolveGhcrPull } from '../ghcr-pull.js';
 import { tierOrNull } from '../tier-registry.js';
@@ -60,6 +61,7 @@ import {
   DEPLOY_BRANCH_KEY_SECRET,
   GUARD_UNKNOWN,
   guardDeployBranch,
+  NOT_ADMIN,
   readDeployBranchGuard,
 } from './deploy-branch-guard.js';
 import { assertReadyForFlux, handOverCluster } from './flux-handover.js';
@@ -413,10 +415,12 @@ const NOTE_GH_TIMEOUT_MS = 20_000;
  * an earlier vibecarbon wrote there, and the environment's own token
  * variable (ProviderClass.TOKEN_ENV), should one be there. A secret a
  * workflow still reads (workflowFiles, readerOf: by name, or every name at
- * once) is not named: that one is the operator's own, or the old
- * deploy.yml's, which upgrade removes, and once it is gone this names the
- * secret. Names only: `gh secret list` returns no value. A list that fails
- * says nothing, since the note is only advice.
+ * once) is not named: that one is the operator's own. A copy of the retired
+ * deploy.yml exactly as it shipped reads nothing, as for the removal of the
+ * Environment copies: nothing dispatches it, and upgrade removes it, so the
+ * secrets are named even before that removal is committed. Names only:
+ * `gh secret list` returns no value. A list that fails says nothing, since
+ * the note is only advice.
  *
  * @param {{
  *   projectDir: string,
@@ -434,7 +438,9 @@ export async function noteUnreadTokenSecrets({ projectDir, ProviderClass }) {
   } catch {
     return [];
   }
-  const readers = workflowFiles(projectDir);
+  const readers = workflowFiles(projectDir).filter(
+    (file) => !isRetiredWorkflow(file.path, file.text),
+  );
   const unread = candidates.filter(
     (name) => listed.includes(name) && !readerOf(readers, { kind: 'secrets', name }),
   );
@@ -744,6 +750,11 @@ export async function deployK8sGitOps(args) {
       ),
     );
   }
+  // A look that failed (null: it would have had to ask for a login, it
+  // timed out, or no network) is not refused: the look never asks, and the
+  // push does, as it always did (project-git.js noPromptVars). A push that
+  // then fails stops with its own line; the lock and the copies removed
+  // before it are what every later run wants anyway.
   // What origin's main will have: the branch Flux follows must be built from
   // it or a later commit, never from main's older k8s/.
   const pushed = headOf(projectDir);
@@ -753,8 +764,11 @@ export async function deployK8sGitOps(args) {
   // the lock keeps a key a running build holds.
   let guard;
   try {
-    guard = await readDeployBranchGuard({ owner, repo });
+    guard = await readDeployBranchGuard({ owner, repo, environment });
   } catch (err) {
+    // Someone without admin rights: asking an admin is the way on, and a
+    // rerun would stop here again.
+    if (err?.code === NOT_ADMIN) throw refused(err);
     if (err?.code !== GUARD_UNKNOWN) throw err;
     throw refused(
       new Error(
@@ -965,6 +979,25 @@ export function isGitopsStop(err) {
     e = /** @type {{ cause?: unknown }} */ (e).cause;
   }
   return err instanceof Error;
+}
+
+/**
+ * The error a crash report gets for one that is not a stop (isGitopsStop):
+ * the innermost bug in its cause chain, never the stop that wraps it, whose
+ * message names each cluster's stack (`prod-primary`) and may name the
+ * domain. A bug thrown bare is itself; anything else is passed on as it is.
+ *
+ * @param {unknown} err
+ * @returns {unknown}
+ */
+export function gitopsBug(err) {
+  let bug = null;
+  let e = err;
+  for (let depth = 0; e && depth < 8; depth++) {
+    if (BUG_ERRORS.some((Bug) => e instanceof Bug)) bug = e;
+    e = /** @type {{ cause?: unknown }} */ (e).cause;
+  }
+  return bug ?? err;
 }
 
 /**

@@ -537,7 +537,7 @@ describe('resolveGhcrPull', () => {
     const prompt = promptAnswering(OLD_TOKEN);
     expect(
       await resolveGhcrPull({ ...resolveArgs, stores: clusters, isTTY: true, prompt, fetcher }),
-    ).toEqual({ mode: 'token', username: 'octo', token: TOKEN });
+    ).toEqual({ mode: 'token', username: 'octo', token: TOKEN, stored: true });
     expect(prompt).not.toHaveBeenCalled();
     // Each side was read with its own kubeconfig; the primary has none.
     expect(h.kubectl.map((c) => c.env?.KUBECONFIG)).toEqual([PRIMARY, STANDBY]);
@@ -698,7 +698,7 @@ describe('resolveGhcrPull', () => {
         prompt,
         fetcher: registry().fetcher,
       }),
-    ).toEqual({ mode: 'token', username: 'octo', token: TOKEN });
+    ).toEqual({ mode: 'token', username: 'octo', token: TOKEN, stored: true });
     expect(empty.read).toHaveBeenCalledTimes(1);
     expect(holding.read).toHaveBeenCalledTimes(1);
     expect(never.read).not.toHaveBeenCalled();
@@ -1113,12 +1113,21 @@ describe('the app image Flux rolls to is built before the handover', () => {
     expect(exchange?.message).toMatch(/try again in a minute/);
   });
 
-  it('a token ghcr now turns down says to rerun, which checks it again', async () => {
-    const err = await check(PRIVATE, { tokens: {} })
+  it('a token ghcr now turns down says to rerun: a stored one is checked again, one just typed is asked for again', async () => {
+    const stored = await check({ ...PRIVATE, stored: true }, { tokens: {} })
       .run()
       .catch((e) => e);
-    expect(err?.message).toMatch(/turned down the pull token/);
-    expect(err?.message).toMatch(/vibecarbon configure cicd prod$/);
+    expect(stored?.message).toMatch(
+      /turned down the pull token when asked whether .* is built\. a rerun checks the stored token again and asks for a new one if ghcr still turns it down: vibecarbon configure cicd prod$/,
+    );
+    // One this run asked for is stored by the handover, after this check, so it is not there.
+    const typed = await check(PRIVATE, { tokens: {} })
+      .run()
+      .catch((e) => e);
+    expect(typed?.message).toMatch(
+      /turned down the pull token when asked whether .* is built\. it was not stored, so a rerun asks for it again: vibecarbon configure cicd prod$/,
+    );
+    expect(typed?.message).not.toMatch(/stored token/);
   });
 
   it('the token goes only into the exchange header: never a url or an error', async () => {

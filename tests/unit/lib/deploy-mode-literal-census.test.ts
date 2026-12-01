@@ -35,7 +35,24 @@
  *      names its mode as a string, and on `kubernetes` carries
  *      `ha: { enabled: true }` beside it, else it reads as one cluster with a
  *      standby region no deploy leaves (k8s-ha-failover-mixed-types built
- *      that); a `compose` record has no `ha`. recordedEnv builds them right.
+ *      that); a `compose` record has no `ha`. A k8s-ha record
+ *      (`kubernetes` with `ha: { enabled: true }`) has its `secondaryRegion`,
+ *      as every k8s-ha deploy records it, unless a spread may bring it. A
+ *      boolean `ha` is a gathered config's (resolveDeployMode returns
+ *      `{ deployMode, ha: true }`), never a record's: one beside a field only
+ *      a record carries (`status`, `deployedAt`, `servers`, `backup`) is
+ *      refused. recordedEnv builds them right.
+ *   5. In src/ and scripts/, outside tier-registry.js, nothing is compared
+ *      with a mode string that is not a tier id (`kubernetes`,
+ *      `kubernetes-ha`), whatever it holds: no `===`/`!==`/`==`/`!=`, no
+ *      `case`, no string test or lookup called with one
+ *      (`x.includes('kubernetes')`), no searched list holding one
+ *      (`['kubernetes'].includes(x)`, `new Set(['kubernetes-ha'])`). Rule 1
+ *      follows a `deployMode` through the names it reaches; this one follows
+ *      nothing, so a helper (`(m) => m === 'kubernetes-ha'`), a template
+ *      literal or a destructure can't carry a mode past it. `compose-ha` is
+ *      a tier id too, so a tier may be compared with it. The exceptions
+ *      below compare a string that is not a mode, each with its reason.
  */
 import { parseAst } from 'vite';
 import { describe, expect, it } from 'vitest';
@@ -70,6 +87,24 @@ const UNRECORDED_ALLOWED: ReadonlyArray<{ file: string; value: string; why: stri
     file: 'tests/unit/lib/recorded-env.test.ts',
     value: 'k8s-ha',
     why: 'recordedEnv overrides a deployMode handed to it',
+  },
+];
+
+/** Test objects rule 4 reads as a record that are not one, and why. */
+const SHAPE_ALLOWED: ReadonlyArray<{ file: string; shape: string; why: string }> = [
+  {
+    file: 'tests/_shared/recorded-env.ts',
+    shape: 'k8s-ha with no standby region',
+    why: "recordedEnv's tier table, not a record: the helper adds the standby region to each k8s-ha record it builds",
+  },
+];
+
+/** Source files that compare a mode string as something other than a mode, and why. */
+const MODE_STRING_ALLOWED: ReadonlyArray<{ file: string; value: string; why: string }> = [
+  {
+    file: 'src/lib/version-channel.js',
+    value: 'kubernetes',
+    why: "the version channel's group of Kubernetes images (channel.json), not a mode",
   },
 ];
 
@@ -136,16 +171,51 @@ function reads(n: AstNode, field: string, aliases: ReadonlySet<string>): boolean
 }
 
 /**
+ * The parameters of each function the file names (`function f(a) {}`,
+ * `const f = (a) => ...`, `const f = function (a) {}`), by its name: the
+ * name each takes at each position, or null for one that is not a plain
+ * name (a pattern, a rest).
+ */
+function paramsByName(ast: AstNode): Map<string, Array<string | null>> {
+  const fns = new Map<string, Array<string | null>>();
+  const names = (params: AstNode[]) =>
+    params.map((param) => {
+      const plain = param?.type === 'AssignmentPattern' ? param.left : param;
+      return plain?.type === 'Identifier' ? plain.name : null;
+    });
+  walkAst(ast, (n) => {
+    if (n.type === 'FunctionDeclaration' && n.id?.name) fns.set(n.id.name, names(n.params));
+    if (n.type === 'VariableDeclarator' && n.id?.type === 'Identifier') {
+      const init = bare(n.init);
+      if (init?.type === 'ArrowFunctionExpression' || init?.type === 'FunctionExpression') {
+        fns.set(n.id.name, names(init.params));
+      }
+    }
+  });
+  return fns;
+}
+
+/**
  * Names bound from a `deployMode` read, followed to a fixed point:
  * `const mode = cfg.deployMode || 'x'`, then `const m = mode`; `m =
- * cfg.deployMode`; `{ deployMode: mode } = cfg`; `(mode = cfg.deployMode) =>`.
+ * cfg.deployMode`; `{ deployMode: mode } = cfg`; `(mode = cfg.deployMode) =>`;
+ * and the parameter of a function this file names that a call hands one to
+ * (`const isHa = (m) => ...; isHa(cfg.deployMode)` binds `m`).
  */
 function aliasesOf(ast: AstNode, field: string): Set<string> {
   const names = new Set<string>();
+  const fns = paramsByName(ast);
   let size = -1;
   while (names.size !== size) {
     size = names.size;
     walkAst(ast, (n, ancestors) => {
+      if (n.type === 'CallExpression' && bare(n.callee)?.type === 'Identifier') {
+        const params = fns.get(bare(n.callee).name);
+        n.arguments.forEach((arg: AstNode, i: number) => {
+          const param = params?.[i];
+          if (param && reads(arg, field, names)) names.add(param);
+        });
+      }
       if (n.type === 'VariableDeclarator' && n.id?.type === 'Identifier' && n.init) {
         if (reads(n.init, field, names)) names.add(n.id.name);
       }
@@ -187,7 +257,16 @@ function shown(text: string, n: AstNode): string {
   return `<${text.slice(n.start, n.end).replace(/\s+/g, ' ')}>`;
 }
 
-const LOOKUPS = new Set(['includes', 'has', 'indexOf', 'lastIndexOf', 'test', 'get']);
+const LOOKUPS = new Set([
+  'includes',
+  'has',
+  'indexOf',
+  'lastIndexOf',
+  'test',
+  'get',
+  'hasOwn',
+  'hasOwnProperty',
+]);
 
 /**
  * Rule 1's reading: each comparison of a `field` read with anything but
@@ -208,6 +287,10 @@ function modeDecisions(path: string, text: string, field: string): string[] {
       ] as Array<[AstNode, AstNode]>) {
         if (reads(a, field, aliases) && !isNothing(b)) hit(n, shown(text, b));
       }
+    }
+    // `cfg.deployMode in MAP`: a lookup keyed by it.
+    if (n.type === 'BinaryExpression' && n.operator === 'in' && reads(n.left, field, aliases)) {
+      hit(n, '<in>');
     }
     if (n.type === 'SwitchStatement' && reads(n.discriminant, field, aliases)) {
       for (const c of n.cases) if (c.test && !isNothing(c.test)) hit(c, shown(text, c.test));
@@ -283,6 +366,55 @@ function comparedStrings(path: string, text: string, field: string): string[] {
   return hits;
 }
 
+/**
+ * Rule 5's reading, which follows no data: each comparison with a string in
+ * `modes`, each `case` of one, each string test or lookup called with one,
+ * and each list holding one that is searched (`[...].includes(x)`,
+ * `new Set([...])`), as `line: 'value'`.
+ */
+function modeStringUses(path: string, text: string, modes: readonly string[]): string[] {
+  const ast = parse(path, text);
+  const lineOf = (pos: number) => text.slice(0, pos).split('\n').length;
+  const hits: string[] = [];
+  const mode = (n: AstNode) => {
+    const value = n ? stringOf(n) : null;
+    return value !== null && modes.includes(value) ? value : null;
+  };
+  const hit = (node: AstNode, value: string) => hits.push(`${lineOf(node.start)}: '${value}'`);
+  const listed = (list: AstNode, at: AstNode) => {
+    if (bare(list)?.type !== 'ArrayExpression') return;
+    for (const el of bare(list).elements) {
+      const value = mode(el);
+      if (value) hit(at, value);
+    }
+  };
+  walkAst(ast, (n) => {
+    if (n.type === 'BinaryExpression' && COMPARE.has(n.operator)) {
+      for (const side of [n.left, n.right]) {
+        const value = mode(side);
+        if (value) hit(n, value);
+      }
+    }
+    if (n.type === 'SwitchCase' && n.test) {
+      const value = mode(n.test);
+      if (value) hit(n, value);
+    }
+    if (n.type === 'CallExpression') {
+      const callee = bare(n.callee);
+      const method = memberName(callee);
+      if (method && (LOOKUPS.has(method) || STRING_TESTS.has(method))) {
+        for (const arg of n.arguments) {
+          const value = mode(arg);
+          if (value) hit(n, value);
+        }
+        listed(callee.object, n);
+      }
+    }
+    if (n.type === 'NewExpression' && bare(n.callee)?.name === 'Set') listed(n.arguments[0], n);
+  });
+  return hits;
+}
+
 /** Each `deployMode: '<string>'` written in `text`, as `line: 'value'`. */
 function writtenModes(path: string, text: string): string[] {
   const ast = parse(path, text);
@@ -320,6 +452,8 @@ function wrongShapes(path: string, text: string): string[] {
       if (typeof key === 'string') props.set(key, prop.value);
     }
     if (!props.has('deployMode')) return;
+    // A spread may bring any field, so a field missing here may be there.
+    const spread = n.properties.some((prop: AstNode) => prop.type === 'SpreadElement');
     const mode = stringOf(props.get('deployMode') as AstNode);
     // What `ha` says, where the literal shows it: on (`true`, or an object
     // with `enabled: true`), off (absent, `false`, an object without it), or
@@ -340,9 +474,49 @@ function wrongShapes(path: string, text: string): string[] {
       hits.push(`${at}: kubernetes with a standby region and no ha.enabled`);
     }
     if (mode === 'compose' && haOn) hits.push(`${at}: compose with ha.enabled`);
+    if (
+      mode === 'kubernetes' &&
+      haOn &&
+      ha?.type === 'ObjectExpression' &&
+      !props.has('secondaryRegion') &&
+      !spread
+    ) {
+      hits.push(`${at}: k8s-ha with no standby region`);
+    }
+    // A k8s-ha record's top-level regions are its sides' (a failover swaps
+    // both together, failover.js): the standby's region is secondaryRegion.
+    if (mode === 'kubernetes' && haOn && ha?.type === 'ObjectExpression') {
+      const side = (name: string) => {
+        const prop = ha.properties.find((p: AstNode) => keyOf(p) === name);
+        const value = prop ? bare(prop.value) : null;
+        if (value?.type !== 'ObjectExpression') return null;
+        const region = value.properties.find((p: AstNode) => keyOf(p) === 'region');
+        return region ? stringOf(region.value) : null;
+      };
+      const top = (name: string) => (props.has(name) ? stringOf(props.get(name) as AstNode) : null);
+      for (const [field, name] of [
+        ['secondaryRegion', 'standby'],
+        ['region', 'primary'],
+      ] as const) {
+        const [mine, theirs] = [top(field), side(name)];
+        if (mine && theirs && mine !== theirs) {
+          hits.push(`${at}: k8s-ha whose ${field} is not ha.${name}'s region`);
+        }
+      }
+    }
+    if (
+      ha?.type === 'Literal' &&
+      typeof ha.value === 'boolean' &&
+      RECORD_ONLY.some((key) => props.has(key))
+    ) {
+      hits.push(`${at}: a record with a boolean ha`);
+    }
   });
   return hits;
 }
+
+/** Fields only an environment's record carries, never a gathered config. */
+const RECORD_ONLY = ['status', 'deployedAt', 'servers', 'backup'];
 
 const hitValue = (hit: string) => hit.slice(hit.indexOf("'") + 1, -1);
 
@@ -411,6 +585,65 @@ describe('the census reads the shapes it is for', () => {
     ]);
   });
 
+  it('rule 1 follows a deployMode into the parameter of a function this file names', () => {
+    const text = [
+      "const isHa = (m) => m === 'k8s-ha'; if (isHa(cfg.deployMode)) go();",
+      "const HA = 'kubernetes-ha'; function same(x, m) { return m === HA; } same(1, cfg.deployMode);",
+      'const of = function (m) { return MAP[m]; }; of(cfg.deployMode);',
+      // A parameter no call hands a deployMode to is not one (names are
+      // read file-wide, as every alias is, so this one is named apart).
+      "const other = (r) => r === 'x'; other(cfg.region);",
+    ].join('\n');
+    expect(modeDecisions('x.js', text, 'deployMode')).toEqual([
+      "1: 'k8s-ha'",
+      "2: '<HA>'",
+      "3: '<lookup>'",
+    ]);
+  });
+
+  it('rule 1 finds a lookup keyed by a deployMode with in or hasOwn', () => {
+    const text = [
+      'if (cfg.deployMode in MAP) go();',
+      'if (Object.hasOwn(MAP, cfg.deployMode)) go();',
+      'if (MAP.hasOwnProperty(cfg.deployMode)) go();',
+    ].join('\n');
+    expect(modeDecisions('x.js', text, 'deployMode')).toEqual([
+      "1: '<in>'",
+      "2: '<hasOwn>'",
+      "3: '<hasOwnProperty>'",
+    ]);
+  });
+
+  it('rule 5 finds a mode string however the mode reached it, and passes a tier id', () => {
+    const text = [
+      "const isHa = (m) => m === 'kubernetes-ha'; if (isHa(cfg.deployMode)) go();",
+      "if (String(cfg.deployMode) === 'kubernetes') go();",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: sample source fed to the census
+      "if (`${cfg.deployMode}` === 'kubernetes') go();",
+      "const [m] = [cfg.deployMode]; if (m === 'kubernetes') go();",
+      "if ({ m: cfg.deployMode }.m === 'kubernetes-ha') go();",
+      "switch (x) { case 'kubernetes': break; default: }",
+      "if (['compose', 'kubernetes'].includes(x)) go();",
+      "if (new Set(['kubernetes-ha']).has(x)) go();",
+      "if (x.startsWith('kubernetes')) go();",
+      // A tier id, a record written, a string and a comment are not decisions.
+      "if (tier === 'compose-ha' || tier === 'k8s-ha') go();",
+      "const rec = { deployMode: 'kubernetes' }; // m === 'kubernetes'",
+      'const help = "x === \'kubernetes\'";',
+    ].join('\n');
+    expect(modeStringUses('x.js', text, MODE_STRINGS)).toEqual([
+      "1: 'kubernetes-ha'",
+      "2: 'kubernetes'",
+      "3: 'kubernetes'",
+      "4: 'kubernetes'",
+      "5: 'kubernetes-ha'",
+      "6: 'kubernetes'",
+      "7: 'kubernetes'",
+      "8: 'kubernetes-ha'",
+      "9: 'kubernetes'",
+    ]);
+  });
+
   it('rule 1 lets a deployMode be asked whether it is there', () => {
     const text = [
       'if (cfg.deployMode === undefined) skeleton();',
@@ -433,12 +666,26 @@ describe('the census reads the shapes it is for', () => {
       "const g = { deployMode: 'compose', ha: { writeFence: MARKER } };",
       "const h = { deployMode: 'kubernetes', ha, secondaryRegion };",
       "const i = { deployMode: 'kubernetes', ha: false, secondaryRegion: 'hel1' };",
+      // A k8s-ha record needs its standby region, unless a spread may bring it.
+      "const j = { deployMode: 'kubernetes', ha: { enabled: true } };",
+      "const k = { ...base, deployMode: 'kubernetes', ha: { enabled: true } };",
+      // A boolean ha is a gathered config's, never beside a record's own fields.
+      "const l = { deployMode: 'kubernetes', ha: true, secondaryRegion: 'hel1' };",
+      "const m = { deployMode: 'kubernetes', ha: true, status: 'deployed', secondaryRegion: 'x' };",
+      // Each side's region is the top-level one for it.
+      "const n = { deployMode: 'kubernetes', secondaryRegion: 'hel1', ha: { enabled: true, standby: { region: 'fsn1' } } };",
+      "const o = { deployMode: 'kubernetes', region: 'hel1', secondaryRegion: 'nbg1', ha: { enabled: true, primary: { region: 'nbg1' }, standby: { region: 'nbg1' } } };",
+      "const p = { deployMode: 'kubernetes', region: 'nbg1', secondaryRegion: 'fsn1', ha: { enabled: true, primary: { region: 'nbg1' }, standby: { region: 'fsn1' } } };",
     ].join('\n');
     expect(wrongShapes('x.ts', text)).toEqual([
       '1: kubernetes with a standby region and no ha.enabled',
       '3: a standby region with a deployMode named by a variable',
       '4: compose with ha.enabled',
       '9: kubernetes with a standby region and no ha.enabled',
+      '10: k8s-ha with no standby region',
+      '13: a record with a boolean ha',
+      "14: k8s-ha whose secondaryRegion is not ha.standby's region",
+      "15: k8s-ha whose region is not ha.primary's region",
     ]);
   });
 
@@ -482,6 +729,29 @@ describe('deployMode is read through the tier registry', () => {
     expect(found).toEqual([]);
   });
 
+  it('no file but the registry compares anything with a mode string that is not a tier id', () => {
+    const allowed = (path: string, value: string) =>
+      MODE_STRING_ALLOWED.some((a) => a.file === path && a.value === value);
+    const found = files
+      .filter((path) => path !== REGISTRY)
+      .flatMap((path) =>
+        modeStringUses(path, readRepoFile(path), MODE_STRINGS)
+          .filter((hit) => !allowed(path, hitValue(hit)))
+          .map((hit) => `${path}:${hit}`),
+      );
+    expect(found).toEqual([]);
+  });
+
+  it('every rule 5 exception is still used, and names a mode string', () => {
+    for (const { file, value } of MODE_STRING_ALLOWED) {
+      expect(MODE_STRINGS, `${file}: '${value}'`).toContain(value);
+      expect(
+        modeStringUses(file, readRepoFile(file), MODE_STRINGS).map(hitValue),
+        `${file} no longer compares '${value}': drop its exception`,
+      ).toContain(value);
+    }
+  });
+
   it('a tier is never compared with a mode string', () => {
     const found = files.flatMap((path) =>
       comparedStrings(path, readRepoFile(path), 'tier')
@@ -515,10 +785,19 @@ describe('a test builds only the records the CLI writes', () => {
   });
 
   it('every record a test writes with a deployMode has the shape its tier writes', () => {
+    const shapeOf = (hit: string) => hit.slice(hit.indexOf(': ') + 2);
     const found = files.flatMap((path) =>
-      wrongShapes(path, readRepoFile(path)).map((hit) => `${path}:${hit}`),
+      wrongShapes(path, readRepoFile(path))
+        .filter((hit) => !SHAPE_ALLOWED.some((a) => a.file === path && a.shape === shapeOf(hit)))
+        .map((hit) => `${path}:${hit}`),
     );
     expect(found).toEqual([]);
+    for (const { file, shape } of SHAPE_ALLOWED) {
+      expect(
+        wrongShapes(file, readRepoFile(file)).map(shapeOf),
+        `${file} no longer writes ${shape}: drop its exception`,
+      ).toContain(shape);
+    }
   });
 
   it('every exception is still used, and none names a value the CLI records', () => {

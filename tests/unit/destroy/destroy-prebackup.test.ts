@@ -19,6 +19,7 @@ const RETIRED = '10.2.0.1';
 /** k8s-ha after a failover: servers[0] is the retired master. */
 const k8sHa = () => ({
   deployMode: 'kubernetes',
+  secondaryRegion: 'hel1',
   ha: { enabled: true, primary: { masterIp: PRIMARY }, standby: { masterIp: RETIRED } },
   servers: [
     { name: 'app-prod-primary', role: 'standby', ip: RETIRED },

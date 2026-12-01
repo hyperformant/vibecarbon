@@ -350,6 +350,7 @@ describe('status shows a write-fenced primary', () => {
       'prod',
       {
         deployMode: 'kubernetes',
+        secondaryRegion: 'hel1',
         ha: { enabled: true },
         servers: [{ name: 'p', role: 'primary', ip: '10.0.0.1' }],
       },

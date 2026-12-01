@@ -391,6 +391,7 @@ describe('isHaConfigured', () => {
     expect(
       isHaConfigured({
         deployMode: 'kubernetes',
+        secondaryRegion: 'hel1',
         ha: {
           enabled: true,
           failoverRegion: 'hel1',
