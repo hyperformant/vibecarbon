@@ -66,7 +66,8 @@ afterEach(() => {
 describe('diagnose tls', () => {
   it('reads every cert-manager object, Challenges included, with their reasons', async () => {
     const { calls, kubeconfig } = await run(['tls']);
-    const get = calls.find((c) => c.args.includes('get'));
+    // Past the api probe (get --raw /readyz) each cluster gets first.
+    const get = calls.find((c) => c.args.includes('get') && !c.args.includes('--raw'));
     expect(get?.cmd).toBe('kubectl');
     expect(get?.args).toEqual([
       '--kubeconfig',

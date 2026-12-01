@@ -35,7 +35,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseFlagsOrExit } from './lib/cli/parse-flags.js';
 import { AmbiguousPrimaryError, resolvePrimary } from './lib/cli/resolve-primary.js';
@@ -120,17 +120,30 @@ export const SPEC = {
  * Run a command, returning { ok, stdout, stderr }. Never throws —
  * failures get captured into stderr/exitCode so a single broken command
  * doesn't break the whole report.
+ *
+ * Except a Ctrl-C. It reaches the child too (one process group) and stops
+ * it, but this process's own SIGINT handler runs only when the event loop
+ * turns, which a run of synchronous reads never lets it do: diagnose went on
+ * to the next read as if nothing happened. A child stopped by SIGINT ends
+ * the run here with 130, as runCommandAsync does, and the report file
+ * already holds what was collected (Report writes as it goes).
+ *
+ * @param {string} cmd
+ * @param {string[]} args
+ * @param {NodeJS.ProcessEnv} env
+ * @param {{ timeoutMs?: number }} [options]
  */
-function safeRun(cmd, args, env) {
+function safeRun(cmd, args, env, { timeoutMs = 60_000 } = {}) {
   try {
     const out = execFileSync(cmd, args, {
       env,
       encoding: 'utf-8',
       stdio: ['ignore', 'pipe', 'pipe'],
-      timeout: 60_000,
+      timeout: timeoutMs,
     });
     return { ok: true, stdout: out, stderr: '' };
   } catch (err) {
+    if (err?.signal === 'SIGINT' || err?.status === 130) process.exit(130);
     return {
       ok: false,
       stdout: err?.stdout?.toString() ?? '',
@@ -139,37 +152,45 @@ function safeRun(cmd, args, env) {
   }
 }
 
+/**
+ * The report, printed as it is collected and, given a file, written to it
+ * line by line: a run stopped part way (a Ctrl-C, a crash) keeps what it had
+ * collected, where a write at the end kept nothing (review of #642).
+ */
 class Report {
-  constructor() {
+  /** @param {string|null} [file] */
+  constructor(file = null) {
     this.lines = [];
+    this.file = file;
+  }
+  add(text) {
+    if (this.file) appendFileSync(this.file, this.lines.length > 0 ? `\n${text}` : text);
+    this.lines.push(text);
   }
   section(title) {
     const banner = `\n${'='.repeat(72)}\n  ${title}\n${'='.repeat(72)}\n`;
-    this.lines.push(banner);
+    this.add(banner);
     console.log(banner);
   }
   subsection(title) {
     const banner = `\n--- ${title} ---`;
-    this.lines.push(banner);
+    this.add(banner);
     console.log(banner);
   }
   command(label, cmd, args) {
-    this.lines.push(`\n# $ ${cmd} ${args.join(' ')}  (${label})`);
+    this.add(`\n# $ ${cmd} ${args.join(' ')}  (${label})`);
     console.log(c.dim(`# $ ${cmd} ${args.join(' ')}`));
   }
   output(text) {
     if (!text) return;
-    this.lines.push(text.trimEnd());
+    this.add(text.trimEnd());
     process.stdout.write(text);
     if (!text.endsWith('\n')) process.stdout.write('\n');
   }
   warn(text) {
     const line = `${c.warning('!')} ${text}`;
-    this.lines.push(`! ${text}`);
+    this.add(`! ${text}`);
     console.log(line);
-  }
-  toString() {
-    return this.lines.join('\n');
   }
 }
 
@@ -790,6 +811,9 @@ function labelledReport(report, label) {
   });
 }
 
+/** How long diagnose gives a cluster's api to answer before skipping its kubectl sections. */
+const API_PROBE_SEC = 5;
+
 /**
  * Kubernetes state dump. Pulled into its own function so run() can dispatch
  * between this and diagnoseCompose on the env's deploy mode. Exported for
@@ -827,6 +851,29 @@ export async function diagnoseK8s(ctx) {
     if (!existsSync(kubeconfig)) {
       out.warn(
         `Skipping kubectl-based sections: kubeconfig not found at ${kubeconfig}. Run a deploy first.`,
+      );
+      continue;
+    }
+    // One short read first: a cluster that does not answer would make each
+    // of its reads wait out its own timeout, a minute apiece (review of #642).
+    const reachable = safeRun(
+      'kubectl',
+      [
+        '--kubeconfig',
+        kubeconfig,
+        'get',
+        '--raw',
+        '/readyz',
+        `--request-timeout=${API_PROBE_SEC}s`,
+      ],
+      cmdEnv,
+      { timeoutMs: (API_PROBE_SEC + 5) * 1000 },
+    );
+    if (!reachable.ok) {
+      const why = reachable.stderr.trim().split('\n').pop()?.trim();
+      out.warn(
+        `Skipping kubectl-based sections: the cluster's api did not answer within ${API_PROBE_SEC}s, ` +
+          `so every read would wait out its timeout${why ? ` (${why})` : ''}`,
       );
       continue;
     }
@@ -960,11 +1007,15 @@ export async function run(args) {
     .map((s) => s?.ip)
     .filter(Boolean);
 
-  const report = new Report();
+  // Written as it is collected, so stopping early keeps what it has.
+  const diagDir = vibecarbonHome();
+  if (!existsSync(diagDir)) mkdirSync(diagDir, { recursive: true });
+  const ts = new Date().toISOString();
+  const outFile = join(diagDir, `diag-${envName}-${ts.replace(/[:.]/g, '-')}.txt`);
+  const report = new Report(outFile);
 
   // Header so the saved report is self-describing. Tier-aware: compose reports
   // its server IPs + compose SSH key; k8s reports kubeconfig + control-plane IP.
-  const ts = new Date().toISOString();
   const header = [
     '# vibecarbon diagnose',
     `# env:        ${envName}`,
@@ -992,7 +1043,10 @@ export async function run(args) {
     `# provider:   ${providerId}${providerToken ? ' (authenticated)' : ' (NOT AUTHENTICATED)'}`,
   ].join('\n');
   console.log(header);
-  report.lines.push(header);
+  report.add(header);
+  console.log(
+    c.dim(`saving the report as it goes, so stopping early keeps what it has: ${outFile}`),
+  );
 
   await dispatchDiagnose({
     report,
@@ -1010,10 +1064,5 @@ export async function run(args) {
     sectionsToRun,
   });
 
-  // Persist
-  const diagDir = vibecarbonHome();
-  if (!existsSync(diagDir)) mkdirSync(diagDir, { recursive: true });
-  const outFile = join(diagDir, `diag-${envName}-${ts.replace(/[:.]/g, '-')}.txt`);
-  writeFileSync(outFile, report.toString());
   console.log(`\n${c.success('✓')} Report saved: ${outFile}`);
 }

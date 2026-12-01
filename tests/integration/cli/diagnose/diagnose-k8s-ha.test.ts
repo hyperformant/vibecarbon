@@ -7,7 +7,7 @@
  * role primary's cluster (kubeconfig-e4-standby). The standby's nodes, pods,
  * certificates and Flux, the half a failover depends on, were never looked at.
  */
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -17,10 +17,17 @@ import {
   installExecStubs,
   realProject,
   runCli,
+  spawnCli,
 } from '../../_harness/index.js';
 
 const PRIMARY_IP = '203.0.113.20';
 const STANDBY_IP = '203.0.113.10';
+
+const STUBS = [
+  { command: 'kubectl', respond: { stdout: JSON.stringify({ items: [] }), exitCode: 0 } },
+  { command: 'hcloud', respond: { stdout: '', exitCode: 0 } },
+  { command: 'curl', respond: { stdout: '', exitCode: 0 } },
+];
 
 describe('vibecarbon diagnose on a k8s-ha pair', () => {
   let project: string;
@@ -58,11 +65,7 @@ describe('vibecarbon diagnose on a k8s-ha pair', () => {
     for (const stack of ['e4-primary', 'e4-standby']) {
       writeFileSync(kubeconfig(stack), 'apiVersion: v1\n', { mode: 0o600 });
     }
-    stubs = installExecStubs([
-      { command: 'kubectl', respond: { stdout: JSON.stringify({ items: [] }), exitCode: 0 } },
-      { command: 'hcloud', respond: { stdout: '', exitCode: 0 } },
-      { command: 'curl', respond: { stdout: '', exitCode: 0 } },
-    ]);
+    stubs = installExecStubs(STUBS);
   });
   afterEach(() => {
     stubs.teardown();
@@ -132,4 +135,86 @@ describe('vibecarbon diagnose on a k8s-ha pair', () => {
     expect(readsThrough(kubeconfig('e4-standby')).length).toBeGreaterThan(0);
     expect(readsThrough(missing)).toEqual([]);
   });
+
+  // Review of #642: a side whose master is down made each of its reads
+  // wait out its own timeout, a minute apiece, before the report said so.
+  it("a side whose api does not answer is said once, labelled, and only that side's kubectl sections are skipped", () => {
+    const refused = `Unable to connect to the server: dial tcp ${STANDBY_IP}:6443: i/o timeout`;
+    stubs.teardown();
+    stubs = installExecStubs([
+      {
+        command: 'kubectl',
+        matches: /kubeconfig-e4-primary get --raw \/readyz/,
+        respond: { stderr: `${refused}\n`, exitCode: 1 },
+      },
+      ...STUBS,
+    ]);
+    const r = runCli('diagnose', ['e4'], {
+      cwd: project,
+      execStubs: stubs,
+      env: { HETZNER_API_TOKEN: '' },
+      timeoutMs: 60_000,
+    });
+    assertSuccess(r);
+    const said = r.stdout.split('\n').filter((line) => line.includes("the cluster's api"));
+    expect(said).toEqual([
+      '! e4-primary: primary side, role standby: Skipping kubectl-based sections: the ' +
+        "cluster's api did not answer within 5s, so every read would wait out its timeout " +
+        `(${refused})`,
+    ]);
+    expect(readsThrough(kubeconfig('e4-primary'))).toEqual([
+      'get --raw /readyz --request-timeout=5s',
+    ]);
+    expect(readsThrough(kubeconfig('e4-standby')).length).toBeGreaterThan(5);
+    expect(r.stdout).toContain('FLUX [e4-standby: standby side, role primary]');
+    expect(r.stdout).not.toContain('NODES [e4-primary');
+  });
+
+  // Review of #642: the report was written once, at the end, so a run
+  // stopped part way kept nothing; and the k8s reads are synchronous, so a
+  // Ctrl-C stopped only the read in flight and the run went on.
+  it('a Ctrl-C stops the run where it is, and the report file keeps what it had collected', async () => {
+    const started = join(project, 'flux-read-started');
+    // The serving side's first Flux read hangs until the Ctrl-C.
+    writeFileSync(
+      join(stubs.binPath, 'kubectl'),
+      [
+        '#!/bin/sh',
+        'case "$*" in',
+        `  *kubeconfig-e4-standby" -n flux-system get gitrepository"*) : > '${started}'; sleep 30 ;;`,
+        'esac',
+        `echo '${JSON.stringify({ items: [] })}'`,
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+    const child = spawnCli('diagnose', ['e4'], {
+      cwd: project,
+      execStubs: stubs,
+      env: { HETZNER_API_TOKEN: '' },
+    });
+    let stdout = '';
+    child.stdout?.on('data', (chunk) => {
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: ANSI escape stripping is intentional.
+      stdout += String(chunk).replace(/\x1b\[[0-9;]*m/g, '');
+    });
+    const exited = new Promise<number | null>((resolve) => child.on('close', resolve));
+    const deadline = Date.now() + 30_000;
+    while (!existsSync(started) && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    expect(existsSync(started), stdout).toBe(true);
+    process.kill(-(child.pid as number), 'SIGINT');
+    expect(await exited).toBe(130);
+
+    expect(stdout).not.toContain('NODES [e4-primary');
+    expect(stdout).not.toContain('Report saved');
+    const file = /keeps what it has: (\S+)$/m.exec(stdout)?.[1];
+    expect(file, stdout).toBeDefined();
+    const text = readFileSync(file as string, 'utf-8');
+    expect(text).toContain('# vibecarbon diagnose');
+    expect(text).toContain('PODS [e4-standby: standby side, role primary]');
+    expect(text).toContain('FLUX [e4-standby: standby side, role primary]');
+    expect(text).not.toContain('NODES [e4-primary');
+  }, 60_000);
 });
