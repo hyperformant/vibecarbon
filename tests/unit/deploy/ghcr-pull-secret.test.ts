@@ -61,6 +61,7 @@ const {
   assertPinnedImageServed,
   builtFromPushOrLater,
   readDeployBranch,
+  readRunningBuild,
   ensureGhcrPullSecretOn,
   clusterStores,
   ghcrPullSecretManifest,
@@ -927,13 +928,20 @@ describe('the app image Flux rolls to is built before the handover', () => {
     branch: typeof BUILT_BRANCH | null = BUILT_BRANCH,
     // This run pushed the commit the branch was built from, unless a test
     // says otherwise; builtFrom answers from a real history when one does.
-    { pushed = SOURCE, builtFrom = undefined as never } = {},
+    {
+      pushed = SOURCE,
+      builtFrom = undefined as never,
+      running = null as { status: string; url: string } | null,
+    } = {},
   ) => {
     const reg = registry(opts);
     const deployBranch = vi.fn(async () => branch);
+    // No build of main queued or running, unless a test says otherwise.
+    const runningBuild = vi.fn(async () => running);
     return {
       ...reg,
       deployBranch,
+      runningBuild,
       // Both checks, in the order configure cicd runs them: the branch, then
       // the image it pins.
       run: async () => {
@@ -943,6 +951,7 @@ describe('the app image Flux rolls to is built before the handover', () => {
           environment: 'prod',
           pushed,
           deployBranch,
+          runningBuild,
           ...(builtFrom && { builtFrom }),
         });
         await assertPinnedImageServed({
@@ -976,6 +985,50 @@ describe('the app image Flux rolls to is built before the handover', () => {
         'configure cicd prod',
     );
     expect(fetched).toEqual([]);
+  });
+
+  // Proof run 3, run 1b: a rerun while the build it had dispatched was still
+  // running was told again to run the build workflow from the actions tab.
+  const RUN_URL = 'https://github.com/Acme/Shop/actions/runs/42';
+
+  it('no branch while a build of main runs: names that build to wait for, never "run the build"', async () => {
+    const { fetched, run, runningBuild } = check(PRIVATE, {}, null, {
+      running: { status: 'in_progress', url: RUN_URL },
+    });
+    const err = await run().catch((e) => e);
+    expect(err?.message).toBe(
+      'Acme/Shop has no vibecarbon/deploy branch yet, and that branch is what flux runs. a ' +
+        'build of main is running now, and it makes that branch once its tests pass and the ' +
+        `image is pushed. watch it at ${RUN_URL}, and when it finishes, run this again: ` +
+        'vibecarbon configure cicd prod',
+    );
+    expect(err?.message).not.toContain('actions tab');
+    expect(runningBuild).toHaveBeenCalledWith({ owner: 'Acme', repo: 'Shop' });
+    expect(fetched).toEqual([]);
+  });
+
+  it('a queued build is said to be queued', async () => {
+    const { run } = check(PRIVATE, {}, null, { running: { status: 'queued', url: RUN_URL } });
+    const err = await run().catch((e) => e);
+    expect(err?.message).toContain('a build of main is queued now');
+  });
+
+  it('an older branch while a build of main runs: wait for that build, then rerun', async () => {
+    const { c1, c2, builtFrom } = history();
+    const { run } = check(
+      PUBLIC,
+      {},
+      { ...BUILT_BRANCH, source: c1 },
+      { pushed: c2, builtFrom, running: { status: 'in_progress', url: RUN_URL } },
+    );
+    const err = await run().catch((e) => e);
+    expect(err?.message).toBe(
+      `the vibecarbon/deploy branch was built from ${c1.slice(0, 7)}, not from ` +
+        `${c2.slice(0, 7)} (the commit on main with your k8s/) or a commit after it, so flux ` +
+        'would run that older build. a build of main is running now, and it makes that branch ' +
+        `once its tests pass and the image is pushed. watch it at ${RUN_URL}, and when it ` +
+        'finishes, run this again: vibecarbon configure cicd prod',
+    );
   });
 
   it('a branch the build workflow did not make (no pinned image of this repo) refuses', async () => {
@@ -1306,5 +1359,44 @@ describe('configure cicd', () => {
     // configure cicd leaves it to the handover, which asks after every read.
     const configure = readFileSync(join(REPO_ROOT, 'src/configure.js'), 'utf8');
     expect(configure).not.toMatch(/resolveGhcrPull\(/);
+  });
+});
+
+describe('readRunningBuild: a build of main queued or running now, read only', () => {
+  it("asks GitHub for the build workflow's runs on main, and takes the first not completed", async () => {
+    const gh = vi.fn(async () =>
+      [
+        'queued https://github.com/acme/shop/actions/runs/7',
+        'in_progress https://github.com/acme/shop/actions/runs/6',
+      ].join('\n'),
+    );
+    expect(await readRunningBuild({ owner: 'acme', repo: 'shop', gh })).toEqual({
+      status: 'queued',
+      url: 'https://github.com/acme/shop/actions/runs/7',
+    });
+    const [argv] = gh.mock.calls[0] as unknown as [string[]];
+    // A GET: no -X, no -f, nothing that writes.
+    expect(argv.slice(0, 2)).toEqual([
+      'api',
+      'repos/acme/shop/actions/workflows/vibecarbon-build.yml/runs?branch=main&per_page=20',
+    ]);
+    expect(argv).not.toContain('-X');
+    // jq's own string interpolation, `\\(...)`, reaches gh as written.
+    expect(argv.at(-1)).toBe(
+      '.workflow_runs[] | select(.status != "completed") | "\\(.status) \\(.html_url)"',
+    );
+  });
+
+  it('none running, or no answer from GitHub, is null: the refusal says what it always said', async () => {
+    expect(await readRunningBuild({ owner: 'a', repo: 'b', gh: async () => '' })).toBeNull();
+    expect(
+      await readRunningBuild({
+        owner: 'a',
+        repo: 'b',
+        gh: async () => {
+          throw Object.assign(new Error('gh failed'), { stderr: 'HTTP 404' });
+        },
+      }),
+    ).toBeNull();
   });
 });

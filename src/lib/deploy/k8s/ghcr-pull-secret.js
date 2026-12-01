@@ -128,6 +128,57 @@ export async function builtFromPushOrLater({ owner, repo, source, pushed, gh = g
   return status === 'identical' || status === 'ahead';
 }
 
+/** The build workflow's file name, as GitHub's workflow-runs API names it. */
+const BUILD_WORKFLOW_FILE = 'vibecarbon-build.yml';
+
+/**
+ * The build of main that is queued or running now on the repo, read only:
+ * GitHub's list of the build workflow's runs on main (the newest first), the
+ * first one not completed. Its status and the page that shows it, or null
+ * when none is, and when GitHub gives no answer (the refusal that asks for
+ * it then says what it always said).
+ *
+ * @param {{ owner: string, repo: string,
+ *   gh?: (args: string[]) => Promise<string | undefined> }} args
+ * @returns {Promise<{ status: string, url: string } | null>}
+ */
+export async function readRunningBuild({ owner, repo, gh = ghApi }) {
+  let out;
+  try {
+    out = await gh([
+      'api',
+      `repos/${owner}/${repo}/actions/workflows/${BUILD_WORKFLOW_FILE}/runs?branch=main&per_page=20`,
+      '--jq',
+      '.workflow_runs[] | select(.status != "completed") | "\\(.status) \\(.html_url)"',
+    ]);
+  } catch {
+    return null;
+  }
+  const first = String(out ?? '')
+    .split('\n')
+    .map((line) => line.trim())
+    .find(Boolean);
+  const m = /^(\S+) (https:\/\/\S+)$/.exec(first ?? '');
+  return m ? { status: m[1], url: m[2] } : null;
+}
+
+/**
+ * What to say instead of "run the build" while a build of main is already
+ * queued or running (proof run 3: a rerun during the build it had just been
+ * told to start was told to start it again): that it is, where to watch it,
+ * and to run this again once it finishes.
+ *
+ * @param {{ status: string, url: string }} build - readRunningBuild's
+ * @param {string} rerun
+ */
+function waitForRunningBuild(build, rerun) {
+  const state = build.status === 'in_progress' ? 'running' : 'queued';
+  return (
+    `a build of main is ${state} now, and it makes that branch once its tests pass and the ` +
+    `image is pushed. watch it at ${build.url}, and when it finishes, run this again: ${rerun}`
+  );
+}
+
 /**
  * Refuse to give an environment's clusters to Flux before the build workflow
  * has made FLUX_DEPLOY_BRANCH from the commit this run left on main, or a
@@ -142,13 +193,17 @@ export async function builtFromPushOrLater({ owner, repo, source, pushed, gh = g
  * next build moved the branch. Like no branch at all, this stops with what
  * to wait for rather than waiting here: the build runs the project's tests
  * and pushes an image, which takes minutes and can fail, and a rerun pushes
- * nothing new, so it passes once the build is green.
+ * nothing new, so it passes once the build is green. Either refusal first
+ * asks whether a build of main is queued or running (readRunningBuild): if
+ * one is, it names that build to wait for instead of telling the user to
+ * start one.
  *
  * Read only: GitHub's answers, never a write. What a refusal left on each
  * cluster is the caller's to say (deployK8sGitOps puts it first).
  *
  * @param {{ owner: string, repo: string, environment: string, pushed: string,
- *   deployBranch?: typeof readDeployBranch, builtFrom?: typeof builtFromPushOrLater }} args -
+ *   deployBranch?: typeof readDeployBranch, builtFrom?: typeof builtFromPushOrLater,
+ *   runningBuild?: typeof readRunningBuild }} args -
  *   environment is the one the rerun command names (`prod`); pushed is the full sha of the
  *   commit on origin's main the branch must be built from or after
  * @returns {Promise<{ sha: string, source: string, digest: string }>} the branch, and the
@@ -161,11 +216,19 @@ export async function assertDeployBranchBuilt({
   pushed,
   deployBranch = readDeployBranch,
   builtFrom = builtFromPushOrLater,
+  runningBuild = readRunningBuild,
 }) {
   const { image } = ghcrEndpoints(owner, repo);
   const rerun = `vibecarbon configure cicd ${environment}`;
   const branch = await deployBranch({ owner, repo });
   if (!branch) {
+    const running = await runningBuild({ owner, repo });
+    if (running) {
+      throw new Error(
+        `${owner}/${repo} has no ${FLUX_DEPLOY_BRANCH} branch yet, and that branch is what flux ` +
+          `runs. ${waitForRunningBuild(running, rerun)}`,
+      );
+    }
     throw new Error(
       `${owner}/${repo} has no ${FLUX_DEPLOY_BRANCH} branch yet, and that branch is what flux ` +
         `runs: the build workflow makes it on main once the tests pass and the image is pushed, ` +
@@ -187,6 +250,14 @@ export async function assertDeployBranchBuilt({
   }
   if (!(await builtFrom({ owner, repo, source: branch.source, pushed }))) {
     const at = pushed.slice(0, 7);
+    const running = await runningBuild({ owner, repo });
+    if (running) {
+      throw new Error(
+        `the ${FLUX_DEPLOY_BRANCH} branch was built from ${branch.source.slice(0, 7)}, not from ` +
+          `${at} (the commit on main with your k8s/) or a commit after it, so flux would run ` +
+          `that older build. ${waitForRunningBuild(running, rerun)}`,
+      );
+    }
     throw new Error(
       `the ${FLUX_DEPLOY_BRANCH} branch was built from ${branch.source.slice(0, 7)}, not from ` +
         `${at} (the commit on main with your k8s/) or a commit after it. handed over now, flux ` +
