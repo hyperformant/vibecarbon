@@ -255,7 +255,9 @@ jobs:
   # npm ships with Node, so a generated project needs nothing installed
   # beyond what running the `vibecarbon` CLI already required). Do not "unify" these.
   template:
-    name: Template Tests (in a project vibecarbon create made)
+    # The name is a required status check in the "main: PR + green checks"
+    # ruleset. Renaming it blocks every merge until the ruleset is updated.
+    name: Template Tests (carbon)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
