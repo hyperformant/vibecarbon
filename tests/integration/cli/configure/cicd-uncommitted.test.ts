@@ -11,6 +11,8 @@
  * uncommitted to the end.
  */
 import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { gitScrubbedEnv } from '../../../_shared/git-env.js';
 import {
@@ -48,6 +50,11 @@ describe('configure cicd: what this run left to commit', () => {
     assertSuccess(r);
     return r.stdout;
   };
+  /** Each copy of the end-of-run line in `out`: the line, then its command. */
+  const notes = (out: string) => ({
+    lines: out.split('this run changed ').length - 1,
+    commands: [...out.matchAll(new RegExp(COMMAND_LINE.source, 'gm'))].length,
+  });
 
   beforeEach(() => {
     project = realProject();
@@ -104,5 +111,71 @@ describe('configure cicd: what this run left to commit', () => {
     expect(out).not.toMatch(COMMAND_LINE);
     // Still uncommitted from the first run, which named them.
     expect(git('status', '--porcelain')).not.toBe('');
+  });
+
+  /**
+   * Every end after Stage 1 names what the run left, once: an outro, a
+   * refusal's process.exit in configure.js, and the firewall gate's
+   * process.exit in operator-ip-gate.js, which no call before it could
+   * reach (review of #642: that end, and a cancelled token prompt, said
+   * nothing, and a rerun changes nothing, so it never would).
+   */
+  describe('every end after Stage 1 says it exactly once', () => {
+    const SERVER = { name: 'test-app-e1-master', ip: '203.0.113.7', role: 'primary' };
+    const withEnv = (name: string, record: Record<string, unknown>) => {
+      const configPath = join(project, '.vibecarbon.json');
+      const config = JSON.parse(readFileSync(configPath, 'utf-8'));
+      config.environments = { ...config.environments, [name]: record };
+      writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
+      commitAll(`record ${name}`);
+    };
+    const reset = () => {
+      git('checkout', '--', '.');
+      git('clean', '-fdq');
+    };
+    const run = (env: string, extra: Record<string, string> = {}) =>
+      runCli('configure', ['cicd', env], {
+        cwd: project,
+        execStubs: stubs,
+        // No provider token from the developer's shell, unless the case sets one.
+        env: { HETZNER_API_TOKEN: '', ALLOWED_SSH_IPS: '', ...extra },
+        timeoutMs: 60_000,
+      });
+    const k8s = {
+      deployMode: 'kubernetes',
+      provider: 'hetzner',
+      region: 'nbg1',
+      domain: 'e1.example.com',
+      status: 'deployed',
+      servers: [SERVER],
+    };
+
+    it('an outro (compose: nothing for flux to do), a refusal and the firewall gate', () => {
+      withEnv('c1', { ...k8s, deployMode: 'compose', domain: 'c1.example.com' });
+      const outro = run('c1');
+      assertSuccess(outro);
+      expect(notes(outro.stdout)).toEqual({ lines: 1, commands: 1 });
+      reset();
+
+      // k8s with no kubeconfig on this machine: configure.js refuses and exits 1.
+      withEnv('e1', k8s);
+      const refused = run('e1');
+      expect(refused.exitCode).toBe(1);
+      expect(refused.stdout + refused.stderr).toContain('no kubeconfig for e1 is on this machine');
+      expect(notes(refused.stdout)).toEqual({ lines: 1, commands: 1 });
+      reset();
+
+      // The kubeconfig is here, so the run reaches the firewall gate, which
+      // has a token but no address it may let in (CI trusts only a saved
+      // list), and exits 1 from inside operator-ip-gate.js.
+      mkdirSync(join(project, '.vibecarbon'), { recursive: true });
+      writeFileSync(join(project, '.vibecarbon', 'kubeconfig-e1'), 'apiVersion: v1\n', {
+        mode: 0o600,
+      });
+      const gated = run('e1', { HETZNER_API_TOKEN: 'not-a-real-token', CI: 'true' });
+      expect(gated.exitCode).toBe(1);
+      expect(gated.stdout + gated.stderr).toContain('Operator-IP check failed');
+      expect(notes(gated.stdout)).toEqual({ lines: 1, commands: 1 });
+    });
   });
 });

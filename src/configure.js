@@ -1063,7 +1063,7 @@ async function promptCicd() {
     );
   }
 
-  // What to commit is said once, at the end of the run (noteUncommittedChanges).
+  // What to commit is said once, at the end of the run (noteUncommittedOnEveryEnd).
   // No env vars to merge — side-effects only.
   return {};
 }
@@ -1086,27 +1086,56 @@ async function snapshotCicdFiles(cwd) {
 }
 
 /**
- * At the end of a configure cicd run, however it ends after Stage 1: the
+ * From the end of Stage 1 on, every end of a configure cicd run names the
  * files it changed that are still uncommitted, with the command that commits
- * and pushes exactly those. Nothing when there are none (proof run 3: a
- * "Next:" line on every run, committed or not, naming two of its files).
+ * and pushes exactly those, once. Nothing when there are none (proof run 3:
+ * a "Next:" line on every run, committed or not, naming two of its files).
+ *
+ * The returned function says it now: the run calls it before an outro, so
+ * the line sits inside clack's frame. Every other way out says it from the
+ * process's `exit` event: a refusal's process.exit, the firewall gate's, a
+ * cancelled prompt's (exitCancelled), a crash. A run that cannot reach its
+ * outro still names what it left, and a rerun, which changes nothing, would
+ * never name it. It is said once, whichever comes first. The read and the
+ * line are synchronous (git status, p.log.info), as an exit listener must be.
+ *
  * @param {string} cwd
  * @param {Map<string, string|null>} snapshot - snapshotCicdFiles's
+ * @returns {Promise<() => void>}
  */
-async function noteUncommittedChanges(cwd, snapshot) {
+async function noteUncommittedOnEveryEnd(cwd, snapshot) {
   const { uncommittedChanges, uncommittedChangesLine } = await import(
     './lib/uncommitted-changes.js'
   );
-  const line = uncommittedChangesLine(uncommittedChanges(cwd, snapshot), CICD_COMMIT_MESSAGE);
-  if (line) p.log.info(line);
+  const note = () => {
+    if (unsaidNote !== note) return;
+    unsaidNote = null;
+    try {
+      const line = uncommittedChangesLine(uncommittedChanges(cwd, snapshot), CICD_COMMIT_MESSAGE);
+      if (line) p.log.info(line);
+    } catch {
+      // A note on the way out never turns an exit into a crash.
+    }
+  };
+  unsaidNote = note;
+  if (!sayingOnExit) {
+    sayingOnExit = true;
+    process.once('exit', () => unsaidNote?.());
+  }
+  return note;
 }
+
+/** The end-of-run note a configure cicd run has yet to say (noteUncommittedOnEveryEnd). */
+let unsaidNote = null;
+/** One exit listener for the process, however many runs it holds (tests). */
+let sayingOnExit = false;
 
 /** The configure menu's CI/CD entry: Stage 1, then what it left to commit. */
 async function promptCicdFromMenu() {
   const cwd = process.cwd();
   const snapshot = await snapshotCicdFiles(cwd);
   const result = await promptCicd();
-  if (result !== null) await noteUncommittedChanges(cwd, snapshot);
+  if (result !== null) (await noteUncommittedOnEveryEnd(cwd, snapshot))();
   return result;
 }
 
@@ -1577,7 +1606,7 @@ export async function runConfigureCicd(envName) {
       );
       process.exit(1);
     }
-    await noteUncommittedChanges(cwd, snapshot);
+    (await noteUncommittedOnEveryEnd(cwd, snapshot))();
     p.outro(
       c.success(
         'the build workflow is installed. to let a k8s cluster pull from your repo too, run vibecarbon configure cicd <env>',
@@ -1623,8 +1652,10 @@ export async function runConfigureCicd(envName) {
     p.log.error('Workflow installation aborted. Fix the gh-CLI / origin issues above and re-run.');
     process.exit(1);
   }
-  // Every end from here on says what this run changed and left uncommitted.
-  const noteChanges = () => noteUncommittedChanges(cwd, snapshot);
+  // Every end from here on says what this run changed and left uncommitted:
+  // an outro calls noteChanges first, and any process.exit (a refusal here,
+  // the firewall gate's, a cancelled token prompt's) gets it on the way out.
+  const noteChanges = await noteUncommittedOnEveryEnd(cwd, snapshot);
 
   // Stage 2 is Flux, a Kubernetes controller. A Compose project has nothing to
   // install: the workflow Stage 1 just wrote builds its image on every push
@@ -1634,7 +1665,7 @@ export async function runConfigureCicd(envName) {
     p.log.info(
       `${envName} is ${tier ?? envConfig.deployMode ?? 'an unknown'} mode, and flux runs only on kubernetes, so there is no flux step to add.`,
     );
-    await noteChanges();
+    noteChanges();
     p.outro(
       c.success(
         `the build workflow builds your app image on every push to main, and a deploy in push mode ships it. to ship it now, run vibecarbon deploy ${envName}`,
@@ -1673,7 +1704,6 @@ export async function runConfigureCicd(envName) {
         `missing), so there is no cluster here to hand to flux. a deploy from this machine fetches ` +
         `${them(skipped)}: vibecarbon deploy ${envName}`,
     );
-    await noteChanges();
     process.exit(1);
   }
   if (skipped.length > 0) {
@@ -1698,7 +1728,6 @@ export async function runConfigureCicd(envName) {
     refuseUnreadyGitopsProject(cwd, { environment: envName });
   } catch (err) {
     p.log.error(err.message);
-    await noteChanges();
     process.exit(1);
   }
 
@@ -1735,7 +1764,6 @@ export async function runConfigureCicd(envName) {
     p.log.error(
       `could not tell which github repo ${envName} pulls its app image from. point origin at github.com, then run vibecarbon configure cicd ${envName}`,
     );
-    await noteChanges();
     process.exit(1);
   }
 
@@ -1796,7 +1824,6 @@ export async function runConfigureCicd(envName) {
       throw bug;
     }
     p.log.error(err.message);
-    await noteChanges();
     process.exit(1);
   }
   record(done);
@@ -1807,7 +1834,7 @@ export async function runConfigureCicd(envName) {
     skipped.length === 0
       ? ''
       : ` ${skipped.map((target) => target.envName).join(' and ')} ${skipped.length === 1 ? 'was' : 'were'} skipped, with no kubeconfig here.`;
-  await noteChanges();
+  noteChanges();
   p.outro(
     c.success(
       `flux now runs vibecarbon/deploy on ${into}.${left} a push to main deploys once its build ` +

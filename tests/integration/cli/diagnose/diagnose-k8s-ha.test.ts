@@ -82,7 +82,7 @@ describe('vibecarbon diagnose on a k8s-ha pair', () => {
     const r = runCli('diagnose', ['e4'], {
       cwd: project,
       execStubs: stubs,
-      env: { HCLOUD_TOKEN: '' },
+      env: { HETZNER_API_TOKEN: '' },
       timeoutMs: 60_000,
     });
     assertSuccess(r);
@@ -122,7 +122,7 @@ describe('vibecarbon diagnose on a k8s-ha pair', () => {
     const r = runCli('diagnose', ['e4', 'pods'], {
       cwd: project,
       execStubs: stubs,
-      env: { HCLOUD_TOKEN: '' },
+      env: { HETZNER_API_TOKEN: '' },
       timeoutMs: 60_000,
     });
     assertSuccess(r);

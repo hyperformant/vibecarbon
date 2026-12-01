@@ -88,6 +88,13 @@ vi.mock('../../../src/lib/ci-setup.js', () => ({
   installWorkflowFile: () => false,
   updateImageReferences: () => {},
 }));
+// The end-of-run note reads git; these runs end inside a faked Stage 2, so
+// it has nothing to say (cicd-uncommitted.test.ts drives the line).
+vi.mock('../../../src/lib/uncommitted-changes.js', () => ({
+  snapshotFiles: () => new Map(),
+  uncommittedChanges: () => [],
+  uncommittedChangesLine: () => null,
+}));
 vi.mock('../../../src/lib/operator-ip-gate.js', () => ({ requireEnvOperatorIpAccess: m.gate }));
 vi.mock('../../../src/lib/deploy/k8s/gitops-deploy.js', async (orig) => ({
   ...((await orig()) as Record<string, unknown>),
