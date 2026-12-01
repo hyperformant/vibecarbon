@@ -12,12 +12,16 @@
  *
  * Read with vite's parseAst, so a comment never counts. Over every src/
  * file:
- *   1. the engine's update (`<stack>.up(...)`) is called in one place,
- *      runUp in lib/iac/index.js, which hands it the watch's signal and
- *      events, and runUp is reached only through upStack;
+ *   1. the engine's update is called in one place, runUp in
+ *      lib/iac/index.js, which hands it the watch's signal and events, and
+ *      runUp is reached only through upStack. Every call of a member named
+ *      `up` counts, whatever its arguments (`stack.up()`, `stack.up(opts)`,
+ *      `stack['up']({...})`, `stack.up.call(...)`);
  *   2. every call of upStack outside lib/iac/index.js names its command for
  *      the stop (a `resizeStall` in its options), and upStack is never
- *      handed on by reference, where a call could escape this census;
+ *      handed on by reference or bound under another name (an import alias,
+ *      a renaming destructure, an aliased export), where a call could escape
+ *      this census;
  *   3. no Pulumi CLI `up` is spawned, and no REST request changes a server's
  *      plan in place: none of the five providers' resize endpoints is named,
  *      and no PATCH or PUT body carries a plan field.
@@ -68,16 +72,83 @@ const propertyOf = (obj: AstNode, name: string): AstNode | null =>
     ? (obj.properties.find((p: AstNode) => keyName(p) === name) ?? null)
     : null;
 
+/** A member's name: `m` for `a.m`, `a['m']` and `` a[`m`] ``; null for any other computed key. */
+function memberName(m: AstNode): string | null {
+  if (m?.type !== 'MemberExpression') return null;
+  const key = m.property;
+  if (!m.computed) return key?.type === 'Identifier' ? key.name : null;
+  if (key?.type === 'Literal' && typeof key.value === 'string') return key.value;
+  if (key?.type === 'TemplateLiteral' && key.expressions.length === 0) {
+    return key.quasis[0].value.cooked;
+  }
+  return null;
+}
+
+/** The watch in the engine update's options: its signal (a spread, only when the provider watches) and its events. */
+const WATCH_SIGNAL = /\.\.\.\(stallWatch && \{ signal: stallWatch\.signal \}\)/;
+const WATCH_EVENTS = /stallWatch\?\.onEvent\(event\)/;
+
+/**
+ * Every engine update in one file's source: each call of a member named
+ * `up`, whatever its object or arguments, and each `.call`, `.apply` or
+ * `.bind` of one. Worded `<file> <enclosing function>`, with ` (unwatched)`
+ * unless its first argument is an options literal carrying the watch.
+ */
+function engineUps(source: string, file: string): string[] {
+  const out: string[] = [];
+  walkAst(parseAst(source), (n, ancestors) => {
+    if (n.type !== 'CallExpression') return;
+    const handedOn =
+      ['call', 'apply', 'bind'].includes(memberName(n.callee) ?? '') &&
+      memberName(n.callee.object) === 'up';
+    if (memberName(n.callee) !== 'up' && !handedOn) return;
+    const options = handedOn ? null : n.arguments[0];
+    const text =
+      options?.type === 'ObjectExpression' ? source.slice(options.start, options.end) : '';
+    const watched = WATCH_SIGNAL.test(text) && WATCH_EVENTS.test(text);
+    const fn = enclosingFunctionNames(ancestors).at(-1) ?? '(top level)';
+    out.push(`${file} ${fn}${watched ? '' : ' (unwatched)'}`);
+  });
+  return out;
+}
+
 const isNullish = (n: AstNode) =>
   (n?.type === 'Literal' && n.value === null) ||
   (n?.type === 'Identifier' && n.name === 'undefined');
 
-/** What breaks rule 2 in one file's source: each call or reference, worded. */
+/** upStack by its own name: `upStack`, `iac.upStack` or `iac['upStack']`. */
+const isUpStack = (n: AstNode) =>
+  (n?.type === 'Identifier' && n.name === 'upStack') || memberName(n) === 'upStack';
+
+/** An import or export specifier's name on one side: an identifier, or a string name. */
+const specifierName = (n: AstNode): string | null => n?.name ?? n?.value ?? null;
+
+/** What breaks rule 2 in one file's source: each call, reference or alias, worded. */
 function upStackOffenders(source: string, file: string): string[] {
   const out: string[] = [];
   const line = (n: AstNode) => source.slice(0, n.start).split('\n').length;
   walkAst(parseAst(source), (n, ancestors) => {
-    if (n.type === 'CallExpression' && calleeName(n) === 'upStack') {
+    // Bound under another name: every call by that name would escape the
+    // check below.
+    if (n.type === 'ImportSpecifier' && specifierName(n.imported) === 'upStack') {
+      if (n.local.name !== 'upStack')
+        out.push(`${file}:${line(n)} imports upStack as ${n.local.name}`);
+      return;
+    }
+    if (n.type === 'ExportSpecifier' && specifierName(n.local) === 'upStack') {
+      const exported = specifierName(n.exported);
+      if (exported !== 'upStack') out.push(`${file}:${line(n)} exports upStack as ${exported}`);
+      return;
+    }
+    if (n.type === 'Property' && ancestors.at(-1)?.type === 'ObjectPattern') {
+      if (keyName(n) !== 'upStack') return;
+      const bound = n.value?.type === 'AssignmentPattern' ? n.value.left : n.value;
+      if (bound?.type !== 'Identifier' || bound.name !== 'upStack') {
+        out.push(`${file}:${line(n)} binds upStack as ${source.slice(n.value.start, n.value.end)}`);
+      }
+      return;
+    }
+    if (n.type === 'CallExpression' && isUpStack(n.callee)) {
       const options = n.arguments[2];
       const stall = propertyOf(options, 'resizeStall');
       if (options?.type !== 'ObjectExpression') {
@@ -90,13 +161,7 @@ function upStackOffenders(source: string, file: string): string[] {
       return;
     }
     // Any other mention of upStack: only an import or a destructuring binding.
-    const named =
-      (n.type === 'Identifier' && n.name === 'upStack') ||
-      (n.type === 'MemberExpression' &&
-        !n.computed &&
-        n.property?.type === 'Identifier' &&
-        n.property.name === 'upStack');
-    if (!named) return;
+    if (!isUpStack(n)) return;
     const parent = ancestors.at(-1);
     const grandparent = ancestors.at(-2);
     if (parent?.type === 'CallExpression' && parent.callee === n) return;
@@ -166,20 +231,9 @@ describe('every plan change goes through the watched up (census)', () => {
   });
 
   it('the engine update is called in runUp alone, with the watch on it, and runUp only through upStack', () => {
-    const ups: string[] = [];
-    for (const file of FILES) {
-      const source = readRepoFile(file);
-      walkAst(parseAst(source), (n, ancestors) => {
-        if (n.type !== 'CallExpression' || n.callee.type !== 'MemberExpression') return;
-        if (calleeName(n) !== 'up' || n.arguments[0]?.type !== 'ObjectExpression') return;
-        const fns = enclosingFunctionNames(ancestors);
-        ups.push(`${file} ${fns.at(-1) ?? '(top level)'}`);
-        // The watch's signal (a spread: only when the provider watches) and events.
-        const text = source.slice(n.arguments[0].start, n.arguments[0].end);
-        expect(text, file).toMatch(/\.\.\.\(stallWatch && \{ signal: stallWatch\.signal \}\)/);
-        expect(text, file).toMatch(/stallWatch\?\.onEvent\(event\)/);
-      });
-    }
+    const ups = FILES.flatMap((file) => engineUps(readRepoFile(file), file));
+    // One call, in runUp, watched: any other, whatever its arguments, is a
+    // second entry here, and an unwatched one says so.
     expect(ups).toEqual([`${IAC_INDEX} runUp`]);
 
     // runUp's watch is armed on the options alone, and runUp is reached from
@@ -206,7 +260,7 @@ describe('every plan change goes through the watched up (census)', () => {
       offenders.push(...upStackOffenders(source, file));
       let count = 0;
       walkAst(parseAst(source), (n) => {
-        if (n.type === 'CallExpression' && calleeName(n) === 'upStack') count += 1;
+        if (n.type === 'CallExpression' && isUpStack(n.callee)) count += 1;
       });
       if (count > 0) callers[file] = count;
     }
@@ -219,6 +273,56 @@ describe('every plan change goes through the watched up (census)', () => {
   it('no Pulumi CLI up, and no REST request that resizes a server', () => {
     const offenders = FILES.flatMap((file) => planWriteOffenders(readRepoFile(file), file));
     expect(offenders).toEqual([]);
+  });
+
+  it('an engine update outside runUp or without the watch fails, whatever its arguments', () => {
+    const inFunction = (call: string) => `async function provision(stack, opts) {\n  ${call}\n}\n`;
+    const unwatched = ['new.js provision (unwatched)'];
+    expect(engineUps(inFunction('await stack.up();'), 'new.js')).toEqual(unwatched);
+    expect(engineUps(inFunction('await stack.up(opts);'), 'new.js')).toEqual(unwatched);
+    expect(engineUps(inFunction("await stack['up']({});"), 'new.js')).toEqual(unwatched);
+    expect(engineUps(inFunction('await stack?.up({});'), 'new.js')).toEqual(unwatched);
+    expect(engineUps(inFunction('await stack.up.call(stack, opts);'), 'new.js')).toEqual(unwatched);
+    expect(engineUps(inFunction('const up = stack.up.bind(stack);'), 'new.js')).toEqual(unwatched);
+    // Watched options still count once more, outside runUp, by either spelling.
+    const watched =
+      'await stack.up({ ...(stallWatch && { signal: stallWatch.signal }), onEvent: (event) => stallWatch?.onEvent(event) });';
+    expect(engineUps(inFunction(watched), 'new.js')).toEqual(['new.js provision']);
+    expect(engineUps(inFunction(watched.replace('stack.up', "stack['up']")), 'new.js')).toEqual([
+      'new.js provision',
+    ]);
+    // A property named up that is read, not called, is no update.
+    expect(engineUps('const down = last && !last.up;\n', 'new.js')).toEqual([]);
+  });
+
+  it('upStack bound under another name fails: a call by that name would escape the census', () => {
+    expect(
+      upStackOffenders(
+        "import { upStack as provision } from './iac/index.js';\nawait provision('prod', program, {});\n",
+        'new.js',
+      ),
+    ).toEqual(['new.js:1 imports upStack as provision']);
+    expect(
+      upStackOffenders(
+        "const { upStack: up } = await import('./iac/index.js');\nawait up('prod', program, {});\n",
+        'new.js',
+      ),
+    ).toEqual(['new.js:1 binds upStack as up']);
+    expect(upStackOffenders('const { upStack: up = noop } = iac;\n', 'new.js')).toEqual([
+      'new.js:1 binds upStack as up = noop',
+    ]);
+    expect(upStackOffenders("export { upStack as up } from './iac/index.js';\n", 'new.js')).toEqual(
+      ['new.js:1 exports upStack as up'],
+    );
+    // A computed member is still upStack, and its call is still checked.
+    expect(upStackOffenders("await iac['upStack']('prod', program, {});\n", 'new.js')).toEqual([
+      'new.js:1 calls upStack without a resizeStall',
+    ]);
+    // Its own name, by import or by destructure, is fine.
+    expect(upStackOffenders("import { upStack } from './iac/index.js';\n", 'new.js')).toEqual([]);
+    expect(
+      upStackOffenders("const { upStack } = await import('./iac/index.js');\n", 'new.js'),
+    ).toEqual([]);
   });
 
   it('a caller that leaves the watch out fails, as one that hands upStack on does', () => {

@@ -43,7 +43,7 @@ import {
   SERVER_RESOURCE_TYPES,
 } from './create-timeout.js';
 import { requirePulumiProject } from './pulumi-project.js';
-import { createResizeStallWatch, ResizeStallError } from './resize-stall.js';
+import { createResizeStallWatch, ResizeStallError, serversInState } from './resize-stall.js';
 import { createResourceTimer } from './resource-timing.js';
 import { dropStackResources } from './retired-resources.js';
 import { createDropletPlanRecorder, sizeUnavailableError } from './size-unavailable.js';
@@ -2303,6 +2303,26 @@ async function stateBucketConfirmedMissing(err, options) {
   } catch {
     return false;
   }
+}
+
+/**
+ * How many servers of `role` stack `stackName` holds, read from its state
+ * without an update: what an up the resize-stall watch stopped left standing
+ * (resize-stall.js serversInState says why the outputs cannot tell).
+ * @param {string} stackName
+ * @param {string} role
+ * @param {{ provider: string, providerToken?: string, s3Config?: object, projectName: string }} options
+ * @returns {Promise<number>}
+ */
+export async function countStackServers(stackName, role, options) {
+  const stack = await getOrCreateStack(stackName, async () => ({}), {
+    ...options,
+    requireExisting: true,
+  });
+  const state =
+    takeProbedDeployment(stack) ??
+    (await withStateBackendRetry(() => stack.exportStack(), `server count ${stackName}`));
+  return serversInState(state?.deployment?.resources, role);
 }
 
 /**

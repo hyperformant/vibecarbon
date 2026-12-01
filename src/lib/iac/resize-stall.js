@@ -163,6 +163,28 @@ function roleOf(labels) {
 }
 
 /**
+ * How many servers of `role` a stack's state holds: what a stopped up left
+ * standing, from the checkpoint it wrote as each step finished. The stack's
+ * outputs are no count of it: the program registers them when it finishes,
+ * which a stopped up need not reach.
+ * @param {readonly any[] | null | undefined} resources - exportStack().deployment.resources
+ * @param {string} role - `worker`, `master`, `db` or `compose`
+ * @returns {number}
+ */
+export function serversInState(resources, role) {
+  let count = 0;
+  for (const resource of resources ?? []) {
+    const serverClass = SERVER_RESOURCE_TYPES[resource?.type];
+    // A server marked for deletion is on its way out: a replace's old half.
+    if (!serverClass || resource.delete) continue;
+    const labels =
+      resource.outputs?.[serverClass.labelsInput] ?? resource.inputs?.[serverClass.labelsInput];
+    if (roleOf(labels) === role) count += 1;
+  }
+  return count;
+}
+
+/**
  * @typedef {object} Resize
  * @property {string} urn
  * @property {string} id - the provider's id for the server
@@ -288,7 +310,8 @@ function roleNoun(role) {
  * over, so failover waits on it. A worker's pods move to the cluster's other
  * servers once Kubernetes marks it gone, so the app runs on with less room.
  * The database server and the only master of the cluster serving traffic (the
- * primary, or the one cluster) take the app down with them.
+ * primary, or the one cluster) take the app down with them, as a compose
+ * server (role `compose`) does: the app runs on it.
  *
  * A failover converges the standby it is moving the app to, which needs
  * every one of its servers, whatever the role.
@@ -316,6 +339,9 @@ function impactOf(role, side, command = null) {
   if (role === 'worker') {
     return " It is a worker, so your app keeps running on the cluster's other servers, with less room, until it is back.";
   }
+  if (role === 'compose') {
+    return ' It is the server your app runs on, so your app may be down while it is off.';
+  }
   return '';
 }
 
@@ -333,13 +359,13 @@ function impactOf(role, side, command = null) {
  * server, so one the provider leaves powered off has to be started in its
  * console first.
  *
- * A failover is the one that cannot wait: the app may be down until it
- * finishes. Its hint says how to get the server back without the resize (a
- * start in the console, on the plan the provider still lists), and that the
- * rerun asks for the same resize again. The provider's API documents a start
- * of a stopped instance and nothing about one during a resize (Vultr:
- * POST /instances/{id}/start, 204, or 400), so the hint says it may be
- * refused.
+ * A failover's rerun asks for the same resize again (its converge pins the
+ * standby's recorded types), so its hint waits on the provider: the server
+ * is stuck on the provider's side, its support finishes or reverts the
+ * resize, and only then does the same failover run again. It names no start
+ * during the resize: the provider documents a start of a stopped instance and
+ * nothing about one mid-resize (Vultr: POST /instances/{id}/start, 204, or
+ * 400), so nothing says what a start there would do.
  *
  * @param {StallDetails} details
  * @returns {{ message: string, hint: string }}
@@ -399,14 +425,13 @@ export function describeResizeStall({
   const rerunLine = rerunCommand ? `\n  ${rerunCommand}` : '';
   if (command === 'failover') {
     const back = answering
-      ? `once ${name} answers again`
-      : `you can try starting ${name} in the ${providerName} console meanwhile: ` +
-        `${providerName} still lists it on ${oldPlan}, so a start that works should bring it back on ` +
-        `that plan without waiting for the resize, though ${providerName} documents no start ` +
-        `during a resize and may refuse one. once ${name} is running`;
+      ? 'running and answering again'
+      : `running again (start it in the ${providerName} console if it stays off)`;
     return {
       message,
-      hint: `${check}${ticket} ${back}, run the same failover again: ${how.rerun}.${rerunLine}`,
+      hint:
+        `${check}${ticket} once ${providerName} has finished or reverted the resize and ${name} ` +
+        `is ${back}, run the same failover again: ${how.rerun}.${rerunLine}`,
     };
   }
   const back = answering

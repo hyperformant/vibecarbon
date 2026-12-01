@@ -98,6 +98,7 @@ import { slotDropSkippedNote } from './lib/deploy/replication-slot.js';
 import { haTierOf, reconcileRetiredFence } from './lib/deploy/retired-fence.js';
 import { stateS3Fields } from './lib/deploy/s3-record.js';
 import { DB_LINEAGE_SQL, parseDbLineage } from './lib/deploy/standby-lineage.js';
+import { StateTracker } from './lib/deploy/state.js';
 import { OFFERED_TIERS } from './lib/deploy/tier-registry.js';
 import { DR_S3_CLIENT_OPTIONS } from './lib/deploy/tls-snapshot.js';
 import {
@@ -1476,10 +1477,12 @@ export async function preflightPilotFailover(_envName, envConfig, deps = {}) {
  * @param {string|null} [args.serverTypeOverride]  `-server-type` — wins over spec.
  * @param {string|null} [args.rerunCommand]  This failover as the operator gave it: a stalled
  *   resize's hint ends with it (failoverRerunCommand).
- * @param {{ converge?: Function, kubectl?: Function, sleep?: Function, creds?: any }} [args.deps]
+ * @param {{ converge?: Function, kubectl?: Function, sleep?: Function, creds?: any, countStandbyWorkers?: () => Promise<number|null>, standbyLedger?: { invalidateStep: (step: string) => void } }} [args.deps]
  *   `deps.creds` is the preflight-resolved provider/token/S3 bundle, threaded in
  *   so this step never re-prompts for object-storage credentials (Task 9 review
  *   finding #1 — an operator without a creds file is prompted at most once).
+ *   `countStandbyWorkers` and `standbyLedger` stand in for the state read and
+ *   the deploy ledger a stalled resize's stop uses (standbyStallLines).
  * @returns {Promise<{ provisioned: true }>}
  */
 export async function provisionStandbyCapacity(args) {
@@ -1729,11 +1732,16 @@ async function _provisionStandbyCapacityImpl({
     if (err?.name === 'ResizeStallError') {
       throw new AbortProvisioningError(`Failover aborted: ${err.message}`, {
         cause: err,
-        logLines: [
-          err.message,
-          `The standby was left as it is, not taken back to 0 workers: that would reach the ` +
-            `stuck server again, and the rerun uses the workers this run made.`,
-        ],
+        logLines: await standbyStallLines({
+          err,
+          envName,
+          envConfig,
+          projectConfig,
+          standbyStack,
+          count,
+          creds,
+          deps,
+        }),
         hint: err.hint,
       });
     }
@@ -1785,6 +1793,102 @@ async function _provisionStandbyCapacityImpl({
       { cause: err, logLines },
     );
   }
+}
+
+/**
+ * How many workers the standby stack's state holds, or null with no
+ * credentials to read it (a test that injects the converge).
+ * @param {{ envConfig: object, standbyStack: string, creds: any, projectName: string }} args
+ * @returns {Promise<number|null>}
+ */
+async function countStandbyWorkers({ envConfig, standbyStack, creds, projectName }) {
+  if (!creds) return null;
+  const { countStackServers } = await import('./lib/iac/index.js');
+  return countStackServers(standbyStack, 'worker', {
+    provider: providerIdFor(envConfig),
+    providerToken: creds.apiToken,
+    s3Config: buildStateS3Config(envConfig, creds.s3Creds),
+    projectName,
+  });
+}
+
+/**
+ * What a failover stopped by a stalled resize says about the standby it left:
+ * how many workers it has running (read from the standby stack's state, since
+ * the stopped up may have made fewer than it asked for), why they stay, and
+ * how to take the standby back to 0 workers if the operator calls the
+ * failover off.
+ *
+ * That way is a deploy, which converges each cluster to its role, a standby to
+ * 0 workers. Its ledger would skip the standby's infra step, though: the
+ * step's inputs (0 workers) are what they were, while the failover changed
+ * what it produced. So the step is forgotten here, and the next deploy runs
+ * the standby's up (StateTracker.invalidateStep says when to).
+ *
+ * @param {object} args
+ * @param {Error & { resizeStall?: { providerName?: string } }} args.err - the ResizeStallError
+ * @param {string} args.envName
+ * @param {object} args.envConfig
+ * @param {{ projectName: string }} args.projectConfig
+ * @param {string} args.standbyStack
+ * @param {number} args.count - the workers the failover asked for
+ * @param {any} args.creds - null when a test injects the converge
+ * @param {{ countStandbyWorkers?: () => Promise<number|null>, standbyLedger?: { invalidateStep: (step: string) => void } }} args.deps
+ * @returns {Promise<string[]>}
+ */
+async function standbyStallLines({
+  err,
+  envName,
+  envConfig,
+  projectConfig,
+  standbyStack,
+  count,
+  creds,
+  deps,
+}) {
+  // A ledger that cannot be written leaves the deploy skipping the step, so
+  // the line that names the deploy is left out.
+  let deployReconciles = true;
+  try {
+    (
+      deps.standbyLedger ?? new StateTracker(projectConfig.projectName, standbyStack)
+    ).invalidateStep('k3s-infra');
+  } catch {
+    deployReconciles = false;
+  }
+  const readCount =
+    deps.countStandbyWorkers ??
+    (() =>
+      countStandbyWorkers({
+        envConfig,
+        standbyStack,
+        creds,
+        projectName: projectConfig.projectName,
+      }));
+  const left = await readCount().catch(() => null);
+  if (left === 0) {
+    return [err.message, 'The standby has no workers running, so it holds nothing to take back.'];
+  }
+  const providerName = err.resizeStall?.providerName ?? providerFor(envConfig).NAME;
+  const workers = (n) => `${n} worker${n === 1 ? '' : 's'}`;
+  const one = left === 1;
+  const held =
+    left == null
+      ? `This failover asked for ${workers(count)} on the standby, and how many it made before the ` +
+        'stop could not be read. Whatever it made is left running,'
+      : `The standby has ${workers(left)} running, left as ${one ? 'it is' : 'they are'}`;
+  return [
+    err.message,
+    `${held} rather than taken back to 0: that converge would reach the stuck server again, ` +
+      `and the rerun uses ${one ? 'it' : 'them'}. ${providerName} bills each worker until it is removed.`,
+    ...(deployReconciles
+      ? [
+          `To call the failover off instead, wait until ${providerName} has finished or reverted ` +
+            'the resize, then run a deploy, which converges each cluster to its role and so takes ' +
+            `the standby back to 0 workers: vibecarbon deploy ${envName}`,
+        ]
+      : []),
+  ];
 }
 
 /**

@@ -2451,7 +2451,11 @@ and each stop names its own command and the line that runs it again. A
 server still on its old plan is down when it is powered off, as before, or
 when Vultr reports it running and it no longer answers on its SSH port from
 the operator's machine after answering earlier in the same up. 20 minutes
-of either, without a break, stops the up.
+of either, without a break, stops the up. A failover's stop says how many
+workers it left on the standby, read from the standby stack's state, and
+names the deploy that takes the standby back to 0 workers if the operator
+calls the failover off. A compose server's stop says the app may be down,
+since the app runs on it.
 
 **Why:** #631 watched only the scale, through a rerun command only the
 scale passed, and the other commands resize Vultr servers through the same
@@ -2475,13 +2479,22 @@ answered attempt clears the clock. Each read makes three attempts 2 s
 apart, because a home router drops SYNs in bursts. Probe the SSH port, not
 the Kubernetes API: the master may be the server resizing. A failover's
 stop does not take the standby back to 0 workers: that converge would
-reach the stuck server through the same stack again. The deploy's rerun
-line leaves out `-full`, and the failover's leaves out `-confirm`, which
-production asks for each time. Still no retry, no start and no replacement.
+reach the stuck server through the same stack again. It counts the workers
+it left from the state, not the stack's outputs, which a stopped up never
+registers (they still show the last finished up's). It forgets the
+standby's `k3s-infra` ledger step: that step's inputs (0 workers) are
+unchanged, so without it the deploy it names would skip the standby's up
+and leave the workers. Its hint offers no start during the resize: Vultr
+documents none, and the rerun asks for the same resize anyway. The deploy's
+rerun line leaves out `-full`, and the failover's leaves out `-confirm`,
+which production asks for each time. Still no retry, no start and no
+replacement.
 
 **Guard:** `tests/unit/iac/resize-stall-every-up-census.test.ts` (the
-engine update in runUp alone, every upStack caller naming its command, no
-CLI up and no REST resize on any provider),
+engine update in runUp alone, counting every call of a member named `up`
+whatever its arguments; every upStack caller naming its command, and
+upStack never bound under another name; no CLI up and no REST resize on
+any provider),
 `tests/unit/iac/up-stack-resize-stall-armed.test.ts` (armed with no caller
 context, not on the other four providers, a provider that cannot be built
 is a failed read), `tests/unit/iac/resize-stall-every-command.test.ts`
@@ -2493,8 +2506,11 @@ that could not run),
 `tests/integration/iac/resize-stall-every-command.test.ts` (the real
 engine: a failover's converge never terminated while a create is in
 flight, and its rerun resizing in place and creating nothing; a deploy's
-quiet stall and its rerun), `tests/unit/lib/tcp-answers.test.ts`, and the
-failover and deploy wiring in `tests/unit/failover/pilot-flow.test.ts` and
+quiet stall and its rerun; the failover's workers counted from the
+state, its outputs still the last finished up's),
+`tests/unit/lib/tcp-answers.test.ts`, and the failover and deploy wiring in
+`tests/unit/failover/pilot-flow.test.ts` (the workers left, the ledger step
+forgotten, the deploy line) and
 `tests/unit/deploy/deploy-rerun-command.test.ts`.
 
 ## Added and later removed

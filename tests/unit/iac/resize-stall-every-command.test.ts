@@ -24,6 +24,7 @@ import {
   describeResizeStall,
   RESIZE_STALL_COMMANDS,
   ResizeStallError,
+  serversInState,
 } from '../../../src/lib/iac/resize-stall.js';
 import { VultrProvider } from '../../../src/lib/providers/vultr.js';
 
@@ -187,6 +188,35 @@ afterEach(() => {
 
 it('names the four commands that can resize a server in place', () => {
   expect([...RESIZE_STALL_COMMANDS].sort()).toEqual(['deploy', 'failover', 'restore', 'scale']);
+});
+
+// What a stopped failover reports it left: the servers its state holds by
+// role, read from the checkpoint (the outputs stay the last finished up's).
+it('counts the servers of a role a stopped up left in its state', () => {
+  const vultr = (name: string, role: string, extra: Record<string, unknown> = {}) => ({
+    type: 'vultr:index/instance:Instance',
+    urn: `urn:pulumi:prod-standby::myapp::vultr:index/instance:Instance::${name}`,
+    inputs: { tags: [`role:${role}`, 'project:myapp'] },
+    outputs: { tags: [`role:${role}`, 'project:myapp'] },
+    ...extra,
+  });
+  const resources = [
+    { type: 'pulumi:pulumi:Stack', urn: 'urn:pulumi:prod-standby::myapp::pulumi:pulumi:Stack::x' },
+    vultr('master', 'master'),
+    vultr('db', 'db'),
+    vultr('worker-1', 'worker'),
+    vultr('worker-2', 'worker'),
+    // A replace's old half, marked for deletion: on its way out.
+    vultr('worker-2', 'worker', { delete: true }),
+    // Not a server, whatever its tags.
+    { type: 'vultr:index/vpc:Vpc', outputs: { tags: ['role:worker'] } },
+    // A Hetzner server labels by map.
+    { type: 'hcloud:index/server:Server', inputs: { labels: { role: 'worker' } } },
+  ];
+  expect(serversInState(resources, 'worker')).toBe(3);
+  expect(serversInState(resources, 'db')).toBe(1);
+  expect(serversInState(resources, 'compose')).toBe(0);
+  expect(serversInState(undefined, 'worker')).toBe(0);
 });
 
 describe.each(Object.keys(COMMANDS) as Command[])('under %s', (command) => {
@@ -521,7 +551,7 @@ describe('the stop, word for word', () => {
     );
   });
 
-  it('a failover, powered off: try a start in the console, as strongly as Vultr documents it', () => {
+  it('a failover, powered off: Vultr finishes or reverts it, and only then the rerun, with no start mid-resize', () => {
     const { message, hint } = describeResizeStall({
       ...details,
       command: 'failover',
@@ -534,11 +564,11 @@ describe('the stop, word for word', () => {
       `Vultr has kept the database server ${FACTS} powered off and still on vc2-1c-2gb for 20 minutes, since 21:59 UTC, instead of resizing it to vc2-4c-8gb (Vultr reports ${STOPPED}), so the failover stopped here rather than wait up to an hour on it. A resize that stalls like this is on Vultr's side, not something in your project. It is on the standby cluster your app is failing over to, so the failover cannot finish until it is back.`,
     );
     expect(hint).toBe(
-      `check the Vultr console first: if it shows myapp-prod-db running on vc2-4c-8gb, Vultr finished the resize late, so just run the same failover again. if not, open a ticket with Vultr support quoting instance ${DB_ID} and ask them to finish or revert the resize. you can try starting myapp-prod-db in the Vultr console meanwhile: Vultr still lists it on vc2-1c-2gb, so a start that works should bring it back on that plan without waiting for the resize, though Vultr documents no start during a resize and may refuse one. once myapp-prod-db is running, run the same failover again: it asks for the same resize under the same watch, so it stops again if the resize stalls again, and otherwise goes on to promote the standby.\n  vibecarbon failover prod -server-type vc2-4c-8gb -y`,
+      `check the Vultr console first: if it shows myapp-prod-db running on vc2-4c-8gb, Vultr finished the resize late, so just run the same failover again. if not, open a ticket with Vultr support quoting instance ${DB_ID} and ask them to finish or revert the resize. once Vultr has finished or reverted the resize and myapp-prod-db is running again (start it in the Vultr console if it stays off), run the same failover again: it asks for the same resize under the same watch, so it stops again if the resize stalls again, and otherwise goes on to promote the standby.\n  vibecarbon failover prod -server-type vc2-4c-8gb -y`,
     );
   });
 
-  it('a failover, unreachable: nothing to start, so the ticket asks for it back', () => {
+  it('a failover, unreachable: the ticket asks for it back, and the rerun waits on Vultr', () => {
     const { message, hint } = describeResizeStall({
       ...details,
       command: 'failover',
@@ -551,7 +581,32 @@ describe('the stop, word for word', () => {
       `Vultr has kept the database server ${FACTS} unreachable and still on vc2-1c-2gb for 20 minutes, since 21:59 UTC, instead of resizing it to vc2-4c-8gb (Vultr reports ${RUNNING}, but it has not answered on its SSH port from here), so the failover stopped here rather than wait up to an hour on it. A resize that stalls like this is on Vultr's side, not something in your project. It is on the standby cluster your app is failing over to, so the failover cannot finish until it is back.`,
     );
     expect(hint).toBe(
-      `check the Vultr console first: if it shows myapp-prod-db running on vc2-4c-8gb, Vultr finished the resize late, so just run the same failover again. if not, open a ticket with Vultr support quoting instance ${DB_ID}: Vultr reports it running on vc2-1c-2gb, but it does not answer, so ask them to finish or revert the resize and bring it back. once myapp-prod-db answers again, run the same failover again: it asks for the same resize under the same watch, so it stops again if the resize stalls again, and otherwise goes on to promote the standby.\n  vibecarbon failover prod -server-type vc2-4c-8gb -y`,
+      `check the Vultr console first: if it shows myapp-prod-db running on vc2-4c-8gb, Vultr finished the resize late, so just run the same failover again. if not, open a ticket with Vultr support quoting instance ${DB_ID}: Vultr reports it running on vc2-1c-2gb, but it does not answer, so ask them to finish or revert the resize and bring it back. once Vultr has finished or reverted the resize and myapp-prod-db is running and answering again, run the same failover again: it asks for the same resize under the same watch, so it stops again if the resize stalls again, and otherwise goes on to promote the standby.\n  vibecarbon failover prod -server-type vc2-4c-8gb -y`,
+    );
+  });
+
+  it('a compose server: the app runs on it, so the app may be down while it is off', () => {
+    const stopped = describeResizeStall({
+      ...details,
+      role: 'compose',
+      command: 'deploy',
+      rerunCommand: COMMANDS.deploy.rerun,
+      reported: STOPPED,
+      downAs: STOP,
+    });
+    expect(stopped.message).toBe(
+      `Vultr has kept the server ${FACTS} powered off and still on vc2-1c-2gb for 20 minutes, since 21:59 UTC, instead of resizing it to vc2-4c-8gb (Vultr reports ${STOPPED}), so the deploy stopped here rather than wait up to an hour on it. A resize that stalls like this is on Vultr's side, not something in your project. It is the server your app runs on, so your app may be down while it is off.`,
+    );
+    const quiet = describeResizeStall({
+      ...details,
+      role: 'compose',
+      command: 'deploy',
+      rerunCommand: COMMANDS.deploy.rerun,
+      reported: RUNNING,
+      downAs: QUIET,
+    });
+    expect(quiet.message).toMatch(
+      / It is the server your app runs on, so your app may be down while it is unreachable\.$/,
     );
   });
 
@@ -584,7 +639,7 @@ describe('the stop, word for word', () => {
 
   it('no em or en dash in any command, role, side or shape, and each hint ends on its command', () => {
     for (const command of RESIZE_STALL_COMMANDS) {
-      for (const role of ['db', 'master', 'worker', null]) {
+      for (const role of ['db', 'master', 'worker', 'compose', null]) {
         for (const side of ['primary', 'standby', null] as const) {
           for (const downAs of [
             STOP,
@@ -605,6 +660,14 @@ describe('the stop, word for word', () => {
             expect(hint.split('\n').at(-1)).toBe(`  ${rerunCommand}`);
             // The hint's prose is lowercase-led, as the CLI's hints are.
             expect(hint[0]).toBe(hint[0].toLowerCase());
+            // A failover's rerun asks for the same resize, so it waits on
+            // Vultr, and no start mid-resize is offered as a way around it.
+            if (command === 'failover') {
+              expect(hint).toContain(
+                'once Vultr has finished or reverted the resize and myapp-prod-db is running',
+              );
+              expect(hint).not.toMatch(/meanwhile|without waiting|during a resize/);
+            }
           }
         }
       }

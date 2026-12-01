@@ -30,6 +30,7 @@ import * as pulumi from '@pulumi/pulumi';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   __resetStateProbesForTests,
+  countStackServers,
   getOrCreateStack,
   upStack,
 } from '../../../src/lib/iac/index.js';
@@ -301,6 +302,14 @@ describe.runIf(hasPulumi || process.env.CI)('the stall watch on every up (real e
     );
     expect(worker2?.id).toBeTruthy();
     expect(cloud.servers[worker2.id]).toBeDefined();
+    // What the failover's stop says it left (failover.js standbyStallLines):
+    // the state holds both workers, the one this up made included, while the
+    // stack's outputs are still the last finished up's, with one worker.
+    expect(await countStackServers('fo', 'worker', opts)).toBe(2);
+    const outputs = await (
+      await getOrCreateStack('fo', program('big', 2), { ...opts, requireExisting: true })
+    ).outputs();
+    expect(Object.keys(outputs).sort()).toEqual(['dbId', 'worker1Id']);
 
     // (b) The cloud puts the db back on, on its old size; the failover runs again.
     editCloud((c) => {
