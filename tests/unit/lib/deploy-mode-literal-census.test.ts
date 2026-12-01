@@ -171,16 +171,51 @@ function reads(n: AstNode, field: string, aliases: ReadonlySet<string>): boolean
 }
 
 /**
+ * The parameters of each function the file names (`function f(a) {}`,
+ * `const f = (a) => ...`, `const f = function (a) {}`), by its name: the
+ * name each takes at each position, or null for one that is not a plain
+ * name (a pattern, a rest).
+ */
+function paramsByName(ast: AstNode): Map<string, Array<string | null>> {
+  const fns = new Map<string, Array<string | null>>();
+  const names = (params: AstNode[]) =>
+    params.map((param) => {
+      const plain = param?.type === 'AssignmentPattern' ? param.left : param;
+      return plain?.type === 'Identifier' ? plain.name : null;
+    });
+  walkAst(ast, (n) => {
+    if (n.type === 'FunctionDeclaration' && n.id?.name) fns.set(n.id.name, names(n.params));
+    if (n.type === 'VariableDeclarator' && n.id?.type === 'Identifier') {
+      const init = bare(n.init);
+      if (init?.type === 'ArrowFunctionExpression' || init?.type === 'FunctionExpression') {
+        fns.set(n.id.name, names(init.params));
+      }
+    }
+  });
+  return fns;
+}
+
+/**
  * Names bound from a `deployMode` read, followed to a fixed point:
  * `const mode = cfg.deployMode || 'x'`, then `const m = mode`; `m =
- * cfg.deployMode`; `{ deployMode: mode } = cfg`; `(mode = cfg.deployMode) =>`.
+ * cfg.deployMode`; `{ deployMode: mode } = cfg`; `(mode = cfg.deployMode) =>`;
+ * and the parameter of a function this file names that a call hands one to
+ * (`const isHa = (m) => ...; isHa(cfg.deployMode)` binds `m`).
  */
 function aliasesOf(ast: AstNode, field: string): Set<string> {
   const names = new Set<string>();
+  const fns = paramsByName(ast);
   let size = -1;
   while (names.size !== size) {
     size = names.size;
     walkAst(ast, (n, ancestors) => {
+      if (n.type === 'CallExpression' && bare(n.callee)?.type === 'Identifier') {
+        const params = fns.get(bare(n.callee).name);
+        n.arguments.forEach((arg: AstNode, i: number) => {
+          const param = params?.[i];
+          if (param && reads(arg, field, names)) names.add(param);
+        });
+      }
       if (n.type === 'VariableDeclarator' && n.id?.type === 'Identifier' && n.init) {
         if (reads(n.init, field, names)) names.add(n.id.name);
       }
@@ -448,6 +483,27 @@ function wrongShapes(path: string, text: string): string[] {
     ) {
       hits.push(`${at}: k8s-ha with no standby region`);
     }
+    // A k8s-ha record's top-level regions are its sides' (a failover swaps
+    // both together, failover.js): the standby's region is secondaryRegion.
+    if (mode === 'kubernetes' && haOn && ha?.type === 'ObjectExpression') {
+      const side = (name: string) => {
+        const prop = ha.properties.find((p: AstNode) => keyOf(p) === name);
+        const value = prop ? bare(prop.value) : null;
+        if (value?.type !== 'ObjectExpression') return null;
+        const region = value.properties.find((p: AstNode) => keyOf(p) === 'region');
+        return region ? stringOf(region.value) : null;
+      };
+      const top = (name: string) => (props.has(name) ? stringOf(props.get(name) as AstNode) : null);
+      for (const [field, name] of [
+        ['secondaryRegion', 'standby'],
+        ['region', 'primary'],
+      ] as const) {
+        const [mine, theirs] = [top(field), side(name)];
+        if (mine && theirs && mine !== theirs) {
+          hits.push(`${at}: k8s-ha whose ${field} is not ha.${name}'s region`);
+        }
+      }
+    }
     if (
       ha?.type === 'Literal' &&
       typeof ha.value === 'boolean' &&
@@ -529,6 +585,22 @@ describe('the census reads the shapes it is for', () => {
     ]);
   });
 
+  it('rule 1 follows a deployMode into the parameter of a function this file names', () => {
+    const text = [
+      "const isHa = (m) => m === 'k8s-ha'; if (isHa(cfg.deployMode)) go();",
+      "const HA = 'kubernetes-ha'; function same(x, m) { return m === HA; } same(1, cfg.deployMode);",
+      'const of = function (m) { return MAP[m]; }; of(cfg.deployMode);',
+      // A parameter no call hands a deployMode to is not one (names are
+      // read file-wide, as every alias is, so this one is named apart).
+      "const other = (r) => r === 'x'; other(cfg.region);",
+    ].join('\n');
+    expect(modeDecisions('x.js', text, 'deployMode')).toEqual([
+      "1: 'k8s-ha'",
+      "2: '<HA>'",
+      "3: '<lookup>'",
+    ]);
+  });
+
   it('rule 1 finds a lookup keyed by a deployMode with in or hasOwn', () => {
     const text = [
       'if (cfg.deployMode in MAP) go();',
@@ -600,6 +672,10 @@ describe('the census reads the shapes it is for', () => {
       // A boolean ha is a gathered config's, never beside a record's own fields.
       "const l = { deployMode: 'kubernetes', ha: true, secondaryRegion: 'hel1' };",
       "const m = { deployMode: 'kubernetes', ha: true, status: 'deployed', secondaryRegion: 'x' };",
+      // Each side's region is the top-level one for it.
+      "const n = { deployMode: 'kubernetes', secondaryRegion: 'hel1', ha: { enabled: true, standby: { region: 'fsn1' } } };",
+      "const o = { deployMode: 'kubernetes', region: 'hel1', secondaryRegion: 'nbg1', ha: { enabled: true, primary: { region: 'nbg1' }, standby: { region: 'nbg1' } } };",
+      "const p = { deployMode: 'kubernetes', region: 'nbg1', secondaryRegion: 'fsn1', ha: { enabled: true, primary: { region: 'nbg1' }, standby: { region: 'fsn1' } } };",
     ].join('\n');
     expect(wrongShapes('x.ts', text)).toEqual([
       '1: kubernetes with a standby region and no ha.enabled',
@@ -608,6 +684,8 @@ describe('the census reads the shapes it is for', () => {
       '9: kubernetes with a standby region and no ha.enabled',
       '10: k8s-ha with no standby region',
       '13: a record with a boolean ha',
+      "14: k8s-ha whose secondaryRegion is not ha.standby's region",
+      "15: k8s-ha whose region is not ha.primary's region",
     ]);
   });
 

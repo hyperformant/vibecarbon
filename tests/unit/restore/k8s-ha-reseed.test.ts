@@ -59,7 +59,8 @@ function makeSpinner() {
 // + the persisted dbPrivateIp — the local WireGuard-relay endpoint).
 const haEnvConfig = {
   deployMode: 'kubernetes',
-  secondaryRegion: 'hel1',
+  region: 'hel1',
+  secondaryRegion: 'nbg1',
   ha: {
     enabled: true,
     primary: {
