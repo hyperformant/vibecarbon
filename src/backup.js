@@ -21,6 +21,7 @@ import { requireTTYOrFlags } from './lib/cli/tty-guard.js';
 import { c } from './lib/colors.js';
 import { DB_STATEFULSET, POD_EXEC_WRITE_MS } from './lib/deploy/db-workload.js';
 import { awaitPostgresAccepting } from './lib/deploy/k8s/index.js';
+import { isComposeTier, tierOrNull } from './lib/deploy/tier-registry.js';
 import { assertNoScaleCutoverInFlight } from './lib/deploy/write-fence.js';
 import { requireEnvOperatorIpAccess } from './lib/operator-ip-gate.js';
 import { perfAsync } from './lib/perf.js';
@@ -472,7 +473,7 @@ export async function run(args) {
 
   // Resolve mode + S3 config
   const projectName = projectConfig.projectName || 'project';
-  const isCompose = envConfig.deployMode === 'compose' || envConfig.deployMode === 'compose-ha';
+  const isCompose = isComposeTier(tierOrNull(envConfig));
   const s3Config = await resolveS3Config({ isCompose, envName, projectName, envConfig });
   const useS3 = Boolean(s3Config?.secretKey);
 

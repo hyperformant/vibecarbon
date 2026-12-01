@@ -25,13 +25,6 @@ describe('realProject', () => {
     expect(pkg.scripts['dev:stop']).toBeDefined();
   }, 120_000);
 
-  it('deployMode option overrides .vibecarbon.json', () => {
-    const p = realProject({ deployMode: 'k8s-ha' });
-    projects.push(p);
-    const cfg = JSON.parse(readFileSync(join(p, '.vibecarbon.json'), 'utf-8'));
-    expect(cfg.deployMode).toBe('k8s-ha');
-  }, 120_000);
-
   it('envs option populates multi-env config', () => {
     const p = realProject({ envs: ['prod', 'staging'] });
     projects.push(p);

@@ -55,7 +55,7 @@ import { collectDeployDelta, formatDeployDeltaLines } from './delta.js';
 import { assertK8sBaseCurrent } from './k8s/site-url-readers.js';
 import { assertOperatorConfig, assertScaffoldSupportsRoleFile } from './preflight.js';
 import { haStacksFrom, k8sStandbyTypes } from './standby-types.js';
-import { OFFERED_TIERS, resolveTier } from './tier-registry.js';
+import { isComposeTier, OFFERED_TIERS, resolveTier, tierOrNull } from './tier-registry.js';
 import {
   DEFAULT_WORKER_MAX,
   DEFAULT_WORKER_MIN,
@@ -825,7 +825,7 @@ export async function gatherDeploymentConfig(args) {
     process.exit(1);
   }
 
-  const isComposeDeploy = deployMode === 'compose' || deployMode === 'compose-ha';
+  const isComposeDeploy = isComposeTier(tierOrNull({ deployMode }));
   const config = {
     environment,
     // envConfig carries the provider chosen by a prior (possibly resumed)

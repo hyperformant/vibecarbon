@@ -241,7 +241,7 @@ describe('detectProjectState', () => {
         projectName: 'acme',
         environments: {
           staging: { status: 'deployed', deployMode: 'compose' },
-          prod: { status: 'deployed', deployMode: 'k8s' },
+          prod: { status: 'deployed', deployMode: 'kubernetes' },
         },
       }),
     );

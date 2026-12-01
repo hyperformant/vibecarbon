@@ -35,6 +35,7 @@ import { formatBytes } from '../backup-s3.js';
 import { backupsTargetOf } from '../backups-bucket.js';
 import { c } from '../colors.js';
 import { loadProjectConfig, loadS3Config } from '../config.js';
+import { isComposeTier, tierOrNull } from '../deploy/tier-registry.js';
 import { providerFor } from '../providers/index.js';
 import { S3_HTTP_TIMEOUTS } from '../s3-timeouts.js';
 import { buildRecoveryConfig, RESTORE_PITR_RE, renderRecoveryConf } from './recovery-config.js';
@@ -524,7 +525,7 @@ export async function readEnvBaseBackups({
       `no backup lineage on record for ${envName}: run vibecarbon deploy ${envName} to record the database it runs`,
     );
   }
-  const isCompose = envConfig?.deployMode === 'compose' || envConfig?.deployMode === 'compose-ha';
+  const isCompose = isComposeTier(tierOrNull(envConfig));
   const s3Config =
     given ?? (await resolveS3({ isCompose, envName, projectName, envConfig, skipPrompts }));
   if (!s3Config?.bucket) return { s3Config: null, location: null, lineage: null, backups: [] };

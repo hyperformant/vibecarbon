@@ -150,7 +150,7 @@ function project() {
       staging: {
         provider: 'hetzner',
         envName: 'staging',
-        deployMode: 'k8s',
+        deployMode: 'kubernetes',
         status: 'deployed',
         region: 'nbg1',
         servers: [],

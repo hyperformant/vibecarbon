@@ -16,6 +16,29 @@ export const TIERS = ['compose', 'compose-ha', 'k8s', 'k8s-ha'];
  */
 export const OFFERED_TIERS = TIERS.filter((tier) => tier !== 'compose-ha');
 
+/**
+ * Every `deployMode` the CLI records on an environment (prompts.js
+ * resolveDeployMode, the orchestrator's saves). k8s-ha is `kubernetes` plus
+ * `ha.enabled`; no recorder writes `k8s`, `k8s-ha` or `kubernetes-ha`. Code
+ * outside this file reads the tier through resolveTier or tierOrNull, never
+ * by comparing `deployMode` to a string, and a test fixture records only
+ * these (tests/unit/lib/deploy-mode-literal-census.test.ts).
+ */
+export const RECORDED_DEPLOY_MODES = Object.freeze(['compose', 'compose-ha', 'kubernetes']);
+
+/**
+ * The tier of an environment record, or null when it has no deployMode this
+ * CLI records (none yet, or one it never wrote). For a reader that must not
+ * throw on such a record: an `is*Tier` of null is false.
+ *
+ * @param {object | null | undefined} envConfig
+ * @returns {'compose'|'compose-ha'|'k8s'|'k8s-ha'|null}
+ */
+export function tierOrNull(envConfig) {
+  if (!RECORDED_DEPLOY_MODES.includes(envConfig?.deployMode)) return null;
+  return resolveTier(envConfig);
+}
+
 export function resolveTier(envConfig = {}) {
   const { deployMode, ha } = envConfig;
   const haEnabled = typeof ha === 'object' ? !!ha?.enabled : !!ha;

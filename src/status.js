@@ -40,6 +40,7 @@ import {
 } from './lib/deploy/replication.js';
 import { REPLICATION_SLOT_HEALTH_SQL, SLOT_WAL_SETTINGS } from './lib/deploy/replication-slot.js';
 import { haTierOf, reconcileRetiredFence } from './lib/deploy/retired-fence.js';
+import { isComposeTier, tierOrNull } from './lib/deploy/tier-registry.js';
 import { operatorScopesForProviderAndDns } from './lib/dns-provider.js';
 import { parseDotenv } from './lib/dotenv.js';
 import { hasLegacyDotenvQuoting } from './lib/dotenv-heal.js';
@@ -576,7 +577,7 @@ export async function checkReplication(envName, envConfig, projectName, deps = {
   const sshKeyPath = _getKey(envName);
   if (!_exists(sshKeyPath)) return null;
 
-  const isCompose = envConfig.deployMode === 'compose' || envConfig.deployMode === 'compose-ha';
+  const isCompose = isComposeTier(tierOrNull(envConfig));
   // No string literals in the SQL → no shell/psql quoting hazards. `-tA` uses
   // '|' as the field separator, so a connected standby yields `streaming|<lag>`.
   const sql =

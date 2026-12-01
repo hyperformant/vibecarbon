@@ -51,6 +51,7 @@ import {
   isK8sTier,
   pulumiStackEnvs,
   resolveTier,
+  tierOrNull,
 } from './lib/deploy/tier-registry.js';
 import { createLeakLedger, describeResource, formatLeakReport } from './lib/destroy/leak-ledger.js';
 import { destroyPreviewBody, readS3SetupCompleted } from './lib/destroy/preview.js';
@@ -347,7 +348,7 @@ export async function ensureDestroyOperatorAccess(
 ) {
   const { ensure = ensureOperatorIpAccess, log = p.log } = deps;
   try {
-    const isHA = envConfig?.deployMode === 'compose-ha' || !!envConfig?.ha?.enabled;
+    const isHA = isHATier(tierOrNull(envConfig));
     const result = await ensure({
       projectConfig,
       environment: envName,

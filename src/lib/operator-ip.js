@@ -34,6 +34,7 @@
 
 import { cidrContainsIp } from './cidr.js';
 import { readProjectConfigFile, updateProjectConfig } from './config.js';
+import { isHATier, tierOrNull } from './deploy/tier-registry.js';
 import { fetchWithRetry } from './fetch-retry.js';
 import { readOperatorVar } from './operator-env.js';
 import { armOperatorIpGuard } from './operator-ip-guard.js';
@@ -265,7 +266,7 @@ export async function applyToFirewall({
  * @returns {string[]}
  */
 export function envFirewallSides(environment, envConfig) {
-  return envConfig?.deployMode === 'compose-ha' || envConfig?.ha?.enabled
+  return isHATier(tierOrNull(envConfig))
     ? [`${environment}-primary`, `${environment}-standby`]
     : [environment];
 }

@@ -23,6 +23,7 @@
 import { existsSync } from 'node:fs';
 import { resolvePrimary } from '../cli/resolve-primary.js';
 import { c } from '../colors.js';
+import { isComposeTier, tierOrNull } from '../deploy/tier-registry.js';
 import { probeTlsTrustOnce } from '../deploy/tls-ready.js';
 import { sshKeyPathFor, sshRun } from '../ssh.js';
 
@@ -131,7 +132,7 @@ export async function checkTls(domain, { envName, envConfig, projectName }, deps
     reason: live.reason || (pending && record.reason) || 'untrusted',
   };
   if (pending && record.reason && record.reason !== row.reason) row.deployReason = record.reason;
-  const isCompose = envConfig?.deployMode === 'compose' || envConfig?.deployMode === 'compose-ha';
+  const isCompose = isComposeTier(tierOrNull(envConfig));
   if (!isCompose) return row;
 
   const readRetry = deps.readRetry ?? readRetryOnPrimary(envName, envConfig, projectName);

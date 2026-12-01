@@ -53,6 +53,7 @@ import {
   pushThroughHooks,
 } from '../../project-git.js';
 import { GITHUB_REF_FILES, originGitHubRepo, writeGitHubRefs } from '../../template-edits.js';
+import { tierOrNull } from '../tier-registry.js';
 import { DEPLOY_BRANCH_ENVIRONMENT, DEPLOY_BRANCH_KEY_SECRET } from './deploy-branch-guard.js';
 import { handOverCluster } from './flux-handover.js';
 import { staleSiteUrlReaders, staleSiteUrlRefusal } from './site-url-readers.js';
@@ -827,8 +828,9 @@ export async function deployK8sGitOps(args) {
  * @returns {Array<{ suffix: 'primary'|'standby'|null, envName: string, role: 'primary'|'standby' }>}
  */
 export function gitopsTargets(envName, envConfig) {
-  const isHA = envConfig?.deployMode === 'kubernetes-ha' || envConfig?.deployMode === 'k8s-ha';
-  if (!isHA) return [{ suffix: null, envName, role: 'primary' }];
+  // The recorded shape (`kubernetes` plus `ha.enabled`), read through the
+  // tier registry: a literal mode here once missed every real k8s-ha record.
+  if (tierOrNull(envConfig) !== 'k8s-ha') return [{ suffix: null, envName, role: 'primary' }];
   const primaryStack = envConfig.ha?.primary?.stack ?? `${envName}-primary`;
   const roleOf = (stack) => (stack === primaryStack ? 'primary' : 'standby');
   return ['primary', 'standby'].map((suffix) => ({

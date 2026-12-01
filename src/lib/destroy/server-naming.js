@@ -57,6 +57,8 @@
  * that put deleteApexAndWildcard in the DNS backends).
  */
 
+import { tierOrNull } from '../deploy/tier-registry.js';
+
 /**
  * The role suffixes a compose-HA environment provisions. Compose-single has
  * no role suffix at all (its server is the bare `${project}-${env}`), which is
@@ -131,7 +133,7 @@ function isEnvironmentServerName(name, args) {
  */
 function environmentLabelValues({ environment, deployMode } = {}) {
   if (!environment) return [];
-  if (deployMode === 'compose-ha') {
+  if (tierOrNull({ deployMode }) === 'compose-ha') {
     return [environment, ...HA_ROLE_SUFFIXES.map((role) => `${environment}-${role}`)];
   }
   return [environment];

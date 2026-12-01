@@ -100,7 +100,7 @@ import { haTierOf, reconcileRetiredFence } from './lib/deploy/retired-fence.js';
 import { stateS3Fields } from './lib/deploy/s3-record.js';
 import { DB_LINEAGE_SQL, parseDbLineage } from './lib/deploy/standby-lineage.js';
 import { StateTracker } from './lib/deploy/state.js';
-import { OFFERED_TIERS } from './lib/deploy/tier-registry.js';
+import { OFFERED_TIERS, tierOrNull } from './lib/deploy/tier-registry.js';
 import { DR_S3_CLIENT_OPTIONS } from './lib/deploy/tls-snapshot.js';
 import {
   assertWalgBackupsWorking,
@@ -3696,7 +3696,7 @@ export async function run(args) {
   }
 
   // Single-server compose has no failover target
-  if (envConfig.deployMode === 'compose') {
+  if (tierOrNull(envConfig) === 'compose') {
     p.log.info('Failover is not available for single-server Compose deployments.');
     p.log.info(`Environment "${envName}" uses Docker Compose on a single VPS.`);
     p.log.info('');
@@ -3713,7 +3713,7 @@ export async function run(args) {
   // Skipped for -dry (previews nothing destructive) and for the single-server
   // recovery guide (informational only — no promotion/DNS change).
   const isDestructiveFailover =
-    envConfig.deployMode === 'compose-ha' || detectScenario(envConfig) !== 'single_server';
+    tierOrNull(envConfig) === 'compose-ha' || detectScenario(envConfig) !== 'single_server';
   if (!parsed.dryRun && isDestructiveFailover) {
     await confirmProdOrExit(envName, {
       actionLabel: 'failover',
@@ -3723,7 +3723,7 @@ export async function run(args) {
   }
 
   // Compose-HA failover uses docker compose exec instead of kubectl
-  if (envConfig.deployMode === 'compose-ha') {
+  if (tierOrNull(envConfig) === 'compose-ha') {
     const composeHATracker = createTracker('failover', {
       environment: envName,
       scenario: 'compose_ha',

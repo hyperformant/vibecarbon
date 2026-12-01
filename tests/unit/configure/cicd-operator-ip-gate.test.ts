@@ -133,7 +133,7 @@ const envConfig = {
 const haEnvConfig = {
   status: 'deployed',
   provider: 'hetzner',
-  deployMode: 'kubernetes-ha',
+  deployMode: 'kubernetes',
   region: 'nbg1',
   secondaryRegion: 'fsn1',
   domain: 'app.example.test',

@@ -6,6 +6,7 @@ import {
   reportCrash,
   settlePendingTelemetry,
 } from '../../../src/lib/telemetry/index.js';
+import { recordedEnv } from '../../_shared/recorded-env.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
 let stateDir: string;
@@ -23,7 +24,9 @@ const manifest = {
   version: '1',
   projectName: 'secret-name',
   services: {},
-  environments: { prod: { provider: 'hetzner', region: 'ash', deployMode: 'k8s-ha' } },
+  environments: {
+    prod: recordedEnv('k8s-ha', { provider: 'hetzner', region: 'ash' }),
+  },
 };
 
 const opts = () => ({ env: {} as NodeJS.ProcessEnv, cwd, stateDir, fetchImpl });
@@ -49,7 +52,8 @@ describe('recordCommandStart', () => {
     ]);
     expect(body.command).toBe('deploy');
     expect(body.provider).toBe('hetzner');
-    expect(body.deploy_target).toBe('k8s-ha');
+    // The mode as recorded: k8s-ha is `kubernetes` with ha.enabled.
+    expect(body.deploy_target).toBe('kubernetes');
     expect(body.node_version).toMatch(/^\d+\.\d+$/);
     expect(init.body).not.toContain('secret-name'); // project name never leaves
   });

@@ -33,6 +33,7 @@ import {
   requireEnvOperatorIpAccess,
   requireOperatorIpAccess,
 } from '../../../src/lib/operator-ip-gate.js';
+import { recordedEnv } from '../../_shared/recorded-env.js';
 import { REPO_ROOT } from '../../_shared/source-files.js';
 
 const SRC = join(REPO_ROOT, 'src');
@@ -165,7 +166,7 @@ describe('requireEnvOperatorIpAccess', () => {
     m.ensureOperatorIpAccess.mockResolvedValue({ added: false, cidr: '203.0.113.7/32' });
     m.resolveProviderToken.mockImplementation((id: string) => `token-${id}`);
     await requireEnvOperatorIpAccess(env({ provider: 'linode', deployMode: 'compose-ha' }));
-    await requireEnvOperatorIpAccess(env({ deployMode: 'k8s', ha: { enabled: true } }));
+    await requireEnvOperatorIpAccess(env(recordedEnv('k8s-ha')));
     await requireEnvOperatorIpAccess(env({ deployMode: 'compose' }));
     expect(m.resolveProviderToken.mock.calls).toEqual([['linode'], ['hetzner'], ['hetzner']]);
     expect(

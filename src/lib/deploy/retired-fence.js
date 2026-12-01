@@ -73,6 +73,7 @@ import {
   VolumeAttachRefusedError,
   WRITE_FENCE_SETTING,
 } from './replication.js';
+import { isHATier, tierOrNull } from './tier-registry.js';
 import {
   COMPOSE_WALG_ROLE_HOST_DIR,
   DB_ROLE_CONFIGMAP,
@@ -131,11 +132,8 @@ const FILE_SETTING_SQL = `SELECT count(*) FROM pg_file_settings WHERE name = '${
  * @returns {'compose-ha'|'k8s-ha'|null}
  */
 export function haTierOf(envConfig) {
-  if (envConfig?.deployMode === 'compose-ha') return 'compose-ha';
-  const ha = envConfig?.ha;
-  const haEnabled = typeof ha === 'object' ? !!ha?.enabled : !!ha;
-  if (envConfig?.deployMode === 'kubernetes' && haEnabled) return 'k8s-ha';
-  return null;
+  const tier = tierOrNull(envConfig);
+  return isHATier(tier) ? tier : null;
 }
 
 /**

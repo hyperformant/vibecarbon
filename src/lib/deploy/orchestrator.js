@@ -1463,7 +1463,7 @@ export async function executeDeployment(args, gatheredConfig) {
         // of re-picking from a catalog whose prices may have moved (the
         // prompts take a recorded type over the role default). Compose is one
         // host (`serverType`); k8s records each role, as the final save does.
-        ...(deployMode === 'kubernetes'
+        ...(isK8sTier(tier)
           ? {
               ...(masterServerType ? { masterServerType } : {}),
               ...(dbServerType ? { dbServerType } : {}),
@@ -1491,7 +1491,7 @@ export async function executeDeployment(args, gatheredConfig) {
               endpoint: backupS3Config.endpoint,
             }
           : (backupsRecordOf(existingEnv) ?? backupsRecordOf(envConfig) ?? undefined),
-        ...(deployMode === 'compose-ha' || (deployMode === 'kubernetes' && secondaryRegion)
+        ...(tier === 'compose-ha' || (isK8sTier(tier) && secondaryRegion)
           ? {
               ha: {
                 ...(existingEnv.ha ?? {}),
@@ -1501,7 +1501,7 @@ export async function executeDeployment(args, gatheredConfig) {
                 // that fails later places the same standby (the fan-out keeps
                 // a recorded type). A worker with nothing stocked is not
                 // recorded; the fan-out falls back and says so.
-                ...(deployMode === 'compose-ha'
+                ...(tier === 'compose-ha'
                   ? pendingStandbyRecord(secondaryRegion, gatheredConfig.standbyServerTypes)
                   : standbyTypesRecord(existingEnv.ha, gatheredConfig.standbyServerTypes)),
               },
@@ -3205,7 +3205,7 @@ export async function executeDeployment(args, gatheredConfig) {
       // delete of `worker-1`, replacing master+database along the way
       // (etcd loss). Master/database/worker types are also persisted so
       // the per-role split survives across deploy → scale.
-      ...(deployMode === 'kubernetes' && {
+      ...(isK8sTier(tier) && {
         masterServerType,
         dbServerType,
         workerServerType,

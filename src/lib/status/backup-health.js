@@ -25,6 +25,7 @@ import { existsSync } from 'node:fs';
 import { DEFAULT_BACKUP_SCHEDULE } from '../../../carbon/scripts/render-backup-settings.mjs';
 import { resolvePrimary } from '../cli/resolve-primary.js';
 import { VC_COMPOSE } from '../deploy/compose/command.js';
+import { isComposeTier, tierOrNull } from '../deploy/tier-registry.js';
 import { redactCredentials } from '../redact-credentials.js';
 import { sshKeyPathFor, sshKubectl, sshRun } from '../ssh.js';
 import { hasBackupResult, pushedBackupNames } from '../walg/backup-result.js';
@@ -432,7 +433,7 @@ function newestBackupJob(jobs) {
  *   `snapshots`: the run's cluster snapshots, shared with the other rows; one of its own otherwise
  */
 function primaryProbes(envName, envConfig, projectName, deps = {}) {
-  const isCompose = envConfig.deployMode === 'compose' || envConfig.deployMode === 'compose-ha';
+  const isCompose = isComposeTier(tierOrNull(envConfig));
   const remoteDir = `/opt/${projectName}`;
   const t = {
     sshRun: deps.sshRun ?? sshRun,

@@ -34,7 +34,7 @@ const WAL = '000000010000000000000010';
 const KEY = __filename;
 
 const envConfig = () => ({
-  deployMode: 'kubernetes-ha',
+  deployMode: 'kubernetes',
   provider: 'hetzner',
   backup: { lineage: LINEAGE, schedule: '0 3 * * *' },
   ha: { enabled: true, primary: { masterIp: P }, standby: { masterIp: S } },

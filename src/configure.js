@@ -1559,21 +1559,18 @@ export async function runConfigureCicd(envName) {
   // those manifests' scripts parse. A scaffold from before that file reads a
   // role env this CLI no longer sets. Checked before Stage 1, so nothing is
   // installed for a project Flux could not run.
-  {
-    const { isK8sTier, resolveTier } = await import('./lib/deploy/tier-registry.js');
-    // An unknown deployMode is not a k8s env; the mode check below speaks for it.
-    let tier = null;
+  // The tier as the record holds it (`kubernetes` plus `ha.enabled` is
+  // k8s-ha); an unknown deployMode is not a k8s env, and the mode check
+  // below speaks for it.
+  const { isK8sTier, tierOrNull } = await import('./lib/deploy/tier-registry.js');
+  const tier = tierOrNull(envConfig);
+  if (isK8sTier(tier)) {
+    const { assertScaffoldSupportsRoleFile } = await import('./lib/deploy/preflight.js');
     try {
-      tier = resolveTier(envConfig);
-    } catch {}
-    if (tier && isK8sTier(tier)) {
-      const { assertScaffoldSupportsRoleFile } = await import('./lib/deploy/preflight.js');
-      try {
-        assertScaffoldSupportsRoleFile(cwd, tier);
-      } catch (err) {
-        p.log.error(err.message);
-        process.exit(1);
-      }
+      assertScaffoldSupportsRoleFile(cwd, tier);
+    } catch (err) {
+      p.log.error(err.message);
+      process.exit(1);
     }
   }
 
@@ -1591,12 +1588,7 @@ export async function runConfigureCicd(envName) {
   // install: the workflow Stage 1 just wrote builds its image on every push
   // to main, and `vibecarbon deploy <env>` in push mode ships that image.
   // That is a finished setup, so this exits 0.
-  const isK8s =
-    envConfig.deployMode === 'kubernetes' ||
-    envConfig.deployMode === 'kubernetes-ha' ||
-    envConfig.deployMode === 'k8s' ||
-    envConfig.deployMode === 'k8s-ha';
-  if (!isK8s) {
+  if (!isK8sTier(tier)) {
     p.log.info(
       `${envName} is ${envConfig.deployMode || 'unknown'} mode, and flux runs only on kubernetes, so there is no flux step to add.`,
     );

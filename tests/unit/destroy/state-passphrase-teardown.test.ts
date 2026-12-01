@@ -25,6 +25,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseDotenv } from '../../../src/lib/dotenv.js';
 import { fakePulumi } from '../../_shared/fake-pulumi-workspace.js';
 import { fakeHetznerStateStore } from '../../_shared/fake-state-store.js';
+import { recordedEnv } from '../../_shared/recorded-env.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 import { STATE_ERROR_CORPUS } from '../iac/fixtures/state-error-corpus.js';
 
@@ -209,9 +210,9 @@ function makeCtx(tier: 'compose' | 'k8s' | 'k8s-ha', dir: string) {
       clusterNames: stackEnvs.map((e) => `proj-${e}`),
       ownedIps: ['203.0.113.1'],
     },
-    envConfig: {
+    // The record as the deploy writes it: k8s-ha is `kubernetes` plus ha.enabled.
+    envConfig: recordedEnv(tier, {
       provider: 'hetzner',
-      deployMode: tier,
       region: 'nbg1',
       servers: [
         {
@@ -223,7 +224,7 @@ function makeCtx(tier: 'compose' | 'k8s' | 'k8s-ha', dir: string) {
         },
       ],
       s3: S3,
-    },
+    }),
     projectConfig: { projectName: 'proj' },
     environment: 'e1',
     providerToken: 'tok',

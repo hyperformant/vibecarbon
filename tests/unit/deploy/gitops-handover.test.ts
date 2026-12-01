@@ -15,6 +15,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CICD_WORKFLOW_FILES } from '../../../src/lib/ci-setup.js';
 import { gitSafeEnv } from '../../../src/lib/command.js';
 import { createdK8sProject, withGitOrigin } from '../../_shared/gitops-project.js';
+import { recordedEnv } from '../../_shared/recorded-env.js';
 
 vi.mock('@clack/prompts', async (orig) =>
   (await import('../../_shared/clack-fake.js')).quietClack(await orig(), {
@@ -374,18 +375,34 @@ describe('deployK8sGitOps refuses a Deployment that declares its pod count', () 
 
 describe('gitopsTargets', () => {
   it('reads the roles from ha.primary.stack, so a failed-over pair hands the promoted side over as primary', () => {
-    expect(gitopsTargets('prod', { deployMode: 'k8s-ha' })).toEqual([
+    expect(gitopsTargets('prod', recordedEnv('k8s-ha'))).toEqual([
       { suffix: 'primary', envName: 'prod-primary', role: 'primary' },
       { suffix: 'standby', envName: 'prod-standby', role: 'standby' },
     ]);
     expect(
-      gitopsTargets('prod', { deployMode: 'k8s-ha', ha: { primary: { stack: 'prod-standby' } } }),
+      gitopsTargets('prod', recordedEnv('k8s-ha', { ha: { primary: { stack: 'prod-standby' } } })),
     ).toEqual([
       { suffix: 'primary', envName: 'prod-primary', role: 'standby' },
       { suffix: 'standby', envName: 'prod-standby', role: 'primary' },
     ]);
-    expect(gitopsTargets('dev', { deployMode: 'k8s' })).toEqual([
+    expect(gitopsTargets('dev', recordedEnv('k8s'))).toEqual([
       { suffix: null, envName: 'dev', role: 'primary' },
     ]);
+  });
+
+  it('a k8s-ha record as the deploy writes it (kubernetes plus ha.enabled) is two sides', () => {
+    // The CLI records k8s-ha as `deployMode: 'kubernetes'` with `ha.enabled`;
+    // a literal mode check once read that as one cluster named `prod`, so
+    // configure cicd looked for kubeconfig-prod and never found either side.
+    expect(
+      gitopsTargets('prod', { deployMode: 'kubernetes', ha: { enabled: true } }).map(
+        (t) => t.envName,
+      ),
+    ).toEqual(['prod-primary', 'prod-standby']);
+    expect(
+      gitopsTargets('prod', { deployMode: 'kubernetes', ha: { enabled: false } }).map(
+        (t) => t.envName,
+      ),
+    ).toEqual(['prod']);
   });
 });

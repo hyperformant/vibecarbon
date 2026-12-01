@@ -197,7 +197,7 @@ describe('vibecarbon add', () => {
   describe('feature add (k8s mode)', () => {
     it('add observability (CLI/direct k3s path) isolates in its own namespace, NOT wired into base', () => {
       destroyRealProject(project);
-      project = realProject({ deployMode: 'k8s' }); // cicdEnabled defaults to falsy
+      project = realProject(); // cicdEnabled defaults to falsy
       const r = runCli('add', ['observability', '-y'], {
         cwd: project,
         timeoutMs: 30_000,
@@ -225,7 +225,7 @@ describe('vibecarbon add', () => {
       // stack simply isn't deployed yet — a loud warning fires at deploy time
       // (deployK8sGitOps) instead of silently shipping the un-isolated vuln.
       destroyRealProject(project);
-      project = realProject({ deployMode: 'k8s' });
+      project = realProject();
       const configPath = join(project, '.vibecarbon.json');
       const config = JSON.parse(readFileSync(configPath, 'utf-8'));
       config.cicdEnabled = true;
@@ -249,7 +249,7 @@ describe('vibecarbon add', () => {
       // (renderK8sStorageClassPlaceholder — src/lib/deploy/k8s/k3s.js),
       // which has the deploy's actual resolved ProviderClass in scope.
       destroyRealProject(project);
-      project = realProject({ deployMode: 'k8s' });
+      project = realProject();
       const r = runCli('add', ['observability', '-y'], { cwd: project, timeoutMs: 30_000 });
       assertSuccess(r);
       for (const pvc of ['grafana-pvc.yaml', 'loki-pvc.yaml', 'prometheus-pvc.yaml']) {
@@ -264,7 +264,7 @@ describe('vibecarbon add', () => {
       // directory assets such as k8s/. Previously the online default threw
       // "Directory installation requires file listing in manifest".
       destroyRealProject(project);
-      project = realProject({ deployMode: 'k8s' });
+      project = realProject();
       const r = runCli('add', ['redis', '-y'], { cwd: project, timeoutMs: 30_000 });
       assertSuccess(r);
       expect(existsSync(join(project, 'k8s/base/redis/kustomization.yaml'))).toBe(true);
