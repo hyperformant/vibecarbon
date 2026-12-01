@@ -22,6 +22,7 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { gitSafeEnv } from '../../../src/lib/command.js';
+import { originRelation } from '../../../src/lib/project-git.js';
 import {
   type FakeHandoverCluster,
   handoverKubectl,
@@ -556,28 +557,6 @@ describe('a refused k8s-ha handover writes nothing to either cluster', () => {
     });
   }
 
-  it("origin's main git cannot read: refused before any write, the lock included, saying what to check", async () => {
-    const { project, origin } = await handedOver();
-    const head = originMain(origin);
-    // A push url that answers nothing: no network, a login git would ask for.
-    git(project, 'remote', 'set-url', '--push', 'origin', join(createTempDir('vc-gone-'), 'x.git'));
-    h.github.lockInPlace = false;
-    const err = await run(project);
-    expect(String(err?.message).split('\n')).toEqual([
-      'nothing on either cluster changed: flux already runs prod-primary and prod-standby ' +
-        'from an earlier handover and keeps following vibecarbon/deploy there.',
-      "git could not read origin's main (no origin remote, no network, or a login it would have " +
-        'to ask for), so this run cannot tell whether the push of the k8s/ tree would go through, ' +
-        'and nothing changed at github. make sure this answers:',
-      'git ls-remote origin main',
-      'then run this again:',
-      'vibecarbon configure cicd prod',
-    ]);
-    expect(writes()).toEqual([]);
-    expect(originMain(origin)).toBe(head);
-    expect(h.events).not.toContain('read: lock in place');
-  });
-
   it('a single cluster: refused at the branch after the push, saying what it holds', async () => {
     const { project } = gitopsProject();
     h.github.compare = 'behind';
@@ -653,6 +632,38 @@ describe('a k8s-ha handover that passes', () => {
       expect(writes()).toContain(`write: flux root on ${side.envName}`);
       expect(h.clusters[side.envName].flux).toBe(true);
     }
+  });
+});
+
+describe("a look at origin's main that fails is no refusal", () => {
+  it('git can reach origin only by asking for a login: the look gives up, and the push asks and goes through', async () => {
+    const { project, origin } = gitopsProject();
+    // An ssh that answers only where it may ask, as a key with a passphrase
+    // and no agent does: the look runs it in batch mode and fails (null),
+    // the push runs it as the builder's own ssh and gets through.
+    const ssh = join(createTempDir('vc-ssh-'), 'ssh');
+    writeFileSync(
+      ssh,
+      [
+        '#!/bin/sh',
+        'for a in "$@"; do case "$a" in BatchMode=yes) exit 255;; esac; done',
+        'for a in "$@"; do last="$a"; done',
+        'exec sh -c "$(printf \'%s\' "$last" | sed \'s/^git-/git /\')"',
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+    git(project, 'config', 'core.sshCommand', ssh);
+    git(project, 'config', 'ssh.variant', 'simple');
+    git(project, 'remote', 'set-url', '--push', 'origin', `ssh://git.example.test${origin}`);
+    expect(originRelation(project, 'main')).toBeNull();
+    expect(await run(project)).toBeNull();
+    expect(writes().slice(0, 3)).toEqual([
+      'write: lock, the key kept',
+      'write: remove retired copies',
+      'write: push to main',
+    ]);
+    expect(originMain(origin)).toBe(git(project, 'rev-parse', 'HEAD'));
   });
 });
 

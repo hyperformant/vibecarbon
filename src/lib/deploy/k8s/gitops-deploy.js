@@ -346,8 +346,8 @@ export function refuseUnreadyGitopsProject(projectDir, { environment }) {
  * @returns {{ committed: boolean,
  *   relation: ReturnType<typeof originRelation> }} whether a new commit was
  *   made, and where origin's main stands against HEAD after it
- *   (originRelation): `same` needs no push, `behind`, `diverged` or
- *   `unknown` would have the push refused, and null is a look that failed
+ *   (originRelation): `same` needs no push, and `behind`, `diverged` or
+ *   `unknown` would have the push refused
  * @throws {GitStepError} when the commit stopped
  */
 function commitManifests(cwd, message, rerun) {
@@ -374,7 +374,7 @@ function commitManifests(cwd, message, rerun) {
   // earlier run made and could not push), so look before skipping. A rerun
   // that changed nothing pushes nothing once origin's main is HEAD already,
   // so it does not sit through the pre-push test suite again. A look that
-  // fails (null) is refused by the caller, before any write.
+  // fails (null) leaves it to the push.
   return { committed, relation: originRelation(cwd, 'main') };
 }
 
@@ -750,19 +750,11 @@ export async function deployK8sGitOps(args) {
       ),
     );
   }
-  // git could not read origin's main at all (no origin, no network, a login
-  // it would have to ask for): the push after the lock would fail the same
-  // way. Refused now, as `unknown` is, before any write.
-  if (made.relation === null) {
-    throw refused(
-      new Error(
-        "git could not read origin's main (no origin remote, no network, or a login it would " +
-          'have to ask for), so this run cannot tell whether the push of the k8s/ tree would go ' +
-          'through, and nothing changed at github. make sure this answers:\n' +
-          `git ls-remote origin main\nthen run this again:\n${rerun}`,
-      ),
-    );
-  }
+  // A look that failed (null: it would have had to ask for a login, it
+  // timed out, or no network) is not refused: the look never asks, and the
+  // push does, as it always did (project-git.js noPromptVars). A push that
+  // then fails stops with its own line; the lock and the copies removed
+  // before it are what every later run wants anyway.
   // What origin's main will have: the branch Flux follows must be built from
   // it or a later commit, never from main's older k8s/.
   const pushed = headOf(projectDir);

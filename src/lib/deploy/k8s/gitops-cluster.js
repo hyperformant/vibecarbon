@@ -73,11 +73,13 @@ export async function readGitOps({ env, kubectl }) {
   let kustomization;
   try {
     kustomization = JSON.parse(out);
-  } catch (err) {
+  } catch {
+    // A stop, not a bug: no SyntaxError as its cause, which would print in
+    // place of these words and carry a piece of kubectl's answer into a
+    // crash report (isGitopsStop).
     throw new Error(
       `kubectl answered with something other than json when asked for ${namespace}/${name}, so ` +
         'this deploy cannot tell what flux runs on the cluster. run it again in a minute.',
-      { cause: err },
     );
   }
   return { strips: strippedByPatches(kustomization?.spec?.patches) };

@@ -262,7 +262,24 @@ describe('configure cicd <k8s env> lets the operator in first', () => {
     );
     expect(err).toBe(bug);
     expect(String((err as Error).message)).not.toMatch(/prod-primary|app\.example\.test/);
-    expect(m.log.error).not.toHaveBeenCalled();
+    // The stop's own words reach the terminal, which is the user's: they say
+    // which side flux has. A bare bug is printed once, by the crash.
+    expect(said(m.log.error)).toEqual([
+      'nothing on prod-primary changed: prod-primary is not handed to flux yet.\nstopped',
+    ]);
+  });
+
+  it('a bug after the primary was handed over still records it', async () => {
+    project(envConfig, ['prod']);
+    const stop = Object.assign(
+      new Error('flux runs the app on prod.\nstopped', { cause: new TypeError('x is undefined') }),
+      { handed: ['prod'] },
+    );
+    m.deploy.mockRejectedValue(stop);
+    await expect(run()).rejects.toBeInstanceOf(TypeError);
+    expect(
+      JSON.parse(readFileSync(join(dir, '.vibecarbon.json'), 'utf-8')).environments.prod,
+    ).toMatchObject({ cicd: true });
   });
 
   it('a record that cannot be written after a finished handover is said, and the run still succeeds', async () => {

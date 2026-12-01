@@ -1740,9 +1740,15 @@ export async function runConfigureCicd(envName) {
     // A refusal or a stop it explains is the command's answer: printed, then
     // exit 1, and never a crash report, which would carry the domain and the
     // cluster names. A bug still crashes (isGitopsStop), as the bug itself:
-    // the stop that wraps one names the stacks (gitopsBug).
-    if (!isGitopsStop(err)) throw gitopsBug(err);
-    if (Array.isArray(err.handed)) record(err.handed);
+    // the stop that wraps one names the stacks (gitopsBug), so its words
+    // (which side flux has) are printed here, on the user's own terminal,
+    // and what it handed over is recorded, before the bug goes on.
+    if (Array.isArray(err?.handed)) record(err.handed);
+    if (!isGitopsStop(err)) {
+      const bug = gitopsBug(err);
+      if (bug !== err) p.log.error(err.message);
+      throw bug;
+    }
     p.log.error(err.message);
     process.exit(1);
   }
