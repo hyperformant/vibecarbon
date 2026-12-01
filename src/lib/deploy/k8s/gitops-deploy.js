@@ -58,8 +58,9 @@ import { tierOrNull } from '../tier-registry.js';
 import {
   DEPLOY_BRANCH_ENVIRONMENT,
   DEPLOY_BRANCH_KEY_SECRET,
-  deployBranchGuardInPlace,
+  GUARD_UNKNOWN,
   guardDeployBranch,
+  readDeployBranchGuard,
 } from './deploy-branch-guard.js';
 import { assertReadyForFlux, handOverCluster } from './flux-handover.js';
 import {
@@ -490,9 +491,13 @@ function clustersUnchangedLine(sides, fluxRuns) {
  * cluster holds (clustersUnchangedLine), never "not handed to flux" for a
  * side Flux already runs.
  *
- * A refusal at 4 or 6 sets the lock up first only when it is not in place
- * (deployBranchGuardInPlace): the build the refusal says to wait for needs
- * its key. With the lock in place, a refused run changes nothing at GitHub.
+ * Whether the build already has its key is read before any write
+ * (readDeployBranchGuard). A refusal at 4 or 6 sets the lock up first only
+ * when that read said, for certain, that the key is not there: the build the
+ * refusal says to wait for needs it. With the key in place, a refused run
+ * changes nothing at GitHub, and the lock on a run that goes on keeps that
+ * key, so a build running now still moves the branch. A read GitHub could
+ * not answer refuses, with nothing changed, and says to run again.
  *
  * @param {object} args
  * @param {string} args.projectDir - customer repo root
@@ -604,17 +609,45 @@ export async function deployK8sGitOps(args) {
   // it or a later commit, never from main's older k8s/.
   const pushed = headOf(projectDir);
 
+  // Whether the build already has its key, read before any write: a
+  // refusal below sets the lock up only where it is certainly missing, and
+  // the lock keeps a key a running build holds.
+  let guard;
+  try {
+    guard = await readDeployBranchGuard({ owner, repo });
+  } catch (err) {
+    if (err?.code !== GUARD_UNKNOWN) throw err;
+    throw refused(
+      new Error(
+        `${err.message}, so nothing changed at github either. try again in a minute: ${rerun}`,
+        { cause: err },
+      ),
+    );
+  }
+  const keep = guard.inPlace ? { store: guard.store } : null;
+
   // 4. With nothing new for main, the branch can be read now, before any
   // write: a build from this commit or a later one may have made it already.
   let built = null;
   /**
    * Stop on a refusal from a check before the writes. The build the refusal
-   * waits for needs the lock's key, so where that is not in place yet it is
-   * set up first; otherwise nothing at GitHub changes.
+   * waits for needs the lock's key, so where the read found none it is set
+   * up first; otherwise nothing at GitHub changes. A lock that stops too
+   * keeps the refusal's reason, with its own after it.
    */
   const refuseBeforeWrites = async (err) => {
-    if (!(await deployBranchGuardInPlace({ owner, repo }))) {
-      await lockDeployBranch({ owner, repo, environment });
+    if (!guard.inPlace) {
+      try {
+        await lockDeployBranch({ owner, repo, environment, keep: null });
+      } catch (lockErr) {
+        throw refused(
+          new Error(
+            `${err.message}\nthe lock on ${FLUX_DEPLOY_BRANCH} that the build needs for that ` +
+              `stopped too: ${lockErr.message}`,
+            { cause: err },
+          ),
+        );
+      }
     }
     throw refused(err);
   };
@@ -668,8 +701,8 @@ export async function deployK8sGitOps(args) {
   }
 
   // The writes. First the lock, before the push: the build that push starts
-  // needs its key to make the branch.
-  await lockDeployBranch({ owner, repo, environment });
+  // needs its key to make the branch. A key the build has already is kept.
+  await lockDeployBranch({ owner, repo, environment, keep });
 
   // What an earlier vibecarbon copied to GitHub for its push-model deploy
   // workflow, a cluster-admin kubeconfig among it: nothing reads it now.
@@ -760,9 +793,11 @@ export async function deployK8sGitOps(args) {
  * it says is printed once the spinner is done. A lock that stops throws, and
  * nothing after it runs.
  *
- * @param {{ owner: string, repo: string, environment: string }} args
+ * @param {{ owner: string, repo: string, environment: string,
+ *   keep: { store: 'environment'|'repository' } | null }} args - keep: the
+ *   build's key, found in place before any write (readDeployBranchGuard)
  */
-async function lockDeployBranch({ owner, repo, environment }) {
+async function lockDeployBranch({ owner, repo, environment, keep }) {
   const lines = [];
   const sayLines = () => {
     for (const [level, line] of lines) p.log[level](line);
@@ -775,6 +810,7 @@ async function lockDeployBranch({ owner, repo, environment }) {
       owner,
       repo,
       environment,
+      keep,
       info: (line) => lines.push(['info', line]),
       warn: (line) => lines.push(['warn', line]),
     });
@@ -783,10 +819,11 @@ async function lockDeployBranch({ owner, repo, environment }) {
     sayLines();
     throw err;
   }
+  const key = guarded.kept ? 'the key it has' : 'a new key';
   s.stop(
     guarded.locked
-      ? `Only a build of main can move ${FLUX_DEPLOY_BRANCH}, with a new key`
-      : `The build has a new key, but ${FLUX_DEPLOY_BRANCH} is not locked here (below)`,
+      ? `Only a build of main can move ${FLUX_DEPLOY_BRANCH}, with ${key}`
+      : `The build has ${key}, but ${FLUX_DEPLOY_BRANCH} is not locked here (below)`,
   );
   sayLines();
 }

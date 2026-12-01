@@ -445,11 +445,16 @@ never left with one side changed and the other not:
 5. when it read the branch, the image the branch pins is on `ghcr.io`, since
    Flux rolls the app to it.
 
+Before 3 it also reads, without changing anything, whether the build already
+has its deploy key (below). If GitHub can't answer that read, the run stops
+there with nothing changed and tells you to run it again.
+
 A refusal says first what each cluster holds: nothing on either changed, and
 Flux keeps running `vibecarbon/deploy` on any side an earlier run handed over.
-At GitHub a refused run changes nothing either, with one exception: on a repo
-where `vibecarbon/deploy` is not locked yet (below), a refusal at 3 or 5 locks
-it first, since the build it tells you to wait for needs the lock's key.
+At GitHub a refused run changes nothing either, with one exception: where the
+build has no deploy key yet (below), a refusal at 3 or 5 sets the key up
+first, since the build it tells you to wait for needs it. If that setup stops
+too, the refusal keeps its own reason and adds the setup's.
 
 Then it makes its changes, in this order:
 
@@ -506,9 +511,12 @@ them:
 
 - **A deploy key with write access**, titled `vibecarbon deploy branch`. It
   is what the build's `deploy-branch` job pushes the branch with, over ssh,
-  trusting only GitHub's published host keys. Every run rotates it the way it
-  rotates Flux's keys: a new key, then every other key with that exact title
-  removed. Its private half is never written to disk.
+  trusting only GitHub's published host keys. A run that finds it in place
+  keeps it, so a build running at that moment still moves the branch. A run
+  that finds none adds a new key, then removes every other key with that exact
+  title. One kept in a repo secret on a repo that now has environments is
+  replaced, since a repo secret is readable from every branch and only a new
+  key can move it. Its private half is never written to disk.
 - **An Actions environment, `vibecarbon-deploy`**, that only `main` may
   deploy to. The key's private half lives only in its `VIBECARBON_DEPLOY_KEY`
   secret, so a workflow someone pushes on another branch can't read it. The

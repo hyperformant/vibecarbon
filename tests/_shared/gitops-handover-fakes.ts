@@ -85,14 +85,14 @@ export async function ghcrPullSecretFake(orig: () => Promise<unknown>) {
   };
 }
 
-/** deploy-branch-guard.js: the lock in place already, and set up again. */
+/** deploy-branch-guard.js: the build's key in place already, kept by the lock. */
 export async function deployBranchGuardFake(orig: () => Promise<unknown>) {
   return {
     ...((await orig()) as Record<string, unknown>),
-    deployBranchGuardInPlace: vi.fn(async () => true),
+    readDeployBranchGuard: vi.fn(async () => ({ inPlace: true, store: 'environment' })),
     guardDeployBranch: vi.fn(async () => {
       handoverSteps.push('lock');
-      return { locked: true, store: 'environment', keyId: 1, removed: [] };
+      return { locked: true, store: 'environment', keyId: null, removed: [], kept: true };
     }),
   };
 }

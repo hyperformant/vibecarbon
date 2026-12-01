@@ -40,6 +40,12 @@ const h = vi.hoisted(() => ({
     compare: 'ahead',
     manifest: 200,
     lockInPlace: true,
+    /** stderr for a read of the lock GitHub can't answer, or null. */
+    lockReadFails: null as string | null,
+    /** stderr for a lock that stops, or null. */
+    lockFails: null as string | null,
+    /** What the last lock was asked to keep. */
+    lockKept: [] as unknown[],
   },
 }));
 
@@ -114,18 +120,35 @@ vi.mock('../../../src/lib/deploy/ghcr-pull.js', async (orig) => ({
     return { mode: 'public' };
   },
 }));
-vi.mock('../../../src/lib/deploy/k8s/deploy-branch-guard.js', async (orig) => ({
-  ...((await orig()) as Record<string, unknown>),
-  deployBranchGuardInPlace: async () => {
-    h.events.push('read: lock in place');
-    return h.github.lockInPlace;
-  },
-  guardDeployBranch: async () => {
-    h.events.push('write: lock and write key');
-    h.github.lockInPlace = true;
-    return { locked: true, store: 'environment', keyId: 1, removed: [] };
-  },
-}));
+vi.mock('../../../src/lib/deploy/k8s/deploy-branch-guard.js', async (orig) => {
+  const real = (await orig()) as Record<string, unknown>;
+  return {
+    ...real,
+    readDeployBranchGuard: async () => {
+      h.events.push('read: lock in place');
+      if (h.github.lockReadFails) {
+        throw Object.assign(
+          new Error(`github could not say whether VIBECARBON_GITOPS is set on acme/shop (x)`),
+          { code: real.GUARD_UNKNOWN },
+        );
+      }
+      return h.github.lockInPlace ? { inPlace: true, store: 'environment' } : { inPlace: false };
+    },
+    guardDeployBranch: async ({ keep }: { keep: unknown }) => {
+      h.github.lockKept.push(keep);
+      if (h.github.lockFails) throw new Error(h.github.lockFails);
+      h.events.push(keep ? 'write: lock, the key kept' : 'write: lock and write key');
+      h.github.lockInPlace = true;
+      return {
+        locked: true,
+        store: 'environment',
+        keyId: keep ? null : 1,
+        removed: [],
+        kept: !!keep,
+      };
+    },
+  };
+});
 vi.mock('../../../src/lib/deploy/k8s/retired-gitops-copies.js', async (orig) => ({
   ...((await orig()) as Record<string, unknown>),
   removeRetiredGitopsCopies: async () => {
@@ -242,6 +265,9 @@ beforeEach(() => {
     compare: 'ahead',
     manifest: 200,
     lockInPlace: true,
+    lockReadFails: null,
+    lockFails: null,
+    lockKept: [],
   });
 });
 
@@ -267,9 +293,9 @@ describe('a refused k8s-ha handover writes nothing to either cluster', () => {
       'read: flux on prod-primary',
       'read: address on prod-standby',
       'read: flux on prod-standby',
+      'read: lock in place',
       'read: branch',
       'read: branch source',
-      'read: lock in place',
     ]);
   });
 
@@ -308,9 +334,44 @@ describe('a refused k8s-ha handover writes nothing to either cluster', () => {
     expect(writes()).toEqual(['write: lock and write key']);
   });
 
+  it('a lock github cannot read: refused before any write, saying to run again', async () => {
+    const { project } = await handedOver();
+    h.github.branch = false;
+    h.github.lockReadFails = 'gh: Server Error (HTTP 502)';
+    const err = await run(project);
+    const [state, reason] = String(err?.message).split('\n');
+    expect(state).toBe(
+      'nothing on either cluster changed: flux already runs prod-primary and prod-standby from ' +
+        'an earlier handover and keeps following vibecarbon/deploy there.',
+    );
+    expect(reason).toBe(
+      'github could not say whether VIBECARBON_GITOPS is set on acme/shop (x), so nothing ' +
+        'changed at github either. try again in a minute: vibecarbon configure cicd prod',
+    );
+    expect(writes()).toEqual([]);
+    expect(h.events).not.toContain('read: branch');
+  });
+
+  it('a lock that stops while a refusal sets it up keeps the refusal reason, with its own after', async () => {
+    const { project } = await handedOver();
+    h.github.branch = false;
+    h.github.lockInPlace = false;
+    h.github.lockFails = 'adding a deploy key to acme/shop needs admin rights on the repo.';
+    const err = await run(project);
+    const lines = String(err?.message).split('\n');
+    expect(lines[1]).toMatch(/^acme\/shop has no vibecarbon\/deploy branch yet/);
+    expect(lines.at(-1)).toBe(
+      'the lock on vibecarbon/deploy that the build needs for that stopped too: adding a deploy ' +
+        'key to acme/shop needs admin rights on the repo.',
+    );
+    expect(writes()).toEqual([]);
+  });
+
   it('a run that pushes: the lock, then the push, then the branch check stops it before either cluster', async () => {
     const { project, origin } = gitopsProject();
-    // The build of the commit this run pushes has not made the branch yet.
+    // A first run: no lock yet, and the build of the commit this run pushes
+    // has not made the branch yet.
+    h.github.lockInPlace = false;
     h.github.compare = 'behind';
     const err = await run(project);
     const [state, reason] = String(err?.message).split('\n');
@@ -350,16 +411,19 @@ describe('a k8s-ha handover that passes', () => {
       'read: flux on prod-primary',
       'read: address on prod-standby',
       'read: flux on prod-standby',
+      'read: lock in place',
       'read: pull credential',
     ]);
     const primary = (step: string) => h.events.indexOf(`write: ${step} on prod-primary`);
     const standby = (step: string) => h.events.indexOf(`write: ${step} on prod-standby`);
     // The lock and the push, the branch and image after them, then each side whole.
+    // The build already has its key: the lock keeps it.
     expect(writes().slice(0, 3)).toEqual([
-      'write: lock and write key',
+      'write: lock, the key kept',
       'write: remove retired copies',
       'write: push to main',
     ]);
+    expect(h.github.lockKept).toEqual([{ store: 'environment' }]);
     const imageAt = h.events.lastIndexOf('read: image');
     expect(imageAt).toBeGreaterThan(h.events.indexOf('write: push to main'));
     expect(primary('flux install')).toBeGreaterThan(imageAt);

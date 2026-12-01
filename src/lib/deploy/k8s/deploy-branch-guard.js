@@ -1,18 +1,24 @@
 /**
  * Who can move vibecarbon/deploy, the branch Flux applies: only a build of
- * main. `configure cicd <env>` sets this up once per run (guardDeployBranch),
- * after every check that can refuse the run and before its push to main, so
- * the build that push starts can make the branch the handover waits for. A
- * run refused before then sets it up only when it is not in place yet
- * (deployBranchGuardInPlace), since the build the refusal says to wait for
- * needs the key; with it in place, a refused run changes nothing here.
+ * main. `configure cicd <env>` reads first whether the build already has its
+ * key (readDeployBranchGuard), before any write. It sets the lock up once per
+ * run (guardDeployBranch), after every check that can refuse the run and
+ * before its push to main, so the build that push starts can make the branch
+ * the handover waits for. A run refused before then sets it up only when the
+ * read said, for certain, that the key is not in place, since the build the
+ * refusal says to wait for needs it; with it in place, a refused run changes
+ * nothing here, and a read GitHub could not answer refuses with nothing
+ * changed.
  *
  * Four things at GitHub, each made or put right on every run:
- * - a write deploy key titled DEPLOY_BRANCH_KEY_TITLE, new every run. Its
- *   private half goes only into the Actions secret DEPLOY_BRANCH_KEY_SECRET
- *   of the environment DEPLOY_BRANCH_ENVIRONMENT, and it reaches gh on
- *   stdin, never argv or disk; this process keeps no copy. Then every other
- *   key with that title is removed, as rotateFluxDeployKey does for Flux's.
+ * - a write deploy key titled DEPLOY_BRANCH_KEY_TITLE. A run whose read found
+ *   it in place keeps it: a build already running holds it, and a new key
+ *   would leave that build unable to move the branch. Otherwise a new one:
+ *   its private half goes only into the Actions secret
+ *   DEPLOY_BRANCH_KEY_SECRET of the environment DEPLOY_BRANCH_ENVIRONMENT,
+ *   and it reaches gh on stdin, never argv or disk; this process keeps no
+ *   copy. Then every other key with that title is removed, as
+ *   rotateFluxDeployKey does for Flux's.
  * - that environment, which only main may deploy to: custom branch policies,
  *   one policy, `main`, of type branch. The build workflow's deploy-branch
  *   job names it, so only a run on main gets the key.
@@ -515,28 +521,40 @@ function unlockedLine({ slug, rerun, envOk, rulesetOk }) {
   );
 }
 
+/** The error code of a read GitHub could not answer (readDeployBranchGuard). */
+export const GUARD_UNKNOWN = 'DEPLOY_BRANCH_GUARD_UNKNOWN';
+
 /**
  * Whether a build of main can already move FLUX_DEPLOY_BRANCH without this
- * run: the gate variable reads `true`, the key's secret is there (in the
- * environment, or the repo where the plan has no environments), and a write
- * deploy key with DEPLOY_BRANCH_KEY_TITLE is on the repo. Read only: names
- * and flags, never a secret's value (GitHub returns none).
+ * run, and where its key's secret is: the gate variable reads `true`, the
+ * key's secret is there (in the environment, or the repo where the plan
+ * offers no environments), and a write deploy key with
+ * DEPLOY_BRANCH_KEY_TITLE is on the repo. Read only: GETs of names and flags,
+ * never a secret's value (GitHub returns none).
  *
- * A run whose branch check refuses asks this before it stops: the build it
- * says to wait for needs the key, so where the lock was never set up (or
- * any part is gone) the run sets it up first (guardDeployBranch), and where
- * it is in place, the run stops having changed nothing at GitHub. An answer
- * that says neither (a failed read) counts as not in place: setting the lock
- * up again is safe, while a build with no key would leave the operator
- * waiting for a branch it can never make.
+ * Only a definite answer counts. A 404 is "not there". The environment's
+ * secret answering the plan's 403 (planRefused) is no environment, as the
+ * guard's own delete treats it, so the repo secret is read next. Any other
+ * failure (a 5xx, a 403 of another kind, a timeout) is no answer: thrown,
+ * with `code` GUARD_UNKNOWN, so the caller refuses with nothing changed
+ * rather than set the lock up again, which would replace a key a running
+ * build holds, or skip it, which would leave the operator waiting for a
+ * branch no build can make.
  *
  * @param {{ owner: string, repo: string }} args
- * @returns {Promise<boolean>}
+ * @returns {Promise<{ inPlace: true, store: 'environment'|'repository' } | { inPlace: false }>}
+ * @throws {Error & { code: string }} when GitHub gave no definite answer
  */
-export async function deployBranchGuardInPlace({ owner, repo }) {
+export async function readDeployBranchGuard({ owner, repo }) {
   const slug = `repos/${owner}/${repo}`;
+  const unknown = (what, err) =>
+    Object.assign(
+      new Error(`github could not say whether ${what} on ${owner}/${repo} (${why(err)})`),
+      { code: GUARD_UNKNOWN, cause: err },
+    );
+  let gate;
   try {
-    const gate = String(
+    gate = String(
       (await gh([
         'api',
         `${slug}/actions/variables/${DEPLOY_BRANCH_GATE_VARIABLE}`,
@@ -544,31 +562,52 @@ export async function deployBranchGuardInPlace({ owner, repo }) {
         '.value',
       ])) ?? '',
     ).trim();
-    if (gate !== 'true') return false;
-    let secret = false;
-    for (const path of [
-      `${slug}/environments/${DEPLOY_BRANCH_ENVIRONMENT}/secrets/${DEPLOY_BRANCH_KEY_SECRET}`,
-      `${slug}/actions/secrets/${DEPLOY_BRANCH_KEY_SECRET}`,
-    ]) {
-      try {
-        await gh(['api', path, '--jq', '.name']);
-        secret = true;
-        break;
-      } catch (err) {
-        if (!answered(err, 404)) throw err;
-      }
-    }
-    if (!secret) return false;
-    const keys = await listDeployKeys({ owner, repo, access: true });
-    return keys.some((key) => key.title === DEPLOY_BRANCH_KEY_TITLE && key.readOnly === false);
-  } catch {
-    return false;
+  } catch (err) {
+    if (!answered(err, 404)) throw unknown(`${DEPLOY_BRANCH_GATE_VARIABLE} is set`, err);
+    gate = null;
   }
+  if (gate !== 'true') return { inPlace: false };
+  /** @type {'environment'|'repository'|null} */
+  let store = null;
+  try {
+    await gh([
+      'api',
+      `${slug}/environments/${DEPLOY_BRANCH_ENVIRONMENT}/secrets/${DEPLOY_BRANCH_KEY_SECRET}`,
+      '--jq',
+      '.name',
+    ]);
+    store = 'environment';
+  } catch (err) {
+    if (!answered(err, 404) && !planRefused(err)) {
+      throw unknown(`the build's key is in the ${DEPLOY_BRANCH_ENVIRONMENT} environment`, err);
+    }
+  }
+  if (!store) {
+    try {
+      await gh(['api', `${slug}/actions/secrets/${DEPLOY_BRANCH_KEY_SECRET}`, '--jq', '.name']);
+      store = 'repository';
+    } catch (err) {
+      if (!answered(err, 404)) throw unknown("the build's key is in a repo secret", err);
+    }
+  }
+  if (!store) return { inPlace: false };
+  let keys;
+  try {
+    keys = await listDeployKeys({ owner, repo, access: true });
+  } catch (err) {
+    throw unknown(`the "${DEPLOY_BRANCH_KEY_TITLE}" deploy key is there`, err);
+  }
+  const keyThere = keys.some(
+    (key) => key.title === DEPLOY_BRANCH_KEY_TITLE && key.readOnly === false,
+  );
+  return keyThere ? { inPlace: true, store } : { inPlace: false };
 }
 
 /**
  * Make sure only a build of main can move FLUX_DEPLOY_BRANCH (see the
- * header), and give that build a new key. Nothing here touches a cluster.
+ * header), and give that build a key: the one it has (`keep`, from
+ * readDeployBranchGuard) when that is in the store this run picks, else a
+ * new one. Nothing here touches a cluster.
  *
  * Order: admin first, so a run that can't finish changes nothing. Then the
  * environment and the ruleset. A part this repo's plan lacks (planRefused)
@@ -577,23 +616,31 @@ export async function deployBranchGuardInPlace({ owner, repo }) {
  * decides: protected stops; unprotected says why in one line (`info`) and
  * goes on. The key's store follows the environment alone: its secret
  * whenever the environment is there, a repo secret only when the plan
- * refused the environment. Then the key: added, its secret written, the
- * gate variable set, and the copy in the other store removed; then every
- * other key with its title, as Flux's rotation does. A removal that fails
+ * refused the environment. Then the key: kept where `keep` names that store
+ * (a build running now holds it, and keeps working), else added, its secret
+ * written; either way the gate variable set and the copy in the other store
+ * removed; and, with a new key, every other key with its title, as Flux's
+ * rotation does. A key kept in a store the plan no longer needs (a repo
+ * secret, where the environment now works) is replaced: a repo secret is
+ * readable from every branch, and the only way to move a key is a new one. A
+ * removal that fails
  * only warns: the secret already holds the new key, and the old private half
  * is no longer kept. With the ruleset in place, any other write deploy key
  * is named once (`warn`): GitHub lets it move the branch too.
  *
  * @param {{ owner: string, repo: string, environment: string,
+ *   keep?: { store: 'environment'|'repository' } | null,
  *   info?: (line: string) => void, warn?: (line: string) => void }} args -
  *   environment is the one named in the rerun command (`prod`)
  * @returns {Promise<{ locked: boolean, store: 'environment'|'repository',
- *   keyId: number, removed: number[] }>}
+ *   keyId: number | null, removed: number[], kept: boolean }>} keyId is the
+ *   new key's, null when the build's key was kept
  */
 export async function guardDeployBranch({
   owner,
   repo,
   environment,
+  keep = null,
   info = (line) => p.log.info(line),
   warn = (line) => p.log.warn(line),
 }) {
@@ -656,6 +703,12 @@ export async function guardDeployBranch({
   }
 
   const store = envOk ? 'environment' : 'repository';
+  if (keep?.store === store) {
+    await setGateVariable({ owner, repo, rerun, kept: true });
+    await removeOtherCopy({ owner, repo, envOk, warn });
+    warnOtherWriters({ slug, rulesetOk, keys: await listOtherKeys({ owner, repo }), warn });
+    return { locked, store, keyId: null, removed: [], kept: true };
+  }
   const { privateKey, publicKey } = generateDeployBranchKeyPair();
   let keyId;
   try {
@@ -689,37 +742,8 @@ export async function guardDeployBranch({
         `it had, if any. the next run replaces both: ${rerun}`,
     );
   }
-  // The build runs its deploy-branch job only where this is set, so a
-  // project that never ran configure cicd names no environment.
-  try {
-    await gh(['variable', 'set', DEPLOY_BRANCH_GATE_VARIABLE, '--body', 'true', '--repo', slug]);
-  } catch (err) {
-    throw new Error(
-      `github took the new deploy key on ${slug} but not the ${DEPLOY_BRANCH_GATE_VARIABLE} ` +
-        `variable (${why(err)}), which turns on the build job that moves ${FLUX_DEPLOY_BRANCH}, ` +
-        `so nothing was handed to flux. try again in a minute: ${rerun}`,
-    );
-  }
-
-  // One copy only: the environment's would win over a stale repo one, and a
-  // repo one would be readable from every branch. Where the plan refuses
-  // environments (403) or there is none (404), there is no copy to remove,
-  // and none a job could read.
-  const other = envOk ? 'repository' : 'environment';
-  try {
-    await gh(secretArgv('delete', { owner, repo, store: other }));
-  } catch (err) {
-    if (!answered(err, 404, ...(other === 'environment' ? [403] : []))) {
-      const where =
-        other === 'environment' ? `the ${DEPLOY_BRANCH_ENVIRONMENT} environment` : 'the repo';
-      warn(
-        `the build has its new key, but an older copy of ${DEPLOY_BRANCH_KEY_SECRET} in ${where} ` +
-          `on ${slug} was not removed (${why(err)}). remove it with: gh secret delete ` +
-          `${DEPLOY_BRANCH_KEY_SECRET} --repo ${slug}` +
-          (other === 'environment' ? ` --env ${DEPLOY_BRANCH_ENVIRONMENT}` : ''),
-      );
-    }
-  }
+  await setGateVariable({ owner, repo, rerun, kept: false });
+  await removeOtherCopy({ owner, repo, envOk, warn });
 
   const removed = [];
   let keys;
@@ -752,18 +776,90 @@ export async function guardDeployBranch({
         'find its id with gh repo deploy-key list',
     );
   }
+  warnOtherWriters({ slug, rulesetOk, keys, warn });
+  return { locked, store, keyId, removed, kept: false };
+}
+
+/**
+ * Set the gate variable that turns the build's deploy-branch job on: a
+ * project that never ran configure cicd names no environment.
+ *
+ * @param {{ owner: string, repo: string, rerun: string, kept: boolean }} args
+ */
+async function setGateVariable({ owner, repo, rerun, kept }) {
+  const slug = `${owner}/${repo}`;
+  try {
+    await gh(['variable', 'set', DEPLOY_BRANCH_GATE_VARIABLE, '--body', 'true', '--repo', slug]);
+  } catch (err) {
+    throw new Error(
+      `github took ${kept ? 'the lock' : 'the new deploy key'} on ${slug} but not the ` +
+        `${DEPLOY_BRANCH_GATE_VARIABLE} variable (${why(err)}), which turns on the build job ` +
+        `that moves ${FLUX_DEPLOY_BRANCH}, so nothing was handed to flux. try again in a ` +
+        `minute: ${rerun}`,
+    );
+  }
+}
+
+/**
+ * One copy of the key's secret only: the environment's would win over a
+ * stale repo one, and a repo one would be readable from every branch. Where
+ * the plan refuses environments (403) or there is none (404), there is no
+ * copy to remove, and none a job could read. A removal that fails warns.
+ *
+ * @param {{ owner: string, repo: string, envOk: boolean, warn: (line: string) => void }} args
+ */
+async function removeOtherCopy({ owner, repo, envOk, warn }) {
+  const slug = `${owner}/${repo}`;
+  const other = envOk ? 'repository' : 'environment';
+  try {
+    await gh(secretArgv('delete', { owner, repo, store: other }));
+  } catch (err) {
+    if (!answered(err, 404, ...(other === 'environment' ? [403] : []))) {
+      const where =
+        other === 'environment' ? `the ${DEPLOY_BRANCH_ENVIRONMENT} environment` : 'the repo';
+      warn(
+        `the build has its key, but an older copy of ${DEPLOY_BRANCH_KEY_SECRET} in ${where} ` +
+          `on ${slug} was not removed (${why(err)}). remove it with: gh secret delete ` +
+          `${DEPLOY_BRANCH_KEY_SECRET} --repo ${slug}` +
+          (other === 'environment' ? ` --env ${DEPLOY_BRANCH_ENVIRONMENT}` : ''),
+      );
+    }
+  }
+}
+
+/**
+ * The deploy keys on the repo, for the writers line, or [] when the list
+ * fails: that line is advice, and a kept key needs nothing else from it.
+ *
+ * @param {{ owner: string, repo: string }} args
+ */
+async function listOtherKeys({ owner, repo }) {
+  try {
+    return await listDeployKeys({ owner, repo, access: true });
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * With the ruleset in place, name once every other write deploy key: GitHub
+ * lets each of them move the branch too.
+ *
+ * @param {{ slug: string, rulesetOk: boolean,
+ *   keys: Array<{ id: number, title: string, readOnly: boolean }>,
+ *   warn: (line: string) => void }} args
+ */
+function warnOtherWriters({ slug, rulesetOk, keys, warn }) {
   const writers = keys.filter(
     (key) => key.title !== DEPLOY_BRANCH_KEY_TITLE && key.readOnly === false,
   );
-  if (rulesetOk && writers.length > 0) {
-    const one = writers.length === 1;
-    warn(
-      `github lets every deploy key with write access move ${FLUX_DEPLOY_BRANCH}, and ${slug} ` +
-        `has ${one ? 'one more' : `${writers.length} more`}: ` +
-        `${writers.map((key) => `${JSON.stringify(key.title)} (id ${key.id})`).join(', ')}. ` +
-        `${one ? 'it' : 'each'} can change what flux runs without a build of main, so remove ` +
-        `any you do not need: gh repo deploy-key delete <id>`,
-    );
-  }
-  return { locked, store, keyId, removed };
+  if (!rulesetOk || writers.length === 0) return;
+  const one = writers.length === 1;
+  warn(
+    `github lets every deploy key with write access move ${FLUX_DEPLOY_BRANCH}, and ${slug} ` +
+      `has ${one ? 'one more' : `${writers.length} more`}: ` +
+      `${writers.map((key) => `${JSON.stringify(key.title)} (id ${key.id})`).join(', ')}. ` +
+      `${one ? 'it' : 'each'} can change what flux runs without a build of main, so remove ` +
+      `any you do not need: gh repo deploy-key delete <id>`,
+  );
 }
