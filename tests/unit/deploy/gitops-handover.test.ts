@@ -175,7 +175,7 @@ describe('deployK8sGitOps hands the cluster to Flux itself', () => {
     });
     // No secret, variable or kubeconfig copy, and no workflow to dispatch.
     expect(githubCalls()).toEqual([]);
-    expect(result).toEqual({ committed: true, pushed: true });
+    expect(result).toEqual({ committed: true, pushed: true, handed: ['prod'] });
   });
 
   it('a k8s-ha pair: one commit, both sides checked before either is handed over, each with its role', async () => {
@@ -184,7 +184,11 @@ describe('deployK8sGitOps hands the cluster to Flux itself', () => {
       { envName: 'prod-primary', role: 'primary' },
       { envName: 'prod-standby', role: 'standby' },
     ]);
-    expect(result).toEqual({ committed: true, pushed: true });
+    expect(result).toEqual({
+      committed: true,
+      pushed: true,
+      handed: ['prod-primary', 'prod-standby'],
+    });
     expect(handoverSteps).toEqual([
       'ready prod-primary',
       'ready prod-standby',
@@ -243,7 +247,7 @@ describe('deployK8sGitOps hands the cluster to Flux itself', () => {
     const { project } = gitopsProject();
     await deploy(project);
     resetHandoverSteps();
-    expect(await deploy(project)).toEqual({ committed: false, pushed: false });
+    expect(await deploy(project)).toMatchObject({ committed: false, pushed: false });
     expect(handoverSteps).toEqual([
       'ready prod',
       'branch',
@@ -265,7 +269,7 @@ describe('deployK8sGitOps hands the cluster to Flux itself', () => {
       // Nothing is printed while the handover (and its spinner) runs.
       expect(warn).not.toHaveBeenCalledWith('an old key was not removed');
     });
-    await expect(deploy(project)).resolves.toEqual({ committed: true, pushed: true });
+    await expect(deploy(project)).resolves.toMatchObject({ committed: true, pushed: true });
     expect(warn).toHaveBeenCalledWith('an old key was not removed');
 
     // A handover that fails after a warning still says it, then fails.

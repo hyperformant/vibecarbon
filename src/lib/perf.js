@@ -64,16 +64,24 @@ export function perfRecord(name, ms) {
  * Wrap a promise-returning function in a perf timer. The returned
  * promise resolves/rejects identically to the original; timing is
  * captured on both paths (success notes nothing, failure notes
- * `(failed)` so a reader can see which branch blew the budget).
+ * `(failed)` so a reader can see which branch blew the budget). Work
+ * the caller stopped on purpose (its `signal` aborted) notes
+ * `(stopped)`: no failure, and no failure marker for a reader to blame.
+ *
+ * @template T
+ * @param {string} name
+ * @param {() => Promise<T>} fn
+ * @param {{ signal?: AbortSignal }} [options]
+ * @returns {Promise<T>}
  */
-export async function perfAsync(name, fn) {
+export async function perfAsync(name, fn, { signal } = {}) {
   const t = perfTimer(name);
   try {
     const result = await fn();
     t.end();
     return result;
   } catch (err) {
-    t.end('(failed)');
+    t.end(signal?.aborted ? '(stopped)' : '(failed)');
     throw err;
   }
 }

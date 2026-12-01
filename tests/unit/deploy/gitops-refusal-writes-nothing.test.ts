@@ -592,6 +592,8 @@ describe('a handover that stops part way says what each side holds', () => {
         'key and follows vibecarbon/deploy, but has not finished applying it.',
       'flux did not finish applying vibecarbon/deploy',
     ]);
+    // The sides done before the stop, for configure cicd's record.
+    expect((err as { handed?: string[] }).handed).toEqual(['prod-primary']);
   });
 
   it('a rerun whose primary stops at the install: it keeps its old key, and the standby was not touched', async () => {

@@ -1697,8 +1697,18 @@ export async function runConfigureCicd(envName) {
   // cluster, then the lock on vibecarbon/deploy, the push and each handover
   // (deployK8sGitOps). A k8s-ha pair is never left with one side re-keyed.
   const domain = envConfig.domain || envConfig.dns?.domain || null;
+  // Once Flux has the side that serves, the record says ci/cd ships the code
+  // (status and the deploy summary read it), on a stop part way too.
+  const { recordFluxShipsCode } = await import('./lib/deploy/flux-ships-code.js');
+  const { updateProjectConfig } = await import('./lib/config.js');
+  const primary = targets.find((target) => target.role === 'primary')?.envName ?? envName;
+  const record = (sides) =>
+    updateProjectConfig(
+      (config) => recordFluxShipsCode(config, { environment: envName, primary, handed: sides }),
+      cwd,
+    );
   try {
-    await deployK8sGitOps({
+    const { handed: done = [] } = await deployK8sGitOps({
       projectDir: cwd,
       environment: envName,
       projectName: projectConfig.projectName,
@@ -1711,11 +1721,13 @@ export async function runConfigureCicd(envName) {
       })),
       domain,
     });
+    record(done);
   } catch (err) {
     // A refusal or a stop it explains is the command's answer: printed, then
     // exit 1, and never a crash report, which would carry the domain and the
     // cluster names. A bug still crashes (isGitopsStop).
     if (!isGitopsStop(err)) throw err;
+    if (Array.isArray(err.handed)) record(err.handed);
     p.log.error(err.message);
     process.exit(1);
   }

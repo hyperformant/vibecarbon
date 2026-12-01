@@ -473,3 +473,61 @@ describe('renderEnvironment: restart rows', () => {
     expect(strip(notes.join('\n'))).not.toContain('Restart');
   });
 });
+
+describe('renderEnvironment: git sync where flux ships the code', () => {
+  const gitSync = {
+    branch: 'main',
+    current: { sha: 'b'.repeat(40), message: 'newer' },
+    deployed: { sha: 'a'.repeat(40), message: 'older' },
+    commitsAhead: 3,
+  };
+  const render = (envConfig: Record<string, unknown>, sync: unknown = gitSync) => {
+    notes.length = 0;
+    renderEnvironment(
+      'prod',
+      { provider: 'hetzner', servers: [], ...envConfig },
+      { gitSync: sync },
+    );
+    const text = strip(notes.join('\n'));
+    return text.slice(text.indexOf('Git Sync'));
+  };
+
+  it('a cluster flux runs: says ci/cd ships the code and how to see the last build, and asks for no redeploy', () => {
+    const text = render(
+      { deployMode: 'kubernetes', cicd: true },
+      { branch: 'main', current: null, deployed: null, commitsAhead: null },
+    );
+    expect(text.split('\n').map((l) => l.trim())).toEqual([
+      'Git Sync',
+      'ci/cd ships the code here: a green build of main is the deploy',
+      'see the last one with:',
+      'gh run list --workflow vibecarbon-build.yml --branch main --limit 1',
+    ]);
+    expect(text).not.toMatch(/redeploy/i);
+  });
+
+  it('a stale commit an older version recorded beside the marker is not shown as what runs', () => {
+    const text = render({ deployMode: 'kubernetes', cicd: true, deployedCommit: 'a'.repeat(40) });
+    expect(text).toContain('ci/cd ships the code here');
+    expect(text).not.toContain('Deployed');
+    expect(text).not.toContain('Current');
+  });
+
+  it('a compose env with the marker still shows its deployed commit: only a k8s cluster has flux', () => {
+    const text = render({ deployMode: 'compose', cicd: true, deployedCommit: 'a'.repeat(40) });
+    expect(text).toContain('Deployed   aaaaaaa "older"');
+    expect(text).toContain('Current    bbbbbbb "newer" (+3 commits ahead)');
+    expect(text).not.toContain('ci/cd ships');
+  });
+
+  it('no commit on record and no flux: says what records one, never to redeploy', () => {
+    const text = render(
+      { deployMode: 'kubernetes' },
+      { branch: 'main', current: null, deployed: null, commitsAhead: null },
+    );
+    expect(text).toContain(
+      'no deployed commit on record: a deploy from a git checkout records the one it builds',
+    );
+    expect(text).not.toMatch(/redeploy/i);
+  });
+});

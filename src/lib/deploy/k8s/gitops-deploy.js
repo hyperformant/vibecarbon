@@ -631,9 +631,10 @@ function handoverStopLine({ sides, handed, failed, step, fluxRuns }) {
  * @param {string | null} [args.domain] - the environment's domain: the app on
  *   each cluster must have `https://<domain>` as its address before Flux takes
  *   it over (assertReadyForFlux)
- * @returns {Promise<{ committed: boolean, pushed: boolean }>} whether a new deploy
- *   commit was made, and whether a push went to origin (a rerun can push a
- *   commit an earlier run made)
+ * @returns {Promise<{ committed: boolean, pushed: boolean, handed: string[] }>} whether
+ *   a new deploy commit was made, whether a push went to origin (a rerun can
+ *   push a commit an earlier run made), and each side Flux now has. A stop
+ *   during the handovers carries `handed` too: the sides done before it.
  */
 export async function deployK8sGitOps(args) {
   const { projectDir, environment, projectName, skipCi = false, domain = null } = args;
@@ -929,7 +930,10 @@ export async function deployK8sGitOps(args) {
         step: err?.handoverStep,
         fluxRuns,
       });
-      throw Object.assign(new Error(`${state}\n${err?.message ?? err}`), { cause: err });
+      throw Object.assign(new Error(`${state}\n${err?.message ?? err}`), {
+        cause: err,
+        handed: [...handed],
+      });
     }
     handed.push(side.envName);
     s.stop(
@@ -938,7 +942,7 @@ export async function deployK8sGitOps(args) {
     sayWarnings();
   }
 
-  return { committed: made.committed, pushed: needsPush };
+  return { committed: made.committed, pushed: needsPush, handed };
 }
 
 /** What a bug in the code throws: a crash, unlike every stop deployK8sGitOps explains. */

@@ -25,7 +25,7 @@
  * the gate, the notes and the handover are fakes; gitopsTargets and
  * refuseUnreadyGitopsProject are real.
  */
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -168,9 +168,9 @@ beforeEach(() => {
     m.order.push('note');
     return [];
   });
-  m.deploy.mockImplementation(async () => {
+  m.deploy.mockImplementation(async ({ sides }: { sides: Array<{ envName: string }> }) => {
     m.order.push('deploy');
-    return { committed: true, pushed: true };
+    return { committed: true, pushed: true, handed: sides.map((side) => side.envName) };
   });
 });
 
@@ -253,6 +253,52 @@ describe('configure cicd <k8s env> lets the operator in first', () => {
     );
     await expect(run()).rejects.toThrow('stopped');
     expect(m.log.error).not.toHaveBeenCalled();
+  });
+});
+
+describe('configure cicd records that ci/cd ships the code once flux has the side that serves', () => {
+  /** prod as .vibecarbon.json now holds it. */
+  const recorded = () =>
+    JSON.parse(readFileSync(join(dir, '.vibecarbon.json'), 'utf-8')).environments.prod;
+
+  it('a handover that finishes: cicd set, and the commit an earlier deploy recorded dropped', async () => {
+    project({ ...envConfig, deployedCommit: 'a'.repeat(40), deployedDirty: false }, ['prod']);
+    await run();
+    expect(recorded()).toMatchObject({ cicd: true });
+    expect(recorded()).not.toHaveProperty('deployedCommit');
+    expect(recorded()).not.toHaveProperty('deployedDirty');
+  });
+
+  it('a stop after the primary was handed over records it; a stop before records nothing', async () => {
+    project({ ...haEnvConfig, deployedCommit: 'a'.repeat(40) }, ['prod-primary', 'prod-standby']);
+    m.deploy.mockRejectedValueOnce(
+      Object.assign(new Error('flux has prod-primary and runs vibecarbon/deploy there.'), {
+        handed: ['prod-primary'],
+      }),
+    );
+    await expect(run()).rejects.toEqual(new Exit(1));
+    expect(recorded()).toMatchObject({ cicd: true });
+
+    project({ ...haEnvConfig, deployedCommit: 'a'.repeat(40) }, ['prod-primary', 'prod-standby']);
+    m.deploy.mockRejectedValueOnce(
+      Object.assign(new Error('nothing on prod changed'), { handed: [] }),
+    );
+    await expect(run()).rejects.toEqual(new Exit(1));
+    expect(recorded()).not.toHaveProperty('cicd');
+    expect(recorded()).toHaveProperty('deployedCommit');
+  });
+
+  it('after a failover only the promoted standby counts: the old primary alone records nothing', async () => {
+    const swapped = {
+      ...haEnvConfig,
+      ha: { ...haEnvConfig.ha, primary: { stack: 'prod-standby' } },
+    };
+    project(swapped, ['prod-primary']);
+    await run();
+    expect(recorded()).not.toHaveProperty('cicd');
+    project(swapped, ['prod-standby']);
+    await run();
+    expect(recorded()).toMatchObject({ cicd: true });
   });
 });
 

@@ -42,6 +42,6 @@ describe('a failed deploy reaps what it started in the background', () => {
     const wrapper = functionBody('deployK3s');
     expect(wrapper).toMatch(/catch \(err\) \{\s*await reapInFlight\(inFlight\);\s*throw err;/);
     expect(wrapper).toMatch(/applyK3sManifests\(\{\s*inFlight,/);
-    expect(wrapper).toMatch(/inFlight\.early = early;/);
+    expect(wrapper).toMatch(/inFlight\.early = earlyBuild;/);
   });
 });

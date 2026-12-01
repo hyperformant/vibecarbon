@@ -16,7 +16,11 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { planImageDelivery } from '../../../src/lib/deploy/k8s/image-delivery.js';
-import { fluxRunsBeforeBuild, shouldSkipK3sApply } from '../../../src/lib/deploy/k8s/k3s.js';
+import {
+  earlyBuildAfterFluxProbe,
+  fluxRunsBeforeBuild,
+  shouldSkipK3sApply,
+} from '../../../src/lib/deploy/k8s/k3s.js';
 import { shippedCodeRecord } from '../../../src/lib/deploy/orchestrator.js';
 import { StateTracker } from '../../../src/lib/deploy/state.js';
 import { readRepoFile } from '../../_shared/source-files.js';
@@ -73,7 +77,7 @@ describe('deployK3s reads the cluster before the image, and threads what it read
     expect(read).toBeGreaterThan(kubeconfig);
     expect(image).toBeGreaterThan(read);
     const branch = deployBody.slice(read, image);
-    expect(branch).toMatch(/if \(gitops\) \{\s*early\?\.abort\?\.\(\);/);
+    expect(branch).toMatch(/if \(gitops\) \{\s*earlyBuild\.abort\(\);/);
     expect(branch).toContain('gitopsDeployNotice(options.operatorEnv ?? options.environment)');
     expect(deployBody).toMatch(/const imageTag = gitops\s+\? null\s+: await perfAsync/);
   });
@@ -159,18 +163,107 @@ describe('a deploy on a cluster Flux runs starts no docker build', () => {
     expect(timedOut).toHaveBeenCalledTimes(1);
   });
 
-  it('deployK3s asks before the early build, starts none when Flux runs, and leaves 5d to decide', () => {
+  it('deployK3s asks before the early build, alongside step 2 and Pulumi, and leaves 5d to decide', () => {
+    const wrap = deployBody.indexOf('const earlyBuild = earlyBuildAfterFluxProbe({');
     const probe = deployBody.indexOf('fluxRunsBeforeBuild({');
     const build = deployBody.indexOf('startAppImageBuild({');
-    expect(probe).toBeGreaterThan(-1);
+    expect(wrap).toBeGreaterThan(-1);
+    expect(probe).toBeGreaterThan(wrap);
     expect(build).toBeGreaterThan(probe);
-    expect(deployBody).toMatch(/const early = fluxRanBefore\s+\? null\s+: startAppImageBuild\(\{/);
     // Only a role that builds asks.
-    expect(deployBody.slice(0, probe)).toMatch(
+    expect(deployBody.slice(wrap, probe)).toMatch(
       /planImageDelivery\(\{ role: options\.role \}\)\.build &&\s*\(await perfAsync\(\s*`deploy\.\$\{perfPrefix\}\.gitops\.probe`/,
     );
-    // 5d still reads the cluster after the build would have started, and decides.
-    expect(deployBody.indexOf('readGitOps({')).toBeGreaterThan(build);
+    // Nothing waits on it before step 2: the wrapper is not awaited, and a
+    // failed deploy reaps it.
+    expect(deployBody).not.toMatch(/await earlyBuildAfterFluxProbe/);
+    expect(deployBody).toContain('inFlight.early = earlyBuild;');
+    expect(deployBody.indexOf('// 2. SSH key')).toBeGreaterThan(build);
+    // 5d still reads the cluster, and decides: stop it there, or take it.
+    const read = deployBody.indexOf('readGitOps({');
+    expect(read).toBeGreaterThan(build);
+    expect(deployBody.slice(read)).toMatch(/if \(gitops\) \{\s*earlyBuild\.abort\(\);/);
+    expect(deployBody).toContain('const early = gitops ? null : await earlyBuild.settled;');
+  });
+});
+
+describe('earlyBuildAfterFluxProbe: the probe runs beside provisioning, and the build starts only on its no', () => {
+  const deferred = <T>() => {
+    let resolve!: (value: T) => void;
+    let reject!: (err: unknown) => void;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  };
+
+  it('returns at once, before the probe answers; on a no, starts the build and settles to it', async () => {
+    const answer = deferred<boolean>();
+    const build = { build: Promise.resolve('built'), inputs: {}, abort: vi.fn() };
+    const start = vi.fn(() => build);
+    const handle = earlyBuildAfterFluxProbe({ probe: () => answer.promise, start });
+    // What follows (step 2, Pulumi) runs while the probe waits.
+    await Promise.resolve();
+    expect(start).not.toHaveBeenCalled();
+    answer.resolve(false);
+    await expect(handle.settled).resolves.toBe(build);
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  it('on a yes, starts no build and settles to null', async () => {
+    const start = vi.fn();
+    const handle = earlyBuildAfterFluxProbe({ probe: async () => true, start });
+    await expect(handle.settled).resolves.toBeNull();
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('a probe that throws counts as no: the build starts as it always has', async () => {
+    const start = vi.fn(() => null);
+    const handle = earlyBuildAfterFluxProbe({
+      probe: async () => {
+        throw new Error('kubectl: i/o timeout');
+      },
+      start,
+    });
+    await expect(handle.settled).resolves.toBeNull();
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  it('a deploy that stops before the probe answers starts no build after it', async () => {
+    const answer = deferred<boolean>();
+    const start = vi.fn();
+    const handle = earlyBuildAfterFluxProbe({ probe: () => answer.promise, start });
+    handle.abort();
+    answer.resolve(false);
+    await expect(handle.settled).resolves.toBeNull();
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('abort after the start stops that build', async () => {
+    const build = { build: null, inputs: {}, abort: vi.fn() };
+    const handle = earlyBuildAfterFluxProbe({ probe: async () => false, start: () => build });
+    await handle.settled;
+    handle.abort();
+    expect(build.abort).toHaveBeenCalledTimes(1);
+  });
+
+  it('a start that throws rejects for its awaiter at 5d, and is no unhandled rejection before then', async () => {
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      const handle = earlyBuildAfterFluxProbe({
+        probe: async () => false,
+        start: () => {
+          throw new Error('cannot read the build context');
+        },
+      });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(unhandled).not.toHaveBeenCalled();
+      await expect(handle.settled).rejects.toThrow('cannot read the build context');
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
   });
 });
 
@@ -187,12 +280,13 @@ describe('a deploy on a cluster Flux runs records no commit it did not ship', ()
       }),
     ).toBeNull();
     const orchestrator = readRepoFile('src/lib/deploy/orchestrator.js');
-    expect(orchestrator).toMatch(
-      /if \(!shipped\) \{\s*delete nextEnv\.deployedCommit;\s*delete nextEnv\.deployedDirty;\s*\}/,
-    );
     expect(orchestrator).toContain('const shipped = shippedCodeRecord({ tier, deployResult });');
-    // The one place a deploy records them.
-    expect(orchestrator.match(/deployedCommit: shipped\.deployedCommit/g)).toHaveLength(1);
+    // The final save records what it shipped through the one helper, after
+    // the record is built and before it is saved; nothing else writes them.
+    const save = orchestrator.indexOf('recordShippedCode(nextEnv, shipped);');
+    expect(save).toBeGreaterThan(orchestrator.indexOf('const nextEnv = {'));
+    expect(orchestrator.indexOf('const finalConfig = {')).toBeGreaterThan(save);
+    expect(orchestrator).not.toMatch(/\.deployedCommit\b|\bcicd:|\.cicd\b|CICD_FIELD/);
   });
 
   it('a deploy that shipped the code records its commit and whether the tree was dirty', () => {

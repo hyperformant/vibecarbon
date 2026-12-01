@@ -30,6 +30,7 @@ import { VC_COMPOSE } from './lib/deploy/compose/command.js';
 import { dbExecArgv } from './lib/deploy/db-workload.js';
 import { resolveDockerHubCreds } from './lib/deploy/docker-hub.js';
 import { DEGRADED_CAUSE } from './lib/deploy/env-safety-fields.js';
+import { fluxShipsCode, LAST_BUILD_COMMAND } from './lib/deploy/flux-ships-code.js';
 import { retiredReservedIps } from './lib/deploy/k8s/retired-reserved-ip.js';
 import { operatorCheckEnvs } from './lib/deploy/preflight.js';
 import { fetchPublicDomain } from './lib/deploy/public-domain-probe.js';
@@ -1596,14 +1597,22 @@ function renderEnvironment(envName, envConfig, checks) {
     lines.push('');
     lines.push(c.bold('Git Sync'));
     const gs = checks.gitSync;
-    if (gs.deployed?.sha) {
+    if (fluxShipsCode({ envConfig })) {
+      // Flux runs the app: no deploy records a commit here, so none is
+      // asked for (a redeploy would record none either).
+      lines.push(`  ${c.dim('ci/cd ships the code here: a green build of main is the deploy')}`);
+      lines.push(`  ${c.dim('see the last one with:')}`);
+      lines.push(`  ${LAST_BUILD_COMMAND}`);
+    } else if (gs.deployed?.sha) {
       const shortSha = gs.deployed.sha.substring(0, 7);
       const msg = gs.deployed.message ? ` ${c.dim(`"${gs.deployed.message}"`)}` : '';
       lines.push(`  ${c.dim('Deployed')}   ${c.boldCyan(shortSha)}${msg}`);
     } else {
-      lines.push(`  ${c.dim('No deployed commit recorded (redeploy to enable tracking)')}`);
+      lines.push(
+        `  ${c.dim('no deployed commit on record: a deploy from a git checkout records the one it builds')}`,
+      );
     }
-    if (gs.current?.sha && gs.deployed?.sha) {
+    if (gs.current?.sha && gs.deployed?.sha && !fluxShipsCode({ envConfig })) {
       const shortSha = gs.current.sha.substring(0, 7);
       const msg = gs.current.message ? ` ${c.dim(`"${gs.current.message}"`)}` : '';
       const ahead =

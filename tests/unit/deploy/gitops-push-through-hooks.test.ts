@@ -160,7 +160,7 @@ describe('configure cicd commits and pushes through the project hooks', () => {
     const { project, origin } = hookedProject();
     const run = await deploy(project);
     expect(run.error).toBeNull();
-    expect(run.value).toEqual({ committed: true, pushed: true });
+    expect(run.value).toMatchObject({ committed: true, pushed: true });
     // Both hooks ran, and git still went through them.
     expect(npmCalls()).toEqual(['run lint', 'run test:prepush']);
     expect(originMain(origin)).toBe(git(project, 'rev-parse', 'HEAD'));
@@ -179,7 +179,7 @@ describe('configure cicd commits and pushes through the project hooks', () => {
 
     const rerun = await deploy(project);
     expect(rerun.error).toBeNull();
-    expect(rerun.value).toEqual({ committed: false, pushed: false });
+    expect(rerun.value).toMatchObject({ committed: false, pushed: false });
     // Only the first run's two hook calls: no commit, no push, no tests.
     expect(npmCalls()).toEqual(['run lint', 'run test:prepush']);
     expect(git(project, 'rev-parse', 'HEAD')).toBe(head);
@@ -199,7 +199,7 @@ describe('configure cicd commits and pushes through the project hooks', () => {
 
     const run = await deploy(project);
     expect(run.error).toBeNull();
-    expect(run.value).toEqual({ committed: true, pushed: true });
+    expect(run.value).toMatchObject({ committed: true, pushed: true });
     const files = git(project, 'show', '--name-only', '--format=', 'HEAD').split('\n');
     expect(files.length).toBeGreaterThan(0);
     expect(files.every((f) => f.startsWith('k8s/'))).toBe(true);
@@ -208,7 +208,7 @@ describe('configure cicd commits and pushes through the project hooks', () => {
 
     // With nothing new under k8s/, the staged file alone makes no commit.
     const rerun = await deploy(project);
-    expect(rerun.value).toEqual({ committed: false, pushed: false });
+    expect(rerun.value).toMatchObject({ committed: false, pushed: false });
   });
 
   it("the skip reads origin's push URL, so a fetch mirror that has HEAD does not stop the push", async () => {
@@ -222,7 +222,7 @@ describe('configure cicd commits and pushes through the project hooks', () => {
     git(project, 'config', 'remote.origin.pushurl', pushTo);
     const rerun = await deploy(project);
     expect(rerun.error).toBeNull();
-    expect(rerun.value).toEqual({ committed: false, pushed: true });
+    expect(rerun.value).toMatchObject({ committed: false, pushed: true });
     expect(originMain(pushTo)).toBe(git(project, 'rev-parse', 'HEAD'));
     expect(originMain(origin)).toBe(git(project, 'rev-parse', 'HEAD'));
   });
@@ -300,7 +300,7 @@ describe('configure cicd commits and pushes through the project hooks', () => {
     const rerun = await deploy(project);
     expect(rerun.error).toBeNull();
     // Nothing new to commit, and the commit the first run left is pushed.
-    expect(rerun.value).toEqual({ committed: false, pushed: true });
+    expect(rerun.value).toMatchObject({ committed: false, pushed: true });
     expect(originMain(origin)).toBe(git(project, 'rev-parse', 'HEAD'));
     expect(handOverCluster).toHaveBeenCalledTimes(1);
   });

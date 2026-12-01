@@ -53,3 +53,46 @@ describe('perf helper', () => {
     ).rejects.toThrow('boom');
   });
 });
+
+describe('perfAsync: work the caller stopped is (stopped), not (failed)', () => {
+  it('labels an aborted run (stopped), and any other failure (failed)', async () => {
+    const lines: string[] = [];
+    const write = vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+      lines.push(String(chunk));
+      return true;
+    });
+    vi.resetModules();
+    vi.stubEnv('VIBECARBON_PERF', '1');
+    try {
+      const { perfAsync: timed } = await import('../../../src/lib/perf.js');
+      const reap = new AbortController();
+      const stopped = timed(
+        'image.localBuild',
+        () =>
+          new Promise((_, reject) => {
+            reap.signal.addEventListener('abort', () => reject(new Error('aborted')));
+          }),
+        { signal: reap.signal },
+      );
+      reap.abort();
+      await expect(stopped).rejects.toThrow('aborted');
+      await expect(
+        timed(
+          'image.localBuild',
+          async () => {
+            throw new Error('docker build failed');
+          },
+          { signal: new AbortController().signal },
+        ),
+      ).rejects.toThrow('docker build failed');
+      expect(lines.filter((l) => l.startsWith('[perf] image.localBuild'))).toEqual([
+        expect.stringMatching(/^\[perf\] image\.localBuild \d+ms \(stopped\)\n$/),
+        expect.stringMatching(/^\[perf\] image\.localBuild \d+ms \(failed\)\n$/),
+      ]);
+    } finally {
+      write.mockRestore();
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
+});

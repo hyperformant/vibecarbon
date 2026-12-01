@@ -69,6 +69,7 @@ import { requireDeployKey } from './deploy-key.js';
 import { resolveDockerHubCreds } from './docker-hub.js';
 import { DEGRADED_CAUSE, preserveSafetyFields } from './env-safety-fields.js';
 import { assertNoFailoverInFlight, haSeedRecord, readReplicaState } from './failover-guard.js';
+import { fluxShipsCode, recordShippedCode } from './flux-ships-code.js';
 import { fenceInfoLines } from './hetzner-app-key-fence.js';
 import {
   checkReissueAfterRestore,
@@ -553,9 +554,7 @@ export function shippedCodeRecord({
   readHead = gitHead,
   readDirty = workingTreeDirty,
 }) {
-  if ((isK8sTier(tier) && deployResult?.primary?.gitops) ?? deployResult?.gitops) {
-    return null;
-  }
+  if (fluxShipsCode({ tier, deployResult: deployResult ?? {} })) return null;
   return { deployedCommit: readHead(), deployedDirty: readDirty() };
 }
 
@@ -2631,7 +2630,7 @@ export async function executeDeployment(args, gatheredConfig) {
   if (isK8sTier(tier)) {
     // Flux runs the app on a cluster `configure cicd` handed over: this
     // deploy shipped no code there (deployK3s said so as it went).
-    const gitops = Boolean(deployResult.primary?.gitops ?? deployResult.gitops);
+    const gitops = fluxShipsCode({ tier, deployResult });
     p.log.success(
       gitops
         ? 'Deploy complete. Infrastructure, secrets and config are applied; ci/cd ships the code.'
@@ -3266,8 +3265,6 @@ export async function executeDeployment(args, gatheredConfig) {
       deployedAt: deployResult.reconvergeIncomplete
         ? persistedEnvConfig.deployedAt
         : new Date().toISOString(),
-      ...(shipped && { deployedCommit: shipped.deployedCommit }),
-      ...(shipped && shipped.deployedDirty !== null && { deployedDirty: shipped.deployedDirty }),
       // bucketCreatedAt only on a provider that fences a pasted key (the fence
       // reads it as proof a deploy finished); the fence marks the sync above
       // wrote to disk; the app key's record (R9, no secret) so destroy can
@@ -3282,12 +3279,9 @@ export async function executeDeployment(args, gatheredConfig) {
       backup: { ...backupConfig, ...backupLineage },
       services,
     };
-    // On a cluster Flux runs, a commit an earlier deploy recorded no longer
-    // says what runs (shippedCodeRecord).
-    if (!shipped) {
-      delete nextEnv.deployedCommit;
-      delete nextEnv.deployedDirty;
-    }
+    // The commit this deploy shipped; on a cluster Flux runs, the mark that
+    // ci/cd ships the code in its place, as this deploy read the cluster.
+    recordShippedCode(nextEnv, shipped);
     // The TLS verdict this deploy reported, else the one on disk (none: no key).
     const tls = finalSaveTls(deployResult, persistedEnvConfig);
     if (tls) nextEnv.tls = tls;
