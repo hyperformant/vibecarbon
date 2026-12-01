@@ -85,7 +85,12 @@ import {
 import { parseComposePs } from './lib/status/compose-ps.js';
 import { recordedGitHubRepo, templateEdits } from './lib/template-edits.js';
 import { templatePathFor } from './lib/template-paths.js';
-import { getAddonFilePolicy, getFilePolicy, getUpgradeableFiles } from './lib/upgrade-policy.js';
+import {
+  getAddonFilePolicy,
+  getFilePolicy,
+  getUpgradeableFiles,
+  upgradeAddsWhenMissing,
+} from './lib/upgrade-policy.js';
 import { VERSION } from './lib/version.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -795,6 +800,10 @@ async function main(cliArgs) {
   for (const { relPath, sourcePath: templateFilePath, addon, policy } of upgradeEntries) {
     const projectFilePath = join(cwd, relPath);
     const fileExists = existsSync(projectFilePath);
+
+    // A file create never puts in a project (the build workflow configure
+    // cicd installs) is kept current where it is, and never added.
+    if (!fileExists && !upgradeAddsWhenMissing(relPath, policy)) continue;
 
     // Handle binary files
     if (isBinaryFile(relPath)) {

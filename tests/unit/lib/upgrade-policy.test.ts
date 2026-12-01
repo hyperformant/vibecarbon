@@ -8,9 +8,15 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { getFilePolicy, getUpgradeableFiles } from '../../../src/lib/upgrade-policy.js';
-import { readRepoFile } from '../../_shared/source-files.js';
+import {
+  getFilePolicy,
+  getUpgradeableFiles,
+  upgradeAddsWhenMissing,
+} from '../../../src/lib/upgrade-policy.js';
+import { REPO_ROOT, readRepoFile } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
+
+const TEMPLATE = join(REPO_ROOT, 'carbon');
 
 describe('getFilePolicy', () => {
   it('classifies infra files as safe', () => {
@@ -21,7 +27,6 @@ describe('getFilePolicy', () => {
     expect(getFilePolicy('volumes/s3/garage.toml')).toBe('safe');
     expect(getFilePolicy('k8s/base/deep/nested/file.yaml')).toBe('safe');
     expect(getFilePolicy('.github/workflows/vibecarbon-build.yml')).toBe('safe');
-    expect(getFilePolicy('cloud-init/docker-ce-setup.yaml')).toBe('safe');
     // The compose db entrypoint docker-compose.yml mounts: missing, the db
     // container gets a directory there and never starts. The rest of
     // volumes/db stays never.
@@ -30,6 +35,20 @@ describe('getFilePolicy', () => {
     // wal-archive.sh: stranded, an upgraded project backs up nothing.
     expect(getFilePolicy('volumes/db/walg-env.sh')).toBe('safe');
     expect(getFilePolicy('volumes/db/wal-archive.sh')).toBe('safe');
+  });
+
+  it('leaves cloud-init/ alone: the CLI boots servers from its own copy, and create never copied one (proof run 3)', () => {
+    expect(getFilePolicy('cloud-init/docker-ce-setup.yaml')).toBe('never');
+    expect(getFilePolicy('cloud-init/k3s/master-init.sh')).toBe('never');
+    expect(getUpgradeableFiles(TEMPLATE).filter((f) => f.startsWith('cloud-init/'))).toEqual([]);
+  });
+
+  it('keeps the build workflow current but never adds it: configure cicd installs it, create does not', () => {
+    expect(getFilePolicy('.github/workflows/vibecarbon-build.yml')).toBe('safe');
+    expect(upgradeAddsWhenMissing('.github/workflows/vibecarbon-build.yml')).toBe(false);
+    expect(upgradeAddsWhenMissing('Dockerfile')).toBe(true);
+    expect(upgradeAddsWhenMissing('docker-compose.yml')).toBe(true);
+    expect(upgradeAddsWhenMissing('src/server/index.ts')).toBe(false);
   });
 
   it('classifies drizzle.config.ts as safe, so a project created without it gets it', () => {

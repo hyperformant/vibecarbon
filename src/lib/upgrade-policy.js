@@ -21,7 +21,11 @@ const SAFE_PATTERNS = [
   'k8s/base/**',
   'k8s/infra/**',
   'k8s/flux/**',
-  'cloud-init/**',
+  // Not cloud-init/: the CLI boots servers from its own bundled copy
+  // (src/lib/iac/cloud-init.js CLOUD_INIT_DIR, compose's userData read), and
+  // nothing reads a project's. create never copied it, yet upgrade added all
+  // of it to every project it ran on (proof run 3: 21 files). Copies an
+  // earlier upgrade left are the user's now: never touched, never deleted.
   '.github/workflows/**',
   // Node line for the project. Safe to replace: it's a version pin we own,
   // and .github/workflows/vibecarbon-build.yml (also SAFE) reads it via
@@ -193,6 +197,28 @@ export function getAddonFilePolicy(relativePath, src) {
   if (matchesAny(relativePath, ADDON_NEVER_PATTERNS)) return 'never';
   if (matchesAny(relativePath, MERGE_PATTERNS)) return 'merge';
   return 'safe';
+}
+
+// Shipped and kept current once installed, but never added to a project that
+// has none: `vibecarbon configure cicd` installs the build workflow, create
+// does not (src/lib/ci-setup.js CICD_WORKFLOW_FILES). Upgrade adding it would
+// turn on GitHub builds of a project that never set up CI/CD; a project that
+// did and lacks it removed it, and configure cicd installs it again.
+const UPDATE_ONLY_PATTERNS = ['.github/workflows/**'];
+
+/**
+ * Does upgrade add this path to a project that does not have it? A safe or
+ * merge file, unless it is update-only. Every such path is one create puts in
+ * a fresh project (tests/integration/cli/upgrade/upgrade-adds-census.test.ts),
+ * so create and upgrade agree on what a project holds.
+ *
+ * @param {string} relativePath - Path relative to project root
+ * @param {'safe' | 'merge' | 'never'} [policy] - an add-on file's own policy
+ * @returns {boolean}
+ */
+export function upgradeAddsWhenMissing(relativePath, policy = getFilePolicy(relativePath)) {
+  if (policy === 'never') return false;
+  return !matchesAny(relativePath, UPDATE_ONLY_PATTERNS);
 }
 
 /**
