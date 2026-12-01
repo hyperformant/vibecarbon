@@ -2053,7 +2053,12 @@ export async function executeDeployment(args, gatheredConfig) {
       domain,
     });
     imageReadyPromise = perfAsync('deploy.image.ciWait', () =>
-      ensureCIImageReady({ yes: args.yes, tracker, buildArgs: ciBuildArgs }),
+      ensureCIImageReady({
+        yes: args.yes,
+        tracker,
+        buildArgs: ciBuildArgs,
+        rerun: `vibecarbon deploy ${environment}`,
+      }),
     );
   }
 

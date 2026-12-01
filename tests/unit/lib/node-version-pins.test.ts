@@ -319,12 +319,17 @@ describe('workflows read .nvmrc instead of repeating a literal', () => {
     expect(ciSetup).toMatch(/installNodeVersionFile/);
     // The pushed commit must carry .nvmrc, or the very run it triggers dies
     // at setup-node with a missing file.
-    expect(ciSetup).toMatch(/'add'[\s,]+PROJECT_WORKFLOW_PATH[\s,]+PROJECT_NODE_VERSION_PATH/);
-    // The auto-commit path must gate on needsCommit, not on the workflow
-    // alone — otherwise a .nvmrc written for a pre-.nvmrc project is left
-    // untracked.
-    expect(ciSetup).toMatch(/needsCommit[\s\S]{0,80}installCiFiles\(cwd\)/);
-    expect(ciSetup).toMatch(/if\s*\(needsCommit\)/);
+    expect(ciSetup).toMatch(
+      /CI_FILES\s*=\s*\[\s*PROJECT_WORKFLOW_PATH,\s*PROJECT_NODE_VERSION_PATH\s*\]/,
+    );
+    // The auto-commit path must gate on git state over BOTH files (which of
+    // them HEAD lacks), not on what this run wrote: otherwise a .nvmrc
+    // written for a pre-.nvmrc project, or a file a hook-stopped run left
+    // staged, is never committed (tests/unit/lib/ci-setup-workflow-push.test.ts
+    // runs it twice).
+    expect(ciSetup).toMatch(/const missing = CI_FILES\.filter\(/);
+    expect(ciSetup).toMatch(/'add',\s*'--',\s*\.\.\.plan\.missing/);
+    expect(ciSetup).toMatch(/const plan = ciFilesPlan\(cwd,/);
   });
 });
 

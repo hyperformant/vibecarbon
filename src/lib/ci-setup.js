@@ -21,8 +21,16 @@ import { fileURLToPath } from 'node:url';
 import * as p from '@clack/prompts';
 import { exitCancelled } from './cli/exit-guard.js';
 import { spinner } from './cli/progress.js';
-import { checkDependency, gitSafeEnv, runCommand, runCommandAsync } from './command.js';
+import { checkDependency, gitSafeEnv, runCommand } from './command.js';
 import { loadProjectConfig } from './config.js';
+import {
+  commitThroughHooks,
+  currentBranch,
+  GitStepError,
+  hooksSkippedNote,
+  originRelation,
+  pushThroughHooks,
+} from './project-git.js';
 import { recordInstalledFile, writeGitHubRefs } from './template-edits.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -412,8 +420,11 @@ export function installWorkflowFile(cwd = process.cwd()) {
  * `vibecarbon upgrade` swaps in the node-version-file workflow, and CI then
  * dies at setup-node on a path that was never committed.
  *
- * Anything this function writes must end up in the commit, so callers gate on
- * `needsCommit`, never on `workflow`.
+ * Anything this function writes must end up in the commit. ensureCIImageReady
+ * calls it only when CI has no image for HEAD, and then commits whichever CI
+ * file HEAD lacks, read from git rather than from these flags (ciFilesPlan),
+ * so a file written here, or one a hook-stopped run left staged, is committed
+ * whichever run gets there.
  */
 export function installCiFiles(cwd = process.cwd()) {
   // Order matters: installWorkflowFile() also ensures .nvmrc, so calling it
@@ -474,30 +485,110 @@ export function detectGitHubUsername() {
   );
 }
 
+/** The files the build workflow needs on GitHub: the workflow and the .nvmrc it reads. */
+const CI_FILES = [PROJECT_WORKFLOW_PATH, PROJECT_NODE_VERSION_PATH];
+
 /**
- * Commit + push the CI files so GitHub Actions picks them up.
- *
- * `installedWorkflow` only selects the commit subject — both paths are staged
- * either way, since `git add` on an unchanged file is a no-op and staging the
- * pair is what keeps the workflow and the `.nvmrc` it resolves from landing in
- * the same commit.
+ * The branch CI builds images from. The shipped build workflow runs on a push
+ * to main (`on.push.branches: [main]`, pinned by
+ * tests/unit/lib/ci-setup-workflow-push.test.ts), and the dispatch in
+ * ensureCIImageReady runs it on main, so a push anywhere else builds nothing.
  */
-async function commitAndPushWorkflow(cwd = process.cwd(), installedWorkflow = true) {
-  // Only commit our own files (the workflow + the .nvmrc it reads via
-  // node-version-file — pushing the workflow without it fails the run at
-  // setup-node) — don't sweep the user's working tree
-  runCommand(['git', 'add', PROJECT_WORKFLOW_PATH, PROJECT_NODE_VERSION_PATH], {
-    cwd,
-    cleanEnv: true,
-  });
-  const subject = installedWorkflow
-    ? 'chore: add vibecarbon build workflow'
-    : `chore: add ${PROJECT_NODE_VERSION_PATH} for the vibecarbon build workflow`;
-  runCommand(
-    ['git', 'commit', '-m', subject],
-    { cwd, ignoreError: true, cleanEnv: true }, // already-committed or empty is fine
+const CI_BUILD_BRANCH = 'main';
+
+/**
+ * What it takes for CI to build HEAD's image, once the deploy knows CI has
+ * none. Read from git, never from what this run wrote, and never more than
+ * that image needs (docs/history.md, 2026-11-30):
+ *
+ * - commit only a CI file HEAD does not have (the first deploy, or a rerun
+ *   after a hook stopped that commit). A CI file the builder edited is
+ *   theirs to commit.
+ * - push only when origin's branch is behind HEAD or missing, or when the
+ *   look at origin failed (then the push decides).
+ * - stop, with a line that says what to do, where no push could build HEAD:
+ *   HEAD off the branch CI builds, or detached, or behind or diverged from
+ *   origin's (git would refuse the push).
+ *
+ * @param {string} cwd
+ * @param {{ tag: string, rerun: string }} o - HEAD's image tag, and the command that does this again
+ * @returns {{ missing: string[], commit: string|null, push: boolean }}
+ * @throws {Error} the line, where no push could build HEAD's image
+ */
+function ciFilesPlan(cwd, { tag, rerun }) {
+  const main = CI_BUILD_BRANCH;
+  const branch = currentBranch(cwd);
+  if (branch === null) {
+    throw new Error(
+      `CI has no image for ${tag}, and HEAD is detached, so there is no branch to push. ` +
+        `CI builds images only from pushes to ${main}: check out ${main}, then rerun ${rerun}`,
+    );
+  }
+  if (branch !== main) {
+    throw new Error(
+      `CI builds images only from pushes to ${main}, so pushing ${branch} would not build one for ${tag}. ` +
+        `merge ${branch} into ${main}, check out ${main}, then rerun ${rerun}`,
+    );
+  }
+  const relation = originRelation(cwd, main);
+  if (relation === 'diverged') {
+    throw new Error(
+      `CI has no image for ${tag}, and this checkout and origin ${main} have diverged, so git would refuse the push. ` +
+        `pull origin ${main} (merge or rebase), then rerun ${rerun}`,
+    );
+  }
+  if (relation === 'behind' || relation === 'unknown') {
+    throw new Error(
+      `CI has no image for ${tag}, and origin ${main} has commits this checkout does not. ` +
+        `pull origin ${main}, then rerun ${rerun}`,
+    );
+  }
+  const missing = CI_FILES.filter(
+    (path) =>
+      runCommand(['git', 'cat-file', '-e', `HEAD:${path}`], {
+        cwd,
+        cleanEnv: true,
+        silent: true,
+        ignoreError: true,
+      }) === null,
   );
-  await runCommandAsync(['git', 'push'], { cwd, silent: true, cleanEnv: true });
+  let commit = null;
+  if (missing.includes(PROJECT_WORKFLOW_PATH)) commit = 'chore: add vibecarbon build workflow';
+  else if (missing.length > 0) {
+    commit = `chore: add ${PROJECT_NODE_VERSION_PATH} for the vibecarbon build workflow`;
+  }
+  return { missing, commit, push: commit !== null || relation !== 'same' };
+}
+
+/**
+ * Commit the CI files HEAD lacks, then push HEAD to origin's main, through
+ * the project's own hooks (src/lib/project-git.js): what they print is shown
+ * only when a step stops, above one line that says which and what to do. A
+ * hook that stops the commit stops the deploy here: it used to be ignored,
+ * and the push then sent nothing for CI to build.
+ *
+ * The commit names its paths, so nothing else the builder staged rides
+ * along, and it takes the workflow and its .nvmrc together: pushing the
+ * workflow without the .nvmrc it reads fails the run at setup-node.
+ *
+ * @param {string} cwd
+ * @param {{ missing: string[], commit: string|null }} plan - from ciFilesPlan
+ * @param {string} rerun - the command that does this again
+ */
+function commitAndPushWorkflow(cwd, plan, rerun) {
+  const committed = plan.commit !== null;
+  try {
+    if (committed) {
+      runCommand(['git', 'add', '--', ...plan.missing], { cwd, cleanEnv: true });
+      commitThroughHooks(cwd, plan.commit, { rerun, paths: plan.missing });
+    }
+    pushThroughHooks(cwd, CI_BUILD_BRANCH, { rerun });
+  } catch (err) {
+    if (err instanceof GitStepError && err.output.trim()) p.log.message(err.output.trimEnd());
+    throw err;
+  }
+  const skipped = hooksSkippedNote(cwd, { committed });
+  if (skipped) p.log.warn(skipped);
 }
 
 /**
@@ -520,7 +611,13 @@ async function commitAndPushWorkflow(cwd = process.cwd(), installedWorkflow = tr
 let _ghAuthChecked = false;
 
 export async function ensureCIImageReady(options = {}) {
-  const { yes = false, tracker, cwd = process.cwd(), buildArgs = null } = options;
+  const {
+    yes = false,
+    tracker,
+    cwd = process.cwd(),
+    buildArgs = null,
+    rerun = 'vibecarbon deploy',
+  } = options;
 
   if (!checkDependency('gh', 'GitHub CLI')) {
     throw new Error(
@@ -554,35 +651,45 @@ export async function ensureCIImageReady(options = {}) {
     if (applied.length) p.log.info(`Seeded ${applied.length} VITE build var(s) for CI`);
   }
 
-  // Install the workflow and the .nvmrc it reads if either is missing —
-  // first-deploy case, and the pre-.nvmrc project case where only the latter
-  // is. Gate on needsCommit, NOT on `workflow`: anything written here has to
-  // reach the commit below or it lingers untracked in the operator's tree.
-  const { workflow, nodeVersion, needsCommit } = installCiFiles(cwd);
-  if (needsCommit) {
+  // HEAD's image first. When CI has built it, the deploy needs nothing from
+  // git and touches nothing: a checkout behind origin, a work-in-progress
+  // edit to a CI file, unpushed work on another branch. Only when it has not
+  // does the deploy install the CI files, commit the ones HEAD lacks and push,
+  // and only as far as that image needs (ciFilesPlan).
+  let imageTag = getImageTag(cwd);
+  let tagExists = await ghcrTagExists(repo.owner, repo.name, imageTag);
+  if (!tagExists) {
+    const plan = ciFilesPlan(cwd, { tag: imageTag, rerun });
+    // The first deploy, and the pre-.nvmrc project where only the latter is
+    // missing: write them, and the plan's commit takes whichever HEAD lacks.
+    const { workflow, nodeVersion } = installCiFiles(cwd);
     if (workflow) p.log.info(`Installed ${PROJECT_WORKFLOW_PATH}`);
     if (nodeVersion) p.log.info(`Installed ${PROJECT_NODE_VERSION_PATH}`);
-    const what = workflow
-      ? 'the workflow'
-      : `${PROJECT_NODE_VERSION_PATH} (required by the workflow)`;
-    const shouldPush =
-      yes ||
-      (await p.confirm({
-        message: `Commit + push ${what} to trigger the first image build?`,
-        initialValue: true,
-      }));
-    if (p.isCancel(shouldPush)) {
-      exitCancelled();
+    if (plan.push) {
+      const files =
+        plan.missing.length === CI_FILES.length
+          ? `${PROJECT_WORKFLOW_PATH} and the ${PROJECT_NODE_VERSION_PATH} it reads`
+          : plan.missing.join(' and ');
+      const what =
+        plan.commit !== null
+          ? `Commit ${files}, then push ${CI_BUILD_BRANCH} to origin so CI builds this deploy's image?`
+          : `Push ${CI_BUILD_BRANCH} to origin so CI builds the image for ${imageTag}?`;
+      const shouldPush = yes || (await p.confirm({ message: what, initialValue: true }));
+      if (p.isCancel(shouldPush)) {
+        exitCancelled();
+      }
+      if (!shouldPush) {
+        p.log.error(
+          `Push cancelled. The deploy needs CI's image for this commit, and CI builds it from ${CI_BUILD_BRANCH} on origin.`,
+        );
+        process.exit(1);
+      }
+      commitAndPushWorkflow(cwd, plan, rerun);
+      imageTag = getImageTag(cwd);
+      tagExists = await ghcrTagExists(repo.owner, repo.name, imageTag);
     }
-    if (!shouldPush) {
-      p.log.error('Workflow push cancelled, deploy requires a CI-built image.');
-      process.exit(1);
-    }
-    await commitAndPushWorkflow(cwd, workflow);
   }
 
-  const imageTag = getImageTag(cwd);
-  const tagExists = await ghcrTagExists(repo.owner, repo.name, imageTag);
   if (!tagExists) {
     p.log.info(`ghcr.io/${repo.owner}/${repo.name}:${imageTag} not yet built, waiting for CI...`);
     // Brand-new repos don't auto-trigger workflows that were added in the
@@ -601,7 +708,7 @@ export async function ensureCIImageReady(options = {}) {
     let dispatched = false;
     for (let attempt = 0; attempt < 9; attempt++) {
       try {
-        execFileSync('gh', ['workflow', 'run', 'vibecarbon-build.yml', '--ref', 'main'], {
+        execFileSync('gh', ['workflow', 'run', 'vibecarbon-build.yml', '--ref', CI_BUILD_BRANCH], {
           env: gitSafeEnv(),
           cwd,
           stdio: ['ignore', 'pipe', 'pipe'],

@@ -49,6 +49,7 @@ import {
   writeTemplateLockfile,
 } from './lib/package-manager.js';
 import { getBootstrappedKeys, validateGitignore } from './lib/project.js';
+import { preCommitHook, prePushHook } from './lib/project-hooks.js';
 import { generateBucketSalt, generatePassword, generateReplPassword } from './lib/secrets.js';
 import { ensureStatePassphrase, STATE_PASSPHRASE_KEY } from './lib/state-passphrase.js';
 import { projectPathFor, templatePathFor } from './lib/template-paths.js';
@@ -1239,74 +1240,19 @@ async function bootstrap(cliArgs) {
     s.message('Initializing git repository');
     runCommand('git init', { cwd: projectDir, cleanEnv: true });
 
-    // Install pre-commit hook. Two responsibilities:
-    //   1. Lint staged code (catches biome/format issues early).
-    //   2. Run vibecarbon's secret scanner against staged files. The
-    //      scanner script lives at scripts/secret-scan.mjs (copied from
-    //      the template) so this hook works without the vibecarbon CLI
-    //      installed globally — every clone of the project gets the
-    //      same protection on a fresh `git init`.
-    //
-    // We don't install lefthook here because most projects already have
-    // a pre-commit setup of their own; a plain shell hook is simpler
-    // and harder to break. If a contributor wants a richer hook
-    // manager, lefthook.yml in the template gives them a starting
-    // point — `npx lefthook install` will replace this with that
-    // config.
+    // Install the pre-commit hook (lint + secret scan) and the pre-push hook
+    // (test:prepush). Plain shell hooks rather than lefthook: most projects
+    // already have a pre-commit setup of their own, and a plain hook is
+    // simpler and harder to break. If a contributor wants a richer hook
+    // manager, lefthook.yml in the template gives them a starting point:
+    // `npx lefthook install` replaces these with that config. The secret
+    // scanner lives at scripts/secret-scan.mjs (copied from the template), so
+    // the hook works without the vibecarbon CLI installed globally. Both
+    // hooks step aside while node_modules is absent (src/lib/project-hooks.js).
     const hooksDir = join(projectDir, '.git', 'hooks');
-    const runCmd =
-      packageManager === 'pnpm' ? 'pnpm' : packageManager === 'bun' ? 'bun run' : 'npm run';
-    const preCommitHook = `#!/bin/sh
-# Pre-commit hook installed by vibecarbon create.
-# Edit freely — but please keep the secret-scan step; it's the first
-# layer of defense against committing API keys, JWTs, private keys,
-# etc. \`vibecarbon deploy\` will refuse to push if it finds them
-# anyway, so removing this just delays the failure.
-
-set -e
-
-# 1. Lint
-${runCmd} lint
-
-# 2. Secret scan over staged files. Skip if the script is missing
-#    (e.g. the user wiped scripts/ during a refactor); the deploy gate
-#    will still catch it.
-if [ -f scripts/secret-scan.mjs ]; then
-  staged=$(git diff --cached --name-only --diff-filter=ACMR)
-  if [ -n "$staged" ]; then
-    echo "$staged" | node scripts/secret-scan.mjs --stdin
-  fi
-fi
-`;
-    writeFileSync(join(hooksDir, 'pre-commit'), preCommitHook);
+    writeFileSync(join(hooksDir, 'pre-commit'), preCommitHook(packageManager));
     chmodSync(join(hooksDir, 'pre-commit'), 0o755);
-
-    // Install pre-push hook. Runs the project's `test:prepush` script —
-    // lint + unit + component + integration. Integration mocks externals,
-    // so this works without Docker and is fast enough for every push.
-    // Bypass via `git push --no-verify` if you understand why your tests
-    // are red. The test-maintainer subagent shipped with the project
-    // keeps this suite green as code changes.
-    const prePushHook = `#!/bin/sh
-# Pre-push hook installed by vibecarbon create.
-# Runs lint + unit + component + integration tests.
-#
-# No-ops gracefully if node_modules isn't present yet — a fresh
-# \`vibecarbon create\` lands you on a commit that's pushable
-# before you've run \`${packageManager} install\`. Once deps land the hook gates
-# every subsequent push. Bypass at will with \`git push --no-verify\`.
-
-set -e
-
-if [ ! -d node_modules ]; then
-  echo "pre-push: node_modules not present, skipping tests."
-  echo "          Run '${packageManager} install' to enable the test gate."
-  exit 0
-fi
-
-${runCmd} test:prepush
-`;
-    writeFileSync(join(hooksDir, 'pre-push'), prePushHook);
+    writeFileSync(join(hooksDir, 'pre-push'), prePushHook(packageManager));
     chmodSync(join(hooksDir, 'pre-push'), 0o755);
     await tick();
   } else {
@@ -1392,10 +1338,10 @@ ${runCmd} test:prepush
   if (gitAvailable) {
     s.message('Creating initial commit');
 
-    // The pre-commit hook we just installed runs `${pm} lint` under `set -e`,
-    // and node_modules is absent by default (install is opt-in via -install),
-    // so a verified commit would fail. The template is vibecarbon-authored and
-    // already clean; the hooks exist to gate the user's *future* commits.
+    // The hooks exist to gate the user's *future* commits. The template is
+    // vibecarbon-authored and already linted and scanned, so running them
+    // over all of it here would only cost time (lint runs when -install put
+    // node_modules in place, and the scan reads every file).
     const commitArgs = ['git', 'commit', '--no-verify', '-m', 'Initial commit from vibecarbon'];
 
     // `git commit` aborts when no author identity is configured. If neither

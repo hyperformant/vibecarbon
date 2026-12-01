@@ -231,30 +231,60 @@ jobs:
   # (PR #148) landed green while `tsc` was hard-broken on the removed
   # baseUrl option.
   #
+  # It runs them the way a customer's project does: in a project
+  # `vibecarbon create` makes from this commit, in $RUNNER_TEMP outside this
+  # checkout, after that project's own `npm ci`, through the git hooks create
+  # wrote. Run inside carbon/, a template test that climbed above its project
+  # root found this repo there and passed, while in every generated project
+  # it failed: carbon/tests/structural/traefik-accesslog.test.ts did for five
+  # weeks, and it refused the project's pre-push hook (so `vibecarbon
+  # configure cicd`'s own push) and its build workflow's test job, so no app
+  # image was built (docs/history.md, 2026-11-30). The same rule is checked
+  # from the source in the unit tier
+  # (tests/unit/template/template-tests-in-project-census.test.ts).
+  #
+  # The cost over running in carbon/ is the CLI's install (pnpm, cached) and
+  # the create, well under a minute. Every tier the project's build workflow
+  # runs as `npm test` runs here: the db tier too, with no database, as that
+  # workflow runs it, so its suites skip but every file still loads from the
+  # project root. Its suites run against a real database in template-db
+  # below, in carbon/, because its add-on grants test reads this repo's
+  # services/ (that one never ships).
+  #
   # The root repo uses pnpm; the template uses npm (decision 2026-07-30 —
   # npm ships with Node, so a generated project needs nothing installed
   # beyond what running the `vibecarbon` CLI already required). Do not "unify" these.
   template:
+    # The name is a required status check in the "main: PR + green checks"
+    # ruleset. Renaming it blocks every merge until the ruleset is updated.
     name: Template Tests (carbon)
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: carbon
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      # No pnpm setup step: carbon/ is an npm project, and npm ships with the
-      # Node the action installs. Node still comes from the root .nvmrc, like
-      # every other job.
-      - name: Setup Node.js
+      # The CLI that makes the project runs on its own dependencies (pnpm);
+      # the project installs its own with npm. Two setup-node steps, one cache
+      # each: the pnpm store for the CLI, the npm cache for the project, keyed
+      # on the lockfile create copies into it. Node comes from the root
+      # .nvmrc, like every other job.
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node.js (the CLI's pnpm cache)
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+          cache: 'pnpm'
+
+      - name: Setup Node.js (the project's npm cache)
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version-file: .nvmrc
           cache: 'npm'
           cache-dependency-path: carbon/package-lock.json
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Install the CLI's dependencies
+        run: pnpm install
 
       # carbon/package-lock.json is copied verbatim into every new npm project
       # (writeTemplateLockfile), so a high-severity advisory against it is
@@ -280,16 +310,52 @@ jobs:
       # is published. 2026-11-17: picomatch GHSA-fc5q-39xc-vjpf blocked every
       # PR with nothing to refresh to.
       - name: Audit the shipped lockfile
+        working-directory: carbon
         run: node ../scripts/audit-shipped-lockfile.mjs
 
+      # The default way, with npm named so nothing in the runner's
+      # environment picks another manager. The project lands outside this
+      # checkout, and every step below runs in it.
+      - name: Create a project from this commit's template
+        working-directory: ${{ runner.temp }}
+        run: |
+          node "$GITHUB_WORKSPACE/src/cli.js" create template-ci-app -y -pm npm \
+            -admin-email ci@example.com -admin-password template-ci-password
+          echo "PROJECT_DIR=$RUNNER_TEMP/template-ci-app" >> "$GITHUB_ENV"
+
+      - name: Install the project's dependencies
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: npm ci --no-audit --no-fund
+
       - name: Typecheck
+        working-directory: ${{ env.PROJECT_DIR }}
         run: npm run typecheck
 
-      - name: Lint + unit + component + integration
-        run: npm run test:prepush
+      # The hooks create wrote, run as git runs them. vibecarbon's own
+      # commits and pushes go through these (configure cicd), so a red hook
+      # here is a CLI command that stops in every new project. The pre-push
+      # hook is lint + unit + component + integration (test:prepush).
+      - name: Run the project's pre-commit hook
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: ./.git/hooks/pre-commit
+
+      - name: Run the project's pre-push hook
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: ./.git/hooks/pre-push origin none < /dev/null
         timeout-minutes: 10
 
+      # The one tier `npm test` in the project's build workflow runs that
+      # the pre-push hook does not. No TEST_DB_HOST, as in that workflow: the
+      # suites skip, and every file still loads from the project root, so a
+      # db test that reads above it fails here, not in every project's image
+      # build. tests/unit/lib/template-ci-job.test.ts checks that the hook's
+      # tiers and this one are every tier carbon/vitest.config.ts defines.
+      - name: Load the project's db tier (no database, as its build workflow runs it)
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: npm run test:db
+
       - name: Build
+        working-directory: ${{ env.PROJECT_DIR }}
         run: npm run build
 
   # The app image builds on this commit's node runtime base. carbon/Dockerfile's

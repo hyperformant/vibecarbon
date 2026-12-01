@@ -13,7 +13,7 @@ Vibecarbon's test suite is organized into 4 tiers. Each tier has a one-sentence 
 
 `unit` + `integration` run on every push. `loadtest` is on-demand against a running target. `e2e` requires `REAL_INFRA=true` and credentials in `tests/.env.e2e` (gitignored; copy `tests/.env.e2e.example` and fill in the values you need; real shell/CI env vars still win over the file).
 
-**What gates a release:** the `Test Suite` workflow (unit + integration + lint + the carbon template job); semantic-release fires on its success. **e2e is NOT a release gate**; it runs manually via `workflow_dispatch` (see below), so "e2e green on real infra" is a point-in-time result, not a property of every published version. Restore any "all green" claim only after a fresh full-matrix record run on the shipping commit.
+**What gates a release:** the `Test Suite` workflow (unit + integration + lint + the template job, which runs the template's tests in a project `vibecarbon create` made from the commit); semantic-release fires on its success. **e2e is NOT a release gate**; it runs manually via `workflow_dispatch` (see below), so "e2e green on real infra" is a point-in-time result, not a property of every published version. Restore any "all green" claim only after a fresh full-matrix record run on the shipping commit.
 
 ## Integration sub-trees
 
@@ -366,6 +366,7 @@ Concretely, before the fix merges:
 | Declaring support (engine, platform, tier, region) | Name the CI leg / e2e scenario that executes the claim, or don't declare it |
 | Adding a fallback / degraded path | Summary marks the run degraded + unit test asserts the loud path |
 | Writing a new file into a user project | Pattern in `carbon/_gitignore` (shipped as `.gitignore`) + `REQUIRED_IGNORES` (gitignore-invariants), or intended-tracked; the upgrade "stays clean" test enforces behaviorally |
+| Adding a test under `carbon/tests/` | It reads only inside its project root, as a generated project has nothing above it: never this repo, `git`, or a path through `carbon/`. A check over the CLI's own source belongs in `tests/unit/`. `template-tests-in-project-census.test.ts` enforces from the source; the Template Tests job runs every tier in a project `vibecarbon create` made, outside the checkout |
 | Adding a prompt/picker | Options from an exported pure builder, unit-tested over the full catalog |
 | Adding a step gate / resumable state | Unit test pins that the gate digest covers every behavior-changing input |
 | Converging siblings on a shared helper | Add the registry row in `shared-helper-consumers.test.ts` |

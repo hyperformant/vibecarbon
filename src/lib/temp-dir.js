@@ -128,6 +128,9 @@ export const STALE_SECRET_PREFIXES = Object.freeze([
   // A Pulumi state import (iac/index.js importStackState): the whole
   // deployment with every secret in plain text, a provider token among them.
   'vc-state-import-',
+  // What git and a project's hooks print on a commit or push (project-git.js):
+  // the project's own tests and scanners, which can echo a value.
+  'vc-git-output-',
 ]);
 
 /**

@@ -111,7 +111,7 @@ describe('deployK8sGitOps hands the cluster to Flux itself', () => {
     expect(originHadMain).toEqual([true]);
     // No secret, variable or kubeconfig copy, and no workflow to dispatch.
     expect(githubCalls()).toEqual([]);
-    expect(result).toEqual({ pushed: true });
+    expect(result).toEqual({ committed: true, pushed: true });
   });
 
   it("a handover failure fails the command with Flux's words", async () => {
@@ -132,7 +132,7 @@ describe('deployK8sGitOps hands the cluster to Flux itself', () => {
       // Nothing is printed while the handover (and its spinner) runs.
       expect(warn).not.toHaveBeenCalledWith('an old key was not removed');
     });
-    await expect(deploy(project)).resolves.toEqual({ pushed: true });
+    await expect(deploy(project)).resolves.toEqual({ committed: true, pushed: true });
     expect(warn).toHaveBeenCalledWith('an old key was not removed');
 
     // A handover that fails after a warning still says it, then fails.
