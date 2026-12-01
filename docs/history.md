@@ -2801,7 +2801,7 @@ of the count), the `catalogPrice` row in
 and no StorageClass parameter asks for an IOPS class, so a move to 15K
 has to move the grid's volume price with it.
 
-#### 2026-12-01: An add-on's k8s workloads pass a project's security test only through the add-on's own declaration (#NNN)
+#### 2026-12-01: An add-on's k8s workloads pass a project's security test only through the add-on's own declaration (#639)
 
 A project's security test (`carbon/tests/structural/security-invariants.test.ts`)
 allowed an exact list of k8s workloads, the stack's six, so a project that
