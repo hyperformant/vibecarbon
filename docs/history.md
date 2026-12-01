@@ -3198,6 +3198,76 @@ applies.
 `tests/unit/deploy/deploy-branch-guard.test.ts` and
 `tests/unit/deploy/ghcr-pull-secret.test.ts`.
 
+#### 2026-12-01: Failover never resizes a server, and prints the scale line that sizes the promoted side (#643)
+
+A k8s-ha failover keeps every server the standby already has at the size
+it runs. Before its converge it reads each standby server's role and size
+from the standby stack's state, after the same refresh an up runs first
+(`readStackServerSizes` in `src/lib/iac/index.js`, by the new `sizeInput`
+of each server class in `create-timeout.js`). What runs wins over
+`.vibecarbon.json`, and one line says so where they differ. New workers
+take the size the existing workers run, since a program gives every worker
+of a cluster one size; with none yet, they take `ha.standbyWorkerSpec` or
+`-server-type` as before. A `-server-type` that cannot apply says so in one
+line and goes into the scale line at the end. Workers on two sizes stop the
+failover before any converge. Both the up and the 0-worker revert pass
+`keepServerTypes`, whose preview refuses a plan that changes an existing
+server's size before the up (`ServerResizeRefusedError` in
+`converge-cluster.js`), with no revert, since nothing changed. The way on
+is `vibecarbon scale <env>`, which sizes both clusters and takes the
+standby back to 0 workers. After a failover whose DNS moved, roles that run
+another size than the old primary's record are listed, with the
+`vibecarbon scale` line that matches them: `-type <id> -y` when one type
+fits every role, else the bare command, which asks. It says to run it once
+`vibecarbon deploy <env>` has rebuilt the old primary, since scale waits
+for that, and that sizing the database server restarts it once. A type the
+promoted region does not sell (read from the live catalog when it can be)
+is said plainly and left out. `swapHaRoles` records the promoted side's
+sizes as they run. The stall hint for a failover's rerun now says it asks
+for no resize.
+
+**Why:** a resize that stalls (Vultr kept a resizing server off or silent
+on its old plan for an hour three times, #631 and #635) is worst during a
+failover, when the app waits on the standby. The #631 review found two
+ways a failover still resized: an env without `ha.standby`'s types fell
+back to the top-level ones, which are the primary's; and standby workers
+already up on another size (a rerun, `-server-type`, a drifted record) were
+asked to take the requested one. Three more: a scale that stopped before
+its save (a stalled resize, or a standby converge that failed after the
+primary's) left the record behind the servers; a resize Vultr finished
+after the stop is in the state only after a refresh, and the up refreshes
+before it plans while the preview does not; and `swapHaRoles` recorded
+`-server-type` as the promoted workers' type even where the failover kept
+another, so the next deploy would have resized them.
+
+**Do not undo:** do not read the standby's sizes from the record, or from
+the state without the refresh: the up plans from the refreshed state. Do
+not drop `keepServerTypes` from a failover converge, the revert included,
+nor revert after its refusal. Do not give the size report a flag scale
+does not have: `-type` sizes every role on both clusters, so it is the line
+only when one type fits all three.
+
+**Guard:** `tests/unit/failover/failover-keep-sizes.test.ts` (the real
+`convergeClusterInfra` over a fake standby stack whose fake engine diffs the
+built program against the state: the up, the revert, a rerun with workers
+on another size, `-server-type` with and without workers, a record behind
+the servers, workers on two sizes, a failed read, and the backstop
+refusing before the up),
+`tests/integration/iac/resize-stall-every-command.test.ts` (the real
+engine: after a resize the cloud finished late, the read reports the size
+the server runs while the unrefreshed state still says the old one, and an
+up on what it read resizes nothing),
+`tests/unit/iac/converge-cluster.test.ts` (the refusal, an update that
+keeps the size, off for scale),
+`tests/unit/iac/server-create-timeouts-census.test.ts` (every program sets
+each server's size in `sizeInput`, from its own role's type),
+`tests/unit/iac/resize-stall.test.ts`, `tests/unit/deploy/failover-sizes.test.ts`
+(every line, lowercase and dash-free),
+`tests/unit/deploy/k8s-ha-failover-mixed-types.test.ts` (the swap records
+what runs, and the redeploy builds on it) and
+`tests/unit/failover/pilot-flow.test.ts` (where the report prints, and
+when it does not).
+
 ## Added and later removed
 
 | What | Removed | Why |

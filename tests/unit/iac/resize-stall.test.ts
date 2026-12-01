@@ -17,6 +17,8 @@ import {
   RESIZE_STALL_POLL_MS,
   ResizeStallError,
   resizeOf,
+  serverSizesInState,
+  serverTypeChangeOf,
   TERMINATE_AFTER_MS,
 } from '../../../src/lib/iac/resize-stall.js';
 import { VultrProvider } from '../../../src/lib/providers/vultr.js';
@@ -651,5 +653,96 @@ describe('the message', () => {
         expect(`${message}\n${hint}`).not.toMatch(/[–—]/);
       }
     }
+  });
+});
+
+/**
+ * What failover reads to keep every standby server at its size
+ * (lib/deploy/failover-sizes.js), and what its converge's preview refuses
+ * (converge-cluster.js keepServerTypes): each provider's size input, by the
+ * server class's sizeInput.
+ */
+describe('server sizes in a state, and a planned size change', () => {
+  const SERVERS = [
+    ['hcloud:index/server:Server', 'serverType', { labels: { role: 'db' } }],
+    ['digitalocean:index/droplet:Droplet', 'size', { tags: ['role:db'] }],
+    ['vultr:index/instance:Instance', 'plan', { tags: ['role:db'] }],
+    ['linode:index/instance:Instance', 'type', { tags: ['role:db'] }],
+    ['scaleway:instance/server:Server', 'type', { tags: ['role:db'] }],
+  ] as const;
+
+  it.each(SERVERS)('%s: the size from its outputs, then its inputs', (type, key, labels) => {
+    const urn = `urn:pulumi:prod-standby::myapp::${type}::db`;
+    const name = /^(vultr|linode):/.test(type) ? { label: 'myapp-db' } : { name: 'myapp-db' };
+    // The outputs carry what a refresh read; the inputs what the program asked.
+    expect(
+      serverSizesInState([
+        {
+          type,
+          urn,
+          inputs: { ...name, ...labels, [key]: 'small' },
+          outputs: { ...name, ...labels, [key]: 'big' },
+        },
+      ]),
+    ).toEqual([{ urn, name: 'myapp-db', role: 'db', type: 'big' }]);
+    expect(
+      serverTypeChangeOf({
+        op: 'update',
+        type,
+        urn,
+        old: { inputs: { ...name, ...labels, [key]: 'small' } },
+        new: { inputs: { ...name, ...labels, [key]: 'big' } },
+      }),
+    ).toEqual({ urn, name: 'myapp-db', role: 'db', from: 'small', to: 'big' });
+  });
+
+  it('skips what is no server, on its way out, or without a size', () => {
+    const hz = (urn: string, extra: Record<string, unknown> = {}) => ({
+      type: 'hcloud:index/server:Server',
+      urn: `urn:pulumi:s::p::hcloud:index/server:Server::${urn}`,
+      inputs: { serverType: 'cx23', labels: { role: 'worker' } },
+      ...extra,
+    });
+    expect(
+      serverSizesInState([
+        { type: 'pulumi:pulumi:Stack', urn: 'urn:pulumi:s::p::pulumi:pulumi:Stack::x' },
+        { type: 'hcloud:index/firewall:Firewall', inputs: { serverType: 'cx23' } },
+        hz('w1'),
+        hz('w2', { delete: true }),
+        hz('w3', { inputs: { labels: { role: 'worker' } } }),
+      ]),
+    ).toEqual([
+      { urn: expect.stringMatching(/::w1$/), name: 'w1', role: 'worker', type: 'cx23' },
+      { urn: expect.stringMatching(/::w3$/), name: 'w3', role: 'worker', type: null },
+    ]);
+    expect(serverSizesInState(undefined)).toEqual([]);
+  });
+
+  it('a change of anything but the size, a create, a delete or a case change is no size change', () => {
+    const type = 'hcloud:index/server:Server';
+    const meta = (op: string, from: string | undefined, to: string | undefined, extra = {}) => ({
+      op,
+      type,
+      urn: `urn:pulumi:s::p::${type}::w1`,
+      old: from === undefined ? undefined : { inputs: { serverType: from, ...extra } },
+      new: to === undefined ? undefined : { inputs: { serverType: to } },
+    });
+    expect(serverTypeChangeOf(meta('update', 'cx23', 'cx23', { userData: 'a' }))).toBeNull();
+    expect(serverTypeChangeOf(meta('update', 'cx23', 'CX23'))).toBeNull();
+    expect(serverTypeChangeOf(meta('create', undefined, 'cx33'))).toBeNull();
+    expect(serverTypeChangeOf(meta('delete', 'cx23', undefined))).toBeNull();
+    expect(serverTypeChangeOf(meta('same', 'cx23', 'cx33'))).toBeNull();
+    expect(
+      serverTypeChangeOf({
+        ...meta('update', 'cx23', 'cx33'),
+        type: 'hcloud:index/firewall:Firewall',
+      }),
+    ).toBeNull();
+    // A replace that changes the size is one too.
+    expect(serverTypeChangeOf(meta('replace', 'cx23', 'cx33'))).toMatchObject({
+      name: 'w1',
+      from: 'cx23',
+      to: 'cx33',
+    });
   });
 });

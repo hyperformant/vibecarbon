@@ -87,10 +87,18 @@ export const SERVER_OWNER_LABELS = Object.freeze({ 'managed-by': 'vibecarbon' })
  * reads the ownership labels a create recorded there (SERVER_OWNER_LABELS,
  * `project`, `environment`) and counts a server by that name as vibecarbon's
  * only when it carries the same.
+ *
+ * `sizeInput` holds the server's size (its type or plan), the input an in-place
+ * resize changes. Failover reads each standby server's size from it in the
+ * stack's state and refuses a preview that changes it (lib/iac/resize-stall.js
+ * serverSizesInState and serverTypeChangeOf), so a failover never resizes a
+ * server. Every program sets it on every server
+ * (tests/unit/iac/server-create-timeouts-census.test.ts).
  */
 export const SERVER_RESOURCE_TYPES = Object.freeze({
   'hcloud:index/server:Server': {
     noun: 'server',
+    sizeInput: 'serverType',
     nameInput: 'name',
     labelsInput: 'labels',
     locationInput: 'location',
@@ -99,6 +107,7 @@ export const SERVER_RESOURCE_TYPES = Object.freeze({
   },
   'digitalocean:index/droplet:Droplet': {
     noun: 'droplet',
+    sizeInput: 'size',
     nameInput: 'name',
     labelsInput: 'tags',
     locationInput: 'region',
@@ -111,6 +120,7 @@ export const SERVER_RESOURCE_TYPES = Object.freeze({
   },
   'vultr:index/instance:Instance': {
     noun: 'instance',
+    sizeInput: 'plan',
     nameInput: 'label',
     labelsInput: 'tags',
     locationInput: 'region',
@@ -119,6 +129,7 @@ export const SERVER_RESOURCE_TYPES = Object.freeze({
   },
   'linode:index/instance:Instance': {
     noun: 'instance',
+    sizeInput: 'type',
     nameInput: 'label',
     labelsInput: 'tags',
     locationInput: 'region',
@@ -127,6 +138,7 @@ export const SERVER_RESOURCE_TYPES = Object.freeze({
   },
   'scaleway:instance/server:Server': {
     noun: 'server',
+    sizeInput: 'type',
     nameInput: 'name',
     labelsInput: 'tags',
     locationInput: 'zone',

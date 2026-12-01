@@ -324,6 +324,51 @@ describe('server-class create timeouts (census)', () => {
     },
   );
 
+  // Safety: failover keeps every standby server at the size it runs, read
+  // from the state by sizeInput (resize-stall.js serverSizesInState), and its
+  // converge refuses a preview whose sizeInput changes (serverTypeChangeOf).
+  // A program that put the size anywhere else would read as no size, and a
+  // planned resize would slip past the refusal. Each role on its own type, so
+  // a program that sized one role from another's type fails here too.
+  const ROLE_SIZE = { master: 'masterServerType', db: 'dbServerType', worker: 'workerServerType' };
+  const roleOfLabels = (labels: unknown): string | null => {
+    if (Array.isArray(labels)) {
+      const tag = labels.find((t) => typeof t === 'string' && t.startsWith('role:'));
+      return tag ? tag.slice('role:'.length) : null;
+    }
+    return (labels as { role?: string } | null)?.role ?? null;
+  };
+  it.each(Object.keys(PROGRAMS))(
+    "%s: every server-class resource sets its size in sizeInput, from its role's type",
+    async (file) => {
+      const k8s = file.endsWith('-k8s.js');
+      const config = k8s
+        ? {
+            ...PROGRAMS[file].config,
+            masterServerType: 'size-of-master',
+            dbServerType: 'size-of-db',
+            workerServerType: 'size-of-worker',
+          }
+        : { ...PROGRAMS[file].config, serverType: 'size-of-compose' };
+      const resources = await runProgram(file, config);
+      const servers = resources.filter((r) => r.token in SERVER_RESOURCE_TYPES);
+      expect(servers.length).toBeGreaterThan(0);
+      for (const server of servers) {
+        const { sizeInput, labelsInput } =
+          SERVER_RESOURCE_TYPES[server.token as keyof typeof SERVER_RESOURCE_TYPES];
+        const args = server.args as Record<string, unknown>;
+        const role = roleOfLabels(await settled(args[labelsInput]));
+        const expected = k8s
+          ? config[ROLE_SIZE[role as keyof typeof ROLE_SIZE]]
+          : 'size-of-compose';
+        expect(expected, `${file}: ${server.type} "${server.name}" has role ${role}`).toBeTruthy();
+        expect(await settled(args[sizeInput]), `${file}: ${server.type} "${server.name}"`).toBe(
+          expected,
+        );
+      }
+    },
+  );
+
   // Which server types name one, and why the rest need none: a list a new
   // provider has to take a side in. DigitalOcean's `volumeIds` and Linode's
   // `config` are Computed (terraform-provider-digitalocean resource_droplet.go,

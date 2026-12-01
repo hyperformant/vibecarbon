@@ -43,7 +43,12 @@ import {
   SERVER_RESOURCE_TYPES,
 } from './create-timeout.js';
 import { requirePulumiProject } from './pulumi-project.js';
-import { createResizeStallWatch, ResizeStallError, serversInState } from './resize-stall.js';
+import {
+  createResizeStallWatch,
+  ResizeStallError,
+  serverSizesInState,
+  serversInState,
+} from './resize-stall.js';
 import { createResourceTimer } from './resource-timing.js';
 import { dropStackResources } from './retired-resources.js';
 import { createDropletPlanRecorder, sizeUnavailableError } from './size-unavailable.js';
@@ -2315,14 +2320,48 @@ async function stateBucketConfirmedMissing(err, options) {
  * @returns {Promise<number>}
  */
 export async function countStackServers(stackName, role, options) {
-  const stack = await getOrCreateStack(stackName, async () => ({}), {
-    ...options,
-    requireExisting: true,
-  });
+  return serversInState(await readStackResources(stackName, 'server count', options), role);
+}
+
+/**
+ * Each server stack `stackName` holds, with its role and its size, read from
+ * its state after the same refresh an up runs first (prepareStackForUp): a
+ * resize the provider finished after a stopped up (resize-stall.js), or one
+ * made outside Pulumi, is in the state only once a refresh has read it, and
+ * the up that follows plans from the refreshed state. Failover keeps each of
+ * them at this size (src/lib/deploy/failover-sizes.js), so it reads what the
+ * up will see. `recordRetiredAddresses` is the up's: the refresh first takes
+ * out what the programs no longer declare (dropRetiredStackResources).
+ * @param {string} stackName
+ * @param {{ provider: string, providerToken?: string, s3Config?: object, projectName: string, recordRetiredAddresses?: (addresses: string[]) => unknown }} options
+ * @returns {Promise<import('./resize-stall.js').ServerSize[]>}
+ */
+export async function readStackServerSizes(stackName, options) {
+  return serverSizesInState(
+    await readStackResources(stackName, 'server sizes', options, { refresh: true }),
+  );
+}
+
+/**
+ * The resources stack `stackName`'s state holds, read without an update: as
+ * the open read it, or after the refresh an up runs first. The stack must
+ * exist; none is ever created here.
+ * @param {string} stackName
+ * @param {string} label - the state read's name in a retry's log line
+ * @param {{ provider: string, providerToken?: string, s3Config?: object, projectName: string, recordRetiredAddresses?: (addresses: string[]) => unknown }} options
+ * @param {{ refresh?: boolean }} [read]
+ * @returns {Promise<any[] | undefined>}
+ */
+async function readStackResources(stackName, label, options, { refresh = false } = {}) {
+  const open = { ...options, requireExisting: true };
+  const stack = refresh
+    ? await prepareStackForUp(stackName, async () => ({}), open)
+    : await getOrCreateStack(stackName, async () => ({}), open);
+  // The open's own read is the state before any refresh: used only without one.
   const state =
-    takeProbedDeployment(stack) ??
-    (await withStateBackendRetry(() => stack.exportStack(), `server count ${stackName}`));
-  return serversInState(state?.deployment?.resources, role);
+    (refresh ? null : takeProbedDeployment(stack)) ??
+    (await withStateBackendRetry(() => stack.exportStack(), `${label} ${stackName}`));
+  return state?.deployment?.resources;
 }
 
 /**

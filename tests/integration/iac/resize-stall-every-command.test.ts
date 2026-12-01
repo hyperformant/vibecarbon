@@ -11,14 +11,20 @@
  *       flight, even once its fallback passed. The create lands in the
  *       state, the stalled update stays only as a pending `updating`
  *       operation, and the stop names the failover and its rerun line;
- *   (b) the failover run again, its converge as convergeClusterInfra runs it
- *       (a preview, no refresh first, then the up), after the cloud put the
- *       server back on its old size: it resizes that server in place and
- *       creates, replaces and deletes nothing;
+ *   (b) the up run again, as convergeClusterInfra runs it (a preview, no
+ *       refresh first, then the up), after the cloud put the server back on
+ *       its old size: it resizes that server in place and creates, replaces
+ *       and deletes nothing. A failover's own rerun no longer asks for the
+ *       resize at all ((d)); a scale's does;
  *   (c) a deploy's up, whose server stays on but stops answering on its old
  *       size (run 46515843791): the stop says unreachable and names the
  *       deploy; the deploy run again (its up only) after the cloud finished
- *       the resize late changes nothing.
+ *       the resize late changes nothing;
+ *   (d) a failover's read of what the standby runs (readStackServerSizes),
+ *       after a resize the cloud finished late: it refreshes first, as the up
+ *       does, so it reads the size the server runs, not the one the stopped
+ *       up left in the state, and an up built on what it read resizes
+ *       nothing (lib/deploy/failover-sizes.js).
  *
  * Skipped locally where no pulumi CLI is installed. Under CI the integration
  * job installs it, and a missing CLI fails this test instead of skipping it.
@@ -32,9 +38,10 @@ import {
   __resetStateProbesForTests,
   countStackServers,
   getOrCreateStack,
+  readStackServerSizes,
   upStack,
 } from '../../../src/lib/iac/index.js';
-import { ResizeStallError } from '../../../src/lib/iac/resize-stall.js';
+import { ResizeStallError, serverSizesInState } from '../../../src/lib/iac/resize-stall.js';
 import {
   __resetStatePassphraseForTests,
   statePassphraseFingerprint,
@@ -77,6 +84,7 @@ vi.mock('../../../src/lib/iac/create-timeout.js', async (orig) => {
       ...actual.SERVER_RESOURCE_TYPES,
       'fakecloud:index:Server': {
         noun: 'server',
+        sizeInput: 'size',
         nameInput: 'name',
         labelsInput: 'tags',
         locationInput: 'region',
@@ -235,7 +243,7 @@ describe.runIf(hasPulumi || process.env.CI)('the stall watch on every up (real e
     vi.restoreAllMocks();
   });
 
-  it('a failover: never terminates with a create in flight, and its rerun resizes in place and creates nothing', async () => {
+  it('a failover: never terminates with a create in flight, and an up run again resizes in place and creates nothing', async () => {
     const first = await upStack('fo', program('small', 1), opts);
     const dbId = String(first.outputs.dbId);
     const worker1 = String(first.outputs.worker1Id);
@@ -398,5 +406,53 @@ describe.runIf(hasPulumi || process.env.CI)('the stall watch on every up (real e
     expect(rerun.outputs.worker1Id).toBe(worker1);
     expect(readCloud().next).toBe(nextId);
     expect((await stateOf('dep')).pending_operations ?? []).toEqual([]);
+  }, 240_000);
+  it('a failover reads what a server runs after a late resize, so its converge resizes nothing', async () => {
+    const first = await upStack('rd', program('small', 0), opts);
+    const dbId = String(first.outputs.dbId);
+    editCloud((c) => {
+      c.stallResizes = [dbId];
+    });
+    // A scale's resize of the db stalls and is stopped.
+    const err = await upStack('rd', program('big', 0), {
+      ...opts,
+      resizeStall: {
+        command: 'scale',
+        rerunCommand: 'vibecarbon scale prod -type big -y',
+        thresholdMs: 1500,
+        pollMs: 200,
+        terminateAfterMs: 300,
+      },
+    }).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(ResizeStallError);
+
+    // The cloud finishes the resize late: the db runs big, the state says small.
+    editCloud((c) => {
+      c.servers[dbId] = { ...c.servers[dbId], size: 'big', power: 'on' };
+      c.stallResizes = [];
+    });
+    const db = { urn: expect.stringMatching(/::db$/), name: 'stalltest-prod-db', role: 'db' };
+    expect(serverSizesInState((await stateOf('rd')).resources)).toEqual([{ ...db, type: 'small' }]);
+
+    // (d) The failover's read refreshes first, as its up will.
+    expect(await readStackServerSizes('rd', opts)).toEqual([{ ...db, type: 'big' }]);
+
+    // Its converge, built on what it read, with a worker: creates, resizes nothing.
+    const nextId = readCloud().next;
+    const up = await upStack('rd', program('big', 1), {
+      ...opts,
+      resizeStall: { command: 'failover', rerunCommand: FAILOVER, side: 'standby' },
+    });
+    const changes = changesOf(up.summary);
+    expect(changes.update ?? 0).toBe(0);
+    expect(changes.replace ?? 0).toBe(0);
+    expect(changes.delete ?? 0).toBe(0);
+    expect(changes.create).toBe(1);
+    expect(up.outputs.dbId).toBe(dbId);
+    expect(readCloud().next).toBe(nextId + 1);
+    expect(readCloud().servers[dbId]).toMatchObject({ size: 'big', power: 'on' });
   }, 240_000);
 });

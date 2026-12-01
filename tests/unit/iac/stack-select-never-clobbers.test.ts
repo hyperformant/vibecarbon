@@ -335,9 +335,10 @@ describe('structural pin', () => {
 
   it('the mutate-existing entry points pass requireExisting', () => {
     const src = readRepoFile('src/lib/iac/index.js');
-    // destroyStack + getStackOutputs + removeStackState + countStackServers
-    // (a stopped failover's count of the workers it left: a fabricated empty
-    // stack would read as none)
+    // destroyStack + getStackOutputs + removeStackState + readStackResources
+    // (countStackServers, a stopped failover's count of the workers it left,
+    // and readStackServerSizes, the sizes a failover keeps: a fabricated
+    // empty stack would read as none)
     expect(src.match(/requireExisting: true/g)).toHaveLength(4);
   });
 });
