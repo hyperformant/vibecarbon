@@ -211,27 +211,38 @@ function readsName(text, context, name) {
 }
 
 /**
- * The ways a workflow reads every Actions secret or variable at once, each
- * with the words a warning names it by: the whole context as json, a lookup
- * by an expression (`secrets[matrix.name]`), every secret handed to a
- * reusable workflow, and a reusable workflow from another repo, whose own
- * reads can't be seen here (a job of its with an `environment:` reads that
- * Environment's names directly). A false match keeps copies; it never
- * removes one.
+ * The ways an expression reads every Actions secret or variable at once,
+ * each with the words a warning names it by: the whole context as json, a
+ * lookup by an expression (`secrets[matrix.name]`), and an object filter
+ * (`secrets.*`). A false match keeps copies; it never removes one.
  */
 const READS_EVERY = [
   [/\btoJSON\s*\(\s*(secrets|vars)\s*\)/i, (m) => `toJSON(${m[1].toLowerCase()})`],
   [/\b(secrets|vars)\s*\[\s*(?!['"])/i, (m) => `a ${m[1].toLowerCase()}[...] lookup by expression`],
-  [/^\s*secrets\s*:\s*inherit\b/im, () => 'secrets: inherit'],
-  [
-    /^\s*(?:-\s*)?uses\s*:\s*['"]?(?!\.\/)[^\s'"#]*\/\.github\/workflows\/[^\s'"#]+/im,
-    () => 'a reusable workflow from another repo',
-  ],
+  [/\b(secrets|vars)\s*\.\s*\*/i, (m) => `the ${m[1].toLowerCase()}.* filter`],
 ];
 
 /**
- * How a workflow reads every Actions secret or variable at once
- * (READS_EVERY), or null when it reads them one name at a time, if at all.
+ * Every secret a job hands to the reusable workflow it calls: the repo's
+ * and the organization's, never an Environment's (GitHub passes those to no
+ * reusable workflow), so it counts for a repo secret alone.
+ */
+const PASSES_EVERY = /^\s*secrets\s*:\s*inherit\b/im;
+
+/**
+ * A job calling a reusable workflow from another repo
+ * (`uses: org/repo/.github/workflows/x.yml@v1`), its reference in group 1.
+ * Its reads can't be seen here, and a job of its may name any Environment.
+ */
+const CALLS_ANOTHER_REPO =
+  /^\s*(?:-\s*)?uses\s*:\s*['"]?((?!\.\/)[^\s'"#]*\/\.github\/workflows\/[^\s'"#]+)/im;
+
+/** A job calling a reusable workflow in this repo, its path (`.github/...`) in group 1. */
+const CALLS_THIS_REPO = /^\s*(?:-\s*)?uses\s*:\s*['"]?\.\/(\.github\/workflows\/[^\s'"#]+)/gim;
+
+/**
+ * How a text reads every Actions secret or variable at once (READS_EVERY),
+ * or null when it reads them one name at a time, if at all.
  *
  * @param {string} text
  * @returns {string | null}
@@ -245,21 +256,245 @@ function readsEvery(text) {
 }
 
 /**
- * The workflow that reads an entry, and how: one that reads every name at
- * once reads them all; otherwise the first that names it. Null when none
- * reads it.
+ * The words a kept copy's line says of a workflow from another repo: that
+ * its reads can't be seen, and why that keeps the copy.
+ *
+ * @param {string} ref - the `uses:` reference
+ * @param {string | null} envName - the Environment, or null for a repo secret
+ */
+const anotherRepo = (ref, envName) =>
+  `calls ${ref}, a workflow in another repo that vibecarbon can't read, and a job there may ` +
+  (envName ? `run in the ${envName} environment, where it can read every copy` : 'read any secret');
+
+/**
+ * A YAML anchor, alias or merge key where a value or key starts: a job could
+ * then take an `environment:` or a read from elsewhere in the file, which
+ * reading by indentation can't follow.
+ */
+const YAML_REFERENCE =
+  /(?:^[ \t]*(?:-[ \t]+)?|:[ \t]+|[[{,][ \t]*)[&*][\w-]|^[ \t]*(?:-[ \t]+)?<<[ \t]*:/m;
+
+const indentOf = (line) => line.length - line.trimStart().length;
+/** A line that is part of the YAML's shape: not blank, not a comment. */
+const shaped = (line) => line.trim() !== '' && !line.trimStart().startsWith('#');
+/** A plain mapping key and the rest of its line: `environment: prod # x`. */
+const KEY_LINE = /^([A-Za-z_][\w-]*)[ \t]*:(?=\s|$)[ \t]*(.*)$/;
+
+/**
+ * One YAML scalar as written on its line: quoted, or plain with any
+ * trailing comment dropped. Null for what is not a plain scalar (a block
+ * scalar, a flow collection, a tag).
+ *
+ * @param {string} raw
+ * @returns {string | null}
+ */
+function scalarOf(raw) {
+  const value = raw.trim();
+  if (value.startsWith("'"))
+    return value.match(/^'((?:[^']|'')*)'/)?.[1].replace(/''/g, "'") ?? null;
+  if (value.startsWith('"')) return value.match(/^"((?:[^"\\]|\\.)*)"/)?.[1] ?? null;
+  const plain = value.replace(/\s#.*$/, '').trim();
+  return plain === '' || /^[|>[{!&*%@`]/.test(plain) ? null : plain;
+}
+
+/**
+ * The Environment an `environment:` value names, or null when it may name
+ * any: an expression (`${{ inputs.env }}`), or a shape this can't read.
+ *
+ * @param {string} value - the rest of the `environment:` line
+ * @param {string[]} nested - the lines under it, for the block form (`name: prod`)
+ * @returns {string | null}
+ */
+function environmentNamed(value, nested) {
+  const inline = value.replace(/^\s*(?:#.*)?$/, '');
+  let name;
+  if (inline === '') {
+    const first = nested.find(shaped);
+    const at = first ? indentOf(first) : -1;
+    const line = nested.find((l) => shaped(l) && indentOf(l) === at && /^name\s*:/.test(l.trim()));
+    name = line ? scalarOf(line.trim().replace(/^name\s*:/, '')) : null;
+  } else if (inline.trim().startsWith('{')) {
+    const m = inline.match(/[{,]\s*name\s*:\s*([^,}]*)/);
+    name = m ? scalarOf(m[1]) : null;
+  } else {
+    name = scalarOf(inline);
+  }
+  return name && !name.includes('${{') ? name : null;
+}
+
+/**
+ * A workflow's jobs, read by indentation from its text (the CLI ships no
+ * YAML parser): each job's text, the Environments its `environment:` names
+ * (null for one that may name any), and the workflows in this repo it
+ * calls, with the workflow's own text outside `jobs:`. Null when the text is
+ * not the plain block form this reads (no `jobs:` key, a flow mapping, an
+ * anchor, alias or merge key, a key it can't place): the caller then reads
+ * the whole file as one job that may name any Environment.
+ *
+ * @param {string} text
+ * @returns {{ outside: string, jobs: Array<{ text: string,
+ *   environments: Array<string | null>, calls: string[] }> } | null}
+ */
+function jobsOf(text) {
+  if (YAML_REFERENCE.test(text)) return null;
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  const start = lines.findIndex((line) => /^jobs[ \t]*:[ \t]*(?:#.*)?$/.test(line));
+  if (start === -1) return null;
+  let end = lines.findIndex((line, i) => i > start && shaped(line) && indentOf(line) === 0);
+  if (end === -1) end = lines.length;
+  const body = lines.slice(start + 1, end);
+  const first = body.find(shaped);
+  if (!first) return null;
+  const jobIndent = indentOf(first);
+  /** @type {string[][]} */
+  const blocks = [];
+  for (const line of body) {
+    if (!shaped(line)) {
+      blocks.at(-1)?.push(line);
+      continue;
+    }
+    const indent = indentOf(line);
+    if (indent < jobIndent) return null;
+    if (indent === jobIndent) {
+      const key = line.trim().match(KEY_LINE);
+      if (!key || !/^(?:#.*)?$/.test(key[2])) return null;
+      blocks.push([line]);
+    } else {
+      blocks.at(-1)?.push(line);
+    }
+  }
+  const jobs = [];
+  for (const [, ...rest] of blocks) {
+    const job = { text: '', environments: [], calls: [] };
+    const firstChild = rest.find(shaped);
+    const child = firstChild ? indentOf(firstChild) : 0;
+    for (const [i, line] of rest.entries()) {
+      if (!shaped(line) || indentOf(line) > child) continue;
+      if (indentOf(line) < child) return null;
+      // A list item at the key's own indent belongs to the key above it (`steps:`).
+      if (/^-(?:\s|$)/.test(line.trim())) continue;
+      const key = line.trim().match(KEY_LINE);
+      if (!key) return null;
+      if (key[1] === 'environment') {
+        const after = rest.slice(i + 1);
+        const stop = after.findIndex((l) => shaped(l) && indentOf(l) <= child);
+        job.environments.push(environmentNamed(key[2], stop === -1 ? after : after.slice(0, stop)));
+      }
+    }
+    job.text = rest.join('\n');
+    job.calls = [...job.text.matchAll(CALLS_THIS_REPO)].map((m) => m[1]);
+    jobs.push(job);
+  }
+  return { outside: [...lines.slice(0, start), ...lines.slice(end)].join('\n'), jobs };
+}
+
+/**
+ * What of each workflow can read one Environment's own secrets and
+ * variables. GitHub hands a job an Environment's entries only when that job
+ * names it (`environment: prod`, or `environment: { name: prod }`), so a read
+ * anywhere else reads the repo's own entry of that name, never the copy.
+ * What counts:
+ * - each job whose `environment:` names it, or is an expression this can't
+ *   resolve (`${{ inputs.env }}`), which may;
+ * - the workflow's own text outside its jobs, once such a job is there: its
+ *   `env:` is worked out inside each job;
+ * - every workflow in this repo such a job calls, in full. A reusable
+ *   workflow that names the Environment itself is read for its own jobs,
+ *   as every workflow is.
+ * A file this can't read by indentation counts whole (jobsOf). Each part is
+ * returned with the file it is in; a workflow such a job calls that is not
+ * here is returned as `missing`, since what it reads can't be seen.
+ *
+ * @param {Array<{ path: string, text: string }>} readers
+ * @param {string} envName
+ * @returns {{ parts: Array<{ path: string, text: string }>,
+ *   missing: { path: string, calls: string } | null }}
+ */
+function environmentParts(readers, envName) {
+  const names = (env) => env === null || env.toLowerCase() === envName.toLowerCase();
+  const parts = [];
+  /** @type {Array<{ by: string, path: string }>} */
+  const called = [];
+  for (const file of readers) {
+    const shape = jobsOf(file.text);
+    if (!shape) {
+      parts.push(file);
+      for (const m of file.text.matchAll(CALLS_THIS_REPO))
+        called.push({ by: file.path, path: m[1] });
+      continue;
+    }
+    const jobs = shape.jobs.filter((job) => job.environments.some(names));
+    if (jobs.length === 0) continue;
+    parts.push({
+      path: file.path,
+      text: [shape.outside, ...jobs.map((job) => job.text)].join('\n'),
+    });
+    for (const job of jobs) for (const path of job.calls) called.push({ by: file.path, path });
+  }
+  // What such a job calls reads in full, and so does what that calls.
+  const seen = new Set();
+  while (called.length > 0) {
+    const { by, path } = /** @type {{ by: string, path: string }} */ (called.shift());
+    if (seen.has(path)) continue;
+    seen.add(path);
+    const files = readers.filter((file) => file.path === path);
+    if (files.length === 0) return { parts, missing: { path: by, calls: `./${path}` } };
+    for (const file of files) {
+      parts.push(file);
+      for (const m of file.text.matchAll(CALLS_THIS_REPO)) called.push({ by: path, path: m[1] });
+    }
+  }
+  return { parts, missing: null };
+}
+
+/**
+ * The workflow that reads an entry, and how, said as the words after its
+ * path (`reads every one at once, with toJSON(secrets)`), or `how: null`
+ * for a read by name. Null when none reads it.
+ *
+ * A repo secret (no `environment`) is read by any job of any workflow: by
+ * name, every name at once (READS_EVERY), every one handed to a reusable
+ * workflow (`secrets: inherit`), or a reusable workflow from another repo.
+ *
+ * An Environment's own entry (`environment` given) is read only where
+ * GitHub hands a job that Environment's entries (environmentParts), by name
+ * or every name at once. A reusable workflow from another repo anywhere
+ * still counts as reading every name, since its jobs may name the
+ * Environment and can't be seen here, as does one in this repo that is not
+ * here to read.
  *
  * @param {Array<{ path: string, text: string }>} readers
  * @param {{ kind: string, name: string }} entry
+ * @param {{ environment?: string }} [scope]
  * @returns {{ path: string, how: string | null } | null}
  */
-export function readerOf(readers, { kind, name }) {
-  for (const file of readers) {
-    const how = readsEvery(file.text);
-    if (how) return { path: file.path, how };
-  }
+export function readerOf(readers, { kind, name }, { environment } = {}) {
   const context = kind === 'secrets' ? 'secrets' : 'vars';
-  const file = readers.find((f) => readsName(f.text, context, name));
+  for (const file of readers) {
+    const ref = file.text.match(CALLS_ANOTHER_REPO)?.[1];
+    if (ref) return { path: file.path, how: anotherRepo(ref, environment ?? null) };
+  }
+  let parts = readers;
+  if (environment) {
+    const scoped = environmentParts(readers, environment);
+    if (scoped.missing) {
+      return {
+        path: scoped.missing.path,
+        how:
+          `calls ${scoped.missing.calls}, which is not in this project, so vibecarbon can't ` +
+          'see what it reads',
+      };
+    }
+    parts = scoped.parts;
+  } else {
+    const passes = readers.find((file) => PASSES_EVERY.test(file.text));
+    if (passes) return { path: passes.path, how: 'reads every one at once, with secrets: inherit' };
+  }
+  for (const part of parts) {
+    const how = readsEvery(part.text);
+    if (how) return { path: part.path, how: `reads every one at once, with ${how}` };
+  }
+  const file = parts.find((part) => readsName(part.text, context, name));
   return file ? { path: file.path, how: null } : null;
 }
 
@@ -337,10 +572,16 @@ function deleteCommand({ envName, kind, name }, repo) {
  *   operator's own;
  * - never one a workflow still reads (workflowFiles, readerOf), other than
  *   a copy of the retired deploy.yml exactly as it shipped, which nothing
- *   dispatches and upgrade removes. A workflow that reads every name at once
- *   (toJSON(secrets), a lookup by expression, `secrets: inherit`, a reusable
- *   workflow from another repo) keeps every copy. What stays is named, with
- *   the workflow that reads it;
+ *   dispatches and upgrade removes. Only a job GitHub hands that
+ *   Environment's entries can read a copy: one whose `environment:` names
+ *   it (or may, as an expression does), and what such a job calls. A read
+ *   anywhere else reads the repo's own secret of that name, so it keeps
+ *   nothing, and neither does `secrets: inherit`, which passes no
+ *   Environment's secrets. Such a job reading every name at once
+ *   (toJSON(secrets), a lookup by expression, the secrets.* filter) keeps
+ *   every copy, and so does a reusable workflow from another repo anywhere,
+ *   whose jobs can't be read here and may name the Environment. What stays
+ *   is named, with the workflow that reads it and why;
  * - KUBECONFIG_B64 last, and only once every other copy in that Environment
  *   is gone: one that failed or a workflow reads keeps it there, so a run
  *   cut short or left with copies always leaves the signature, and the next
@@ -384,7 +625,7 @@ export async function removeRetiredGitopsCopies({
   const kept = [];
   /** Environments whose KUBECONFIG_B64 stays because another copy there did. */
   const held = new Set();
-  /** @type {Array<{ envName: string, names: string[] }>} */
+  /** @type {Array<{ envName: string, secrets: string[], vars: string[] }>} */
   const others = [];
   /** @type {Array<{ envName: string, reason: string }>} */
   const unread = [];
@@ -420,7 +661,7 @@ export async function removeRetiredGitopsCopies({
       const done = { envName, entries: [], environment: false };
       /** Remove one copy, or keep it for the workflow that reads it. */
       const take = async (entry) => {
-        const reader = readerOf(readers, entry);
+        const reader = readerOf(readers, entry, { environment: envName });
         if (reader) {
           kept.push({ envName, ...entry, by: reader.path, how: reader.how });
           return;
@@ -445,7 +686,7 @@ export async function removeRetiredGitopsCopies({
             listEnvironmentVariables(envName, bound),
           ]);
           if (left.length > 0 || leftVars.length > 0) {
-            others.push({ envName, names: [...left, ...leftVars] });
+            others.push({ envName, secrets: left, vars: leftVars });
           } else if (
             (await environmentHasRules({ ...bound, envName })) === false &&
             (await deleteEmptyEnvironment({ ...bound, envName })) === 'deleted'
@@ -483,24 +724,33 @@ export async function removeRetiredGitopsCopies({
           : ''),
     );
   }
-  for (const { envName, names } of others) {
+  for (const { envName, secrets, vars } of others) {
     p.log.info(
-      `the github environment ${envName} still holds ${andList(names)}, which this version does ` +
-        `not know an earlier vibecarbon copied there, so it stays. look with: gh secret list ` +
-        `--env ${envName} --repo ${slug}`,
+      [
+        `the github environment ${envName} still holds ${andList([...secrets, ...vars])}, which ` +
+          'this version does not know an earlier vibecarbon copied there, so it stays. look with:',
+        ...(secrets.length > 0 ? [`gh secret list --env ${envName} --repo ${slug}`] : []),
+        ...(vars.length > 0 ? [`gh variable list --env ${envName} --repo ${slug}`] : []),
+      ].join('\n'),
     );
   }
+  /** Environments whose signature lines a warning has said already. */
+  const signatureSaid = new Set();
   /**
    * What a warning ends on: where the signature stays, that the next run
-   * finds what is left, then the rerun and one gh command per copy left.
+   * finds what is left, then the rerun and one gh command per copy left. An
+   * Environment's signature lines are said once, in the first warning that
+   * names it: one with both a failed copy and a kept one says them in the
+   * first only.
    */
   const ending = (left, { once = '' } = {}) => {
-    const envs = [...new Set(left.map((e) => e.envName))];
+    const envs = [...new Set(left.map((e) => e.envName))].filter((e) => !signatureSaid.has(e));
     const signed = envs.filter(
       (envName) =>
         held.has(envName) ||
         left.some((e) => e.envName === envName && e.kind === 'secrets' && e.name === SIGNATURE),
     );
+    for (const envName of signed) signatureSaid.add(envName);
     const heldHere = envs.filter((envName) => held.has(envName));
     const lines = [];
     if (heldHere.length > 0) {
@@ -548,9 +798,7 @@ export async function removeRetiredGitopsCopies({
     );
     const lines = groups.map((group) => {
       const { envName, by, how } = group[0];
-      const reads = how
-        ? `${by} reads every one at once, with ${how}`
-        : `${by} reads ${group.length === 1 ? 'it' : 'them'}`;
+      const reads = how ? `${by} ${how}` : `${by} reads ${group.length === 1 ? 'it' : 'them'}`;
       return `${envName}: ${namesOf(group)}, since ${reads}`;
     });
     p.log.warn(
