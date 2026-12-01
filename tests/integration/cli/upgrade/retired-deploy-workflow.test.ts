@@ -113,7 +113,9 @@ describe('vibecarbon upgrade and the retired deploy workflow', () => {
         'and commit that before you run configure cicd again:',
     );
     // The command on a line of its own, last.
-    expect(out).toMatch(new RegExp(`again: │ git rm ${DEPLOY.replace(/\./g, '\\.')} │`));
+    expect(out).toMatch(
+      new RegExp(`again: │ git rm ${DEPLOY.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} │`),
+    );
   });
 
   it('on a compose project a changed copy that reads KUBECONFIG_B64 gets the command alone', () => {

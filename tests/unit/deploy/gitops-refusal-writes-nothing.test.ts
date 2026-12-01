@@ -84,8 +84,8 @@ vi.mock('../../../src/lib/deploy/k8s/k3s.js', async (orig) => ({
     if (argv.some((a) => a.startsWith('jsonpath={.spec.sourceRef'))) {
       return cluster.flux ? 'GitRepository//vibecarbon' : '';
     }
-    if (argv.includes('gitrepositories.source.toolkit.fluxcd.io')) return cluster.branch;
-    if (argv.includes('kustomizations.kustomize.toolkit.fluxcd.io')) {
+    if (argv.some((a) => a === 'gitrepositories.source.toolkit.fluxcd.io')) return cluster.branch;
+    if (argv.some((a) => a === 'kustomizations.kustomize.toolkit.fluxcd.io')) {
       return cluster.flux ? '{"spec":{}}' : '';
     }
     if (argv.includes('jsonpath={.data.SITE_URL}')) h.events.push(`read: address on ${side}`);

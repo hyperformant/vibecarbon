@@ -292,7 +292,7 @@ describe('readFollowedBranch names the branch Flux follows for the app', () => {
     const kubectl = vi.fn(async (argv: string[]) => {
       calls.push(argv);
       if (argv.some((a) => a.startsWith('jsonpath={.spec.sourceRef'))) return ref;
-      if (argv.includes('gitrepositories.source.toolkit.fluxcd.io')) {
+      if (argv.some((a) => a === 'gitrepositories.source.toolkit.fluxcd.io')) {
         return branches[`${argv[1]}/${argv[4]}`] ?? '';
       }
       throw new Error(`unexpected kubectl ${argv.join(' ')}`);
