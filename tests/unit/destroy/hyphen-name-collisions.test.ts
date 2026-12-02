@@ -251,6 +251,14 @@ describe('findOwnServerByName', () => {
 describe('census: every delete by name in destroy.js checks for a foreign claim first', () => {
   const source = readFileSync(join(process.cwd(), 'src', 'destroy.js'), 'utf8');
 
+  it('cleanupLoadBalancers checks for a foreign claim before it matches anything', () => {
+    const body = source.slice(source.indexOf('async function cleanupLoadBalancers'));
+    expect(body.indexOf('assertNoForeignNameClaim(')).toBeGreaterThan(0);
+    expect(body.indexOf('assertNoForeignNameClaim(')).toBeLessThan(
+      body.indexOf('deleteLoadBalancer('),
+    );
+  });
+
   it.each(['deleteFirewallByName', 'deleteSSHKeyByName', 'deleteNetworkByName'])(
     '%s is only called after assertNoForeignNameClaim',
     (method) => {
@@ -278,6 +286,23 @@ describe('cleanupLoadBalancers', () => {
     await expect(cleanupLoadBalancers(provider as never, 'a-b', 'c')).rejects.toThrow(
       'the load balancer listing could not be read whole (HTTP 500)',
     );
+  });
+
+  it("deletes nothing by name or cluster label while the other pair's server makes the same name", async () => {
+    const { cleanupLoadBalancers } = await import('../../../src/destroy.js');
+    const deleteLoadBalancer = vi.fn(async () => true);
+    const provider = fakeProvider([server(1, THEIRS)], {
+      listNetworks: async () => [],
+      listLoadBalancersDetailed: async () => ({
+        items: [{ id: 9, name: 'a-b-c-lb', labels: { 'kubernetes.io/cluster/a-b-c': 'owned' } }],
+        complete: true,
+      }),
+      deleteLoadBalancer,
+    });
+    await expect(cleanupLoadBalancers(provider as never, 'a-b', 'c')).rejects.toThrow(
+      /load balancers is not deleted by name/,
+    );
+    expect(deleteLoadBalancer).not.toHaveBeenCalled();
   });
 
   it('matches no network by a name two networks share', async () => {

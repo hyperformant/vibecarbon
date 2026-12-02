@@ -631,6 +631,10 @@ async function destroyOrphanPulumiStack(orphan, { apiToken, s3Config, provider, 
 async function cleanupLoadBalancers(provider, projectName, envName) {
   const clusterName = `${projectName}-${envName}`;
 
+  // The name and the cluster label match below are `<project>-<env>` strings,
+  // which another hyphenated pair can make too: refuse while one's servers do.
+  await assertNoForeignNameClaim(provider, projectName, [envName], 'load balancers');
+
   // Look up the cluster's private network ID so we can match LBs by network attachment.
   // This is more reliable than label/name matching because Hetzner CCM uses a random UID
   // as the LB name by default (not the cluster name).
