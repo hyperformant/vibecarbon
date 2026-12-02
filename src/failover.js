@@ -1560,7 +1560,6 @@ async function _provisionStandbyCapacityImpl({
       deps.readStandbySizes ??
       (() =>
         readStandbyServerSizes({
-          envName,
           envConfig,
           standbyStack,
           creds,

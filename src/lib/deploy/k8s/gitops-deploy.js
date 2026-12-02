@@ -669,8 +669,8 @@ export async function deployK8sGitOps(args) {
   // A look that failed (null: it would have had to ask for a login, it
   // timed out, or no network) is not refused: the look never asks, and the
   // push does, as it always did (project-git.js noPromptVars). A push that
-  // then fails stops with its own line; the lock and the copies removed
-  // before it are what every later run wants anyway.
+  // then fails stops with its own line; the lock set up before it is what
+  // every later run wants anyway.
   // What origin's main will have: the branch Flux follows must be built from
   // it or a later commit, never from main's older k8s/.
   const pushed = headOf(projectDir);
@@ -948,8 +948,7 @@ async function lockDeployBranch({ owner, repo, environment, keep }) {
  * The clusters of an environment, by stack name, each with its CURRENT role:
  * a k8s-ha env has `<env>-primary` and `<env>-standby`, and a failover swaps
  * which stack is primary (envConfig.ha.primary.stack); any other env has
- * one, the primary. The names are the GitHub Environments an earlier
- * vibecarbon seeded for its deploy.yml, too (noteLeftoverGitopsCopies).
+ * one, the primary.
  *
  * @param {string} envName
  * @param {object} envConfig
