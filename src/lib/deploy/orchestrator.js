@@ -511,8 +511,6 @@ export function assertBucketReady(result, role) {
   );
 }
 
-const isHaTier = (tier) => tier === 'compose-ha' || tier === 'k8s-ha';
-
 /**
  * The code a deploy shipped, as the environment records it: the commit it
  * built from (`deployedCommit`, null outside a git repo) and whether
@@ -597,7 +595,7 @@ export function assertDeployRegion(ProviderClass, tier, config) {
     ProviderClass,
     tier,
     config.region,
-    isHaTier(tier) ? config.secondaryRegion : null,
+    isHATier(tier) ? config.secondaryRegion : null,
   );
 }
 
@@ -649,7 +647,7 @@ export async function liftStrandedFenceAtEntry({
     log = (line) => p.log.info(line),
     warn = (line) => p.log.warn(line),
   } = deps;
-  if ((isHaTier(tier) || isComposeTier(tier)) && envConfig?.ha?.writeFence) {
+  if ((isHATier(tier) || isComposeTier(tier)) && envConfig?.ha?.writeFence) {
     // Inside the try: `vibecarbon deploy` is the remedy an ambiguous-roles
     // error recommends, so that error can never be what stops this deploy.
     try {
@@ -1135,7 +1133,7 @@ export async function executeDeployment(args, gatheredConfig) {
   // A failover journal means the roles may be mid-swap, and this deploy's final
   // save rebuilds `ha` and would drop the journal its rerun resumes from. Every
   // HA tier refuses, before any work, and names the command that finishes it.
-  if (isHaTier(tier)) assertNoFailoverInFlight({ environment, envConfig });
+  if (isHATier(tier)) assertNoFailoverInFlight({ environment, envConfig });
   // COMPOSE-HA RECONVERGE (R12), classified first thing after the tier is
   // known and BEFORE any mutation. `envConfig` here is the environment's
   // persisted config as it stood before this invocation, so it still carries
@@ -1253,7 +1251,7 @@ export async function executeDeployment(args, gatheredConfig) {
   // failover retired that has come back refuses its backups and serves nothing
   // before this deploy touches anything. Idempotent; an unreachable side is a
   // warning (the rebuild below reaches it, or the next command does).
-  const retiredAtEntry = isHaTier(tier) ? retiredSides({ envConfig, tier }) : [];
+  const retiredAtEntry = isHATier(tier) ? retiredSides({ envConfig, tier }) : [];
   if (retiredAtEntry.length > 0) {
     await reconcileRetiredFence({ environment, envConfig, projectConfig, tier });
   }
@@ -2468,7 +2466,7 @@ export async function executeDeployment(args, gatheredConfig) {
   // Defence in depth (write-fence.js): after bring-up the role primary must take
   // writes. Fenced with no failover in flight is lifted with a warning; with a
   // journal, the failover is mid-flight and this deploy refuses.
-  if (isHaTier(tier) || isComposeTier(tier)) {
+  if (isHATier(tier) || isComposeTier(tier)) {
     const primaryIp = deployedPrimaryIp(tier, deployResult);
     if (primaryIp) {
       const writable = await assertRolePrimaryWritable({
@@ -2500,7 +2498,7 @@ export async function executeDeployment(args, gatheredConfig) {
         k8sReadyNoteLines({
           projectDir: process.cwd(),
           environment,
-          ha: isHaTier(tier),
+          ha: isHATier(tier),
           masterIp: deployResult.primary?.masterIp || deployResult.masterIp,
           gitops,
         }),

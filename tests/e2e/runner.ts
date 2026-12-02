@@ -85,6 +85,7 @@ import { cpus, hostname, tmpdir, totalmem } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { isHATier, isK8sTier } from '../../src/lib/deploy/tier-registry.js';
 import { testConfig } from '../config.js';
 import { MetricsCollector } from './metrics/collector.js';
 import { E2EDb } from './metrics/db.js';
@@ -418,7 +419,7 @@ function checkLocalDependencies(modes: DeployMode[]): void {
     );
   }
   // k8s modes need kubectl on the host to interact with the cluster.
-  const needsKube = modes.some((m) => m === 'k8s' || m === 'k8s-ha');
+  const needsKube = modes.some((m) => isK8sTier(m));
   if (needsKube) {
     if (!which('kubectl'))
       missing.push('kubectl — install from https://kubernetes.io/docs/tasks/tools/');
@@ -795,7 +796,7 @@ async function runE2E(overrides?: Partial<RunnerOptions>): Promise<RunnerResult>
     // registry throws on an unregistered id — no silent Hetzner fallback.
     const provider = s.provider;
     const { prefs: capacityPrefs, token } = capacityWiringFor(provider);
-    const isHa = s.mode.endsWith('-ha');
+    const isHa = isHATier(s.mode);
     if (isHa) {
       const pair = await resolveCapacityPair(capacityPrefs, token, {
         provider,
@@ -983,7 +984,7 @@ async function runE2E(overrides?: Partial<RunnerOptions>): Promise<RunnerResult>
       provider,
     });
 
-    const isHa = mode.endsWith('-ha');
+    const isHa = isHATier(mode);
     let result: ScenarioResult;
 
     // The scenario's OWN compute provider's token (throws on an unregistered

@@ -14,6 +14,7 @@
  * FAILS (hollow-pass-census.test.ts).
  */
 
+import { isComposeTier } from '../../../src/lib/deploy/tier-registry.js';
 import {
   ADDON_STATE_DIR,
   ADDON_STATUS_READ_CMD,
@@ -73,12 +74,12 @@ function expectedAddonServices(features: readonly string[]) {
 export async function checkAddonsReady(opts: AddonsReadyOptions): Promise<VerificationResult> {
   const checkName = 'addons_ready';
   const expected = expectedBackgroundAddons(opts.features);
-  if (!opts.mode.startsWith('compose') || expected.length === 0) {
+  if (!isComposeTier(opts.mode) || expected.length === 0) {
     return {
       checkName,
       status: 'skip',
       details: {
-        skipped: opts.mode.startsWith('compose')
+        skipped: isComposeTier(opts.mode)
           ? 'no background add-on enabled'
           : 'k8s add-ons are not started in the background',
       },

@@ -25,6 +25,7 @@ import { updateProjectConfig } from '../config.js';
 import { otherARecords } from '../dns-backend-helpers.js';
 import { sendGuardJournal } from '../state-copy.js';
 import { DEGRADED_CAUSE } from './env-safety-fields.js';
+import { isHATier } from './tier-registry.js';
 
 /** Refusal raised before any write. The message names the reason and `vibecarbon deploy`. */
 export class FailoverRefusedError extends Error {
@@ -210,7 +211,7 @@ export function assertFailoverPreconditions({
   allowDegraded = false,
   standbyImageLive,
 }) {
-  if (tier !== 'compose-ha' && tier !== 'k8s-ha') {
+  if (!isHATier(tier)) {
     throw new Error(`assertFailoverPreconditions: unknown tier ${JSON.stringify(tier)}`);
   }
   const deploy = `vibecarbon deploy ${environment}`;

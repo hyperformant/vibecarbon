@@ -13,7 +13,7 @@
 import { existsSync } from 'node:fs';
 import * as p from '@clack/prompts';
 import { resolveEnvContext } from './lib/cli/env-context.js';
-import { exitCancelled, exitDeclined } from './lib/cli/exit-guard.js';
+import { confirmOrExit, exitCancelled } from './lib/cli/exit-guard.js';
 import { introCommand } from './lib/cli/intro.js';
 import { parseFlagsOrExit } from './lib/cli/parse-flags.js';
 import { spinner } from './lib/cli/progress.js';
@@ -2973,17 +2973,9 @@ export async function failoverHA(
 
   // Confirmation
   if (!parsed.yes) {
-    const confirm = await p.confirm({
+    await confirmOrExit({
       message: `Execute failover for ${c.bold(envName)}?`,
     });
-    // Ctrl-C/ESC and an explicit "no" are different answers: one is an
-    // interrupt, the other a considered refusal. Both stop the run.
-    if (p.isCancel(confirm)) {
-      exitCancelled();
-    }
-    if (!confirm) {
-      exitDeclined();
-    }
   }
 
   const s = tracker.spinner();
@@ -3898,11 +3890,9 @@ export async function runFailoverAbort({ envName, envConfig, projectConfig, pars
   }
   // No journal: abortFailover refuses and says why, with nothing to confirm.
   if (envConfig?.ha?.failoverInFlight && !parsed.yes) {
-    const confirm = await p.confirm({
+    await confirmOrExit({
       message: `Call off the failover of ${c.bold(envName)} and keep the old primary?`,
     });
-    if (p.isCancel(confirm)) exitCancelled();
-    if (!confirm) exitDeclined();
   }
   let backend = deps.backend;
   if (!backend) {

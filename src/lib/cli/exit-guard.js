@@ -79,6 +79,24 @@ export function exitDeclined(message = 'Aborted: not confirmed.') {
 }
 
 /**
+ * Ask a yes/no question and go on only on a yes. Ctrl-C/ESC and an explicit
+ * "no" are different answers: one is an interrupt (exitCancelled, 130), the
+ * other a considered refusal (exitDeclined, 1). Both stop the run.
+ *
+ * The caller keeps its own `-y` short-circuit, and anything it does between
+ * the answer and the exit.
+ *
+ * @param {import('@clack/prompts').ConfirmOptions} options - handed to clack's
+ *   confirm as given, so a default the caller names is the default shown.
+ * @returns {Promise<void>} resolves on a yes; never returns otherwise.
+ */
+export async function confirmOrExit(options) {
+  const answer = await p.confirm(options);
+  if (p.isCancel(answer)) exitCancelled();
+  if (!answer) exitDeclined();
+}
+
+/**
  * Arm the guard. Call once, as early in the CLI as possible, then hand the
  * returned `done` to BOTH arms of the command promise.
  *

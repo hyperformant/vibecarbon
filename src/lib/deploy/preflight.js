@@ -125,7 +125,7 @@ export const PULUMI_MIN_VERSION_FOR_WORKER_JOIN_TRIGGER = rowFor('pulumi-worker-
  * @throws when the tier has workers and the CLI predates the trigger
  */
 export function assertPulumiSupportsWorkerJoinTrigger(tier, installed) {
-  if (tier !== 'k8s' && tier !== 'k8s-ha') return;
+  if (!isK8sTier(tier)) return;
   if (!installed) return;
   if (compareVersions(installed, PULUMI_MIN_VERSION_FOR_WORKER_JOIN_TRIGGER) >= 0) return;
   throw new Error(
@@ -371,7 +371,7 @@ export function checkDeployPrerequisites(
   // probe like this hides). Do not hoist it back out.
   // Same laziness, one probe at most: only a k8s tier or a provider that
   // pins a checksum mode reads the version.
-  const k8sTier = tier === 'k8s' || tier === 'k8s-ha';
+  const k8sTier = isK8sTier(tier);
   if (k8sTier || ProviderClass?.STATE_BACKEND_CHECKSUM_CALCULATION) {
     const installed = pulumiVersion();
     if (!installed) warn(unreadableMessage({ tool: 'pulumi' }));

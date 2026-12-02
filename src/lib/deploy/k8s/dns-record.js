@@ -27,8 +27,7 @@
  * the deploy fails before its final save.
  */
 import { hasAutomatedDns } from '../../dns-provider.js';
-import { perfAsync } from '../../perf.js';
-import { requireDnsSetup } from '../dns-result.js';
+import { writeApexRecord } from '../dns-result.js';
 import { clusterIngressIp } from './ingress-ip.js';
 
 /**
@@ -39,7 +38,7 @@ import { clusterIngressIp } from './ingress-ip.js';
  *   dnsZoneId: string|undefined,
  *   state: import('../state.js').StateTracker,
  *   dnsWarmupPromise: Promise<unknown>,
- *   getDnsProvider: (id: string) => Promise<{setupSimple: Function}>,
+ *   getDnsProvider: (id: string) => Promise<object>,
  *   persistOwnedIp?: ((target: {ingressIp: string, floatingIp: string|null}) => void)|null,
  * }} o
  */
@@ -63,23 +62,19 @@ export function createK8sDnsWriter({
     // it never sees a master's own address. Single k8s only; k8s-ha
     // persists per cluster.
     persistOwnedIp?.({ ingressIp: ip, floatingIp: cluster?.floatingIp || null });
-    // The 0.0.0.0 warm-up write targets the same record: never race it.
-    await perfAsync('deploy.dns.warm', async () => {
-      await dnsWarmupPromise;
-    });
-    const dnsUpdateInputs = { domain, dnsProvider, serverIp: ip };
-    if (state.shouldSkip('k8s-dns-update', dnsUpdateInputs)) return;
-    state.startStep('k8s-dns-update', dnsUpdateInputs);
-    const { setupSimple: updateDnsIp } = await getDnsProvider(dnsProvider);
-    requireDnsSetup(
-      await perfAsync('deploy.dns.create', () =>
+    await writeApexRecord({
+      step: 'k8s-dns-update',
+      domain,
+      dnsProvider,
+      ip,
+      state,
+      dnsWarmupPromise,
+      getDnsProvider,
+      write: (updateDnsIp) =>
         progress
           ? updateDnsIp(dnsToken, dnsZoneId, domain, ip, progress)
           : updateDnsIp(dnsToken, dnsZoneId, domain, ip),
-      ),
-      `DNS A record for ${domain}`,
-    );
-    state.completeStep('k8s-dns-update', { serverIp: ip });
+    });
   };
   let early = null;
   return {
