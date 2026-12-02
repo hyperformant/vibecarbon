@@ -1,6 +1,7 @@
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { PROVIDERS } from '../../../src/lib/providers/index.js';
 import { REPO_ROOT, readRepoFile } from '../../_shared/source-files.js';
 
 /**
@@ -175,5 +176,38 @@ describe('doc fact census: framework version claims', () => {
       hits += [...text.matchAll(/\bPostgreSQL (\d+)\b/g)].length;
     }
     expect(hits).toBeGreaterThan(5);
+  });
+});
+
+describe('docs: the mode support table is what the provider classes declare', () => {
+  it('docs/technical.md has a check mark exactly where a provider lists the mode in SUPPORTED_TIERS', () => {
+    // The table showed Scaleway without k8s and k8s-ha for weeks after its
+    // class listed both: nobody revisits a table when a provider gains a mode.
+    const lines = readRepoFile('docs/technical.md').split('\n');
+    const head = lines.findIndex((line) => line.startsWith('| Deploy mode |'));
+    expect(head, 'the "| Deploy mode |" table is gone from docs/technical.md').toBeGreaterThan(-1);
+    const cells = (line: string) =>
+      line
+        .split('|')
+        .slice(1, -1)
+        .map((cell) => cell.trim());
+    // Column headings are the providers' names: their ids, lower-cased.
+    const ids = cells(lines[head])
+      .slice(1)
+      .map((name) => name.toLowerCase());
+    const documented: Record<string, string[]> = Object.fromEntries(ids.map((id) => [id, []]));
+    for (let i = head + 2; lines[i]?.startsWith('|'); i++) {
+      const [mode, ...marks] = cells(lines[i]);
+      marks.forEach((mark, column) => {
+        if (mark === '✅') documented[ids[column]].push(mode.replaceAll('`', ''));
+      });
+    }
+    expect(documented).toEqual(
+      Object.fromEntries(
+        Object.entries(PROVIDERS as Record<string, { SUPPORTED_TIERS: string[] }>).map(
+          ([id, Provider]) => [id, Provider.SUPPORTED_TIERS],
+        ),
+      ),
+    );
   });
 });

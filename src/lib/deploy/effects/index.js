@@ -18,6 +18,7 @@ import { backupStorageConfig } from '../../backups-bucket.js';
 import { spinner } from '../../cli/progress.js';
 import { forgetHostKey, knownHostsPathForKey, seedKnownHosts } from '../../host-keys.js';
 import { readOperatorVar } from '../../operator-env.js';
+import { writeOperatorRulesAfterUp } from '../../operator-ip.js';
 import { perfAsync } from '../../perf.js';
 import { providerFor, providerIdFor } from '../../providers/index.js';
 import { queueBootTiming } from '../boot-timing.js';
@@ -138,6 +139,18 @@ async function provisionServer(ctx) {
     // (firewalled) one was deleted. Persisting it here is what makes
     // scale-servers able to re-attach — see buildReplacementServerArgs.
     ctx.providerFirewallId = result.outputs.firewallId || null;
+    // A provider whose programs leave the operator rules to REST
+    // (OPERATOR_RULES_AFTER_UP) made this firewall with no SSH rule: write it
+    // now, before the first ssh (waitForSSH below), as deployK3s does.
+    // Nothing on every other provider. A failed write stops the deploy here:
+    // the wait behind it could never get in.
+    await writeOperatorRulesAfterUp({
+      Provider,
+      apiToken,
+      projectName: projectConfig.projectName,
+      stackName: environment,
+      operatorCidrs: projectConfig.operatorCidrs ?? [],
+    });
     // A new machine: a key known_hosts pins for its IP belongs to an earlier one.
     forgetHostKey(khPath, ctx.serverIp);
     const { waitForSSH } = await import('../compose/index.js');

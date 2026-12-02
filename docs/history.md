@@ -3791,6 +3791,115 @@ fix the stripper, never the test. The size tripwire in
 `tests/unit/deploy/private-net-guard.test.ts` moved from 31 KiB to 24 KiB, 8
 KiB under the cap.
 
+#### 2026-12-02: The e2e preflight fails on a 401 for every provider (#670)
+
+The e2e preflight's Hetzner API check and its Cloudflare token check fail on a
+401, as the DigitalOcean, Linode, Vultr and Scaleway checks already did. A run
+with a bad `HETZNER_API_TOKEN` stops at the `hetzner` line with
+`unauthorized (401)` before anything is provisioned.
+
+**Why:** the checks are each written out, and the option that makes a 401 fail
+came with DigitalOcean's and was copied to the three after it. Hetzner's and
+Cloudflare's never got it, so a bad token read as a healthy API and the run
+went on. Proven with a fake: one table of answers (200, 401, 403, 503, a
+network error) reads the same on all five providers and Cloudflare. Not proven
+against the real APIs: that each answers a bad token with a 401.
+
+**Do not undo:** a check that sends the run's token fails on a 401. Only the
+checks that send none (Docker Hub, the object-storage HEADs) read a 401 as
+"the endpoint is up". A 403 still reads as up on every provider: that is the
+same for all five, and nobody has decided what a 403 should mean.
+
+**Guard:** `tests/unit/e2e/preflight-api-health.test.ts`.
+
+#### 2026-12-02: The residue audit asks each Scaleway API for pages in that API's own dialect (#670)
+
+The residue audit's Scaleway walk sends `page_size` to Block Storage, Load
+Balancer, VPC, IAM and Domains, and `per_page` only to the Instance API. It
+sent `per_page` to all six. A `total_count` now counts only when it is a
+positive number, as in the product catalog walk.
+
+**Why:** the walk ends a list on its count, or without one on a page shorter
+than the 100 rows it asked for. An API sent the wrong parameter pages at its
+own default size, so a full default page read as the last one whenever the
+answer carried no usable count, and the audit called the listing complete.
+Against a fake that pages the way those APIs are documented to, the old walk
+read 20 of 101 volumes and reported a complete inventory; with a count in the
+answer it read all 101, in six requests. Not proven against the real APIs:
+whether they ignore `per_page`, and whether every answer carries a count. If
+both hold, the audit already read everything and now only asks for fewer
+pages.
+
+**Do not undo:** the short-page rule is true only for the page size the API
+was asked for in its own parameter. The sweeps and the preflight page these
+APIs through the `scaleway-page-size` dialect of `walkProviderPages`; the
+audit keeps its own walker, so it has to name the parameter per listing.
+
+**Guard:** `tests/unit/e2e/residue-audit.test.ts` (every Scaleway listing
+against a two-page fake that sends no count, and a count of 0 beside a full
+page).
+
+#### 2026-12-02: The operator SSH rules of a Vultr compose firewall have one writer (#672)
+
+The Vultr compose program declares only the web rules (80 and 443), each named
+by what it admits, as the Vultr k8s program does. The compose and compose-ha
+deploys write the operator's SSH rules over REST right after their up and
+before their first ssh, with the function the k8s deploy already called
+(`writeOperatorRulesAfterUp`, which takes `k8sApi` for a cluster's port 6443).
+The flag that turns it on is `OPERATOR_RULES_AFTER_UP`, renamed from
+`K8S_OPERATOR_RULES_AFTER_UP`, and it now means every mode. No state is moved
+for a stack an earlier release made: there are no known users.
+
+**Why:** Vultr rules are separate resources with their own ids, and
+`vibecarbon access` and every command's operator IP check rewrite the port 22
+ones over REST. The compose program declared the same rules, one per operator
+CIDR, named by their place in the list. Run under Pulumi's mock runtime against
+a fake of Vultr's rule API, an `access add` followed by an up declared a rule
+REST had already made, which Vultr refuses ("This rule is already defined").
+The k8s program already left these rules to REST for that reason; compose was
+missed. It was found by reading, not on a server: a compose deploy runs its up
+only while the environment records no server, so it took a first deploy that
+stopped before the record, or compose-ha, whose ups run again whenever an
+operator CIDR changes.
+
+**Do not undo:** do not declare a port 22 rule in `vultr-compose.js`. Do not
+run a compose program's up without `writeOperatorRulesAfterUp` right behind
+it: on Vultr the new firewall lets no operator in until that write, so a deploy
+that reaches its first ssh without it waits out the whole SSH budget and fails.
+
+**Guard:** `tests/unit/deploy/compose-operator-rules-after-up.test.ts` (every
+compose program declares port 22 or its provider leaves it to REST; the Vultr
+compose and compose-ha provisions run with a faked up, the rules written before
+the first ssh, and a failed write stopping the deploy) and
+`tests/unit/deploy/k8s-operator-rules-after-up.test.ts`.
+
+#### 2026-12-02: An operator token in `.env` is kept off the server in every form the parser reads (#673)
+
+`stripOperatorSecretLines` takes a provider token out of the project's `.env`
+before the compose deploy echoes that file into the server's. It found a line
+by `^KEY=`. The line filters and in-place rewriters now ask one function,
+`dotenvLineKey` in `src/lib/dotenv.js`, which names the key a line assigns in
+every form Node's parser, Docker Compose and Vite read: `KEY=`, `export KEY=`,
+indented, a space before the `=`. Four callers use it: the strip, the bundle's
+`COMPOSE_PROJECT_NAME` filter, the bundle's override merge and
+`mergeRemoteDotenv`.
+
+**Why:** the CLI never writes a provider token to `.env` (`setEnvVar`'s
+`localOnly`), so a hand edit is the only way one gets there, and a hand edit
+takes any form. `export HETZNER_API_TOKEN=...` or an indented line passed the
+strip and was shipped to the server's `.env`, where a provider token has no
+reader. An independent review of the bridge removal found it; it is older than
+that branch. The two merges had the same narrow locator, with a milder result:
+an override for `export FOO=old` was appended while the old line stayed, so the
+file held the key twice and the last one won.
+
+**Guard:** `tests/unit/deploy/bundle-operator-secret-strip.test.ts` writes every
+key of `operatorSecretKeys()` in four forms and reads the staged `.env` back
+with the parser: no operator key and no value remain. `tests/unit/lib/dotenv.test.ts`
+holds `dotenvLineKey` to the parser on seven assignment forms and six lines
+that assign nothing. `tests/unit/deploy/bundle-env-overrides.test.ts` holds one
+line per overridden key.
+
 #### 2026-12-02: The compatibility bridges for what an older CLI made are removed (#TBD)
 
 Code that only a project, cluster, server, bucket or state made by an older

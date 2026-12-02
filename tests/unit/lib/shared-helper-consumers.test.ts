@@ -143,10 +143,12 @@ const REGISTRY = [
     ],
   },
   {
-    // The volume rule of those four sweeps: never an attached volume, and a
-    // CSI volume only with this run's project tag. A sweep with its own copy
-    // can lose the tag check, which is how a live rig's volumes were deleted.
-    helper: 'sweepOwnsVolume',
+    // The volume pass of those four sweeps, and with it the volume rule
+    // (sweepOwnsVolume, private to sweep-core.ts): never an attached volume,
+    // and a CSI volume only with this run's project tag. A sweep with its own
+    // copy can lose the tag check, which is how a live rig's volumes were
+    // deleted.
+    helper: 'sweepVolumes',
     definition: 'tests/e2e/utils/sweep-core.ts',
     consumers: [
       'tests/e2e/utils/sweep-digitalocean.ts',
@@ -154,7 +156,27 @@ const REGISTRY = [
       'tests/e2e/utils/sweep-vultr.ts',
       'tests/e2e/utils/sweep-scaleway.ts',
     ],
-    deepTests: ['tests/unit/e2e/sweep-pass-transcript.test.ts'],
+    deepTests: [
+      'tests/unit/e2e/sweep-pass-transcript.test.ts',
+      'tests/unit/e2e/sweep-linode.test.ts', // the squeezed project tag
+    ],
+  },
+  {
+    // The server pass of those four sweeps: the prefix rule the failure
+    // bundle shares (sweepOwnsServer), and a delete that waits until the
+    // server is gone so the later passes do not race the cloud's teardown.
+    helper: 'sweepServers',
+    definition: 'tests/e2e/utils/sweep-core.ts',
+    consumers: [
+      'tests/e2e/utils/sweep-digitalocean.ts',
+      'tests/e2e/utils/sweep-linode.ts',
+      'tests/e2e/utils/sweep-vultr.ts',
+      'tests/e2e/utils/sweep-scaleway.ts',
+    ],
+    deepTests: [
+      'tests/unit/e2e/sweep-pass-transcript.test.ts',
+      'tests/unit/e2e/provider-view.test.ts',
+    ],
   },
   {
     // One page walker for the harness, in each provider's pagination

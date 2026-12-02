@@ -1,6 +1,7 @@
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { operatorSecretKeys } from '../../../src/lib/config-registry.js';
 import { renderBundle } from '../../../src/lib/deploy/bundle.js';
 import { parseDotenv } from '../../../src/lib/dotenv.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
@@ -50,6 +51,31 @@ describe('renderBundle strips operator-secret keys from the raw .env baseline', 
       const env = parseDotenv(raw);
       expect(env.HETZNER_API_TOKEN).toBeUndefined();
       // Non-secret local keys are unaffected.
+      expect(env.FOO).toBe('local');
+    } finally {
+      rmSync(stage, { recursive: true, force: true });
+    }
+  });
+
+  // A hand edit is the only way a token gets into .env, and a hand edit takes
+  // any form the parser reads, not only the one the CLI writes.
+  it.each([
+    ['export KEY=value', (k: string) => `export ${k}=leaked-${k}`],
+    ['indented', (k: string) => `  ${k}=leaked-${k}`],
+    ['tab indented', (k: string) => `\t${k}=leaked-${k}`],
+    ['spaces around =', (k: string) => `${k} = leaked-${k}`],
+  ])('drops every operator-secret key written as %s', (_form, line) => {
+    const keys = operatorSecretKeys();
+    projectDir = makeProjectDir([...keys.map(line), 'FOO=local'].join('\n'));
+    process.chdir(projectDir);
+
+    const stage = renderBundle('myproj', {});
+
+    try {
+      const raw = readFileSync(join(stage, '.env'), 'utf-8');
+      expect(raw).not.toContain('leaked-');
+      const env = parseDotenv(raw);
+      expect(keys.filter((k) => env[k] !== undefined)).toEqual([]);
       expect(env.FOO).toBe('local');
     } finally {
       rmSync(stage, { recursive: true, force: true });

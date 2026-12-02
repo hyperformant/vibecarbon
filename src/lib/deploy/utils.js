@@ -6,7 +6,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { runCommand } from '../command.js';
-import { formatDotenvLine, parseDotenv } from '../dotenv.js';
+import { dotenvLineKey, formatDotenvLine, parseDotenv } from '../dotenv.js';
 import { buildHostKeyOpts } from '../host-keys.js';
 import { getProviderClass } from '../providers/index.js';
 import { scpWithRetry } from '../ssh.js';
@@ -110,10 +110,10 @@ export async function mergeRemoteDotenv(host, sshOpts, remoteDir, updates) {
     const existing = readFileSync(local, 'utf-8').split('\n');
     const seen = new Set();
     const merged = existing.map((line) => {
-      const m = line.match(/^([A-Z_][A-Z0-9_]*)=/);
-      if (m && updates[m[1]] !== undefined) {
-        seen.add(m[1]);
-        return formatDotenvLine(m[1], updates[m[1]]);
+      const key = dotenvLineKey(line);
+      if (key && updates[key] !== undefined) {
+        seen.add(key);
+        return formatDotenvLine(key, updates[key]);
       }
       return line;
     });

@@ -664,20 +664,21 @@ export class BaseProvider {
   static K8S_FLOATING_IP = true;
 
   /**
-   * Whether this provider's k8s program leaves the operator rules (SSH on
-   * 22, the Kubernetes API on 6443, from the operator CIDRs) to REST, so
-   * that each firewall rule has one writer. Then a fresh cluster's firewall
-   * has neither after the infra up, and deployK3s writes them right after
-   * it, before its first ssh (writeOperatorRulesAfterUp, lib/operator-ip.js),
-   * through applyOperatorCidrs with their `ports`. Vultr opts in: its rules
-   * are separate resources with their own ids, `vibecarbon access` rewrites
-   * the operator ones, and a rule both the program and REST wrote was
-   * created again by the next up, which Vultr refuses. Every other
-   * provider's program writes them itself and keeps this false
-   * (tests/unit/deploy/k8s-operator-rules-after-up.test.ts).
+   * Whether this provider's programs, compose and k8s, leave the operator
+   * rules (SSH on 22 and, on a cluster, the Kubernetes API on 6443, from the
+   * operator CIDRs) to REST, so that each firewall rule has one writer. Then
+   * a fresh firewall has neither after the infra up, and every deploy writes
+   * them right after it, before its first ssh (writeOperatorRulesAfterUp,
+   * lib/operator-ip.js), through applyOperatorCidrs with their `ports`.
+   * Vultr opts in: its rules are separate resources with their own ids,
+   * `vibecarbon access` rewrites the operator ones, and a rule both the
+   * program and REST wrote was created again by the next up, which Vultr
+   * refuses. Every other provider's program writes them itself and keeps
+   * this false (tests/unit/deploy/k8s-operator-rules-after-up.test.ts, and
+   * compose-operator-rules-after-up.test.ts beside it).
    * @type {boolean}
    */
-  static K8S_OPERATOR_RULES_AFTER_UP = false;
+  static OPERATOR_RULES_AFTER_UP = false;
 
   /**
    * Whether a refresh reads an inline k8s firewall's rules back in the shape
@@ -689,7 +690,7 @@ export class BaseProvider {
    * group, to the same rules (ScalewayProvider). The e2e scale check reads a
    * firewall change in the scale's output as a dropped rule only where this
    * holds (tests/e2e/checks/scale-ha.ts). Meaningless on a provider whose
-   * program declares no rule REST writes (K8S_OPERATOR_RULES_AFTER_UP).
+   * program declares no rule REST writes (OPERATOR_RULES_AFTER_UP).
    * @type {boolean}
    */
   static K8S_FIREWALL_RULES_READ_BACK_IN_PLACE = true;
@@ -1379,8 +1380,8 @@ export class BaseProvider {
    * that rule-JSON schema is provider wire knowledge and must never leave
    * the class. The SSH/Kubernetes-API ports are the provider's own
    * constants; `ports` names those a firewall must carry even with no rule
-   * on them yet, which only a provider with K8S_OPERATOR_RULES_AFTER_UP
-   * reads (its k8s program writes neither). Every other provider's program
+   * on them yet, which only a provider with OPERATOR_RULES_AFTER_UP
+   * reads (its programs write neither). Every other provider's program
    * writes its operator rules, and it ignores `ports`.
    * @param {{firewallName: string, cidrs: string[], ports?: string[]}} args
    * @returns {Promise<boolean>} true if a firewall by that name was found

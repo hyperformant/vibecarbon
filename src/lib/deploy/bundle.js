@@ -10,7 +10,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { stripOperatorSecretLines } from '../config-registry.js';
-import { formatDotenvLine, parseDotenv } from '../dotenv.js';
+import { dotenvLineKey, formatDotenvLine, parseDotenv } from '../dotenv.js';
 import { environmentForStack } from '../environment-name.js';
 import { dockerSocketProxyImageRef, resolveDbImage, traefikImageRef } from '../images.js';
 import { perfTimer } from '../perf.js';
@@ -409,7 +409,7 @@ function writeBundle(stageDir, projectName, options) {
   // rename) would move the server stack onto new, empty volumes.
   envContent = envContent
     .split('\n')
-    .filter((line) => !/^\s*(export\s+)?COMPOSE_PROJECT_NAME\s*=/.test(line))
+    .filter((line) => dotenvLineKey(line) !== 'COMPOSE_PROJECT_NAME')
     .join('\n');
 
   const envOverrides = { ...(options.envOverrides || {}) };
@@ -477,10 +477,10 @@ function writeBundle(stageDir, projectName, options) {
   const lines = envContent.split('\n');
   const seen = new Set();
   const merged = lines.map((line) => {
-    const m = line.match(/^([A-Z_][A-Z0-9_]*)=/);
-    if (m && envOverrides[m[1]] !== undefined) {
-      seen.add(m[1]);
-      return formatDotenvLine(m[1], envOverrides[m[1]]);
+    const key = dotenvLineKey(line);
+    if (key && envOverrides[key] !== undefined) {
+      seen.add(key);
+      return formatDotenvLine(key, envOverrides[key]);
     }
     return line;
   });
