@@ -56,13 +56,13 @@ describe('preflightPasses', () => {
     const preflight = preflightPasses();
     expect(Object.keys(preflight).sort()).toEqual([
       'assertOperatorConfig',
-      'assertScaffoldSupportsRoleFile',
       'checkDeployPrerequisites',
       'operatorCheckEnvs',
+      'projectUpgradeProblem',
     ]);
+    expect(preflight.projectUpgradeProblem()).toBeNull();
     expect(vi.isMockFunction(preflight.assertOperatorConfig)).toBe(true);
     expect(preflight.assertOperatorConfig()).toBeUndefined();
-    expect(preflight.assertScaffoldSupportsRoleFile()).toBeUndefined();
     expect(preflight.checkDeployPrerequisites()).toBeUndefined();
     expect(preflight.operatorCheckEnvs()).toEqual([]);
     expect(preflightPasses().assertOperatorConfig).not.toBe(preflight.assertOperatorConfig);

@@ -32,8 +32,6 @@ const upStackMock = vi.fn();
 const getStackOutputsMock = vi.fn();
 const getOrCreateStackMock = vi.fn();
 const classifyK3sTokenProbeMock = vi.fn();
-const dropRetiredMock = vi.fn();
-const recordRetiredMock = vi.fn();
 
 const PASSPHRASE = 'SENTINEL-passphrase-converge-000000000000000000';
 vi.mock('../../../src/lib/state-passphrase.js', async (orig) => ({
@@ -45,17 +43,11 @@ vi.mock('../../../src/lib/iac/index.js', () => ({
   upStack: (...a: unknown[]) => upStackMock(...a),
   getStackOutputs: (...a: unknown[]) => getStackOutputsMock(...a),
   getOrCreateStack: (...a: unknown[]) => getOrCreateStackMock(...a),
-  dropRetiredStackResources: (...a: unknown[]) => dropRetiredMock(...a),
   classifyK3sTokenProbe: (...a: unknown[]) => classifyK3sTokenProbeMock(...a),
   // Real implementation is a pure string helper; converge uses it to shape
   // Pulumi aborts so they stop reading "code: -2" (2026-08-06 RCA).
   summarizePulumiError: (err: unknown) =>
     (err instanceof Error ? err.message : String(err)).split('\n')[0],
-}));
-
-// The recorder writes the cwd project config: stood in for here.
-vi.mock('../../../src/lib/deploy/k8s/retired-reserved-ip.js', () => ({
-  recordRetiredReservedIps: (...a: unknown[]) => recordRetiredMock(...a),
 }));
 
 const { convergeClusterInfra, ConvergeBuildError, ServerResizeRefusedError } = await import(
@@ -111,9 +103,6 @@ beforeEach(() => {
   getStackOutputsMock.mockReset();
   getOrCreateStackMock.mockReset();
   classifyK3sTokenProbeMock.mockReset();
-  dropRetiredMock.mockReset();
-  dropRetiredMock.mockResolvedValue({ removed: [], addresses: [], deployment: null });
-  recordRetiredMock.mockReset();
 
   // Defaults: probe returns an empty (fresh-stack) classification, preview
   // emits no events (no master replace), upStack succeeds with outputs.
@@ -528,65 +517,6 @@ describe('convergeClusterInfra', () => {
     await convergeClusterInfra({ ...baseArgs(), Provider });
     expect(programCalls[0]).not.toHaveProperty('priorMaster');
   });
-  // A DigitalOcean cluster made before 2026-11 still holds a reserved IP its
-  // domain may point at. Scale and failover converge the current program,
-  // which no longer declares it: without the surgery the preview plans, and
-  // the up runs, its delete, cutting the domain off with no DNS move
-  // (lib/iac/retired-resources.js). So it leaves the state before either.
-  it('(i) takes retired resources out of the stack before the preview and the up', async () => {
-    const order: string[] = [];
-    const stack = { name: 'prod', preview: vi.fn(async () => order.push('preview')) };
-    getOrCreateStackMock.mockResolvedValue(stack);
-    dropRetiredMock.mockImplementation(async () => {
-      order.push('drop');
-      return [];
-    });
-    upStackMock.mockImplementation(async () => {
-      order.push('up');
-      return { outputs: { masterIp: '1.2.3.4' }, summary: {} };
-    });
-    const { Provider } = makeProvider();
-
-    await convergeClusterInfra({
-      ...baseArgs({
-        envConfig: { provider: 'digitalocean', minWorkers: 2, maxWorkers: 5, serverType: 'x' },
-      }),
-      Provider,
-    });
-
-    expect(order).toEqual(['drop', 'preview', 'up']);
-    expect(dropRetiredMock).toHaveBeenCalledWith(stack, 'digitalocean', {
-      recordAddresses: expect.any(Function),
-    });
-    // What the surgery takes out goes onto the record of this cluster's stack,
-    // in the environment as the operator names it.
-    const [, , { recordAddresses }] = dropRetiredMock.mock.calls[0];
-    recordAddresses(['203.0.113.9']);
-    expect(recordRetiredMock).toHaveBeenCalledWith({
-      environment: 'unit-cluster-xyz',
-      stackName: 'unit-cluster-xyz',
-      addresses: ['203.0.113.9'],
-    });
-  });
-
-  it('(i2) a failed surgery stops the converge before the preview and the up', async () => {
-    const stack = { name: 'prod', preview: vi.fn(async () => {}) };
-    getOrCreateStackMock.mockResolvedValue(stack);
-    dropRetiredMock.mockRejectedValue(new Error('Could not take the retired reserved IP out'));
-    const { Provider } = makeProvider();
-
-    await expect(
-      convergeClusterInfra({
-        ...baseArgs({
-          envConfig: { provider: 'digitalocean', minWorkers: 2, maxWorkers: 5, serverType: 'x' },
-        }),
-        Provider,
-      }),
-    ).rejects.toThrow(/Could not take the retired reserved IP out/);
-    expect(stack.preview).not.toHaveBeenCalled();
-    expect(upStackMock).not.toHaveBeenCalled();
-  });
-
   // A program that refuses to build (operatorCidrs emptied by hand in
   // .vibecarbon.json) stops the converge before the stack is opened. The
   // error says so by name: failover skips its revert for it, which would only
@@ -726,22 +656,18 @@ describe('convergeClusterInfra — a state the passphrase cannot read', () => {
   // A passphrase failure must stop the converge before the real program is
   // built, because building it without a recovered token mints a fresh one
   // into every new node's user data.
-  // A held stack or a stopped legacy migration stops it the same way: both
-  // can clear by the up's own open, which would then carry a minted token
-  // onto the live cluster.
+  // A held stack stops it the same way: it can clear by the up's own open,
+  // which would then carry a minted token onto the live cluster.
   it.each([
     ['the passphrase cannot read it', 'StateUndecryptableError'],
     ['another run holds the stack', 'StackHeldError'],
-    ['the legacy migration stopped', 'StateMigrationError'],
   ])(
     '%s: stops before the real program: no fresh k3s token, no preview, no up',
     async (_label, kind) => {
       const real = await vi.importActual<typeof import('../../../src/lib/iac/index.js')>(
         '../../../src/lib/iac/index.js',
       );
-      const { StateMigrationError, StateUndecryptableError } = await import(
-        '../../../src/lib/iac/state-error.js'
-      );
+      const { StateUndecryptableError } = await import('../../../src/lib/iac/state-error.js');
       const { StackHeldError } = await import('../../../src/lib/iac/stack-lock.js');
       classifyK3sTokenProbeMock.mockImplementation(real.classifyK3sTokenProbe);
       const failure =
@@ -749,11 +675,7 @@ describe('convergeClusterInfra — a state the passphrase cannot read', () => {
           ? new StackHeldError('unit-cluster-xyz', [
               { user: 'someone', host: 'laptop', pid: 4242, at: '2026-11-11T10:00:00Z' },
             ])
-          : kind === 'StateMigrationError'
-            ? new StateMigrationError(
-                'Stopped while re-encrypting the Pulumi state for unit-cluster-xyz: error: could not import deployment.',
-              )
-            : new StateUndecryptableError('unit-cluster-xyz');
+          : new StateUndecryptableError('unit-cluster-xyz');
       getStackOutputsMock.mockRejectedValue(failure);
       const { Provider, programCalls } = makeProvider();
       // The plain spinner, whose lines land in p.log.

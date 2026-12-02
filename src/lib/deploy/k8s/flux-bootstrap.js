@@ -117,25 +117,11 @@ export async function installFluxIfAbsent({ env }) {
 }
 
 /**
- * Kustomizations an earlier cluster file put in flux-system and the current
- * one does not: by name `vibecarbon-<something>` other than the base, and by
- * path an overlay or a k8s/gitops tree (the cert-manager webhook's, the
- * region overlays), which no new project has. Apply never removes an object
- * a file stopped naming, so each would stay and fail on its missing path.
- */
-const RETIRED_ROOT_PATH = /^\.\/k8s\/(overlays|gitops)\//;
-
-/**
  * Apply the project's Flux cluster file: the root GitRepository and the
  * vibecarbon-base Kustomization. The same file goes on every cluster, a
- * k8s-ha standby's too, as deploy.yml applied it. Then remove the retired
- * root Kustomizations (RETIRED_ROOT_PATH) an earlier file left. Each has
- * pruning turned off first: deleting a Kustomization that prunes deletes
- * every object it applied, and those are the same objects vibecarbon-base
- * applies now (the database among them).
+ * k8s-ha standby's too.
  *
  * @param {{ env: NodeJS.ProcessEnv, projectDir: string }} args
- * @returns {Promise<string[]>} the Kustomizations removed
  */
 export async function applyFluxRoot({ env, projectDir }) {
   await runKubectlWithRetry([...SERVER_SIDE_APPLY, '-f', join(projectDir, FLUX_CLUSTER_FILE)], {
@@ -143,37 +129,6 @@ export async function applyFluxRoot({ env, projectDir }) {
     captureStdout: true,
     description: 'flux: apply the root GitRepository and Kustomization',
   });
-  const listed = await runKubectlWithRetry(
-    [
-      '-n',
-      'flux-system',
-      'get',
-      'kustomizations.kustomize.toolkit.fluxcd.io',
-      '-o',
-      'jsonpath={range .items[*]}{.metadata.name} {.spec.path}{"\\n"}{end}',
-    ],
-    { env, captureStdout: true, description: 'flux: list the root Kustomizations' },
-  );
-  const retired = String(listed ?? '')
-    .split('\n')
-    .map((line) => line.trim().split(/\s+/))
-    .filter(
-      ([name, path]) => /^vibecarbon-./.test(name ?? '') && RETIRED_ROOT_PATH.test(path ?? ''),
-    )
-    .map(([name]) => name);
-  for (const name of retired) {
-    const target = `kustomization.kustomize.toolkit.fluxcd.io/${name}`;
-    await runKubectlWithRetry(
-      ['-n', 'flux-system', 'patch', target, '--type=merge', '-p', '{"spec":{"prune":false}}'],
-      { env, captureStdout: true, description: `flux: stop ${name} pruning` },
-    );
-    await runKubectlWithRetry(['-n', 'flux-system', 'delete', target, '--ignore-not-found'], {
-      env,
-      captureStdout: true,
-      description: `flux: remove retired ${name}`,
-    });
-  }
-  return retired;
 }
 
 /**

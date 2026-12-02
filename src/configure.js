@@ -51,12 +51,7 @@ import {
 import { localKubeconfigPath } from './lib/kubeconfig.js';
 import { normalizeOperatorValue, validateOperatorValue } from './lib/operator-env.js';
 import { requireEnvOperatorIpAccess } from './lib/operator-ip-gate.js';
-import {
-  buildGitAddArgv,
-  loadEnvVariables,
-  repairLegacyEnvQuoting,
-  setEnvVar,
-} from './lib/project.js';
+import { buildGitAddArgv, loadEnvVariables, setEnvVar } from './lib/project.js';
 import { assertInProjectDir } from './lib/project-guard.js';
 
 /** @type {import('./lib/cli/parse-flags.js').CommandSpec & { summary?: string, description?: string, examples?: Array<{ command: string, description?: string }> }} */
@@ -1413,11 +1408,6 @@ function resolveProvider(featureValue, providerArg) {
  * just falls back to generic placeholders.
  */
 function loadFeatureContext(cwd) {
-  // Heal pre-2026-09-20 POSIX-quoted lines BEFORE the read: every prompt's
-  // "press Enter to keep current" hands the value read here straight back to
-  // setEnvVar, so a truncated read would be written over the recoverable
-  // line and the `'` half of the secret lost (final review H1).
-  repairLegacyEnvQuoting(cwd);
   const env = loadEnvVariables(cwd);
   let projectConfig = null;
   try {
@@ -1622,25 +1612,11 @@ export async function runConfigureCicd(envName) {
     );
     process.exit(1);
   }
-  // Template lockstep, k8s only: Flux applies the project's k8s manifests to
-  // the cluster as they are, and this CLI moves the wal-g role through a file
-  // those manifests' scripts parse. A scaffold from before that file reads a
-  // role env this CLI no longer sets. Checked before Stage 1, so nothing is
-  // installed for a project Flux could not run.
   // The tier as the record holds it (`kubernetes` plus `ha.enabled` is
   // k8s-ha); an unknown deployMode is not a k8s env, and the mode check
   // below speaks for it.
   const { isK8sTier, tierOrNull } = await import('./lib/deploy/tier-registry.js');
   const tier = tierOrNull(envConfig);
-  if (isK8sTier(tier)) {
-    const { assertScaffoldSupportsRoleFile } = await import('./lib/deploy/preflight.js');
-    try {
-      assertScaffoldSupportsRoleFile(cwd, tier);
-    } catch (err) {
-      p.log.error(err.message);
-      process.exit(1);
-    }
-  }
 
   // Stage 1 runs before the mode is consulted, because it is worth doing in
   // every mode. Deciding on Flux first is what used to turn a Compose user's
@@ -1679,7 +1655,6 @@ export async function runConfigureCicd(envName) {
     gitopsBug,
     gitopsTargets,
     isGitopsStop,
-    noteUnreadTokenSecrets,
     refuseUnreadyGitopsProject,
     resolveOwnerAndRepo,
   } = await import('./lib/deploy/k8s/gitops-deploy.js');
@@ -1747,14 +1722,6 @@ export async function runConfigureCicd(envName) {
   // that orchestrator.js used to run inline when --gitops was passed
   // (deleted in PR 5).
   p.log.step('Stage 2: install flux on the cluster and let it pull from your repo');
-  const { getProviderClass } = await import('./lib/providers/index.js');
-  const ProviderClass = getProviderClass((envConfig.provider || 'hetzner').toLowerCase());
-
-  // Once per run, not per cluster: a provider token secret an earlier
-  // vibecarbon left at GitHub that no workflow reads, named. What it seeded
-  // into each cluster's GitHub Environment for its old deploy workflow is
-  // deployK8sGitOps's to remove, once its checks pass.
-  await noteUnreadTokenSecrets({ projectDir: cwd, ProviderClass });
 
   const recorded = projectConfig.github;
   const repoRef =

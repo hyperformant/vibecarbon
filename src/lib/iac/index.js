@@ -19,8 +19,7 @@
  *   project's own passphrase (VIBECARBON_STATE_PASSPHRASE, see buildEnv).
  */
 
-import { spawn } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as p from '@clack/prompts';
 import { LocalWorkspace } from '@pulumi/pulumi/automation/index.js';
@@ -32,7 +31,6 @@ import { getProvider, getProviderClass } from '../providers/index.js';
 import {
   ensureStatePassphrase,
   resolveStatePassphrase,
-  STATE_PASSPHRASE_KEY,
   statePassphraseGeneratedThisRun,
 } from '../state-passphrase.js';
 import { makeTempDir, removeTempDir } from '../temp-dir.js';
@@ -50,7 +48,6 @@ import {
   serversInState,
 } from './resize-stall.js';
 import { createResourceTimer } from './resource-timing.js';
-import { dropStackResources } from './retired-resources.js';
 import { createDropletPlanRecorder, sizeUnavailableError } from './size-unavailable.js';
 import { runPastStaleLock, StackHeldError } from './stack-lock.js';
 import { dropResourcesByUrn } from './state-drop.js';
@@ -62,7 +59,6 @@ import {
   isHistoryWriteOnlyFailure,
   isStackOpenInterrupted,
   isStatePassphraseFailure,
-  StateMigrationError,
 } from './state-error.js';
 import { removePlainHistory, removeStackBackup } from './state-history.js';
 import {
@@ -112,9 +108,12 @@ mkdirSync(LOCAL_STATE_DIR, { recursive: true });
  * State lives in a DEDICATED bucket (`s3Config.stateBucket`), separate from
  * the app storage bucket, so `destroy` deleting the app bucket can never yank
  * the Pulumi backend out from under an in-flight destroy. The `?? bucket`
- * fallback preserves behavior for any un-migrated path (configs persisted
- * before the dedicated-state-bucket change, whose state still lives in the app
- * bucket) — the deploy path always sets `stateBucket`.
+ * fallback serves one record: the skeleton a deploy saves before s3-setup
+ * settles the state bucket (orchestrator.js saveSkeletonEnv). A destroy of an
+ * environment whose deploy stopped there has only `bucket` to ask, and that
+ * bucket's NoSuchBucket is how it learns nothing was made
+ * (never-provisioned-k8s-destroy.test.ts). The deploy path always sets
+ * `stateBucket`.
  *
  * `provider` is optional and affects ONLY the checksum query parameter below.
  * A caller that omits it gets Pulumi's own default behavior, which is what
@@ -266,7 +265,7 @@ export function buildEnv(options) {
   // seal after a successful up rewrites it (sealStackState; the seal marker
   // in state-seal.js makes the first deploy after an upgrade run that up);
   // anything a program hands Pulumi plain stays plain. SECURITY: never default to ''
-  // (the empty passphrase every legacy stack was made with) and never let an
+  // (an empty passphrase leaves the state open to anyone who can read it) and never let an
   // inherited PULUMI_CONFIG_PASSPHRASE or PULUMI_CONFIG_PASSPHRASE_FILE (a
   // shell export for another project) win over the project's own value.
   // Both are set to `undefined`, not deleted: the Automation SDK spawns pulumi
@@ -453,12 +452,12 @@ export async function getOrCreateStack(stackName, program, options = {}) {
   }
   if (statePassphrase) {
     const probeKey = `${backendUrl}\n${pulumiProject}\n${stackName}`;
-    // A stack this open just created was made with the project's passphrase
-    // and holds nothing to migrate, and reading its checkpoint back this
-    // soon is a read-after-write the store may not answer yet: it counts as
-    // read. The up that follows reads it as it always has.
+    // A stack this open just created was made with the project's passphrase,
+    // and reading its checkpoint back this soon is a read-after-write the
+    // store may not answer yet: it counts as read. The up that follows reads
+    // it as it always has.
     if (created) stateProbes.set(probeKey, Promise.resolve());
-    else await probeStackState(stack, probeKey, statePassphrase, projectDirOf(options));
+    else await probeStackState(stack, probeKey, projectDirOf(options));
   }
   return stack;
 }
@@ -467,24 +466,10 @@ export async function getOrCreateStack(stackName, program, options = {}) {
  * Stacks this process has read with the project's passphrase, by backend URL,
  * project and stack: the settled promise of that first read (or, while it
  * runs, the read itself, so a concurrent open waits for it instead of
- * migrating the same stack twice). A failed read is forgotten.
+ * reading the same stack twice). A failed read is forgotten.
  * @type {Map<string, Promise<void>>}
  */
 const stateProbes = new Map();
-
-/**
- * Stacks (by probe key) whose migration THIS process started and that then
- * stopped the open with an error. The child can finish re-encrypting and still
- * exit non-zero, so the next open in this process may find the state already
- * readable; it says what the failed one could not. A run that never tried
- * stays out of it: only the process that migrated announces. REMOVE AFTER
- * 2027-02-11 with the migration.
- * @type {Set<string>}
- */
-const migrationsAttempted = new Set();
-
-const MIGRATED_NOTICE = (name) =>
-  `Your Pulumi state for ${name} was stored with an empty passphrase. vibecarbon re-encrypted it with this project's passphrase.`;
 
 /**
  * The deployment a stack's first-open probe exported, kept on the Stack
@@ -497,7 +482,6 @@ const probedDeployments = new WeakMap();
 /** Test-only: forget which stacks this process already read. */
 export function __resetStateProbesForTests() {
   stateProbes.clear();
-  migrationsAttempted.clear();
 }
 
 /**
@@ -520,34 +504,28 @@ export function takeProbedDeployment(stack) {
  * process per stack, before getOrCreateStack hands the stack out:
  *
  *   - it reads: the export is kept for the up path (takeProbedDeployment);
- *   - Pulumi refuses the passphrase: a legacy stack written with the empty
- *     one is migrated (readOrMigrateState), and any other state fails here
- *     with the StateUndecryptableError, at the open, before a refresh, up or
- *     destroy can surface Pulumi's raw text or act on half an answer. That is
- *     also what keeps `destroy` from ruling a legacy state unreadable and
- *     removing its record without reading it;
+ *   - Pulumi refuses the passphrase: the open fails here with the
+ *     StateUndecryptableError, before a refresh, up or destroy can surface
+ *     Pulumi's raw text or act on half an answer;
  *   - anything else fails the open as it is, unremembered, so the next open
  *     reads again.
  *
  * The probe is a full export (`stack export --show-secrets`): `stack output`
  * and a plain export succeed under a wrong passphrase whenever the secrets
  * sit in resources, not stack outputs (E5/E7, 2026-11-11), so neither can
- * tell. The retired-resource surgery's own export reads the same way, but it
- * runs on one provider only and after the open, so it never stands in for
- * this one; it reads this one's export instead.
+ * tell.
  *
  * @param {object} stack - the Automation API Stack just selected
  * @param {string} key - backend URL, project and stack
- * @param {string} passphrase - the project's verified passphrase
- * @param {string} projectDir - the project it was verified for
+ * @param {string} projectDir - the project whose passphrase was verified
  */
-async function probeStackState(stack, key, passphrase, projectDir) {
+async function probeStackState(stack, key, projectDir) {
   const earlier = stateProbes.get(key);
   if (earlier) {
     await earlier;
     return;
   }
-  const read = readOrMigrateState(stack, passphrase, key, projectDir);
+  const read = readStackState(stack, projectDir);
   const settled = read.then(() => undefined);
   // The failure reaches this caller through `read`; a concurrent opener
   // awaiting `settled` gets it too, and with none, nothing is left unhandled.
@@ -563,279 +541,24 @@ async function probeStackState(stack, key, passphrase, projectDir) {
   probedDeployments.set(stack, deployment);
 }
 
-/** One full export of `stack`'s state, retried only on backpressure. */
-function exportForProbe(stack) {
-  return perfAsync('state.passphraseProbe', () =>
-    withStateBackendRetry(() => stack.exportStack(), `state probe ${stack.name}`),
-  );
-}
-
 /**
- * The probe's export, migrating a legacy stack first when the project's
- * passphrase is refused. Throws the StateUndecryptableError only when
- * neither passphrase opens it; the probe's own error for any other read
- * failure, and migrateFromEmptyPassphrase's for a migration that failed for
- * any other reason (a held lock, the store), so a stack '' still reads is
- * never ruled unreadable. A refusal right after a migration that exited 0 is
- * a StateMigrationError too (migratedButRefused).
- *
- * The migration is one-time, not a retry: it runs only on a refusal, once,
- * and its result is checked by reading the state again.
+ * The probe's export: one full export of `stack`'s state, retried only on
+ * backpressure. A passphrase Pulumi refuses throws the
+ * StateUndecryptableError; any other read failure throws as it is.
  *
  * @param {object} stack
- * @param {string} passphrase
- * @param {string} key the probe key (see migrationsAttempted)
  * @param {string} projectDir the project the passphrase belongs to
  * @returns {Promise<object>} the exported deployment
  */
-async function readOrMigrateState(stack, passphrase, key, projectDir) {
-  let refused;
+async function readStackState(stack, projectDir) {
   try {
-    const deployment = await exportForProbe(stack);
-    // A migration this process started finished after all (its child exited
-    // non-zero on the way out): the user was told it stopped, so say it is done.
-    if (migrationsAttempted.delete(key)) p.log.info(MIGRATED_NOTICE(stack.name));
-    return deployment;
+    return await perfAsync('state.passphraseProbe', () =>
+      withStateBackendRetry(() => stack.exportStack(), `state probe ${stack.name}`),
+    );
   } catch (err) {
     if (!isStatePassphraseFailure(err)) throw err;
-    refused = err;
+    throw passphraseRefusal(err, stack.name, 'state read', projectDir);
   }
-  // REMOVE AFTER 2027-02-11, with migrateFromEmptyPassphrase: by then every
-  // stack written with the empty passphrase has been opened (and so
-  // re-encrypted) by a CLI that has this, and a refusal here just throws the
-  // typed error below.
-  const migration = await perfAsync('state.passphraseMigrate', () =>
-    migrateFromEmptyPassphrase(stack, passphrase, key),
-  );
-  if (!migration.ok) {
-    // '' was refused too. Another process may have re-encrypted the stack
-    // between this one's read and its migration: then the project's
-    // passphrase reads it now and '' no longer does. One more read tells
-    // that apart from a state neither opens.
-    try {
-      const deployment = await exportForProbe(stack);
-      // Only when this run's own attempt got as far as the child (it ended
-      // non-zero, then the retry found '' refused): the state is the new
-      // passphrase's because of this run. A pure race stays silent.
-      if (migration.attempted) p.log.info(MIGRATED_NOTICE(stack.name));
-      return deployment;
-    } catch (err) {
-      if (!isStatePassphraseFailure(err)) throw err;
-    }
-    const typed = passphraseRefusal(refused, stack.name, 'state read', projectDir);
-    progressLog(
-      `[pulumi] the empty passphrase older vibecarbon versions used doesn't open it either: ${migration.detail}`,
-    );
-    throw typed;
-  }
-  let deployment;
-  try {
-    deployment = await exportForProbe(stack);
-  } catch (err) {
-    if (isStatePassphraseFailure(err)) throw migratedButRefused(err, stack.name);
-    throw err;
-  }
-  p.log.info(MIGRATED_NOTICE(stack.name));
-  return deployment;
-}
-
-/**
- * The project's passphrase refused right after a re-encryption that exited
- * 0. That exit proves '' read the state, so it is not lost: the
- * re-encryption just didn't produce this passphrase (on CLI 3.259.0 an
- * empty stdin migrates '' to ''). Never the typed StateUndecryptableError,
- * which destroy removes a record on: a StateMigrationError naming the step,
- * with Pulumi's own line in the log only.
- *
- * @param {unknown} err the refused read
- * @param {string} stackName
- * @returns {StateMigrationError}
- */
-function migratedButRefused(err, stackName) {
-  const message = err instanceof Error ? err.message : String(err);
-  progressLog(
-    `[pulumi] state read after re-encrypting ${stackName}: ${summarizeCommandError(message)}`,
-  );
-  return new StateMigrationError(
-    `Stopped after re-encrypting the Pulumi state for ${stackName}: Pulumi finished without an error, but this project's passphrase still can't read the state. ` +
-      'The empty passphrase older vibecarbon versions used probably still opens it, so vibecarbon stopped here rather than treat the state as lost. ' +
-      "Your Pulumi CLI may take the new passphrase in a way vibecarbon doesn't expect: run `pulumi version` and report it with this message.",
-    { cause: err },
-  );
-}
-
-/**
- * Re-encrypt a legacy stack's state, written with the empty passphrase every
- * stack had before the per-project one, with the project's passphrase:
- * `pulumi stack change-secrets-provider passphrase` in the stack's own
- * workspace (its Pulumi.yaml, backend and credentials). The Automation SDK
- * (3.274.1) has no changeSecretsProvider and its PulumiCommand.run takes no
- * stdin, so this spawns the binary itself. Measured on CLI 3.259.0 (M1,
- * 2026-11-11): about 0.5 s on a file:// backend; the new passphrase reads it
- * and '' no longer does; on a state '' cannot open it exits 1 and leaves the
- * state as it was.
- *
- * Unlike `stack export`, it writes the state, so it takes the stack's lock,
- * and the child's failures are sorted the way every other state write's are
- * (classifyStateError on its whole stderr):
- *
- *   - '' refused: resolves `{ ok: false, detail }` with Pulumi's line, for
- *     the caller to rule on;
- *   - a held lock: runPastStaleLock clears one whose holder is gone and runs
- *     the migration once more, and a live holder is StackHeldError;
- *   - backpressure: withStateBackendRetry's retries;
- *   - anything else, or what is left when those run out: a plain Error that
- *     names this step, never the typed error, so the open fails as it would
- *     for any other state fault and destroy keeps the stack's record.
- *
- * SECURITY: the new passphrase goes on stdin only. argv is readable by every
- * local user in a process listing, so it never carries it, and the child's
- * environment holds only the old one (''): the project's value and an
- * inherited PULUMI_CONFIG_PASSPHRASE_FILE (which would otherwise win) are
- * both dropped.
- *
- * REMOVE AFTER 2027-02-11 (see readOrMigrateState).
- *
- * @param {object} stack
- * @param {string} passphrase
- * @param {string} key the probe key (see migrationsAttempted)
- * @returns {Promise<{ ok: boolean, detail: string, attempted?: boolean }>}
- *   `attempted`: an earlier run of the child in this call ended for a reason
- *   other than the passphrase (so it may have written the state before it
- *   failed). A held or stale lock counts too, which can over-announce in the
- *   rare race where another process also migrated; it never under-announces.
- * @throws {StackHeldError} when a live run holds the stack's lock
- */
-async function migrateFromEmptyPassphrase(stack, passphrase, key) {
-  const step = `re-encrypting the Pulumi state for ${stack.name}`;
-  // An empty stdin makes Pulumi re-encrypt '' with '' (CLI 3.259.0): the
-  // state would stay as open as it was, under a migration that "worked".
-  // ensureStatePassphrase never returns one; this holds the line anyway,
-  // before the child, so nothing is written and nothing counts as attempted.
-  if (typeof passphrase !== 'string' || passphrase.trim() === '') {
-    throw new StateMigrationError(
-      `Stopped before ${step}: this project's state passphrase is empty, and re-encrypting with it would leave the state as open as before. ` +
-        "Put the project's passphrase in VIBECARBON_STATE_PASSPHRASE in .env.local, then run this again.",
-    );
-  }
-  let attempted = false;
-  try {
-    await withStateBackendRetry(
-      () =>
-        runPastStaleLock(stack, () =>
-          changeSecretsProvider(stack, passphrase).catch((err) => {
-            if (!isStatePassphraseFailure(err)) attempted = true;
-            throw err;
-          }),
-        ),
-      step,
-    );
-    return { ok: true, detail: '' };
-  } catch (err) {
-    if (err instanceof StackHeldError) throw err;
-    const message = err instanceof Error ? err.message : String(err);
-    if (isStatePassphraseFailure(err)) {
-      return { ok: false, detail: summarizeCommandError(message), attempted };
-    }
-    migrationsAttempted.add(key);
-    // Whether the child got as far as the import or not, the next open reads
-    // the state with one passphrase or the other: named, so no reader takes
-    // it for a passphrase failure or for "no stack".
-    throw new StateMigrationError(
-      `Stopped while ${step}: ${summarizeCommandError(message).replace(/\.$/, '')}. It may already be re-encrypted with this project's passphrase, so vibecarbon 0.52 and earlier may no longer open it. Running this again is safe.`,
-      { cause: err },
-    );
-  }
-}
-
-/**
- * One `change-secrets-provider` run. Rejects with the child's whole stderr
- * as the message, so the classifier and lockHolders read every line, after
- * putting the stack's settings file back (snapshotStackSettings).
- *
- * @param {object} stack
- * @param {string} passphrase
- * @returns {Promise<void>}
- */
-async function changeSecretsProvider(stack, passphrase) {
-  const { workspace } = stack;
-  const restoreSettings = snapshotStackSettings(workspace.workDir, stack.name);
-  const result = await new Promise((resolve) => {
-    let child;
-    try {
-      const env = { ...process.env, ...workspace.envVars, PULUMI_CONFIG_PASSPHRASE: '' };
-      delete env.PULUMI_CONFIG_PASSPHRASE_FILE;
-      delete env[STATE_PASSPHRASE_KEY];
-      child = spawn(
-        workspace.pulumiCommand.command,
-        [
-          'stack',
-          'change-secrets-provider',
-          'passphrase',
-          '--stack',
-          stack.name,
-          '--non-interactive',
-        ],
-        { cwd: workspace.workDir, env, stdio: ['pipe', 'ignore', 'pipe'] },
-      );
-    } catch (err) {
-      resolve({ error: err });
-      return;
-    }
-    let stderr = '';
-    child.stderr?.on('data', (chunk) => {
-      stderr += chunk;
-    });
-    child.on('error', (err) => resolve({ error: err }));
-    child.on('close', (code) => resolve({ code, stderr }));
-    // A child that exits before reading stdin closes the pipe (EPIPE); its
-    // exit code already says what happened.
-    child.stdin?.on('error', () => {});
-    child.stdin?.end(passphrase);
-  });
-  if (result.code === 0) return;
-  restoreSettings();
-  if (result.error) throw result.error;
-  throw new Error(result.stderr.trim() || `exited with code ${result.code}`);
-}
-
-/**
- * The stack's settings file in its workspace (Pulumi.<stack>.yaml, or the
- * .yml or .json the SDK also reads), and a function that puts it back as it
- * was, absent included.
- *
- * `change-secrets-provider` writes a new `encryptionsalt` there before it
- * touches the state, and a failed run leaves it behind: seen on CLI 3.259.0
- * (2026-11-11) for a held lock and for a refused passphrase alike. The file
- * lives in the workspace's own directory, which getOrCreateStack makes per
- * workspace (workspace-dir.js: removed at process exit, never reused by a
- * later workspace) and which every later command on this Stack object runs in:
- * the stale-lock retry, the read after a refusal, and the caller's refresh,
- * up or destroy. A salt left there no longer matches the state; with a
- * secret value in the stack's config (vibecarbon sets none today), a second
- * run in that workspace was refused outright (review, 2026-11-11).
- *
- * @param {string} workDir
- * @param {string} stackName
- * @returns {() => void}
- */
-function snapshotStackSettings(workDir, stackName) {
-  const name = stackName.split('/').pop();
-  const saved = ['.yaml', '.yml', '.json'].map((ext) => {
-    const path = join(workDir, `Pulumi.${name}${ext}`);
-    try {
-      return { path, content: readFileSync(path) };
-    } catch (err) {
-      if (err?.code !== 'ENOENT') throw err;
-      return { path, content: null };
-    }
-  });
-  return () => {
-    for (const { path, content } of saved) {
-      if (content === null) rmSync(path, { force: true });
-      else writeFileSync(path, content);
-    }
-  };
 }
 
 // The throttle recogniser that used to live here
@@ -1059,72 +782,6 @@ export async function repairVultrFirewallRuleInputs(stack) {
 }
 
 /**
- * Take the resources the provider's programs no longer declare
- * (`RETIRED_STACK_RESOURCES`) out of the stack's state, so the `up` or preview
- * that follows never deletes them (lib/iac/retired-resources.js says why).
- * Every `up` runs it before its refresh (prepareStackForUp), convergeClusterInfra
- * before its preview, and the deploy before it releases a retired address
- * (lib/deploy/k8s/retired-reserved-ip.js), so deploy, scale and failover all
- * do. A no-op, and no import, when nothing matches: every provider but
- * DigitalOcean, and a DigitalOcean stack already without them.
- *
- * `recordAddresses` gets the addresses taken out, before the import: the
- * stack is their last record, and the deploy and destroy release them only
- * by the address the environment's record keeps.
- *
- * The import takes the stack's lock. A lock whose holder is gone is cleared
- * (runPastStaleLock); one a live run holds stops here with StackHeldError,
- * unchanged, so the caller can tell "in use" from "unreadable".
- *
- * Throws, unlike the Vultr repair above: a stack it could not read or write
- * back may still hold the resources, and the `up` would then delete them.
- * Nothing in the cloud has changed when it throws, so a rerun is safe.
- *
- * @param {import('@pulumi/pulumi/automation').Stack} stack
- * @param {string|undefined} providerId
- * @param {{recordAddresses?: (addresses: string[]) => unknown}} [options]
- * @returns {Promise<{removed: string[], addresses: string[], deployment: object|null}>}
- *   `removed`: the URNs taken out. `deployment`: the stack's state as it now
- *   stands (after the import, or as exported when nothing matched), null
- *   when the provider retires nothing and no export ran.
- */
-export async function dropRetiredStackResources(stack, providerId, { recordAddresses } = {}) {
-  const retired = providerId ? (getProviderClass(providerId).RETIRED_STACK_RESOURCES ?? []) : [];
-  if (retired.length === 0) return { removed: [], addresses: [], deployment: null };
-  let result;
-  try {
-    // The open that returned `stack` has just read its state (the probe in
-    // getOrCreateStack): use that read rather than export a second time.
-    const state =
-      takeProbedDeployment(stack) ??
-      (await withStateBackendRetry(() => stack.exportStack(), 'retired-resource export'));
-    result = dropStackResources(state, retired);
-    if (result.removed.length > 0) {
-      if (recordAddresses && result.addresses.length > 0) await recordAddresses(result.addresses);
-      await withStateBackendRetry(
-        () => runPastStaleLock(stack, () => importStackState(stack, result.deployment)),
-        'retired-resource import',
-      );
-    }
-  } catch (err) {
-    if (err instanceof StackHeldError) throw err;
-    throw new Error(
-      `Could not take the retired reserved IP out of stack "${stack.name}"'s state, so ` +
-        'Pulumi was not run: it would have deleted that address while your domain may still ' +
-        `point at it. Nothing changed in the cloud; run the command again. Underlying: ${summarizePulumiError(err)}`,
-      { cause: err },
-    );
-  }
-  if (result.removed.length > 0) {
-    progressLog(
-      `[pulumi] took ${result.removed.map((urn) => urn.split('::').pop()).join(' and ')} out of ` +
-        `${stack.name}'s state: the address stays assigned until a deploy releases it`,
-    );
-  }
-  return { removed: result.removed, addresses: result.addresses, deployment: result.deployment };
-}
-
-/**
  * Before a refresh of a Vultr stack, take out of its state every resource
  * Vultr says is gone but whose provider cannot tell: its Read fails the
  * refresh on the 404 instead of dropping it (lib/iac/vultr-gone-resources.js
@@ -1188,8 +845,6 @@ export async function pruneVultrGoneResources(stack, options, deployment = null)
 /**
  * Run `pulumi up` and return the raw outputs. Streams Pulumi logs to an
  * optional `onOutput` sink so callers can forward progress to a spinner.
- * `options.recordRetiredAddresses` records the addresses the retired-resource
- * surgery takes out of the stack (dropRetiredStackResources).
  */
 async function upStackImpl(stackName, program, options = {}) {
   // `options.perfStem` is the caller's own perf timer name (e.g.
@@ -1276,12 +931,6 @@ export function refreshFailureCause(err) {
  */
 async function prepareStackForUp(stackName, program, options, label = 'pre-up refresh') {
   const stack = await getOrCreateStack(stackName, program, options);
-  // Before the refresh too: refreshing ReservedIpAssignment drops it from
-  // state on its own when the API reports the IP elsewhere, and that is not a
-  // decision to leave to a Read.
-  const surgery = await dropRetiredStackResources(stack, options.provider, {
-    recordAddresses: options.recordRetiredAddresses,
-  });
   if (options.stateRefreshed) return { stack, refreshed: true };
   recordStateOp('refresh');
 
@@ -1307,12 +956,11 @@ async function prepareStackForUp(stackName, program, options, label = 'pre-up re
   // to reconcile). Refresh still pays plugin spawn + cloud API listing,
   // ~3-8s on cold compose deploys for nothing. exportStack() failure
   // falls through to the safer always-refresh path.
-  // Read the state at most once per up: the surgery above already did on a
-  // provider that retires resources (DigitalOcean, from the open's probe),
-  // and the open's probe did on the first open of this stack in the process.
+  // Read the state at most once per up: the open's probe did on the first
+  // open of this stack in the process.
   let state = null;
   try {
-    state = surgery.deployment ?? takeProbedDeployment(stack) ?? (await stack.exportStack());
+    state = takeProbedDeployment(stack) ?? (await stack.exportStack());
   } catch {
     /* exportStack failed — fall through and refresh as before */
   }
@@ -1611,8 +1259,8 @@ async function runUp(stack, options) {
  * export and finishes before an import, seconds apart, and an up takes minutes
  * holding the stack's lock: one still running when an import comes makes that
  * import fail (StackHeldError), which ends in the warning below. The DIY
- * backend has no compare-and-swap to close the window; the Vultr repair and
- * the retired-resource surgery have the same one.
+ * backend has no compare-and-swap to close the window; the Vultr repair has
+ * the same one.
  *
  * Logs how many values it sealed, a number only, on every up: a second
  * deploy that seals any means a refresh handed them back plain.
@@ -2354,13 +2002,12 @@ export async function countStackServers(stackName, role, options) {
  * made outside Pulumi, is in the state only once a refresh has read it, and
  * the up that follows plans from the refreshed state. Failover keeps each of
  * them at this size (src/lib/deploy/failover-sizes.js), so it reads what the
- * up will see. `recordRetiredAddresses` is the up's: the refresh first takes
- * out what the programs no longer declare (dropRetiredStackResources).
+ * up will see.
  * `refreshed` is false when the refresh failed (logged): the sizes are then
  * the state's as it stood, and the up must refresh for itself
  * (prepareStackForUp `stateRefreshed`).
  * @param {string} stackName
- * @param {{ provider: string, providerToken?: string, s3Config?: object, projectName: string, recordRetiredAddresses?: (addresses: string[]) => unknown }} options
+ * @param {{ provider: string, providerToken?: string, s3Config?: object, projectName: string }} options
  * @returns {Promise<{ servers: import('./resize-stall.js').ServerSize[], refreshed: boolean }>}
  */
 export async function readStackServerSizes(stackName, options) {
@@ -2376,7 +2023,7 @@ export async function readStackServerSizes(stackName, options) {
  * exist; none is ever created here.
  * @param {string} stackName
  * @param {string} label - the state read's name in a retry's log line
- * @param {{ provider: string, providerToken?: string, s3Config?: object, projectName: string, recordRetiredAddresses?: (addresses: string[]) => unknown }} options
+ * @param {{ provider: string, providerToken?: string, s3Config?: object, projectName: string }} options
  * @param {{ refresh?: boolean }} [read]
  * @returns {Promise<{ resources: any[] | undefined, refreshed: boolean }>} `refreshed`: as
  *   prepareStackForUp's; false without a refresh
@@ -2461,14 +2108,13 @@ export class K3sTokenProbeError extends Error {
  *                  The caller uses the derived token too.
  *
  * Every other probe failure throws, because the stack may exist and hold the
- * token its live cluster runs with, unread (an older version recorded a
- * random one). Any other token would reach every node made from then on, and
+ * token its live cluster runs with, unread. Any other token would reach every node made from then on, and
  * none of them could join (R22):
  *
- *   - a passphrase failure (isStatePassphraseFailure), a StateMigrationError
- *     (the one-time legacy migration stopped) and a StackHeldError (another
- *     run holds the stack) are rethrown as they are: their own messages say
- *     what to do, and each can clear on a later open in the same run;
+ *   - a passphrase failure (isStatePassphraseFailure) and a StackHeldError
+ *     (another run holds the stack) are rethrown as they are: their own
+ *     messages say what to do, and each can clear on a later open in the
+ *     same run;
  *   - anything else (the backend unreachable, backpressure retries run out,
  *     a read the backend refused) is a K3sTokenProbeError naming the stack.
  *

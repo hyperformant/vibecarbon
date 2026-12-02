@@ -46,7 +46,7 @@ import { ConvergeBuildError } from '../../../src/lib/iac/converge-cluster.js';
 import { K3sTokenProbeError } from '../../../src/lib/iac/index.js';
 import { ResizeStallError } from '../../../src/lib/iac/resize-stall.js';
 import { StackHeldError } from '../../../src/lib/iac/stack-lock.js';
-import { StateMigrationError, StateUndecryptableError } from '../../../src/lib/iac/state-error.js';
+import { StateUndecryptableError } from '../../../src/lib/iac/state-error.js';
 import { listedFlip, writtenFlip } from '../../_shared/dns-flip-fake.js';
 import {
   DB_LABELS,
@@ -2005,8 +2005,8 @@ describe('preflightPilotFailover exit branches', () => {
   });
 
   // The backend answered, so "unreachable or missing" would send the operator
-  // after the wrong fault: a held stack or a stopped legacy migration says
-  // what happened and that rerunning is the way on.
+  // after the wrong fault: a held stack says what happened and that
+  // rerunning is the way on.
   it.each([
     [
       'another run holds the stack',
@@ -2015,14 +2015,6 @@ describe('preflightPilotFailover exit branches', () => {
           { user: 'someone', host: 'laptop', pid: 4242, at: '2026-11-11T10:00:00Z' },
         ]),
       'Stack "e4-standby" is in use by another run',
-    ],
-    [
-      'the legacy migration stopped',
-      () =>
-        new StateMigrationError(
-          'Stopped while re-encrypting the Pulumi state for e4-standby: error: could not import deployment. Running this again is safe.',
-        ),
-      'Stopped while re-encrypting the Pulumi state for e4-standby',
     ],
   ])('%s: exits(1) with its own message', async (_kind, make, expected) => {
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => {

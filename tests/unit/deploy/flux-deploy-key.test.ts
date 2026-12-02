@@ -591,8 +591,6 @@ describe('handOverCluster with the deploy key', () => {
       // A public package: no pull Secret, and a stale one is deleted.
       'kubectl delete secret',
       'kubectl apply',
-      // Any root Kustomization an earlier file left is looked for after it.
-      'kubectl get',
       'kubectl annotate gitrepository/vibecarbon',
       'kubectl wait gitrepository/vibecarbon',
       'kubectl get gitrepository/vibecarbon',

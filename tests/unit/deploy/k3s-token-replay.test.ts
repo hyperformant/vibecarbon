@@ -30,9 +30,7 @@ vi.mock('../../../src/lib/state-passphrase.js', async (orig) => ({
 }));
 
 const getStackOutputs = vi.fn();
-const { StateMigrationError, StateUndecryptableError } = await import(
-  '../../../src/lib/iac/state-error.js'
-);
+const { StateUndecryptableError } = await import('../../../src/lib/iac/state-error.js');
 const { StackHeldError } = await import('../../../src/lib/iac/stack-lock.js');
 const { K3sTokenProbeError } = await import('../../../src/lib/iac/index.js');
 const { StatePassphraseError } = await import('../../../src/lib/state-passphrase.js');
@@ -158,9 +156,9 @@ describe('resolveStackK3sToken', () => {
 
   // A state the project's passphrase cannot read still holds the cluster's
   // token. Minting one here would put it into the program's user data; if
-  // the up that follows can read the state (the one-time legacy migration
-  // re-encrypts it on first open), the minted token reaches a live cluster
-  // and its new nodes cannot join. So a passphrase failure propagates.
+  // the up that follows can read the state (the passphrase arrived in
+  // between), the minted token reaches a live cluster and its new nodes
+  // cannot join. So a passphrase failure propagates.
   describe('never mints a token when the passphrase cannot open the state', () => {
     const passphraseFailures: Array<[string, () => Error]> = [
       [
@@ -190,21 +188,13 @@ describe('resolveStackK3sToken', () => {
     });
   });
 
-  // The probe is often the first open of the stack in the process, so the
-  // one-time legacy migration runs inside it, and it can stop for a reason
-  // that clears on the up's own open moments later: the child re-encrypted
-  // the state and exited non-zero, or another run held the lock and has now
-  // finished. A token minted on that "errored" probe would ride the up onto
-  // the live cluster, and every later deploy would replay it.
+  // The probe is often the first open of the stack in the process, and it can
+  // stop for a reason that clears on the up's own open moments later:
+  // another run held the lock and has now finished. A token minted on that
+  // "errored" probe would ride the up onto the live cluster, and every later
+  // deploy would replay it.
   describe('never mints a token when the open stopped for a reason a later open clears', () => {
     const stops: Array<[string, () => Error]> = [
-      [
-        'the legacy migration stopped',
-        () =>
-          new StateMigrationError(
-            'Stopped while re-encrypting the Pulumi state for e4-primary: error: could not import deployment.',
-          ),
-      ],
       [
         'another run holds the stack',
         () =>

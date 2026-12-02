@@ -77,14 +77,16 @@ const PLACEHOLDERS = {
 // resolved later by `applyK3sManifests` (src/lib/deploy/k8s/k3s.js), which
 // already has the deploy's authoritative resolved `ProviderClass` in scope.
 
-// Map service names to their env flags for dashboard visibility
-// client: VITE_* flags for frontend (sidebar links, UI)
-// server: flags for backend (services status monitoring)
-const SERVICE_ENV_FLAGS = {
-  n8n: { client: 'VITE_N8N_ENABLED', server: 'N8N_ENABLED' },
-  metabase: { client: 'VITE_METABASE_ENABLED', server: 'METABASE_ENABLED' },
-  observability: { client: 'VITE_OBSERVABILITY_ENABLED', server: 'OBSERVABILITY_ENABLED' },
-  redis: { client: 'VITE_REDIS_ENABLED', server: 'REDIS_ENABLED' },
+// Each add-on's on/off flag. `add` writes true and `remove` writes false, every
+// deploy delivers it in the app's runtime env (APP_RUNTIME_KEYS), and the app
+// server reads it there to tell the admin pages which add-ons are on
+// (carbon/src/server/routes/_internal/services-status.ts). Never a build-time
+// value: one app image serves every environment of a project.
+const ADDON_ENABLED_KEYS = {
+  n8n: 'N8N_ENABLED',
+  metabase: 'METABASE_ENABLED',
+  observability: 'OBSERVABILITY_ENABLED',
+  redis: 'REDIS_ENABLED',
 };
 
 // ============================================================================
@@ -480,12 +482,8 @@ async function addService(serviceName, options) {
       writeFileSync(k8sSecretsPath, secretsContent);
     }
 
-    // Set env flags for dashboard visibility (client + server)
-    const envFlags = SERVICE_ENV_FLAGS[serviceName];
-    if (envFlags) {
-      if (envFlags.client) setEnvVar(envFlags.client, 'true');
-      if (envFlags.server) setEnvVar(envFlags.server, 'true');
-    }
+    // Switch the add-on on for the app server (see ADDON_ENABLED_KEYS)
+    if (ADDON_ENABLED_KEYS[serviceName]) setEnvVar(ADDON_ENABLED_KEYS[serviceName], 'true');
 
     // Update project manifest
     if (!projectManifest.services) {
@@ -714,6 +712,7 @@ export async function run(args) {
 // ============================================================================
 
 export {
+  ADDON_ENABLED_KEYS,
   AVAILABLE_FEATURES,
   featureRequirementHint,
   fetchServiceManifest,

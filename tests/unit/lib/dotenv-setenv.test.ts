@@ -27,11 +27,6 @@ describe('setEnvVar writes the portable grammar', () => {
     setEnvVar('NEW', "it's", cwd);
     expect(readFileSync(join(cwd, '.env'), 'utf-8')).toBe('# keep\nA=1\nNEW="it\'s"\n');
   });
-  it("repairs legacy '\\'' lines in the file it touches", () => {
-    const cwd = project("OLD='a'\\''b'\nA=1\n", '');
-    setEnvVar('A', '2', cwd);
-    expect(parseDotenv(readFileSync(join(cwd, '.env'), 'utf-8'))).toEqual({ OLD: "a'b", A: '2' });
-  });
   it('refuses an unrepresentable value before writing anything', () => {
     const cwd = project('A=1\n', 'A=1\n');
     expect(() => setEnvVar('A', `mix ' and "`, cwd)).toThrow(DotenvValueError);

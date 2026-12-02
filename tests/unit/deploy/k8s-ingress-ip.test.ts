@@ -16,19 +16,17 @@ describe('clusterIngressIp', () => {
     expect(clusterIngressIp({ masterIp: '198.51.100.7' })).toBe('198.51.100.7');
   });
 
-  it('a persisted record: its own ingressIp first, over a retired reserved IP still on record', () => {
+  it('a persisted record: its own ingressIp first', () => {
     expect(
       clusterIngressIp({
         masterIp: '198.51.100.7',
-        ingressIp: '198.51.100.7',
+        ingressIp: '203.0.113.9',
         floatingIp: '203.0.113.9',
       }),
-    ).toBe('198.51.100.7');
-  });
-
-  it('a record saved before ingressIp existed: its floating IP, then its master', () => {
-    expect(clusterIngressIp({ floatingIp: '203.0.113.9' })).toBe('203.0.113.9');
-    expect(clusterIngressIp({ masterIp: '198.51.100.7' })).toBe('198.51.100.7');
+    ).toBe('203.0.113.9');
+    expect(clusterIngressIp({ masterIp: '198.51.100.7', ingressIp: '198.51.100.7' })).toBe(
+      '198.51.100.7',
+    );
   });
 
   it('nothing known: null', () => {

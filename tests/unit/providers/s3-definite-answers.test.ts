@@ -170,15 +170,16 @@ describe('census: every _send call site', () => {
 
   it('call sites on the default retry are exactly the ones that rely on the status rule', () => {
     const defaults = calls.filter((c) => !/maxAttempts: 1|terminal/.test(c));
-    // Reviewed 2026-11-11: list/delete/copy/policy/cors writes. Each is a
+    // Reviewed 2026-11-11: list/delete/policy/cors writes. Each is a
     // definite answer on 4xx and retried only on 408/429/5xx/network.
     // Reviewed 2026-11-12: the state history cleanup's list, read and batch
     // delete (listObjectKeys, getObjectBytes, deleteObjectKeys; lib/iac/
     // state-history.js). A 4xx there fails the cleanup at once, which warns
     // and leaves the seal marker unset, so the next deploy tries again.
+    // 2026-12-02: copyPrefix's list and copy left with the state copy.
     // Reviewed 2026-12-02: putObjectBytes, which like getObjectBytes hands its
     // caller's options to _send. Its one caller, the state copy
     // (lib/state-copy.js), passes one attempt and an abort signal on both.
-    expect(defaults.length).toBe(20);
+    expect(defaults.length).toBe(18);
   });
 });

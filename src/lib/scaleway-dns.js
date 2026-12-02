@@ -82,7 +82,6 @@
 import {
   aRecordsAt,
   matching,
-  namesPointingAt,
   pairDeleteResult,
   recordsOwnedAt,
   setupApexAndWildcard,
@@ -200,7 +199,7 @@ async function apiError(response, prefix) {
  * works whether or not the count is present and cannot loop on a stale count.
  * Past MAX_PAGES full pages the walk stops: by default with what it has read,
  * or, given `pastGuard`, by throwing it, for a caller that must not take part
- * of the collection for the whole (findARecordsAt, deleteDNSRecord). Such a
+ * of the collection for the whole (deleteDNSRecord). Such a
  * walk reads one page more first: a collection of exactly MAX_PAGES full
  * pages ends on a short (empty) page there and is whole, not past the guard.
  *
@@ -371,26 +370,6 @@ export async function createDNSRecord(apiToken, zoneId, config) {
 export async function readARecords(apiToken, zoneId, name) {
   const records = await getRecords(apiToken, zoneId);
   return aRecordsAt(records, fqdnToRelative(name, zoneId), name);
-}
-
-/**
- * Every A record in the zone whose value is `address`, by fully qualified
- * name. The deploy asks before it releases an address the domain used to
- * point at (lib/deploy/k8s/retired-reserved-ip.js): a record outside the
- * apex and the wildcard, one the user added, would hand its name to whoever
- * the address goes to next. Throws when the zone's records cannot be listed,
- * or not all of them (more pages than the walk reads).
- *
- * @param {string} apiToken
- * @param {string} zoneId - Zone identity
- * @param {string} address - an IPv4 address
- * @returns {Promise<string[]>} sorted, each name once
- */
-export async function findARecordsAt(apiToken, zoneId, address) {
-  // The whole zone or a throw: a partial read that missed the record would
-  // let the address go.
-  const records = await getRecords(apiToken, zoneId, { whole: true });
-  return namesPointingAt(records, address, zoneId);
 }
 
 /** @typedef {import('./dns-backend-helpers.js').DnsDeleteFailure} DnsDeleteFailure */

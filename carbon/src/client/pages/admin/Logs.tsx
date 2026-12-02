@@ -4,14 +4,14 @@ import { useEnabledServices } from '@/hooks/useRunningServices';
 
 export default function AdminLogs() {
   const { services } = useEnabledServices();
-  const observabilityEnabled = services.some((s) => s.id === 'monitoring');
+  const grafanaUrl = services.find((s) => s.id === 'monitoring')?.url;
 
   return (
     <>
       <PageHeader title="Logs" description="Application and audit logs" />
 
       <div className="flex flex-1 flex-col gap-4 overflow-hidden p-6">
-        <DockerLogs showGrafanaLink={observabilityEnabled} />
+        <DockerLogs grafanaUrl={grafanaUrl} />
       </div>
     </>
   );

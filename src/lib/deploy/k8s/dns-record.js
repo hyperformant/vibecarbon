@@ -96,24 +96,14 @@ export function createK8sDnsWriter({
     /**
      * The post-deploy barrier: the early write settled, then the cluster's
      * ingress IP set. `cluster` is deployK3s's result.
-     *
-     * Returns where the records point and when the write that put them there
-     * completed (this run's, or an earlier run's the gate found unchanged),
-     * from the `k8s-dns-update` step: the deploy's release of a retired
-     * reserved IP waits the record's TTL from then
-     * (retired-reserved-ip.js). Null when no ingress IP is known.
-     *
-     * @returns {Promise<{target: string, changedAt: number}|null>}
      */
     async finish(cluster) {
       if (early) await early;
       const ip = clusterIngressIp(cluster);
-      if (!ip) return null;
+      if (!ip) return;
       // write() either finds the step done for this very IP (its inputs hold
-      // it) or completes it for this IP, or throws: the step names `ip` here.
+      // it) or completes it for this IP, or throws.
       await write(cluster);
-      const changedAt = state.getStepCompletedAt('k8s-dns-update');
-      return changedAt == null ? null : { target: ip, changedAt };
     },
   };
 }

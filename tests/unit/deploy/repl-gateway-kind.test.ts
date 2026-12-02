@@ -66,24 +66,18 @@ describe('repl-gateway manifest: a one-replica Deployment', () => {
   });
 });
 
-describe('repl-gateway apply: the controller replaces pods; the CLI deletes only the legacy bare Pod', () => {
+describe('repl-gateway apply: the controller replaces pods; the CLI deletes none', () => {
   it('no immutability fallback is left in the apply path', () => {
     expect(SRC).not.toMatch(/Forbidden: pod updates may not change fields/);
   });
 
-  // Final review M6: a cluster deployed before the Deployment shipped still
-  // runs the bare hostNetwork Pod, which holds the gateway port, so the new
-  // Deployment pod would crash-loop beside it. Deployment pods have hashed
-  // names, so this delete only ever matches that Pod.
-  it('every apply removes the legacy bare Pod first, by its exact name, ignoring not-found', () => {
-    expect(REPL_GATEWAY_APPLY_SHELL).toBe(
-      'kubectl delete pod repl-gateway -n vibecarbon --ignore-not-found >/dev/null && kubectl apply -f -',
-    );
+  it('every apply is a plain apply of the manifest on stdin, with no pod delete', () => {
+    expect(REPL_GATEWAY_APPLY_SHELL).toBe('kubectl apply -f -');
     // Both apply paths (deploy bring-up, post-resize re-establish) use it, and
     // no other gateway apply or delete is spelled anywhere.
     expect(SRC.match(/REPL_GATEWAY_APPLY_SHELL\]/g)).toHaveLength(2);
-    expect(SRC.match(/delete pod repl-gateway/g)).toHaveLength(1);
-    expect(SRC).not.toMatch(/'kubectl apply -f -'/);
+    expect(SRC).not.toMatch(/delete pod repl-gateway/);
+    expect(SRC.match(/'kubectl apply -f -'/g)).toHaveLength(1);
   });
 
   it('the post-resize bounce restarts the Deployment', () => {

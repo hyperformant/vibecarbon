@@ -31,7 +31,6 @@ import { dbExecArgv } from './lib/deploy/db-workload.js';
 import { resolveDockerHubCreds } from './lib/deploy/docker-hub.js';
 import { DEGRADED_CAUSE } from './lib/deploy/env-safety-fields.js';
 import { fluxShipsCode, LAST_BUILD_COMMAND } from './lib/deploy/flux-ships-code.js';
-import { retiredReservedIps } from './lib/deploy/k8s/retired-reserved-ip.js';
 import { operatorCheckEnvs } from './lib/deploy/preflight.js';
 import { fetchPublicDomain } from './lib/deploy/public-domain-probe.js';
 import {
@@ -44,7 +43,6 @@ import { haTierOf, reconcileRetiredFence } from './lib/deploy/retired-fence.js';
 import { isComposeTier, tierOrNull } from './lib/deploy/tier-registry.js';
 import { operatorScopesForProviderAndDns } from './lib/dns-provider.js';
 import { parseDotenv } from './lib/dotenv.js';
-import { hasLegacyDotenvQuoting } from './lib/dotenv-heal.js';
 import { findOrphanStacks, listVibecarbonStacks } from './lib/local-stacks.js';
 import { checkOperatorConfig, readOperatorVar } from './lib/operator-env.js';
 import {
@@ -986,19 +984,16 @@ function computeConfigurationCheck(projectConfig, environments, { env, cwd } = {
   for (const problem of configureFamily.problems) {
     problemByKey.set(problem.split(' ')[0], problem);
   }
-
-  // Pre-2026-09-20 POSIX-quoted lines (`'pa'\''ss'`): every reader above
-  // truncates them, so their shape problems would describe the truncated
-  // read, not the stored value. `status` is read-only (every other command
-  // heals at entry — project.js repairLegacyEnvQuoting), so name the keys
-  // once and point at the explicit repair instead of validating them.
-  const legacyKeys = legacyQuotedKeys(cwd ?? process.cwd());
-  for (const key of legacyKeys) problemByKey.delete(key);
-  if (legacyKeys.length > 0) {
-    problemByKey.set(
-      legacyKeys.join(', '),
-      `${legacyKeys.join(', ')} use legacy quoting — run \`vibecarbon upgrade\``,
-    );
+  // A shape problem on a short read would describe the wrong thing, so this
+  // line takes its place for the key.
+  for (const name of ['.env', '.env.local']) {
+    const file = join(cwd ?? process.cwd(), name);
+    for (const key of existsSync(file) ? keysCutShortAtQuote(readFileSync(file, 'utf-8')) : []) {
+      problemByKey.set(
+        key,
+        `${key} is cut short in ${name}: text after the closing quote is not read, put the whole value inside one pair of quotes`,
+      );
+    }
   }
 
   return {
@@ -1008,20 +1003,22 @@ function computeConfigurationCheck(projectConfig, environments, { env, cwd } = {
 }
 
 /**
- * Keys of every `.env` / `.env.local` line still carrying the old `'\''`
- * quoting, deduped, `.env` first. A raw text read on purpose: the parsed
- * view is exactly what cannot show the problem.
- * @param {string} cwd
+ * Keys whose value the dotenv parser stops reading at a closing quote with
+ * more text after it (`K='pa'\''ss'` reads as `pa`). Asked of the parser, a
+ * line at a time: its value opens with a character the parser treats as a
+ * quote, that quote closes on the line, and what follows is not a comment.
+ * @param {string} text
  * @returns {string[]}
  */
-function legacyQuotedKeys(cwd) {
-  const keys = new Set();
-  for (const name of ['.env', '.env.local']) {
-    const path = join(cwd, name);
-    if (!existsSync(path)) continue;
-    for (const key of hasLegacyDotenvQuoting(readFileSync(path, 'utf-8'))) keys.add(key);
-  }
-  return [...keys];
+function keysCutShortAtQuote(text) {
+  return text.split('\n').flatMap((line) => {
+    const [key] = Object.keys(parseDotenv(line));
+    const raw = line.slice(line.indexOf('=') + 1).trim();
+    const close = raw.indexOf(raw[0], 1);
+    if (key === undefined || close < 0 || parseDotenv(`K=${raw[0]}x${raw[0]}`).K !== 'x') return [];
+    const tail = raw.slice(close + 1).trim();
+    return tail && !tail.startsWith('#') ? [key] : [];
+  });
 }
 
 /**
@@ -1438,33 +1435,13 @@ export function isHaConfigured(envConfig) {
 
 /**
  * The environment's held IP rows. A floating IP is the cluster's ingress on
- * Hetzner, Linode and Scaleway. Vultr clusters take traffic at the master's
- * own address and have none on record. On DigitalOcean, whose clusters take traffic at the
- * master's own address, a recorded reserved IP is one a cluster made before
- * 2026-11 still holds until a deploy sees DNS has moved off it and releases
- * it (lib/deploy/k8s/retired-reserved-ip.js). Where the record that holds it
- * (the environment, or the k8s-ha side) also names an ingressIp, a deploy
- * with this program has run and the domain belongs at that address, so the
- * reserved IP is the old one. Where none is named, no such deploy has run
- * yet and the reserved IP is still where the domain points: labelled that
- * way, so someone checking their DNS sees the address it should show.
- * Exported for tests.
+ * Hetzner, Linode and Scaleway. DigitalOcean and Vultr clusters take traffic
+ * at the master's own address and have none on record. Exported for tests.
  *
  * @param {object} envConfig
  * @returns {string[]}
  */
 export function formatAddressLines(envConfig) {
-  const Provider = resolveEnvProvider(envConfig);
-  if (Provider.K8S_FLOATING_IP === false) {
-    const owners = [envConfig, envConfig.ha?.primary, envConfig.ha?.standby];
-    return retiredReservedIps(Provider, envConfig).map((ip) => {
-      const moved = owners.some((o) => o?.floatingIp === ip && o.ingressIp);
-      const note = moved
-        ? '(old, not released yet)'
-        : '(the ingress until the domain moves to the master)';
-      return `${c.dim('Reserved IP')}    ${ip} ${c.dim(note)}`;
-    });
-  }
   return envConfig.floatingIp ? [`${c.dim('Floating IP')}    ${envConfig.floatingIp}`] : [];
 }
 

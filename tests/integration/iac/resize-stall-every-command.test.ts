@@ -107,7 +107,6 @@ vi.mock('../../../src/lib/providers/index.js', async (orig) => {
     static SERVER_RESOURCE_TYPE = 'fakecloud:index:Server';
     static RESIZE_STALL_WATCH = Object.freeze({ planInput: 'size', publicIpOutput: 'ip' });
     static IAC_STACK_CONFIG = {};
-    static RETIRED_STACK_RESOURCES = Object.freeze([]);
     async readResizeState(serverId: string) {
       const cloud = JSON.parse(read(process.env.FAKECLOUD_FILE as string, 'utf8'));
       const server = cloud.servers[serverId];

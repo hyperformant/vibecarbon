@@ -804,6 +804,11 @@ could fail. A released address a record still names is a takeover risk.
 **Do not undo:** do not add the reserved IP back, and never let the
 infrastructure tool delete an address on its own schedule.
 
+Removed on 2026-12-02 (#677): the migration is gone with the other bridges.
+A DigitalOcean k8s cluster last deployed by 0.52.0 or earlier still lists the
+address in its state, and the next up deletes it, so that project is created
+again.
+
 #### 2026-11-12: State is encrypted per project, and tokens leave user data (#420, #422, #423)
 
 Each project has its own state passphrase. Server user data and the cluster
@@ -1846,6 +1851,9 @@ possibly the operator's own.
 `tests/unit/deploy/flux-deploy-key.test.ts` and
 `tests/unit/deploy/ghcr-pull-secret.test.ts`.
 
+Renamed on 2026-12-02 (#677): `gitops-retired-copies.test.ts` is
+`tests/unit/deploy/gitops-pull-only.test.ts`.
+
 #### 2026-11-26: A compose server holds only a read:packages token (#592)
 
 Compose deploys, compose-ha deploys and compose scale resolve the ghcr pull
@@ -2654,6 +2662,11 @@ them, per role, after Flux's first apply; the fake is
 side is handed over), and the workflow, branch and `replicas:` refusals in
 `tests/unit/deploy/gitops-handover.test.ts`.
 
+Removed on 2026-12-02 (#677): the stale `SITE_URL` refusal, with
+`site-url-readers.js`, its test and its case in
+`k8s-addon-pvc-storage-class.test.ts`. `auth-config-wiring.test.ts` still
+holds the template to reading `SITE_URL` from the app Secret.
+
 #### 2026-12-01: Only a build of main can move vibecarbon/deploy (#637)
 
 `configure cicd <env>` now locks `vibecarbon/deploy`, the branch Flux
@@ -2877,6 +2890,12 @@ versions are exactly those git history holds up to 37bce2b8), and the
 upgrade suite's two runs of a project from before this
 (`tests/integration/cli/upgrade/upgrade.test.ts`), untouched and edited.
 
+Removed on 2026-12-02 (#677): `SHIPPED_UNRECORDED_TESTS`. `create` records
+the test's checksum, so a copy with no record is the user's and keeps its
+place with the new version beside it as `.upgrade-new`.
+`shipped-workflows.test.ts` holds the 37bce2b8 copy to not listed, and the
+upgrade suite keeps the edited run.
+
 #### 2026-12-01: Configure cicd hands over a real k8s-ha pair, checks before it writes, and clears the old push model's copies (#640)
 
 Four fixes from the second real-infrastructure proof of the GitOps mode,
@@ -3004,6 +3023,14 @@ and `tests/unit/deploy/flux-ships-code.test.ts`, the status and delta
 render tests, and the Flux probe in
 `tests/unit/deploy/gitops-deploy-guard.test.ts`.
 
+Removed on 2026-12-02 (#677): `configure cicd` no longer looks for or
+removes the old push model's copies at GitHub, and `upgrade` no longer
+removes a `deploy.yml`, so the rules above about those removals bind nothing.
+Gone with them: `gitops-provider-token.test.ts`, `retired-workflows.test.ts`,
+`retired-deploy-workflow.test.ts` and the removal cases of
+`gitops-retired-copies.test.ts`, whose live cases are
+`tests/unit/deploy/gitops-pull-only.test.ts`.
+
 #### 2026-12-01: An old GitHub copy stays only where a job naming its Environment can read it, and #640's review notes close (#641)
 
 The non-blocking notes from #640's three re-reviews, in one follow-up.
@@ -3094,6 +3121,11 @@ stop), `tests/unit/deploy/ghcr-pull-secret.test.ts`,
 `tests/unit/deploy/resolve-deploy-mode.test.ts` and the census's
 self-tests (a helper's parameter a call hands a deployMode to, a k8s-ha
 record's regions matching its sides).
+
+Removed on 2026-12-02 (#677): the cleanup of old GitHub copies, with
+`gitops-provider-token.test.ts` and the reader cases of
+`gitops-retired-copies.test.ts` (its live cases are
+`tests/unit/deploy/gitops-pull-only.test.ts`).
 
 #### 2026-12-01: What CI/CD proof run 3 found: true previews, quiet kubectl, both clusters of a pair, and commit lines that name what is left (#642)
 
@@ -3397,6 +3429,9 @@ The template's magic-link sign-in clears an expired cleanup lock before the clea
 **Do not undo:** do not let a magic-link session stand on an unverified address. Do not turn certificate verification off in an e2e transport to get past a certificate that is still being issued: that is `ssl_valid` failing, and the gate reports it that way. Do not write a Secret with a client-side `kubectl apply` or `--save-config`. Do not make the leak check read only the current checkout's env file: it would be silent in every worktree.
 
 **Guard:** `carbon/tests/db/auth-mfa.test.ts`, `carbon/tests/db/auth-account-linking.test.ts`, `tests/unit/e2e/tls-gate.test.ts`, `tests/unit/deploy/secret-writer-census.test.ts`, `tests/integration/docker/k8s-secret-last-applied.test.ts`, `tests/unit/security/env-e2e-leak.test.ts` and `tests/integration/hooks/env-e2e-leak.test.ts`.
+
+Removed on 2026-12-02 (#677): a deploy no longer removes the last-applied annotation from a Secret an earlier version applied client-side. The rule against client-side applies stands, and the two guards still hold it.
+
 #### 2026-12-02: Every kube-system workload fits a cluster with one schedulable node (#651)
 
 Vultr's CSI controller ships 2 replicas with required hostname anti-affinity, so on a pilot-light standby (the master plus a db node tainted `dedicated=db:NoSchedule`, no workers) the second replica waited Pending for good and `verify-status` read "standby: kube-system 6/7" (run 46783862586). The Vultr master now patches that term from required to preferred, same selector and topology key, right after the install. Two replicas still spread across nodes when there is room. The pod count held: a standby runs coredns, metrics-server, local-path-provisioner, 2 CSI controllers and 2 CSI nodes (7), and a primary adds the worker's CSI node and the cluster autoscaler (9). Vultr has no CCM. Every other provider's workloads were read at the release its master installs and already fit: one replica each, on the master, with node plugins tolerating the db taint.
@@ -3450,6 +3485,9 @@ The version channel publishes two lists. `channel.json` keeps the one shape v0.5
 **Do not undo:** do not delete a root Kustomization before turning its pruning off. It prunes, and what it applied is what `vibecarbon-base` applies now, the database included. Do not put the renderers back under `carbon/`. Known limit, documented in `cli.mdx`: the `VITE_*` variables are repo-wide, so with several GitOps environments on different domains the last one to run `configure cicd` sets the link-preview address and Plausible domain for all. That limit ended 2026-12-02, when per-environment client settings became runtime values (below). The unused `clusters/standby/vibecarbon.yaml` is deleted: `applyFluxRoot` puts the primary file on every cluster, a zeroed standby included, so a second copy was dead template content in every project.
 
 **Guard:** `tests/unit/access/operator-ip-everywhere.test.ts`, `tests/unit/deploy/flux-deploy-key.test.ts`, `tests/unit/deploy/ghcr-pull-secret.test.ts`, `tests/unit/deploy/flux-bootstrap.test.ts`, `tests/unit/configure/cicd-operator-ip-gate.test.ts`, and the renderer census in `tests/unit/deploy/gitops-retired-copies.test.ts`.
+
+Changed on 2026-12-02 (#677): the cleanup of retired root Kustomizations is removed, so nothing deletes one now, and the renderer census is in `tests/unit/deploy/gitops-pull-only.test.ts`.
+
 #### 2026-12-02: The commit hook lints only, the push hook stops at unit, and CI drops repeated work (#650)
 
 The pre-commit hook runs `pnpm lint` and nothing else; the pre-push hook runs
@@ -3862,7 +3900,71 @@ holds `dotenvLineKey` to the parser on seven assignment forms and six lines
 that assign nothing. `tests/unit/deploy/bundle-env-overrides.test.ts` holds one
 line per overridden key.
 
-#### 2026-12-02: State moved out of `.vibecarbon.json` into `.vibecarbon/state.json` (#TBD)
+#### 2026-12-02: The app server says which add-ons are on and where their panels are, and the image carries neither (#674)
+
+The admin pages learn three things from the app server at request time, in
+one answer of the services-status API: which add-ons the environment runs
+(`enabledAddons`, from the app's own `<NAME>_ENABLED` values), how it routes
+the admin panels (`adminRouting`: `path` on k8s, `subdomain` on compose) and
+what the operator calls it (`environment`, from `VIBECARBON_ENV`). A link
+shows when the server names the add-on or its container runs, healthy or not,
+and it goes where that environment routes the panel. The four
+`VITE_*_ENABLED` build arguments, `VITE_ROUTING_MODE` and `VITE_ENVIRONMENT`
+are gone from the Dockerfile, from what `add`, `create` and `dev-init` write,
+and from `.env.example`. `vibecarbon remove` now writes
+`<NAME>_ENABLED=false`.
+
+**Why:** the same defect as the public origin and analytics (#667): one app
+image serves every environment of a project, on compose and on k8s. A build
+by the CLI (compose or k8s) passed every `VITE_*` line of `.env.local` as a
+build argument and the GitOps build passes two named ones, so a GitOps image
+never carried the flag a CLI-built image of the same project did, and one
+GitOps image could not be right for two environments with different add-ons.
+`remove` never touched either flag, so the Grafana link stayed after the
+add-on was gone, in every mode.
+
+`VITE_ROUTING_MODE` was a Dockerfile argument that nothing passed, so every
+image built its links the compose way. On k8s the Grafana and Traefik links
+went to `grafana.<domain>` and `traefik.<domain>`, which k8s does not route:
+it routes `/admin/grafana` and `/admin/traefik`. `VITE_ENVIRONMENT` was never
+an argument at all, so every deployed environment called itself `production`.
+
+**Do not undo:**
+- Do not give the client a build-time add-on flag again. The server already
+  holds the answer in every mode: `add` writes the flag to `.env` and
+  `.env.local`, and both `app.env` (compose) and the app Secret (k8s, GitOps
+  included) are built from the one allowlist that carries it
+  (`src/lib/deploy/app-runtime-env.js`).
+- Do not make `remove` drop the line in place of writing `false`. A k8s Secret
+  applied with `stringData` keeps a key its manifest leaves out, so a dropped
+  line would leave `true` in the cluster and the link in the sidebar.
+- Enabled means shown. Do not hide the link of an enabled add-on that is
+  unhealthy or still starting: that is when its operator goes looking for it.
+- Do not derive the routing from the build or from the hostname. The two
+  modes do differ: compose routes each panel by `Host`
+  (`carbon/docker-compose.yml`, each add-on's `docker-compose.prod.yml`) and
+  k8s by `PathPrefix` (`carbon/k8s/base/traefik/ingressroute.yaml`, each
+  add-on's `k8s/ingressroute.yaml`). Only the server knows which it runs in
+  (`isKubernetes` in `carbon/src/server/lib/runtime-env.ts`).
+- A panel with no known URL is not shown. Off localhost that is every panel
+  until the server answers. Do not link to a guess in the meantime.
+
+**Guard:** `tests/unit/template/client-settings-runtime-census.test.ts` (no
+file but this one names a build-time add-on flag; the client reads no `VITE_*`
+value by a computed name, the form that hid the flags from the #667 census;
+the Dockerfile, the GitOps workflow and the compose files take exactly the
+listed project-wide `VITE_*` build arguments, so a per-environment or per-mode
+one cannot come back); `tests/unit/deploy/app-runtime-env-census.test.ts`
+(every add-on's flag reaches `app.env` and the app Secret, on or off);
+`carbon/tests/component/enabled-services.test.tsx` and
+`carbon/tests/integration/server/routes/services-status-core.test.ts` (an
+enabled add-on shows on compose and k8s, unhealthy included, and one that is
+not enabled does not; a k8s answer gives the paths k8s routes, a compose
+answer the subdomains compose routes, and no link shows before the answer);
+`tests/integration/cli/remove/remove.test.ts` (true after `add`, false after
+`remove`).
+
+#### 2026-12-02: State moved out of `.vibecarbon.json` into `.vibecarbon/state.json` (#675)
 
 `.vibecarbon.json` now holds only project config and stays in git. Environments, destroyed environments, operator addresses and retired key ids live in the git-ignored `.vibecarbon/state.json`. One table in `src/lib/config.js` says which file owns each top-level key, and a key it does not list cannot be saved. The fields `version`, `lastAttempt`, `envName` and `retainedStateBucket` are gone. A project created before this change does not work with this CLI: its `.vibecarbon.json` still holds `version`, so the first save is refused. There is no migration; create a new project.
 
@@ -3871,6 +3973,107 @@ line per overridden key.
 **Do not undo:** do not write a state key back into `.vibecarbon.json` or read either file by hand. `readProjectConfigFile` and `updateProjectConfig` return and take the merged object, and the config file is written before the state file so that a crash between the two leaves a state `destroy` can finish.
 
 **Guard:** `tests/unit/config/project-key-census.test.ts`, `tests/unit/config/project-state-split.test.ts`, `tests/unit/lib/project-config-access-census.test.ts`.
+
+#### 2026-12-02: The compatibility bridges for what an older CLI made are removed (#677)
+
+Code that only a project, cluster, server, bucket or state made by an older
+CLI could reach is gone, with its tests, fixtures and docs. Nothing migrates,
+cleans up, repairs, recognizes or refuses one now. An older project must
+create a new project with this CLI.
+
+- State: the migration from the empty state passphrase
+  (`StateMigrationError`) and the copy of Pulumi state out of the app bucket.
+  A first deploy makes two fewer LISTs of buckets it has just created.
+- Env files: the repair of `.env` lines in the old shell quoting
+  (`src/lib/dotenv-heal.js`). `setEnvVar` changes one line and leaves every
+  other byte as it found it. `status` names a key whose value the parser cuts
+  short at a quote, in `.env` or `.env.local`, and changes nothing.
+- Clusters and servers: the DigitalOcean reserved IP migration (the state
+  surgery in `iac/retired-resources.js`, the release in
+  `k8s/retired-reserved-ip.js`, and `findARecordsAt` and
+  `dns-authoritative.js`, which only they called), the removal of provider
+  token copies from clusters (`K8S_RETIRED_CLOUD_SECRETS`) and of kubectl's
+  last-applied annotation from Secrets, the DNS token filter on a compose
+  scale's env replay, the deletes of the bare repl-gateway Pod, the
+  `vibecarbon-secrets` Secret and the `grafana-tls` certificate, and the sweep
+  of temp file names only v0.52.0 and earlier made.
+- Old project layouts, each a refusal that named `vibecarbon upgrade`: the
+  retired database stack in `docker-compose.yml`, the scaffold from before
+  the wal-g role file (`assertScaffoldSupportsRoleFile`), the k8s base from
+  before the db StatefulSet, a cluster still running the retired Helm
+  chart's database (`assertNoRetiredChartDb`), the stale `SITE_URL` readers
+  (`k8s/site-url-readers.js`), and the stale observability certificate and
+  issuers (`k8s/one-certificate.js`).
+- CI/CD: the removal of the old push model's copies at GitHub
+  (`k8s/retired-gitops-copies.js`, with the list and delete helpers of
+  `github-environments.js`), the note naming old repository secrets, and the
+  cleanup of retired root Kustomizations in `applyFluxRoot`, which is now one
+  `kubectl apply`.
+- Upgrade: the removal of the old `deploy.yml` (`RETIRED_WORKFLOWS`), the list
+  of old security test copies (`SHIPPED_UNRECORDED_TESTS`), the
+  `VITE_PROJECT_NAME` and `POSTGRES_PASSWORD` fallbacks, and the "fresh
+  database" warning printed beside a generated `BETTER_AUTH_SECRET`.
+
+What a new deploy sends is the same, less the calls that found nothing:
+`applyCloudSecrets` is one read per Secret and the apply, `applySecrets` is the
+apply, each with the argv and stdin it had before. DigitalOcean and Vultr k8s
+still record no floating IP and point DNS at the master; Hetzner, Linode and
+Scaleway record and use theirs.
+
+Kept, because a project created today reaches each: the state seal and its
+marker; the first read of a stack, where a refused passphrase is
+`StateUndecryptableError`; the refusal of a project that lacks a file it
+cannot deploy without (`docker-compose.yml`, and on k8s
+`k8s/base/db/statefulset.yaml`, asked once the tier is known and before
+anything is provisioned), worded as a missing file; the `stateBucket ?? bucket`
+fallback of the state backend, which serves the record a deploy saves before
+s3-setup settles the state bucket; the upgrade of a Flux older than
+`FLUX_VERSION`, which is how a cluster handed over today follows the next bump;
+`ensureBetterAuthSecret` and `ensureAppDbPassword`, which copy a key between
+`.env.local` and `.env` or generate one neither has; `SHIPPED_WORKFLOWS`; the
+flow-label sysctl over SSH; and every refusal that is one verdict of a read a
+restore, failover or destroy needs anyway. n8n and Metabase stay parked: a
+hidden feature, not a bridge.
+
+**Why:** Brandon, 2026-12-02: "We have no known users, backwards compatibility
+isn't a priority", and "The existing backwards compatibility bridges can go
+too, this is a significant overhaul and we are prioritizing clean
+implementations, and as much similarity and reuse as possible across our
+providers and scenarios." Each bridge cost a new project something on every
+run (a kubectl read that finds nothing, a `gh` list, a LIST of a bucket made
+seconds earlier) or a branch per provider that only one provider's old
+clusters took.
+
+**Do not undo:** do not add a migration, a detector of an older project, a
+repair of what an older CLI wrote, or a message about an old layout while
+there are no known users: build the one shape. Do not read the kept items
+above as bridges and remove them. Two things an older project loses for good:
+a stack last written with the empty passphrase no longer opens, and a
+DigitalOcean k8s cluster last deployed by 0.52.0 or earlier has its reserved
+IP deleted by the next up while DNS may still point at it. Both are created
+again, never deployed over.
+
+**Guard:** `tests/unit/deploy/backups-bucket-regions.test.ts` (a first
+deploy adds no bucket read of its own), `tests/unit/iac/state-passphrase-probe.test.ts`,
+`tests/unit/iac/k8s-floating-ip-output-census.test.ts` (each provider's
+program outputs against what the deploy records and points DNS at),
+`tests/unit/deploy/k3s-apply-manifests-ordering.test.ts` (the db preflight
+reads the StorageClass and nothing else in the app namespace),
+`tests/unit/deploy/flux-bootstrap.test.ts` (the root apply makes no other
+call), `tests/unit/deploy/gitops-pull-only.test.ts` (nothing deletes at a
+GitHub Environment), `tests/unit/lib/github-environments.test.ts`,
+`tests/unit/lib/shipped-workflows.test.ts` (an old security test copy is not
+listed), `tests/unit/security/better-auth-secret.test.ts` (the generated note
+is one line), and the two Docker Secret tests,
+`tests/integration/docker/k8s-cloud-secrets-takeover.test.ts` and
+`tests/integration/docker/k8s-secret-last-applied.test.ts`. For what is
+kept: `tests/unit/deploy/gather-missing-k8s-file.test.ts` (the missing file
+refusal comes before any prompt), `tests/unit/status/configuration-line.test.ts`
+(the cut short line), `tests/unit/destroy/never-provisioned-k8s-destroy.test.ts`
+(the fallback) and `tests/unit/iac/state-drop.test.ts`. The template is
+still held to what the removed refusals read by `walg-archive-script-parity`,
+`compose-role-bind`, `in-place-restart`, `auth-config-wiring`,
+`one-certificate-per-name-census` and `k8s-http01-only-census`.
 
 ## Added and later removed
 
@@ -3898,7 +4101,8 @@ line per overridden key.
 | Template `k8s:apply` and `k8s:delete` scripts | 2026-11-18 | Defaulted to an overlay the template does not ship |
 | `carbon/src/shared/types.ts` | 2026-11-18 | Unused hand copy of the schema that had drifted |
 | Per-provider k3s `*db-init.sh` scripts | 2026-11-18 | The worker script with three flags; now rendered from it |
-| The GitOps deploy workflow (`deploy.yml`) and its GitHub Environment copies | 2026-11-26 | Its runner could not reach the cluster; Flux pulls instead. Since #640 `configure cicd` removes the copies and `upgrade` the workflow |
+| The GitOps deploy workflow (`deploy.yml`) and its GitHub Environment copies | 2026-11-26 | Its runner could not reach the cluster; Flux pulls instead. The cleanups #640 added for old copies went with the bridges on 2026-12-02 |
+| Compatibility bridges: migrations, cleanups, repairs and refusals for what an older CLI made | 2026-12-02 (#677) | No known users. An older project is created again |
 
 ## Problems that keep coming back
 
@@ -3959,9 +4163,4 @@ it. Weigh the removal against that.
 
 | Bridge | Where | Remove after | After removal, a project that never ran it |
 |---|---|---|---|
-| Migration from the empty state passphrase (#420, released in 0.53.0 on 2026-11-13) | `src/lib/iac/index.js`, `StateMigrationError` in `src/lib/iac/state-error.js` | 2027-02-11 | Its state does not open with the project's passphrase, and every command that reads state stops with the passphrase error. Opening it once with a version that still has the migration fixes it |
 | AppArmor restriction off on k8s nodes | cloud-init for k3s | When k3s ships the upstream fix | Not a migration. It is a workaround for new nodes, and nothing old depends on it |
-| Repair of `.env` lines in the old shell quoting (#132, released in 0.46.0 on 2026-09-21) | `src/lib/dotenv-heal.js`, `repairLegacyEnvQuoting` in `src/lib/project.js`, the legacy quoting line in `src/status.js` | 2026-12-21 | A value that holds a single quote and was written by 0.45.0 or earlier reads cut short at the quote in Node, Compose and Vite, and a deploy ships the short value. Enter it again with `vibecarbon configure` |
-| DigitalOcean reserved IP migration (#418, released in 0.53.0 on 2026-11-13) | `src/lib/deploy/k8s/retired-reserved-ip.js`, `src/lib/iac/retired-resources.js` | 2027-02-13 | A DigitalOcean k8s cluster last deployed by 0.52.0 or earlier still lists the address in its state. The next deploy, scale or failover would delete it while DNS still points at it: an outage, then a takeover risk. Remove the bridge only together with a refusal for a stack that still lists the address |
-| Removal of provider tokens left in clusters (#423, released in 0.53.0 on 2026-11-13) | `removeRetired` in `src/lib/deploy/k8s/k3s.js`, `K8S_RETIRED_CLOUD_SECRETS` on the provider classes | 2027-02-13 | A cluster last deployed by 0.52.0 or earlier keeps a second copy of the provider token in `kube-system` that nothing reads. Deploys still work. Delete the copy with kubectl |
-| Removal of DNS tokens left on compose servers (#325, released in 0.51.0 on 2026-11-06) | `dropDnsTokenEnv` in `src/scale.js` | 2027-02-06 | A compose server last deployed by 0.50.1 or earlier can have the DNS provider's token in its `.env`, and a scale copies it to the replacement server. Deploys and scales still work. Delete the lines by hand |

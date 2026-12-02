@@ -64,21 +64,6 @@ export function toRelativeName(fqdn, zoneName, apex) {
 }
 
 /**
- * A record's name as the zone stores it, fully qualified: the apex spelling
- * ('@', '') is the zone itself, a name already under the zone stays.
- * @param {string} name
- * @param {string} zoneName
- * @returns {string}
- */
-export function relativeToFqdn(name, zoneName) {
-  const clean = String(name ?? '').replace(/\.$/, '');
-  const zone = String(zoneName).replace(/\.$/, '');
-  if (clean === '@' || clean === '' || clean === zone) return zone;
-  if (clean.endsWith(`.${zone}`)) return clean;
-  return `${clean}.${zone}`;
-}
-
-/**
  * Records at a given (relative name, type). Either spelling of the name
  * matches, relative or fully qualified, so a zone that stores the other one
  * cannot turn an update into a duplicate create: Linode documents a record's
@@ -95,7 +80,7 @@ export function matching(records, relativeName, fqdn, type) {
 
 /**
  * The error a whole-zone read throws when the zone is longer than the page
- * walk reads (findARecordsAt, deleteDNSRecord): part of a zone must not pass
+ * walk reads (deleteDNSRecord): part of a zone must not pass
  * for the whole.
  * @param {number} limit - the most records the walk reads
  * @returns {string}
@@ -200,22 +185,6 @@ export async function writeARecords(records, write) {
     }
   }
   return written;
-}
-
-/**
- * Every A record name whose value is `address`, fully qualified: what
- * findARecordsAt answers from a whole-zone read.
- * @param {object[]} records - the whole zone's records
- * @param {string} address - an IPv4 address
- * @param {string} zoneName
- * @param {string} [field='data'] - the record field that holds the address
- * @returns {string[]} sorted, each name once
- */
-export function namesPointingAt(records, address, zoneName, field = 'data') {
-  const names = records
-    .filter((r) => r.type === 'A' && r[field] === address)
-    .map((r) => relativeToFqdn(r.name, zoneName));
-  return [...new Set(names)].sort();
 }
 
 /**

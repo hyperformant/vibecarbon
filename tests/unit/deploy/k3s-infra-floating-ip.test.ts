@@ -1,64 +1,31 @@
 /**
- * A DigitalOcean k8s cluster made before 2026-11 saved a `k3s-infra` result
- * naming its reserved IP as `floatingIp`. A deploy whose infra inputs did not
- * change skips the step and reads that result back; taken as is, the reserved
- * IP would be the cluster's ingress again (clusterIngressIp prefers it) and
- * the domain would stay on the address the deploy is about to release. So
- * deployK3s takes its floating IP only through infraFloatingIp, which names
- * none on a provider whose clusters have none, and no longer re-runs the step
- * to refresh that result: the stack's reserved IP leaves state by surgery
- * (lib/iac/retired-resources.js), never by an up that deletes it.
+ * deployK3s takes its floating IP from the `k3s-infra` step's result (the
+ * program's own outputs) through infraFloatingIp, the one reader, and the
+ * domain's records point at clusterIngressIp of what it returns: the floating
+ * IP where the cluster has one, else the master's own address. Each program's
+ * real outputs are held to its provider's flag in
+ * tests/unit/iac/k8s-floating-ip-output-census.test.ts.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { clusterIngressIp, infraFloatingIp } from '../../../src/lib/deploy/k8s/ingress-ip.js';
-// @ts-expect-error — JS module without types
-import { StateTracker } from '../../../src/lib/deploy/state.js';
-import { DigitalOceanProvider } from '../../../src/lib/providers/digitalocean.js';
-import { HetznerProvider } from '../../../src/lib/providers/hetzner.js';
-import { LinodeProvider } from '../../../src/lib/providers/linode.js';
 import { readRepoFile } from '../../_shared/source-files.js';
-import { createTempDir } from '../../_shared/temp-dir.js';
-
-const SAVED = { masterIp: '198.51.100.7', floatingIp: '203.0.113.9' };
 
 describe('infraFloatingIp', () => {
-  it("DigitalOcean: a saved reserved IP is not the cluster's, so the master is the ingress", () => {
-    expect(infraFloatingIp(SAVED, DigitalOceanProvider)).toBeUndefined();
-    const result = {
-      masterIp: SAVED.masterIp,
-      floatingIp: infraFloatingIp(SAVED, DigitalOceanProvider),
-    };
-    expect(clusterIngressIp(result)).toBe('198.51.100.7');
+  it('a result that names a floating IP: it is the ingress', () => {
+    const infra = { masterIp: '198.51.100.7', floatingIp: '203.0.113.9' };
+    expect(infraFloatingIp(infra)).toBe('203.0.113.9');
+    expect(clusterIngressIp({ masterIp: infra.masterIp, floatingIp: infraFloatingIp(infra) })).toBe(
+      '203.0.113.9',
+    );
   });
 
-  it('Hetzner and Linode: the floating IP is the live ingress', () => {
-    expect(infraFloatingIp(SAVED, HetznerProvider)).toBe('203.0.113.9');
-    expect(infraFloatingIp(SAVED, LinodeProvider)).toBe('203.0.113.9');
-  });
-
-  it('a result without one names none', () => {
-    expect(infraFloatingIp({ masterIp: '198.51.100.7' }, HetznerProvider)).toBeUndefined();
-    expect(infraFloatingIp(null, HetznerProvider)).toBeUndefined();
-  });
-});
-
-describe('a saved DigitalOcean result no longer forces the cluster up', () => {
-  let dir: string;
-  let cwdSpy: ReturnType<typeof vi.spyOn>;
-  beforeEach(() => {
-    dir = createTempDir('vc-k3s-infra-');
-    cwdSpy = vi.spyOn(process, 'cwd').mockReturnValue(dir);
-  });
-  afterEach(() => {
-    cwdSpy.mockRestore();
-  });
-
-  it('unchanged inputs skip the step even with a reserved IP in the saved result', () => {
-    const inputs = { region: 'nyc3', masterType: 's-2vcpu-4gb' };
-    const state = new StateTracker('quorum', 'prod');
-    state.startStep('k3s-infra', inputs);
-    state.completeStep('k3s-infra', SAVED);
-    expect(state.shouldSkip('k3s-infra', inputs)).toBe(true);
+  it('a result without one names none, and the master is the ingress', () => {
+    const infra = { masterIp: '198.51.100.7' };
+    expect(infraFloatingIp(infra)).toBeUndefined();
+    expect(infraFloatingIp(null)).toBeUndefined();
+    expect(clusterIngressIp({ masterIp: infra.masterIp, floatingIp: infraFloatingIp(infra) })).toBe(
+      '198.51.100.7',
+    );
   });
 });
 
@@ -83,7 +50,7 @@ describe('deployK3s reads its floating IP only through infraFloatingIp', () => {
   });
 
   it('the saved result is read once, and its floatingIp only through the helper', () => {
-    expect(body).toContain('const floatingIp = infraFloatingIp(infraOutputs, Provider);');
+    expect(body).toContain('const floatingIp = infraFloatingIp(infraOutputs);');
     // Never destructured straight off the result, never read off it elsewhere.
     const destructure = body.slice(
       body.indexOf("const infraOutputs = state.getStepResult('k3s-infra');"),

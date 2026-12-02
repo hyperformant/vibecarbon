@@ -456,12 +456,10 @@ describe('a second storage region never moves another bucket region', () => {
     });
   });
 
-  it('reads a seeded state bucket in its own region, so nothing is migrated', async () => {
-    // The state bucket in hel1 holds this project's state; the uploads bucket
-    // still holds a pre-split `.pulumi/` tree. Reading the state bucket in
-    // any other region would see "no state" and try to migrate.
-    s3.seed(STATE, 'hel1', { '.pulumi/stacks/myapp/staging.json': '{}' });
-    s3.seed(STAGING_APP, 'fsn1', { '.pulumi/meta.yaml': 'version: 1' });
+  it("a first deploy reads its new buckets only in each create's own visibility wait, and copies nothing", async () => {
+    // A bucket read too soon after its create can stay unreadable for
+    // minutes, so the storage step adds no read of its own. Every LIST is
+    // createBucket's visibility wait: each bucket gets the same number.
     store.current = projectConfigStore({
       projectName: 'myapp',
       bucketSalt: 'abc123',
@@ -470,12 +468,17 @@ describe('a second storage region never moves another bucket region', () => {
 
     await deployToPlan(gathered('staging', { compute: 'fsn1', storage: 'fsn1' }));
 
-    expect(sent('CopyObject')).toEqual([]);
     expect(
-      sent('ListObjectsV2')
-        .filter((c) => c.bucket === STATE)
-        .map((c) => c.region),
-    ).toContain('hel1');
+      sent('CreateBucket')
+        .map((c) => c.bucket)
+        .sort(),
+    ).toEqual([BACKUPS, STAGING_APP, STATE].sort());
+    const lists = (bucket: string) =>
+      sent('ListObjectsV2').filter((c) => c.bucket === bucket).length;
+    expect(lists(BACKUPS)).toBeGreaterThan(0);
+    expect(lists(STATE)).toBe(lists(BACKUPS));
+    expect(lists(STAGING_APP)).toBe(lists(BACKUPS));
+    expect(sent('CopyObject')).toEqual([]);
   });
 
   it('a warm deploy checks each bucket in its recorded region and creates nothing', async () => {

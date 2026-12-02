@@ -36,7 +36,7 @@ function blankComments(source: string): string {
 /**
  * Each way a file can drive Pulumi: the Automation SDK imported statically
  * or dynamically, the binary spawned by name, or the SDK's own binary path
- * (`workspace.pulumiCommand.command`) spawned by hand, as the migration does.
+ * (`workspace.pulumiCommand.command`) spawned by hand.
  */
 const PULUMI_DRIVERS: Record<string, RegExp> = {
   staticImport: /from\s+['"]@pulumi\/pulumi\/automation/,

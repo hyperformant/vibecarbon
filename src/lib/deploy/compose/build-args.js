@@ -27,8 +27,10 @@
  *
  * Nothing here depends on the environment: one image serves every
  * environment of a project. Values that differ per environment (the public
- * origin, analytics) are never VITE_*: the app fills them in at request time
- * from its own runtime env (carbon/src/server/lib/client-settings.ts).
+ * origin, analytics, which add-ons are on) are never VITE_*: the app reads
+ * them at request time from its own runtime env
+ * (carbon/src/server/lib/client-settings.ts, and services-status.ts for the
+ * add-ons).
  */
 
 import { existsSync, readFileSync } from 'node:fs';

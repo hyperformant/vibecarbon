@@ -6,12 +6,12 @@
  * (mkdtemp `automation-*` under the OS temp dir) and never removes it. One
  * was left behind for every stack open, about 2,000 in /tmp by 2026-11-11.
  * Each holds the workspace's Pulumi.yaml (the backend URL, no credentials)
- * and, once the stack has settings or a migration ran, Pulumi.<stack>.yaml
+ * and, once the stack has settings, Pulumi.<stack>.yaml
  * with the stack's encryptionsalt, which the state backend holds too.
  *
  * No later process reuses one: every open makes a new workspace. Within this
  * process the Stack handed out runs every later command in its directory
- * (the passphrase probe, the migration child, refresh, up, destroy), and a
+ * (the passphrase probe, refresh, up, destroy), and a
  * caller may hold it until the command ends, so the directory lives until
  * the process exits. Its owner is temp-dir.js's exit sweep, not the end of
  * each command: commands end in many places (returns, process.exit on an

@@ -11,12 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { hashContent } from '../../../src/lib/checksum.js';
 import { CICD_WORKFLOW_FILES } from '../../../src/lib/ci-setup.js';
 import { gitSafeEnv } from '../../../src/lib/command.js';
-import {
-  isShippedWorkflow,
-  SHIPPED_UNRECORDED_TESTS,
-  SHIPPED_WORKFLOWS,
-} from '../../../src/lib/shipped-workflows.js';
-import { getFilePolicy } from '../../../src/lib/upgrade-policy.js';
+import { isShippedWorkflow, SHIPPED_WORKFLOWS } from '../../../src/lib/shipped-workflows.js';
 import { REPO_ROOT, readRepoFile } from '../../_shared/source-files.js';
 
 const git = (...args: string[]) =>
@@ -82,63 +77,15 @@ describe('SHIPPED_WORKFLOWS', () => {
     // The retired deploy workflow is listed no more: upgrade has no copy to replace one with.
     expect(isShippedWorkflow('.github/workflows/deploy.yml', text)).toBe(false);
     expect(isShippedWorkflow('k8s/base/kustomization.yaml', text)).toBe(false);
+    // Only CI workflows are listed: any other file with no recorded checksum is the user's.
+    const test = 'tests/structural/security-invariants.test.ts';
+    expect(
+      isShippedWorkflow(
+        test,
+        readRepoFile(
+          'tests/integration/cli/upgrade/fixtures/security-invariants-37bce2b8.test.ts.txt',
+        ),
+      ),
+    ).toBe(false);
   });
-});
-
-// The template tests create copied before upgrade shipped them, so before it
-// recorded their checksums. 37bce2b8 is the last template without that record.
-const LAST_UNRECORDED = '37bce2b8';
-
-describe('SHIPPED_UNRECORDED_TESTS', () => {
-  it('lists only files upgrade ships, so a listed copy has a newer one to take', () => {
-    for (const rel of Object.keys(SHIPPED_UNRECORDED_TESTS)) {
-      expect(getFilePolicy(rel), rel).toBe('safe');
-    }
-  });
-
-  it("recognizes the upgrade suite's copy of the last unrecorded version, without git", () => {
-    const rel = 'tests/structural/security-invariants.test.ts';
-    const fixture = readRepoFile(
-      'tests',
-      'integration',
-      'cli',
-      'upgrade',
-      'fixtures',
-      `security-invariants-${LAST_UNRECORDED}.test.ts.txt`,
-    );
-    expect(isShippedWorkflow(rel, fixture)).toBe(true);
-    // Today's copy is recorded at create, so it is never listed.
-    expect(isShippedWorkflow(rel, readRepoFile('carbon', rel))).toBe(false);
-  });
-
-  for (const rel of Object.keys(SHIPPED_UNRECORDED_TESTS)) {
-    it.skipIf(shallow)(
-      `${rel}: lists exactly the versions history holds up to ${LAST_UNRECORDED}`,
-      () => {
-        const log = git(
-          'log',
-          '--follow',
-          '--format=commit %H',
-          '--name-only',
-          LAST_UNRECORDED,
-          '--',
-          `carbon/${rel}`,
-        );
-        const versions = new Set<string>();
-        let sha = '';
-        for (const line of log.split('\n')) {
-          if (line.startsWith('commit ')) sha = line.slice('commit '.length);
-          else if (line.trim()) versions.add(hashContent(git('show', `${sha}:${line.trim()}`)));
-        }
-        expect(versions.size).toBeGreaterThan(1);
-        expect([...SHIPPED_UNRECORDED_TESTS[rel]].sort()).toEqual([...versions].sort());
-
-        // The newest of them is recognized byte for byte, and only at its own path.
-        const last = git('show', `${LAST_UNRECORDED}:carbon/${rel}`);
-        expect(isShippedWorkflow(rel, last)).toBe(true);
-        expect(isShippedWorkflow(rel, `${last}// mine\n`)).toBe(false);
-        expect(isShippedWorkflow('tests/structural/db-access-census.test.ts', last)).toBe(false);
-      },
-    );
-  }
 });

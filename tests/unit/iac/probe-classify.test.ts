@@ -28,7 +28,7 @@ import {
   K3sTokenProbeError,
 } from '../../../src/lib/iac/index.js';
 import { StackHeldError } from '../../../src/lib/iac/stack-lock.js';
-import { StateMigrationError, StateUndecryptableError } from '../../../src/lib/iac/state-error.js';
+import { StateUndecryptableError } from '../../../src/lib/iac/state-error.js';
 import {
   __resetStatePassphraseForTests,
   StatePassphraseError,
@@ -175,9 +175,8 @@ describe('classifyK3sTokenProbe', () => {
 
   // A state this project's passphrase cannot read still holds the cluster's
   // token: minting on it would let the caller carry a fresh one, and a later call
-  // in the same run that CAN read the state (the one-time legacy migration
-  // re-encrypts it on first open) would carry that token onto a live cluster
-  // whose nodes then cannot join. The probe rethrows instead.
+  // in the same run that CAN read the state would carry that token onto a
+  // live cluster whose nodes then cannot join. The probe rethrows instead.
   describe('a passphrase failure is rethrown, never classified', () => {
     const passphraseMessages = STATE_ERROR_CORPUS.filter(
       (c) => c.expect.cause === 'passphrase',
@@ -213,26 +212,19 @@ describe('classifyK3sTokenProbe', () => {
     });
   });
 
-  // The first open of a legacy stack migrates it, and that can stop for a
-  // reason that clears on the next open in the same process: the child
-  // re-encrypted the state and then exited non-zero, or another run held the
-  // stack's lock and has since finished. Minting here would put a token in,
-  // and the up's own open, reading the state after all, would carry it onto
-  // the live cluster. Neither is a passphrase failure (destroy keeps the
-  // record), and both are rethrown like one.
-  describe('a stopped migration or a stack another run holds is rethrown, never classified', () => {
-    const stopped = () =>
-      new StateMigrationError(
-        'Stopped while re-encrypting the Pulumi state for e4-primary: error: could not import deployment.',
-        { cause: new Error('error: could not import deployment') },
-      );
+  // The first open of a stack can stop for a reason that clears on the next
+  // open in the same process: another run held the stack's lock and has
+  // since finished. Minting here would put a token in, and the up's own
+  // open, reading the state after all, would carry it onto the live cluster.
+  // It is not a passphrase failure (destroy keeps the record), and it is
+  // rethrown like one.
+  describe('a stack another run holds is rethrown, never classified', () => {
     const held = () =>
       new StackHeldError('e4-primary', [
         { user: 'someone', host: 'laptop', pid: 4242, at: '2026-11-11T10:00:00Z' },
       ]);
 
     it.each([
-      ['a migration that stopped', stopped],
       ['a stack another run holds', held],
       ["either, inside a caller's wrapper", () => new Error('probe failed', { cause: held() })],
     ])('%s: the same object is thrown', (_label, make) => {
@@ -247,7 +239,7 @@ describe('classifyK3sTokenProbe', () => {
     });
 
     it('rethrows even when outputs came back alongside the error', () => {
-      const error = stopped();
+      const error = held();
       expect(() => classifyK3sTokenProbe({ outputs: { k3sToken: 'abc' }, error })).toThrow(error);
     });
   });

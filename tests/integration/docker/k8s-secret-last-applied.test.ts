@@ -3,25 +3,21 @@
  * k3s apiserver.
  *
  * A client-side `kubectl apply` records everything it applied, values
- * included, in the object's last-applied annotation. Every earlier CLI
- * applied the app, infra, Grafana and cluster autoscaler Secrets that way,
- * so a cluster it deployed holds those values twice: base64 in `data`, and
- * in plain text in the annotation. Proven here against the apiserver the
- * CLI pins:
+ * included, in the object's last-applied annotation, so the deploy applies
+ * the app, infra, Grafana and cluster autoscaler Secrets server-side.
+ * Proven here against the apiserver the CLI pins:
  *
- *   - Secrets an earlier CLI applied client-side lose the annotation on the
- *     next deploy (applyVibecarbonSecrets, applyObservabilitySecrets, and
- *     applySecrets as applyK3sManifests calls it for the autoscaler's), take
- *     the new values, and are owned by the CLI's server-side field manager
- *     alone; no old or new value appears anywhere in the object as text;
- *   - a Secret written for the first time never gets the annotation;
+ *   - a Secret the deploy writes (applyVibecarbonSecrets,
+ *     applyObservabilitySecrets, and applySecrets as applyK3sManifests calls
+ *     it for the autoscaler's) never gets the annotation, is owned by the
+ *     CLI's server-side field manager alone, and holds no value as text;
  *   - a second deploy with the same values changes nothing: every
  *     resourceVersion stays, so the app's pods are not rolled for nothing
  *     (readAppSecretVersions stamps them on the pod template).
  *
- * The unit side (argv, the per-namespace removal, the warning) is
- * tests/unit/deploy/apply-secrets.test.ts; the census over every Secret
- * write is tests/unit/deploy/secret-writer-census.test.ts.
+ * The unit side (argv, stdin) is tests/unit/deploy/apply-secrets.test.ts; the
+ * census over every Secret write is
+ * tests/unit/deploy/secret-writer-census.test.ts.
  *
  * Every container here is named vctest-* and removed in afterAll.
  */
@@ -46,7 +42,6 @@ const NODE = `vctest-k3s-last-applied-${process.pid}`;
 const LONG = 180_000;
 const LAST_APPLIED = 'kubectl.kubernetes.io/last-applied-configuration';
 
-const OLD = 'vctest-old-value-0f3a9c1e7b2d';
 const NEW = 'vctest-new-value-5e8b2a6d4c1f';
 const DOMAIN = 'app.example.test';
 
@@ -115,7 +110,6 @@ describe.skipIf(SKIPPED)(`the deploy's Secrets keep no last-applied copy (k3s ${
     await applyObservabilitySecrets({ kubeconfig, envLocal: ENV_LOCAL, domain: DOMAIN });
     await applySecrets({
       env,
-      kubeconfig,
       secrets: [
         {
           namespace: 'kube-system',
@@ -182,39 +176,17 @@ describe.skipIf(SKIPPED)(`the deploy's Secrets keep no last-applied copy (k3s ${
   });
 
   it(
-    "an earlier CLI's client-side Secrets lose the annotation and hold no value as text",
+    "a first deploy's Secrets carry no last-applied annotation and hold no value as text",
     async () => {
-      // What every earlier CLI left: three of the four applied client-side
-      // (the infra Secret is left to be written for the first time).
       for (const ns of ['vibecarbon', 'vibecarbon-observability']) {
         kube(['create', 'namespace', ns]);
       }
-      const old = (namespace: string, name: string, key: string) =>
-        [
-          'apiVersion: v1',
-          'kind: Secret',
-          'metadata:',
-          `  name: ${name}`,
-          `  namespace: ${namespace}`,
-          'type: Opaque',
-          'stringData:',
-          `  ${key}: ${JSON.stringify(OLD)}`,
-        ].join('\n');
-      kube(['apply', '-f', '-'], old('vibecarbon', 'vibecarbon-app-secrets', 'BETTER_AUTH_SECRET'));
-      kube(
-        ['apply', '-f', '-'],
-        old('vibecarbon-observability', 'grafana-secrets', 'ADMIN_PASSWORD'),
-      );
-      kube(['apply', '-f', '-'], old('kube-system', 'carbon-autoscaler-config', 'token'));
-      // The leak this fixes, as the apiserver holds it.
-      expect(read('vibecarbon', 'vibecarbon-app-secrets').annotations[LAST_APPLIED]).toContain(OLD);
 
       await deploy();
 
       for (const [namespace, name] of SECRETS) {
         const secret = read(namespace, name);
         expect(secret.annotations, `${namespace}/${name}`).not.toHaveProperty(LAST_APPLIED);
-        expect(secret.text, `${namespace}/${name}`).not.toContain(OLD);
         expect(secret.text, `${namespace}/${name}`).not.toContain(NEW);
         expect(secret.managers, `${namespace}/${name}`).toEqual(['vibecarbon-cli:Apply']);
       }

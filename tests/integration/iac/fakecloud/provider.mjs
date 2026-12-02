@@ -26,7 +26,7 @@
  * `releaseCreates` too, so a test can hold a create in flight while an up is
  * being stopped (resize-stall-every-command.test.ts).
  *
- * The other types (retired-resources-surgery.test.ts) are plain records under
+ * The other types (state-seal.test.ts, k3s-token-derived.test.ts) are plain records under
  * `things[<type>][<id>]`: read returns the stored inputs, any input change is
  * an update. Two of them model DigitalOcean's reserved IP and its assignment:
  *   - fakecloud:index:ReservedIp gets an address for an id;

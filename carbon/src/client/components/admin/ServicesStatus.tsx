@@ -26,9 +26,6 @@ import { apiFetch } from '@/lib/api';
 import { cn } from '@/lib/utils';
 
 const APP_VERSION = import.meta.env.VITE_APP_VERSION || '0.1.0';
-// VITE_ENVIRONMENT is set during deployment (qa, staging, prod, etc.)
-// Falls back to Vite's MODE for local development
-const ENVIRONMENT = import.meta.env.VITE_ENVIRONMENT || import.meta.env.MODE || 'development';
 
 async function restartService(container: string): Promise<{ success: boolean; error?: string }> {
   const response = await apiFetch(`/api/_internal/services/status/restart/${container}`, {
@@ -204,7 +201,7 @@ export function ServicesStatus() {
             </CardDescription>
           </div>
           <div className="text-right text-sm">
-            <p className="font-medium">{ENVIRONMENT}</p>
+            <p className="font-medium">{data.environment}</p>
             <p className="text-muted-foreground">v{APP_VERSION}</p>
           </div>
         </div>

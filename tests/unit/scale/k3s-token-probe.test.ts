@@ -34,7 +34,6 @@ const iac = vi.hoisted(() => ({
   getStackOutputs: vi.fn(),
   upStack: vi.fn(),
   getOrCreateStack: vi.fn(),
-  dropRetiredStackResources: vi.fn(),
 }));
 vi.mock('../../../src/lib/iac/index.js', async (orig) => ({
   ...((await orig()) as Record<string, unknown>),
@@ -92,7 +91,6 @@ beforeEach(() => {
   programs.length = 0;
   for (const fn of Object.values(iac)) fn.mockReset();
   iac.getOrCreateStack.mockResolvedValue({ name: 'unit-scale-probe-xyz', preview: vi.fn() });
-  iac.dropRetiredStackResources.mockResolvedValue({ removed: [], addresses: [], deployment: null });
   iac.upStack.mockResolvedValue({ outputs: { masterIp: '1.2.3.4' }, summary: {} });
   exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
     throw new ExitError(code);
