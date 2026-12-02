@@ -223,9 +223,12 @@ async function ghcrTagExists(owner, repo, tag) {
       [
         'gh',
         'api',
-        `/users/${owner}/packages/container/${repo}/versions`,
+        `/users/${owner}/packages/container/${repo}/versions?per_page=100`,
         '--jq',
         `.[].metadata.container.tags[] | select(. == "${tag}")`,
+        // Every page: one page is the newest versions only, and a build that
+        // is still HEAD's can be older than those.
+        '--paginate',
       ],
       { cleanEnv: true, silent: true, returnOutput: true },
     );
@@ -536,7 +539,7 @@ function ciFilesPlan(cwd, { tag, rerun }) {
   if (branch !== main) {
     throw new Error(
       `CI builds images only from pushes to ${main}, so pushing ${branch} would not build one for ${tag}. ` +
-        `merge ${branch} into ${main}, check out ${main}, then rerun ${rerun}`,
+        `check out ${main}, merge ${branch}, then rerun ${rerun}`,
     );
   }
   const relation = originRelation(cwd, main);

@@ -3,7 +3,7 @@
  * provider-owned (see BaseProvider.CLOUD_INIT_READY_TIMEOUT_MS / hetzner.js /
  * digitalocean.js). Every compose provider, Hetzner included, installs the
  * pinned docker-ce from Docker's apt repo INSIDE cloud-init (see
- * digitalocean-compose.js renderDoUserData) — realistically 3-5 minutes on
+ * iac/docker-install.js) — realistically 3-5 minutes on
  * small droplets — so it needs 600s.
  *
  * This asserts the `setupServer` deploy effect (lib/deploy/effects/index.js)

@@ -872,15 +872,15 @@ async function promptPlausible(env, ctx = {}) {
 
   const domain = await promptText(
     'Your site domain (e.g., myapp.com)',
-    env.VITE_PLAUSIBLE_DOMAIN || ctx.domain,
-    { entry: registryEntry('VITE_PLAUSIBLE_DOMAIN') },
+    env.PLAUSIBLE_DOMAIN || ctx.domain,
+    { entry: registryEntry('PLAUSIBLE_DOMAIN') },
   );
   if (domain === null) return null;
 
   const scriptUrl = await promptText(
     'Plausible script URL',
-    env.VITE_PLAUSIBLE_SCRIPT_URL || 'https://plausible.io/js/script.js',
-    { entry: registryEntry('VITE_PLAUSIBLE_SCRIPT_URL') },
+    env.PLAUSIBLE_SCRIPT_URL || 'https://plausible.io/js/script.js',
+    { entry: registryEntry('PLAUSIBLE_SCRIPT_URL') },
   );
   if (scriptUrl === null) return null;
 
@@ -889,8 +889,8 @@ async function promptPlausible(env, ctx = {}) {
   );
 
   return {
-    VITE_PLAUSIBLE_DOMAIN: domain,
-    VITE_PLAUSIBLE_SCRIPT_URL: scriptUrl,
+    PLAUSIBLE_DOMAIN: domain,
+    PLAUSIBLE_SCRIPT_URL: scriptUrl,
   };
 }
 
@@ -1341,7 +1341,7 @@ export const FEATURES = [
     label: 'Analytics',
     hint: 'Plausible',
     promptFn: promptPlausible,
-    isConfigured: (env) => Boolean(env.VITE_PLAUSIBLE_DOMAIN),
+    isConfigured: (env) => Boolean(env.PLAUSIBLE_DOMAIN),
     summary: (env) => envSummaryLines(env, featureKeys('analytics'), isSecretKey),
   },
 ];
@@ -1741,12 +1741,14 @@ export async function runConfigureCicd(envName) {
   const domain = envConfig.domain || envConfig.dns?.domain || null;
   // The build workflow bakes the repo's VITE_* variables into the app image
   // Flux runs. A k8s-only project never ran the compose push deploy that
-  // seeds them, so without this its image ships empty client config.
+  // seeds them, so without this its image ships empty client config. They
+  // are the same in every environment; what differs (the site address,
+  // analytics) the app reads at request time from its own Secret.
   try {
     const { collectComposeBuildArgs } = await import('./lib/deploy/compose/build-args.js');
     const { seedBuildVars } = await import('./lib/github-environments.js');
     const applied = await seedBuildVars(
-      collectComposeBuildArgs(cwd, { projectName: projectConfig.projectName, domain }),
+      collectComposeBuildArgs(cwd, { projectName: projectConfig.projectName }),
     );
     if (applied.length > 0)
       p.log.info(`seeded ${applied.length} VITE build variable(s) for the build`);

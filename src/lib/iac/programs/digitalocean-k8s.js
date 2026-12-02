@@ -46,16 +46,13 @@
  *     `DigitalOceanProvider.getK8s{Master,Db,Worker}UserData`
  *     statics rather than this program calling loadCloudInit/renderScript
  *     directly, the same way hetzner-k8s.js goes through HetznerProvider's.
- *   - Every rendered user-data string is run through
- *     `transliterateToAscii` (from `./digitalocean-compose.js`) before
- *     being handed to a Droplet's `userData` — DO's user-data delivery
- *     pipeline double-encodes non-ASCII bytes into invalid YAML (RCA in
- *     digitalocean-compose.js). The three templates are pure ASCII today
- *     (pinned by tests/unit/providers/digitalocean-k8s-user-data.test.ts),
- *     so this is a defensive no-op today, not a currently-load-bearing
- *     transform — but it's the wire contract for ANY DO user-data, so it
- *     is applied unconditionally rather than only when a non-ASCII byte
- *     happens to be present.
+ *   - Those statics return pure ASCII (DigitalOceanProvider
+ *     .k8sUserDataForWire): DO's user-data delivery pipeline double-encodes
+ *     non-ASCII bytes into invalid YAML (RCA in digitalocean-compose.js).
+ *     The templates are pure ASCII today (pinned by
+ *     tests/unit/providers/digitalocean-k8s-user-data.test.ts), so the step
+ *     changes nothing yet; it is the wire contract for any DO user data, and
+ *     the workers the autoscaler creates get it from the same static.
  *
  * Resources declared:
  *   - SshKey (optional — reuse existing by ID for HA)
@@ -91,7 +88,6 @@ import { serverResourceOptions, workerResourceOptions } from '../create-timeout.
 import { requireK3sToken } from '../k3s-token.js';
 import { requireOperatorCidrs, sshKeyIdOutput, stackIdentity } from '../program-inputs.js';
 import { vpcCidrForCluster } from '../vpc-cidr.js';
-import { transliterateToAscii } from './digitalocean-compose.js';
 
 /**
  * @typedef {Object} K8sStackConfig
@@ -282,7 +278,7 @@ export function buildDigitalOceanK8sProgram(config) {
     // pre-create) nor an ingress IP (the cluster has none besides its own
     // address) — its var set is exactly {k3s_version, k3s_token}. No API
     // token: deployK3s hands it to the cluster itself (applyCloudSecrets).
-    const masterUserDataRaw = await DigitalOceanProvider.getK8sMasterUserData({
+    const masterUserData = await DigitalOceanProvider.getK8sMasterUserData({
       k3s_version: config.k3sVersion,
       k3s_token: k3sToken,
     });
@@ -296,7 +292,7 @@ export function buildDigitalOceanK8sProgram(config) {
         vpcUuid: network.id,
         sshKeys: [sshKeyIdForDroplet],
         tags: encodeLabels({ ...labels, role: 'master', cluster: clusterName }),
-        userData: pulumi.secret(transliterateToAscii(masterUserDataRaw)),
+        userData: pulumi.secret(masterUserData),
         dropletAgent: false, // skip DO's Droplet Console agent (saves 44-68s of first boot)
       },
       // dependsOn firewall (M3 Task 5b): DO firewalls attach by tag, not by
@@ -327,7 +323,7 @@ export function buildDigitalOceanK8sProgram(config) {
         k3s_version: config.k3sVersion,
         k3s_token: k3sToken,
         master_ip: ip,
-      }).then(transliterateToAscii),
+      }),
     );
     const dbServer = new digitalocean.Droplet(
       'db',
@@ -365,7 +361,7 @@ export function buildDigitalOceanK8sProgram(config) {
         k3s_version: config.k3sVersion,
         k3s_token: k3sToken,
         master_ip: ip,
-      }).then(transliterateToAscii),
+      }),
     );
     const workers = [];
     for (let i = 0; i < minWorkers; i++) {

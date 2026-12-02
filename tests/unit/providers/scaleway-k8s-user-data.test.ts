@@ -227,14 +227,14 @@ describe('ScalewayProvider k8s user-data statics', () => {
   });
 
   it('worker and db install no CSI driver', async () => {
-    for (const fn of [ScalewayProvider.getK8sWorkerUserData, ScalewayProvider.getK8sDbUserData]) {
-      expect(commandsOf(await fn(agentVars))).not.toMatch(/csi/i);
+    for (const fn of ['getK8sWorkerUserData', 'getK8sDbUserData'] as const) {
+      expect(commandsOf(await ScalewayProvider[fn](agentVars))).not.toMatch(/csi/i);
     }
   });
 
   it('worker and db join as the k3s-agent unit', async () => {
-    for (const fn of [ScalewayProvider.getK8sWorkerUserData, ScalewayProvider.getK8sDbUserData]) {
-      const rendered = await fn(agentVars);
+    for (const fn of ['getK8sWorkerUserData', 'getK8sDbUserData'] as const) {
+      const rendered = await ScalewayProvider[fn](agentVars);
       expect(rendered).toContain('K3S_UNIT=k3s-agent\n');
       expect(rendered).not.toContain('--advertise-address');
     }
@@ -243,8 +243,8 @@ describe('ScalewayProvider k8s user-data statics', () => {
   it('master mirrors its own private IP, agents mirror the master', async () => {
     const master = await ScalewayProvider.getK8sMasterUserData(masterVars);
     expect(master).toContain('"$PRIVATE_IP:5000":');
-    for (const fn of [ScalewayProvider.getK8sWorkerUserData, ScalewayProvider.getK8sDbUserData]) {
-      const rendered = await fn(agentVars);
+    for (const fn of ['getK8sWorkerUserData', 'getK8sDbUserData'] as const) {
+      const rendered = await ScalewayProvider[fn](agentVars);
       expect(rendered).toContain('"10.191.255.254:5000":');
       expect(rendered).toContain('K3S_URL="https://10.191.255.254:6443"');
       expect(rendered).toContain(`K3S_TOKEN="${TOKEN}"`);
@@ -323,12 +323,11 @@ describe('ScalewayProvider k8s user-data statics', () => {
   });
 
   it('both templates, the includes, the CSI render and the renders are pure ASCII', async () => {
-    const texts = [
-      'scaleway-master-init.sh',
-      'scaleway-worker-init.sh',
-      '_scaleway-metadata.sh',
-      '_scaleway-csi.yaml',
-    ].map((f) => readRepoFile(`carbon/cloud-init/k3s/${f}`));
+    // The scripts loaded, so every include a node runs is read with them.
+    const texts = ['scaleway-master-init.sh', 'scaleway-worker-init.sh'].map((f) =>
+      loadCloudInit(f),
+    );
+    texts.push(readRepoFile('carbon/cloud-init/k3s/_scaleway-csi.yaml'));
     texts.push(await ScalewayProvider.getK8sDbUserData(agentVars));
     texts.push(await ScalewayProvider.getK8sMasterUserData(masterVars));
     for (const text of texts) {

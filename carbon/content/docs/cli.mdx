@@ -668,15 +668,6 @@ this version, since the count it last applied is gone from the manifest.
 and after the handover it writes the counts again (its last step on each
 cluster), so Flux finds every count vibecarbon's.
 
-> **Good to know:** a GitOps build makes one app image, and every k8s
-> environment runs it. The site address in link previews (`og:url`,
-> `og:image`, `twitter:image`) and the Plausible analytics domain are written
-> into that image. They come from the environment that last ran `configure
-> cicd`. So if staging and production use different domains, one of them shows
-> the other's address in link previews and counts its visits in the other's
-> Plausible site. Compose deploys and projects with a single GitOps
-> environment are not affected.
-
 ---
 
 ## upgrade

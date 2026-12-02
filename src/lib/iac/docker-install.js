@@ -61,15 +61,14 @@ const DOCKER_INSTALL_RUNCMD = [
  * file's own `systemctl enable --now docker`. Throws if the anchor is gone: a
  * silent no-op would ship a server that fails at the first `docker compose up`.
  * @param {string} sharedYaml - carbon/cloud-init/docker-ce-setup.yaml, rendered
- * @param {string} [caller] - renderer name, for the error message
  * @returns {string}
  */
-export function spliceDockerInstall(sharedYaml, caller = 'spliceDockerInstall') {
+export function spliceDockerInstall(sharedYaml) {
   const anchor = '\nruncmd:\n';
   const idx = sharedYaml.indexOf(anchor);
   if (idx === -1) {
     throw new Error(
-      `${caller}: \`runcmd:\` block not found in shared cloud-init ` +
+      'spliceDockerInstall: `runcmd:` block not found in shared cloud-init ' +
         '(carbon/cloud-init/docker-ce-setup.yaml), file shape changed, update the splice anchor',
     );
   }

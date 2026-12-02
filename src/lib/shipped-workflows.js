@@ -28,6 +28,7 @@ export const SHIPPED_WORKFLOWS = Object.freeze({
     'sha256:34b6fea5fbc822f2617051c8f1a95607b0b786d92f919cbadf2f5d22a6722705', // the top comment says what a queued move does 2026-11-30
     'sha256:3f95c698fe31a9dcb15d698e13b2c42538148b95eceb9c5433097dcf6accea0d', // deploy-branch pushes with the main-only key 2026-12-01
     'sha256:f8617883e836bd21324728d9f47faee64b62a2dddcc77aecb56edb0576910a71', // deploy-branch runs only where configure cicd set VIBECARBON_GITOPS 2026-12-01
+    'sha256:631d5230ab9ea8e189357e88d7a22726a096c204f82c3c503ca68da7d6325efe', // no per-environment build args 2026-12-02
   ]),
 });
 

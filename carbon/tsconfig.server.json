@@ -4,6 +4,11 @@
     "lib": ["ES2023"],
     "module": "ESNext",
     "moduleResolution": "bundler",
+    // esbuild builds the server and tsc only checks it. The Vite config
+    // imports lib/client-settings.ts, and Vite's config loader wants explicit
+    // extensions there.
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
     "outDir": "./dist/server",
     "rootDir": "./src",
     "strict": true,

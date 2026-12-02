@@ -132,7 +132,13 @@ export function resolveBackendUrl(s3Config, provider) {
     // this, cross-region state buckets 404 at the backend URL — and before
     // 2026-08-15 the createBucket region-flip papered over it by corrupting
     // the app/backup config instead.
-    const region = s3Config.stateBucketRegion || s3Config.region || 'nbg1';
+    const region = s3Config.stateBucketRegion || s3Config.region;
+    // No default: it was `nbg1`, a Hetzner location, for every provider.
+    if (!region) {
+      throw new Error(
+        `the Pulumi state bucket ${stateBucket} has no region on record for this environment, and a guessed one would look for it in the wrong store. every deploy records the region: deploy this environment again, then rerun this command`,
+      );
+    }
     // The HOST is what routes on region-scoped object stores (Hetzner, DO,
     // Linode all serve a bucket only at its own region's hostname; the
     // `region` query param is just the SDK signing region) — so the endpoint

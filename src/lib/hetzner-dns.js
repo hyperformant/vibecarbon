@@ -20,10 +20,12 @@ import {
   pairDeleteResult,
   setupApexAndWildcard,
   setupHaRecords,
+  wholeZone,
   writeARecords,
 } from './dns-backend-helpers.js';
 import { fetchWithRetry } from './fetch-retry.js';
 import { HetznerProvider } from './providers/hetzner.js';
+import { listHetznerPages } from './providers/hetzner-pagination.js';
 
 const API_BASE = HetznerProvider.API_BASE;
 
@@ -122,6 +124,39 @@ async function zoneNameForId(apiToken, zoneId) {
   return zone.name;
 }
 
+// The most pages one listing reads, and each listing's page size: 5,000 zones,
+// 10,000 rrsets. Both walks used to follow next_page with no bound.
+const MAX_PAGES = 100;
+const ZONES_PER_PAGE = 50;
+const RRSETS_PER_PAGE = 100;
+
+/**
+ * Every row of a paged listing, or an error: a page that failed and a walk
+ * past MAX_PAGES both throw, since part of the list would read as "no such
+ * zone" or "no record at that name".
+ * @param {string} apiToken
+ * @param {string} path - e.g. '/zones'
+ * @param {string} key - response array key (e.g. 'zones')
+ * @param {number} perPage
+ * @param {string} pastGuard - the error a walk past MAX_PAGES throws
+ * @returns {Promise<object[]>}
+ */
+async function listWhole(apiToken, path, key, perPage, pastGuard) {
+  const { items, complete, status } = await listHetznerPages({
+    path,
+    key,
+    token: apiToken,
+    perPage,
+    maxPages: MAX_PAGES,
+    apiBase: API_BASE,
+    fetchImpl: fetchWithRetry,
+  });
+  if (complete) return items;
+  throw new Error(
+    status === undefined ? pastGuard : `Hetzner DNS API error: HTTP ${status} listing ${key}`,
+  );
+}
+
 // ============================================================================
 // LOW-LEVEL API FUNCTIONS
 // ============================================================================
@@ -133,27 +168,13 @@ async function zoneNameForId(apiToken, zoneId) {
  * @returns {Promise<Array>} Array of zone objects
  */
 export async function getZones(apiToken) {
-  const zones = [];
-  let page = 1;
-
-  while (true) {
-    const response = await fetchWithRetry(`${API_BASE}/zones?page=${page}&per_page=50`, {
-      headers: bearerHeaders(apiToken),
-    });
-
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      throw new Error(`Hetzner DNS API error: ${error.error?.message || response.statusText}`);
-    }
-
-    const data = await response.json();
-    zones.push(...(data.zones || []));
-
-    if (!data.meta?.pagination?.next_page) break;
-    page = data.meta.pagination.next_page;
-  }
-
-  return zones;
+  return listWhole(
+    apiToken,
+    '/zones',
+    'zones',
+    ZONES_PER_PAGE,
+    `the Hetzner project has more than ${MAX_PAGES * ZONES_PER_PAGE} zones, more than vibecarbon reads`,
+  );
 }
 
 /**
@@ -185,30 +206,13 @@ export async function getZone(apiToken, zoneId) {
  * @returns {Promise<Array>} Array of rrset objects
  */
 export async function getRrsets(apiToken, zoneId) {
-  const rrsets = [];
-  let page = 1;
-
-  while (true) {
-    const response = await fetchWithRetry(
-      `${API_BASE}/zones/${zoneId}/rrsets?page=${page}&per_page=100`,
-      {
-        headers: bearerHeaders(apiToken),
-      },
-    );
-
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      throw new Error(`Hetzner DNS API error: ${error.error?.message || response.statusText}`);
-    }
-
-    const data = await response.json();
-    rrsets.push(...(data.rrsets || []));
-
-    if (!data.meta?.pagination?.next_page) break;
-    page = data.meta.pagination.next_page;
-  }
-
-  return rrsets;
+  return listWhole(
+    apiToken,
+    `/zones/${zoneId}/rrsets`,
+    'rrsets',
+    RRSETS_PER_PAGE,
+    wholeZone(true, MAX_PAGES * RRSETS_PER_PAGE).pastGuard,
+  );
 }
 
 /**

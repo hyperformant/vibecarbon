@@ -53,6 +53,7 @@ import * as p from '@clack/prompts';
 import { backupStorageConfig } from '../../backups-bucket.js';
 import { progressLog, spinner } from '../../cli/progress.js';
 import { checkDependency, runCommandAsync } from '../../command.js';
+import { featureKeys } from '../../config-registry.js';
 import { writeLogDetail } from '../../deploy-logger.js';
 import { parseDotenv } from '../../dotenv.js';
 import { environmentForStack } from '../../environment-name.js';
@@ -366,27 +367,24 @@ export function digestAppSource(projectDir) {
  *     `.vibecarbon/deploy-state-<env>.json` if the state format ever starts
  *     persisting inputs.
  *
- * The coarse inputs stay because neither digest can see them: `domain` /
- * `siteUrl` are baked into the bundle (a change to the URL DERIVATION
- * itself — e.g. the api.<domain> → apex single-origin migration — must bust the
- * gate on upgrade), and `masterPrivateIp` prefixes the built tag's registry ref
- * (M3 Task 2), so a resumed deploy against a different private IP must not
- * reuse a wrongly-prefixed tag.
+ * The coarse input stays because neither digest can see it: `masterPrivateIp`
+ * prefixes the built tag's registry ref (M3 Task 2), so a resumed deploy
+ * against a different private IP must not reuse a wrongly-prefixed tag. The
+ * domain is not an input: nothing in the image depends on it (the app fills
+ * its public origin in at request time, carbon/src/server/lib/client-settings.ts).
  *
  * A rebuild mints a fresh tag (`generateLocalImageTag` carries a UTC
  * timestamp), and the downstream `k3s-apply` gate (which holds the image
  * delivery) keys off that tag via `buildK3sApplyInputs`, so one busted digest
  * cascades through the whole chain exactly as a cold deploy does.
  *
- * @param {{ projectName: string, domain?: string, masterPrivateIp: string, projectDir: string }} args
- * @returns {{ projectName: string, domain: string|undefined, siteUrl: string|undefined, masterPrivateIp: string, sourceDigest: string, buildArgsDigest: string }}
+ * @param {{ projectName: string, masterPrivateIp: string, projectDir: string }} args
+ * @returns {{ projectName: string, masterPrivateIp: string, sourceDigest: string, buildArgsDigest: string }}
  */
-export function buildK3sBuildInputs({ projectName, domain, masterPrivateIp, projectDir }) {
-  const buildArgs = domain ? collectComposeBuildArgs(projectDir, { projectName, domain }) : {};
+export function buildK3sBuildInputs({ projectName, masterPrivateIp, projectDir }) {
+  const buildArgs = collectComposeBuildArgs(projectDir, { projectName });
   return {
     projectName,
-    domain,
-    siteUrl: domain ? `https://${domain}` : undefined,
     masterPrivateIp,
     sourceDigest: digestAppSource(projectDir),
     buildArgsDigest: createHash('sha256')
@@ -484,11 +482,12 @@ export function buildK3sBuildInputs({ projectName, domain, masterPrivateIp, proj
  * skipped the apply and the autoscaler kept making workers of the old type.
  * Adding it re-applies every k8s environment once (unchanged content).
  *
- * @param {{ imageTag: string, dbImageTag: string, restore?: {backup: string, target: string}|null, projectDir: string, storageClass?: string, minVolumeGi?: number, role?: 'primary'|'standby', appStorageAccessKey?: string, apiToken?: string, backupConfig?: {schedule?: string, retentionDays?: number}, s3Config?: {bucket?: string, region?: string, endpoint?: string}|null, backupTarget?: import('../../backups-bucket.js').BackupsTarget|null, workerServerType?: string, minWorkers?: number, maxWorkers?: number, caBoundsMin?: number }} args
- * @returns {{ imageTag: string, dbImageTag: string, restore: string, storageClass: string, minVolumeGi: number, role: 'primary'|'standby', replicationHostPort: boolean, appStorageKeyDigest: string, providerTokenDigest: string, storageTargets: string, autoscalerWorkerPool: string, imageSetDigest: string, manifestDigest: string, bundledManifestDigest: string }}
+ * @param {{ imageTag: string, domain?: string, dbImageTag: string, restore?: {backup: string, target: string}|null, projectDir: string, storageClass?: string, minVolumeGi?: number, role?: 'primary'|'standby', appStorageAccessKey?: string, apiToken?: string, backupConfig?: {schedule?: string, retentionDays?: number}, s3Config?: {bucket?: string, region?: string, endpoint?: string}|null, backupTarget?: import('../../backups-bucket.js').BackupsTarget|null, workerServerType?: string, minWorkers?: number, maxWorkers?: number, caBoundsMin?: number }} args
+ * @returns {{ imageTag: string, domain: string, dbImageTag: string, restore: string, storageClass: string, minVolumeGi: number, role: 'primary'|'standby', replicationHostPort: boolean, appStorageKeyDigest: string, providerTokenDigest: string, storageTargets: string, autoscalerWorkerPool: string, imageSetDigest: string, manifestDigest: string, bundledManifestDigest: string }}
  */
 export function buildK3sApplyInputs({
   imageTag,
+  domain,
   dbImageTag,
   restore,
   projectDir,
@@ -508,6 +507,9 @@ export function buildK3sApplyInputs({
   const backup = resolveBackupSettings(backupConfig);
   return {
     imageTag,
+    // Rendered into the app Secret (SITE_URL) and the Certificate; neither
+    // the image nor any manifest digest sees it.
+    domain: domain ?? '',
     dbImageTag,
     // Written into the rendered manifests at apply (writeBackupConfigIntoTree):
     // no manifest digest sees them.
@@ -777,6 +779,9 @@ export async function runKubectlWithRetry(
       },
     );
   } catch (err) {
+    // A changed operator IP has no exit code and no stderr: rebuilt below it
+    // would read "failed with exit ?:" and lose the message that says why.
+    if (err?.code === 'OPERATOR_IP_CHANGED') throw err;
     // status and stderr ride along so a caller can tell a remote script's own
     // failure line from an unreachable pod (setK8sWalgRole's write-failed).
     throw Object.assign(
@@ -1639,7 +1644,6 @@ function loadEnvLocal(envPath) {
  * @param {string} projectDir
  * @param {string} projectName
  * @param {boolean} [rebuild]
- * @param {string} [domain]
  * @param {{quiet?: boolean}} [opts] - quiet: capture the build output (it
  *   overlaps the provisioning spinner); a failure carries its tail.
  * @returns {Promise<{tag: string, gitSha: string, isDirty: boolean}>}
@@ -1648,20 +1652,14 @@ export async function buildAppImage(
   projectDir,
   projectName,
   rebuild = false,
-  domain = undefined,
   { quiet = false, signal } = {},
 ) {
   const { buildLocalImage } = await import('../image.js');
-  // App image: collect VITE_* build args (incl. VITE_PUBLIC_URL rewritten to
-  // https://<domain> — single public origin) so the browser bundle ships with
+  // App image: collect VITE_* build args so the browser bundle ships with
   // real config instead of empty strings. buildLocalImage previously passed NO
-  // build args, so the k8s SPA shipped empty client config — compose plumbs these via collectComposeBuildArgs, k8s did not. The backup
-  // image build (no frontend) calls this without a domain → no VITE args.
-  let buildArgs = {};
-  if (domain) {
-    const { collectComposeBuildArgs } = await import('../compose/build-args.js');
-    buildArgs = collectComposeBuildArgs(projectDir, { projectName, domain });
-  }
+  // build args, so the k8s SPA shipped empty client config; compose plumbs
+  // these via collectComposeBuildArgs, k8s did not.
+  const buildArgs = collectComposeBuildArgs(projectDir, { projectName });
   return await buildLocalImage(projectDir, { projectName, rebuild, buildArgs, quiet, signal });
 }
 
@@ -1841,7 +1839,7 @@ export const INFRA_SECRET_KEYS = [
  * passwords above plus the app's runtime keys (APP_RUNTIME_KEYS, which folds
  * in every configure-managed billing/OAuth/SMTP key from the config-registry).
  * The k3s-apply gate digests these values. Client-side VITE_* keys are
- * excluded except the Plausible pair the app server also reads at runtime.
+ * excluded: they are build args, never runtime env.
  */
 export const SECRET_KEYS = [...new Set([...INFRA_SECRET_KEYS, ...APP_RUNTIME_KEYS])];
 
@@ -1886,7 +1884,14 @@ export function buildAppSecretData({ envLocal, s3Config, environment, domain }) 
   // `vibecarbon update <env>` hint (k8s-ha stack names lose their role suffix).
   if (environment) serverEnv.VIBECARBON_ENV = environmentForStack(environment);
   if (domain) serverEnv.SITE_URL = `https://${domain}`;
-  return buildAppRuntimeEnv(serverEnv, extras);
+  const data = buildAppRuntimeEnv(serverEnv, extras);
+  // A server-side apply of stringData never removes a key the manifest leaves
+  // out (secret-apply.js), so a cleared analytics key would keep its old value
+  // and the tag would stay on. '' overwrites it; the app reads '' as off.
+  // shortcut: the analytics keys only; every optional runtime key has the
+  // same gap, fix it for all of them where the Secret is applied.
+  for (const key of featureKeys('analytics')) data[key] ??= '';
+  return data;
 }
 
 /**
@@ -5676,7 +5681,6 @@ export function startAppImageBuild({
   state,
   projectDir,
   projectName,
-  domain,
   priorMasterPrivateIp,
   perfPrefix = 'k3s',
   deps = {},
@@ -5685,7 +5689,6 @@ export function startAppImageBuild({
   if (!planImageDelivery({ role }).build) return null;
   const inputs = d.buildK3sBuildInputs({
     projectName,
-    domain,
     masterPrivateIp: priorMasterPrivateIp ?? null,
     projectDir,
   });
@@ -5698,8 +5701,7 @@ export function startAppImageBuild({
   // A build this deploy stopped is timed as `(stopped)`, not `(failed)`.
   const build = perfAsync(
     `deploy.${perfPrefix}.image.localBuild`,
-    () =>
-      d.buildAppImage(projectDir, projectName, false, domain, { quiet: true, signal: reap.signal }),
+    () => d.buildAppImage(projectDir, projectName, false, { quiet: true, signal: reap.signal }),
     { signal: reap.signal },
   );
   // Awaited (and its failure thrown) by deliverAppImage; this only keeps a
@@ -5735,7 +5737,6 @@ export async function deliverAppImage({
   state,
   projectDir,
   projectName,
-  domain,
   masterPrivateIp,
   early = null,
   spinner,
@@ -5759,8 +5760,7 @@ export async function deliverAppImage({
     // deployK3s, so a standby (which builds nothing) never hashes the source.
     // With an early start, the inputs it read before `docker build` (plus the
     // master IP, now known): the gate records what the image was built from.
-    const readInputs = () =>
-      d.buildK3sBuildInputs({ projectName, domain, masterPrivateIp, projectDir });
+    const readInputs = () => d.buildK3sBuildInputs({ projectName, masterPrivateIp, projectDir });
     let buildInputs = early ? { ...early.inputs, masterPrivateIp } : readInputs();
     // A predicted skip that missed (the master IP moved) builds now, so it
     // gates on the source as it is now.
@@ -5772,7 +5772,7 @@ export async function deliverAppImage({
       spinner.start(`Building app image (${masterPrivateIp}:5000/...)`);
       let built;
       try {
-        built = await (early?.build ?? d.buildAppImage(projectDir, projectName, false, domain));
+        built = await (early?.build ?? d.buildAppImage(projectDir, projectName, false));
       } catch (err) {
         spinner.stop('App image build failed', 1);
         throw err;
@@ -6159,7 +6159,6 @@ async function deployK3sSteps(options, inFlight) {
         state,
         projectDir,
         projectName: options.projectName,
-        domain: options.domain,
         priorMasterPrivateIp: priorInfra?.masterPrivateIp,
         perfPrefix,
       }),
@@ -6688,7 +6687,6 @@ async function deployK3sSteps(options, inFlight) {
           state,
           projectDir,
           projectName: options.projectName,
-          domain: options.domain,
           masterPrivateIp,
           spinner: s,
         }),
@@ -6701,8 +6699,14 @@ async function deployK3sSteps(options, inFlight) {
   // The autoscaler's worker type, one value for the gate and the apply.
   const workerServerType =
     options.workerServerType || options.serverType || Provider.DEFAULT_K8S_NODE_TYPE;
+  // One value for the gate and the apply, which renders it into the app
+  // Secret's SITE_URL and the Certificate.
+  const domain = options.domain || 'localhost';
   const applyInputs = buildK3sApplyInputs({
     imageTag,
+    // The image does not carry the domain, so a domain change rebuilds
+    // nothing: this is what re-applies it.
+    domain,
     dbImageTag,
     restore: options.restore,
     projectDir,
@@ -6759,7 +6763,7 @@ async function deployK3sSteps(options, inFlight) {
         imageTag,
         dbImageTag,
         envLocal,
-        domain: options.domain || 'localhost',
+        domain,
         s3Config: options.s3Config,
         backupTarget: options.backupTarget,
         backupConfig: options.backupConfig,

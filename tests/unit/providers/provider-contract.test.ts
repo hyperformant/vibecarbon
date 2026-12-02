@@ -13,9 +13,11 @@
  * cases) stays in hetzner.test.ts — this file only asserts the generic
  * contract every provider must satisfy.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { renderCarbonAutoscalerConfig } from '../../../src/lib/deploy/k8s/k3s.js';
 import { BaseProvider } from '../../../src/lib/providers/base.js';
 import { PROVIDERS } from '../../../src/lib/providers/index.js';
+import { bootScriptFiles } from '../../_shared/k3s-boot-scripts.js';
 // Exact-value table (moved to a shared, non-test module so registry.test.ts
 // can also derive its provider-count assertion from it — biome's
 // noExportsInTest rule forbids exporting straight from a *.test.ts file).
@@ -155,6 +157,15 @@ describe.each(Object.entries(PROVIDERS))('Provider contract: %s', (id, Provider)
       expect(typeof Provider.K8S_IMAGE).toBe('string');
     });
 
+    // The three k8s user-data statics are BaseProvider's, rendered from this.
+    it('names its own id and two k3s boot scripts that ship (K8S_BOOT)', () => {
+      expect(Object.hasOwn(Provider, 'K8S_BOOT')).toBe(true);
+      expect(Provider.K8S_BOOT.id).toBe(id);
+      expect(bootScriptFiles()).toContain(Provider.K8S_BOOT.master);
+      expect(bootScriptFiles()).toContain(Provider.K8S_BOOT.worker);
+      expect(Provider.K8S_BOOT.master).not.toBe(Provider.K8S_BOOT.worker);
+    });
+
     it('matches the EXPECTED exact-value table', () => {
       expect(expected, `no EXPECTED row for provider "${id}"`).toBeDefined();
       expect(Provider.NAME).toBe(expected.name);
@@ -240,6 +251,52 @@ describe.each(Object.entries(PROVIDERS))('Provider contract: %s', (id, Provider)
       expect(Provider.getPublicIP(undefined)).toBeNull();
       expect(Provider.getPublicIP(null)).toBeNull();
     });
+  });
+
+  describe('k8s user data', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    // One step for what the provider's user-data path can carry, on every
+    // route to a node: the three roles the Pulumi program renders, and the
+    // worker the autoscaler creates, which no program touches.
+    it('every role, and the worker the autoscaler renders, returns through k8sUserDataForWire', async () => {
+      const wire = vi
+        .spyOn(Provider, 'k8sUserDataForWire')
+        .mockImplementation((text: string) => `wire:${text.length}`);
+      const vars = { k3s_version: 'v1.37.2+k3s1', k3s_token: 'token', master_ip: '10.0.1.1' };
+      expect(await Provider.getK8sMasterUserData(vars)).toMatch(/^wire:\d+$/);
+      expect(await Provider.getK8sWorkerUserData(vars)).toMatch(/^wire:\d+$/);
+      expect(await Provider.getK8sDbUserData(vars)).toMatch(/^wire:\d+$/);
+      const config = JSON.parse(
+        await renderCarbonAutoscalerConfig({
+          k3sVersion: vars.k3s_version,
+          k3sToken: vars.k3s_token,
+          clusterName: 'acme-prod',
+          environment: 'prod',
+          providerId: id,
+          ProviderClass: Provider,
+          region: Provider.DEFAULT_REGION,
+          workerServerType: Provider.DEFAULT_K8S_NODE_TYPE,
+          minWorkers: 1,
+          maxWorkers: 2,
+        }),
+      );
+      expect(config.nodeGroups['worker-pool'].cloudInit).toMatch(/^wire:\d+$/);
+      expect(wire).toHaveBeenCalledTimes(4);
+    });
+  });
+});
+
+describe('k8s user data: who changes it on the way out', () => {
+  // A provider's own step needs a provider fact. DigitalOcean's pipeline
+  // double-encodes non-ASCII bytes (RCA in iac/programs/digitalocean-compose.js).
+  it('only DigitalOcean overrides k8sUserDataForWire', () => {
+    const overriding = Object.entries(PROVIDERS)
+      .filter(([, Provider]) => Object.hasOwn(Provider, 'k8sUserDataForWire'))
+      .map(([id]) => id);
+    expect(overriding).toEqual(['digitalocean']);
   });
 });
 
@@ -344,10 +401,11 @@ describe('abstract-surface completeness', () => {
   it('the abstract-member extractor still sees the base surface (not vacuously green)', () => {
     const instance = abstractMemberNames(BaseProvider.prototype);
     const statics = abstractMemberNames(BaseProvider);
-    // ~31 instance / 16 static existed when this was written; if BaseProvider
+    // ~31 instance / 16 static existed when this was written, 30 / 9 since the
+    // k8s user-data statics moved into BaseProvider (K8S_BOOT); if BaseProvider
     // drops the `must be implemented` idiom, rework the extractor, not the floor.
     expect(instance.length).toBeGreaterThanOrEqual(25);
-    expect(statics.length).toBeGreaterThanOrEqual(12);
+    expect(statics.length).toBeGreaterThanOrEqual(9);
     expect(instance).toContain('createServer');
     expect(instance).toContain('serverVolumeIds');
     expect(statics).toContain('fetchServerTypes');

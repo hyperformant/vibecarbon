@@ -74,8 +74,6 @@ services:
       context: .
       args:
         VITE_PROJECT_NAME: ${PROJECT_NAME}
-        VITE_PLAUSIBLE_DOMAIN: ${VITE_PLAUSIBLE_DOMAIN:-}
-        VITE_PLAUSIBLE_SCRIPT_URL: ${VITE_PLAUSIBLE_SCRIPT_URL:-}
         VITE_GITHUB_REPO_URL: ${VITE_GITHUB_REPO_URL:-}
     container_name: ${PROJECT_NAME}-app
     restart: unless-stopped
@@ -147,8 +145,6 @@ services:
       context: .
       args:
         VITE_PROJECT_NAME: ${PROJECT_NAME}
-        VITE_PLAUSIBLE_DOMAIN: ${VITE_PLAUSIBLE_DOMAIN:-}
-        VITE_PLAUSIBLE_SCRIPT_URL: ${VITE_PLAUSIBLE_SCRIPT_URL:-}
         VITE_GITHUB_REPO_URL: ${VITE_GITHUB_REPO_URL:-}
     container_name: ${PROJECT_NAME}-app-migrate
     command: ["node", "dist/server/migrate-cli.js"]

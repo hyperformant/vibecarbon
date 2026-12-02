@@ -129,10 +129,6 @@ describe('env docs census — forward: every registry entry is documented with i
 // a fully hardcoded DEV object into a generated dev .env (never reads
 // process.env), so it is not a read of anything.
 const TEMPLATE_APP_ONLY_KEYS: Record<string, string> = {
-  VITE_PUBLIC_URL:
-    "carbon/scripts/lib/seo-content.ts loadSiteUrl (getEnvValue('VITE_PUBLIC_URL'), which " +
-    'reads process.env then the layered .env files), called by generate-sitemap.ts, ' +
-    'generate-rss.ts and generate-seo.ts — build-time SEO scripts, not carbon/src.',
   GRAFANA_URL:
     'services/observability/compose/docker-compose.yml:49 — GF_SERVER_ROOT_URL falls back ' +
     'to the operator GRAFANA_URL. The observability module lives outside carbon/, copied in ' +

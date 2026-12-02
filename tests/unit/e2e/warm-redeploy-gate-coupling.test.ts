@@ -49,7 +49,7 @@ function buildFixture(): string {
   mkdirSync(dirname(appDest), { recursive: true });
   writeFileSync(appDest, readRepoFile('carbon', WARM_REDEPLOY_APP_FILE));
   writeFileSync(join(dir, 'Dockerfile'), readRepoFile('carbon/Dockerfile'));
-  writeFileSync(join(dir, '.env.local'), 'VITE_PUBLIC_URL=https://example.test\n');
+  writeFileSync(join(dir, '.env.local'), 'VITE_GITHUB_REPO_URL=https://github.com/o/r\n');
   return dir;
 }
 
@@ -78,7 +78,6 @@ describe('warm-redeploy-change premise: the mutated files are inside the gate di
   const buildInputs = () =>
     buildK3sBuildInputs({
       projectName: 'proj',
-      domain: 'example.test',
       masterPrivateIp: '10.0.1.1',
       projectDir: dir,
     });

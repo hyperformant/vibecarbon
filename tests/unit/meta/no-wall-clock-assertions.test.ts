@@ -28,21 +28,19 @@ const COMPLEXITY =
 
 /** file (relative to tests/unit) -> [sites allowed, why they must stay]. */
 const ALLOWED: Record<string, [number, string]> = {
-  'e2e/ssh-reachability.test.ts': [1, CEILING],
   'template/tls-snapshot-script.test.ts': [1, CEILING],
-  'providers/s3-definite-answers.test.ts': [1, CEILING],
   'deploy/k8s-image-delivery.test.ts': [1, COMPLEXITY],
   'e2e/cli-runner-process-group.test.ts': [1, CEILING],
   'deploy/flux-placeholders.test.ts': [1, COMPLEXITY],
   'e2e/provider-view.test.ts': [1, `${CEILING} (a 60 ms bound read against 1.5 s)`],
-  'deploy/app-health-probe-script.test.ts': [5, `${CEILING}, real curl timeouts`],
+  'deploy/app-health-probe-script.test.ts': [4, `${CEILING}, real curl timeouts`],
   'deploy/walg-archive-script-parity.test.ts': [1, CEILING],
   'deploy/boot-timing.test.ts': [1, CEILING],
   'deploy/pod-exec-bounds.test.ts': [2, `${CEILING} (a hung exec must be cut)`],
   'lib/command.test.ts': [1, CEILING],
   'lib/version-channel.test.ts': [2, CEILING],
   'backup/backup-lock-wait.test.ts': [2, CEILING],
-  'deploy/remote-marker.test.ts': [3, `${CEILING}, a real bash script`],
+  'deploy/remote-marker.test.ts': [1, `${CEILING}, a real bash script`],
   'deploy/k8s-tls-restore.test.ts': [1, CEILING],
   'access/operator-ip-everywhere.test.ts': [
     1,

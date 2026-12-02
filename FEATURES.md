@@ -225,8 +225,8 @@
 ## Product Analytics (Plausible)
 
 - Built-in support for Plausible Analytics (privacy-friendly, cookie-free)
-- Conditional script injection in HTML `<head>`, with zero overhead when unconfigured
-- Environment variables: `VITE_PLAUSIBLE_DOMAIN`, `VITE_PLAUSIBLE_SCRIPT_URL`
+- The server adds the script to the page's `<head>` when it serves it; nothing loads while unconfigured
+- Environment variables: `PLAUSIBLE_DOMAIN`, `PLAUSIBLE_SCRIPT_URL`
 - Works with Plausible Cloud or self-hosted Plausible
 - No cookies and no cross-site tracking, so nothing to put behind a consent banner
 - Under 1KB script, no impact on page speed

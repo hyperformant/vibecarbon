@@ -441,10 +441,10 @@ export const CONFIG_KEYS = [
     scope: 'smtp',
   },
 
-  // ---- Analytics (client-side, baked at build time) ----
+  // ---- Analytics (server runtime: the app renders the tag per environment) ----
   {
-    key: 'VITE_PLAUSIBLE_DOMAIN',
-    class: 'client-build',
+    key: 'PLAUSIBLE_DOMAIN',
+    class: 'runtime-config',
     feature: 'analytics',
     kind: 'hostname',
     optional: true,
@@ -452,8 +452,8 @@ export const CONFIG_KEYS = [
     scope: 'analytics',
   },
   {
-    key: 'VITE_PLAUSIBLE_SCRIPT_URL',
-    class: 'client-build',
+    key: 'PLAUSIBLE_SCRIPT_URL',
+    class: 'runtime-config',
     feature: 'analytics',
     kind: 'url',
     optional: true,

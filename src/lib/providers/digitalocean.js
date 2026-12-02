@@ -37,6 +37,7 @@ import {
   standbyPairOrNeighbour,
   waitUntilServerUp,
 } from './base.js';
+import { transliterateWith } from './cloud-init-ascii.js';
 import { deleteServerAt } from './delete-server.js';
 import { decodeLabels } from './tag-labels.js';
 
@@ -53,6 +54,20 @@ const RETIRED_DB_PORTS = new Set(['5432', '6543']);
 // The single replication port for the WireGuard tunnel (see wireguard.js —
 // WG_PORT=51821; 51820 is flannel-wg's). Shared by buildReplicationFirewallRules.
 const WG_PORT = '51821';
+
+/**
+ * Transliterate user data to pure ASCII: known typography by the shared map
+ * (cloud-init-ascii.js), anything else to '?'. DigitalOcean's user-data
+ * pipeline double-encodes non-ASCII bytes, which once made cloud-init reject
+ * a whole #cloud-config (RCA in iac/programs/digitalocean-compose.js), so no
+ * user data of ours carries one: the compose render and every k3s boot
+ * script (k8sUserDataForWire) pass through here.
+ * @param {string} input
+ * @returns {string}
+ */
+export function transliterateToAscii(input) {
+  return transliterateWith(input, () => '?');
+}
 
 /**
  * Encode a label key/value pair into a DigitalOcean tag string. DO tags only
@@ -448,80 +463,28 @@ export class DigitalOceanProvider extends BaseProvider {
   static K8S_IMAGE = 'ubuntu-26-04-x64';
 
   /**
-   * Render this provider's k3s master-node boot user-data — wraps the new
-   * `carbon/cloud-init/k3s/do-master-init.sh` template (M3 Task 3) via
-   * loadCloudInit/renderScript. Unlike HetznerProvider's master template,
-   * do-master-init.sh derives its own public/private IPs and droplet id
-   * from DigitalOcean's metadata service AT BOOT (see the template's own
-   * comments), so its template-var surface is deliberately smaller: no
-   * reserved-IP var (not knowable pre-create — the Reserved IP is
-   * assigned to the master after it already exists), no network-id var
-   * (the DO CCM discovers VPC membership from metadata, not an injected
-   * id), no project-name var (DO's CSI has no label-injection env to
-   * stamp it onto — see the template's own note), and no API token
-   * (deployK3s hands it to the cluster itself, applyCloudSecrets).
-   * @param {{
-   *   k3s_version: string,
-   *   k3s_token: string,
-   * }} vars - Substituted into do-master-init.sh's `${...}` placeholders:
-   *   the caller's whole share of the template's var set (unlike
-   *   HetznerProvider.getK8sMasterUserData, every key here is actually
-   *   consumed; there is no unused-var carry-over). The rest, the CSI
-   *   install's image rewrites (`csi_image_rewrites`), is added here, from
-   *   src/lib/images.js.
-   * @returns {Promise<string>}
+   * The master's script takes k3s_version and k3s_token only: it reads its
+   * own addresses and droplet id from DigitalOcean's metadata service at
+   * boot (_do-metadata.sh), and no API token rides in it (deployK3s hands it
+   * to the cluster itself, applyCloudSecrets). The worker's also takes
+   * master_ip, the master's private (VPC) address, which the program only
+   * knows once the master exists. See BaseProvider.K8S_BOOT.
    */
-  static async getK8sMasterUserData(vars) {
-    const { loadCloudInit, masterAddedVars, renderScript } = await import('../iac/cloud-init.js');
-    return renderScript(loadCloudInit('do-master-init.sh'), {
-      ...vars,
-      ...masterAddedVars('digitalocean'),
-    });
-  }
+  static K8S_BOOT = {
+    id: 'digitalocean',
+    master: 'do-master-init.sh',
+    worker: 'do-worker-init.sh',
+  };
 
   /**
-   * Render this provider's k3s worker-node boot user-data — wraps the new
-   * `carbon/cloud-init/k3s/do-worker-init.sh` template (M3 Task 3) via
-   * loadCloudInit/renderScript. See getK8sMasterUserData's doc for the
-   * metadata-derived-IPs contrast with the master template.
-   * @param {{
-   *   k3s_version: string,
-   *   k3s_token: string,
-   *   master_ip: string,
-   * }} vars - The template's complete var set. master_ip is the cluster
-   *   master's PRIVATE (VPC) IP — digitalocean-k8s.js (M3 Task 5) threads
-   *   this in from the REAL `pulumi.all([master.ipv4AddressPrivate]).apply(...)`
-   *   output, since the master doesn't know its own private IP at Pulumi
-   *   program-build time, only at apply time.
-   * @returns {Promise<string>}
+   * ASCII only: DigitalOcean's user-data pipeline double-encodes other
+   * bytes (RCA in iac/programs/digitalocean-compose.js). See
+   * BaseProvider.k8sUserDataForWire.
+   * @param {string} userData
+   * @returns {string}
    */
-  static async getK8sWorkerUserData(vars) {
-    const { loadCloudInit, renderScript } = await import('../iac/cloud-init.js');
-    return renderScript(loadCloudInit('do-worker-init.sh'), vars);
-  }
-
-  /**
-   * Render this provider's k3s database-node boot user-data: the worker
-   * template `carbon/cloud-init/k3s/do-worker-init.sh` loaded as the db role,
-   * which adds boot-time `--node-label`/`--node-taint` k3s agent flags
-   * (dedicated database node-pool isolation, applied at join time rather
-   * than a post-join `kubectl label`/`kubectl taint` step; AGENT_ROLES in
-   * cloud-init.js). Same var set as getK8sWorkerUserData (master_ip is a
-   * template var here too, since this node is always created after the
-   * master, unlike the master template).
-   * @param {{
-   *   k3s_version: string,
-   *   k3s_token: string,
-   *   master_ip: string,
-   * }} vars - The template's complete var set. master_ip is the cluster
-   *   master's PRIVATE (VPC) IP — digitalocean-k8s.js (M3 Task 5) threads
-   *   this in from the REAL `pulumi.all([master.ipv4AddressPrivate]).apply(...)`
-   *   output, same as getK8sWorkerUserData's vars.
-   * @returns {Promise<string>}
-   */
-  static async getK8sDbUserData(vars) {
-    const { loadCloudInit, renderScript } = await import('../iac/cloud-init.js');
-    return renderScript(loadCloudInit('do-worker-init.sh', { role: 'db' }), vars);
+  static k8sUserDataForWire(userData) {
+    return transliterateToAscii(userData);
   }
 
   // ── Compose-tier replacement-server identity — see base.js's doc block ──
@@ -538,7 +501,7 @@ export class DigitalOceanProvider extends BaseProvider {
    * Returns the SAME rendered user-data digitalocean-compose.js's Pulumi
    * program uses — delegates to that module's `loadDoComposeUserData`
    * (dynamic import), which is itself the single source of truth for the
-   * file read + renderDoUserData() splice/transliteration (never
+   * shared compose user data plus the ASCII transliteration (never
    * duplicated here).
    * @returns {Promise<string>}
    */
@@ -715,7 +678,7 @@ export class DigitalOceanProvider extends BaseProvider {
   async _resolveSshKeyId(entry) {
     if (typeof entry === 'number' || /^\d+$/.test(String(entry))) return entry;
 
-    const { match, status } = await walkPages(
+    const { match, complete, status } = await walkPages(
       this.apiToken,
       '/account/keys?per_page=50',
       'ssh_keys',
@@ -727,6 +690,11 @@ export class DigitalOceanProvider extends BaseProvider {
       );
     }
     if (match) return match.id;
+    if (!complete) {
+      throw new Error(
+        `DigitalOcean ssh key listing incomplete while resolving "${entry}" to an ID`,
+      );
+    }
     throw new Error(
       `DigitalOcean ssh key "${entry}" not found — cannot resolve to an ID for droplet create`,
     );
@@ -1037,7 +1005,7 @@ export class DigitalOceanProvider extends BaseProvider {
    * @returns {Promise<{cores: number, memoryGb: number, architecture: string, disk: number}>}
    */
   async getServerType(name) {
-    const { match, status } = await walkPages(
+    const { match, complete, status } = await walkPages(
       this.apiToken,
       '/sizes?per_page=200',
       'sizes',
@@ -1054,6 +1022,7 @@ export class DigitalOceanProvider extends BaseProvider {
         disk: match.disk,
       };
     }
+    if (!complete) throw new Error(`Failed to fetch server type "${name}": listing incomplete`);
     throw new Error(`Server type "${name}" not found`);
   }
 

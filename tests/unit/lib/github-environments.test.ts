@@ -41,11 +41,11 @@ describe('github-environments', () => {
       expect([...src.matchAll(/'variable',\s*'set'/g)]).toHaveLength(1);
       const { seedBuildVars } = await freshImport();
       expect(
-        await seedBuildVars({ VITE_PUBLIC_URL: 'https://x.test', VITE_EMPTY: '', OTHER: 'y' }),
-      ).toEqual(['VITE_PUBLIC_URL']);
+        await seedBuildVars({ VITE_GITHUB_REPO_URL: 'https://x.test', VITE_EMPTY: '', OTHER: 'y' }),
+      ).toEqual(['VITE_GITHUB_REPO_URL']);
       expect(runCommandAsyncMock.mock.calls).toEqual([
         [
-          ['gh', 'variable', 'set', 'VITE_PUBLIC_URL', '--body', 'https://x.test'],
+          ['gh', 'variable', 'set', 'VITE_GITHUB_REPO_URL', '--body', 'https://x.test'],
           { cleanEnv: true, silent: true },
         ],
       ]);

@@ -1,10 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import {
-  buildSetupServerError,
-  loadCloudInitScript,
-} from '../../../src/lib/deploy/compose/index.js';
+import { buildSetupServerError } from '../../../src/lib/deploy/compose/index.js';
+import { loadComposeUserData } from '../../../src/lib/iac/compose-cloud-init.js';
 import { REPO_ROOT } from '../../_shared/source-files.js';
 
 describe('compose cloud-init user_data', () => {
@@ -15,8 +13,8 @@ describe('compose cloud-init user_data', () => {
     expect(existsSync(cloudInitPath)).toBe(true);
   });
 
-  it('loadCloudInitScript returns a valid cloud-config YAML', () => {
-    const contents = loadCloudInitScript();
+  it('loadComposeUserData returns a valid cloud-config YAML', () => {
+    const contents = loadComposeUserData();
     // cloud-init identifies a YAML cloud-config by the exact first line below.
     expect(contents.startsWith('#cloud-config')).toBe(true);
   });
@@ -46,7 +44,7 @@ describe('compose cloud-init user_data', () => {
   });
 
   it('stays under the 32KB Hetzner user_data cap with generous headroom', () => {
-    const contents = loadCloudInitScript();
+    const contents = loadComposeUserData();
     expect(Buffer.byteLength(contents, 'utf-8')).toBeLessThan(16 * 1024);
   });
 });

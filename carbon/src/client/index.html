@@ -17,10 +17,10 @@
     <meta property="og:type" content="website" />
     <meta property="og:title" content="{{PROJECT_DISPLAY_NAME}}" />
     <meta property="og:description" content="Build, launch, and scale your SaaS product with auth, billing, teams, email, blog, docs, i18n, and production infrastructure included." />
-    <meta property="og:url" content="%VITE_PUBLIC_URL%" />
+    <meta property="og:url" content="%SITE_URL%" />
     <meta property="og:site_name" content="{{PROJECT_DISPLAY_NAME}}" />
     <!-- Replace with your own 1200x630 OG image for social sharing previews -->
-    <meta property="og:image" content="%VITE_PUBLIC_URL%/og-image.png" />
+    <meta property="og:image" content="%SITE_URL%/og-image.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
 
@@ -28,25 +28,17 @@
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="{{PROJECT_DISPLAY_NAME}}" />
     <meta name="twitter:description" content="Build, launch, and scale your SaaS product with auth, billing, teams, email, blog, docs, i18n, and production infrastructure included." />
-    <meta name="twitter:image" content="%VITE_PUBLIC_URL%/og-image.png" />
+    <meta name="twitter:image" content="%SITE_URL%/og-image.png" />
 
     <!-- RSS -->
     <link rel="alternate" type="application/rss+xml" title="{{PROJECT_DISPLAY_NAME}} Blog" href="/rss.xml" />
 
-    <!-- Analytics (Plausible - privacy-friendly, no cookies) -->
-    <script>
-      (function() {
-        var d = '%VITE_PLAUSIBLE_DOMAIN%';
-        var s = '%VITE_PLAUSIBLE_SCRIPT_URL%';
-        if (d && d !== '' && !d.startsWith('%')) {
-          var el = document.createElement('script');
-          el.defer = true;
-          el.setAttribute('data-domain', d);
-          el.src = s || 'https://plausible.io/js/script.js';
-          document.head.appendChild(el);
-        }
-      })();
-    </script>
+    <!-- Per-environment values: the server fills in the site address above
+         and the analytics tag below from its own environment (SITE_URL,
+         PLAUSIBLE_DOMAIN) when it serves this page, so one build serves every
+         environment. See src/server/lib/client-settings.ts. Plausible is
+         privacy-friendly analytics with no cookies. -->
+    <!-- %ANALYTICS% -->
 
     <!-- Dark theme - prevent any flash -->
     <style>

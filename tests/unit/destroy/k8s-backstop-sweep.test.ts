@@ -524,6 +524,26 @@ describe('sweepK8sBackstopTargets on Scaleway', () => {
     expect(results.unreleasedReservedIps).toEqual(['203.0.113.7']);
   });
 
+  it('a recorded address of ours attached to a server no zone lists says the server is on its way out', async () => {
+    const { provider } = scaleway();
+    // No server listed: the read of srv-1 answers 404 in every zone.
+    scalewayIps([
+      {
+        id: 'ip-7',
+        address: '203.0.113.7',
+        tags: tags('proj', 'prod'),
+        server: { id: 'srv-1', name: 'proj-prod-master' },
+      },
+    ]);
+    const results = await sweepSingle(provider, '203.0.113.7');
+    expect(deleteUrls()).toEqual([]);
+    expect(results.leaks.entries[0]).toMatchObject({ severity: 'leak', resource: '203.0.113.7' });
+    expect(results.leaks.entries[0].reason).toBe(
+      'not released: it is still assigned to server proj-prod-master (srv-1), which is on its way out',
+    );
+    expect(results.unreleasedReservedIps).toEqual(['203.0.113.7']);
+  });
+
   it("a network by our name carrying another stack's tags is reported foreign, and the exit code stays clean", async () => {
     const { provider, byName } = scaleway();
     const foreign =

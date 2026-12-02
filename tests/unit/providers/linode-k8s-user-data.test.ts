@@ -9,7 +9,6 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { csiImageRewriteVars, loadCloudInit } from '../../../src/lib/iac/cloud-init.js';
 import { LinodeProvider } from '../../../src/lib/providers/linode.js';
-import { readRepoFile } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
 const masterVars = {
@@ -164,8 +163,8 @@ describe('LinodeProvider k8s user-data statics', () => {
   it('master mirrors its own private IP, agents mirror the master', async () => {
     const master = await LinodeProvider.getK8sMasterUserData(masterVars);
     expect(master).toContain('"$PRIVATE_IP:5000":');
-    for (const render of [LinodeProvider.getK8sWorkerUserData, LinodeProvider.getK8sDbUserData]) {
-      const rendered = await render(agentVars);
+    for (const render of ['getK8sWorkerUserData', 'getK8sDbUserData'] as const) {
+      const rendered = await LinodeProvider[render](agentVars);
       expect(rendered).toContain('"10.0.1.2:5000":');
       expect(rendered).toContain('K3S_URL="https://10.0.1.2:6443"');
     }
@@ -178,9 +177,8 @@ describe('LinodeProvider k8s user-data statics', () => {
   });
 
   it('both templates and the db render are pure ASCII', async () => {
-    const texts = ['master', 'worker'].map((role) =>
-      readRepoFile(`carbon/cloud-init/k3s/linode-${role}-init.sh`),
-    );
+    // Loaded, so every include a node runs is read with its script.
+    const texts = ['master', 'worker'].map((role) => loadCloudInit(`linode-${role}-init.sh`));
     texts.push(await LinodeProvider.getK8sDbUserData(agentVars));
     for (const text of texts) {
       expect([...text].every((ch) => (ch.codePointAt(0) ?? 0) <= 0x7f)).toBe(true);
