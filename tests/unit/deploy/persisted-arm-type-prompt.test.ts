@@ -34,10 +34,8 @@ vi.mock('../../../src/lib/colors.js', async (orig) => ({
   printBanner() {},
 }));
 vi.mock('../../../src/lib/telemetry/update-check.js', () => ({ printUpdateNotice() {} }));
-// The scaffold is current (preflight-role-file owns the stale-scaffold refusal).
 vi.mock('../../../src/lib/deploy/preflight.js', () => ({
   assertOperatorConfig() {},
-  assertScaffoldSupportsRoleFile() {},
 }));
 
 let projectConfig: Record<string, unknown> = {};

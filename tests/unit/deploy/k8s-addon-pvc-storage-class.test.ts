@@ -136,42 +136,6 @@ describe('renderK8sBase renders the whole tree k8s/base apply reads', () => {
     expect(readFileSync(join(root, 'n8n', 'pvc.yaml'), 'utf-8')).toContain(PLACEHOLDER);
   });
 
-  it('refuses a base that predates the db StatefulSet (nothing would create the database)', () => {
-    const root = createTempDir('vc-base-old-');
-    writeFileSync(join(root, 'kustomization.yaml'), 'resources: []\n');
-    expect(() => renderK8sBase(root, values(), undefined, TEST_TLS)).toThrow(
-      /predates the db StatefulSet/,
-    );
-  });
-
-  // SITE_URL moved from the shared vibecarbon-config ConfigMap to the app
-  // Secret, and no deploy patches the ConfigMap now: an older tree would start
-  // the app (and n8n, Metabase) on the base's app.example.com.
-  it('refuses a base that still reads SITE_URL from the ConfigMap, naming each file', () => {
-    const root = baseWithDb();
-    const old = (name: string) =>
-      `apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: ${name}\nspec:\n  template:\n    spec:\n      containers:\n        - name: ${name}\n          env:\n            - name: SITE_URL\n              valueFrom:\n                configMapKeyRef:\n                  name: vibecarbon-config\n                  key: SITE_URL\n`;
-    for (const dir of ['app', 'n8n']) mkdirSync(join(root, dir), { recursive: true });
-    writeFileSync(join(root, 'app', 'deployment.yaml'), old('app'));
-    writeFileSync(join(root, 'n8n', 'deployment.yaml'), old('n8n'));
-    expect(() => renderK8sBase(root, values(), undefined, TEST_TLS)).toThrow(
-      'renderK8sBase: k8s/base/app/deployment.yaml, k8s/base/n8n/deployment.yaml read SITE_URL from the vibecarbon-config config map',
-    );
-    expect(() => renderK8sBase(root, values(), undefined, TEST_TLS)).toThrow(
-      /take the new manifests with: vibecarbon upgrade$/,
-    );
-    // The template's own app Deployment and add-ons pass.
-    writeFileSync(
-      join(root, 'app', 'deployment.yaml'),
-      readRepoFile('carbon/k8s/base/app/deployment.yaml'),
-    );
-    writeFileSync(
-      join(root, 'n8n', 'deployment.yaml'),
-      readRepoFile('services/n8n/k8s/deployment.yaml'),
-    );
-    expect(adoptTempDir(renderK8sBase(root, values(), undefined, TEST_TLS))).not.toBe(root);
-  });
-
   it('refuses a db StatefulSet that still carries a placeholder after rendering', () => {
     const root = baseWithDb();
     writeFileSync(

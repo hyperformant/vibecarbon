@@ -4,7 +4,7 @@
  * is known: no token prompt, catalog fetch, S3 key prompt or select runs, so
  * no provider API or Pulumi work can follow. The interactive region and
  * standby lists for those tiers omit the two regions. Harness as in
- * gather-scaffold-lockstep.test.ts.
+ * compose-default-size.test.ts.
  */
 import { rmSync } from 'node:fs';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

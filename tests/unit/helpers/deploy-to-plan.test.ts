@@ -52,17 +52,15 @@ describe('noDeployDelta', () => {
 });
 
 describe('preflightPasses', () => {
-  it('is the four preflight exports, passing, fresh per call', () => {
+  it('is the three preflight exports, passing, fresh per call', () => {
     const preflight = preflightPasses();
     expect(Object.keys(preflight).sort()).toEqual([
       'assertOperatorConfig',
-      'assertScaffoldSupportsRoleFile',
       'checkDeployPrerequisites',
       'operatorCheckEnvs',
     ]);
     expect(vi.isMockFunction(preflight.assertOperatorConfig)).toBe(true);
     expect(preflight.assertOperatorConfig()).toBeUndefined();
-    expect(preflight.assertScaffoldSupportsRoleFile()).toBeUndefined();
     expect(preflight.checkDeployPrerequisites()).toBeUndefined();
     expect(preflight.operatorCheckEnvs()).toEqual([]);
     expect(preflightPasses().assertOperatorConfig).not.toBe(preflight.assertOperatorConfig);

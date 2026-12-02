@@ -223,8 +223,8 @@ export function mixedGitOpsMessage({ environment, fluxSide }) {
  * Why a cluster is not ready to be handed to Flux, read from the cluster:
  * its app Secret (vibecarbon-app-secrets) does not hold the address
  * `https://<domain>`. Flux applies k8s/base from the branch, whose app reads
- * SITE_URL from that Secret (refuseUnreadyGitopsProject keeps the local
- * base current, and configure cicd pushes it before the handover). Only a
+ * SITE_URL from that Secret (configure cicd pushes it before the
+ * handover). Only a
  * deploy with this version writes the address there; an older one copied
  * .env.local's (often http://localhost:5173, which breaks sign-in, OAuth and
  * every form). A deploy writes the Secret whether Flux runs the cluster or

@@ -83,7 +83,6 @@ import { SECRET_APPLY_ARGV } from './lib/deploy/k8s/secret-apply.js';
 import { sweepStaleDeltaDirs } from './lib/deploy/layer-delta.js';
 import { runPlan } from './lib/deploy/plan/runner.js';
 import { planScale } from './lib/deploy/plan/scale-plan.js';
-import { assertScaffoldSupportsRoleFile } from './lib/deploy/preflight.js';
 import { buildRemote } from './lib/deploy/remote-build.js';
 import { isRetiredSide } from './lib/deploy/retired-fence.js';
 import { haStacksFrom } from './lib/deploy/standby-types.js';
@@ -2317,10 +2316,6 @@ export async function run(args) {
   // flags plus the resolved `tier` so each strategy dispatches on tier /
   // isHATier(tier) instead of re-deriving deployMode+ha.
   const tier = resolveTier(envConfig);
-  // Template lockstep: this CLI moves the wal-g role through a file the
-  // project's scripts parse. A scaffold from before that reads a role env this
-  // CLI no longer sets, and scale ships those scripts to new servers.
-  refuseOrContinue(() => assertScaffoldSupportsRoleFile(process.cwd(), tier));
   if (isHATier(tier)) {
     // A failover in flight may be mid-swap: a resize would act on roles that
     // are about to change (or reboot the standby mid-promote).

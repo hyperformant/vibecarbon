@@ -567,7 +567,6 @@ const REGISTRY = [
       'tests/unit/deploy/backups-bucket-regions.test.ts',
       'tests/unit/deploy/compose-default-size.test.ts',
       'tests/unit/deploy/deploy-bundle-lifetime.test.ts',
-      'tests/unit/deploy/gather-scaffold-lockstep.test.ts',
       'tests/unit/deploy/k8s-ha-dns-single-writer.test.ts',
       'tests/unit/deploy/linode-k8s-region-gate.test.ts',
       'tests/unit/deploy/open-state-backend-wiring.test.ts',

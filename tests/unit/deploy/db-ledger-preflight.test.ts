@@ -5,8 +5,7 @@
  * --remove-orphans` dropped the old services, our image booted on the old
  * PGDATA (every table present, no drizzle ledger), the baseline failed on its
  * first CREATE and the app reported MIGRATIONS_FAILED: production down past
- * the point of no return. k8s already refused the same case
- * (assertNoRetiredChartDb). These pin the compose counterpart: one read per
+ * the point of no return. These pin the refusal: one read per
  * server, before any swap, with the way forward in the refusal.
  */
 import { describe, expect, it, vi } from 'vitest';

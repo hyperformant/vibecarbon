@@ -14,7 +14,6 @@ import {
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { hashContent } from '../../../../src/lib/checksum.js';
-import { staleObservabilityTlsProblem } from '../../../../src/lib/deploy/k8s/one-certificate.js';
 import { gitScrubbedEnv } from '../../../_shared/git-env.js';
 import { REPO_ROOT, readRepoFile } from '../../../_shared/source-files.js';
 import { createTempDir } from '../../../_shared/temp-dir.js';
@@ -258,7 +257,6 @@ describe('vibecarbon upgrade', () => {
 
   it("refreshes an installed add-on's k8s and compose files from the bundled add-on", () => {
     const SVC = installStaleObservability(project, { recordChecksums: true });
-    expect(staleObservabilityTlsProblem(project)).not.toBeNull();
 
     const r = runCli('upgrade', ['-y'], { cwd: project, timeoutMs: 120_000 });
     if (r.exitCode === null) throw new Error(`upgrade timed out:\n${r.stderr}`);
@@ -273,7 +271,6 @@ describe('vibecarbon upgrade', () => {
         readFileSync(join(SVC, src), 'utf-8'),
       );
     }
-    expect(staleObservabilityTlsProblem(project)).toBeNull();
     // Recorded, so the next upgrade can tell an unmodified add-on file.
     const after = JSON.parse(readFileSync(join(project, '.vibecarbon.json'), 'utf-8'));
     expect(after.fileChecksums['k8s/base/observability/ingressroute.yaml']).toBe(
@@ -283,8 +280,8 @@ describe('vibecarbon upgrade', () => {
 
   it('an add-on file with no recorded checksum is replaced by -y, with a backup', () => {
     // `vibecarbon add` recorded no checksums before, so every existing
-    // project's add-on files have none. One `upgrade -y` must still clear
-    // the deploy refusal; the previous content survives as .upgrade-backup.
+    // project's add-on files have none. One `upgrade -y` must still bring
+    // the new file; the previous content survives as .upgrade-backup.
     const SVC = installStaleObservability(project, { recordChecksums: false });
     const ingress = join(project, 'k8s', 'base', 'observability', 'ingressroute.yaml');
     const before = readFileSync(ingress, 'utf-8');
@@ -298,7 +295,6 @@ describe('vibecarbon upgrade', () => {
     );
     expect(readFileSync(`${ingress}.upgrade-backup`, 'utf-8')).toBe(before);
     expect(existsSync(`${ingress}.upgrade-new`)).toBe(false);
-    expect(staleObservabilityTlsProblem(project)).toBeNull();
   });
 
   // A project from before upgrade shipped the k8s security test: the test as

@@ -1612,25 +1612,11 @@ export async function runConfigureCicd(envName) {
     );
     process.exit(1);
   }
-  // Template lockstep, k8s only: Flux applies the project's k8s manifests to
-  // the cluster as they are, and this CLI moves the wal-g role through a file
-  // those manifests' scripts parse. A scaffold from before that file reads a
-  // role env this CLI no longer sets. Checked before Stage 1, so nothing is
-  // installed for a project Flux could not run.
   // The tier as the record holds it (`kubernetes` plus `ha.enabled` is
   // k8s-ha); an unknown deployMode is not a k8s env, and the mode check
   // below speaks for it.
   const { isK8sTier, tierOrNull } = await import('./lib/deploy/tier-registry.js');
   const tier = tierOrNull(envConfig);
-  if (isK8sTier(tier)) {
-    const { assertScaffoldSupportsRoleFile } = await import('./lib/deploy/preflight.js');
-    try {
-      assertScaffoldSupportsRoleFile(cwd, tier);
-    } catch (err) {
-      p.log.error(err.message);
-      process.exit(1);
-    }
-  }
 
   // Stage 1 runs before the mode is consulted, because it is worth doing in
   // every mode. Deciding on Flux first is what used to turn a Compose user's

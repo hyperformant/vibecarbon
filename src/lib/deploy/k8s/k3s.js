@@ -209,7 +209,6 @@ import {
   replicasPatchArgv,
 } from './replicas.js';
 import { SECRET_APPLY_ARGV } from './secret-apply.js';
-import { staleSiteUrlReaders, staleSiteUrlRefusal } from './site-url-readers.js';
 import { tlsApplyTimingLines, tlsRestoreTimingLine } from './tls-reissue-watch.js';
 import { k8sTlsRestoreLine, quietKubectl, restoreK8sTlsSecret } from './tls-restore.js';
 import { assertTokenSeesCluster, newTokenChecks } from './token-sees-cluster.js';
@@ -3041,92 +3040,6 @@ async function describeDbPods(env) {
 export const DB_ROLLOUT_TIMEOUT_S = 900;
 
 /**
- * A StatefulSet the retired Postgres Helm chart left behind: `<release>-<chart>-db`.
- * Ours is plainly `db`, so any other `*-db` is not one this CLI made.
- */
-const RETIRED_CHART_DB = /^statefulset(\.apps)?\/.+-db$/;
-/** Helm's release record: a Secret `sh.helm.release.v1.<release>.v<n>`. */
-const HELM_RELEASE_RECORD = /sh\.helm\.release\.v1\.(.+)\.v\d+$/;
-
-/**
- * Refuse to deploy onto a cluster that still runs the retired chart's
- * database.
- *
- * WHY: the db now lives on a new StatefulSet and a new volume (`data-db-0`).
- * Applied beside a running chart release it would start an EMPTY database
- * and the app (DB_HOST=db) would switch to it, so every row would look gone;
- * on k8s-ha the new pod could not even schedule, because the chart pod
- * already holds the node's replication hostPort (5433), and the rollout
- * would burn its whole budget. Nothing moves the data across automatically,
- * so the operator has to choose how, and this says how.
- *
- * Recognized by shape, not by name: this CLI installs no Helm release, so a
- * release record in the app namespace, or a database StatefulSet other than
- * `db`, is not ours. A customer's own chart in this namespace is refused too,
- * and that is the safe way round: a wrong refusal explains itself, a wrong
- * pass empties the site.
- *
- * A single read of the live cluster, not a retry: it runs after
- * awaitControlPlaneServing proved the apiserver answers, so a failing read
- * is a real failure and is reported as one rather than guessed at.
- *
- * @param {{env: NodeJS.ProcessEnv, namespace?: string, exec?: typeof runCommandAsync}} args
- */
-export async function assertNoRetiredChartDb({
-  env,
-  namespace = 'vibecarbon',
-  exec = runCommandAsync,
-}) {
-  let statefulsets;
-  let releases;
-  try {
-    statefulsets = await exec(['kubectl', '-n', namespace, 'get', 'statefulset', '-o', 'name'], {
-      env,
-      silent: true,
-    });
-    releases = await exec(
-      ['kubectl', '-n', namespace, 'get', 'secret', '-l', 'owner=helm', '-o', 'name'],
-      { env, silent: true },
-    );
-  } catch (err) {
-    throw new Error(
-      'assertNoRetiredChartDb: could not read the cluster to check for the retired database ' +
-        `chart (${String(err?.message ?? err).slice(0, 200)}). Refusing to create the db ` +
-        'StatefulSet without knowing whether an older database is still running here.',
-    );
-  }
-  const lines = (out) =>
-    String(out ?? '')
-      .split('\n')
-      .map((l) => l.trim())
-      .filter(Boolean);
-  const records = lines(releases);
-  const found = [...lines(statefulsets).filter((l) => RETIRED_CHART_DB.test(l)), ...records];
-  if (found.length === 0) return;
-  const release = records[0]?.match(HELM_RELEASE_RECORD)?.[1];
-  const uninstall = release
-    ? `\`helm uninstall ${release} -n ${namespace}\``
-    : `\`helm uninstall\` the release \`helm list -n ${namespace}\` names`;
-  const kustomization = release ? `\`vibecarbon-${release}\`` : "the chart's";
-  throw new Error(
-    `This cluster still runs the database from the retired Helm chart (${found.join(', ')} in ` +
-      `namespace ${namespace}). This version runs Postgres as its own StatefulSet on a NEW ` +
-      'volume, and existing data does not carry over automatically: deploying now would point ' +
-      'the app at an empty database.\n' +
-      'Pick one:\n' +
-      '  - Start clean: `vibecarbon destroy <env>`, then `vibecarbon deploy <env>`.\n' +
-      `  - Keep the data: ${uninstall}, then ` +
-      '`vibecarbon deploy <env> -restore latest`. The restore reads the same wal-g prefix ' +
-      'the chart database archived to (unchanged), so it replays every segment archived ' +
-      'before the uninstall. On k8s-ha do this on both clusters.\n' +
-      'GitOps clusters (`vibecarbon configure cicd`): first set `prune: false` on ' +
-      `${kustomization} Flux Kustomization in flux-system and then delete it; deleting it ` +
-      'with prune on garbage-collects the HelmRelease, which uninstalls the chart and deletes ' +
-      'its database volume before you chose to.',
-  );
-}
-
-/**
  * Wait for `statefulset/db` to roll out (its pod Ready: the real server
  * accepting TCP, see the readinessProbe in k8s/base/db/statefulset.yaml).
  * Throws with the db pod's state, and any NotReady node, when it does not.
@@ -3739,8 +3652,6 @@ function addDbReplicationHostPort(rendered) {
  * `{{PLACEHOLDER}}`: the API server accepts a literal image or StorageClass
  * name and fails much later and much less clearly (InvalidImageName, a PVC
  * Pending forever) — and the volumeClaimTemplate cannot be fixed afterwards.
- * A project whose base predates the db StatefulSet (no `db/` at all) is
- * refused too: without it nothing would ever create the database.
  *
  * The vibecarbon-tls Certificate is rendered too (renderTlsCertificateManifest),
  * so cert-manager never sees the `app.example.com` placeholder: a rendered
@@ -3777,21 +3688,6 @@ export function renderK8sBase(
   if (!values?.K8S_STORAGE_CLASS) {
     throw new Error('renderK8sBase: K8S_STORAGE_CLASS is empty, refusing to render the db PVC');
   }
-  const sourceSts = join(dir, 'db', 'statefulset.yaml');
-  if (!existsSync(sourceSts)) {
-    throw new Error(
-      `renderK8sBase: ${sourceSts} is missing. This project's k8s/base predates the db ` +
-        'StatefulSet; run `vibecarbon upgrade` to bring the k8s manifests up to date.',
-    );
-  }
-  // The app's public origin left the shared vibecarbon-config ConfigMap for
-  // the app Secret (buildAppSecretData), and no deploy patches the ConfigMap
-  // now: a tree still reading it there would start the app on the base's
-  // https://app.example.com placeholder.
-  // The deploy's preflight refuses this before any server exists
-  // (assertK8sBaseCurrent); this is the backstop for every other caller.
-  const staleOrigin = staleSiteUrlRefusal(staleSiteUrlReaders(dir));
-  if (staleOrigin) throw new Error(`renderK8sBase: ${staleOrigin}`);
   // The registry's hostPort binds only this address (hostIP). A missing
   // value would render the literal `undefined`, and a hostIP that is not an
   // address of the master leaves every node's image pull with nothing to dial.
@@ -5085,10 +4981,7 @@ export async function applyK3sManifests({
   //    once the object exists, so the substitution has to happen before this
   //    apply.
   const storageClass = ProviderClass?.K8S_STORAGE_CLASS;
-  // A chart-era cluster keeps its database on the chart's StatefulSet; a new
-  // one beside it would be empty. Refuse before anything is created.
   await perfAsync(`deploy.${perfPrefix}.db.preflight`, async () => {
-    await assertNoRetiredChartDb({ env });
     await assertDbStorageClass({ storageClass, env });
   });
   // Issuer choice (k8sIssuerName): ACME_CA_SERVER from .env.local or the

@@ -46,14 +46,13 @@ export function noDeployDelta(real: unknown) {
 }
 
 /**
- * src/lib/deploy/preflight.js passing: the operator config, the local tools
- * and the scaffold's role file are all in order, and no operator env is read.
- * Only these four exports; a fresh vi.fn each per mocked module.
+ * src/lib/deploy/preflight.js passing: the operator config and the local
+ * tools are in order, and no operator env is read.
+ * Only these three exports; a fresh vi.fn each per mocked module.
  */
 export function preflightPasses() {
   return {
     assertOperatorConfig: vi.fn(),
-    assertScaffoldSupportsRoleFile: vi.fn(),
     checkDeployPrerequisites: vi.fn(),
     operatorCheckEnvs: () => [],
   };

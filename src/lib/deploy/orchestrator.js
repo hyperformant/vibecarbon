@@ -80,8 +80,6 @@ import {
   liveK8sTlsSecretSerial,
   quietKubectl,
   snapshotK8sTlsSecret,
-  staleClusterIssuersProblem,
-  staleObservabilityTlsProblem,
 } from './k8s/index.js';
 import { clusterIngressIp } from './k8s/ingress-ip.js';
 import { checkDeployPrerequisites, operatorCheckEnvs } from './preflight.js';
@@ -1205,18 +1203,6 @@ export async function executeDeployment(args, gatheredConfig) {
   });
   assertTierSupported(providerFor(config), tier);
   assertDeployRegion(providerFor(config), tier, config);
-  // One certificate per name: an observability add-on copied into the
-  // project before the change still issues grafana-tls for the app domain
-  // until `vibecarbon upgrade` refreshes it. Refused here, the last stop
-  // before anything is provisioned (k8s/one-certificate.js).
-  if (isK8sTier(tier)) {
-    const staleObservabilityTls = staleObservabilityTlsProblem(process.cwd());
-    if (staleObservabilityTls) throw new Error(staleObservabilityTls);
-    // The same refusal for the ClusterIssuers: a project copied before
-    // HTTP-01 certificates has no `letsencrypt-prod` for the Certificate.
-    const staleClusterIssuers = staleClusterIssuersProblem(process.cwd());
-    if (staleClusterIssuers) throw new Error(staleClusterIssuers);
-  }
 
   // Operator-IP access: detect + persist + (when env already deployed) patch
   // the live firewall through the environment's provider. On a fresh first deploy this just appends to

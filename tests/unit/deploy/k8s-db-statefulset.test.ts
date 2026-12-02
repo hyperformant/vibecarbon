@@ -46,7 +46,6 @@ vi.mock('node:child_process', async () => {
 
 const {
   assertDbStorageClass,
-  assertNoRetiredChartDb,
   awaitDbRollout,
   buildDbManifestValues,
   dbPodListArgs,
@@ -861,89 +860,6 @@ describe('the chart is gone for good', () => {
   it('k3s.js installs no chart for the database and patches no db config at runtime', () => {
     const k3s = readRepoFile('src/lib/deploy/k8s/k3s.js');
     expect(k3s).not.toContain('ALTER SYSTEM');
-  });
-});
-
-describe('assertNoRetiredChartDb — a chart-era cluster is refused, not silently forked', () => {
-  // The chart's real name stays out of the source: a release called `oldchart`
-  // has the same shape, and the guard must find it by that shape alone.
-  const RELEASE = 'oldchart';
-  const CHART_DB = `statefulset.apps/${RELEASE}-${RELEASE}-db`;
-  const CHART_RECORD = `secret/sh.helm.release.v1.${RELEASE}.v3`;
-
-  // A read of the live cluster: [statefulset get, helm release secret get].
-  const execWith = (stsOut: string, releaseOut: string) => {
-    const calls: string[][] = [];
-    const exec = vi.fn(async (argv: string[]) => {
-      calls.push(argv);
-      return argv.includes('statefulset') ? stsOut : releaseOut;
-    });
-    return { exec, calls };
-  };
-
-  it('proceeds on a cluster with no trace of the chart (two reads, no retry)', async () => {
-    const { exec, calls } = execWith('statefulset.apps/db\n', '');
-    await expect(assertNoRetiredChartDb({ env, exec })).resolves.toBeUndefined();
-    expect(calls).toEqual([
-      ['kubectl', '-n', 'vibecarbon', 'get', 'statefulset', '-o', 'name'],
-      ['kubectl', '-n', 'vibecarbon', 'get', 'secret', '-l', 'owner=helm', '-o', 'name'],
-    ]);
-  });
-
-  it('refuses when the chart StatefulSet still runs, and says what to do', async () => {
-    const { exec } = execWith(`statefulset.apps/db\n${CHART_DB}\n`, `${CHART_RECORD}\n`);
-    const msg = String(
-      ((await assertNoRetiredChartDb({ env, exec }).catch((e) => e)) as Error).message,
-    );
-    expect(msg).toContain(CHART_DB);
-    expect(msg).not.toContain('statefulset.apps/db,');
-    expect(msg).toContain('existing data does not carry over automatically');
-    expect(msg).toContain('`vibecarbon destroy <env>`');
-    expect(msg).toContain(`\`helm uninstall ${RELEASE} -n vibecarbon\``);
-    expect(msg).toContain('`vibecarbon deploy <env> -restore latest`');
-    expect(msg).toMatch(/same wal-g prefix/);
-    // GitOps: deleting the old Flux Kustomization with prune on would delete
-    // the volume before the operator chose to.
-    expect(msg).toContain('`prune: false`');
-    expect(msg).toContain(`\`vibecarbon-${RELEASE}\``);
-  });
-
-  it('refuses on the Helm release record alone (the StatefulSet already gone)', async () => {
-    const { exec } = execWith('', `secret/sh.helm.release.v1.${RELEASE}.v1\n`);
-    await expect(assertNoRetiredChartDb({ env, exec })).rejects.toThrow(/retired Helm chart/);
-  });
-
-  it('refuses on the chart database alone, and points at helm list for the name', async () => {
-    const { exec } = execWith(`${CHART_DB}\n`, '');
-    const msg = String(
-      ((await assertNoRetiredChartDb({ env, exec }).catch((e) => e)) as Error).message,
-    );
-    expect(msg).toContain(CHART_DB);
-    expect(msg).toContain('`helm list -n vibecarbon`');
-  });
-
-  it('ignores a StatefulSet that is not a database', async () => {
-    const { exec } = execWith('statefulset.apps/db\nstatefulset.apps/redis\n', '');
-    await expect(assertNoRetiredChartDb({ env, exec })).resolves.toBeUndefined();
-  });
-
-  it('refuses rather than guesses when the cluster cannot be read', async () => {
-    const exec = vi.fn(async () => {
-      throw new Error('Unable to connect to the server');
-    });
-    await expect(assertNoRetiredChartDb({ env, exec })).rejects.toThrow(
-      /could not read the cluster/,
-    );
-    expect(exec).toHaveBeenCalledTimes(1);
-  });
-
-  it('applyK3sManifests runs it before anything creates the db StatefulSet', () => {
-    const k3s = readRepoFile('src/lib/deploy/k8s/k3s.js');
-    const body = k3s.slice(k3s.indexOf('export async function applyK3sManifests('));
-    const probe = body.indexOf('await assertNoRetiredChartDb({ env })');
-    expect(probe).toBeGreaterThan(-1);
-    expect(probe).toBeLessThan(body.indexOf('renderK8sBase('));
-    expect(probe).toBeLessThan(body.indexOf('applyKustomization(baseDir,'));
   });
 });
 

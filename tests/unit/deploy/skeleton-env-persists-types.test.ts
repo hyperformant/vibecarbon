@@ -35,7 +35,6 @@ vi.mock('../../../src/lib/telemetry/update-check.js', () => ({ printUpdateNotice
 vi.mock('../../../src/lib/deploy/delta.js', async (orig) =>
   (await import('../helpers/deploy-to-plan.js')).noDeployDelta(await orig()),
 );
-// The scaffold is current (preflight-role-file owns the stale-scaffold refusal).
 vi.mock('../../../src/lib/deploy/preflight.js', async () =>
   (await import('../helpers/deploy-to-plan.js')).preflightPasses(),
 );

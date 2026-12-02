@@ -73,7 +73,6 @@ import {
 import { readFollowedBranch, readGitOps } from './gitops-cluster.js';
 import { runKubectlWithRetry } from './k3s.js';
 import { readerOf, removeRetiredGitopsCopies, workflowFiles } from './retired-gitops-copies.js';
-import { staleSiteUrlReaders, staleSiteUrlRefusal } from './site-url-readers.js';
 import {
   describeFluxPlaceholders,
   FLUX_CLUSTER_FILE,
@@ -318,8 +317,7 @@ function refuseStaleBuildWorkflow(projectDir, environment) {
 /**
  * Refuse, before anything is written, committed or asked for, a project Flux
  * could not run as it is: a tree it would apply with a `{{TOKEN}}` still in
- * it (refuseFluxPlaceholders), one that still reads the app's address from
- * the shared ConfigMap (site-url-readers.js), a Deployment that declares a
+ * it (refuseFluxPlaceholders), a Deployment that declares a
  * pod count Flux would keep putting back, a cluster file that still clones over https
  * (refuseHttpsFluxSource), a build workflow that never moves
  * FLUX_DEPLOY_BRANCH (refuseStaleBuildWorkflow), or a cluster file that
@@ -334,11 +332,6 @@ function refuseStaleBuildWorkflow(projectDir, environment) {
  */
 export function refuseUnreadyGitopsProject(projectDir, { environment }) {
   refuseFluxPlaceholders(projectDir);
-  // Flux applies k8s/base from the branch as it is: one that still reads
-  // the app's address from the shared ConfigMap would start the app on the
-  // placeholder there.
-  const staleAddress = staleSiteUrlRefusal(staleSiteUrlReaders(join(projectDir, 'k8s', 'base')));
-  if (staleAddress) throw new Error(staleAddress);
   refuseFluxDeclaredReplicas(projectDir);
   refuseHttpsFluxSource(projectDir, environment);
   refuseStaleBuildWorkflow(projectDir, environment);

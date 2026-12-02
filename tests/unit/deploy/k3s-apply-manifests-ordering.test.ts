@@ -239,11 +239,6 @@ let kubeSystemWorkloadsOut = '{"items":[]}';
 // way the API server does. Default: none, so every unrelated test sees an
 // empty cluster and the reap stays a no-op.
 let clusterNodes: FakeNode[] = [];
-// `kubectl get statefulset <retired chart db>` answer. Default: absent, so
-// every test deploys onto a cluster with no chart-era database.
-let retiredChartStsOut = '';
-// The chart's Helm release record (a Secret), which outlives a deleted StatefulSet.
-let retiredChartReleaseOut = '';
 // Whether the cluster still carries the observability stack (its namespace)
 // from a life as primary — the demoted-standby reconverge case.
 // Default: absent, as on every freshly deployed cluster.
@@ -358,25 +353,6 @@ function installSpawnMock() {
       return fakeChild({
         exitCode: 0,
         stdout: getNodesOutput(clusterNodes, argv),
-        argv: full,
-      }) as unknown as ReturnType<typeof spawn>;
-    }
-    if (
-      cmd === 'kubectl' &&
-      argv.includes('get') &&
-      argv.includes('statefulset') &&
-      argv.at(-1) === 'name'
-    ) {
-      return fakeChild({
-        exitCode: 0,
-        stdout: retiredChartStsOut,
-        argv: full,
-      }) as unknown as ReturnType<typeof spawn>;
-    }
-    if (cmd === 'kubectl' && argv.includes('secret') && argv.includes('owner=helm')) {
-      return fakeChild({
-        exitCode: 0,
-        stdout: retiredChartReleaseOut,
         argv: full,
       }) as unknown as ReturnType<typeof spawn>;
     }
@@ -704,64 +680,6 @@ beforeEach(() => {
       cmdCalls.push(['registryPush']);
     }
     return { bytes: 1, layersSent: 1, layersReused: 0 };
-  });
-});
-
-describe('applyK3sManifests refuses a chart-era cluster', () => {
-  beforeEach(() => {
-    vi.mocked(spawn).mockReset();
-    cmdCalls = [];
-    stdinCalls = [];
-    deliverGate = null;
-    deliverError = null;
-    installSpawnMock();
-  });
-  afterEach(() => {
-    retiredChartStsOut = '';
-    retiredChartReleaseOut = '';
-  });
-
-  it('refuses before applying k8s/base when the old chart database still runs', async () => {
-    const { applyK3sManifests } = await k3sPromise;
-    retiredChartStsOut = 'statefulset.apps/oldchart-oldchart-db\n';
-    await expect(applyK3sManifests(baseArgs(makeProjectDir()))).rejects.toThrow(
-      /existing data does not carry over automatically/,
-    );
-    expect(
-      cmdCalls.some(
-        (a) =>
-          a[0] === 'kubectl' && a[1] === 'kustomize' && a.some((x) => /k8s-base/.test(String(x))),
-      ),
-    ).toBe(false);
-  });
-
-  // Task 12 deferral: the StatefulSet can be gone while the Helm release
-  // record survives (a half-done uninstall, or a chart scaled away). The
-  // release alone still means the chart owns this namespace: refuse.
-  it('refuses before applying k8s/base when only the Helm release record remains', async () => {
-    const { applyK3sManifests } = await k3sPromise;
-    retiredChartReleaseOut = 'secret/sh.helm.release.v1.oldchart.v3\n';
-    await expect(applyK3sManifests(baseArgs(makeProjectDir()))).rejects.toThrow(
-      /sh\.helm\.release\.v1\.oldchart\.v3/,
-    );
-    expect(
-      cmdCalls.some(
-        (a) =>
-          a[0] === 'kubectl' && a[1] === 'kustomize' && a.some((x) => /k8s-base/.test(String(x))),
-      ),
-    ).toBe(false);
-  });
-
-  it('proceeds to apply k8s/base when there is no trace of it', async () => {
-    const { applyK3sManifests } = await k3sPromise;
-    await applyK3sManifests(baseArgs(makeProjectDir()));
-    expect(cmdCalls.some((a) => a.includes('owner=helm'))).toBe(true);
-    expect(
-      cmdCalls.some(
-        (a) =>
-          a[0] === 'kubectl' && a[1] === 'kustomize' && a.some((x) => /k8s-base/.test(String(x))),
-      ),
-    ).toBe(true);
   });
 });
 
@@ -1872,6 +1790,19 @@ describe('applyK3sManifests pilot-standby role', () => {
     ).toBe(false);
     expect(cmdCalls.some((a) => a.includes('patch') && a.includes('certificate'))).toBe(false);
     expect(certificateAtBaseApply?.spec?.dnsNames).toEqual(['app.example.test']);
+  });
+
+  it('the db preflight reads the StorageClass and nothing else in the app namespace', async () => {
+    const { applyK3sManifests } = await k3sPromise;
+    await applyK3sManifests(baseArgs(makeProjectDir()));
+    const baseApply = cmdCalls.findIndex(
+      (a) => a[0] === 'kubectl' && a[1] === 'kustomize' && a.some((x) => /k8s-base/.test(x)),
+    );
+    expect(baseApply).toBeGreaterThan(-1);
+    const before = cmdCalls.slice(0, baseApply);
+    expect(before.some((a) => a.includes('storageclass'))).toBe(true);
+    expect(before.some((a) => a.includes('owner=helm'))).toBe(false);
+    expect(before.some((a) => a.includes('get') && a.includes('statefulset'))).toBe(false);
   });
 
   it('a primary without the observability namespace deletes nothing there', async () => {

@@ -34,11 +34,6 @@ vi.mock('../../../src/lib/project-guard.js', () => ({
   assertInProjectDir: () => projectConfig,
 }));
 vi.mock('../../../src/lib/cli/intro.js', () => ({ introCommand: () => {} }));
-// The project scaffold is current; the stale-scaffold refusal has its own tests.
-vi.mock('../../../src/lib/deploy/preflight.js', async (orig) => ({
-  ...((await orig()) as Record<string, unknown>),
-  assertScaffoldSupportsRoleFile: () => {},
-}));
 
 const { run } = await import('../../../src/scale.js');
 const { PROVIDERS } = await import('../../../src/lib/providers/index.js');

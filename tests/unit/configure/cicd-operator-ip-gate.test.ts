@@ -71,10 +71,6 @@ vi.mock('../../../src/lib/cli/intro.js', () => ({ introCommand: () => {} }));
 vi.mock('../../../src/lib/project-guard.js', () => ({
   assertInProjectDir: () => m.projectConfig,
 }));
-vi.mock('../../../src/lib/deploy/preflight.js', async (orig) => ({
-  ...((await orig()) as Record<string, unknown>),
-  assertScaffoldSupportsRoleFile: () => {},
-}));
 // Stage 1: gh is there and signed in, and the repo is acme/proj.
 vi.mock('../../../src/lib/command.js', async (orig) => ({
   ...((await orig()) as Record<string, unknown>),

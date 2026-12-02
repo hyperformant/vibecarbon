@@ -460,23 +460,6 @@ describe('deployK8sGitOps needs a build workflow that moves vibecarbon/deploy', 
   });
 });
 
-describe('deployK8sGitOps refuses a k8s/base from before the address moved', () => {
-  it('one still reading SITE_URL from the config map is refused before anything is written', () => {
-    const { project } = gitopsProject();
-    const app = join(project, 'k8s', 'base', 'app', 'deployment.yaml');
-    const text = readFileSync(app, 'utf-8');
-    const old = text.replace(
-      /secretKeyRef:\n(\s+)name: vibecarbon-app-secrets\n(\s+)key: SITE_URL/,
-      'configMapKeyRef:\n$1name: vibecarbon-config\n$2key: SITE_URL',
-    );
-    expect(old).not.toBe(text);
-    writeFileSync(app, old);
-    expect(() => refuseUnreadyGitopsProject(project, { environment: 'prod' })).toThrow(
-      /^k8s\/base\/app\/deployment\.yaml reads SITE_URL from the vibecarbon-config config map.*: vibecarbon upgrade$/,
-    );
-  });
-});
-
 describe('deployK8sGitOps refuses a Deployment that declares its pod count', () => {
   it('a replicas: line in a Deployment Flux applies is refused; a stripped one is not', () => {
     const { project } = gitopsProject();
