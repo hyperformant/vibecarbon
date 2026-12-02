@@ -18,6 +18,8 @@ export interface ServicesStatusResponse {
     total: number;
   };
   services: ServiceStatus[];
+  /** The add-ons this environment has switched on (`observability`, `redis`), healthy or not. */
+  enabledAddons: string[];
   timestamp: string;
 }
 

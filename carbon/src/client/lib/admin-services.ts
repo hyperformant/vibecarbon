@@ -19,8 +19,13 @@ export interface AdminService {
    * undefined = fall back to subdomain routing.
    */
   adminPath?: string | null;
-  /** Environment flag to check if service is enabled (e.g., 'VITE_N8N_ENABLED') */
-  envFlag?: string;
+  /**
+   * The add-on this panel belongs to, by the name `vibecarbon add` knows it by.
+   * It shows when the server says the add-on is on (useEnabledServices).
+   */
+  addon?: string;
+  /** The add-on's container: the panel also shows while this one runs. */
+  container?: string;
   /** If true, service is always shown (core infrastructure) */
   alwaysEnabled?: boolean;
 }
@@ -46,7 +51,8 @@ const adminServices: AdminService[] = [
     icon: BarChart3,
     subdomain: 'grafana',
     adminPath: '/admin/grafana',
-    envFlag: 'VITE_OBSERVABILITY_ENABLED',
+    addon: 'observability',
+    container: 'grafana',
   },
   {
     id: 'automation',
@@ -56,7 +62,8 @@ const adminServices: AdminService[] = [
     icon: Workflow,
     subdomain: 'n8n',
     adminPath: '/admin/n8n',
-    envFlag: 'VITE_N8N_ENABLED',
+    addon: 'n8n',
+    container: 'n8n',
   },
   {
     id: 'analytics',
@@ -66,7 +73,8 @@ const adminServices: AdminService[] = [
     icon: LineChart,
     subdomain: 'metabase',
     adminPath: '/admin/metabase',
-    envFlag: 'VITE_METABASE_ENABLED',
+    addon: 'metabase',
+    container: 'metabase',
   },
 ];
 
@@ -108,40 +116,6 @@ export function getServiceUrl(service: AdminService): string | null {
   // and the panels at <subdomain>.${DOMAIN}, so the current hostname IS the
   // base domain — stripping a label would break apex domains (example.com).
   return `${protocol}//${service.subdomain}.${hostname}`;
-}
-
-/**
- * Get list of enabled admin services.
- *
- * Services are enabled if:
- * 1. They have alwaysEnabled: true (core infrastructure like Traefik)
- * 2. Their VITE_*_ENABLED env var is set to 'true'
- * 3. In development mode, they can also be enabled via the services status API
- *
- * For development, set these in .env.local:
- *   VITE_N8N_ENABLED=true
- *   VITE_METABASE_ENABLED=true
- *   VITE_OBSERVABILITY_ENABLED=true
- */
-export function getEnabledServices(): AdminService[] {
-  return adminServices.filter((service) => {
-    // Core services are always shown
-    if (service.alwaysEnabled) return true;
-    // Optional services need their env flag set
-    if (!service.envFlag) return true;
-    return import.meta.env[service.envFlag] === 'true';
-  });
-}
-
-/**
- * Check if a specific service is enabled
- */
-export function isServiceEnabled(serviceId: string): boolean {
-  const service = adminServices.find((s) => s.id === serviceId);
-  if (!service) return false;
-  if (service.alwaysEnabled) return true;
-  if (!service.envFlag) return true;
-  return import.meta.env[service.envFlag] === 'true';
 }
 
 export { adminServices };

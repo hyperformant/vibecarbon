@@ -2,79 +2,58 @@ import { useQuery } from '@tanstack/react-query';
 import { fetchServicesStatus } from '@/hooks/api/useServicesStatus';
 import { adminServices } from '@/lib/admin-services';
 
+interface AddonState {
+  /** Add-ons the server says this environment has switched on. */
+  enabled: Set<string>;
+  /** Containers that are up (healthy or still starting). */
+  running: Set<string>;
+}
+
 /**
- * Fetch running services from the API.
- * Maps container names to service IDs for the admin sidebar. A failed
- * request counts as nothing running, so the sidebar never shows an error.
+ * What the server reports about this environment's add-ons. A failed request
+ * counts as nothing enabled and nothing running, so the sidebar never shows
+ * an error.
  */
-async function fetchRunningServices(): Promise<Set<string>> {
+async function fetchAddonState(): Promise<AddonState> {
   try {
     const data = await fetchServicesStatus();
-
-    // Map container names to running status
-    const runningContainers = new Set(
-      data.services
-        .filter((s) => s.status === 'healthy' || s.status === 'unknown')
-        .map((s) => s.container)
-    );
-
-    return runningContainers;
+    return {
+      enabled: new Set(data.enabledAddons),
+      running: new Set(
+        data.services
+          .filter((s) => s.status === 'healthy' || s.status === 'unknown')
+          .map((s) => s.container)
+      ),
+    };
   } catch {
-    return new Set();
+    return { enabled: new Set(), running: new Set() };
   }
 }
 
-// Map container names to admin service IDs
-const containerToServiceId: Record<string, string> = {
-  traefik: 'gateway',
-  grafana: 'monitoring',
-  n8n: 'automation',
-  metabase: 'analytics',
-};
-
 /**
- * Hook to get list of enabled admin services based on what's actually running.
+ * The admin services to link to in this environment:
+ * 1. the always-on ones (core infrastructure);
+ * 2. each add-on the server says is enabled, healthy or not;
+ * 3. each one whose container runs (one started by hand in dev).
  *
- * This combines:
- * 1. Services that are always enabled (core infrastructure)
- * 2. Services enabled via VITE_*_ENABLED env vars
- * 3. Services detected as running via the services-status API
+ * The server is the only source (the services-status API, super admin only).
+ * One app image serves every environment, so nothing about add-ons is in the
+ * build.
  */
 export function useEnabledServices() {
-  const { data: runningContainers, isLoading } = useQuery({
+  const { data, isLoading } = useQuery({
     queryKey: ['running-services'],
-    queryFn: fetchRunningServices,
+    queryFn: fetchAddonState,
     staleTime: 30 * 1000, // 30 seconds
     refetchInterval: 60 * 1000, // Refresh every minute
   });
 
-  const enabledServices = adminServices.filter((service) => {
-    // Core services are always shown
-    if (service.alwaysEnabled) return true;
+  const services = adminServices.filter(
+    (service) =>
+      service.alwaysEnabled ||
+      (service.addon !== undefined && data?.enabled.has(service.addon)) ||
+      (service.container !== undefined && data?.running.has(service.container))
+  );
 
-    // Check env var first (for production deployments)
-    if (service.envFlag && import.meta.env[service.envFlag] === 'true') {
-      return true;
-    }
-
-    // In development, also check if the service is actually running
-    if (runningContainers) {
-      // Find the container name that maps to this service ID
-      const containerName = Object.entries(containerToServiceId).find(
-        ([, id]) => id === service.id
-      )?.[0];
-
-      if (containerName && runningContainers.has(containerName)) {
-        return true;
-      }
-    }
-
-    return false;
-  });
-
-  return {
-    services: enabledServices,
-    isLoading,
-    runningContainers: runningContainers || new Set(),
-  };
+  return { services, isLoading };
 }
