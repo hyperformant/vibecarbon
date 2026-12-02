@@ -10,7 +10,7 @@ import remarkMdxFrontmatter from 'remark-mdx-frontmatter';
 import { createLogger, defineConfig } from 'vite';
 import { readEnvFiles } from './scripts/lib/dotenv.js';
 import { isViteUrlBannerLine } from './scripts/lib/vite-log-filter.js';
-import { applyClientSettings, clientSettingsFromEnv } from './src/server/lib/client-settings';
+import { applyClientSettings, clientSettingsFromEnv } from './src/server/lib/client-settings.ts';
 
 // Calculate ports based on offset and overrides
 function getPort(envVarName: string, defaultPort: number, offset: number): number {

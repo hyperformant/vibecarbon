@@ -22,6 +22,27 @@ async function devPlugin(): Promise<Plugin> {
   return plugin;
 }
 
+describe('vite loads its config without a warning', () => {
+  // Every `vite` start, build and image build prints what this collects. An
+  // import without a file extension in the config, or in a file it imports,
+  // is one (Vite 8, the native config loader's check).
+  it.each(['serve', 'build'] as const)('for %s', async (command) => {
+    const { createLogger, loadConfigFromFile } = await import('vite');
+    const warnings: string[] = [];
+    const logger = createLogger();
+    logger.warn = (msg) => void warnings.push(msg);
+    logger.warnOnce = (msg) => void warnings.push(msg);
+    await loadConfigFromFile(
+      { command, mode: command === 'build' ? 'production' : 'development' },
+      undefined,
+      resolve(import.meta.dirname, '../../..'),
+      'warn',
+      logger
+    );
+    expect(warnings).toEqual([]);
+  });
+});
+
 describe('vite dev fills in the client settings', () => {
   afterEach(() => {
     vi.unstubAllEnvs();

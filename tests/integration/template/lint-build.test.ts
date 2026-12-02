@@ -1,4 +1,4 @@
-import { execFileSync, execSync } from 'node:child_process';
+import { execFileSync, execSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -148,13 +148,15 @@ describe('Generated Project Lint and Build', () => {
   }, 120000);
 
   it('builds successfully', () => {
-    const result = execSync('npm run build', {
+    const result = spawnSync('npm', ['run', 'build'], {
       cwd: projectDir(),
       encoding: 'utf-8',
       timeout: 120000, // 2 minutes for build
     });
-    // Build should complete without errors
-    expect(result).toBeDefined();
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+    // Every `vite` start, build and image build would print it: an import
+    // without a file extension in the Vite config or a file it imports.
+    expect(`${result.stdout}${result.stderr}`).not.toContain('Your Vite config uses features');
   }, 120000);
 
   it('generates dist directory after build', () => {
@@ -238,6 +240,9 @@ describe('Generated Project Lint and Build', () => {
       const served = [...listed.matchAll(/'\/([^']+)'/g)].map((m) => m[1]);
       expect(served.length).toBeGreaterThan(3);
       expect(withToken).toEqual(['index.html', ...served].sort());
+      // Where the server puts the analytics tag: a build step that strips
+      // HTML comments would turn analytics off with nothing failing.
+      expect(distFile('client/index.html')).toContain('<!-- %ANALYTICS% -->');
       expect(distFile('client/sitemap.xml')).not.toContain('localhost');
       expect(distFile('client/robots.txt')).toContain('Sitemap: %SITE_URL%/sitemap.xml');
       const { routes } = JSON.parse(distFile('seo/route-meta.json')) as {

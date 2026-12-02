@@ -18,7 +18,7 @@
  * to the index.html it serves (vite.config.ts). Pure, so both can import it.
  */
 
-import { escapeHtml } from './html';
+import { escapeHtml } from './html.ts';
 
 /** The public-origin token the build leaves for the server to fill. */
 export const SITE_URL_TOKEN = '%SITE_URL%';

@@ -17,7 +17,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { serveStatic } from '@hono/node-server/serve-static';
-import type { Context, Hono, Next } from 'hono';
+import type { Context, Env, Hono, Next } from 'hono';
 import { getMimeType } from 'hono/utils/mime';
 import { matchesRoute, PRIVATE_ROUTES } from '../../shared/routes';
 import { applyClientSettings, type ClientSettings, clientSettingsFromEnv } from './client-settings';
@@ -249,8 +249,8 @@ export function createSiteUrlFiles(
  * the raw index.html); `/index.html` itself goes to `/` for the same reason.
  * `dist` is the build output, relative to the working directory.
  */
-export function serveClient(
-  app: Hono,
+export function serveClient<E extends Env>(
+  app: Hono<E>,
   dist = './dist',
   settings: ClientSettings = clientSettingsFromEnv(process.env)
 ) {
