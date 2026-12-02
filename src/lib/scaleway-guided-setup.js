@@ -164,7 +164,7 @@ export function displayApiTokenGuide(projectName) {
       `${c.bold('3.')} Generate the API key: ${c.boldCyanUnderline(link('https://console.scaleway.com/iam/api-keys'))} ${c.dim(', one dialog, four decisions:')}`,
       `${c.dim('   ├─')} Bearer: ${c.boldCyan('An application')} ${c.dim('→ select')} ${c.info(`"${appName}"`)} ${c.dim('("Myself" works but ties the credential to a personal user).')}`,
       `${c.dim('   ├─')} ${c.boldYellow('⚠️  Expiration: pick the MAXIMUM offered (capped at 1 year)')} ${c.dim('and set a renewal reminder NOW; the key expires SILENTLY and every later deploy/failover/destroy 401s. No sibling provider token does this.')}`,
-      `${c.dim('   └─')} "Used for Object Storage?" → ${c.boldCyan('Yes, set up preferred Project')} ${c.dim('→ the')} ${c.bold('same dedicated Project')} ${c.dim('— "skip" silently binds whichever Project the console had selected.')}`,
+      `${c.dim('   └─')} "Used for Object Storage?" → ${c.boldCyan('Yes, set up preferred Project')} ${c.dim('→ the')} ${c.bold('same dedicated Project')} ${c.dim('("skip" silently binds whichever Project the console had selected).')}`,
       '',
       `${c.bold('4.')} The next screen reveals the ${c.boldCyan('access key')} ${c.dim('(SCW…)')} and the ${c.boldCyan('secret key')} ${c.dim('(a UUID, ')} ${c.boldYellow('shown ONCE')}${c.dim(', copy it immediately). Paste both + the Project ID below.')}`,
       `${c.dim('   └─')} ${c.dim('Also validate your identity (not just payment) at')} ${c.boldCyanUnderline(link('https://console.scaleway.com/organization/settings'))} ${c.dim(', instance quotas roughly double and several types are gated on it.')}`,
@@ -185,7 +185,7 @@ export function displayS3CredentialsGuide(_projectName) {
     [
       `${c.bold('1.')} Nothing extra to create: your ${c.boldCyan('SCALEWAY_ACCESS_KEY')} / ${c.boldCyan('SCALEWAY_SECRET_KEY')} pair also signs Object Storage.`,
       '',
-      `${c.bold('2.')} ${c.boldYellow('⚠️  Check the key’s preferred Project:')} S3 has no Project parameter, so every key carries a ${c.boldCyan('preferred Project for Object Storage')} — chosen INSIDE the Generate-API-key dialog ("Will this API key be used for Object Storage?").`,
+      `${c.bold('2.')} ${c.boldYellow('⚠️  Check the key’s preferred Project:')} S3 has no Project parameter, so every key carries a ${c.boldCyan('preferred Project for Object Storage')}, chosen INSIDE the Generate-API-key dialog ("Will this API key be used for Object Storage?").`,
       `${c.dim('   ├─')} ${c.dim('It must be the SAME dedicated Project your servers deploy into, or buckets land where neither the console nor the sweep will look.')}`,
       `${c.dim('   └─')} ${c.dim('Answering "skip" binds whichever Project the console had selected. If in doubt, regenerate the key at')} ${c.boldCyanUnderline(link('https://console.scaleway.com/iam/api-keys'))} ${c.dim('(the preference is fixed at creation).')}`,
       '',
@@ -301,7 +301,7 @@ export async function getApiToken(projectName, options = {}) {
         !envProject && 'SCALEWAY_DEFAULT_PROJECT_ID',
       ].filter(Boolean);
       p.log.warn(
-        `SCALEWAY_SECRET_KEY is set but ${missing.join(' and ')} ${missing.length === 1 ? 'is' : 'are'} not — Scaleway needs the full triple; collecting it now.`,
+        `SCALEWAY_SECRET_KEY is set but ${missing.join(' and ')} ${missing.length === 1 ? 'is' : 'are'} not. Scaleway needs the full triple; collecting it now.`,
       );
     }
   }
@@ -461,7 +461,7 @@ export function displayExternalDomainInstructions(domain, state) {
 export function displayNameserverStep(domain) {
   p.note(
     [
-      `${c.bold(`${domain} is validated.`)} ${c.dim('Now; and only now — repoint its')} ${c.boldCyan('nameservers')} ${c.dim('at your registrar:')}`,
+      `${c.bold(`${domain} is validated.`)} ${c.dim('Now, and only now, repoint its')} ${c.boldCyan('nameservers')} ${c.dim('at your registrar:')}`,
       ...NAMESERVERS.map((ns) => `${c.dim('   ├─')} ${c.boldCyan(ns)}`),
       `${c.dim('   └─')} ${c.dim(`Whole-process deadline: ${ONBOARDING_WINDOW_DAYS} days from registration.`)}`,
       '',
@@ -690,7 +690,7 @@ export async function onboardDomain(secretKey, domain = null, options = {}) {
       return { ready: false, domain: target, validationToken };
     }
     waitSpinner.stop(
-      `Still ${status ?? 'checking'} — Scaleway verifies on its own schedule, so this can take a while`,
+      `Still ${status ?? 'checking'}. Scaleway verifies on its own schedule, so this can take a while`,
     );
   }
 

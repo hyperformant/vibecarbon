@@ -369,7 +369,7 @@ async function promptBilling(env, _ctx = {}, { provider: preselected } = {}) {
         message: 'Select the products to activate',
         options: prices.map((pr) => ({
           value: pr.priceId,
-          label: `${pr.name} — ${formatAmount(pr.amount, pr.currency)}${pr.type === 'one_time' ? ' (one-time)' : `/${pr.interval}`}`,
+          label: `${pr.name}: ${formatAmount(pr.amount, pr.currency)}${pr.type === 'one_time' ? ' (one-time)' : `/${pr.interval}`}`,
         })),
         initialValues: prices.map((pr) => pr.priceId), // pre-check all; user deselects
         required: false,
@@ -392,7 +392,7 @@ async function promptBilling(env, _ctx = {}, { provider: preselected } = {}) {
         });
         if (written) {
           p.log.success(
-            `Activated ${activeTiers.length} product${activeTiers.length === 1 ? '' : 's'} — wrote pricing snapshot to src/shared/billing-catalog.ts`,
+            `Activated ${activeTiers.length} product${activeTiers.length === 1 ? '' : 's'}. Wrote pricing snapshot to src/shared/billing-catalog.ts`,
           );
         }
       } else {
@@ -689,7 +689,7 @@ async function promptSmtp(env, ctx = {}, { provider: preselected } = {}) {
     p.note(
       [
         `${c.bold('1. Add your sending domain')}  ${c.info(link('https://resend.com/domains'))}`,
-        `   Use your ${c.bold('root domain')} ${c.dim('(e.g. yourdomain.com)')} — not a subdomain`,
+        `   Use your ${c.bold('root domain')} ${c.dim('(e.g. yourdomain.com)')}, not a subdomain`,
         `   ${c.dim('like mail.yourdomain.com')}. Add the DNS records it shows you,`,
         `   then wait for the status to read ${c.dim('"Verified"')}.`,
         '',
@@ -844,7 +844,7 @@ async function promptPlausible(env, ctx = {}) {
 
   const domainLines = ctx.domain
     ? [
-        `   Register ${c.bold(ctx.domain)} ${c.dim('(without https://)')} — we've`,
+        `   Register ${c.bold(ctx.domain)} ${c.dim('(without https://)')}. We've`,
         `   pre-filled it at the ${c.dim('"Your site domain"')} prompt below.`,
       ]
     : [
@@ -859,7 +859,7 @@ async function promptPlausible(env, ctx = {}) {
       ...domainLines,
       '',
       `   Plausible then shows an ${c.dim('"Install Plausible"')} screen with a`,
-      `   snippet ${c.dim('(e.g. pa-xxxx.js)')}. Ignore it — vibecarbon injects`,
+      `   snippet ${c.dim('(e.g. pa-xxxx.js)')}. Ignore it: vibecarbon injects`,
       '   the snippet for you. Just come back here.',
       '',
       `${c.bold('2. Script URL')}`,

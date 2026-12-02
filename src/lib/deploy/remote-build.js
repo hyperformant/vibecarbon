@@ -349,7 +349,7 @@ exec /usr/bin/ssh -i "$VIBECARBON_SSH_KEY" -o StrictHostKeyChecking=accept-new -
           // Genuine build failure — do not retry.
           buildT.end();
           throw new Error(
-            `docker build failed on ${ip} for tag ${imageTag} (non-transient — not retried):\n${lastOutput
+            `docker build failed on ${ip} for tag ${imageTag} (non-transient, not retried):\n${lastOutput
               .split('\n')
               .slice(-40)
               .join('\n')}`,
@@ -388,10 +388,10 @@ exec /usr/bin/ssh -i "$VIBECARBON_SSH_KEY" -o StrictHostKeyChecking=accept-new -
               },
             );
             sshDiag =
-              '\n[ssh-diag] verbose probe SUCCEEDED after the build transport died — the drop is build-session-specific (BuildKit stream/mux), not host reachability.';
+              '\n[ssh-diag] verbose probe SUCCEEDED after the build transport died. The drop is build-session-specific (BuildKit stream/mux), not host reachability.';
           } catch (diagErr) {
             const detail = diagErr instanceof Error ? diagErr.message : String(diagErr);
-            sshDiag = `\n[ssh-diag] verbose probe ALSO failed — transport-level. Last ssh -vv output:\n${detail
+            sshDiag = `\n[ssh-diag] verbose probe ALSO failed (transport-level). Last ssh -vv output:\n${detail
               .split('\n')
               .slice(-25)
               .join('\n')}`;
@@ -409,7 +409,7 @@ exec /usr/bin/ssh -i "$VIBECARBON_SSH_KEY" -o StrictHostKeyChecking=accept-new -
         // its cursor line with a raw console.error.
         const waitMs = delaysMs[attempt - 1];
         progressLog(
-          `[remote-build] ${dnsNotSettled ? 'DNS-not-settled' : 'transient BuildKit/SSH'} drop on ${ip} (attempt ${attempt}/${totalAttempts}) — retrying in ${waitMs / 1000}s`,
+          `[remote-build] ${dnsNotSettled ? 'DNS-not-settled' : 'transient BuildKit/SSH'} drop on ${ip} (attempt ${attempt}/${totalAttempts}), retrying in ${waitMs / 1000}s`,
         );
         await new Promise((r) => setTimeout(r, waitMs));
       }

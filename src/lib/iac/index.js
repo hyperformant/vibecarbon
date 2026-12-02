@@ -440,7 +440,7 @@ export async function getOrCreateStack(stackName, program, options = {}) {
       throw new Error(
         `Pulumi stack "${stackName}": the backend LISTS this stack but reading its file ` +
           `404'd. Refusing to create an empty stack over what the listing says is real ` +
-          'state. This is a state-store consistency fault — retry, and if it persists, ' +
+          'state. This is a state-store consistency fault. Retry, and if it persists, ' +
           `inspect the bucket directly. Underlying: ${summarizePulumiError(err)}`,
       );
     }
@@ -1210,7 +1210,7 @@ async function runUp(stack, options) {
   if (missing.length > 0) {
     throw new Error(
       `Pulumi up for stack "${stack.name}" succeeded but its outputs are missing ` +
-        `[${missing.join(', ')}]. The state read after the update is incomplete — a ` +
+        `[${missing.join(', ')}]. The state read after the update is incomplete: a ` +
         'state-store fault or a program regression; not retried. Re-run the deploy.',
     );
   }

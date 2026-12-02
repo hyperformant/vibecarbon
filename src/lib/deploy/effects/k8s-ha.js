@@ -523,7 +523,7 @@ async function haK8sProvisionClusters(ctx) {
       failures.push(`primary: ${summarizePulumiError(primarySettled.reason)}`);
     if (standbySettled.status === 'rejected')
       failures.push(`standby: ${summarizePulumiError(standbySettled.reason)}`);
-    const failed = new Error(`HA deploy failed — ${failures.join(' | ')}`);
+    const failed = new Error(`HA deploy failed: ${failures.join(' | ')}`);
     // A cluster's stop that names its own next step (a stalled resize,
     // lib/iac/resize-stall.js) keeps it: the CLI prints it after the error.
     const hints = [primarySettled, standbySettled]

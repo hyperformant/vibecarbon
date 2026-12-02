@@ -1,6 +1,7 @@
 #!/bin/bash
 
-# Pre-commit hook: the e2e credential leak check and lint (about 5 s).
+# Pre-commit hook: the e2e credential leak check, the no-dash check on user
+# copy, and lint (about 5 s).
 #
 # The unit suite (about 3.5 minutes, 1,200 files) runs in the pre-push hook and
 # in CI, not here: run on every commit by several agents at once, it overloaded
@@ -32,6 +33,11 @@ fi
 # must never reach a commit. Names the key and the file, never the value;
 # silent when the file is absent.
 node "$(git rev-parse --show-toplevel)/scripts/check-env-e2e-leak.js" || exit 1
+
+# No em dash added to user copy (src/, carbon/, docs/, README.md). Only
+# added or changed lines count, so the tree never needs a sweep. This repo
+# only: generated projects get their hooks from `create`, not from here.
+node "$(git rev-parse --show-toplevel)/scripts/check-no-em-dash.js" || exit 1
 
 echo "Running pre-commit lint..."
 echo ""

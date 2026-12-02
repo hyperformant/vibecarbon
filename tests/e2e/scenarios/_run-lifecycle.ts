@@ -3287,7 +3287,7 @@ EOF`;
           //    refused to resize. Catch them regardless of which assertion
           //    path we take below.
           const hardFailRe =
-            /Already using\s+\S+\s+— nothing to change|cannot be scaled through the API/;
+            /Already using\s+\S+,\s+nothing to change|cannot be scaled through the API/;
           if (hardFailRe.test(combined)) {
             throw new Error(
               `Scale was a no-op — output contained: ${combined.match(hardFailRe)?.[0]}\n--- scale stdout tail ---\n${stdoutClean.slice(-500)}`,

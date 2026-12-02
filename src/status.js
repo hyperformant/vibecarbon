@@ -1235,7 +1235,7 @@ function formatServerLines(servers, checks) {
     } else if (configType) {
       statusStr = c.dim(configType);
     } else {
-      statusStr = c.dim('–');
+      statusStr = c.dim('-');
     }
     lines.push(
       `  ${c.info((server.name || '').padEnd(16))} ${(server.ip || '').padEnd(15)} ${statusStr}`,
@@ -1970,11 +1970,11 @@ async function main(argv = []) {
   const cidrs = projectConfig.operatorCidrs ?? [];
   if (cidrs.length === 0) {
     p.log.warn(
-      `Access: no operator CIDRs configured — run ${c.info('vibecarbon access add <cidr>')} or set ALLOWED_SSH_IPS before deploy.`,
+      `Access: no operator CIDRs configured. Run ${c.info('vibecarbon access add <cidr>')} or set ALLOWED_SSH_IPS before deploy.`,
     );
   } else {
     p.log.info(
-      `Access: ${cidrs.length} CIDR${cidrs.length === 1 ? '' : 's'} in allowlist — see ${c.info('vibecarbon access')} for details.`,
+      `Access: ${cidrs.length} CIDR${cidrs.length === 1 ? '' : 's'} in allowlist (see ${c.info('vibecarbon access')} for details).`,
     );
   }
 

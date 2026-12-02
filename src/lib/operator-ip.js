@@ -72,7 +72,7 @@ export async function detectOperatorIp({ fetcher = fetchWithRetry } = {}) {
       errors.push(`${url}: ${err.message || err}`);
     }
   }
-  throw new Error(`Unable to detect operator IP — ${errors.join('; ')}`);
+  throw new Error(`Unable to detect operator IP: ${errors.join('; ')}`);
 }
 
 function isValidIp(ip, version) {

@@ -1178,7 +1178,7 @@ export async function renderCarbonAutoscalerConfig({
   // only break when carbon-autoscaler tries to create a node.
   if (!ProviderClass.K8S_IMAGE) {
     throw new Error(
-      `renderCarbonAutoscalerConfig: ${ProviderClass.name} has no K8S_IMAGE — the provider's k8s program cannot be autoscaled without a node image slug`,
+      `renderCarbonAutoscalerConfig: ${ProviderClass.name} has no K8S_IMAGE. The provider's k8s program cannot be autoscaled without a node image slug`,
     );
   }
   const cloudInit = await ProviderClass.getK8sWorkerUserData({
@@ -2828,7 +2828,7 @@ export async function assertDbStorageClass({ storageClass, namespace = 'vibecarb
   if (classes.length > 0 && !classes.includes(storageClass)) {
     throw new Error(
       `assertDbStorageClass: StorageClass '${storageClass}' does not exist in this cluster ` +
-        `(found: ${classes.join(', ')}). The provider's CSI driver did not install — ` +
+        `(found: ${classes.join(', ')}). The provider's CSI driver did not install: ` +
         'cloud-init applies it on a best-effort retry loop whose failure is not checked. ' +
         'Refusing to create the database: without it the PVC would fall back to ' +
         "the cluster's default class (k3s' node-local local-path). Check the master's " +
@@ -2967,7 +2967,7 @@ export function summarizeNotReadyNodes(raw) {
   if (notReady.length === 0) return '';
   const named = notReady.map((n) => `${n.name} (Ready=${n.ready})`).join(', ');
   return (
-    ` Node(s) NotReady: ${named} — the pod may be stuck because its HOST ` +
+    ` Node(s) NotReady: ${named}. The pod may be stuck because its HOST ` +
     `died or lost its kubelet, not because of the workload.`
   );
 }
@@ -3006,8 +3006,8 @@ async function describeDbPods(env) {
       .trim()
       .slice(0, 160);
     return (
-      `Could not list the db pod to report what state it is in (${detail}) — ` +
-      `check it by hand with \`kubectl -n vibecarbon get pods -l ${DB_POD_SELECTOR}\`.`
+      `Could not list the db pod to report what state it is in (${detail}). ` +
+      `Check it by hand with \`kubectl -n vibecarbon get pods -l ${DB_POD_SELECTOR}\`.`
     );
   }
 }
@@ -6320,7 +6320,7 @@ async function deployK3sSteps(options, inFlight) {
   const floatingIp = infraFloatingIp(infraOutputs);
   if (!masterPrivateIp || !dbPrivateIp) {
     throw new Error(
-      'k3s-infra step result is missing masterPrivateIp/dbPrivateIp — the IaC ' +
+      'k3s-infra step result is missing masterPrivateIp/dbPrivateIp. The IaC ' +
         'program outputs both; a stale persisted step result predates them. ' +
         'Re-run the infra step (redeploy) to refresh the outputs.',
     );

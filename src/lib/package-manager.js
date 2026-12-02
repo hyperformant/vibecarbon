@@ -340,14 +340,14 @@ function deriveAllowBuilds(settings) {
 const PNPM_WORKSPACE_HEADER = `# pnpm settings, including the dependency-security pins under \`overrides\`.
 #
 # These live here rather than in package.json's \`pnpm\` field because pnpm 11
-# no longer reads that field — it warns and resolves as if the pins were absent,
+# no longer reads that field. It warns and resolves as if the pins were absent,
 # which would silently drop every CVE floor below. pnpm 10.5+ and 11 both read
 # this file. Keep it in sync with \`overrides\` in package.json (npm/bun read
 # that one); a pin added to only one leaves that manager's users exposed.
 #
 # Your own entries are safe here: \`vibecarbon upgrade\` merges this file rather
 # than rewriting it, so anything you add (or that \`pnpm approve-builds\` adds
-# for you) survives. On a shared key the template's value wins — those are the
+# for you) survives. On a shared key the template's value wins: those are the
 # security floors.
 `;
 
@@ -392,7 +392,7 @@ export function writePnpmWorkspaceSettings(projectDir, { warn } = {}) {
       // can be done by hand with everything still present.
       warn?.(
         `pnpm-workspace.yaml could not be parsed (${err.message}), so it was left ` +
-          "untouched — this template's dependency-security pins were NOT refreshed " +
+          "untouched. This template's dependency-security pins were NOT refreshed " +
           'into it. Merge the `pnpm` block from package.json into pnpm-workspace.yaml ' +
           'by hand, then remove it from package.json.',
       );
