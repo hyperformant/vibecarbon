@@ -107,7 +107,7 @@ import { haTierOf, reconcileRetiredFence } from './lib/deploy/retired-fence.js';
 import { stateS3Fields } from './lib/deploy/s3-record.js';
 import { DB_LINEAGE_SQL, parseDbLineage } from './lib/deploy/standby-lineage.js';
 import { StateTracker } from './lib/deploy/state.js';
-import { isHATier, OFFERED_TIERS, tierOrNull } from './lib/deploy/tier-registry.js';
+import { isComposeTier, isHATier, OFFERED_TIERS, tierOrNull } from './lib/deploy/tier-registry.js';
 import { DR_S3_CLIENT_OPTIONS } from './lib/deploy/tls-snapshot.js';
 import {
   assertWalgBackupsWorking,
@@ -3893,7 +3893,7 @@ export async function runFailoverAbort({ envName, envConfig, projectConfig, pars
   }
   let backend = deps.backend;
   if (!backend) {
-    if (tier === 'compose-ha') {
+    if (isComposeTier(tier)) {
       const { composeFailoverAbortBackend } = await import('./lib/deploy/compose/ha.js');
       backend = composeFailoverAbortBackend({
         envName,

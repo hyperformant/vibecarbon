@@ -246,9 +246,13 @@ describe('the orchestrator wires it', () => {
   });
 
   it('single k8s, and only single k8s, persists envConfig.ingressIp through updateProjectConfig', () => {
+    // The writer is made for single k8s alone, so its persistOwnedIp is too.
+    expect(src).toMatch(
+      /k8sDns =\s*tier === 'k8s'\s*\?\s*\(await import\('\.\/k8s\/index\.js'\)\)\.createK8sDnsWriter\(\{/,
+    );
     const wiring = src.slice(src.indexOf('createK8sDnsWriter({'));
     const args = wiring.slice(0, wiring.indexOf('\n        })'));
-    expect(args).toMatch(/persistOwnedIp:\s*tier === 'k8s'/);
+    expect(args).toMatch(/persistOwnedIp: \(\{ ingressIp, floatingIp \}\) =>/);
     expect(args).toContain('updateProjectConfig(');
     expect(args).toMatch(/env\.ingressIp = ingressIp/);
     // The floating IP only when the cluster has one, never the ingress IP.

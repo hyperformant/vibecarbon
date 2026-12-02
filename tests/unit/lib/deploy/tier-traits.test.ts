@@ -1,11 +1,50 @@
 /**
- * The proof that "is HA" read through the tier registry
- * (src/lib/deploy/tier-registry.js) answers as the hand-written reads it
- * replaced.
+ * The tier registry's traits (src/lib/deploy/tier-registry.js), and the proof
+ * that "is HA" read through it answers as the hand-written reads it replaced.
  */
 import { describe, expect, it } from 'vitest';
-import { isHATier, resolveTier, tierOrNull } from '../../../../src/lib/deploy/tier-registry.js';
+import {
+  hasWriteFence,
+  isComposeTier,
+  isHATier,
+  isK8sTier,
+  resolveTier,
+  runtimeOf,
+  TIERS,
+  tierOrNull,
+} from '../../../../src/lib/deploy/tier-registry.js';
 import { envIdentityOf } from '../../../../src/lib/env-identity.js';
+
+describe('every trait of every tier', () => {
+  const TRAITS = {
+    compose: { runtime: 'compose', ha: false, compose: true, k8s: false, writeFence: true },
+    'compose-ha': { runtime: 'compose', ha: true, compose: true, k8s: false, writeFence: true },
+    k8s: { runtime: 'k8s', ha: false, compose: false, k8s: true, writeFence: false },
+    'k8s-ha': { runtime: 'k8s', ha: true, compose: false, k8s: true, writeFence: true },
+  };
+  const traitsOf = (tier: unknown) => ({
+    runtime: runtimeOf(tier),
+    ha: isHATier(tier),
+    compose: isComposeTier(tier),
+    k8s: isK8sTier(tier),
+    writeFence: hasWriteFence(tier),
+  });
+
+  it('names the four tiers, in order', () => {
+    expect(TIERS).toEqual(['compose', 'compose-ha', 'k8s', 'k8s-ha']);
+  });
+
+  it.each(Object.entries(TRAITS))('%s', (tier, traits) => {
+    expect(traitsOf(tier)).toEqual(traits);
+  });
+
+  it('a value that is no tier id has none', () => {
+    const none = { runtime: null, ha: false, compose: false, k8s: false, writeFence: false };
+    for (const value of [null, undefined, '', 'kubernetes', 'k8s-HA', 'constructor', '__proto__']) {
+      expect(traitsOf(value), String(value)).toEqual(none);
+    }
+  });
+});
 
 /**
  * One definition of "is HA". Each read below took the HA bit straight

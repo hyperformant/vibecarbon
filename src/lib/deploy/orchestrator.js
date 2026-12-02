@@ -99,7 +99,7 @@ import {
 import { envS3Record } from './s3-record.js';
 import { haStacksFrom } from './standby-types.js';
 import { StateTracker } from './state.js';
-import { isComposeTier, isHATier, isK8sTier, resolveTier } from './tier-registry.js';
+import { hasWriteFence, isComposeTier, isHATier, isK8sTier, resolveTier } from './tier-registry.js';
 import { probeTlsTrustOnce, TLS_FIRST_LOOK_BUDGET_MS } from './tls-ready.js';
 import { caSlug, normalizeSerial, tlsSnapshotS3Prefix } from './tls-snapshot.js';
 import {
@@ -651,7 +651,7 @@ export async function liftStrandedFenceAtEntry({
     log = (line) => p.log.info(line),
     warn = (line) => p.log.warn(line),
   } = deps;
-  if ((isHATier(tier) || isComposeTier(tier)) && envConfig?.ha?.writeFence) {
+  if (hasWriteFence(tier) && envConfig?.ha?.writeFence) {
     // Inside the try: `vibecarbon deploy` is the remedy an ambiguous-roles
     // error recommends, so that error can never be what stops this deploy.
     try {
@@ -2285,16 +2285,13 @@ export async function executeDeployment(args, gatheredConfig) {
             // has one, is recorded beside it, never a master's own address:
             // destroy releases a recorded floatingIp by address. k8s-ha
             // persists per cluster instead.
-            persistOwnedIp:
-              tier === 'k8s'
-                ? ({ ingressIp, floatingIp }) =>
-                    updateProjectConfig((onDisk) => {
-                      const env = onDisk.environments?.[environment];
-                      if (!env) return;
-                      env.ingressIp = ingressIp;
-                      if (floatingIp) env.floatingIp = floatingIp;
-                    })
-                : null,
+            persistOwnedIp: ({ ingressIp, floatingIp }) =>
+              updateProjectConfig((onDisk) => {
+                const env = onDisk.environments?.[environment];
+                if (!env) return;
+                env.ingressIp = ingressIp;
+                if (floatingIp) env.floatingIp = floatingIp;
+              }),
           })
         : null;
 
@@ -2469,7 +2466,7 @@ export async function executeDeployment(args, gatheredConfig) {
   // Defence in depth (write-fence.js): after bring-up the role primary must take
   // writes. Fenced with no failover in flight is lifted with a warning; with a
   // journal, the failover is mid-flight and this deploy refuses.
-  if (isHATier(tier) || isComposeTier(tier)) {
+  if (hasWriteFence(tier)) {
     const primaryIp = deployedPrimaryIp(tier, deployResult);
     if (primaryIp) {
       const writable = await assertRolePrimaryWritable({

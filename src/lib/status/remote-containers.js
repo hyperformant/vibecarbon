@@ -18,7 +18,7 @@
 
 import { existsSync as fsExistsSync } from 'node:fs';
 import { resolvePrimary } from '../cli/resolve-primary.js';
-import { tierOrNull } from '../deploy/tier-registry.js';
+import { isHATier, runtimeOf, tierOrNull } from '../deploy/tier-registry.js';
 import {
   ADDON_STATUS_READ_CMD,
   backgroundAddons,
@@ -79,14 +79,14 @@ export function planContainerTargets(envConfig, { env } = {}) {
   // The recorded shape, read through the tier registry: k8s-ha is
   // `kubernetes` plus `ha.enabled`, and a record with no mode is compose.
   const tier = envConfig.deployMode ? tierOrNull(envConfig) : 'compose';
-  const target = (s, kind) => ({ serverName: s.name || s.ip || '', ip: s.ip || '', kind });
-
-  if (tier === 'compose') return [target(resolvePrimary(envConfig, { env }) ?? {}, 'compose')];
-  if (tier === 'compose-ha') return pickHaPair(envConfig, env).map((s) => target(s, 'compose'));
-  if (tier === 'k8s-ha') return pickHaPair(envConfig, env).map((s) => target(s, 'k8s'));
-  // kubernetes: the control plane, which resolvePrimary names (the master
-  // entry, or the only server for configs that never recorded roles).
-  return [target(resolvePrimary(envConfig, { env }) ?? {}, 'k8s')];
+  // A mode this CLI never recorded reads as kubernetes, its control plane.
+  const kind = runtimeOf(tier) ?? 'k8s';
+  // An HA pair's two sides; else the one server resolvePrimary names (on k8s
+  // the master entry, or the only server for configs that never recorded roles).
+  const picked = isHATier(tier)
+    ? pickHaPair(envConfig, env)
+    : [resolvePrimary(envConfig, { env }) ?? {}];
+  return picked.map((s) => ({ serverName: s.name || s.ip || '', ip: s.ip || '', kind }));
 }
 
 // Waiting reasons a pod passes through on its way up (not a retry
