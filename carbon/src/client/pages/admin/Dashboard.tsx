@@ -20,7 +20,7 @@ function pctChange(now: number, prev: number): string {
 export default function AdminDashboard() {
   const { data: stats, isLoading: statsLoading } = useAdminStats();
 
-  const dash = '-';
+  const dash = '–';
 
   return (
     <>

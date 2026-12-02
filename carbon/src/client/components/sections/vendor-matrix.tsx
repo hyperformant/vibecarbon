@@ -179,7 +179,7 @@ function Cell({
   if (support === 'no' || (step === 'failover' && !HA_TIERS.has(tier)))
     return (
       <span className="text-muted-foreground/50 flex h-[44px] items-center justify-center text-lg">
-        -
+        –
       </span>
     );
   if (support === 'beta') {
@@ -216,10 +216,10 @@ function Cell({
   return (
     <span className="flex h-[44px] flex-col items-center justify-center gap-2.5">
       <span className="flex h-[17px] items-center text-[17px] leading-none font-semibold tabular-nums">
-        {top != null ? formatDuration(top) : '-'}
+        {top != null ? formatDuration(top) : '–'}
       </span>
       <span className="flex h-[17px] items-center text-[17px] leading-none font-semibold tabular-nums">
-        {bottom != null ? formatDuration(bottom) : '-'}
+        {bottom != null ? formatDuration(bottom) : '–'}
       </span>
     </span>
   );
@@ -371,7 +371,7 @@ export default function VendorMatrix() {
 
         <div className="text-muted-foreground mt-5 flex flex-wrap justify-center gap-x-6 gap-y-2 text-sm">
           <span className="inline-flex items-center gap-2">
-            <span className="text-muted-foreground/50">-</span> Not applicable
+            <span className="text-muted-foreground/50">–</span> Not applicable
           </span>
         </div>
       </div>
