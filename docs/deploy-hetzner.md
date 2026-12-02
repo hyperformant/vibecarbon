@@ -132,13 +132,13 @@ stops carrying an ARM type.
 ## Deploying
 
 ```bash
-# Interactive — prompts for env, mode, region, DNS, server types
+# Interactive: prompts for env, mode, region, DNS, server types
 vibecarbon deploy
 
-# Seeded — env and mode given, prompts for the rest
+# Seeded: env and mode given, prompts for the rest
 vibecarbon deploy prod -mode k8s-ha -region hel1
 
-# Scripted — settings from .vibecarbon/state.json, no confirmations
+# Scripted: settings from .vibecarbon/state.json, no confirmations
 vibecarbon deploy prod -y
 ```
 
