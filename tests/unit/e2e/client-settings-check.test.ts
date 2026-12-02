@@ -73,7 +73,6 @@ describe('checkClientSettings', () => {
   it('passes on the served pages of the domain', async () => {
     const r = await checkClientSettings('app.example.com', {
       fetcher: deploy,
-      sleep: async () => {},
     });
     expect(r).toMatchObject({ checkName: 'client_settings_origin', status: 'pass' });
   });
@@ -87,7 +86,6 @@ describe('checkClientSettings', () => {
     const r = await checkClientSettings('app.example.com', {
       fetcher: async (url) =>
         url.endsWith('/robots.txt') ? new Response('', { status: 500 }) : deploy(url),
-      sleep: async () => {},
     });
     expect(r).toMatchObject({ status: 'fail', errorMessage: 'GET /robots.txt answered HTTP 500' });
   });

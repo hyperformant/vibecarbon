@@ -224,7 +224,7 @@ const MATRIX: Entry[] = [
       covers: ['client-settings.ts:checkClientSettings'],
       isTarget: (u) => u === `https://${D}${path}`,
       real: clientSettingsDeploy,
-      run: (f) => checkClientSettings(D, { fetcher: f, sleep: noSleep }),
+      run: (f) => checkClientSettings(D, { fetcher: f }),
     }),
   ),
   {

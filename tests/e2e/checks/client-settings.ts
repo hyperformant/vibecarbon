@@ -19,8 +19,6 @@ export const CLIENT_SETTINGS_CHECK_NAME = 'client_settings_origin';
 
 const TOKENS = ['%SITE_URL%', '%ANALYTICS%'];
 const TIMEOUT_MS = 10_000;
-const MAX_RETRIES = 3;
-const RETRY_DELAY_MS = 5_000;
 
 export interface ClientSettingsPages {
   home: string;
@@ -56,21 +54,19 @@ export function clientSettingsProblems(origin: string, pages: ClientSettingsPage
 
 /**
  * GET `/`, `/sitemap.xml` and `/robots.txt` on `domain` and judge them with
- * clientSettingsProblems. A path that never answers 200 fails the check: its
- * content is what the verdict rests on. Every scenario deploys on a domain
+ * clientSettingsProblems. One GET each, no retry: it runs after the app API
+ * checks have read the same app, so the app is serving, and a path that does
+ * not answer 200 fails the check (its content is what the verdict rests on).
+ * Every scenario deploys on a domain
  * (ScenarioConfig.domain); without one there is no origin to check, which
  * is reported as a skip, never a pass.
  */
 export async function checkClientSettings(
   domain: string,
-  deps: {
-    fetcher?: (url: string, init?: RequestInit) => Promise<Response>;
-    sleep?: (ms: number) => Promise<void>;
-  } = {},
+  deps: { fetcher?: (url: string, init?: RequestInit) => Promise<Response> } = {},
 ): Promise<VerificationResult> {
   const checkName = CLIENT_SETTINGS_CHECK_NAME;
   const fetcher = deps.fetcher ?? dnsSafeFetch;
-  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const start = Date.now();
   if (!domain) {
     return {
@@ -81,23 +77,17 @@ export async function checkClientSettings(
   }
   const origin = `https://${domain}`;
 
-  // The body, or why there is none. 404, 502 and 503 can be transient while
-  // the app boots behind the proxy, as in app-api.ts.
+  // The body, or why there is none.
   const read = async (path: string): Promise<{ body: string } | { error: string }> => {
-    let error = '';
-    for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
-      try {
-        const res = await fetcher(`${origin}${path}`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
-        const text = await res.text();
-        if (res.status === 200) return { body: text };
-        error = `GET ${path} answered HTTP ${res.status}`;
-        if (![404, 502, 503].includes(res.status)) break;
-      } catch (err) {
-        error = `GET ${path} failed: ${err instanceof Error ? err.message : String(err)}`;
-      }
-      if (attempt < MAX_RETRIES) await sleep(RETRY_DELAY_MS);
+    try {
+      const res = await fetcher(`${origin}${path}`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+      const text = await res.text();
+      return res.status === 200
+        ? { body: text }
+        : { error: `GET ${path} answered HTTP ${res.status}` };
+    } catch (err) {
+      return { error: `GET ${path} failed: ${err instanceof Error ? err.message : String(err)}` };
     }
-    return { error };
   };
 
   const [home, sitemap, robots] = await Promise.all(['/', '/sitemap.xml', '/robots.txt'].map(read));
