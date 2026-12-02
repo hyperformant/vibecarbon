@@ -4089,7 +4089,7 @@ Three things the commands each wrote out by hand now have one definition. `confi
 
 **Guard:** `tests/unit/lib/cli/confirm-prompt-exits.test.ts`, `tests/unit/lib/deploy/tier-predicate-census.test.ts`, `tests/unit/deploy/apex-record-write.test.ts`.
 
-#### 2026-12-02: A Secret the CLI applies holds the keys of the last apply, no more (#TBD)
+#### 2026-12-02: A Secret the CLI applies holds the keys of the last apply, no more (#679)
 
 Every Secret the CLI renders has one manifest (`secretManifest`,
 `src/lib/deploy/k8s/secret-apply.js`), with its values base64 under `data`
@@ -4156,7 +4156,7 @@ and no `stringData:` manifest line in `src/`),
 `tests/integration/cli/remove/remove.test.ts` (`remove redis`, then the
 render has no `REDIS_URL`).
 
-#### 2026-12-02: `.env` is what ships, in every mode (#TBD)
+#### 2026-12-02: `.env` is what ships, in every mode (#679)
 
 A k8s deploy takes the app's keys and the infra passwords from the project's
 `.env`, the file compose's bundle always shipped, through one read both modes
