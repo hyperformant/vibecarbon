@@ -24,7 +24,7 @@
  * writers.
  *
  * A provider whose k8s program leaves the operator rules to REST
- * (K8S_OPERATOR_RULES_AFTER_UP: Vultr) keeps REST as the only writer of all
+ * (OPERATOR_RULES_AFTER_UP: Vultr) keeps REST as the only writer of all
  * three ports (ruling RV5): its program must declare none of them.
  *
  * Walks the k8s providers of the registry (k8sCensusProviders), not a hand
@@ -84,7 +84,7 @@ type K8sProvider = {
   NAME: string;
   REGIONS: Record<string, unknown>;
   DEFAULT_K8S_NODE_TYPE: string;
-  K8S_OPERATOR_RULES_AFTER_UP: boolean;
+  OPERATOR_RULES_AFTER_UP: boolean;
   getK8sProgram: (config: object) => Promise<() => Promise<Record<string, unknown>>>;
   new (
     token: string,
@@ -205,8 +205,8 @@ const INLINE: Record<
 };
 
 const k8sProviders = k8sCensusProviders('program') as unknown as [string, K8sProvider][];
-const inlineProviders = k8sProviders.filter(([, P]) => !P.K8S_OPERATOR_RULES_AFTER_UP);
-const restOnlyProviders = k8sProviders.filter(([, P]) => P.K8S_OPERATOR_RULES_AFTER_UP);
+const inlineProviders = k8sProviders.filter(([, P]) => !P.OPERATOR_RULES_AFTER_UP);
+const restOnlyProviders = k8sProviders.filter(([, P]) => P.OPERATOR_RULES_AFTER_UP);
 
 /** Run one k8s-ha side's program under the mocks; every resource it registered. */
 async function run(Provider: K8sProvider, extra: Record<string, unknown>): Promise<Registered[]> {

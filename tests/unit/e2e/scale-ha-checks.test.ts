@@ -306,7 +306,7 @@ describe('lifecycle wiring', () => {
     // Inline rules: the provider's program declares them, so its ups are read,
     // the markers counting where a refresh reads the rules back in place.
     expect(step).toMatch(/const scaleProvider = getProviderClass\(/);
-    expect(step).toMatch(/inlineFirewallRules:\s*!scaleProvider\.K8S_OPERATOR_RULES_AFTER_UP,/);
+    expect(step).toMatch(/inlineFirewallRules:\s*!scaleProvider\.OPERATOR_RULES_AFTER_UP,/);
     expect(step).toMatch(
       /rulesReadBackInPlace:\s*scaleProvider\.K8S_FIREWALL_RULES_READ_BACK_IN_PLACE,/,
     );

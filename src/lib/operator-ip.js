@@ -377,31 +377,31 @@ export async function pushOperatorCidrs({
   return updated;
 }
 
-/** The operator ports a k8s cluster's firewall carries: SSH and the Kubernetes API. */
-const K8S_OPERATOR_PORTS = ['22', '6443'];
-
 /**
- * Write the operator rules (SSH, and the Kubernetes API) onto a k8s
- * cluster's firewall right after the infra up, on a provider whose k8s
- * program leaves them to REST (K8S_OPERATOR_RULES_AFTER_UP, BaseProvider),
- * so each rule has one writer. A fresh cluster's firewall there has
- * neither, so the deploy's first ssh could not get in. deployK3s calls this
- * after every up of its infra step, before it waits for k3s; on a firewall
- * that has them already it writes nothing (the provider's write is a
- * minimal diff). Every other provider's program writes them itself, and
- * this does nothing there.
+ * Write the operator rules (SSH and, on a k8s cluster, the Kubernetes API)
+ * onto a stack's firewall right after its infra up, on a provider whose
+ * programs leave them to REST (OPERATOR_RULES_AFTER_UP, BaseProvider), so
+ * each rule has one writer. A fresh firewall there has neither, so the
+ * deploy's first ssh could not get in. Every deploy calls this after each
+ * up that runs a compose or k8s program, before its first ssh (deployK3s,
+ * and the compose and compose-ha provision effects); on a firewall that has
+ * them already it writes nothing (the provider's write is a minimal diff).
+ * Every other provider's program writes them itself, and this does nothing
+ * there.
  *
  * Not recorded (`operatorCidrsPushed`), as no provider's program-made rules
  * are: a first deploy has no environment record yet. The next command's
  * gate pushes once, which changes nothing on the firewall.
  *
  * @param {object} o
- * @param {typeof import('./providers/base.js').BaseProvider & { K8S_OPERATOR_RULES_AFTER_UP: boolean }} o.Provider
- *   the cluster's provider class
+ * @param {typeof import('./providers/base.js').BaseProvider & { OPERATOR_RULES_AFTER_UP: boolean }} o.Provider
+ *   the stack's provider class
  * @param {string | null | undefined} o.apiToken that provider's token
  * @param {string} o.projectName
- * @param {string} o.stackName the cluster's stack: the environment, or one k8s-ha side
+ * @param {string} o.stackName the stack the up ran: the environment, or one HA side
  * @param {Array<{cidr: string}>} o.operatorCidrs the list the program was given
+ * @param {boolean} [o.k8sApi] a k8s cluster: the Kubernetes API (6443) too,
+ *   as requireOperatorCidrs' option (lib/iac/program-inputs.js)
  * @returns {Promise<boolean>} true when written; false on a provider that does not opt in
  */
 export async function writeOperatorRulesAfterUp({
@@ -410,8 +410,9 @@ export async function writeOperatorRulesAfterUp({
   projectName,
   stackName,
   operatorCidrs,
+  k8sApi = false,
 }) {
-  if (!Provider.K8S_OPERATOR_RULES_AFTER_UP) return false;
+  if (!Provider.OPERATOR_RULES_AFTER_UP) return false;
   const cidrs = operatorCidrs.map((e) => e.cidr);
   if (cidrs.length === 0) {
     throw new Error(
@@ -424,12 +425,12 @@ export async function writeOperatorRulesAfterUp({
   const written = await provider.applyOperatorCidrs({
     firewallName: name,
     cidrs,
-    ports: K8S_OPERATOR_PORTS,
+    ports: k8sApi ? ['22', '6443'] : ['22'],
   });
   if (!written) {
     throw new Error(
-      `The up made this cluster's firewall, ${name}, but ${Provider.NAME} does not list it, ` +
-        "so the operator's SSH and Kubernetes API rules could not be written. " +
+      `The up made the firewall ${name}, but ${Provider.NAME} does not list it, ` +
+        `so the operator's ${k8sApi ? 'SSH and Kubernetes API rules' : 'SSH rules'} could not be written. ` +
         'Run the deploy again: it writes them after the up.',
     );
   }
