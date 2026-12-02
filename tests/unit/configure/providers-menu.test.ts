@@ -162,23 +162,18 @@ describe('PROVIDER_MENU structure', () => {
 });
 
 describe('PROVIDER_MENU isConfigured', () => {
-  it('hetzner: token alone counts (S3 is optional)', () => {
-    const hz = entry('hetzner');
-    expect(hz.isConfigured({})).toBe(false);
-    expect(hz.isConfigured({ HETZNER_API_TOKEN: 'x' })).toBe(true);
-    expect(hz.isConfigured({ HETZNER_API_TOKEN: 'x', HETZNER_ACCESS_KEY: 'a' })).toBe(true);
-  });
-
-  it('linode: token alone counts (the token+storage requirement is the DO-only owner-pinned asymmetry)', () => {
-    const ln = entry('linode');
-    expect(ln.isConfigured({})).toBe(false);
-    expect(ln.isConfigured({ LINODE_API_TOKEN: 'x' })).toBe(true);
-  });
-
-  it('vultr: token alone counts (same as Linode — DO is the only both-required entry)', () => {
-    const vu = entry('vultr');
-    expect(vu.isConfigured({})).toBe(false);
-    expect(vu.isConfigured({ VULTR_API_TOKEN: 'x' })).toBe(true);
+  // Every deploy keeps its state in the provider's object storage, so a
+  // token without the storage keys is not configured on any provider.
+  it.each([
+    ['hetzner', 'HETZNER_API_TOKEN', 'HETZNER_ACCESS_KEY', 'HETZNER_SECRET_KEY'],
+    ['linode', 'LINODE_API_TOKEN', 'LINODE_ACCESS_KEY', 'LINODE_SECRET_KEY'],
+    ['vultr', 'VULTR_API_TOKEN', 'VULTR_ACCESS_KEY', 'VULTR_SECRET_KEY'],
+  ])('%s: requires the token AND both storage keys', (id, token, access, secret) => {
+    const e = entry(id);
+    expect(e.isConfigured({})).toBe(false);
+    expect(e.isConfigured({ [token]: 'x' })).toBe(false);
+    expect(e.isConfigured({ [token]: 'x', [access]: 'a' })).toBe(false);
+    expect(e.isConfigured({ [token]: 'x', [access]: 'a', [secret]: 'b' })).toBe(true);
   });
 
   it('scaleway: requires the WHOLE triple — a partial set fails at deploy start by design (buildIacEnv)', () => {
@@ -292,6 +287,12 @@ describe('promptProviders', () => {
   });
 
   describe('already-configured entry: overwrite gate', () => {
+    const configured = (token: string) => ({
+      HETZNER_API_TOKEN: token,
+      HETZNER_ACCESS_KEY: 'ak',
+      HETZNER_SECRET_KEY: 'sk',
+    });
+
     it('shows a masked "current settings" note before asking to overwrite', async () => {
       clackMock.select.mockResolvedValueOnce('cloudflare');
       clackMock.confirm.mockResolvedValueOnce(false); // decline overwrite
@@ -309,7 +310,7 @@ describe('promptProviders', () => {
       clackMock.select.mockResolvedValueOnce('hetzner');
       clackMock.confirm.mockResolvedValueOnce(false);
 
-      const result = await promptProviders({ HETZNER_API_TOKEN: 'existing' });
+      const result = await promptProviders(configured('existing'));
 
       expect(result).toBeNull();
       expect(hetznerGuided.getApiToken).not.toHaveBeenCalled();
@@ -319,7 +320,7 @@ describe('promptProviders', () => {
       clackMock.select.mockResolvedValueOnce('hetzner');
       clackMock.confirm.mockResolvedValueOnce(Symbol.for('cancel'));
 
-      const result = await promptProviders({ HETZNER_API_TOKEN: 'existing' });
+      const result = await promptProviders(configured('existing'));
 
       expect(result).toBeNull();
     });
@@ -331,7 +332,7 @@ describe('promptProviders', () => {
         .mockResolvedValueOnce(false); // storage setup confirm
       hetznerGuided.getApiToken.mockResolvedValue('new-token');
 
-      const result = await promptProviders({ HETZNER_API_TOKEN: 'existing' });
+      const result = await promptProviders(configured('existing'));
 
       expect(hetznerGuided.getApiToken).toHaveBeenCalledWith(undefined, {
         force: true,
@@ -340,14 +341,16 @@ describe('promptProviders', () => {
       expect(result).toEqual({ HETZNER_API_TOKEN: 'new-token' });
     });
 
-    it('hetzner summary notes when S3 credentials are unset', async () => {
+    it('a token without the storage keys is not configured: no overwrite gate, straight to the guided prompt', async () => {
       clackMock.select.mockResolvedValueOnce('hetzner');
-      clackMock.confirm.mockResolvedValueOnce(false);
+      clackMock.confirm.mockResolvedValueOnce(false); // storage-setup confirm only
+      hetznerGuided.getApiToken.mockResolvedValue('tok');
 
       await promptProviders({ HETZNER_API_TOKEN: 'tokenvalue123' });
 
-      const [body] = clackMock.note.mock.calls[0];
-      expect(String(body).toLowerCase()).toContain('s3');
+      expect(clackMock.note).not.toHaveBeenCalled();
+      expect(clackMock.confirm).toHaveBeenCalledTimes(1);
+      expect(hetznerGuided.getApiToken).toHaveBeenCalled();
     });
   });
 
@@ -405,7 +408,7 @@ describe('promptProviders', () => {
       expect(result).toEqual({ HETZNER_API_TOKEN: 'tok' });
     });
 
-    it('the confirm message names both S3 and Spaces (provider-neutral)', async () => {
+    it("the confirm message names the provider's storage and says it holds the project's state", async () => {
       clackMock.select.mockResolvedValueOnce('hetzner');
       clackMock.confirm.mockResolvedValueOnce(false);
       hetznerGuided.getApiToken.mockResolvedValue('tok');
@@ -413,7 +416,8 @@ describe('promptProviders', () => {
       await promptProviders({});
 
       const call = clackMock.confirm.mock.calls[0][0];
-      expect(call.message).toContain('S3/Spaces');
+      expect(call.message).toContain('S3 keys');
+      expect(call.message).toContain("project's state");
     });
   });
 
