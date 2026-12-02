@@ -82,8 +82,6 @@ const ALLOW: { why: string; sites: string[] }[] = [
       'src/configure.js base https://{*}',
       'src/create.js generateEnvLocal https://plausible.io/js/script.js',
       'src/lib/deploy/bundle.js writeBundle https://{*}',
-      'src/lib/deploy/compose/build-args.js collectComposeBuildArgs https://{*}',
-      'src/lib/deploy/k8s/k3s.js buildK3sBuildInputs https://{*}',
       'src/lib/deploy/k8s/k3s.js configYaml https://{*}',
       'src/lib/deploy/k8s/k3s.js buildAppSecretData https://{*}',
       'src/lib/deploy/orchestrator.js envCorsOrigins https://{*}',

@@ -10,6 +10,7 @@ import remarkMdxFrontmatter from 'remark-mdx-frontmatter';
 import { createLogger, defineConfig } from 'vite';
 import { readEnvFiles } from './scripts/lib/dotenv.js';
 import { isViteUrlBannerLine } from './scripts/lib/vite-log-filter.js';
+import { applyClientSettings, clientSettingsFromEnv } from './src/server/lib/client-settings';
 
 // Calculate ports based on offset and overrides
 function getPort(envVarName: string, defaultPort: number, offset: number): number {
@@ -30,15 +31,14 @@ export default defineConfig(({ mode }) => {
   const vitePort = getPort('DEV_VITE_PORT', 5173, portOffset);
   const apiPort = getPort('DEV_API_PORT', 3000, portOffset);
 
-  // Override client-side env vars with offset-adjusted ports in development.
-  // SITE_URL is hardcoded to the default port in .env, but DEV_PORT_OFFSET
-  // shifts the dev ports (Vite on 5173+offset).
-  const devDefines: Record<string, string> =
-    mode === 'development' && portOffset !== 0
-      ? {
-          'import.meta.env.SITE_URL': JSON.stringify(`http://localhost:${vitePort}`),
-        }
-      : {};
+  // Dev serves index.html itself, so it fills in the per-environment values
+  // the production server fills in, with the same function
+  // (src/server/lib/client-settings.ts). SITE_URL in .env names the default
+  // port; DEV_PORT_OFFSET moves Vite, so the dev origin follows it.
+  const devSettings = clientSettingsFromEnv({
+    ...env,
+    SITE_URL: portOffset !== 0 ? `http://localhost:${vitePort}` : env.SITE_URL,
+  });
 
   const logger = createLogger();
   const baseInfo = logger.info.bind(logger);
@@ -60,9 +60,12 @@ export default defineConfig(({ mode }) => {
       }),
       react(),
       tailwindcss(),
+      {
+        name: 'client-settings',
+        apply: 'serve',
+        transformIndexHtml: (html) => applyClientSettings(html, devSettings),
+      },
     ],
-
-    define: devDefines,
 
     root: 'src/client',
     envDir: '../..',

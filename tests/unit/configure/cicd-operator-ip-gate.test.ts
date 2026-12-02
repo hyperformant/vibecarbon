@@ -181,7 +181,7 @@ beforeEach(() => {
   });
   m.seed.mockImplementation(async () => {
     m.order.push('seed');
-    return ['VITE_PROJECT_NAME', 'VITE_PUBLIC_URL'];
+    return ['VITE_PROJECT_NAME'];
   });
   m.note.mockImplementation(async () => {
     m.order.push('note');
@@ -239,13 +239,12 @@ describe('configure cicd <k8s env> lets the operator in first', () => {
     ]);
   });
 
-  it("seeds the build workflow's VITE_* variables from the environment before the handover, so a k8s-only project does not ship empty client config", async () => {
+  it("seeds the build workflow's VITE_* variables before the handover, so a k8s-only project does not ship empty client config", async () => {
     setTTY(undefined);
     await run();
-    expect(m.seed).toHaveBeenCalledWith({
-      VITE_PROJECT_NAME: 'proj',
-      VITE_PUBLIC_URL: 'https://app.example.test',
-    });
+    // Project-wide values only: the environment's address is no build
+    // variable, since every environment runs the one image the build makes.
+    expect(m.seed).toHaveBeenCalledWith({ VITE_PROJECT_NAME: 'proj' });
   });
 
   it('a variable that cannot be set warns and the handover goes on', async () => {

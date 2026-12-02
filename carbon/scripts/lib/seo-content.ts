@@ -22,12 +22,6 @@ export function getEnvValue(key: string): string | null {
   return process.env[key] || fileEnv[key] || null;
 }
 
-/** The site's public origin, without a trailing slash. */
-export function loadSiteUrl(): string {
-  const value = getEnvValue('VITE_PUBLIC_URL') || getEnvValue('SITE_URL');
-  return (value || 'http://localhost:5173').replace(/\/$/, '');
-}
-
 export function decodeHtmlEntities(value: string): string {
   return value
     .replace(/&quot;/g, '"')

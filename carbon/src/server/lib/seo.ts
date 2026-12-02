@@ -16,8 +16,10 @@
 
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import type { Context } from 'hono';
+import type { Context, Next } from 'hono';
+import { getMimeType } from 'hono/utils/mime';
 import { matchesRoute, PRIVATE_ROUTES } from '../../shared/routes';
+import { applyClientSettings, type ClientSettings, clientSettingsFromEnv } from './client-settings';
 import { escapeHtml } from './html';
 import { logger } from './logger';
 
@@ -107,11 +109,14 @@ interface SeoShell {
  * are read relative to the working directory, matching serveStatic's
  * `./dist/client` root. A missing manifest degrades to the plain shell for
  * every route; a missing shell degrades to the pre-existing 404 behavior.
+ * Every rendered page has this environment's client settings filled in
+ * (lib/client-settings.ts).
  */
 export function createSeoShell(
   shellPath = './dist/client/index.html',
   manifestPath = './dist/seo/route-meta.json',
-  privateRoutes: readonly string[] = PRIVATE_ROUTES
+  privateRoutes: readonly string[] = PRIVATE_ROUTES,
+  settings: ClientSettings = clientSettingsFromEnv(process.env)
 ): SeoShell {
   let loaded = false;
   let shell: string | null = null;
@@ -161,7 +166,7 @@ export function createSeoShell(
     const key = meta ? normalized : '';
     let entry = rendered.get(key);
     if (!entry) {
-      const html = meta ? injectSeo(shell, meta) : shell;
+      const html = applyClientSettings(meta ? injectSeo(shell, meta) : shell, settings);
       entry = { html, etag: `"${createHash('sha256').update(html).digest('hex').slice(0, 32)}"` };
       rendered.set(key, entry);
     }
@@ -191,5 +196,47 @@ export function createSeoShell(
       }
       return c.html(result.html);
     },
+  };
+}
+
+/**
+ * The files scripts/generate-*.ts write with the `%SITE_URL%` token in place
+ * of the public origin (lib/client-settings.ts). The server fills it in, so
+ * one build serves every environment.
+ */
+export const SITE_URL_FILES: readonly string[] = [
+  '/sitemap.xml',
+  '/robots.txt',
+  '/rss.xml',
+  '/llms.txt',
+  '/llms-full.txt',
+];
+
+/**
+ * Middleware for SITE_URL_FILES: reads each file under `root` once, fills in
+ * this environment's client settings, and serves it with the type
+ * serveStatic would give it. Anything else, or a file the build did not
+ * write, goes on to the next handler.
+ */
+export function createSiteUrlFiles(
+  root = './dist/client',
+  settings: ClientSettings = clientSettingsFromEnv(process.env)
+) {
+  const rendered = new Map<string, string | null>();
+  return (c: Context, next: Next) => {
+    const path = c.req.path;
+    if (!SITE_URL_FILES.includes(path)) return next();
+    if (!rendered.has(path)) {
+      let body: string | null = null;
+      try {
+        body = applyClientSettings(readFileSync(`${root}${path}`, 'utf-8'), settings);
+      } catch {
+        // Not built: serveStatic and the SPA fallback answer as before.
+      }
+      rendered.set(path, body);
+    }
+    const body = rendered.get(path);
+    if (body == null) return next();
+    return c.body(body, 200, { 'Content-Type': getMimeType(path) ?? 'text/plain; charset=utf-8' });
   };
 }

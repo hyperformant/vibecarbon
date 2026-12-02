@@ -9,13 +9,14 @@ import { auth } from './auth';
 import { pool } from './db/client';
 import { startDatabase } from './db/startup';
 import { startHostMaintenanceEmails } from './jobs/host-maintenance-email';
+import { clientSettingsFromEnv } from './lib/client-settings';
 import { buildConnectSrc } from './lib/csp';
 import { isApiDocsEnabled } from './lib/docs-settings';
 import { env } from './lib/env';
 import { handleAppError } from './lib/errors';
 import { logger } from './lib/logger';
 import { createRateLimiter } from './lib/rate-limiter';
-import { createSeoShell } from './lib/seo';
+import { createSeoShell, createSiteUrlFiles, SITE_URL_FILES } from './lib/seo';
 import { accessLog } from './middleware/access-log';
 import { applyAuthRateLimits } from './middleware/auth-rate-limits';
 import { apiCors } from './middleware/cors';
@@ -56,22 +57,14 @@ app.onError(handleAppError);
 // ============================================================================
 
 // Analytics (Plausible) CSP allowance. `configure analytics` sets
-// VITE_PLAUSIBLE_* in .env; the injected tag (see client index.html) can
-// only load its script and POST /api/event if the CSP allows that origin.
-// Derived from the configured script URL so Plausible Cloud and
-// self-hosted instances both work — and gated on the same env that gates
-// the tag, so an unconfigured project opens nothing. Without this the tag
-// renders and every pageview is silently blocked (vibecarbon.com,
-// 2026-08-23: 0 visitors under a perfectly rendered tag).
-const plausibleOrigin = (() => {
-  if (!process.env.VITE_PLAUSIBLE_DOMAIN) return null;
-  try {
-    return new URL(process.env.VITE_PLAUSIBLE_SCRIPT_URL || 'https://plausible.io/js/script.js')
-      .origin;
-  } catch {
-    return null;
-  }
-})();
+// PLAUSIBLE_* in .env; the tag the server renders into index.html
+// (lib/client-settings.ts) can only load its script and POST /api/event if
+// the CSP allows that origin. Derived from the configured script URL so
+// Plausible Cloud and self-hosted instances both work, and from the same
+// settings that render the tag, so an unconfigured project opens nothing.
+// Without this the tag renders and every pageview is silently blocked
+// (vibecarbon.com, 2026-08-23: 0 visitors under a perfectly rendered tag).
+const plausibleOrigin = clientSettingsFromEnv(process.env).plausible?.origin ?? null;
 
 // Security headers (X-Content-Type-Options, X-Frame-Options, etc.)
 app.use(
@@ -580,6 +573,12 @@ if (process.env.NODE_ENV === 'production') {
   // Must come before the '/*' static middleware, whose directory-index
   // resolution would otherwise serve the raw index.html for '/'.
   app.get('/', seoShell.handler);
+
+  // Sitemap, robots.txt, RSS and llms.txt name the public origin, which the
+  // build leaves as a token: served with this environment's origin filled in.
+  // Before the '/*' static middleware, which would serve the token as-is.
+  const siteUrlFiles = createSiteUrlFiles();
+  for (const path of SITE_URL_FILES) app.get(path, siteUrlFiles);
 
   // Static assets with cache headers
   app.use(

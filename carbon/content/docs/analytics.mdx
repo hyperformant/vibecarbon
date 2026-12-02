@@ -19,27 +19,27 @@ Your app includes built-in support for **Plausible Analytics**, a lightweight, p
 
 1. Sign up at [plausible.io](https://plausible.io)
 2. Add your domain in the Plausible dashboard
-3. Set the environment variables:
+3. Run `vibecarbon configure analytics`, or set the environment variables in `.env`:
 
 ```bash
-VITE_PLAUSIBLE_DOMAIN="yourdomain.com"
-VITE_PLAUSIBLE_SCRIPT_URL="https://plausible.io/js/script.js"
+PLAUSIBLE_DOMAIN="yourdomain.com"
+PLAUSIBLE_SCRIPT_URL="https://plausible.io/js/script.js"
 ```
 
 ### Option 2: Self-Hosted Plausible
 
 1. Follow the [Plausible self-hosting guide](https://plausible.io/docs/self-hosting)
 2. Deploy Plausible alongside your app (or on a separate server)
-3. Set the environment variables:
+3. Run `vibecarbon configure analytics`, or set the environment variables in `.env`:
 
 ```bash
-VITE_PLAUSIBLE_DOMAIN="yourdomain.com"
-VITE_PLAUSIBLE_SCRIPT_URL="https://analytics.yourdomain.com/js/script.js"
+PLAUSIBLE_DOMAIN="yourdomain.com"
+PLAUSIBLE_SCRIPT_URL="https://analytics.yourdomain.com/js/script.js"
 ```
 
 ## How It Works
 
-The analytics script is conditionally injected into the HTML `<head>` at build time. When `VITE_PLAUSIBLE_DOMAIN` is empty (the default), no script is loaded and no data is collected.
+Your server adds the Plausible script tag to the page's `<head>` each time it serves it, reading these values from its own environment, and opens your Content Security Policy to that script's origin. They are not built into your app, so a change reaches your site with your next `vibecarbon deploy`. When `PLAUSIBLE_DOMAIN` is empty (the default), no script is loaded and no data is collected.
 
 The script tag uses Plausible's `defer` attribute and `data-domain` configuration, so no additional client-side code is needed.
 

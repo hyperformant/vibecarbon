@@ -22,8 +22,8 @@ import { featureConfigKeys, featureSecretKeys } from '../config-registry.js';
 
 /**
  * App keys that are not configure-managed: the auth secret and admin
- * bootstrap, the public origin, a few app settings, the add-on flags the
- * admin Services page reads, and the Plausible pair the CSP derives from.
+ * bootstrap, the public origin, a few app settings, and the add-on flags the
+ * admin Services page reads.
  * DB_* are absent on purpose: compose's `environment:` block and the k8s
  * Deployment's `env:` set the connection explicitly. APP_DB_PASSWORD is the
  * password of the app's own role, app_service (security plan R8): on k8s the
@@ -45,8 +45,6 @@ const CORE_APP_KEYS = [
   'N8N_ENABLED',
   'METABASE_ENABLED',
   'OBSERVABILITY_ENABLED',
-  'VITE_PLAUSIBLE_DOMAIN',
-  'VITE_PLAUSIBLE_SCRIPT_URL',
 ];
 
 /** Every key the app may receive from the server env. */

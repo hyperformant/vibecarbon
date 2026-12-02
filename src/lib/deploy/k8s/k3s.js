@@ -372,27 +372,24 @@ export function digestAppSource(projectDir) {
  *     `.vibecarbon/deploy-state-<env>.json` if the state format ever starts
  *     persisting inputs.
  *
- * The coarse inputs stay because neither digest can see them: `domain` /
- * `siteUrl` are baked into the bundle (a change to the URL DERIVATION
- * itself — e.g. the api.<domain> → apex single-origin migration — must bust the
- * gate on upgrade), and `masterPrivateIp` prefixes the built tag's registry ref
- * (M3 Task 2), so a resumed deploy against a different private IP must not
- * reuse a wrongly-prefixed tag.
+ * The coarse input stays because neither digest can see it: `masterPrivateIp`
+ * prefixes the built tag's registry ref (M3 Task 2), so a resumed deploy
+ * against a different private IP must not reuse a wrongly-prefixed tag. The
+ * domain is not an input: nothing in the image depends on it (the app fills
+ * its public origin in at request time, carbon/src/server/lib/client-settings.ts).
  *
  * A rebuild mints a fresh tag (`generateLocalImageTag` carries a UTC
  * timestamp), and the downstream `k3s-apply` gate (which holds the image
  * delivery) keys off that tag via `buildK3sApplyInputs`, so one busted digest
  * cascades through the whole chain exactly as a cold deploy does.
  *
- * @param {{ projectName: string, domain?: string, masterPrivateIp: string, projectDir: string }} args
- * @returns {{ projectName: string, domain: string|undefined, siteUrl: string|undefined, masterPrivateIp: string, sourceDigest: string, buildArgsDigest: string }}
+ * @param {{ projectName: string, masterPrivateIp: string, projectDir: string }} args
+ * @returns {{ projectName: string, masterPrivateIp: string, sourceDigest: string, buildArgsDigest: string }}
  */
-export function buildK3sBuildInputs({ projectName, domain, masterPrivateIp, projectDir }) {
-  const buildArgs = domain ? collectComposeBuildArgs(projectDir, { projectName, domain }) : {};
+export function buildK3sBuildInputs({ projectName, masterPrivateIp, projectDir }) {
+  const buildArgs = collectComposeBuildArgs(projectDir, { projectName });
   return {
     projectName,
-    domain,
-    siteUrl: domain ? `https://${domain}` : undefined,
     masterPrivateIp,
     sourceDigest: digestAppSource(projectDir),
     buildArgsDigest: createHash('sha256')
@@ -1645,7 +1642,6 @@ function loadEnvLocal(envPath) {
  * @param {string} projectDir
  * @param {string} projectName
  * @param {boolean} [rebuild]
- * @param {string} [domain]
  * @param {{quiet?: boolean}} [opts] - quiet: capture the build output (it
  *   overlaps the provisioning spinner); a failure carries its tail.
  * @returns {Promise<{tag: string, gitSha: string, isDirty: boolean}>}
@@ -1654,20 +1650,14 @@ export async function buildAppImage(
   projectDir,
   projectName,
   rebuild = false,
-  domain = undefined,
   { quiet = false, signal } = {},
 ) {
   const { buildLocalImage } = await import('../image.js');
-  // App image: collect VITE_* build args (incl. VITE_PUBLIC_URL rewritten to
-  // https://<domain> — single public origin) so the browser bundle ships with
+  // App image: collect VITE_* build args so the browser bundle ships with
   // real config instead of empty strings. buildLocalImage previously passed NO
-  // build args, so the k8s SPA shipped empty client config — compose plumbs these via collectComposeBuildArgs, k8s did not. The backup
-  // image build (no frontend) calls this without a domain → no VITE args.
-  let buildArgs = {};
-  if (domain) {
-    const { collectComposeBuildArgs } = await import('../compose/build-args.js');
-    buildArgs = collectComposeBuildArgs(projectDir, { projectName, domain });
-  }
+  // build args, so the k8s SPA shipped empty client config; compose plumbs
+  // these via collectComposeBuildArgs, k8s did not.
+  const buildArgs = collectComposeBuildArgs(projectDir, { projectName });
   return await buildLocalImage(projectDir, { projectName, rebuild, buildArgs, quiet, signal });
 }
 
@@ -1847,7 +1837,7 @@ export const INFRA_SECRET_KEYS = [
  * passwords above plus the app's runtime keys (APP_RUNTIME_KEYS, which folds
  * in every configure-managed billing/OAuth/SMTP key from the config-registry).
  * The k3s-apply gate digests these values. Client-side VITE_* keys are
- * excluded except the Plausible pair the app server also reads at runtime.
+ * excluded: they are build args, never runtime env.
  */
 export const SECRET_KEYS = [...new Set([...INFRA_SECRET_KEYS, ...APP_RUNTIME_KEYS])];
 
@@ -6214,7 +6204,6 @@ export function startAppImageBuild({
   state,
   projectDir,
   projectName,
-  domain,
   priorMasterPrivateIp,
   perfPrefix = 'k3s',
   deps = {},
@@ -6223,7 +6212,6 @@ export function startAppImageBuild({
   if (!planImageDelivery({ role }).build) return null;
   const inputs = d.buildK3sBuildInputs({
     projectName,
-    domain,
     masterPrivateIp: priorMasterPrivateIp ?? null,
     projectDir,
   });
@@ -6236,8 +6224,7 @@ export function startAppImageBuild({
   // A build this deploy stopped is timed as `(stopped)`, not `(failed)`.
   const build = perfAsync(
     `deploy.${perfPrefix}.image.localBuild`,
-    () =>
-      d.buildAppImage(projectDir, projectName, false, domain, { quiet: true, signal: reap.signal }),
+    () => d.buildAppImage(projectDir, projectName, false, { quiet: true, signal: reap.signal }),
     { signal: reap.signal },
   );
   // Awaited (and its failure thrown) by deliverAppImage; this only keeps a
@@ -6273,7 +6260,6 @@ export async function deliverAppImage({
   state,
   projectDir,
   projectName,
-  domain,
   masterPrivateIp,
   early = null,
   spinner,
@@ -6297,8 +6283,7 @@ export async function deliverAppImage({
     // deployK3s, so a standby (which builds nothing) never hashes the source.
     // With an early start, the inputs it read before `docker build` (plus the
     // master IP, now known): the gate records what the image was built from.
-    const readInputs = () =>
-      d.buildK3sBuildInputs({ projectName, domain, masterPrivateIp, projectDir });
+    const readInputs = () => d.buildK3sBuildInputs({ projectName, masterPrivateIp, projectDir });
     let buildInputs = early ? { ...early.inputs, masterPrivateIp } : readInputs();
     // A predicted skip that missed (the master IP moved) builds now, so it
     // gates on the source as it is now.
@@ -6310,7 +6295,7 @@ export async function deliverAppImage({
       spinner.start(`Building app image (${masterPrivateIp}:5000/...)`);
       let built;
       try {
-        built = await (early?.build ?? d.buildAppImage(projectDir, projectName, false, domain));
+        built = await (early?.build ?? d.buildAppImage(projectDir, projectName, false));
       } catch (err) {
         spinner.stop('App image build failed', 1);
         throw err;
@@ -6698,7 +6683,6 @@ async function deployK3sSteps(options, inFlight) {
         state,
         projectDir,
         projectName: options.projectName,
-        domain: options.domain,
         priorMasterPrivateIp: priorInfra?.masterPrivateIp,
         perfPrefix,
       }),
@@ -7238,7 +7222,6 @@ async function deployK3sSteps(options, inFlight) {
           state,
           projectDir,
           projectName: options.projectName,
-          domain: options.domain,
           masterPrivateIp,
           spinner: s,
         }),

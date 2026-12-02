@@ -55,20 +55,19 @@ describe('buildK3sBuildInputs — the app source tree is part of the gate', () =
 
   const args = () => ({
     projectName: 'proj',
-    domain: 'e3.example.test',
     masterPrivateIp: '10.0.1.1',
     projectDir: dir,
   });
 
-  it('keeps every coarse input the pre-fix gate had', () => {
+  it('keeps the coarse inputs the image depends on, and not the domain', () => {
     const inputs = buildK3sBuildInputs(args());
     expect(inputs.projectName).toBe('proj');
-    expect(inputs.domain).toBe('e3.example.test');
-    // Baked into the browser bundle (the site URL), so a change to the URL
-    // DERIVATION must bust the gate on upgrade, not just a domain change.
-    expect(inputs.siteUrl).toBe('https://e3.example.test');
     // Baked into the built tag's registry-ref prefix (M3 Task 2).
     expect(inputs.masterPrivateIp).toBe('10.0.1.1');
+    // One image serves every environment: the app fills its public origin in
+    // at request time, so a domain change rebuilds nothing.
+    expect(inputs).not.toHaveProperty('domain');
+    expect(inputs).not.toHaveProperty('siteUrl');
   });
 
   it('is stable across calls (content-only digest — no mtimes/absolute paths)', () => {
@@ -192,7 +191,6 @@ describe('buildK3sBuildInputs — the docker build args are part of the gate', (
 
   const args = () => ({
     projectName: 'proj',
-    domain: 'e3.example.test',
     masterPrivateIp: '10.0.1.1',
     projectDir: dir,
   });
@@ -255,7 +253,6 @@ describe('a source change cascades build → apply (which delivers)', () => {
     const tracker = new StateTracker('proj', env);
     const buildInputs = buildK3sBuildInputs({
       projectName: 'proj',
-      domain: 'e3.example.test',
       masterPrivateIp: '10.0.1.1',
       projectDir: dir,
     });
@@ -318,7 +315,6 @@ describe('a source change cascades build → apply (which delivers)', () => {
         'k3s-build',
         buildK3sBuildInputs({
           projectName: 'proj',
-          domain: 'e3.example.test',
           masterPrivateIp: '10.0.1.1',
           projectDir: dir,
         }),
