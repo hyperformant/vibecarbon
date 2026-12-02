@@ -97,6 +97,7 @@ export async function mergeRemoteDotenv(host, sshOpts, remoteDir, updates) {
     try {
       await scpWithRetry([...sshOpts.split(' '), `root@${host}:${remoteDir}/.env`, local]);
     } catch (e) {
+      if (e?.code === 'OPERATOR_IP_CHANGED') throw e;
       throw new Error(
         `Failed to pull ${remoteDir}/.env from ${host}, is the remote file present and SSH reachable? Underlying error: ${e?.message ?? e}`,
       );
@@ -124,6 +125,7 @@ export async function mergeRemoteDotenv(host, sshOpts, remoteDir, updates) {
     try {
       await scpWithRetry([...sshOpts.split(' '), local, `root@${host}:${remoteDir}/.env`]);
     } catch (e) {
+      if (e?.code === 'OPERATOR_IP_CHANGED') throw e;
       throw new Error(
         `Failed to push merged .env back to ${host}:${remoteDir}/.env, remote still has the previous contents. Underlying error: ${e?.message ?? e}`,
       );

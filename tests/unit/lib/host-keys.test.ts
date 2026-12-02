@@ -126,6 +126,27 @@ describe('seedKnownHosts', () => {
     ]);
   });
 
+  it('the default scan asks for the ed25519 key alone, so it is one connection to sshd', async () => {
+    // A recording ssh-keyscan first on PATH: the scan with no `-t` opened one
+    // connection per key type, and sshd counts each against our address.
+    const bin = join(tmp, 'bin');
+    const argvFile = join(tmp, 'argv');
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, 'ssh-keyscan'),
+      `#!/bin/sh\nprintf '%s\\n' "$*" >> "${argvFile}"\necho "1.2.3.4 ssh-ed25519 AAAA"\n`,
+      { mode: 0o755 },
+    );
+    vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
+    try {
+      expect(await seedKnownHosts(khPath, '1.2.3.4')).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(readFileSync(argvFile, 'utf-8')).toBe('-T 10 -t ed25519 1.2.3.4\n');
+    expect(readFileSync(khPath, 'utf-8')).toBe('1.2.3.4 ssh-ed25519 AAAA\n');
+  });
+
   it('retries until a scan lands', async () => {
     const sleep = vi.fn().mockResolvedValue(undefined);
     const keyscan = vi

@@ -60,6 +60,34 @@ describe('readOldAppEnv', () => {
       /could not read app\.env on the old server 1\.2\.3\.4.*account-wide storage key/,
     );
   });
+
+  it('says why in one line: the reason ssh gave, not the command line above it', async () => {
+    // A command error's message is `Command failed: <ssh argv>\n<stderr>`.
+    const stderr = 'ssh: connect to host 1.2.3.4 port 22: Connection timed out';
+    const run = vi.fn(async () => {
+      throw Object.assign(new Error(`Command failed: ssh -i /k root@1.2.3.4 sh -c\n${stderr}`), {
+        stderr,
+      });
+    });
+    const failed = await readOldAppEnv('1.2.3.4', '/k', 'proj', { run, log: silent }).catch(
+      (err) => err,
+    );
+    expect(failed.message).toContain(`on the old server 1.2.3.4 (${stderr}), so scale stopped`);
+    expect(failed.message).not.toContain('\n');
+    expect(failed.message).not.toContain('Command failed');
+  });
+
+  it('a changed operator IP reaches the caller as it is, not as a fault of the old server', async () => {
+    const changed = Object.assign(new Error('Your public IP changed during this command'), {
+      code: 'OPERATOR_IP_CHANGED',
+    });
+    const run = vi.fn(async () => {
+      throw changed;
+    });
+    await expect(readOldAppEnv('1.2.3.4', '/k', 'proj', { run, log: silent })).rejects.toBe(
+      changed,
+    );
+  });
 });
 
 describe('scale keeps the .env replay when the app.env read fails', () => {

@@ -196,7 +196,11 @@ async function defaultKeyscan(ip) {
   // connect; un-hashed output (no `-H`) so seedKnownHosts can strip a stale
   // line for a recycled IP by exact-match. Best-effort: a freshly-booted VPS
   // may not answer yet, so we ignore errors and let the retry loop poll.
-  const out = await runCommandAsync(['ssh-keyscan', '-T', '10', ip], {
+  // `-t ed25519`: one connection a scan. With no type it opens one per key
+  // type, each an unauthenticated connection to sshd's PerSourcePenalties
+  // (OpenSSH 9.8 and later), which refuses our address after a few scans.
+  // ssh asks a pinned host for the key type it has pinned.
+  const out = await runCommandAsync(['ssh-keyscan', '-T', '10', '-t', 'ed25519', ip], {
     silent: true,
     returnOutput: true,
     timeout: 30_000,
