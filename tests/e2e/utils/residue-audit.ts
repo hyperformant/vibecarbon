@@ -102,14 +102,32 @@ export const FIXTURES: readonly {
 const TEST_NAME = /(?:^|[:/\s])(?:testapp|citest)-/;
 // <envPrefix>-<6 hex run tag>[rN], as a whole DNS label (fresh-dns-names.ts).
 // Env prefixes are e/d/l/v/s + digit, or ci + optional letter + digit under the
-// ci namespace (remapEnvPrefix), so `x1-abcdef.example.io` is not ours.
-const TEST_DNS = /(?:^|\.)(?:[edlvs]|ci[dlvs]?)\d-[0-9a-f]{6}(?:r\d+)?(?:\.|$)/;
+// ci namespace (remapEnvPrefix), so `x1-abcdef.example.io` is not ours. The
+// group is the run tag: a retry's `r<N>` names the same run.
+const TEST_DNS = /(?:^|\.)(?:[edlvs]|ci[dlvs]?)\d-([0-9a-f]{6})(?:r\d+)?(?:\.|$)/;
 const GENERIC_TAG = /^(role|environment|node-pool|managed-by|os-flavor|cluster-autoscaler-node):/;
 const STATE_RESIDUE = /^\.pulumi\/(stacks|locks)\/|\.json\.bak$/;
 
 const matches = (p: string | RegExp, s: string) => (typeof p === 'string' ? p === s : p.test(s));
 
-export function classify(row: InventoryRow, now: number): Verdict {
+/**
+ * The run tag in a per-run DNS name, read back the way fresh-dns-names.ts
+ * wrote it (`runTagFor`, with `attemptTagFor`'s retry suffix dropped).
+ * Undefined for a name that is not a per-run one.
+ */
+export function dnsRunTag(name: string): string | undefined {
+  return TEST_DNS.exec(name)?.[1];
+}
+
+// Linode sends UTC with no zone designator (`2026-11-14T10:00:00`), which
+// Date.parse reads as local time: six hours off on a machine in Chicago.
+const asUtc = (date: string) => (/^\d{4}-\d\d-\d\dT[\d:.]+$/.test(date) ? `${date}Z` : date);
+
+export function classify(
+  row: InventoryRow,
+  now: number,
+  inFlightRuns: ReadonlySet<string> = new Set(),
+): Verdict {
   if (
     FIXTURES.some(
       (f) =>
@@ -122,11 +140,14 @@ export function classify(row: InventoryRow, now: number): Verdict {
 
   // One age rule for every test-shaped row: the row's own date when it has
   // one (the provider's clock for this very resource), else the run start time
-  // in its name, else no proof it is young, so it counts as old.
+  // in its name, else a dated row of the same run (inFlightRunTags), else no
+  // proof it is young, so it counts as old.
   const byAge = (): Verdict => {
-    const own = row.createdAt ? Date.parse(row.createdAt) : Number.NaN;
+    const own = row.createdAt ? Date.parse(asUtc(row.createdAt)) : Number.NaN;
     const t = Number.isFinite(own) ? own : parseScratchProject(row.name)?.createdAtMs;
-    return t !== undefined && now - t < RESIDUE_MIN_AGE_MS ? 'in-flight' : 'residue';
+    if (t !== undefined) return now - t < RESIDUE_MIN_AGE_MS ? 'in-flight' : 'residue';
+    const run = row.kind === 'dns-record' ? dnsRunTag(row.name) : undefined;
+    return run !== undefined && inFlightRuns.has(run) ? 'in-flight' : 'residue';
   };
 
   if (row.kind === 'state-object') return STATE_RESIDUE.test(row.name) ? byAge() : 'other';
@@ -134,6 +155,21 @@ export function classify(row: InventoryRow, now: number): Verdict {
   if (TEST_NAME.test(row.name)) return byAge();
   if (row.kind === 'tag' && GENERIC_TAG.test(row.name)) return 'expected';
   return 'other';
+}
+
+/**
+ * The runs a dated DNS row proves in flight. A run's DNS rows carry its tag,
+ * and most providers date none of them (only Linode and Cloudflare return a
+ * date with a record), so an undated row is in flight when a dated row of the
+ * same run is. Pass every provider's rows: one run can write to two zones.
+ */
+export function inFlightRunTags(rows: readonly InventoryRow[], now: number): Set<string> {
+  const tags = new Set<string>();
+  for (const r of rows) {
+    const tag = r.kind === 'dns-record' && r.createdAt ? dnsRunTag(r.name) : undefined;
+    if (tag && classify(r, now) === 'in-flight') tags.add(tag);
+  }
+  return tags;
 }
 
 export function auditExitCode(rows: Judged[], incomplete: string[]): 0 | 1 | 2 {
@@ -563,8 +599,9 @@ export async function inventory(
         });
         const d = doms.find((x) => x.domain === zone);
         if (!d) return zoneAbsent(zone);
+        // Linode is the one provider of the five whose record carries a date.
         return (await linodePaged(`${base}/domains/${d.id}/records`, h)).flatMap((x) =>
-          rec(zone, x.name, x.type),
+          rec(zone, x.name, x.type, x.created),
         );
       },
     });

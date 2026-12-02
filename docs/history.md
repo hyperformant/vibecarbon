@@ -3556,6 +3556,26 @@ behavior: the deploy applies the project's copy and does not rewrite it.
 Deployment in `carbon/k8s` and the add-ons' k8s folders that binds a host port
 recreates).
 
+#### 2026-12-02: A billing provider answers null only for "no such subscription" (#666)
+
+Paddle's and Polar's `getSubscription` return null only when the provider answers 404, and throw on anything else (a 5xx, a refused or unreachable request, a 200 with no subscription in it), as Stripe's already did. Polar's `deleteCustomer` follows the same rule: a 404 means the customer is already gone, and any other failure throws.
+
+**Why:** the checkout webhook stores the subscription it fetches, and relies on a failed fetch throwing, so that it answers 500 and the provider delivers the event again. Paddle and Polar caught every error and returned null, so an outage at either was acknowledged as "not found" and the subscription was never stored.
+
+**Do not undo:** do not catch a provider error and return null, false or nothing. Null is an answer the provider gave, never a failure to ask.
+
+**Guard:** `carbon/tests/unit/server/billing-get-subscription.test.ts` (both providers against a fetch stub) and `carbon/tests/integration/server/routes/billing-webhook-paddle-polar.test.ts` (the webhook answers 500 and stores nothing).
+
+#### 2026-12-02: The template names Better Auth at one exact version (#666)
+
+`carbon/package.json` and the root entry of `carbon/package-lock.json` name `"better-auth": "1.7.29"` with no range, and `carbon/tests/structural/auth-session-paths.test.ts` fails a project whose `package.json` names anything else.
+
+**Why:** the template's auth code is reviewed against one Better Auth version, and that test already fails on any other installed version. An npm project replays the template lockfile, but `create` resolves the tree fresh for pnpm and bun, so under `^1.7.29` the first Better Auth patch after a release would have handed every new pnpm or bun project a version nobody had reviewed, and a failing `test:prepush` on a project its owner had not touched. A project has a lockfile after `create` either way, so the range only ever acted at create time. Better Auth names its own `@better-auth/*` packages and `better-call` at exact versions, so the one pin holds the whole reviewed set. This is the case the rule against version pins allows. Dependabot still proposes each new version, and its pull request stays red until `src/server/auth/` is re-reviewed.
+
+**Do not undo:** do not loosen it to a range. To upgrade, re-review `src/server/auth/` against the new version, then move the version in `package.json`, the lockfile and `PINNED_VERSION` together.
+
+**Guard:** `carbon/tests/structural/auth-session-paths.test.ts` (the spec in `package.json` and the installed version) and `tests/unit/template/shipped-lockfile.test.ts` (the lockfile's root entry names the same spec).
+
 #### 2026-12-02: The e2e preflight fails on a 401 for every provider (#TBD)
 
 The e2e preflight's Hetzner API check and its Cloudflare token check fail on a

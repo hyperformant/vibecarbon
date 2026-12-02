@@ -8,7 +8,7 @@
  * verify fan-out's own SSH saturation into hard failures.
  */
 
-import { chmodSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createTempDir } from '../../_shared/temp-dir.js';
@@ -179,11 +179,16 @@ describe('the metrics path is memo-READ-only', () => {
 
   it('but it CONSUMES a condemnation made by a stronger signal, without re-probing', async () => {
     noteSshConnectTimeout(DEAD, `ssh: connect to host ${DEAD} port 22: Connection timed out`);
-    const started = Date.now();
+    // An `ssh` first on PATH that leaves a mark each time it is run.
+    const bin = createTempDir('vc-ssh-recorder-');
+    const ran = join(bin, 'ran');
+    writeFileSync(join(bin, 'ssh'), `#!/bin/sh\necho "$*" >> '${ran}'\nexit 255\n`);
+    chmodSync(join(bin, 'ssh'), 0o755);
+    process.env.PATH = `${bin}${delimiter}${process.env.PATH ?? ''}`;
     expect(await collectResourceMetrics(DEAD, '/nonexistent-key')).toBeNull();
-    // Early return — no SSH attempted at all (three round-trips saved, one of
+    // Early return: no SSH attempted at all (three round-trips saved, one of
     // which carries a built-in 1s sleep).
-    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(existsSync(ran)).toBe(false);
   });
 });
 

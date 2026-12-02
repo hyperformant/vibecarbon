@@ -149,10 +149,16 @@ describe('verifyAppHealth', () => {
       await new Promise((r) => setTimeout(r, 700));
       return 'fail\n';
     });
-    const t0 = Date.now();
-    const r = await verifyAppHealth('10.0.0.1', '/k', 'myapp', { budgetMs: 1500 });
-    expect(r.healthy).toBe(false);
-    expect(Date.now() - t0).toBeLessThan(1200);
+    // The 1 s pause before a retry is the only thing that could wait for the
+    // deadline, so "at once" is: that pause was never started.
+    const timers = vi.spyOn(globalThis, 'setTimeout');
+    try {
+      const r = await verifyAppHealth('10.0.0.1', '/k', 'myapp', { budgetMs: 1500 });
+      expect(r.healthy).toBe(false);
+      expect(timers.mock.calls.map(([, ms]) => ms)).toEqual([700]);
+    } finally {
+      timers.mockRestore();
+    }
     expect(H.run.mock.calls.filter((c) => sshArgv(c).includes('exec -T app node'))).toHaveLength(1);
   });
 
