@@ -47,7 +47,7 @@ import {
   readK3sVersion,
   renderReport,
 } from '../../../scripts/mirror-drift.mjs';
-import { EMBEDDED_CSI_MANIFESTS } from '../../../src/lib/iac/cloud-init.js';
+import { EMBEDDED_CSI_MANIFESTS, loadCloudInit } from '../../../src/lib/iac/cloud-init.js';
 import {
   ALPINE_K8S_MIRROR,
   alpineImageRef,
@@ -347,7 +347,7 @@ describe('CSI sidecar re-pin spec tracks the CSI releases cloud-init installs', 
     // read exactly one env var, HCLOUD_VOLUME_DEFAULT_LOCATION). Deleting this
     // line now would re-open the leak that #236 backstopped: destroy.js's
     // `project-label` match and the sweep both key off it.
-    const initScript = readRepoFile('carbon/cloud-init/k3s/master-init.sh');
+    const initScript = loadCloudInit('master-init.sh');
     // Escaped `\${` so this asserts the cloud-init PLACEHOLDER, not a value.
     expect(initScript).toContain(`HCLOUD_VOLUME_EXTRA_LABELS="project=\${project_name}"`);
     expect(initScript).toContain('deployment/hcloud-csi-controller');

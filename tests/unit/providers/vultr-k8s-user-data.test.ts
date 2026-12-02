@@ -10,7 +10,6 @@ import { load } from 'js-yaml';
 import { describe, expect, it } from 'vitest';
 import { csiImageRewriteVars, loadCloudInit } from '../../../src/lib/iac/cloud-init.js';
 import { VultrProvider } from '../../../src/lib/providers/vultr.js';
-import { readRepoFile } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
 // Full-length values: a 64-character join token, a full k3s version and the
@@ -275,12 +274,8 @@ describe('VultrProvider k8s user-data statics', () => {
   });
 
   it('both templates, their includes and the db render are pure ASCII', async () => {
-    const texts = [
-      'vultr-master-init.sh',
-      'vultr-worker-init.sh',
-      '_vultr-metadata.sh',
-      '_host-firewall-off.sh',
-    ].map((f) => readRepoFile(`carbon/cloud-init/k3s/${f}`));
+    // Loaded, so every include a node runs is read with its script.
+    const texts = ['vultr-master-init.sh', 'vultr-worker-init.sh'].map((f) => loadCloudInit(f));
     texts.push(await VultrProvider.getK8sDbUserData(agentVars));
     for (const text of texts) {
       expect([...text].every((ch) => (ch.codePointAt(0) ?? 0) <= 0x7f)).toBe(true);

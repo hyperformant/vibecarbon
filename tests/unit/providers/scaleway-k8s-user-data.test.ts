@@ -323,12 +323,11 @@ describe('ScalewayProvider k8s user-data statics', () => {
   });
 
   it('both templates, the includes, the CSI render and the renders are pure ASCII', async () => {
-    const texts = [
-      'scaleway-master-init.sh',
-      'scaleway-worker-init.sh',
-      '_scaleway-metadata.sh',
-      '_scaleway-csi.yaml',
-    ].map((f) => readRepoFile(`carbon/cloud-init/k3s/${f}`));
+    // The scripts loaded, so every include a node runs is read with them.
+    const texts = ['scaleway-master-init.sh', 'scaleway-worker-init.sh'].map((f) =>
+      loadCloudInit(f),
+    );
+    texts.push(readRepoFile('carbon/cloud-init/k3s/_scaleway-csi.yaml'));
     texts.push(await ScalewayProvider.getK8sDbUserData(agentVars));
     texts.push(await ScalewayProvider.getK8sMasterUserData(masterVars));
     for (const text of texts) {

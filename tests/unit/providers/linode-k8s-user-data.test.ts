@@ -9,7 +9,6 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { csiImageRewriteVars, loadCloudInit } from '../../../src/lib/iac/cloud-init.js';
 import { LinodeProvider } from '../../../src/lib/providers/linode.js';
-import { readRepoFile } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
 const masterVars = {
@@ -178,9 +177,8 @@ describe('LinodeProvider k8s user-data statics', () => {
   });
 
   it('both templates and the db render are pure ASCII', async () => {
-    const texts = ['master', 'worker'].map((role) =>
-      readRepoFile(`carbon/cloud-init/k3s/linode-${role}-init.sh`),
-    );
+    // Loaded, so every include a node runs is read with its script.
+    const texts = ['master', 'worker'].map((role) => loadCloudInit(`linode-${role}-init.sh`));
     texts.push(await LinodeProvider.getK8sDbUserData(agentVars));
     for (const text of texts) {
       expect([...text].every((ch) => (ch.codePointAt(0) ?? 0) <= 0x7f)).toBe(true);

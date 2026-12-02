@@ -1,30 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-# Boot timing marks, read by src/lib/deploy/boot-timing.js
-_m(){ echo "$1 $(date +%s.%N)">>/var/log/vcboot||true;}
-_m p
-
-# Note: This script runs AS PART of cloud-init (user_data), so we cannot wait for
-# cloud-init to complete (that would cause a deadlock). The script starts immediately.
-
-# sshd concurrency headroom - same rationale as docker-ce-setup.yaml's
-# 99-vibecarbon-concurrency.conf: the deploy fans concurrent ssh (builds,
-# tunnels, probes) past Ubuntu's MaxStartups 10:30:100 default, which drops
-# connections at the door (kex_exchange_identification reset; 2026-08-23).
-mkdir -p /etc/ssh/sshd_config.d
-printf 'MaxStartups 100:30:200\nMaxSessions 64\n' > /etc/ssh/sshd_config.d/99-vibecarbon-concurrency.conf
-systemctl reload ssh || systemctl reload sshd || true
-
-_m n
-
-# Validate k3s version is set
-K3S_TARGET_VERSION="${k3s_version}"
-if [ -z "$K3S_TARGET_VERSION" ]; then
-  echo "ERROR: k3s_version not set"
-  exit 1
-fi
-echo "Installing k3s version: $K3S_TARGET_VERSION"
+# @include _boot-preamble.sh
 
 # @include _container-signals.sh
 # @include _stable-flowlabel.sh
@@ -140,26 +117,7 @@ PRIVATE_IP=$(ip -4 addr show "$PRIVATE_IFACE" 2>/dev/null | grep -oP 'inet \K[\d
 _m w
 # Wait for master k3s API to be ready before joining (uses private IP - must
 # come AFTER private-NIC bring-up above).
-MAX_RETRIES=120
-RETRY_COUNT=0
-
-echo "Waiting for master k3s API to be ready..."
-while [ $RETRY_COUNT -lt $MAX_RETRIES ]; do
-  if curl -sk --max-time 5 "https://${master_ip}:6443/readyz" >/dev/null 2>&1; then
-    echo "Master k3s API is ready!"
-    break
-  fi
-
-  if [ $((RETRY_COUNT % 12)) -eq 0 ]; then
-    echo "Master not ready yet... ($RETRY_COUNT/$MAX_RETRIES)"
-  fi
-  RETRY_COUNT=$((RETRY_COUNT + 1))
-  sleep 5
-done
-
-if [ $RETRY_COUNT -eq $MAX_RETRIES ]; then
-  echo "Warning: Master may not be fully ready, attempting to join anyway..."
-fi
+# @include _master-api-wait.sh
 
 # Install k3s agent with pre-shared token.
 # --node-ip must be the PUBLIC IP so Hetzner CCM can match it (see master-init.sh).
