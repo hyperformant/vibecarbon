@@ -40,7 +40,6 @@ export const STATE_FILE = join('.vibecarbon', 'state.json');
  */
 export const PROJECT_KEY_OWNER = Object.freeze({
   // committed: .vibecarbon.json
-  version: 'config',
   projectName: 'config',
   projectId: 'config',
   bucketSalt: 'config',

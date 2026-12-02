@@ -8,25 +8,23 @@ import { join } from 'node:path';
 
 /**
  * Load the vibecarbon manifest from the current directory
- * @returns {Object} The manifest object with version and services
+ * @returns {Object} The manifest object with its services
  */
 export function loadManifest() {
   const path = join(process.cwd(), '.vibecarbon.json');
   if (!existsSync(path)) {
-    return { version: '1', services: {} };
+    return { services: {} };
   }
   return JSON.parse(readFileSync(path, 'utf-8'));
 }
 
 /**
  * Get list of enabled service names from manifest
- * Supports both "services" (new) and "features" (legacy) keys
  * @param {Object} manifest - The vibecarbon manifest
  * @returns {string[]} Array of service names
  */
 export function getEnabledServices(manifest) {
-  // Support both "services" (new) and "features" (legacy)
-  const services = manifest.services || manifest.features || {};
+  const services = manifest.services || {};
   return Object.keys(services);
 }
 
@@ -127,7 +125,7 @@ export function getComposeFiles(manifest, options = {}) {
  * @returns {boolean} True if service is enabled
  */
 export function isServiceEnabled(manifest, serviceName) {
-  const services = manifest.services || manifest.features || {};
+  const services = manifest.services || {};
   return Boolean(services[serviceName]);
 }
 

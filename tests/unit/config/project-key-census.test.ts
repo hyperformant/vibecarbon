@@ -80,15 +80,6 @@ const HELPERS: Record<string, { file: string; test: string }> = {
   },
 };
 
-/**
- * `Object.assign(<param>, <not a literal>)`: the walk cannot read the keys.
- * By file, with the reason it is safe.
- */
-const UNREADABLE_ASSIGN: Record<string, string> = {
-  [join('lib', 'project.js')]:
-    'ensureProjectId lays the default manifest (version, services) under a new projectId',
-};
-
 type Body = { at: string; param: string; body: string };
 
 /** Every `<param>.<key>` the body names, read or written. */
@@ -171,7 +162,7 @@ function offenders(all: Source[] = sources): string[] {
         problems.push(`${b.at}: "${key}" is not in PROJECT_KEY_OWNER`);
       }
     }
-    if (assignedLiterals(b).unreadable && !(b.at.split(':')[0] in UNREADABLE_ASSIGN)) {
+    if (assignedLiterals(b).unreadable) {
       problems.push(`${b.at}: Object.assign from something the walk cannot read the keys of`);
     }
     for (const name of handedTo(b)) {
@@ -221,13 +212,6 @@ describe('PROJECT_KEY_OWNER covers every key a mutator touches', () => {
       expect(text, `${test} replaces lib/config.js`).not.toMatch(
         /projectConfigStore|vi\.mock\(\s*['"][^'"]*\/lib\/config\.js['"]/,
       );
-    }
-    for (const [rel, reason] of Object.entries(UNREADABLE_ASSIGN)) {
-      expect(reason.length).toBeGreaterThan(10);
-      const stillThere = bodies().some(
-        (b) => b.at.split(':')[0] === rel && assignedLiterals(b).unreadable,
-      );
-      expect(stillThere, `${rel} no longer needs its UNREADABLE_ASSIGN entry`).toBe(true);
     }
   });
 

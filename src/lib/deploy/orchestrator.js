@@ -1456,7 +1456,6 @@ export async function executeDeployment(args, gatheredConfig) {
       const existingEnv = onDisk.environments?.[environment] ?? {};
       const skeletonEnv = {
         ...existingEnv,
-        envName: environment,
         status: 'deploying',
         deployMode,
         provider: config.provider,
@@ -1512,7 +1511,6 @@ export async function executeDeployment(args, gatheredConfig) {
             }
           : {}),
         imageSet,
-        lastAttempt: new Date().toISOString(),
         lastAttemptId: attemptId,
       };
       onDisk.environments = onDisk.environments ?? {};

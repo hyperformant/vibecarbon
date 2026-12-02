@@ -1299,7 +1299,6 @@ async function bootstrap(cliArgs) {
   updateProjectConfig(
     (config) =>
       Object.assign(config, {
-        version: '1',
         projectName,
         // Anonymous per-project id for usage telemetry (see
         // src/lib/telemetry/index.js) — generated once here rather than

@@ -24,7 +24,6 @@ import { isHATier, tierOrNull } from './deploy/tier-registry.js';
 /** Fields that survive a destroy. Everything else is runtime state. */
 export const ENV_IDENTITY_FIELDS = Object.freeze([
   'provider',
-  'envName',
   'deployMode',
   'domain',
   'dnsProvider',
