@@ -24,19 +24,28 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadAll } from 'js-yaml';
 import { describe, expect, it } from 'vitest';
+import { csiUpstreamImagePins } from '../../../src/lib/images.js';
 import { PROVIDERS } from '../../../src/lib/providers/index.js';
+import { renderedCcmRewrites, renderedCsiRewrites } from '../../_shared/csi-install-rewrite.js';
 
 const DIR = join(import.meta.dirname, '../../fixtures/kube-system-manifests');
 const SCALEWAY = join(import.meta.dirname, '../../../carbon/cloud-init/k3s/_scaleway-csi.yaml');
 const WORKLOADS = ['Deployment', 'StatefulSet', 'DaemonSet'];
 
 type Term = { topologyKey?: string };
+type Container = { name: string; image: string };
 type Doc = {
   kind?: string;
   metadata?: { name?: string };
   spec?: {
     replicas?: number;
-    template?: { spec?: { affinity?: { podAntiAffinity?: Record<string, Term[]> } } };
+    template?: {
+      spec?: {
+        affinity?: { podAntiAffinity?: Record<string, Term[]> };
+        containers?: Container[];
+        initContainers?: Container[];
+      };
+    };
   };
 };
 
@@ -111,4 +120,43 @@ describe('kube-system workloads fit a cluster with one schedulable node', () => 
         ?.requiredDuringSchedulingIgnoredDuringExecution?.[0]?.topologyKey,
     ).toBe('kubernetes.io/hostname');
   });
+
+  // Docker Hub rate-limits anonymous pulls per source IP, and a fresh server
+  // often inherits an address that spent its quota. Every image a kube-system
+  // workload of these installs runs must be moved by the master (the CSI list,
+  // the CCM list) or pinned in place, never pulled as upstream names it.
+  it.each([
+    ...fixtures.map((f) => [`${f.provider} ${f.component} ${f.version}`, f.provider, f.file]),
+    ['scaleway csi (committed render)', 'scaleway', SCALEWAY],
+  ])(
+    '%s: every container image is moved off its upstream registry by the master',
+    async (_n, provider, file) => {
+      const rendered = await render(provider);
+      const moved = new Set([
+        ...renderedCsiRewrites(rendered).map(([from]) => from),
+        ...(rendered.includes('CCM_IMAGE_REWRITES')
+          ? renderedCcmRewrites(rendered).map(([from]) => from)
+          : []),
+        ...(
+          (
+            csiUpstreamImagePins() as Record<
+              string,
+              { containers: Record<string, { upstream: string }> }[]
+            >
+          )[provider] ?? []
+        ).flatMap(({ containers }) => Object.values(containers).map((c) => c.upstream)),
+      ]);
+      const images = workloads(file).flatMap((w) =>
+        [
+          ...(w.spec?.template?.spec?.initContainers ?? []),
+          ...(w.spec?.template?.spec?.containers ?? []),
+        ].map((c) => `${w.metadata?.name}/${c.name} ${c.image}`),
+      );
+      expect(images.length).toBeGreaterThan(0);
+      expect(
+        images.filter((i) => !moved.has(i.split(' ')[1])),
+        'images the master leaves on their upstream registry',
+      ).toEqual([]);
+    },
+  );
 });
