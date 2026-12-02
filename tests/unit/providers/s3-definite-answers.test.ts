@@ -59,14 +59,18 @@ describe('bare answers return at once', () => {
     return p;
   }
 
-  it('getBucketPolicy on a message-less 404 is null, in under 1 s, after one request', async () => {
+  it('getBucketPolicy on a message-less 404 is null after one request, with no backoff', async () => {
+    // Only setTimeout is faked, so the backoff `_send` would start is caught
+    // as a pending timer, and setImmediate still gives a real turn of the loop.
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
     const send = vi.fn(async () => {
       throw s3Error(404);
     });
-    const p = provider(send);
-    const started = Date.now();
-    await expect(p.getBucketPolicy('b')).resolves.toBeNull();
-    expect(Date.now() - started).toBeLessThan(1000);
+    const answer = provider(send).getBucketPolicy('b');
+    await new Promise((r) => setImmediate(r));
+    // The old 5 s + 10 s of retries would be waiting on a timer here.
+    expect(vi.getTimerCount()).toBe(0);
+    await expect(answer).resolves.toBeNull();
     expect(send).toHaveBeenCalledOnce();
   });
 

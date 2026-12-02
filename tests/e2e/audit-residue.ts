@@ -18,6 +18,7 @@ import {
   auditExitCode,
   classify,
   type InventoryRow,
+  inFlightRunTags,
   inventory,
   renderSummary,
 } from './utils/residue-audit.ts';
@@ -46,7 +47,9 @@ const results = await Promise.all(
 );
 
 const now = Date.now();
-const rows = results.flatMap((r) => r.rows).map((r) => ({ ...r, verdict: classify(r, now) }));
+const inventoried = results.flatMap((r) => r.rows);
+const inFlightRuns = inFlightRunTags(inventoried, now);
+const rows = inventoried.map((r) => ({ ...r, verdict: classify(r, now, inFlightRuns) }));
 const incomplete = results.flatMap((r) => r.incomplete);
 const notCovered = results.flatMap((r) => r.notCovered);
 const summary = renderSummary(rows, incomplete, notCovered);
