@@ -1,10 +1,11 @@
 #!/bin/bash
 
-# Pre-commit hook to run tests
+# Pre-commit hook: lint only (about 5 s).
 #
-# This runs unit tests by default (fast).
+# The unit suite (about 3.5 minutes, 1,200 files) runs in the pre-push hook and
+# in CI, not here: run on every commit by several agents at once, it overloaded
+# the dev host and failed on load, not on code (2026-12-02).
 # To skip: git commit --no-verify
-# To run every local tier (unit, integration, loadtest): FULL_TEST=1 git commit
 
 # CI IS NOT A DEVELOPER MACHINE — and this hook reaches it by accident.
 #
@@ -27,24 +28,10 @@ if [ -n "$CI" ]; then
   exit 0
 fi
 
-echo "Running pre-commit tests..."
+echo "Running pre-commit lint..."
 echo ""
 
-# Run linting first (fast fail)
-pnpm lint || exit 1
-
-if [ "$FULL_TEST" = "1" ]; then
-    echo "(Running every local test tier - this may take a few minutes)"
-    echo ""
-    pnpm test
-else
-    pnpm test:unit
-fi
-
-# Capture exit code
-EXIT_CODE=$?
-
-if [ $EXIT_CODE -ne 0 ]; then
+if ! pnpm lint; then
     echo ""
     echo "Pre-commit check failed. Fix the issues above before committing."
     echo "To skip this check: git commit --no-verify"
@@ -52,6 +39,5 @@ if [ $EXIT_CODE -ne 0 ]; then
 fi
 
 echo ""
-echo "All checks passed."
-echo "Tip: FULL_TEST=1 git commit also runs the integration tier (no cloud servers)"
+echo "Lint passed. The unit suite runs on push (pnpm test:unit to run it now)."
 exit 0

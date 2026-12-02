@@ -136,8 +136,8 @@ would make the signal unreadable.
 
 ```bash
 pnpm test                    # All non-e2e tiers
-pnpm test:unit               # Unit (pure, in-process; ~10s)
-pnpm test:integration        # Integration (spawns CLI, fixtures, cloud stubbed; ~1min)
+pnpm test:unit               # Unit (pure, in-process; ~3.5min)
+pnpm test:integration        # Integration (spawns CLI, fixtures, cloud stubbed; ~5min)
 pnpm test:cli                # Subset: per-command flag matrix in tests/integration/cli/
 pnpm test:template           # Subset: generated-project lint/build
 pnpm test:docker             # Subset: docker compose smoke (requires DOCKER_INTEGRATION=true)
@@ -348,8 +348,8 @@ This project uses Claude Code's experimental agent teams feature. A **lead-coord
 - `task-completed-gate.sh`: unit tests must pass before QA marks a task complete
 
 **Configuration**:
-- `.claude/settings.json`: hook registrations (committed, shared with generated projects)
-- `.claude/settings.local.json`: `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` env var (local only)
+- `.claude/settings.json`: hook registrations (committed). The gate hooks are kept in lockstep with the template's (`tests/unit/template/claude-hooks-lockstep.test.ts`)
+- Agent teams are off in this repo unless you set `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` yourself in `.claude/settings.local.json`; without it the two gate hooks never fire. `carbon/.claude/settings.json` sets it for generated projects
 
 ## Claude Code hooks
 

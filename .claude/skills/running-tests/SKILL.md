@@ -14,7 +14,7 @@ Vibecarbon has four test tiers; only the first three are addressed here. Pick th
 | **loadtest** | Performance benchmarks against a deployed target. | varies | `pnpm test:loadtest` |
 | **e2e** | REAL_INFRA on a real provider (Hetzner, DigitalOcean, Linode, Vultr or Scaleway) — see [[running-e2e-matrix]]. | 30 min – 3 hr | `pnpm test:e2e:batch` |
 
-`pnpm test` runs unit + integration + loadtest (everything except e2e, which is gated by `REAL_INFRA=true`). `pnpm test:prepush` runs `lint + unit + integration` and is what the git pre-push hook enforces — match this locally before pushing.
+`pnpm test` runs unit + integration + loadtest (everything except e2e, which is gated by `REAL_INFRA=true`). `pnpm test:prepush` runs `lint + unit + integration`. The git hooks run less: pre-commit is lint only, pre-push is lint + unit, and the integration tier is gated by CI.
 
 ## Pick the right tier
 
@@ -28,7 +28,7 @@ Use this decision table when you've changed code and need to know what to run:
 | A docker-compose service or compose-mode deploy path | `DOCKER_INTEGRATION=true pnpm test:docker` |
 | Multi-CLI orchestration that doesn't fit one verb | `pnpm test:modules` |
 | Anything that touches deploy / destroy / scale / restore against a real provider | e2e — see [[running-e2e-matrix]] |
-| About to push and want the pre-push gate locally | `pnpm test:prepush` |
+| About to push and want everything CI gates, locally | `pnpm test:prepush` |
 | You changed a lot and aren't sure | `pnpm test` (unit + integration + loadtest) |
 
 The `integration` tier is two vitest projects: `integration`, and `integration-docker` for `tests/integration/docker/` (declared `fileParallelism: false`, so its compose stacks never run side by side). `pnpm test:integration` selects both (`--project 'integration*'`). The directory is filterable: `pnpm test:cli` is just `vitest run --project integration tests/integration/cli`, the file path being the filter. The same shape works for any path under `tests/integration/` outside `docker/`; for the docker files use `--project integration-docker`.
