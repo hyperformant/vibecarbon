@@ -1482,11 +1482,9 @@ ${formatDotenvLine('DOCKER_SOCKET_PROXY_IMAGE', dockerSocketProxyImageRef())}
 ${formatDotenvLine('ADMIN_EMAIL', variables.ADMIN_EMAIL)}
 ${formatDotenvLine('ADMIN_PASSWORD', variables.ADMIN_PASSWORD)}
 
-# Site URL
+# Site URL. Deploy sets each environment's own; the app also puts it in the
+# link-preview tags, sitemap and RSS when it serves them.
 ${formatDotenvLine('SITE_URL', 'http://localhost:5173')}
-# Public canonical URL baked into the client (og: tags, sitemap). Overridden at
-# deploy with the real apex domain; localhost is correct for local dev.
-${formatDotenvLine('VITE_PUBLIC_URL', 'http://localhost:5173')}
 
 # =============================================================================
 # OAUTH PROVIDERS (optional)
@@ -1526,13 +1524,11 @@ ${formatDotenvLine('SMTP_SENDER_NAME', variables.PROJECT_DISPLAY_NAME)}
 # =============================================================================
 # ANALYTICS (optional - Plausible)
 # =============================================================================
-# Off until \`vibecarbon configure\` -> Analytics sets the domain. Both keys are
-# written here even when unused: src/client/index.html reads them as %VITE_*%
-# tokens, and Vite warns "is not defined in env variables" on every \`up\` and
-# image build for a token whose key is ABSENT — an empty value is silent.
-# The inline tag renders nothing while the domain is empty.
-${formatDotenvLine('VITE_PLAUSIBLE_DOMAIN', '')}
-${formatDotenvLine('VITE_PLAUSIBLE_SCRIPT_URL', 'https://plausible.io/js/script.js')}
+# Off until \`vibecarbon configure\` -> Analytics sets the domain. The app
+# renders the script tag from these when it serves a page, nothing while the
+# domain is empty.
+${formatDotenvLine('PLAUSIBLE_DOMAIN', '')}
+${formatDotenvLine('PLAUSIBLE_SCRIPT_URL', 'https://plausible.io/js/script.js')}
 
 # =============================================================================
 # OPTIONAL SERVICES (for admin dashboard visibility)

@@ -9,7 +9,8 @@
 import { readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isDraft, loadSiteName, loadSiteUrl, parseFrontmatter } from './lib/seo-content';
+import { isDraft, loadSiteName, parseFrontmatter } from './lib/seo-content';
+import { SITE_URL_TOKEN } from '../src/server/lib/client-settings';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -87,7 +88,8 @@ function escapeXml(str: string): string {
   return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-const siteUrl = loadSiteUrl();
+// The server fills in each environment's origin (src/server/lib/client-settings.ts).
+const siteUrl = SITE_URL_TOKEN;
 const projectName = loadProjectName();
 const posts = loadPosts();
 const rss = generateRss(posts, siteUrl, projectName);

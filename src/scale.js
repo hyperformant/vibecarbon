@@ -1363,7 +1363,7 @@ async function prepareReplacementServer(ctx, server, newServerId, s, { backupS3 
             tag: oldAppImage,
             built: sharedAppImageBuild(ctx, oldAppImage, () =>
               perfAsync('scale.localBuild', () =>
-                buildComposeAppImage({ tag: oldAppImage, projectName, domain }),
+                buildComposeAppImage({ tag: oldAppImage, projectName }),
               ),
             ),
           }),
@@ -1448,7 +1448,7 @@ async function prepareReplacementServer(ctx, server, newServerId, s, { backupS3 
     // Pass the VITE_* build args (same as deploy/HA). Vite inlines
     // import.meta.env.VITE_* at build time, so without these the new
     // server's frontend bundle ships empty client config.
-    const scaleBuildArgs = collectComposeBuildArgs(process.cwd(), { projectName, domain });
+    const scaleBuildArgs = collectComposeBuildArgs(process.cwd(), { projectName });
     // Perf history: before 2026-08-23 this build was labelled
     // 'scale.sideloadImage'. From 2026-11 a scale with local docker records
     // scale.localBuild and scale.imageDelivery instead.

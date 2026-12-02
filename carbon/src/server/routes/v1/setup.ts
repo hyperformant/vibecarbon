@@ -5,6 +5,7 @@ import { isBillingConfigured } from '../../billing';
 import { adminDb } from '../../db/client';
 import { dbErrorForLog } from '../../db/errors';
 import { appSettings } from '../../db/schema';
+import { clientSettingsFromEnv } from '../../lib/client-settings';
 import { isEmailConfigured } from '../../lib/email';
 import { env } from '../../lib/env';
 import { logger } from '../../lib/logger';
@@ -32,12 +33,6 @@ async function readBillingOptOut(): Promise<boolean> {
   return (row?.value as { optedOut?: boolean } | null)?.optedOut === true;
 }
 
-function analyticsConfigured(): boolean {
-  const domain = process.env.VITE_PLAUSIBLE_DOMAIN;
-  // In dev the index.html placeholder can arrive unreplaced as "%VITE_...%".
-  return !!domain && !domain.startsWith('%');
-}
-
 setupRoutes.get('/', async (c) => {
   const user = c.get('user');
   if (!user) return c.json({ error: 'Unauthorized' }, 401);
@@ -50,7 +45,7 @@ setupRoutes.get('/', async (c) => {
     email: isEmailConfigured(),
     payments: isBillingConfigured(),
     oauth: Boolean(env.GOOGLE_ENABLED || env.MICROSOFT_ENABLED),
-    analytics: analyticsConfigured(),
+    analytics: clientSettingsFromEnv(process.env).plausible !== null,
     deployed: env.NODE_ENV === 'production',
     billingOptOut,
   });

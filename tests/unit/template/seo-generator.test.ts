@@ -83,29 +83,28 @@ describe('SEO generator wiring', () => {
   });
 });
 
-describe('production build-arg parity across generators', () => {
-  // Docker builds have no .env.local; the apex URL arrives ONLY as the
-  // VITE_PUBLIC_URL build arg. A generator that skips it silently ships
-  // http://localhost:5173 links in its artifact — exactly how rss.xml went
-  // out with localhost URLs and the package.json name as the channel title
-  // while sitemap.xml and llms.txt were fine.
-  it('every generator honors the VITE_PUBLIC_URL build arg', () => {
-    // The shared loadSiteUrl reads it via the layered helper (shell env, which
-    // is where a Docker build arg lands, wins over the .env files) rather than
-    // a direct process.env.VITE_PUBLIC_URL access...
-    expect(seoContent, 'loadSiteUrl must read VITE_PUBLIC_URL via getEnvValue').toMatch(
-      /export function loadSiteUrl\(\)[^}]*getEnvValue\('VITE_PUBLIC_URL'\)/,
-    );
-    // ...and every generator takes its site URL from it.
+describe('generators leave the public origin to the server', () => {
+  // One image serves every environment of a project, so no generator may
+  // bake an origin: each writes the token the server fills in from its own
+  // SITE_URL (carbon/src/server/lib/client-settings.ts). Baked, the sitemap,
+  // RSS, llms.txt and canonical links of every environment named one domain.
+  // tests/integration/template/lint-build.test.ts checks the built files.
+  it('every generator takes its site URL from the token, never from the env', () => {
+    expect(seoContent).not.toMatch(/loadSiteUrl|SITE_URL/);
     for (const [name, src] of [
       ['generate-seo.ts', seoScript],
       ['generate-sitemap.ts', sitemapScript],
       ['generate-rss.ts', rssScript],
     ] as const) {
-      expect(src, `${name} must import loadSiteUrl from lib/seo-content`).toMatch(
-        /import \{[^}]*\bloadSiteUrl\b[^}]*\} from '\.\/lib\/seo-content'/,
+      expect(src, `${name} must import SITE_URL_TOKEN`).toMatch(
+        /import \{ SITE_URL_TOKEN \} from '\.\.\/src\/server\/lib\/client-settings'/,
       );
-      expect(src, `${name} must call loadSiteUrl()`).toContain('loadSiteUrl()');
+      expect(src, `${name} must use the token as its site URL`).toContain(
+        'const siteUrl = SITE_URL_TOKEN;',
+      );
+      expect(src, `${name} must not read an origin from the env`).not.toMatch(
+        /getEnvValue\('(VITE_PUBLIC_URL|SITE_URL)'\)/,
+      );
     }
   });
 

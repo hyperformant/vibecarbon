@@ -58,7 +58,11 @@ export interface BillingProvider {
   /** Create a customer portal session and return the redirect URL. */
   createPortalSession(params: { customerId: string; returnUrl: string }): Promise<PortalResult>;
 
-  /** Retrieve subscription details for a customer. */
+  /**
+   * Retrieve subscription details for a customer. Null only when the provider
+   * answers that it has no such subscription. Any other failure throws, so the
+   * checkout webhook answers 500 and the provider delivers the event again.
+   */
   getSubscription(params: {
     customerId: string;
     subscriptionId: string;
@@ -80,7 +84,7 @@ export interface BillingProvider {
     metadata: Record<string, string>;
   }): Promise<string>;
 
-  /** Delete a customer in the provider. */
+  /** Delete a customer in the provider. Throws when the provider refuses. */
   deleteCustomer(customerId: string): Promise<void>;
 
   /**
