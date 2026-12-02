@@ -4,7 +4,7 @@
  * Bypasses local QEMU and remote registries for maximum speed.
  */
 
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as p from '@clack/prompts';
 import { progressLog, spinner } from '../cli/progress.js';
@@ -129,9 +129,19 @@ export const DNS_NOT_SETTLED_RETRY_DELAYS_MS = [10000, 15000, 20000];
  * @param {string} imageTag - The tag to apply to the built image
  * @param {string} cwd - The build context directory (usually project root)
  * @param {Record<string, string>} buildArgs - Key/value pairs for --build-arg
+ * @param {{ username: string, token: string, registry?: string } | null} [registryCreds] - the deploy's own
+ *   registry login, the only one the build is given: BuildKit sends the client's docker logins to
+ *   the daemon that builds, so this machine's own config.json must not be the client's
  * @returns {Promise<boolean>} Success
  */
-export async function buildRemote(ip, sshKeyPath, imageTag, cwd, buildArgs = {}) {
+export async function buildRemote(
+  ip,
+  sshKeyPath,
+  imageTag,
+  cwd,
+  buildArgs = {},
+  registryCreds = null,
+) {
   const s = spinner();
   s.start(`Building image natively on ${ip}...`);
 
@@ -161,8 +171,22 @@ export async function buildRemote(ip, sshKeyPath, imageTag, cwd, buildArgs = {})
 exec /usr/bin/ssh -i "$VIBECARBON_SSH_KEY" -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$VIBECARBON_KNOWN_HOSTS" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ControlMaster=auto -o ControlPath="$VIBECARBON_SSH_MUX/%C" -o ControlPersist=60s "$@"
 `;
 
+  // A docker config of its own, holding the deploy's registry login and
+  // nothing else: the build never sees the operator's ~/.docker/config.json
+  // (or its credential helpers), whose logins BuildKit would hand to the
+  // server's daemon on its first registry challenge.
+  const dockerConfigDir = join(tempBinDir, 'docker-config');
+  const auths = registryCreds?.token
+    ? {
+        [registryCreds.registry || 'https://index.docker.io/v1/']: {
+          auth: Buffer.from(`${registryCreds.username}:${registryCreds.token}`).toString('base64'),
+        },
+      }
+    : {};
+
   const env = {
     ...process.env,
+    DOCKER_CONFIG: dockerConfigDir,
     DOCKER_HOST: dockerHost,
     DOCKER_BUILDKIT: '1',
     PATH: `${tempBinDir}:${process.env.PATH}`, // Prepend our wrapper
@@ -182,6 +206,8 @@ exec /usr/bin/ssh -i "$VIBECARBON_SSH_KEY" -o StrictHostKeyChecking=accept-new -
   try {
     // Inside the try: a failed write still removes the dir (finally below).
     writeFileSync(sshWrapperPath, sshWrapper, { mode: 0o755 });
+    mkdirSync(dockerConfigDir, { mode: 0o700 });
+    writeFileSync(join(dockerConfigDir, 'config.json'), JSON.stringify({ auths }), { mode: 0o600 });
     // 1. Ensure the host is reachable and sshd is ready. Caller has usually
     // already gone through setupServer/waitForDockerReady, so SSH is live by
     // attempt 0; the fast leg [1, 1, 2, 2] catches that path quickly. Tail

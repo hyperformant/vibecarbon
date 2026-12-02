@@ -469,7 +469,7 @@ describe('sweepK8sBackstopTargets on Scaleway', () => {
     expect(results.leaks.entries[0]).toMatchObject({ severity: 'leak', resource: '203.0.113.1' });
     expect(results.leaks.entries[0].reason).toContain(
       'labelled cluster proj-prod-primary, environment prod-primary not released: it is still ' +
-        'attached to server proj-prod-primary-ca-aaaa, which was not deleted',
+        'attached to server proj-prod-primary-ca-aaaa, which is still there',
     );
     expect(results.unreleasedReservedIps).toEqual(['203.0.113.1']);
   });
@@ -514,7 +514,7 @@ describe('sweepK8sBackstopTargets on Scaleway', () => {
     expect(results.leaks.entries).toHaveLength(1);
     expect(results.leaks.entries[0]).toMatchObject({ severity: 'leak', resource: '203.0.113.7' });
     expect(results.leaks.entries[0].reason).toBe(
-      'not released: it is still assigned to server proj-prod-master (srv-1), which was not deleted',
+      'not released: it is still assigned to server proj-prod-master (srv-1), which is still there',
     );
     expect(results.unreleasedReservedIps).toEqual(['203.0.113.7']);
   });
@@ -680,7 +680,7 @@ describe('a saved reserved IP address is released only while it is still ours', 
       expect(severities(results)).toEqual(['leak:reserved-ip']);
       const [entry] = results.leaks.entries;
       expect(entry.reason).toBe(
-        `not released: it is still assigned to ${holder}, which was not deleted`,
+        `not released: it is still assigned to ${holder}, which is still there`,
       );
       expect(entry.hint).toContain('Run `vibecarbon destroy prod` again');
       expect(results.unreleasedReservedIps).toEqual(['203.0.113.7']);

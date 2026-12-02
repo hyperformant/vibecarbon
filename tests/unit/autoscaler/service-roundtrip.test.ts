@@ -213,13 +213,14 @@ describe('carbon-autoscaler externalgrpc service round-trip', () => {
   });
 
   it('NodeGroupIncreaseSize returns almost immediately even while the provider create call hangs (5s CA deadline)', async () => {
-    const provider = createProvider({ createServer: vi.fn(() => new Promise(() => {})) });
+    // The create promises never settle, so the response can only have come
+    // while they were pending: no clock needed.
+    const createServer = vi.fn(() => new Promise(() => {}));
+    const provider = createProvider({ createServer });
     await withServer({ provider }, async ({ client }) => {
-      const start = Date.now();
       const response = await call(client, 'NodeGroupIncreaseSize', { id: 'worker-pool', delta: 2 });
-      const elapsed = Date.now() - start;
       expect(response).toEqual({});
-      expect(elapsed).toBeLessThan(100);
+      await vi.waitFor(() => expect(createServer).toHaveBeenCalled());
     });
   });
 

@@ -114,9 +114,15 @@ describe('reportCrash', () => {
           });
         }),
     );
-    const start = Date.now();
-    await reportCrash('deploy', new Error('boom'), opts());
-    expect(Date.now() - start).toBeLessThan(2500);
+    // Fake timers: the 2 s cap is crossed by advancing the clock, not waiting.
+    vi.useFakeTimers();
+    try {
+      const done = reportCrash('deploy', new Error('boom'), opts());
+      await vi.advanceTimersByTimeAsync(2000);
+      await done;
+    } finally {
+      vi.useRealTimers();
+    }
     // reportCrash's own 2s race gave up on the post but left it running,
     // same as it always has — clean it up the way cli.js's finally block
     // does in real usage, so it doesn't linger into later tests/assertions.
@@ -142,9 +148,8 @@ describe('settlePendingTelemetry', () => {
     recordCommandStart('deploy', opts());
     await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
 
-    const start = Date.now();
+    // Resolving at all proves the hung post was aborted: nothing else settles it.
     await settlePendingTelemetry({ graceMs: 50 });
-    expect(Date.now() - start).toBeLessThan(500);
   });
 
   it('resolves promptly (without waiting the full grace) when the post already finished', async () => {
@@ -153,15 +158,22 @@ describe('settlePendingTelemetry', () => {
     // Let the fast, already-resolved fetch settle before we call settle.
     await new Promise((r) => setTimeout(r, 10));
 
-    const start = Date.now();
-    await settlePendingTelemetry({ graceMs: 250 });
-    expect(Date.now() - start).toBeLessThan(200);
+    // Fake timers never fire the grace, so a settle that waited it would hang.
+    vi.useFakeTimers();
+    try {
+      await settlePendingTelemetry({ graceMs: 250 });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('is a no-op (resolves immediately) when nothing is in flight', async () => {
-    const start = Date.now();
-    await settlePendingTelemetry();
-    expect(Date.now() - start).toBeLessThan(50);
+    vi.useFakeTimers();
+    try {
+      await settlePendingTelemetry();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('never rejects', async () => {

@@ -434,6 +434,10 @@ export function buildK3sBuildInputs({ projectName, domain, masterPrivateIp, proj
  * redeploy after this CLI upgrade re-runs the step everywhere, which is exactly
  * how the fix reaches already-deployed environments.
  *
+ * `minVolumeGi` (`ProviderClass.K8S_MIN_VOLUME_GI`) is an input for the same
+ * reason: the apply raises every PVC request below it, a provider static no
+ * manifest digest sees, so a CLI that raises a provider's floor re-applies.
+ *
  * `role` (the k8s-ha pilot-light role) is an input because applyK3sManifests
  * renders a DIFFERENT cluster for each role: the standby zeroes the app tier and
  * the cluster-autoscaler, skips observability, points its Certificates at the
@@ -485,8 +489,8 @@ export function buildK3sBuildInputs({ projectName, domain, masterPrivateIp, proj
  * skipped the apply and the autoscaler kept making workers of the old type.
  * Adding it re-applies every k8s environment once (unchanged content).
  *
- * @param {{ imageTag: string, dbImageTag: string, restore?: {backup: string, target: string}|null, projectDir: string, storageClass?: string, role?: 'primary'|'standby', appStorageAccessKey?: string, apiToken?: string, backupConfig?: {schedule?: string, retentionDays?: number}, s3Config?: {bucket?: string, region?: string, endpoint?: string}|null, backupTarget?: import('../../backups-bucket.js').BackupsTarget|null, workerServerType?: string, minWorkers?: number, maxWorkers?: number, caBoundsMin?: number }} args
- * @returns {{ imageTag: string, dbImageTag: string, restore: string, storageClass: string, role: 'primary'|'standby', replicationHostPort: boolean, appStorageKeyDigest: string, providerTokenDigest: string, storageTargets: string, autoscalerWorkerPool: string, imageSetDigest: string, manifestDigest: string, bundledManifestDigest: string }}
+ * @param {{ imageTag: string, dbImageTag: string, restore?: {backup: string, target: string}|null, projectDir: string, storageClass?: string, minVolumeGi?: number, role?: 'primary'|'standby', appStorageAccessKey?: string, apiToken?: string, backupConfig?: {schedule?: string, retentionDays?: number}, s3Config?: {bucket?: string, region?: string, endpoint?: string}|null, backupTarget?: import('../../backups-bucket.js').BackupsTarget|null, workerServerType?: string, minWorkers?: number, maxWorkers?: number, caBoundsMin?: number }} args
+ * @returns {{ imageTag: string, dbImageTag: string, restore: string, storageClass: string, minVolumeGi: number, role: 'primary'|'standby', replicationHostPort: boolean, appStorageKeyDigest: string, providerTokenDigest: string, storageTargets: string, autoscalerWorkerPool: string, imageSetDigest: string, manifestDigest: string, bundledManifestDigest: string }}
  */
 export function buildK3sApplyInputs({
   imageTag,
@@ -494,6 +498,7 @@ export function buildK3sApplyInputs({
   restore,
   projectDir,
   storageClass,
+  minVolumeGi,
   role,
   appStorageAccessKey,
   apiToken,
@@ -515,6 +520,9 @@ export function buildK3sApplyInputs({
     backupRetentionDays: backup.retentionDays,
     restore: restore ? `${restore.backup} ${restore.target}` : '',
     storageClass: storageClass ?? '',
+    // The provider's volume floor raises the db's and the app's PVC requests at
+    // render (raiseVolumeRequests), and no manifest digest sees it.
+    minVolumeGi: minVolumeGi ?? 0,
     role: role === 'standby' ? 'standby' : 'primary',
     // An HA cluster's db is rendered with the replication hostPort, a single
     // cluster's is not (renderK8sBase): a different db, so a different gate.
@@ -7211,6 +7219,8 @@ async function deployK3sSteps(options, inFlight) {
     // The db StatefulSet's PVC class is rendered from this provider static,
     // and no manifest digest can see it — see buildK3sApplyInputs.
     storageClass: Provider.K8S_STORAGE_CLASS,
+    // The provider's volume floor raises the PVC requests at render.
+    minVolumeGi: Provider.K8S_MIN_VOLUME_GI,
     // The pilot-light role: a failover swaps it between stacks, and each
     // role renders a different cluster — see buildK3sApplyInputs.
     role: options.role,

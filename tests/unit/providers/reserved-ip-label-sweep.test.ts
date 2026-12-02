@@ -291,7 +291,7 @@ describe('linode: an address assigned to any entity is left alone', () => {
       {
         address: '203.0.113.1',
         held: true,
-        reason: 'it is still assigned to nodebalancer edge-lb, which was not deleted',
+        reason: 'it is still assigned to nodebalancer edge-lb, which is still there',
       },
     ]);
     expect(calls.filter((c) => c.method === 'DELETE')).toEqual([]);

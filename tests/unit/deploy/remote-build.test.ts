@@ -250,3 +250,39 @@ describe('buildRemote target platform', () => {
     expect(argv.filter((a) => a.startsWith('--platform'))).toHaveLength(1);
   });
 });
+
+describe("buildRemote's docker config", () => {
+  // BuildKit hands the client's registry logins to the daemon that builds, so
+  // the build runs with a config of its own: the deploy's login, nothing else.
+  async function configSeenByBuild(creds?: { username: string; token: string }) {
+    const { readFileSync } = await import('node:fs');
+    vi.mocked(runCommand).mockReturnValue(true);
+    let seen: { dir?: string; text?: string } = {};
+    vi.mocked(runCommandAsync).mockImplementation((async (
+      _argv: string[],
+      opts: { env: Record<string, string> },
+    ) => {
+      const dir = opts.env.DOCKER_CONFIG;
+      seen = { dir, text: readFileSync(`${dir}/config.json`, 'utf-8') };
+      return '';
+    }) as never);
+    await buildRemote('1.2.3.4', '/tmp/key', 'proj-app:local', '/tmp/ctx', {}, creds);
+    return seen;
+  }
+
+  it("is not the operator's own, and holds no login when the deploy has none", async () => {
+    const seen = await configSeenByBuild();
+    expect(seen.dir).toBeTruthy();
+    expect(seen.dir).not.toBe(`${process.env.HOME}/.docker`);
+    expect(JSON.parse(seen.text ?? '')).toEqual({ auths: {} });
+  });
+
+  it("holds the deploy's registry login and nothing else", async () => {
+    const seen = await configSeenByBuild({ username: 'hubuser', token: 'hubtoken' });
+    expect(JSON.parse(seen.text ?? '')).toEqual({
+      auths: {
+        'https://index.docker.io/v1/': { auth: Buffer.from('hubuser:hubtoken').toString('base64') },
+      },
+    });
+  });
+});

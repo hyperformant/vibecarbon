@@ -546,7 +546,8 @@ export async function dockerLoginOnServer(ip, sshKeyPath, creds) {
   // Python3 is preinstalled on Ubuntu's cloud images, so we use
   // it to merge cleanly into any existing config.json (preserves other
   // registries' auth when logging into Docker Hub + GHCR sequentially).
-  // Falls back to overwriting config.json if python3 is absent.
+  // Without python3 it fails loud: overwriting config.json would drop every
+  // other registry's login (cloud-init itself needs python3, so it is always there).
   const script = `
 set -e
 mkdir -p /root/.docker
@@ -571,9 +572,8 @@ with open(cfg_path, 'w') as f:
     json.dump(cfg, f)
 PY
 else
-  # Minimal fallback: overwrite with single-registry config. Acceptable
-  # for bare images where we're the only thing writing this file.
-  printf '{"auths":{"%s":{"auth":"%s"}}}' ${shEscape(registryHost)} ${shEscape(authB64)} > "$cfg"
+  echo "the server has no python3 to merge the login into $cfg, and overwriting it would drop its other logins. install python3 on that server, then deploy again" >&2
+  exit 1
 fi
 
 chmod 600 "$cfg"

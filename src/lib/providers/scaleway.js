@@ -2716,7 +2716,7 @@ export class ScalewayProvider extends BaseProvider {
         failed.push({
           address: ip.address,
           held: true,
-          reason: `it is still attached to server ${server}, which was not deleted`,
+          reason: `it is still attached to server ${server}, which is still there`,
         });
         continue;
       }

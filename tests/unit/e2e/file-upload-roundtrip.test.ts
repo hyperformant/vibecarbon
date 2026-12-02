@@ -5,7 +5,7 @@
  */
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTempDir } from '../../_shared/temp-dir.js';
 import {
   CookieJar,
@@ -69,6 +69,8 @@ function transferWith(overrides: Partial<PresignedTransfer> = {}): PresignedTran
     ...overrides,
   };
 }
+
+afterEach(() => vi.useRealTimers());
 
 describe('checkFileUploadRoundtrip', () => {
   it('passes when the bytes read back through the app equal the bytes uploaded', async () => {
@@ -342,7 +344,8 @@ describe('checkFileUploadRoundtrip', () => {
   // upload goes straight away, as a customer's does, so a bucket that is not
   // ready fails this check instead of pausing every Hetzner verify.
   it('uploads to a brand-new Hetzner bucket straight away, with no wait', async () => {
-    const started = Date.now();
+    // Fake timers never fire, so a settle wait would hang the check.
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
     const r = await checkFileUploadRoundtrip(DOMAIN, jar, {
       appFetch: appFetchWith(),
       transfer: transferWith(),
@@ -353,8 +356,8 @@ describe('checkFileUploadRoundtrip', () => {
         endpoint: STORAGE_ORIGIN,
       },
     });
+    vi.useRealTimers();
     expect(r.status).toBe('pass');
-    expect(Date.now() - started).toBeLessThan(1000);
     expect(r.details).not.toHaveProperty('settle');
   });
 
