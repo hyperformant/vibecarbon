@@ -218,6 +218,73 @@ describe('destroy orphan-gate (never auto-destroy orphan stacks without -orphans
     expect(out).not.toContain('No orphan stacks found');
   });
 
+  // listStacks answers [] for a bucket it could not read, so an empty answer
+  // from a real bucket used to print as "No orphan stacks found". The scan
+  // now reads the bucket's own listing of this project's stack files before
+  // it says there are none.
+  async function emptyScan(listing: () => Promise<string[]>) {
+    primeWithStateStore();
+    listStacksMock.mockResolvedValue([]);
+    hetznerGetS3CredentialsMock.mockResolvedValue({ accessKey: 'hz-ak', secretKey: 'hz-sk' });
+    const { S3CompatibleProvider } = await import('../../../src/lib/providers/s3-base.js');
+    const list = vi
+      .spyOn(S3CompatibleProvider.prototype, 'listObjectKeys')
+      .mockImplementation(listing);
+    const exit = mockProcessExit();
+    const chunks: string[] = [];
+    vi.spyOn(process.stdout, 'write').mockImplementation((chunk: string | Uint8Array) => {
+      chunks.push(String(chunk));
+      return true;
+    });
+    await expect(run(['-y', '-orphans'])).rejects.toThrow(ProcessExitError);
+    const out = chunks
+      .join('')
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping ANSI is the point
+      .replace(/\x1b\[[0-9;]*m/g, '');
+    return { out, exit, list, verdicts: out.split('\n').filter((l) => isLeakReportLine(l)) };
+  }
+
+  it('an empty scan of a bucket that cannot be read: an unverified line and exit 2, never "no orphan stacks"', async () => {
+    const { out, exit, list, verdicts } = await emptyScan(async () => {
+      throw new Error('getaddrinfo ENOTFOUND fsn1.your-objectstorage.com');
+    });
+
+    expect(list).toHaveBeenCalledWith('proj-storage-pulumi-state', '.pulumi/stacks/proj/');
+    expect(exit).toHaveBeenCalledWith(2);
+    expect(verdicts).toHaveLength(1);
+    expect(verdicts[0]).toMatch(/UNVERIFIED\s+bucket\s+proj-storage-pulumi-state/);
+    expect(verdicts[0]).toContain(
+      'could not be checked for stacks left behind: getaddrinfo ENOTFOUND fsn1.your-objectstorage.com',
+    );
+    expect(out).toContain('vibecarbon destroy -orphans');
+    expect(out).not.toContain('No orphan stacks found');
+    expect(out).not.toContain('Nothing to destroy');
+    expect(destroyK8sMock).not.toHaveBeenCalled();
+  });
+
+  it('an empty scan of a bucket that holds stack files of this project: the listing was not read, so it is not "no orphans"', async () => {
+    const { out, exit, verdicts } = await emptyScan(async () => [
+      '.pulumi/stacks/proj/prod.json',
+      '.pulumi/stacks/proj/prod.json.bak',
+    ]);
+
+    expect(exit).toHaveBeenCalledWith(2);
+    expect(verdicts).toHaveLength(1);
+    expect(verdicts[0]).toContain(
+      'could not be checked for stacks left behind: it holds 1 stack file that the scan could not list',
+    );
+    expect(out).not.toContain('No orphan stacks found');
+  });
+
+  it('an empty scan of a readable bucket with no stack file of this project: no orphan stacks, as before', async () => {
+    const { out, exit, verdicts } = await emptyScan(async () => []);
+
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(verdicts).toEqual([]);
+    expect(out).toContain('No orphan stacks found');
+    expect(out).toContain('Nothing to destroy');
+  });
+
   it('a project with no stateStore scans as before: no bucket, no keys asked for', async () => {
     primeUntracked(['leaked-env']);
     mockProcessExit();

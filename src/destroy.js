@@ -303,6 +303,34 @@ async function findOrphanPulumiStacks(projectConfig, s3Config, provider) {
 }
 
 /**
+ * Why an empty stack listing of a state bucket cannot be believed, or null
+ * when the bucket really holds no stack of this project. `listStacks` answers
+ * `[]` for a bucket it could not read, which printed as "No orphan stacks
+ * found"; the bucket's own listing of this project's stack files
+ * (`.pulumi/stacks/<project>/<stack>.json`) tells the two apart.
+ *
+ * shortcut: listObjectKeys carries `_send`'s default three attempts, as every
+ * listing in this file does; give it send options if that wait ever matters.
+ */
+async function emptyStackListingDoubt(providerId, s3Config, projectName) {
+  try {
+    const store = await getObjectStorageProvider(
+      providerId,
+      s3Config.accessKey,
+      s3Config.secretKey,
+      s3Config.region,
+    );
+    const keys = await store.listObjectKeys(s3Config.bucket, `.pulumi/stacks/${projectName}/`);
+    const stacks = keys.filter((key) => key.endsWith('.json')).length;
+    return stacks > 0
+      ? `it holds ${stacks} stack file${stacks === 1 ? '' : 's'} that the scan could not list`
+      : null;
+  } catch (error) {
+    return error.message;
+  }
+}
+
+/**
  * Remove local SSH keys, known_hosts, kubeconfigs, and deploy-state for the
  * given environment. Idempotent — files that don't exist are skipped.
  *
@@ -6109,6 +6137,27 @@ async function main(argv = []) {
     const orphanScan = spinner();
     orphanScan.start('Scanning for orphan Pulumi stacks...');
     const orphans = await findOrphanPulumiStacks(projectConfig, orphanS3Config, orphanProviderId);
+    const doubt =
+      orphans.length === 0 && orphanS3Config
+        ? await emptyStackListingDoubt(orphanProviderId, orphanS3Config, projectConfig.projectName)
+        : null;
+    if (doubt) {
+      // Same ledger as a destroy: an unread listing is unverified, never clean.
+      orphanScan.error(`Could not scan the bucket ${stateStore.bucket} for orphan stacks`);
+      const unread = createLeakLedger();
+      unread.unverified({
+        resourceClass: 'bucket',
+        resource: describeResource({ name: stateStore.bucket, region: stateStore.region }),
+        reason: `could not be checked for stacks left behind: ${doubt}`,
+        hint: `check your connection and the storage keys in .env.local, then run \`${ORPHANS_DESTROY_COMMAND}\` again`,
+      });
+      const report = formatLeakReport(unread);
+      p.log.error(
+        'No environments found in .vibecarbon/state.json, and its state bucket could not be read:',
+      );
+      printLeakReportLines(report);
+      process.exit(report.exitCode);
+    }
     orphanScan.stop(
       orphans.length > 0 ? `Found ${orphans.length} orphan stack(s)` : 'No orphan stacks found',
     );

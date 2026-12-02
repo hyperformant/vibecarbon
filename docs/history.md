@@ -4095,7 +4095,8 @@ read the copy when they start and send their changes when they end
 command stops when the copy cannot be read or the bucket holds none.
 `destroy -purge` of the last environment deletes the copy and the pointer, and
 `destroy` with no environments left looks for leftover stacks in the pointer's
-bucket (it read `projectConfig.s3Config`, which nothing writes).
+bucket (it read `projectConfig.s3Config`, which nothing writes), and says the
+bucket could not be checked when its listing could not be read.
 
 A journal (the failover in flight, the write fence, the scale cutover, a
 server replacement) is written to the state file on this machine at once and
@@ -4127,6 +4128,7 @@ down, and the round trips fell inside the time writes are off.
 `tests/unit/deploy/deploy-key-on-a-clone.test.ts`,
 `tests/unit/deploy/state-copy-first-deploy.test.ts`,
 `tests/unit/destroy/state-copy-removal.test.ts`,
+`tests/unit/destroy/orphan-gate.test.ts`,
 `tests/integration/cli/_global/state-copy.test.ts`, the e2e check
 `checkStateCopy`.
 

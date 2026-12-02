@@ -244,13 +244,17 @@ runs inside those 10 s. The bucket is never created or probed for the copy.
 `destroy -purge` of a project's last environment deletes the object (a
 derived bucket goes whole, the object in it) and takes `stateStore` out of
 `.vibecarbon.json`. `destroy` with no environments left lists the pointer's
-bucket for stacks left behind.
+bucket for stacks left behind. `listStacks` answers `[]` for a bucket it could
+not read, so an empty answer is checked against the bucket's own listing of
+`.pulumi/stacks/<project>/`: a listing that fails, or one that holds stack
+files, is an unverified line and exit 2, never "No orphan stacks found".
 
 **Guard:** `tests/unit/lib/state-copy.test.ts`,
 `tests/unit/cli/command-registry.test.ts` (every command says whether it
 syncs), `tests/unit/deploy/state-copy-first-deploy.test.ts`,
 `tests/unit/deploy/deploy-key-on-a-clone.test.ts`,
 `tests/unit/destroy/state-copy-removal.test.ts`,
+`tests/unit/destroy/orphan-gate.test.ts` (the empty scan),
 `tests/integration/cli/_global/state-copy.test.ts` and the e2e check
 `checkStateCopy` (`tests/e2e/checks/state-copy.ts`).
 
