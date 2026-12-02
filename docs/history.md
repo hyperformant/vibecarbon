@@ -2454,7 +2454,7 @@ mutation-checked), and
 
 ### 2026-12: stalled resizes, GitOps rollouts, the deploy branch lock, Scaleway prices, add-on workloads, the k8s-ha handover
 
-#### 2026-12-02: k3s boot blocks, k8s node labels, Pulumi state quirks and provider error reads are written once (#TBD)
+#### 2026-12-02: k3s boot blocks, k8s node labels, Pulumi state quirks and provider error reads are written once (#692)
 
 A refactor. Each of these had a copy per provider or per role, and each is
 now written once:
