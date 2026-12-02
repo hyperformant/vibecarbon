@@ -65,6 +65,7 @@ import {
   dnsRefusedHint,
   findZoneForDomain,
   getDnsProvider,
+  haHealthCheckName,
   hasAutomatedDns,
   resolveDnsToken,
 } from './lib/dns-provider.js';
@@ -115,7 +116,7 @@ import { envBackupPrefix as envBackupPrefixFor } from './lib/walg/restore-base.j
  * @param {object} envConfig - persisted environment config.
  * @param {object} projectConfig - persisted project config (needs projectName).
  * @param {string} environment - environment name being destroyed.
- * @returns {{ tier: string, stackEnvs: string[], hasPulumiStack: boolean, clusterNames: string[], ownedIps: string[] }}
+ * @returns {{ tier: string, stackEnvs: string[], hasPulumiStack: boolean, clusterNames: string[], ownedIps: string[], healthChecks: string[] }}
  */
 export function planDestroyTargets(envConfig, projectConfig, environment) {
   // No recorded deployMode = deploy never reached provisioning (the
@@ -131,6 +132,7 @@ export function planDestroyTargets(envConfig, projectConfig, environment) {
       hasPulumiStack: false,
       clusterNames: [],
       ownedIps: [],
+      healthChecks: [],
     };
   }
   const tier = resolveTier(envConfig);
@@ -167,7 +169,14 @@ export function planDestroyTargets(envConfig, projectConfig, environment) {
       ].filter(Boolean),
     ),
   ];
-  return { tier, stackEnvs, hasPulumiStack, clusterNames, ownedIps };
+  // The health checks deploy created on a backend that has them: one per HA
+  // stack (setupHA, named by haHealthCheckName) and the domain's (setupSimple:
+  // the single tiers' write, and every tier's 0.0.0.0 warm-up).
+  const healthChecks = [
+    ...(isHATier(tier) ? stackEnvs.map((stack) => haHealthCheckName(projectName, stack)) : []),
+    `${envConfig.domain}-health`,
+  ];
+  return { tier, stackEnvs, hasPulumiStack, clusterNames, ownedIps, healthChecks };
 }
 
 // ============================================================================
@@ -2878,7 +2887,14 @@ function recordFailedDnsDeletes(leaks, failed, dnsProviderName, zoneId) {
  *
  * Exported for tests/unit/destroy/dns-cleanup-fallback.test.ts.
  */
-export async function cleanupDnsRecords({ envConfig, ownedIps, providerToken, s, results }) {
+export async function cleanupDnsRecords({
+  envConfig,
+  ownedIps,
+  healthChecks = [],
+  providerToken,
+  s,
+  results,
+}) {
   const dnsProvider = envConfig.dns?.provider ?? envConfig.dnsProvider;
   if (!hasAutomatedDns(dnsProvider) || !envConfig.domain) return;
   const row = DNS_PROVIDERS[dnsProvider];
@@ -2948,13 +2964,10 @@ export async function cleanupDnsRecords({ envConfig, ownedIps, providerToken, s,
   }
 
   // Provider-specific extra: deploy-created health checks (Cloudflare's
-  // setupSimple/setupHA create them; other backends have none).
+  // setupSimple/setupHA create them; other backends have none), by the names
+  // planDestroyTargets derives.
   if (typeof dns.deleteHealthCheck !== 'function') return;
-  const healthCheckNames = [
-    ...(envConfig.servers || []).map((server) => `${server.name}-health`),
-    `${envConfig.domain}-health`,
-  ];
-  for (const healthCheckName of healthCheckNames) {
+  for (const healthCheckName of healthChecks) {
     s.start(`Deleting health check: ${healthCheckName}`);
     try {
       const deleted = await dns.deleteHealthCheck(token, zoneId, healthCheckName);
@@ -3001,6 +3014,7 @@ async function sweepSurvivingServers(spin, { results, envConfig, ...sweep }) {
 }
 
 async function destroyComposeHATier({
+  plan,
   envConfig,
   projectConfig,
   environment,
@@ -3026,6 +3040,7 @@ async function destroyComposeHATier({
         projectName: projectConfig.projectName,
         environment,
         envConfig,
+        healthChecks: plan.healthChecks,
         providerToken,
         onProgress: (msg) => s2.message(msg),
       })) ?? {};
@@ -3333,7 +3348,14 @@ async function destroyComposeTier({
   // DNS cleanup is ownership-filtered (plan.ownedIps): only records pointing at
   // this env's server IPs are deleted. Shared zones (e.g. parallel e2e
   // scenarios on the same root domain) used to lose neighbours' records here.
-  await cleanupDnsRecords({ envConfig, ownedIps, providerToken, s, results });
+  await cleanupDnsRecords({
+    envConfig,
+    ownedIps,
+    healthChecks: plan.healthChecks,
+    providerToken,
+    s,
+    results,
+  });
 }
 
 /**
@@ -5582,7 +5604,14 @@ async function destroyK8sTier({
   // 2. Delete DNS resources now that nothing that could validate or serve them
   // is alive. Registry-driven, ownership-filtered, incl. provider health
   // checks. A failure here reports through the leak list (no retry).
-  await cleanupDnsRecords({ envConfig, ownedIps, providerToken, s, results });
+  await cleanupDnsRecords({
+    envConfig,
+    ownedIps,
+    healthChecks: plan.healthChecks,
+    providerToken,
+    s,
+    results,
+  });
 
   // Clean up Kubernetes-managed resources (created by CCM/CSI at runtime,
   // not by the Pulumi program). These aren't in any stack's resource graph.
@@ -5888,6 +5917,7 @@ async function removePulumiStackStateEffect(ctx) {
 /** compose-ha: hand the whole two-node teardown to the compose HA helper. */
 async function destroyComposeHaEffect(ctx) {
   await destroyComposeHATier({
+    plan: ctx.plan,
     envConfig: ctx.envConfig,
     projectConfig: ctx.projectConfig,
     environment: ctx.environment,

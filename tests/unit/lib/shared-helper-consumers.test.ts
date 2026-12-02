@@ -114,14 +114,56 @@ const REGISTRY = [
       'tests/unit/providers/list-endpoint-pagination-sweep.test.ts',
     ],
   },
+  // One page walk per provider for its compute listings and its DNS backend,
+  // as listHetznerPages is for Hetzner's: until 2026-12 each DNS backend
+  // walked its pages with a copy of the provider's loop.
+  ...(
+    [
+      ['walkDigitalOceanPages', 'digitalocean'],
+      ['walkLinodePages', 'linode'],
+      ['walkVultrCursor', 'vultr'],
+    ] as const
+  ).map(([helper, id]) => ({
+    helper,
+    definition: `src/lib/providers/${id}.js`,
+    consumers: [`src/lib/${id}-dns.js`],
+    deepTests: [
+      'tests/unit/dns/dns-page-walk.test.ts',
+      'tests/unit/dns/find-a-records-at.test.ts',
+      'tests/unit/providers/listings-completeness-signal.test.ts',
+    ],
+  })),
   {
     helper: 'deleteApexAndWildcard',
+    // Cloudflare's is the one dnsBackend builds, like every backend's but
+    // Scaleway's sequential one.
     definition: 'src/lib/cloudflare-dns.js',
     consumers: [
       'src/destroy.js', // destroyComposeTier + destroyK8sTier
       'src/lib/deploy/compose/ha.js', // destroyComposeHA
     ],
     deepTests: ['tests/unit/lib/delete-apex-and-wildcard.test.ts'],
+  },
+  {
+    // The one shape of a DNS backend: setupSimple, setupHA,
+    // upsertApexAndWildcard and deleteApexAndWildcard from the backend's own
+    // record writer and delete. Until 2026-12 each backend carried its own
+    // copies, DigitalOcean's and Vultr's line for line.
+    helper: 'dnsBackend',
+    definition: 'src/lib/dns-backend-helpers.js',
+    consumers: [
+      'src/lib/digitalocean-dns.js',
+      'src/lib/vultr-dns.js',
+      'src/lib/linode-dns.js',
+      'src/lib/scaleway-dns.js', // all but its sequential delete
+      'src/lib/hetzner-dns.js', // all but its rrset upsert
+      'src/lib/cloudflare-dns.js', // the delete; its setups make health checks
+    ],
+    deepTests: [
+      'tests/unit/lib/dns-backend.test.ts',
+      'tests/unit/lib/delete-apex-and-wildcard.test.ts',
+      'tests/unit/lib/dns-failover-ttl-census.test.ts',
+    ],
   },
   {
     // A stale listing names a bucket destroy already removed; its delete
@@ -924,7 +966,12 @@ const REGISTRY = [
 
 describe.each(REGISTRY)('convergence: $helper', ({ helper, definition, consumers, deepTests }) => {
   it(`is exported from ${definition}`, () => {
-    expect(readRepoFile(definition)).toMatch(new RegExp(`export (?:async )?function ${helper}\\b`));
+    // A function, or a name destructured from a factory (dnsBackend's entry points).
+    expect(readRepoFile(definition)).toMatch(
+      new RegExp(
+        `export (?:(?:async )?function ${helper}\\b|const \\{[^}]*\\b${helper}\\b[^}]*\\} =)`,
+      ),
+    );
   });
 
   it.each([...consumers])('%s routes through it', (consumer) => {

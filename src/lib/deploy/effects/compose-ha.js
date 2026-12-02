@@ -35,7 +35,12 @@ import { readFileSync } from 'node:fs';
 import * as p from '@clack/prompts';
 import { c, link } from '../../colors.js';
 import { loadProjectConfig, registerProject, updateProjectConfig } from '../../config.js';
-import { DNS_PROVIDERS, getDnsProvider, hasAutomatedDns } from '../../dns-provider.js';
+import {
+  DNS_PROVIDERS,
+  getDnsProvider,
+  haHealthCheckName,
+  hasAutomatedDns,
+} from '../../dns-provider.js';
 import { knownHostsPathForKey, seedKnownHosts } from '../../host-keys.js';
 import { infraStepSkips } from '../../iac/state-seal.js';
 import { writeOperatorRulesAfterUp } from '../../operator-ip.js';
@@ -975,12 +980,18 @@ async function writeHaDnsRecords(ctx, { onProgress } = {}) {
       domain,
       [
         {
-          name: `${projectName}-${environment}-${stackOf(primary, 'primary')}`,
+          healthCheck: haHealthCheckName(
+            projectName,
+            `${environment}-${stackOf(primary, 'primary')}`,
+          ),
           ip: primary.ip,
           region: primary.region ?? region,
         },
         {
-          name: `${projectName}-${environment}-${stackOf(standby, 'standby')}`,
+          healthCheck: haHealthCheckName(
+            projectName,
+            `${environment}-${stackOf(standby, 'standby')}`,
+          ),
           ip: standby.ip,
           region: standby.region ?? standbyRegion,
         },

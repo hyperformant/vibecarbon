@@ -7,7 +7,7 @@ import * as p from '@clack/prompts';
 import { spinner } from './cli/progress.js';
 import {
   bearerJsonHeaders,
-  pairDeleteResult,
+  dnsBackend,
   writeARecords,
   writtenARecords,
 } from './dns-backend-helpers.js';
@@ -288,38 +288,15 @@ export async function deleteDNSRecord(apiToken, zoneId, name, ownedIps, type = '
   return { deleted, skipped: skippedTargets.length, total, skippedTargets, failed };
 }
 
-/**
- * Delete the apex + wildcard A-record pair for a domain, ownership-filtered
- * (same `ownedIps` contract as `deleteDNSRecord` above — records pointing
- * elsewhere are preserved, not deleted). Mirrors `upsertApexAndWildcard`
- * below on the create side: deploy always creates both records, so every
- * Cloudflare-DNS destroy path must delete both too.
- *
- * Lives here (not in a single call site) because THREE independent
- * destroy paths need it — destroy.js's compose-tier and k8s-tier destroy
- * sections, and compose/ha.js's destroyComposeHA — and each was found
- * deleting only the root, orphaning the wildcard on every Cloudflare-DNS
- * destroy at a released IP a stranger could later be assigned (M3 Task 9i;
- * the ha.js instance surfaced in fix round 1, after the initial destroy.js
- * fix already shipped). destroy.js and ha.js can't share code directly —
- * destroy.js registers process-level SIGINT/SIGTERM handlers at module load,
- * so importing it from ha.js (loaded on every deploy/scale/failover, not
- * just destroy) would double-register those — so the shared piece lives in
- * this module instead, which both already depend on for DNS primitives.
- *
- * @param {string} apiToken - Cloudflare API token
- * @param {string} zoneId - Zone ID
- * @param {string} domain - Apex domain (the wildcard record is `*.<domain>`)
- * @param {string[]} ownedIps - IPs that belong to this caller's stack
- * @returns {Promise<{deletedAny: boolean, preservedTargets: string[], failed: DnsDeleteFailure[]}>}
- */
-export async function deleteApexAndWildcard(apiToken, zoneId, domain, ownedIps) {
-  const [root, wildcard] = await Promise.all([
-    deleteDNSRecord(apiToken, zoneId, domain, ownedIps),
-    deleteDNSRecord(apiToken, zoneId, `*.${domain}`, ownedIps),
-  ]);
-  return pairDeleteResult(root, wildcard);
-}
+// deleteApexAndWildcard, from this backend's delete (dnsBackend). The setups
+// and upsertApexAndWildcard below are this backend's own: they write DNS-only
+// records at TTL 1, "auto", and the setups create health checks.
+export const { deleteApexAndWildcard } = dnsBackend({
+  label: 'Cloudflare',
+  records: (token, zoneId) => ({
+    remove: (name, ownedIps) => deleteDNSRecord(token, zoneId, name, ownedIps),
+  }),
+});
 
 /**
  * Create/update the apex + wildcard A records for a domain, both pointed at
@@ -461,7 +438,8 @@ export async function deleteHealthCheck(apiToken, zoneId, name) {
  * @param {string} apiToken - Cloudflare API token
  * @param {string} zoneId - Zone ID
  * @param {string} domain - Domain name
- * @param {Array} servers - Array of server objects with name and ip
+ * @param {Array<{ip: string, healthCheck: string}>} servers - primary first;
+ *   `healthCheck` is the name of the node's health check (haHealthCheckName)
  * @returns {Promise<object>} - Setup result
  */
 export async function setupHA(apiToken, zoneId, domain, servers, options = {}) {
@@ -504,18 +482,19 @@ export async function setupHA(apiToken, zoneId, domain, servers, options = {}) {
       proxied: false,
     });
 
-    // Create health checks for monitoring both regions
+    // Create health checks for monitoring both regions, each under the name
+    // the caller gives it (haHealthCheckName), the name destroy deletes.
     for (const server of servers) {
-      s?.start(`Creating health check for ${server.name}`);
+      s?.start(`Creating health check ${server.healthCheck}`);
       const created = await createHealthCheckOrWarn(apiToken, zoneId, {
-        name: `${server.name}-health`,
+        name: server.healthCheck,
         address: server.ip,
         path: '/api/health',
       });
       s?.stop(
         created
-          ? `Health check created for ${server.name}`
-          : `Health check skipped for ${server.name}`,
+          ? `Health check created: ${server.healthCheck}`
+          : `Health check skipped: ${server.healthCheck}`,
       );
     }
 

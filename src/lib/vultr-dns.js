@@ -14,9 +14,9 @@
  * Two Vultr-shaped hazards this module handles explicitly:
  *   1. CURSOR pagination. Vultr answers with `meta.links.next`, and "no more
  *      pages" is an EMPTY STRING, not a missing key — a null-check alone would
- *      loop forever. Same idiom as `_walkCursor` in src/lib/providers/vultr.js,
- *      reimplemented locally because DNS backends must not import provider
- *      classes.
+ *      loop forever. The walk is walkVultrCursor in src/lib/providers/vultr.js,
+ *      the one every Vultr listing shares; this module imports the function,
+ *      not the provider class.
  *   2. Record updates are PATCH and answer 204 No Content. Parsing a body off
  *      that response throws, so the update path returns the record it wrote
  *      rather than a parsed one.
@@ -48,29 +48,16 @@ import {
   bearerHeaders,
   bearerJsonHeaders,
   deleteOwnedRecords,
+  dnsBackend,
   matching,
-  pairDeleteResult,
-  setupApexAndWildcard,
-  setupHaRecords,
+  RECORD_TTL,
   toRelativeName,
   wholeZone,
-  writeARecords,
-  writtenARecords,
 } from './dns-backend-helpers.js';
 import { fetchWithRetry } from './fetch-retry.js';
+import { WALK_MAX_PAGES, WALK_PAGE_SIZE, walkVultrCursor } from './providers/vultr.js';
 
 const API_BASE = 'https://api.vultr.com/v2';
-
-// Default TTL for HA records (low for fast failover propagation)
-const HA_TTL = 60;
-// Default TTL for standard records (low to prevent stale DNS between runs)
-const DEFAULT_TTL = 60;
-
-// Vultr's per_page maximum, and the cursor-walk guard. 500 x 20 = 10000
-// records, far beyond any zone we manage; the guard exists so a server-side
-// pagination bug can't spin a deploy forever.
-const PER_PAGE = 500;
-const MAX_PAGES = 20;
 
 // ============================================================================
 // HELPERS
@@ -105,12 +92,13 @@ async function apiError(response, prefix) {
 }
 
 /**
- * Cursor-paginated collection walk (Vultr's `meta.links.next` idiom).
- * A terminal page reports `next` as an EMPTY STRING, so the loop exits on
- * falsiness rather than on the key being absent. Past MAX_PAGES the walk
- * stops: by default with what it has read, or, given `pastGuard`, by
- * throwing it, for a caller that must not take part of the collection for
- * the whole (deleteDNSRecord).
+ * Cursor-paginated collection walk (Vultr's `meta.links.next` idiom), through
+ * walkVultrCursor (providers/vultr.js): Vultr's per_page maximum,
+ * 500, and a 20-page guard, 10,000 records, far beyond any zone we manage. A
+ * page that fails throws the API's error. Past the guard the walk stops: by
+ * default with what it has read, or, given `pastGuard`, by throwing it, for a
+ * caller that must not take part of the collection for the whole
+ * (deleteDNSRecord).
  *
  * @param {string} apiToken
  * @param {string} path - e.g. '/domains'
@@ -120,27 +108,10 @@ async function apiError(response, prefix) {
  * @returns {Promise<object[]>}
  */
 async function walkCursor(apiToken, path, key, errorPrefix, { pastGuard } = {}) {
-  const items = [];
-  let cursor = '';
-
-  for (let guard = 0; guard < MAX_PAGES; guard++) {
-    const response = await fetchWithRetry(
-      `${API_BASE}${path}?per_page=${PER_PAGE}${cursor ? `&cursor=${cursor}` : ''}`,
-      { headers: bearerHeaders(apiToken) },
-    );
-
-    if (!response.ok) throw await apiError(response, errorPrefix);
-
-    const data = await response.json();
-    if (Array.isArray(data[key])) items.push(...data[key]);
-
-    const next = data.meta?.links?.next;
-    if (!next) return items;
-    cursor = next;
-  }
-
-  if (pastGuard) throw new Error(pastGuard);
-  return items;
+  const walk = await walkVultrCursor({ headers: bearerHeaders(apiToken) }, path, key);
+  if (walk.response) throw await apiError(walk.response, errorPrefix);
+  if (!walk.complete && pastGuard) throw new Error(pastGuard);
+  return walk.items;
 }
 
 /**
@@ -157,7 +128,7 @@ async function getRecords(apiToken, zoneName, { whole = false } = {}) {
     `/domains/${zoneName}/records`,
     'records',
     'Vultr DNS API error',
-    wholeZone(whole, MAX_PAGES * PER_PAGE),
+    wholeZone(whole, WALK_MAX_PAGES * WALK_PAGE_SIZE),
   );
 }
 
@@ -194,7 +165,7 @@ export async function getZones(apiToken) {
  * @returns {Promise<object>} The created/updated record
  */
 export async function createDNSRecord(apiToken, zoneId, config) {
-  const { type, name, value, ttl = DEFAULT_TTL } = config;
+  const { type, name, value, ttl = RECORD_TTL } = config;
   const relativeName = fqdnToRelative(name, zoneId);
 
   const existing = await getRecords(apiToken, zoneId);
@@ -283,110 +254,16 @@ export async function deleteDNSRecord(apiToken, zoneId, name, ownedIps, type = '
   );
 }
 
-/**
- * Delete the apex + wildcard A-record pair for a domain, ownership-filtered
- * (same `ownedIps` contract as `deleteDNSRecord`). Mirrors
- * `upsertApexAndWildcard` on the create side: deploy always creates both
- * records, so every destroy path must delete both too — deleting only the
- * root orphans the wildcard at a released IP a stranger could later be
- * assigned (the M3 Task 9i class; see cloudflare.js for the full RCA).
- * Every DNS backend carries this helper so no destroy path can pick a
- * provider that lacks it.
- *
- * @param {string} apiToken - Vultr API key
- * @param {string} zoneId - Zone identity — the domain NAME on Vultr
- * @param {string} domain - Apex domain (the wildcard record is `*.<domain>`)
- * @param {string[]} ownedIps - IPs that belong to this caller's stack
- * @returns {Promise<{deletedAny: boolean, preservedTargets: string[], failed: DnsDeleteFailure[]}>}
- */
-export async function deleteApexAndWildcard(apiToken, zoneId, domain, ownedIps) {
-  const [root, wildcard] = await Promise.all([
-    deleteDNSRecord(apiToken, zoneId, domain, ownedIps),
-    deleteDNSRecord(apiToken, zoneId, `*.${domain}`, ownedIps),
-  ]);
-  return pairDeleteResult(root, wildcard);
-}
-
-/**
- * Create/update the apex + wildcard A records for a domain, both pointed at
- * the same IP (ttl 60). This is the failover flip primitive — scale.js's
- * post-scale DNS update and failover.js's `updateDns` both repoint every
- * subdomain (api, registry, ...) at whichever server IP is currently primary.
- *
- * Returns what each write's response says the record now holds. The POST
- * answers with the record under `record` (`id`, `data`). The PATCH answers 204
- * with no body: that 2xx is Vultr's word that the record it addressed by id
- * now holds the address sent, and createDNSRecord returns it so. The failover
- * flip judges the records it wrote by this, not by the list.
- *
- * @param {object} auth
- * @param {string} auth.token - Vultr API key
- * @param {string} auth.zoneId - Zone identity — the domain NAME on Vultr
- * @param {string} domain - Apex domain (the wildcard record is `*.<domain>`)
- * @param {string} ip - Target IP address
- * @returns {Promise<Record<string, ARecord[]>>} by name: the apex, then the wildcard
- */
-export async function upsertApexAndWildcard(auth, domain, ip) {
-  const { token, zoneId } = auth;
-  return writeARecords(
-    [
-      { type: 'A', name: domain, value: ip, ttl: HA_TTL },
-      { type: 'A', name: `*.${domain}`, value: ip, ttl: HA_TTL },
-    ],
-    async (config) => writtenARecords(await createDNSRecord(token, zoneId, config)),
-  );
-}
-
-// ============================================================================
-// HIGH-LEVEL SETUP FUNCTIONS
-// ============================================================================
-
-/**
- * Set up Vultr DNS for a simple single-server deployment.
- * Creates root A and wildcard A records.
- *
- * @param {string} apiToken - Vultr API key
- * @param {string} zoneId - Zone identity — the domain NAME on Vultr
- * @param {string} domain - Domain name (e.g. "app.example.com")
- * @param {string} serverIp - Server IP address
- * @param {object} [options]
- * @param {Function} [options.onProgress] - Progress callback (skips internal spinners)
- * @returns {Promise<object>} Setup result
- */
-export async function setupSimple(apiToken, zoneId, domain, serverIp, options = {}) {
-  return setupApexAndWildcard({
-    label: 'Vultr',
-    domain,
-    ip: serverIp,
-    ttl: DEFAULT_TTL,
-    write: (config) => createDNSRecord(apiToken, zoneId, config),
-    onProgress: options.onProgress,
-  });
-}
-
-/**
- * Set up Vultr DNS for an HA deployment.
- * Creates root A and wildcard A records pointing to the primary server,
- * with a low TTL for fast failover propagation.
- *
- * Note: Vultr DNS has no health checks or load balancers in this path.
- * Failover is triggered manually via `vibecarbon failover`.
- *
- * @param {string} apiToken - Vultr API key
- * @param {string} zoneId - Zone identity — the domain NAME on Vultr
- * @param {string} domain - Domain name
- * @param {Array} servers - Array of { name, ip, region } objects (primary first)
- * @param {{onProgress?: (msg: string) => void}} [options] - onProgress: the
- *   caller owns the line, so no spinner of our own starts
- * @returns {Promise<object>} Setup result
- */
-export async function setupHA(apiToken, zoneId, domain, servers, options = {}) {
-  return setupHaRecords({
-    label: 'Vultr',
-    domain,
-    servers,
-    ttl: HA_TTL,
-    write: (config) => createDNSRecord(apiToken, zoneId, config),
-    onProgress: options.onProgress,
-  });
-}
+// setupSimple, setupHA, upsertApexAndWildcard and deleteApexAndWildcard, from
+// this backend's record writer and delete (dnsBackend). The POST answers with
+// the record under `record` (`id`, `data`). The PATCH answers 204 with no body:
+// that 2xx is Vultr's word that the record it addressed by id now holds the
+// address sent, and createDNSRecord returns it so. The failover flip judges
+// the records it wrote by these.
+export const { setupSimple, setupHA, upsertApexAndWildcard, deleteApexAndWildcard } = dnsBackend({
+  label: 'Vultr',
+  records: (token, zoneId) => ({
+    write: (config) => createDNSRecord(token, zoneId, config),
+    remove: (name, ownedIps) => deleteDNSRecord(token, zoneId, name, ownedIps),
+  }),
+});

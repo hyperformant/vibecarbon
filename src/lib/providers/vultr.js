@@ -109,20 +109,22 @@ export function cidrToVultrRuleFields(cidr) {
 const VULTR_BLOCK_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** walkCursor's page size and page guard: it reads at most 10,000 of a kind. */
-const WALK_PAGE_SIZE = 500;
-const WALK_MAX_PAGES = 20;
+export const WALK_PAGE_SIZE = 500;
+export const WALK_MAX_PAGES = 20;
 
 /**
  * Cursor-paginated collection walk (Vultr's `meta.links.next` idiom), the
- * single pagination implementation every listing in this file shares.
- * Same ≤20-page guard and completeness semantics as the sibling
- * providers' page walks.
+ * single pagination implementation every listing in this file shares
+ * (walkCursor), and vultr-dns.js's. Same ≤20-page guard and completeness
+ * semantics as the sibling providers' page walks. A non-ok page ends the walk
+ * with its `status`, and the `response`, its body unread, so the DNS backend
+ * can throw the API's own message.
  * @param {object} init - fetch options carrying the request's headers
  * @param {string} path - e.g. '/instances' (may carry its own query)
  * @param {string} key - response array key (e.g. 'instances')
- * @returns {Promise<{items: object[], complete: boolean, status?: number}>}
+ * @returns {Promise<{items: object[], complete: boolean, status?: number, response?: Response}>}
  */
-async function walkCursor(init, path, key) {
+export async function walkVultrCursor(init, path, key) {
   const items = [];
   const sep = path.includes('?') ? '&' : '?';
   let cursor = '';
@@ -131,7 +133,7 @@ async function walkCursor(init, path, key) {
       `${VultrProvider.API_BASE}${path}${sep}per_page=${WALK_PAGE_SIZE}${cursor ? `&cursor=${cursor}` : ''}`,
       init,
     );
-    if (!response.ok) return { items, complete: false, status: response.status };
+    if (!response.ok) return { items, complete: false, status: response.status, response };
     const data = await response.json();
     if (Array.isArray(data[key])) items.push(...data[key]);
     const next = data.meta?.links?.next;
@@ -139,6 +141,12 @@ async function walkCursor(init, path, key) {
     cursor = next;
   }
   return { items, complete: false };
+}
+
+/** walkVultrCursor for this file's listings, which answer with the status alone. */
+async function walkCursor(init, path, key) {
+  const { response: _unread, ...walk } = await walkVultrCursor(init, path, key);
+  return walk;
 }
 
 export class VultrProvider extends BaseProvider {

@@ -226,10 +226,11 @@ export function rewriteOperatorRules(rules, cidrs) {
 /**
  * Walk every page of a Linode collection (`{data, page, pages}`: the last
  * page is the one where `page >= pages`). The one page walk every listing in
- * this file shares.
+ * this file shares (walkPages), and linode-dns.js's.
  *
  * Soft-fail: a non-ok page ends the walk and returns the rows read so far
- * with its `status`. `complete` is true only when the last page was read, so
+ * with its `status`, and the `response`, its body unread, so the DNS backend
+ * can throw the API's own message. `complete` is true only when the last page was read, so
  * a short or empty result with `complete: false` is not the whole account
  * (a failed page, or more pages than `maxPages`).
  *
@@ -242,9 +243,9 @@ export function rewriteOperatorRules(rules, cidrs) {
  * @param {number} [options.pageSize]
  * @param {number} [options.maxPages] - runaway guard
  * @param {(row: object) => boolean} [options.find]
- * @returns {Promise<{ items: object[], complete: boolean, status?: number, match?: object }>}
+ * @returns {Promise<{ items: object[], complete: boolean, status?: number, response?: Response, match?: object }>}
  */
-async function walkPages(init, path, { pageSize = 100, maxPages = 20, find } = {}) {
+export async function walkLinodePages(init, path, { pageSize = 100, maxPages = 20, find } = {}) {
   const items = [];
   let page = 1;
   for (let guard = 0; guard < maxPages; guard++) {
@@ -252,7 +253,7 @@ async function walkPages(init, path, { pageSize = 100, maxPages = 20, find } = {
       `${LinodeProvider.API_BASE}${path}?page=${page}&page_size=${pageSize}`,
       init,
     );
-    if (!response.ok) return { items, complete: false, status: response.status };
+    if (!response.ok) return { items, complete: false, status: response.status, response };
     const data = await response.json();
     const rows = Array.isArray(data.data) ? data.data : [];
     items.push(...rows);
@@ -262,6 +263,12 @@ async function walkPages(init, path, { pageSize = 100, maxPages = 20, find } = {
     page++;
   }
   return { items, complete: false };
+}
+
+/** walkLinodePages for this file's listings, which answer with the status alone. */
+async function walkPages(init, path, options) {
+  const { response: _unread, ...walk } = await walkLinodePages(init, path, options);
+  return walk;
 }
 
 export class LinodeProvider extends BaseProvider {
