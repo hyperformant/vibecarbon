@@ -618,7 +618,6 @@ async function main(cliArgs) {
 
   const project = {
     projectName: projectConfig.projectName,
-    provider: projectConfig.provider || 'hetzner',
     services: projectConfig.services || {},
   };
 

@@ -585,7 +585,7 @@ async function haPersistPendingConfig(ctx) {
     ...onDiskEnv,
     status: 'deploying',
     deployMode: 'compose-ha',
-    provider: envConfig.provider ?? 'hetzner',
+    provider: providerIdFor(envConfig),
     region: primaryRegion,
     secondaryRegion,
     serverType,
@@ -633,7 +633,7 @@ async function haPersistPendingConfig(ctx) {
  */
 function persistComposeHaEnv(environment, envConfig, envEntry, { owns = [] } = {}) {
   updateProjectConfig((config) => {
-    config.provider = envConfig.provider ?? 'hetzner';
+    config.provider = providerIdFor(envConfig);
     config.environments = config.environments ?? {};
     config.environments[environment] = preserveSafetyFields(
       config.environments[environment],
