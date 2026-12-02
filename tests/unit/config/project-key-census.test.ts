@@ -21,7 +21,8 @@ import { REPO_ROOT, sourceFiles } from '../../_shared/source-files.js';
  * here first. A row whose last writer was removed fails too, so the table
  * never keeps a key nothing sets.
  *
- * What the walk reads: each `updateProjectConfig(` mutator's body, for
+ * What the walk reads: each `updateProjectConfig(` mutator's body (also under
+ * a name bound by `<name> = updateProjectConfig`, an injected default), for
  * `<param>.<key>` (any read or write), `delete <param>.<key>`, and the keys of
  * `Object.assign(<param>, { ... })` or of an object literal the mutator
  * returns.
@@ -263,6 +264,24 @@ describe('the census catches the shapes it exists for', () => {
     expect(offenders(planted('updateProjectConfig((c) => {\n  stamp(results, c);\n});'))).toEqual([
       expect.stringMatching(/hands the config to stamp/),
     ]);
+  });
+
+  it('a writer called through an injected name', () => {
+    // `<name> = updateProjectConfig` as a parameter's default, so a test can pass a stand-in.
+    const aliased = (name: string) =>
+      planted(
+        `export function record(env, ${name} = updateProjectConfig) {\n` +
+          `  hash.${name}(env);\n  ${name}((onDisk) => {\n    onDisk.surprise = env;\n  });\n}`,
+      );
+    for (const name of ['update', 'updateConfig']) {
+      expect(offenders(aliased(name)), name).toEqual([expect.stringMatching(/"surprise"/)]);
+    }
+    // The result of a call is no alias.
+    expect(
+      offenders(
+        planted('const written = updateProjectConfig((c) => c);\nwritten((c) => c.surprise);'),
+      ),
+    ).toEqual([]);
   });
 
   it('passes a mutator that stays inside the table', () => {

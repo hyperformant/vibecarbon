@@ -56,10 +56,24 @@ export function matchClose(text: string, open: number): number {
 
 export type Mutator = { at: string; param: string | null; body: string; inline: boolean };
 
-/** Every `updateProjectConfig(<mutator>, ...)` call's mutator. */
+/**
+ * The other names a file calls the writer by: each `<name> = updateProjectConfig`,
+ * a parameter's default that lets a test pass a stand-in. (An assigned call
+ * result, `x = updateProjectConfig(...)`, is no alias.)
+ */
+function writerAliases(text: string): string[] {
+  const bound = /\b([A-Za-z_$][\w$]*)\s*=\s*updateProjectConfig\b(?!\s*\()/g;
+  return [...new Set([...text.matchAll(bound)].map((m) => m[1]))];
+}
+
+/** Every `updateProjectConfig(<mutator>, ...)` call's mutator, under that name or an alias of it. */
 export function mutators({ rel, text }: Source): Mutator[] {
   const out: Mutator[] = [];
-  const call = /\bupdateProjectConfig\(/g;
+  // An alias is matched as a bare call only: `hash.update(` is another function.
+  const aliases = writerAliases(text).map(
+    (name) => `|(?<![.\\w$])${name.replace(/\$/g, '\\$')}\\(`,
+  );
+  const call = new RegExp(`\\bupdateProjectConfig\\(${aliases.join('')}`, 'g');
   for (let m = call.exec(text); m; m = call.exec(text)) {
     if (/function\s+$/.test(text.slice(Math.max(0, m.index - 12), m.index))) continue;
     const open = m.index + m[0].length - 1;
