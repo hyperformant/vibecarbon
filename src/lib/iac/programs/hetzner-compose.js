@@ -15,6 +15,8 @@ import { requireOperatorCidrs, sshKeyIdOutput, stackIdentity } from '../program-
  * @property {string} serverType
  * @property {Record<string,string>} [labels]
  * @property {string[]} [allowedSshIps]
+ * @property {string} [replicationPeerIp] compose-ha: the peer server's public
+ *                                       IPv4, as recorded (replicationPeerIpFor)
  */
 
 /**
@@ -26,6 +28,23 @@ export function buildHetznerComposeProgram(config) {
   requireOperatorCidrs(config);
   const allowedSshIps = config.allowedSshIps;
   const userData = loadComposeUserData();
+  // compose-ha: the WireGuard replication rule (UDP 51821 from the peer
+  // server), as hetzner-k8s.js declares it: field for field
+  // HetznerProvider.buildReplicationFirewallRules's rule, last, where REST
+  // appends it (tests/unit/iac/k8s-firewall-round-trip-census.test.ts). None
+  // until the peer is on record: the deploy's REST step opens it then.
+  // Without it every up after the first replaced this firewall
+  // (replaceOnChanges below) and left it without the rule.
+  const replicationRules = config.replicationPeerIp
+    ? [
+        {
+          direction: 'in',
+          protocol: 'udp',
+          port: '51821',
+          sourceIps: [`${config.replicationPeerIp}/32`],
+        },
+      ]
+    : [];
 
   return async () => {
     let sshKeyId;
@@ -69,6 +88,7 @@ export function buildHetznerComposeProgram(config) {
             sourceIps: ['0.0.0.0/0', '::/0'],
             description: 'HTTPS',
           },
+          ...replicationRules,
         ],
       },
       // Force recreate instead of an in-place Update: upstream

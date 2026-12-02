@@ -947,9 +947,13 @@ function ufwWireguardPeerCommands(ufwStatus, peerIp) {
  * Without this, the WG handshake from the peer never lands, the tunnel never
  * comes up, and pg_basebackup over the relay times out.
  *
- * The Pulumi-managed firewall (src/lib/iac/programs/hetzner-compose.js) only
- * declares 22/80/443 because the peer's IP isn't known at stack-up time. Patch
- * in the UDP 51821 rule here, after both stacks are up. Uses the provider's
+ * The bootstrap writer, as openReplicationFirewallForPeers is k8s-ha's: every
+ * compose program but Vultr's declares this rule from the peer's RECORDED
+ * address (replicationPeerIpFor), so a later up keeps it, but the first
+ * deploy's ups run before either peer is on record, and a scale or a
+ * reconverge replaces a server, so its peer's address changes. This writes the
+ * rule then and is a no-op otherwise. On Vultr it is the rule's only writer
+ * (vultr-compose.js). Called after both stacks are up. Uses the provider's
  * own buildReplicationFirewallRules (see BaseProvider's doc — moved onto the
  * provider class since the rule-JSON shape is provider wire knowledge) so
  * compose-ha and k8s-ha compute the exact same rule set for a given provider

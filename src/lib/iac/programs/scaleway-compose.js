@@ -9,6 +9,7 @@ import {
 import { loadComposeUserData } from '../compose-cloud-init.js';
 import { serverResourceOptions } from '../create-timeout.js';
 import { requireOperatorCidrs, stackIdentity } from '../program-inputs.js';
+import { scalewayInboundRules } from './scaleway-k8s.js';
 
 // SBS root-volume size: the static the REST replacement path derives its
 // volume template from, so the two cannot differ.
@@ -39,6 +40,8 @@ export function loadScalewayComposeUserData() {
  * @property {string} serverType
  * @property {Record<string,string>} [labels]
  * @property {string[]} [allowedSshIps]
+ * @property {string} [replicationPeerIp] compose-ha: the peer server's public
+ *                                       IPv4, as recorded (replicationPeerIpFor)
  */
 
 /**
@@ -48,26 +51,18 @@ export function loadScalewayComposeUserData() {
 export function buildScalewayComposeProgram(config) {
   const { name, labels } = stackIdentity(config);
   requireOperatorCidrs(config);
-  const allowedSshIps = config.allowedSshIps;
   const zone = config.location;
   const userData = loadScalewayComposeUserData();
 
-  // One rule per (port × source) — Scaleway rules carry ONE ipRange each.
-  // World-open ports get the v4+v6 pair; the operator-scoped SSH port (kept
-  // in lockstep by applyOperatorCidrs' OPERATOR_LOCKED_PORTS) one rule per
-  // CIDR. Ports are NUMBERS in the
-  // Pulumi shape (dest_port_from/to on the wire).
-  const WORLD = ['0.0.0.0/0', '::/0'];
-  const inboundRules = [
-    ...allowedSshIps.map((cidr) => ({
-      action: 'accept',
-      protocol: 'TCP',
-      port: 22,
-      ipRange: cidr,
-    })),
-    ...WORLD.map((cidr) => ({ action: 'accept', protocol: 'TCP', port: 80, ipRange: cidr })),
-    ...WORLD.map((cidr) => ({ action: 'accept', protocol: 'TCP', port: 443, ipRange: cidr })),
-  ];
+  // The world-open web ports, on compose-ha the replication rule (UDP 51821
+  // from the peer server), then SSH from the operator CIDRs (kept in
+  // lockstep by applyOperatorCidrs' OPERATOR_LOCKED_PORTS): the order the
+  // REST writers leave the group, which the provider compares in order, as
+  // on k8s (tests/unit/iac/k8s-firewall-round-trip-census.test.ts).
+  const inboundRules = scalewayInboundRules({
+    allowedSshIps: config.allowedSshIps,
+    replicationPeerIp: config.replicationPeerIp,
+  });
 
   return async () => {
     // Project-level IAM SSH key — see the module header's dedicated-Project

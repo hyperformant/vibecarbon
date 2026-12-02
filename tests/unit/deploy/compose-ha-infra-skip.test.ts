@@ -452,3 +452,65 @@ describe('a compose scale invalidates the recorded infra', () => {
     expect(ups()).toBe(4);
   });
 });
+
+// Each program declares the replication rule (UDP 51821) from the other
+// stack's recorded server (replicationPeerIpFor): an up that did not reset the
+// firewall without the rule the deploy wrote over REST, and on Hetzner
+// replaced the whole firewall.
+describe('the replication peer each program declares', () => {
+  /** The next deploy's context, the pair on record as the success save writes it. */
+  // biome-ignore lint/suspicious/noExplicitAny: a test double or parsed fixture, typed loosely on purpose
+  const pairCtx = (first: Record<string, any>, ha: Record<string, unknown>) => {
+    const next = warmCtx(first);
+    next.envConfig = { ...next.envConfig, deployMode: 'compose-ha', ha: { enabled: true, ...ha } };
+    return next;
+  };
+  const deployedPair = { primary: { stack: 'prod-primary' }, standby: { stack: 'prod-standby' } };
+  const peers = (build: { mock: { calls: unknown[][] } }) =>
+    build.mock.calls.map(([config]) => {
+      const c = config as { environment: string; replicationPeerIp?: string };
+      return [c.environment, c.replicationPeerIp];
+    });
+
+  it('none on a first deploy; then each stack its peer, across a failover too', async () => {
+    const build = vi.spyOn(HetznerProvider, 'getComposeProgram');
+    const first = makeCtx();
+    await provision(first);
+    expect(peers(build)).toEqual([
+      ['prod-primary', undefined],
+      ['prod-standby', undefined],
+    ]);
+
+    // A CLI upgrade runs both ups: each declares the rule REST wrote.
+    build.mockClear();
+    fake.version = '999.0.0';
+    await provision(pairCtx(first, deployedPair));
+    expect(ups()).toBe(4);
+    expect(peers(build)).toEqual([
+      ['prod-primary', '10.0.0.2'],
+      ['prod-standby', '10.0.0.1'],
+    ]);
+
+    // Keyed by stack: the swapped roles leave each stack's peer alone.
+    build.mockClear();
+    fake.version = '1000.0.0';
+    await provision(
+      pairCtx(first, { primary: { stack: 'prod-standby' }, standby: { stack: 'prod-primary' } }),
+    );
+    expect(peers(build)).toEqual([
+      ['prod-primary', '10.0.0.2'],
+      ['prod-standby', '10.0.0.1'],
+    ]);
+  });
+
+  it('a hand-edited peer address stops the deploy before either up', async () => {
+    const first = makeCtx();
+    await provision(first);
+    const next = pairCtx(first, deployedPair);
+    next.envConfig.servers[1].ip = 'not-an-ip';
+    await expect(provision(next)).rejects.toThrow(
+      /^The servers\[\] ip of stack prod-standby "not-an-ip" in environment prod/,
+    );
+    expect(ups()).toBe(2);
+  });
+});

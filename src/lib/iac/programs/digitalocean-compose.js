@@ -57,6 +57,8 @@ export function loadDoComposeUserData() {
  * @property {string} serverType
  * @property {Record<string,string>} [labels]
  * @property {string[]} [allowedSshIps]
+ * @property {string} [replicationPeerIp] compose-ha: the peer server's public
+ *                                       IPv4, as recorded (replicationPeerIpFor)
  */
 
 /**
@@ -68,6 +70,20 @@ export function buildDigitalOceanComposeProgram(config) {
   requireOperatorCidrs(config);
   const allowedSshIps = config.allowedSshIps;
   const userData = loadDoComposeUserData();
+  // compose-ha: the WireGuard replication rule (UDP 51821 from the peer
+  // server), as digitalocean-k8s.js declares it: field for field
+  // DigitalOceanProvider.buildReplicationFirewallRules's rule, last, where
+  // REST appends it (tests/unit/iac/k8s-firewall-round-trip-census.test.ts).
+  // None until the peer is on record: the deploy's REST step opens it then.
+  const replicationRules = config.replicationPeerIp
+    ? [
+        {
+          protocol: 'udp',
+          portRange: '51821',
+          sourceAddresses: [`${config.replicationPeerIp}/32`],
+        },
+      ]
+    : [];
 
   return async () => {
     // SshKey has no tags/labels input in @pulumi/digitalocean (DO's SSH-key
@@ -121,6 +137,7 @@ export function buildDigitalOceanComposeProgram(config) {
         { protocol: 'tcp', portRange: '22', sourceAddresses: allowedSshIps },
         { protocol: 'tcp', portRange: '80', sourceAddresses: ['0.0.0.0/0', '::/0'] },
         { protocol: 'tcp', portRange: '443', sourceAddresses: ['0.0.0.0/0', '::/0'] },
+        ...replicationRules,
       ],
       outboundRules: [
         { protocol: 'tcp', portRange: '1-65535', destinationAddresses: ['0.0.0.0/0', '::/0'] },
