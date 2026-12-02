@@ -1,17 +1,27 @@
 #!/usr/bin/env node
 /**
- * Pre-commit guard: no file git tracks, or is about to commit, holds a value
- * from tests/.env.e2e.
+ * Pre-commit guard: no file git tracks, or is about to commit, holds a
+ * credential from tests/.env.e2e.
  *
  * tests/.env.e2e holds the real cloud credentials the e2e runs use. It is
  * gitignored, but a value copied out of it (into a test, a log pasted as a
  * fixture, a doc) is not. This reads the file with the repo's one dotenv
- * dialect (parseDotenv, src/lib/dotenv.js), takes every value of 12
- * characters or more, and looks for each in every blob of git's index: the
- * staged files and every tracked one, which is exactly what the commit will
- * hold. Inside a hook git points GIT_INDEX_FILE at the commit's own index
- * (`git commit -- <paths>` and `git commit -a` build a temporary one), and
- * the inherited environment carries it here.
+ * dialect (parseDotenv, src/lib/dotenv.js) and takes the credentials in it:
+ * every value of 12 characters or more under a key whose name marks a
+ * credential (CREDENTIAL_KEY: TOKEN, SECRET, KEY, PASSWORD, PASSPHRASE,
+ * PRIVATE, CREDENTIAL or AUTH anywhere in the name, PAT as a whole word, any
+ * case). Public values in the same file (a Docker Hub org, a bucket name, a
+ * region) are in tracked files on purpose and are never looked for. Each
+ * credential is looked for in every blob of git's index: the staged files and
+ * every tracked one, which is exactly what the commit will hold. Inside a hook
+ * git points GIT_INDEX_FILE at the commit's own index (`git commit -- <paths>`
+ * and `git commit -a` build a temporary one), and the inherited environment
+ * carries it here.
+ *
+ * Being gitignored, the file lives only in the checkout it was made in, and
+ * commits are made from linked worktrees too. So this reads the main
+ * checkout's copy (the parent of `git rev-parse --git-common-dir`) as well as
+ * the current checkout's own, and checks the union.
  *
  * A finding names the key and the file and never the value. The values stay
  * in this process: never on an argv, in a file or in a message.
@@ -21,8 +31,8 @@
  * Exit 1 on a finding, 0 otherwise.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseDotenv } from '../src/lib/dotenv.js';
 
@@ -32,16 +42,20 @@ export const MIN_VALUE_LENGTH = 12;
 /** The env file, from the repository root. */
 export const ENV_E2E = join('tests', '.env.e2e');
 
+/** A key whose name marks a credential. PAT only as a whole word, so PATH is not one. */
+export const CREDENTIAL_KEY =
+  /TOKEN|SECRET|KEY|PASSWORD|PASSPHRASE|PRIVATE|CREDENTIAL|AUTH|(?:^|[^A-Za-z0-9])PAT(?:[^A-Za-z0-9]|$)/i;
+
 /**
  * The values worth looking for, by key: every one of MIN_VALUE_LENGTH
- * characters or more.
+ * characters or more under a key CREDENTIAL_KEY matches.
  *
  * @param {string} text the env file's contents
  * @returns {Array<{key: string, value: string}>}
  */
 export function secretValues(text) {
   return Object.entries(parseDotenv(text))
-    .filter(([, value]) => value.length >= MIN_VALUE_LENGTH)
+    .filter(([key, value]) => CREDENTIAL_KEY.test(key) && value.length >= MIN_VALUE_LENGTH)
     .map(([key, value]) => ({ key, value }));
 }
 
@@ -72,10 +86,11 @@ export function findLeaks(values, files) {
  */
 export function leakMessage(leaks) {
   return [
-    'commit stopped: a value from tests/.env.e2e is in a file git tracks or is about to commit.',
+    'commit stopped: a credential from tests/.env.e2e is in a file git tracks or is about to commit.',
     ...leaks.map(({ key, path }) => `  ${key} is in ${path}`),
     'take the value out of each file (and unstage it), so a credential never reaches a commit.',
-    'the values themselves are never printed.',
+    'a credential here is a value of 12 or more characters under a key naming a token, secret,',
+    'key, password, passphrase, private key, credential, auth or pat. the values are never printed.',
   ].join('\n');
 }
 
@@ -127,6 +142,22 @@ export function indexFiles(cwd) {
 }
 
 /**
+ * The env files to read for the checkout at `root`: its own and the main
+ * checkout's (the same file when `root` is the main checkout), those that
+ * exist.
+ *
+ * @param {string} root
+ * @returns {string[]}
+ */
+export function envFiles(root) {
+  const roots = [root];
+  const common = spawnSync('git', ['rev-parse', '--git-common-dir'], { cwd: root, encoding: 'utf8' });
+  if (common.status === 0) roots.push(dirname(resolve(root, common.stdout.trim())));
+  const paths = roots.map((r) => join(r, ENV_E2E)).filter((p) => existsSync(p));
+  return [...new Set(paths.map((p) => realpathSync(p)))];
+}
+
+/**
  * The check, for the repository at `root`: the findings, or [] when there is
  * no env file.
  *
@@ -134,11 +165,14 @@ export function indexFiles(cwd) {
  * @returns {Array<{key: string, path: string}>}
  */
 export function checkRepo(root) {
-  const envPath = join(root, ENV_E2E);
-  if (!existsSync(envPath)) return [];
-  const values = secretValues(readFileSync(envPath, 'utf8'));
+  const values = envFiles(root).flatMap((p) => secretValues(readFileSync(p, 'utf8')));
   if (values.length === 0) return [];
-  return findLeaks(values, indexFiles(root));
+  // Both files can hold a key: report each key and file once.
+  const leaks = new Map();
+  for (const leak of findLeaks(values, indexFiles(root))) {
+    leaks.set(`${leak.key}\0${leak.path}`, leak);
+  }
+  return [...leaks.values()];
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

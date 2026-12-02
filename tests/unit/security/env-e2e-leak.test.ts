@@ -8,6 +8,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  CREDENTIAL_KEY,
   findLeaks,
   leakMessage,
   MIN_VALUE_LENGTH,
@@ -24,20 +25,58 @@ describe('secretValues', () => {
       '# a comment',
       `HETZNER_API_TOKEN=${LONG}`,
       `DOCKER_HUB_TOKEN='${QUOTED}'`,
-      'HETZNER_STORAGE_REGION=fsn1',
-      'ELEVEN_CHAR=abcdefghijk',
-      'TWELVE_CHAR=abcdefghijkl',
-      'EMPTY=',
+      'ELEVEN_CHAR_SECRET=abcdefghijk',
+      'TWELVE_CHAR_SECRET=abcdefghijkl',
+      'EMPTY_PASSWORD=',
     ].join('\n');
     const byKey = (a: { key: string }, b: { key: string }) => a.key.localeCompare(b.key);
     expect(secretValues(text).sort(byKey)).toEqual(
       [
         { key: 'HETZNER_API_TOKEN', value: LONG },
         { key: 'DOCKER_HUB_TOKEN', value: QUOTED },
-        { key: 'TWELVE_CHAR', value: 'abcdefghijkl' },
+        { key: 'TWELVE_CHAR_SECRET', value: 'abcdefghijkl' },
       ].sort(byKey),
     );
     expect(MIN_VALUE_LENGTH).toBe(12);
+  });
+
+  it('keeps only keys whose names mark a credential: public values are never looked for', () => {
+    const text = [
+      `VULTR_ACCESS_KEY=${LONG}-a`,
+      `LINODE_STORAGE_SECRET_KEY=${LONG}-b`,
+      `STATE_PASSPHRASE=${LONG}-c`,
+      `DEPLOY_PRIVATE=${LONG}-d`,
+      `GCP_CREDENTIALS=${LONG}-e`,
+      `basic_auth_header=${LONG}-f`,
+      `GITHUB_PAT=${LONG}-g`,
+      `PAT=${LONG}-h`,
+      `DB_PASSWORD=${LONG}-i`,
+      `DOCKER_HUB_USERNAME=${LONG}-j`,
+      `VC_E2E_STATE_BUCKET=${LONG}-k`,
+      `SCALEWAY_STORAGE_REGION=${LONG}-l`,
+      `E2E_DOMAIN_PATH=${LONG}-m`,
+      `PATTERN=${LONG}-n`,
+    ].join('\n');
+    // parseEnv's key order is not the file's, so compare as sets.
+    expect(
+      secretValues(text)
+        .map((v) => v.key)
+        .sort(),
+    ).toEqual(
+      [
+        'VULTR_ACCESS_KEY',
+        'LINODE_STORAGE_SECRET_KEY',
+        'STATE_PASSPHRASE',
+        'DEPLOY_PRIVATE',
+        'GCP_CREDENTIALS',
+        'basic_auth_header',
+        'GITHUB_PAT',
+        'PAT',
+        'DB_PASSWORD',
+      ].sort(),
+    );
+    expect(CREDENTIAL_KEY.test('github_pat_rw')).toBe(true);
+    expect(CREDENTIAL_KEY.test('KUBECONFIG_PATH')).toBe(false);
   });
 
   it('uses the one dotenv dialect, never its own parser', () => {
@@ -86,11 +125,12 @@ describe('leakMessage', () => {
     const message = leakMessage(leaks);
     expect(message).toBe(
       [
-        'commit stopped: a value from tests/.env.e2e is in a file git tracks or is about to commit.',
+        'commit stopped: a credential from tests/.env.e2e is in a file git tracks or is about to commit.',
         '  A_TOKEN is in tests/fixture.ts',
         '  B_SECRET is in docs/notes.md',
         'take the value out of each file (and unstage it), so a credential never reaches a commit.',
-        'the values themselves are never printed.',
+        'a credential here is a value of 12 or more characters under a key naming a token, secret,',
+        'key, password, passphrase, private key, credential, auth or pat. the values are never printed.',
       ].join('\n'),
     );
     expect(message).not.toContain(LONG);

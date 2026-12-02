@@ -2,10 +2,13 @@
  * scripts/check-env-e2e-leak.js against real git: a temp repository with a
  * made-up tests/.env.e2e, run as the pre-commit hook runs it.
  *
- *   - a value in a tracked file, or in a file staged for the first time,
+ *   - a credential in a tracked file, or in a file staged for the first time,
  *     stops the commit, naming the key and the file and never the value;
- *   - an untracked file, or a value shorter than 12 characters, does not;
+ *   - an untracked file, a value shorter than 12 characters, or a public
+ *     value under a key that names no credential, does not;
  *   - no tests/.env.e2e: silent, exit 0 (CI);
+ *   - a linked worktree, which has no tests/.env.e2e of its own, checks the
+ *     main checkout's, and the union when it has one;
  *   - `git commit -- <path>` (the form this repo commits with) checks the
  *     temporary index git builds for it, so an unstaged edit committed that
  *     way is caught too.
@@ -24,6 +27,8 @@ import { createTempDir } from '../../_shared/temp-dir.js';
 const SCRIPT = join(REPO_ROOT, 'scripts', 'check-env-e2e-leak.js');
 const TOKEN = 'vctest-made-up-token-6f2e9a';
 const SHORT = 'eleven-char';
+const PUBLIC_ORG = 'vctest-public-org-name';
+const WT_TOKEN = 'vctest-worktree-only-token-3c1d';
 
 const ENV = {
   ...gitScrubbedEnv({ isolateConfig: true }),
@@ -61,12 +66,33 @@ describe('the tests/.env.e2e leak check, on a real repository', () => {
     write('README.md', 'a project\n');
     must('add', '.');
     must('commit', '-q', '-m', 'base');
-    write('tests/.env.e2e', `HETZNER_API_TOKEN=${TOKEN}\nHETZNER_STORAGE_REGION=${SHORT}\n`);
+    write(
+      'tests/.env.e2e',
+      `HETZNER_API_TOKEN=${TOKEN}\nHETZNER_API_SECRET=${SHORT}\nDOCKER_HUB_USERNAME=${PUBLIC_ORG}\n`,
+    );
   });
 
+  const worktrees: string[] = [];
   afterEach(() => {
     rmSync(repo, { recursive: true, force: true });
+    for (const wt of worktrees.splice(0)) rmSync(wt, { recursive: true, force: true });
   });
+
+  /** A linked worktree of `repo`, with no tests/.env.e2e of its own. */
+  const addWorktree = () => {
+    const wt = realpathSync(createTempDir('vctest-env-leak-wt-'));
+    worktrees.push(wt);
+    must('worktree', 'add', '-q', '-b', 'side', wt);
+    return wt;
+  };
+  const checkIn = (cwd: string) => {
+    const r = spawnSync(process.execPath, [SCRIPT], { cwd, env: ENV, encoding: 'utf8' });
+    return { status: r.status, out: `${r.stdout}${r.stderr}` };
+  };
+  const gitIn = (cwd: string, ...args: string[]) => {
+    const r = spawnSync('git', args, { cwd, env: ENV, encoding: 'utf8' });
+    if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stdout}${r.stderr}`);
+  };
 
   it('a clean index passes silently', () => {
     expect(check()).toEqual({ status: 0, out: '' });
@@ -97,9 +123,45 @@ describe('the tests/.env.e2e leak check, on a real repository', () => {
   });
 
   it('a value shorter than 12 characters is never looked for', () => {
-    write('config.txt', `region: ${SHORT}\n`);
+    write('config.txt', `secret: ${SHORT}\n`);
     must('add', 'config.txt');
     expect(check()).toEqual({ status: 0, out: '' });
+  });
+
+  it('a public value under a key that names no credential is never looked for', () => {
+    write('docs/images.md', `docker.io/${PUBLIC_ORG}/app\n`);
+    must('add', 'docs/images.md');
+    expect(check()).toEqual({ status: 0, out: '' });
+  });
+
+  it('a linked worktree checks the main checkout’s env file', () => {
+    const wt = addWorktree();
+    writeFileSync(join(wt, 'fixture.ts'), `export const t = '${TOKEN}';\n`);
+    gitIn(wt, 'add', 'fixture.ts');
+    const r = checkIn(wt);
+    expect(r.status).toBe(1);
+    expect(r.out).toContain('  HETZNER_API_TOKEN is in fixture.ts');
+    expect(r.out).not.toContain(TOKEN);
+  });
+
+  it('a linked worktree with its own env file checks the union, each key and file once', () => {
+    const wt = addWorktree();
+    mkdirSync(join(wt, 'tests'), { recursive: true });
+    writeFileSync(
+      join(wt, 'tests', '.env.e2e'),
+      `HETZNER_API_TOKEN=${TOKEN}\nVULTR_ACCESS_KEY=${WT_TOKEN}\n`,
+    );
+    writeFileSync(join(wt, 'both.ts'), `'${TOKEN}', '${WT_TOKEN}'\n`);
+    gitIn(wt, 'add', 'both.ts');
+    const r = checkIn(wt);
+    expect(r.status).toBe(1);
+    const lines = r.out.split('\n').filter((l) => l.startsWith('  '));
+    expect(lines).toEqual([
+      '  HETZNER_API_TOKEN is in both.ts',
+      '  VULTR_ACCESS_KEY is in both.ts',
+    ]);
+    expect(r.out).not.toContain(TOKEN);
+    expect(r.out).not.toContain(WT_TOKEN);
   });
 
   it('no tests/.env.e2e: silent, whatever the index holds', () => {
