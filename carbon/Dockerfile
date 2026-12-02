@@ -16,10 +16,7 @@ ARG NODE_IMAGE=node:24-alpine3.24@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a55
 # place the CLI looks for the base a deploy can pre-pull on a server.
 ARG RUNTIME_IMAGE=ghcr.io/hyperformant/node-runtime:24-alpine3.24-r4@sha256:6c978b9ad81f07c6600dd65245b27a96c063486fed798f68c48bc526d954b933
 
-# Base image can be overridden for Turbo Layer Caching
-# Default is the standard node image
-ARG BASE_IMAGE=${NODE_IMAGE}
-FROM ${BASE_IMAGE} AS builder
+FROM ${NODE_IMAGE} AS builder
 
 # Build args for Vite (baked into client bundle at build time). Every value
 # ships in the JS bundle to every browser, so never pass a secret here.
