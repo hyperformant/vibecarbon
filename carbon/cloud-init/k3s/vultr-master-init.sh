@@ -230,6 +230,39 @@ if [ "$CSI_NODE_TOLERATION_OK" != "true" ]; then
   exit 1
 fi
 
+# csi-vultr-controller, the controller StatefulSet, ships 2 replicas with
+# REQUIRED pod anti-affinity on the hostname. A cluster with one schedulable
+# node (a pilot-light standby: the master plus a db node tainted
+# dedicated=db:NoSchedule, no workers; any primary scaled to 0 workers) can
+# seat one replica, and the second waits Pending for good, so kube-system
+# never reads fully up (run 46783862586: "kube-system 6/7"). The same term as
+# PREFERRED still spreads the two replicas across nodes whenever there is room,
+# which is the point of two: a StatefulSet pod on a dead node is not replaced
+# until the node is gone, so the replica on another node keeps attach and
+# detach working when a worker dies. We do not tolerate the db taint instead:
+# the controller has no business on the db node. Applied as a patch, like the
+# node toleration above; `--type=merge` with a null drops the required term,
+# and the same patch twice changes nothing. It lands seconds after the apply,
+# before a volume waits on either replica, so the pod template change rolls
+# nothing that matters.
+CSI_CONTROLLER_SPREAD_OK=false
+for i in 1 2 3; do
+  if kubectl patch statefulset csi-vultr-controller -n kube-system --type=merge -p \
+      '{"spec":{"template":{"spec":{"affinity":{"podAntiAffinity":{"requiredDuringSchedulingIgnoredDuringExecution":null,"preferredDuringSchedulingIgnoredDuringExecution":[{"weight":100,"podAffinityTerm":{"labelSelector":{"matchLabels":{"app":"csi-vultr-controller"}},"topologyKey":"kubernetes.io/hostname"}}]}}}}}}'; then
+    CSI_CONTROLLER_SPREAD_OK=true
+    break
+  fi
+  echo "csi-vultr-controller anti-affinity patch attempt $i failed, retrying in 10s..."
+  sleep 10
+done
+if [ "$CSI_CONTROLLER_SPREAD_OK" != "true" ]; then
+  echo "FATAL: could not relax csi-vultr-controller's pod anti-affinity after 3 attempts -- its second replica would wait Pending for good on a cluster with one schedulable node" >&2
+  echo "csi-vultr-controller StatefulSet status:"
+  kubectl get statefulset csi-vultr-controller -n kube-system -o wide 2>&1 || true
+  kubectl describe statefulset csi-vultr-controller -n kube-system 2>&1 || true
+  exit 1
+fi
+
 # Our own StorageClass: the driver's classes bind a volume before its pod is
 # scheduled. NVMe block storage (sold in every region k8s runs in; HDD is
 # not), Delete reclaim, expandable, bound in the region and on the node the
