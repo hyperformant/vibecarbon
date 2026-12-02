@@ -10,7 +10,6 @@ import { load } from 'js-yaml';
 import { describe, expect, it } from 'vitest';
 import { csiImageRewriteVars, loadCloudInit } from '../../../src/lib/iac/cloud-init.js';
 import { VultrProvider } from '../../../src/lib/providers/vultr.js';
-import { readRepoFile } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
 // Full-length values: a 64-character join token, a full k3s version and the
@@ -71,20 +70,6 @@ describe('VultrProvider k8s user-data statics', () => {
       expect(rendered).not.toMatch(/linode|digitalocean|hetzner|hcloud|droplet|eth1/i);
     },
   );
-
-  // Vultr's Ubuntu image boots with UFW active, which would drop the
-  // cluster's own traffic (_host-firewall-off.sh).
-  it.each(roles)('%s: turns UFW off before the k3s install', async (_role, vars, fn) => {
-    const commands = (await render(fn, vars))
-      .split('\n')
-      .filter((line) => !line.trimStart().startsWith('#'))
-      .join('\n');
-    const disable = commands.indexOf('ufw --force disable');
-    const install = commands.search(/curl[^\n]*get\.k3s\.io/);
-    expect(disable, 'ufw disable').toBeGreaterThan(-1);
-    expect(install, 'k3s install').toBeGreaterThan(-1);
-    expect(disable).toBeLessThan(install);
-  });
 
   it('master: advertises the private address, joins agents only, and creates no Secret', async () => {
     const rendered = await VultrProvider.getK8sMasterUserData(masterVars);
@@ -187,8 +172,8 @@ describe('VultrProvider k8s user-data statics', () => {
   it('master mirrors its own private IP, agents mirror the master', async () => {
     const master = await VultrProvider.getK8sMasterUserData(masterVars);
     expect(master).toContain('"$PRIVATE_IP:5000":');
-    for (const fn of [VultrProvider.getK8sWorkerUserData, VultrProvider.getK8sDbUserData]) {
-      const rendered = await fn(agentVars);
+    for (const fn of ['getK8sWorkerUserData', 'getK8sDbUserData'] as const) {
+      const rendered = await VultrProvider[fn](agentVars);
       expect(rendered).toContain('"10.191.255.254:5000":');
       expect(rendered).toContain('K3S_URL="https://10.191.255.254:6443"');
       expect(rendered).toContain(`K3S_TOKEN="${TOKEN}"`);
@@ -211,7 +196,7 @@ describe('VultrProvider k8s user-data statics', () => {
   describe.each(roles)('%s: names the host after its Vultr hostname', (_role, vars, fn) => {
     const run = async (hostname: string) => {
       const rendered = await render(fn, vars);
-      const start = rendered.indexOf('# Vultr instance metadata: one JSON document.');
+      const start = rendered.indexOf('VMETA=""');
       const endMarker = 'echo "Node name: $NODE_NAME"';
       const end = rendered.indexOf(endMarker);
       expect(start, 'identity block start').toBeGreaterThan(-1);
@@ -275,12 +260,8 @@ describe('VultrProvider k8s user-data statics', () => {
   });
 
   it('both templates, their includes and the db render are pure ASCII', async () => {
-    const texts = [
-      'vultr-master-init.sh',
-      'vultr-worker-init.sh',
-      '_vultr-metadata.sh',
-      '_host-firewall-off.sh',
-    ].map((f) => readRepoFile(`carbon/cloud-init/k3s/${f}`));
+    // Loaded, so every include a node runs is read with its script.
+    const texts = ['vultr-master-init.sh', 'vultr-worker-init.sh'].map((f) => loadCloudInit(f));
     texts.push(await VultrProvider.getK8sDbUserData(agentVars));
     for (const text of texts) {
       expect([...text].every((ch) => (ch.codePointAt(0) ?? 0) <= 0x7f)).toBe(true);

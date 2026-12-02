@@ -1,30 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-# Boot timing marks, read by src/lib/deploy/boot-timing.js
-_m(){ echo "$1 $(date +%s.%N)">>/var/log/vcboot||true;}
-_m p
-
-# Note: This script runs AS PART of cloud-init (user_data), so we cannot wait for
-# cloud-init to complete (that would cause a deadlock). The script starts immediately.
-
-# sshd concurrency headroom - same rationale as docker-ce-setup.yaml's
-# 99-vibecarbon-concurrency.conf: the deploy fans concurrent ssh (builds,
-# tunnels, probes) past Ubuntu's MaxStartups 10:30:100 default, which drops
-# connections at the door (kex_exchange_identification reset; 2026-08-23).
-mkdir -p /etc/ssh/sshd_config.d
-printf 'MaxStartups 100:30:200\nMaxSessions 64\n' > /etc/ssh/sshd_config.d/99-vibecarbon-concurrency.conf
-systemctl reload ssh || systemctl reload sshd || true
-
-_m n
-
-# Validate k3s version is set
-K3S_TARGET_VERSION="${k3s_version}"
-if [ -z "$K3S_TARGET_VERSION" ]; then
-  echo "ERROR: k3s_version not set"
-  exit 1
-fi
-echo "Installing k3s version: $K3S_TARGET_VERSION"
+# @include _boot-preamble.sh
 
 # Node identity from Vultr's metadata service: the public and VPC addresses,
 # the instance id and the hostname, and the kernel interface that holds the
@@ -127,23 +104,7 @@ if [ "$K3S_INSTALL_OK" != "true" ]; then
 fi
 
 # Wait for k3s to be ready (max 3 minutes -- if it hasn't started by then, something is wrong)
-_m r
-K3S_READY=false
-for i in $(seq 1 36); do
-  if kubectl get nodes 2>/dev/null | grep -q "Ready"; then
-    K3S_READY=true
-    break
-  fi
-  echo "Waiting for k3s to be ready... ($i/36)"
-  sleep 5
-done
-if [ "$K3S_READY" != "true" ]; then
-  echo "FATAL: k3s did not become ready within 3 minutes"
-  echo "k3s service status:"
-  systemctl status k3s --no-pager 2>&1 || true
-  journalctl -u k3s --no-pager -n 20 2>&1 || true
-  exit 1
-fi
+# @include _k3s-ready-wait.sh
 
 _m x
 

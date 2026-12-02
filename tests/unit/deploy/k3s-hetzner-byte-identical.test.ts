@@ -66,6 +66,13 @@
  * the database node loads worker-init.sh as the db role, and the embedded
  * worker script's comments say so. Comment lines are the whole diff; every
  * line that runs is unchanged.
+ * RE-CAPTURED 2026-12-02 (comments are not sent): the embedded worker script
+ * lost its comment-only and blank lines outside heredocs (stripShellComments),
+ * 25,583 bytes to 16,218; `cloudInit` is the only field that changed, and
+ * bash parses it to the same program (tests/unit/iac/cloud-init-strip.test.ts).
+ * RE-CAPTURED 2026-12-02 (host firewall off on every provider): the embedded
+ * worker script gained the four lines of `_host-firewall-off.sh` before the
+ * container-signals snippet; `cloudInit` is the only field that changed.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';

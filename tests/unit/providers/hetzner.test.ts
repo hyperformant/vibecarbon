@@ -114,11 +114,9 @@ describe('HetznerProvider', () => {
 
   describe('getComposeUserData', () => {
     it('returns the user data hetzner-compose.js hands its server: the shared cloud-init plus the Docker install', async () => {
-      const { loadHetznerComposeUserData } = await import(
-        '../../../src/lib/iac/programs/hetzner-compose.js'
-      );
+      const { loadComposeUserData } = await import('../../../src/lib/iac/compose-cloud-init.js');
       const userData = await HetznerProvider.getComposeUserData();
-      expect(userData).toBe(loadHetznerComposeUserData());
+      expect(userData).toBe(loadComposeUserData());
       expect(userData).toContain('install -y docker-ce ');
       expect(userData).toContain('runcmd:');
     });

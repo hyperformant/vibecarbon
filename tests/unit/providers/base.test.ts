@@ -321,14 +321,12 @@ describe('BaseProvider', () => {
     });
   });
 
-  // M3 Task 3 — provider-owned k8s user-data dispatch statics.
-  describe('abstract static k8s user-data dispatch (M3 Task 3)', () => {
-    it('getK8sMasterUserData throws not implemented', async () => {
-      await expect(BaseProvider.getK8sMasterUserData({})).rejects.toThrow('must be implemented');
-    });
-
-    it('getK8sWorkerUserData throws not implemented', async () => {
-      await expect(BaseProvider.getK8sWorkerUserData({})).rejects.toThrow('must be implemented');
+  // The k8s user-data statics are implemented here, once, from each
+  // provider's K8S_BOOT (provider-contract.test.ts): the base names no script.
+  describe('k8s user-data statics', () => {
+    it('BaseProvider itself names no boot script and changes no user data', () => {
+      expect(BaseProvider.K8S_BOOT).toEqual({ id: '', master: '', worker: '' });
+      expect(BaseProvider.k8sUserDataForWire('a — b')).toBe('a — b');
     });
   });
 

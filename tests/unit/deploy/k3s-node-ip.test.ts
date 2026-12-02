@@ -1,7 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { REPO_ROOT } from '../../_shared/source-files.js';
+import { loadCloudInit } from '../../../src/lib/iac/cloud-init.js';
 
 /**
  * Regression guard for the ash/US k8s-ha failure (RCA 2026-06-23): the k3s init
@@ -14,12 +12,11 @@ import { REPO_ROOT } from '../../_shared/source-files.js';
  * fallback) and FAIL the provision rather than install k3s with an empty
  * --node-ip.
  */
-const K3S_DIR = join(REPO_ROOT, 'carbon', 'cloud-init', 'k3s');
 // The database node boots worker-init.sh as the db role.
 const SCRIPTS = ['master-init.sh', 'worker-init.sh'];
 
 describe.each(SCRIPTS)('k3s init script %s — node-ip robustness', (name) => {
-  const src = readFileSync(join(K3S_DIR, name), 'utf8');
+  const src = loadCloudInit(name);
 
   it('installs k3s with --node-ip "$PUBLIC_IP"', () => {
     expect(src).toMatch(/--node-ip\s+"\$PUBLIC_IP"/);
@@ -48,7 +45,7 @@ describe.each(SCRIPTS)('k3s init script %s — node-ip robustness', (name) => {
 });
 
 describe('master-init.sh — private advertise-address', () => {
-  const src = readFileSync(join(K3S_DIR, 'master-init.sh'), 'utf8');
+  const src = loadCloudInit('master-init.sh');
 
   it('advertises the PRIVATE apiserver address (agent tunnels + in-cluster endpoint)', () => {
     // RCA 2026-07-17 e4 rig: with --advertise-address "$PUBLIC_IP", k3s agents
@@ -68,7 +65,7 @@ describe('master-init.sh — private advertise-address', () => {
 });
 
 describe('master-init.sh — CSI volume attribution labels', () => {
-  const src = readFileSync(join(K3S_DIR, 'master-init.sh'), 'utf8');
+  const src = loadCloudInit('master-init.sh');
 
   it('stamps project labels onto CSI-created volumes', () => {
     // RCA 2026-07-18: pvc-* volumes carry no owner info; a concurrent run's

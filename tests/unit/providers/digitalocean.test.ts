@@ -73,7 +73,7 @@ describe('DigitalOceanProvider — identity/credentials statics (exact values)',
     expect(DigitalOceanProvider.DEFAULT_COMPOSE_TYPE).toBe('s-2vcpu-4gb');
   });
 
-  it("overrides CLOUD_INIT_READY_TIMEOUT_MS to 600s — ubuntu-26-04-x64 installs docker-ce from Docker's apt repo INSIDE cloud-init (see digitalocean-compose.js renderDoUserData), realistically 3-5 minutes on small droplets, unlike Hetzner's docker-ce image", () => {
+  it("overrides CLOUD_INIT_READY_TIMEOUT_MS to 600s — ubuntu-26-04-x64 installs docker-ce from Docker's apt repo INSIDE cloud-init (see iac/docker-install.js), realistically 3-5 minutes on small droplets", () => {
     expect(DigitalOceanProvider.CLOUD_INIT_READY_TIMEOUT_MS).toBe(600_000);
   });
 
