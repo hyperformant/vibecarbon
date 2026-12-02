@@ -19,10 +19,17 @@
  * `${private_ip}` into a `set -u` script — a fatal unbound-variable abort on
  * a node nobody is watching.
  */
-import { rmSync, writeFileSync } from 'node:fs';
+import { readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { loadCloudInit, resolveIncludes } from '../../../src/lib/iac/cloud-init.js';
+import {
+  CLOUD_INIT_DIR,
+  EMBEDDED_CSI_MANIFESTS,
+  loadCloudInit,
+  resolveIncludes,
+} from '../../../src/lib/iac/cloud-init.js';
+import { bootScriptFiles, k8sBootScripts } from '../../_shared/k3s-boot-scripts.js';
+import { readRepoFile } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
 const tmpDirs: string[] = [];
@@ -79,27 +86,14 @@ describe('loadCloudInit include directive', () => {
   });
 
   it('every shipped k3s template loads with all directives resolved', () => {
-    for (const name of [
-      'master-init.sh',
-      'worker-init.sh',
-      'do-master-init.sh',
-      'do-worker-init.sh',
-      'linode-master-init.sh',
-      'linode-worker-init.sh',
-      'vultr-master-init.sh',
-      'vultr-worker-init.sh',
-      'scaleway-master-init.sh',
-      'scaleway-worker-init.sh',
-    ]) {
+    const scripts = bootScriptFiles();
+    expect(scripts).toHaveLength(10);
+    for (const name of scripts) {
       expect(loadCloudInit(name), name).not.toMatch(/^#\s*@include\b/m);
     }
-    for (const name of [
-      'worker-init.sh',
-      'do-worker-init.sh',
-      'linode-worker-init.sh',
-      'vultr-worker-init.sh',
-      'scaleway-worker-init.sh',
-    ]) {
+    const workers = scripts.filter((name) => name.endsWith('worker-init.sh'));
+    expect(workers).toHaveLength(5);
+    for (const name of workers) {
       expect(loadCloudInit(name, { role: 'db' }), name).not.toMatch(/^#\s*@include\b/m);
     }
   });
@@ -113,6 +107,80 @@ describe('loadCloudInit include directive', () => {
     expect(() => resolveIncludes('role.sh', dir, { omit: ['gone.sh'] })).toThrow(
       /no @include gone\.sh/,
     );
+  });
+});
+
+/**
+ * Census: every boot script includes each shared snippet its role needs, once,
+ * and carries no hand copy of one. The scripts come from the directory and
+ * their roles from the providers (k8sBootScripts), so a new script or provider
+ * is checked the day it lands, and a new include has to be given a row here.
+ */
+describe('shared snippets census', async () => {
+  const EVERY_SCRIPT = [
+    '_boot-preamble.sh',
+    // The cloud firewall is a node's one filter on every provider; where the
+    // image has no ufw the snippet does nothing.
+    '_host-firewall-off.sh',
+    '_container-signals.sh',
+    '_stable-flowlabel.sh',
+    '_k3s-system-image-mirror.yaml',
+  ];
+  const BY_ROLE = {
+    master: ['_k3s-ready-wait.sh', '_csi-image-mirror.sh'],
+    // The db node boots the worker script, minus the host reporter
+    // (AGENT_ROLES in cloud-init.js).
+    worker: ['_master-api-wait.sh', '_host-reporter.sh'],
+  };
+  // Provider facts: how a node of each provider finds its own addresses and id.
+  // Hetzner attaches the private network after boot, so its scripts wait for
+  // the interface themselves and install the guard that keeps its address.
+  const BY_PROVIDER: Record<string, string[]> = {
+    hetzner: ['_private-net-guard.sh'],
+    digitalocean: ['_do-metadata.sh'],
+    linode: ['_linode-metadata.sh'],
+    vultr: ['_vultr-metadata.sh'],
+    scaleway: ['_scaleway-metadata.sh'],
+  };
+  const boot = await k8sBootScripts();
+  const rows = bootScriptFiles().map((file) => {
+    const owners = boot.filter(({ files }) => files.includes(file));
+    const kind = owners.some(({ role }) => role === 'master') ? 'master' : 'worker';
+    const provider = owners[0]?.provider ?? '';
+    return {
+      file,
+      owners,
+      needs: [...EVERY_SCRIPT, ...BY_ROLE[kind], ...(BY_PROVIDER[provider] ?? [])],
+    };
+  });
+
+  it('walks every script in the directory, each booted by one provider', () => {
+    expect(rows).toHaveLength(10);
+    for (const { file, owners } of rows) {
+      expect(owners.length, `${file}: no provider boots it`).toBeGreaterThan(0);
+      expect(new Set(owners.map(({ provider }) => provider)).size, file).toBe(1);
+      expect(Object.keys(BY_PROVIDER), file).toContain(owners[0].provider);
+    }
+  });
+
+  it.each(rows)('$file includes exactly the snippets its role needs', ({ file, needs }) => {
+    const included = [
+      ...readRepoFile('carbon/cloud-init/k3s', file).matchAll(/^# @include (\S+)$/gm),
+    ].map(([, snippet]) => snippet);
+    expect(included.sort()).toEqual([...needs].sort());
+    // Once each, and no second copy pasted in by hand.
+    const loaded = loadCloudInit(file);
+    for (const snippet of needs) {
+      const body = readRepoFile('carbon/cloud-init/k3s', snippet).replace(/\n$/, '');
+      expect(loaded.split(body).length - 1, `${file}: copies of ${snippet}`).toBe(1);
+    }
+  });
+
+  it('every snippet in the directory is one a script includes, or a manifest a master carries', () => {
+    const embedded = Object.values(EMBEDDED_CSI_MANIFESTS).map(({ file }) => file);
+    const snippets = readdirSync(CLOUD_INIT_DIR).filter((f) => f.startsWith('_'));
+    const needed = new Set(rows.flatMap(({ needs }) => needs));
+    expect(snippets.filter((f) => !needed.has(f) && !embedded.includes(f))).toEqual([]);
   });
 });
 

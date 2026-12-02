@@ -418,13 +418,13 @@ export class HetznerProvider extends BaseProvider {
   /**
    * Returns the same user data hetzner-compose.js's Pulumi program hands its
    * server: the shared compose cloud-init with the Docker install
-   * spliced in. Delegates to that module's `loadHetznerComposeUserData`
-   * (dynamic import, like the other providers).
+   * spliced in (`loadComposeUserData`, a dynamic import like the other
+   * providers).
    * @returns {Promise<string>}
    */
   static async getComposeUserData() {
-    const { loadHetznerComposeUserData } = await import('../iac/programs/hetzner-compose.js');
-    return loadHetznerComposeUserData();
+    const { loadComposeUserData } = await import('../iac/compose-cloud-init.js');
+    return loadComposeUserData();
   }
 
   // ── K8s asset identity — pure string data (C7c) ──────────────────────
@@ -491,71 +491,13 @@ export class HetznerProvider extends BaseProvider {
   static K8S_IMAGE = 'ubuntu-26.04';
 
   /**
-   * Render this provider's k3s master-node boot user-data from
-   * `carbon/cloud-init/k3s/master-init.sh` via loadCloudInit/renderScript.
-   * hetzner-k8s.js's Pulumi program calls this for its master server.
-   * @param {{
-   *   k3s_version: string,
-   *   k3s_token: string,
-   *   floating_ip: string,
-   *   project_name: string,
-   *   cluster_name?: string,
-   *   disable_traefik?: string,
-   * }} vars - Passed straight through to renderScript. Only k3s_version,
-   *   k3s_token, floating_ip, and project_name are actually substituted
-   *   into master-init.sh's `${...}` placeholders — no API token: deployK3s
-   *   hands it to the cluster itself (applyCloudSecrets);
-   *   cluster_name/disable_traefik are what hetzner-k8s.js passes but are
-   *   unused by the template. The CSI install's image rewrites
-   *   (`csi_image_rewrites`) are added here, from src/lib/images.js.
-   * @returns {Promise<string>}
+   * The master's script takes k3s_version, k3s_token, floating_ip and
+   * project_name (the label on every volume the CSI driver creates), and no
+   * API token: deployK3s hands it to the cluster itself (applyCloudSecrets).
+   * The worker's takes k3s_version, k3s_token and master_ip. See
+   * BaseProvider.K8S_BOOT.
    */
-  static async getK8sMasterUserData(vars) {
-    const { loadCloudInit, masterAddedVars, renderScript } = await import('../iac/cloud-init.js');
-    return renderScript(loadCloudInit('master-init.sh'), {
-      ...vars,
-      ...masterAddedVars('hetzner'),
-    });
-  }
-
-  /**
-   * Render this provider's k3s worker-node boot user-data from
-   * `carbon/cloud-init/k3s/worker-init.sh` via loadCloudInit/renderScript.
-   * Both hetzner-k8s.js's Pulumi program (static workers) and
-   * deploy/k8s/k3s.js's renderCarbonAutoscalerConfig (CA-spawned workers)
-   * call this.
-   * @param {{
-   *   k3s_version: string,
-   *   k3s_token: string,
-   *   master_ip: string,
-   *   cluster_name?: string,
-   * }} vars - Only k3s_version, k3s_token, and master_ip are substituted
-   *   into worker-init.sh's `${...}` placeholders; cluster_name is what
-   *   both callers pass but is unused by the template.
-   * @returns {Promise<string>}
-   */
-  static async getK8sWorkerUserData(vars) {
-    const { loadCloudInit, renderScript } = await import('../iac/cloud-init.js');
-    return renderScript(loadCloudInit('worker-init.sh'), vars);
-  }
-
-  /**
-   * Render this provider's k3s database-node boot user-data: the worker
-   * template `carbon/cloud-init/k3s/worker-init.sh` loaded as the db role
-   * (the dedicated=db label and taint at join time; AGENT_ROLES in
-   * cloud-init.js). hetzner-k8s.js's Pulumi program calls this for its db
-   * server.
-   * @param {{
-   *   k3s_version: string,
-   *   k3s_token: string,
-   *   master_ip: string,
-   * }} vars - Passed straight through to renderScript.
-   * @returns {Promise<string>}
-   */
-  static async getK8sDbUserData(vars) {
-    const { loadCloudInit, renderScript } = await import('../iac/cloud-init.js');
-    return renderScript(loadCloudInit('worker-init.sh', { role: 'db' }), vars);
-  }
+  static K8S_BOOT = { id: 'hetzner', master: 'master-init.sh', worker: 'worker-init.sh' };
 
   /**
    * Fetch server types and per-location pricing from the Hetzner API.

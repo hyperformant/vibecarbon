@@ -21,6 +21,7 @@ import {
   replaceSection,
   storageLine,
 } from '../../../scripts/cost-grid.js';
+import { loadCloudInit } from '../../../src/lib/iac/cloud-init.js';
 import { DigitalOceanProvider } from '../../../src/lib/providers/digitalocean.js';
 import { HetznerProvider } from '../../../src/lib/providers/hetzner.js';
 import { LinodeProvider } from '../../../src/lib/providers/linode.js';
@@ -433,7 +434,7 @@ describe('billing extras', () => {
       expect(source, path).not.toMatch(/iops/i);
     }
     // The StorageClass the k3s master applies: the heredoc kubectl reads.
-    const init = read('carbon/cloud-init/k3s/scaleway-master-init.sh');
+    const init = loadCloudInit('scaleway-master-init.sh');
     const storageClass = init.match(/<< SCEOF\n([\s\S]*?)\nSCEOF/)?.[1] ?? '';
     expect(storageClass).toMatch(/name: scaleway-block-vibecarbon/);
     expect(storageClass).toMatch(/provisioner: csi\.scaleway\.com/);

@@ -10,8 +10,6 @@
  * and cloudinit/analyze/__init__.py. The systemd fixture is a real
  * `systemd-analyze` first line shape (kernel + userspace, minutes included).
  */
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   BOOT_MARK_LOG,
@@ -31,7 +29,8 @@ import {
   queueBootTiming,
   summarizeBootTiming,
 } from '../../../src/lib/deploy/boot-timing.js';
-import { REPO_ROOT, readRepoFile } from '../../_shared/source-files.js';
+import { loadCloudInit } from '../../../src/lib/iac/cloud-init.js';
+import { readRepoFile } from '../../_shared/source-files.js';
 
 const fx = (name: string) => readRepoFile('tests/fixtures/cloud-init-analyze', name);
 
@@ -336,7 +335,6 @@ describe('BOOT_TIMING_SCRIPT', () => {
 });
 
 describe('cloud-init phase marks', () => {
-  const k3sDir = join(REPO_ROOT, 'carbon/cloud-init/k3s');
   const name = (id: string) => {
     // Every id a script writes must be one the parser names.
     expect(Object.keys(PHASE_IDS), `unknown phase id ${id}`).toContain(id);
@@ -364,7 +362,8 @@ describe('cloud-init phase marks', () => {
     ],
     ['scaleway-worker-init.sh', ['preamble', 'network', 'master.wait', 'k3s.install', 'done']],
   ])('%s marks its phases in order, into the log the collector reads', (file, phases) => {
-    const text = readFileSync(join(k3sDir, file), 'utf-8');
+    // Loaded, not read raw: the first two marks are in _boot-preamble.sh.
+    const text = loadCloudInit(file);
     expect(marksIn(text)).toEqual(phases);
     // The helper is defined before its first use and can never fail the script
     // (these run under `set -euo pipefail`).

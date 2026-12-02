@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { loadCloudInit } from '../../../src/lib/iac/cloud-init.js';
 import { REPO_ROOT, sourceFiles } from '../../_shared/source-files.js';
 
 // Regression guard: a systemd unit installed by cloud-init must be STARTED,
@@ -73,7 +74,7 @@ describe('cloud-init starts the units it installs', () => {
   });
 
   it('the Floating IP watchdog specifically is started at install time', () => {
-    const master = readFileSync(join(cloudInitRoot, 'k3s/master-init.sh'), 'utf-8');
+    const master = loadCloudInit('master-init.sh');
     expect(master).toMatch(/systemctl\s+enable\s+--now\s+floating-ip\.service/);
   });
 
@@ -82,7 +83,7 @@ describe('cloud-init starts the units it installs', () => {
     // terminates at Traefik, so there is no address for the OS to hold and no
     // watchdog to start. If a DO floating-ip unit is ever added, it needs the
     // same --now treatment and this assertion should become one.
-    const doMaster = readFileSync(join(cloudInitRoot, 'k3s/do-master-init.sh'), 'utf-8');
+    const doMaster = loadCloudInit('do-master-init.sh');
     expect(doMaster).not.toMatch(/floating-ip\.service/);
   });
 });

@@ -2013,6 +2013,8 @@ probe, every provider view carries both addresses from its real response
 shape) and `tests/unit/deploy/node-join-probe.test.ts` (the script, run only
 under stub `ping`, `ip` and `timeout`).
 
+**Later (#669, 2026-12-02):** every provider's k8s node now turns UFW off at boot (`_host-firewall-off.sh`, which only Vultr and Scaleway ran), so the cloud firewall is a node's one filter on all five, as the sentence above assumes; where the image has no ufw the snippet does nothing.
+
 #### 2026-11-27: `update`'s check waits for Ubuntu's daily apt job
 
 `update` reads each server's pending updates only after Ubuntu's daily apt
@@ -3607,6 +3609,149 @@ value the client reads is listed as project-wide);
 environments differs); `tests/integration/template/lint-build.test.ts` (every
 built file that names the origin carries the token, and the server fills each
 one).
+
+#### 2026-12-02: A rewrapped SSH or kubectl error keeps the CLI's own error code (#668)
+
+A handler that catches an error from an SSH or kubectl runner and throws a new
+one first passes a changed operator IP through as it is
+(`if (err?.code === 'OPERATOR_IP_CHANGED') throw err;`), or gives the caught
+error as the new one's `cause`. `runKubectlWithRetry`, the Flux reconcile wait
+and seven other handlers now pass it through, and `readOldAppEnv` words its
+reason in one line (`errorReason`).
+
+**Why:** the operator IP guard throws an error whose message says what changed
+and what to do, with a code and no exit status or stderr.
+`runKubectlWithRetry` rebuilt every failure as
+`<what> failed with exit <status>: <stderr>`, so each kubectl call through it
+reported `failed with exit ?:` and nothing else. 26 handlers rewrap a runner's
+error, and one checked the code.
+
+**Do not undo:** eleven handlers in seven functions are listed in the census
+and left as they were: their message says what state the server was left in,
+or they replace the one failure they recognise. Do not give those a `cause` to
+get them off the list. `cause` is printed and walked elsewhere
+(`deploy/k8s/index.js`, `iac/state-error.js`), so adding it changes what the
+user reads.
+
+**Guard:** `tests/unit/lib/own-error-code-census.test.ts`.
+
+#### 2026-12-02: A listing that was not read whole is an error, never "not found" (#668)
+
+`createSSHKey` on Linode, Vultr and Scaleway throws when its key listing
+failed or stopped at the page guard, where it created the key anyway. The key
+lookups on Linode and DigitalOcean, and DigitalOcean's size lookup, say the
+listing was incomplete where they said "not found". Hetzner DNS reads zones
+and rrsets through `listHetznerPages`, at most 100 pages, and throws past that
+or on a failed page.
+
+**Why:** Linode, Vultr and Scaleway take the same key material twice, so a
+create off a failed listing left a second key that destroy never derives, the
+leak the material dedupe was written to stop. The two Hetzner DNS walks
+followed `next_page` in a `while (true)` with no bound.
+
+**Do not undo:** do not bring back "a failed listing degrades to
+create-anyway". Hetzner's `createSSHKey` stays best effort because its API
+refuses a second key with the same name or the same material.
+
+**Guard:** `tests/unit/providers/listing-incomplete-is-an-error.test.ts`,
+`tests/unit/dns/hetzner-listings-bounded.test.ts`, and the Hetzner row of
+`tests/unit/dns/find-a-records-at.test.ts`.
+
+#### 2026-12-02: The Pulumi backend URL has no default region (#668)
+
+`resolveBackendUrl` throws when the state bucket has no region on record, and
+the error says a deploy records it. It signed with `nbg1`, a Hetzner location,
+for every provider.
+
+**Why:** every deploy records the storage region, so only a record edited by
+hand reaches this, and for four providers of five the guess named a region
+their store does not have. #550 removed the same guess from destroy and scale
+and left this one for a later change.
+
+**Do not undo:** do not add a default here, a provider's own included. The
+state bucket can live in another region than the app bucket, so no default is
+right.
+
+**Guard:** `tests/unit/iac/state-bucket.test.ts`.
+
+#### 2026-12-02: The host key scan asks for one key type (#668)
+
+`seedKnownHosts` runs `ssh-keyscan -t ed25519`, one connection a scan, and the
+pinned file holds the server's ed25519 key alone.
+
+**Why:** with no `-t`, ssh-keyscan opens one connection per key type and
+authenticates on none, and sshd's `PerSourcePenalties` (OpenSSH 9.8 and later)
+counts each against the address. Measured against the sshd of Ubuntu 26.04
+(OpenSSH 10.2p1, its default `noauth:1 min:15`) with the ssh-keyscan of
+OpenSSH 9.6: one scan was 5 connections and three were 15; by 35 sshd had
+logged `activating ipv4 penalty of 16 seconds` and reset the next real ssh
+from that address. With `-t ed25519` a scan is 1 connection.
+
+**Do not undo:** do not scan every type to pin more keys. One pinned key is as
+strict: ssh refused a server at the pinned address that offered only new rsa
+and ecdsa keys (`REMOTE HOST IDENTIFICATION HAS CHANGED`). Do not add a scan
+cache for the deploy either. The pin needs every server to have an ed25519
+host key: Ubuntu's sshd makes one at install, and no boot script here removes
+it.
+
+**Guard:** `tests/unit/lib/host-keys.test.ts` (the scan's arguments).
+
+#### 2026-12-02: The compose SSH wait ends at a deadline (#668)
+
+`waitForSSH` probes until a deadline: the time its attempt count was worth when
+every probe timed out, 410 s for 30 attempts and 560 s for scale's 40.
+
+**Why:** it made a fixed number of probes. A probe of a port that times out
+runs 10 s and one of a port that refuses is back at once, so thirty refusals
+were over in about 113 s, and a server whose sshd started later than that was
+given up on.
+
+**Do not undo:** do not count probes again, and do not lower the budget to the
+265 s that the probe's `ConnectTimeout=5` suggests. ssh takes the first
+`ConnectTimeout` it is given, which is the shared options' 10 s, so 410 s is
+what a dead address already took.
+
+**Guard:** `tests/unit/deploy/wait-for-ssh-deadline.test.ts`.
+
+#### 2026-12-02: Comment and blank lines are not sent to a k8s node (#669)
+
+The one render behind every provider's k8s user data drops the lines of a boot
+script that are only a comment or only whitespace (`stripShellComments` in
+`src/lib/iac/cloud-init.js`, called from `BaseProvider`'s k8s user-data
+render). The shebang stays, and so does every line inside a heredoc, inside a
+quoted string, or after a backslash continuation. The scripts in
+`carbon/cloud-init/k3s/` keep every comment: only what is sent changes.
+
+**Why:** Hetzner refuses more than 32 KiB of user data at server create, which
+is the middle of a deploy or of an autoscaler scale-up. The Hetzner master was
+31,571 bytes, 173 under the test's bound, and half of it was comments, so the
+next addition had no room and the only room to make was deleting the reasons.
+Sent without them it is 17,888 bytes. Every provider's scripts shrink by 35 to
+57 percent.
+
+**Do not undo:**
+- Do not send the comments again so a node's copy of its user data reads
+  better. The script in the repo is the readable copy.
+- Do not strip the compose cloud-config (`docker-ce-setup.yaml`) this way. It
+  is YAML, and a `#` line inside a block scalar is the content of a file it
+  writes. The same holds inside a heredoc, which is why those lines stay.
+- The lines are dropped from the template before any value is filled in, so
+  which lines go depends on the repo's files alone. Do not move the strip
+  after the render.
+
+A running server keeps the user data it booted with (every server resource
+ignores changes to it), so nothing is replaced. The cluster autoscaler's config
+Secret carries the worker script, so the nodes it creates after a cluster's
+next deploy boot the shorter one.
+
+**Guard:** `tests/unit/iac/cloud-init-strip.test.ts`. For every provider and
+role, `bash -c 'f() { <script> }; declare -f f'` prints the same text for the
+sent script and for the script with its comments: bash parses both to one
+program, heredocs verbatim. It also checks that only whole comment or blank
+lines are gone and that `bash -n` passes. If it fails, the stripper is wrong:
+fix the stripper, never the test. The size tripwire in
+`tests/unit/deploy/private-net-guard.test.ts` moved from 31 KiB to 24 KiB, 8
+KiB under the cap.
 
 ## Added and later removed
 

@@ -945,6 +945,7 @@ export async function clearRetiredFence({ tier, ip, projectName, environment, de
         ]);
       }
     } catch (err) {
+      if (err?.code === 'OPERATOR_IP_CHANGED') throw err;
       throw fail(firstLine(err));
     }
     return { cleared: true };

@@ -490,55 +490,17 @@ export class VultrProvider extends BaseProvider {
   // ── k8s boot user-data (carbon/cloud-init/k3s/vultr-*-init.sh) ──────────
 
   /**
-   * Render the k3s master boot script. No API token: deployK3s hands the
-   * CSI driver's credential to the cluster itself (applyCloudSecrets,
-   * k8sCloudSecrets). No project tag either: Vultr block volumes take no
-   * tags.
-   * @param {{
-   *   k3s_version: string,
-   *   k3s_token: string,
-   * }} vars - The caller's whole share of the template's var set. The
-   *   rest, the CSI install's image rewrites (`csi_image_rewrites`), is
-   *   added here, from src/lib/images.js.
-   * @returns {Promise<string>}
+   * The master's script takes k3s_version and k3s_token. No API token:
+   * deployK3s hands the CSI driver's credential to the cluster itself
+   * (applyCloudSecrets, k8sCloudSecrets). No project tag either: Vultr block
+   * volumes take no tags. The worker's also takes master_ip, the master's
+   * private (VPC) address. See BaseProvider.K8S_BOOT.
    */
-  static async getK8sMasterUserData(vars) {
-    const { loadCloudInit, masterAddedVars, renderScript } = await import('../iac/cloud-init.js');
-    return renderScript(loadCloudInit('vultr-master-init.sh'), {
-      ...vars,
-      ...masterAddedVars('vultr'),
-    });
-  }
-
-  /**
-   * Render the k3s worker boot script.
-   * @param {{
-   *   k3s_version: string,
-   *   k3s_token: string,
-   *   master_ip: string,
-   * }} vars - master_ip is the master's private (VPC) IP.
-   * @returns {Promise<string>}
-   */
-  static async getK8sWorkerUserData(vars) {
-    const { loadCloudInit, renderScript } = await import('../iac/cloud-init.js');
-    return renderScript(loadCloudInit('vultr-worker-init.sh'), vars);
-  }
-
-  /**
-   * Render the k3s database-node boot script: the worker script loaded as
-   * the db role, which adds the dedicated=db label and taint at join time
-   * (AGENT_ROLES in cloud-init.js).
-   * @param {{
-   *   k3s_version: string,
-   *   k3s_token: string,
-   *   master_ip: string,
-   * }} vars - Same set as getK8sWorkerUserData.
-   * @returns {Promise<string>}
-   */
-  static async getK8sDbUserData(vars) {
-    const { loadCloudInit, renderScript } = await import('../iac/cloud-init.js');
-    return renderScript(loadCloudInit('vultr-worker-init.sh', { role: 'db' }), vars);
-  }
+  static K8S_BOOT = {
+    id: 'vultr',
+    master: 'vultr-master-init.sh',
+    worker: 'vultr-worker-init.sh',
+  };
 
   // ── k8s program ─────────────────────────────────────────────────────────
 
@@ -567,15 +529,14 @@ export class VultrProvider extends BaseProvider {
   static COMPOSE_IMAGE = '2760';
 
   /**
-   * Same rendered user-data vultr-compose.js's Pulumi program uses —
-   * delegates to that module's loader (single source of truth for the
-   * Docker-install splice). Returned RAW; base64 applied at wire
-   * boundaries.
+   * Same rendered user-data vultr-compose.js's Pulumi program uses:
+   * `loadComposeUserData` (single source of truth for the Docker-install
+   * splice). Returned RAW; base64 applied at wire boundaries.
    * @returns {Promise<string>}
    */
   static async getComposeUserData() {
-    const { loadVultrComposeUserData } = await import('../iac/programs/vultr-compose.js');
-    return loadVultrComposeUserData();
+    const { loadComposeUserData } = await import('../iac/compose-cloud-init.js');
+    return loadComposeUserData();
   }
 
   /**
@@ -1061,9 +1022,9 @@ export class VultrProvider extends BaseProvider {
    * first full Linode lifecycle taught (a scale-path re-registration under
    * a different name leaked past destroy). Same proactive dedupe: walk
    * /v2/ssh-keys, same material (type + base64 body, comment/whitespace
-   * ignored) → return the existing key's id without POSTing; a failed
-   * listing degrades to create-anyway (worst case = a swept duplicate,
-   * never a missing key).
+   * ignored) → return the existing key's id without POSTing. A listing
+   * that failed or stopped early throws: part of the list is not "no such
+   * key", and a create off it would leave the duplicate.
    * @param {string} name
    * @param {string} publicKey
    * @returns {Promise<string>} SSH key UUID
@@ -1071,9 +1032,10 @@ export class VultrProvider extends BaseProvider {
   async createSSHKey(name, publicKey) {
     const targetMaterial = normalizePublicKey(publicKey);
 
-    const { items } = await this._walkCursor('/ssh-keys', 'ssh_keys');
-    const match = items.find((k) => normalizePublicKey(k.ssh_key) === targetMaterial);
+    const walk = await this._walkCursor('/ssh-keys', 'ssh_keys');
+    const match = walk.items.find((k) => normalizePublicKey(k.ssh_key) === targetMaterial);
     if (match) return match.id;
+    listingWhole(walk, 'Vultr SSH key');
 
     const response = await this.apiRequest('/ssh-keys', {
       method: 'POST',

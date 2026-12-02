@@ -6,39 +6,9 @@ import {
   squeezeLinodeInstanceLabel,
   squeezeLinodeLabel,
 } from '../../providers/linode.js';
-import { loadComposeCloudInit } from '../compose-cloud-init.js';
+import { loadComposeUserData } from '../compose-cloud-init.js';
 import { serverResourceOptions } from '../create-timeout.js';
-import { spliceDockerInstall } from '../docker-install.js';
 import { requireOperatorCidrs, sshKeyIdOutput, stackIdentity } from '../program-inputs.js';
-
-// The Docker install spliced into the user data is the one shared by every
-// compose provider: see ../docker-install.js.
-
-/**
- * Splice the Docker-CE install block into the shared compose cloud-init's
- * `runcmd:` list, immediately after the `runcmd:` key — so the install
- * steps run BEFORE the shared file's own `systemctl enable --now docker`
- * step. Throws (fail loud, not silent) if the shared file's shape ever
- * changes such that the anchor can't be found — same contract as
- * renderDoUserData.
- * @param {string} sharedYaml - carbon/cloud-init/docker-ce-setup.yaml content
- * @returns {string}
- */
-export function renderLinodeUserData(sharedYaml) {
-  return spliceDockerInstall(sharedYaml, 'renderLinodeUserData');
-}
-
-/**
- * Load and render this provider's compose-tier boot user-data (RAW YAML —
- * base64 encoding happens at the wire boundaries: this module's Pulumi
- * program below, and LinodeProvider.createServer's REST path). Single
- * source of truth for BOTH consumers, same contract as
- * loadDoComposeUserData.
- * @returns {string}
- */
-export function loadLinodeComposeUserData() {
-  return renderLinodeUserData(loadComposeCloudInit());
-}
 
 /**
  * @typedef {Object} ComposeStackConfig
@@ -71,7 +41,7 @@ export function buildLinodeComposeProgram(config) {
     ...(operatorWire.ipv6 ? { ipv6s: operatorWire.ipv6 } : {}),
   };
   const worldAddresses = { ipv4: ['0.0.0.0/0'], ipv6: ['::/0'] };
-  const userData = loadLinodeComposeUserData();
+  const userData = loadComposeUserData();
   const userDataB64 = Buffer.from(userData, 'utf-8').toString('base64');
 
   return async () => {

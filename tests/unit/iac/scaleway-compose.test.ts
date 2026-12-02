@@ -2,24 +2,19 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { load as loadYaml } from 'js-yaml';
 import { describe, expect, it } from 'vitest';
-import {
-  loadScalewayComposeUserData,
-  renderScalewayUserData,
-} from '../../../src/lib/iac/programs/scaleway-compose.js';
+import { loadScalewayComposeUserData } from '../../../src/lib/iac/programs/scaleway-compose.js';
 import { REPO_ROOT } from '../../_shared/source-files.js';
 
-const CLOUD_INIT_PATH = join(REPO_ROOT, 'carbon', 'cloud-init', 'docker-ce-setup.yaml');
 const PROGRAM_PATH = join(REPO_ROOT, 'src', 'lib', 'iac', 'programs', 'scaleway-compose.js');
-const sharedCloudInit = readFileSync(CLOUD_INIT_PATH, 'utf-8');
 const programSource = readFileSync(PROGRAM_PATH, 'utf-8');
 
 // Same parity check as the DO/Linode/Vultr splices: `ubuntu_resolute` ships no
 // Docker (the Docker InstantApp's base OS is unpinnable — audit), so the
 // Docker-CE install must land in `runcmd:` BEFORE the shared file's
 // `systemctl enable --now docker` step.
-describe('renderScalewayUserData (cloud-init parity splice)', () => {
+describe('loadScalewayComposeUserData (cloud-init parity splice)', () => {
   it('produces syntactically valid cloud-config YAML', () => {
-    const rendered = renderScalewayUserData(sharedCloudInit);
+    const rendered = loadScalewayComposeUserData();
     expect(rendered.startsWith('#cloud-config')).toBe(true);
     const parsed = loadYaml(rendered.replace(/^#cloud-config\n/, '')) as {
       runcmd: unknown[];
@@ -29,7 +24,7 @@ describe('renderScalewayUserData (cloud-init parity splice)', () => {
   });
 
   it('runs the Docker install steps BEFORE the shared file’s systemctl enable --now docker step', () => {
-    const rendered = renderScalewayUserData(sharedCloudInit);
+    const rendered = loadScalewayComposeUserData();
     const parsed = loadYaml(rendered.replace(/^#cloud-config\n/, '')) as {
       runcmd: unknown[][];
     };
@@ -42,10 +37,6 @@ describe('renderScalewayUserData (cloud-init parity splice)', () => {
     );
     expect(installIdx).toBeGreaterThanOrEqual(0);
     expect(dockerEnableIdx).toBeGreaterThan(installIdx);
-  });
-
-  it('fails loudly when the shared file loses its runcmd anchor', () => {
-    expect(() => renderScalewayUserData('#cloud-config\npackages: []\n')).toThrow(/runcmd/);
   });
 });
 
