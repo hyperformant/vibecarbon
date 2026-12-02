@@ -18,9 +18,7 @@
  * Reverse direction: every live `KEY=` line in those three example files is
  * either a registry entry, actually read somewhere under `carbon/src/**`
  * (process.env.KEY, import.meta.env.KEY, a `{{KEY}}` create-time template
- * placeholder, a zod schema key in carbon/src/server/lib/env.ts, or a bare
- * quoted 'KEY' literal used for a dynamic env lookup — see
- * carbon/src/client/lib/admin-services.ts's envFlag pattern), or explicitly
+ * placeholder, or a zod schema key in carbon/src/server/lib/env.ts), or explicitly
  * listed in TEMPLATE_APP_ONLY_KEYS with the compose file / script that reads
  * it. Nothing documented is allowed to be dead.
  *
@@ -165,18 +163,15 @@ function readCarbonSrcSources(): string[] {
  * process.env/import.meta.env access (member or bracket form), a bare `env.`
  * property access (carbon/src/server/lib/env.ts's exported `env` object), a
  * `{{KEY}}` create-time template placeholder (src/create.js's `variables`
- * substitution — e.g. Logo.tsx's `'{{PROJECT_DISPLAY_NAME}}'` default), a
- * zod schema property in env.ts, or an `envFlag: 'KEY'` property (the ONE
- * indirection in carbon/src/client/lib/admin-services.ts, where the literal
- * names the key and a separate line does the dynamic
- * `import.meta.env[service.envFlag]` lookup).
+ * substitution — e.g. Logo.tsx's `'{{PROJECT_DISPLAY_NAME}}'` default), or a
+ * zod schema property in env.ts.
  *
  * Deliberately NOT a read (M15, review 2026-09-19): a bare quoted `'KEY'`
  * string literal anywhere. That earlier alternative made any key that
  * happened to appear in a string — an error message, a docs page, a test
  * fixture — count as consumed, which is exactly the false "still read"
  * signal this reverse check exists to reject. Only the env object's own
- * access forms, the zod key list and the one named indirection count.
+ * access forms and the zod key list count.
  */
 function readByCarbonSrc(key: string, sources: string[]): boolean {
   const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -187,7 +182,6 @@ function readByCarbonSrc(key: string, sources: string[]): boolean {
       `|import\\.meta\\.env\\[['"]${escaped}['"]\\]` +
       `|\\benv\\.${escaped}\\b` +
       `|\\{\\{${escaped}\\}\\}` +
-      `|\\benvFlag\\s*:\\s*['"]${escaped}['"]` +
       `|^\\s*${escaped}\\s*:\\s*z\\.)`,
     'm',
   );
@@ -195,12 +189,11 @@ function readByCarbonSrc(key: string, sources: string[]): boolean {
 }
 
 describe('readByCarbonSrc — a bare quoted key in a string is not a read (M15)', () => {
-  it('counts only env-object access forms, the zod key list and the envFlag indirection', () => {
+  it('counts only env-object access forms and the zod key list', () => {
     expect(readByCarbonSrc('FOO_KEY', ['const x = process.env.FOO_KEY;'])).toBe(true);
     expect(readByCarbonSrc('FOO_KEY', ["const x = process.env['FOO_KEY'];"])).toBe(true);
     expect(readByCarbonSrc('FOO_KEY', ['const x = import.meta.env.FOO_KEY;'])).toBe(true);
     expect(readByCarbonSrc('FOO_KEY', ['if (env.FOO_KEY) {}'])).toBe(true);
-    expect(readByCarbonSrc('FOO_KEY', ["  envFlag: 'FOO_KEY',"])).toBe(true);
     expect(readByCarbonSrc('FOO_KEY', ['  FOO_KEY: z.string().optional(),'])).toBe(true);
     expect(readByCarbonSrc('FOO_KEY', ["title: '{{FOO_KEY}}'"])).toBe(true);
 

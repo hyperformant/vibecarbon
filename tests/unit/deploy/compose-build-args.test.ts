@@ -36,7 +36,7 @@ describe('collectComposeBuildArgs', () => {
       [
         'VITE_PROJECT_NAME="my-app"',
         'VITE_GITHUB_REPO_URL="my-app.com"',
-        'VITE_N8N_ENABLED="true"',
+        'VITE_ADMIN_EMAIL="admin@my-app.com"',
         'SITE_URL="http://localhost:3000"', // not VITE_, must be excluded
         'DB_PASSWORD="secret"', // not VITE_, must be excluded
       ].join('\n'),
@@ -45,7 +45,7 @@ describe('collectComposeBuildArgs', () => {
     expect(args).toEqual({
       VITE_PROJECT_NAME: 'my-app',
       VITE_GITHUB_REPO_URL: 'my-app.com',
-      VITE_N8N_ENABLED: 'true',
+      VITE_ADMIN_EMAIL: 'admin@my-app.com',
     });
     expect(args).not.toHaveProperty('SITE_URL');
     expect(args).not.toHaveProperty('DB_PASSWORD');
@@ -81,20 +81,21 @@ describe('collectComposeBuildArgs', () => {
     expect(args.VITE_PROJECT_NAME).toBe('my-real-project');
   });
 
-  it('passes other VITE_* feature flags through unchanged in prod context', () => {
+  it('passes other VITE_* values through unchanged in prod context', () => {
     writeEnvLocal(
-      [
-        'VITE_N8N_ENABLED="true"',
-        'VITE_OBSERVABILITY_ENABLED="false"',
-        'VITE_REDIS_ENABLED="true"',
-        'VITE_GITHUB_REPO_URL="myapp.com"',
-      ].join('\n'),
+      ['VITE_PROJECT_DISPLAY_NAME="My App"', 'VITE_GITHUB_REPO_URL="myapp.com"'].join('\n'),
     );
     const args = collectComposeBuildArgs(tmpDir, { projectName: 'proj' });
-    expect(args.VITE_N8N_ENABLED).toBe('true');
-    expect(args.VITE_OBSERVABILITY_ENABLED).toBe('false');
-    expect(args.VITE_REDIS_ENABLED).toBe('true');
+    expect(args.VITE_PROJECT_DISPLAY_NAME).toBe('My App');
     expect(args.VITE_GITHUB_REPO_URL).toBe('myapp.com');
+  });
+
+  // Which add-ons are on is the app server's runtime answer, the same for
+  // every build (carbon/src/server/routes/_internal/services-status.ts).
+  it('never collects an add-on flag, which the server reads at runtime', () => {
+    writeFileSync(join(tmpDir, '.env'), 'OBSERVABILITY_ENABLED="true"\n');
+    writeEnvLocal('OBSERVABILITY_ENABLED="true"\nREDIS_ENABLED="true"\n');
+    expect(collectComposeBuildArgs(tmpDir)).toEqual({});
   });
 
   // The client bundle must agree with the server runtime env: bundle.js ships
@@ -115,10 +116,12 @@ describe('collectComposeBuildArgs', () => {
       join(tmpDir, '.env'),
       ['VITE_GITHUB_REPO_URL=""', 'VITE_PROJECT_NAME="my-app"'].join('\n'),
     );
-    writeEnvLocal(['VITE_GITHUB_REPO_URL="local-anon-jwt"', 'VITE_N8N_ENABLED="true"'].join('\n'));
+    writeEnvLocal(
+      ['VITE_GITHUB_REPO_URL="local-anon-jwt"', 'VITE_ADMIN_EMAIL="a@b.co"'].join('\n'),
+    );
     const args = collectComposeBuildArgs(tmpDir);
     expect(args.VITE_GITHUB_REPO_URL).toBe('local-anon-jwt'); // empty in .env
-    expect(args.VITE_N8N_ENABLED).toBe('true'); // missing from .env
+    expect(args.VITE_ADMIN_EMAIL).toBe('a@b.co'); // missing from .env
     expect(args.VITE_PROJECT_NAME).toBe('my-app');
   });
 

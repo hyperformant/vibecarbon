@@ -62,8 +62,7 @@ import {
 } from '@/components/ui/sidebar';
 import { useOrganizations } from '@/hooks/useOrganizations';
 import { useEnabledServices } from '@/hooks/useRunningServices';
-import { getServiceUrl } from '@/lib/admin-services';
-import { cn, getUserInitials } from '@/lib/utils';
+import { getUserInitials } from '@/lib/utils';
 import { useAuth } from './auth/AuthProvider';
 import { Logo, WordmarkText } from './Logo';
 
@@ -420,32 +419,23 @@ export function AppSidebar() {
                     {adminItems.map((item) => (
                       <NavItem key={item.path} {...item} />
                     ))}
-                    {enabledServices.map((service) => {
-                      const url = getServiceUrl(service);
-                      return (
-                        <SidebarMenuItem key={service.id}>
-                          <SidebarMenuButton
-                            onClick={url ? () => handleExternalLink(url) : undefined}
-                            tooltip={
-                              url
-                                ? service.description
-                                : 'Internal only: kubectl port-forward svc/traefik-dashboard 8080:8080 -n vibecarbon'
-                            }
-                            className={cn('gap-0 p-0', !url && 'cursor-default opacity-50')}
-                          >
-                            <IconSlot>
-                              <service.icon className="size-4" />
-                            </IconSlot>
-                            <span className="flex-1 group-data-[collapsible=icon]:hidden">
-                              {service.name}
-                            </span>
-                            {url && (
-                              <ExternalLink className="mr-2 size-3 opacity-50 group-data-[collapsible=icon]:hidden" />
-                            )}
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                      );
-                    })}
+                    {enabledServices.map((service) => (
+                      <SidebarMenuItem key={service.id}>
+                        <SidebarMenuButton
+                          onClick={() => handleExternalLink(service.url)}
+                          tooltip={service.description}
+                          className="gap-0 p-0"
+                        >
+                          <IconSlot>
+                            <service.icon className="size-4" />
+                          </IconSlot>
+                          <span className="flex-1 group-data-[collapsible=icon]:hidden">
+                            {service.name}
+                          </span>
+                          <ExternalLink className="mr-2 size-3 opacity-50 group-data-[collapsible=icon]:hidden" />
+                        </SidebarMenuButton>
+                      </SidebarMenuItem>
+                    ))}
                   </SidebarMenu>
                 </SidebarGroupContent>
               </SidebarGroup>

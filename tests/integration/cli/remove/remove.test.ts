@@ -4,6 +4,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { parseDotenv } from '../../../../src/lib/dotenv.js';
 import { REPO_ROOT } from '../../../_shared/source-files.js';
 import { createTempDir } from '../../../_shared/temp-dir.js';
 import {
@@ -56,6 +57,30 @@ describe('vibecarbon remove', () => {
         expect(readManifest(project).services?.[feature]).toBeUndefined();
       },
     );
+  });
+
+  // The app server reads <NAME>_ENABLED at request time to tell the admin pages
+  // which add-ons are on. `add` writes true and `remove` an explicit false: a
+  // dropped line would leave the true a deployed environment already holds.
+  // Neither writes a build-time twin (one image serves every environment), so
+  // the flag is the only key of each file that names it.
+  describe('add and remove switch the add-on flag', () => {
+    it.each([
+      ['observability', 'OBSERVABILITY_ENABLED'],
+      ['redis', 'REDIS_ENABLED'],
+    ])('%s: %s is true after add and false after remove', (feature, key) => {
+      const flags = (file: string) =>
+        Object.entries(parseDotenv(readFileSync(join(project, file), 'utf-8'))).filter(([k]) =>
+          k.includes(key),
+        );
+      for (const file of ['.env', '.env.local']) expect(flags(file), file).toEqual([]);
+      assertSuccess(runCli('add', [feature, '-y'], { cwd: project, timeoutMs: 30_000 }));
+      for (const file of ['.env', '.env.local']) expect(flags(file), file).toEqual([[key, 'true']]);
+      assertSuccess(runCli('remove', [feature, '-y'], { cwd: project, timeoutMs: 30_000 }));
+      for (const file of ['.env', '.env.local']) {
+        expect(flags(file), file).toEqual([[key, 'false']]);
+      }
+    });
   });
 
   describe('remove drops what add wrote, and only that', () => {

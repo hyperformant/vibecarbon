@@ -1531,14 +1531,6 @@ ${formatDotenvLine('PLAUSIBLE_DOMAIN', '')}
 ${formatDotenvLine('PLAUSIBLE_SCRIPT_URL', 'https://plausible.io/js/script.js')}
 
 # =============================================================================
-# OPTIONAL SERVICES (for admin dashboard visibility)
-# =============================================================================
-# These control which services appear in the admin dashboard
-# Set automatically when using 'vibecarbon add' or manual docker-compose files
-
-${formatDotenvLine('VITE_OBSERVABILITY_ENABLED', 'false')}
-
-# =============================================================================
 # LOCAL S3 (dev uploads)
 # =============================================================================
 # Garage from docker-compose.override.yml (dev-only, never deployed). The key

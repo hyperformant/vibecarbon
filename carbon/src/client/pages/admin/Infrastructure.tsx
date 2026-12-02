@@ -200,10 +200,7 @@ export default function Infrastructure() {
           </CardHeader>
           <CardContent>
             <div className="grid gap-4 sm:grid-cols-2">
-              <InfoRow
-                label="Environment"
-                value={import.meta.env.VITE_ENVIRONMENT || import.meta.env.MODE || 'development'}
-              />
+              <InfoRow label="Environment" value={data?.environment ?? ''} />
               <InfoRow label="Version" value={import.meta.env.VITE_APP_VERSION || '0.1.0'} />
               <InfoRow label="Site URL" value={window.location.origin} />
               <InfoRow
