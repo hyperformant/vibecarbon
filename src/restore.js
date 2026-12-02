@@ -72,7 +72,7 @@ import {
   verifyStreaming,
   watchDbAttach,
 } from './lib/deploy/replication.js';
-import { isComposeTier, tierOrNull } from './lib/deploy/tier-registry.js';
+import { isComposeTier, isHATier, tierOrNull } from './lib/deploy/tier-registry.js';
 import {
   composeDbMountsWalgRoleDir,
   podMountsWalgRoleDir,
@@ -821,7 +821,7 @@ export async function assertK8sRestoreTargets({
         'Nothing was changed.',
     );
   }
-  const isK8sHA = !!(envConfig.ha?.enabled || envConfig.ha === true || envConfig.secondaryRegion);
+  const isK8sHA = isHATier(tierOrNull(envConfig));
   if (isK8sHA) {
     try {
       await assertStandbyReseedCapable();
@@ -1176,7 +1176,7 @@ export async function runK8sRestore({
       assertStandbyReseedCapable,
     });
   }
-  const isK8sHA = !!(envConfig.ha?.enabled || envConfig.ha === true || envConfig.secondaryRegion);
+  const isK8sHA = isHATier(tierOrNull(envConfig));
 
   const rolloutTimeoutS = restoreRolloutTimeoutS(base.sizeBytes);
   s.start(`Restoring ${base.name} via wal-g (app will be temporarily unavailable)`);

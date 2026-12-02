@@ -107,7 +107,7 @@ import { haTierOf, reconcileRetiredFence } from './lib/deploy/retired-fence.js';
 import { stateS3Fields } from './lib/deploy/s3-record.js';
 import { DB_LINEAGE_SQL, parseDbLineage } from './lib/deploy/standby-lineage.js';
 import { StateTracker } from './lib/deploy/state.js';
-import { OFFERED_TIERS, tierOrNull } from './lib/deploy/tier-registry.js';
+import { isHATier, OFFERED_TIERS, tierOrNull } from './lib/deploy/tier-registry.js';
 import { DR_S3_CLIENT_OPTIONS } from './lib/deploy/tls-snapshot.js';
 import {
   assertWalgBackupsWorking,
@@ -251,7 +251,7 @@ const SPEC = {
 // ============================================================================
 
 export function detectScenario(envConfig) {
-  const ha = envConfig.ha?.enabled || envConfig.ha === true;
+  const ha = isHATier(tierOrNull(envConfig));
   // Any registered DNS backend with a persisted zone flips automatically;
   // which backend is a strategy detail (dnsStrategyFor), not a scenario.
   // 'manual' or a missing/unknown provider (incl. a deploy that persisted
@@ -4057,8 +4057,7 @@ export async function run(args) {
   // are skippable with -y; this hard gate is not). Mirrors restore/destroy.
   // Skipped for -dry (previews nothing destructive) and for the single-server
   // recovery guide (informational only — no promotion/DNS change).
-  const isDestructiveFailover =
-    tierOrNull(envConfig) === 'compose-ha' || detectScenario(envConfig) !== 'single_server';
+  const isDestructiveFailover = isHATier(tierOrNull(envConfig));
   if (!parsed.dryRun && isDestructiveFailover) {
     await confirmProdOrExit(envName, {
       actionLabel: 'failover',
