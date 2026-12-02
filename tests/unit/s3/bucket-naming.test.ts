@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { sanitizeBucketName } from '../../../src/lib/providers/hetzner-s3.js';
 import { PROVIDERS } from '../../../src/lib/providers/index.js';
 import {
   assertBucketPin,
   deriveEnvAppBucketName,
   deriveProjectBucketName,
   deriveRegionBackupsBucketName,
+  sanitizeBucketName,
 } from '../../../src/lib/providers/s3-base.js';
 import { generateBucketSalt } from '../../../src/lib/secrets.js';
 import { readRepoFile } from '../../_shared/source-files.js';

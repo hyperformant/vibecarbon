@@ -12,6 +12,7 @@
  * required to avoid colliding with cluster networking.
  */
 
+import { WG_PORT as WG_PORT_TEXT } from '../providers/base.js';
 import { sshRun } from '../ssh.js';
 import {
   APT_DAILY_UNITS_WAIT_SECONDS,
@@ -22,7 +23,8 @@ import {
   aptWaitForDailyUnits,
 } from './apt.js';
 
-export const WG_PORT = 51821; // NOT 51820 — flannel-wg owns that in k3s
+// Declared once, as text, in providers/base.js (firewall rules compare text).
+export const WG_PORT = Number(WG_PORT_TEXT);
 export const WG_SUBNET_CIDR = '10.99.0.0/30';
 export const WG_PRIMARY_IP = '10.99.0.1';
 export const WG_STANDBY_IP = '10.99.0.2';

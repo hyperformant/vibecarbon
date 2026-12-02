@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { HetznerS3Provider, sanitizeBucketName } from '../../../src/lib/providers/hetzner-s3.js';
+import { HetznerS3Provider } from '../../../src/lib/providers/hetzner-s3.js';
 
 // Mock the AWS SDK
 vi.mock('@aws-sdk/client-s3', () => {
@@ -629,11 +629,5 @@ describe('HetznerS3Provider', () => {
         vi.useRealTimers();
       });
     });
-  });
-});
-
-describe('sanitizeBucketName (exported from provider)', () => {
-  it('is exported and works correctly', () => {
-    expect(sanitizeBucketName('MyApp')).toBe('myapp-storage');
   });
 });

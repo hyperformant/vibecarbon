@@ -77,8 +77,11 @@ describe.each(Object.entries(PROVIDERS))('Provider contract: %s', (id, Provider)
       expect(typeof Provider.getServerTypesForRegion).toBe('function');
       expect(typeof Provider.getRegionDefaults).toBe('function');
       expect(typeof Provider.getDefaultStandbyRegion).toBe('function');
-      // Its own static pair, not BaseProvider's throwing stub.
-      expect(Object.hasOwn(Provider, 'conventionalStandbyRegion')).toBe(true);
+      // Its own standby pairs and last resort, not BaseProvider's empty ones.
+      // The last resort has a pair, so it is never the answer for itself.
+      expect(Object.hasOwn(Provider, 'STANDBY_PAIRS')).toBe(true);
+      expect(Object.hasOwn(Provider, 'STANDBY_LAST_RESORT')).toBe(true);
+      expect(Provider.STANDBY_PAIRS[Provider.STANDBY_LAST_RESORT]).toBeTruthy();
       expect(typeof Provider.resolveServerTypeForRegion).toBe('function');
       expect(typeof Provider.getPublicIP).toBe('function');
     });
@@ -402,10 +405,12 @@ describe('abstract-surface completeness', () => {
     const instance = abstractMemberNames(BaseProvider.prototype);
     const statics = abstractMemberNames(BaseProvider);
     // ~31 instance / 16 static existed when this was written, 30 / 9 since the
-    // k8s user-data statics moved into BaseProvider (K8S_BOOT); if BaseProvider
-    // drops the `must be implemented` idiom, rework the extractor, not the floor.
+    // k8s user-data statics moved into BaseProvider (K8S_BOOT), 30 / 8 since
+    // conventionalStandbyRegion became a base method over STANDBY_PAIRS; if
+    // BaseProvider drops the `must be implemented` idiom, rework the
+    // extractor, not the floor.
     expect(instance.length).toBeGreaterThanOrEqual(25);
-    expect(statics.length).toBeGreaterThanOrEqual(9);
+    expect(statics.length).toBeGreaterThanOrEqual(8);
     expect(instance).toContain('createServer');
     expect(instance).toContain('serverVolumeIds');
     expect(statics).toContain('fetchServerTypes');

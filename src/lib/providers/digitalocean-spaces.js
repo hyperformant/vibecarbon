@@ -14,7 +14,7 @@
 
 import { fetchWithRetry } from '../fetch-retry.js';
 import { appKeyLabel, appKeyMintError, readJson } from './app-key-api.js';
-import { deriveStateBucketName, S3CompatibleProvider, sanitizeBucketName } from './s3-base.js';
+import { S3CompatibleProvider } from './s3-base.js';
 
 const API_BASE = 'https://api.digitalocean.com/v2';
 
@@ -135,9 +135,3 @@ export class DigitalOceanSpacesProvider extends S3CompatibleProvider {
     return DigitalOceanSpacesProvider.ENDPOINTS[deployRegion] ? deployRegion : 'nyc3';
   }
 }
-
-// Re-exported so existing importers of these module-level helpers from
-// digitalocean-spaces.js keep working unchanged — they now live in s3-base.js
-// alongside the base provider they're conceptually tied to (bucket naming
-// is generic S3, not DigitalOcean-specific).
-export { deriveStateBucketName, sanitizeBucketName };

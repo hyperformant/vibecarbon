@@ -12,7 +12,7 @@
  * 2. Import and register it in PROVIDERS below
  */
 
-import { OFFERED_TIERS } from '../deploy/tier-registry.js';
+import { isK8sTier, OFFERED_TIERS } from '../deploy/tier-registry.js';
 import { readOperatorVar } from '../operator-env.js';
 import { BaseProvider } from './base.js';
 import { DigitalOceanProvider } from './digitalocean.js';
@@ -41,14 +41,7 @@ export const PROVIDERS = {
  * @throws {Error} If provider not found
  */
 export function getProvider(providerName, apiToken) {
-  const Provider = PROVIDERS[providerName.toLowerCase()];
-
-  if (!Provider) {
-    const available = Object.keys(PROVIDERS).join(', ');
-    throw new Error(`Unknown provider: ${providerName}. Available providers: ${available}`);
-  }
-
-  return new Provider(apiToken);
+  return new (getProviderClass(providerName))(apiToken);
 }
 
 /**
@@ -140,8 +133,6 @@ export function assertTierSupported(ProviderClass, tier) {
   );
 }
 
-const isK8sTierId = (tier) => tier === 'k8s' || tier === 'k8s-ha';
-
 /**
  * The region id to name map a tier may deploy to: `regions` itself, less any
  * region the provider cannot run a Kubernetes tier in
@@ -154,7 +145,7 @@ const isK8sTierId = (tier) => tier === 'k8s' || tier === 'k8s-ha';
  * @returns {Record<string, string>}
  */
 export function regionsForTier(ProviderClass, tier, regions) {
-  if (!isK8sTierId(tier)) return regions;
+  if (!isK8sTier(tier)) return regions;
   return Object.fromEntries(
     Object.entries(regions).filter(([id]) => !ProviderClass.k8sRegionProblem?.(id)),
   );
@@ -172,7 +163,7 @@ export function regionsForTier(ProviderClass, tier, regions) {
  * @throws {Error} The provider's own message naming the region
  */
 export function assertRegionSupportedForTier(ProviderClass, tier, ...regions) {
-  if (!isK8sTierId(tier)) return;
+  if (!isK8sTier(tier)) return;
   for (const region of regions) {
     const problem = region ? ProviderClass.k8sRegionProblem?.(region) : null;
     if (problem) throw new Error(problem);

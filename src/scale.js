@@ -1289,10 +1289,9 @@ async function prepareReplacementServer(ctx, server, newServerId, s, { backupS3 
   s.stop(`Server online (${newIp})`);
 
   // 4. Provision new server. Timeout is provider-owned (see
-  // BaseProvider.CLOUD_INIT_READY_TIMEOUT_MS) — a bare call here would
-  // silently apply setupServer's Hetzner-calibrated 180s default to
-  // every provider, including one (DigitalOcean) whose base image
-  // installs Docker inside cloud-init and needs materially longer.
+  // BaseProvider.CLOUD_INIT_READY_TIMEOUT_MS). setupServer has no default
+  // budget, so every caller passes the provider's
+  // (cloud-init-budget-callsites.test.ts refuses a bare call).
   s.start('Configuring server...');
   await perfAsync('scale.cloudInitReady', () =>
     setupServer(newIp, sshKeyPath, Provider.CLOUD_INIT_READY_TIMEOUT_MS),

@@ -354,13 +354,11 @@ export async function waitForSSH(host, sshKeyPath, maxAttempts = 30) {
  * @param {string} ip
  * @param {boolean} everConnected - did any SSH probe reach the server?
  * @param {string} tail - last lines of cloud-init-output.log (only meaningful when everConnected)
- * @param {number} [timeoutMs=180_000] - the actual budget that was used
- *   (provider-owned — see BaseProvider.CLOUD_INIT_READY_TIMEOUT_MS), so the
- *   message never claims a Hetzner-calibrated "180s" for a provider (e.g.
- *   DigitalOcean) that was actually given longer.
+ * @param {number} timeoutMs - the budget that was used (the provider's
+ *   CLOUD_INIT_READY_TIMEOUT_MS), so the message names the real wait
  * @returns {Error}
  */
-export function buildSetupServerError(ip, everConnected, tail, timeoutMs = 180_000) {
+export function buildSetupServerError(ip, everConnected, tail, timeoutMs) {
   const budgetS = Math.round(timeoutMs / 1000);
   if (!everConnected) {
     return new Error(
@@ -421,21 +419,17 @@ export async function noteBootPull(ip, sshKeyPath, { run = sshRunAsync } = {}) {
 /**
  * @param {string} ip
  * @param {string} sshKeyPath
- * @param {number} [timeoutMs=180_000] - provider-owned readiness budget (see
- *   BaseProvider.CLOUD_INIT_READY_TIMEOUT_MS). Callers that don't pass one
- *   get the Hetzner-compatible 180s default.
+ * @param {number} timeoutMs - the provider's readiness budget
+ *   (Provider.CLOUD_INIT_READY_TIMEOUT_MS). Every caller passes it:
+ *   cloud-init-budget-callsites.test.ts refuses a call without one.
  */
-export async function setupServer(ip, sshKeyPath, timeoutMs = 180_000) {
+export async function setupServer(ip, sshKeyPath, timeoutMs) {
   // A real spinner over the whole wait: without it the CLI sat on a stalled
   // cursor for up to the full budget. Progress is reported via s.message() so
   // a slow boot (or a flaky uplink) reads as "still working", not "hung".
   const s = spinner();
   s.start(`Waiting for ${ip} to finish booting (cloud-init)...`);
   const start = Date.now();
-  // Provider-owned (see BaseProvider.CLOUD_INIT_READY_TIMEOUT_MS): 180s is a
-  // generous ceiling vs Hetzner's typical ~20-40s (Docker preinstalled), but
-  // a provider that installs Docker inside cloud-init (e.g. DigitalOcean)
-  // passes a materially larger timeoutMs.
   const deadline = start + timeoutMs;
   let everConnected = false;
   let stageLabel = '';

@@ -1,11 +1,42 @@
 /**
- * Tag decoding for the providers that tag resources with plain strings
- * rather than key/value labels: DigitalOcean, Linode, Vultr and Scaleway. A
- * label `key: value` travels as the tag `key:value`, encoded by each
- * provider's own `encodeLabel` (Linode's also caps the length with a hash
- * suffix); this turns such tags back into labels. Each provider module
- * re-exports it, so importers keep reading it from the provider.
+ * Tag encoding and decoding for the providers that tag resources with plain
+ * strings rather than key/value labels: DigitalOcean, Linode, Vultr and
+ * Scaleway. A label `key: value` travels as the tag `key:value` (plainTag;
+ * Linode's encodeLabel also caps the length with a hash suffix), and
+ * decodeLabels turns such tags back into labels. Each provider module
+ * re-exports these as encodeLabel, encodeLabels and decodeLabels, so
+ * importers keep reading them from the provider.
+ *
+ * A tag is how destroy, the sweeps, the autoscaler and the name-claim guard
+ * recognise a resource: tests/unit/providers/tag-encoding-corpus.test.ts
+ * holds every provider's tags byte for byte.
  */
+
+/**
+ * A label as a tag string, `key:value`, with every character outside
+ * letters, digits, `:`, `_` and `-` replaced by `-`. That is DigitalOcean's
+ * tag charset, the narrowest of the four, so one encoding is valid on all
+ * of them and the matchers behave alike. Scaleway's `AUTHORIZED_KEY=...`
+ * instance-tag convention can never collide with it: `=` is not in the
+ * charset.
+ * @param {string} key
+ * @param {string} value
+ * @returns {string}
+ */
+export function plainTag(key, value) {
+  return `${key}:${value}`.replace(/[^A-Za-z0-9:_-]/g, '-');
+}
+
+/**
+ * A label map as a list of tags, one per entry, in the map's order.
+ * @param {Object<string,string>} [labels]
+ * @param {(key: string, value: string) => string} [encode] - the provider's
+ *   encodeLabel when it is not plainTag (Linode's capped one)
+ * @returns {string[]}
+ */
+export function encodeTags(labels = {}, encode = plainTag) {
+  return Object.entries(labels).map(([k, v]) => encode(k, v));
+}
 
 /**
  * The one key this codebase tags resources with whose canonical (pre-encode)
@@ -51,7 +82,8 @@ export function decodeLabels(tags = []) {
 /**
  * The rows tagged with every label in `labels`, each label encoded as a tag
  * by the provider's own `encodeLabel`; all rows when `labels` is empty.
- * The listServersDetailed filter of Linode, Vultr and Scaleway.
+ * The listServersDetailed filter of all four: DigitalOcean passes the labels
+ * its `tag_name` query did not already filter by.
  * @template {{tags?: string[]}} T
  * @param {T[]} rows
  * @param {Record<string, string>} labels

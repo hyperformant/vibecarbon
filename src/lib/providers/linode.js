@@ -26,29 +26,15 @@ import {
   listedInWhole,
   listingWhole,
   normalizePublicKey,
+  OPERATOR_LOCKED_PORTS,
+  RETIRED_DB_PORTS,
   replaceWireguardPeerRules,
   SERVER_VIEW_EVENTS,
-  standbyPairOrNeighbour,
   sweepLabels,
+  WG_PORT,
 } from './base.js';
 import { deleteServerAt } from './delete-server.js';
-import { decodeLabels, withAllTags } from './tag-labels.js';
-
-// Ports whose inbound rules applyOperatorCidrs rewrites — same set as
-// HetznerProvider/DigitalOceanProvider (SSH, k8s API for future parity).
-const SSH_PORT = '22';
-const K8S_API_PORT = '6443';
-const OPERATOR_LOCKED_PORTS = new Set([SSH_PORT, K8S_API_PORT]);
-// Inbound DB ports a retired external pooler once opened to the operator
-// CIDRs; applyOperatorCidrs deletes any such rule (the database has no
-// public port).
-const RETIRED_DB_PORTS = new Set(['5432', '6543']);
-
-// The single replication port for the WireGuard tunnel (wireguard.js,
-// WG_PORT=51821). buildReplicationFirewallRules opens it to the peer site's
-// server for compose-ha (compose/ha.js) and to the peer cluster's db for
-// k8s-ha (deploy/effects/k8s-ha.js); the rule shape is pinned by unit tests.
-const WG_PORT = '51821';
+import { decodeLabels, encodeTags, plainTag, withAllTags } from './tag-labels.js';
 
 /**
  * Linode caps every tag at 3-50 characters (live 2026-11-07: POST /v4/tags
@@ -58,11 +44,10 @@ const WG_PORT = '51821';
 const TAG_MAX = 50;
 
 /**
- * Encode a label key/value pair into a Linode tag string. Same `key:value`
- * wire encoding as DigitalOcean's encodeLabel for tags of 50 characters or
- * fewer, so the destroy-sweep and listing matchers behave alike on the two
- * tag-based providers. Characters outside [A-Za-z0-9:_-] become `-` (Linode
- * allows more, but DO's charset keeps the encoding round-trippable on both).
+ * Encode a label key/value pair into a Linode tag string: the shared
+ * `key:value` encoding (plainTag, tag-labels.js) for tags of 50 characters
+ * or fewer, so the destroy-sweep and listing matchers behave alike on every
+ * tag-based provider.
  *
  * A tag of 50 or fewer characters is returned as is. A longer one becomes
  * exactly 50: the `key:` head, a prefix of the value, `-`, and an 8-hex
@@ -77,7 +62,7 @@ const TAG_MAX = 50;
  * @returns {string}
  */
 export function encodeLabel(key, value) {
-  const tag = `${key}:${value}`.replace(/[^A-Za-z0-9:_-]/g, '-');
+  const tag = plainTag(key, value);
   if (tag.length <= TAG_MAX) return tag;
   const head = tag.slice(0, tag.indexOf(':') + 1);
   const room = TAG_MAX - head.length - 9;
@@ -85,12 +70,12 @@ export function encodeLabel(key, value) {
 }
 
 /**
- * Encode a labels object into an array of Linode tag strings.
+ * Encode a labels object into an array of Linode tag strings, each capped.
  * @param {Object<string,string>} [labels]
  * @returns {string[]}
  */
-export function encodeLabels(labels = {}) {
-  return Object.entries(labels).map(([k, v]) => encodeLabel(k, v));
+export function encodeLabels(labels) {
+  return encodeTags(labels, encodeLabel);
 }
 
 // decodeLabels, the inverse of encodeLabels, is the same for the four
@@ -383,7 +368,7 @@ export class LinodeProvider extends BaseProvider {
   };
 
   // Continent grouping for standby selection — same purpose as the Hetzner/
-  // DO REGION_CONTINENT maps (getDefaultStandbyRegion below).
+  // DO REGION_CONTINENT maps (getDefaultStandbyRegion).
   static REGION_CONTINENT = {
     'us-iad': 'na',
     'us-iad-2': 'na',
@@ -455,11 +440,6 @@ export class LinodeProvider extends BaseProvider {
   static DEFAULT_COMPOSE_TYPE = 'g6-standard-2';
   // Pinned to the compose default for EXPECTED-table completeness.
   static DEFAULT_K8S_NODE_TYPE = 'g6-standard-2';
-
-  // `linode/ubuntu26.04` ships no Docker (Linode's Marketplace Docker is a
-  // StackScript, not an image — audit doc), so cloud-init installs docker-ce
-  // inside the boot script, same as DigitalOcean: 3-5 min realistic budget.
-  static CLOUD_INIT_READY_TIMEOUT_MS = 600_000;
 
   /**
    * Kubernetes cluster-addon asset identity. The CSI names come from
@@ -649,34 +629,22 @@ export class LinodeProvider extends BaseProvider {
   // live when fetched, fallback otherwise, with `architecture: 'x86'`
   // constant because Linode sells no ARM instances (audit 2026-08-07).
 
-  /**
-   * The static HA standby pair: a DIFFERENT region on the same continent
-   * (conventional pairs first), mirroring the DO/Hetzner contract. Only
-   * reachable once compose-ha is declared, but contract-tested for every
-   * region regardless.
-   * @param {string} primaryRegion
-   * @returns {string} the static pair, before prices
-   */
-  static conventionalStandbyRegion(primaryRegion) {
-    const PAIRS = {
-      'us-iad': 'us-ord',
-      'us-ord': 'us-iad',
-      'us-east': 'us-southeast',
-      'us-southeast': 'us-east',
-      'us-sea': 'us-lax',
-      'us-lax': 'us-sea',
-      'fr-par': 'de-fra-2',
-      'de-fra-2': 'fr-par',
-      'sg-sin-2': 'jp-tyo-3',
-      'jp-tyo-3': 'sg-sin-2',
-    };
-    return (
-      standbyPairOrNeighbour(LinodeProvider.REGION_CONTINENT, primaryRegion, PAIRS) ??
-      // Single-region continent (br-gru is alone in `sa`) → nearest-hub
-      // fallback, never the primary.
-      (primaryRegion === 'us-iad' ? 'us-ord' : 'us-iad')
-    );
-  }
+  // Conventional pairings (bidirectional), before a same-continent neighbour.
+  static STANDBY_PAIRS = {
+    'us-iad': 'us-ord',
+    'us-ord': 'us-iad',
+    'us-east': 'us-southeast',
+    'us-southeast': 'us-east',
+    'us-sea': 'us-lax',
+    'us-lax': 'us-sea',
+    'fr-par': 'de-fra-2',
+    'de-fra-2': 'fr-par',
+    'sg-sin-2': 'jp-tyo-3',
+    'jp-tyo-3': 'sg-sin-2',
+  };
+  // A single-region continent (br-gru is alone in `sa`) takes the nearest
+  // hub.
+  static STANDBY_LAST_RESORT = 'us-iad';
 
   /**
    * Public IPv4 of an instance. Linode's instance shape carries a flat
@@ -1393,18 +1361,11 @@ export class LinodeProvider extends BaseProvider {
   }
 
   /**
-   * List ALL VPCs (paginated walk, soft-fail [] on non-ok). The k8s tiers
+   * ALL VPCs (paginated walk), with the walk's completeness signal for a
+   * caller that must not read part of the list as the whole
+   * (deleteVpcByName). The base's listNetworks is its `items`. The k8s tiers
    * create one VPC per stack, labelled `${clusterName}-network`; destroy
-   * finds it here by that exact label.
-   * @returns {Promise<object[]>}
-   */
-  async listNetworks() {
-    return (await this.listNetworksDetailed()).items;
-  }
-
-  /**
-   * listNetworks with the walk's completeness signal, for a caller that must
-   * not read part of the list as the whole (deleteVpcByName).
+   * finds it by that exact label.
    * @returns {Promise<{items: object[], complete: boolean, status?: number}>}
    */
   async listNetworksDetailed() {
@@ -1524,7 +1485,7 @@ export class LinodeProvider extends BaseProvider {
    * @throws when the listing cannot be read
    */
   async reservedIpLabelMatch(address, labels) {
-    const wanted = Object.entries(labels ?? {}).map(([k, v]) => encodeLabel(k, v));
+    const wanted = encodeLabels(labels ?? {});
     const ip = (await this._listReservedIps()).find((i) => i.address === address);
     if (!ip) return { found: false };
     const tags = ip.tags ?? [];
@@ -1596,18 +1557,11 @@ export class LinodeProvider extends BaseProvider {
   }
 
   /**
-   * List ALL NodeBalancers — Linode's load-balancer product (paginated
-   * walk, soft-fail [] on non-ok). Compose deploys create none; enumerated
-   * for the same leak-can't-hide reason as listNetworks.
-   * @returns {Promise<object[]>}
-   */
-  async listLoadBalancers() {
-    return (await this.listLoadBalancersDetailed()).items;
-  }
-
-  /**
-   * listLoadBalancers with the walk's completeness signal, for a caller that
-   * must not read a short listing as "no load balancers" (destroy).
+   * ALL NodeBalancers, Linode's load-balancer product (paginated walk), with
+   * the walk's completeness signal for a caller that must not read a short
+   * listing as "no load balancers" (destroy). The base's listLoadBalancers
+   * is its `items`. Compose deploys create none; enumerated so a leak cannot
+   * hide, like the VPCs.
    * @returns {Promise<{items: object[], complete: boolean, status?: number}>}
    */
   async listLoadBalancersDetailed() {

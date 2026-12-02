@@ -92,10 +92,6 @@ describe('ScalewayProvider statics', () => {
     expect(ScalewayProvider.COMPOSE_IMAGE).not.toMatch(/^[0-9a-f-]{36}$/);
   });
 
-  it('pins the 10-minute cloud-init budget (Docker is NOT preinstalled on ubuntu_resolute)', () => {
-    expect(ScalewayProvider.CLOUD_INIT_READY_TIMEOUT_MS).toBe(600_000);
-  });
-
   it('COMPOSE_ROOT_VOLUME_GB stays in lockstep with the Pulumi program', async () => {
     const { readFileSync } = await import('node:fs');
     const program = readFileSync('src/lib/iac/programs/scaleway-compose.js', 'utf-8');
