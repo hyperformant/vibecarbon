@@ -135,9 +135,11 @@ describe('compose firewalls publish no database port', () => {
     '%s-compose program builds no inbound rule covering 5432 or 6543',
     async (provider) => {
       const rules = await builtRules(provider);
-      // The recorder saw the real firewall: SSH, HTTP and HTTPS are there.
+      // The recorder saw the real firewall: HTTP and HTTPS are there. Port 22
+      // is not every program's (on Vultr it is REST's), and
+      // tests/unit/deploy/compose-operator-rules-after-up.test.ts holds it.
       const covered = rules.flatMap(coveredPorts);
-      for (const port of [22, 80, 443]) {
+      for (const port of [80, 443]) {
         expect(
           covered.some(([lo, hi]) => lo <= port && port <= hi),
           `${provider} opens ${port}`,

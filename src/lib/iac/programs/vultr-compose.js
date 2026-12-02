@@ -39,7 +39,8 @@ export function loadVultrComposeUserData() {
  * @property {string} location
  * @property {string} serverType
  * @property {Record<string,string>} [labels]
- * @property {string[]} [allowedSshIps]
+ * @property {string[]} allowedSshIps CIDR list, required. Not a rule here:
+ *                                    the deploy writes it after the up.
  */
 
 /**
@@ -48,16 +49,22 @@ export function loadVultrComposeUserData() {
  */
 export function buildVultrComposeProgram(config) {
   const { name, labels } = stackIdentity(config);
+  // The program writes no operator rule (the deploy does, after the up), but
+  // a deploy with no list would make a server no operator can reach: refused
+  // here, before any server exists.
   requireOperatorCidrs(config);
-  const allowedSshIps = config.allowedSshIps;
   const userData = loadVultrComposeUserData();
 
   // One rule resource per (port × source) — Vultr's one-subnet-per-rule
-  // shape. World-open ports get the v4+v6 pair; operator ports one rule
-  // per CIDR.
+  // shape. Only the rules nothing else writes: the world-open web ports, a
+  // v4+v6 pair each. SSH (22) from the operator CIDRs is REST's, as on k8s
+  // (vultr-k8s.js says why): the deploy writes it right after the up, before
+  // its first ssh (writeOperatorRulesAfterUp,
+  // VultrProvider.OPERATOR_RULES_AFTER_UP), and `vibecarbon access` rewrites
+  // it. A rule both wrote was created again by the next up, which Vultr
+  // refuses ("This rule is already defined").
   const WORLD = ['0.0.0.0/0', '::/0'];
   const ruleSpecs = [
-    ...allowedSshIps.map((cidr) => ({ port: '22', cidr, notes: 'operator-22' })),
     ...WORLD.map((cidr) => ({ port: '80', cidr, notes: 'http' })),
     ...WORLD.map((cidr) => ({ port: '443', cidr, notes: 'https' })),
   ];
@@ -91,10 +98,10 @@ export function buildVultrComposeProgram(config) {
       description: `${name}-firewall`,
     });
 
-    ruleSpecs.forEach((spec, i) => {
+    for (const spec of ruleSpecs) {
       const fields = cidrToVultrRuleFields(spec.cidr);
-      // Resource name carries index for uniqueness; the wire identity is
-      // the rule's own tuple.
+      // Named by what the rule admits, as on k8s, never by its place in the
+      // list: a rule that comes or goes would rename every rule after it.
       // `source` is deliberately NOT set here, and must not be. The
       // provider schema takes `"" | "cloudflare"` (a rule SOURCE TYPE),
       // while the Vultr API's READ derives a CIDR and returns it in that
@@ -104,7 +111,7 @@ export function buildVultrComposeProgram(config) {
       // full RCA. Do NOT "fix" it here: declaring source fails validation
       // (invalid value), and ignoreChanges feeds the poisoned state value
       // straight back in — both were tried live on 2026-08-20 and failed.
-      new vultr.FirewallRule(`rule-${i}`, {
+      new vultr.FirewallRule(`rule-${spec.notes}-${fields.ip_type}`, {
         firewallGroupId: firewall.id,
         ipType: fields.ip_type,
         protocol: 'tcp',
@@ -113,7 +120,7 @@ export function buildVultrComposeProgram(config) {
         subnetSize: fields.subnet_size,
         notes: spec.notes,
       });
-    });
+    }
 
     const instance = new vultr.Instance(
       'server',

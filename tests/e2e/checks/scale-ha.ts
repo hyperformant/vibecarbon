@@ -214,7 +214,7 @@ export function checkScaleUpsKeptReplicationRule(opts: {
 /**
  * The checks verify-scale adds for `mode`: replication, the firewall read
  * and, on a provider whose program declares its rules inline
- * (`K8S_OPERATOR_RULES_AFTER_UP === false`), what the scale's ups kept. All for
+ * (`OPERATOR_RULES_AFTER_UP === false`), what the scale's ups kept. All for
  * k8s-ha, none otherwise. The checks are injected so the gating is testable
  * without SSH or a cloud.
  */

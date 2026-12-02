@@ -13,7 +13,7 @@
  *     its source); and
  *   - lets no ping in from outside the private network, and port 22 only
  *     from the operator CIDRs (`vibecarbon access`). A provider whose program
- *     leaves port 22 to REST (K8S_OPERATOR_RULES_AFTER_UP: Vultr) declares no
+ *     leaves port 22 to REST (OPERATOR_RULES_AFTER_UP: Vultr) declares no
  *     port 22 rule, and writeOperatorRulesAfterUp writes it from the operator
  *     CIDRs only.
  *
@@ -69,7 +69,7 @@ type K8sProvider = {
   NAME: string;
   REGIONS: Record<string, unknown>;
   DEFAULT_K8S_NODE_TYPE: string;
-  K8S_OPERATOR_RULES_AFTER_UP: boolean;
+  OPERATOR_RULES_AFTER_UP: boolean;
   getK8sProgram: (config: object) => Promise<() => Promise<Record<string, unknown>>>;
 };
 
@@ -247,7 +247,7 @@ describe('the cluster firewall says what the probe from the k3s server says it d
       const found = (await run(Provider)).filter((r) => r.type === type);
       expect(found.length, `${Provider.NAME}: its ${type}`).toBeGreaterThan(0);
       const all = found.flatMap((r) => rules(r.inputs));
-      if (Provider.K8S_OPERATOR_RULES_AFTER_UP) {
+      if (Provider.OPERATOR_RULES_AFTER_UP) {
         // REST writes port 22 from the operator CIDRs after the up: the
         // program itself must declare none from outside the private network.
         expect(

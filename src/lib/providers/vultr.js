@@ -45,8 +45,8 @@ import { deleteServerAt } from './delete-server.js';
 import { decodeLabels, withAllTags } from './tag-labels.js';
 
 // Ports whose inbound rules applyOperatorCidrs rewrites, the same set as the
-// sibling providers': SSH, and the Kubernetes API, which a k8s cluster's
-// group gets from the deploy after its up (K8S_OPERATOR_RULES_AFTER_UP).
+// sibling providers': SSH, and a k8s cluster's Kubernetes API. A group gets
+// them from the deploy after its up (OPERATOR_RULES_AFTER_UP).
 const SSH_PORT = '22';
 const K8S_API_PORT = '6443';
 const OPERATOR_LOCKED_PORTS = new Set([SSH_PORT, K8S_API_PORT]);
@@ -459,11 +459,11 @@ export class VultrProvider extends BaseProvider {
   static K8S_IMAGE = '2760';
 
   /**
-   * vultr-k8s.js declares no operator rule (SSH 22, the Kubernetes API
-   * 6443): those are REST's, as the k8s-ha replication rule is, so each rule
-   * of the group has one writer (see BaseProvider). @type {boolean}
+   * vultr-compose.js and vultr-k8s.js declare no operator rule (SSH 22, the
+   * Kubernetes API 6443): those are REST's, as the replication rule is, so
+   * each rule of the group has one writer (see BaseProvider). @type {boolean}
    */
-  static K8S_OPERATOR_RULES_AFTER_UP = true;
+  static OPERATOR_RULES_AFTER_UP = true;
 
   /**
    * No reserved IP, as on DigitalOcean: a cluster's domain points at the
@@ -1301,11 +1301,10 @@ export class VultrProvider extends BaseProvider {
    * Rewrite the operator-locked ports' inbound rules to the given CIDR
    * list, deleting any tcp/5432 or tcp/6543 rule (RETIRED_DB_PORTS), and
    * leaving every other rule unchanged. Vultr keeps one subnet per
-   * rule, so each locked port gets one rule PER CIDR (the same expansion
-   * the compose program applies at create time). The ports rewritten are
-   * the locked ones the group has rules on, plus `ports`: a k8s cluster's
-   * group has neither 22 nor 6443 until the deploy writes them after its up
-   * (writeOperatorRulesAfterUp, K8S_OPERATOR_RULES_AFTER_UP). The write is
+   * rule, so each locked port gets one rule PER CIDR. The ports rewritten are
+   * the locked ones the group has rules on, plus `ports`: a fresh group has
+   * neither 22 nor 6443 until the deploy writes them after its up
+   * (writeOperatorRulesAfterUp, OPERATOR_RULES_AFTER_UP). The write is
    * setFirewallRules' minimal diff, so an unchanged rule keeps its id, and
    * it is handed this read, so a rule another writer made since stays. A
    * group whose rules listing broke off is refused (requireCompleteRules).
