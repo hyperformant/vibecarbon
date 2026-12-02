@@ -38,12 +38,12 @@ services:
       # password, app-migrate's owner password, Traefik's DNS token).
       - DOCKER_API_PROXY=http://app-docker-proxy:2375
       # Fail closed: without the secret the app cannot sign a session.
-      - BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET missing — vibecarbon create writes it to .env.local}
+      - BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET missing, run vibecarbon upgrade to write it to .env}
       # The app creates its super admin from these at startup, and a deploy
       # waits for it (src/server/auth/bootstrap-admin.ts). Required here so
       # a missing value fails deploy's preflight, before anything is created.
-      - ADMIN_EMAIL=${ADMIN_EMAIL:?ADMIN_EMAIL missing — vibecarbon create writes it to .env.local}
-      - ADMIN_PASSWORD=${ADMIN_PASSWORD:?ADMIN_PASSWORD missing — vibecarbon create writes it to .env.local}
+      - ADMIN_EMAIL=${ADMIN_EMAIL:?ADMIN_EMAIL missing, vibecarbon create writes it to .env}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:?ADMIN_PASSWORD missing, vibecarbon create writes it to .env}
       # The app's own database role's password (app_service). Required here
       # so a missing value fails deploy's preflight, before anything is
       # created; the owner password never reaches the app.
@@ -290,7 +290,7 @@ services:
       # Required (`:?`) so deploy's preflight refuses a .env without the
       # database password before anything is created (findMissingRequiredEnv
       # in src/lib/project.js reads these markers).
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD missing — vibecarbon create writes it to .env.local}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD missing, vibecarbon create writes it to .env}
     # The wal-g role (primary or standby), written by the CLI on the host
     # before every start and on a failover. Bound as a DIRECTORY: the CLI
     # replaces the file atomically (a new inode), which a single-file bind
