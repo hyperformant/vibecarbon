@@ -15,11 +15,11 @@
  */
 
 import {
+  apexAndWildcard,
   bearerHeaders,
   bearerJsonHeaders,
-  pairDeleteResult,
-  setupApexAndWildcard,
-  setupHaRecords,
+  dnsBackend,
+  RECORD_TTL,
   wholeZone,
   writeARecords,
 } from './dns-backend-helpers.js';
@@ -28,11 +28,6 @@ import { HetznerProvider } from './providers/hetzner.js';
 import { listHetznerPages } from './providers/hetzner-pagination.js';
 
 const API_BASE = HetznerProvider.API_BASE;
-
-// Default TTL for HA records (low for fast failover propagation)
-const HA_TTL = 60;
-// Default TTL for standard records (low to prevent stale DNS between test runs)
-const DEFAULT_TTL = 60;
 
 // ============================================================================
 // HELPERS
@@ -228,11 +223,11 @@ export async function getRrsets(apiToken, zoneId) {
  * @param {string} config.type - Record type (A, AAAA, CNAME, etc.)
  * @param {string} config.name - Record name (FQDN — converted to relative internally)
  * @param {string} config.value - Record value (e.g. IP address)
- * @param {number} [config.ttl] - TTL in seconds (default: DEFAULT_TTL = 60)
+ * @param {number} [config.ttl] - TTL in seconds (default: RECORD_TTL = 60)
  * @returns {Promise<object>} Created rrset object
  */
 export async function createDNSRecord(apiToken, zoneId, config) {
-  const { type, name, value, ttl = DEFAULT_TTL } = config;
+  const { type, name, value, ttl = RECORD_TTL } = config;
   const zoneName = await zoneNameForId(apiToken, zoneId);
   const relativeName = fqdnToRelative(name, zoneName);
 
@@ -435,31 +430,22 @@ export async function deleteDNSRecord(apiToken, zoneId, name, ownedIps, type = '
   };
 }
 
-/**
- * Delete the apex + wildcard A-record pair for a domain, ownership-filtered
- * (same `ownedIps` contract as `deleteDNSRecord` above). Uniform-contract
- * twin of cloudflare-dns.js's deleteApexAndWildcard: deploy always creates
- * both records, so every destroy path must delete both too — the destroy
- * paths used to hand-roll this pair per site, which is how the wildcard
- * orphan class (M3 Task 9i) happened on the Cloudflare side.
- *
- * @param {string} apiToken - Hetzner Cloud API token
- * @param {string} zoneId - Zone ID
- * @param {string} domain - Apex domain (the wildcard record is `*.<domain>`)
- * @param {string[]} ownedIps - IPs that belong to this caller's stack
- * @returns {Promise<{deletedAny: boolean, preservedTargets: string[], failed: DnsDeleteFailure[]}>}
- */
-export async function deleteApexAndWildcard(apiToken, zoneId, domain, ownedIps) {
-  const [root, wildcard] = await Promise.all([
-    deleteDNSRecord(apiToken, zoneId, domain, ownedIps),
-    deleteDNSRecord(apiToken, zoneId, `*.${domain}`, ownedIps),
-  ]);
-  return pairDeleteResult(root, wildcard);
-}
+// setupSimple, setupHA and deleteApexAndWildcard, from this backend's record
+// writer and delete (dnsBackend). upsertApexAndWildcard below is this
+// backend's own: a write here returns an rrset, which holds every value at the
+// name, not one record. setupHA uses no health checks or load balancers:
+// failover is by hand, with `vibecarbon failover`.
+export const { setupSimple, setupHA, deleteApexAndWildcard } = dnsBackend({
+  label: 'Hetzner',
+  records: (token, zoneId) => ({
+    write: (config) => createDNSRecord(token, zoneId, config),
+    remove: (name, ownedIps) => deleteDNSRecord(token, zoneId, name, ownedIps),
+  }),
+});
 
 /**
  * Create/update the apex + wildcard A records for a domain, both pointed at
- * the same IP (HA_TTL). Shared by scale.js's post-scale DNS update and
+ * the same IP (RECORD_TTL). Shared by scale.js's post-scale DNS update and
  * failover.js's `HA_DNS_STRATEGIES.hetzner.updateDns` — both flows repoint
  * every subdomain (api, registry, ...) at whichever server IP is currently
  * primary. Extracted in C6b; behavior is unchanged from the two call
@@ -481,72 +467,11 @@ export async function deleteApexAndWildcard(apiToken, zoneId, domain, ownedIps) 
 export async function upsertApexAndWildcard(auth, domain, ip) {
   const { token, zoneId } = auth;
   const zoneName = await zoneNameForId(token, zoneId);
-  return writeARecords(
-    [
-      { type: 'A', name: domain, value: ip, ttl: HA_TTL },
-      { type: 'A', name: `*.${domain}`, value: ip, ttl: HA_TTL },
-    ],
-    async (config) =>
-      rrsetARecords(
-        await createDNSRecord(token, zoneId, config),
-        fqdnToRelative(config.name, zoneName),
-        config.type,
-      ),
+  return writeARecords(apexAndWildcard(domain, ip), async (config) =>
+    rrsetARecords(
+      await createDNSRecord(token, zoneId, config),
+      fqdnToRelative(config.name, zoneName),
+      config.type,
+    ),
   );
-}
-
-// ============================================================================
-// HIGH-LEVEL SETUP FUNCTIONS
-// ============================================================================
-
-/**
- * Set up Hetzner DNS for a simple single-server deployment.
- * Creates root A and wildcard A records.
- *
- * @param {string} apiToken - Hetzner Cloud API token
- * @param {string} zoneId - DNS zone ID
- * @param {string} domain - Domain name (e.g. "app.example.com")
- * @param {string} serverIp - Server IP address
- * @param {object} [options] - Options
- * @param {Function} [options.onProgress] - Progress callback (skips internal spinners)
- * @returns {Promise<object>} Setup result, without the record (the other
- *   backends return theirs; nothing reads it)
- */
-export async function setupSimple(apiToken, zoneId, domain, serverIp, options = {}) {
-  return setupApexAndWildcard({
-    label: 'Hetzner',
-    domain,
-    ip: serverIp,
-    ttl: DEFAULT_TTL,
-    write: (config) => createDNSRecord(apiToken, zoneId, config),
-    withRecord: false,
-    onProgress: options.onProgress,
-  });
-}
-
-/**
- * Set up Hetzner DNS for an HA deployment.
- * Creates root A and wildcard A records pointing to the primary server,
- * with a low TTL for fast failover propagation.
- *
- * Note: Hetzner DNS has no health checks or load balancers.
- * Failover is triggered manually via `vibecarbon failover`.
- *
- * @param {string} apiToken - Hetzner Cloud API token
- * @param {string} zoneId - DNS zone ID
- * @param {string} domain - Domain name
- * @param {Array} servers - Array of { name, ip } objects (primary first)
- * @param {{onProgress?: (msg: string) => void}} [options] - onProgress: the
- *   caller owns the line, so no spinner of our own starts
- * @returns {Promise<object>} Setup result
- */
-export async function setupHA(apiToken, zoneId, domain, servers, options = {}) {
-  return setupHaRecords({
-    label: 'Hetzner',
-    domain,
-    servers,
-    ttl: HA_TTL,
-    write: (config) => createDNSRecord(apiToken, zoneId, config),
-    onProgress: options.onProgress,
-  });
 }

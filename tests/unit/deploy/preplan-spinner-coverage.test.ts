@@ -90,21 +90,30 @@ describe('deploy DNS writes never run a second spinner concurrently', () => {
     );
   });
 
-  // A backend's setup function either guards its own spinner or hands the
-  // whole flow to the shared one in dns-backend-helpers.js, whose guard is
-  // then the one that runs.
+  // A backend's setup function either guards its own spinner or comes from
+  // dnsBackend in dns-backend-helpers.js, which hands the whole flow to the
+  // shared one there, whose guard is then the one that runs.
   const helpers = readRepoFile('src/lib/dns-backend-helpers.js');
   const bodyOf = (source: string, fn: string) => {
-    const start = source.indexOf(`export async function ${fn}(`);
+    const start = source.search(new RegExp(`^(?:export )?async function ${fn}\\(`, 'm'));
     if (start === -1) return '';
     const rest = source.slice(start);
-    const end = rest.indexOf('\nexport ');
+    const end = rest.indexOf('\n}\n');
     return end === -1 ? rest : rest.slice(0, end);
   };
-  const runningBody = (source: string, fn: string, shared: string) => {
-    const body = bodyOf(source, fn);
-    return new RegExp(`return ${shared}\\(`).test(body) ? bodyOf(helpers, shared) : body;
-  };
+  const factory = (() => {
+    const start = helpers.indexOf('export function dnsBackend(');
+    return start === -1 ? '' : helpers.slice(start, start + helpers.slice(start).indexOf('\n}\n'));
+  })();
+  const fromFactory = (source: string, fn: string) =>
+    new RegExp(`export const \\{[^}]*\\b${fn}\\b[^}]*\\} = dnsBackend\\(`).test(source);
+  const runningBody = (source: string, fn: string, shared: string) =>
+    fromFactory(source, fn) ? bodyOf(helpers, shared) : bodyOf(source, fn);
+
+  it('dnsBackend hands each setup to its shared flow', () => {
+    expect(factory).toMatch(/async setupSimple\([^)]*\) \{\s*return setupApexAndWildcard\(/);
+    expect(factory).toMatch(/async setupHA\([^)]*\) \{\s*return setupHaRecords\(/);
+  });
 
   it('setupHA honors onProgress by skipping its internal spinner (EVERY registered backend)', async () => {
     const { DNS_PROVIDERS } = await import('../../../src/lib/dns-provider.js');
@@ -133,7 +142,7 @@ describe('deploy DNS writes never run a second spinner concurrently', () => {
     const { DNS_PROVIDERS } = await import('../../../src/lib/dns-provider.js');
     const delegating = Object.entries(DNS_PROVIDERS).filter(([, row]) => {
       const provider = readRepoFile('src/lib', row.modulePath.replace(/^\.\//, ''));
-      return /return setupApexAndWildcard\(/.test(bodyOf(provider, 'setupSimple'));
+      return fromFactory(provider, 'setupSimple');
     });
     expect(delegating.map(([id]) => id).sort()).toEqual([
       'digitalocean',

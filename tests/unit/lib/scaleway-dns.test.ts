@@ -617,9 +617,9 @@ describe('scaleway-dns setupSimple', () => {
 
   // Structural pin: setupSimple runs the shared flow, whose concurrent-spinner
   // guard tests/unit/deploy/preplan-spinner-coverage.test.ts pins.
-  it('hands setupSimple to the shared setupApexAndWildcard flow', () => {
+  it('takes setupSimple from the shared dnsBackend flow', () => {
     const src = readRepoFile('src/lib/scaleway-dns.js');
-    expect(src).toMatch(/return setupApexAndWildcard\(/);
+    expect(src).toMatch(/export const \{[^}]*\bsetupSimple\b[^}]*\} = dnsBackend\(/);
   });
 });
 

@@ -44,23 +44,15 @@ import {
   bearerHeaders,
   bearerJsonHeaders,
   deleteOwnedRecords,
+  dnsBackend,
   matching,
-  pairDeleteResult,
-  setupApexAndWildcard,
-  setupHaRecords,
+  RECORD_TTL,
   toRelativeName,
   wholeZone,
-  writeARecords,
-  writtenARecords,
 } from './dns-backend-helpers.js';
 import { fetchWithRetry } from './fetch-retry.js';
 
 const API_BASE = 'https://api.linode.com/v4';
-
-// The TTL the rest of the CLI asks for. Linode can't honour it (see the
-// header) — everything goes through nearestTtlSec() before hitting the wire.
-const HA_TTL = 60;
-const DEFAULT_TTL = 60;
 
 /**
  * The only values Linode's `ttl_sec` accepts. Anything else is rounded by the
@@ -207,7 +199,9 @@ async function getRecords(apiToken, zoneId, { whole = false } = {}) {
  * @returns {Promise<object>} The created/updated record
  */
 async function putRecord(apiToken, zoneId, zoneName, config) {
-  const { type, name, value, ttl = DEFAULT_TTL } = config;
+  // RECORD_TTL is what the rest of the CLI asks for. Linode can't honour it
+  // (see the header), so every TTL goes through nearestTtlSec() first.
+  const { type, name, value, ttl = RECORD_TTL } = config;
   const relativeName = fqdnToRelative(name, zoneName);
 
   const existing = await getRecords(apiToken, zoneId);
@@ -358,121 +352,24 @@ export async function deleteDNSRecord(apiToken, zoneId, name, ownedIps, type = '
   return removeRecords(apiToken, zoneId, zoneName, name, ownedIps, type);
 }
 
-/**
- * Delete the apex + wildcard A-record pair for a domain, ownership-filtered
- * (same `ownedIps` contract as `deleteDNSRecord`). Mirrors
- * `upsertApexAndWildcard` on the create side: deploy always creates both
- * records, so every destroy path must delete both too — deleting only the
- * root orphans the wildcard at a released IP a stranger could later be
- * assigned (the M3 Task 9i class; see cloudflare.js for the full RCA).
- * Every DNS backend carries this helper so no destroy path can pick a
- * provider that lacks it.
- *
- * @param {string} apiToken - Linode personal access token
- * @param {string} zoneId - Numeric Linode domain id
- * @param {string} domain - Apex domain (the wildcard record is `*.<domain>`)
- * @param {string[]} ownedIps - IPs that belong to this caller's stack
- * @returns {Promise<{deletedAny: boolean, preservedTargets: string[], failed: DnsDeleteFailure[]}>}
- */
-export async function deleteApexAndWildcard(apiToken, zoneId, domain, ownedIps) {
-  const zoneName = await getZoneName(apiToken, zoneId);
-  const [root, wildcard] = await Promise.all([
-    removeRecords(apiToken, zoneId, zoneName, domain, ownedIps, 'A'),
-    removeRecords(apiToken, zoneId, zoneName, `*.${domain}`, ownedIps, 'A'),
-  ]);
-  return pairDeleteResult(root, wildcard);
-}
-
-/**
- * Create/update the apex + wildcard A records for a domain, both pointed at
- * the same IP. This is the failover flip primitive — scale.js's post-scale
- * DNS update and failover.js's `updateDns` both repoint every subdomain
- * (api, registry, ...) at whichever server IP is currently primary.
- *
- * Returns what each write's response says the record now holds: the PUT and
- * the POST both answer with the record at the top level (`id`, `target`).
- * The failover flip judges the records it wrote by this, not by the list.
- *
- * @param {object} auth
- * @param {string} auth.token - Linode personal access token
- * @param {string} auth.zoneId - Numeric Linode domain id
- * @param {string} domain - Apex domain (the wildcard record is `*.<domain>`)
- * @param {string} ip - Target IP address
- * @returns {Promise<Record<string, ARecord[]>>} by name: the apex, then the wildcard
- */
-export async function upsertApexAndWildcard(auth, domain, ip) {
-  const { token, zoneId } = auth;
-  const zoneName = await getZoneName(token, zoneId);
-  return writeARecords(
-    [
-      { type: 'A', name: domain, value: ip, ttl: HA_TTL },
-      { type: 'A', name: `*.${domain}`, value: ip, ttl: HA_TTL },
-    ],
-    async (config) => writtenARecords(await putRecord(token, zoneId, zoneName, config), 'target'),
-  );
-}
-
-// ============================================================================
-// HIGH-LEVEL SETUP FUNCTIONS
-// ============================================================================
-
-/**
- * Set up Linode DNS for a simple single-server deployment.
- * Creates root A and wildcard A records.
- *
- * @param {string} apiToken - Linode personal access token
- * @param {string} zoneId - Numeric Linode domain id
- * @param {string} domain - Domain name (e.g. "app.example.com")
- * @param {string} serverIp - Server IP address
- * @param {object} [options]
- * @param {Function} [options.onProgress] - Progress callback (skips internal spinners)
- * @returns {Promise<object>} Setup result
- */
-export async function setupSimple(apiToken, zoneId, domain, serverIp, options = {}) {
-  // One domain lookup for both records, made by the first write: after the
-  // spinner starts (setupHA reads it before).
-  let zoneName;
-  return setupApexAndWildcard({
-    label: 'Linode',
-    domain,
-    ip: serverIp,
-    ttl: DEFAULT_TTL,
-    write: async (config) => {
-      zoneName ??= getZoneName(apiToken, zoneId);
-      return putRecord(apiToken, zoneId, await zoneName, config);
-    },
-    onProgress: options.onProgress,
-  });
-}
-
-/**
- * Set up Linode DNS for an HA deployment.
- * Creates root A and wildcard A records pointing to the primary server, at
- * the lowest TTL Linode allows (300s — see the module header's TTL note).
- *
- * Note: Linode DNS has no health checks or load balancers in this path.
- * Failover is triggered manually via `vibecarbon failover`.
- *
- * @param {string} apiToken - Linode personal access token
- * @param {string} zoneId - Numeric Linode domain id
- * @param {string} domain - Domain name
- * @param {Array} servers - Array of { name, ip, region } objects (primary first)
- * @param {{onProgress?: (msg: string) => void}} [options] - onProgress: the
- *   caller owns the line, so no spinner of our own starts
- * @returns {Promise<object>} Setup result
- */
-export async function setupHA(apiToken, zoneId, domain, servers, options = {}) {
-  // One domain lookup for both records, before the spinner starts.
-  let zoneName;
-  return setupHaRecords({
-    label: 'Linode',
-    domain,
-    servers,
-    ttl: HA_TTL,
-    prepare: async () => {
-      zoneName = await getZoneName(apiToken, zoneId);
-    },
-    write: (config) => putRecord(apiToken, zoneId, zoneName, config),
-    onProgress: options.onProgress,
-  });
-}
+// setupSimple, setupHA, upsertApexAndWildcard and deleteApexAndWildcard, from
+// this backend's record writer and delete (dnsBackend). Each call resolves the
+// domain name once, at its first request, and every record it writes or
+// deletes uses it. The PUT and the POST both answer with the record at the top
+// level (`id`, `target`): what the failover flip judges the records it wrote by.
+export const { setupSimple, setupHA, upsertApexAndWildcard, deleteApexAndWildcard } = dnsBackend({
+  label: 'Linode',
+  field: 'target',
+  records: (token, zoneId) => {
+    let zoneName;
+    const nameOf = () => {
+      zoneName ??= getZoneName(token, zoneId);
+      return zoneName;
+    };
+    return {
+      write: async (config) => putRecord(token, zoneId, await nameOf(), config),
+      remove: async (name, ownedIps) =>
+        removeRecords(token, zoneId, await nameOf(), name, ownedIps, 'A'),
+    };
+  },
+});

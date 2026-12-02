@@ -81,25 +81,18 @@
 
 import {
   aRecordsAt,
+  dnsBackend,
   matching,
   pairDeleteResult,
+  RECORD_TTL,
   recordsOwnedAt,
-  setupApexAndWildcard,
-  setupHaRecords,
   toRelativeName,
   wholeZone,
-  writeARecords,
-  writtenARecords,
 } from './dns-backend-helpers.js';
 import { fetchWithRetry } from './fetch-retry.js';
 
 const API_BASE = 'https://api.scaleway.com';
 const DOMAIN_API = `${API_BASE}/domain/v2beta1`;
-
-// Default TTL for HA records (low for fast failover propagation)
-const HA_TTL = 60;
-// Default TTL for standard records (low to prevent stale DNS between runs)
-const DEFAULT_TTL = 60;
 
 // Scaleway paginates with page/page_size and reports `total_count`. 100 is
 // accepted on every collection here; the walk stops on a short page, so the
@@ -322,7 +315,7 @@ export async function getZones(apiToken) {
  * @returns {Promise<object>} The created/updated record
  */
 export async function createDNSRecord(apiToken, zoneId, config) {
-  const { type, name, value, ttl = DEFAULT_TTL } = config;
+  const { type, name, value, ttl = RECORD_TTL } = config;
   const relativeName = fqdnToRelative(name, zoneId);
   const record = { name: relativeName, type, ttl, data: wireData(type, value) };
 
@@ -457,35 +450,19 @@ export async function deleteApexAndWildcard(apiToken, zoneId, domain, ownedIps) 
   return pairDeleteResult(root, wildcard);
 }
 
-/**
- * Create/update the apex + wildcard A records for a domain, both pointed at
- * the same IP (ttl 60). This is the failover flip primitive — scale.js's
- * post-scale DNS update and failover.js's `updateDns` both repoint every
- * subdomain (api, registry, ...) at whichever server IP is currently primary.
- * Sequential, as writeARecords always is: two in-flight PATCHes race on the
- * zone's serial.
- *
- * Returns what each write's response says the record now holds: the PATCH
- * answers with records (`id`, `data`), and createDNSRecord picks ours out.
- * The failover flip judges the records it wrote by this, not by the list.
- *
- * @param {object} auth
- * @param {string} auth.token - Scaleway secret key
- * @param {string} auth.zoneId - Zone identity — the zone NAME on Scaleway
- * @param {string} domain - Apex domain (the wildcard record is `*.<domain>`)
- * @param {string} ip - Target IP address
- * @returns {Promise<Record<string, ARecord[]>>} by name: the apex, then the wildcard
- */
-export async function upsertApexAndWildcard(auth, domain, ip) {
-  const { token, zoneId } = auth;
-  return writeARecords(
-    [
-      { type: 'A', name: domain, value: ip, ttl: HA_TTL },
-      { type: 'A', name: `*.${domain}`, value: ip, ttl: HA_TTL },
-    ],
-    async (config) => writtenARecords(await createDNSRecord(token, zoneId, config)),
-  );
-}
+// setupSimple, setupHA and upsertApexAndWildcard, from this backend's record
+// writer (dnsBackend); deleteApexAndWildcard above is this backend's own. The
+// writes go one after the other, as writeARecords always writes: two in-flight
+// PATCHes race on the zone's serial. The PATCH answers with records (`id`,
+// `data`), and createDNSRecord picks ours out: what the failover flip judges
+// the records it wrote by. setupHA uses neither Scaleway's health checks nor
+// its dynamic records: failover is by hand, as on every other backend.
+export const { setupSimple, setupHA, upsertApexAndWildcard } = dnsBackend({
+  label: 'Scaleway',
+  records: (token, zoneId) => ({
+    write: (config) => createDNSRecord(token, zoneId, config),
+  }),
+});
 
 // ============================================================================
 // EXTERNAL-DOMAIN ONBOARDING (no sibling backend has an equivalent)
@@ -626,59 +603,4 @@ export async function registerExternalDomain(apiToken, domain, projectId) {
     projectId: body.project_id,
     createdAt: body.created_at ?? null,
   };
-}
-
-// ============================================================================
-// HIGH-LEVEL SETUP FUNCTIONS
-// ============================================================================
-
-/**
- * Set up Scaleway DNS for a simple single-server deployment.
- * Creates root A and wildcard A records.
- *
- * @param {string} apiToken - Scaleway secret key
- * @param {string} zoneId - Zone identity — the zone NAME on Scaleway
- * @param {string} domain - Domain name (e.g. "app.example.com")
- * @param {string} serverIp - Server IP address
- * @param {object} [options]
- * @param {Function} [options.onProgress] - Progress callback (skips internal spinners)
- * @returns {Promise<object>} Setup result
- */
-export async function setupSimple(apiToken, zoneId, domain, serverIp, options = {}) {
-  return setupApexAndWildcard({
-    label: 'Scaleway',
-    domain,
-    ip: serverIp,
-    ttl: DEFAULT_TTL,
-    write: (config) => createDNSRecord(apiToken, zoneId, config),
-    onProgress: options.onProgress,
-  });
-}
-
-/**
- * Set up Scaleway DNS for an HA deployment.
- * Creates root A and wildcard A records pointing to the primary server,
- * with a low TTL for fast failover propagation.
- *
- * Note: Scaleway DNS has health checks and dynamic records, but this path uses
- * neither — failover is triggered manually via `vibecarbon failover`, the same
- * as every other backend.
- *
- * @param {string} apiToken - Scaleway secret key
- * @param {string} zoneId - Zone identity — the zone NAME on Scaleway
- * @param {string} domain - Domain name
- * @param {Array} servers - Array of { name, ip, region } objects (primary first)
- * @param {{onProgress?: (msg: string) => void}} [options] - onProgress: the
- *   caller owns the line, so no spinner of our own starts
- * @returns {Promise<object>} Setup result
- */
-export async function setupHA(apiToken, zoneId, domain, servers, options = {}) {
-  return setupHaRecords({
-    label: 'Scaleway',
-    domain,
-    servers,
-    ttl: HA_TTL,
-    write: (config) => createDNSRecord(apiToken, zoneId, config),
-    onProgress: options.onProgress,
-  });
 }

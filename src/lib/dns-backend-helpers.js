@@ -4,11 +4,12 @@
  * Only what is the same in every backend that uses it lives here: header
  * construction, record-name conversion, the name-and-type match, the record
  * reads over a listed zone, the ownership-filtered delete loop around a
- * backend's own delete request, two result shapes, and the two setup flows
- * the non-Cloudflare backends run around their own record writer. Each
- * backend keeps its own requests (page walk, error envelope, upsert,
- * delete): those differ per provider, and the source censuses under
- * tests/unit/dns/ read them per backend file.
+ * backend's own delete request, two result shapes, the one record TTL, and
+ * dnsBackend, which builds a backend's setupSimple, setupHA,
+ * upsertApexAndWildcard and deleteApexAndWildcard from its own record writer
+ * and delete. Each backend keeps its own requests (page walk, error envelope,
+ * create-or-update, delete): those differ per provider, and the source
+ * censuses under tests/unit/dns/ read them per backend file.
  *
  * It also holds the A record shape the failover flip judges (ARecord), the
  * apex-and-wildcard write that returns it, and the one rule its callers share
@@ -16,6 +17,17 @@
  */
 
 import { spinner } from './cli/progress.js';
+
+/**
+ * The TTL, in seconds, of every record a backend writes unless its caller asks
+ * for another: low, so a failover flip propagates fast (docs/rto-rpo.md leans
+ * on the 60 s record TTL) and a record from an earlier run never lingers. One
+ * constant, so no backend writes its failover records at a provider default,
+ * often 3,600 s, which would multiply the failover time by 60
+ * (dns-failover-ttl-census). Linode rounds it up to its floor, 300
+ * (linode-dns.js); Cloudflare writes 1, "auto" (cloudflare-dns.js).
+ */
+export const RECORD_TTL = 60;
 
 /**
  * Bearer auth for a request with no body. Never interpolate the token into a
@@ -255,54 +267,42 @@ export function pairDeleteResult(root, wildcard) {
 }
 
 /**
- * A backend's own create-or-update writer for one record.
+ * A backend's own create-or-update writer for one record: what the write's
+ * response says the record now holds.
  * @typedef {(config: {type: string, name: string, value: string, ttl: number}) => Promise<object>} RecordWriter
  */
 
 /**
- * The single-server setup every backend but Cloudflare runs: the apex and
- * wildcard A records at one IP. With `onProgress` the caller owns the line,
- * so no spinner of our own starts (a second one garbles it). Never throws: a
- * refused write returns `{success: false, error}`, and every caller reads it
+ * The single-server setup: the apex and wildcard A records at one IP. With
+ * `onProgress` the caller owns the line, so no spinner of our own starts (a
+ * second one garbles it). Never throws: a refused write returns
+ * `{success: false, error}`, and every caller reads it
  * (dns-setup-result-consumed-census).
  *
  * @param {object} args
  * @param {string} args.label - the provider, as the failure line names it
  * @param {string} args.domain - the apex (the wildcard is `*.<domain>`)
  * @param {string} args.ip - the target address
- * @param {number} args.ttl
  * @param {RecordWriter} args.write - the backend's record writer
- * @param {boolean} [args.withRecord=true] - false answers without the apex
- *   record the writer returned (Hetzner never returned it)
  * @param {(msg: string) => void} [args.onProgress] - progress callback (skips the spinner)
  * @returns {Promise<object>} setup result
  */
-export async function setupApexAndWildcard({
-  label,
-  domain,
-  ip,
-  ttl,
-  write,
-  withRecord = true,
-  onProgress,
-}) {
+async function setupApexAndWildcard({ label, domain, ip, write, onProgress }) {
   const s = onProgress ? null : spinner();
 
   try {
     s?.start(`Creating DNS records for ${domain}`);
     onProgress?.(`Creating DNS records for ${domain}`);
 
-    const record = await write({ type: 'A', name: domain, value: ip, ttl });
+    const record = await write({ type: 'A', name: domain, value: ip, ttl: RECORD_TTL });
 
     // Wildcard A record for subdomains (registry, api, etc.)
-    await write({ type: 'A', name: `*.${domain}`, value: ip, ttl });
+    await write({ type: 'A', name: `*.${domain}`, value: ip, ttl: RECORD_TTL });
 
     s?.stop('DNS records created (root + wildcard)');
     onProgress?.('DNS records created (root + wildcard)');
 
-    return withRecord
-      ? { success: true, mode: 'simple', record }
-      : { success: true, mode: 'simple' };
+    return { success: true, mode: 'simple', record };
   } catch (error) {
     s?.stop(`${label} DNS setup failed: ${error.message}`);
     return { success: false, error: error.message };
@@ -310,10 +310,9 @@ export async function setupApexAndWildcard({
 }
 
 /**
- * The HA setup every backend but Cloudflare runs: the apex and wildcard A
- * records at the primary (`servers[0]`, an explicit target list from the
- * deploy effect that just provisioned the pair, not a lookup), at the
- * backend's failover TTL. No health checks or load balancers: failover is
+ * The HA setup: the apex and wildcard A records at the primary (`servers[0]`,
+ * an explicit target list from the deploy effect that just provisioned the
+ * pair, not a lookup). No health checks or load balancers: failover is
  * triggered by hand with `vibecarbon failover`. Same spinner and result
  * contract as setupApexAndWildcard.
  *
@@ -321,25 +320,20 @@ export async function setupApexAndWildcard({
  * @param {string} args.label - the provider, as the failure line names it
  * @param {string} args.domain - the apex (the wildcard is `*.<domain>`)
  * @param {Array<{ip: string}>} args.servers - primary first, then the standby
- * @param {number} args.ttl - the backend's HA_TTL
  * @param {RecordWriter} args.write - the backend's record writer
- * @param {() => Promise<void>} [args.prepare] - a read the writer needs,
- *   run before the spinner starts (Linode resolves its zone name here)
  * @param {(msg: string) => void} [args.onProgress] - progress callback (skips the spinner)
  * @returns {Promise<object>} setup result
  */
-export async function setupHaRecords({ label, domain, servers, ttl, write, prepare, onProgress }) {
+async function setupHaRecords({ label, domain, servers, write, onProgress }) {
   const s = onProgress ? null : spinner();
 
   try {
-    if (prepare) await prepare();
-
     s?.start(`Creating DNS record for ${domain}`);
     onProgress?.(`Creating DNS record for ${domain}`);
-    await write({ type: 'A', name: domain, value: servers[0].ip, ttl });
+    await write({ type: 'A', name: domain, value: servers[0].ip, ttl: RECORD_TTL });
     s?.stop('Primary DNS record created');
 
-    await write({ type: 'A', name: `*.${domain}`, value: servers[0].ip, ttl });
+    await write({ type: 'A', name: `*.${domain}`, value: servers[0].ip, ttl: RECORD_TTL });
 
     return {
       success: true,
@@ -351,4 +345,132 @@ export async function setupHaRecords({ label, domain, servers, ttl, write, prepa
     s?.stop(`${label} DNS setup failed: ${error.message}`);
     return { success: false, error: error.message };
   }
+}
+
+/**
+ * The apex and wildcard A records at one address, at RECORD_TTL, the apex
+ * first: what upsertApexAndWildcard writes.
+ * @param {string} domain
+ * @param {string} ip
+ * @returns {Array<{type: string, name: string, value: string, ttl: number}>}
+ */
+export function apexAndWildcard(domain, ip) {
+  return [
+    { type: 'A', name: domain, value: ip, ttl: RECORD_TTL },
+    { type: 'A', name: `*.${domain}`, value: ip, ttl: RECORD_TTL },
+  ];
+}
+
+/**
+ * A backend's record primitives for one call, bound to its token and zone.
+ * @typedef {object} ZoneRecords
+ * @property {RecordWriter} [write] - create or update one record
+ * @property {(name: string, ownedIps: string[]) => Promise<DeleteResult>} [remove] -
+ *   the backend's deleteDNSRecord for the A records at one name
+ */
+
+/**
+ * The one shape of a DNS backend: setupSimple, setupHA, upsertApexAndWildcard
+ * and deleteApexAndWildcard, built from the backend's own record writer and
+ * delete. A backend exports what it takes from here beside its own requests;
+ * one whose model differs exports its own function in place of one of these
+ * (Scaleway's sequential delete, Hetzner's rrset upsert, Cloudflare's setups
+ * and their health checks).
+ *
+ * @param {object} backend
+ * @param {string} backend.label - the provider, as a failure line names it
+ * @param {(token: string, zoneId: string) => ZoneRecords} backend.records - the
+ *   primitives for one call, made once per call, so a read they share (Linode's
+ *   zone name) is made once
+ * @param {string} [backend.field='data'] - the record field that holds the address
+ */
+export function dnsBackend({ label, records, field = 'data' }) {
+  return {
+    /**
+     * Set up DNS for a single-server deployment: the apex and wildcard A
+     * records at the server.
+     * @param {string} token
+     * @param {string} zoneId
+     * @param {string} domain - e.g. "app.example.com"
+     * @param {string} serverIp
+     * @param {{onProgress?: (msg: string) => void}} [options] - onProgress: the
+     *   caller owns the line, so no spinner of our own starts
+     * @returns {Promise<object>} setup result
+     */
+    async setupSimple(token, zoneId, domain, serverIp, options = {}) {
+      return setupApexAndWildcard({
+        label,
+        domain,
+        ip: serverIp,
+        write: records(token, zoneId).write,
+        onProgress: options.onProgress,
+      });
+    },
+
+    /**
+     * Set up DNS for an HA deployment: the apex and wildcard A records at the
+     * primary, at the record TTL, so a failover flip propagates fast.
+     * @param {string} token
+     * @param {string} zoneId
+     * @param {string} domain
+     * @param {Array<{ip: string}>} servers - primary first, then the standby
+     * @param {{onProgress?: (msg: string) => void}} [options] - onProgress: the
+     *   caller owns the line, so no spinner of our own starts
+     * @returns {Promise<object>} setup result
+     */
+    async setupHA(token, zoneId, domain, servers, options = {}) {
+      return setupHaRecords({
+        label,
+        domain,
+        servers,
+        write: records(token, zoneId).write,
+        onProgress: options.onProgress,
+      });
+    },
+
+    /**
+     * Create or update the apex and wildcard A records, both at one IP. This
+     * is the failover flip primitive: scale.js's post-scale DNS update and
+     * failover.js's `updateDns` both repoint every subdomain (api, registry,
+     * ...) at whichever server IP is now primary. Returns what each write's
+     * response says the record now holds; the failover flip judges the
+     * records it wrote by this, not by the list.
+     * @param {{token: string, zoneId: string}} auth
+     * @param {string} domain - the apex (the wildcard is `*.<domain>`)
+     * @param {string} ip
+     * @returns {Promise<Record<string, ARecord[]>>} by name: the apex, then the wildcard
+     */
+    async upsertApexAndWildcard(auth, domain, ip) {
+      const { write } = records(auth.token, auth.zoneId);
+      return writeARecords(apexAndWildcard(domain, ip), async (config) =>
+        writtenARecords(await write(config), field),
+      );
+    },
+
+    /**
+     * Delete the apex and wildcard A records, ownership-filtered (the
+     * `ownedIps` contract of deleteDNSRecord). Deploy always writes both, so
+     * every destroy path deletes both: deleting only the apex orphaned the
+     * wildcard at a released IP a stranger could later be assigned (M3 Task
+     * 9i, found at three destroy sites in turn: destroy.js's compose and k8s
+     * tiers, and compose/ha.js's destroyComposeHA). Every backend carries it,
+     * so no destroy path can pick a backend that lacks it. It lives in the DNS
+     * layer, not destroy.js: destroy.js registers SIGINT and SIGTERM handlers
+     * when it loads, and ha.js, loaded on every deploy, scale and failover,
+     * would register them twice.
+     * @param {string} token
+     * @param {string} zoneId
+     * @param {string} domain - the apex (the wildcard is `*.<domain>`)
+     * @param {string[]} ownedIps - the addresses this caller's stack owns
+     * @returns {Promise<{deletedAny: boolean, preservedTargets: string[], failed: DnsDeleteFailure[]}>}
+     */
+    async deleteApexAndWildcard(token, zoneId, domain, ownedIps) {
+      const { remove } = records(token, zoneId);
+      const [root, wildcard] = await Promise.all([
+        remove(domain, ownedIps),
+        remove(`*.${domain}`, ownedIps),
+      ]);
+      return pairDeleteResult(root, wildcard);
+    },
+  };
 }

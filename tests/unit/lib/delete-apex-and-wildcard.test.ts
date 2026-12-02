@@ -24,6 +24,10 @@
  * failover, not just destroy) would double-register those. cloudflare-dns.js is
  * a dependency both already have, with no such side effects.
  *
+ * Since 2026-12 every backend's deleteApexAndWildcard but Scaleway's
+ * sequential one is the one dnsBackend (src/lib/dns-backend-helpers.js) builds
+ * from the backend's deleteDNSRecord; Cloudflare's, tested here, is that one.
+ *
  * These tests exercise `deleteApexAndWildcard` directly — same pattern as
  * `recordPulumiDestroyOutcome` in record-pulumi-destroy-outcome.test.ts —
  * plus source-text pins proving all three call sites (destroyComposeTier,
@@ -148,23 +152,32 @@ describe('deleteApexAndWildcard wiring (registry-driven destroy call sites)', ()
   // destroy path deletes the PAIR, never a hand-rolled single record — the
   // M3 Task 9i wildcard-orphan class) now holds per-backend: every
   // DNS_PROVIDERS module must export deleteApexAndWildcard built on exactly
-  // two ownership-filtered deleteDNSRecord calls (root + wildcard).
+  // two ownership-filtered deleteDNSRecord calls (root + wildcard), its own or
+  // the one dnsBackend (dns-backend-helpers.js) builds from its delete.
   const destroySrc = readRepoFile('src/destroy.js');
   const haSrc = readRepoFile('src/lib/deploy/compose/ha.js');
+  const helpersSrc = readRepoFile('src/lib/dns-backend-helpers.js');
 
   it('EVERY registered backend module addresses BOTH records in deleteApexAndWildcard', async () => {
     const { DNS_PROVIDERS } = await import('../../../src/lib/dns-provider.js');
+    const fromFactory = /export const \{[^}]*\bdeleteApexAndWildcard\b[^}]*\} = dnsBackend\(/;
+    const factory = helpersSrc.split(/export function dnsBackend\(/)[1]?.split(/\n}\n/)[0];
+    expect(factory, 'dns-backend-helpers.js: missing dnsBackend').toBeDefined();
     for (const [id, row] of Object.entries(DNS_PROVIDERS)) {
       const src = readRepoFile('src/lib', row.modulePath.replace(/^\.\//, ''));
-      // Extract the helper's body (up to the next top-level declaration) and
-      // assert it targets the wildcard alongside the apex — deleting only the
-      // root is exactly the orphan bug this file exists to prevent. Internal
-      // delete plumbing may differ per backend (linode routes through a
-      // shared removeRecords); the behavioral ownership cases live in each
-      // backend's own unit suite.
-      const body = src.split(/export async function deleteApexAndWildcard\(/)[1];
-      expect(body, `${id}: missing deleteApexAndWildcard export`).toBeDefined();
-      const fnBody = body.split(/\nexport /)[0];
+      // Extract the helper's body (its own, up to the next top-level
+      // declaration, or dnsBackend's) and assert it targets the wildcard
+      // alongside the apex — deleting only the root is exactly the orphan
+      // bug this file exists to prevent. Internal delete plumbing may differ
+      // per backend (linode routes through a shared removeRecords); the
+      // behavioral ownership cases live in each backend's own unit suite.
+      const own = src.split(/export async function deleteApexAndWildcard\(/)[1];
+      const fnBody = own
+        ? own.split(/\nexport /)[0]
+        : fromFactory.test(src)
+          ? factory?.split(/async deleteApexAndWildcard\(/)[1]
+          : undefined;
+      expect(fnBody, `${id}: missing deleteApexAndWildcard export`).toBeDefined();
       expect(fnBody, `${id}: pair helper must target the wildcard record`).toContain(
         // biome-ignore lint/suspicious/noTemplateCurlyInString: literal source text the product must contain, asserted verbatim
         '`*.${domain}`',

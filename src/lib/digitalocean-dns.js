@@ -31,23 +31,15 @@ import {
   bearerHeaders,
   bearerJsonHeaders,
   deleteOwnedRecords,
+  dnsBackend,
   matching,
-  pairDeleteResult,
-  setupApexAndWildcard,
-  setupHaRecords,
+  RECORD_TTL,
   toRelativeName,
   wholeZone,
-  writeARecords,
-  writtenARecords,
 } from './dns-backend-helpers.js';
 import { fetchWithRetry } from './fetch-retry.js';
 
 const API_BASE = 'https://api.digitalocean.com/v2';
-
-// Default TTL for HA records (low for fast failover propagation)
-const HA_TTL = 60;
-// Default TTL for standard records (low to prevent stale DNS between runs)
-const DEFAULT_TTL = 60;
 
 // per_page ceiling we ask for, and the page-walk guard. 200 x 20 = 4000
 // records, far beyond any zone we manage; the guard exists so a server-side
@@ -180,7 +172,7 @@ export async function getZones(apiToken) {
  * @returns {Promise<object>} The created/updated domain_record object
  */
 export async function createDNSRecord(apiToken, zoneId, config) {
-  const { type, name, value, ttl = DEFAULT_TTL } = config;
+  const { type, name, value, ttl = RECORD_TTL } = config;
   const relativeName = fqdnToRelative(name, zoneId);
 
   const existing = await getRecords(apiToken, zoneId);
@@ -269,109 +261,14 @@ export async function deleteDNSRecord(apiToken, zoneId, name, ownedIps, type = '
   );
 }
 
-/**
- * Delete the apex + wildcard A-record pair for a domain, ownership-filtered
- * (same `ownedIps` contract as `deleteDNSRecord`). Mirrors
- * `upsertApexAndWildcard` on the create side: deploy always creates both
- * records, so every destroy path must delete both too — deleting only the
- * root orphans the wildcard at a released IP a stranger could later be
- * assigned (the M3 Task 9i class; see cloudflare.js for the full RCA).
- * Every DNS backend carries this helper so no destroy path can pick a
- * provider that lacks it.
- *
- * @param {string} apiToken - DigitalOcean API token
- * @param {string} zoneId - Zone identity — the domain NAME on DO
- * @param {string} domain - Apex domain (the wildcard record is `*.<domain>`)
- * @param {string[]} ownedIps - IPs that belong to this caller's stack
- * @returns {Promise<{deletedAny: boolean, preservedTargets: string[], failed: DnsDeleteFailure[]}>}
- */
-export async function deleteApexAndWildcard(apiToken, zoneId, domain, ownedIps) {
-  const [root, wildcard] = await Promise.all([
-    deleteDNSRecord(apiToken, zoneId, domain, ownedIps),
-    deleteDNSRecord(apiToken, zoneId, `*.${domain}`, ownedIps),
-  ]);
-  return pairDeleteResult(root, wildcard);
-}
-
-/**
- * Create/update the apex + wildcard A records for a domain, both pointed at
- * the same IP (ttl 60). This is the failover flip primitive — scale.js's
- * post-scale DNS update and failover.js's `updateDns` both repoint every
- * subdomain (api, registry, ...) at whichever server IP is currently primary.
- *
- * Returns what each write's response says the record now holds: the
- * PUT and the POST both answer with the record under `domain_record` (`id`,
- * `data`). The failover flip judges the records it wrote by this, not by
- * the list.
- *
- * @param {object} auth
- * @param {string} auth.token - DigitalOcean API token
- * @param {string} auth.zoneId - Zone identity — the domain NAME on DO
- * @param {string} domain - Apex domain (the wildcard record is `*.<domain>`)
- * @param {string} ip - Target IP address
- * @returns {Promise<Record<string, ARecord[]>>} by name: the apex, then the wildcard
- */
-export async function upsertApexAndWildcard(auth, domain, ip) {
-  const { token, zoneId } = auth;
-  return writeARecords(
-    [
-      { type: 'A', name: domain, value: ip, ttl: HA_TTL },
-      { type: 'A', name: `*.${domain}`, value: ip, ttl: HA_TTL },
-    ],
-    async (config) => writtenARecords(await createDNSRecord(token, zoneId, config)),
-  );
-}
-
-// ============================================================================
-// HIGH-LEVEL SETUP FUNCTIONS
-// ============================================================================
-
-/**
- * Set up DigitalOcean DNS for a simple single-server deployment.
- * Creates root A and wildcard A records.
- *
- * @param {string} apiToken - DigitalOcean API token
- * @param {string} zoneId - Zone identity — the domain NAME on DO
- * @param {string} domain - Domain name (e.g. "app.example.com")
- * @param {string} serverIp - Server IP address
- * @param {object} [options]
- * @param {Function} [options.onProgress] - Progress callback (skips internal spinners)
- * @returns {Promise<object>} Setup result
- */
-export async function setupSimple(apiToken, zoneId, domain, serverIp, options = {}) {
-  return setupApexAndWildcard({
-    label: 'DigitalOcean',
-    domain,
-    ip: serverIp,
-    ttl: DEFAULT_TTL,
-    write: (config) => createDNSRecord(apiToken, zoneId, config),
-    onProgress: options.onProgress,
-  });
-}
-
-/**
- * Set up DigitalOcean DNS for an HA deployment.
- * Creates root A and wildcard A records pointing to the primary server,
- * with a low TTL for fast failover propagation.
- *
- * Note: DigitalOcean DNS has no health checks or load balancers in this path.
- * Failover is triggered manually via `vibecarbon failover`.
- *
- * @param {string} apiToken - DigitalOcean API token
- * @param {string} zoneId - Zone identity — the domain NAME on DO
- * @param {string} domain - Domain name
- * @param {Array} servers - Array of { name, ip, region } objects (primary first)
- * @param {{onProgress?: (msg: string) => void}} [options] - onProgress: the
- *   caller owns the line, so no spinner of our own starts
- * @returns {Promise<object>} Setup result
- */
-export async function setupHA(apiToken, zoneId, domain, servers, options = {}) {
-  return setupHaRecords({
-    label: 'DigitalOcean',
-    domain,
-    servers,
-    ttl: HA_TTL,
-    write: (config) => createDNSRecord(apiToken, zoneId, config),
-    onProgress: options.onProgress,
-  });
-}
+// setupSimple, setupHA, upsertApexAndWildcard and deleteApexAndWildcard, from
+// this backend's record writer and delete (dnsBackend). The PUT and the POST
+// both answer with the record under `domain_record` (`id`, `data`): what the
+// failover flip judges the records it wrote by.
+export const { setupSimple, setupHA, upsertApexAndWildcard, deleteApexAndWildcard } = dnsBackend({
+  label: 'DigitalOcean',
+  records: (token, zoneId) => ({
+    write: (config) => createDNSRecord(token, zoneId, config),
+    remove: (name, ownedIps) => deleteDNSRecord(token, zoneId, name, ownedIps),
+  }),
+});

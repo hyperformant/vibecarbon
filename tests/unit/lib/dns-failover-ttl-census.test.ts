@@ -13,17 +13,21 @@ import { REPO_ROOT } from '../../_shared/source-files.js';
  * SAME DAY, 2026-07-09) until condition-probing landed; the surviving
  * time-shaped dependency is the TTL itself, declared per provider DNS module.
  *
- * This census keeps that dependency honest in both directions: every provider
- * DNS module that declares HA_TTL keeps it at or below 60s, and the SET of
- * declaring modules is pinned so a new provider cannot ship failover records
- * with a default (often 3600s) TTL that silently multiplies the RTO by 60.
+ * This census keeps that dependency honest. One constant, RECORD_TTL in
+ * dns-backend-helpers.js, is the TTL every backend writes at, and it stays at
+ * or below 60 s. No backend declares a TTL of its own, so a new provider
+ * cannot ship failover records at its own number or at a provider default
+ * (often 3600 s) that silently multiplies the RTO by 60. The failover flip
+ * (upsertApexAndWildcard) writes both records at RECORD_TTL: through the
+ * shared apexAndWildcard, from dnsBackend or from a backend's own upsert.
  *
- * Cloudflare is the documented exception: it creates proxied records with
+ * Cloudflare is the documented exception: it creates its records with
  * `ttl: 1` (= auto) — flips propagate at the edge, not via resolver caches,
- * so a numeric HA_TTL would be meaningless there.
+ * so a numeric TTL would be meaningless there.
  */
 
 const DNS_DIR = join(REPO_ROOT, 'src', 'lib');
+const helpers = readFileSync(join(DNS_DIR, 'dns-backend-helpers.js'), 'utf-8');
 
 // `*-dns.js` matches exactly the six provider record-writers; the shared
 // helpers (dns-propagation.js, dns-provider.js) don't carry the suffix.
@@ -32,55 +36,63 @@ const dnsModules = () =>
     .filter((f) => f.endsWith('-dns.js'))
     .sort();
 
+/** A top-level function's body, from its declaration to its closing brace. */
+const bodyOf = (src: string, head: string) => {
+  const start = src.indexOf(head);
+  if (start === -1) return '';
+  const rest = src.slice(start);
+  const end = rest.indexOf('\n}\n');
+  return end === -1 ? rest : rest.slice(0, end);
+};
+
 describe('failover-record TTL census', () => {
-  it('every provider DNS module either declares HA_TTL <= 60 or is the proxied exception', () => {
-    const declaring: string[] = [];
+  it('one RECORD_TTL, at or below 60s, and no backend declares a TTL of its own', () => {
+    const m = helpers.match(/export const RECORD_TTL = (\d+);/);
+    expect(m, 'dns-backend-helpers.js declares RECORD_TTL').not.toBeNull();
+    expect(
+      Number(m?.[1]),
+      'RECORD_TTL must stay <= 60s — it bounds the failover RTO',
+    ).toBeLessThanOrEqual(60);
     for (const file of dnsModules()) {
       const src = readFileSync(join(DNS_DIR, file), 'utf-8');
-      const m = src.match(/const HA_TTL = (\d+);/);
-      if (m) {
-        declaring.push(file);
-        expect(
-          Number(m[1]),
-          `${file}: HA_TTL must stay <= 60s — it bounds the failover RTO`,
-        ).toBeLessThanOrEqual(60);
-      } else {
-        expect(
-          file,
-          `${file} declares no HA_TTL — only cloudflare-dns.js (proxied, ttl:1=auto) may omit it; ` +
-            'a new provider without it ships failover records at the provider default TTL, ' +
-            'silently multiplying the measured RTO',
-        ).toBe('cloudflare-dns.js');
-        expect(src).toContain('ttl = 1');
-      }
+      expect(src, `${file}: a TTL constant of its own`).not.toMatch(/const \w*TTL\w* = \d+;/);
+      if (file === 'cloudflare-dns.js') expect(src).toContain('ttl = 1');
+      else expect(src, `${file} writes at RECORD_TTL`).toMatch(/\bttl = RECORD_TTL\b/);
     }
-    // Both directions: the declaring set itself is pinned, so a module being
-    // renamed/added/dropped surfaces here instead of drifting.
-    expect(declaring.sort()).toEqual([
-      'digitalocean-dns.js',
-      'hetzner-dns.js',
-      'linode-dns.js',
-      'scaleway-dns.js',
-      'vultr-dns.js',
-    ]);
   });
 
-  it('every declaring module writes its failover records at HA_TTL, never a literal', () => {
+  it('the failover flip writes both records at RECORD_TTL, never a literal', () => {
     // upsertApexAndWildcard is the failover flip itself: a literal there would
     // leave the census above pinning a constant the flip no longer reads.
+    const pair = bodyOf(helpers, 'export function apexAndWildcard(');
+    expect(pair).not.toMatch(/\bttl:\s*\d/);
+    expect(pair.match(/\bttl:\s*RECORD_TTL\b/g), 'both records at RECORD_TTL').toHaveLength(2);
+    // dnsBackend's flip writes that pair.
+    const factory = bodyOf(helpers, 'export function dnsBackend(');
+    expect(bodyOf(factory, 'async upsertApexAndWildcard(')).toMatch(
+      /apexAndWildcard\(domain, ip\)/,
+    );
+    const own: string[] = [];
     for (const file of dnsModules()) {
       const src = readFileSync(join(DNS_DIR, file), 'utf-8');
-      if (!/const HA_TTL = \d+;/.test(src)) continue;
-      const start = src.indexOf('export async function upsertApexAndWildcard(');
-      expect(start, `${file} exports upsertApexAndWildcard`).toBeGreaterThan(-1);
-      const rest = src.slice(start);
-      const end = rest.indexOf('\n}\n');
-      const body = end === -1 ? rest : rest.slice(0, end);
+      if (file === 'cloudflare-dns.js') continue;
+      const body = bodyOf(src, 'export async function upsertApexAndWildcard(');
+      if (!body) {
+        expect(src, `${file} takes upsertApexAndWildcard from dnsBackend`).toMatch(
+          /export const \{[^}]*\bupsertApexAndWildcard\b[^}]*\} = dnsBackend\(/,
+        );
+        continue;
+      }
+      own.push(file);
       expect(body, `${file}: upsertApexAndWildcard passes a literal ttl`).not.toMatch(
         /\bttl:\s*\d/,
       );
-      expect(body.match(/\bttl:\s*HA_TTL\b/g), `${file}: both records at HA_TTL`).toHaveLength(2);
+      expect(body, `${file}: both records through apexAndWildcard`).toMatch(
+        /apexAndWildcard\(domain, ip\)/,
+      );
     }
+    // Hetzner's rrset upsert is the one override; a new one surfaces here.
+    expect(own).toEqual(['hetzner-dns.js']);
   });
 
   it('the census walks real modules (not vacuously green)', () => {
