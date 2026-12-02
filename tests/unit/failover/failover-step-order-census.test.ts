@@ -66,7 +66,7 @@ vi.mock('../../../src/lib/deploy/compose/index.js', async (orig) => {
         'WALG_AUDIT_LIST_END',
       ].join('\n');
     }
-    if (c.includes('%{http_code}')) return 'app=200';
+    if (c.includes('%{http_code}')) return '200';
     return '';
   };
   return {

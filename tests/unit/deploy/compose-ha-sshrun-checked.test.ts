@@ -66,8 +66,10 @@ describe('compose-ha: commands that must succeed use sshRunChecked', () => {
   });
 
   it('failover reports split-brain risk instead of asserting success', () => {
-    expect(haSrc).toMatch(/SPLIT-BRAIN RISK/);
-    expect(haSrc, 'the spinner must not claim the old primary stopped when it did not').toMatch(
+    // The old primary's stop is the one failover flow's, for both tiers.
+    const flowSrc = readRepoFile('src/lib/deploy/failover-flow.js');
+    expect(flowSrc).toMatch(/SPLIT-BRAIN RISK/);
+    expect(flowSrc, 'the spinner must not claim the old primary stopped when it did not').toMatch(
       /Old primary NOT stopped/,
     );
   });

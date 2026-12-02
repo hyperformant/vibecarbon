@@ -78,7 +78,7 @@ vi.mock('../../../src/lib/deploy/compose/index.js', async (orig) => {
     }
     if (c.includes('WALG_AUDIT')) return auditPayload; // backup audit verdict
     // new-primary app tier serves — the gate needs every labeled probe up
-    if (c.includes('%{http_code}')) return 'app=200';
+    if (c.includes('%{http_code}')) return '200';
     return '';
   };
   // See compose-ha-wireguard.test.ts: sshRunChecked calls the module-LOCAL

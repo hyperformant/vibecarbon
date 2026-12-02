@@ -47,10 +47,15 @@ describe('reconcileRetiredFence runs at every HA entry point', () => {
   it('failover calls it at entry (run) and again after the swap, on both tiers', () => {
     const failover = code('src/failover.js');
     expect(calls(fnBody(failover, 'run'), 'reconcileRetiredFence')).toBeGreaterThanOrEqual(1);
-    const k8s = fnBody(failover, 'failoverHA');
-    expect(k8s.indexOf('reconcileRetired(')).toBeGreaterThan(k8s.indexOf('swapRoles('));
-    const compose = fnBody(code('src/lib/deploy/compose/ha.js'), 'failoverComposeHA');
-    expect(compose.indexOf('reconcileRetired(')).toBeGreaterThan(compose.indexOf('swapRoles('));
+    // Both tiers run the one flow; it fences the retired side after the swap.
+    expect(calls(fnBody(failover, 'failoverHA'), 'runFailover')).toBe(1);
+    expect(
+      calls(fnBody(code('src/lib/deploy/compose/ha.js'), 'failoverComposeHA'), 'runFailover'),
+    ).toBe(1);
+    const flow = fnBody(code('src/lib/deploy/failover-flow.js'), 'runFailover');
+    expect(flow.indexOf('swapRoles(')).toBeGreaterThan(-1);
+    expect(flow.indexOf('await reconcileRetired(')).toBeGreaterThan(flow.indexOf('swapRoles('));
+    expect(calls(flow, 'reconcileRetiredFence')).toBe(1);
   });
 
   it('the compose reconverge keeps the retired node fenced until its reseed', () => {

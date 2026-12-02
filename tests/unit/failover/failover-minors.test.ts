@@ -17,15 +17,19 @@ import { auditComposeWalgRole } from '../../../src/lib/deploy/compose/ha.js';
 import { readRepoFile } from '../../_shared/source-files.js';
 
 describe('M1: compose saves the swap before the TLS wait', () => {
-  it('flip < swap save < TLS wait, in failoverComposeHA', () => {
-    const src = readRepoFile('src/lib/deploy/compose/ha.js');
-    const body = src.slice(src.indexOf('export async function failoverComposeHA('));
-    const flip = body.indexOf('dnsFlip = await flipDns(');
-    const swap = body.indexOf('swapRoles(envName');
-    const tls = body.indexOf('await waitForTrustedTls(');
+  it('flip < swap save < afterSwap in the one flow, and the TLS wait is compose afterSwap', () => {
+    const src = readRepoFile('src/lib/deploy/failover-flow.js');
+    const body = src.slice(src.indexOf('export async function runFailover('));
+    const flip = body.indexOf('dnsFlip = await backend.flipDns(');
+    const swap = body.indexOf('swapRoles(environment');
+    const after = body.indexOf('await backend.afterSwap(');
     expect(flip).toBeGreaterThan(-1);
     expect(swap).toBeGreaterThan(flip);
-    expect(tls).toBeGreaterThan(swap);
+    expect(after).toBeGreaterThan(swap);
+    const ha = readRepoFile('src/lib/deploy/compose/ha.js');
+    const afterSwap = ha.slice(ha.indexOf('async afterSwap('), ha.indexOf('pushBaseBackup: () =>'));
+    expect(afterSwap).toContain('await waitForTrustedTls(');
+    expect(ha.match(/await waitForTrustedTls\(/g)).toHaveLength(1);
   });
 });
 

@@ -506,13 +506,16 @@ describe('failover recovery instructions', () => {
 
   it('is what failoverComposeHA prints — the old "Redeploy to update configuration" is gone', () => {
     const haSource = readRepoFile('src/lib/deploy/compose/ha.js');
-    // Scope to the render region (everything failoverComposeHA emits after the
-    // success line) so an import alone can't satisfy the pin — the CALL has to
-    // be where the instructions are actually printed.
-    const renderRegion = haSource.slice(haSource.indexOf("p.log.success('Failover complete')"));
+    // The compose backend's recovery lines ARE these instructions (a call, so
+    // an import alone can't satisfy the pin), and the one flow prints the
+    // backend's lines under the heading, after the success line.
+    const lines = haSource.slice(haSource.indexOf('recoveryLines: () =>'));
+    expect(lines.slice(0, 200)).toContain('composeHaFailoverRecoveryInstructions({');
+    const flow = readRepoFile('src/lib/deploy/failover-flow.js');
+    const renderRegion = flow.slice(flow.indexOf("p.log.success('Failover complete')"));
     expect(renderRegion).not.toBe('');
-    expect(renderRegion).toContain('composeHaFailoverRecoveryInstructions({');
     expect(renderRegion).toContain('Recovery instructions:');
+    expect(renderRegion).toContain('backend.recoveryLines()');
     expect(haSource).not.toContain('Redeploy to update configuration');
   });
 });

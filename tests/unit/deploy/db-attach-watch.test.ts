@@ -786,7 +786,7 @@ describe('attach-refusal census: every watched db wait knows its provider', () =
       'lib/deploy/k8s/k3s.js:awaitDb',
       'restore.js:runK8sRestore',
       'failover.js:reseedStandbyOrAbort',
-      'failover.js:catchUpReseedAndPromote',
+      'failover.js:k8sFailoverBackend',
       'lib/deploy/effects/k8s-ha.js:haK8sConfigureReplication',
       'lib/deploy/retired-fence.js:k8sBackend',
     ]) {
