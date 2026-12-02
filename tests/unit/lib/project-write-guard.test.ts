@@ -99,6 +99,7 @@ describe('upgrade.js writes every sidecar through writeSidecar', () => {
       .filter((l) => /writeFileSync\([^)]*\.upgrade-(backup|new)/.test(l));
     expect(direct).toEqual([]);
     const via = src.match(/writeSidecar\(`\$\{projectFilePath\}\.upgrade-(backup|new)`/g) ?? [];
-    expect(via.length).toBe(7);
+    // Four .upgrade-backup writes, and the one `saveNew` every .upgrade-new goes through.
+    expect(via.length).toBe(5);
   });
 });

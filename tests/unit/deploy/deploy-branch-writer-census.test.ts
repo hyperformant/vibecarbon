@@ -23,6 +23,10 @@
  * workflow (a job-level `uses:`): the file it calls is not this one, can
  * name the environment itself, and with `secrets: inherit` gets the repo's
  * secrets, where the key sits on a plan with no environments.
+ * A local reusable workflow is followed into its own file: it runs with its
+ * caller's trigger (github.ref and github.event are the caller's), so one
+ * called, however many calls deep, from a workflow on `pull_request_target` or
+ * `workflow_run` is held to the same trigger rule as the caller itself.
  *
  * Read from every workflow the template ships and this repo's own. The bite
  * tests break the real job one way at a time.
@@ -81,8 +85,55 @@ const SECRET_REF = new RegExp(
   `secrets\\s*(?:\\.\\s*${DEPLOY_BRANCH_KEY_SECRET}\\b|\\[\\s*['"]${DEPLOY_BRANCH_KEY_SECRET}['"]\\s*\\])|toJSON\\(\\s*secrets\\s*\\)`,
 );
 
-/** The writers in one workflow's text, and what each does wrong. */
-function census(text: string, file: string) {
+/**
+ * The triggers each local reusable workflow runs under besides its own
+ * `workflow_call`: those of every workflow that calls it (`uses:
+ * ./.github/workflows/x.yml` on a job), and of those callers' callers.
+ *
+ * @param {Map<string, string>} texts - repo-relative file -> workflow text
+ * @returns {Map<string, string[]>} callee file -> its callers' triggers
+ */
+function inheritedTriggers(texts: Map<string, string>): Map<string, string[]> {
+  const calls: Array<[string, string]> = [];
+  for (const [file, text] of texts) {
+    const root = file.startsWith('carbon/') ? 'carbon/' : '';
+    const workflow = loadYaml(text) as Workflow;
+    for (const job of Object.values(workflow.jobs ?? {})) {
+      const m = /^\.\/(\.github\/workflows\/[^@\s]+\.ya?ml)$/.exec(String(job.uses ?? ''));
+      if (m && texts.has(`${root}${m[1]}`)) calls.push([file, `${root}${m[1]}`]);
+    }
+  }
+  const effective = new Map<string, Set<string>>();
+  for (const [file, text] of texts) {
+    effective.set(file, new Set(triggers(loadYaml(text) as Workflow)));
+  }
+  // Until nothing grows: a callee takes its callers' triggers, a chain deep.
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const [caller, callee] of calls) {
+      const into = effective.get(callee) as Set<string>;
+      for (const trigger of effective.get(caller) ?? []) {
+        if (!into.has(trigger)) {
+          into.add(trigger);
+          grew = true;
+        }
+      }
+    }
+  }
+  return new Map(
+    [...effective].map(([file, set]) => {
+      const own = new Set(triggers(loadYaml(texts.get(file) as string) as Workflow));
+      return [file, [...set].filter((t) => !own.has(t))];
+    }),
+  );
+}
+
+/**
+ * The writers in one workflow's text, and what each does wrong.
+ *
+ * @param extraTriggers - triggers it runs under through a caller (inheritedTriggers)
+ */
+function census(text: string, file: string, extraTriggers: string[] = []) {
   const workflow = loadYaml(text) as Workflow;
   const writers: string[] = [];
   const problems: string[] = [];
@@ -112,6 +163,11 @@ function census(text: string, file: string) {
     if (inEnvironment || SECRET_REF.test(all)) {
       for (const trigger of triggers(workflow).filter((t) => UNREVIEWED_TRIGGERS.includes(t))) {
         problems.push(`${where} can reach the key from ${trigger}`);
+      }
+      for (const trigger of extraTriggers.filter((t) => UNREVIEWED_TRIGGERS.includes(t))) {
+        problems.push(
+          `${where} can reach the key from ${trigger}, through a workflow that calls it`,
+        );
       }
     }
     const pushes = /\bgit\b[^\n]*\bpush\b/.test(runs);
@@ -156,8 +212,10 @@ describe('census: who pushes vibecarbon/deploy', () => {
   it('every writer in every workflow uses the main-only key over pinned ssh', () => {
     const writers: string[] = [];
     const problems: string[] = [];
-    for (const file of workflowFiles()) {
-      const found = census(readRepoFile(file), file);
+    const texts = new Map(workflowFiles().map((file) => [file, readRepoFile(file)]));
+    const inherited = inheritedTriggers(texts);
+    for (const [file, text] of texts) {
+      const found = census(text, file, inherited.get(file));
       writers.push(...found.writers);
       problems.push(...found.problems);
     }
@@ -262,6 +320,56 @@ describe('census bite: each way the job could go wrong is caught', () => {
     // A workflow that cannot reach the key may call one.
     const other = ['jobs:', '  helper:', '    uses: ./.github/workflows/helper.yml', ''].join('\n');
     expect(census(other, 'other.yml').problems).toEqual([]);
+  });
+
+  it('a reusable workflow that names the environment, called from an unreviewed trigger', () => {
+    const callee = [
+      'on: workflow_call',
+      'jobs:',
+      '  peek:',
+      '    runs-on: ubuntu-latest',
+      `    environment: ${DEPLOY_BRANCH_ENVIRONMENT}`,
+      '    steps:',
+      `      - run: echo "\${{ secrets.${DEPLOY_BRANCH_KEY_SECRET} }}" > /dev/null`,
+      '',
+    ].join('\n');
+    const caller = (trigger: string, target: string) =>
+      [`on:\n  ${trigger}:`, 'jobs:', '  go:', `    uses: ./.github/workflows/${target}`, ''].join(
+        '\n',
+      );
+    const run = (files: Record<string, string>) => {
+      const texts = new Map(Object.entries(files));
+      const inherited = inheritedTriggers(texts);
+      return [...texts].flatMap(([file, text]) => census(text, file, inherited.get(file)).problems);
+    };
+    const peek = '.github/workflows/key.yml:peek';
+    // The callee's own trigger is workflow_call, which the rule never fires on.
+    expect(run({ '.github/workflows/key.yml': callee })).toEqual([]);
+    // A reviewed caller changes nothing.
+    expect(
+      run({
+        '.github/workflows/key.yml': callee,
+        '.github/workflows/a.yml': caller('push', 'key.yml'),
+      }),
+    ).toEqual([]);
+    for (const trigger of UNREVIEWED_TRIGGERS) {
+      expect(
+        run({
+          '.github/workflows/key.yml': callee,
+          '.github/workflows/a.yml': caller(trigger, 'key.yml'),
+        }),
+      ).toEqual([`${peek} can reach the key from ${trigger}, through a workflow that calls it`]);
+    }
+    // However many calls deep.
+    expect(
+      run({
+        '.github/workflows/key.yml': callee,
+        '.github/workflows/mid.yml': `on: workflow_call\njobs:\n  hop:\n    uses: ./.github/workflows/key.yml\n`,
+        '.github/workflows/a.yml': caller('pull_request_target', 'mid.yml'),
+      }),
+    ).toEqual([
+      `${peek} can reach the key from pull_request_target, through a workflow that calls it`,
+    ]);
   });
 
   it('a new job that pushes the branch with the run token, or reads the key outside the environment', () => {

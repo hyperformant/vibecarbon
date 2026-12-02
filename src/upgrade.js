@@ -496,13 +496,6 @@ function reconstructVariables(cwd, { dryRun = false } = {}) {
 // ============================================================================
 
 /**
- * Read a template or add-on source file and apply placeholder replacement
- *
- * @param {string} fullPath - The source file (carbon/ or services/<name>/)
- * @param {object} variables - Template variables
- * @returns {string} - Resolved content
- */
-/**
  * The one line for a file upgrade leaves alone because a path on its way is
  * a symlink, or a sidecar path holds something other than a plain file.
  */
@@ -512,6 +505,13 @@ function warnSymlinkSkip(relPath, link) {
   );
 }
 
+/**
+ * Read a template or add-on source file and apply placeholder replacement
+ *
+ * @param {string} fullPath - The source file (carbon/ or services/<name>/)
+ * @param {object} variables - Template variables
+ * @returns {string} - Resolved content
+ */
 function resolveTemplate(fullPath, variables) {
   let content = readFileSync(fullPath, 'utf-8');
 
@@ -638,6 +638,46 @@ function retireDeployWorkflow(cwd, { dryRun, recorded, k8s }) {
 // MAIN UPGRADE LOGIC
 // ============================================================================
 
+/**
+ * The template line: a version change reads "0.40.0 -> 0.41.0"; the same
+ * version on both sides (a project whose files drifted from its own release,
+ * or whose manifest was never advanced) says so instead of an arrow to itself.
+ *
+ * @param {string} current - The version the project's manifest records
+ * @param {string} next - The version this CLI ships
+ * @returns {string}
+ */
+export function templateChange(current, next) {
+  return current === next ? `${next} (same version)` : `${current} → ${next}`;
+}
+
+/**
+ * What to do after an upgrade that wrote files: the lines for the screen, or
+ * none when nothing changed on disk.
+ *
+ * @param {{ updated: number, savedNew: string[] }} done - files written, and
+ *   the paths whose new version was saved beside them as `.upgrade-new`
+ * @returns {string[]}
+ */
+export function upgradeNextSteps({ updated, savedNew }) {
+  const lines = [];
+  if (savedNew.length > 0) {
+    const shown = savedNew.slice(0, 10).map((f) => `  ${f}.upgrade-new`);
+    if (savedNew.length > shown.length) shown.push(`  and ${savedNew.length - shown.length} more`);
+    lines.push(
+      `${savedNew.length} new ${savedNew.length === 1 ? 'version is' : 'versions are'} saved beside your files, because upgrade does not overwrite what you changed. ` +
+        'compare each with its original, copy over what you want, then delete the .upgrade-new file:',
+      ...shown,
+    );
+  }
+  if (updated > 0 || savedNew.length > 0) {
+    lines.push(
+      'Next: look over the changes with git diff, then commit and push them, so your repo and your deploys use the same files.',
+    );
+  }
+  return lines;
+}
+
 async function main(cliArgs) {
   const { values, handled } = parseFlagsOrExit(cliArgs, SPEC);
   if (handled) return;
@@ -666,7 +706,7 @@ async function main(cliArgs) {
       `First upgrade; no stored checksums found. Files will be compared against the current template.`,
     );
   } else {
-    p.log.info(`Template: ${c.dim(currentTemplateVersion)} → ${c.bold(VERSION)}`);
+    p.log.info(`Template: ${c.dim(templateChange(currentTemplateVersion, VERSION))}`);
   }
 
   // Warn about dirty git state
@@ -1040,6 +1080,12 @@ async function main(cliArgs) {
   // Handle files that need review
   let reviewedCount = 0;
   let skippedReviewCount = 0;
+  /** Paths whose new version now sits beside them as `.upgrade-new`. */
+  const savedNew = [];
+  const saveNew = (filePath, projectFilePath, newContent) => {
+    if (writeSidecar(`${projectFilePath}.upgrade-new`, newContent)) savedNew.push(filePath);
+    else warnSymlinkSkip(filePath, `${filePath}.upgrade-new`);
+  };
   let packageJsonUpdated = autoUpdated.some((f) => f.path === 'package.json');
 
   if (needsReview.length > 0 && !args.dryRun) {
@@ -1049,13 +1095,8 @@ async function main(cliArgs) {
       for (const { path: filePath, newContent } of needsReview) {
         const projectFilePath = join(cwd, filePath);
         mkdirSync(dirname(projectFilePath), { recursive: true });
-        if (!writeSidecar(`${projectFilePath}.upgrade-new`, newContent)) {
-          warnSymlinkSkip(filePath, `${filePath}.upgrade-new`);
-        }
+        saveNew(filePath, projectFilePath, newContent);
       }
-      p.log.info(
-        `New versions saved as ${c.info('.upgrade-new')} files. Review and apply manually.`,
-      );
       skippedReviewCount = needsReview.length;
     } else {
       // Interactive: prompt for each file
@@ -1136,9 +1177,7 @@ async function main(cliArgs) {
             reviewedCount++;
           } else if (action2 === 'new') {
             mkdirSync(dirname(projectFilePath), { recursive: true });
-            if (!writeSidecar(`${projectFilePath}.upgrade-new`, newContent)) {
-              warnSymlinkSkip(filePath, `${filePath}.upgrade-new`);
-            }
+            saveNew(filePath, projectFilePath, newContent);
             skippedReviewCount++;
           } else {
             skippedReviewCount++;
@@ -1159,9 +1198,7 @@ async function main(cliArgs) {
           reviewedCount++;
         } else if (action === 'new') {
           mkdirSync(dirname(projectFilePath), { recursive: true });
-          if (!writeSidecar(`${projectFilePath}.upgrade-new`, newContent)) {
-            warnSymlinkSkip(filePath, `${filePath}.upgrade-new`);
-          }
+          saveNew(filePath, projectFilePath, newContent);
           skippedReviewCount++;
         } else {
           skippedReviewCount++;
@@ -1374,8 +1411,9 @@ async function main(cliArgs) {
   } else {
     // Single line: clack renders only the first outro line inside the frame —
     // a \n continuation prints below the `└` unaligned.
+    for (const line of upgradeNextSteps({ updated: totalUpdated, savedNew })) p.log.info(line);
     p.outro(
-      `Upgrade complete (${totalUpdated} updated, ${totalReview} need review, ${unchanged.length} unchanged), template ${currentTemplateVersion} → ${VERSION}`,
+      `Upgrade complete (${totalUpdated} updated, ${totalReview} need review, ${unchanged.length} unchanged), template ${templateChange(currentTemplateVersion, VERSION)}`,
     );
   }
 }

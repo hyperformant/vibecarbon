@@ -124,6 +124,10 @@ function standbyStall() {
   });
 }
 
+/** The line that warns an early deploy asks for the same resize again (review of #635, N13). */
+const STALL_DEPLOY_EARLY =
+  'Any deploy before Vultr has finished or reverted the resize asks it for the same resize again, and may stop on it again.';
+
 describe('provisionStandbyCapacity', () => {
   it('provisions workers via the IaC seam with the persisted spec', async () => {
     const converge = vi.fn(async () => ({ outputs: {} }));
@@ -234,6 +238,7 @@ describe('provisionStandbyCapacity', () => {
       stall.message,
       'The standby has 2 workers running, left as they are rather than taken back to 0: that converge would reach the stuck server again, and the rerun uses them. Vultr bills each worker until it is removed.',
       'To call the failover off instead, wait until Vultr has finished or reverted the resize, then run a deploy, which converges each cluster to its role and so takes the standby back to 0 workers: vibecarbon deploy e4',
+      STALL_DEPLOY_EARLY,
     ]);
     // The deploy that line names runs the standby's up: its ledger forgets
     // the infra step, whose inputs (0 workers) the failover left as they were.
@@ -262,6 +267,7 @@ describe('provisionStandbyCapacity', () => {
     expect(await linesFor(async () => 1)).toEqual([
       'The standby has 1 worker running, left as it is rather than taken back to 0: that converge would reach the stuck server again, and the rerun uses it. Vultr bills each worker until it is removed.',
       standDown,
+      STALL_DEPLOY_EARLY,
     ]);
     expect(await linesFor(async () => 0)).toEqual([
       'The standby has no workers running, so it holds nothing to take back.',
@@ -269,6 +275,7 @@ describe('provisionStandbyCapacity', () => {
     const unread = [
       'This failover asked for 2 workers on the standby, and how many it made before the stop could not be read. Whatever it made is left running, rather than taken back to 0: that converge would reach the stuck server again, and the rerun uses them. Vultr bills each worker until it is removed.',
       standDown,
+      STALL_DEPLOY_EARLY,
     ];
     expect(await linesFor(async () => null)).toEqual(unread);
     expect(
@@ -302,6 +309,7 @@ describe('provisionStandbyCapacity', () => {
     expect(err.logLines.slice(2)).toEqual([
       "This failover's journal is set, from an earlier run of it, so a deploy refuses until the failover is finished or called off. To call it off instead, wait until Vultr has finished or reverted the resize, then run: vibecarbon failover e4 -abort",
       'After that, a deploy converges each cluster to its role and so takes the standby back to 0 workers: vibecarbon deploy e4',
+      STALL_DEPLOY_EARLY,
     ]);
     // The deploy refuses with this journal, and names the same abort.
     expect(() =>
@@ -320,6 +328,7 @@ describe('provisionStandbyCapacity', () => {
     }).catch((e) => e);
     expect(plain.logLines.slice(2)).toEqual([
       'To call the failover off instead, wait until Vultr has finished or reverted the resize, then run a deploy, which converges each cluster to its role and so takes the standby back to 0 workers: vibecarbon deploy e4',
+      STALL_DEPLOY_EARLY,
     ]);
     expect(plain.logLines.join('\n')).not.toContain('-abort');
     expect(() =>
