@@ -613,8 +613,10 @@ describe('k8s, Pulumi refused the passphrase: the record goes on every provider'
           e.resourceClass === 'server' && e.severity === 'unverified',
       ),
     ).toBe(true);
-    // The server scan's own line keeps the entry, so the retry can run.
-    expect(entryKept(ctx)).toMatchObject({ rerunnable: ['server'] });
+    // The server scan's own line keeps the entry, so the retry can run. The
+    // load balancer sweep reads the same listing before it matches anything
+    // (assertNoForeignNameClaim), so it could not finish either.
+    expect(entryKept(ctx)).toMatchObject({ rerunnable: ['load-balancer', 'server'] });
 
     // The retry: the record is gone, so destroy finds no stack (a no-op, not
     // a failure) and the sweeps run again. This time they finish, and

@@ -77,10 +77,11 @@ export function listedInWhole(listing, what, matches) {
 }
 
 /**
- * DELETE one listed network object, bare. A 2xx or 404 is gone (null). Any
- * other answer is the provider refusing, most often because a server is
- * still in the network: an ordering bug in the caller, never a not-found, so
- * it comes back as the error for the caller to report as `apiError`.
+ * DELETE one listed object (a network, a firewall), bare. A 2xx or 404 is
+ * gone (null). Any other answer is the provider refusing, most often because
+ * a server is still attached: an ordering bug in the caller, never a
+ * not-found, so it comes back as the error for the caller to report as
+ * `apiError`.
  * @param {{bareRequest: (endpoint: string, init?: object) => Promise<Response>}} provider
  * @param {string} endpoint - the object's path under API_BASE
  * @returns {Promise<Error|null>}
@@ -1327,14 +1328,14 @@ export class BaseProvider {
    *   must never read as the firewall's whole rule set, since
    *   applyOperatorCidrs and the replication write PUT back a list built
    *   from it: Scaleway throws on one, and Vultr marks it
-   *   (`rulesComplete: false`) and its rule builders refuse it. A short
-   *   group listing is where providers differ. Scaleway's throws, so its
-   *   null means no such group. Hetzner's request and Vultr's group walk
-   *   still return null on an error status, so on those two null can also
-   *   mean the listing could not be read. Every caller catches the throw
+   *   (`rulesComplete: false`) and its rule builders refuse it. A group
+   *   listing that could not be read whole (an error status, a broken or
+   *   guarded page walk) throws on every provider, so null always means a
+   *   whole read found no such group. Every caller catches the throw
    *   (the autoscaler's _lookupFirewallId, both replication openers, and
    *   deleteFirewallByName, which reports it as its apiError) or passes it
    *   on (applyOperatorCidrs, to operator-ip.js).
+   * @throws when the firewall listing could not be read whole
    */
   async findFirewallByName(_name) {
     throw new Error('findFirewallByName() must be implemented by subclass');
@@ -1435,7 +1436,9 @@ export class BaseProvider {
    * Delete an SSH key by its exact name.
    * @param {string} name - SSH key name
    * @returns {Promise<boolean>} true if a key was found and deleted (or
-   *   was already gone); false if no key matches
+   *   was already gone); false if a whole listing holds no key by the name
+   * @throws when the listing could not be read whole, or the provider
+   *   refuses the delete (anything but a 2xx or a 404): neither reads as gone
    */
   async deleteSSHKeyByName(_name) {
     throw new Error('deleteSSHKeyByName() must be implemented by subclass');
@@ -1533,6 +1536,16 @@ export class BaseProvider {
    */
   async listLoadBalancers() {
     throw new Error('listLoadBalancers() must be implemented by subclass');
+  }
+
+  /**
+   * listLoadBalancers with the pagination-honesty signal: `complete: false`
+   * is "no information", never "no load balancers" (listVolumesDetailed says
+   * why). Implemented by every provider.
+   * @returns {Promise<{ items: object[], complete: boolean, status?: number }>}
+   */
+  async listLoadBalancersDetailed() {
+    throw new Error('listLoadBalancersDetailed() must be implemented by subclass');
   }
 
   /**
@@ -2263,6 +2276,20 @@ export class BaseProvider {
   async deleteGone(endpoint) {
     const response = await this.bareRequest(endpoint, { method: 'DELETE' });
     return response.ok || response.status === 404;
+  }
+
+  /**
+   * DELETE a resource, bare, where only a 2xx or a 404 means gone: any other
+   * answer throws (deleteFailure), so a refusal never reads as "not found".
+   * @param {string} endpoint - API endpoint (relative to API_BASE)
+   * @param {string} what - what is deleted, as the error names it
+   * @returns {Promise<true>}
+   * @throws when the provider refuses the delete or could not complete it
+   */
+  async deleteGoneOrThrow(endpoint, what) {
+    const response = await this.bareRequest(endpoint, { method: 'DELETE' });
+    if (response.ok || response.status === 404) return true;
+    throw new Error(`${what}: ${deleteFailure(this.constructor.NAME, response.status)}`);
   }
 
   /**

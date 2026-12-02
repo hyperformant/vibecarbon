@@ -22,6 +22,7 @@ import { DigitalOceanProvider } from '../../../src/lib/providers/digitalocean.js
 import { LinodeProvider } from '../../../src/lib/providers/linode.js';
 import { ScalewayProvider } from '../../../src/lib/providers/scaleway.js';
 import { VultrProvider } from '../../../src/lib/providers/vultr.js';
+import { stubNoServers } from '../../_shared/no-servers.js';
 import { inTestProject, stubScalewayProject } from '../../_shared/scaleway-project.js';
 
 beforeEach(() => {
@@ -153,6 +154,7 @@ describe.each(rows)(
 
     it('destroy reports it could not confirm the VPC is gone, never "already gone"', async () => {
       api([failed(503)], listed, row.others);
+      stubNoServers();
       const provider = row.make() as InstanceType<typeof VultrProvider>;
       for (const m of ['deleteFirewallByName', 'deleteSSHKeyByName'] as const) {
         vi.spyOn(provider, m).mockResolvedValue({ deleted: true } as never);

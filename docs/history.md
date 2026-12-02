@@ -3419,6 +3419,17 @@ Every network call the e2e sweeps make now has a bound that fails. The REST call
 **Do not undo:** do not add a retry around a sweep call; an unreadable listing marks the sweep incomplete and says so. Do not lift the bound to the CLI's 60 s for Spaces: ten silent regions at 60 s is the 600 s hang again.
 
 **Guard:** `tests/unit/e2e/sweep-network-bounds.test.ts` (a real silent server under the DigitalOcean sweep, and a census over every sweep file for a bare `fetch(` or an unbounded `S3Client`), `tests/unit/lib/fetch-retry-timeout.test.ts`, `tests/unit/e2e/sweep-project-cli.test.ts` (`sweepAll`, the loop under `sweep-project.ts`, with fakes: a throw, an unreadable listing, a hang that ends at its own bound).
+#### 2026-12-02: Destroy, sweeps and lookups never read an error as "gone" or "not found", and never take another project's resource by name (#TBD)
+
+`findFirewallByName` throws on every provider when it could not read the listing whole (an error status, a failed later page, a walk past its guard), where Hetzner, DigitalOcean, Linode and Vultr answered null. `deleteFirewallByName` reports a refused DELETE (403, 409, 500) as `apiError` on all five, where DigitalOcean, Linode, Vultr and Scaleway answered "Firewall not found". `deleteSSHKeyByName` throws on an unreadable listing and on a refused DELETE, where it answered false ("SSH key not found") on Hetzner, Linode, Vultr and Scaleway and read DigitalOcean's short walk as "no key". Destroy also reads the load balancers, the servers and the networks it acts on whole (`listLoadBalancersDetailed`, and Hetzner's new `listNetworksDetailed`), so a refused page is reported unverified instead of "No load balancers found" or "No CA-spawned workers found". A server found by name is deleted only when its labels name this project and environment, and the lookup is strict.
+
+Names are `<project>-<env>-...`, so project `a-b` env `c` and project `a` env `b-c` both make `a-b-c-firewall`, and DigitalOcean and Vultr keep both. A firewall, VPC, SSH key or CCM load balancer sweep by a name another pair's server also makes is no longer deleted by name: the sweep reads the servers' `project` and `environment` labels (a cluster-autoscaler worker's `cluster` and `environment`) and reports the resource unverified. `cleanupAutoscalerWorkers` takes a worker only by its `cluster` and `environment` labels, and the label-less pre-Phase-4 fallback only in the one network of that name. Resources made before this change keep their names and are still found.
+
+**Why:** a destroy that reads an API error as "nothing there" leaves servers and firewalls billing behind a clean report, and a delete by name alone can remove another project's resource. DigitalOcean, Vultr and Linode networks, firewalls and keys carry no project or environment of their own, so the servers' labels are the only proof of ownership short of ids from state.
+
+**Do not undo:** do not turn a failed read back into null, false or an empty list in a lookup a destroy or a push acts on. Do not delete a firewall, VPC or SSH key by name without `assertNoForeignNameClaim`.
+
+**Guard:** `tests/unit/providers/lookup-and-delete-errors.test.ts` (per provider, with a census over every find and delete by name), `tests/unit/destroy/hyphen-name-collisions.test.ts` (the claim check, the autoscaler sweep, a source census over destroy.js).
 
 ## Added and later removed
 

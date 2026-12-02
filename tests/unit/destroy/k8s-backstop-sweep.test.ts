@@ -7,7 +7,7 @@
  * reserved IP (where the provider's clusters have one), VPC, firewall and SSH
  * key by name or address, never through the cluster.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchWithRetryMock = vi.fn();
 vi.mock('../../../src/lib/fetch-retry.js', async (orig) => {
@@ -30,6 +30,7 @@ import {
 } from '../../../src/lib/providers/scaleway.js';
 import { VultrProvider } from '../../../src/lib/providers/vultr.js';
 import { k8sCensusProviders } from '../../_shared/k8s-built-ahead.js';
+import { stubNoServers } from '../../_shared/no-servers.js';
 import {
   SCALEWAY_OTHER_PROJECT,
   SCALEWAY_TEST_PROJECT,
@@ -40,6 +41,10 @@ import {
 // hook, and vitest would call the mock once more after every test.
 beforeEach(() => {
   fetchWithRetryMock.mockReset();
+  stubNoServers();
+});
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 const spinner = () => ({ start: vi.fn(), stop: vi.fn() });

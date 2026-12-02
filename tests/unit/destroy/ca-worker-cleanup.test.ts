@@ -29,7 +29,14 @@ import { HetznerProvider } from '../../../src/lib/providers/hetzner.js';
 const TOKEN = 'test-token';
 const provider = new HetznerProvider(TOKEN);
 const CLUSTER_NAME = 'vibecarbon-prod';
+const ENVIRONMENT = 'prod';
 const NETWORK_ID = 4242;
+/** The labels carbon-autoscaler puts on this cluster's workers. */
+const OURS = {
+  'cluster-autoscaler/node': 'worker-pool',
+  cluster: CLUSTER_NAME,
+  environment: ENVIRONMENT,
+};
 
 type ServerFixture = {
   id: number;
@@ -116,17 +123,17 @@ describe('cleanupAutoscalerWorkers', () => {
     vi.unstubAllGlobals();
   });
 
-  it('returns empty when the cluster network does not exist', async () => {
+  it('returns empty when no server belongs to the cluster', async () => {
     installFetchRouter({
       networks: [{ id: 1, name: 'some-other-network' }],
       servers: [],
     });
 
-    const result = await cleanupAutoscalerWorkers(provider, CLUSTER_NAME);
+    const result = await cleanupAutoscalerWorkers(provider, CLUSTER_NAME, {
+      environment: ENVIRONMENT,
+    });
 
     expect(result).toEqual({ deleted: [], failed: [], volumeIds: [] });
-    // Should never have listed servers — short-circuited on missing network.
-    expect(fetchWithRetryMock).toHaveBeenCalledTimes(1);
   });
 
   it('returns empty when no servers are attached to the cluster network', async () => {
@@ -143,7 +150,9 @@ describe('cleanupAutoscalerWorkers', () => {
       ],
     });
 
-    const result = await cleanupAutoscalerWorkers(provider, CLUSTER_NAME);
+    const result = await cleanupAutoscalerWorkers(provider, CLUSTER_NAME, {
+      environment: ENVIRONMENT,
+    });
 
     expect(result).toEqual({ deleted: [], failed: [], volumeIds: [] });
   });
@@ -156,13 +165,15 @@ describe('cleanupAutoscalerWorkers', () => {
           id: 200,
           name: 'ca-worker-1',
           private_net: [{ network_id: NETWORK_ID }],
-          labels: { 'cluster-autoscaler/node': 'worker-pool' },
+          labels: { ...OURS },
           volumes: [501, 502],
         },
       ],
     });
 
-    const result = await cleanupAutoscalerWorkers(provider, CLUSTER_NAME);
+    const result = await cleanupAutoscalerWorkers(provider, CLUSTER_NAME, {
+      environment: ENVIRONMENT,
+    });
 
     expect(result.deleted).toEqual(['ca-worker-1']);
     expect(result.volumeIds).toEqual([501, 502]);
@@ -183,7 +194,9 @@ describe('cleanupAutoscalerWorkers', () => {
       ],
     });
 
-    const result = await cleanupAutoscalerWorkers(provider, CLUSTER_NAME);
+    const result = await cleanupAutoscalerWorkers(provider, CLUSTER_NAME, {
+      environment: ENVIRONMENT,
+    });
 
     expect(result).toEqual({ deleted: [], failed: [], volumeIds: [] });
   });
@@ -213,7 +226,9 @@ describe('cleanupAutoscalerWorkers', () => {
       ],
     });
 
-    const result = await cleanupAutoscalerWorkers(provider, CLUSTER_NAME);
+    const result = await cleanupAutoscalerWorkers(provider, CLUSTER_NAME, {
+      environment: ENVIRONMENT,
+    });
 
     expect(result).toEqual({ deleted: [], failed: [], volumeIds: [] });
   });
@@ -236,7 +251,9 @@ describe('cleanupAutoscalerWorkers', () => {
       ],
     });
 
-    const result = await cleanupAutoscalerWorkers(provider, CLUSTER_NAME);
+    const result = await cleanupAutoscalerWorkers(provider, CLUSTER_NAME, {
+      environment: ENVIRONMENT,
+    });
 
     expect(result.deleted).toEqual(['legacy-ca-worker']);
     expect(result.volumeIds).toEqual([777]);
@@ -250,19 +267,19 @@ describe('cleanupAutoscalerWorkers', () => {
           id: 601,
           name: 'ca-worker-good',
           private_net: [{ network_id: NETWORK_ID }],
-          labels: { 'cluster-autoscaler/node': 'worker-pool' },
+          labels: { ...OURS },
         },
         {
           id: 602,
           name: 'ca-worker-broken',
           private_net: [{ network_id: NETWORK_ID }],
-          labels: { 'cluster-autoscaler/node': 'worker-pool' },
+          labels: { ...OURS },
         },
         {
           id: 603,
           name: 'ca-worker-also-good',
           private_net: [{ network_id: NETWORK_ID }],
-          labels: { 'cluster-autoscaler/node': 'worker-pool' },
+          labels: { ...OURS },
         },
       ],
       deleteResultByServerId: {
@@ -270,7 +287,9 @@ describe('cleanupAutoscalerWorkers', () => {
       },
     });
 
-    const result = await cleanupAutoscalerWorkers(provider, CLUSTER_NAME);
+    const result = await cleanupAutoscalerWorkers(provider, CLUSTER_NAME, {
+      environment: ENVIRONMENT,
+    });
 
     // The two healthy deletions still succeed — one refusal must not strand
     // the rest of the sweep.
@@ -292,27 +311,29 @@ describe('cleanupAutoscalerWorkers', () => {
           id: 701,
           name: 'ca-worker-a',
           private_net: [{ network_id: NETWORK_ID }],
-          labels: { 'cluster-autoscaler/node': 'worker-pool' },
+          labels: { ...OURS },
           volumes: [11, 12],
         },
         {
           id: 702,
           name: 'ca-worker-b',
           private_net: [{ network_id: NETWORK_ID }],
-          labels: { 'cluster-autoscaler/node': 'worker-pool' },
+          labels: { ...OURS },
           volumes: [13],
         },
         {
           id: 703,
           name: 'ca-worker-c-no-volumes',
           private_net: [{ network_id: NETWORK_ID }],
-          labels: { 'cluster-autoscaler/node': 'worker-pool' },
+          labels: { ...OURS },
           // no volumes field
         },
       ],
     });
 
-    const result = await cleanupAutoscalerWorkers(provider, CLUSTER_NAME);
+    const result = await cleanupAutoscalerWorkers(provider, CLUSTER_NAME, {
+      environment: ENVIRONMENT,
+    });
 
     expect(result.deleted).toEqual(['ca-worker-a', 'ca-worker-b', 'ca-worker-c-no-volumes']);
     expect(result.volumeIds).toEqual([11, 12, 13]);

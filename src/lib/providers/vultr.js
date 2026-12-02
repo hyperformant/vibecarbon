@@ -32,8 +32,10 @@ import { catalogPrice } from '../sizing.js';
 import { tcpAnswers } from '../tcp-answers.js';
 import {
   BaseProvider,
+  deleteNetworkAt,
   deleteVpcByName,
   listedInWhole,
+  listingWhole,
   normalizePublicKey,
   replaceWireguardPeerRules,
   standbyPairOrNeighbour,
@@ -1127,11 +1129,12 @@ export class VultrProvider extends BaseProvider {
    * off; both rule builders then refuse (requireCompleteRules).
    * @param {string} name
    * @returns {Promise<object|null>}
+   * @throws when the group listing could not be read whole: a short listing
+   *   never reads as "no such firewall"
    */
   async findFirewallByName(name) {
-    const { items, status } = await this._walkCursor('/firewalls', 'firewall_groups');
-    if (status !== undefined) return null;
-    const group = items.find((g) => g.description === name);
+    const walk = await this._walkCursor('/firewalls', 'firewall_groups');
+    const group = listingWhole(walk, 'firewall').find((g) => g.description === name);
     if (!group) return null;
 
     const rulesWalk = await this._walkCursor(`/firewalls/${group.id}/rules`, 'firewall_rules');
@@ -1354,30 +1357,30 @@ export class VultrProvider extends BaseProvider {
   async deleteFirewallByName(name) {
     let everExisted = false;
     try {
-      const { items, status } = await this._walkCursor('/firewalls', 'firewall_groups');
-      if (status !== undefined) return { deleted: false, everExisted: false, apiError: null };
-      const group = items.find((g) => g.description === name);
+      const walk = await this._walkCursor('/firewalls', 'firewall_groups');
+      const group = listingWhole(walk, 'firewall').find((g) => g.description === name);
       if (!group) return { deleted: false, everExisted: false, apiError: null };
       everExisted = true;
-      const res = await this.bareRequest(`/firewalls/${group.id}`, { method: 'DELETE' });
-      return { deleted: res.ok || res.status === 404, everExisted, apiError: null };
+      const apiError = await deleteNetworkAt(this, `/firewalls/${group.id}`);
+      return { deleted: apiError === null, everExisted, apiError };
     } catch (err) {
       return { deleted: false, everExisted, apiError: err };
     }
   }
 
   /**
-   * Delete an SSH key by its exact name. Never throws; false on no match.
+   * Delete an SSH key by its exact name. False when the listing was read
+   * whole and no key matches; throws when it could not be read whole or the
+   * provider refuses the delete.
    * @param {string} name
    * @returns {Promise<boolean>}
    */
   async deleteSSHKeyByName(name) {
-    const { items, status } = await this._walkCursor('/ssh-keys', 'ssh_keys');
-    if (status !== undefined) return false;
-    const match = items.find((k) => k.name === name);
+    const keys = listingWhole(await this._walkCursor('/ssh-keys', 'ssh_keys'), 'SSH key');
+    const match = keys.find((k) => k.name === name);
     if (!match) return false;
 
-    return this.deleteGone(`/ssh-keys/${match.id}`);
+    return this.deleteGoneOrThrow(`/ssh-keys/${match.id}`, `SSH key ${name}`);
   }
 
   /**
@@ -1487,8 +1490,17 @@ export class VultrProvider extends BaseProvider {
    * @returns {Promise<object[]>}
    */
   async listLoadBalancers() {
-    const { items, status } = await this._walkCursor('/load-balancers', 'load_balancers');
+    const { items, status } = await this.listLoadBalancersDetailed();
     return status === undefined ? items : [];
+  }
+
+  /**
+   * listLoadBalancers with the walk's completeness signal, for a caller that
+   * must not read a short listing as "no load balancers" (destroy).
+   * @returns {Promise<{items: object[], complete: boolean, status?: number}>}
+   */
+  async listLoadBalancersDetailed() {
+    return this._walkCursor('/load-balancers', 'load_balancers');
   }
 
   /**

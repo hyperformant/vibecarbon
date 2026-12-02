@@ -658,10 +658,8 @@ export async function openReplicationFirewallForPeers({
     try {
       const firewall = await provider.findFirewallByName(firewallName);
       if (!firewall) {
-        // Null is "no firewall by that name", or, on a provider whose group
-        // listing still returns null on an error status (Hetzner, Vultr),
-        // "unreadable": either way the peer rule is not open. Scaleway
-        // throws on a short listing instead, and the catch below says so.
+        // Null is "no firewall by that name" (a listing that could not be read
+        // throws, and the catch below says so): the peer rule is not open.
         p.log.warn(
           `Could not resolve firewall ${firewallName}, WireGuard UDP 51821 may not be ` +
             "open to the peer, and HA replication won't work until it is.",
