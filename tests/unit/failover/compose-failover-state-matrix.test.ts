@@ -89,7 +89,7 @@ vi.mock('../../../src/lib/deploy/compose/index.js', async (orig) => {
     const role = await roleSurface(ip, c);
     if (role !== undefined) return role;
     if (c.includes('WALG_AUDIT')) return WALG_AUDIT_PASS;
-    if (c.includes('%{http_code}')) return 'app=200';
+    if (c.includes('%{http_code}')) return '200';
     if (c.includes('FENCE_DONE')) return 'STOPPED fake\nFENCE_DONE';
     if (c.includes('&& sh vc-compose up -d --no-deps n8n')) return addonStartResult;
     return '';

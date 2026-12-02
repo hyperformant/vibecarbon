@@ -82,7 +82,7 @@ const BOUND_BY_SCRIPT: Record<string, string> = {
 /** A pod verb as text for an operator to read, counted per function. */
 const OPERATOR_TEXT: Record<string, number> = {
   'src/failover.js:k8sFailoverAbortBackend': 1,
-  'src/failover.js:unquiesce': 1,
+  'src/failover.js:k8sFailoverBackend': 1,
   'src/lib/deploy/k8s/ha/index.js:assertStandbyNotPromotedOutside': 1,
   'src/lib/deploy/k8s/k3s.js:assertRestoreMarkerState': 1,
   'src/lib/deploy/k8s/k3s.js:finishDeployRestore': 1,

@@ -13,7 +13,7 @@
  * (envConfig.tls) and the server's tls-retry cron finishes issuance.
  *
  * Pattern: pure decision function + injectable-deps poll loop
- * (waitForNewPrimaryApi / assertReplicationStreamingOrDegraded shape) —
+ * (waitForPromotedApiServing / assertReplicationStreamingOrDegraded shape) —
  * no sockets in unit tests.
  */
 import { X509Certificate } from 'node:crypto';

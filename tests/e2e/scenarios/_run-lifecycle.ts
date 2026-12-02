@@ -968,8 +968,9 @@ export async function runLifecycle(
   };
   const hcloudEnv = hcloudChildEnv(config.provider ?? 'hetzner', computeToken);
 
-  // k8s-ha: each side's firewall, read for the other side's recorded database
-  // address. verify-scale, verify-failover and reconverge-deploy run it;
+  // Both HA tiers: each side's firewall, read for the other side's recorded
+  // address (the peer's database node on k8s-ha, its server on compose-ha).
+  // verify-scale, verify-failover and reconverge-deploy run it;
   // checks/scale-ha.ts says what the read proves after each.
   const readReplicationFirewalls = () => {
     const fwProviderName = config.provider ?? 'hetzner';
@@ -1926,14 +1927,14 @@ export async function runLifecycle(
         //
         // - verify-deploy / verify-restore: assert streaming + data propagation
         //   primary→standby. verify-scale is its own step and asserts the same
-        //   for k8s-ha, plus each side's replication firewall rule
+        //   on both HA tiers, plus each side's replication firewall rule
         //   (checks/scale-ha.ts).
         // - verify-failover: streaming is intentionally gone (the old primary is
         //   scaled down by design, no reverse reseed), so we assert ONLY data
         //   CONTINUITY — the marker written on the old primary just before
-        //   failover must survive onto the promoted primary, and on k8s-ha each
-        //   side's replication firewall rule (checks/scale-ha.ts). app-serves
-        //   is covered by the shared health/app checks above.
+        //   failover must survive onto the promoted primary, and each side's
+        //   replication firewall rule (checks/scale-ha.ts). app-serves is
+        //   covered by the shared health/app checks above.
         const isHaMode = isHATier(config.mode);
         if (isHaMode) {
           const { primaryIp, standbyIp } = resolveHaDbIps(config.projectDir, config.envPrefix);
@@ -2025,7 +2026,10 @@ export async function runLifecycle(
             );
             // k8s-ha: a reseed before the promotion ran in place on the
             // promoted db. A failover that printed its no-reseed line skips
-            // this; any other output runs it, and a missing swap fails.
+            // this; any other output runs it, and a missing swap fails. Not
+            // compose-ha: what it reads (db-0, its VolumeAttachment, db-guard's
+            // swap record) is the CSI re-attach hazard, and a compose db's
+            // data sits on its server's own disk, with no attach to go stale.
             if (config.mode === 'k8s-ha') {
               if (failoverReseedWasSkipped) {
                 console.log(
@@ -2052,10 +2056,12 @@ export async function runLifecycle(
                 sshKeyPath,
               }),
             );
-            // k8s-ha: each side's firewall still admits UDP 51821 from the
-            // other side's database node. The failover's converge up on the
-            // promoted side is the only writer since the last REST write, so
-            // this proves the program declares the rule (checks/scale-ha.ts).
+            // Each side's firewall still admits UDP 51821 from the other
+            // side's recorded address. On k8s-ha the failover's converge up on
+            // the promoted side is the only writer since the last REST write,
+            // so this proves the program declares the rule; a compose-ha
+            // failover writes no firewall, so the rules survived it
+            // (checks/scale-ha.ts).
             replResults.push(
               ...(await runHaFirewallChecks({
                 mode: config.mode,
@@ -2079,6 +2085,10 @@ export async function runLifecycle(
             // initial deploy: verify-scale/verify-restore don't change the
             // standby's pilot-light posture, and asserting it there too would
             // just be redundant SSH traffic against the same invariant.
+            // primary_db_created_once and standby_db_created_once below are
+            // k8s-ha only too: they read the db StatefulSet generation and the
+            // volume attach state, the 2026-11-01 CSI re-attach failure, which
+            // a compose db on its server's own disk cannot have.
             if (config.mode === 'k8s-ha' && stepName === 'verify-deploy') {
               replResults.push(
                 ...(await assertPilotLightStandby(standbyIp, { sshKeyPath, label: 'standby' })),
@@ -2109,6 +2119,9 @@ export async function runLifecycle(
               }
             }
             // k8s-ha: `vibecarbon restore` reseeds the standby, in place.
+            // compose-ha's reseed has no attach state to read (see
+            // reseed_in_place at verify-failover); verify-restore's streaming
+            // checks above prove it, and the restore now fails when it fails.
             if (config.mode === 'k8s-ha' && stepName === 'verify-restore') {
               replResults.push(
                 checkReseedInPlace({
@@ -3472,19 +3485,19 @@ EOF`;
           }
           console.log(`${tag} [verify-scale] backup evidence OK after scale`);
 
-          // 5b. k8s-ha, three checks (checks/scale-ha.ts):
+          // 5b. Both HA tiers (checks/scale-ha.ts):
           //     - replication still streams and carries a fresh write;
           //     - each side's firewall admits UDP 51821 from the other side's
-          //       recorded database node. This scale changes the database
-          //       type, so its tunnel rebuild re-opens the rule by REST after
-          //       both ups: the read proves the scale ENDS with the rule open,
-          //       whatever the programs declared;
-          //     - on a provider whose program declares its rules inline,
-          //       each side's converge declared the rule from the recorded
-          //       peer, and, where a refresh reads the rules back in place,
-          //       its up changed no firewall resource, read from the
+          //       recorded address. This scale's REST write comes last (k8s-ha's
+          //       tunnel rebuild after both ups, compose-ha's standby rejoin
+          //       onto the replacement servers): the read proves the scale ENDS
+          //       with the rule open, whatever the programs declared;
+          //     - k8s-ha, on a provider whose program declares its rules
+          //       inline: each side's converge declared the rule from the
+          //       recorded peer, and, where a refresh reads the rules back in
+          //       place, its up changed no firewall resource, read from the
           //       per-resource markers in this scale's output. That is the
-          //       proof the ups kept the rule.
+          //       proof the ups kept the rule. A compose-ha scale runs no up.
           const scaleProvider = getProviderClass(config.provider ?? 'hetzner');
           const haScaleResults = await runScaleHaChecks({
             mode: config.mode,
@@ -4262,8 +4275,8 @@ EOF`;
 
             // DR restored: the rebuilt side streams from the promoted primary
             // and a fresh write propagates to it; the promoted primary's slot
-            // is capped; on k8s-ha each firewall admits its peer. A skip (no
-            // handle) is a failure here: HA always has one.
+            // is capped; each firewall admits its peer. A skip (no handle) is
+            // a failure here: HA always has one.
             requireAllPass(stepId, 'reconverge-deploy', [
               ...(await runReplicationChecks({
                 mode: config.mode,
@@ -4279,9 +4292,9 @@ EOF`;
                 primaryIp: newPrimaryIp,
                 sshKeyPath,
               }),
-              // k8s-ha: the reconverge's stack-named REST opener, after both
-              // sides' ups, left each firewall admitting the OTHER side's
-              // database node with the roles swapped (checks/scale-ha.ts).
+              // The reconverge's stack-named REST opener, after both sides'
+              // ups, left each firewall admitting the OTHER side's recorded
+              // address with the roles swapped (checks/scale-ha.ts).
               ...(await runHaFirewallChecks({
                 mode: config.mode,
                 firewalls: readReplicationFirewalls,

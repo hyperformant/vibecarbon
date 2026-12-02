@@ -532,34 +532,20 @@ describe('census: every backup push path checks the fence first', () => {
   });
 
   it('both failover flows write the fence after the promote and before the DNS flip and swap save', () => {
-    const flows: Array<[string, string, string, string]> = [
-      [
-        'src/failover.js',
-        'await catchUpReseedAndPromote();',
-        'flipAndVerifyDns({',
-        'swapRoles(envName',
-      ],
-      [
-        'src/lib/deploy/compose/ha.js',
-        "s.stop('Standby database promoted to primary');",
-        'dnsFlip = await flipDns(',
-        'swapRoles(envName',
-      ],
-    ];
-    for (const [file, promote, flip, swap] of flows) {
-      const text = readRepoFile(file);
-      const body = text.slice(
-        text.indexOf(
-          file.endsWith('ha.js')
-            ? 'export async function failoverComposeHA('
-            : 'export async function failoverHA(',
-        ),
-      );
-      const write = body.indexOf('await writeFence(');
-      expect(write, file).toBeGreaterThan(body.indexOf(promote));
-      expect(write, file).toBeLessThan(body.indexOf(flip));
-      expect(write, file).toBeLessThan(body.indexOf(swap));
-    }
+    // One flow (failover-flow.js runFailover) for both tiers, each backend
+    // wiring its own writer.
+    const text = readRepoFile('src/lib/deploy/failover-flow.js');
+    const body = text.slice(text.indexOf('export async function runFailover('));
+    const write = body.indexOf('await backend.writeBackupFence(');
+    const promote = body.indexOf("s.stop('Standby database promoted to primary');");
+    expect(promote).toBeGreaterThan(-1);
+    expect(write).toBeGreaterThan(promote);
+    expect(write).toBeLessThan(body.indexOf('dnsFlip = await backend.flipDns('));
+    expect(write).toBeLessThan(body.indexOf('swapRoles(environment'));
+    expect(readRepoFile('src/failover.js')).toMatch(/writeBackupFence: \(\) => writeFence\(/);
+    expect(readRepoFile('src/lib/deploy/compose/ha.js')).toMatch(
+      /writeBackupFence: \(\) =>\s+writeFence\(/,
+    );
   });
 });
 
@@ -618,10 +604,9 @@ describe('the fence write outcome is persisted and shown', () => {
 
   it('every write site records its outcome, and the deploy save carries it', () => {
     const at = (file: string) => readRepoFile(file);
-    expect(at('src/lib/deploy/compose/ha.js')).toMatch(
-      /recordFence\(\{ environment: envName \}, fenceWrite\)/,
+    expect(at('src/lib/deploy/failover-flow.js')).toMatch(
+      /recordFence\(\{ environment \}, fenceWrite\)/,
     );
-    expect(at('src/failover.js')).toMatch(/recordFence\(\{ environment: envName \}, fenceWrite\)/);
     expect(at('src/lib/deploy/failover-abort.js')).toMatch(
       /fenceRecord = backupFenceRecord\(fence\)/,
     );

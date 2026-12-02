@@ -943,9 +943,11 @@ export async function runComposeRestore({
   // timeline. (configureStandbyReplication is destructive-by-design: it wipes the
   // standby's PGDATA and re-basebackups — exactly what we want here.)
   //
-  // A re-seed failure is NOT a restore failure: the primary is restored and
-  // serving — only the standby is degraded. Warn (don't rethrow) so the restore
-  // still reports success, with `deploy` as the resync (composeHaStandbyResyncHint).
+  // A re-seed failure fails the command, as on k8s-ha: the primary is restored
+  // and serving, but the standby holds the old timeline and DR is not
+  // guaranteed. It throws RestoredDatabaseError, so run() still records the
+  // restored lineage, names each cause and exits 1, with `deploy` as the
+  // resync (composeHaStandbyResyncHint).
   //
   // C2: on a failed-over env (roles swapped against the stacks, or a failover
   // after the last deploy) the standby is rebuilt by role, and that is the
@@ -988,9 +990,13 @@ export async function runComposeRestore({
       } catch (err) {
         s.stop('Standby re-seed failed');
         markStandbyUnproven({ environment: envName });
-        p.log.warn(
-          `Primary restored and serving, but standby re-seed failed: ${err.message}. ` +
-            composeHaStandbyResyncHint({ projectName, environment: envName, envConfig }),
+        const reseedError = new Error(
+          `HA restore: the primary was restored and is serving, but re-seeding the standby ` +
+            `FAILED: ${err.message}\nThe standby is NOT replicating from it, DR is not ` +
+            `guaranteed. ${composeHaStandbyResyncHint({ projectName, environment: envName, envConfig })}`,
+        );
+        throw new RestoredDatabaseError(
+          basePushError ? [basePushError, reseedError] : [reseedError],
         );
       }
     } else {
@@ -1008,15 +1014,17 @@ export async function runComposeRestore({
 
 /**
  * A restore that succeeded (the database is restored, proven writable and
- * serving) whose follow-ups failed: the first base backup on the restored
- * timeline AND the k8s-ha standby re-seed. Carries both, so neither replaces
- * the other and run() still records the restored lineage.
+ * serving) whose HA standby re-seed failed, both tiers alike, with the first
+ * base backup on the restored timeline too when that failed. Carries every
+ * cause, so none replaces another and run() still records the restored
+ * lineage and exits 1.
  */
 export class RestoredDatabaseError extends Error {
   /** @param {Error[]} causes */
   constructor(causes) {
+    const steps = causes.length === 1 ? 'a step' : `${causes.length} steps`;
     super(
-      `the database is restored and serving, but ${causes.length} steps after it failed:\n` +
+      `the database is restored and serving, but ${steps} after it failed:\n` +
         causes.map((c, i) => `  ${i + 1}. ${c.message}`).join('\n'),
     );
     this.name = 'RestoredDatabaseError';
@@ -1444,9 +1452,9 @@ export async function runK8sRestore({
       markStandbyProven({ environment: envName });
     } catch (err) {
       markStandbyUnproven({ environment: envName });
-      // Both failed: carry both (the restore itself succeeded).
-      if (basePushError) throw new RestoredDatabaseError([basePushError, err]);
-      throw err;
+      // The restore itself succeeded: carry every cause, so run() records the
+      // restored lineage and exits 1 without "Restore failed", as compose-ha.
+      throw new RestoredDatabaseError(basePushError ? [basePushError, err] : [err]);
     }
   }
 

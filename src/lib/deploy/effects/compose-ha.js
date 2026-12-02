@@ -37,6 +37,7 @@ import { c, link } from '../../colors.js';
 import { loadProjectConfig, registerProject, updateProjectConfig } from '../../config.js';
 import { DNS_PROVIDERS, hasAutomatedDns } from '../../dns-provider.js';
 import { knownHostsPathForKey, seedKnownHosts } from '../../host-keys.js';
+import { replicationPeerIpFor } from '../../iac/program-inputs.js';
 import { infraStepSkips } from '../../iac/state-seal.js';
 import { writeOperatorRulesAfterUp } from '../../operator-ip.js';
 import { perfAsync } from '../../perf.js';
@@ -326,6 +327,12 @@ async function haProvisionServers(ctx) {
   // CD2 — lazy dispatch through the provider class (no named
   // buildHetznerComposeProgram import) so Phase B providers slot in without
   // editing this file.
+  //
+  // Each program declares the replication rule (UDP 51821) from its peer's
+  // recorded address, keyed by stack (replicationPeerIpFor), as k8s-ha's do:
+  // haSetupServerFiles writes it over REST, and an up that did not declare it
+  // reset the firewall without it (Hetzner replaced the whole firewall). None
+  // on a first deploy, when no peer is on record yet.
   const primaryProgram = await Provider.getComposeProgram({
     projectName,
     environment: `${environment}-primary`,
@@ -335,6 +342,7 @@ async function haProvisionServers(ctx) {
     serverType: primaryStackServerType,
     labels: { 'managed-by': 'vibecarbon', role: 'primary' },
     allowedSshIps,
+    replicationPeerIp: replicationPeerIpFor(envConfig, `${environment}-primary`),
   });
   const standbyProgram = await Provider.getComposeProgram({
     projectName,
@@ -345,6 +353,7 @@ async function haProvisionServers(ctx) {
     serverType: standbyServerType,
     labels: { 'managed-by': 'vibecarbon', role: 'standby' },
     allowedSshIps,
+    replicationPeerIp: replicationPeerIpFor(envConfig, `${environment}-standby`),
   });
   // Everything the two programs receive. A warm deploy with the same inputs
   // returns the outputs the last complete run recorded, without two no-op
@@ -352,6 +361,9 @@ async function haProvisionServers(ctx) {
   // Any other input, including an operator CIDR, runs Pulumi. The CLI version
   // is an input because a new release can change the programs. A reconverge
   // always runs Pulumi: it rebuilds the retired server, which may be gone.
+  // The replication peers are not listed: each is the other stack's recorded
+  // server address, and recordedInfraMatchesConfig below runs Pulumi when
+  // either differs from the outputs recorded here.
   const infraInputs = {
     projectName,
     environment,

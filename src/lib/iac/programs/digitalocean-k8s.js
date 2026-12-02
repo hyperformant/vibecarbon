@@ -160,6 +160,29 @@ import { vpcCidrForCluster } from '../vpc-cidr.js';
 export { vpcCidrForCluster };
 
 /**
+ * The HA replication rule (UDP 51821 from the peer), k8s and compose alike:
+ * declared from the peer's recorded address (replicationPeerIpFor), so an up
+ * keeps what the deploy's REST step wrote: the firewall PUT replaces the
+ * whole rule set. Field for field
+ * DigitalOceanProvider.buildReplicationFirewallRules's rule, placed where the
+ * REST writers leave it (tests/unit/iac/k8s-firewall-round-trip-census.test.ts).
+ * None until the peer is on record: the deploy's REST step opens it then.
+ * @param {string} [peerIp] the peer's database node (k8s-ha) or server
+ *                          (compose-ha), as recorded
+ */
+export function digitaloceanReplicationRules(peerIp) {
+  return peerIp
+    ? [
+        {
+          protocol: 'udp',
+          portRange: '51821',
+          sourceAddresses: [`${peerIp}/32`],
+        },
+      ]
+    : [];
+}
+
+/**
  * Build an inline Pulumi program for the given cluster config.
  * @param {K8sStackConfig} config
  * @returns {() => Promise<Record<string, unknown>>}
@@ -176,23 +199,8 @@ export function buildDigitalOceanK8sProgram(config) {
   const image = config.image ?? DigitalOceanProvider.OS_IMAGE;
   const minWorkers = config.minWorkers ?? 1;
   const clusterTag = `cluster:${clusterName}`;
-  // k8s-ha: the WireGuard replication rule (UDP 51821 from the peer cluster's
-  // database node), declared from the peer's recorded address
-  // (replicationPeerIpFor) so an up keeps what the deploy's REST step wrote:
-  // the firewall PUT replaces the whole rule set. Field for field
-  // DigitalOceanProvider.buildReplicationFirewallRules's rule, in the order
-  // the REST writers produce
-  // (tests/unit/iac/k8s-firewall-round-trip-census.test.ts). None until the
-  // peer is on record: the deploy's REST step opens it then.
-  const replicationRules = config.replicationPeerIp
-    ? [
-        {
-          protocol: 'udp',
-          portRange: '51821',
-          sourceAddresses: [`${config.replicationPeerIp}/32`],
-        },
-      ]
-    : [];
+  // k8s-ha: the replication rule from the peer cluster's database node.
+  const replicationRules = digitaloceanReplicationRules(config.replicationPeerIp);
 
   return async () => {
     // SSH key — either reuse an existing one (HA shared key) or create.

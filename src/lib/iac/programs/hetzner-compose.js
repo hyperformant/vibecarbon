@@ -4,6 +4,7 @@ import { HetznerProvider } from '../../providers/hetzner.js';
 import { loadComposeUserData } from '../compose-cloud-init.js';
 import { serverResourceOptions } from '../create-timeout.js';
 import { requireOperatorCidrs, sshKeyIdOutput, stackIdentity } from '../program-inputs.js';
+import { hetznerReplicationRules } from './hetzner-k8s.js';
 
 /**
  * @typedef {Object} ComposeStackConfig
@@ -15,6 +16,8 @@ import { requireOperatorCidrs, sshKeyIdOutput, stackIdentity } from '../program-
  * @property {string} serverType
  * @property {Record<string,string>} [labels]
  * @property {string[]} [allowedSshIps]
+ * @property {string} [replicationPeerIp] compose-ha: the peer server's public
+ *                                       IPv4, as recorded (replicationPeerIpFor)
  */
 
 /**
@@ -26,6 +29,8 @@ export function buildHetznerComposeProgram(config) {
   requireOperatorCidrs(config);
   const allowedSshIps = config.allowedSshIps;
   const userData = loadComposeUserData();
+  // compose-ha: the replication rule from the peer server.
+  const replicationRules = hetznerReplicationRules(config.replicationPeerIp);
 
   return async () => {
     let sshKeyId;
@@ -69,6 +74,7 @@ export function buildHetznerComposeProgram(config) {
             sourceIps: ['0.0.0.0/0', '::/0'],
             description: 'HTTPS',
           },
+          ...replicationRules,
         ],
       },
       // Force recreate instead of an in-place Update: upstream

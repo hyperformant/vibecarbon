@@ -2454,7 +2454,93 @@ mutation-checked), and
 
 ### 2026-12: stalled resizes, GitOps rollouts, the deploy branch lock, Scaleway prices, add-on workloads, the k8s-ha handover
 
-#### 2026-12-02: One health gate, one TLS gate and one HA DNS writer for every tier (#TBD)
+#### 2026-12-02: compose-ha gets the replication rule, restore exit code, standby view and e2e checks k8s-ha has (#694)
+
+Four places where compose-ha did less than k8s-ha now do the same:
+
+- Every compose program but Vultr's declares the replication rule (UDP
+  51821) from the peer stack's recorded server, through the one
+  `replicationPeerIpFor` k8s-ha's programs use (#594), and builds it with the
+  provider's one rule builder both tiers call (`hetznerReplicationRules`,
+  `digitaloceanReplicationRules`, `linodeReplicationRules`, and Scaleway's
+  `scalewayInboundRules`, in the REST writers' order). The compose-ha REST
+  opener stays the bootstrap writer and Vultr's only writer.
+- A compose-ha restore whose standby re-seed fails throws
+  `RestoredDatabaseError` and exits 1, as k8s-ha does. k8s-ha now throws it
+  for a re-seed failure alone too, so both tiers record the restored lineage
+  and never print "Restore failed".
+- `status` reads the standby's own view (`buildStandbyReplayQuery`) on
+  compose-ha over SSH, through the same psql runner as the primary, started
+  beside the primary's queries.
+- The e2e firewall read runs on compose-ha at verify-scale, verify-failover
+  and reconverge-deploy, and verify-scale checks replication there.
+
+**Why:** an up resets an inline firewall to what its program declares. No
+compose program declared the rule the deploy wrote over REST, so any up
+after the first (a CLI upgrade, an operator CIDR change, a reconverge)
+removed it, and on Hetzner (`replaceOnChanges: ['*']`) replaced the whole
+firewall. A restore that left the standby on the old timeline exited 0, and
+`status` could not show a standby that had dropped off the primary.
+
+**Do not undo:** do not drop `replicationPeerIp` from a compose program
+build, or the rule disappears on the next up. Do not let a failed standby
+re-seed return normally from either restore runner. `reseed_in_place` and
+the db_created_once checks stay k8s-ha only: they read the CSI volume attach
+state, which a compose db on local disk does not have.
+
+**Guard:** `tests/unit/iac/k8s-firewall-round-trip-census.test.ts` (both
+tiers' programs, and both compose-ha build sites),
+`tests/unit/iac/replication-peer-input.test.ts`,
+`tests/unit/deploy/compose-ha-infra-skip.test.ts`,
+`tests/unit/restore/compose-ha-reseed.test.ts`,
+`tests/unit/status/replication-lag.test.ts`,
+`tests/unit/e2e/scale-ha-checks.test.ts`.
+#### 2026-12-02: One failover flow for both HA tiers (#695)
+
+A refactor. `runFailover` (`src/lib/deploy/failover-flow.js`) is the one
+`vibecarbon failover`: the plan and confirmation, the replica proof, the
+write fence and its lift on an abort, the catch-up gate, the journal, the
+tri-state promote verdict, the split-brain stop, the DNS flip, the role
+swap, the retired side's fence, the first base backup and the terminal
+errors. `failoverComposeHA` and `failoverHA` keep their entry checks and
+hand it a backend (`composeFailoverBackend`, `k8sFailoverBackend`) for what
+really differs: k8s's preflight and pilot-light provisioning, the wal-g role
+transport (a host file over ssh, or kubectl), the app tier start and TLS
+restore, the backup fence writer, ACME, compose's trusted-TLS gate and
+k8s's add-on rollouts and size report.
+
+compose-ha's own readiness wait (`waitForNewPrimaryApi`: a 120 s loop of
+3 s polls on `/api/v1/notifications`) is gone. Both tiers wait on
+`waitForPromotedApiServing`: `/api/health`, then `/api/health/ready` (the
+app answering on the promoted database), with a 300 s budget and backoff
+from 3 s to 15 s.
+
+Where the copies had drifted, the safer side won, on both tiers now:
+
+- k8s stops the old primary's writers after an unconfirmed promote when no
+  fence stopped them, and after a promote whenever the fence did not land
+  (it did on unplanned runs only), with compose's SPLIT-BRAIN warning and
+  manual stop line.
+- k8s's catch-up timeout reads `Failover aborted: ...`, and a fence it
+  could not apply names the manual stop.
+- An unconfirmed DNS flip still prints the recovery instructions, and
+  manual DNS prints the record to change (compose said "Failover complete").
+
+**Why:** two copies of about 600 lines each of the same safety sequence,
+and a fix to one missed the other: the list above.
+
+**Do not undo:** do not copy a step back into a tier entry or test
+`backend.tier` in the flow: give the backends a hook (every hook is
+required, a no-op where a tier has nothing to do). Do not give compose a
+readiness probe of its own: `/api/health/ready` is the app on the promoted
+database, on both tiers.
+
+**Guard:** `tests/unit/failover/one-flow-phases.test.ts` (both backends
+under the flow, the same hook calls in eight scenarios),
+`tests/unit/failover/failover-step-order-census.test.ts`,
+`tests/unit/deploy/compose-ha-failover-readiness.test.ts`,
+`tests/unit/failover/readiness-gate.test.ts`.
+#### 2026-12-02: One health gate, one TLS gate and one HA DNS writer for every tier (#696)
 
 A refactor, and compose-ha gains the health gate it lacked. Each of these had
 a copy per tier, and each is now written once:

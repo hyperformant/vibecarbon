@@ -1,6 +1,7 @@
 /**
- * The k8s-ha replication rule's program input: replicationPeerIpFor
- * (src/lib/iac/program-inputs.js).
+ * The HA replication rule's program input: replicationPeerIpFor
+ * (src/lib/iac/program-inputs.js), for k8s-ha (the peer cluster's database
+ * node) and compose-ha (the peer server).
  *
  * Every up refreshes first, then resets an inline firewall to the rules its
  * program declares. A k8s-ha cluster's firewall carries one rule the deploy
@@ -195,6 +196,64 @@ describe('replicationPeerIpFor', () => {
       expect(() => replicationPeerIpFor(env, 'prod-primary')).toThrow(
         /^ha\.standby\.dbIp "10\.0\.0\.300" in environment prod is not an IPv4 address \(the replication peer of stack prod-primary;/,
       );
+    });
+  });
+
+  // compose-ha: the database runs on each server, so the peer is the other
+  // stack's server, read from its servers[] entry (resolvePair).
+  describe('compose-ha: the peer is the other stack server', () => {
+    const PRIMARY_IP = '198.51.100.11';
+    const STANDBY_IP = '198.51.100.12';
+    const composeEnv = (ha: Record<string, unknown>, standbyIp: unknown = STANDBY_IP) => ({
+      deployMode: 'compose-ha',
+      region: 'nbg1',
+      secondaryRegion: 'hel1',
+      ha: { enabled: true, failoverRegion: 'hel1', ...ha },
+      servers: [
+        { name: 'acme-prod-primary', stack: 'prod-primary', ip: PRIMARY_IP },
+        { name: 'acme-prod-standby', stack: 'prod-standby', ip: standbyIp },
+      ],
+    });
+    const deployedPair = { primary: { stack: 'prod-primary' }, standby: { stack: 'prod-standby' } };
+
+    it("each stack gets the other stack's server address", () => {
+      expect(replicationPeerIpFor(composeEnv(deployedPair), 'prod-primary')).toBe(STANDBY_IP);
+      expect(replicationPeerIpFor(composeEnv(deployedPair), 'prod-standby')).toBe(PRIMARY_IP);
+    });
+
+    it('after a failover swapped the roles, each stack keeps its peer', () => {
+      const swapped = composeEnv({
+        primary: { stack: 'prod-standby' },
+        standby: { stack: 'prod-primary' },
+      });
+      expect(replicationPeerIpFor(swapped, 'prod-primary')).toBe(STANDBY_IP);
+      expect(replicationPeerIpFor(swapped, 'prod-standby')).toBe(PRIMARY_IP);
+    });
+
+    it('no rule before both servers are on record (a first deploy, a skeleton save)', () => {
+      expect(replicationPeerIpFor(composeEnv({}), 'prod-primary')).toBeUndefined();
+      const skeleton = composeEnv({ primary: {}, standby: {} });
+      expect(replicationPeerIpFor(skeleton, 'prod-primary')).toBeUndefined();
+      expect(replicationPeerIpFor(composeEnv(deployedPair, ''), 'prod-primary')).toBeUndefined();
+    });
+
+    it('a hand-edited server address is refused, naming the entry', () => {
+      expect(() =>
+        replicationPeerIpFor(composeEnv(deployedPair, '10.0.0.300'), 'prod-primary'),
+      ).toThrow(
+        /^The servers\[\] ip of stack prod-standby "10\.0\.0\.300" in environment prod is not an IPv4 address \(the replication peer of stack prod-primary;/,
+      );
+      expect(replicationPeerIpFor(composeEnv(deployedPair, '10.0.0.300'), 'prod-standby')).toBe(
+        PRIMARY_IP,
+      );
+    });
+
+    it("a k8s-ha side's master address is never read as its database node", () => {
+      const env = haEnv(
+        { stack: 'prod-primary', masterIp: '192.0.2.1', dbIp: PRIMARY_DB },
+        { stack: 'prod-standby', masterIp: '192.0.2.2' },
+      );
+      expect(replicationPeerIpFor(env, 'prod-primary')).toBeUndefined();
     });
   });
 

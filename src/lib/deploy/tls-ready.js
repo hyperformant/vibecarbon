@@ -16,7 +16,7 @@
  * and on k8s by cert-manager.
  *
  * Shape: pure decision function (tlsVerdict) + a budgeted poll with
- * injectable probe/sleep/clock (the waitForNewPrimaryApi pattern; unit
+ * injectable probe/sleep/clock (the waitForPromotedApiServing pattern; unit
  * tests never open a socket) + the one real-socket probe.
  *
  * Manual-DNS deploys get a shorter courtesy window: the customer may not
