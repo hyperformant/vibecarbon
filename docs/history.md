@@ -4075,7 +4075,7 @@ still held to what the removed refusals read by `walg-archive-script-parity`,
 `compose-role-bind`, `in-place-restart`, `auth-config-wiring`,
 `one-certificate-per-name-census` and `k8s-http01-only-census`.
 
-#### 2026-12-02: The commands say each shared thing once: one confirmation, the registry's tier predicates, one apex record write (#TBD)
+#### 2026-12-02: The commands say each shared thing once: one confirmation, the registry's tier predicates, one apex record write (#678)
 
 Three things the commands each wrote out by hand now have one definition. `confirmOrExit` in `src/lib/cli/exit-guard.js` is the yes/no question of `backup`, `restore`, `failover` (all three forms) and the compose `scale`. The CLI and the e2e harness ask `isHATier`, `isComposeTier` and `isK8sTier` from `src/lib/deploy/tier-registry.js` instead of comparing mode strings, in 42 places. `writeApexRecord` in `src/lib/deploy/dns-result.js` is the gated apex record write that compose and single-cluster k8s both make. No behavior changed: the exit codes, the printed lines, the step names on disk (`compose-dns-update`, `k8s-dns-update`) and the perf markers are the same.
 
