@@ -16,7 +16,8 @@
 
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import type { Context, Next } from 'hono';
+import { serveStatic } from '@hono/node-server/serve-static';
+import type { Context, Hono, Next } from 'hono';
 import { getMimeType } from 'hono/utils/mime';
 import { matchesRoute, PRIVATE_ROUTES } from '../../shared/routes';
 import { applyClientSettings, type ClientSettings, clientSettingsFromEnv } from './client-settings';
@@ -239,4 +240,68 @@ export function createSiteUrlFiles(
     if (body == null) return next();
     return c.body(body, 200, { 'Content-Type': getMimeType(path) ?? 'text/plain; charset=utf-8' });
   };
+}
+
+/**
+ * The production client routes, in the order they must run. The shell for
+ * `/` and the files that name the public origin come before the static
+ * middleware, which would serve the build's tokens as they are (and `/` as
+ * the raw index.html); `/index.html` itself goes to `/` for the same reason.
+ * `dist` is the build output, relative to the working directory.
+ */
+export function serveClient(
+  app: Hono,
+  dist = './dist',
+  settings: ClientSettings = clientSettingsFromEnv(process.env)
+) {
+  const root = `${dist}/client`;
+  // The SPA shell with per-route title/meta, JSON-LD, and content HTML
+  // spliced in (built by scripts/generate-seo.ts) so crawlers that don't
+  // execute JS see real content; hydration replaces it for browsers.
+  // The handler memoizes rendered HTML per route and serves content-hash
+  // ETags, answering If-None-Match revalidations with 304 (pairs with the
+  // no-cache policy below: cheap revalidation instead of re-download).
+  const seoShell = createSeoShell(
+    `${root}/index.html`,
+    `${dist}/seo/route-meta.json`,
+    PRIVATE_ROUTES,
+    settings
+  );
+  app.get('/', seoShell.handler);
+  app.get('/index.html', (c) => c.redirect('/', 301));
+
+  const siteUrlFiles = createSiteUrlFiles(root, settings);
+  for (const path of SITE_URL_FILES) app.get(path, siteUrlFiles);
+
+  // Static assets with cache headers
+  app.use(
+    '/assets/*',
+    serveStatic({
+      root,
+      onFound: (_path, c) => {
+        c.header('Cache-Control', 'public, immutable, max-age=31536000');
+      },
+    })
+  );
+
+  // Serve static files from dist/client. HTML must NOT be heuristically
+  // cached, or returning visitors keep loading a stale index that references
+  // old hash-busted asset URLs after a deploy. `no-cache` still allows 304
+  // revalidation, so it's cheap: only the tiny HTML is re-checked.
+  app.use(
+    '/*',
+    serveStatic({
+      root,
+      onFound: (path, c) => {
+        if (path.endsWith('.html')) c.header('Cache-Control', 'no-cache');
+        // hono's mime map has no `md` entry (falls through to octet-stream,
+        // a download): the llms.txt markdown mirrors should display as text.
+        if (path.endsWith('.md')) c.header('Content-Type', 'text/markdown; charset=utf-8');
+      },
+    })
+  );
+
+  // SPA fallback: the (possibly SEO-injected) shell for client-side routing
+  // (always revalidate).
+  app.get('/*', seoShell.handler);
 }

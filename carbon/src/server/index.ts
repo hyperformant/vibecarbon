@@ -1,5 +1,4 @@
 import { serve } from '@hono/node-server';
-import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { createMiddleware } from 'hono/factory';
@@ -16,7 +15,7 @@ import { env } from './lib/env';
 import { handleAppError } from './lib/errors';
 import { logger } from './lib/logger';
 import { createRateLimiter } from './lib/rate-limiter';
-import { createSeoShell, createSiteUrlFiles, SITE_URL_FILES } from './lib/seo';
+import { serveClient } from './lib/seo';
 import { accessLog } from './middleware/access-log';
 import { applyAuthRateLimits } from './middleware/auth-rate-limits';
 import { apiCors } from './middleware/cors';
@@ -562,55 +561,9 @@ if (process.env.NODE_ENV !== 'production') {
 // ============================================================================
 
 if (process.env.NODE_ENV === 'production') {
-  // Serve the SPA shell with per-route title/meta, JSON-LD, and content HTML
-  // spliced in (built by scripts/generate-seo.ts) so crawlers that don't
-  // execute JS see real content; hydration replaces it for browsers.
-  // The handler memoizes rendered HTML per route and serves content-hash
-  // ETags, answering If-None-Match revalidations with 304 (pairs with the
-  // no-cache policy below: cheap revalidation instead of re-download).
-  const seoShell = createSeoShell();
-
-  // Must come before the '/*' static middleware, whose directory-index
-  // resolution would otherwise serve the raw index.html for '/'.
-  app.get('/', seoShell.handler);
-
-  // Sitemap, robots.txt, RSS and llms.txt name the public origin, which the
-  // build leaves as a token: served with this environment's origin filled in.
-  // Before the '/*' static middleware, which would serve the token as-is.
-  const siteUrlFiles = createSiteUrlFiles();
-  for (const path of SITE_URL_FILES) app.get(path, siteUrlFiles);
-
-  // Static assets with cache headers
-  app.use(
-    '/assets/*',
-    serveStatic({
-      root: './dist/client',
-      onFound: (_path, c) => {
-        c.header('Cache-Control', 'public, immutable, max-age=31536000');
-      },
-    })
-  );
-
-  // Serve static files from dist/client. HTML (index.html for `/`) must NOT be
-  // heuristically cached, or returning visitors keep loading a stale index that
-  // references old hash-busted asset URLs after a deploy. `no-cache` still allows
-  // 304 revalidation, so it's cheap — only the tiny HTML is re-checked.
-  app.use(
-    '/*',
-    serveStatic({
-      root: './dist/client',
-      onFound: (path, c) => {
-        if (path.endsWith('.html')) c.header('Cache-Control', 'no-cache');
-        // hono's mime map has no `md` entry (falls through to octet-stream,
-        // a download) — the llms.txt markdown mirrors should display as text.
-        if (path.endsWith('.md')) c.header('Content-Type', 'text/markdown; charset=utf-8');
-      },
-    })
-  );
-
-  // SPA fallback - serve the (possibly SEO-injected) shell for client-side
-  // routing (always revalidate).
-  app.get('/*', seoShell.handler);
+  // The SPA shell, the files that name the public origin and the static
+  // files, each environment's values filled in (lib/seo.ts serveClient).
+  serveClient(app);
 } else {
   // Development: redirect root to API docs (frontend served by Vite dev server).
   // With the API docs turned off there is nothing to redirect to, so say so

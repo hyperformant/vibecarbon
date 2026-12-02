@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Hono } from 'hono';
@@ -10,7 +10,7 @@ vi.mock('@server/lib/logger', () => ({
   logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
 
-const { createSeoShell, createSiteUrlFiles, injectSeo } = await import('@server/lib/seo');
+const { createSeoShell, createSiteUrlFiles, injectSeo, serveClient } = await import('@server/lib/seo');
 const { clientSettingsFromEnv } = await import('@server/lib/client-settings');
 
 // Mirrors the shape of the built dist/client/index.html: the tags injectSeo
@@ -369,6 +369,61 @@ describe('client settings at request time', () => {
     expect(await res.text()).toBe('<loc>https://staging.example.com/pricing</loc>');
     expect(await (await built.files(PRODUCTION).request('/sitemap.xml')).text()).toBe(
       '<loc>https://example.com/pricing</loc>'
+    );
+  });
+
+  // What src/server/index.ts runs in production: the routes in their order.
+  // The static middleware would serve the build's tokens as they are, so the
+  // filled routes must come first.
+  it('the production routes serve every page and file filled in', async () => {
+    const dist = mkdtempSync(join(tmpdir(), 'seo-dist-test-'));
+    try {
+      mkdirSync(join(dist, 'client', 'assets'), { recursive: true });
+      mkdirSync(join(dist, 'seo'));
+      writeFileSync(join(dist, 'client', 'index.html'), BUILT);
+      writeFileSync(join(dist, 'client', 'robots.txt'), 'Sitemap: %SITE_URL%/sitemap.xml');
+      writeFileSync(join(dist, 'client', 'assets', 'app.js'), 'ok');
+      const home = { title: 'Home', description: 'Home', canonical: '%SITE_URL%' };
+      const manifest = { routes: { ...MANIFEST.routes, '/': home } };
+      writeFileSync(join(dist, 'seo', 'route-meta.json'), JSON.stringify(manifest));
+      const app = new Hono();
+      serveClient(app, dist, PRODUCTION);
+      const page = async (path: string) => {
+        const res = await app.request(path);
+        return { status: res.status, body: await res.text() };
+      };
+      // The home page, a manifest route, a private page and an unknown path
+      // (a real 404, still the filled shell).
+      for (const [path, code] of [
+        ['/', 200],
+        ['/docs/getting-started', 200],
+        ['/reset-password', 200],
+        ['/no/such/page', 404],
+      ] as const) {
+        const { status, body } = await page(path);
+        expect(status, path).toBe(code);
+        expect(body, path).toContain('content="https://example.com');
+        expect(body, path).toContain('data-domain="example.com"');
+        expect(body, path).not.toContain('%');
+      }
+      expect(await page('/robots.txt')).toEqual({
+        status: 200,
+        body: 'Sitemap: https://example.com/sitemap.xml',
+      });
+      expect(await page('/assets/app.js')).toEqual({ status: 200, body: 'ok' });
+      // The built file itself is never served with its tokens.
+      const raw = await app.request('/index.html');
+      expect(raw.status).toBe(301);
+      expect(raw.headers.get('Location')).toBe('/');
+    } finally {
+      rmSync(dist, { recursive: true, force: true });
+    }
+  });
+
+  it('src/server/index.ts registers those routes in production', () => {
+    const index = readFileSync(join(import.meta.dirname, '../../../src/server/index.ts'), 'utf-8');
+    expect(index).toMatch(
+      /\nif \(process\.env\.NODE_ENV === 'production'\) \{[^}]*\n {2}serveClient\(app\);\n\} else \{/
     );
   });
 
