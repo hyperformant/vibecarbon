@@ -255,6 +255,12 @@ vibecarbon add observability redis
 
 **Available features:** `observability`, `redis`.
 
+`add` also sets the feature's flag (`OBSERVABILITY_ENABLED`, `REDIS_ENABLED`)
+to `true` in `.env` and `.env.local`. The app reads it at runtime to know which
+features an environment runs (the Grafana link in the admin sidebar, the
+rows on the Services status panel), so nothing about a feature is built into
+the app image. Deploy again for a running environment to pick it up.
+
 CI/CD and external services (Stripe, OAuth, SMTP, etc.) live in
 [`vibecarbon configure`](#configure) instead.
 
@@ -283,7 +289,9 @@ vibecarbon remove redis -force
 ```
 
 Service data (volumes, databases) is preserved; only deployment configs
-(Docker / k8s manifests) are removed.
+(Docker / k8s manifests) are removed. The feature's flag
+(`OBSERVABILITY_ENABLED`, `REDIS_ENABLED`) becomes `false`, so after the next
+deploy the app stops linking to it.
 
 {/* BEGIN GENERATED: flags remove */}
 | Flag | Description |

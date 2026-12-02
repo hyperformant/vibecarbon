@@ -194,8 +194,7 @@ async function setVariable(key, value) {
  * Seed repo-level GitHub Actions variables that the build workflow
  * (vibecarbon-build.yml) reads as `--build-arg` inputs. Vite inlines these
  * VITE_* values into the browser bundle at image-build time; without them the
- * CI-built GHCR image ships empty client config (project name, feature
- * flags).
+ * CI-built GHCR image ships empty client config (project name, repo URL).
  *
  * These are non-secret build inputs (everything VITE_* is shipped to
  * browsers), so they go to repo VARIABLES, not secrets.

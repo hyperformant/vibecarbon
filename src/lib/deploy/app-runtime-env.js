@@ -22,8 +22,10 @@ import { featureConfigKeys, featureSecretKeys } from '../config-registry.js';
 
 /**
  * App keys that are not configure-managed: the auth secret and admin
- * bootstrap, the public origin, a few app settings, and the add-on flags the
- * admin Services page reads.
+ * bootstrap, the public origin, a few app settings, and the add-on flags
+ * (ADDON_ENABLED_KEYS in src/add.js): the app server reads them at request time
+ * to tell the admin pages which add-ons this environment runs, so they are
+ * never build args.
  * DB_* are absent on purpose: compose's `environment:` block and the k8s
  * Deployment's `env:` set the connection explicitly. APP_DB_PASSWORD is the
  * password of the app's own role, app_service (security plan R8): on k8s the

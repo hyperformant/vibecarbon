@@ -2057,7 +2057,7 @@ export async function executeDeployment(args, gatheredConfig) {
     // Pass the VITE_* build args so ensureCIImageReady can seed them as repo
     // variables — the CI image bakes them at build time (Vite inlines them).
     // Without this the GHCR image ships empty client config (project name,
-    // feature flags). Mirrors the compose-local build-args path above.
+    // repo URL). Mirrors the compose-local build-args path above.
     const { collectComposeBuildArgs } = await import('./compose/build-args.js');
     const ciBuildArgs = collectComposeBuildArgs(process.cwd(), {
       projectName: projectConfig.projectName,

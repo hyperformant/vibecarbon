@@ -44,7 +44,7 @@ const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /**
  * `<source>:<line>: <name>` for each line of `text` that names one of `names`.
  * Only a letter or digit extends a word, so `docker-compose.<name>.yml` and an
- * env key such as `VITE_<NAME>_ENABLED` count as mentions (`\b` would treat
+ * env key such as `<NAME>_ENABLED` count as mentions (`\b` would treat
  * the underscore as part of the word and miss the key).
  */
 export function mentions(source: string, text: string, names: readonly string[]): string[] {
