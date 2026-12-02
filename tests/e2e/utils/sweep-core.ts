@@ -6,9 +6,11 @@
  *
  * Each provider file keeps what is its own: which resource classes exist,
  * how each is listed, owned and deleted, the order of the passes, and its
- * protected bucket set. Nothing here knows a provider. The Hetzner sweep
- * uses the guard, the bucket pass and the banner only; its compute passes
- * are its own.
+ * protected bucket set. Nothing here knows a provider. The server and volume
+ * passes are the same on the four non-Hetzner clouds but for a noun, a name
+ * field and the CSI prefix, so they are here once (sweepServers,
+ * sweepVolumes). The Hetzner sweep uses the guard, the bucket pass and the
+ * banner only; its compute passes are its own.
  */
 import type { SweepBreakdown } from '../metrics/db.js';
 import { classifyBucketDeleteError } from './bucket-already-gone.js';
@@ -221,7 +223,7 @@ export async function sweepClass<T>(
  * the tag value to match when the provider stores it changed (Linode
  * squeezes a tag past 50 characters); the project name otherwise.
  */
-export function sweepOwnsVolume(
+function sweepOwnsVolume(
   sweep: Pick<Sweep, 'tag' | 'projectName'>,
   volume: { name: string; attached: boolean; projectTag: () => string | undefined },
   rule: { pvcPrefix: 'pvc-' | 'pvc'; project?: string },
@@ -239,6 +241,84 @@ export function sweepOwnsVolume(
     );
   }
   return false;
+}
+
+/**
+ * The server pass of the four non-Hetzner sweeps: this project's servers by
+ * the shared prefix rule (sweepOwnsServer), each deleted with
+ * `waitUntilGone` so the passes after it never race the cloud's own
+ * teardown. A delete that throws stops at that server.
+ *
+ * `noun` is what the cloud calls a server in the printed lines (`droplet`
+ * on DigitalOcean, `instance` on the other three); `nameOf` reads the field
+ * the announce line shows.
+ */
+export async function sweepServers<
+  S extends { id: number | string; label?: string | null; name?: string | null },
+>(
+  sweep: Sweep,
+  provider: {
+    listServersDetailed(): Promise<{ items: S[]; complete: boolean }>;
+    deleteServer(id: S['id'], opts: { waitUntilGone: boolean }): Promise<unknown>;
+  },
+  { noun, nameOf }: { noun: 'droplet' | 'instance'; nameOf: (server: S) => string },
+): Promise<void> {
+  const Noun = noun[0].toUpperCase() + noun.slice(1);
+  await sweepClass(sweep, {
+    listing: `${noun} list`,
+    cleanupFailed: `${Noun} cleanup failed`,
+    count: 'servers',
+    list: () => provider.listServersDetailed(),
+    owned: (server) => sweepOwnsServer(server, sweep.projectName),
+    announce: (server) => `Deleting orphaned ${noun} ${server.id} (${nameOf(server)})`,
+    remove: async (server) => {
+      await provider.deleteServer(server.id, { waitUntilGone: true });
+      return true;
+    },
+    thrown: (server) => `${Noun} ${server.id} delete failed`,
+  });
+}
+
+/**
+ * The volume pass of the same four sweeps, under sweepOwnsVolume's rule
+ * (`pvcPrefix` and `project` are its `rule`, kept per cloud). A delete that
+ * throws stops at that volume.
+ */
+export async function sweepVolumes<V extends { id: number | string }>(
+  sweep: Sweep,
+  provider: {
+    listVolumesDetailed(): Promise<{ items: V[]; complete: boolean }>;
+    volumeAttachedServerIds(volume: object): Array<unknown>;
+    volumeLabels(volume: object): Record<string, string>;
+    deleteVolume(id: V['id']): Promise<unknown>;
+  },
+  {
+    nameOf,
+    ...rule
+  }: { nameOf: (volume: V) => string; pvcPrefix: 'pvc-' | 'pvc'; project?: string },
+): Promise<void> {
+  await sweepClass(sweep, {
+    listing: 'volume list',
+    cleanupFailed: 'Volume cleanup failed',
+    count: 'volumes',
+    list: () => provider.listVolumesDetailed(),
+    owned: (volume) =>
+      sweepOwnsVolume(
+        sweep,
+        {
+          name: nameOf(volume),
+          attached: provider.volumeAttachedServerIds(volume).length > 0,
+          projectTag: () => provider.volumeLabels(volume).project,
+        },
+        rule,
+      ),
+    announce: (volume) => `Deleting orphaned volume ${volume.id} (${nameOf(volume)})`,
+    remove: async (volume) => {
+      await provider.deleteVolume(volume.id);
+      return true;
+    },
+    thrown: (volume) => `Volume ${volume.id} delete failed`,
+  });
 }
 
 /** A bucket store as most sweeps already shape it (one region or cluster). */

@@ -11,11 +11,18 @@ export type DeployMode = 'compose' | 'compose-ha' | 'k8s' | 'k8s-ha';
  * is no API to drive).
  *
  * DNS provider and cloud provider are independent axes: `digitalocean`,
- * `linode`, and `vultr` name DNS backends here, not compute. They happen to
- * share their compute namesake's API token, which is exactly why a DO
- * scenario on DO DNS needs no credential beyond DIGITALOCEAN_API_TOKEN.
+ * `linode`, `vultr` and `scaleway` name DNS backends here, not compute. They
+ * happen to share their compute namesake's API token, which is exactly why a
+ * DO scenario on DO DNS needs no credential beyond DIGITALOCEAN_API_TOKEN.
  */
-export type DnsProvider = 'hetzner' | 'cloudflare' | 'digitalocean' | 'linode' | 'vultr' | 'manual';
+export type DnsProvider =
+  | 'hetzner'
+  | 'cloudflare'
+  | 'digitalocean'
+  | 'linode'
+  | 'vultr'
+  | 'scaleway'
+  | 'manual';
 /** Cloud provider a scenario provisions against. Always explicit (see `ScenarioConfig.provider`). */
 export type Provider = 'hetzner' | 'digitalocean' | 'linode' | 'vultr' | 'scaleway';
 

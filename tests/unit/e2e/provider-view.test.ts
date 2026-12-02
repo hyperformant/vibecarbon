@@ -317,10 +317,16 @@ describe('ownership is the sweeps', () => {
   });
 
   it('the sweeps use that one rule, not their own copy', () => {
+    // Their server pass is sweep-core's sweepServers, which owns by that rule.
     for (const cloud of ['digitalocean', 'linode', 'scaleway', 'vultr']) {
       const src = readFileSync(join(__dirname, `../../e2e/utils/sweep-${cloud}.ts`), 'utf8');
-      expect(src, cloud).toContain('sweepOwnsServer(');
+      expect(src, cloud).toContain('sweepServers(');
+      expect(src, cloud).not.toContain('provider.listServersDetailed(');
     }
+    const core = readFileSync(join(__dirname, '../../e2e/utils/sweep-core.ts'), 'utf8');
+    expect(core.slice(core.indexOf('export async function sweepServers'))).toContain(
+      'owned: (server) => sweepOwnsServer(server, sweep.projectName)',
+    );
     const hz = readFileSync(join(__dirname, '../../e2e/utils/sweep-hetzner.ts'), 'utf8');
     expect(hz).toContain('hetznerServerSelectorQuery(');
   });
