@@ -29,7 +29,7 @@ import {
   CERT_MANAGER_VERSION,
   renderCertManagerKustomization,
   writeCertManagerKustomization,
-} from '../../../carbon/scripts/render-cert-manager.mjs';
+} from '../../../src/lib/deploy/renderers/render-cert-manager.mjs';
 import { REPO_ROOT, readRepoFile } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 

@@ -130,6 +130,9 @@ function registry({
   user = 200 as PerToken<number>,
   scopes = 'read:packages' as PerToken<string | null>,
   login = 'octo',
+  /** Extra headers on api.github.com's /user answer (a rate limit's), and on ghcr's exchange. */
+  userHeaders = {} as Record<string, string>,
+  exchangeHeaders = {} as Record<string, string>,
 } = {}) {
   const fetched: Fetched[] = [];
   const fetcher = vi.fn(async (url: string, init: { headers?: Record<string, string> } = {}) => {
@@ -143,7 +146,7 @@ function registry({
         const header = forToken(scopes, token) ?? null;
         return {
           status,
-          headers: header === null ? {} : { 'x-oauth-scopes': header },
+          headers: { ...userHeaders, ...(header === null ? {} : { 'x-oauth-scopes': header }) },
           body: status === 200 ? { login } : { message: 'Bad credentials' },
         };
       }
@@ -151,7 +154,11 @@ function registry({
         if (!auth) return { status: anonymous.token, body: { token: 'anon-bearer' } };
         const known = Object.entries(tokens).find(([t]) => auth === basic(login, t));
         if (!known) return { status: 401, body: {} };
-        return { status: known[1].exchange, body: { token: `bearer-for-${known[1].tags}` } };
+        return {
+          status: known[1].exchange,
+          headers: exchangeHeaders,
+          body: { token: `bearer-for-${known[1].tags}` },
+        };
       }
       if (url === TAGS_URL) {
         if (auth === 'Bearer anon-bearer') return { status: anonymous.tags };
@@ -546,6 +553,49 @@ describe('resolveGhcrPull', () => {
     // Checked as a new token is: its scopes at github, then ghcr.
     expect(fetched.map((f) => f.url)).toEqual([TOKEN_URL, TAGS_URL, USER_URL, TOKEN_URL, TAGS_URL]);
     expect(fetched[2].headers.Authorization).toBe(`Bearer ${TOKEN}`);
+  });
+
+  it('a rate limit is not a stale token: nothing is replaced and nobody is asked', async () => {
+    h.secrets[PRIMARY] = storedSecret('octo', TOKEN);
+    const prompt = promptAnswering(OLD_TOKEN);
+    const limited = [
+      registry({ user: 403, userHeaders: { 'x-ratelimit-remaining': '0' } }),
+      registry({ user: 403, userHeaders: { 'retry-after': '60' } }),
+      registry({
+        tokens: { [TOKEN]: { exchange: 403, tags: 200 } },
+        exchangeHeaders: { 'retry-after': '60' },
+      }),
+    ];
+    for (const { fetcher } of limited) {
+      const err = await resolveGhcrPull({
+        ...resolveArgs,
+        stores: clusters,
+        isTTY: true,
+        prompt,
+        fetcher,
+      }).catch((e) => e);
+      expect(err.message).toMatch(/rate limiting this machine for now/);
+      expect(err.message).toMatch(/try again in a few minutes/);
+    }
+    expect(prompt).not.toHaveBeenCalled();
+    expect(writes()).toEqual([]);
+  });
+
+  it('a token stored under another name is kept and written again under its owner', async () => {
+    h.secrets[PRIMARY] = storedSecret('deploy-bot', TOKEN);
+    const { fetcher } = registry();
+    const prompt = promptAnswering(OLD_TOKEN);
+    const pull = await resolveGhcrPull({
+      ...resolveArgs,
+      stores: clusters,
+      isTTY: true,
+      prompt,
+      fetcher,
+    });
+    expect(pull).toEqual({ mode: 'token', username: 'octo', token: TOKEN, stored: true });
+    expect(prompt).not.toHaveBeenCalled();
+    const env = { KUBECONFIG: PRIMARY } as NodeJS.ProcessEnv;
+    expect(await ensureGhcrPullSecretOn({ env, pull })).toBe('stored');
   });
 
   it('a stored token that has since gained repo is not reused and is not copied to the other side', async () => {

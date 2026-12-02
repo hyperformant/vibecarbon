@@ -62,7 +62,6 @@ const { deployK8sGitOps } = await import('../../../src/lib/deploy/k8s/gitops-dep
 
 const SERVICES = join(REPO_ROOT, 'services');
 const PRIMARY = 'k8s/flux/clusters/primary/vibecarbon.yaml';
-const STANDBY = 'k8s/flux/clusters/standby/vibecarbon.yaml';
 const TRAEFIK = 'k8s/base/traefik/deployment.yaml';
 const TRAEFIK_STRIP =
   / {4}# Traefik's image comes from[\s\S]*?\n {6}target:\n {8}kind: Deployment\n {8}name: traefik\n/;
@@ -171,10 +170,6 @@ describe('fluxPlaceholders', () => {
   it('reads only the cluster file the CLI applies, and names each finding once', () => {
     const dir = createdProject();
     expect(fluxClusterFilesApplied(dir)).toEqual([PRIMARY]);
-    // The CLI applies the primary file on every cluster, the standby's too:
-    // an old standby file reaches no cluster.
-    edit(dir, STANDBY, (t) => t.replace(TRAEFIK_STRIP, ''));
-    expect(fluxPlaceholders(dir)).toEqual([]);
     edit(dir, PRIMARY, (t) => t.replace(TRAEFIK_STRIP, ''));
     expect(fluxPlaceholders(dir)).toEqual([
       { file: TRAEFIK, placeholders: ['{{TRAEFIK_IMAGE}}'], via: PRIMARY, upgradeStrips: true },

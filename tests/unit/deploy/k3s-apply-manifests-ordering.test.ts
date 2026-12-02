@@ -2021,12 +2021,12 @@ describe('applyK3sManifests pilot-standby role', () => {
 
   it('installs cert-manager in ONE rendered apply, and never patches its Deployments after it', async () => {
     // The controller flags and the control-plane pin are rendered into the
-    // upstream manifest (carbon/scripts/render-cert-manager.mjs). A post-apply
+    // upstream manifest (src/lib/deploy/renderers/render-cert-manager.mjs). A post-apply
     // patch rolled the controller on every deploy: the client-side re-apply
     // replaced the args list, and the patch put the flags back.
     const { applyK3sManifests } = await k3sPromise;
     const { renderCertManagerKustomization } = await import(
-      '../../../carbon/scripts/render-cert-manager.mjs'
+      '../../../src/lib/deploy/renderers/render-cert-manager.mjs'
     );
     certManagerKustomizationAtApply = null;
     const projectDir = makeProjectDir({});

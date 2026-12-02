@@ -22,9 +22,9 @@
  * variables (never values): status is a health read, not a gate.
  */
 import { existsSync } from 'node:fs';
-import { DEFAULT_BACKUP_SCHEDULE } from '../../../carbon/scripts/render-backup-settings.mjs';
 import { resolvePrimary } from '../cli/resolve-primary.js';
 import { VC_COMPOSE } from '../deploy/compose/command.js';
+import { DEFAULT_BACKUP_SCHEDULE } from '../deploy/renderers/render-backup-settings.mjs';
 import { isComposeTier, tierOrNull } from '../deploy/tier-registry.js';
 import { redactCredentials } from '../redact-credentials.js';
 import { sshKeyPathFor, sshKubectl, sshRun } from '../ssh.js';

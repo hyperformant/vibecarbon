@@ -19,7 +19,7 @@
  * rules.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CICD_WORKFLOW_FILES } from '../../../src/lib/ci-setup.js';
@@ -198,13 +198,23 @@ describe('nothing at GitHub reaches the cluster', () => {
 
   it('the renderers are modules only', () => {
     for (const rel of [
-      'carbon/scripts/render-backup-settings.mjs',
-      'carbon/scripts/render-cert-manager.mjs',
-      'carbon/scripts/render-tls-certificate.mjs',
+      'src/lib/deploy/renderers/render-backup-settings.mjs',
+      'src/lib/deploy/renderers/render-cert-manager.mjs',
+      'src/lib/deploy/renderers/render-tls-certificate.mjs',
     ]) {
       expect(readRepoFile(rel), rel).not.toContain('process.argv');
     }
     expect(existsSync('carbon/scripts/await-cert-manager-leader.sh')).toBe(false);
+  });
+
+  it('no renderer ships into a new project: only the CLI runs them, so none is in the template', () => {
+    expect(
+      readdirSync(join(REPO_ROOT, 'carbon/scripts')).filter((n) => n.startsWith('render-')),
+    ).toEqual([]);
+    const files = sourceFiles(join(REPO_ROOT, 'carbon'), { skip: ['node_modules', 'dist'] });
+    for (const file of files) {
+      expect(readFileSync(file, 'utf-8'), file).not.toMatch(/scripts\/render-/);
+    }
   });
 });
 

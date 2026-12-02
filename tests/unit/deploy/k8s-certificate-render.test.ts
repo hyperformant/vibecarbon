@@ -9,12 +9,12 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { load } from 'js-yaml';
 import { describe, expect, it } from 'vitest';
-import { renderTlsCertificateManifest } from '../../../carbon/scripts/render-tls-certificate.mjs';
 import {
   PROMOTE_ISSUER_ANNOTATION,
   STANDBY_SELFSIGNED_ISSUER,
 } from '../../../src/lib/deploy/k8s/acme-issuer-policy.js';
 import { buildDbManifestValues, renderK8sBase } from '../../../src/lib/deploy/k8s/k3s.js';
+import { renderTlsCertificateManifest } from '../../../src/lib/deploy/renderers/render-tls-certificate.mjs';
 import { REPO_ROOT, sourceFiles } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 

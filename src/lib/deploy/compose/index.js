@@ -9,7 +9,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resolveBackupSettings } from '../../../../carbon/scripts/render-backup-settings.mjs';
 import { progressLog, shouldAnimateSpinner, spinner } from '../../cli/progress.js';
 import { runCommandAsync } from '../../command.js';
 import { writeLogDetail } from '../../deploy-logger.js';
@@ -66,6 +65,7 @@ import { BOOT_MARK_LOG, readBootStage } from '../boot-timing.js';
 // docstring on the constant for the sizing rationale.
 import { DNS_NOT_SETTLED_RETRY_DELAYS_MS } from '../remote-build.js';
 import { waitForRemoteMarker } from '../remote-marker.js';
+import { resolveBackupSettings } from '../renderers/render-backup-settings.mjs';
 import { composeRlsAuditShell } from '../rls-audit.js';
 import {
   assertWalgBackupsWorking,

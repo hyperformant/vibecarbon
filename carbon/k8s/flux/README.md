@@ -12,8 +12,7 @@ You do **not** need the `flux` CLI locally. `vibecarbon configure cicd <env>` in
 carbon/k8s/
 ├── flux/
 │   ├── clusters/
-│   │   ├── primary/vibecarbon.yaml   # GitRepository + Kustomizations (app manifests)
-│   │   └── standby/vibecarbon.yaml
+│   │   └── primary/vibecarbon.yaml   # GitRepository + Kustomization (app manifests), on every cluster
 │   └── README.md                     # you are here
 ```
 
@@ -24,7 +23,7 @@ carbon/k8s/
    - adds a new read-only deploy key to your repo, titled `vibecarbon flux <cluster>` (`prod`, or `prod-primary` and `prod-standby`), writes its private half with GitHub's host keys into the `flux-system/flux-system` Secret the GitRepository names, then removes every other key with that title;
    - writes `vibecarbon/ghcr-pull-secret` (a classic token with only `read:packages`) when the app image is private;
    - checks that the `vibecarbon/deploy` branch exists and that the image it pins is on ghcr.io, and stops before Flux is given anything when it is not (push to `main`, wait for the build to go green, run it again);
-   - applies `clusters/primary/vibecarbon.yaml`, on a k8s-ha standby too (nothing applies `clusters/standby/` today);
+   - applies `clusters/primary/vibecarbon.yaml`, on a k8s-ha standby too;
    - asks the GitRepository and then the Kustomization for one reconcile and waits up to 10 minutes for Flux to handle it.
 
    From then on the GitRepository fetches `vibecarbon/deploy` over ssh every minute, and the Kustomization applies `k8s/base` from it. A rerun walks the same steps and rotates the key.
@@ -52,7 +51,7 @@ kubectl -n vibecarbon patch deployment/<add-on> --type=merge -p '{"spec":{"repli
 
    **CLI-owned objects in base** (the db StatefulSet, the registry and Traefik Deployments, the TLS Certificate, and every PersistentVolumeClaim) are stripped from Flux's build with `$patch: delete` and carry `kustomize.toolkit.fluxcd.io/prune: disabled`, so Flux never garbage-collects the live ones the CLI deploy applies. A claim is an add-on's volume (redis, for example): it names the provider's storage class, rendered per cluster, and a claim's class can't change once it exists, so `vibecarbon deploy <env>` creates it. After `vibecarbon add` on a GitOps project, run that deploy once before the add-on can start.
 
-   **The backup CronJob is deploy-owned too.** Its schedule and retention are per environment, but `k8s/base` is shared by every environment Flux reconciles from the branch, so `vibecarbon-base` drops the CronJob (`$patch: delete`, and the live object carries `prune: disabled`) and keeps no retention setting in the base ConfigMap. `vibecarbon deploy <env>` renders the CronJob and the per-cluster `vibecarbon-backup-settings` ConfigMap from the environment's backup config with `scripts/render-backup-settings.mjs`, on a GitOps cluster as on any other. To change them, edit `backup.schedule` (a cron expression) and `backup.retentionDays` under the environment in `.vibecarbon.json`, then run:
+   **The backup CronJob is deploy-owned too.** Its schedule and retention are per environment, but `k8s/base` is shared by every environment Flux reconciles from the branch, so `vibecarbon-base` drops the CronJob (`$patch: delete`, and the live object carries `prune: disabled`) and keeps no retention setting in the base ConfigMap. `vibecarbon deploy <env>` renders the CronJob and the per-cluster `vibecarbon-backup-settings` ConfigMap from the environment's backup config on a GitOps cluster as on any other. To change them, edit `backup.schedule` (a cron expression) and `backup.retentionDays` under the environment in `.vibecarbon.json`, then run:
 
    ```bash
    vibecarbon deploy <env>

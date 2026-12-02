@@ -19,7 +19,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import * as p from '@clack/prompts';
 import { runCommandAsync } from '../../command.js';
 import { environmentForStack } from '../../environment-name.js';
-import { replaceWholeSecret } from './flux-bootstrap.js';
+import { replaceWholeSecret, SecretChangedError, secretVersion } from './flux-bootstrap.js';
 import { secretManifest } from './k3s.js';
 
 /** How long one gh call may take before it counts as hung. */
@@ -229,6 +229,10 @@ export async function rotateFluxDeployKey({
   const knownHosts = await githubKnownHosts();
   const title = deployKeyTitle(envName);
   const { privateKeyPem, publicKey } = generateDeployKeyPair();
+  // What the Secret was before this run: a run that finds it changed at the
+  // write lost to another one, and must not leave the old keys' removal to
+  // the winner's key.
+  const expectVersion = await secretVersion({ env, ...FLUX_SECRET });
   let keyId;
   try {
     keyId = await addDeployKey({ owner, repo, title, publicKey });
@@ -242,11 +246,25 @@ export async function rotateFluxDeployKey({
     }
     throw err;
   }
-  await replaceWholeSecret({
-    env,
-    ...FLUX_SECRET,
-    manifest: fluxSystemSecretManifest({ privateKeyPem, publicKey, knownHosts }),
-  });
+  try {
+    await replaceWholeSecret({
+      env,
+      ...FLUX_SECRET,
+      expectVersion,
+      manifest: fluxSystemSecretManifest({ privateKeyPem, publicKey, knownHosts }),
+    });
+  } catch (err) {
+    if (!(err instanceof SecretChangedError)) throw err;
+    // Another configure cicd on this cluster wrote its key first, so the
+    // cluster holds that one. Ours was never kept; remove it, and never any
+    // other (the winner's is the one Flux uses).
+    await deleteDeployKey({ owner, repo, id: keyId }).catch(() => {});
+    throw new Error(
+      `another configure cicd changed flux's key on this cluster while this one ran, so this run ` +
+        `removed the key it added and changed nothing. rerun vibecarbon configure cicd ${environmentForStack(envName)} ` +
+        'once the other has finished',
+    );
+  }
   const removed = [];
   const failed = [];
   let keys = [];

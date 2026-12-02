@@ -4,11 +4,6 @@
  */
 
 import * as p from '@clack/prompts';
-import {
-  DEFAULT_BACKUP_RETENTION_DAYS,
-  DEFAULT_BACKUP_SCHEDULE,
-  resolveBackupSettings,
-} from '../../../carbon/scripts/render-backup-settings.mjs';
 import { exitCancelled, exitDeclined } from '../cli/exit-guard.js';
 import { spinner } from '../cli/progress.js';
 import { primaryEntryServerType } from '../cli/resolve-primary.js';
@@ -54,6 +49,11 @@ import { composeHaStackOf } from './compose/ha-role-swap.js';
 import { collectDeployDelta, formatDeployDeltaLines } from './delta.js';
 import { assertK8sBaseCurrent } from './k8s/site-url-readers.js';
 import { assertOperatorConfig, assertScaffoldSupportsRoleFile } from './preflight.js';
+import {
+  DEFAULT_BACKUP_RETENTION_DAYS,
+  DEFAULT_BACKUP_SCHEDULE,
+  resolveBackupSettings,
+} from './renderers/render-backup-settings.mjs';
 import { haStacksFrom, k8sStandbyTypes } from './standby-types.js';
 import {
   isComposeTier,

@@ -83,6 +83,23 @@ export const MANIFEST_TYPES = [
 const TOKEN_CHARS = /^[\x21-\x7e]+$/;
 
 /**
+ * A 403 that is a rate limit, not a refusal of the token: GitHub's primary
+ * limit says so in x-ratelimit-remaining, its secondary one in retry-after.
+ * Neither says anything about the token, so neither marks it stale.
+ */
+function isRateLimited(res) {
+  if (res.status !== 403) return false;
+  return res.headers?.get?.('x-ratelimit-remaining') === '0' || !!res.headers?.get?.('retry-after');
+}
+
+/** The error for a rate-limited answer from `who`: no shortfall, so nothing is replaced. */
+function rateLimitError(who, doing) {
+  return new Error(
+    `${who} is rate limiting this machine for now (HTTP 403) when ${doing}. try again in a few minutes.`,
+  );
+}
+
+/**
  * Who a token belongs to and what it may do, as GitHub says on its /user
  * call: `scopes` is the x-oauth-scopes header split, or null when there is
  * none (a token that is not classic).
@@ -115,6 +132,7 @@ export async function githubTokenScopes(token, { fetcher = fetchWithRetry } = {}
       'is one github no longer accepts',
     );
   }
+  if (isRateLimited(res)) throw rateLimitError('github', 'asked what that token may do');
   if (res.status === 403) {
     throw noGood(
       "that is not one github's /user accepts, so github will not say what it may do. " +
@@ -238,6 +256,7 @@ export async function ghcrBearer({ owner, repo, fetcher, basic }) {
     ...(basic && { headers: { Authorization: `Basic ${basic}` } }),
     label: 'ghcr.io',
   });
+  if (isRateLimited(grant)) throw rateLimitError('ghcr.io', `asked to pull ${image}`);
   if (grant.status === 401 || grant.status === 403) return null;
   if (!grant.ok) {
     throw new Error(
@@ -263,6 +282,9 @@ async function ghcrTagsStatus({ owner, repo, fetcher, basic }) {
     headers: { Authorization: `Bearer ${bearer}` },
     label: 'ghcr.io',
   });
+  if (isRateLimited(tags)) {
+    throw rateLimitError('ghcr.io', `asked for the tags of ${ghcrEndpoints(owner, repo).image}`);
+  }
   return tags.status;
 }
 
@@ -308,17 +330,18 @@ export async function ghcrAcceptsToken({ owner, repo, username, token, fetcher =
 /**
  * What keeps a token read back from a store from being used again, checked
  * as a new token is: its scopes at github (a token widened since, or
- * revoked, fails here), then ghcr. Null when it can be reused; else `said`
+ * revoked, fails here), then ghcr. `{ login }`, the token's owner, when it can be reused; else `said`
  * follows "the token", and `ghToken` is true when its scopes say it is the
  * operator's gh token (GH_TOKEN_SCOPES). Github or ghcr not answering
  * throws: that says nothing about the token.
  *
- * @returns {Promise<{ said: string, ghToken: boolean } | null>}
+ * @returns {Promise<{ said: string, ghToken: boolean } | { login: string }>}
  */
 async function storedTokenShortfall({ owner, repo, stored, fetcher }) {
   let scopes;
+  let login;
   try {
-    ({ scopes } = await githubTokenScopes(stored.token, { fetcher }));
+    ({ scopes, login } = await githubTokenScopes(stored.token, { fetcher }));
   } catch (err) {
     if (err.shortfall) return { said: err.shortfall, ghToken: false };
     throw err;
@@ -329,10 +352,11 @@ async function storedTokenShortfall({ owner, repo, stored, fetcher }) {
     const ghToken = (scopes ?? []).some((scope) => GH_TOKEN_SCOPES.includes(scope));
     return { said: shortfall.said, ghToken };
   }
-  if (!(await ghcrAcceptsToken({ owner, repo, ...stored, fetcher }))) {
+  // The login is the token's owner, whatever name the store holds it under.
+  if (!(await ghcrAcceptsToken({ owner, repo, ...stored, username: login, fetcher }))) {
     return { said: 'is one ghcr.io no longer accepts', ghToken: false };
   }
-  return null;
+  return { login };
 }
 
 /**
@@ -456,9 +480,11 @@ export async function resolveGhcrPull({
     const stored = await store.read();
     if (!stored) continue;
     const shortfall = await storedTokenShortfall({ owner, repo, stored, fetcher });
-    if (!shortfall) {
+    if (shortfall.login) {
       warnStale(stale, ghTokenLeft);
-      return { mode: 'token', ...stored, stored: true };
+      // A store that holds the token under another name is kept, and written
+      // again under its owner's login (ensureGhcrPullSecretOn compares both).
+      return { mode: 'token', username: shortfall.login, token: stored.token, stored: true };
     }
     stale.push(`the token ${store.name} ${shortfall.said}`);
     if (shortfall.ghToken && where.ghTokenLeft) ghTokenLeft = where.ghTokenLeft;

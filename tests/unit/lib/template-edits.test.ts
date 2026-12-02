@@ -188,7 +188,7 @@ describe('templateEdits', () => {
   });
 
   it('applies and restores the GitHub refs on the ref files only', () => {
-    const rel = 'k8s/flux/clusters/standby/vibecarbon.yaml';
+    const rel = 'k8s/flux/clusters/primary/vibecarbon.yaml';
     const applied = edits.apply(rel, created(rel));
     expect(applied).toBe(rewriteGitHubRefs(created(rel), REFS));
     expect(edits.restore(rel, applied)).toBe(created(rel));

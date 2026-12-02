@@ -358,12 +358,21 @@ export async function pushOperatorCidrs({
   });
   if (record && updated.length === sides.length) {
     const pushed = sortedCidrs(operatorCidrs);
-    updateProjectConfig((config) => {
-      const env = config.environments?.[environment];
-      if (env) env.operatorCidrsPushed = pushed;
-    }, cwd);
-    const inMemory = projectConfig.environments?.[environment];
-    if (inMemory) inMemory.operatorCidrsPushed = pushed;
+    try {
+      updateProjectConfig((config) => {
+        const env = config.environments?.[environment];
+        if (env) env.operatorCidrsPushed = pushed;
+      }, cwd);
+      const inMemory = projectConfig.environments?.[environment];
+      if (inMemory) inMemory.operatorCidrsPushed = pushed;
+    } catch (err) {
+      // The firewall is updated: a record that could not be saved (a config
+      // lock another command holds) must not read as a failed push. Without
+      // it the next command pushes the same list again, which changes nothing.
+      console.error(
+        `The firewall of ${environment} is updated, but .vibecarbon.json could not record it (${err.message}). The next command pushes again.`,
+      );
+    }
   }
   return updated;
 }
@@ -663,7 +672,8 @@ export async function ensureOperatorIpAccessWarn({ projectConfig, environment, a
   await ensureOperatorIpAccessWarnAll({
     projectConfig,
     environments: [environment],
-    yes: false,
+    // `yes` is what makes CI skip detection; the runner's address must never be saved or pushed.
+    yes: true,
     tokenFor: () => apiToken,
   });
 }

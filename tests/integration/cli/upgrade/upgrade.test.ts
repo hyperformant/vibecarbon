@@ -540,7 +540,7 @@ describe('vibecarbon upgrade', () => {
 describe('vibecarbon upgrade after configure cicd', () => {
   const OWNER = 'acme';
   const BUILD_YML = '.github/workflows/vibecarbon-build.yml';
-  const CLUSTERS = ['primary', 'standby'];
+  const CLUSTERS = ['primary'];
   const TRAEFIK = 'k8s/base/traefik/deployment.yaml';
   const fluxFile = (cluster: string) => `k8s/flux/clusters/${cluster}/vibecarbon.yaml`;
   const TRAEFIK_STRIP =
@@ -716,8 +716,6 @@ describe('vibecarbon upgrade after configure cicd', () => {
     // points at the owner configure found, not github.com/test-app/test-app.
     expect(read(primary)).toBe(custom);
     expect(read(`${primary}.upgrade-new`)).toBe(shipped(primary, OWNER));
-    // The other cluster file was the CLI's own, so it moved.
-    expect(read(fluxFile('standby'))).toBe(shipped(fluxFile('standby'), OWNER));
     // The kept file still builds the Traefik Deployment with its token:
     // upgrade names the file, the token and the file to review.
     const out = (r.stdout + r.stderr).replace(/\s+/g, ' ');
