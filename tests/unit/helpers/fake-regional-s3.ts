@@ -146,7 +146,12 @@ export function createRegionalS3World() {
         const bucket = inRegion(bucketName, region);
         const body = bucket.objects.get(String(input.Key));
         if (body === undefined) throw s3Error('NoSuchKey', 404);
-        return { Body: { transformToString: async () => body } };
+        return {
+          Body: {
+            transformToString: async () => body,
+            transformToByteArray: async () => new TextEncoder().encode(body),
+          },
+        };
       }
       case 'DeleteObject':
         inRegion(bucketName, region).objects.delete(String(input.Key));

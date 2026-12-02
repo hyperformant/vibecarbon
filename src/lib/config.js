@@ -50,6 +50,7 @@ export const PROJECT_KEY_OWNER = Object.freeze({
   stateEncryption: 'config',
   cicdEnabled: 'config',
   github: 'config',
+  stateStore: 'config', // where the state file's copy lives (lib/state-copy.js)
   // not committed: .vibecarbon/state.json
   environments: 'state',
   destroyedEnvironments: 'state',

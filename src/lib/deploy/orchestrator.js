@@ -37,6 +37,7 @@ import { formatS3SetupFailure, projectStateBucketBase } from '../providers/s3-ba
 import { readSshVersion } from '../runtime-floors.js';
 import { mintAttemptId } from '../services/addon-start.js';
 import { sshKeyPathFor } from '../ssh.js';
+import { syncProjectState } from '../state-copy.js';
 import { removeTempDir, startStaleSecretSweep } from '../temp-dir.js';
 import { createTracker } from '../tracker.js';
 import { resolveDeployImageSet } from '../version-channel.js';
@@ -1811,6 +1812,41 @@ export async function executeDeployment(args, gatheredConfig) {
   // `deploy -restore` resolution, the app key mint): the backups record then
   // names a bucket that exists, and the next deploy keeps it.
   saveSkeletonEnv();
+  // From here the project's state has a copy in the state bucket
+  // (lib/state-copy.js), which is how another machine finds this environment
+  // and its safety journals. Now, and not earlier: the bucket's own step has
+  // returned, so the copy is never the first call on a bucket this run made.
+  // The pointer is written once. A later deploy whose state bucket is another
+  // one (a second provider, a new pin) keeps sending to the first: two copies
+  // would be two answers to "which servers exist".
+  let stateStore = projectConfig.stateStore;
+  if (!stateStore) {
+    stateStore = updateProjectConfig((onDisk) => {
+      onDisk.stateStore ??= {
+        provider: providerIdFor(envConfig),
+        bucket: s3Config.stateBucket,
+        region: s3Config.stateBucketRegion ?? s3Config.region,
+      };
+    }).stateStore;
+    p.log.info(
+      `this project's environments are now saved to the bucket ${stateStore.bucket}. Commit ` +
+        '.vibecarbon.json (it records where, under stateStore) so another machine can find them.',
+    );
+  }
+  // A send that fails warns, and the next command sends: it never stops a deploy.
+  try {
+    await syncProjectState(process.cwd(), {
+      when: 'end',
+      // This deploy's storage keys, which a prompt may have given it. Another
+      // provider's bucket is read with that provider's keys from the environment.
+      store:
+        stateStore.provider === providerIdFor(envConfig)
+          ? s3Provider.forRegion(stateStore.region)
+          : undefined,
+    });
+  } catch (error) {
+    p.log.warn(`could not send this project's state to its bucket: ${error.message}`);
+  }
   // The state backend the HA plans open once, before the pair starts
   // (open-state-backend), on every HA deploy: whether `.pulumi/meta.yaml`
   // exists does not follow from who created the bucket. A first run that

@@ -44,6 +44,10 @@ const MAY_NAME_CONFIG: Record<string, { why: string; lines?: number }> = {
   [join('lib', 'iac', 'state-error.js')]: {
     why: 'tells a teammate to pull the committed fingerprint',
   },
+  [join('lib', 'deploy', 'orchestrator.js')]: {
+    why: 'tells the operator to commit `stateStore`, a config key the first deploy adds; its environment lines name the state file',
+    lines: 1,
+  },
   [join('lib', 'deploy', 'delta.js')]: {
     why: 'classifies a changed repo path as the config file, never opens it',
   },
