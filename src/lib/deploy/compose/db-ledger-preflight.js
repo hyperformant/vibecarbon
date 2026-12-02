@@ -132,6 +132,7 @@ export async function assertDbMadeByThisStack(ips, sshKeyPath, projectName, opti
         timeout: 30_000,
       });
     } catch (err) {
+      if (err?.code === 'OPERATOR_IP_CHANGED') throw err;
       throw new Error(
         `Could not check the database on ${ip} before replacing the stack ` +
           `(${String(err?.message ?? err).slice(0, 200)}). Refusing to swap the stack without ` +

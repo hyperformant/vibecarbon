@@ -783,6 +783,9 @@ export async function runKubectlWithRetry(
       },
     );
   } catch (err) {
+    // A changed operator IP has no exit code and no stderr: rebuilt below it
+    // would read "failed with exit ?:" and lose the message that says why.
+    if (err?.code === 'OPERATOR_IP_CHANGED') throw err;
     // status and stderr ride along so a caller can tell a remote script's own
     // failure line from an unreachable pod (setK8sWalgRole's write-failed).
     throw Object.assign(

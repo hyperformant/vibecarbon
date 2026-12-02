@@ -684,8 +684,10 @@ export async function readOldAppEnv(
       { secret: true },
     );
   } catch (err) {
+    // As readOldServerEnv: a changed operator IP names its own cause.
+    if (err?.code === 'OPERATOR_IP_CHANGED') throw err;
     throw new Error(
-      `could not read app.env on the old server ${ip} (${err.message}), so scale stopped rather than give the new app the account-wide storage key. Run scale again once the old server answers.`,
+      `could not read app.env on the old server ${ip} (${errorReason(err)}), so scale stopped rather than give the new app the account-wide storage key. Run scale again once the old server answers.`,
     );
   }
   if (String(text ?? '').trim() === NO_APP_ENV_MARKER) return null;
