@@ -165,7 +165,7 @@ describe('scaleServers — provider-owned cloud-init readiness budget', () => {
     expect(H.setupServerCalls[0].timeoutMs).toBe(HetznerProvider.CLOUD_INIT_READY_TIMEOUT_MS);
   });
 
-  it('passes DigitalOceanProvider.CLOUD_INIT_READY_TIMEOUT_MS (600s) for a DigitalOcean ctx — never the Hetzner-calibrated 180s default', async () => {
+  it('passes DigitalOceanProvider.CLOUD_INIT_READY_TIMEOUT_MS (600s) for a DigitalOcean ctx, the budget it sets', async () => {
     H.setupServerCalls.length = 0;
     const spy = vi.spyOn(DigitalOceanProvider, 'getPublicIP').mockReturnValue('9.9.9.9');
     try {
