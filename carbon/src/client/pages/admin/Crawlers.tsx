@@ -174,8 +174,8 @@ export default function AdminCrawlers() {
                   </EmptyMedia>
                   <EmptyTitle>No crawler visits yet</EmptyTitle>
                   <EmptyDescription>
-                    Visits from AI crawlers such as GPTBot, ClaudeBot, and PerplexityBot — plus
-                    search engines like Googlebot and Bingbot — will appear here once they fetch a
+                    Visits from AI crawlers such as GPTBot, ClaudeBot, and PerplexityBot (plus
+                    search engines like Googlebot and Bingbot) will appear here once they fetch a
                     page. If this stays empty, check that the site is deployed on a public domain
                     and that <code className="font-mono">robots.txt</code> still allows crawlers.
                   </EmptyDescription>

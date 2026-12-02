@@ -529,7 +529,7 @@ export default function Hero() {
         </motion.div>
 
         <div className="w-full max-w-3xl relative overflow-visible">
-          {/* Ambient glow orb — 3 layers for depth */}
+          {/* Ambient glow orb: 3 layers for depth */}
           <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 -z-10 pointer-events-none">
             <div className="hero-orb w-[700px] h-[400px] rounded-full bg-primary/8 blur-[100px]" />
             <div className="absolute inset-[80px] rounded-full bg-primary/15 blur-[60px]" />

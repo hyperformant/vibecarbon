@@ -20,14 +20,14 @@ function pctChange(now: number, prev: number): string {
 export default function AdminDashboard() {
   const { data: stats, isLoading: statsLoading } = useAdminStats();
 
-  const dash = '—';
+  const dash = '-';
 
   return (
     <>
       <PageHeader title="Overview" description="Platform metrics and infrastructure status" />
 
       <ContentPanel variant="full" className="space-y-8">
-        {/* Setup progress — configure/deploy checklist */}
+        {/* Setup progress: configure/deploy checklist */}
         <SetupProgress />
 
         {/* Platform KPIs */}

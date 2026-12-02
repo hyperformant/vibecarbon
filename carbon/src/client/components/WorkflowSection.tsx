@@ -222,7 +222,7 @@ function CreateVisual() {
         </div>
 
         {/* Bottom-pins the success line when the card is stretched to the
-              shared row height (lg subgrid) — collapses to nothing when the
+              shared row height (lg subgrid). Collapses to nothing when the
               card is its natural height (mobile). */}
         <div className="flex-1" />
 
@@ -507,7 +507,7 @@ export function WorkflowSection() {
           </p>
         </motion.div>
 
-        {/* Steps — 3 columns on desktop (subgrid rows keep title/copy/command/visual
+        {/* Steps: 3 columns on desktop (subgrid rows keep title/copy/command/visual
             aligned across columns), stacked on mobile */}
         <div className="grid gap-14 lg:grid-cols-3 lg:gap-x-8 lg:gap-y-6">
           <WorkflowStep

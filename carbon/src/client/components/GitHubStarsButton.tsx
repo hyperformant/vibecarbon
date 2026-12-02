@@ -7,7 +7,7 @@ const compactNumber = new Intl.NumberFormat('en', { notation: 'compact' });
 /**
  * Header link to the configured GitHub repo with a live star count.
  * Gated on VITE_GITHUB_REPO_URL: a generated app configures no repo, so
- * this renders NOTHING and fetches nothing (see useGitHubStars — the
+ * this renders NOTHING and fetches nothing (see useGitHubStars, the
  * no-phone-home contract). Renders without the count until the fetch
  * lands (or if it fails).
  */

@@ -25,7 +25,7 @@ import { setupRoutes } from './setup';
 
 const v1Routes = new Hono<{ Variables: HonoVariables }>();
 
-// HttpOnly ForwardAuth cookie mint/clear (super_admin only) — see module doc.
+// HttpOnly ForwardAuth cookie mint/clear (super_admin only). See module doc.
 v1Routes.route('/admin/forwardauth-cookie', forwardAuthCookieRoutes);
 
 // Setup progress + billing opt-out (super_admin only).
@@ -663,8 +663,8 @@ v1Routes.patch('/organizations/:orgId/members/:userId', async (c) => {
   if ('response' in parsed) return parsed.response;
   const body = parsed.data;
 
-  // Promoting/transferring a member to OWNER is a high-privilege action —
-  // require an aal2 (MFA-validated) session. Checked here, before the authz
+  // Promoting/transferring a member to OWNER is a high-privilege action.
+  // Require an aal2 (MFA-validated) session. Checked here, before the authz
   // lookups: an unauthorized caller is still rejected by the role checks below,
   // and gating early keeps the check cheap and trivially testable.
   if (body.role === 'OWNER') {

@@ -8,7 +8,7 @@
 
 /* ── Sidebar container ── */
 /* Match docs sidebar pattern: constrain to viewport, let the sidebar
-   container handle overflow — not Scalar's internal nav list. */
+   container handle overflow, not Scalar's internal nav list. */
 .scalar-wrapper .t-doc__sidebar {
   top: 5rem !important;
   height: calc(100vh - 5rem) !important;
@@ -27,17 +27,17 @@
   gap: 0.75rem !important;
 }
 
-/* ── Sidebar search bar container — has px-3 pt-3, remove left padding ── */
+/* ── Sidebar search bar container: has px-3 pt-3, remove left padding ── */
 .scalar-wrapper .t-doc__sidebar .flex.gap-1\.5.px-3 {
   padding-left: 0 !important;
 }
 
-/* ── Sidebar footer (Open API Client / Powered by Scalar) — has p-3, remove left padding ── */
+/* ── Sidebar footer (Open API Client / Powered by Scalar): has p-3, remove left padding ── */
 .scalar-wrapper .t-doc__sidebar .flex.flex-col.gap-3.p-3 {
   padding-left: 0 !important;
 }
 
-/* ── Sidebar nav items list — has p-3, remove left padding ── */
+/* ── Sidebar nav items list: has p-3, remove left padding ── */
 /* Also disable independent scrolling so the page scrolls naturally. */
 .scalar-wrapper .t-doc__sidebar ul.group\/items {
   padding-left: 0 !important;
@@ -114,14 +114,14 @@
   margin-top: 0 !important;
 }
 
-/* ── Ask AI overlay — match app modal backdrop ── */
+/* ── Ask AI overlay: match app modal backdrop ── */
 .scalar-wrapper .agent-scalar-overlay {
   background: oklch(0 0 0 / 0.8) !important;
   backdrop-filter: blur(4px) !important;
   -webkit-backdrop-filter: blur(4px) !important;
 }
 
-/* ── Ask AI drawer panel — match app card/dialog styles ── */
+/* ── Ask AI drawer panel: match app card/dialog styles ── */
 .scalar-wrapper .agent-scalar {
   background: oklch(0.28 0.04 255 / 0.5) !important;
   backdrop-filter: blur(12px) !important;

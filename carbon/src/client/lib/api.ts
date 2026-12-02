@@ -134,7 +134,7 @@ export async function apiJson<T>(
   if (!response.ok) {
     throw new ApiError(await extractApiError(response, fallback), response.status);
   }
-  // 204/205 carry no body — normalize to undefined for callers typed as void.
+  // 204/205 carry no body: normalize to undefined for callers typed as void.
   if (response.status === 204 || response.status === 205) {
     return undefined as T;
   }

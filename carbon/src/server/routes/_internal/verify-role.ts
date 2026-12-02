@@ -31,14 +31,14 @@ function getValidatedSiteUrl(): string {
 
 /**
  * Internal endpoint for Traefik ForwardAuth middleware. NOT publicly
- * reachable — Traefik denies /api/_internal/verify-role on the public
+ * reachable: Traefik denies /api/_internal/verify-role on the public
  * entrypoint (internal-only middleware) and calls it over the internal
  * network; do not build client flows against it.
  *
  * Verifies that the user is authenticated and has the required role. The only
  * elevated platform role is `super_admin` (`user.role`); there is no
  * platform `admin` role, so production gates use `?role=super_admin`. The
- * `?roles=a,b` (any-of) form exists for user-defined tiers — if you ever add
+ * `?roles=a,b` (any-of) form exists for user-defined tiers. If you ever add
  * one, ALWAYS include super_admin so a super admin is never locked out.
  *
  * Usage:
@@ -70,7 +70,7 @@ function getValidatedSiteUrl(): string {
  *   X-User-Id: The authenticated user's ID
  *   X-User-Email: The authenticated user's email
  *   X-User-Role: The user's role (`user.role`)
- *   X-Authenticated-User: The authenticated user's email — consumed by
+ *   X-Authenticated-User: The authenticated user's email, consumed by
  *     Grafana's auth-proxy (GF_AUTH_PROXY_HEADER_NAME). Traefik copies this
  *     from the ForwardAuth response onto the upstream request. SECURITY: the
  *     header is only trustworthy because Traefik strips any client-supplied
@@ -161,7 +161,7 @@ verifyRoleRoutes.all('/', async (c) => {
     c.header('X-User-Role', userRole);
     // Grafana auth-proxy identity header (GF_AUTH_PROXY_HEADER_NAME). Grafana
     // auto-provisions/logs in the user named here, so it must be the verified
-    // email — never a client-controlled value. Only reaches Grafana via
+    // email, never a client-controlled value. Only reaches Grafana via
     // Traefik's authResponseHeaders after strip-proxy-headers clears any spoof.
     c.header('X-Authenticated-User', user.email || '');
 

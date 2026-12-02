@@ -3,7 +3,7 @@
  * VITE_GITHUB_REPO_URL.
  *
  * DEFAULT OFF. A generated app ships with no repo URL configured, so the
- * button renders nothing and NOTHING is fetched — a customer's site must
+ * button renders nothing and NOTHING is fetched: a customer's site must
  * never phone home to GitHub on every visitor pageload (this exact fetch
  * was removed once before as vendor-specific and a privacy leak; the
  * contract lives in tests/component/nav-no-phone-home.test.tsx).
@@ -11,7 +11,7 @@
  * repo.
  *
  * Fetched client-side from the GitHub REST API (allowed in the CSP
- * connect-src). Consumers should render gracefully without a count —
+ * connect-src). Consumers should render gracefully without a count:
  * the API is rate-limited to 60 unauthenticated requests/hour per IP.
  */
 
@@ -48,7 +48,7 @@ export function useGitHubStars() {
   return useQuery({
     queryKey: gitHubStarsQueryKey,
     queryFn: () => fetchGitHubStars(apiUrl as string),
-    // The gate: no configured repo, no request — ever.
+    // The gate: no configured repo, no request, ever.
     enabled: apiUrl !== null,
     staleTime: 60 * 60 * 1000, // 1 hour - star counts move slowly
     gcTime: 2 * 60 * 60 * 1000,

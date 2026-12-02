@@ -9,7 +9,7 @@ interface FilmGrainOverlayProps {
 /**
  * Film grain overlay for anodized metal/industrial feel
  * Uses SVG noise filter for subtle texture
- * Dark mode only — grain reads as dirt on light surfaces
+ * Dark mode only: grain reads as dirt on light surfaces
  */
 export function FilmGrainOverlay({ opacity = 0.03, animated = false }: FilmGrainOverlayProps) {
   const prefersReducedMotion = useReducedMotion();
