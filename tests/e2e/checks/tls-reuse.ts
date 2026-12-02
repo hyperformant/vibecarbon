@@ -52,7 +52,7 @@ export interface ServedCertificate {
 /**
  * The certificate `domain` serves over a VERIFIED handshake (the harness
  * trusts the Let's Encrypt staging roots, tests/e2e/utils/e2e-env.js).
- * Dials the address resolveCheckIp gives (the verify-failover pin when one
+ * Dials the address resolveCheckIp gives (the resolution pin when one
  * is active) with the domain as SNI. Rejects on an untrusted chain.
  */
 export function readServedCertificate(domain: string): Promise<ServedCertificate> {

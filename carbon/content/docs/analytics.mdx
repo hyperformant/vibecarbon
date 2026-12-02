@@ -19,7 +19,7 @@ Your app includes built-in support for **Plausible Analytics**, a lightweight, p
 
 1. Sign up at [plausible.io](https://plausible.io)
 2. Add your domain in the Plausible dashboard
-3. Run `vibecarbon configure analytics` and enter that domain. It saves these values to `.env` and `.env.local`, where every deploy mode reads them:
+3. Run `vibecarbon configure analytics` and enter that domain. It saves these values to `.env`, which every deploy ships, and to `.env.local` for local dev:
 
 ```bash
 PLAUSIBLE_DOMAIN="yourdomain.com"
@@ -30,7 +30,7 @@ PLAUSIBLE_SCRIPT_URL="https://plausible.io/js/script.js"
 
 1. Follow the [Plausible self-hosting guide](https://plausible.io/docs/self-hosting)
 2. Deploy Plausible alongside your app (or on a separate server)
-3. Run `vibecarbon configure analytics` and enter your domain and your instance's script URL. It saves them to `.env` and `.env.local`, where every deploy mode reads them:
+3. Run `vibecarbon configure analytics` and enter your domain and your instance's script URL. It saves them to `.env`, which every deploy ships, and to `.env.local` for local dev:
 
 ```bash
 PLAUSIBLE_DOMAIN="yourdomain.com"

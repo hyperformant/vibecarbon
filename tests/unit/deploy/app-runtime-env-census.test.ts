@@ -294,19 +294,19 @@ describe('k8s: the app Secret and the infra Secret', () => {
     expect(app.REDIS_URL).toBe('redis://:SENTINEL_REDIS_PASSWORD@redis:6379');
   });
 
-  // A server-side apply of stringData never removes a key from the Secret, so
-  // a key left out keeps its old value: clearing the analytics domain would
-  // leave the tag on. An explicit '' overwrites it, and the app reads '' as
-  // off (carbon/src/server/lib/client-settings.ts).
-  it('buildAppSecretData writes the unset analytics keys as empty, so an apply clears them', () => {
-    const app = buildAppSecretData({ envLocal: { ...envLocal, PLAUSIBLE_DOMAIN: '' } });
-    expect(app.PLAUSIBLE_DOMAIN).toBe('');
-    expect(app.PLAUSIBLE_SCRIPT_URL).toBe('');
-    const on = buildAppSecretData({
-      envLocal: { ...envLocal, PLAUSIBLE_DOMAIN: 'example.com' },
-    });
+  // The Secret is applied as `data` under the CLI's field manager, so a key
+  // left out leaves the Secret on the next apply
+  // (src/lib/deploy/k8s/secret-apply.js): a cleared analytics domain needs no
+  // '' written over it, and compose's app.env leaves it out the same way.
+  it('buildAppSecretData leaves an unset key out, as buildAppRuntimeEnv does for compose', () => {
+    const cleared = { ...envLocal, PLAUSIBLE_DOMAIN: '' };
+    const app = buildAppSecretData({ envLocal: cleared });
+    expect(app).not.toHaveProperty('PLAUSIBLE_DOMAIN');
+    expect(app).not.toHaveProperty('PLAUSIBLE_SCRIPT_URL');
+    expect(app).toEqual(buildAppRuntimeEnv(cleared, { REDIS_URL: app.REDIS_URL }));
+    const on = buildAppSecretData({ envLocal: { ...envLocal, PLAUSIBLE_DOMAIN: 'example.com' } });
     expect(on.PLAUSIBLE_DOMAIN).toBe('example.com');
-    expect(on.PLAUSIBLE_SCRIPT_URL).toBe('');
+    expect(on).not.toHaveProperty('PLAUSIBLE_SCRIPT_URL');
   });
 
   it('buildInfraSecretData carries DB_PASSWORD and REPL_PASSWORD, and no app key', () => {

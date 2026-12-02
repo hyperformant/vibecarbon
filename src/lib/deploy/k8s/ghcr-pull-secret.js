@@ -26,7 +26,8 @@ import { runCommandAsync } from '../../command.js';
 import { fetchWithRetry } from '../../fetch-retry.js';
 import { ghcrBearer, ghcrEndpoints, MANIFEST_TYPES } from '../ghcr-pull.js';
 import { replaceWholeSecret } from './flux-bootstrap.js';
-import { runKubectlWithRetry, secretManifest } from './k3s.js';
+import { runKubectlWithRetry } from './k3s.js';
+import { secretManifest } from './secret-apply.js';
 import { FLUX_DEPLOY_BRANCH } from './unrendered-placeholders.js';
 
 /** The Secret the app's ServiceAccount pulls with. */

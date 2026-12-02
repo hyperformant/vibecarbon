@@ -16,7 +16,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import * as p from '@clack/prompts';
 import { errorFirstLine, errorReason } from './lib/cli/error-line.js';
-import { exitCancelled, exitDeclined } from './lib/cli/exit-guard.js';
+import { confirmOrExit, exitCancelled } from './lib/cli/exit-guard.js';
 import { introCommand } from './lib/cli/intro.js';
 import { parseFlagsOrExit } from './lib/cli/parse-flags.js';
 import { spinner } from './lib/cli/progress.js';
@@ -460,18 +460,10 @@ async function scaleCompose(environment, envConfig, projectConfig, options = {})
     'Your app pauses while its database moves, from the write fence to the DNS flip. Scale prints how long.',
   );
 
-  const confirmed =
-    options.yes ||
-    (await p.confirm({
+  if (!options.yes) {
+    await confirmOrExit({
       message: `Scale ${serverLabel} from ${currentType} to ${newType}?`,
-    }));
-  // Ctrl-C/ESC and an explicit "no" are different answers: one is an
-  // interrupt, the other a considered refusal. Both stop the run.
-  if (p.isCancel(confirmed)) {
-    exitCancelled();
-  }
-  if (!confirmed) {
-    exitDeclined();
+    });
   }
 
   // Prepare shared resources
@@ -2773,7 +2765,8 @@ async function waitForApiServer(kubeconfigPath, label) {
  * the settings again (the k3s-apply gate keys on them). `caEnv` is the
  * provider's `k8sAutoscalerEnv()`, read once before the scale changed
  * anything (scaleApplyK8sChanges): the Secret is written with those keys, as
- * deploy writes it, since a client-side apply without one would delete it.
+ * deploy writes it, since an apply that left one out would remove it
+ * (secret-apply.js).
  */
 async function repatchClusterAutoscaler({
   caEnv,
@@ -2804,9 +2797,8 @@ async function repatchClusterAutoscaler({
   const caSpinner = spinner();
   caSpinner.start(`Re-patching cluster-autoscaler config (${label})`);
   try {
-    // .data values in a kubectl-returned Secret are ALWAYS base64 (k8s
-    // stores stringData as base64 under the hood too) — decode both
-    // keys before treating them as plain text/JSON. runCommand returns
+    // .data values in a kubectl-returned Secret are ALWAYS base64: decode
+    // both keys before treating them as plain text/JSON. runCommand returns
     // the captured stdout string when `silent: true`.
     const readSecretKey = (key) =>
       runCommand(

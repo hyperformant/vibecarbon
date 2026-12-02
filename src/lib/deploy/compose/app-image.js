@@ -17,6 +17,7 @@ import { shEscape } from '../../shell.js';
 import { readRuntimeBaseRef } from '../image.js';
 import { deliverImage } from '../layer-delta.js';
 import { AMD64_BUILD_HINT, PLATFORM_BUILD_FLAG } from '../platform.js';
+import { isComposeTier } from '../tier-registry.js';
 import { buildArgFlags, collectComposeBuildArgs } from './build-args.js';
 import { sshRunAsync } from './index.js';
 
@@ -31,7 +32,7 @@ import { sshRunAsync } from './index.js';
  * @returns {{ imageBuild?: string }}
  */
 export function imageBuildRecord(tier, buildMode) {
-  if (tier !== 'compose' && tier !== 'compose-ha') return {};
+  if (!isComposeTier(tier)) return {};
   return { imageBuild: buildMode };
 }
 

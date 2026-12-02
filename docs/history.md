@@ -3938,6 +3938,10 @@ an argument at all, so every deployed environment called itself `production`.
 - Do not make `remove` drop the line in place of writing `false`. A k8s Secret
   applied with `stringData` keeps a key its manifest leaves out, so a dropped
   line would leave `true` in the cluster and the link in the sidebar.
+  (Replaced on 2026-12-02, "A Secret the CLI applies holds the keys of the
+  last apply, no more": a key left out now leaves the Secret. The explicit
+  `false` stays, as the one answer `.env`, `.env.local`, compose and k8s all
+  give.)
 - Enabled means shown. Do not hide the link of an enabled add-on that is
   unhealthy or still starting: that is when its operator goes looking for it.
 - Do not derive the routing from the build or from the hostname. The two
@@ -4074,6 +4078,143 @@ refusal comes before any prompt), `tests/unit/status/configuration-line.test.ts`
 still held to what the removed refusals read by `walg-archive-script-parity`,
 `compose-role-bind`, `in-place-restart`, `auth-config-wiring`,
 `one-certificate-per-name-census` and `k8s-http01-only-census`.
+
+#### 2026-12-02: The commands say each shared thing once: one confirmation, the registry's tier predicates, one apex record write (#678)
+
+Three things the commands each wrote out by hand now have one definition. `confirmOrExit` in `src/lib/cli/exit-guard.js` is the yes/no question of `backup`, `restore`, `failover` (all three forms) and the compose `scale`. The CLI and the e2e harness ask `isHATier`, `isComposeTier` and `isK8sTier` from `src/lib/deploy/tier-registry.js` instead of comparing mode strings, in 42 places. `writeApexRecord` in `src/lib/deploy/dns-result.js` is the gated apex record write that compose and single-cluster k8s both make. No behavior changed: the exit codes, the printed lines, the step names on disk (`compose-dns-update`, `k8s-dns-update`) and the perf markers are the same.
+
+**Why:** a similarity survey found twelve copies of the confirmation block, 45 hand-written tier tests and two copies of the record write. Each tier test was proven equal to the registry's on every tier id, the hidden compose-ha included, before it was replaced, so a tier that is added or renamed now changes one file.
+
+**Do not undo:** do not write a new `mode === 'k8s' || mode === 'k8s-ha'` or `mode.startsWith('compose')`: the census fails on one it does not list. Six confirmations keep their own block because each names its own default answer (`reset`, `access`, `update`, `destroy` twice and the deploy's "Proceed?"). `src/lib/walg/post-promote-backup.js` keeps its comparison: it checks an argument, and `isHATier` would let a value that is no tier id through.
+
+**Guard:** `tests/unit/lib/cli/confirm-prompt-exits.test.ts`, `tests/unit/lib/deploy/tier-predicate-census.test.ts`, `tests/unit/deploy/apex-record-write.test.ts`.
+
+#### 2026-12-02: A Secret the CLI applies holds the keys of the last apply, no more (#679)
+
+Every Secret the CLI renders has one manifest (`secretManifest`,
+`src/lib/deploy/k8s/secret-apply.js`), with its values base64 under `data`
+where they were plain text under `stringData`: the app and infra Secrets,
+Grafana's, the cluster autoscaler's, each provider's cloud Secrets, the GHCR
+pull Secret and Flux's deploy key. A key a deploy stops sending now leaves the
+Secret, as compose's `app.env`, rewritten whole, always dropped it. The `''`
+written over unset analytics keys (#667) is gone with the reason for it.
+
+**Why:** the CLI applies its Secrets server-side under the field manager
+`vibecarbon-cli`, and a server-side apply removes only fields its manager
+owns. `stringData` is write-only: the apiserver folds it into `data` and
+stores nothing under it, so the CLI owned `stringData.<KEY>` and nobody owned
+the key it became. Every key ever sent stayed. After `vibecarbon remove redis`
+the app Secret kept `REDIS_URL` and the app kept dialing a Redis that was
+gone, a cleared OAuth or SMTP key stayed set, and k8s and compose gave two
+answers for one project. Measured on k3s v1.37.2: `data` A and B, then A
+alone, leaves A; the same two applies as `stringData` leave A and B. It also
+cost one needless app roll after every `deploy -restore`: the next deploy
+dropped the marker from the CLI's `stringData` fields, which moved the infra
+Secret's resourceVersion with no value changed.
+
+**Do not undo:**
+- Do not write a Secret as `stringData` again, in the renderer or in a new
+  one beside it. Nothing fails when you do. Keys just stop leaving.
+- Do not switch to delete and create, or to `kubectl replace`, to get the
+  same effect. A Secret that is gone for a moment fails every pod that starts
+  in that moment, and a replace takes the restore marker with it:
+  `vibecarbon restore` patches the marker into the infra Secret, and it
+  survives a deploy only because its keys are the patch's fields and not the
+  apply's.
+- Every writer of one Secret sends every key each time (the cluster
+  autoscaler's has two writers, deploy and `scale`). A writer that leaves a
+  key out now removes it.
+- An add-on's password follows the file: it is sent whenever `.env` holds
+  it, never gated on the add-on's `*_ENABLED` flag (`INFRA_SECRET_KEYS`).
+  `vibecarbon remove` only flips the flag, and the leftover workload of a
+  removed add-on keeps running until it is deleted (Flux prunes it; a deploy
+  the CLI applies does not), which this change leaves as it was. With
+  `REDIS_PASSWORD` gated on the flag, that pod lost a key it requires: its
+  next start failed, and `scale` and `update`, which wait for every pod,
+  failed with it. Only the app's `REDIS_URL` follows the flag.
+- Do not loosen the refusal of a plain deploy while the restore marker is
+  set (`assertRestoreMarkerState`). Ownership of a marker key follows the
+  last writer that changed its value, so after a `deploy -restore` that died
+  before its clear and a `vibecarbon restore` over it, a plain apply would
+  now take some marker keys and leave others, and the db's restore init
+  stops on a half marker.
+
+A Secret an older CLI wrote keeps the keys it had, since nobody owns them as
+`data`. Clusters are created again, never deployed over.
+
+**Guard:** `tests/integration/docker/k8s-secret-last-applied.test.ts` (on
+the k3s the CLI installs: a `data` key the CLI stops applying leaves and a
+`stringData` one never does; `REDIS_URL` and an autoscaler env key leave
+when a deploy stops sending them, and `REDIS_PASSWORD` stays after `remove
+redis`; the app Secret's
+resourceVersion moves when a key only leaves and stays on an unchanged
+deploy; the restore marker survives a deploy when a patch set it, when the
+patch cleared it, and when `deploy -restore` applied it and the patch then
+cleared it), `tests/unit/deploy/secret-writer-census.test.ts` (one renderer,
+and no `stringData:` manifest line in `src/`),
+`tests/unit/deploy/secret-manifest.test.ts` (the bytes),
+`tests/integration/cli/remove/remove.test.ts` (`remove redis`, then the
+render has no `REDIS_URL`).
+
+#### 2026-12-02: `.env` is what ships, in every mode (#679)
+
+A k8s deploy takes the app's keys and the infra passwords from the project's
+`.env`, the file compose's bundle always shipped, through one read both modes
+share (`readShippedEnv` / `readShippedEnvText`, `src/lib/project.js`). The
+app and infra Secrets, Grafana's admin Secret, the issuer pick
+(`ACME_CA_SERVER`), the k3s-apply gate's digest and the replication password
+(both HA tiers) all moved from `.env.local`. `.env.local` is this machine:
+local dev reads it and the operator's own credentials live there. A k8s
+deploy no longer needs one, and `create` writes a header into each file that
+says which is which.
+
+**Why:** compose built the app's env from `.env` and k8s built it from
+`.env.local`. Every command writes an app key to both, so the two agreed
+until someone edited one by hand, and then one project deployed two values:
+a test Stripe key pasted into `.env.local` for local dev went to a k8s
+production and not to a compose one, and an edit to `.env` alone reached
+compose and never k8s. The deploy's warning ("the deployed app will NOT see
+them") described compose only and was false on k8s. compose-ha gave the
+replication user the `.env.local` password and the db container the `.env`
+one.
+
+**Do not undo:**
+- Do not read `.env.local` in a deploy for anything a server or a cluster
+  receives. It holds provider tokens, the state passphrase and every other
+  environment's storage key, and the rule that none of them ships rests on
+  the file never being a deploy's source.
+- Do not layer the two files (`.env.local` over `.env`) for what ships.
+  That is the app's local dev order, and it sends every local override to
+  production.
+- A missing `.env`, or one that lacks a key the deploy needs, stops the
+  deploy: in the preflight before anything is provisioned, and again in
+  `loadShippedEnv`, the one door to the Secret apply. One list for every mode
+  (`findMissingRequiredEnv`): compose's `${KEY:?}` markers plus
+  `DEPLOY_REQUIRED_ENV` (`APP_DB_PASSWORD`, `BETTER_AUTH_SECRET`,
+  `DB_PASSWORD`, `REPL_PASSWORD`), which `create` writes for every project.
+  Do not turn either into a warning or an empty map: the Secrets are applied
+  whole, so a key the file lacks leaves a live cluster, and without
+  `DB_PASSWORD` the database does not come back from its next restart.
+- `findEnvDrift` warns one way only and skips a key both files set
+  differently. Under this rule that is right in every mode: the `.env.local`
+  value is a local override.
+- Operator credentials still come from the shell or `.env.local`
+  (`readOperatorVar`, `bootstrapOperatorEnv`). None was ever read out of the
+  map this change moved.
+
+A k8s project that hand-edited a deployed value in `.env.local` only copies
+that line to `.env`; the deploy's warning names the key.
+
+**Guard:** `tests/unit/deploy/env-required-preflight.test.ts` (one list for
+every mode, held to every required `secretKeyRef` of `carbon/k8s/base` that
+comes from `.env`, and `create` writes each one),
+`tests/unit/deploy/k8s-reads-shipped-env.test.ts` (`loadShippedEnv` refuses a
+`.env` that lacks one; the two files held apart: an app key, an infra password, the issuer, the replication
+password, the gate's digest; a project with no `.env.local`; a census that no
+file under `src/lib/deploy/k8s/` opens `.env.local`),
+`tests/unit/lib/shared-helper-consumers.test.ts` (one reader, both modes),
+`tests/integration/cli/remove/remove.test.ts` (a created project renders the
+same Secrets with `.env.local` deleted).
 
 #### 2026-12-02: The five provider classes say each shared thing once (#TBD)
 

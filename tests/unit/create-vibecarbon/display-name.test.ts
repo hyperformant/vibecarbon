@@ -61,3 +61,32 @@ describe('upgrade-managed files never carry {{PROJECT_DISPLAY_NAME}}', () => {
     expect(offenders).toEqual([]);
   });
 });
+
+// `create` writes the same keys to both files. Only the header differs: it
+// says what each file is for (`.env` ships, `.env.local` is this machine).
+describe('generateEnvLocal: each file says what it is for', () => {
+  const body = (text: string) => text.split('\n').filter((line) => !line.startsWith('#'));
+
+  it('.env says a deploy ships it', () => {
+    const env = generateEnvLocal('my-cool-app', baseVariables, '.env');
+    expect(env).toContain(
+      '# .env is what a deploy ships, in every mode. Docker Compose reads it too.',
+    );
+    expect(env).not.toContain('.env.local is this machine');
+  });
+
+  it('.env.local says it is this machine and never ships', () => {
+    const local = generateEnvLocal('my-cool-app', baseVariables, '.env.local');
+    expect(local).toContain(
+      '# .env.local is this machine: local dev reads it, and your provider\n# credentials go here. No deploy ships it.',
+    );
+    expect(local).not.toContain('is what a deploy ships');
+    expect(generateEnvLocal('my-cool-app', baseVariables)).toBe(local);
+  });
+
+  it('the two hold the same keys and values', () => {
+    expect(body(generateEnvLocal('my-cool-app', baseVariables, '.env'))).toEqual(
+      body(generateEnvLocal('my-cool-app', baseVariables, '.env.local')),
+    );
+  });
+});

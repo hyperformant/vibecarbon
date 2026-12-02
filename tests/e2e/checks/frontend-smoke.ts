@@ -180,10 +180,10 @@ export async function runFrontendSmokeChecks(domain: string): Promise<Verificati
   }
 
   // Chromium has no `dnsSafeFetch` to route through — it owns its own resolver
-  // stack. Under a verify-failover resolution pin (tests/e2e/utils/dns-pin.ts)
+  // stack. Under a resolution pin (tests/e2e/utils/dns-pin.ts)
   // it gets the same pin via `--host-resolver-rules`, which remaps the address
   // ONLY: the navigation URL, the `Host` header and the TLS SNI all remain the
-  // domain, so the promoted node still has to route by name and serve a cert
+  // domain, so the pinned server still has to route by name and serve a cert
   // valid for it.
   //
   // Without a pin, the browser must STILL not sit on the OS resolver: the

@@ -25,8 +25,10 @@ vi.mock('../../../src/lib/command.js', async () => {
   };
 });
 
-const { applySecrets, secretManifest } = await import('../../../src/lib/deploy/k8s/k3s.js');
-const { SECRET_APPLY_ARGV } = await import('../../../src/lib/deploy/k8s/secret-apply.js');
+const { applySecrets } = await import('../../../src/lib/deploy/k8s/k3s.js');
+const { SECRET_APPLY_ARGV, secretManifest } = await import(
+  '../../../src/lib/deploy/k8s/secret-apply.js'
+);
 
 const KUBECONFIG = '/tmp/vctest-kubeconfig';
 const VALUE = 'vctest-value-that-must-never-print-0123456789';
@@ -83,7 +85,16 @@ describe('applySecrets', () => {
     expect(apply.argv).toContain('--server-side');
     expect(apply.input).toBe(SECRETS.map((s) => s.manifest).join('\n---\n'));
     expect(apply.env?.KUBECONFIG).toBe(KUBECONFIG);
-    for (const { argv } of calls) expect(argv.join(' ')).not.toContain(VALUE);
+    // No value on argv or in a line this printed, plain or as the manifest
+    // carries it; stdin has the encoding alone.
+    const encoded = Buffer.from(VALUE).toString('base64');
+    for (const text of [...calls.map(({ argv }) => argv.join(' ')), ...logged]) {
+      expect(text).not.toContain(VALUE);
+      expect(text).not.toContain(encoded);
+    }
+    expect(apply.input).toContain(encoded);
+    expect(apply.input).not.toContain(VALUE);
+    expect(apply.input).not.toContain('stringData');
   });
 
   it('and makes no other kubectl call', async () => {

@@ -12,7 +12,13 @@ import { resolveDockerHubCreds } from './lib/deploy/docker-hub.js';
 import { executeDeployment } from './lib/deploy/orchestrator.js';
 import { assertOperatorConfig, operatorCheckEnvs } from './lib/deploy/preflight.js';
 import { gatherDeploymentConfig, promptEnvironmentName } from './lib/deploy/prompts.js';
-import { OFFERED_TIERS, TIERS } from './lib/deploy/tier-registry.js';
+import {
+  isComposeTier,
+  isHATier,
+  isK8sTier,
+  OFFERED_TIERS,
+  TIERS,
+} from './lib/deploy/tier-registry.js';
 import { normalizeEnvName } from './lib/deploy/utils.js';
 import { withDeployLog } from './lib/deploy-logger.js';
 import { operatorScopesForProviderAndDns } from './lib/dns-provider.js';
@@ -146,9 +152,9 @@ function buildLegacyArgs(values, positional) {
     yes: !!values.y,
     full: !!values.full,
     // Mode flags — orchestrator branches on these.
-    compose: mode === 'compose' || mode === 'compose-ha',
-    k8s: mode === 'k8s' || mode === 'k8s-ha',
-    ha: mode === 'compose-ha' || mode === 'k8s-ha',
+    compose: isComposeTier(mode),
+    k8s: isK8sTier(mode),
+    ha: isHATier(mode),
     // HA standby region — settable via -standby-region, else the interactive
     // prompt / saved config / same-continent default fill it in.
     secondaryRegion: values['standby-region'] || null,
@@ -243,40 +249,43 @@ async function main(values, positional) {
     }
   }
 
-  // 0d. Env-file preflight before any prompt or provisioning work. The deploy
-  // ships `.env` to the server; a runtime key that only lives in `.env.local`
-  // (hand-migrated env, `configure` never run) deploys as blank. Two tiers:
-  // keys compose itself requires stop the deploy here; everything else is a
-  // loud warning naming the keys — a key can legitimately be local-first
-  // mid-setup (vibecarbon.com 2026-08-22: STRIPE_/SMTP_ shipped empty).
+  // 0d. Env-file preflight before any prompt or provisioning work. A deploy
+  // ships `.env`, in every mode (project.js readShippedEnv); a runtime key
+  // that only lives in `.env.local` (hand-migrated env, `configure` never
+  // run) deploys as blank. Two tiers: required keys stop the deploy here;
+  // everything else is a loud warning naming the keys, since a key can be
+  // local-first mid-setup (vibecarbon.com 2026-08-22: STRIPE_/SMTP_ shipped
+  // empty).
   {
     const { findEnvDrift, findMissingRequiredEnv } = await import('./lib/project.js');
-    // 0d-i. HARD STOP for keys the compose stack refuses to start without
-    // (`${KEY:?}` in docker-compose.prod.yml — BETTER_AUTH_SECRET,
-    // POSTGRES_PASSWORD, …). A missing `.env` is the usual cause: it is
-    // gitignored, so a fresh clone or a second worktree has none. Warning here and failing at
-    // `start-compose-stack` meant a server was provisioned, the image pushed
-    // and DNS repointed first (vibecarbon-web prod move, 2026-09-15). The
-    // stack was never going to start; stop before anything is created.
+    // 0d-i. HARD STOP for the keys a deploy needs (`${KEY:?}` in
+    // docker-compose.prod.yml: BETTER_AUTH_SECRET, POSTGRES_PASSWORD, ...). A
+    // missing `.env` is the usual cause: it is gitignored, so a fresh clone or
+    // a second worktree has none. Warning here and failing at the stack's
+    // start meant a server was provisioned, the image pushed and DNS
+    // repointed first (vibecarbon-web prod move, 2026-09-15). Stop before
+    // anything is created.
     const missing = findMissingRequiredEnv(process.cwd());
     if (missing.length > 0) {
       p.log.error(
-        `The compose stack cannot start: these keys are empty or missing in .env:\n  ${missing.join(', ')}\n` +
-          'Deploys ship .env to the server as its runtime baseline (.env.local never leaves ' +
-          'this machine). If you are deploying from a fresh clone or another worktree, copy ' +
+        `A deploy needs these keys, and they are empty or missing in .env:\n  ${missing.join(', ')}\n` +
+          'A deploy ships .env in every mode (.env.local never leaves this machine). ' +
+          'If you are deploying from a fresh clone or another worktree, copy ' +
           '.env (and .vibecarbon/) from the checkout you last deployed from; otherwise run ' +
           '`vibecarbon configure`, which writes both files. Nothing was provisioned.',
       );
       process.exit(1);
     }
     // 0d-ii. Warn about the softer drift: keys set in .env.local but not in
-    // .env that the stack CAN start without and the app fails on later.
+    // .env that the deploy can go without and the app fails on later. One
+    // way only, and not for a key both files set differently: that is a
+    // local-dev override, in every mode.
     const drifted = findEnvDrift(process.cwd()).filter((k) => !missing.includes(k));
     if (drifted.length > 0) {
       p.log.warn(
         `These keys are set in .env.local but empty or missing in .env:\n  ${drifted.join(', ')}\n` +
-          'Deploys ship .env to the server, so the deployed app will NOT see them. ' +
-          'If they are app config (not provider credentials), copy them into .env — ' +
+          'A deploy ships .env, so the deployed app will not see them. ' +
+          'If they are app config (not provider credentials), copy them into .env. ' +
           '`vibecarbon configure` writes both files.',
       );
     }

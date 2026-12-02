@@ -17,6 +17,7 @@
 
 import { resolvePrimary } from '../../../src/lib/cli/resolve-primary.js';
 import { WORKER_NODE_SELECTOR } from '../../../src/lib/deploy/k8s/node-roles.js';
+import { isK8sTier } from '../../../src/lib/deploy/tier-registry.js';
 import { hostStateFromNode } from '../../../src/lib/host-state.js';
 import { sshKubectl as defaultSshKubectl, sshRun as defaultSshRun } from '../../../src/lib/ssh.js';
 import type { VerificationResult } from '../scenarios/types.js';
@@ -91,8 +92,6 @@ const realDeps = (): HostRestartDeps => ({
   sshKubectl: defaultSshKubectl,
 });
 
-const isK8s = (mode: string) => mode.startsWith('k8s');
-
 /**
  * The server to mark. Compose and compose-ha: the primary. k8s and k8s-ha: the
  * first worker of the primary cluster, found by label.
@@ -106,7 +105,7 @@ export async function selectRestartTarget(o: {
 }): Promise<RestartTarget> {
   const primary = resolvePrimary(o.envConfig, { env: o.env });
   if (!primary?.ip) throw new Error(`update: no primary server recorded for ${o.env}`);
-  if (!isK8s(o.mode)) {
+  if (!isK8sTier(o.mode)) {
     const entry = primary.entry as { name?: string } | undefined;
     // inventory.js plans a compose server as `name ?? 'master'`; status names
     // it `name || ip`.
@@ -201,7 +200,7 @@ export interface HostRestartStepOptions {
 
 export async function runHostRestartStep(o: HostRestartStepOptions): Promise<VerificationResult[]> {
   const deps = { ...realDeps(), ...o.deps };
-  const k8s = isK8s(o.mode);
+  const k8s = isK8sTier(o.mode);
   const t = o.target;
   const out: VerificationResult[] = [];
   const cwd = o.projectDir;

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { load as loadYaml, loadAll as loadYamlAll } from 'js-yaml';
+import { loadAll as loadYamlAll } from 'js-yaml';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -30,6 +30,7 @@ import { carbonAutoscalerSecretYaml } from '../../../src/lib/deploy/k8s/autoscal
 import { BaseProvider } from '../../../src/lib/providers/base.js';
 import { PROVIDERS } from '../../../src/lib/providers/index.js';
 import { ScalewayProvider } from '../../../src/lib/providers/scaleway.js';
+import { secretValues } from '../../_shared/secret-manifest.js';
 import { REPO_ROOT } from '../../_shared/source-files.js';
 
 const DEPLOYMENT = join(
@@ -65,10 +66,10 @@ function sidecarEnv(): EnvEntry[] {
 
 /**
  * The env the kubelet gives the container: literal values as written, and
- * each secretKeyRef read from the Secret's stringData. A missing key with
+ * each secretKeyRef read from the Secret's values. A missing key with
  * `optional: true` is left out; without it the pod would not start at all.
  */
-function podEnv(entries: EnvEntry[], stringData: Record<string, string>) {
+function podEnv(entries: EnvEntry[], values: Record<string, string>) {
   const env: Record<string, string> = {};
   for (const entry of entries) {
     if (entry.value !== undefined) {
@@ -78,7 +79,7 @@ function podEnv(entries: EnvEntry[], stringData: Record<string, string>) {
     const ref = entry.valueFrom?.secretKeyRef;
     if (!ref) throw new Error(`env ${entry.name}: neither a value nor a secretKeyRef`);
     if (ref.name !== SECRET_NAME) throw new Error(`env ${entry.name}: reads Secret ${ref.name}`);
-    if (ref.key in stringData) env[entry.name] = stringData[ref.key];
+    if (ref.key in values) env[entry.name] = values[ref.key];
     else if (!ref.optional) throw new Error(`env ${entry.name}: Secret has no key ${ref.key}`);
   }
   return env;
@@ -86,8 +87,9 @@ function podEnv(entries: EnvEntry[], stringData: Record<string, string>) {
 
 /** The Secret the deploy writes, as the API server would store it. */
 function deployedSecret(env: Record<string, string>): Record<string, string> {
-  const yaml = carbonAutoscalerSecretYaml({ token: 'scw-secret-key', configJson: '{}', env });
-  return (loadYaml(yaml) as { stringData: Record<string, string> }).stringData;
+  return secretValues(
+    carbonAutoscalerSecretYaml({ token: 'scw-secret-key', configJson: '{}', env }),
+  );
 }
 
 /** The operator's variables the provider classes read at deploy time. */
@@ -157,8 +159,8 @@ afterEach(() => {
 describe("Review Focus 1: the autoscaler pod's env carries what createServer reads", () => {
   it("an autoscaled Scaleway create runs with only the pod's env", async () => {
     stubCompanions();
-    const stringData = deployedSecret(ScalewayProvider.k8sAutoscalerEnv());
-    const env = podEnv(sidecarEnv(), stringData);
+    const secret = deployedSecret(ScalewayProvider.k8sAutoscalerEnv());
+    const env = podEnv(sidecarEnv(), secret);
     runWithOnly(env);
     expect(Object.keys(process.env).filter((k) => /^(SCALEWAY|SCW)_/.test(k))).toEqual([
       'SCALEWAY_DEFAULT_PROJECT_ID',
@@ -174,9 +176,9 @@ describe("Review Focus 1: the autoscaler pod's env carries what createServer rea
 
   it('without the manifest entry, the same create refuses: the pod would never add a worker', async () => {
     stubCompanions();
-    const stringData = deployedSecret(ScalewayProvider.k8sAutoscalerEnv());
+    const secret = deployedSecret(ScalewayProvider.k8sAutoscalerEnv());
     const entries = sidecarEnv().filter((e) => e.name !== 'SCALEWAY_DEFAULT_PROJECT_ID');
-    const env = podEnv(entries, stringData);
+    const env = podEnv(entries, secret);
     runWithOnly(env);
     expect(Object.keys(process.env).filter((k) => /^(SCALEWAY|SCW)_/.test(k))).toEqual([]);
 

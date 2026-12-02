@@ -104,7 +104,7 @@ When adding a new destructive command, follow the `destroyEnv` pattern in `src/d
 
 Vibecarbon uses several types of secrets. Rotate on the cadence below or immediately on suspected compromise.
 
-**Application secrets** (`.env.local`; on Kubernetes the app's keys live in Secret `vibecarbon-app-secrets` and the infra passwords in `vibecarbon-infra-secrets`):
+**Application secrets** (`.env`, the file a deploy ships in every mode; on Kubernetes the app's keys live in Secret `vibecarbon-app-secrets` and the infra passwords in `vibecarbon-infra-secrets`):
 
 | Secret | Purpose | Rotation |
 |---|---|---|
@@ -120,7 +120,7 @@ Vibecarbon uses several types of secrets. Rotate on the cadence below or immedia
 |---|---|---|
 | `HETZNER_API_TOKEN` (and `DIGITALOCEAN_API_TOKEN`, `LINODE_API_TOKEN`, `VULTR_API_TOKEN`, `SCALEWAY_SECRET_KEY`) | The project's `.env.local`, or your shell, which wins over it. `vibecarbon deploy` reads only that variable and hands the token to Pulumi itself (as `HCLOUD_TOKEN`, `DIGITALOCEAN_TOKEN`, `LINODE_TOKEN`, `VULTR_API_KEY` or `SCW_SECRET_KEY`, which it sets from this one, so exporting one of those changes nothing). On Kubernetes, `vibecarbon deploy` also writes it into the cluster for the cloud controller, CSI driver and autoscaler (kube-system `hcloud`, `digitalocean`, `linode`, `vultr-csi` or `scaleway-csi-secret`, and `carbon-autoscaler-config`). Never in a new node's user data, and the CLI puts no copy at GitHub | Quarterly |
 | `CLOUDFLARE_API_TOKEN` | Project `.env.local`; passed to Pulumi as plain config at deploy time | Quarterly |
-| `REDIS_PASSWORD` | `.env.local`, K8s secret | Yearly |
+| `REDIS_PASSWORD` | `.env`, K8s secret | Yearly |
 | `VIBECARBON_STATE_PASSPHRASE` | Your `.env.local` only, never `.env`, never uploaded or shipped to a server. Encrypts the secret values in your Pulumi state. Made by `create`, or by the first `upgrade`, `deploy`, `scale`, `failover` or Kubernetes `destroy` on a project without one. See [State encryption](#state-encryption) | Not rotated. Keep a copy in your password manager |
 | Docker Hub token | Operator-level env vars only (`DOCKER_HUB_USERNAME`/`DOCKER_HUB_TOKEN`), shell or CI. Never written to a project's `.env.local` | Per Docker Hub policy |
 | GHCR pull token (`GHCR_PULL_TOKEN`, private app image only) | Only where the app pulls its image from: each k8s cluster's `vibecarbon/ghcr-pull-secret`, or each compose server's docker login (`/root/.docker/config.json`, written by `vibecarbon deploy` and `vibecarbon scale`). A GitHub classic token with only `read:packages`: `vibecarbon configure cicd <env>`, `vibecarbon deploy` and `vibecarbon scale` refuse one that can do more, or a fine-grained one, before it is stored, since anyone who can read Secrets in the cluster, or has root on the server, can read it. A compose server never gets your `gh` token. Earlier versions put it there, and with it every repo you can push to: if anyone else may have had root on a compose server, revoke GitHub CLI's token at https://github.com/settings/applications. Your next deploy replaces the server's login, and says to revoke that token when the one it finds can do `repo` or `workflow`. It goes only to GitHub and ghcr in an Authorization header, to check it and that your app image is built, to `kubectl` on stdin, and, on compose, to the server on ssh's stdin, into docker's login file, which a later deploy reads back: never argv, a local file or a log, and never into a GitHub secret. A public image needs none: nothing is stored, and a token an earlier run stored is deleted (on a compose server, only the ghcr.io login goes: other registries' logins stay) | On compromise, or when you like: revoke it at GitHub, then run `vibecarbon configure cicd <env>`, which asks for a new one (or reads `GHCR_PULL_TOKEN`); on compose, run `vibecarbon deploy <env>` the same way. Every run checks the stored token's scopes again. Setting `GHCR_PULL_TOKEN` alone does not replace a stored token that still passes those checks |
@@ -137,8 +137,8 @@ It signs the app's session cookies and auth tokens (email verification, password
 
 1. Generate: `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`
 2. Update deployment:
-   - Compose: update `.env.local`, then `vibecarbon deploy <env>` (the deploy ships the server `.env` and recreates the app).
-   - Kubernetes: `vibecarbon deploy <env>` re-renders `vibecarbon-app-secrets` from `.env.local` and rolls the app (any changed Secret value does); or recreate the Secret by hand (`kubectl create secret generic ... --dry-run=client -o yaml | kubectl apply -f -`, argv form on both halves) and `kubectl rollout restart deployment/app -n vibecarbon`.
+   - Compose: update `.env` (and `.env.local`, which local dev reads), then `vibecarbon deploy <env>` (the deploy ships `.env` and recreates the app).
+   - Kubernetes: `vibecarbon deploy <env>` re-renders `vibecarbon-app-secrets` from `.env` and rolls the app (any changed Secret value does); or recreate the Secret by hand (`kubectl create secret generic ... --dry-run=client -o yaml | kubectl apply -f -`, argv form on both halves) and `kubectl rollout restart deployment/app -n vibecarbon`.
 3. Verify sign-in works and watch the app log for session errors.
 
 #### `DB_PASSWORD`

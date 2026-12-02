@@ -12,8 +12,10 @@
  * deploy for staging. k8s reads the CA from the CLI's environment
  * (src/lib/deploy/k8s/k3s.js), so its `.env` needs no line.
  */
+
 import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isComposeTier } from '../../../src/lib/deploy/tier-registry.js';
 import { formatDotenvLine } from '../../../src/lib/dotenv.js';
 import type { CliResult } from './types.js';
 
@@ -44,7 +46,7 @@ export async function runAddFeaturesStep(opts: AddFeaturesStepOptions): Promise<
 
   // The CA the run chose (E2E_ACME_CA, default staging: much higher rate
   // limits than production). One helper picks it, no URL here.
-  if (opts.mode.startsWith('compose')) {
+  if (isComposeTier(opts.mode)) {
     appendFileSync(
       join(opts.projectDir, '.env'),
       `\n# ACME CA for e2e tests (E2E_ACME_CA=${opts.acme.ca})\n` +

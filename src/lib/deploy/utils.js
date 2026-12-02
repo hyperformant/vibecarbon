@@ -6,8 +6,9 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { runCommand } from '../command.js';
-import { dotenvLineKey, formatDotenvLine, parseDotenv } from '../dotenv.js';
+import { dotenvLineKey, formatDotenvLine } from '../dotenv.js';
 import { buildHostKeyOpts } from '../host-keys.js';
+import { readShippedEnv } from '../project.js';
 import { getProviderClass } from '../providers/index.js';
 import { scpWithRetry } from '../ssh.js';
 import { makeTempDir, removeTempDir } from '../temp-dir.js';
@@ -161,19 +162,15 @@ export function generateSSHKeyPair(keyPath) {
 }
 
 /**
- * Read REPL_PASSWORD — process.env first (CI may export it), then .env.local
- * (where `vibecarbon create` writes it at project-init time). Shared by the
- * compose-HA and k8s-HA replication paths so the parsing lives in one place:
- * `parseDotenv` (src/lib/dotenv.js), the codebase's one dotenv reader (Node's
- * util.parseEnv), which reads every form the portable grammar emits: bare,
- * double-quoted and single-quoted.
+ * The replication password: the shell first (CI may export it), then the
+ * project's `.env`, the file every mode ships (readShippedEnv), so the
+ * password the replication user is given is the one the db container gets.
+ * Shared by the compose-HA and k8s-HA replication paths.
  *
- * @param {string} [cwd] - directory to look for .env.local in
+ * @param {string} [cwd] - the project directory
  * @returns {string|null} the password, or null if absent everywhere
  */
 export function readReplPassword(cwd = process.cwd()) {
   if (process.env.REPL_PASSWORD) return process.env.REPL_PASSWORD;
-  const envLocalPath = join(cwd, '.env.local');
-  if (!existsSync(envLocalPath)) return null;
-  return parseDotenv(readFileSync(envLocalPath, 'utf-8')).REPL_PASSWORD || null;
+  return readShippedEnv(cwd)?.REPL_PASSWORD || null;
 }

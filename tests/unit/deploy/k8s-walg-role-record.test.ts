@@ -411,7 +411,13 @@ function secretsKubectl(cm: string) {
 const applySecrets = (walgRole: 'primary' | 'standby') =>
   applyVibecarbonSecrets({
     kubeconfig: join(dir, 'kubeconfig'),
-    envLocal: { POSTGRES_PASSWORD: 'x' },
+    // The keys a deploy asks of every .env (findMissingRequiredEnv).
+    envLocal: {
+      APP_DB_PASSWORD: 'x',
+      BETTER_AUTH_SECRET: 'x',
+      DB_PASSWORD: 'x',
+      REPL_PASSWORD: 'x',
+    },
     s3Config: undefined,
     backupTarget: null,
     restore: null,
