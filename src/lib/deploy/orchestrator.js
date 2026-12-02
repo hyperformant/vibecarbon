@@ -1389,10 +1389,8 @@ export async function executeDeployment(args, gatheredConfig) {
   });
 
   // --- STEP 1: S3 Setup (Idempotent) ---
-  // `stateBucket` is part of the inputs hash so an upgraded CLI (whose prior
-  // deploy-state predates the dedicated state bucket) re-runs this step once to
-  // create + migrate the state bucket. Combined with the StateTracker version
-  // bump, no stale hash can skip the migration.
+  // `stateBucket` is part of the inputs hash, so a deploy that names another
+  // state bucket re-runs this step and creates it.
   // `backupsBucket` (was `backupBucket`) is renamed on purpose: every env's
   // hash changes once, so each env re-runs this step once after upgrading and
   // its step result gains the settled backups target the apply below reads.
@@ -1654,100 +1652,6 @@ export async function executeDeployment(args, gatheredConfig) {
           ? `Pulumi state bucket created: ${stateBucket}`
           : `Pulumi state bucket exists: ${stateBucket}`,
       );
-
-      // SECURITY/SAFETY: migrate legacy Pulumi state out of the app storage
-      // bucket. If the state bucket has no `.pulumi/` objects but the OLD app
-      // bucket does, this is an env deployed before the dedicated state bucket
-      // existed — copy the state prefix over so we resolve to real state, not
-      // empty state. Re-initializing an EMPTY state backend against live infra
-      // would make Pulumi believe nothing exists and either duplicate or orphan
-      // the running servers. So if the copy fails, we DO NOT proceed silently:
-      // abort loudly and tell the operator to migrate manually or
-      // destroy+redeploy. Fresh deploys hit neither branch (both buckets empty).
-      // Scoped to THIS project's stack keys, not bare `.pulumi/`: in a shared
-      // or pinned state bucket, ANY other project's state used to satisfy the
-      // seeded check, silently skipping the legacy migration/abort guard for a
-      // pre-split env — the empty-checkpoint-over-live-infra outcome that
-      // guard exists to prevent (review finding, 2026-08-15). State keys are
-      // `.pulumi/stacks/<pulumi project>/<stack>.json` and the Pulumi project
-      // is this vibecarbon project's name.
-      const PULUMI_STATE_PREFIX = `.pulumi/stacks/${projectConfig.projectName}/`;
-      // Legacy state in the OLD app bucket predates project scoping and lives
-      // under the historical constant project name.
-      const LEGACY_STATE_PREFIX = '.pulumi/';
-      // Each bucket is read in its own region: a LIST of a bucket from another
-      // region answers NoSuchBucket, which reads as "no state" and would send
-      // a seeded state bucket down the migration below.
-      const stateStore = s3Provider.forRegion(stateBucketResult.region);
-      const appStore = s3Provider.forRegion(app.region);
-      // Determine whether there is GENUINE legacy state to migrate. The check
-      // lists the just-created state bucket, which can race S3 list-after-create
-      // consistency and throw — that is NOT the orphan-risk case (a fresh deploy
-      // has no legacy state), so a check failure must NOT hard-abort. Only a
-      // CONFIRMED legacy-state copy failure aborts (below). Retry the checks a
-      // few times so a transient blip doesn't misfire either way.
-      // Nested inside deploy.preamble.s3Setup (not a serial marker of its own).
-      const stateSeedTimer = perfTimer('deploy.preamble.s3Setup.stateSeed');
-      let legacyState = false;
-      let checkOk = false;
-      for (let attempt = 1; attempt <= 3; attempt++) {
-        try {
-          const stateSeeded = await stateStore.hasObjectsWithPrefix(
-            stateBucket,
-            PULUMI_STATE_PREFIX,
-          );
-          legacyState = stateSeeded
-            ? false
-            : await appStore.hasObjectsWithPrefix(s3Config.bucket, LEGACY_STATE_PREFIX);
-          checkOk = true;
-          break;
-        } catch (checkError) {
-          if (attempt === 3) {
-            // Couldn't determine migration need after retries (e.g. list-after-
-            // create consistency on the fresh state bucket). A fresh deploy — the
-            // overwhelming common case — has nothing to migrate, so proceed with
-            // a loud warning rather than blocking every deploy on a transient S3
-            // blip. (Pulumi then uses the dedicated state bucket normally.)
-            p.log.warn(
-              `Could not verify legacy Pulumi state after ${attempt} attempts, proceeding ` +
-                `(a fresh deploy has none to migrate): ${checkError.message}`,
-            );
-          } else {
-            await new Promise((r) => setTimeout(r, 1500 * attempt));
-          }
-        }
-      }
-      if (checkOk && legacyState) {
-        // CONFIRMED legacy state in the app bucket — migrate it. If THIS copy
-        // fails we DO NOT proceed silently: re-initializing an EMPTY state
-        // backend against live infra would orphan the running servers.
-        try {
-          s3Spinner.start(`Migrating Pulumi state ${s3Config.bucket} → ${stateBucket}`);
-          const { copied } = await stateStore.copyPrefix(
-            s3Config.bucket,
-            stateBucket,
-            PULUMI_STATE_PREFIX,
-          );
-          s3Spinner.stop(`Migrated ${copied} Pulumi state object(s) to ${stateBucket}`);
-        } catch (copyError) {
-          s3Spinner.stop(`Pulumi state migration FAILED: ${copyError.message}`);
-          p.log.error(
-            [
-              'Could not migrate existing Pulumi state from the app storage bucket to the',
-              `dedicated state bucket (${stateBucket}). Proceeding would re-initialize an`,
-              'EMPTY state backend against your live infrastructure, which would orphan the',
-              'running servers (Pulumi would no longer track them).',
-              '',
-              'Aborting to protect your infrastructure. To recover, either:',
-              `  • Copy the ".pulumi/" prefix from ${s3Config.bucket} to ${stateBucket} manually`,
-              '    (e.g. via `aws s3 sync ... --endpoint-url <endpoint>`), then re-run deploy; or',
-              '  • Destroy this environment and redeploy from scratch.',
-            ].join('\n'),
-          );
-          process.exit(1);
-        }
-      }
-      stateSeedTimer.end();
 
       const result = {
         // Where the app (uploads) bucket lives, from its own create.

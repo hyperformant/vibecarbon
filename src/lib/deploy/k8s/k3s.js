@@ -6458,9 +6458,8 @@ export async function shouldSkipK3sApply({ state, applyInputs, role, imageInRegi
  * nodes unable to join).
  *
  * Any other failed read stops the deploy (classifyK3sTokenProbe, R22): the
- * stack may exist, holding the random token an older version recorded, and
- * no other token would let a new node join. A passphrase failure, a
- * StateMigrationError (the one-time legacy migration stopped) and a
+ * stack may exist, holding the token its cluster runs with, and no other
+ * token would let a new node join. A passphrase failure and a
  * StackHeldError (another run holds the stack) propagate as they are;
  * anything else (the backend unreachable, its retries run out) is a
  * K3sTokenProbeError naming the stack.

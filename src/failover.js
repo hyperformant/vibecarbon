@@ -1438,9 +1438,8 @@ export async function preflightPilotFailover(_envName, envConfig, deps = {}) {
       );
       process.exit(1);
     }
-    // The backend answered here too: another run holds the stack, or the
-    // one-time legacy migration stopped. Its own message says what happened
-    // and that running this again is the way on.
+    // The backend answered here too: another run holds the stack. Its own
+    // message says what happened and that running this again is the way on.
     if (isStackOpenInterrupted(err)) {
       s.stop(`Standby stack state not read (${standbyStack})`);
       p.log.error(`${firstErrorLine(err)} Failover changed no servers.`);

@@ -109,7 +109,6 @@ vi.mock('../../../src/lib/providers/index.js', async (orig) => ({
       region: 'hel1',
       endpoint: 'https://hel1.your-objectstorage.com',
     }),
-    hasObjectsWithPrefix: async () => false,
     bucketExists: async () => true,
     setBucketCors: async () => {},
     getBucketCorsOrigins: async () => [],

@@ -422,8 +422,8 @@ export async function convergeClusterInfra({
     probeError = err instanceof Error ? err : new Error(String(err));
   }
   // Throws on any failed read but a missing stack (R22): a passphrase
-  // failure, a stopped legacy migration or a held stack as they are, anything
-  // else as a K3sTokenProbeError. Each leaves a stack that may hold the
+  // failure or a held stack as they are, anything else as a
+  // K3sTokenProbeError. Each leaves a stack that may hold the
   // cluster's token unread, and building the real program below without it
   // would mint a fresh one into every new node's user data. The spinner line
   // follows the verdict.

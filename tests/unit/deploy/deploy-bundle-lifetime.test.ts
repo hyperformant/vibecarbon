@@ -157,7 +157,6 @@ const hel1Store = {
     endpoint: 'https://hel1.your-objectstorage.com',
   }),
   forRegion: () => hel1Store,
-  hasObjectsWithPrefix: async () => false,
   bucketExists: async () => true,
   setBucketCors: async () => {},
   getBucketCorsOrigins: async () => [],

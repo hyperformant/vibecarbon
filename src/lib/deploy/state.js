@@ -14,9 +14,7 @@ import { join } from 'node:path';
 // would skip steps whose semantics have since changed).
 //
 // v2: introduced the `version` field itself + the dedicated-Pulumi-state
-// bucket. Pre-v2 files (no `version`) are auto-invalidated — their `s3-setup`
-// step predates the state bucket, so re-running it (to create + migrate the
-// state bucket) is exactly what we want.
+// bucket.
 export const STATE_VERSION = 2;
 
 /** The ledger step that records a compose-ha deploy's two stacks' outputs. */

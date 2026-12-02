@@ -3390,7 +3390,7 @@ export function recordPulumiDestroyFailure({
  *   - a stack the sweeps removed nothing of: nothing changed for it, so the
  *     same destroy would be a blind retry of the same failure;
  *   - a failure that is not about resources a destroy left (another run holds
- *     the stack, a migration stopped, Pulumi's own result did not add up):
+ *     the stack, Pulumi's own result did not add up):
  *     no sweep changes that, and a stack another run holds is never touched.
  * A second pass that fails is reported too, from its own read of what is left
  * when it has one (the first pass's otherwise), and the entry and the state

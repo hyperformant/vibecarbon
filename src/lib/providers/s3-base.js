@@ -25,7 +25,6 @@
 import { createHash } from 'node:crypto';
 import {
   AbortMultipartUploadCommand,
-  CopyObjectCommand,
   CreateBucketCommand,
   DeleteBucketCommand,
   DeleteBucketPolicyCommand,
@@ -423,9 +422,7 @@ export class S3CompatibleProvider {
   /**
    * Return true if the bucket contains at least one object under `prefix`.
    * Tolerant of NoSuchBucket (returns false) so callers can probe a bucket
-   * that may not exist yet. Used by the deploy-time Pulumi-state migration to
-   * decide whether the dedicated state bucket has already been seeded and
-   * whether the legacy app bucket still holds state to copy over.
+   * that may not exist yet.
    * @param {string} bucketName
    * @param {string} prefix
    * @returns {Promise<boolean>}
@@ -504,45 +501,6 @@ export class S3CompatibleProvider {
         );
       }
     }
-  }
-
-  /**
-   * Copy every object under `prefix` from `srcBucket` to `destBucket`,
-   * preserving keys. Server-side copy (CopyObjectCommand) — no bytes transit
-   * the operator. Used to migrate legacy Pulumi state (the `.pulumi/` prefix)
-   * out of the app storage bucket into the dedicated state bucket. Both
-   * buckets must be in this provider's region.
-   * @param {string} srcBucket
-   * @param {string} destBucket
-   * @param {string} prefix
-   * @returns {Promise<{copied: number}>}
-   */
-  async copyPrefix(srcBucket, destBucket, prefix) {
-    let continuationToken;
-    let copied = 0;
-    do {
-      const listResult = await this._send(
-        new ListObjectsV2Command({
-          Bucket: srcBucket,
-          Prefix: prefix,
-          ContinuationToken: continuationToken,
-        }),
-      );
-      for (const obj of listResult.Contents || []) {
-        await this._send(
-          new CopyObjectCommand({
-            Bucket: destBucket,
-            Key: obj.Key,
-            // CopySource must be URL-encoded; keys contain `/` path separators
-            // (`.pulumi/stacks/...`) which encodeURI preserves.
-            CopySource: encodeURI(`${srcBucket}/${obj.Key}`),
-          }),
-        );
-        copied += 1;
-      }
-      continuationToken = listResult.IsTruncated ? listResult.NextContinuationToken : undefined;
-    } while (continuationToken);
-    return { copied };
   }
 
   /**
