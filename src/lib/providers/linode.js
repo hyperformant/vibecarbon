@@ -25,9 +25,11 @@ import {
   eventsOrWhyNot,
   listedInWhole,
   listingWhole,
+  loadCatalog,
   normalizePublicKey,
   OPERATOR_LOCKED_PORTS,
   RETIRED_DB_PORTS,
+  refusalReason,
   replaceWireguardPeerRules,
   SERVER_VIEW_EVENTS,
   sweepLabels,
@@ -319,6 +321,11 @@ export class LinodeProvider extends BaseProvider {
 
   static SERVER_RESOURCE_TYPE = 'linode:index/instance:Instance';
 
+  /** Its API's error body: `{errors: [{reason, field?}]}`, every reason joined. */
+  static errorReason(body) {
+    return body.errors?.map((e) => e.reason).join('; ');
+  }
+
   // Not watched: the provider waits on the resize's one linode_resize event,
   // which finishes or fails.
   static RESIZE_STALL_WATCH = Object.freeze({
@@ -557,28 +564,8 @@ export class LinodeProvider extends BaseProvider {
    * @returns {Promise<boolean>} true if live data was loaded
    */
   static async fetchServerTypes(apiToken) {
-    if (LinodeProvider._locationTypes) return true; // already fetched
-
-    try {
-      const { items: types, complete } = await walkPages(
-        apiToken ? { headers: { Authorization: `Bearer ${apiToken}` } } : {},
-        '/linode/types',
-        { pageSize: 200 },
-      );
-      if (!complete) return false;
-      // Empty-catalog guard — same reasoning as the DO twin: Linode's type
-      // catalog is never legitimately empty, so empty means failure and the
-      // populated fallback must survive.
-      if (types.length === 0) return false;
-
-      const catalog = LinodeProvider.parseCatalog(types);
-      if (Object.keys(catalog.SERVER_TYPES).length === 0) return false;
-
-      Object.assign(LinodeProvider, catalog);
-      return true;
-    } catch {
-      return false;
-    }
+    const auth = apiToken ? { headers: { Authorization: `Bearer ${apiToken}` } } : {};
+    return loadCatalog(LinodeProvider, () => walkPages(auth, '/linode/types', { pageSize: 200 }));
   }
 
   /**
@@ -798,9 +785,7 @@ export class LinodeProvider extends BaseProvider {
     });
 
     if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      const reason = error.errors?.map((e) => e.reason).join('; ') || 'Unknown error';
-      throw new Error(`Linode API error: ${reason}`);
+      throw new Error(`Linode API error: ${await refusalReason(LinodeProvider, response)}`);
     }
 
     const instance = await response.json();
@@ -853,8 +838,7 @@ export class LinodeProvider extends BaseProvider {
         body: JSON.stringify({ id: Number(instanceId), type: 'linode' }),
       });
       if (!response.ok) {
-        const error = await response.json().catch(() => ({}));
-        const reason = error.errors?.map((e) => e.reason).join('; ') || 'unknown error';
+        const reason = await refusalReason(LinodeProvider, response);
         if (response.status === 400 && /already/i.test(reason)) continue;
         throw new Error(
           `firewall ${firewallId} attach failed (HTTP ${response.status}): ${reason}`,
@@ -875,7 +859,6 @@ export class LinodeProvider extends BaseProvider {
   async deleteServer(serverId, { waitUntilGone = false } = {}) {
     return deleteServerAt(this, `/linode/instances/${serverId}`, serverId, {
       waitUntilGone,
-      reason: (error) => error.errors?.map((e) => e.reason).join('; '),
     });
   }
 
@@ -892,8 +875,7 @@ export class LinodeProvider extends BaseProvider {
       body: JSON.stringify({ label: name }),
     });
     if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      const reason = error.errors?.map((e) => e.reason).join('; ') || 'Unknown error';
+      const reason = await refusalReason(LinodeProvider, response);
       throw new Error(`Failed to rename server: ${reason}`);
     }
   }
@@ -907,8 +889,7 @@ export class LinodeProvider extends BaseProvider {
   async getServer(serverId) {
     const response = await this.apiRequest(`/linode/instances/${serverId}`);
     if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      const reason = error.errors?.map((e) => e.reason).join('; ') || 'Unknown error';
+      const reason = await refusalReason(LinodeProvider, response);
       // The status goes with it: a 401, 403 or 404 is a token that can't see
       // the instance (assertTokenSeesCluster).
       throw Object.assign(new Error(`Failed to get server: ${reason}`), {
@@ -1081,8 +1062,7 @@ export class LinodeProvider extends BaseProvider {
     });
 
     if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      const reason = error.errors?.map((e) => e.reason).join('; ') || 'Unknown error';
+      const reason = await refusalReason(LinodeProvider, response);
       throw new Error(`Failed to create SSH key: ${reason}`);
     }
 

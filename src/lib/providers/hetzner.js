@@ -18,6 +18,7 @@ import {
   listedInWhole,
   OPERATOR_LOCKED_PORTS,
   RETIRED_DB_PORTS,
+  refusalReason,
   replaceWireguardPeerRules,
   SERVER_VIEW_EVENTS,
   sweepLabels,
@@ -335,6 +336,11 @@ export class HetznerProvider extends BaseProvider {
   static SUPPORTED_TIERS = ['compose', 'compose-ha', 'k8s', 'k8s-ha'];
 
   static SERVER_RESOURCE_TYPE = 'hcloud:index/server:Server';
+
+  /** Its API's error body: `{error: {code, message}}`. */
+  static errorReason(body) {
+    return body.error?.message;
+  }
 
   // Not watched: the provider powers the server off and waits on one
   // change_type action, which ends in success or an error.
@@ -1084,7 +1090,6 @@ export class HetznerProvider extends BaseProvider {
     return deleteServerAt(this, `/servers/${serverId}`, serverId, {
       waitUntilGone,
       budgetMs: 90_000,
-      reason: (error) => error.error?.message,
     });
   }
 
@@ -1104,8 +1109,7 @@ export class HetznerProvider extends BaseProvider {
       body: JSON.stringify({ name }),
     });
     if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      throw new Error(`Failed to rename server: ${error.error?.message || 'Unknown error'}`);
+      throw new Error(`Failed to rename server: ${await refusalReason(HetznerProvider, response)}`);
     }
   }
 
@@ -1118,11 +1122,10 @@ export class HetznerProvider extends BaseProvider {
     const response = await this.apiRequest(`/servers/${serverId}`);
 
     if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
       // The status goes with it: a 401, 403 or 404 is a token that can't see
       // the server (assertTokenSeesCluster).
       throw Object.assign(
-        new Error(`Failed to get server: ${error.error?.message || 'Unknown error'}`),
+        new Error(`Failed to get server: ${await refusalReason(HetznerProvider, response)}`),
         { status: response.status },
       );
     }
@@ -1204,8 +1207,9 @@ export class HetznerProvider extends BaseProvider {
     });
 
     if (!createResponse.ok) {
-      const error = await createResponse.json().catch(() => ({}));
-      throw new Error(`Failed to create SSH key: ${error.error?.message || 'Unknown error'}`);
+      throw new Error(
+        `Failed to create SSH key: ${await refusalReason(HetznerProvider, createResponse)}`,
+      );
     }
 
     const { ssh_key } = await createResponse.json();

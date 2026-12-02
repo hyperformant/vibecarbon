@@ -35,9 +35,11 @@ import {
   eventsOrWhyNot,
   listedInWhole,
   listingWhole,
+  loadCatalog,
   normalizePublicKey,
   OPERATOR_LOCKED_PORTS,
   RETIRED_DB_PORTS,
+  refusalReason,
   replaceWireguardPeerRules,
   SERVER_VIEW_EVENTS,
   WG_PORT,
@@ -174,6 +176,11 @@ export class DigitalOceanProvider extends BaseProvider {
   static SUPPORTED_TIERS = ['compose', 'compose-ha', 'k8s', 'k8s-ha'];
 
   static SERVER_RESOURCE_TYPE = 'digitalocean:index/droplet:Droplet';
+
+  /** Its API's error body: `{id, message}`. */
+  static errorReason(body) {
+    return body.message;
+  }
 
   // Not watched: the provider powers the droplet off and waits on one resize
   // action, which completes or errors.
@@ -491,48 +498,23 @@ export class DigitalOceanProvider extends BaseProvider {
    * @returns {Promise<boolean>} true if live data was loaded, false on failure
    */
   static async fetchServerTypes(apiToken) {
-    if (DigitalOceanProvider._locationTypes) return true; // already fetched
-
-    try {
-      // Walk pagination (same per_page=200 + guarded links.pages.next walk as
-      // getServerType below — DO's catalog is ~100+ sizes and growing, and a
-      // truncated listing would silently shrink the picker catalog and
-      // per-region availability, the truncated-listing failure class of
-      // 2026-07-30). Any non-ok page → false, so a partial catalog can never
-      // pose as live truth; the caller keeps the offline fallback instead.
-      const { items: sizes, complete } = await walkPages(apiToken, '/sizes?per_page=200', 'sizes');
-      if (!complete) return false;
-      // Empty-catalog guard (mirrors HetznerProvider.fetchServerTypes): a
-      // 200 whose body lacks the `sizes` key would otherwise count as a
-      // complete-but-empty walk, wipe SERVER_TYPES, set the truthy
-      // `_locationTypes = {}` short-circuit, and return true — permanently
-      // trading the populated fallback catalog for nothing. DO's size
-      // catalog is never legitimately empty, so empty means failure.
-      if (sizes.length === 0) return false;
-
-      const catalog = DigitalOceanProvider.parseCatalog(sizes);
-
-      // Post-FILTER empty guard (PR #214 re-review): a catalog whose every
-      // entry is `available: false` would pass the raw-items guard above
-      // and still wipe SERVER_TYPES — same hole, one layer down.
-      //
-      // Deliberate ASYMMETRY with HetznerProvider (post-#215): DO's
-      // `available` is a SIZE-level attribute on /v2/sizes (there is no
-      // per-region availability in this payload), so here the guard IS
-      // downstream of the availability filter and an all-unavailable
-      // catalog falls back. That is the right outcome on this shape:
-      // live all-unavailable data offers nothing placeable that the
-      // fallback doesn't, and SERVER_TYPES must stay a usable spec table
-      // (provider-contract pins DEFAULT_TYPE ∈ SERVER_TYPES). Hetzner's
-      // availability lives on the LOCATION axis instead, so its guard
-      // deliberately ignores availability — see the twin comment there.
-      if (Object.keys(catalog.SERVER_TYPES).length === 0) return false;
-
-      Object.assign(DigitalOceanProvider, catalog);
-      return true;
-    } catch {
-      return false;
-    }
+    // Walk pagination (same per_page=200 + guarded links.pages.next walk as
+    // getServerType below): DO's catalog is ~100+ sizes and growing.
+    //
+    // The guard on a catalog parseCatalog filters to nothing (loadCatalog)
+    // is deliberately ASYMMETRIC with HetznerProvider's (post-#215): DO's
+    // `available` is a SIZE-level attribute on /v2/sizes (there is no
+    // per-region availability in this payload), so here the guard IS
+    // downstream of the availability filter and an all-unavailable catalog
+    // falls back. That is the right outcome on this shape: live
+    // all-unavailable data offers nothing placeable that the fallback
+    // doesn't, and SERVER_TYPES must stay a usable spec table
+    // (provider-contract pins DEFAULT_TYPE in SERVER_TYPES). Hetzner's
+    // availability lives on the LOCATION axis instead, so its guard
+    // deliberately ignores availability: see the twin comment there.
+    return loadCatalog(DigitalOceanProvider, () =>
+      walkPages(apiToken, '/sizes?per_page=200', 'sizes'),
+    );
   }
 
   /**
@@ -753,12 +735,12 @@ export class DigitalOceanProvider extends BaseProvider {
     });
 
     if (!response.ok) {
-      const error = await response.json();
-      if (response.status === 422 && SIZE_UNAVAILABLE_MESSAGE.test(error.message || '')) {
+      const reason = await refusalReason(DigitalOceanProvider, response);
+      if (response.status === 422 && SIZE_UNAVAILABLE_MESSAGE.test(reason)) {
         // Out of stock after the catalog check: a definite answer, no retry.
         throw new Error(describeSizeUnavailable({ size: serverType, region, name }));
       }
-      throw new Error(`DigitalOcean API error: ${error.message || 'Unknown error'}`);
+      throw new Error(`DigitalOcean API error: ${reason}`);
     }
 
     const { droplet } = await response.json();
@@ -802,11 +784,11 @@ export class DigitalOceanProvider extends BaseProvider {
         body: JSON.stringify({ droplet_ids: [Number(dropletId)] }),
       });
       if (!response.ok) {
-        const error = await response.json().catch(() => ({}));
         throw new Error(
-          `firewall ${firewallId} attach failed (HTTP ${response.status}): ${
-            error.message || 'unknown error'
-          }`,
+          `firewall ${firewallId} attach failed (HTTP ${response.status}): ${await refusalReason(
+            DigitalOceanProvider,
+            response,
+          )}`,
         );
       }
     }
@@ -825,7 +807,6 @@ export class DigitalOceanProvider extends BaseProvider {
   async deleteServer(serverId, { waitUntilGone = false } = {}) {
     return deleteServerAt(this, `/droplets/${serverId}`, serverId, {
       waitUntilGone,
-      reason: (error) => error.message,
     });
   }
 
@@ -846,8 +827,9 @@ export class DigitalOceanProvider extends BaseProvider {
       body: JSON.stringify({ type: 'rename', name }),
     });
     if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      throw new Error(`Failed to rename server: ${error.message || 'Unknown error'}`);
+      throw new Error(
+        `Failed to rename server: ${await refusalReason(DigitalOceanProvider, response)}`,
+      );
     }
   }
 
@@ -859,12 +841,14 @@ export class DigitalOceanProvider extends BaseProvider {
   async getServer(serverId) {
     const response = await this.apiRequest(`/droplets/${serverId}`);
     if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
       // The status goes with it: a 401, 403 or 404 is a token that can't see
       // the droplet (assertTokenSeesCluster).
-      throw Object.assign(new Error(`Failed to get server: ${error.message || 'Unknown error'}`), {
-        status: response.status,
-      });
+      throw Object.assign(
+        new Error(`Failed to get server: ${await refusalReason(DigitalOceanProvider, response)}`),
+        {
+          status: response.status,
+        },
+      );
     }
     const { droplet } = await response.json();
     return droplet;
@@ -1013,8 +997,7 @@ export class DigitalOceanProvider extends BaseProvider {
       return ssh_key.id;
     }
 
-    const error = await createResponse.json().catch(() => ({}));
-    const message = error.message || 'Unknown error';
+    const message = await refusalReason(DigitalOceanProvider, createResponse);
 
     if (createResponse.status === 422 && /already in use/i.test(message)) {
       const targetMaterial = normalizePublicKey(publicKey);
@@ -1113,9 +1096,8 @@ export class DigitalOceanProvider extends BaseProvider {
     for (let guard = 0; guard < 20; guard++) {
       const response = await this.bareRequest(`/projects?per_page=200&page=${page}`);
       if (!response.ok) {
-        const error = await response.json().catch(() => ({}));
         throw new Error(
-          `Failed to list DigitalOcean projects (${response.status}): ${error.message || 'Unknown error'}`,
+          `Failed to list DigitalOcean projects (${response.status}): ${await refusalReason(DigitalOceanProvider, response)}`,
         );
       }
       const data = await response.json();
@@ -1136,9 +1118,8 @@ export class DigitalOceanProvider extends BaseProvider {
       body: JSON.stringify({ name, purpose: 'Web Application' }),
     });
     if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
       throw new Error(
-        `Failed to create DigitalOcean project "${name}": ${error.message || 'Unknown error'}`,
+        `Failed to create DigitalOcean project "${name}": ${await refusalReason(DigitalOceanProvider, response)}`,
       );
     }
     const { project } = await response.json();
@@ -1165,9 +1146,8 @@ export class DigitalOceanProvider extends BaseProvider {
       },
     );
     if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
       throw new Error(
-        `Failed to assign resources to DigitalOcean project ${projectId}: ${error.message || 'Unknown error'}`,
+        `Failed to assign resources to DigitalOcean project ${projectId}: ${await refusalReason(DigitalOceanProvider, response)}`,
       );
     }
   }

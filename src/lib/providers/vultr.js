@@ -37,9 +37,11 @@ import {
   deleteVpcByName,
   listedInWhole,
   listingWhole,
+  loadCatalog,
   normalizePublicKey,
   OPERATOR_LOCKED_PORTS,
   RETIRED_DB_PORTS,
+  refusalReason,
   replaceWireguardPeerRules,
   SSH_PORT,
   WG_PORT,
@@ -203,6 +205,11 @@ export class VultrProvider extends BaseProvider {
   static SUPPORTED_TIERS = ['compose', 'compose-ha', 'k8s', 'k8s-ha'];
 
   static SERVER_RESOURCE_TYPE = 'vultr:index/instance:Instance';
+
+  /** Its API's error body: `{error, status}`. */
+  static errorReason(body) {
+    return body.error;
+  }
 
   // Watched: the provider's waitForPlanUpgrade polls only `plan` for an
   // hour, and twice (runs 45994716507, 46026681963) Vultr left a server
@@ -571,25 +578,8 @@ export class VultrProvider extends BaseProvider {
    * @returns {Promise<boolean>} true if live data was loaded
    */
   static async fetchServerTypes(apiToken) {
-    if (VultrProvider._locationTypes) return true; // already fetched
-
-    try {
-      const { items: plans, complete } = await walkCursor(
-        apiToken ? { headers: { Authorization: `Bearer ${apiToken}` } } : {},
-        '/plans',
-        'plans',
-      );
-      if (!complete) return false;
-      if (plans.length === 0) return false;
-
-      const catalog = VultrProvider.parseCatalog(plans);
-      if (Object.keys(catalog.SERVER_TYPES).length === 0) return false;
-
-      Object.assign(VultrProvider, catalog);
-      return true;
-    } catch {
-      return false;
-    }
+    const auth = apiToken ? { headers: { Authorization: `Bearer ${apiToken}` } } : {};
+    return loadCatalog(VultrProvider, () => walkCursor(auth, '/plans', 'plans'));
   }
 
   /**
@@ -780,8 +770,7 @@ export class VultrProvider extends BaseProvider {
     });
 
     if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      throw new Error(`Vultr API error: ${error.error || 'Unknown error'}`);
+      throw new Error(`Vultr API error: ${await refusalReason(VultrProvider, response)}`);
     }
 
     const { instance } = await response.json();
@@ -801,7 +790,6 @@ export class VultrProvider extends BaseProvider {
     return deleteServerAt(this, `/instances/${serverId}`, serverId, {
       waitUntilGone,
       bareDelete: true,
-      reason: (error) => error.error,
     });
   }
 
@@ -817,8 +805,7 @@ export class VultrProvider extends BaseProvider {
       body: JSON.stringify({ label: name }),
     });
     if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      throw new Error(`Failed to rename server: ${error.error || 'Unknown error'}`);
+      throw new Error(`Failed to rename server: ${await refusalReason(VultrProvider, response)}`);
     }
   }
 
@@ -830,12 +817,14 @@ export class VultrProvider extends BaseProvider {
   async getServer(serverId) {
     const response = await this.apiRequest(`/instances/${serverId}`);
     if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
       // The status goes with it: a 401, 403 or 404 is a token that can't see
       // the instance (assertTokenSeesCluster).
-      throw Object.assign(new Error(`Failed to get server: ${error.error || 'Unknown error'}`), {
-        status: response.status,
-      });
+      throw Object.assign(
+        new Error(`Failed to get server: ${await refusalReason(VultrProvider, response)}`),
+        {
+          status: response.status,
+        },
+      );
     }
     const { instance } = await response.json();
     return instance;
@@ -1055,8 +1044,7 @@ export class VultrProvider extends BaseProvider {
     });
 
     if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      throw new Error(`Failed to create SSH key: ${error.error || 'Unknown error'}`);
+      throw new Error(`Failed to create SSH key: ${await refusalReason(VultrProvider, response)}`);
     }
 
     const { ssh_key } = await response.json();
@@ -1227,9 +1215,8 @@ export class VultrProvider extends BaseProvider {
         body: JSON.stringify(rule),
       });
       if (!res.ok) {
-        const error = await res.json().catch(() => ({}));
         throw new Error(
-          `Vultr firewall rule create failed: ${error.error || 'unknown error'} ` +
+          `Vultr firewall rule create failed: ${await refusalReason(VultrProvider, res)} ` +
             `(rule ${JSON.stringify(rule)})`,
         );
       }
