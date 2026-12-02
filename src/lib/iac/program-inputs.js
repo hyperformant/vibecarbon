@@ -7,7 +7,7 @@
 import { isIPv4 } from 'node:net';
 import { resolvePair } from '../cli/resolve-primary.js';
 import { haStacksFrom } from '../deploy/standby-types.js';
-import { tierOrNull } from '../deploy/tier-registry.js';
+import { isComposeTier, tierOrNull } from '../deploy/tier-registry.js';
 import { environmentForStack } from '../environment-name.js';
 import { SERVER_OWNER_LABELS } from './create-timeout.js';
 
@@ -109,7 +109,7 @@ export function replicationPeerIpFor(envConfig, stackName) {
     stackName === primaryStack ? 'standby' : stackName === standbyStack ? 'primary' : null;
   if (!peerRole) return undefined;
   const peer = resolvePair(envConfig)?.[peerRole];
-  const compose = tierOrNull(envConfig) === 'compose-ha';
+  const compose = isComposeTier(tierOrNull(envConfig));
   const peerIp = compose ? peer?.ip : peer?.dbIp;
   if (peerIp == null || peerIp === '') return undefined;
   if (typeof peerIp !== 'string' || !isIPv4(peerIp)) {
