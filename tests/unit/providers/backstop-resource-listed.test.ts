@@ -63,13 +63,7 @@ const respond = (status: number, body: unknown = {}) => ({
 
 /** Every GET answers one whole page of what `rowsFor` gives for its URL (none by default). */
 function account(rowsFor: (url: string) => Row[] = () => []) {
-  fetchWithRetryMock.mockImplementation(async (url: string) => {
-    // DigitalOcean reads a reserved IP by address: no rows is its 404.
-    if (/\/reserved_ips\/[^/?]+$/.test(url)) {
-      return rowsFor(url).length > 0 ? respond(200, { reserved_ip: {} }) : respond(404);
-    }
-    return respond(200, page(rowsFor(url)));
-  });
+  fetchWithRetryMock.mockImplementation(async (url: string) => respond(200, page(rowsFor(url))));
 }
 
 const STACK = { project: 'proj', environment: 'prod' };
@@ -108,7 +102,6 @@ describe('census: every kind a k8s sweep can record a line for has a read', () =
     expect(CENSUS.map(([id, kind]) => `${id} ${kind}`).sort()).toEqual([
       'digitalocean firewall',
       'digitalocean network',
-      'digitalocean reserved-ip',
       'digitalocean ssh-key',
       'hetzner reserved-ip',
       'linode firewall',
@@ -139,6 +132,11 @@ describe('census: every kind a k8s sweep can record a line for has a read', () =
 describe('a kind a provider has no read for throws, never answers', () => {
   it.each([
     ['Vultr: a reserved IP (its k8s clusters have none)', VultrProvider, 'reserved-ip'],
+    [
+      'DigitalOcean: a reserved IP (its k8s clusters have none)',
+      DigitalOceanProvider,
+      'reserved-ip',
+    ],
     ['Hetzner: a network (no by-name backstop)', HetznerProvider, 'network'],
     ['Hetzner: a firewall', HetznerProvider, 'firewall'],
   ] as const)('%s', async (_, Provider, kind) => {
@@ -167,20 +165,18 @@ describe('Vultr, by the identities its deletes use', () => {
 });
 
 describe('DigitalOcean', () => {
-  it('by name from each listing, and a reserved IP by its address', async () => {
+  it('by name from each listing', async () => {
     account((url) => {
       if (url.includes('/firewalls')) return [{ id: 1, name: 'proj-prod-firewall' }];
       if (url.includes('/account/keys')) return [{ id: 2, name: 'proj-prod-nyc3-key' }];
       if (url.includes('/vpcs')) return [{ id: 'v', name: 'proj-prod-network' }];
-      if (url.endsWith('/reserved_ips/203.0.113.7')) return [{}];
       return [];
     });
     const listed = make(DigitalOceanProvider as never);
     expect(await listed('firewall', 'proj-prod-firewall')).toBe(true);
     expect(await listed('ssh-key', 'proj-prod-nyc3-key')).toBe(true);
     expect(await listed('network', 'proj-prod-network')).toBe(true);
-    expect(await listed('reserved-ip', '203.0.113.7')).toBe(true);
-    expect(await listed('reserved-ip', '203.0.113.8')).toBe(false);
+    expect(await listed('network', 'proj-other-network')).toBe(false);
   });
 });
 

@@ -23,7 +23,6 @@ const STACK = 'urn:pulumi:civ3::vibecarbon';
 const urn = (type: string, name: string) => `${STACK}::${type}::${name}`;
 const INSTANCE = 'vultr:index/instance:Instance';
 const VPC = 'vultr:index/vpc:Vpc';
-const RESERVED_IP = 'vultr:index/reservedIp:ReservedIp';
 const RULE = 'vultr:index/firewallRule:FirewallRule';
 const GROUP = 'vultr:index/firewallGroup:FirewallGroup';
 const SSH_KEY = 'vultr:index/sSHKey:SSHKey';
@@ -44,7 +43,6 @@ const STATE = {
       res(VPC, 'network', 'vpc-uuid'),
       res(GROUP, 'firewall', GROUP_ID),
       res(RULE, 'ssh-0', '1', { inputs: { firewallGroupId: GROUP_ID } }),
-      res(RESERVED_IP, 'ingress', '9b32862d-ad72-4dd2-bd7d-527dfc4fa4ea'),
       res(INSTANCE, 'master', 'inst-master'),
       res(INSTANCE, 'db', 'inst-db'),
     ],
@@ -55,7 +53,6 @@ const STATE = {
 const NOT_FOUND: Array<[RegExp, string]> = [
   [/^\/instances\//, 'instance not found'],
   [/^\/vpcs\//, 'VPC not found.'],
-  [/^\/reserved-ips\//, 'reserved ip not found'],
   [/^\/firewalls\/[^/]+\/rules\//, 'Firewall Rule Not Found'],
 ];
 const notFoundFor = (endpoint: string) =>
@@ -80,14 +77,13 @@ function provider(answers: Record<string, Answer> = {}, fallback: 'gone' | 'live
 }
 
 describe('findGoneVultrResources', () => {
-  it('reads each Instance, Vpc, ReservedIp and FirewallRule by id, and nothing else', async () => {
+  it('reads each Instance, Vpc and FirewallRule by id, and nothing else', async () => {
     const p = provider({}, 'live');
     expect(await findGoneVultrResources(STATE, p)).toEqual([]);
     expect(p.asked.sort()).toEqual(
       [
         '/vpcs/vpc-uuid',
         `/firewalls/${GROUP_ID}/rules/1`,
-        '/reserved-ips/9b32862d-ad72-4dd2-bd7d-527dfc4fa4ea',
         '/instances/inst-master',
         '/instances/inst-db',
       ].sort(),
@@ -110,13 +106,6 @@ describe('findGoneVultrResources', () => {
         name: 'ssh-0',
         id: '1',
         said: 'Firewall Rule Not Found',
-      },
-      {
-        urn: urn(RESERVED_IP, 'ingress'),
-        type: RESERVED_IP,
-        name: 'ingress',
-        id: '9b32862d-ad72-4dd2-bd7d-527dfc4fa4ea',
-        said: 'reserved ip not found',
       },
       {
         urn: urn(INSTANCE, 'master'),

@@ -9,9 +9,11 @@
  * destroy that ran once more failed its refresh (`error: update failed`: the
  * provider's Read looks for "Invalid reserved-ip ID", Vultr answers "reserved
  * ip not found") and then its delete, so the environment was kept and
- * reported UNVERIFIED. Here the same stack is pruned before the refresh, the
- * refresh and the destroy succeed, and the destroy counts the pruned IP as
- * the stack's, so it is not read as an empty stack.
+ * reported UNVERIFIED. No program makes a reserved IP now, so here a VPC
+ * Vultr no longer has stands in for it (its Read has the same mismatch): the
+ * stack is pruned before the refresh, the refresh and the destroy succeed,
+ * and the destroy counts the pruned VPC as the stack's, so it is not read as
+ * an empty stack.
  *
  * The real iac layer runs on the fake Pulumi workspace; fetch is stubbed, so
  * nothing reaches Vultr.
@@ -45,15 +47,6 @@ const { StateTracker } = await import('../../../src/lib/deploy/state.js');
 
 const STACK = 'civ3';
 const P = `urn:pulumi:${STACK}::proj`;
-const IP_ID = '9b32862d-ad72-4dd2-bd7d-527dfc4fa4ea';
-const RESERVED_IP = {
-  urn: `${P}::vultr:index/reservedIp:ReservedIp::ingress`,
-  custom: true,
-  type: 'vultr:index/reservedIp:ReservedIp',
-  id: IP_ID,
-  inputs: { region: 'ewr' },
-  outputs: { subnet: '209.222.21.107' },
-};
 const VPC = {
   urn: `${P}::vultr:index/vpc:Vpc::network`,
   custom: true,
@@ -69,8 +62,8 @@ const MASTER = {
   id: 'inst-master',
   inputs: {},
   outputs: {},
-  dependencies: [VPC.urn, RESERVED_IP.urn],
-  propertyDependencies: { reservedIpId: [RESERVED_IP.urn], vpcIds: [VPC.urn] },
+  dependencies: [VPC.urn],
+  propertyDependencies: { vpcIds: [VPC.urn] },
 };
 const STACK_RES = { urn: `${P}::pulumi:pulumi:Stack::proj-${STACK}`, type: 'pulumi:pulumi:Stack' };
 const stateOf = (...resources: object[]) => ({
@@ -105,9 +98,6 @@ function vultrApi(
     if (answer) return reply(answer.status, answer.body);
     const id = path.split('/').pop() as string;
     if (!gone.includes(id)) return reply(200, '{}');
-    if (path.startsWith('/reserved-ips/')) {
-      return reply(404, '{"error":"reserved ip not found","status":404}');
-    }
     if (path.startsWith('/instances/'))
       return reply(404, '{"error":"instance not found","status":404}');
     if (path.startsWith('/vpcs/')) {
@@ -146,9 +136,9 @@ afterEach(() => {
 });
 
 describe('destroyStack on a Vultr stack (the civ3 re-run)', () => {
-  it('takes the released reserved IP out before the refresh, then destroys, and counts it', async () => {
-    statefulStack(stateOf(RESERVED_IP));
-    vultrApi([IP_ID]);
+  it('takes the gone VPC out before the refresh, then destroys, and counts it', async () => {
+    statefulStack(stateOf(VPC));
+    vultrApi(['vpc-uuid']);
     fakePulumi.behaviour.destroy = () => {
       events.push('destroy');
       return { summary: { result: 'succeeded', resourceChanges: {} } };
@@ -156,10 +146,10 @@ describe('destroyStack on a Vultr stack (the civ3 re-run)', () => {
 
     const result = await destroyStack(STACK, () => {}, VULTR);
 
-    expect(events).toEqual([`GET /reserved-ips/${IP_ID}`, 'import', 'refresh', 'destroy']);
+    expect(events).toEqual(['GET /vpcs/vpc-uuid', 'import', 'refresh', 'destroy']);
     expect(typesIn(fakePulumi.imports[0].deployment as never)).toEqual(['pulumi:pulumi:Stack']);
     expect(logged).toContain(
-      `[pulumi] took the reserved IP ingress (id ${IP_ID}) out of ${STACK}'s state: Vultr says it's gone ("reserved ip not found"), and the refresh would fail on it instead of dropping it`,
+      `[pulumi] took the VPC network (id vpc-uuid) out of ${STACK}'s state: Vultr says it's gone ("VPC not found."), and the refresh would fail on it instead of dropping it`,
     );
     // Nothing was left to delete, yet the stack held something: not the
     // empty stack recordPulumiDestroyOutcome reports UNVERIFIED.
@@ -167,21 +157,21 @@ describe('destroyStack on a Vultr stack (the civ3 re-run)', () => {
   });
 
   it('takes out only what Vultr says is gone, with every reference to it', async () => {
-    statefulStack(stateOf(VPC, RESERVED_IP, MASTER));
-    vultrApi([IP_ID]);
+    statefulStack(stateOf(VPC, MASTER));
+    vultrApi(['vpc-uuid']);
 
     const result = await destroyStack(STACK, () => {}, VULTR);
 
     expect(fakePulumi.imports).toHaveLength(1);
     const left = (fakePulumi.imports[0].deployment as ReturnType<typeof stateOf>).deployment
       .resources as Array<Record<string, unknown>>;
-    expect(left.map((r) => r.urn)).toEqual([STACK_RES.urn, VPC.urn, MASTER.urn]);
-    const master = left[2];
-    expect(master.dependencies).toEqual([VPC.urn]);
-    expect(master.propertyDependencies).toEqual({ reservedIpId: [], vpcIds: [VPC.urn] });
+    expect(left.map((r) => r.urn)).toEqual([STACK_RES.urn, MASTER.urn]);
+    const master = left[1];
+    expect(master.dependencies).toEqual([]);
+    expect(master.propertyDependencies).toEqual({ vpcIds: [] });
     expect(logged.filter((l) => l.includes('out of civ3'))).toHaveLength(1);
-    // Two left and one taken out: the count is the stack's own.
-    expect(result).toEqual({ destroyed: true, resourceCount: 3 });
+    // One left and one taken out: the count is the stack's own.
+    expect(result).toEqual({ destroyed: true, resourceCount: 2 });
   });
 
   it.each([
@@ -190,8 +180,8 @@ describe('destroyStack on a Vultr stack (the civ3 re-run)', () => {
     ['a 404 that is not its not-found', { status: 404, body: '{"error":"Not Found"}' }],
     ['a network error', 'throw' as const],
   ])('%s leaves the state untouched, and the refresh runs as before', async (_, answer) => {
-    statefulStack(stateOf(RESERVED_IP));
-    vultrApi([], { [`/reserved-ips/${IP_ID}`]: answer });
+    statefulStack(stateOf(VPC));
+    vultrApi([], { '/vpcs/vpc-uuid': answer });
 
     await destroyStack(STACK, () => {}, VULTR);
 
@@ -201,8 +191,8 @@ describe('destroyStack on a Vultr stack (the civ3 re-run)', () => {
   });
 
   it('asks Vultr nothing on another provider, or without a token', async () => {
-    statefulStack(stateOf(RESERVED_IP));
-    vultrApi([IP_ID]);
+    statefulStack(stateOf(VPC));
+    vultrApi(['vpc-uuid']);
     await destroyStack(STACK, () => {}, { ...VULTR, provider: 'digitalocean' });
     __resetStateProbesForTests();
     await destroyStack(STACK, () => {}, { projectName: 'proj', provider: 'vultr' });
@@ -218,8 +208,8 @@ describe('pruneVultrGoneResources', () => {
   };
 
   it('a stack held by a live run stops the caller, unchanged', async () => {
-    statefulStack(stateOf(RESERVED_IP));
-    vultrApi([IP_ID]);
+    statefulStack(stateOf(VPC));
+    vultrApi(['vpc-uuid']);
     const held = new StackHeldError(STACK, [
       { user: 'ci', host: 'runner', pid: 1, at: new Date().toISOString() },
     ]);
@@ -231,8 +221,8 @@ describe('pruneVultrGoneResources', () => {
   });
 
   it('any other failed import leaves the state as it was, says so, and lets the refresh run', async () => {
-    statefulStack(stateOf(RESERVED_IP));
-    vultrApi([IP_ID]);
+    statefulStack(stateOf(VPC));
+    vultrApi(['vpc-uuid']);
     fakePulumi.behaviour.importStack = () => {
       throw new Error(
         'code: -2\n stdout: \n stderr: Command failed with exit code 255: pulumi stack import\n' +
@@ -240,7 +230,7 @@ describe('pruneVultrGoneResources', () => {
       );
     };
     const stack = await open();
-    const given = stateOf(RESERVED_IP);
+    const given = stateOf(VPC);
     const out = await pruneVultrGoneResources(stack, VULTR, given);
     expect(out).toEqual({ removed: [], deployment: given });
     expect(logged.join('\n')).toContain(
@@ -250,7 +240,7 @@ describe('pruneVultrGoneResources', () => {
   });
 
   it('nothing gone: no import', async () => {
-    statefulStack(stateOf(VPC, RESERVED_IP));
+    statefulStack(stateOf(VPC, MASTER));
     vultrApi([]);
     const stack = await open();
     const out = await pruneVultrGoneResources(stack, VULTR);

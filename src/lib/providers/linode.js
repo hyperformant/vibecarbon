@@ -1424,9 +1424,7 @@ export class LinodeProvider extends BaseProvider {
    * every provider one way. Here the DELETE alone decides: 2xx or 404 is
    * released, a 4xx is a refusal (still held), and any other status, a 5xx
    * that outlasted fetchWithRetry's retries, proves nothing either way
-   * (deleteRefused). DigitalOcean's twin reads the address back because DO
-   * has kept an IP it answered a DELETE for; nothing like that has been seen
-   * on Linode, and destroy reads Linode's listing before it deletes
+   * (deleteRefused). Destroy reads Linode's listing before it deletes
    * (reservedIpLabelMatch).
    * @param {string} address
    * @returns {Promise<import('./base.js').ReservedIpRelease>}
