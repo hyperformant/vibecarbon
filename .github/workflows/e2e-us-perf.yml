@@ -186,16 +186,35 @@ jobs:
       - name: Install dependencies
         run: pnpm install
 
+      # Install-only: no `command`, so the action just puts the CLI on PATH.
       - name: Install Pulumi
-        run: |
-          curl -fsSL https://get.pulumi.com | sh
-          echo "$HOME/.pulumi/bin" >> "$GITHUB_PATH"
+        uses: pulumi/actions@0ce33695f880624d4f27bd6db25e680c7df4d551 # v7.2.0
+        with:
+          pulumi-version: latest
 
-      - name: Install kubectl and helm
+      # Latest stable kubectl, checksum-verified by the action.
+      - name: Install kubectl
+        uses: azure/setup-kubectl@bda439f5f36b99b262ebdcd3613869bddb064c8e # v5.2.0
+        with:
+          version: latest
+
+      # The latest Helm 3.x. azure/setup-helm's `latest` is Helm 4 and it cannot
+      # pick a major, so resolve the newest stable v3 release and verify the
+      # archive against the .sha256sum the same release publishes.
+      - name: Install helm 3
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          curl -fsSLo kubectl "https://dl.k8s.io/release/$(curl -fsSL https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
-          sudo install -m 0755 kubectl /usr/local/bin/kubectl && rm kubectl
-          curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+          tag="$(gh api --paginate repos/helm/helm/releases --jq '.[] | select(.prerelease == false and (.tag_name | startswith("v3."))) | .tag_name' | sort -V | tail -n 1)"
+          test -n "$tag"
+          dir="$(mktemp -d)"
+          cd "$dir"
+          archive="helm-${tag}-linux-amd64.tar.gz"
+          curl -fsSLO "https://get.helm.sh/${archive}"
+          curl -fsSLO "https://get.helm.sh/${archive}.sha256sum"
+          sha256sum -c "${archive}.sha256sum"
+          tar -xzf "$archive"
+          sudo install -m 0755 linux-amd64/helm /usr/local/bin/helm
 
       - name: Run e2e (provider leg)
         env:

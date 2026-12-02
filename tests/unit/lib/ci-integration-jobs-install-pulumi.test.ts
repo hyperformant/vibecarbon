@@ -12,13 +12,13 @@ import { load as loadYaml } from 'js-yaml';
 import { describe, expect, it } from 'vitest';
 import { readRepoFile } from '../../_shared/source-files.js';
 
-type Step = { name?: string; run?: string };
+type Step = { name?: string; run?: string; uses?: string };
 type Workflow = { jobs: Record<string, { steps?: Step[] }> };
 
 const workflow = loadYaml(readRepoFile('.github/workflows/test.yml')) as Workflow;
 
 const RUNS_INTEGRATION = /pnpm test:integration\b/;
-const INSTALLS_PULUMI = /get\.pulumi\.com/;
+const INSTALLS_PULUMI = /^pulumi\/actions@/;
 
 const integrationJobs = Object.entries(workflow.jobs).filter(([, job]) =>
   (job.steps ?? []).some((s) => RUNS_INTEGRATION.test(s.run ?? '')),
@@ -31,7 +31,7 @@ describe('CI jobs that run the integration tier', () => {
 
   it.each(integrationJobs)('%s installs the pulumi CLI before the tests run', (_id, job) => {
     const steps = job.steps ?? [];
-    const install = steps.findIndex((s) => INSTALLS_PULUMI.test(s.run ?? ''));
+    const install = steps.findIndex((s) => INSTALLS_PULUMI.test(s.uses ?? ''));
     const tests = steps.findIndex((s) => RUNS_INTEGRATION.test(s.run ?? ''));
     expect(install).toBeGreaterThanOrEqual(0);
     expect(install).toBeLessThan(tests);
