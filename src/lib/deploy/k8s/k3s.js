@@ -53,6 +53,7 @@ import * as p from '@clack/prompts';
 import { backupStorageConfig } from '../../backups-bucket.js';
 import { progressLog, spinner } from '../../cli/progress.js';
 import { checkDependency, runCommandAsync } from '../../command.js';
+import { featureKeys } from '../../config-registry.js';
 import { writeLogDetail } from '../../deploy-logger.js';
 import { parseDotenv } from '../../dotenv.js';
 import { environmentForStack } from '../../environment-name.js';
@@ -487,11 +488,12 @@ export function buildK3sBuildInputs({ projectName, masterPrivateIp, projectDir }
  * skipped the apply and the autoscaler kept making workers of the old type.
  * Adding it re-applies every k8s environment once (unchanged content).
  *
- * @param {{ imageTag: string, dbImageTag: string, restore?: {backup: string, target: string}|null, projectDir: string, storageClass?: string, minVolumeGi?: number, role?: 'primary'|'standby', appStorageAccessKey?: string, apiToken?: string, backupConfig?: {schedule?: string, retentionDays?: number}, s3Config?: {bucket?: string, region?: string, endpoint?: string}|null, backupTarget?: import('../../backups-bucket.js').BackupsTarget|null, workerServerType?: string, minWorkers?: number, maxWorkers?: number, caBoundsMin?: number }} args
- * @returns {{ imageTag: string, dbImageTag: string, restore: string, storageClass: string, minVolumeGi: number, role: 'primary'|'standby', replicationHostPort: boolean, appStorageKeyDigest: string, providerTokenDigest: string, storageTargets: string, autoscalerWorkerPool: string, imageSetDigest: string, manifestDigest: string, bundledManifestDigest: string }}
+ * @param {{ imageTag: string, domain?: string, dbImageTag: string, restore?: {backup: string, target: string}|null, projectDir: string, storageClass?: string, minVolumeGi?: number, role?: 'primary'|'standby', appStorageAccessKey?: string, apiToken?: string, backupConfig?: {schedule?: string, retentionDays?: number}, s3Config?: {bucket?: string, region?: string, endpoint?: string}|null, backupTarget?: import('../../backups-bucket.js').BackupsTarget|null, workerServerType?: string, minWorkers?: number, maxWorkers?: number, caBoundsMin?: number }} args
+ * @returns {{ imageTag: string, domain: string, dbImageTag: string, restore: string, storageClass: string, minVolumeGi: number, role: 'primary'|'standby', replicationHostPort: boolean, appStorageKeyDigest: string, providerTokenDigest: string, storageTargets: string, autoscalerWorkerPool: string, imageSetDigest: string, manifestDigest: string, bundledManifestDigest: string }}
  */
 export function buildK3sApplyInputs({
   imageTag,
+  domain,
   dbImageTag,
   restore,
   projectDir,
@@ -511,6 +513,9 @@ export function buildK3sApplyInputs({
   const backup = resolveBackupSettings(backupConfig);
   return {
     imageTag,
+    // Rendered into the app Secret (SITE_URL) and the Certificate; neither
+    // the image nor any manifest digest sees it.
+    domain: domain ?? '',
     dbImageTag,
     // Written into the rendered manifests at apply (writeBackupConfigIntoTree):
     // no manifest digest sees them.
@@ -1888,7 +1893,14 @@ export function buildAppSecretData({ envLocal, s3Config, environment, domain }) 
   // `vibecarbon update <env>` hint (k8s-ha stack names lose their role suffix).
   if (environment) serverEnv.VIBECARBON_ENV = environmentForStack(environment);
   if (domain) serverEnv.SITE_URL = `https://${domain}`;
-  return buildAppRuntimeEnv(serverEnv, extras);
+  const data = buildAppRuntimeEnv(serverEnv, extras);
+  // A server-side apply of stringData never removes a key the manifest leaves
+  // out (secret-apply.js), so a cleared analytics key would keep its old value
+  // and the tag would stay on. '' overwrites it; the app reads '' as off.
+  // shortcut: the analytics keys only; every optional runtime key has the
+  // same gap, fix it for all of them where the Secret is applied.
+  for (const key of featureKeys('analytics')) data[key] ??= '';
+  return data;
 }
 
 /**
@@ -7234,8 +7246,14 @@ async function deployK3sSteps(options, inFlight) {
   // The autoscaler's worker type, one value for the gate and the apply.
   const workerServerType =
     options.workerServerType || options.serverType || Provider.DEFAULT_K8S_NODE_TYPE;
+  // One value for the gate and the apply, which renders it into the app
+  // Secret's SITE_URL and the Certificate.
+  const domain = options.domain || 'localhost';
   const applyInputs = buildK3sApplyInputs({
     imageTag,
+    // The image does not carry the domain, so a domain change rebuilds
+    // nothing: this is what re-applies it.
+    domain,
     dbImageTag,
     restore: options.restore,
     projectDir,
@@ -7292,7 +7310,7 @@ async function deployK3sSteps(options, inFlight) {
         imageTag,
         dbImageTag,
         envLocal,
-        domain: options.domain || 'localhost',
+        domain,
         s3Config: options.s3Config,
         backupTarget: options.backupTarget,
         backupConfig: options.backupConfig,

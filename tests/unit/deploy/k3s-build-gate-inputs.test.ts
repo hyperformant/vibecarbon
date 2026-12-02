@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // @ts-expect-error — JS module without types
 import {
   APP_BUILD_CONTEXT_PATHS,
+  buildK3sApplyInputs,
   buildK3sBuildInputs,
   digestAppSource,
   parseDockerfileContextPaths,
@@ -320,6 +321,79 @@ describe('a source change cascades build → apply (which delivers)', () => {
         }),
       ),
     ).toBe(false);
+  });
+});
+
+// The image does not depend on the domain (the app fills its origin in at
+// request time), so a domain change rebuilds nothing. The apply is what puts
+// the domain on the cluster (the app Secret's SITE_URL, the Certificate's
+// names), so its gate must see it, or the cluster keeps the old domain.
+describe('a domain change skips the build and re-runs the apply', () => {
+  let dir: string;
+  let cwdSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    dir = createTempDir('vc-k3s-domain-');
+    writeProject(dir);
+    cwdSpy = vi.spyOn(process, 'cwd').mockReturnValue(dir);
+  });
+  afterEach(() => {
+    cwdSpy.mockRestore();
+  });
+
+  const K3S_SRC = readRepoFile('src/lib/deploy/k8s/k3s.js') as string;
+  const deployBody = K3S_SRC.slice(K3S_SRC.indexOf('export async function deployK3s('));
+  const applyCall = deployBody.slice(deployBody.indexOf('buildK3sApplyInputs({'));
+  const applyArgs = applyCall.slice(0, applyCall.indexOf('});'));
+
+  function gates(domain: string) {
+    const build = buildK3sBuildInputs({
+      projectName: 'proj',
+      masterPrivateIp: '10.0.1.1',
+      projectDir: dir,
+    });
+    const apply = buildK3sApplyInputs({
+      imageTag: '10.0.1.1:5000/proj:abc-1',
+      dbImageTag: 'ghcr.io/o/db:v1',
+      projectDir: dir,
+      domain,
+    });
+    return { build, apply };
+  }
+
+  it('re-applies for a new domain while the image stays', () => {
+    const first = new StateTracker('proj', 'e3');
+    const old = gates('old.example.com');
+    first.startStep('k3s-build', old.build);
+    first.completeStep('k3s-build', { tag: '10.0.1.1:5000/proj:abc-1' });
+    first.startStep('k3s-apply', old.apply);
+    first.completeStep('k3s-apply');
+
+    const next = new StateTracker('proj', 'e3');
+    const moved = gates('new.example.com');
+    expect(next.shouldSkip('k3s-build', moved.build)).toBe(true);
+    expect(next.shouldSkip('k3s-apply', moved.apply)).toBe(false);
+    expect(next.shouldSkip('k3s-apply', gates('old.example.com').apply)).toBe(true);
+  });
+
+  // The analytics settings left the image with the domain. They reach the app
+  // Secret from .env.local, which the apply gate digests.
+  it('re-applies for a new analytics setting while the image stays', () => {
+    writeFileSync(join(dir, '.env.local'), 'PLAUSIBLE_DOMAIN=a.example.com\n');
+    const before = gates('example.com');
+    writeFileSync(join(dir, '.env.local'), 'PLAUSIBLE_DOMAIN=b.example.com\n');
+    const after = gates('example.com');
+    expect(after.build).toEqual(before.build);
+    expect(after.apply.envLocalDigest).not.toBe(before.apply.envLocalDigest);
+  });
+
+  it('deployK3s hands the gate the domain the apply renders', () => {
+    // The same expression applyK3sManifests gets, so the gate and the
+    // Secret's SITE_URL cannot disagree.
+    expect(deployBody).toContain("const domain = options.domain || 'localhost';");
+    expect(applyArgs).toMatch(/\n\s+domain,\n/);
+    const manifestsCall = deployBody.slice(deployBody.indexOf('applyK3sManifests({'));
+    expect(manifestsCall.slice(0, manifestsCall.indexOf('});'))).toMatch(/\n\s+domain,\n/);
   });
 });
 

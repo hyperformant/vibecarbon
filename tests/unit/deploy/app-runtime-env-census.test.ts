@@ -266,6 +266,21 @@ describe('k8s: the app Secret and the infra Secret', () => {
     expect(app.REDIS_URL).toBe('redis://:SENTINEL_REDIS_PASSWORD@redis:6379');
   });
 
+  // A server-side apply of stringData never removes a key from the Secret, so
+  // a key left out keeps its old value: clearing the analytics domain would
+  // leave the tag on. An explicit '' overwrites it, and the app reads '' as
+  // off (carbon/src/server/lib/client-settings.ts).
+  it('buildAppSecretData writes the unset analytics keys as empty, so an apply clears them', () => {
+    const app = buildAppSecretData({ envLocal: { ...envLocal, PLAUSIBLE_DOMAIN: '' } });
+    expect(app.PLAUSIBLE_DOMAIN).toBe('');
+    expect(app.PLAUSIBLE_SCRIPT_URL).toBe('');
+    const on = buildAppSecretData({
+      envLocal: { ...envLocal, PLAUSIBLE_DOMAIN: 'example.com' },
+    });
+    expect(on.PLAUSIBLE_DOMAIN).toBe('example.com');
+    expect(on.PLAUSIBLE_SCRIPT_URL).toBe('');
+  });
+
   it('buildInfraSecretData carries DB_PASSWORD and REPL_PASSWORD, and no app key', () => {
     const infra = buildInfraSecretData({
       envLocal,
