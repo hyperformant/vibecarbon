@@ -90,8 +90,8 @@ describe('probePublicHealth wiring', () => {
   // The probe fetches through public-domain-probe.js, which puts this
   // lookup on the socket (public-domain-probe-census.test.ts covers every
   // other probe of the domain).
-  it('orchestrator probes through fetchPublicDomain, not dns.setServers', async () => {
-    const src = readRepoFile('src/lib/deploy/orchestrator.js');
+  it('the k8s health gate probes through fetchPublicDomain, not dns.setServers', async () => {
+    const src = readRepoFile('src/lib/deploy/effects/gates.js');
     expect(src).toContain('fetchPublicDomain(');
     expect(src).not.toMatch(/dns\.setServers\(/);
   });

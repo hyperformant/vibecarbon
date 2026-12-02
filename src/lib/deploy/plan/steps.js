@@ -123,14 +123,17 @@ export const waitAdminReadyStep = () =>
 export const auditDatabaseStep = () =>
   defineStep({ name: 'audit-database', effect: 'auditDatabase' });
 
-/** Gate deploy success on the app's own /api/health probe. */
+/**
+ * Gate deploy success on the app's own /api/health probe. Every tier's plan
+ * runs it (effects/gates.js holds what each runtime probes).
+ */
 export const verifyHealthStep = () => defineStep({ name: 'verify-health', effect: 'verifyHealth' });
 
 /**
- * Gate deploy success on the domain serving a TRUSTED TLS certificate (the
- * ssl_valid contract, enforced at the source). Shared verbatim by the
- * compose-ha plan — the effect reads the primary's identity from either ctx
- * shape. Skipped when the deploy has no domain to probe.
+ * Look for the domain serving a TRUSTED TLS certificate and record the
+ * verdict, trusted or pending (the ssl_valid contract, reported at the
+ * source; it never fails the deploy). Every tier's plan runs it, after
+ * verify-health. Skipped when the deploy has no domain to probe.
  */
 export const verifyTlsReadyStep = () =>
   defineStep({ name: 'verify-tls', effect: 'verifyTlsReady', when: (ctx) => Boolean(ctx.domain) });
@@ -152,8 +155,8 @@ export const restoreTlsStep = () =>
 
 /**
  * Save a fresh certificate snapshot to the backups bucket once verify-tls
- * found the domain trusted, so the next server has one without waiting for
- * the scheduled backup. Shared by the compose-ha plan; best-effort.
+ * found the domain trusted, so the next server or cluster has one without
+ * waiting for the scheduled backup. Every tier's plan runs it; best-effort.
  */
 export const snapshotTlsStep = () =>
   defineStep({
@@ -338,6 +341,18 @@ export const haFinalizeConfigStep = () =>
 /** Provision + deploy a single k3s cluster (wraps deployK3s as a black box). */
 export const k8sDeployClusterStep = () =>
   defineStep({ name: 'deploy-cluster', effect: 'k8sDeployCluster' });
+
+/**
+ * The single cluster's DNS barrier: the A record write deployK3s's
+ * onInfraReady started must have landed at the cluster's ingress IP before
+ * the public health probe resolves the domain (k8s/dns-record.js).
+ */
+export const k8sUpdateDnsStep = () =>
+  defineStep({
+    name: 'update-dns',
+    effect: 'k8sUpdateDns',
+    when: (ctx) => !!(ctx.domain && hasAutomatedDns(ctx.dnsProvider)),
+  });
 
 // ============================================================================
 // k8s-ha step factories

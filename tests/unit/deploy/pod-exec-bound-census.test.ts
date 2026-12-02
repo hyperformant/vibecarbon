@@ -59,8 +59,8 @@ const ARGV_BUILDERS = [
 
 /** A runner that binds what it runs: the census cannot see this from the call. */
 const BOUND_BY_RUNNER: Record<string, string> = {
-  'src/lib/deploy/orchestrator.js:kube':
-    "the post-deploy diagnostics' kubectl reads: each runs through safeRun, whose one runCommandAsync passes timeout: 30_000",
+  'src/lib/deploy/effects/gates.js:kube':
+    "the k8s health gate's diagnostics' kubectl reads: each runs through safeRun, whose one runCommandAsync passes timeout: 30_000",
   'src/lib/deploy/k8s/k3s.js:clusterAutoscalerDiagnosticCommands':
     'returns argvs that only runDeployDiagnostic runs, at DIAGNOSTIC_TIMEOUT_MS',
   'src/lib/deploy/k8s/acme-challenges.js:runKubectl':
@@ -236,8 +236,8 @@ describe('census: every kubectl call that reaches a pod has a bound', () => {
       'src/lib/deploy/backup-fence.js',
       'src/lib/deploy/k8s/ha/index.js',
       'src/lib/deploy/k8s/k3s.js',
+      'src/lib/deploy/effects/gates.js',
       'src/lib/deploy/k8s/readiness.js',
-      'src/lib/deploy/orchestrator.js',
       'src/lib/deploy/replication.js',
       'src/lib/deploy/retired-fence.js',
       'src/lib/deploy/walg-role.js',
@@ -277,9 +277,9 @@ describe('census: every kubectl call that reaches a pod has a bound', () => {
   });
 
   it('the runners it trusts really do bind what they run', () => {
-    const orchestrator = readRepoFile('src/lib/deploy/orchestrator.js');
-    expect(orchestrator).toMatch(/const safeRun = async[\s\S]{0,160}timeout: 30_000/);
-    expect(orchestrator).toMatch(
+    const gates = readRepoFile('src/lib/deploy/effects/gates.js');
+    expect(gates).toMatch(/const safeRun = async[\s\S]{0,160}timeout: 30_000/);
+    expect(gates).toMatch(
       /const kube = \([\s\S]{0,80}?\) =>\s*kcExists \? safeRun\('kubectl', \['--kubeconfig', kubeconfig, \.\.\.argv\]\)/,
     );
     const k3s = readRepoFile('src/lib/deploy/k8s/k3s.js');
@@ -288,8 +288,8 @@ describe('census: every kubectl call that reaches a pod has a bound', () => {
       'timeout: DIAGNOSTIC_TIMEOUT_MS',
     );
     expect(k3s.match(/clusterAutoscalerDiagnosticCommands\(/g)?.length).toBe(2);
-    expect(orchestrator.match(/createAcmeIssuanceWatchdog\(\{/g)?.length).toBe(1);
-    expect(orchestrator).toMatch(
+    expect(gates.match(/createAcmeIssuanceWatchdog\(\{/g)?.length).toBe(1);
+    expect(gates).toMatch(
       /createAcmeIssuanceWatchdog\(\{\s*runKubectl: async \(argv\) =>[\s\S]{0,160}timeout: 30_000/,
     );
   });

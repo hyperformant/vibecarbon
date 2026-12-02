@@ -6,8 +6,8 @@
  * state step.
  *
  * Single k8s only. A k8s-ha deploy never builds this writer: its records have
- * one writer, the plan's update-dns step (effects/k8s-ha.js, the provider's
- * setupHA at the serving primary), and a setupSimple write after it would
+ * one writer, writeHaRecords (dns-result.js, the provider's setupHA at the
+ * serving primary), and a setupSimple write after it would
  * replace what setupHA wrote (TTL, health checks) while the first certificate
  * may still be issuing.
  *
@@ -15,7 +15,7 @@
  * cluster's addresses exist, so the write and the record's propagation overlap
  * the image delivery and the manifest apply instead of following the whole
  * cluster deploy (DO e2e 2026-10-31: dns.create ran after k3s.full, 290 s in).
- * The orchestrator's post-deploy block calls finish() before the public probe:
+ * The k8s plan's update-dns step calls finish() before the public probe:
  * it awaits that write (a refusal fails the deploy there) and then writes the
  * record itself only when nothing set this IP: the hook never fired, or the
  * final IP differs from the early one. The gate makes that second call a
@@ -89,9 +89,9 @@ export function createK8sDnsWriter({
       early.catch(() => {});
     },
     /**
-     * The post-deploy barrier: the early write settled, then the cluster's
-     * ingress IP set. `cluster` is the deploy result's master node
-     * (k8sClusterNodes: its `ingressIp` and `floatingIp` are the cluster's).
+     * The post-deploy barrier (the k8s plan's update-dns step): the early
+     * write settled, then the cluster's ingress IP set. `cluster` is
+     * deployK3s's result (its `floatingIp` and `masterIp`, clusterIngressIp).
      */
     async finish(cluster) {
       if (early) await early;

@@ -59,8 +59,9 @@ export const STAGING_CA_BUNDLE = join(
  *   - src/lib/deploy/k8s/k3s.js → patches the Certificate's issuerRef to
  *     `letsencrypt-staging` (the ClusterIssuer already ships in
  *     cert-manager-resources).
- *   - src/lib/deploy/orchestrator.js probePublicHealth → swaps in an undici
- *     Agent that tolerates the staging chain.
+ *   - src/lib/deploy/public-domain-probe.js probeTrustStore → adds the
+ *     vendored staging roots to every deploy probe's trust store (the
+ *     health and TLS gates, src/lib/deploy/effects/gates.js).
  */
 export const ACME_STAGING_DIRECTORY = 'https://acme-staging-v02.api.letsencrypt.org/directory';
 

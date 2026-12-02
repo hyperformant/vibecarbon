@@ -1,16 +1,19 @@
 /**
- * TLS verdict for the compose tiers.
+ * TLS verdict for every tier (the deploy's TLS gate, effects/gates.js, and
+ * compose-ha failover).
  *
  * THE RULE: a deploy reports its TLS state; it does not wait out a CA.
- * Compose fires Traefik ACME issuance asynchronously, so the domain can sit
- * on the Traefik self-signed default for a while after "success". The first
- * answer was a hard gate (480s, then abort), which failed deploys whose app
- * was healthy only because a CA was slow. Now the deploy looks for a trusted chain for one
- * first-look window (TLS_FIRST_LOOK_BUDGET_MS), then finishes either trusted
- * or pending. A pending deploy names the cause in one warning, records
- * envConfig.tls for `vibecarbon status`, and the server's tls-retry cron
- * (carbon/backup/tls-retry.sh) restarts Traefik to retry issuance, because
- * Traefik never retries a failed first issuance on its own.
+ * Issuance runs asynchronously (Traefik's ACME on compose, cert-manager on
+ * k8s), so the domain can sit on a self-signed default for a while after
+ * "success". The first answer was a hard gate (480s, then abort), which
+ * failed deploys whose app was healthy only because a CA was slow. Now the
+ * deploy looks for a trusted chain for one first-look window
+ * (TLS_FIRST_LOOK_BUDGET_MS), then finishes either trusted or pending. A
+ * pending deploy names the cause in one warning, records envConfig.tls for
+ * `vibecarbon status`, and issuance is retried in the background: on compose
+ * by the server's tls-retry cron (carbon/backup/tls-retry.sh), which restarts
+ * Traefik because Traefik never retries a failed first issuance on its own,
+ * and on k8s by cert-manager.
  *
  * Shape: pure decision function (tlsVerdict) + a budgeted poll with
  * injectable probe/sleep/clock (the waitForNewPrimaryApi pattern; unit
@@ -45,6 +48,14 @@ export const TLS_READY_MANUAL_BUDGET_MS = 60_000;
 
 /** Per-attempt socket timeout for the real probe. */
 const TLS_PROBE_TIMEOUT_MS = 10_000;
+
+/**
+ * A look with a watchdog (`onPoll`) asks it every this many missed probes:
+ * once a minute at TLS_READY_POLL_MS, the cadence the k8s TLS look's ACME
+ * watchdog had on its earlier probe (every 6th at 10 s). Each poll runs
+ * kubectl, so not every probe.
+ */
+const WATCHDOG_EVERY_PROBES = 12;
 
 /**
  * One real TLS probe of `domain`:443 with full verification (SNI +
@@ -147,6 +158,13 @@ function tlsHandshake(domain, { ca, port, rejectUnauthorized, timeoutMs, lookup 
  * propagates) are retryable — within the budget, "not reachable yet" and
  * "untrusted cert" are the same waiting game.
  *
+ * `onPoll`, the k8s look's ACME issuance watchdog (acme-order-recovery.js),
+ * is asked every WATCHDOG_EVERY_PROBES misses. The look can only see that the
+ * domain still serves no trusted chain; the watchdog looks at the issuance
+ * behind it, repairs a terminally failed Order, or answers
+ * `{ action: 'abort', reason }`, which ends the look with that reason. It
+ * fails open by contract, and a throw from it still costs only that poll.
+ *
  * @param {string} domain
  * @param {{
  *   budgetMs?: number, intervalMs?: number,
@@ -154,6 +172,7 @@ function tlsHandshake(domain, { ca, port, rejectUnauthorized, timeoutMs, lookup 
  *   sleep?: (ms: number) => Promise<void>,
  *   now?: () => number,
  *   onProgress?: (msg: string) => void,
+ *   onPoll?: () => Promise<{action: string, reason?: string}>,
  * }} [opts]
  * @returns {Promise<{trusted: true, elapsedMs: number} |
  *   {trusted: false, reason: string, served: {subject: string, issuer: string}|null}>}
@@ -166,11 +185,12 @@ export async function waitForTrustedTls(domain, opts = {}) {
     sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
     now = Date.now,
     onProgress,
+    onPoll,
   } = opts;
   const start = now();
   const deadline = start + budgetMs;
   let last = { trusted: false, reason: 'never probed', served: null };
-  for (;;) {
+  for (let misses = 1; ; misses++) {
     try {
       const result = await probe(domain);
       if (result.trusted) return { trusted: true, elapsedMs: now() - start };
@@ -187,6 +207,16 @@ export async function waitForTrustedTls(domain, opts = {}) {
       };
     }
     if (now() >= deadline) return last;
+    if (onPoll && misses % WATCHDOG_EVERY_PROBES === 0) {
+      try {
+        const verdict = await onPoll();
+        if (verdict?.action === 'abort') return { ...last, reason: verdict.reason };
+      } catch (err) {
+        onProgress?.(
+          `watchdog poll threw, continuing: ${err instanceof Error ? err.message : err}`,
+        );
+      }
+    }
     onProgress?.(`waiting for trusted TLS on ${domain}: ${last.reason}`);
     await sleep(intervalMs);
   }

@@ -119,8 +119,10 @@ describe('deploy key census', () => {
     const text = readRepoFile('src/lib/deploy/orchestrator.js');
     expect(topLevelKeys(text, 'const deploymentConfig = {')).toContain('envConfig');
     // Both k8s tiers hand the effects that object as their options.
-    expect(text).toContain('const k8sCtx = { options: { ...deploymentConfig,');
-    expect(text).toContain('const k8sHaCtx = { options: deploymentConfig,');
+    expect(text).toMatch(
+      /const k8sCtx = \{\s*\.\.\.deployCtx,\s*options: \{ \.\.\.deploymentConfig,/,
+    );
+    expect(text).toContain('const k8sHaCtx = { ...deployCtx, options: deploymentConfig };');
   });
 
   it('bites: a caller with no guard, or the guard after the call, is reported', () => {

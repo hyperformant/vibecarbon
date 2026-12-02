@@ -44,6 +44,7 @@ import {
   haWriteNodeRolesStep,
   haWriteReplicationOverlayStep,
   k8sDeployClusterStep,
+  k8sUpdateDnsStep,
   openStateBackendStep,
   persistProvisionedServerStep,
   provisionServerStep,
@@ -124,8 +125,9 @@ export function planDeploy(tier) {
       haWriteReplicationOverlayStep(),
       haConfigureReplicationStep(),
       haVerifyStreamingStep(),
-      // Shared with single compose (same step name, same effect): the TLS
-      // gate must precede finalize-config, which persists status:'deployed'.
+      // Every tier's gates (same step names, same effects): they must precede
+      // finalize-config, which persists status:'deployed'.
+      verifyHealthStep(),
       verifyTlsReadyStep(),
       snapshotTlsStep(),
       haSetupBackupCronStep(),
@@ -136,12 +138,15 @@ export function planDeploy(tier) {
     // Single-cluster k3s. deployK3s is a cohesive, internally state-gated
     // pipeline reused verbatim by k8s-ha's parallel fan-out, so it is wrapped
     // as ONE black-box step rather than cracked open (which would break the HA
-    // per-cluster isolation and risk drift on a hardened path). The post-deploy
-    // DNS-update + public health probe are shared across both k8s tiers and
-    // intentionally remain in the orchestrator's post-dispatch block rather
-    // than becoming plan steps — they read back deployResult shapes that
-    // differ per tier (see orchestrator.js's tier dispatch).
-    return [k8sDeployClusterStep()];
+    // per-cluster isolation and risk drift on a hardened path). Then the DNS
+    // barrier (the probe below resolves the domain) and every tier's gates.
+    return [
+      k8sDeployClusterStep(),
+      k8sUpdateDnsStep(),
+      verifyHealthStep(),
+      verifyTlsReadyStep(),
+      snapshotTlsStep(),
+    ];
   }
   if (tier === 'k8s-ha') {
     // Faithful decomposition of the (now removed) inlined deployK8sHA: every
@@ -162,6 +167,10 @@ export function planDeploy(tier) {
       haK8sVerifyStreamingStep(),
       haK8sCopyStandbyImageStep(),
       haK8sUpdateDnsStep(),
+      // Every tier's gates, before the summary that calls the deploy complete.
+      verifyHealthStep(),
+      verifyTlsReadyStep(),
+      snapshotTlsStep(),
       haK8sFinalizeStep(),
     ];
   }

@@ -110,6 +110,68 @@ describe('waitForTrustedTls', () => {
   });
 });
 
+/**
+ * The k8s look's ACME issuance watchdog (onPoll): asked once a minute at the
+ * poll cadence (every 12th miss), never on a trusted probe, and its abort ends
+ * the look with its reason. It fails open: a throw costs that poll only.
+ */
+describe('waitForTrustedTls: the watchdog', () => {
+  const untrusted = { trusted: false, reason: 'self-signed certificate', served: null };
+
+  it('is asked every 12th miss, once a minute at the poll interval', async () => {
+    const probe = vi.fn().mockResolvedValue(untrusted);
+    const onPoll = vi.fn(async () => ({ action: 'none' }));
+    const result = await waitForTrustedTls('d.example.dev', {
+      probe,
+      sleep: noSleep,
+      onPoll,
+      budgetMs: 25 * TLS_READY_POLL_MS,
+      now: fakeNow(TLS_READY_POLL_MS),
+    });
+    expect(result.trusted).toBe(false);
+    expect(12 * TLS_READY_POLL_MS).toBe(60_000);
+    expect(probe.mock.calls.length).toBeGreaterThanOrEqual(24);
+    expect(onPoll).toHaveBeenCalledTimes(Math.floor(probe.mock.calls.length / 12));
+  });
+
+  it('an abort ends the look at once, with the watchdog reason', async () => {
+    const probe = vi.fn().mockResolvedValue(untrusted);
+    const onPoll = vi.fn(async () => ({
+      action: 'abort',
+      reason: 'order errored: 403 orderNotReady',
+    }));
+    const result = await waitForTrustedTls('d.example.dev', { probe, sleep: noSleep, onPoll });
+    expect(result).toEqual({
+      trusted: false,
+      reason: 'order errored: 403 orderNotReady',
+      served: null,
+    });
+    expect(probe).toHaveBeenCalledTimes(12);
+    expect(onPoll).toHaveBeenCalledTimes(1);
+  });
+
+  it('a throw costs that poll only: the look goes on to trust', async () => {
+    const probe = vi.fn();
+    for (let i = 0; i < 12; i++) probe.mockResolvedValueOnce(untrusted);
+    probe.mockResolvedValue({ trusted: true });
+    const onPoll = vi.fn(async () => {
+      throw new Error('kubectl: connection refused');
+    });
+    const onProgress = vi.fn();
+    const result = await waitForTrustedTls('d.example.dev', {
+      probe,
+      sleep: noSleep,
+      onPoll,
+      onProgress,
+    });
+    expect(result.trusted).toBe(true);
+    expect(onPoll).toHaveBeenCalledTimes(1);
+    expect(onProgress).toHaveBeenCalledWith(
+      'watchdog poll threw, continuing: kubectl: connection refused',
+    );
+  });
+});
+
 describe('tlsVerdict', () => {
   it('is trusted when the probe trusted the chain', () => {
     expect(tlsVerdict({ trusted: true })).toEqual({ state: 'trusted' });

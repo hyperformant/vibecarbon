@@ -16,7 +16,8 @@
  * Trust policy, shared by every caller: full verification against the
  * platform roots, plus the vendored Let's Encrypt staging roots when
  * ACME_CA_SERVER points at staging (staging-ca.js). `verifyTls: false` is the
- * one opt-out, used only by the k8s deploy's app phase (see probePublicHealth).
+ * one opt-out, used only by the k8s health gate (effects/gates.js
+ * probePublicHealth).
  *
  * tests/unit/deploy/public-domain-probe-census.test.ts fails on any request to
  * an `https://${domain}` URL in src/ that does not route through this module.
