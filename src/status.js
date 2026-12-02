@@ -52,8 +52,7 @@ import {
 } from './lib/operator-ip.js';
 import { formatOrphanNotice } from './lib/orphan-stack-notice.js';
 import { readProjectEnvFiles } from './lib/project.js';
-import { HetznerProvider } from './lib/providers/hetzner.js';
-import { hasProvider, PROVIDERS, providerFor } from './lib/providers/index.js';
+import { getProviderClass, hasProvider, PROVIDERS, providerIdFor } from './lib/providers/index.js';
 import { sshKeyPathFor, sshKubectl, sshRun } from './lib/ssh.js';
 import { checkBackupHealth } from './lib/status/backup-health.js';
 import { createClusterSnapshots, dbPod, describeSshError } from './lib/status/cluster-snapshot.js';
@@ -1145,26 +1144,34 @@ function providerDisplayName(envConfig) {
 }
 
 /**
- * Resolve the Provider class an environment's live checks (region-name
- * lookup, server-status probe + its token gate) should use. The pre-C8
- * code never inspected envConfig.provider at either site — it used
- * HetznerProvider/HETZNER_API_TOKEN unconditionally — so this guard must
- * reproduce that for EVERY input: fall back to HetznerProvider for a
- * missing OR unregistered provider rather than letting a bare
- * providerFor() throw (which would crash the synchronous render loop at
+ * The provider id an environment's status checks use: its own when it names a
+ * registered provider (in any case), else the registry's default
+ * (providerIdFor). Missing OR unregistered falls back rather than letting
+ * getProviderClass() throw, which would crash the synchronous render loop at
  * the region site, and silently drop an environment's entire checks entry
- * from inside the Promise.allSettled callback at the probe site).
+ * from inside the Promise.allSettled callback at the probe site.
  * hasProvider()'s case-insensitivity is fine here (unlike in
- * providerDisplayName): a case-variant of a registered id still resolves
- * to the same class the old code used unconditionally.
+ * providerDisplayName): a case-variant of a registered id resolves to the
+ * same class.
+ *
+ * @param {{provider?: string}|null|undefined} [envConfig]
+ * @returns {string}
+ */
+function statusProviderId(envConfig) {
+  return envConfig?.provider && hasProvider(envConfig.provider)
+    ? envConfig.provider.toLowerCase()
+    : providerIdFor();
+}
+
+/**
+ * The Provider class an environment's live checks (region-name lookup,
+ * server-status probe + its token gate) use: statusProviderId's.
  *
  * @param {{provider?: string}|null|undefined} [envConfig]
  * @returns {typeof BaseProvider}
  */
 function resolveEnvProvider(envConfig) {
-  return envConfig?.provider && hasProvider(envConfig.provider)
-    ? providerFor(envConfig)
-    : HetznerProvider;
+  return getProviderClass(statusProviderId(envConfig));
 }
 
 /**
@@ -1176,10 +1183,7 @@ function resolveEnvProvider(envConfig) {
  * @returns {Promise<string|null>}
  */
 async function storageAccessRow(envConfig) {
-  const providerId =
-    envConfig?.provider && hasProvider(envConfig.provider)
-      ? envConfig.provider.toLowerCase()
-      : 'hetzner';
+  const providerId = statusProviderId(envConfig);
   try {
     return await storageAccessLine(envConfig, providerId);
   } catch (err) {
@@ -1450,12 +1454,9 @@ function renderEnvironment(envName, envConfig, checks) {
   // Provider
   lines.push(`${c.dim('Provider')}       ${providerDisplayName(envConfig)}`);
 
-  // Region — today's code resolves the region description via
-  // HetznerProvider unconditionally: it is NOT gated on envConfig.provider
-  // at all (verified against the pre-refactor code). resolveEnvProvider
-  // reproduces that for every input, including an unregistered provider
-  // string (where an unguarded providerFor() would throw instead of
-  // falling back).
+  // Region: resolveEnvProvider falls back to the default provider for every
+  // input, including an unregistered provider string (where an unguarded
+  // providerFor() would throw instead).
   if (envConfig.region) {
     const RegionProvider = resolveEnvProvider(envConfig);
     const regionDesc = RegionProvider.REGIONS[envConfig.region] || '';
@@ -1850,10 +1851,9 @@ async function main(argv = []) {
       }
 
       // Server info from the environment's provider API. Provider resolved
-      // once (via resolveEnvProvider — reproducing the old
-      // unconditional-Hetzner behavior for unregistered provider strings
-      // instead of throwing away this environment's whole checks entry)
-      // and reused for both the env-only token gate and the probe itself.
+      // once (via resolveEnvProvider, which falls back to the default
+      // provider for unregistered provider strings instead of throwing away
+      // this environment's whole checks entry) and reused for both the env-only token gate and the probe itself.
       // Reads through the normalizing reader by the class's TOKEN_ENV rather
       // than calling resolveProviderToken() — the two are behaviorally
       // identical now that token resolution is env-only (see

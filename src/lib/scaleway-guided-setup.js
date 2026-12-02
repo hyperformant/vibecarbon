@@ -80,6 +80,7 @@ import { DNS_PROVIDERS, getDnsProvider, locateDomainBackend } from './dns-provid
 import { checkApiToken, createCredentialSaver } from './guided-setup-shared.js';
 import { dotenvPromptProblem, normalizeOperatorValue, readOperatorVar } from './operator-env.js';
 import { describeCredentialSource } from './project.js';
+import { ScalewayProvider } from './providers/scaleway.js';
 import {
   EXTERNAL_DOMAIN_CHALLENGE_NAME,
   getExternalDomainRegistration,
@@ -93,11 +94,9 @@ import {
 
 const API_BASE = 'https://api.scaleway.com';
 
-// Companion env vars getApiToken collects alongside the token
-// (SCALEWAY_SECRET_KEY). configure-providers.js reads this to persist and
-// summarize the full triple generically.
-export const EXTRA_ENV_KEYS = ['SCALEWAY_ACCESS_KEY', 'SCALEWAY_DEFAULT_PROJECT_ID'];
-const SCALEWAY_TRIPLE = ['SCALEWAY_SECRET_KEY', ...EXTRA_ENV_KEYS];
+// The env vars getApiToken collects: the token and its companions
+// (ScalewayProvider.TOKEN_COMPANION_ENV).
+const SCALEWAY_TRIPLE = [ScalewayProvider.TOKEN_ENV, ...ScalewayProvider.TOKEN_COMPANION_ENV];
 
 // Access key: 20 chars, self-prefixed (SDK validator ^SCW[A-Z0-9]{17}$ —
 // validation/is.go). Secret key and Project ID are both plain UUIDs (same

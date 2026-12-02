@@ -17,10 +17,6 @@ vi.mock('../../../src/lib/fetch-retry.js', async (orig) => {
 
 import { planK8sBackstopTargets, sweepK8sBackstopTargets } from '../../../src/destroy.js';
 import { createLeakLedger } from '../../../src/lib/destroy/leak-ledger.js';
-import {
-  DigitalOceanProvider,
-  encodeLabel as doLabel,
-} from '../../../src/lib/providers/digitalocean.js';
 import { HetznerProvider } from '../../../src/lib/providers/hetzner.js';
 import { PROVIDERS } from '../../../src/lib/providers/index.js';
 import { encodeLabel, LinodeProvider } from '../../../src/lib/providers/linode.js';
@@ -740,35 +736,13 @@ describe('a saved reserved IP address is released only while it is still ours', 
     // Not proven released: the record stays for the next destroy.
     expect(results.unreleasedReservedIps).toEqual(['203.0.113.7']);
   });
-
-  it('DigitalOcean: reserved IPs carry no tags, so an unassigned address is still ours and released', async () => {
-    const provider = new DigitalOceanProvider('token');
-    vi.spyOn(provider, 'deleteFirewallByName').mockResolvedValue({ deleted: false });
-    vi.spyOn(provider, 'deleteNetworkByName').mockResolvedValue({ deleted: false });
-    const deleteReservedIpByAddress = vi
-      .spyOn(provider, 'deleteReservedIpByAddress')
-      .mockResolvedValue({ released: true });
-    fetchWithRetryMock.mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: async () => ({ reserved_ip: { ip: '203.0.113.7', droplet: null } }),
-    });
-    const results = makeResults();
-    await sweep(provider, results);
-    expect(deleteReservedIpByAddress).toHaveBeenCalledExactlyOnceWith('203.0.113.7');
-    // The one read: where the address is assigned.
-    expect(fetchWithRetryMock).toHaveBeenCalledOnce();
-    expect(results.leaks.entries).toHaveLength(0);
-  });
 });
 
-// DigitalOcean has answered a DELETE with success and kept the address, and a
-// 404 alone has proved nothing (its SSH key API, 2026-11-06). The reserved IP
-// is released only when the read by address answers 404; anything else is
-// reported, and the environment's record stays so the next destroy retries.
-describe('DigitalOcean: the backstop reads the reserved IP back before it reports it released', () => {
+// The address path's release outcomes once the owner check says the address
+// is ours: a DELETE that proves nothing either way, or one that throws, is
+// unverified, and the environment's record stays so the next destroy retries.
+describe('the address path reports a release it cannot prove', () => {
   const IP = '203.0.113.7';
-  const IP_URL = `https://api.digitalocean.com/v2/reserved_ips/${IP}`;
   const target = {
     stackEnv: 'prod',
     firewallName: 'proj-prod-firewall',
@@ -776,162 +750,56 @@ describe('DigitalOcean: the backstop reads the reserved IP back before it report
     reservedIps: [{ address: IP, stacks: ['prod'] }],
     networkName: 'proj-prod-network',
   };
-  type Read = number | 'listed' | Error | { droplet: { id: number; name: string; tags: string[] } };
-  const answer = (read: Read) => {
-    if (read instanceof Error) throw read;
-    if (read === 'listed' || typeof read === 'object') {
-      const droplet = typeof read === 'object' ? read.droplet : null;
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({ reserved_ip: { ip: IP, region: { slug: 'nyc3' }, droplet } }),
-      };
-    }
-    return { ok: read < 300, status: read, json: async () => ({}) };
-  };
-  /**
-   * The read before the delete answers `before` (where the address is
-   * assigned; unassigned by default), the DELETE answers `del` (or throws
-   * it), and the read by address after it answers `read`.
-   */
-  const api = (del: number | Error, read: Read, before: Read = 'listed') => {
-    let gets = 0;
+  const sweep = async (del: number | Error) => {
     fetchWithRetryMock.mockImplementation(async (_url: string, init?: { method?: string }) => {
       if (init?.method === 'DELETE') {
         if (del instanceof Error) throw del;
         return { ok: del < 300, status: del, json: async () => ({}) };
       }
-      gets += 1;
-      return answer(gets === 1 ? before : read);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          page: 1,
+          pages: 1,
+          data: [{ address: IP, tags: tags('proj', 'prod') }],
+        }),
+      };
     });
-  };
-  const sweep = async () => {
-    const provider = new DigitalOceanProvider('token');
+    const provider = new LinodeProvider('token');
     vi.spyOn(provider, 'deleteFirewallByName').mockResolvedValue({ deleted: false });
     vi.spyOn(provider, 'deleteNetworkByName').mockResolvedValue({ deleted: false });
+    // The label sweep beside it is not what this asks about.
+    vi.spyOn(provider, 'deleteReservedIpsByLabels').mockResolvedValue({ deleted: [], failed: [] });
     const results = makeResults();
-    const s = spinner();
     await sweepK8sBackstopTargets({
       provider,
       targets: [target],
       results,
-      s,
+      s: spinner(),
       projectName: 'proj',
       environment: 'prod',
     });
-    return { results, s };
+    return results;
   };
-  const stops = (s: ReturnType<typeof spinner>) => s.stop.mock.calls.map(([line]) => line);
-  const calls = () =>
-    fetchWithRetryMock.mock.calls.map(([url, init]) => `${init?.method ?? 'GET'} ${url}`);
-  const doTags = (project: string, environment: string) => [
-    doLabel('project', project),
-    doLabel('environment', environment),
-    doLabel('role', 'master'),
-  ];
 
-  it('DELETE accepted and the read answers 404: released, nothing reported or kept', async () => {
-    api(204, 404);
-    const { results, s } = await sweep();
-    expect(calls()).toEqual([`GET ${IP_URL}`, `DELETE ${IP_URL}`, `GET ${IP_URL}`]);
-    expect(results.leaks.entries).toHaveLength(0);
-    expect(results.unreleasedReservedIps).toEqual([]);
-    expect(stops(s)).toContain('Reserved IP released (backstop)');
-  });
-
-  it('DELETE accepted but DigitalOcean still lists it: a leak naming the address, region and bill, and the record kept', async () => {
-    api(204, 'listed');
-    const { results, s } = await sweep();
-    expect(stops(s)).not.toContain('Reserved IP released (backstop)');
-    expect(results.leaks.entries).toHaveLength(1);
-    const [entry] = results.leaks.entries;
-    expect(entry).toMatchObject({
-      severity: 'leak',
-      resourceClass: 'reserved-ip',
-      resource: `${IP} (nyc3)`,
-    });
-    expect(entry.reason).toContain('DigitalOcean still lists it after the delete');
-    expect(entry.reason).toContain('keeps billing on your DigitalOcean account');
-    expect(entry.hint).toContain('Run `vibecarbon destroy prod` again');
-    expect(entry.hint).toContain('stays in .vibecarbon/state.json');
-    expect(`${entry.reason} ${entry.hint}`).not.toContain('—');
-    expect(results.unreleasedReservedIps).toEqual([IP]);
-  });
-
-  it('a read that fails proves nothing: unverified, and the record kept', async () => {
-    api(204, 503);
-    const { results } = await sweep();
+  it('a DELETE that outlasted the retries: unverified, and the record kept', async () => {
+    const results = await sweep(503);
     expect(results.leaks.entries).toHaveLength(1);
     const [entry] = results.leaks.entries;
     expect(entry).toMatchObject({ severity: 'unverified', resourceClass: 'reserved-ip' });
-    expect(entry.reason).toContain('the read-back after the delete failed (HTTP 503)');
-    expect(entry.reason).toContain('cannot tell whether DigitalOcean released it');
+    expect(entry.reason).toContain('Linode could not complete the delete (HTTP 503)');
+    expect(entry.reason).toContain('cannot tell whether Linode released it');
+    expect(entry.hint).toContain('Run `vibecarbon destroy prod` again');
     expect(results.unreleasedReservedIps).toEqual([IP]);
   });
 
   it('a DELETE that throws: unverified, and the record kept', async () => {
-    api(new Error('socket hang up'), 404);
-    const { results } = await sweep();
+    const results = await sweep(new Error('socket hang up'));
     expect(results.leaks.entries.map((e: { severity: string }) => e.severity)).toEqual([
       'unverified',
     ]);
     expect(results.leaks.entries[0].reason).toContain('socket hang up');
-    expect(results.unreleasedReservedIps).toEqual([IP]);
-  });
-
-  it('an address DigitalOcean no longer has is already released: nothing deleted or kept', async () => {
-    api(204, 404, 404);
-    const { results, s } = await sweep();
-    expect(calls()).toEqual([`GET ${IP_URL}`]);
-    expect(stops(s)).toContain('Reserved IP already released');
-    expect(results.leaks.entries).toHaveLength(0);
-    expect(results.unreleasedReservedIps).toEqual([]);
-  });
-
-  // By now this cluster's droplets are deleted, so a droplet holding the
-  // address got it after the release: never delete it out from under it.
-  it("assigned to a droplet that is not this cluster's: left alone, never deleted, and reported as someone else's", async () => {
-    api(204, 404, { droplet: { id: 4242, name: 'shop-web-1', tags: doTags('shop', 'prod') } });
-    const { results, s } = await sweep();
-    expect(calls()).toEqual([`GET ${IP_URL}`]);
-    expect(results.leaks.entries).toHaveLength(1);
-    const [entry] = results.leaks.entries;
-    expect(entry).toMatchObject({
-      severity: 'foreign',
-      resourceClass: 'reserved-ip',
-      resource: IP,
-    });
-    expect(entry.reason).toContain('assigned to droplet shop-web-1 (4242)');
-    expect(entry.reason).toContain('likely reissued');
-    expect(stops(s)).toContain(
-      `Reserved IP ${IP} left alone: it is assigned to droplet shop-web-1 (4242)`,
-    );
-    // Somebody else's address: nothing of ours to retry.
-    expect(results.unreleasedReservedIps).toEqual([]);
-  });
-
-  it("still assigned to this cluster's own droplet: never deleted, a leak, and the record kept", async () => {
-    api(204, 404, {
-      droplet: { id: 77, name: 'proj-prod-master', tags: doTags('proj', 'prod') },
-    });
-    const { results } = await sweep();
-    expect(calls()).toEqual([`GET ${IP_URL}`]);
-    expect(results.leaks.entries).toHaveLength(1);
-    const [entry] = results.leaks.entries;
-    expect(entry).toMatchObject({ severity: 'leak', resourceClass: 'reserved-ip', resource: IP });
-    expect(entry.reason).toContain("this cluster's droplet proj-prod-master (77)");
-    expect(entry.hint).toContain('Run `vibecarbon destroy prod` again');
-    expect(results.unreleasedReservedIps).toEqual([IP]);
-  });
-
-  it('the read before the delete fails: nothing deleted, unverified, and the record kept', async () => {
-    api(204, 404, 500);
-    const { results } = await sweep();
-    expect(calls()).toEqual([`GET ${IP_URL}`]);
-    expect(results.leaks.entries.map((e: { severity: string }) => e.severity)).toEqual([
-      'unverified',
-    ]);
-    expect(results.leaks.entries[0].reason).toContain('HTTP 500');
     expect(results.unreleasedReservedIps).toEqual([IP]);
   });
 });
@@ -940,43 +808,23 @@ describe('DigitalOcean: the backstop reads the reserved IP back before it report
 // test, a future tier) may not carry the list. Every branch that keeps the
 // record keeps it all the same.
 describe('the backstop keeps the record on a results object without the list', () => {
-  const unassigned = { reserved_ip: { ip: '203.0.113.7', droplet: null } };
-  const heldByOurs = {
-    reserved_ip: {
-      ip: '203.0.113.7',
-      droplet: {
-        id: 77,
-        name: 'proj-prod-master',
-        tags: [doLabel('project', 'proj'), doLabel('environment', 'prod')],
-      },
-    },
-  };
-  type Read = { ok: boolean; status: number; body?: unknown };
-  const cases: Array<{ name: string; reads: Read[] }> = [
-    { name: 'the read before the delete fails', reads: [{ ok: false, status: 500 }] },
-    {
-      name: 'the read after the delete fails',
-      reads: [
-        { ok: true, status: 200, body: unassigned },
-        { ok: false, status: 503 },
-      ],
-    },
-    {
-      name: "this cluster's droplet still holds it",
-      reads: [{ ok: true, status: 200, body: heldByOurs }],
-    },
+  const ours = { address: '203.0.113.7', tags: tags('proj', 'prod') };
+  const cases: Array<{ name: string; listing: number | object[]; del?: number }> = [
+    { name: 'the read before the delete fails', listing: 500 },
+    { name: 'the delete proves nothing', listing: [ours], del: 503 },
+    { name: "this cluster's Linode still holds it", listing: [{ ...ours, linode_id: 77 }] },
   ];
-  it.each(cases)('$name', async ({ reads }) => {
-    const queue = [...reads];
+  it.each(cases)('$name', async ({ listing, del = 204 }) => {
     fetchWithRetryMock.mockImplementation(async (_url: string, init?: { method?: string }) => {
-      if (init?.method === 'DELETE') return { ok: true, status: 204 };
-      const next = queue.shift() as Read;
-      if (!next) throw new Error(`unexpected read: ${_url}`);
-      return { ok: next.ok, status: next.status, json: async () => next.body ?? {} };
+      if (init?.method === 'DELETE') return { ok: del < 300, status: del, json: async () => ({}) };
+      if (typeof listing === 'number')
+        return { ok: false, status: listing, json: async () => ({}) };
+      return { ok: true, status: 200, json: async () => ({ page: 1, pages: 1, data: listing }) };
     });
-    const provider = new DigitalOceanProvider('token');
+    const provider = new LinodeProvider('token');
     vi.spyOn(provider, 'deleteFirewallByName').mockResolvedValue({ deleted: false });
     vi.spyOn(provider, 'deleteNetworkByName').mockResolvedValue({ deleted: false });
+    vi.spyOn(provider, 'deleteReservedIpsByLabels').mockResolvedValue({ deleted: [], failed: [] });
     const results: Record<string, unknown> = {
       firewalls: [],
       sshKeys: [],
@@ -1044,10 +892,6 @@ describe('reserved IP found by tag when no address was persisted', () => {
       .map(([url]) => url as string);
     expect(deletes).toEqual(['https://api.linode.com/v4/networking/reserved/ips/203.0.113.1']);
     expect(results.leaks.entries).toHaveLength(0);
-  });
-
-  it('DigitalOcean has no by-label method, so a missing address is skipped as before', () => {
-    expect(typeof new DigitalOceanProvider('token').deleteReservedIpsByLabels).toBe('undefined');
   });
 });
 
@@ -1158,66 +1002,6 @@ describe('an environment-level address on k8s-ha belongs to either side', () => 
     const results = await sweepWith(provider);
     // Released once: the standby's label sweep leaves the recorded address to the address path.
     expect(deleteUrls()).toEqual([`https://api.linode.com/v4/networking/reserved/ips/${IP}`]);
-    expect(results.leaks.entries).toHaveLength(0);
-  });
-
-  it("DigitalOcean: held by the standby's droplet, it is this cluster's, never someone else's", async () => {
-    const provider = new DigitalOceanProvider('token');
-    vi.spyOn(provider, 'deleteFirewallByName').mockResolvedValue({ deleted: false });
-    vi.spyOn(provider, 'deleteNetworkByName').mockResolvedValue({ deleted: false });
-    fetchWithRetryMock.mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        reserved_ip: {
-          ip: IP,
-          droplet: {
-            id: 77,
-            name: 'proj-prod-standby-master',
-            tags: [doLabel('project', 'proj'), doLabel('environment', 'prod-standby')],
-          },
-        },
-      }),
-    });
-    const results = await sweepWith(provider);
-    expect(deleteUrls()).toEqual([]);
-    expect(
-      results.leaks.entries.map((e: { severity: string }) => e.severity),
-      'held by our own droplet, not reissued',
-    ).toEqual(['leak']);
-    expect(results.unreleasedReservedIps).toEqual([IP]);
-  });
-
-  it('DigitalOcean: unassigned, it is released once across both sides', async () => {
-    const provider = new DigitalOceanProvider('token');
-    vi.spyOn(provider, 'deleteFirewallByName').mockResolvedValue({ deleted: false });
-    vi.spyOn(provider, 'deleteNetworkByName').mockResolvedValue({ deleted: false });
-    let gets = 0;
-    fetchWithRetryMock.mockImplementation(async (_url: string, init?: { method?: string }) => {
-      if (init?.method === 'DELETE') return { ok: true, status: 204, json: async () => ({}) };
-      gets += 1;
-      return gets === 1
-        ? { ok: true, status: 200, json: async () => ({ reserved_ip: { ip: IP, droplet: null } }) }
-        : { ok: false, status: 404, json: async () => ({}) };
-    });
-    const targets = planK8sBackstopTargets({
-      plan: { tier: 'k8s-ha', stackEnvs: ['prod-primary', 'prod-standby'] },
-      envConfig: {
-        floatingIp: IP,
-        ha: { primary: { stack: 'prod-primary' }, standby: { stack: 'prod-standby' } },
-      },
-      projectConfig: { projectName: 'proj' },
-    });
-    const results = makeResults();
-    await sweepK8sBackstopTargets({
-      provider,
-      targets,
-      results,
-      s: spinner(),
-      projectName: 'proj',
-      environment: 'prod',
-    });
-    expect(deleteUrls()).toEqual([`https://api.digitalocean.com/v2/reserved_ips/${IP}`]);
     expect(results.leaks.entries).toHaveLength(0);
   });
 });

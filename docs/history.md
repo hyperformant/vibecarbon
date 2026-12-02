@@ -2452,6 +2452,34 @@ mutation-checked), and
 
 ### 2026-12: stalled resizes, GitOps rollouts, the deploy branch lock, Scaleway prices, add-on workloads, the k8s-ha handover
 
+#### 2026-12-02: Provider facts live on the provider classes, and callers stop branching on a provider id (#688)
+
+A refactor: no provider sends or answers anything it did not before. Each
+provider has one `OS_IMAGE`, read by both of its Pulumi programs, scale's
+replacement server and the autoscaler config. `configure`'s provider menu,
+the app key's shared-key reason and destroy's CSI driver table read provider
+statics (`OBJECT_STORAGE_LABEL`, `TOKEN_COMPANION_ENV`,
+`appKeySharedCause`, `CSI_DRIVER`) instead of tables keyed by provider id.
+The default provider for an environment with none on record comes only from
+`providerIdFor`. `deleteFirewallByName` (four providers), `k8sRegionProblem`
+(Linode, Vultr) and Linode's wait loop share one body each in `base.js`. The
+DigitalOcean and Vultr reserved-IP code left from before their k8s clusters
+dropped reserved IPs is gone.
+
+**Why:** a fact written in a provider class and again in a table elsewhere
+gets changed in one place. A new provider had to be added to each table by
+hand, and missing one left it without a menu hint, a CSI reader or a status
+reason.
+
+**Do not undo:** `configure` still treats Hetzner, Linode and Vultr as
+configured with the API token alone, and DigitalOcean only with its Spaces
+keys. That is a UX decision, not a provider fact, so it stays an id check
+until it is decided again.
+
+**Guard:** `tests/unit/providers/ubuntu-release-census.test.ts` (each
+program reads `OS_IMAGE` and restates no image),
+`tests/unit/configure/providers-menu.test.ts` (every hint and env key), and
+the per-provider tables in `lookup-and-delete-errors.test.ts`.
 #### 2026-12-02: The tier registry says what each tier is, and "is HA" has one definition (#687)
 
 `src/lib/deploy/tier-registry.js` holds one table of each tier's traits: its runtime (compose or k8s), whether it is an HA pair, and whether its role primary can be write-fenced. `TIERS`, `isHATier`, `isComposeTier`, `isK8sTier` and the new `runtimeOf` and `hasWriteFence` read it. Six reads that took "is HA" straight off the config, four different ways (restore twice, status, failover, scale twice), ask `isHATier` now. Thirteen comparisons that named one tier are gone: twelve that meant a trait ask the registry (the retired fence's six, status's container targets, failover's abort backend and production gate, the compose scale's stack name), and one in the k8s DNS writer could never be false. Deploy's two write-fence checks ask `hasWriteFence` instead of "HA or compose". No behavior changed for any tier.

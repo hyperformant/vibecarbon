@@ -1,6 +1,10 @@
 import * as digitalocean from '@pulumi/digitalocean';
 import * as pulumi from '@pulumi/pulumi';
-import { encodeLabels, transliterateToAscii } from '../../providers/digitalocean.js';
+import {
+  DigitalOceanProvider,
+  encodeLabels,
+  transliterateToAscii,
+} from '../../providers/digitalocean.js';
 import { loadComposeUserData } from '../compose-cloud-init.js';
 import { serverResourceOptions } from '../create-timeout.js';
 import { requireOperatorCidrs, sshKeyIdOutput, stackIdentity } from '../program-inputs.js';
@@ -91,9 +95,9 @@ export function buildDigitalOceanComposeProgram(config) {
         name,
         region: config.location,
         size: config.serverType,
-        // Plain Ubuntu LTS — see the module doc comment for why this isn't
+        // Plain Ubuntu LTS: see the module doc comment for why this isn't
         // a docker-preinstalled marketplace image yet (Step 1 parity note).
-        image: 'ubuntu-26-04-x64',
+        image: DigitalOceanProvider.OS_IMAGE,
         // Despite DO's REST API using numeric key IDs, @pulumi/digitalocean's
         // DropletArgs.sshKeys type is Input<string>[] — the TF-bridged
         // provider does its own string/id marshaling internally, so this

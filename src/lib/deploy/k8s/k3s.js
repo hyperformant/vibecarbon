@@ -1126,10 +1126,10 @@ export async function captureClusterAutoscalerDiagnostics({ env } = {}) {
  * also unnecessary since the spawned servers attach to the same private
  * network.
  *
- * `nodeGroups['worker-pool'].image` is `ProviderClass.K8S_IMAGE` (M3 Task
- * 2) — MUST match the base image slug that provider's k8s Pulumi program
- * boots master/database/worker nodes with, or a CA-spawned worker would
- * come up on a different image than the rest of the cluster.
+ * `nodeGroups['worker-pool'].image` is `ProviderClass.OS_IMAGE`, the image
+ * that provider's k8s Pulumi program boots master/database/worker nodes
+ * with, so a CA-spawned worker comes up on the same image as the rest of
+ * the cluster.
  *
  * `cloudInit` is rendered through `ProviderClass.getK8sWorkerUserData(vars)`
  * (M3 Task 3's provider-owned statics), NOT a hardcoded Hetzner template —
@@ -1176,9 +1176,9 @@ export async function renderCarbonAutoscalerConfig({
   // is kubectl-applied straight into the Secret without passing the sidecar's
   // loadConfig validator, so an empty image would deploy "successfully" and
   // only break when carbon-autoscaler tries to create a node.
-  if (!ProviderClass.K8S_IMAGE) {
+  if (!ProviderClass.OS_IMAGE) {
     throw new Error(
-      `renderCarbonAutoscalerConfig: ${ProviderClass.name} has no K8S_IMAGE. The provider's k8s program cannot be autoscaled without a node image slug`,
+      `renderCarbonAutoscalerConfig: ${ProviderClass.name} has no OS_IMAGE. The provider's k8s program cannot be autoscaled without a node image slug`,
     );
   }
   const cloudInit = await ProviderClass.getK8sWorkerUserData({
@@ -1198,7 +1198,7 @@ export async function renderCarbonAutoscalerConfig({
         maxSize,
         serverType: workerServerType,
         region,
-        image: ProviderClass.K8S_IMAGE,
+        image: ProviderClass.OS_IMAGE,
         cloudInit,
         serverLabels: {
           'cluster-autoscaler/node': 'worker-pool',

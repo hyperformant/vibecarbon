@@ -36,6 +36,7 @@ import {
 } from './guided-setup-shared.js';
 import { dotenvPromptProblem, normalizeOperatorValue, readOperatorVar } from './operator-env.js';
 import { describeCredentialSource } from './project.js';
+import { VultrProvider } from './providers/vultr.js';
 
 const API_BASE = 'https://api.vultr.com/v2';
 
@@ -232,7 +233,7 @@ export async function getS3Credentials(projectName, options = {}) {
     provider: 'Vultr',
     accessEnvKey: 'VULTR_ACCESS_KEY',
     secretEnvKey: 'VULTR_SECRET_KEY',
-    label: 'Object Storage',
+    label: VultrProvider.OBJECT_STORAGE_LABEL,
   });
 
   const regionInput = await p.text({

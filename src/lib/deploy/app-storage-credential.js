@@ -77,15 +77,6 @@ export function localAppStorageSecrets(cwd = process.cwd()) {
 }
 
 /**
- * Why a `none` provider's app shares the infra key (R2).
- * @type {Record<string, string>}
- */
-const SHARED_CAUSE = {
-  scaleway: 'a one-bucket key needs org-wide IAM write on the deploy key',
-  vultr: 'one key pair per subscription, no per-bucket keys',
-};
-
-/**
  * The provider's S3 class and its declared scoping. A class without a
  * declaration is a bug the census catches; here it fails loudly.
  * @param {string} provider
@@ -102,10 +93,12 @@ export async function scopingOf(provider) {
 /**
  * The tier and reason for an environment, from what is recorded. No network,
  * so `status` can show it.
- * @param {{ provider: string, scoping: 'mint'|'paste-fence'|'none', envConfig?: object }} args
+ * @param {{ provider: string, scoping: 'mint'|'paste-fence'|'none', sharedCause?: string, envConfig?: object }} args
+ *   `sharedCause`: why a `none` provider's app shares the infra key (its S3
+ *   class's appKeySharedCause, R2)
  * @returns {{ tier: 'isolated'|'fenced'|'shared', reason: string }}
  */
-export function describeAppStorageAccess({ provider, scoping, envConfig }) {
+export function describeAppStorageAccess({ provider, scoping, sharedCause, envConfig }) {
   const record = envConfig?.s3?.appKey;
   const bucket = record?.bucket ?? envConfig?.s3?.bucket;
   if (scoping === 'mint') {
@@ -123,7 +116,7 @@ export function describeAppStorageAccess({ provider, scoping, envConfig }) {
   }
   return {
     tier: 'shared',
-    reason: `${provider}: ${SHARED_CAUSE[provider] ?? 'the provider cannot scope a key to one bucket'}`,
+    reason: `${provider}: ${sharedCause ?? 'the provider cannot scope a key to one bucket'}`,
   };
 }
 
@@ -135,8 +128,13 @@ export function describeAppStorageAccess({ provider, scoping, envConfig }) {
  */
 export async function storageAccessLine(envConfig, provider) {
   if (!envConfig?.s3?.bucket) return null;
-  const { scoping } = await scopingOf(provider);
-  const { tier, reason } = describeAppStorageAccess({ provider, scoping, envConfig });
+  const { S3Class, scoping } = await scopingOf(provider);
+  const { tier, reason } = describeAppStorageAccess({
+    provider,
+    scoping,
+    sharedCause: S3Class.appKeySharedCause,
+    envConfig,
+  });
   return `storage access: ${tier} (${reason})`;
 }
 
@@ -171,7 +169,12 @@ export async function resolveAppStorageCredential({
   const shared = () => ({
     accessKey: infraCredential.accessKey,
     secretKey: infraCredential.secretKey,
-    ...describeAppStorageAccess({ provider, scoping, envConfig: {} }),
+    ...describeAppStorageAccess({
+      provider,
+      scoping,
+      sharedCause: S3Class.appKeySharedCause,
+      envConfig: {},
+    }),
     record: null,
     scoping,
     retire: null,

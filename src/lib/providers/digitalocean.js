@@ -25,8 +25,7 @@ import { readOperatorVar } from '../operator-env.js';
 import { catalogPrice } from '../sizing.js';
 import {
   BaseProvider,
-  deleteFailure,
-  deleteNetworkAt,
+  deleteFirewallFound,
   deleteVpcByName,
   eventsOrWhyNot,
   listedInWhole,
@@ -67,17 +66,6 @@ export function transliterateToAscii(input) {
 // programs tag their resources with the encoding the REST calls here match
 // on, and for the e2e sweeps.
 export { decodeLabels, encodeLabel, encodeLabels };
-
-/** @typedef {import('./base.js').ReservedIpRelease} ReservedIpRelease */
-
-/**
- * A reserved IP whose release nothing proves either way.
- * @param {string} reason
- * @returns {ReservedIpRelease}
- */
-function notProven(reason) {
-  return { released: false, held: null, region: null, reason };
-}
 
 /**
  * Walk every page of a DigitalOcean collection (`links.pages.next` says
@@ -151,6 +139,7 @@ export class DigitalOceanProvider extends BaseProvider {
   // prompting. Independent of Hetzner's HETZNER_ACCESS_KEY/HETZNER_SECRET_KEY on
   // purpose — the two providers' object stores are separate accounts.
   static OBJECT_STORAGE_ENV = ['DIGITALOCEAN_ACCESS_KEY', 'DIGITALOCEAN_SECRET_KEY'];
+  static OBJECT_STORAGE_LABEL = 'Spaces';
   // Read by the DO CCM at node bootstrap to match the k8s Node against its
   // droplet — stamped on real nodes now that SUPPORTED_TIERS includes `k8s`.
   static PROVIDER_ID_PREFIX = 'digitalocean://';
@@ -189,9 +178,8 @@ export class DigitalOceanProvider extends BaseProvider {
   static K8S_FLOATING_IP = false;
 
   /**
-   * Pulumi destroy has left the k8s VPC, firewall and key behind (and the
-   * reserved IP clusters made before 2026-11 still hold); destroy sweeps them
-   * by name, and the reserved IP by its recorded address.
+   * Pulumi destroy has left the k8s VPC, firewall and key behind; destroy
+   * sweeps them by name.
    */
   static K8S_DESTROY_BACKSTOP = true;
 
@@ -364,6 +352,11 @@ export class DigitalOceanProvider extends BaseProvider {
    * @type {string}
    */
   static K8S_STORAGE_CLASS = 'do-block-storage';
+  static CSI_DRIVER = {
+    name: 'dobs.csi.digitalocean.com',
+    regionKeys: ['region', 'topology.kubernetes.io/region'],
+    volumeId: (handle) => handle,
+  };
 
   /**
    * The one `digitalocean` Secret (key `access-token`) both the CCM and the
@@ -414,16 +407,6 @@ export class DigitalOceanProvider extends BaseProvider {
   }
 
   /**
-   * Base droplet image slug DO's k8s Pulumi program (`digitalocean-k8s.js`,
-   * M3 Task 5) provisions master/database/worker nodes with — matches
-   * `COMPOSE_IMAGE` below (same `ubuntu-26-04-x64` base image, no separate
-   * k8s-tier image on DO). `renderCarbonAutoscalerConfig` reads this for
-   * the CA-spawned worker node group's `image` field.
-   * @type {string}
-   */
-  static K8S_IMAGE = 'ubuntu-26-04-x64';
-
-  /**
    * The master's script takes k3s_version and k3s_token only: it reads its
    * own addresses and droplet id from DigitalOcean's metadata service at
    * boot (_do-metadata.sh), and no API token rides in it (deployK3s hands it
@@ -451,12 +434,10 @@ export class DigitalOceanProvider extends BaseProvider {
   // ── Compose-tier replacement-server identity — see base.js's doc block ──
 
   /**
-   * Matches digitalocean-compose.js's buildDigitalOceanComposeProgram
-   * `image: 'ubuntu-26-04-x64'` literal
-   * (lib/iac/programs/digitalocean-compose.js:204) exactly.
+   * Plain Ubuntu LTS droplet image slug. See BaseProvider.OS_IMAGE.
    * @type {string}
    */
-  static COMPOSE_IMAGE = 'ubuntu-26-04-x64';
+  static OS_IMAGE = 'ubuntu-26-04-x64';
 
   /**
    * Returns the SAME rendered user-data digitalocean-compose.js's Pulumi
@@ -1332,16 +1313,11 @@ export class DigitalOceanProvider extends BaseProvider {
    * @returns {Promise<{deleted: boolean, everExisted: boolean, apiError: (Error|null)}>}
    */
   async deleteFirewallByName(name) {
-    let everExisted = false;
-    try {
-      const fw = await this.findFirewallByName(name);
-      if (!fw) return { deleted: false, everExisted: false, apiError: null };
-      everExisted = true;
-      const apiError = await deleteNetworkAt(this, `/firewalls/${fw.id}`);
-      return { deleted: apiError === null, everExisted, apiError };
-    } catch (err) {
-      return { deleted: false, everExisted, apiError: err };
-    }
+    return deleteFirewallFound(
+      this,
+      () => this.findFirewallByName(name),
+      (fw) => `/firewalls/${fw.id}`,
+    );
   }
 
   /**
@@ -1434,19 +1410,16 @@ export class DigitalOceanProvider extends BaseProvider {
   /**
    * BaseProvider.backstopResourceListed: the firewall, SSH key and VPC by
    * their exact names, each from its listing read whole (the identities the
-   * deletes above use), and a reserved IP by its address, read by address
-   * (reservedIpAssignment: only DigitalOcean's 404 is not there). DO has
-   * kept listing an SSH key for up to 47 s after its delete
-   * (deleteSSHKeyById), so a key just deleted may still read as listed:
-   * its line then stays, never the other way round.
+   * deletes above use). DO has kept listing an SSH key for up to 47 s after
+   * its delete (deleteSSHKeyById), so a key just deleted may still read as
+   * listed: its line then stays, never the other way round.
    * @param {'firewall'|'ssh-key'|'network'|'reserved-ip'} kind
-   * @param {string} name - the name, or the reserved IP's address
+   * @param {string} name
    * @param {object} [labels]
    * @returns {Promise<boolean>}
-   * @throws when the listing or the read fails
+   * @throws when the listing fails
    */
   async backstopResourceListed(kind, name, labels) {
-    if (kind === 'reserved-ip') return (await this.reservedIpAssignment(name, {})).found;
     const listings = {
       firewall: ['/firewalls?per_page=50', 'firewalls'],
       'ssh-key': ['/account/keys?per_page=100', 'ssh_keys'],
@@ -1474,90 +1447,6 @@ export class DigitalOceanProvider extends BaseProvider {
    */
   async deleteVolume(volumeId) {
     return this.deleteGone(`/volumes/${volumeId}`);
-  }
-
-  /**
-   * Delete a Reserved IP by its address, for the destroy sweep's backstop
-   * (M3 Task 9f). Today's k8s program makes none. DO's
-   * Reserved IP has no `name` field at all, and the wire API's own path param
-   * is the address itself (`DELETE /v2/reserved_ips/{reserved_ip}`), so the
-   * only durable attribution is the address recorded as `envConfig.floatingIp`
-   * (`ha.<role>.floatingIp` on k8s-ha) — callers pass that value straight
-   * through.
-   *
-   * Released means the read by address answers 404, whatever the DELETE
-   * said: DO has answered a DELETE with success and kept the IP, and its
-   * answers disagree with themselves around a write (a 404 for an SSH key
-   * that still existed, a deleted key listed for 22 s; deleteSSHKeyById). So
-   * after the DELETE, one GET: 404 is released, a listing is not, and
-   * anything else proves nothing either way. No waiting and no second try:
-   * an address that is not proven released stays on the caller's record, and
-   * the next deploy or destroy asks again. A DELETE that throws throws.
-   * A DELETE that failed is named in the reason whatever the read says, so
-   * a read that fails too reports both.
-   * @param {string} address
-   * @returns {Promise<ReservedIpRelease>}
-   */
-  async deleteReservedIpByAddress(address) {
-    const url = `${DigitalOceanProvider.API_BASE}/reserved_ips/${address}`;
-    const headers = { Authorization: `Bearer ${this.apiToken}` };
-    const deleted = await fetchWithRetry(url, { method: 'DELETE', headers });
-    const failedDelete =
-      deleted.ok || deleted.status === 404 ? null : deleteFailure('DigitalOcean', deleted.status);
-    const readFailed = (detail) =>
-      notProven(
-        failedDelete
-          ? `${failedDelete} and the read-back failed (${detail})`
-          : `the read-back after the delete failed (${detail})`,
-      );
-    let read;
-    try {
-      read = await fetchWithRetry(url, { headers });
-    } catch (err) {
-      return readFailed(err?.message ?? String(err));
-    }
-    if (read.status === 404) return { released: true };
-    if (!read.ok) return readFailed(`HTTP ${read.status}`);
-    const body = await read.json().catch(() => ({}));
-    return {
-      released: false,
-      held: true,
-      region: body?.reserved_ip?.region?.slug ?? null,
-      reason: failedDelete ?? 'DigitalOcean still lists it after the delete',
-    };
-  }
-
-  /**
-   * Whether the reserved IP at `address` is assigned, and to whose droplet.
-   * Destroy's backstop asks before it deletes an address saved at deploy
-   * time: by then this cluster's droplets are deleted, so an address
-   * assigned to a droplet is in use, and only a droplet carrying ALL of
-   * `labels` as tags (the encodeLabel encoding the k8s program tags its
-   * droplets with) is this cluster's. DO reserved IPs carry no tags of
-   * their own; the droplet is the only attribution DO gives.
-   * @param {string} address
-   * @param {Object<string,string>} labels - empty matches no droplet
-   * @returns {Promise<{found: false}
-   *   | {found: true, droplet: null}
-   *   | {found: true, droplet: {id: number, name: string}, matches: boolean}>}
-   *   found is false when DigitalOcean has no reserved IP at that address
-   * @throws when the read fails
-   */
-  async reservedIpAssignment(address, labels) {
-    const response = await this.bareRequest(`/reserved_ips/${address}`);
-    if (response.status === 404) return { found: false };
-    if (!response.ok) {
-      throw new Error(`GET /reserved_ips/${address} failed: HTTP ${response.status}`);
-    }
-    const droplet = (await response.json())?.reserved_ip?.droplet;
-    if (!droplet) return { found: true, droplet: null };
-    const wanted = encodeLabels(labels ?? {});
-    const tags = droplet.tags ?? [];
-    return {
-      found: true,
-      droplet: { id: droplet.id, name: droplet.name },
-      matches: wanted.length > 0 && wanted.every((t) => tags.includes(t)),
-    };
   }
 
   /**

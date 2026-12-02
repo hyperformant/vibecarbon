@@ -55,6 +55,8 @@ export class ScalewayObjectStorageProvider extends S3CompatibleProvider {
 
   // R2: a one-bucket key needs org-wide IAM write on the deploy key, a privilege escalation, so the app shares it.
   static appKeyScoping = 'none';
+  /** Why the app shares the infra key, in `status` (describeAppStorageAccess). */
+  static appKeySharedCause = 'a one-bucket key needs org-wide IAM write on the deploy key';
 
   /**
    * The IAM key pair is bound to a Project (its preferred Project for Object

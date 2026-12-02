@@ -58,6 +58,7 @@ export class HetznerProvider extends BaseProvider {
   static IAC_STACK_CONFIG = { 'hcloud:pollFunction': 'constant', 'hcloud:pollInterval': '1s' };
   // The pair getS3Credentials (hetzner-guided-setup.js) reads before prompting.
   static OBJECT_STORAGE_ENV = ['HETZNER_ACCESS_KEY', 'HETZNER_SECRET_KEY'];
+  static OBJECT_STORAGE_LABEL = 'S3';
   // Stamped on nodes by hcloud-cloud-controller-manager (see K8S_ASSETS).
   static PROVIDER_ID_PREFIX = 'hcloud://';
   static DEFAULT_REGION = 'nbg1';
@@ -382,13 +383,13 @@ export class HetznerProvider extends BaseProvider {
   // ── Compose-tier replacement-server identity — see base.js's doc block ──
 
   /**
-   * Matches hetzner-compose.js's buildHetznerComposeProgram `image:
-   * 'ubuntu-26.04'` literal exactly. Plain Ubuntu, like every provider: the
-   * latest Docker comes from the cloud-init install (iac/docker-install.js),
-   * never from a prebuilt Docker image.
+   * Plain Ubuntu, like every provider: the latest Docker comes from the
+   * cloud-init install (iac/docker-install.js), never from Hetzner's prebuilt
+   * `docker-ce` app image, which ships an older Docker (27.5.1) than the
+   * deploy's `docker save --platform` needs. See BaseProvider.OS_IMAGE.
    * @type {string}
    */
-  static COMPOSE_IMAGE = 'ubuntu-26.04';
+  static OS_IMAGE = 'ubuntu-26.04';
 
   /**
    * Returns the same user data hetzner-compose.js's Pulumi program hands its
@@ -431,6 +432,11 @@ export class HetznerProvider extends BaseProvider {
    * @type {string}
    */
   static K8S_STORAGE_CLASS = 'hcloud-volumes';
+  static CSI_DRIVER = {
+    name: 'csi.hetzner.cloud',
+    regionKeys: ['csi.hetzner.cloud/location'],
+    volumeId: (handle) => handle,
+  };
 
   /**
    * The `hcloud` Secret (key `token`) both the cloud controller and the CSI
@@ -441,16 +447,6 @@ export class HetznerProvider extends BaseProvider {
   static k8sCloudSecrets({ token }) {
     return [{ namespace: 'kube-system', name: 'hcloud', stringData: { token } }];
   }
-
-  /**
-   * Matches hetzner-k8s.js's `image: 'ubuntu-26.04'` literal (the master,
-   * db, and worker `hcloud.Server` resources all use the same slug —
-   * lib/iac/programs/hetzner-k8s.js:243,283,318) exactly.
-   * `renderCarbonAutoscalerConfig` reads this for the CA-spawned worker
-   * node group's `image` field instead of hardcoding it.
-   * @type {string}
-   */
-  static K8S_IMAGE = 'ubuntu-26.04';
 
   /**
    * The master's script takes k3s_version, k3s_token, floating_ip and

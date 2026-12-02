@@ -269,9 +269,7 @@ export function detectScenario(envConfig) {
  *
  * k8s-ha's `floatingIp` here is each cluster's DNS target, clusterIngressIp of
  * its record: the recorded ingressIp, else its floating IP, else its master
- * (DigitalOcean clusters have no floating IP). A reserved IP a DigitalOcean
- * cluster made before 2026-11 still has on record, unreleased, never wins
- * over the ingressIp its deploy recorded.
+ * (DigitalOcean clusters have no floating IP).
  */
 export function identifyServers(envName, envConfig, _projectConfig) {
   // Check for HA config with primary/standby info nested in the environment

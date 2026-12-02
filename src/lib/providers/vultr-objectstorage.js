@@ -31,6 +31,8 @@ export class VultrObjectStorageProvider extends S3CompatibleProvider {
 
   // R2: one key pair per subscription and policies apply to everyone, so the app shares it.
   static appKeyScoping = 'none';
+  /** Why the app shares the infra key, in `status` (describeAppStorageAccess). */
+  static appKeySharedCause = 'one key pair per subscription, no per-bucket keys';
 
   /**
    * Keys belong to one subscription, and a subscription is one cluster: GET

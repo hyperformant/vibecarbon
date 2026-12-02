@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { load as loadYaml } from 'js-yaml';
 import { describe, expect, it } from 'vitest';
 import { loadScalewayComposeUserData } from '../../../src/lib/iac/programs/scaleway-compose.js';
+import { ScalewayProvider } from '../../../src/lib/providers/scaleway.js';
 import { REPO_ROOT } from '../../_shared/source-files.js';
 
 const PROGRAM_PATH = join(REPO_ROOT, 'src', 'lib', 'iac', 'programs', 'scaleway-compose.js');
@@ -88,10 +89,9 @@ describe('scaleway-compose.js source pins', () => {
     // (`ubuntu_jammy`, `ubuntu_resolute`) — a camelCased or hyphenated spelling is
     // rejected at provision time, and a bare UUID is wrong for a different
     // reason (UUIDs are per-zone AND per-volume-type, so a pinned one breaks
-    // the moment either changes).
-    const match = /image:\s*'([^']+)'/.exec(programSource);
-    expect(match, 'no image literal found in scaleway-compose.js').not.toBeNull();
-    const value = match?.[1] ?? '';
+    // the moment either changes). The program reads the provider's static.
+    expect(programSource).toContain('image: ScalewayProvider.OS_IMAGE,');
+    const value = ScalewayProvider.OS_IMAGE;
 
     expect(value, `image '${value}' is not a marketplace label`).toMatch(
       /^[a-z][a-z0-9]*_[a-z0-9_]+$/,

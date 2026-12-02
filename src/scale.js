@@ -539,7 +539,7 @@ async function scaleRegisterSshKey(ctx) {
  * server — the scale/replacement path's blue-green new-server provision.
  * This path calls `createServer()` directly, bypassing the provider's
  * Pulumi program (`getComposeProgram`) entirely, so image + user-data must
- * be resolved from the Provider class's own `COMPOSE_IMAGE` /
+ * be resolved from the Provider class's own `OS_IMAGE` /
  * `getComposeUserData()` (see base.js's "Compose-tier replacement-server
  * identity" doc block) rather than an implicit, Hetzner-shaped default —
  * omitting `image` here previously relied on HetznerProvider.createServer's
@@ -565,7 +565,7 @@ export async function buildReplacementServerArgs(
     name,
     serverType,
     region,
-    image: Provider.COMPOSE_IMAGE,
+    image: Provider.OS_IMAGE,
     sshKeys: [sshKeyId],
     firewalls: firewallId ? [firewallId] : [],
     userData: await Provider.getComposeUserData(),

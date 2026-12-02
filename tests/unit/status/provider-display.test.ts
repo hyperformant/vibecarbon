@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HetznerProvider } from '../../../src/lib/providers/hetzner.js';
+import { VultrProvider } from '../../../src/lib/providers/vultr.js';
 import { providerDisplayName, resolveEnvProvider } from '../../../src/status.js';
 
 // C8 — providerDisplayName pins the exact strings renderEnvironment's old
@@ -64,5 +65,6 @@ describe('resolveEnvProvider', () => {
 
   it('resolves a case-variant registered id through the registry (hasProvider lowercases; old code probed Hetzner regardless)', () => {
     expect(resolveEnvProvider({ provider: 'Hetzner' })).toBe(HetznerProvider);
+    expect(resolveEnvProvider({ provider: 'Vultr' })).toBe(VultrProvider);
   });
 });

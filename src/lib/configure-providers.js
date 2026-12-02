@@ -10,10 +10,10 @@
  * no native grouped single-select).
  *
  * Compute entries are DERIVED from providers/index.js's `listProviders()` +
- * `getProviderClass()`, so a third compute provider registered there
- * auto-appears here without touching this file — token-only (no S3/Spaces
- * offer, no dedicated guide) unless it also gets an entry in
- * `COMPUTE_GUIDED_MODULES`/`STORAGE_KEYS_BY_PROVIDER` below. Cloudflare (DNS)
+ * `getProviderClass()`, and every fact an entry uses is a provider static
+ * (TOKEN_ENV, TOKEN_COMPANION_ENV, OBJECT_STORAGE_ENV, OBJECT_STORAGE_LABEL,
+ * promptApiToken, promptObjectStorageCredentials), so a provider registered
+ * there appears here without touching this file. Cloudflare (DNS)
  * has no registry entry of its own (it's not a compute/deploy provider), so
  * it's a static menu entry. Docker Hub is a pure informational row — its
  * credentials are operator-shell-level (DOCKER_HUB_USERNAME/TOKEN), outside
@@ -28,62 +28,13 @@
  */
 
 import * as p from '@clack/prompts';
-import { exitCancelled } from './cli/exit-guard.js';
 import { getApiToken as getCloudflareApiToken } from './cloudflare-guided-setup.js';
 import { c, link } from './colors.js';
-import { isSecretKey, registryEntry } from './config-registry.js';
-import * as digitaloceanGuidedSetup from './digitalocean-guided-setup.js';
+import { isSecretKey } from './config-registry.js';
 import { envSummaryLines } from './env-summary.js';
-import * as hetznerGuidedSetup from './hetzner-guided-setup.js';
-import * as linodeGuidedSetup from './linode-guided-setup.js';
-import { dotenvPromptProblem, normalizeOperatorValue, readOperatorVar } from './operator-env.js';
+import { readOperatorVar } from './operator-env.js';
 import { getBootstrappedKeys } from './project.js';
 import { getProviderClass, listProviders } from './providers/index.js';
-import * as scalewayGuidedSetup from './scaleway-guided-setup.js';
-import * as vultrGuidedSetup from './vultr-guided-setup.js';
-
-// Per-id guided-setup module (token guide + S3/Spaces guide + verification).
-// Only ids present here get the dedicated guide + storage-key offer; any
-// other id in listProviders() still gets a menu entry (see
-// buildComputeEntries below) but falls back to genericGetApiToken —
-// "auto-appear token-only".
-const COMPUTE_GUIDED_MODULES = {
-  hetzner: hetznerGuidedSetup,
-  digitalocean: digitaloceanGuidedSetup,
-  linode: linodeGuidedSetup,
-  vultr: vultrGuidedSetup,
-  scaleway: scalewayGuidedSetup,
-};
-
-// Companion env keys a provider's token flow collects ALONGSIDE the token —
-// the multi-var credential seam. Values reference the guided module's own
-// EXTRA_ENV_KEYS export (single source of truth) rather than re-listing the
-// names here; only providers whose credential is a SET (Scaleway's
-// secret-key + access-key + project-id triple) appear.
-const EXTRA_ENV_KEYS_BY_PROVIDER = {
-  scaleway: scalewayGuidedSetup.EXTRA_ENV_KEYS,
-};
-
-// Object-storage env-var pair each compute provider's guided module writes.
-// A provider id absent here has no storage-credential concept in this menu.
-// Scaleway is DELIBERATELY absent: its single IAM pair signs both compute
-// and S3 (audit-verified), so there is no second credential to offer — the
-// token flow collects the full triple via EXTRA_ENV_KEYS_BY_PROVIDER above.
-const STORAGE_KEYS_BY_PROVIDER = {
-  hetzner: ['HETZNER_ACCESS_KEY', 'HETZNER_SECRET_KEY'],
-  digitalocean: ['DIGITALOCEAN_ACCESS_KEY', 'DIGITALOCEAN_SECRET_KEY'],
-  linode: ['LINODE_ACCESS_KEY', 'LINODE_SECRET_KEY'],
-  vultr: ['VULTR_ACCESS_KEY', 'VULTR_SECRET_KEY'],
-};
-
-// Display name for the storage-credential pair in menu hints — Hetzner calls
-// it "S3", DigitalOcean calls the same concept "Spaces".
-const STORAGE_LABEL = {
-  hetzner: 'S3',
-  digitalocean: 'Spaces',
-  linode: 'Object Storage',
-  vultr: 'Object Storage',
-};
 
 // ============================================================================
 // Per-entry summary
@@ -122,63 +73,24 @@ function warnShellOverrides(entry) {
 // Guided-prompt runners
 // ============================================================================
 
-// Fallback for a compute provider registered in providers/index.js with no
-// entry in COMPUTE_GUIDED_MODULES — no dedicated guide/verification, just a
-// plain env-first token prompt. Keeps "future providers auto-appear
-// token-only" true without requiring a guided-setup module to exist first.
-// Exported for tests only (every listed provider has a guided module today).
-export async function genericGetApiToken(Provider, _projectName, options = {}) {
-  const { force = false } = options;
-  if (!force) {
-    const envToken = readOperatorVar(Provider.TOKEN_ENV).value;
-    if (envToken) return envToken;
-  }
-  p.log.info(
-    `No dedicated setup guide yet for ${Provider.NAME}, paste an existing API token below.`,
-  );
-  const token = await p.password({
-    message: `Paste your ${Provider.NAME} API token here`,
-    validate: (v) => {
-      if (!v || v.length < 10) return 'API token is required';
-      // The accepted token ends in setEnvVar (configure.js): refuse here what
-      // no portable .env form can hold, like every guided-setup prompt does.
-      return dotenvPromptProblem(Provider.TOKEN_ENV, v);
-    },
-  });
-  if (p.isCancel(token)) {
-    exitCancelled();
-  }
-  // Save what validate judged: the paste normalized against the registry
-  // entry (surrounding quotes, trailing newline, a stray "Bearer "), as the
-  // guided setups do — the raw paste could pass validate and then be refused
-  // by setEnvVar. A key with no entry has no normalization to apply.
-  const entry = registryEntry(Provider.TOKEN_ENV);
-  const saved = entry ? normalizeOperatorValue(token, entry).value : token;
-  process.env[Provider.TOKEN_ENV] = saved;
-  return saved;
-}
-
-async function runComputeEntry(id, Provider, storageKeys, projectName) {
-  const guided = COMPUTE_GUIDED_MODULES[id];
-  const token = guided
-    ? await guided.getApiToken(projectName, { force: true, save: false })
-    : await genericGetApiToken(Provider, projectName, { force: true, save: false });
+async function runComputeEntry(Provider, storageKeys, projectName) {
+  const token = await Provider.promptApiToken(projectName, { force: true, save: false });
 
   const vars = { [Provider.TOKEN_ENV]: token };
 
   // Multi-var credential seam (the Vultr `region` precedent, one level up):
-  // EXTRA_ENV_KEYS_BY_PROVIDER lists the companions a provider's token flow
-  // collects with the token — Scaleway's SCALEWAY_ACCESS_KEY +
-  // SCALEWAY_DEFAULT_PROJECT_ID travel with SCALEWAY_SECRET_KEY. getApiToken already
-  // collected them into process.env (in-process coherence, A2); without
-  // this fold they'd be silently dropped, since configure passes
-  // save:false and persists only what run() returns.
-  for (const key of EXTRA_ENV_KEYS_BY_PROVIDER[id] ?? []) {
+  // TOKEN_COMPANION_ENV lists the companions a provider's token flow
+  // collects with the token (Scaleway's SCALEWAY_ACCESS_KEY +
+  // SCALEWAY_DEFAULT_PROJECT_ID travel with SCALEWAY_SECRET_KEY). The token
+  // prompt already collected them into process.env (in-process coherence,
+  // A2); without this fold they'd be silently dropped, since configure
+  // passes save:false and persists only what run() returns.
+  for (const key of Provider.TOKEN_COMPANION_ENV) {
     const value = readOperatorVar(key).value;
     if (value) vars[key] = value;
   }
 
-  if (guided && storageKeys.length === 2) {
+  if (storageKeys.length === 2) {
     const wantStorage = await p.confirm({
       message: 'Also set up S3/Spaces keys now? (needed for backups & uploads)',
       initialValue: true,
@@ -188,7 +100,10 @@ async function runComputeEntry(id, Provider, storageKeys, projectName) {
     // not a destructive or in-progress operation, so there's nothing to
     // abort back out of. A bare `no` falls through identically.
     if (!p.isCancel(wantStorage) && wantStorage) {
-      const creds = await guided.getS3Credentials(projectName, { force: true, save: false });
+      const creds = await Provider.promptObjectStorageCredentials(projectName, {
+        force: true,
+        save: false,
+      });
       vars[storageKeys[0]] = creds.accessKey;
       vars[storageKeys[1]] = creds.secretKey;
       // Optional third value, additive on the {accessKey, secretKey}
@@ -215,18 +130,23 @@ async function runComputeEntry(id, Provider, storageKeys, projectName) {
 function buildComputeEntries() {
   return listProviders().map(({ id }) => {
     const Provider = getProviderClass(id);
-    const storageKeys = STORAGE_KEYS_BY_PROVIDER[id] || [];
-    // Multi-var credential companions (see runComputeEntry's EXTRA_ENV_KEYS
-    // fold) — part of the entry's env surface for summaries + overrides.
-    const extraKeys = EXTRA_ENV_KEYS_BY_PROVIDER[id] ?? [];
-    const storageLabel = STORAGE_LABEL[id];
+    // Multi-var credential companions (see runComputeEntry's
+    // TOKEN_COMPANION_ENV fold), part of the entry's env surface for
+    // summaries + overrides.
+    const extraKeys = Provider.TOKEN_COMPANION_ENV;
+    // The object-storage pair, unless the token flow already collects it
+    // (Scaleway: one IAM pair signs compute and S3, so nothing more to offer).
+    const tokenKeys = [Provider.TOKEN_ENV, ...extraKeys];
+    const storageKeys = Provider.OBJECT_STORAGE_ENV.every((k) => tokenKeys.includes(k))
+      ? []
+      : Provider.OBJECT_STORAGE_ENV;
     const label = Provider.NAME;
 
     return {
       id,
       label,
-      hint: storageLabel
-        ? `Compute · API token + ${storageLabel} credentials`
+      hint: storageKeys.length
+        ? `Compute · API token + ${Provider.OBJECT_STORAGE_LABEL} credentials`
         : extraKeys.length > 0
           ? 'Compute · API key set (S3 reuses the same keys)'
           : 'Compute · API token',
@@ -237,7 +157,7 @@ function buildComputeEntries() {
         // separate object-storage story), so it's only "configured" with
         // both; Hetzner's S3 is optional (backups/uploads only) — token
         // alone counts, and the summary notes S3 is unset (OWNER-PINNED
-        // asymmetry, not an oversight). A provider with EXTRA_ENV_KEYS
+        // asymmetry, not an oversight). A provider with TOKEN_COMPANION_ENV
         // (Scaleway's triple) is only configured when the WHOLE set is
         // present — a partial triple fails at deploy start by design
         // (buildIacEnv), so advertising it as configured would lie.
@@ -246,7 +166,7 @@ function buildComputeEntries() {
         }
         return hasToken && extraKeys.every((k) => Boolean(env[k]));
       },
-      run: (projectName) => runComputeEntry(id, Provider, storageKeys, projectName),
+      run: (projectName) => runComputeEntry(Provider, storageKeys, projectName),
     };
   });
 }
