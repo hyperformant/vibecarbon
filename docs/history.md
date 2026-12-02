@@ -2452,6 +2452,21 @@ mutation-checked), and
 
 ### 2026-12: stalled resizes, GitOps rollouts, the deploy branch lock, Scaleway prices, add-on workloads, the k8s-ha handover
 
+#### 2026-12-02: A provider is configured only with its storage keys (#TBD)
+
+`vibecarbon configure` counted Hetzner, Linode and Vultr as configured with
+the API token alone, and called their storage keys "needed for backups &
+uploads". Every deploy keeps its Pulumi state in the provider's object
+storage, and since #683 every command syncs the project's state there, so a
+token alone got no further than `create`. Every provider is now configured
+only with its token, its companions and its storage keys, as DigitalOcean
+already was, and the storage prompt says the keys hold the project's state.
+
+**Do not undo:** do not count a provider as configured on its token alone
+while state lives in its object storage.
+
+**Guard:** `tests/unit/configure/providers-menu.test.ts`.
+
 #### 2026-12-02: Provider facts live on the provider classes, and callers stop branching on a provider id (#688)
 
 A refactor: no provider sends or answers anything it did not before. Each
@@ -2471,10 +2486,9 @@ gets changed in one place. A new provider had to be added to each table by
 hand, and missing one left it without a menu hint, a CSI reader or a status
 reason.
 
-**Do not undo:** `configure` still treats Hetzner, Linode and Vultr as
-configured with the API token alone, and DigitalOcean only with its Spaces
-keys. That is a UX decision, not a provider fact, so it stays an id check
-until it is decided again.
+**Do not undo:** the provider facts stay on the classes. (`configure`'s
+token-only rule for Hetzner, Linode and Vultr, kept here as an id check, was
+decided again the same day: see the entry above.)
 
 **Guard:** `tests/unit/providers/ubuntu-release-census.test.ts` (each
 program reads `OS_IMAGE` and restates no image),

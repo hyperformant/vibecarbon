@@ -37,21 +37,6 @@ import { getBootstrappedKeys } from './project.js';
 import { getProviderClass, listProviders } from './providers/index.js';
 
 // ============================================================================
-// Per-entry summary
-// ============================================================================
-
-// Per-entry summary lines for the "already configured" note (promptProviders
-// step 3). Hetzner is intentionally token-only in isConfigured (S3 is
-// optional there), so its summary calls that out explicitly when unset.
-function entrySummaryLines(env, entry) {
-  const lines = envSummaryLines(env, entry.envKeys, isSecretKey);
-  if (entry.id === 'hetzner' && !(env.HETZNER_ACCESS_KEY && env.HETZNER_SECRET_KEY)) {
-    lines.push(c.dim('S3 credentials not set, needed for backups & uploads'));
-  }
-  return lines;
-}
-
-// ============================================================================
 // Shell-override warning (A2 provenance)
 // ============================================================================
 
@@ -92,13 +77,12 @@ async function runComputeEntry(Provider, storageKeys, projectName) {
 
   if (storageKeys.length === 2) {
     const wantStorage = await p.confirm({
-      message: 'Also set up S3/Spaces keys now? (needed for backups & uploads)',
+      message: `Set up ${Provider.OBJECT_STORAGE_LABEL} keys now? Deploys keep the project's state, backups and uploads there.`,
       initialValue: true,
     });
-    // Ctrl-C here (isCancel) is treated the same as declining — this is an
-    // optional follow-up to a compute token the operator already provided,
-    // not a destructive or in-progress operation, so there's nothing to
-    // abort back out of. A bare `no` falls through identically.
+    // Ctrl-C here (isCancel) is treated the same as declining: the token is
+    // saved, nothing is in flight, and the provider simply stays unconfigured
+    // until the keys are set. A bare `no` falls through identically.
     if (!p.isCancel(wantStorage) && wantStorage) {
       const creds = await Provider.promptObjectStorageCredentials(projectName, {
         force: true,
@@ -151,21 +135,13 @@ function buildComputeEntries() {
           ? 'Compute · API key set (S3 reuses the same keys)'
           : 'Compute · API token',
       envKeys: [Provider.TOKEN_ENV, ...extraKeys, ...storageKeys],
-      isConfigured: (env) => {
-        const hasToken = Boolean(env[Provider.TOKEN_ENV]);
-        // DO's Spaces keys are load-bearing for the tiers it supports (no
-        // separate object-storage story), so it's only "configured" with
-        // both; Hetzner's S3 is optional (backups/uploads only) — token
-        // alone counts, and the summary notes S3 is unset (OWNER-PINNED
-        // asymmetry, not an oversight). A provider with TOKEN_COMPANION_ENV
-        // (Scaleway's triple) is only configured when the WHOLE set is
-        // present — a partial triple fails at deploy start by design
-        // (buildIacEnv), so advertising it as configured would lie.
-        if (id === 'digitalocean') {
-          return hasToken && storageKeys.every((k) => Boolean(env[k]));
-        }
-        return hasToken && extraKeys.every((k) => Boolean(env[k]));
-      },
+      // Configured means a deploy can run: the token, its companions
+      // (Scaleway's triple; a partial set fails at deploy start in
+      // buildIacEnv) and the object-storage keys, which hold the Pulumi
+      // state and the project's state copy on every provider.
+      isConfigured: (env) =>
+        Boolean(env[Provider.TOKEN_ENV]) &&
+        [...extraKeys, ...storageKeys].every((k) => Boolean(env[k])),
       run: (projectName) => runComputeEntry(Provider, storageKeys, projectName),
     };
   });
@@ -245,7 +221,7 @@ export async function promptProviders(env, ctx = {}) {
   warnShellOverrides(entry);
 
   if (entry.isConfigured(env)) {
-    const lines = entrySummaryLines(env, entry);
+    const lines = envSummaryLines(env, entry.envKeys, isSecretKey);
     p.note(
       lines.length ? lines.join('\n') : c.dim('(configured)'),
       `${entry.label}: current settings`,
