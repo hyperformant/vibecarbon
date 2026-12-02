@@ -3556,7 +3556,7 @@ behavior: the deploy applies the project's copy and does not rewrite it.
 Deployment in `carbon/k8s` and the add-ons' k8s folders that binds a host port
 recreates).
 
-#### 2026-12-02: A billing provider answers null only for "no such subscription" (#TBD)
+#### 2026-12-02: A billing provider answers null only for "no such subscription" (#666)
 
 Paddle's and Polar's `getSubscription` return null only when the provider answers 404, and throw on anything else (a 5xx, a refused or unreachable request, a 200 with no subscription in it), as Stripe's already did. Polar's `deleteCustomer` follows the same rule: a 404 means the customer is already gone, and any other failure throws.
 
@@ -3566,7 +3566,7 @@ Paddle's and Polar's `getSubscription` return null only when the provider answer
 
 **Guard:** `carbon/tests/unit/server/billing-get-subscription.test.ts` (both providers against a fetch stub) and `carbon/tests/integration/server/routes/billing-webhook-paddle-polar.test.ts` (the webhook answers 500 and stores nothing).
 
-#### 2026-12-02: The template names Better Auth at one exact version (#TBD)
+#### 2026-12-02: The template names Better Auth at one exact version (#666)
 
 `carbon/package.json` and the root entry of `carbon/package-lock.json` name `"better-auth": "1.7.29"` with no range, and `carbon/tests/structural/auth-session-paths.test.ts` fails a project whose `package.json` names anything else.
 
