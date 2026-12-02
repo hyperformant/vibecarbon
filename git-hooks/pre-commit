@@ -36,12 +36,14 @@ node "$(git rev-parse --show-toplevel)/scripts/check-env-e2e-leak.js" || exit 1
 echo "Running pre-commit lint..."
 echo ""
 
-if ! pnpm lint; then
+# Starts the line on purpose: env-e2e-leak.test.ts and git-hooks-ci-guard.test.ts
+# find the first gate by a line that begins with `pnpm lint`.
+pnpm lint || {
     echo ""
     echo "Pre-commit check failed. Fix the issues above before committing."
     echo "To skip this check: git commit --no-verify"
     exit 1
-fi
+}
 
 echo ""
 echo "Lint passed. The unit suite runs on push (pnpm test:unit to run it now)."
