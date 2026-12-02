@@ -72,6 +72,38 @@ describe('command registry', () => {
     expect(by('debug')).toEqual(['shell', 'diagnose', 'console', 'access']);
   });
 
+  // Which commands read the state copy when they start and send it when they
+  // end (src/cli.js, lib/state-copy.js). A new command is placed on purpose:
+  // the local dev loop must work offline, and a command that works on a
+  // deployed environment must never run on a stale record.
+  it('every command says whether it syncs the state copy', () => {
+    for (const entry of COMMANDS) {
+      expect(typeof entry.syncsState, entry.name).toBe('boolean');
+    }
+    expect(
+      COMMANDS.filter((e) => e.syncsState)
+        .map((e) => e.name)
+        .sort(),
+    ).toEqual(
+      [
+        'next',
+        'status',
+        'configure',
+        'deploy',
+        'destroy',
+        'backup',
+        'restore',
+        'failover',
+        'scale',
+        'update',
+        'shell',
+        'diagnose',
+        'console',
+        'access',
+      ].sort(),
+    );
+  });
+
   describe.each(specs.map(({ entry, spec }) => [entry.name, entry, spec] as const))(
     '%s',
     (_n, entry, spec) => {

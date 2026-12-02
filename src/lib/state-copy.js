@@ -34,6 +34,7 @@ import {
   readProjectConfigFile,
   readStateFileBytes,
 } from './config.js';
+import { readOperatorVar } from './operator-env.js';
 import { perfAsync } from './perf.js';
 import { STATE_COPY_TIMEOUT_MS } from './s3-timeouts.js';
 
@@ -242,7 +243,6 @@ export async function syncProjectState(
   try {
     if (!store) {
       const { getObjectStorageProvider, getProviderClass } = await import('./providers/index.js');
-      const { readOperatorVar } = await import('./operator-env.js');
       const names = getProviderClass(pointer.provider).OBJECT_STORAGE_ENV;
       const [accessKey, secretKey] = names.map((name) => readOperatorVar(name).value);
       if (!accessKey || !secretKey) {

@@ -52,6 +52,9 @@
     ],
     "tests/integration/iac/fakecloud/provider.mjs": [
       "files"
+    ],
+    "tests/integration/_harness/s3-endpoint-preload.mjs": [
+      "files"
     ]
   }
 }
