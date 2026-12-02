@@ -261,13 +261,7 @@ export async function resolveHaServers({ projectName, environment, envConfig, pr
  * standby dials the current primary's tunnel IP over wg0 (docker bridge → host
  * wg0), and the promoted node already exposes its db on its own tunnel IP.
  *
- * @param {string} selfWgIp - this node's WireGuard tunnel IP, from its BIRTH stack
- *   (wgIpOf): it never changes with the node's role, so a failover never
- *   rewrites this overlay or recreates the serving primary's db (R11)
- * @returns {string} the YAML overlay content
- */
-/**
- * socat image for the replication gateway. Pinned rather than floating: this
+ * The socat image is pinned rather than floating: this
  * container relays Postgres replication over the WireGuard tunnel, and an
  * untagged `alpine/socat` meant each node cached whatever `:latest` resolved to
  * on ITS first pull, so two nodes in one HA pair could run different builds.
@@ -276,6 +270,11 @@ export async function resolveHaServers({ projectName, environment, envConfig, pr
  * tag AND upstream's amd64 digest, so neither a retagged tag nor a Docker Hub
  * rate limit can reach a node, and both nodes run the one ref the deploy
  * resolved.
+ *
+ * @param {string} selfWgIp - this node's WireGuard tunnel IP, from its BIRTH stack
+ *   (wgIpOf): it never changes with the node's role, so a failover never
+ *   rewrites this overlay or recreates the serving primary's db (R11)
+ * @returns {string} the YAML overlay content
  */
 export function buildReplicationOverlay(selfWgIp) {
   return `services:

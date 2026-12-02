@@ -63,15 +63,6 @@ function toArgv(cmd) {
 }
 
 /**
- * Execute a command synchronously.
- * Array form is preferred (no shell parsing at all). Strings are wrapped
- * into `sh -c` via argv — no local-shell interpolation is possible.
- *
- * @param {string|string[]} cmd
- * @param {object} [options]
- * @returns {string|boolean|null}
- */
-/**
  * Environment for `cleanEnv: true` spawns: drops vars that make a child
  * process behave as if it were still inside OUR runtime context.
  *
@@ -155,11 +146,14 @@ export function describeArgv(argv) {
 const SECRET_STDOUT = '(not shown: this command reads a secret)';
 
 /**
- * Execute a command synchronously. Same argv-vs-string rules and the same
- * `secret` option as runCommandAsync.
+ * Execute a command synchronously.
+ * Array form is preferred (no shell parsing at all). Strings are wrapped
+ * into `sh -c` via argv: no local-shell interpolation is possible. Same
+ * argv-vs-string rules and the same `secret` option as runCommandAsync.
  *
  * @param {string|string[]} cmd
  * @param {object} [options]
+ * @returns {string|boolean|null}
  */
 export function runCommand(cmd, options = {}) {
   const argv = toArgv(cmd);

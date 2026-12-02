@@ -378,27 +378,6 @@ function parseStandbyReplayRow(out) {
   };
 }
 
-/**
- * Read the REAL streaming-replication state for an HA environment by querying
- * `pg_stat_replication` on the CURRENT primary. Surfaces honest DR state instead
- * of a hardcoded "streaming" string (finding #4). Best-effort and hard-bounded:
- * any failure (unreachable, db down, non-HA) resolves to a value the renderer
- * can degrade on, and the whole probe is raced against a short timeout so
- * `status` never hangs.
- *
- * Task 12 (pilot-light standby spec): ALONGSIDE that pre-existing byte-lag
- * query, also runs a time-based lag query (buildPrimaryLagQuery) on the same
- * primary connection, and — k8s-HA only, compose-ha stays out of scope — a
- * standby-side self-view query (buildStandbyReplayQuery) against
- * `envConfig.ha.standby.masterIp`, both inside the SAME Promise.race timeout
- * envelope as the existing probe. Both rows are threaded to the renderer via
- * the returned `lagLine` (pre-formatted) plus the raw `primaryRow`/
- * `standbyRow` (for JSON consumers). A failure in either new query degrades
- * to a null row — it never fails the whole probe, so the pre-existing
- * streaming/DR-not-guaranteed path above is unaffected.
- *
- * @returns {Promise<{ streaming: boolean, state: string, lagBytes: number|null, lagLine: string, primaryRow: {state:string,lagSeconds:number}|null, standbyRow: {inRecovery:boolean,lastWalReplayLsn:string,secondsSinceReplay:number}|null, slot: {walStatus:string,retainedBytes:number}|'none'|null } | null>}
- */
 /** Bytes as the largest whole unit (KiB, MiB, GiB). */
 function formatBytes(n) {
   const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
@@ -571,6 +550,27 @@ export function attachBackups(checks, settled) {
   if (settled.status === 'fulfilled' && settled.value) checks.backups = settled.value;
 }
 
+/**
+ * Read the REAL streaming-replication state for an HA environment by querying
+ * `pg_stat_replication` on the CURRENT primary. Surfaces honest DR state instead
+ * of a hardcoded "streaming" string (finding #4). Best-effort and hard-bounded:
+ * any failure (unreachable, db down, non-HA) resolves to a value the renderer
+ * can degrade on, and the whole probe is raced against a short timeout so
+ * `status` never hangs.
+ *
+ * Task 12 (pilot-light standby spec): ALONGSIDE that pre-existing byte-lag
+ * query, also runs a time-based lag query (buildPrimaryLagQuery) on the same
+ * primary connection, and — k8s-HA only, compose-ha stays out of scope — a
+ * standby-side self-view query (buildStandbyReplayQuery) against
+ * `envConfig.ha.standby.masterIp`, both inside the SAME Promise.race timeout
+ * envelope as the existing probe. Both rows are threaded to the renderer via
+ * the returned `lagLine` (pre-formatted) plus the raw `primaryRow`/
+ * `standbyRow` (for JSON consumers). A failure in either new query degrades
+ * to a null row — it never fails the whole probe, so the pre-existing
+ * streaming/DR-not-guaranteed path above is unaffected.
+ *
+ * @returns {Promise<{ streaming: boolean, state: string, lagBytes: number|null, lagLine: string, primaryRow: {state:string,lagSeconds:number}|null, standbyRow: {inRecovery:boolean,lastWalReplayLsn:string,secondsSinceReplay:number}|null, slot: {walStatus:string,retainedBytes:number}|'none'|null } | null>}
+ */
 export async function checkReplication(envName, envConfig, projectName, deps = {}) {
   const {
     sshRun: _sshRun = sshRun,
