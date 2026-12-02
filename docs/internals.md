@@ -220,6 +220,17 @@ runs at three points:
   handles it. A command that leaves through `process.exit` skips this, and
   the next command's start sends what it left.
 
+Nothing waits on the bucket between those points. A journal (the failover in
+flight, the write fence, the scale cutover, a server replacement) is written
+to the state file on this machine at once and reaches the bucket with the
+command's end sync, so a second machine sees it only after that. With the
+state file on this machine, a failover, a scale and a deploy never need the
+copy: a bucket that does not answer costs one bounded call (10 s) and a
+warning before the command, and the same after it. That is on purpose. The
+bucket may sit in the region that is down, and a call to it between the fence
+and the promotion, or inside a scale's cutover, would lengthen the time
+writes are off.
+
 A hand edit changes the file's bytes and not `rev`, so a push first raises
 `rev` above the marked one.
 

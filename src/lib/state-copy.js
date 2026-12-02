@@ -8,9 +8,15 @@
  * `.vibecarbon.json` records where under `stateStore`.
  *
  * One function, syncProjectState, brings the two together. It runs when a
- * command starts (src/cli.js), when it ends, when a deploy first has a bucket,
- * and before each guarded step (the four journal setters). A project with no
- * `stateStore` is local only: the function returns before any network call.
+ * command starts (src/cli.js), when it ends, and when a deploy first has a
+ * bucket. A project with no `stateStore` is local only: the function returns
+ * before any network call.
+ *
+ * Nothing waits on the bucket in between. A journal (failover in flight, the
+ * write fence, a scale cutover, a server replacement) is written to the state
+ * file at once and reaches the bucket with the command's end sync, so another
+ * machine sees it only after that. A failover must never need the bucket: it
+ * may sit in the region that is down.
  *
  * Neither side ever replaces the other when both changed. `.vibecarbon/state.synced`
  * holds the document this machine last knew to be equal on both sides, and
@@ -182,24 +188,20 @@ const STDERR_LOG = {
  * - `end`: after a command, or once a deploy's bucket exists. Sends this run's
  *   changes. Never throws for a failed send: it warns, and the next command
  *   sends them.
- * - `guard`: right after a journal was written locally, before the step it
- *   guards. Throws unless the journal reached the bucket.
  *
  * @param {string} [cwd]
  * @param {object} opts
- * @param {'start'|'end'|'guard'} opts.when
+ * @param {'start'|'end'} opts.when
  * @param {object} [opts.store] - an object storage client for the state
  *   bucket's region (the deploy passes the one it just verified). Without it
  *   one is built from the pointer and the provider's storage key pair.
  * @param {(question: { message: string, options: Array<{ value: 'bucket'|'machine', label: string, hint: string }> }) => Promise<'bucket'|'machine'>} [opts.prompt]
  *   asks which copy to keep on a conflict (`start` only).
- * @param {{ what: string, step: string }} [opts.guard] - for `guard`: what is
- *   being recorded and the step that waits on it.
  * @param {{ info: (m: string) => void, warn: (m: string) => void }} [opts.log]
  */
 export async function syncProjectState(
   cwd = process.cwd(),
-  { when, store, prompt, guard, log = STDERR_LOG } = {},
+  { when, store, prompt, log = STDERR_LOG } = {},
 ) {
   let config;
   try {
@@ -220,12 +222,6 @@ export async function syncProjectState(
 
   /** A read or write that did not happen: `why` in plain words. */
   const failed = (why, vars) => {
-    if (when === 'guard') {
-      throw new Error(
-        `could not record ${guard.what} in the state bucket ${bucket} (${why}), so ${guard.step} ` +
-          'did not start. Nothing was changed. Check your connection, then run this again.',
-      );
-    }
     if (when === 'end') {
       return log.warn(
         `could not save this run's changes to the state bucket ${bucket} (${why}). They are ` +
@@ -288,18 +284,8 @@ export async function syncProjectState(
   }
 
   let outcome = decideSync({ local, synced, remote });
-  // A guard is called to send the journal it just wrote. Anything that would
-  // replace the local file instead is a change this machine has not seen.
-  if (when === 'guard' && outcome === 'adopt') outcome = 'conflict';
   let chosen = false;
   if (outcome === 'conflict') {
-    if (when === 'guard') {
-      throw new Error(
-        `the state bucket ${bucket} holds changes this machine has not seen, so ${guard.step} ` +
-          'did not start. Nothing was changed. Run vibecarbon status to bring the two copies ' +
-          'together, then run this again.',
-      );
-    }
     if (when === 'end') {
       return log.warn(
         `the state bucket ${bucket} changed while this command ran, so this run's changes were ` +
@@ -347,7 +333,7 @@ export async function syncProjectState(
   }
 
   if (outcome === 'none') {
-    // `start` only: `end` and `guard` have a local file. A pointer says a
+    // `start` only: `end` has a local file. A pointer says a
     // deploy made servers, and no copy anywhere says which. Going on would let
     // a deploy treat them as absent and make a new deploy key.
     throw new Error(

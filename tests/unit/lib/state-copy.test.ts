@@ -230,7 +230,7 @@ describe('openJournals', () => {
 });
 
 describe('a project with no pointer is local only', () => {
-  it.each(['start', 'end', 'guard'] as const)('%s: no call on the store', async (when) => {
+  it.each(['start', 'end'] as const)('%s: no call on the store', async (when) => {
     seedProject({ pointer: null });
     seedState({ rev: 1, ...PROD });
     const store = fakeStore();
@@ -440,19 +440,6 @@ describe('no credentials', () => {
       `warn: could not save this run's changes to the state bucket ${BUCKET} (${VARS} are not set). They are safe in .vibecarbon/state.json on this machine, and the next vibecarbon command sends them.`,
     ]);
   });
-
-  it('guard: throws, naming the step that did not start', async () => {
-    seedProject();
-    seedState({ rev: 2, ...JOURNAL });
-    await expect(
-      syncProjectState(dir, {
-        when: 'guard',
-        guard: { what: 'the failover journal', step: 'the promotion' },
-      }),
-    ).rejects.toThrow(
-      `could not record the failover journal in the state bucket ${BUCKET} (${VARS} are not set), so the promotion did not start. Nothing was changed. Check your connection, then run this again.`,
-    );
-  });
 });
 
 describe('the bucket cannot be reached', () => {
@@ -530,25 +517,6 @@ describe('the bucket cannot be reached', () => {
       `warn: could not save this run's changes to the state bucket ${BUCKET} (${NO_ANSWER}). They are safe in .vibecarbon/state.json on this machine, and the next vibecarbon command sends them.`,
     ]);
     expect(existsSync(markerPath())).toBe(false);
-  });
-
-  it.each([
-    ['the read', 'getError'],
-    ['the write', 'putError'],
-  ] as const)('guard: throws when %s fails', async (_what, field) => {
-    seedProject();
-    seedState({ rev: 6, ...JOURNAL });
-    const store = fakeStore();
-    store[field] = refused();
-    await expect(
-      syncProjectState(dir, {
-        when: 'guard',
-        store,
-        guard: { what: 'the write fence', step: 'the fence' },
-      }),
-    ).rejects.toThrow(
-      `could not record the write fence in the state bucket ${BUCKET} (${NO_ANSWER}), so the fence did not start. Nothing was changed. Check your connection, then run this again.`,
-    );
   });
 
   it('a call ended by its 10 s signal reads as no answer, not as "Request aborted"', async () => {
@@ -674,38 +642,5 @@ describe('both sides changed', () => {
       `warn: the state bucket ${BUCKET} changed while this command ran, so this run's changes were not sent. They are in .vibecarbon/state.json on this machine, and the next vibecarbon command asks which copy to keep.`,
     ]);
     expect(remote(store)?.equals(before as Buffer)).toBe(true);
-  });
-
-  it('guard: throws, and sends nothing', async () => {
-    const store = diverge();
-    const before = { local: localBytes(), remote: remote(store) };
-    await expect(
-      syncProjectState(dir, {
-        when: 'guard',
-        store,
-        guard: { what: 'the scale cutover journal', step: 'the cutover' },
-        prompt: async () => 'machine',
-      }),
-    ).rejects.toThrow(
-      `the state bucket ${BUCKET} holds changes this machine has not seen, so the cutover did not start. Nothing was changed. Run vibecarbon status to bring the two copies together, then run this again.`,
-    );
-    expect(localBytes()?.equals(before.local as Buffer)).toBe(true);
-    expect(remote(store)?.equals(before.remote as Buffer)).toBe(true);
-  });
-
-  it("guard never takes the bucket's copy over the journal it was called to send", async () => {
-    seedProject();
-    seedState({ rev: 3, ...JOURNAL });
-    seedMarker({ rev: 3, ...JOURNAL });
-    const store = fakeStore();
-    putRemote(store, { rev: 4, ...PROD });
-    await expect(
-      syncProjectState(dir, {
-        when: 'guard',
-        store,
-        guard: { what: 'the failover journal', step: 'the promotion' },
-      }),
-    ).rejects.toThrow(/holds changes this machine has not seen, so the promotion did not start/);
-    expect(JSON.parse((localBytes() as Buffer).toString())).toEqual({ rev: 3, ...JOURNAL });
   });
 });
