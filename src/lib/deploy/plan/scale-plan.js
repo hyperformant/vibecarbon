@@ -46,6 +46,7 @@
  * with the standby's skip-pod-ready exception) is a distinct concern run
  * AFTER every cluster has been resized, so it is its own step.
  */
+import { isComposeTier, isK8sTier } from '../tier-registry.js';
 import { defineStep } from './step.js';
 
 const composeScaleSteps = () => [
@@ -79,10 +80,10 @@ const k8sScaleSteps = () => [
  * @returns {import('./step.js').Step[]}
  */
 export function planScale(tier) {
-  if (tier === 'compose' || tier === 'compose-ha') {
+  if (isComposeTier(tier)) {
     return composeScaleSteps();
   }
-  if (tier === 'k8s' || tier === 'k8s-ha') {
+  if (isK8sTier(tier)) {
     return k8sScaleSteps();
   }
   throw new Error(`planScale: unknown/unsupported tier ${tier}`);

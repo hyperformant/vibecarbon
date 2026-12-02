@@ -52,6 +52,7 @@ import {
   RETIRED_ROLE,
   RETIRED_ROLE_KEY,
 } from '../../../src/lib/deploy/retired-fence.js';
+import { isComposeTier } from '../../../src/lib/deploy/tier-registry.js';
 import {
   COMPOSE_WALG_ROLE_HOST_DIR,
   DB_ROLE_CONFIGMAP,
@@ -94,8 +95,6 @@ interface SshArgs {
   sshKeyPath: string | null;
   run?: RemoteRun;
 }
-
-const isCompose = (mode: DeployMode) => mode.startsWith('compose');
 
 export function defaultRun(
   mode: DeployMode,
@@ -152,7 +151,7 @@ const k8sDisarmProbe = () => {
  * applies it) and the live file read inside db-0.
  */
 export function buildDisarmProbeCommand(mode: DeployMode, projectName: string): string {
-  if (isCompose(mode)) {
+  if (isComposeTier(mode)) {
     return [
       `cd /opt/${projectName} || exit 1`,
       `if [ -f ${RETIRED_HOST_MARKER} ]; then echo HOST_MARKER=1; else echo HOST_MARKER=0; fi`,
@@ -183,7 +182,7 @@ export function parseDisarmProbe(
   const value = (key: string) =>
     lines.find((l) => l.startsWith(`${key}=`))?.slice(key.length + 1) ?? '';
   const walgRole = value('WALG_ROLE_FILE') || null;
-  if (isCompose(mode)) {
+  if (isComposeTier(mode)) {
     return { walgRole, walgIntent: null, retiredMarker: value('HOST_MARKER') === '1' };
   }
   return {
@@ -220,7 +219,7 @@ export async function checkOldPrimaryDisarmed(
         'still archives or holds every segment',
     );
   }
-  if (!isCompose(mode) && state.walgIntent !== 'standby') {
+  if (!isComposeTier(mode) && state.walgIntent !== 'standby') {
     problems.push(
       `the ${DB_ROLE_CONFIGMAP} intent reads ${state.walgIntent ?? '(unreadable or empty)'}, ` +
         'not standby, so the db re-arms on its next start',
@@ -228,7 +227,7 @@ export async function checkOldPrimaryDisarmed(
   }
   if (!state.retiredMarker) {
     problems.push(
-      isCompose(mode)
+      isComposeTier(mode)
         ? `the retired marker ${RETIRED_HOST_MARKER} is missing, so its nightly backup still runs`
         : `the retired marker ${RETIRED_ROLE_KEY}=${RETIRED_ROLE} is missing from vibecarbon-config, so its backup CronJob still runs`,
     );
@@ -258,7 +257,7 @@ export type IncarnationRead =
   | { ok: false; error: string };
 
 export function buildDbIncarnationCommand(mode: DeployMode, projectName: string): string {
-  if (isCompose(mode)) {
+  if (isComposeTier(mode)) {
     return `docker inspect -f '{{.Id}} {{.State.StartedAt}}' ${projectName}-db`;
   }
   return `${KUBECTL} get pod ${DB_POD} -o json`;
@@ -270,7 +269,7 @@ export function parseDbIncarnation(
   output: string | null | undefined,
 ): DbIncarnation | null {
   const text = String(output ?? '').trim();
-  if (isCompose(mode)) {
+  if (isComposeTier(mode)) {
     const [id, startedAt] = text.split(/\s+/);
     return id && startedAt ? { id, startedAt } : null;
   }
@@ -860,7 +859,8 @@ export async function checkPromotedDbNotRecreated(
       after: a,
     });
   }
-  if (isCompose(mode)) return { checkName, status: 'pass', details: { ip, before: b, after: a } };
+  if (isComposeTier(mode))
+    return { checkName, status: 'pass', details: { ip, before: b, after: a } };
   if (!generationBefore) {
     return fail(
       checkName,
@@ -934,7 +934,7 @@ export function buildHistoryProbe(): string {
 
 export function buildHistoryRemoteCommand(mode: DeployMode, projectName: string): string {
   const probe = buildHistoryProbe();
-  if (isCompose(mode)) {
+  if (isComposeTier(mode)) {
     return `cd /opt/${projectName} && docker compose exec -T db bash -c '${probe}'`;
   }
   return `${KUBECTL} exec ${DB_POD} -c ${DB_CONTAINER} -- bash -c '${probe}'`;

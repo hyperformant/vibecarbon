@@ -33,6 +33,7 @@
  */
 
 import { DB_CONTAINER, DB_POD } from '../../../src/lib/deploy/db-workload.js';
+import { isComposeTier } from '../../../src/lib/deploy/tier-registry.js';
 import type { DeployMode, VerificationResult } from '../scenarios/types.js';
 import { readProjectConfig } from '../utils/project-config.js';
 import { sshExecOnce } from '../utils/ssh.js';
@@ -118,7 +119,7 @@ export function buildMarkerId(runId: string, step: string, ts: number): string {
  * quotes (we wrap it in "…" for psql -c). Marker ids are sanitized upstream.
  */
 export function buildPsqlCommand(mode: DeployMode, projectName: string, sql: string): string {
-  if (mode.startsWith('compose')) {
+  if (isComposeTier(mode)) {
     return `cd /opt/${projectName} && docker compose exec -T db psql -U postgres -d postgres -tAc "${sql}"`;
   }
   // k8s / k8s-ha: exec into the db pod from the master node.
@@ -135,7 +136,7 @@ export function buildPsqlCommand(mode: DeployMode, projectName: string, sql: str
  */
 export function buildLogDiagCommand(mode: DeployMode, projectName: string): string {
   const filter = `grep -iE 'replication|pg_hba|walsender|wal sender|standby|streaming|authentication' | tail -20`;
-  if (mode.startsWith('compose')) {
+  if (isComposeTier(mode)) {
     return `cd /opt/${projectName} && docker compose logs --no-color --tail=400 db 2>&1 | ${filter}`;
   }
   return (

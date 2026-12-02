@@ -13,7 +13,7 @@
 import { existsSync } from 'node:fs';
 import * as p from '@clack/prompts';
 import { resolveEnvContext } from './lib/cli/env-context.js';
-import { exitCancelled, exitDeclined } from './lib/cli/exit-guard.js';
+import { confirmOrExit } from './lib/cli/exit-guard.js';
 import { introCommand } from './lib/cli/intro.js';
 import { parseFlagsOrExit } from './lib/cli/parse-flags.js';
 import { selectAction } from './lib/cli/select-action.js';
@@ -578,17 +578,9 @@ export async function runCreate({
   // fenced old server, not yet demoted, while the database may serve elsewhere.
   assertNoScaleCutoverInFlight({ environment: envName, envConfig, action: 'back up' });
   if (!yes) {
-    const confirm = await p.confirm({
+    await confirmOrExit({
       message: `Create a database backup for ${c.bold(envName)} (${serverIp})?`,
     });
-    // Ctrl-C/ESC and an explicit "no" are different answers: one is an
-    // interrupt, the other a considered refusal. Both stop the run.
-    if (p.isCancel(confirm)) {
-      exitCancelled();
-    }
-    if (!confirm) {
-      exitDeclined();
-    }
   }
 
   s.start(

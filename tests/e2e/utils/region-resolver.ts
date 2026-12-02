@@ -23,6 +23,7 @@
  * naming the provider, so the matrix never deploys a type a customer would
  * not get.
  */
+import { isHATier, isK8sTier } from '../../../src/lib/deploy/tier-registry.js';
 import { getProviderClass } from '../../../src/lib/providers/index.js';
 import { cheapestRoleSet, haRoleSets, regionFits } from '../../../src/lib/sizing.js';
 import type { DeployMode } from '../scenarios/types.js';
@@ -97,7 +98,7 @@ interface ResolveOptions {
 
 /** The roles the deploy places on the primary side for `mode`. */
 function primaryRoles(mode: CapacityMode): string[] {
-  return mode.startsWith('k8s') ? ['master', 'db', 'worker'] : ['compose'];
+  return isK8sTier(mode) ? ['master', 'db', 'worker'] : ['compose'];
 }
 
 /** The roles an HA standby places: k8s-ha's pilot light has no worker. */
@@ -111,7 +112,7 @@ function standbyRoles(mode: CapacityMode): string[] {
  * master is the role at the 4 GB floor, so its target fits every role.
  */
 function scaleKeyRole(mode: CapacityMode): string {
-  return mode.startsWith('k8s') ? 'master' : 'compose';
+  return isK8sTier(mode) ? 'master' : 'compose';
 }
 
 function noScaleTarget(type: string): Error {
@@ -401,7 +402,7 @@ export async function deployedScaleTarget(
   token: string,
   options: Pick<ResolveOptions, 'loadCatalog'> = {},
 ): Promise<string> {
-  const field = mode.startsWith('k8s') ? 'masterServerType' : 'serverType';
+  const field = isK8sTier(mode) ? 'masterServerType' : 'serverType';
   const type = envConfig[field];
   if (!type) {
     throw new Error(
@@ -411,7 +412,7 @@ export async function deployedScaleTarget(
   const candidates = scaleCandidates(scaleTo[type]);
   if (candidates.length === 0) throw noScaleTarget(type);
 
-  const isHa = mode.endsWith('-ha');
+  const isHa = isHATier(mode);
   const primaryRegion = (isHa && envConfig.ha?.primary?.region) || envConfig.region;
   if (!primaryRegion) {
     throw new Error('the deploy recorded no region in .vibecarbon/state.json');

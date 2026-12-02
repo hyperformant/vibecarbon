@@ -9,6 +9,7 @@
 import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { isHATier } from '../../../src/lib/deploy/tier-registry.js';
 import type { DeployMode, StepName, VerificationResult } from '../scenarios/types.js';
 import {
   bucketOfPresignedUrl,
@@ -1121,7 +1122,7 @@ export function resolveSshCheckMasterIp(
 ): string | undefined {
   let ip: string | undefined = serverIps[0];
   const postFailover = opts.stepName === 'verify-failover' || opts.stepName === 'verify-failback';
-  if (postFailover && opts.mode.endsWith('-ha')) {
+  if (postFailover && isHATier(opts.mode)) {
     const { primaryIp } = resolveHaDbIps(opts.projectDir, opts.envPrefix);
     if (primaryIp) ip = primaryIp;
   }
