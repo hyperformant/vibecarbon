@@ -1075,8 +1075,8 @@ const CICD_COMMIT_MESSAGE = 'chore: set up ci/cd';
  * Every file configure cicd may write, read before it writes any, so its end
  * can name the ones it changed (uncommitted-changes.js): the GitHub refs, the
  * build workflow and its .nvmrc, and .vibecarbon.json (cicdEnabled, the
- * GitHub pair, the workflow's checksum and, once Flux has the cluster, the
- * cicd record).
+ * GitHub pair and the workflow's checksum). The cicd record it saves once
+ * Flux has the cluster is in the git-ignored state file, so it is not one.
  * @param {string} cwd
  */
 async function snapshotCicdFiles(cwd) {

@@ -3755,7 +3755,7 @@ KiB under the cap.
 
 #### 2026-12-02: State moved out of `.vibecarbon.json` into `.vibecarbon/state.json` (#TBD)
 
-`.vibecarbon.json` now holds only project config and stays in git. Environments, destroyed environments, operator addresses and retired key ids live in the git-ignored `.vibecarbon/state.json`. One table in `src/lib/config.js` says which file owns each top-level key, and a key it does not list cannot be saved. The fields `version`, `lastAttempt`, `envName` and `retainedStateBucket` are gone.
+`.vibecarbon.json` now holds only project config and stays in git. Environments, destroyed environments, operator addresses and retired key ids live in the git-ignored `.vibecarbon/state.json`. One table in `src/lib/config.js` says which file owns each top-level key, and a key it does not list cannot be saved. The fields `version`, `lastAttempt`, `envName` and `retainedStateBucket` are gone. A project created before this change does not work with this CLI: its `.vibecarbon.json` still holds `version`, so the first save is refused. There is no migration; create a new project.
 
 **Why:** every deploy rewrote the committed file, so it always showed as modified, and its history was a log of the operator's addresses and of each deploy. Safety journals were shared only if someone committed mid-incident, and a `git pull` or `git checkout` could replace them.
 

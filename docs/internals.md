@@ -142,7 +142,9 @@ file owns each top-level key. `readProjectConfigFile` merges the two files, and
 lock. A directory without `.vibecarbon.json` is not a project:
 `loadProjectConfig` returns null there, whatever else the directory holds. A
 key the table does not list cannot be saved: the write throws and
-changes neither file. A state key found in both files is refused on read, with
+changes neither file. That includes a project created before the split: its
+`.vibecarbon.json` still holds `version`, so its first save is refused. There
+is no migration; create a new project. A state key found in both files is refused on read, with
 a message that says which file to take it out of. No code reads or writes
 either file by hand, the e2e harness included
 (`tests/e2e/utils/project-config.ts` is its one door).

@@ -457,9 +457,15 @@ syncs the fences (any deploy while the project still has a pasted or retired
 key) takes it out of them. If no such deploy runs, the old deny stays in
 place, which does no harm since the key no longer exists.
 
-A fenced environment's key must be on the machine that deploys it. If it is
-missing (a fresh checkout, say), the deploy stops and asks you to paste it
-again, rather than quietly hand the app the shared key.
+A fenced environment's key must be on the machine that deploys it, and so
+must the environment's record in `.vibecarbon/state.json`, which is what says
+the environment is fenced. Git ignores both. With the record but not the key
+(a checkout that has `.vibecarbon/` but not `.env.local`), the deploy stops
+and asks you to paste the key again, rather than quietly hand the app the
+shared key. With neither (a fresh checkout that brought only `.env`), the
+deploy has no record that the environment was fenced, and the app gets the
+shared key with no warning. So copy `.vibecarbon/` from the checkout you last
+deployed from before you deploy from another one.
 
 ## Security notes
 
