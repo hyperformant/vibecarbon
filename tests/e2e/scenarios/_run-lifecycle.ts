@@ -538,22 +538,16 @@ async function captureFailureDiagnostics(
   // capture. Curl gets its own 10s --max-time arg already; safe to lower.
   // Each section's command bounds its own lines; maxChars is only a runaway
   // guard, and a cut keeps the newest lines (see utils/diagnostic-cap.ts).
-  const safeRun = (
-    cmd: string,
-    argv: readonly string[],
-    timeoutMs = 10_000,
+  //
+  // `capture` is what one section keeps: its program's output, or why it
+  // failed with what it printed. `what` names the program in that line.
+  const capture = (
+    what: string,
+    run: () => string,
     maxChars = DIAGNOSTIC_SECTION_MAX_CHARS,
   ): string => {
     try {
-      const out = execFileSync(cmd, argv, {
-        encoding: 'utf8',
-        timeout: timeoutMs,
-        stdio: ['ignore', 'pipe', 'pipe'],
-        maxBuffer: 4 * 1024 * 1024,
-      })
-        .toString()
-        .trim();
-      return capTail(out, maxChars);
+      return capTail(run().trim(), maxChars);
     } catch (err) {
       const e = err as NodeJS.ErrnoException & { stdout?: Buffer; stderr?: Buffer };
       const stdout = e?.stdout?.toString?.()?.trim() ?? '';
@@ -563,10 +557,26 @@ async function captureFailureDiagnostics(
       // Best-effort but LOUD: a capture that silently degrades to "(cmd
       // failed)" inside a file nobody opens is how a bundle ends up looking
       // complete while carrying nothing. One line on the console, always.
-      console.error(`${tag} (diagnostic capture failed: ${cmd} — ${reason.slice(0, 200)})`);
-      return `(${cmd} failed: ${reason})\n${tail}`;
+      console.error(`${tag} (diagnostic capture failed: ${what} — ${reason.slice(0, 200)})`);
+      return `(${what} failed: ${reason})\n${tail}`;
     }
   };
+  const execOpts = (timeoutMs: number) => ({
+    encoding: 'utf8' as const,
+    timeout: timeoutMs,
+    stdio: ['ignore', 'pipe', 'pipe'] as ['ignore', 'pipe', 'pipe'],
+    maxBuffer: 4 * 1024 * 1024,
+  });
+  const safeRun = (
+    cmd: string,
+    argv: readonly string[],
+    timeoutMs = 10_000,
+    maxChars = DIAGNOSTIC_SECTION_MAX_CHARS,
+  ): string => capture(cmd, () => execFileSync(cmd, argv, execOpts(timeoutMs)), maxChars);
+  // ssh runs on its own, its program fixed: safeRun also runs `bash -c`
+  // scripts, and the ssh key path is only ever ssh's own argument.
+  const safeSsh = (argv: readonly string[], timeoutMs = 10_000): string =>
+    capture('ssh', () => execFileSync('ssh', argv, execOpts(timeoutMs)));
 
   const sections: Array<[string, string]> = [];
 
@@ -816,7 +826,7 @@ async function captureFailureDiagnostics(
       for (const [i, ip] of nodeIps.entries()) {
         sections.push([
           `traefik logs (node ${i}: ${ip})`,
-          safeRun('ssh', [
+          safeSsh([
             '-i',
             nodeKey,
             ...e2eSshOpts(10),

@@ -8,8 +8,8 @@
  *   node scripts/docker-logs.js --dry-run # Show command without running
  */
 
-import { execSync } from 'node:child_process';
-import { buildComposeCommand, loadManifest, parseArgs } from './lib/manifest.js';
+import { execFileSync } from 'node:child_process';
+import { buildComposeArgs, formatDockerCommand, loadManifest, parseArgs } from './lib/manifest.js';
 
 const args = parseArgs(process.argv.slice(2));
 
@@ -36,24 +36,25 @@ Examples:
 }
 
 const manifest = loadManifest();
-const service = args.positional[0] || '';
-const action = `logs -f ${service}`.trim();
-const cmd = buildComposeCommand(action, manifest, { prod: args.prod });
+const service = args.positional[0];
+const action = service ? ['logs', '-f', service] : ['logs', '-f'];
+const composeArgs = buildComposeArgs(action, manifest, { prod: args.prod });
 
 if (args.dryRun) {
-  console.log('Would run:', cmd);
+  console.log('Would run:', formatDockerCommand(composeArgs));
   process.exit(0);
 }
 
 if (args.verbose) {
-  console.log('Running:', cmd);
+  console.log('Running:', formatDockerCommand(composeArgs));
 }
 
 try {
-  execSync(cmd, { stdio: 'inherit' });
+  execFileSync('docker', composeArgs, { stdio: 'inherit' });
 } catch (error) {
-  // Logs can be interrupted with Ctrl+C, which is expected
-  if (error.status !== 130) {
+  // Logs can be interrupted with Ctrl+C, which is expected: docker exits 130,
+  // or the signal ends it before it can.
+  if (error.status !== 130 && error.signal !== 'SIGINT') {
     process.exit(error.status || 1);
   }
 }

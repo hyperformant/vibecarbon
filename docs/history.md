@@ -3208,6 +3208,16 @@ The template's `overrides` and `pnpm.overrides` both carry `"esbuild@<0.25.0": "
 
 **Guard:** `tests/unit/template/package-overrides-parity.test.ts` and `tests/unit/template/shipped-lockfile.test.ts`.
 
+#### 2026-12-01: CodeQL's open alerts are fixed in the code, and none is dismissed (#645)
+
+The generated project's `docker:up`, `docker:down` and `docker:logs` scripts (`carbon/scripts/`) run docker with one argument per compose file, service and init script, never through a shell, and print a quoted command for `--dry-run` and `-v`. A db init script reaches the container's bash on stdin. `vibecarbon console` no longer runs `hcloud server request-console`: it prints the Cloud Console link and names that command for the operator to run, so the console password never reaches its output. The autoscaler draws its server name suffixes with `crypto.randomInt`. The k8s Secret helpers in `src/lib/deploy/k8s/k3s.js` take the kubeconfig path, not a copy of the whole environment, and build every by-hand line from that path alone. In the e2e harness, `runCreate` prints the admin password as `<hidden>`, the e2e env messages name a variable and never its value, and the failure bundle's ssh capture runs on an ssh-only runner. That closes 18 of the 20 open alerts. The two in `tests/e2e/checks/health.ts` (#106, #107) stay open, not dismissed: the app checks there run while Traefik may still serve its self-signed certificate, before Let's Encrypt has issued the real one, so verifying it there needs a run on real servers to time against issuance. The strict `ssl_valid` check is unchanged.
+
+**Why:** a compose file name is whatever sits in the project directory, and the scripts joined the names into one shell string, so a file named `docker-compose.x$(touch y).yml` ran `touch`. The console password opens the server's console, and it landed in the terminal and in any log that captured it. A random byte modulo 36 gave '0' to '3' 8 chances in 256 and every other character 7.
+
+**Do not undo:** do not join compose arguments into a string for `execSync`, or pass `shell: true`. Do not fetch the console password into the CLI's output. Do not dismiss a CodeQL alert or add a suppression comment: fix the code, or leave the alert open and say why in the pull request.
+
+**Guard:** `tests/integration/template/compose-scripts-argv.test.ts`, `tests/integration/cli/console/console.test.ts`, `tests/unit/autoscaler/name-suffix-unbiased.test.ts`, `tests/unit/deploy/k8s-cloud-secrets.test.ts`, `tests/unit/e2e/cli-runner-hidden-password.test.ts` and `tests/unit/e2e/staging-ca-trust.test.ts`.
+
 ## Added and later removed
 
 | What | Removed | Why |

@@ -93,12 +93,23 @@ export interface RunOptions {
  * @returns Promise resolving to { stdout, stderr, exitCode, durationMs }
  */
 export async function runCli(args: string, options: RunOptions): Promise<CliResult> {
+  // Argv form = no local shell, no injection surface.
+  return runCliArgv(args.split(/\s+/).filter(Boolean), args, options);
+}
+
+/**
+ * runCli with the argv given whole (after the CLI entry point), and `shown`
+ * standing in for it wherever the command is printed: the header on this
+ * process's stdout and in the scenario log, and the perf label, its first
+ * word. A caller whose argv carries a secret shows it hidden, so the value
+ * reaches the CLI child and nothing that is printed or kept.
+ */
+async function runCliArgv(argv: string[], shown: string, options: RunOptions): Promise<CliResult> {
   const ctx = scenarioContext.getStore();
   const logPath = options.logPath ?? ctx?.logPath;
   const echo = options.echo ?? ctx?.echo ?? true;
   const timeout = options.timeout ?? DEFAULT_TIMEOUT_MS;
-  const cmd = `node ${CLI_ENTRY} ${args}`;
-  const header = `[cli-runner] ${cmd} (cwd: ${options.cwd})\n`;
+  const header = `[cli-runner] node ${CLI_ENTRY} ${shown} (cwd: ${options.cwd})\n`;
   if (echo) process.stdout.write(header);
   if (logPath) appendFileSync(logPath, header);
 
@@ -113,17 +124,15 @@ export async function runCli(args: string, options: RunOptions): Promise<CliResu
     runnerCidr: ctx?.runnerCidr,
   });
 
-  // Argv form = no local shell, no injection surface.
-  const splitArgs = args.split(/\s+/).filter(Boolean);
   const start = performance.now();
 
-  return spawnAndCapture('node', [CLI_ENTRY, ...splitArgs], {
+  return spawnAndCapture('node', [CLI_ENTRY, ...argv], {
     cwd: options.cwd,
     env,
     timeoutMs: timeout,
     logPath,
     echo,
-    commandLabel: splitArgs[0] ?? 'cli',
+    commandLabel: shown.split(/\s+/).find(Boolean) ?? 'cli',
     start,
   });
 }
@@ -260,7 +269,9 @@ export async function spawnAndCapture(
 /**
  * Run vibecarbon create command. Creates project in the parent of cwd.
  *
- * Passes admin credentials and -y for non-interactive execution.
+ * Passes admin credentials and -y for non-interactive execution. The admin
+ * password goes to the CLI as its own argument and is printed as `<hidden>`:
+ * never in the header, the scenario log or the perf label.
  */
 export function runCreate(
   projectName: string,
@@ -269,17 +280,13 @@ export function runCreate(
     adminPassword: string;
   },
 ): Promise<CliResult> {
-  const args = [
-    'create',
-    projectName,
-    '-y',
-    '-admin-email',
-    options.adminEmail,
-    '-admin-password',
-    options.adminPassword,
-  ].join(' ');
-
-  return runCli(args, options);
+  const { adminEmail, adminPassword, ...runOptions } = options;
+  const shown = ['create', projectName, '-y', '-admin-email', adminEmail];
+  return runCliArgv(
+    [...shown, '-admin-password', adminPassword],
+    [...shown, '-admin-password', '<hidden>'].join(' '),
+    runOptions,
+  );
 }
 
 /**

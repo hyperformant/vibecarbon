@@ -15,7 +15,7 @@ import {
   composeRoleBindProbeShell,
   WALG_ROLE_DIR,
 } from '../../../src/lib/deploy/walg-role.js';
-import { shEscape } from '../../../src/lib/shell.js';
+import { shEscape, shJoin } from '../../../src/lib/shell.js';
 import { sshArgv } from '../../../src/lib/ssh.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
@@ -46,11 +46,16 @@ function fakeDocker(name: string, mounts: string[] | null) {
   chmodSync(join(bin, 'docker'), 0o755);
   return bin;
 }
-/** Run the probe as the remote shell would: the joined sshArgv remote string. */
+/**
+ * Run the probe as the remote shell would: the one string sshArgv sends it.
+ * Built here from the probe alone, and checked against sshArgv's last
+ * argument, so the local shell never sees the rest of sshArgv (its key and
+ * known_hosts paths).
+ */
 function probe(bin: string) {
-  const remote = sshArgv('203.0.113.5', '/k', ['sh', '-c', composeRoleBindProbeShell('acme')]).at(
-    -1,
-  ) as string;
+  const argv = ['sh', '-c', composeRoleBindProbeShell('acme')];
+  const remote = shJoin(argv);
+  expect(sshArgv('203.0.113.5', '/k', argv).at(-1)).toBe(remote);
   return spawnSync('sh', ['-c', remote], {
     encoding: 'utf-8',
     env: { PATH: `${bin}:/usr/bin:/bin` },

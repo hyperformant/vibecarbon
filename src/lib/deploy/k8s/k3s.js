@@ -2083,14 +2083,38 @@ export function secretDataChanged(live, stringData) {
 }
 
 /**
+ * The env kubectl runs with against one cluster: this process's, with
+ * KUBECONFIG pointed at the cluster's kubeconfig.
+ *
+ * @param {string} kubeconfig
+ * @returns {NodeJS.ProcessEnv}
+ */
+function kubectlEnv(kubeconfig) {
+  return { ...process.env, KUBECONFIG: kubeconfig };
+}
+
+/**
+ * `KUBECONFIG=<path>` for a kubectl command a message asks the operator to
+ * run by hand, from the kubeconfig path the deploy holds. Never read back
+ * out of an env object: that one is a copy of this process's environment,
+ * and a message is built from the one value it shows.
+ *
+ * @param {string|undefined} kubeconfig
+ * @returns {string}
+ */
+function kubeconfigByHand(kubeconfig) {
+  return `KUBECONFIG=${kubeconfig ? shEscape(kubeconfig) : '<kubeconfig>'}`;
+}
+
+/**
  * Remove kubectl's last-applied annotation from a Secret. A failure warns
  * and the deploy goes on: the Secret and its readers are right without it,
  * and the next deploy reads the annotation again and tries again. Output
  * captured: kubectl prints only the Secret's name, and nothing here echoes.
  *
- * @param {{env: NodeJS.ProcessEnv, namespace: string, name: string}} args
+ * @param {{env: NodeJS.ProcessEnv, kubeconfig: string, namespace: string, name: string}} args
  */
-async function dropLastApplied({ env, namespace, name }) {
+async function dropLastApplied({ env, kubeconfig, namespace, name }) {
   try {
     await runKubectlWithRetry(
       ['-n', namespace, 'annotate', 'secret', name, `${LAST_APPLIED_ANNOTATION}-`],
@@ -2104,7 +2128,7 @@ async function dropLastApplied({ env, namespace, name }) {
     progressLog(
       `Couldn't remove kubectl's last-applied record from ${namespace}/${name}, which ` +
         'may hold an earlier copy of your token; the next deploy tries again. To ' +
-        `remove it now, run \`KUBECONFIG=${env?.KUBECONFIG ? shEscape(env.KUBECONFIG) : '<kubeconfig>'} ` +
+        `remove it now, run \`${kubeconfigByHand(kubeconfig)} ` +
         `kubectl -n ${namespace} annotate secret ${name} ${LAST_APPLIED_ANNOTATION}-\`.\n${err.message}`,
     );
   }
@@ -2386,11 +2410,11 @@ export const FINISH_BEFORE_REVOKE =
  * deploy that stops here in applyCloudSecrets never reaches the
  * autoscaler's Secret, which still holds the old one.
  *
- * @param {SecretReaders & {env: NodeJS.ProcessEnv, signal?: AbortSignal, wait?: boolean}} args
+ * @param {SecretReaders & {kubeconfig: string, signal?: AbortSignal, wait?: boolean}} args
  * @returns {Promise<string[]>} what it restarted, as `kind/name`
  */
 export async function restartSecretReaders({
-  env,
+  kubeconfig,
   namespace,
   readers,
   read,
@@ -2399,10 +2423,10 @@ export async function restartSecretReaders({
   wait = true,
 }) {
   if (readers.length === 0) return readers;
+  const env = kubectlEnv(kubeconfig);
   const secrets = listing(read.map((name) => `${namespace}/${name}`));
   const one = readers.length === 1;
-  const kubeconfig = env?.KUBECONFIG ? shEscape(env.KUBECONFIG) : '<kubeconfig>';
-  const kubectl = `KUBECONFIG=${kubeconfig} kubectl -n ${namespace}`;
+  const kubectl = `${kubeconfigByHand(kubeconfig)} kubectl -n ${namespace}`;
   const restartByHand = `\`${kubectl} rollout restart ${readers.join(' ')}\``;
   const byHand =
     `A deploy restarts only what reads a Secret it changes, and ${secrets} ` +
@@ -2509,9 +2533,9 @@ function retiredCopyOf(ProviderClass, retired) {
  * and only then does this say so. A failure warns and the deploy goes on:
  * nothing reads it, and the next deploy tries again.
  *
- * @param {{env: NodeJS.ProcessEnv, ProviderClass: typeof import('../../providers/base.js').BaseProvider, namespace: string, name: string, copyOf?: string}} args
+ * @param {{env: NodeJS.ProcessEnv, kubeconfig: string, ProviderClass: typeof import('../../providers/base.js').BaseProvider, namespace: string, name: string, copyOf?: string}} args
  */
-async function deleteRetiredSecret({ env, ProviderClass, namespace, name, copyOf }) {
+async function deleteRetiredSecret({ env, kubeconfig, ProviderClass, namespace, name, copyOf }) {
   const what = `${namespace}/${name}, an extra copy of ${retiredCopyOf(ProviderClass, { copyOf })} that nothing reads`;
   let out;
   try {
@@ -2522,7 +2546,7 @@ async function deleteRetiredSecret({ env, ProviderClass, namespace, name, copyOf
   } catch (err) {
     progressLog(
       `Couldn't remove ${what}; the next deploy tries again. To remove it now, run ` +
-        `\`KUBECONFIG=${env?.KUBECONFIG ? shEscape(env.KUBECONFIG) : '<kubeconfig>'} ` +
+        `\`${kubeconfigByHand(kubeconfig)} ` +
         `kubectl -n ${namespace} delete secret ${name}\`.\n${err.message}`,
     );
     return;
@@ -2543,9 +2567,9 @@ async function deleteRetiredSecret({ env, ProviderClass, namespace, name, copyOf
  * warns and the deploy goes on: nothing reads them, and the next deploy
  * tries again.
  *
- * @param {{env: NodeJS.ProcessEnv, namespace: string, name: string, keys: string[]}} args
+ * @param {{env: NodeJS.ProcessEnv, kubeconfig: string, namespace: string, name: string, keys: string[]}} args
  */
-async function removeRetiredKeys({ env, namespace, name, keys }) {
+async function removeRetiredKeys({ env, kubeconfig, namespace, name, keys }) {
   const patch = JSON.stringify({ data: Object.fromEntries(keys.map((key) => [key, null])) });
   const these = `the ${listing(keys)} ${keys.length === 1 ? 'key' : 'keys'}`;
   const them = keys.length === 1 ? 'it' : 'them';
@@ -2558,7 +2582,7 @@ async function removeRetiredKeys({ env, namespace, name, keys }) {
     progressLog(
       `Couldn't remove ${these} from ${namespace}/${name}, which nothing reads any more; the next ` +
         `deploy tries again. To remove ${them} now, run ` +
-        `\`KUBECONFIG=${env?.KUBECONFIG ? shEscape(env.KUBECONFIG) : '<kubeconfig>'} ` +
+        `\`${kubeconfigByHand(kubeconfig)} ` +
         `kubectl -n ${namespace} patch secret ${name} --type=merge -p '${patch}'\`.\n${err.message}`,
     );
     return;
@@ -2608,10 +2632,9 @@ const TAKEOVER_DROPS_KEYS =
  * read: the one that takes an old master's Secrets over, or one while
  * something still reads the key.
  *
- * @param {{env: NodeJS.ProcessEnv, ProviderClass: typeof import('../../providers/base.js').BaseProvider, whole: Array<{namespace: string, name: string, copyOf?: string}>, keyed: Array<{namespace: string, name: string, keys: string[]}>}} args
+ * @param {{env: NodeJS.ProcessEnv, kubeconfig: string, ProviderClass: typeof import('../../providers/base.js').BaseProvider, whole: Array<{namespace: string, name: string, copyOf?: string}>, keyed: Array<{namespace: string, name: string, keys: string[]}>}} args
  */
-async function removeRetired({ env, ProviderClass, whole, keyed }) {
-  const kubeconfig = env?.KUBECONFIG ? shEscape(env.KUBECONFIG) : '<kubeconfig>';
+async function removeRetired({ env, kubeconfig, ProviderClass, whole, keyed }) {
   const theKeys = (keys) => `the ${listing(keys)} ${keys.length === 1 ? 'key' : 'keys'}`;
   const namespaces = [...new Set([...whole, ...keyed].map(({ namespace }) => namespace))];
   for (const namespace of namespaces) {
@@ -2669,7 +2692,7 @@ async function removeRetired({ env, ProviderClass, whole, keyed }) {
     for (const { name, copyOf } of secrets) {
       const readers = secretReaders(list, [name]);
       if (readers.length === 0) {
-        await deleteRetiredSecret({ env, ProviderClass, namespace, name, copyOf });
+        await deleteRetiredSecret({ env, kubeconfig, ProviderClass, namespace, name, copyOf });
       } else {
         kept(
           `${namespace}/${name}, an extra copy of ${retiredCopyOf(ProviderClass, { copyOf })}`,
@@ -2689,7 +2712,7 @@ async function removeRetired({ env, ProviderClass, whole, keyed }) {
           `The apply took the ${key} key out of ${namespace}/${name} (${TAKEOVER_DROPS_KEYS}), ` +
             `and ${listing(read[key])} still ${r1 ? 'reads' : 'read'} it: ` +
             `${r1 ? 'it gets' : 'they get'} no value for it when ${r1 ? 'it starts' : 'they start'} ` +
-            `again. To give ${r1 ? 'it' : 'them'} one, run \`KUBECONFIG=${kubeconfig} kubectl -n ` +
+            `again. To give ${r1 ? 'it' : 'them'} one, run \`${kubeconfigByHand(kubeconfig)} kubectl -n ` +
             `${namespace} patch secret ${name} --type=merge -p '{"stringData":{"${key}":"<value>"}}'\`.`,
         );
       }
@@ -2701,7 +2724,9 @@ async function removeRetired({ env, ProviderClass, whole, keyed }) {
         );
       }
       const unread = left.filter((key) => !read[key]);
-      if (unread.length > 0) await removeRetiredKeys({ env, namespace, name, keys: unread });
+      if (unread.length > 0) {
+        await removeRetiredKeys({ env, kubeconfig, namespace, name, keys: unread });
+      }
     }
   }
 }
@@ -2830,10 +2855,13 @@ function assertTokenSeesThisCluster({
  * `region` is the cluster's, as `REGIONS` keys it (a zone on Scaleway, whose
  * CSI controller takes it as its default zone).
  *
- * @param {{env: NodeJS.ProcessEnv, ProviderClass: typeof import('../../providers/base.js').BaseProvider, token: string, region?: string, masterId?: string|number|null, environment?: string, operatorEnv?: string, tokenChecks?: Set<string>}} args
+ * `kubeconfig` is the cluster's kubeconfig path: kubectl runs against it, and
+ * a message that asks for a command by hand names it.
+ *
+ * @param {{kubeconfig: string, ProviderClass: typeof import('../../providers/base.js').BaseProvider, token: string, region?: string, masterId?: string|number|null, environment?: string, operatorEnv?: string, tokenChecks?: Set<string>}} args
  */
 export async function applyCloudSecrets({
-  env,
+  kubeconfig,
   ProviderClass,
   token,
   region,
@@ -2842,6 +2870,7 @@ export async function applyCloudSecrets({
   operatorEnv,
   tokenChecks,
 }) {
+  const env = kubectlEnv(kubeconfig);
   const secrets = ProviderClass.k8sCloudSecrets({ token, region });
   if (secrets.length === 0) return;
   if (typeof token !== 'string' || token === '') {
@@ -2914,6 +2943,7 @@ export async function applyCloudSecrets({
   });
   await removeRetired({
     env,
+    kubeconfig,
     ProviderClass,
     whole: retiredWhole.filter((_, i) => retiredThere[i]),
     keyed: secrets
@@ -2925,9 +2955,9 @@ export async function applyCloudSecrets({
       .filter(({ keys }) => keys.length > 0),
   });
   for (const [i, { namespace, name }] of secrets.entries()) {
-    if (live[i]?.lastApplied) await dropLastApplied({ env, namespace, name });
+    if (live[i]?.lastApplied) await dropLastApplied({ env, kubeconfig, namespace, name });
   }
-  for (const found of readers) await restartSecretReaders({ env, ...found });
+  for (const found of readers) await restartSecretReaders({ kubeconfig, ...found });
 }
 
 /**
@@ -5109,7 +5139,12 @@ export async function applyK3sManifests({
       // covers it. Its own rollout wait below, with the diagnostics, covers
       // the restart.
       if (caReaders) {
-        await restartSecretReaders({ env, ...caReaders, signal: caStop.signal, wait: false });
+        await restartSecretReaders({
+          kubeconfig,
+          ...caReaders,
+          signal: caStop.signal,
+          wait: false,
+        });
       }
       if (pilotStandby) {
         // Pilot-light: CA has nothing to scale for until a failover promotes
@@ -7104,7 +7139,7 @@ async function deployK3sSteps(options, inFlight) {
     //     nothing on the cluster.
     await perfAsync(`deploy.${perfPrefix}.cloudSecrets`, () =>
       applyCloudSecrets({
-        env: kubeEnv,
+        kubeconfig,
         ProviderClass: Provider,
         token: options.apiToken,
         region: options.region,
