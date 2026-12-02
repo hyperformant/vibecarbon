@@ -3390,7 +3390,7 @@ child that is stopped at the bound it was given).
 
 **Why:** each was parked from the CI/CD reviews (#590 to #592, #636 to #642). Already fixed on main and checked, not changed: the notes for the repo secrets `seedOrgSecrets` left (#640), the app image no longer flipping between the local registry and `:main` and a push to main rolling out (#636), Flux no longer owning replica counts so a k8s-ha standby stays at zero (#636), and a committed `{{IMAGE_TAG}}` being refused (#636).
 
-**Do not undo:** do not delete a root Kustomization before turning its pruning off. It prunes, and what it applied is what `vibecarbon-base` applies now, the database included. Do not put the renderers back under `carbon/`.
+**Do not undo:** do not delete a root Kustomization before turning its pruning off. It prunes, and what it applied is what `vibecarbon-base` applies now, the database included. Do not put the renderers back under `carbon/`. The unused `clusters/standby/vibecarbon.yaml` is deleted: `applyFluxRoot` puts the primary file on every cluster, a zeroed standby included, so a second copy was dead template content in every project.
 
 **Guard:** `tests/unit/access/operator-ip-everywhere.test.ts`, `tests/unit/deploy/flux-deploy-key.test.ts`, `tests/unit/deploy/ghcr-pull-secret.test.ts`, `tests/unit/deploy/flux-bootstrap.test.ts`, `tests/unit/configure/cicd-operator-ip-gate.test.ts`, and the renderer census in `tests/unit/deploy/gitops-retired-copies.test.ts`.
 

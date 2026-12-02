@@ -44,7 +44,6 @@ export const GITHUB_REF_FILES = Object.freeze([
   'k8s/base/app/deployment.yaml',
   'k8s/overlays/production/kustomization.yaml',
   'k8s/flux/clusters/primary/vibecarbon.yaml',
-  'k8s/flux/clusters/standby/vibecarbon.yaml',
 ]);
 
 /** The add-on entries' file (`add` and `remove` edit its `resources:`). */

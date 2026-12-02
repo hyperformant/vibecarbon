@@ -258,10 +258,9 @@ describe('Flux cannot revert a deploy-owned backup', () => {
   // The Flux Kustomizations of both clusters (and the production overlay) drop the
   // CronJob with $patch: delete and the object carries prune: disabled: proved on
   // the kustomize build in tests/unit/deploy/flux-base-placeholder-census.test.ts.
-  it('both cluster files and the production overlay delete the CronJob from Flux builds', () => {
+  it('the cluster file and the production overlay delete the CronJob from Flux builds', () => {
     for (const f of [
       'carbon/k8s/flux/clusters/primary/vibecarbon.yaml',
-      'carbon/k8s/flux/clusters/standby/vibecarbon.yaml',
       'carbon/k8s/overlays/production/kustomization.yaml',
     ]) {
       expect(readFileSync(f, 'utf8'), f).toMatch(

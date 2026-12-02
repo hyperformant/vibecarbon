@@ -12,8 +12,7 @@ You do **not** need the `flux` CLI locally. `vibecarbon configure cicd <env>` in
 carbon/k8s/
 ├── flux/
 │   ├── clusters/
-│   │   ├── primary/vibecarbon.yaml   # GitRepository + Kustomizations (app manifests)
-│   │   └── standby/vibecarbon.yaml
+│   │   └── primary/vibecarbon.yaml   # GitRepository + Kustomization (app manifests), on every cluster
 │   └── README.md                     # you are here
 ```
 
@@ -24,7 +23,7 @@ carbon/k8s/
    - adds a new read-only deploy key to your repo, titled `vibecarbon flux <cluster>` (`prod`, or `prod-primary` and `prod-standby`), writes its private half with GitHub's host keys into the `flux-system/flux-system` Secret the GitRepository names, then removes every other key with that title;
    - writes `vibecarbon/ghcr-pull-secret` (a classic token with only `read:packages`) when the app image is private;
    - checks that the `vibecarbon/deploy` branch exists and that the image it pins is on ghcr.io, and stops before Flux is given anything when it is not (push to `main`, wait for the build to go green, run it again);
-   - applies `clusters/primary/vibecarbon.yaml`, on a k8s-ha standby too (nothing applies `clusters/standby/` today);
+   - applies `clusters/primary/vibecarbon.yaml`, on a k8s-ha standby too;
    - asks the GitRepository and then the Kustomization for one reconcile and waits up to 10 minutes for Flux to handle it.
 
    From then on the GitRepository fetches `vibecarbon/deploy` over ssh every minute, and the Kustomization applies `k8s/base` from it. A rerun walks the same steps and rotates the key.

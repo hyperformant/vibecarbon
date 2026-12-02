@@ -43,7 +43,7 @@ const STRIPS = [
 const del = '$patch: delete';
 
 describe('strippedByPatches', () => {
-  it.each(['primary', 'standby'])('reads the %s cluster file’s strips', (cluster) => {
+  it.each(['primary'])('reads the %s cluster file’s strips', (cluster) => {
     expect(strippedByPatches(fluxBasePatches(cluster))).toEqual(STRIPS);
   });
 
@@ -76,7 +76,6 @@ const objects = (text: string) =>
 describe('cliOwnedManifests splits k8s/base with Flux', () => {
   it.each([
     ['primary', false],
-    ['standby', false],
     ['primary', true],
   ])(
     '%s (add-ons: %s): Flux’s build and the CLI’s part are the whole base, never overlapping',
