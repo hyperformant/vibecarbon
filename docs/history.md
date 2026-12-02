@@ -3429,9 +3429,10 @@ The template's magic-link sign-in clears an expired cleanup lock before the clea
 **Do not undo:** do not let a magic-link session stand on an unverified address. Do not turn certificate verification off in an e2e transport to get past a certificate that is still being issued: that is `ssl_valid` failing, and the gate reports it that way. Do not write a Secret with a client-side `kubectl apply` or `--save-config`. Do not make the leak check read only the current checkout's env file: it would be silent in every worktree.
 
 **Guard:** `carbon/tests/db/auth-mfa.test.ts`, `carbon/tests/db/auth-account-linking.test.ts`, `tests/unit/e2e/tls-gate.test.ts`, `tests/unit/deploy/secret-writer-census.test.ts`, `tests/integration/docker/k8s-secret-last-applied.test.ts`, `tests/unit/security/env-e2e-leak.test.ts` and `tests/integration/hooks/env-e2e-leak.test.ts`.
-#### 2026-12-02: Every kube-system workload fits a cluster with one schedulable node (#651)
 
 Removed on 2026-12-02 (#TBD): a deploy no longer removes the last-applied annotation from a Secret an earlier version applied client-side. The rule against client-side applies stands, and the two guards still hold it.
+
+#### 2026-12-02: Every kube-system workload fits a cluster with one schedulable node (#651)
 
 Vultr's CSI controller ships 2 replicas with required hostname anti-affinity, so on a pilot-light standby (the master plus a db node tainted `dedicated=db:NoSchedule`, no workers) the second replica waited Pending for good and `verify-status` read "standby: kube-system 6/7" (run 46783862586). The Vultr master now patches that term from required to preferred, same selector and topology key, right after the install. Two replicas still spread across nodes when there is room. The pod count held: a standby runs coredns, metrics-server, local-path-provisioner, 2 CSI controllers and 2 CSI nodes (7), and a primary adds the worker's CSI node and the cluster autoscaler (9). Vultr has no CCM. Every other provider's workloads were read at the release its master installs and already fit: one replica each, on the master, with node plugins tolerating the db taint.
 
@@ -3484,9 +3485,10 @@ The version channel publishes two lists. `channel.json` keeps the one shape v0.5
 **Do not undo:** do not delete a root Kustomization before turning its pruning off. It prunes, and what it applied is what `vibecarbon-base` applies now, the database included. Do not put the renderers back under `carbon/`. Known limit, documented in `cli.mdx`: the `VITE_*` variables are repo-wide, so with several GitOps environments on different domains the last one to run `configure cicd` sets the link-preview address and Plausible domain for all. That limit ended 2026-12-02, when per-environment client settings became runtime values (below). The unused `clusters/standby/vibecarbon.yaml` is deleted: `applyFluxRoot` puts the primary file on every cluster, a zeroed standby included, so a second copy was dead template content in every project.
 
 **Guard:** `tests/unit/access/operator-ip-everywhere.test.ts`, `tests/unit/deploy/flux-deploy-key.test.ts`, `tests/unit/deploy/ghcr-pull-secret.test.ts`, `tests/unit/deploy/flux-bootstrap.test.ts`, `tests/unit/configure/cicd-operator-ip-gate.test.ts`, and the renderer census in `tests/unit/deploy/gitops-retired-copies.test.ts`.
-#### 2026-12-02: The commit hook lints only, the push hook stops at unit, and CI drops repeated work (#650)
 
 Changed on 2026-12-02 (#TBD): the cleanup of retired root Kustomizations is removed, so nothing deletes one now, and the renderer census is in `tests/unit/deploy/gitops-pull-only.test.ts`.
+
+#### 2026-12-02: The commit hook lints only, the push hook stops at unit, and CI drops repeated work (#650)
 
 The pre-commit hook runs `pnpm lint` and nothing else; the pre-push hook runs
 lint and the unit tier, and the integration tier is left to CI's required
