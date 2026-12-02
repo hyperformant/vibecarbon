@@ -100,6 +100,15 @@ describe('destroy.js SPEC — teardown bullets derive from Provider.NAME (sancti
     expect(said).not.toMatch(/makes no GitHub environment/);
     expect(DESTROY_SPEC.description).toMatch(/\n {2}gh repo deploy-key list(\n|$)/);
     expect(DESTROY_SPEC.description).toMatch(/\n {2}gh repo deploy-key delete <id>(\n|$)/);
+    // The write side stays at GitHub too, and the help names every part of it.
+    for (const left of [
+      '"vibecarbon deploy branch" key',
+      'vibecarbon-deploy environment',
+      'ruleset on vibecarbon/deploy',
+      'VIBECARBON_GITOPS',
+    ]) {
+      expect(said).toContain(left);
+    }
   });
 });
 

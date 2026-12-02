@@ -981,6 +981,9 @@ describe('the app image Flux rolls to is built before the handover', () => {
         '.github/workflows/vibecarbon-build.yml is committed (commit and push it if it is not). ' +
         'a build that ran before this command gave it its key could not make the branch, so with ' +
         'nothing new to push, run the build workflow on main from the actions tab. ' +
+        'if this command just locked the branch, it deleted the one that was there, so flux ' +
+        'keeps running what it has and only its source reports an error until a build makes the ' +
+        'branch again. ' +
         'wait for the build to go green in the actions tab, then run this again: vibecarbon ' +
         'configure cicd prod',
     );

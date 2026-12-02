@@ -546,7 +546,11 @@ them:
   workflow's own `GITHUB_TOKEN` can't be the gate: anyone who can push to
   your repo can give one write access from a branch of their own. The run
   that first makes it deletes a `vibecarbon/deploy` already there, since no
-  build of `main` could have made one without the key. Unless GitHub then
+  build of `main` could have made one without the key. A repo that went from
+  private to public hits this on its first run after the flip: until a build
+  of `main` makes the branch again (run the build workflow from the actions
+  tab if nothing new needs pushing), Flux keeps running what it has and only
+  its source reports an error. Unless GitHub then
   confirms the branch is gone, since a branch that is back means something
   else can push it, the run takes the ruleset off again and stops, and the
   next run starts clean.
@@ -911,8 +915,10 @@ environment uses. GitHub is left alone: destroy changes nothing there, including
 a GitHub environment an earlier vibecarbon made (`configure cicd` removes what
 that one holds). A k8s environment that ran
 `configure cicd` leaves each cluster's `vibecarbon flux <cluster>` deploy key on
-your repo. A left key opens nothing, since its private half was only in the
-destroyed cluster, and a later `configure cicd` for a cluster of the same name
+your repo, and the write side too: the `vibecarbon deploy branch` key, the
+`vibecarbon-deploy` environment and its secret, the ruleset on
+`vibecarbon/deploy` and the `VIBECARBON_GITOPS` variable. A left Flux key
+opens nothing, since its private half was only in the destroyed cluster, and a later `configure cicd` for a cluster of the same name
 (the same environment, in the same mode) removes it. To delete one now, find its id with
 `gh repo deploy-key list`, then run:
 

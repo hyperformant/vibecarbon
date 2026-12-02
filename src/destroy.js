@@ -202,6 +202,9 @@ const SPEC = {
     'your repo, which opens nothing once the cluster is gone. To find its id, then delete it:',
     '  gh repo deploy-key list',
     '  gh repo deploy-key delete <id>',
+    'It also leaves the write side: the "vibecarbon deploy branch" key, the vibecarbon-deploy',
+    'environment and its secret, the ruleset on vibecarbon/deploy and the VIBECARBON_GITOPS',
+    'variable. The next `configure cicd` run reuses them; remove them by hand if the repo is done.',
   ].join('\n'),
   positional: [
     {
