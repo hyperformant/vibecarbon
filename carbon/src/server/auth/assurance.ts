@@ -84,9 +84,11 @@ import { dropUnprovenSecondFactor } from './account-linking';
  * (the startup admin bootstrap) carry no session and are not gated.
  *
  * Magic link onto an unverified account: before the link is used, any second
- * factor enrolled on that account is removed (auth/account-linking.ts,
- * dropUnprovenSecondFactor). A failure there refuses the link without using
- * it up, so the owner's retry redoes the cleanup.
+ * factor enrolled on that account is removed, and an expired cleanup lock
+ * that would make Better Auth skip its own cleanup is cleared
+ * (auth/account-linking.ts, dropUnprovenSecondFactor). A failure there
+ * refuses the link without using it up, so the owner's retry redoes the
+ * cleanup.
  */
 
 const VERIFY_PATHS: ReadonlySet<string> = new Set([

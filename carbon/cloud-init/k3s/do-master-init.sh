@@ -214,13 +214,17 @@ _m x
 #
 # Retry up to 3 times -- kubectl apply can fail if the API server is briefly
 # unavailable.
+#
+# Its image goes on our mirror (Docker Hub rate-limits a fresh server's
+# address) by the CSI install's rewrite, with the CCM's own list.
+# @include _csi-image-mirror.sh
+CCM_IMAGE_REWRITES="${ccm_image_rewrites}"
 for i in 1 2 3; do
-  kubectl apply -f https://raw.githubusercontent.com/digitalocean/digitalocean-cloud-controller-manager/v0.1.72/releases/digitalocean-cloud-controller-manager/v0.1.72.yml && break
+  csi_fetch_mirrored https://raw.githubusercontent.com/digitalocean/digitalocean-cloud-controller-manager/v0.1.72/releases/digitalocean-cloud-controller-manager/v0.1.72.yml /root/ccm.yaml "$CCM_IMAGE_REWRITES" \
+    && kubectl apply -f /root/ccm.yaml && break
   echo "CCM install attempt $i failed, retrying in 10s..."
   sleep 10
 done
-
-# @include _csi-image-mirror.sh
 
 # Install the DigitalOcean CSI driver (pinned v4.19.0): CRDs first, then
 # the driver -- crds.yaml must land before driver.yaml since the driver's

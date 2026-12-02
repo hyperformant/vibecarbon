@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { REPO_ROOT } from '../../_shared/source-files.js';
 
-type Call = { args: string[]; env?: NodeJS.ProcessEnv; input?: string };
+type Call = { args: string[]; env?: NodeJS.ProcessEnv; input?: string; description?: string };
 const k = vi.hoisted(() => ({
   calls: [] as Call[],
   answer: (_args: string[]): string => '',
@@ -21,9 +21,13 @@ vi.mock('../../../src/lib/deploy/k8s/k3s.js', async (orig) => ({
   ...((await orig()) as Record<string, unknown>),
   runKubectlWithRetry: async (
     args: string[],
-    { env, input }: { env?: NodeJS.ProcessEnv; input?: string } = {},
+    {
+      env,
+      input,
+      description,
+    }: { env?: NodeJS.ProcessEnv; input?: string; description?: string } = {},
   ) => {
-    k.calls.push({ args, env, input });
+    k.calls.push({ args, env, input, description });
     return k.answer(args);
   },
 }));
@@ -50,7 +54,7 @@ const PROBE = [
   'source-controller',
   '--ignore-not-found',
   '-o',
-  'name',
+  'jsonpath={.metadata.name} {.metadata.labels.app\\.kubernetes\\.io/version}',
 ];
 const SERVER_SIDE = [
   'apply',
@@ -107,10 +111,30 @@ describe('installFluxIfAbsent', () => {
     // Already there: nothing applied, and the same four-controller wait, so a
     // Flux an earlier run left half installed is found here.
     k.calls.length = 0;
-    k.answer = () => 'deployment.apps/source-controller\n';
+    k.answer = () => 'source-controller v2.10.0';
     await expect(installFluxIfAbsent({ env })).resolves.toBe('present');
     expect(argsOf()).toEqual([PROBE, WAIT]);
     expect(k.calls.every((c) => c.env === env)).toBe(true);
+  });
+
+  it('a Flux older than the pinned release is upgraded with the same apply, then waited on', async () => {
+    k.answer = () => 'source-controller v2.8.3';
+    await expect(installFluxIfAbsent({ env })).resolves.toBe('upgraded');
+    expect(argsOf()).toEqual([PROBE, [...SERVER_SIDE, '-f', FLUX_INSTALL_URL], WAIT]);
+    expect(k.calls[1].description).toBe('flux: upgrade v2.8.3 to v2.10.0');
+  });
+
+  it('a newer Flux, or one with no readable version, is left as it is', async () => {
+    for (const found of [
+      'source-controller v2.11.0',
+      'source-controller',
+      'source-controller main',
+    ]) {
+      k.calls.length = 0;
+      k.answer = () => found;
+      await expect(installFluxIfAbsent({ env }), found).resolves.toBe('present');
+      expect(argsOf(), found).toEqual([PROBE, WAIT]);
+    }
   });
 
   it('a rerun after a partial install fails fast at the wait, naming the missing controller', async () => {
@@ -123,7 +147,7 @@ describe('installFluxIfAbsent', () => {
     );
     k.answer = (args) => {
       if (args[2] === 'wait') throw missing;
-      return 'deployment.apps/source-controller\n';
+      return 'source-controller v2.10.0';
     };
     const err = await installFluxIfAbsent({ env }).then(
       () => null,
@@ -147,10 +171,68 @@ describe('installFluxIfAbsent', () => {
   });
 });
 
+describe('applyFluxRoot retires the root Kustomizations an earlier file left', () => {
+  const LIST = [
+    '-n',
+    'flux-system',
+    'get',
+    'kustomizations.kustomize.toolkit.fluxcd.io',
+    '-o',
+    'jsonpath={range .items[*]}{.metadata.name} {.spec.path}{"\\n"}{end}',
+  ];
+  const target = (name: string) => `kustomization.kustomize.toolkit.fluxcd.io/${name}`;
+
+  it('turns pruning off, then deletes each, and keeps the base and any other', async () => {
+    k.answer = (args) =>
+      args[2] === 'get'
+        ? [
+            'vibecarbon-base ./k8s/base',
+            'vibecarbon-production-nbg1 ./k8s/overlays/production-nbg1',
+            'vibecarbon-cert-manager-webhook-hetzner ./k8s/gitops/cert-manager-webhook-hetzner',
+            'my-own ./k8s/overlays/mine',
+            'vibecarbon-mine ./apps/mine',
+          ].join('\n')
+        : '';
+    await expect(applyFluxRoot({ env, projectDir: '/project' })).resolves.toEqual([
+      'vibecarbon-production-nbg1',
+      'vibecarbon-cert-manager-webhook-hetzner',
+    ]);
+    const patch = (name: string) => [
+      '-n',
+      'flux-system',
+      'patch',
+      target(name),
+      '--type=merge',
+      '-p',
+      '{"spec":{"prune":false}}',
+    ];
+    const del = (name: string) => [
+      '-n',
+      'flux-system',
+      'delete',
+      target(name),
+      '--ignore-not-found',
+    ];
+    expect(argsOf().slice(1)).toEqual([
+      LIST,
+      patch('vibecarbon-production-nbg1'),
+      del('vibecarbon-production-nbg1'),
+      patch('vibecarbon-cert-manager-webhook-hetzner'),
+      del('vibecarbon-cert-manager-webhook-hetzner'),
+    ]);
+  });
+
+  it('a cluster with only the base removes nothing', async () => {
+    k.answer = (args) => (args[2] === 'get' ? 'vibecarbon-base ./k8s/base' : '');
+    await expect(applyFluxRoot({ env, projectDir: '/project' })).resolves.toEqual([]);
+    expect(argsOf()).toHaveLength(2);
+  });
+});
+
 describe('applyFluxRoot', () => {
   it('applies the one cluster file server-side as vibecarbon-cli', async () => {
     await applyFluxRoot({ env, projectDir: '/project' });
-    expect(argsOf()).toEqual([[...SERVER_SIDE, '-f', join('/project', FLUX_CLUSTER_FILE)]]);
+    expect(argsOf()[0]).toEqual([...SERVER_SIDE, '-f', join('/project', FLUX_CLUSTER_FILE)]);
     expect(k.calls[0].env).toBe(env);
   });
 });

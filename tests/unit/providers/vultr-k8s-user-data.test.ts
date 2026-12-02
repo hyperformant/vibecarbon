@@ -156,6 +156,34 @@ describe('VultrProvider k8s user-data statics', () => {
     expect(diagnostics).toContain('kubectl describe daemonset csi-vultr-node -n kube-system');
   });
 
+  it('master: the CSI controller keeps its two replicas but may share a node, so a cluster with one schedulable node places both', async () => {
+    const rendered = await VultrProvider.getK8sMasterUserData(masterVars);
+    const apply = rendered.indexOf('&& kubectl apply -f /root/csi-driver.yaml;');
+    const start = rendered.indexOf('kubectl patch statefulset csi-vultr-controller -n kube-system');
+    expect(start, 'the controller patch').toBeGreaterThan(apply);
+    const patch = rendered.slice(start, rendered.indexOf("}}}}}}'", start) + 7);
+    const body = JSON.parse(patch.slice(patch.indexOf("'{") + 1, -1));
+    // Required off (null drops the key from the merge), the same term, same
+    // selector and topology key, preferred in its place.
+    expect(body.spec.template.spec.affinity.podAntiAffinity).toEqual({
+      requiredDuringSchedulingIgnoredDuringExecution: null,
+      preferredDuringSchedulingIgnoredDuringExecution: [
+        {
+          weight: 100,
+          podAffinityTerm: {
+            labelSelector: { matchLabels: { app: 'csi-vultr-controller' } },
+            topologyKey: 'kubernetes.io/hostname',
+          },
+        },
+      ],
+    });
+    // Two replicas stay: only the affinity is patched.
+    expect(patch).not.toContain('replicas');
+    expect(patch).not.toContain('tolerations');
+    expect(rendered.indexOf('FATAL: could not relax csi-vultr-controller')).toBeGreaterThan(start);
+    expect(rendered.indexOf('_m e\n')).toBeGreaterThan(start);
+  });
+
   it('master mirrors its own private IP, agents mirror the master', async () => {
     const master = await VultrProvider.getK8sMasterUserData(masterVars);
     expect(master).toContain('"$PRIVATE_IP:5000":');

@@ -9,7 +9,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resolveBackupSettings } from '../../../../carbon/scripts/render-backup-settings.mjs';
 import { progressLog, shouldAnimateSpinner, spinner } from '../../cli/progress.js';
 import { runCommandAsync } from '../../command.js';
 import { writeLogDetail } from '../../deploy-logger.js';
@@ -66,6 +65,7 @@ import { BOOT_MARK_LOG, readBootStage } from '../boot-timing.js';
 // docstring on the constant for the sizing rationale.
 import { DNS_NOT_SETTLED_RETRY_DELAYS_MS } from '../remote-build.js';
 import { waitForRemoteMarker } from '../remote-marker.js';
+import { resolveBackupSettings } from '../renderers/render-backup-settings.mjs';
 import { composeRlsAuditShell } from '../rls-audit.js';
 import {
   assertWalgBackupsWorking,
@@ -546,7 +546,8 @@ export async function dockerLoginOnServer(ip, sshKeyPath, creds) {
   // Python3 is preinstalled on Ubuntu's cloud images, so we use
   // it to merge cleanly into any existing config.json (preserves other
   // registries' auth when logging into Docker Hub + GHCR sequentially).
-  // Falls back to overwriting config.json if python3 is absent.
+  // Without python3 it fails loud: overwriting config.json would drop every
+  // other registry's login (cloud-init itself needs python3, so it is always there).
   const script = `
 set -e
 mkdir -p /root/.docker
@@ -571,9 +572,8 @@ with open(cfg_path, 'w') as f:
     json.dump(cfg, f)
 PY
 else
-  # Minimal fallback: overwrite with single-registry config. Acceptable
-  # for bare images where we're the only thing writing this file.
-  printf '{"auths":{"%s":{"auth":"%s"}}}' ${shEscape(registryHost)} ${shEscape(authB64)} > "$cfg"
+  echo "the server has no python3 to merge the login into $cfg, and overwriting it would drop its other logins. install python3 on that server, then deploy again" >&2
+  exit 1
 fi
 
 chmod 600 "$cfg"

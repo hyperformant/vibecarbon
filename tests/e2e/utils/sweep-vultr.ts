@@ -38,6 +38,7 @@
  * cluster's PersistentVolumes. Compose-tier deploys create no block storage.
  */
 import type { SweepBreakdown } from '../metrics/db.js';
+import { boundedFetch } from './bounded-fetch.js';
 import { walkProviderPages } from './provider-pages.js';
 import {
   bucketSource,
@@ -175,7 +176,7 @@ export async function sweepOrphanedVultrResources(
   const fetchImpl =
     deps.fetchImpl ??
     (((url: RequestInfo | URL, init?: RequestInit) =>
-      fetch(url, {
+      boundedFetch(url, {
         ...init,
         headers: { Authorization: `Bearer ${token}`, ...(init?.headers ?? {}) },
       })) as typeof fetch);

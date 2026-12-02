@@ -32,7 +32,7 @@ describe('Flux applies no unrendered placeholder from k8s/base', () => {
     expect(left).toContain('{{DB_IMAGE}}');
   }, 60_000);
 
-  for (const cluster of ['primary', 'standby']) {
+  for (const cluster of ['primary']) {
     it(`${cluster}: the base Flux builds carries no {{...}} placeholder anywhere`, () => {
       const out = fluxBuild(fluxBasePatches(cluster));
       expect([...new Set(out.match(PLACEHOLDER) ?? [])]).toEqual([]);

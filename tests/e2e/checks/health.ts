@@ -191,18 +191,16 @@ export async function dnsSafeFetch(
               : (init?.headers as Record<string, string>)),
           },
           servername: domain,
-          // RESIDUAL per-call TLS-off — deliberately NOT flipped when the
-          // runner's process-wide NODE_TLS_REJECT_UNAUTHORIZED was replaced by
-          // explicit Let's Encrypt staging-root trust (tests/e2e/utils/
-          // e2e-env.js). This is the transport for every functional check, and
-          // those run in a window where cert-manager/Traefik may still be
-          // serving the default self-signed cert while the ACME order settles
-          // — verifying here would turn "app is up, cert pending" into a hard
-          // failure of the app checks. Certificate correctness is asserted by
-          // checkSslValid() below, which is the check that owns that concern.
-          // Flipping this to `true` needs a live rig to validate the issuance
-          // timing against; do not change it blind.
-          rejectUnauthorized: false,
+          // Verified, against the trust store checkSslValid's trusted attempt
+          // uses: Node's defaults, plus the Let's Encrypt staging roots when
+          // E2E_ACME_CA is staging (trustLetsEncryptStagingRoots,
+          // tests/e2e/utils/e2e-env.js, adds them to that store). No `ca` here,
+          // so the two can never trust different roots. The app checks that
+          // ride this transport run only once ssl_valid has passed
+          // (runVerificationChecks' TLS gate), so a certificate still settling
+          // shows as ssl_valid failing and the rest as blocked by it, never as
+          // the app checks' own failures.
+          rejectUnauthorized: true,
           timeout: REQUEST_TIMEOUT_MS,
         },
         (res) => {
@@ -619,6 +617,8 @@ export async function checkSslValid(
     tlsPending?: boolean;
     /** resolveCheckIp's unpinned lookup: resolvePublicIp unless a test injects one. */
     resolvePublic?: (domain: string) => Promise<string | null>;
+    /** 443 unless a test serves elsewhere. */
+    port?: number;
   } = {},
 ): Promise<VerificationResult> {
   const start = process.hrtime();
@@ -646,7 +646,7 @@ export async function checkSslValid(
       const req = https.request(
         {
           hostname: ip || domain,
-          port: 443,
+          port: deps.port ?? 443,
           path: '/',
           method: 'HEAD',
           timeout: REQUEST_TIMEOUT_MS,
@@ -765,25 +765,75 @@ export async function checkSslValid(
 // ---------------------------------------------------------------------------
 
 /**
+ * Whether the checks that need a trusted certificate may run: ssl_valid's
+ * verdict for the domain. Every HTTPS transport here verifies the
+ * certificate against the trust store ssl_valid uses, so until it passes
+ * they could only fail on the certificate, and those failures would name
+ * the app instead of the certificate.
+ */
+export interface TlsGate {
+  open: boolean;
+  /** Why it is closed: ssl_valid's own message. Empty when open. */
+  reason: string;
+}
+
+/** The gate ssl_valid's result opens or keeps closed. */
+export function tlsGateFrom(ssl: VerificationResult): TlsGate {
+  if (ssl.status === 'pass') return { open: true, reason: '' };
+  return { open: false, reason: ssl.errorMessage || `ssl_valid ${ssl.status}` };
+}
+
+/** The check that needs a trusted certificate, reported as blocked by ssl_valid. */
+export function blockedByTls(checkName: string, gate: TlsGate): VerificationResult {
+  return {
+    checkName,
+    status: 'skip',
+    responseTimeMs: 0,
+    errorMessage: `blocked by ssl_valid, which has not passed: ${gate.reason.split('\n')[0]}`,
+    details: { blockedBy: 'ssl_valid' },
+  };
+}
+
+/**
+ * `run`'s results when the gate is open; otherwise each of `checkNames`,
+ * blocked by ssl_valid, and `run` is never called.
+ */
+export async function behindTlsGate(
+  gate: TlsGate,
+  checkNames: readonly string[],
+  run: () => Promise<VerificationResult[]>,
+): Promise<VerificationResult[]> {
+  return gate.open ? run() : checkNames.map((name) => blockedByTls(name, gate));
+}
+
+/** runHealthChecks' checks that need a trusted certificate. */
+const HEALTH_CHECK_NAMES = ['api_health', 'auth_health', 'unknown_path_not_found'] as const;
+
+/**
  * Run all infrastructure health checks against a deployed environment.
  * Returns an array of individual check results.
+ *
+ * ssl_valid runs first (or is `opts.ssl`, when the caller already ran it as
+ * its TLS gate); the other three run only when it passed, and are reported
+ * blocked by it otherwise.
  *
  * All checks are fault-tolerant -- they catch errors and return a fail status
  * rather than throwing.
  */
 export async function runHealthChecks(
   domain: string,
-  opts: { tlsPending?: boolean } = {},
+  opts: { tlsPending?: boolean; ssl?: VerificationResult } = {},
 ): Promise<VerificationResult[]> {
+  const ssl = opts.ssl ?? (await checkSslValid(domain, { tlsPending: opts.tlsPending }));
   // Run checks concurrently -- they are independent of each other.
-  const results = await Promise.all([
-    checkApiHealth(domain),
-    checkAuthHealth(domain),
-    checkUnknownPathNotFound(domain),
-    checkSslValid(domain, { tlsPending: opts.tlsPending }),
-  ]);
-
-  return results;
+  const gated = await behindTlsGate(tlsGateFrom(ssl), HEALTH_CHECK_NAMES, () =>
+    Promise.all([
+      checkApiHealth(domain),
+      checkAuthHealth(domain),
+      checkUnknownPathNotFound(domain),
+    ]),
+  );
+  return [...gated, ssl];
 }
 
 /**
@@ -834,6 +884,8 @@ export async function waitForHealthy(
   timeoutMs: number = 300_000,
   intervalMs: number = 10_000,
   path: string = '/api/health',
+  /** 443 unless a test serves elsewhere. */
+  port: number = 443,
 ): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
   // Adaptive interval: probe at 1s, 2s, 4s, 8s, then settle at intervalMs.
@@ -867,13 +919,15 @@ export async function waitForHealthy(
         const req = https.get(
           {
             hostname: ip,
-            port: 443,
+            port,
             path,
             headers: { Host: domain },
             servername: domain,
-            // Residual per-call TLS-off — same reasoning as dnsSafeFetch: this
-            // gate deliberately runs while the cert may still be provisioning.
-            rejectUnauthorized: false,
+            // Verified, against the same trust store as dnsSafeFetch and
+            // ssl_valid. The verify step waits here only once ssl_valid has
+            // passed, so a certificate that is not trusted yet never spends
+            // this wait's budget.
+            rejectUnauthorized: true,
             timeout: REQUEST_TIMEOUT_MS,
           },
           (res) => {

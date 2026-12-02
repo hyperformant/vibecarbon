@@ -12,7 +12,6 @@
 
 import { existsSync } from 'node:fs';
 import * as p from '@clack/prompts';
-import { renderTlsCertificateManifest } from '../carbon/scripts/render-tls-certificate.mjs';
 import { resolveEnvContext } from './lib/cli/env-context.js';
 import { exitCancelled, exitDeclined } from './lib/cli/exit-guard.js';
 import { introCommand } from './lib/cli/intro.js';
@@ -87,6 +86,7 @@ import {
   restoreK8sTlsSecret,
 } from './lib/deploy/k8s/tls-restore.js';
 import { assertScaffoldSupportsRoleFile } from './lib/deploy/preflight.js';
+import { renderTlsCertificateManifest } from './lib/deploy/renderers/render-tls-certificate.mjs';
 import {
   assertLiveDbGuardSupportsReseed,
   assertStandbyNotWriteFenced,

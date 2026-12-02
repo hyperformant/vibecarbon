@@ -22,6 +22,8 @@
  * injected, unretried fetch, so it keeps this one.
  */
 
+import { boundedFetch } from './bounded-fetch.js';
+
 export type PageDialect =
   /** `per_page` + `page`; next page number at `meta.pagination.next_page`. */
   | 'hetzner'
@@ -98,7 +100,7 @@ export async function walkProviderPages<T>(
   url: string,
   opts: PageWalkOptions,
 ): Promise<PageWalk<T>> {
-  const fetchImpl = opts.fetchImpl ?? fetch;
+  const fetchImpl = opts.fetchImpl ?? boundedFetch;
   const maxPages = opts.maxPages ?? DEFAULT_MAX_PAGES;
   const base = `${url}${url.includes('?') ? '&' : '?'}${SIZE_PARAM[dialect]}=${opts.perPage}`;
   const items: T[] = [];

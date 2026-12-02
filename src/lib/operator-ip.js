@@ -35,6 +35,7 @@
 import { cidrContainsIp } from './cidr.js';
 import { readProjectConfigFile, updateProjectConfig } from './config.js';
 import { isHATier, tierOrNull } from './deploy/tier-registry.js';
+import { assertNoForeignNameClaim } from './destroy/name-claims.js';
 import { fetchWithRetry } from './fetch-retry.js';
 import { readOperatorVar } from './operator-env.js';
 import { armOperatorIpGuard } from './operator-ip-guard.js';
@@ -251,6 +252,9 @@ export async function applyToFirewall({
   const updated = [];
   for (const env of environments) {
     const fwName = firewallName(projectName, env);
+    // The rules are written to whatever has this name, and `a-b` env `c` and
+    // `a` env `b-c` share one: never write into the other pair's firewall.
+    await assertNoForeignNameClaim(provider, projectName, [env], `firewall ${fwName}`);
     const wasUpdated = await provider.applyOperatorCidrs({ firewallName: fwName, cidrs });
     if (wasUpdated) updated.push(fwName);
   }
@@ -354,12 +358,21 @@ export async function pushOperatorCidrs({
   });
   if (record && updated.length === sides.length) {
     const pushed = sortedCidrs(operatorCidrs);
-    updateProjectConfig((config) => {
-      const env = config.environments?.[environment];
-      if (env) env.operatorCidrsPushed = pushed;
-    }, cwd);
-    const inMemory = projectConfig.environments?.[environment];
-    if (inMemory) inMemory.operatorCidrsPushed = pushed;
+    try {
+      updateProjectConfig((config) => {
+        const env = config.environments?.[environment];
+        if (env) env.operatorCidrsPushed = pushed;
+      }, cwd);
+      const inMemory = projectConfig.environments?.[environment];
+      if (inMemory) inMemory.operatorCidrsPushed = pushed;
+    } catch (err) {
+      // The firewall is updated: a record that could not be saved (a config
+      // lock another command holds) must not read as a failed push. Without
+      // it the next command pushes the same list again, which changes nothing.
+      console.error(
+        `The firewall of ${environment} is updated, but .vibecarbon.json could not record it (${err.message}). The next command pushes again.`,
+      );
+    }
   }
   return updated;
 }
@@ -406,7 +419,9 @@ export async function writeOperatorRulesAfterUp({
     );
   }
   const name = firewallName(projectName, stackName);
-  const written = await new Provider(apiToken).applyOperatorCidrs({
+  const provider = new Provider(apiToken);
+  await assertNoForeignNameClaim(provider, projectName, [stackName], `firewall ${name}`);
+  const written = await provider.applyOperatorCidrs({
     firewallName: name,
     cidrs,
     ports: K8S_OPERATOR_PORTS,
@@ -657,7 +672,8 @@ export async function ensureOperatorIpAccessWarn({ projectConfig, environment, a
   await ensureOperatorIpAccessWarnAll({
     projectConfig,
     environments: [environment],
-    yes: false,
+    // `yes` is what makes CI skip detection; the runner's address must never be saved or pushed.
+    yes: true,
     tokenFor: () => apiToken,
   });
 }

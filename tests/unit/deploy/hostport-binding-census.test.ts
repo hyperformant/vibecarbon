@@ -70,7 +70,7 @@ const isPlaceholder = (v: string) => /^__[A-Z0-9_]+__$/.test(v.trim());
  * CLI's rendered apply owns it).
  */
 function fluxStripped(): Set<string> {
-  const perCluster = ['primary', 'standby'].map((cluster) => {
+  const perCluster = ['primary'].map((cluster) => {
     const file = join(REPO_ROOT, `carbon/k8s/flux/clusters/${cluster}/vibecarbon.yaml`);
     const ks = (loadAll(readFileSync(file, 'utf-8')) as Node[]).find(
       (d) => d?.kind === 'Kustomization' && d.metadata?.name === 'vibecarbon-base',

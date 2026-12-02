@@ -247,9 +247,9 @@ vi.mock('../../../src/lib/command.js', async () => {
   };
 });
 
+const { SECRET_APPLY_ARGV } = await import('../../../src/lib/deploy/k8s/secret-apply.js');
 const {
   applyCloudSecrets,
-  CLOUD_SECRETS_APPLY_ARGV,
   readSecretFingerprints,
   restartSecretReaders,
   secretDataChanged,
@@ -820,8 +820,8 @@ describe('applyCloudSecrets', () => {
       await apply(Provider);
       expect(applies()).toHaveLength(1);
       const [{ argv, input, env }] = applies();
-      expect(argv).toEqual(['kubectl', ...CLOUD_SECRETS_APPLY_ARGV]);
-      expect(CLOUD_SECRETS_APPLY_ARGV).toEqual([
+      expect(argv).toEqual(['kubectl', ...SECRET_APPLY_ARGV]);
+      expect(SECRET_APPLY_ARGV).toEqual([
         'apply',
         '--server-side',
         '--force-conflicts',

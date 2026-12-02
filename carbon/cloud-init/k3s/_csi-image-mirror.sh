@@ -2,10 +2,11 @@
 # terse: user data is capped (32KiB on one provider). Why, and the pairs:
 # images.js csiInstallImageRewrites. Pinned by csi-install-rewrite.test.ts.
 CSI_IMAGE_REWRITES="${csi_image_rewrites}"
-# csi_fetch_mirrored <url> <file>: <file> = the manifest, refs on the mirrors.
+# csi_fetch_mirrored <url> <file> [rewrites]: <file> = the manifest, refs on the
+# mirrors; [rewrites] defaults to CSI_IMAGE_REWRITES (the CCM passes its own).
 csi_fetch_mirrored() {
   curl -fsSL --max-time 120 "$1" -o "$2.upstream" || { echo "CSI manifest download failed: $1"; return 1; }
-  if ! CSI_IMAGE_REWRITES="$CSI_IMAGE_REWRITES" awk '
+  if ! CSI_IMAGE_REWRITES="${3-$CSI_IMAGE_REWRITES}" awk '
 BEGIN { n = split(ENVIRON["CSI_IMAGE_REWRITES"], r, "\n")
   for (i = 1; i <= n; i++) if (split(r[i], p, " ") == 2) { to[p[1]] = p[2]; k++; h = substr(p[1], 1, index(p[1], "/") - 1); if (h ~ /[.:]/) away[h] = 1 }
   if (!k) { print "FATAL: no CSI image rewrites were rendered into this script" > "/dev/stderr"; exit 1 } }

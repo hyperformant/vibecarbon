@@ -2258,18 +2258,20 @@ export class ScalewayProvider extends BaseProvider {
       const fw = await this.findFirewallByName(name);
       if (!fw) return { deleted: false, everExisted: false, apiError: null };
       everExisted = true;
-      const res = await this.bareRequest(`/instance/v1/zones/${fw.zone}/security_groups/${fw.id}`, {
-        method: 'DELETE',
-      });
-      return { deleted: res.ok || res.status === 404, everExisted, apiError: null };
+      const apiError = await deleteNetworkAt(
+        this,
+        `/instance/v1/zones/${fw.zone}/security_groups/${fw.id}`,
+      );
+      return { deleted: apiError === null, everExisted, apiError };
     } catch (err) {
       return { deleted: false, everExisted, apiError: err };
     }
   }
 
   /**
-   * Delete a Project-level IAM SSH key by its exact name; false on no match
-   * or a listing that failed. Scoped to SCALEWAY_DEFAULT_PROJECT_ID, the
+   * Delete a Project-level IAM SSH key by its exact name; false on no match,
+   * and throws on a listing that failed or a delete the provider refuses.
+   * Scoped to SCALEWAY_DEFAULT_PROJECT_ID, the
    * deploy's own key namespace under the dedicated-Project doctrine
    * (projectScope), and throws when it is not set: false would read as gone.
    * Every caller catches.
@@ -2282,12 +2284,12 @@ export class ScalewayProvider extends BaseProvider {
     const res = await this.bareRequest(
       `/iam/v1alpha1/ssh-keys?page_size=100&name=${encodeURIComponent(name)}&${scope.query}`,
     );
-    if (!res.ok) return false;
-    const { ssh_keys } = await res.json().catch(() => ({ ssh_keys: [] }));
+    if (!res.ok) throw new Error(`Scaleway SSH key lookup failed (HTTP ${res.status})`);
+    const { ssh_keys } = await res.json();
     const match = scope.keep(ssh_keys || []).find((k) => k.name === name);
     if (!match) return false;
 
-    return this.deleteGone(`/iam/v1alpha1/ssh-keys/${match.id}`);
+    return this.deleteGoneOrThrow(`/iam/v1alpha1/ssh-keys/${match.id}`, `SSH key ${name}`);
   }
 
   /**
@@ -2479,13 +2481,25 @@ export class ScalewayProvider extends BaseProvider {
    * @returns {Promise<object[]>}
    */
   async listLoadBalancers() {
+    const { items, status } = await this.listLoadBalancersDetailed();
+    return status === undefined ? items : [];
+  }
+
+  /**
+   * listLoadBalancers with the walk's completeness signal, for a caller that
+   * must not read a short listing as "no load balancers" (destroy). A zone
+   * that cannot be read stops the walk: what it read so far comes back with
+   * that zone's `status`.
+   * @returns {Promise<{items: object[], complete: boolean, status?: number}>}
+   */
+  async listLoadBalancersDetailed() {
     const items = [];
     for (const zone of ScalewayProvider._zones()) {
       const walk = await this._walkPageSize(`/lb/v1/zones/${zone}/lbs`, 'lbs');
-      if (walk.status !== undefined) return [];
+      if (!walk.complete) return { items, complete: false, status: walk.status };
       items.push(...walk.items.map((lb) => ({ zone, ...lb })));
     }
-    return items;
+    return { items, complete: true };
   }
 
   /**
@@ -2716,7 +2730,7 @@ export class ScalewayProvider extends BaseProvider {
         failed.push({
           address: ip.address,
           held: true,
-          reason: `it is still attached to server ${server}, which was not deleted`,
+          reason: `it is still attached to server ${server}, which is still there`,
         });
         continue;
       }

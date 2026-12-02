@@ -26,9 +26,11 @@ import { catalogPrice } from '../sizing.js';
 import {
   BaseProvider,
   deleteFailure,
+  deleteNetworkAt,
   deleteVpcByName,
   eventsOrWhyNot,
   listedInWhole,
+  listingWhole,
   normalizePublicKey,
   replaceWireguardPeerRules,
   SERVER_VIEW_EVENTS,
@@ -1319,19 +1321,23 @@ export class DigitalOceanProvider extends BaseProvider {
 
   /**
    * Look up a firewall by its exact name. DO has no name-filter query param,
-   * so this walks /firewalls (guarded ≤20 pages). Null on a non-ok response
-   * or no match (soft "does this env's firewall exist yet?" check).
+   * so this walks /firewalls (guarded ≤20 pages). Null only when the walk read
+   * every page and none matches.
    * @param {string} name
    * @returns {Promise<object|null>}
+   * @throws when a page could not be read, or the walk hit its guard: a short
+   *   listing never reads as "no such firewall"
    */
   async findFirewallByName(name) {
-    const { match } = await walkPages(
+    const walk = await walkPages(
       this.apiToken,
       '/firewalls?per_page=50',
       'firewalls',
       (f) => f.name === name,
     );
-    return match ?? null;
+    if (walk.match) return walk.match;
+    listingWhole(walk, 'firewall');
+    return null;
   }
 
   /**
@@ -1452,8 +1458,8 @@ export class DigitalOceanProvider extends BaseProvider {
       const fw = await this.findFirewallByName(name);
       if (!fw) return { deleted: false, everExisted: false, apiError: null };
       everExisted = true;
-      const res = await this.bareRequest(`/firewalls/${fw.id}`, { method: 'DELETE' });
-      return { deleted: res.ok || res.status === 404, everExisted, apiError: null };
+      const apiError = await deleteNetworkAt(this, `/firewalls/${fw.id}`);
+      return { deleted: apiError === null, everExisted, apiError };
     } catch (err) {
       return { deleted: false, everExisted, apiError: err };
     }
@@ -1461,20 +1467,25 @@ export class DigitalOceanProvider extends BaseProvider {
 
   /**
    * Delete an SSH key by its exact name. DO has no name-filter query param,
-   * so this walks /account/keys (guarded ≤20 pages). Returns false when no
-   * key matches, and throws when a matching key will not go, which callers
-   * record as a leak instead of reporting it deleted.
+   * so this walks /account/keys (guarded ≤20 pages). Returns false when the
+   * walk read every page and no key matches, and throws when it could not
+   * read them all or a matching key will not go, which callers record as a
+   * leak instead of reporting it deleted.
    * @param {string} name
    * @returns {Promise<boolean>}
    */
   async deleteSSHKeyByName(name) {
-    const { match } = await walkPages(
+    const walk = await walkPages(
       this.apiToken,
       '/account/keys?per_page=100',
       'ssh_keys',
       (k) => k.name === name,
     );
-    if (!match) return false;
+    const { match } = walk;
+    if (!match) {
+      listingWhole(walk, 'SSH key');
+      return false;
+    }
 
     if ((await this.deleteSSHKeyById(match.id)) === 'stuck') {
       throw new Error(`DigitalOcean would not delete SSH key ${name} (id ${match.id})`);
@@ -1692,7 +1703,16 @@ export class DigitalOceanProvider extends BaseProvider {
    * @returns {Promise<object[]>}
    */
   async listLoadBalancers() {
-    return (await walkPages(this.apiToken, '/load_balancers?per_page=50', 'load_balancers')).items;
+    return (await this.listLoadBalancersDetailed()).items;
+  }
+
+  /**
+   * listLoadBalancers with the walk's completeness signal, for a caller that
+   * must not read a short listing as "no load balancers" (destroy).
+   * @returns {Promise<{items: object[], complete: boolean, status?: number}>}
+   */
+  async listLoadBalancersDetailed() {
+    return walkPages(this.apiToken, '/load_balancers?per_page=50', 'load_balancers');
   }
 
   /**

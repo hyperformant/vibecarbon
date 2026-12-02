@@ -16,7 +16,7 @@ import {
   createPresignedTransfer,
   type PresignedTransfer,
 } from '../utils/presigned-transfer.js';
-import { dnsSafeFetch } from './health.js';
+import { blockedByTls, dnsSafeFetch, type TlsGate } from './health.js';
 import { type PsqlResult, type ReplTarget, resolveHaDbIps, runPsql } from './replication.js';
 
 // ---------------------------------------------------------------------------
@@ -1146,6 +1146,15 @@ export function buildDbHandle(
   return missingDbHandle(ip, sshKeyPath) as string;
 }
 
+/** runAuthChecks' checks, by name: all over HTTPS. */
+export const AUTH_CHECK_NAMES = [
+  'auth_admin_login',
+  'auth_signup',
+  'auth_signin',
+  'auth_protected',
+  'app_api_me_authenticated',
+] as const;
+
 /** The functional check results, plus the super-admin session when auth_admin_login passed. */
 export interface AppFunctionalOutcome {
   results: VerificationResult[];
@@ -1165,14 +1174,23 @@ export async function runAppFunctionalChecks(opts: {
   smtpConfigured?: boolean;
   /** The env's app storage: its bucket is checkFileUploadRoundtrip's `expectedBucket`, and it drives the settle gate. */
   appStorage?: AppStorage | null;
+  /**
+   * ssl_valid's verdict (tlsGateFrom). Closed, the HTTPS checks (auth and
+   * the upload) are reported blocked by it and never run; the database
+   * checks, over SSH, still do. Left out, everything runs.
+   */
+  tls?: TlsGate;
 }): Promise<AppFunctionalOutcome> {
-  const { domain, db, adminEmail, adminPassword, smtpConfigured = false, appStorage } = opts;
+  const { domain, db, adminEmail, adminPassword, smtpConfigured = false, appStorage, tls } = opts;
   const results: VerificationResult[] = [];
+  const blocked = tls && !tls.open ? tls : null;
 
   // Run check groups sequentially — auth creates state the others do not
   // depend on, but sequential execution keeps resource usage predictable
   // and makes logs easier to follow during long e2e runs.
-  const auth = await runAuthChecks(domain, adminEmail, adminPassword, smtpConfigured);
+  const auth = blocked
+    ? { results: AUTH_CHECK_NAMES.map((name) => blockedByTls(name, blocked)) }
+    : await runAuthChecks(domain, adminEmail, adminPassword, smtpConfigured);
   results.push(...auth.results);
 
   const sql: SqlRunner | string =
@@ -1183,13 +1201,15 @@ export async function runAppFunctionalChecks(opts: {
   // Uploads are an app feature (presign + read routes on the app domain), so
   // they run as the signed-in throwaway user from the auth checks above.
   results.push(
-    auth.jar
-      ? await checkFileUploadRoundtrip(domain, auth.jar, {
-          expectedBucket: appStorage?.bucket ?? null,
-          storage: appStorage,
-        })
-      : skip('file_upload_roundtrip', 'Skipped because no signed-in user (auth checks failed)'),
+    blocked
+      ? blockedByTls('file_upload_roundtrip', blocked)
+      : 'jar' in auth && auth.jar
+        ? await checkFileUploadRoundtrip(domain, auth.jar, {
+            expectedBucket: appStorage?.bucket ?? null,
+            storage: appStorage,
+          })
+        : skip('file_upload_roundtrip', 'Skipped because no signed-in user (auth checks failed)'),
   );
 
-  return { results, adminJar: auth.adminJar };
+  return { results, adminJar: 'adminJar' in auth ? auth.adminJar : undefined };
 }

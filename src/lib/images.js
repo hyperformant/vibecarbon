@@ -334,7 +334,7 @@ export const K8S_MIRROR_ORG = 'ghcr.io/hyperformant';
 export const K8S_UPSTREAM_REGISTRY = 'registry.k8s.io';
 
 /**
- * @typedef {{repo: string, tag: string, digest: string, upstream?: string, index?: string}} MirroredImage
+ * @typedef {{repo: string, tag: string, digest: string, upstream?: string, index?: string, manifestRef?: string}} MirroredImage
  * `upstream` is the registry the mirror job copies FROM, defaulting to
  * `K8S_UPSTREAM_REGISTRY` (every entry that predates the Docker Hub mirrors
  * leaves it out); Docker Hub entries set `DOCKERHUB_UPSTREAM_REGISTRY`.
@@ -353,7 +353,13 @@ export const K8S_UPSTREAM_REGISTRY = 'registry.k8s.io';
  * belongs to. When set, the mirror job reads the amd64 child from
  * `<upstream>/<repo>@<index>` instead of the tag, so an upstream re-push of
  * the tag (Docker Hub tags move) cannot fail or change a leg. Every Docker Hub
- * entry sets it.
+ * entry with a multi-arch index sets it; a single-manifest image has none, and
+ * its `digest` is that manifest.
+ *
+ * `manifestRef` (optional, CSI and CCM entries) is the ref exactly as the
+ * upstream install manifest spells it when that differs from `upstreamRef`
+ * (Docker Hub manifests write `vultr/vultr-csi:v0.19.1`, with no registry),
+ * because the install rewrite matches the `image:` value verbatim.
  */
 
 /**
@@ -386,6 +392,79 @@ export const LINODE_CSI_VERSION = 'v1.1.5';
 export const VULTR_CSI_VERSION = 'v0.19.1';
 export const SCALEWAY_CSI_VERSION = 'v0.3.6';
 
+/** Docker Hub, the other registry the mirror set copies from. */
+export const DOCKERHUB_UPSTREAM_REGISTRY = 'docker.io';
+
+/**
+ * The driver and cloud-controller-manager containers of the CSI and CCM
+ * installs, all on Docker Hub, which rate-limits anonymous pulls per source
+ * IP: a fresh server often inherits an address that spent its quota. Mirrored
+ * to ghcr like the sidecars, by the same matrix. Each digest is upstream's
+ * linux/amd64 manifest and, where upstream has one, its index (read
+ * 2026-12-02); DO's two images and Linode's are single manifests.
+ *
+ * These are mirrored on evidence now: the Vultr standby's driver pulled
+ * straight from Docker Hub on every fresh node.
+ */
+/** @type {MirroredImage} */
+const VULTR_CSI_DRIVER = {
+  upstream: DOCKERHUB_UPSTREAM_REGISTRY,
+  repo: 'vultr/vultr-csi',
+  tag: 'v0.19.1',
+  digest: 'sha256:2233e793bd1a20aeb07dcf79e77770ab9138009d83c47879425aad7121df3794',
+  index: 'sha256:e90b94f6eed60ec66cbe4530691c09ee896be7cf40511efa76cb2764ae85bab7',
+  manifestRef: 'vultr/vultr-csi:v0.19.1',
+};
+/** @type {MirroredImage} */
+const HETZNER_CSI_DRIVER = {
+  upstream: DOCKERHUB_UPSTREAM_REGISTRY,
+  repo: 'hetznercloud/hcloud-csi-driver',
+  tag: 'v2.24.1',
+  digest: 'sha256:eff8063c44cbf8a7a3095f4093a6570db61f61382ec94b3a4b37e685f1c62a12',
+  index: 'sha256:cc6f83a2b00f74656f23fdc25a67118b58a133184d30817a9528765b49eaca3e',
+};
+/** @type {MirroredImage} */
+const HETZNER_CCM_IMAGE = {
+  upstream: DOCKERHUB_UPSTREAM_REGISTRY,
+  repo: 'hetznercloud/hcloud-cloud-controller-manager',
+  tag: 'v1.39.2',
+  digest: 'sha256:943eeb91021fd059cbd75aaf0e6c53455f365ed7d2f3289d52f47d73f660d067',
+  index: 'sha256:74a757d1fa70acf06be1b84b6d5ebd73290b35d8ae2ac44f1c667565a54eca8b',
+};
+/** @type {MirroredImage} */
+const DO_CSI_DRIVER = {
+  upstream: DOCKERHUB_UPSTREAM_REGISTRY,
+  repo: 'digitalocean/do-csi-plugin',
+  tag: 'v4.19.0',
+  digest: 'sha256:32176ee3f34b87dd35ea66517c6bd121068e5c9b637b395f907bc385dc033bcd',
+  manifestRef: 'digitalocean/do-csi-plugin:v4.19.0',
+};
+/** @type {MirroredImage} */
+const DO_CCM_IMAGE = {
+  upstream: DOCKERHUB_UPSTREAM_REGISTRY,
+  repo: 'digitalocean/digitalocean-cloud-controller-manager',
+  tag: 'v0.1.72',
+  digest: 'sha256:69f1435411ad2146e5a518e67719727787eee096fc428fd6e300b2455024b810',
+  manifestRef: 'digitalocean/digitalocean-cloud-controller-manager:v0.1.72',
+};
+/** @type {MirroredImage} */
+const LINODE_CSI_DRIVER = {
+  upstream: DOCKERHUB_UPSTREAM_REGISTRY,
+  repo: 'linode/linode-blockstorage-csi-driver',
+  tag: 'v1.1.5',
+  digest: 'sha256:6866908e664800493523bca3dd671b0e6d4ed1368a8bdecda2bb42e11e9b8862',
+  manifestRef: 'linode/linode-blockstorage-csi-driver:v1.1.5',
+};
+/** @type {MirroredImage} */
+const SCALEWAY_CSI_DRIVER = {
+  upstream: DOCKERHUB_UPSTREAM_REGISTRY,
+  repo: 'scaleway/scaleway-csi',
+  tag: 'v0.3.6',
+  digest: 'sha256:54f4a10cebf5a317864a18efbaf7a4c6877dd4c4d998adafdc6b2f852df2ef5a',
+  index: 'sha256:a589631176642bbb7c5c5e7ac02a261bf3281815b0bccf3cf7584d5d728c58c4',
+  manifestRef: 'scaleway/scaleway-csi:v0.3.6',
+};
+
 /**
  * Per-provider map of the CSI workloads cloud-init applies from upstream YAML,
  * and the registry.k8s.io sidecar containers inside them.
@@ -399,14 +478,14 @@ export const SCALEWAY_CSI_VERSION = 'v0.3.6';
  * by container name, which changes nothing on such a cluster and repairs one
  * built before the rewrite existed.
  *
- * Only registry.k8s.io containers are listed. The driver containers themselves
- * (docker.io/hetznercloud/hcloud-csi-driver, digitalocean/do-csi-plugin) are
- * deliberately not mirrored: no evidence of a pull failure on those hosts, and
- * mirroring on speculation would add packages nobody has a reason to trust.
+ * The sidecars (registry.k8s.io) and the driver containers (Docker Hub, which
+ * rate-limits anonymous pulls) are listed, and Hetzner's and DO's cloud
+ * controller managers, whose own manifests (`manifest: 'ccm'`) are installed
+ * through the same rewrite with their own list (csiInstallImageRewrites).
  * DO's floating `alpine:3` init container is re-pinned onto our alpine mirror
  * by digest (CSI_UPSTREAM_IMAGE_PINS below).
  *
- * @type {Record<string, Array<{workload: string, containers: Record<string, MirroredImage>}>>}
+ * @type {Record<string, Array<{workload: string, manifest?: 'csi' | 'ccm', containers: Record<string, MirroredImage>}>>}
  */
 export const CSI_SIDECAR_MIRRORS = {
   // hetznercloud/csi-driver v2.24.1 — everything lands in kube-system. Workload
@@ -415,10 +494,17 @@ export const CSI_SIDECAR_MIRRORS = {
   // TAGS move.
   hetzner: [
     {
+      // The cloud controller manager, its own install manifest (ccm.yaml).
+      workload: 'deployment/hcloud-cloud-controller-manager',
+      manifest: 'ccm',
+      containers: { 'hcloud-cloud-controller-manager': HETZNER_CCM_IMAGE },
+    },
+    {
       // The workload from the 2026-08-05 incident: no node plugin, no CSINode
       // topology key, no PVCs anywhere on that node.
       workload: 'daemonset/hcloud-csi-node',
       containers: {
+        'hcloud-csi-driver': HETZNER_CSI_DRIVER,
         'csi-node-driver-registrar': {
           repo: 'sig-storage/csi-node-driver-registrar',
           tag: 'v2.18.0',
@@ -434,6 +520,7 @@ export const CSI_SIDECAR_MIRRORS = {
     {
       workload: 'deployment/hcloud-csi-controller',
       containers: {
+        'hcloud-csi-driver': HETZNER_CSI_DRIVER,
         'csi-attacher': {
           repo: 'sig-storage/csi-attacher',
           tag: 'v4.13.0',
@@ -463,8 +550,15 @@ export const CSI_SIDECAR_MIRRORS = {
   // (repo, tag) and not by name.
   digitalocean: [
     {
+      // The cloud controller manager, its own install manifest.
+      workload: 'deployment/digitalocean-cloud-controller-manager',
+      manifest: 'ccm',
+      containers: { 'digitalocean-cloud-controller-manager': DO_CCM_IMAGE },
+    },
+    {
       workload: 'statefulset/csi-do-controller',
       containers: {
+        'csi-do-plugin': DO_CSI_DRIVER,
         'csi-provisioner': {
           repo: 'sig-storage/csi-provisioner',
           tag: 'v6.3.0',
@@ -490,6 +584,7 @@ export const CSI_SIDECAR_MIRRORS = {
     {
       workload: 'daemonset/csi-do-node',
       containers: {
+        'csi-do-plugin': DO_CSI_DRIVER,
         'csi-node-driver-registrar': {
           repo: 'sig-storage/csi-node-driver-registrar',
           tag: 'v2.18.0',
@@ -508,6 +603,7 @@ export const CSI_SIDECAR_MIRRORS = {
     {
       workload: 'statefulset/csi-linode-controller',
       containers: {
+        'csi-linode-plugin': LINODE_CSI_DRIVER,
         'csi-provisioner': {
           repo: 'sig-storage/csi-provisioner',
           tag: 'v6.2.0',
@@ -528,6 +624,7 @@ export const CSI_SIDECAR_MIRRORS = {
     {
       workload: 'daemonset/csi-linode-node',
       containers: {
+        'csi-linode-plugin': LINODE_CSI_DRIVER,
         'csi-node-driver-registrar': {
           repo: 'sig-storage/csi-node-driver-registrar',
           tag: 'v2.16.0',
@@ -545,6 +642,7 @@ export const CSI_SIDECAR_MIRRORS = {
     {
       workload: 'statefulset/csi-vultr-controller',
       containers: {
+        'csi-vultr-plugin': VULTR_CSI_DRIVER,
         'csi-provisioner': {
           repo: 'sig-storage/csi-provisioner',
           tag: 'v3.4.0',
@@ -570,6 +668,7 @@ export const CSI_SIDECAR_MIRRORS = {
     {
       workload: 'daemonset/csi-vultr-node',
       containers: {
+        'csi-vultr-plugin': VULTR_CSI_DRIVER,
         'driver-registrar': {
           repo: 'sig-storage/csi-node-driver-registrar',
           tag: 'v2.7.0',
@@ -587,6 +686,7 @@ export const CSI_SIDECAR_MIRRORS = {
     {
       workload: 'daemonset/scaleway-csi-node',
       containers: {
+        'scaleway-csi-plugin': SCALEWAY_CSI_DRIVER,
         'csi-node-driver-registrar': {
           repo: 'sig-storage/csi-node-driver-registrar',
           tag: 'v2.18.0',
@@ -602,6 +702,7 @@ export const CSI_SIDECAR_MIRRORS = {
     {
       workload: 'deployment/scaleway-csi-controller',
       containers: {
+        'scaleway-csi-plugin': SCALEWAY_CSI_DRIVER,
         'csi-provisioner': {
           repo: 'sig-storage/csi-provisioner',
           tag: 'v6.3.0',
@@ -642,9 +743,6 @@ export const PAUSE_IMAGE = {
   index: 'sha256:f548e0e8e3dc1896ca956272154dde3314e8cc4fde0a57577ee9fa1c63f5baf4',
 };
 
-/** Docker Hub, the other registry the mirror set copies from. */
-export const DOCKERHUB_UPSTREAM_REGISTRY = 'docker.io';
-
 // ---------------------------------------------------------------------------
 // The Docker Hub mirror set (cold-deploy-speed plan, Task 7)
 // ---------------------------------------------------------------------------
@@ -678,9 +776,9 @@ export const DOCKERHUB_UPSTREAM_REGISTRY = 'docker.io';
 export const TRAEFIK_MIRROR = {
   upstream: DOCKERHUB_UPSTREAM_REGISTRY,
   repo: 'library/traefik',
-  tag: 'v3.7.19',
-  digest: 'sha256:44b61e76a251fe586d17d881fc900452d0a7b4a4b08c97ce6eac86d45b4c8b9d',
-  index: 'sha256:aa942a00bce033c909bf1f7e861d93761be4b31a035f10d2410d33e38a8f41cf',
+  tag: 'v3.8.0',
+  digest: 'sha256:2e288bd466b23d4c62a76c89ddddb2965798b7a3f925aaa4400982b5028e7f92',
+  index: 'sha256:00c9734983e74ae35a1fc18eaee9e9da13f3dde95c4e45b3b8c3b60e0dbd2d17',
 };
 /** @type {MirroredImage} compose prod's two socket proxies (traefik's and the app's) */
 export const DOCKER_SOCKET_PROXY_MIRROR = {
@@ -978,17 +1076,18 @@ export function mirroredPackageNames() {
  * Unknown/absent provider -> no sites.
  *
  * @param {string|undefined} providerId
- * @returns {Array<{workload: string, container: string, upstream: string, ref: string}>}
+ * @returns {Array<{workload: string, container: string, manifest: string, upstream: string, ref: string}>}
  */
 function csiImageSites(providerId) {
   const specs = (providerId && CSI_SIDECAR_MIRRORS[providerId]) || [];
   const inPlace = (providerId && csiUpstreamImagePins()[providerId]) || [];
   return [
-    ...specs.flatMap(({ workload, containers }) =>
+    ...specs.flatMap(({ workload, manifest = 'csi', containers }) =>
       Object.entries(containers).map(([container, image]) => ({
         workload,
         container,
-        upstream: upstreamRef(image),
+        manifest,
+        upstream: image.manifestRef ?? upstreamRef(image),
         ref: k8sMirrorRef(image),
       })),
     ),
@@ -996,6 +1095,7 @@ function csiImageSites(providerId) {
       Object.entries(containers).map(([container, { upstream, ref }]) => ({
         workload,
         container,
+        manifest: 'csi',
         upstream,
         ref,
       })),
@@ -1055,12 +1155,19 @@ export function csiSidecarSetImagePlan(providerId) {
  * a node pulling from there. A failed download returns to the caller's retry
  * loop. tests/unit/deploy/csi-install-rewrite.test.ts pins each of those.
  *
+ * A provider's CCM is a second manifest with its own list (`manifest`
+ * 'ccm'): the install ends when a manifest lacks an image on its list, so each
+ * manifest gets only its own.
+ *
  * @param {string|undefined} providerId
+ * @param {'csi'|'ccm'} [manifest]
  * @returns {Array<{from: string, to: string}>}
  */
-export function csiInstallImageRewrites(providerId) {
+export function csiInstallImageRewrites(providerId, manifest = 'csi') {
   const to = new Map();
-  for (const { workload, container, upstream, ref } of csiImageSites(providerId)) {
+  for (const site of csiImageSites(providerId)) {
+    if (site.manifest !== manifest) continue;
+    const { workload, container, upstream, ref } = site;
     const prior = to.get(upstream);
     if (prior !== undefined && prior !== ref) {
       throw new Error(
@@ -1092,9 +1199,10 @@ export const DIAG_NETSHOOT_IMAGE =
 // The channel (.github/workflows/version-channel.yml) moves these with no CLI
 // release, so a patched image reaches deploys on its own. The constants above
 // are the BUNDLED copy: what a deploy runs when the channel cannot be read, the
-// floor a channel entry may not go below, and the minor it may not leave (a
-// channel entry on another minor or major keeps this copy; moving a minor is a
-// CLI release, which is what tests the templates with it). src/lib/version-channel.js picks
+// floor a channel entry may not go below, and the lines this CLI stays on (it
+// takes only the channel's set on these minors; moving a minor is a CLI
+// release, which is what tests the templates with it, and the channel keeps
+// patching the old minor for the CLIs already out). src/lib/version-channel.js picks
 // the set for a command and activates it once; everything below reads that one
 // set, so both sides of an HA pair run the same refs by construction.
 //
@@ -1204,7 +1312,7 @@ export function k3sVersion() {
  * The tag a Traefik ref carries. The CRDs come from the same Traefik tag
  * (k8s/infra/traefik-crds): a field newer than the CRD schema is pruned
  * silently, so the two move together.
- * @returns {string} e.g. "v3.7.19"
+ * @returns {string} e.g. "v3.8.0"
  */
 export function traefikVersion() {
   const ref = traefikImageRef();

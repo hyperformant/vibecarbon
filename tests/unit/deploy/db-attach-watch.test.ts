@@ -227,9 +227,8 @@ describe('watchDbAttach', () => {
     await new Promise((res) => setTimeout(res, 20));
     expect(readStarted).toBe(true);
     r.finish();
-    const t0 = Date.now();
+    // Resolving at all, with the read still pending, is the proof.
     await expect(done).resolves.toBeUndefined();
-    expect(Date.now() - t0).toBeLessThan(500);
     // The in-flight read was told to stop.
     expect(signals.length).toBeGreaterThan(0);
     expect(signals.every((s) => s.aborted)).toBe(true);

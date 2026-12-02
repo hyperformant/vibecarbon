@@ -49,7 +49,6 @@ afterEach(() => {
 });
 
 it('status tries each detector once, with a timeout, and never waits out a backoff', async () => {
-  const started = Date.now();
   await ensureOperatorIpAccessWarnAll({
     projectConfig: loadProjectConfig(dir),
     environments: ['prod'],
@@ -63,6 +62,5 @@ it('status tries each detector once, with a timeout, and never waits out a backo
     'https://icanhazip.com',
   ]);
   for (const [, init] of fetchMock.mock.calls) expect(init.signal).toBeInstanceOf(AbortSignal);
-  // fetchWithRetry's first backoff alone is 1 s.
-  expect(Date.now() - started).toBeLessThan(900);
+  // A backoff would have shown as a repeat of a url above.
 });

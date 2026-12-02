@@ -50,13 +50,6 @@ import { isIPv4 } from 'node:net';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as p from '@clack/prompts';
-import {
-  renderBackupCronJob,
-  renderBackupSettingsConfigMap,
-  resolveBackupSettings,
-} from '../../../../carbon/scripts/render-backup-settings.mjs';
-import { writeCertManagerKustomization } from '../../../../carbon/scripts/render-cert-manager.mjs';
-import { renderTlsCertificateManifest } from '../../../../carbon/scripts/render-tls-certificate.mjs';
 import { backupStorageConfig } from '../../backups-bucket.js';
 import { progressLog, spinner } from '../../cli/progress.js';
 import { checkDependency, runCommandAsync } from '../../command.js';
@@ -137,6 +130,13 @@ import { digestDir, digestPaths } from '../digest.js';
 import { deliverImage } from '../layer-delta.js';
 import { waitForRemoteMarker } from '../remote-marker.js';
 import {
+  renderBackupCronJob,
+  renderBackupSettingsConfigMap,
+  resolveBackupSettings,
+} from '../renderers/render-backup-settings.mjs';
+import { writeCertManagerKustomization } from '../renderers/render-cert-manager.mjs';
+import { renderTlsCertificateManifest } from '../renderers/render-tls-certificate.mjs';
+import {
   attachRefusalsOf,
   READ_WRITE_PGOPTIONS,
   REPL_PORT,
@@ -213,6 +213,7 @@ import {
   replicasPatchArgv,
 } from './replicas.js';
 import { recordRetiredReservedIps } from './retired-reserved-ip.js';
+import { dropLastAppliedArgv, LAST_APPLIED_ANNOTATION, SECRET_APPLY_ARGV } from './secret-apply.js';
 import { staleSiteUrlReaders, staleSiteUrlRefusal } from './site-url-readers.js';
 import { tlsApplyTimingLines, tlsRestoreTimingLine } from './tls-reissue-watch.js';
 import { k8sTlsRestoreLine, quietKubectl, restoreK8sTlsSecret } from './tls-restore.js';
@@ -434,6 +435,10 @@ export function buildK3sBuildInputs({ projectName, domain, masterPrivateIp, proj
  * redeploy after this CLI upgrade re-runs the step everywhere, which is exactly
  * how the fix reaches already-deployed environments.
  *
+ * `minVolumeGi` (`ProviderClass.K8S_MIN_VOLUME_GI`) is an input for the same
+ * reason: the apply raises every PVC request below it, a provider static no
+ * manifest digest sees, so a CLI that raises a provider's floor re-applies.
+ *
  * `role` (the k8s-ha pilot-light role) is an input because applyK3sManifests
  * renders a DIFFERENT cluster for each role: the standby zeroes the app tier and
  * the cluster-autoscaler, skips observability, points its Certificates at the
@@ -485,8 +490,8 @@ export function buildK3sBuildInputs({ projectName, domain, masterPrivateIp, proj
  * skipped the apply and the autoscaler kept making workers of the old type.
  * Adding it re-applies every k8s environment once (unchanged content).
  *
- * @param {{ imageTag: string, dbImageTag: string, restore?: {backup: string, target: string}|null, projectDir: string, storageClass?: string, role?: 'primary'|'standby', appStorageAccessKey?: string, apiToken?: string, backupConfig?: {schedule?: string, retentionDays?: number}, s3Config?: {bucket?: string, region?: string, endpoint?: string}|null, backupTarget?: import('../../backups-bucket.js').BackupsTarget|null, workerServerType?: string, minWorkers?: number, maxWorkers?: number, caBoundsMin?: number }} args
- * @returns {{ imageTag: string, dbImageTag: string, restore: string, storageClass: string, role: 'primary'|'standby', replicationHostPort: boolean, appStorageKeyDigest: string, providerTokenDigest: string, storageTargets: string, autoscalerWorkerPool: string, imageSetDigest: string, manifestDigest: string, bundledManifestDigest: string }}
+ * @param {{ imageTag: string, dbImageTag: string, restore?: {backup: string, target: string}|null, projectDir: string, storageClass?: string, minVolumeGi?: number, role?: 'primary'|'standby', appStorageAccessKey?: string, apiToken?: string, backupConfig?: {schedule?: string, retentionDays?: number}, s3Config?: {bucket?: string, region?: string, endpoint?: string}|null, backupTarget?: import('../../backups-bucket.js').BackupsTarget|null, workerServerType?: string, minWorkers?: number, maxWorkers?: number, caBoundsMin?: number }} args
+ * @returns {{ imageTag: string, dbImageTag: string, restore: string, storageClass: string, minVolumeGi: number, role: 'primary'|'standby', replicationHostPort: boolean, appStorageKeyDigest: string, providerTokenDigest: string, storageTargets: string, autoscalerWorkerPool: string, imageSetDigest: string, manifestDigest: string, bundledManifestDigest: string }}
  */
 export function buildK3sApplyInputs({
   imageTag,
@@ -494,6 +499,7 @@ export function buildK3sApplyInputs({
   restore,
   projectDir,
   storageClass,
+  minVolumeGi,
   role,
   appStorageAccessKey,
   apiToken,
@@ -515,6 +521,9 @@ export function buildK3sApplyInputs({
     backupRetentionDays: backup.retentionDays,
     restore: restore ? `${restore.backup} ${restore.target}` : '',
     storageClass: storageClass ?? '',
+    // The provider's volume floor raises the db's and the app's PVC requests at
+    // render (raiseVolumeRequests), and no manifest digest sees it.
+    minVolumeGi: minVolumeGi ?? 0,
     role: role === 'standby' ? 'standby' : 'primary',
     // An HA cluster's db is rendered with the replication hostPort, a single
     // cluster's is not (renderK8sBase): a different db, so a different gate.
@@ -2000,19 +2009,6 @@ export function secretManifest(name, stringData, namespace = 'vibecarbon', type 
   ].join('\n');
 }
 
-/**
- * kubectl's argv for the cloud Secrets: a server-side apply the CLI owns, read
- * from stdin.
- */
-export const CLOUD_SECRETS_APPLY_ARGV = Object.freeze([
-  'apply',
-  '--server-side',
-  '--force-conflicts',
-  '--field-manager=vibecarbon-cli',
-  '-f',
-  '-',
-]);
-
 /** kubectl's JSON output, parsed; a parse error never quotes what it read. */
 function parseKubectlJson(text, what) {
   try {
@@ -2022,9 +2018,6 @@ function parseKubectlJson(text, what) {
     throw new Error(`kubectl's output for ${what} was not the JSON it asks for.`);
   }
 }
-
-/** kubectl's record of what a client-side `kubectl apply` applied, values and all. */
-export const LAST_APPLIED_ANNOTATION = 'kubectl.kubernetes.io/last-applied-configuration';
 
 /**
  * What a Secret holds now, or null when there is no such Secret:
@@ -2116,14 +2109,11 @@ function kubeconfigByHand(kubeconfig) {
  */
 async function dropLastApplied({ env, kubeconfig, namespace, name }) {
   try {
-    await runKubectlWithRetry(
-      ['-n', namespace, 'annotate', 'secret', name, `${LAST_APPLIED_ANNOTATION}-`],
-      {
-        env,
-        captureStdout: true,
-        description: `drop the last-applied record from Secret ${namespace}/${name}`,
-      },
-    );
+    await runKubectlWithRetry(dropLastAppliedArgv(namespace, [name]), {
+      env,
+      captureStdout: true,
+      description: `drop the last-applied record from Secret ${namespace}/${name}`,
+    });
   } catch (err) {
     progressLog(
       `Couldn't remove kubectl's last-applied record from ${namespace}/${name}, which ` +
@@ -2131,6 +2121,49 @@ async function dropLastApplied({ env, kubeconfig, namespace, name }) {
         `remove it now, run \`${kubeconfigByHand(kubeconfig)} ` +
         `kubectl -n ${namespace} annotate secret ${name} ${LAST_APPLIED_ANNOTATION}-\`.\n${err.message}`,
     );
+  }
+}
+
+/**
+ * Write Secrets the CLI renders: one server-side apply of all of them
+ * (SECRET_APPLY_ARGV, secret-apply.js), so no value lands in a last-applied
+ * annotation, then the removal of the annotation an earlier CLI's
+ * client-side apply left, one call per namespace. The removal is a no-op on
+ * a Secret without it. A failed removal warns and the deploy goes on, as in
+ * dropLastApplied: the Secrets and their readers are right without it, and
+ * the next deploy removes it.
+ *
+ * @param {{env: NodeJS.ProcessEnv, kubeconfig: string, secrets: Array<{namespace: string, name: string, manifest: string}>, description: string, signal?: AbortSignal}} args
+ */
+export async function applySecrets({ env, kubeconfig, secrets, description, signal }) {
+  await runKubectlWithRetry([...SECRET_APPLY_ARGV], {
+    env,
+    input: secrets.map(({ manifest }) => manifest).join('\n---\n'),
+    description: `${description}: kubectl apply --server-side ${secrets.map(({ name }) => name).join(' ')}`,
+    ...(signal && { signal }),
+  });
+  const byNamespace = new Map();
+  for (const { namespace, name } of secrets) {
+    byNamespace.set(namespace, [...(byNamespace.get(namespace) ?? []), name]);
+  }
+  for (const [namespace, names] of byNamespace) {
+    try {
+      await runKubectlWithRetry(dropLastAppliedArgv(namespace, names), {
+        env,
+        captureStdout: true,
+        description: `${description}: drop the last-applied record from ${names.join(' ')}`,
+        ...(signal && { signal }),
+      });
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      progressLog(
+        `Couldn't remove kubectl's last-applied record from ${names.map((n) => `${namespace}/${n}`).join(', ')}, ` +
+          'which an earlier vibecarbon left and which may hold earlier copies of their values; ' +
+          'the next deploy tries again. To remove it now, run ' +
+          `\`${kubeconfigByHand(kubeconfig)} kubectl -n ${namespace} annotate secret ` +
+          `${names.join(' ')} ${LAST_APPLIED_ANNOTATION}-\`.\n${err.message}`,
+      );
+    }
   }
 }
 
@@ -2934,7 +2967,7 @@ export async function applyCloudSecrets({
   for (const [namespace, secretNames] of changed) {
     readers.push(await findSecretReaders({ env, namespace, secretNames }));
   }
-  await runKubectlWithRetry([...CLOUD_SECRETS_APPLY_ARGV], {
+  await runKubectlWithRetry([...SECRET_APPLY_ARGV], {
     env,
     input: secrets
       .map(({ namespace, name, stringData }) => secretManifest(name, stringData, namespace))
@@ -3020,13 +3053,16 @@ export async function applyVibecarbonSecrets({
       restore,
     }),
   };
-  for (const [name, stringData] of Object.entries(secrets)) {
-    await runKubectlWithRetry(['apply', '-f', '-'], {
-      env,
-      input: secretManifest(name, stringData),
-      description: `applyVibecarbonSecrets: kubectl apply Secret/${name}`,
-    });
-  }
+  await applySecrets({
+    env,
+    kubeconfig,
+    secrets: Object.entries(secrets).map(([name, stringData]) => ({
+      namespace: 'vibecarbon',
+      name,
+      manifest: secretManifest(name, stringData),
+    })),
+    description: 'applyVibecarbonSecrets',
+  });
   // The intent must exist before the base apply creates the db pod, which
   // reads it at container start. deployK3s sets it on every deploy
   // (writeDeployWalgRole, through setK8sWalgRole), including one whose apply
@@ -3076,21 +3112,24 @@ export async function applyObservabilitySecrets({ kubeconfig, envLocal, domain }
     input: namespaceYaml,
     description: `applyObservabilitySecrets: kubectl apply namespace/${ns}`,
   });
-  const secretYaml = [
-    'apiVersion: v1',
-    'kind: Secret',
-    'metadata:',
-    '  name: grafana-secrets',
-    `  namespace: ${ns}`,
-    'type: Opaque',
-    'stringData:',
-    `  ADMIN_EMAIL: ${JSON.stringify(envLocal.ADMIN_EMAIL || '')}`,
-    `  ADMIN_PASSWORD: ${JSON.stringify(envLocal.ADMIN_PASSWORD || '')}`,
-  ].join('\n');
-  await runKubectlWithRetry(['apply', '-f', '-'], {
+  await applySecrets({
     env,
-    input: secretYaml,
-    description: 'applyObservabilitySecrets: kubectl apply Secret/grafana-secrets',
+    kubeconfig,
+    secrets: [
+      {
+        namespace: ns,
+        name: 'grafana-secrets',
+        manifest: secretManifest(
+          'grafana-secrets',
+          {
+            ADMIN_EMAIL: envLocal.ADMIN_EMAIL || '',
+            ADMIN_PASSWORD: envLocal.ADMIN_PASSWORD || '',
+          },
+          ns,
+        ),
+      },
+    ],
+    description: 'applyObservabilitySecrets',
   });
   const configYaml = [
     'apiVersion: v1',
@@ -5039,12 +5078,11 @@ export async function applyK3sManifests({
       // The token and the env keys as the autoscaler holds them now: it reads
       // them into its env only when it starts, so a replaced one restarts it
       // once the apply below is done, and what reads it is found before that
-      // apply (findSecretReaders). Its last-applied annotation needs no
-      // removal (dropLastApplied): every writer of this Secret (this apply,
-      // `scale`) applies it client-side, which rewrites the record, so it
-      // holds the values just applied, never replaced ones. The read takes
-      // no stop signal (readSecretFingerprints says why); it is one short
-      // call.
+      // apply (findSecretReaders). Both writers of this Secret (this apply,
+      // `scale`) apply it server-side, so no value lands in a last-applied
+      // annotation, and applySecrets removes the one an earlier CLI's
+      // client-side apply left. The read takes no stop signal
+      // (readSecretFingerprints says why); it is one short call.
       const caBefore = await readSecretFingerprints({
         env,
         namespace: 'kube-system',
@@ -5075,15 +5113,22 @@ export async function applyK3sManifests({
             signal: caStop.signal,
           })
         : null;
-      await runKubectlWithRetry(['apply', '-f', '-'], {
+      await applySecrets({
         env,
+        kubeconfig,
         signal: caStop.signal,
-        input: carbonAutoscalerSecretYaml({
-          token: apiToken,
-          configJson: carbonAutoscalerConfigJson,
-          env: caEnv,
-        }),
-        description: 'applyK3sManifests: kubectl apply Secret/carbon-autoscaler-config',
+        secrets: [
+          {
+            namespace: 'kube-system',
+            name: 'carbon-autoscaler-config',
+            manifest: carbonAutoscalerSecretYaml({
+              token: apiToken,
+              configJson: carbonAutoscalerConfigJson,
+              env: caEnv,
+            }),
+          },
+        ],
+        description: 'applyK3sManifests: Secret/carbon-autoscaler-config',
       });
       // 5a'. Apply cluster-autoscaler manifests SEPARATELY. CA lives in
       //      kube-system but base/'s parent kustomization sets
@@ -5253,7 +5298,7 @@ export async function applyK3sManifests({
   };
   // 1. Install cert-manager: ONE apply of the upstream manifest with our
   //    settings rendered in as kustomize patches
-  //    (carbon/scripts/render-cert-manager.mjs): the controller flag (a 5
+  //    (src/lib/deploy/renderers/render-cert-manager.mjs): the controller flag (a 5
   //    minute minimum backoff) and the control-plane pin of all three
   //    Deployments.
   //
@@ -7211,6 +7256,8 @@ async function deployK3sSteps(options, inFlight) {
     // The db StatefulSet's PVC class is rendered from this provider static,
     // and no manifest digest can see it — see buildK3sApplyInputs.
     storageClass: Provider.K8S_STORAGE_CLASS,
+    // The provider's volume floor raises the PVC requests at render.
+    minVolumeGi: Provider.K8S_MIN_VOLUME_GI,
     // The pilot-light role: a failover swaps it between stacks, and each
     // role renders a different cluster — see buildK3sApplyInputs.
     role: options.role,

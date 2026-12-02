@@ -283,7 +283,14 @@ async function transferImage(ctx) {
         domain,
       });
       const success = await perfAsync('deploy.image.directBuild', () =>
-        buildRemote(serverIp, sshKeyPath, localImageTag, process.cwd(), directBuildArgs),
+        buildRemote(
+          serverIp,
+          sshKeyPath,
+          localImageTag,
+          process.cwd(),
+          directBuildArgs,
+          ctx.dockerHubCreds,
+        ),
       );
       if (!success) process.exit(1);
     })();

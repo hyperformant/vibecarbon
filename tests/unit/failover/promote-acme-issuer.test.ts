@@ -21,13 +21,13 @@
  * reconverge redeploy repairs issuer ownership.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { renderTlsCertificateManifest } from '../../../carbon/scripts/render-tls-certificate.mjs';
 import {
   k8sTlsSnapshotInputs,
   promoteAcmeIssuer,
   promoteTlsKubectl,
   restorePromotedTls,
 } from '../../../src/failover.js';
+import { renderTlsCertificateManifest } from '../../../src/lib/deploy/renderers/render-tls-certificate.mjs';
 import { k8sSecretSerial, tlsSnapshotKey } from '../../../src/lib/deploy/tls-snapshot.js';
 import { expectNoKeyLeak } from '../deploy/_no-key-leak.ts';
 import { k8sSecretJson, k8sSecretJsonWithCa } from '../deploy/_tls-fixtures.ts';

@@ -59,12 +59,12 @@ describe('HetznerProvider.findFirewallByName (C9)', () => {
     );
   });
 
-  it('returns null (does not throw) on a non-2xx response', async () => {
+  it('throws on a non-2xx response: a failed read is never "no such firewall"', async () => {
     fetchWithRetryMock.mockResolvedValueOnce({ ok: false, status: 500 });
 
-    const result = await provider.findFirewallByName('proj-prod-firewall');
-
-    expect(result).toBeNull();
+    await expect(provider.findFirewallByName('proj-prod-firewall')).rejects.toThrow(
+      'Hetzner firewall lookup failed (HTTP 500)',
+    );
   });
 
   it('returns null when the firewalls array is empty', async () => {

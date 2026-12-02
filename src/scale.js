@@ -79,6 +79,7 @@ import { preserveSafetyFields } from './lib/deploy/env-safety-fields.js';
 import { assertNoFailoverInFlight } from './lib/deploy/failover-guard.js';
 import { resolveGhcrPull } from './lib/deploy/ghcr-pull.js';
 import { carbonAutoscalerSecretYaml } from './lib/deploy/k8s/autoscaler-secret.js';
+import { dropLastAppliedArgv, SECRET_APPLY_ARGV } from './lib/deploy/k8s/secret-apply.js';
 import { sweepStaleDeltaDirs } from './lib/deploy/layer-delta.js';
 import { runPlan } from './lib/deploy/plan/runner.js';
 import { planScale } from './lib/deploy/plan/scale-plan.js';
@@ -1450,7 +1451,7 @@ async function prepareReplacementServer(ctx, server, newServerId, s, { backupS3 
     // 'scale.sideloadImage'. From 2026-11 a scale with local docker records
     // scale.localBuild and scale.imageDelivery instead.
     const built = await perfAsync('scale.remoteBuildImage', () =>
-      buildRemote(newIp, sshKeyPath, oldAppImage, process.cwd(), scaleBuildArgs),
+      buildRemote(newIp, sshKeyPath, oldAppImage, process.cwd(), scaleBuildArgs, dockerHubCreds),
     );
     // buildRemote returns false on failure (after its own retries). Without
     // the image, `docker compose up` below would pull it and die a minute
@@ -2873,13 +2874,14 @@ async function repatchClusterAutoscaler({
     ).toString('utf8');
     const mutatedConfigJson = applyCaBoundsToConfig(configJson, { newMin, newMax, newType });
     // The Secret applyK3sManifests writes, piped via stdin so neither the
-    // token nor the JSON reaches argv.
+    // token nor the JSON reaches argv, and applied server-side as deploy
+    // does (applySecrets), so neither lands in a last-applied annotation.
     const caSecretYaml = carbonAutoscalerSecretYaml({
       token,
       configJson: mutatedConfigJson,
       env: caEnv,
     });
-    runCommand(kubectlArgv(kubeconfigPath, ['apply', '-f', '-']), {
+    runCommand(kubectlArgv(kubeconfigPath, [...SECRET_APPLY_ARGV]), {
       silent: true,
       input: caSecretYaml,
     });
@@ -2895,6 +2897,24 @@ async function repatchClusterAutoscaler({
     );
     const maxSize = Math.max(0, newMax - newMin);
     caSpinner.stop(`cluster-autoscaler re-patched (${label}): worker-pool 0:${maxSize}:${newType}`);
+    // The annotation an earlier CLI's client-side apply left holds the old
+    // token; deploy removes it too, so a miss here only warns.
+    try {
+      runCommand(
+        kubectlArgv(
+          kubeconfigPath,
+          dropLastAppliedArgv('kube-system', ['carbon-autoscaler-config']),
+        ),
+        { silent: true },
+      );
+    } catch (err) {
+      p.log.warn(
+        `Couldn't remove kubectl's last-applied record from kube-system/carbon-autoscaler-config (${label}), ` +
+          `which may hold an earlier copy of your token; the next deploy removes it. ${
+            err.message?.split('\n')[0] || err
+          }`,
+      );
+    }
     if (workerTypeChanged) {
       p.log.warn(
         `CA-spawned workers (if any) are still on the old type. ` +

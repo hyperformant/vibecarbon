@@ -195,6 +195,18 @@ services:
       - "--providers.file.directory=/etc/traefik/dynamic"
       - "--entrypoints.web.address=:80"
       - "--entrypoints.websecure.address=:443"
+      # Edge options Traefik warns about when unset; the base file explains
+      # each (why %3B, %3F and %23 stay allowed there too). Restated because
+      # Compose replaces the whole command list.
+      - "--global.aliasHeadersStrategy=delete"
+      - "--entrypoints.web.http.encodedCharacters.allowEncodedSlash=false"
+      - "--entrypoints.web.http.encodedCharacters.allowEncodedBackSlash=false"
+      - "--entrypoints.web.http.encodedCharacters.allowEncodedNullCharacter=false"
+      - "--entrypoints.web.http.encodedCharacters.allowEncodedPercent=false"
+      - "--entrypoints.websecure.http.encodedCharacters.allowEncodedSlash=false"
+      - "--entrypoints.websecure.http.encodedCharacters.allowEncodedBackSlash=false"
+      - "--entrypoints.websecure.http.encodedCharacters.allowEncodedNullCharacter=false"
+      - "--entrypoints.websecure.http.encodedCharacters.allowEncodedPercent=false"
       - "--certificatesresolvers.letsencrypt.acme.httpchallenge=true"
       - "--certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=web"
       - "--certificatesresolvers.letsencrypt.acme.email={{ADMIN_EMAIL}}"

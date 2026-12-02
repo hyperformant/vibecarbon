@@ -631,23 +631,26 @@ describe('composeRunningProbe reads the backup lock without taking it', () => {
     expect(probe(lock)).toBe('0');
     writeFileSync(lock, '');
     expect(probe(lock)).toBe('0');
-    const holder = spawn('flock', [lock, 'sleep', '1'], { stdio: 'ignore' });
+    // The holder keeps the lock until its stdin closes, never for a stretch of
+    // wall-clock time: a loaded machine can't outlast it mid-assertion.
+    const holder = spawn('flock', [lock, 'sh', '-c', 'cat >/dev/null'], {
+      stdio: ['pipe', 'ignore', 'ignore'],
+    });
+    const released = new Promise((r) => holder.once('exit', r));
     try {
       let seen = '0';
-      for (let i = 0; i < 100 && seen !== '1'; i++) {
+      for (let i = 0; i < 500 && seen !== '1'; i++) {
         await new Promise((r) => setTimeout(r, 20));
         seen = probe(lock);
       }
       expect(seen).toBe('1');
-      // Still held by the sleeper alone: the probe left no lock of its own.
+      // Still held by the holder alone: the probe left no lock of its own.
       expect(probe(lock)).toBe('1');
     } finally {
-      holder.kill('SIGKILL');
+      holder.stdin?.end();
     }
-    // The holder's sleep ends on its own; the probe then reads 0 again.
-    for (let i = 0; i < 200 && probe(lock) !== '0'; i++) {
-      await new Promise((r) => setTimeout(r, 20));
-    }
+    // Once the holder has exited its lock is gone, and the probe reads 0 again.
+    await released;
     expect(probe(lock)).toBe('0');
   });
 });

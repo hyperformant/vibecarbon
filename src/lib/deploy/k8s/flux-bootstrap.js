@@ -46,9 +46,27 @@ const FLUX_CONTROLLERS = [
   'notification-controller',
 ];
 
+/** `v2.9.1` as [2, 9, 1], or null when it is not a release version. */
+function releaseParts(version) {
+  const m = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(String(version ?? '').trim());
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+}
+
+/** Whether release `a` is older than release `b`; false when either does not parse. */
+function isOlderRelease(a, b) {
+  const x = releaseParts(a);
+  const y = releaseParts(b);
+  if (!x || !y) return false;
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i];
+  return false;
+}
+
 /**
- * Install Flux unless its source-controller is already there, then wait for
- * all four controllers either way. Missing is an empty answer
+ * Install Flux unless its source-controller is already there, upgrade one
+ * older than FLUX_VERSION, then wait for all four controllers either way.
+ * The installed release is the version label Flux's own manifest puts on
+ * source-controller; a Flux that carries none, or a newer one an operator
+ * put there, is left as it is. Missing is an empty answer
  * (`--ignore-not-found`), so a first install prints no NotFound error; an
  * unreachable API or a refused credential fails here, before anything is
  * applied. The wait runs on a Flux found in place too: a rerun after an
@@ -57,7 +75,7 @@ const FLUX_CONTROLLERS = [
  * never finishes.
  *
  * @param {{ env: NodeJS.ProcessEnv }} args - env carries the cluster's KUBECONFIG
- * @returns {Promise<'installed' | 'present'>}
+ * @returns {Promise<'installed' | 'upgraded' | 'present'>}
  */
 export async function installFluxIfAbsent({ env }) {
   const found = await runKubectlWithRetry(
@@ -69,16 +87,18 @@ export async function installFluxIfAbsent({ env }) {
       'source-controller',
       '--ignore-not-found',
       '-o',
-      'name',
+      'jsonpath={.metadata.name} {.metadata.labels.app\\.kubernetes\\.io/version}',
     ],
     { env, captureStdout: true, description: 'flux: look for source-controller' },
   );
-  const present = Boolean(found.trim());
-  if (!present) {
+  const [name, installedVersion] = found.trim().split(/\s+/);
+  const present = Boolean(name);
+  const outdated = present && isOlderRelease(installedVersion, FLUX_VERSION);
+  if (!present || outdated) {
     await runKubectlWithRetry([...SERVER_SIDE_APPLY, '-f', FLUX_INSTALL_URL], {
       env,
       captureStdout: true,
-      description: `flux: install ${FLUX_VERSION}`,
+      description: `flux: ${outdated ? `upgrade ${installedVersion} to` : 'install'} ${FLUX_VERSION}`,
     });
   }
   await runKubectlWithRetry(
@@ -92,15 +112,30 @@ export async function installFluxIfAbsent({ env }) {
     ],
     { env, captureStdout: true, description: 'flux: wait for its controllers' },
   );
-  return present ? 'present' : 'installed';
+  if (!present) return 'installed';
+  return outdated ? 'upgraded' : 'present';
 }
+
+/**
+ * Kustomizations an earlier cluster file put in flux-system and the current
+ * one does not: by name `vibecarbon-<something>` other than the base, and by
+ * path an overlay or a k8s/gitops tree (the cert-manager webhook's, the
+ * region overlays), which no new project has. Apply never removes an object
+ * a file stopped naming, so each would stay and fail on its missing path.
+ */
+const RETIRED_ROOT_PATH = /^\.\/k8s\/(overlays|gitops)\//;
 
 /**
  * Apply the project's Flux cluster file: the root GitRepository and the
  * vibecarbon-base Kustomization. The same file goes on every cluster, a
- * k8s-ha standby's too, as deploy.yml applied it.
+ * k8s-ha standby's too, as deploy.yml applied it. Then remove the retired
+ * root Kustomizations (RETIRED_ROOT_PATH) an earlier file left. Each has
+ * pruning turned off first: deleting a Kustomization that prunes deletes
+ * every object it applied, and those are the same objects vibecarbon-base
+ * applies now (the database among them).
  *
  * @param {{ env: NodeJS.ProcessEnv, projectDir: string }} args
+ * @returns {Promise<string[]>} the Kustomizations removed
  */
 export async function applyFluxRoot({ env, projectDir }) {
   await runKubectlWithRetry([...SERVER_SIDE_APPLY, '-f', join(projectDir, FLUX_CLUSTER_FILE)], {
@@ -108,6 +143,70 @@ export async function applyFluxRoot({ env, projectDir }) {
     captureStdout: true,
     description: 'flux: apply the root GitRepository and Kustomization',
   });
+  const listed = await runKubectlWithRetry(
+    [
+      '-n',
+      'flux-system',
+      'get',
+      'kustomizations.kustomize.toolkit.fluxcd.io',
+      '-o',
+      'jsonpath={range .items[*]}{.metadata.name} {.spec.path}{"\\n"}{end}',
+    ],
+    { env, captureStdout: true, description: 'flux: list the root Kustomizations' },
+  );
+  const retired = String(listed ?? '')
+    .split('\n')
+    .map((line) => line.trim().split(/\s+/))
+    .filter(
+      ([name, path]) => /^vibecarbon-./.test(name ?? '') && RETIRED_ROOT_PATH.test(path ?? ''),
+    )
+    .map(([name]) => name);
+  for (const name of retired) {
+    const target = `kustomization.kustomize.toolkit.fluxcd.io/${name}`;
+    await runKubectlWithRetry(
+      ['-n', 'flux-system', 'patch', target, '--type=merge', '-p', '{"spec":{"prune":false}}'],
+      { env, captureStdout: true, description: `flux: stop ${name} pruning` },
+    );
+    await runKubectlWithRetry(['-n', 'flux-system', 'delete', target, '--ignore-not-found'], {
+      env,
+      captureStdout: true,
+      description: `flux: remove retired ${name}`,
+    });
+  }
+  return retired;
+}
+
+/**
+ * The Secret's resourceVersion, or '' when it does not exist: what a writer
+ * reads before it starts, to hand to replaceWholeSecret as `expectVersion`.
+ *
+ * @param {{ env: NodeJS.ProcessEnv, namespace: string, name: string }} args
+ * @returns {Promise<string>}
+ */
+export async function secretVersion({ env, namespace, name }) {
+  const out = await runKubectlWithRetry(
+    [
+      'get',
+      'secret',
+      name,
+      '-n',
+      namespace,
+      '--ignore-not-found',
+      '-o',
+      'jsonpath={.metadata.resourceVersion}',
+    ],
+    { env, captureStdout: true, description: `flux: read the version of Secret/${name}` },
+  );
+  return String(out ?? '').trim();
+}
+
+/** The Secret changed since `expectVersion` was read: another writer got there first. */
+export class SecretChangedError extends Error {
+  /** @param {string} name */
+  constructor(name) {
+    super(`Secret/${name} was changed by another writer meanwhile`);
+    this.name = 'SecretChangedError';
+  }
 }
 
 /**
@@ -118,21 +217,49 @@ export async function applyFluxRoot({ env, projectDir }) {
  * so a first write prints no NotFound error; an unreachable API fails here,
  * before anything is written. The manifest goes to kubectl on stdin only.
  *
- * @param {{ env: NodeJS.ProcessEnv, namespace: string, name: string, manifest: string }} args
+ * With `expectVersion` (secretVersion, read earlier) the write happens only
+ * if the Secret is still that version, the API server checking it: a Secret
+ * another run wrote meanwhile throws SecretChangedError and nothing is written.
+ *
+ * @param {{ env: NodeJS.ProcessEnv, namespace: string, name: string, manifest: string,
+ *   expectVersion?: string }} args
  * @returns {Promise<'created' | 'replaced'>}
  */
-export async function replaceWholeSecret({ env, namespace, name, manifest }) {
+export async function replaceWholeSecret({ env, namespace, name, manifest, expectVersion }) {
   const found = await runKubectlWithRetry(
     ['get', 'secret', name, '-n', namespace, '--ignore-not-found', '-o', 'name'],
     { env, captureStdout: true, description: `flux: look for Secret/${name}` },
   );
   const verb = found.trim() ? 'replace' : 'create';
-  await runKubectlWithRetry([verb, '-f', '-'], {
-    env,
-    input: manifest,
-    captureStdout: true,
-    description: `flux: ${verb} Secret/${name}`,
-  });
+  if (expectVersion !== undefined && (verb === 'replace') !== (expectVersion !== '')) {
+    throw new SecretChangedError(name);
+  }
+  const body =
+    verb === 'replace' && expectVersion
+      ? manifest.replace(
+          '\nmetadata:\n',
+          `\nmetadata:\n  resourceVersion: ${JSON.stringify(expectVersion)}\n`,
+        )
+      : manifest;
+  try {
+    await runKubectlWithRetry([verb, '-f', '-'], {
+      env,
+      input: body,
+      captureStdout: true,
+      description: `flux: ${verb} Secret/${name}`,
+    });
+  } catch (err) {
+    // The server's refusal of a stale resourceVersion, or a create that lost the race.
+    if (
+      expectVersion !== undefined &&
+      /Conflict|has been modified|AlreadyExists|already exists/i.test(
+        `${err?.stderr ?? ''} ${err?.message ?? ''}`,
+      )
+    ) {
+      throw new SecretChangedError(name);
+    }
+    throw err;
+  }
   return verb === 'replace' ? 'replaced' : 'created';
 }
 

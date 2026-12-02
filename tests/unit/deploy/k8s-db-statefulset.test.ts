@@ -950,7 +950,7 @@ describe('assertNoRetiredChartDb — a chart-era cluster is refused, not silentl
 describe('Flux never applies the unrendered db StatefulSet', () => {
   // Without the delete patch Flux would apply `{{DB_IMAGE}}:{{DB_IMAGE_TAG}}`
   // and a literal StorageClass: an InvalidImageName outage on the next roll.
-  for (const cluster of ['primary', 'standby']) {
+  for (const cluster of ['primary']) {
     const file = join(REPO_ROOT, `carbon/k8s/flux/clusters/${cluster}/vibecarbon.yaml`);
     const base = () =>
       (loadAll(readFileSync(file, 'utf-8')) as Doc[]).find(

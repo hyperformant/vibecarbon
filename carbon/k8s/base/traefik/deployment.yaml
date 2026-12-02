@@ -36,10 +36,29 @@ spec:
         - --api.dashboard=true
         - --api.insecure=false
         - --providers.kubernetescrd
+        # Collision-safe names for what the CRD provider generates. Nothing we
+        # ship refers to a generated name, so only the names change.
+        - --providers.kubernetescrd.safeNaming=true
         - --providers.kubernetesingress
         - --entrypoints.web.address=:80
         - --entrypoints.websecure.address=:443
         - --entrypoints.traefik.address=:8080
+        # Edge options Traefik warns about when unset, the same on every
+        # Traefik we ship; carbon/docker-compose.yml says why each value
+        # (tests/unit/template/traefik-edge-options.test.ts).
+        - --global.aliasHeadersStrategy=delete
+        - --entrypoints.web.http.encodedCharacters.allowEncodedSlash=false
+        - --entrypoints.web.http.encodedCharacters.allowEncodedBackSlash=false
+        - --entrypoints.web.http.encodedCharacters.allowEncodedNullCharacter=false
+        - --entrypoints.web.http.encodedCharacters.allowEncodedPercent=false
+        - --entrypoints.websecure.http.encodedCharacters.allowEncodedSlash=false
+        - --entrypoints.websecure.http.encodedCharacters.allowEncodedBackSlash=false
+        - --entrypoints.websecure.http.encodedCharacters.allowEncodedNullCharacter=false
+        - --entrypoints.websecure.http.encodedCharacters.allowEncodedPercent=false
+        - --entrypoints.traefik.http.encodedCharacters.allowEncodedSlash=false
+        - --entrypoints.traefik.http.encodedCharacters.allowEncodedBackSlash=false
+        - --entrypoints.traefik.http.encodedCharacters.allowEncodedNullCharacter=false
+        - --entrypoints.traefik.http.encodedCharacters.allowEncodedPercent=false
         - --ping=true
         - --log.level=INFO
         - --accesslog=true

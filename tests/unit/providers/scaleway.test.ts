@@ -1156,7 +1156,7 @@ describe('a server still terminating when deleteServer stops waiting', () => {
     );
     // A server nobody asked to terminate keeps the old wording.
     const left = byAddress['203.0.113.21'];
-    expect(left.reason).toContain('still attached to server proj-prod-left, which was not deleted');
+    expect(left.reason).toContain('still attached to server proj-prod-left, which is still there');
     expect(left.hint).not.toContain('once the server is gone');
     // Kept on record either way, so the next destroy runs the sweep again.
     expect(results.unreleasedReservedIps).toEqual(['203.0.113.20', '203.0.113.21']);

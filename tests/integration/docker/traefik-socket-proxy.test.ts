@@ -9,8 +9,10 @@
  * newest docker-ce and Compose; it also runs under `pnpm test:docker`.
  *
  * The prod compose files are resolved by the Compose under test, and the proxy
- * and Traefik's provider flags are taken from the result, so what runs is what
- * the deploy renders. The backend and the probe are this test's own. Nothing
+ * and Traefik's provider, web entry point and edge flags are taken from the
+ * result, so what runs is what the deploy renders. The edge flags are checked
+ * by what they do to a request: an aliasing header dropped, the refused
+ * encoded characters answered with a 400, the rest and the query passed on. The backend and the probe are this test's own. Nothing
  * publishes a port. Traefik's constraint keeps it to this compose project, and
  * the proxy refuses every write, so it sees nothing else on the daemon.
  *
@@ -34,6 +36,8 @@ const ANSWER = 'reached-through-the-socket-proxy';
 // Pinned by digest like every image the project runs.
 const BUSYBOX =
   'busybox:1.36@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662';
+/** Writes the backend's CGI script, which answers with its environment. */
+const CGI_ENV = String.raw`printf '#!/bin/sh\nprintf "Content-Type: text/plain\\r\\n\\r\\n"\nenv\n' > /tmp/cgi-bin/env && chmod +x /tmp/cgi-bin/env`;
 
 describeDocker('Traefik through the docker-socket-proxy, on the Docker under test', () => {
   let dir: string;
@@ -106,16 +110,24 @@ describeDocker('Traefik through the docker-socket-proxy, on the Docker under tes
         },
         traefik: {
           image: traefik.image,
-          command: [
-            ...traefik.command.filter((flag: string) => flag.startsWith('--providers.docker')),
-            '--entrypoints.web.address=:80',
-          ],
+          // The provider flags, plus the web entry point, the edge options and
+          // the log level as shipped (traefik-edge-options.test.ts pins them).
+          command: traefik.command.filter((flag: string) =>
+            /^--(providers\.docker|entrypoints\.web\.|global\.|log\.)/.test(flag),
+          ),
           networks: ['vibecarbon-network', 'socket-proxy'],
           depends_on: ['docker-socket-proxy'],
         },
         backend: {
           image: BUSYBOX,
-          command: ['sh', '-c', `echo ${ANSWER} > /tmp/index.html; exec httpd -f -p 8080 -h /tmp`],
+          // /cgi-bin/env prints its environment: busybox httpd hands each request
+          // header to CGI as HTTP_<NAME>, so X-User-Id and X_User_Id both land in
+          // HTTP_X_USER_ID, the aliasing a CGI or PHP backend does.
+          command: [
+            'sh',
+            '-c',
+            `echo ${ANSWER} > /tmp/index.html; mkdir -p /tmp/cgi-bin; ${CGI_ENV}; exec httpd -f -p 8080 -h /tmp`,
+          ],
           labels: {
             'traefik.enable': 'true',
             'traefik.http.routers.backend.rule': `Host(\`${HOST}\`)`,
@@ -169,5 +181,76 @@ describeDocker('Traefik through the docker-socket-proxy, on the Docker under tes
       expect.fail(`Traefik never routed to the backend.\n${run(['version'])}\n${logs}`);
     }
     expect(answered).toContain(ANSWER);
+  });
+
+  /** The status line Traefik or the backend answers `path` with. */
+  const status = (path: string, headers: string[] = []) =>
+    compose([
+      'run',
+      '--rm',
+      '-T',
+      '--no-deps',
+      'probe',
+      'sh',
+      '-c',
+      `wget -S -O /dev/null -T 5 --header 'Host: ${HOST}' ${headers.map((h) => `--header '${h}'`).join(' ')} 'http://traefik${path}' 2>&1 | grep -m1 'HTTP/' || true`,
+    ]).trim();
+
+  it('drops a header whose name aliases another, so a CGI backend reads the real one', () => {
+    const env = compose([
+      'run',
+      '--rm',
+      '-T',
+      '--no-deps',
+      'probe',
+      'wget',
+      '-qO-',
+      '--header',
+      `Host: ${HOST}`,
+      '--header',
+      'X-User-Id: legit',
+      '--header',
+      'X_User_Id: spoof',
+      '--header',
+      'X.User.Role: spoof',
+      'http://traefik/cgi-bin/env',
+    ]);
+    expect(env).toContain('HTTP_X_USER_ID=legit');
+    expect(env).not.toContain('spoof');
+  });
+
+  it.each(['%2F', '%5C', '%00', '%25'])('refuses %s in the path with a 400', (encoded) => {
+    expect(status(`/a${encoded}b`)).toMatch(/HTTP\/1\.1 400/);
+  });
+
+  it.each(['%3B', '%3F', '%23'])(
+    'passes %s in the path on to the backend (Metabase filter search)',
+    (encoded) => {
+      // busybox httpd has no such file: its 404 means Traefik let the request through.
+      expect(status(`/a${encoded}b`)).toMatch(/HTTP\/1\.1 404/);
+    },
+  );
+
+  it('passes encoded characters in the query as sent', () => {
+    const query = 'code=4%2F0Ab%25c%5Cd&state=e%3Bf%3Fg%23h&callbackURL=%2Fdashboard';
+    const env = compose([
+      'run',
+      '--rm',
+      '-T',
+      '--no-deps',
+      'probe',
+      'wget',
+      '-qO-',
+      '--header',
+      `Host: ${HOST}`,
+      `http://traefik/cgi-bin/env?${query}`,
+    ]);
+    expect(env).toContain(`QUERY_STRING=${query}`);
+  });
+
+  it('logs no warning for an edge option left unset', () => {
+    const logs = compose(['logs', '--no-color', 'traefik']);
+    expect(logs).not.toMatch(/aliasHeadersStrategy is not configured/);
+    expect(logs).not.toMatch(/can reject some encoded characters/);
   });
 });

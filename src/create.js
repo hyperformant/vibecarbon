@@ -786,7 +786,6 @@ async function bootstrap(cliArgs) {
     'k8s/infra/traefik-crds',
     'k8s/overlays/production',
     'k8s/flux/clusters/primary',
-    'k8s/flux/clusters/standby',
   ];
   for (const dir of dirs) {
     mkdirSync(join(projectDir, dir), { recursive: true });

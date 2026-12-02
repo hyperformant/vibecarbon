@@ -29,9 +29,23 @@ const m = vi.hoisted(() => ({
   fetch: vi.fn(),
   /** The operator's provider tokens, by provider id. */
   token: vi.fn(),
+  /** Makes the save of `operatorCidrsPushed` throw, as a config lock that times out does. */
+  recordFails: false,
   log: { info: vi.fn(), success: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
+vi.mock('../../../src/lib/config.js', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../../../src/lib/config.js')>();
+  return {
+    ...original,
+    updateProjectConfig: (mutator: (c: object) => unknown, ...rest: unknown[]) => {
+      if (m.recordFails && String(mutator).includes('operatorCidrsPushed')) {
+        throw new Error('timed out waiting for .vibecarbon.json.lock');
+      }
+      return (original.updateProjectConfig as (...a: unknown[]) => unknown)(mutator, ...rest);
+    },
+  };
+});
 vi.mock('../../../src/lib/fetch-retry.js', () => ({ fetchWithRetry: m.fetch }));
 
 vi.mock('../../../src/lib/providers/index.js', async (importOriginal) => {
@@ -43,6 +57,16 @@ vi.mock('../../../src/lib/providers/index.js', async (importOriginal) => {
       token: string;
       constructor(token: string) {
         this.token = token;
+      }
+      // No other project's servers: the push reads them before it writes.
+      async listServersDetailed() {
+        return { items: [], complete: true };
+      }
+      serverLabels() {
+        return {};
+      }
+      labelValue(_key: string, value: string) {
+        return value;
       }
       async applyOperatorCidrs({ firewallName, cidrs }: { firewallName: string; cidrs: string[] }) {
         if (m.failing.has(firewallName)) throw new Error('firewall API answered 503');
@@ -82,6 +106,7 @@ import { run as accessRun } from '../../../src/access.js';
 import { loadProjectConfig } from '../../../src/lib/config.js';
 import {
   ensureOperatorIpAccess,
+  ensureOperatorIpAccessWarn,
   ensureOperatorIpAccessWarnAll,
 } from '../../../src/lib/operator-ip.js';
 import { requireEnvOperatorIpAccess } from '../../../src/lib/operator-ip-gate.js';
@@ -162,6 +187,7 @@ beforeEach(() => {
   dir = createTempDir('vc-everywhere-');
   m.pushes.length = 0;
   m.failing.clear();
+  m.recordFails = false;
   m.absent.clear();
   m.fetch.mockReset();
   m.token.mockReset();
@@ -279,6 +305,21 @@ describe('ensureOperatorIpAccessWarnAll', () => {
     expect(projectConfig.environments.prod.operatorCidrsPushed).toEqual(sorted(TEAMMATE, ME));
   });
 
+  it('a record that cannot be saved after a push that worked is not a failed push', async () => {
+    const projectConfig = writeProject({ staging: staging() });
+    m.recordFails = true;
+    const result = await ensureOperatorIpAccess({
+      projectConfig,
+      environment: 'staging',
+      apiToken: 'token-digitalocean',
+      cwd: dir,
+    });
+    expect(result.pushed).toBe(true);
+    expect(pushedTo()).toEqual(['demo-staging-firewall']);
+    expect(errors.join('\n')).toContain('could not record it');
+    expect(onDisk().environments.staging).not.toHaveProperty('operatorCidrsPushed');
+  });
+
   it('does not record an environment whose firewall was not found, so the next run pushes it again', async () => {
     const projectConfig = writeProject({ prod: prod() });
     m.absent.add('demo-prod-standby-firewall');
@@ -307,6 +348,20 @@ describe('ensureOperatorIpAccessWarnAll', () => {
       environments: ['prod', 'staging'],
       yes: true,
       cwd: dir,
+    });
+    expect(m.fetch).not.toHaveBeenCalled();
+    expect(readFileSync(join(dir, '.vibecarbon.json'), 'utf-8')).toBe(before);
+    expect(m.pushes).toEqual([]);
+  });
+
+  it('diagnose and shell under CI never detect, save or push the runner address', async () => {
+    vi.stubEnv('CI', 'true');
+    const projectConfig = writeProject({ prod: prod() });
+    const before = readFileSync(join(dir, '.vibecarbon.json'), 'utf-8');
+    await ensureOperatorIpAccessWarn({
+      projectConfig,
+      environment: 'prod',
+      apiToken: 'token-hetzner',
     });
     expect(m.fetch).not.toHaveBeenCalled();
     expect(readFileSync(join(dir, '.vibecarbon.json'), 'utf-8')).toBe(before);

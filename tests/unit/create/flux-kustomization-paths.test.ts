@@ -54,9 +54,9 @@ function createdK8sTree(): string {
 }
 
 describe('Flux Kustomization paths', () => {
-  it('the walk is real: both cluster files, each with at least one Kustomization', () => {
+  it('the walk is real: the cluster file, with with at least one Kustomization', () => {
     expect(clusterFiles).toEqual(expect.arrayContaining(['primary/vibecarbon.yaml']));
-    expect(clusterFiles).toEqual(expect.arrayContaining(['standby/vibecarbon.yaml']));
+    expect(clusterFiles).toEqual(['primary/vibecarbon.yaml']);
     for (const file of clusterFiles) {
       expect(docsOf(file).filter(isFluxKustomization).length, file).toBeGreaterThan(0);
     }

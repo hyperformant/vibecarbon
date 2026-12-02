@@ -265,7 +265,46 @@ describe.skipIf(!dbTestsEnabled)('social sign-in onto an existing email (real da
     },
   );
 
-  it.each(['/callback/:id', '/magic-link/verify', '/verify-email', '/admin/impersonate-user'])(
+  it('a magic-link session on an address still unverified is deleted and refused', async () => {
+    // Better Auth's magic-link verify marks the address verified once its
+    // unproven-account cleanup ran. Still unverified means the cleanup was
+    // skipped, and the attacker's password sits beside the new session.
+    const email = newEmail();
+    await post('/api/auth/sign-up/email', { email, password: PASSWORD, name: 'A' });
+    const { rows: owner } = await db.query('select id from public."user" where email = $1', [
+      email,
+    ]);
+    const userId = owner[0].id as string;
+    const { rows: created } = await db.query<{ id: string }>(
+      `insert into public.session (id, token, user_id, expires_at)
+       values (gen_random_uuid(), gen_random_uuid()::text, $1, now() + interval '1 day')
+       returning id`,
+      [userId],
+    );
+    const sessionId = created[0].id;
+    await expect(
+      rejectOrphanedPasswordSession({ id: sessionId, userId }, '/magic-link/verify'),
+    ).rejects.toMatchObject({ statusCode: 401, body: { code: 'MAGIC_LINK_RETRY' } });
+    const { rows } = await db.query('select count(*)::int as n from public.session where id = $1', [
+      sessionId,
+    ]);
+    expect(rows[0].n).toBe(0);
+    // The password is untouched: the next link runs the cleanup.
+    expect(await accountsOf(email)).toEqual(['credential']);
+  });
+
+  it('a magic-link session on a verified address stands', async () => {
+    const email = newEmail();
+    const result = await googleSignIn(email, true);
+    const created = result.data?.session as { id: string; userId: string };
+    await rejectOrphanedPasswordSession(created, '/magic-link/verify');
+    const { rows } = await db.query('select count(*)::int as n from public.session where id = $1', [
+      created.id,
+    ]);
+    expect(rows[0].n).toBe(1);
+  });
+
+  it.each(['/callback/:id', '/verify-email', '/admin/impersonate-user'])(
     'sessions from %s (not password-backed) are left alone',
     async (path) => {
       const email = newEmail();

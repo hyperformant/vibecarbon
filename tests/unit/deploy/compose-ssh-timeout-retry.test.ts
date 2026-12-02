@@ -20,6 +20,7 @@ import { delimiter, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { runCommandAsync } from '../../../src/lib/command.js';
 import { isTransientSshCommandError } from '../../../src/lib/deploy/compose/index.js';
+import { skipRetryWaits } from '../../_shared/skip-retry-waits.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
 describe('runCommandAsync timeout error shape (the classifier contract)', () => {
@@ -59,6 +60,8 @@ describe('sshRunAsync retries wrapper timeouts', () => {
     const { sshRunAsync } = await import('../../../src/lib/deploy/compose/index.js');
     const progress = await import('../../../src/lib/cli/progress.js');
     const logSpy = vi.spyOn(progress, 'progressLog').mockImplementation(() => {});
+    // The 5 s rung between attempts is skipped; the 200 ms wrapper timeout is real.
+    const waits = skipRetryWaits([5000]);
     try {
       await sshRunAsync('192.0.2.1', '/nonexistent-key', 'true', {
         // ConnectTimeout in the ssh opts is seconds-granular; the wrapper
@@ -70,7 +73,10 @@ describe('sshRunAsync retries wrapper timeouts', () => {
     } catch {
       // expected — every attempt times out; what we assert is that a RETRY
       // happened at all (the dead branch never retried).
+    } finally {
+      waits.restore();
     }
+    expect(waits.requested, 'retries: 2 is two attempts, one 5 s wait between').toEqual([5000]);
     const retried = logSpy.mock.calls.some((c) => /retry|attempt/i.test(String(c[0])));
     expect(retried, 'a wrapper timeout must trigger at least one retry').toBe(true);
   }, 15_000);

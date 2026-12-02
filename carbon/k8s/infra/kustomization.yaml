@@ -16,11 +16,11 @@ kind: Kustomization
 # cert-manager, waits on the webhook, then applies k8s/infra/cert-manager-resources/
 # as a separate step. See src/lib/deploy/k8s/k3s.js.
 #
-# cert-manager is rendered by scripts/render-cert-manager.mjs: the upstream release
+# cert-manager is rendered by the vibecarbon CLI: the upstream release
 # manifest with the controller flags and the control-plane pin patched in, applied once
 # with `kubectl apply -k` by the CLI deploy, on a GitOps cluster too (Flux never applies it).
 #
-# To upgrade cert-manager: update CERT_MANAGER_VERSION in scripts/render-cert-manager.mjs
+# To upgrade cert-manager: update CERT_MANAGER_VERSION in the vibecarbon CLI (src/lib/deploy/renderers/render-cert-manager.mjs)
 #
 # IMPORTANT: ClusterIssuers are applied separately AFTER cert-manager is ready
 # See: k8s/infra/cert-manager-resources/ for ClusterIssuers

@@ -85,9 +85,11 @@ import {
 } from '../../../src/lib/images.js';
 import { PROVIDERS } from '../../../src/lib/providers/index.js';
 import {
+  type CsiWorkloads,
   csiManifest,
   EMBEDDED_CSI_FILES,
   imagesByContainer,
+  renderedCcmRewrites,
   renderedCsiRewrites,
   runCsiInstallRewrite,
   UPSTREAM_CSI_MANIFESTS,
@@ -216,8 +218,13 @@ describe('mirror set shape', () => {
       'csi-provisioner',
       'csi-resizer',
       'csi-snapshotter',
+      'digitalocean-cloud-controller-manager',
+      'do-csi-plugin',
       'docker-socket-proxy',
+      'hcloud-cloud-controller-manager',
+      'hcloud-csi-driver',
       'k8s',
+      'linode-blockstorage-csi-driver',
       'livenessprobe',
       'local-path-provisioner',
       'mirrored-coredns-coredns',
@@ -226,8 +233,10 @@ describe('mirror set shape', () => {
       'mirrored-pause',
       'pause',
       'registry',
+      'scaleway-csi',
       'socat',
       'traefik',
+      'vultr-csi',
     ]);
   });
 
@@ -345,21 +354,24 @@ describe('CSI sidecar re-pin spec tracks the CSI releases cloud-init installs', 
   });
 
   it.each(['hetzner', 'digitalocean', 'linode', 'vultr', 'scaleway'] as const)(
-    '%s: re-pins EVERY registry.k8s.io container upstream ships, and no other',
+    '%s: re-pins EVERY container upstream ships on registry.k8s.io or Docker Hub, and no other',
     (provider) => {
       const upstream = UPSTREAM_CSI_MANIFESTS[provider].workloads as Record<
         string,
         Record<string, string>
       >;
-      // What upstream ships from registry.k8s.io, flattened to workload/container.
+      // What upstream ships, flattened to workload/container; DO's floating
+      // alpine:3 is pinned in place (csiUpstreamImagePins) rather than mirrored here.
       const expectedSites = Object.entries(upstream).flatMap(([workload, containers]) =>
         Object.entries(containers)
-          .filter(([, image]) => image.startsWith('registry.k8s.io/'))
+          .filter(([, image]) => image !== 'alpine:3')
           .map(([container]) => `${workload} ${container}`),
       );
-      const specSites = CSI_SIDECAR_MIRRORS[provider].flatMap(({ workload, containers }) =>
-        Object.keys(containers).map((container) => `${workload} ${container}`),
-      );
+      const specSites = CSI_SIDECAR_MIRRORS[provider]
+        .filter(({ manifest = 'csi' }) => manifest === 'csi')
+        .flatMap(({ workload, containers }) =>
+          Object.keys(containers).map((container) => `${workload} ${container}`),
+        );
       expect(specSites.sort()).toEqual(expectedSites.sort());
     },
   );
@@ -371,9 +383,11 @@ describe('CSI sidecar re-pin spec tracks the CSI releases cloud-init installs', 
         string,
         Record<string, string>
       >;
-      for (const { workload, containers } of CSI_SIDECAR_MIRRORS[provider]) {
+      for (const { workload, manifest = 'csi', containers } of CSI_SIDECAR_MIRRORS[provider]) {
+        if (manifest !== 'csi') continue;
         for (const [container, image] of Object.entries(containers)) {
-          expect(upstreamRef(image), `${workload}/${container}`).toBe(
+          // As the manifest spells it: a Docker Hub image names no registry.
+          expect(image.manifestRef ?? upstreamRef(image), `${workload}/${container}`).toBe(
             upstream[workload][container],
           );
         }
@@ -554,6 +568,7 @@ describe('cloud-init starts every CSI container on the ref the deploy re-pin set
       // plan sets one.
       const expected = imagesByContainer(csiManifest(upstream));
       for (const { workload, setImageArgs } of csiSidecarSetImagePlan(provider)) {
+        if (!(workload in upstream)) continue; // the cloud controller manager: its own test
         for (const arg of setImageArgs) {
           const at = arg.indexOf('=');
           const site = `${workload} ${arg.slice(0, at)}`;
@@ -574,6 +589,7 @@ describe('cloud-init starts every CSI container on the ref the deploy re-pin set
         .workloads as Record<string, Record<string, string>>;
       const pairs = new Map<string, string>();
       for (const { workload, setImageArgs } of csiSidecarSetImagePlan(provider)) {
+        if (!(workload in upstream)) continue; // the cloud controller manager: its own test
         for (const arg of setImageArgs) {
           const at = arg.indexOf('=');
           pairs.set(upstream[workload][arg.slice(0, at)], arg.slice(at + 1));
@@ -584,6 +600,64 @@ describe('cloud-init starts every CSI container on the ref the deploy re-pin set
       expect(new Map(rendered)).toEqual(pairs);
     },
   );
+
+  describe('the cloud controller manager, a manifest of its own', () => {
+    const ccmOf = (provider: string) =>
+      (UPSTREAM_CSI_MANIFESTS as unknown as Record<string, { ccm?: CsiWorkloads }>)[provider]?.ccm;
+    const withCcm = providers.filter((p) => ccmOf(p));
+
+    it('Hetzner and DigitalOcean install one; the others render no list for it', async () => {
+      expect([...withCcm].sort()).toEqual(['digitalocean', 'hetzner']);
+      for (const provider of providers.filter((p) => !ccmOf(p))) {
+        expect(await renderMaster(provider), provider).not.toContain('CCM_IMAGE_REWRITES');
+      }
+    });
+
+    it.each(withCcm)(
+      '%s: the master installs it through the rewrite with its own list, and applies what it wrote',
+      async (provider) => {
+        const ccm = ccmOf(provider) as CsiWorkloads;
+        const rendered = await renderMaster(provider);
+        const installs = [
+          ...rendered.matchAll(
+            /csi_fetch_mirrored (https:\/\/\S+) (\S+) "\$CCM_IMAGE_REWRITES" \\\n\s*&& kubectl apply -f (\S+?) &&/g,
+          ),
+        ];
+        expect(installs, 'one CCM install through csi_fetch_mirrored').toHaveLength(1);
+        expect(installs[0][3]).toBe(installs[0][2]);
+        // Straight from the URL, the image would stay on Docker Hub.
+        expect(rendered).not.toMatch(/kubectl apply -f https:\/\/\S*(controller-manager|ccm)/);
+        // The CCM list is the CCM workloads of the plan, and only those.
+        const pairs = new Map<string, string>();
+        for (const { workload, setImageArgs } of csiSidecarSetImagePlan(provider)) {
+          if (!(workload in ccm)) continue;
+          for (const arg of setImageArgs) {
+            pairs.set(
+              ccm[workload][arg.slice(0, arg.indexOf('='))],
+              arg.slice(arg.indexOf('=') + 1),
+            );
+          }
+        }
+        expect(pairs.size).toBeGreaterThan(0);
+        expect(new Map(renderedCcmRewrites(rendered))).toEqual(pairs);
+        // Run as rendered, over the manifest's images: the plan's refs land.
+        const { status, stderr, installed } = runCsiInstallRewrite(rendered, csiManifest(ccm), {
+          ccm: true,
+        });
+        expect(status, stderr).toBe(0);
+        const expected = imagesByContainer(csiManifest(ccm));
+        for (const [workload, containers] of Object.entries(ccm)) {
+          for (const container of Object.keys(containers)) {
+            expected[`${workload} ${container}`] = pairs.get(containers[container]) as string;
+          }
+        }
+        expect(imagesByContainer(installed as string)).toEqual(expected);
+        for (const ref of Object.values(imagesByContainer(installed as string))) {
+          expect(ref).toMatch(/^ghcr\.io\/hyperformant\/.+@sha256:[a-f0-9]{64}$/);
+        }
+      },
+    );
+  });
 
   it.each(providers)(
     '%s: the master installs its CSI driver through that rewrite, and applies what it wrote',
@@ -949,6 +1023,9 @@ describe('publish workflow mirrors exactly the set', () => {
     expect(leg).toMatch(/INDEX: \$\{\{ matrix\.index \}\}/);
     expect(leg).toMatch(/READ="\$\{SRC%:\*\}@\$INDEX"/);
     expect(leg).toMatch(/DIGEST=\$\(amd64_child "\$READ"\)/);
+    // An image with no index (DigitalOcean's and Linode's drivers) names itself.
+    expect(leg).toContain("--format '{{.Manifest.Digest}}'");
+    expect(leg).toContain('(.manifests // [])[]');
     // Idempotent: a re-run that finds $DST@$PINNED (and the tag naming it)
     // exits before any upstream read.
     const skip = leg.indexOf('nothing to copy');
@@ -958,6 +1035,15 @@ describe('publish workflow mirrors exactly the set', () => {
     // The verify step: the ghcr TAG's amd64 child is the pin (k3s pulls by tag).
     expect(leg).toMatch(/TAGGED=\$\(docker buildx imagetools inspect --raw "\$DST"/);
     expect(leg).toContain('if [ "$TAGGED" != "$PINNED" ]; then');
+  });
+
+  it('a mirrored image with no upstream index is a single-manifest driver, and its digest is that manifest', () => {
+    const single = MIRRORED_IMAGES.filter((i) => i.upstream && !i.index).map((i) => i.repo);
+    expect(single.sort()).toEqual([
+      'digitalocean/digitalocean-cloud-controller-manager',
+      'digitalocean/do-csi-plugin',
+      'linode/linode-blockstorage-csi-driver',
+    ]);
   });
 
   it('every Docker Hub entry pins its upstream index (tags there move)', () => {

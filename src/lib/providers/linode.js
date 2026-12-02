@@ -19,10 +19,12 @@ import { catalogPrice } from '../sizing.js';
 import {
   BaseProvider,
   deleteFailure,
+  deleteNetworkAt,
   deleteRefused,
   deleteVpcByName,
   eventsOrWhyNot,
   listedInWhole,
+  listingWhole,
   normalizePublicKey,
   replaceWireguardPeerRules,
   SERVER_VIEW_EVENTS,
@@ -1292,20 +1294,24 @@ export class LinodeProvider extends BaseProvider {
   }
 
   /**
-   * Look up a firewall by its logical name (guarded paginated walk; null on
-   * non-ok or no match). The wire label is derived via squeezeLinodeLabel —
+   * Look up a firewall by its logical name (guarded paginated walk; null only
+   * when it read every page and none matches). The wire label is derived via squeezeLinodeLabel —
    * identity for names within the 32-char firewall cap, truncated+hashed
    * beyond it — so callers keep passing the same long logical names they
    * pass every other provider.
    * @param {string} name
    * @returns {Promise<object|null>}
+   * @throws when a page could not be read, or the walk hit its guard: a short
+   *   listing never reads as "no such firewall"
    */
   async findFirewallByName(name) {
     const wireLabel = squeezeLinodeLabel(name);
-    const { match } = await this._walkPages('/networking/firewalls', {
+    const walk = await this._walkPages('/networking/firewalls', {
       find: (f) => f.label === wireLabel,
     });
-    return match ?? null;
+    if (walk.match) return walk.match;
+    listingWhole(walk, 'firewall');
+    return null;
   }
 
   /**
@@ -1407,26 +1413,31 @@ export class LinodeProvider extends BaseProvider {
       const fw = await this.findFirewallByName(name);
       if (!fw) return { deleted: false, everExisted: false, apiError: null };
       everExisted = true;
-      const res = await this.bareRequest(`/networking/firewalls/${fw.id}`, { method: 'DELETE' });
-      return { deleted: res.ok || res.status === 404, everExisted, apiError: null };
+      const apiError = await deleteNetworkAt(this, `/networking/firewalls/${fw.id}`);
+      return { deleted: apiError === null, everExisted, apiError };
     } catch (err) {
       return { deleted: false, everExisted, apiError: err };
     }
   }
 
   /**
-   * Delete a profile SSH key by its exact label. Never throws; false when
-   * no key matches.
+   * Delete a profile SSH key by its exact label. False when the walk read
+   * every page and no key matches; throws when it could not read them all or
+   * the provider refuses the delete.
    * @param {string} name
    * @returns {Promise<boolean>}
    */
   async deleteSSHKeyByName(name) {
-    const { match } = await this._walkPages('/profile/sshkeys', {
+    const walk = await this._walkPages('/profile/sshkeys', {
       find: (k) => k.label === name,
     });
-    if (!match) return false;
+    const { match } = walk;
+    if (!match) {
+      listingWhole(walk, 'SSH key');
+      return false;
+    }
 
-    return this.deleteGone(`/profile/sshkeys/${match.id}`);
+    return this.deleteGoneOrThrow(`/profile/sshkeys/${match.id}`, `SSH key ${name}`);
   }
 
   /**
@@ -1602,7 +1613,7 @@ export class LinodeProvider extends BaseProvider {
         failed.push({
           address: ip.address,
           held: true,
-          reason: `it is still assigned to ${holder}, which was not deleted`,
+          reason: `it is still assigned to ${holder}, which is still there`,
         });
         continue;
       }
@@ -1639,7 +1650,16 @@ export class LinodeProvider extends BaseProvider {
    * @returns {Promise<object[]>}
    */
   async listLoadBalancers() {
-    return (await this._walkPages('/nodebalancers')).items;
+    return (await this.listLoadBalancersDetailed()).items;
+  }
+
+  /**
+   * listLoadBalancers with the walk's completeness signal, for a caller that
+   * must not read a short listing as "no load balancers" (destroy).
+   * @returns {Promise<{items: object[], complete: boolean, status?: number}>}
+   */
+  async listLoadBalancersDetailed() {
+    return this._walkPages('/nodebalancers');
   }
 
   /**

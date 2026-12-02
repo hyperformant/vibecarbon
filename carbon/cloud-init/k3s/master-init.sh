@@ -255,16 +255,19 @@ _m x
 # once the apiserver serves (applyCloudSecrets), so the token never rides in
 # this user data. Their pods wait for it.
 
-# Install Hetzner Cloud Controller Manager
+# @include _csi-image-mirror.sh
+
+# Install Hetzner Cloud Controller Manager, its image on our mirror (Docker
+# Hub rate-limits a fresh server's address) by the CSI install's rewrite.
 # Use ccm.yaml (not ccm-networks.yaml) since k3s manages pod networking via flannel
-# Retry up to 3 times - kubectl apply can fail if API server is briefly unavailable
+# Retry up to 3 times - the download or the apply can fail if the API server is briefly unavailable
+CCM_IMAGE_REWRITES="${ccm_image_rewrites}"
 for i in 1 2 3; do
-  kubectl apply -f https://github.com/hetznercloud/hcloud-cloud-controller-manager/releases/download/v1.39.2/ccm.yaml && break
+  csi_fetch_mirrored https://github.com/hetznercloud/hcloud-cloud-controller-manager/releases/download/v1.39.2/ccm.yaml /root/ccm.yaml "$CCM_IMAGE_REWRITES" \
+    && kubectl apply -f /root/ccm.yaml && break
   echo "CCM install attempt $i failed, retrying in 10s..."
   sleep 10
 done
-
-# @include _csi-image-mirror.sh
 
 # Install Hetzner CSI Driver, on our mirrors (csi_fetch_mirrored).
 #

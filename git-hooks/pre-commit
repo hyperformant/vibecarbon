@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# Pre-commit hook: lint only (about 5 s).
+# Pre-commit hook: the e2e credential leak check and lint (about 5 s).
 #
 # The unit suite (about 3.5 minutes, 1,200 files) runs in the pre-push hook and
 # in CI, not here: run on every commit by several agents at once, it overloaded
@@ -27,6 +27,11 @@ if [ -n "$CI" ]; then
   echo "CI detected — skipping the local gate (workflow jobs are the gate)."
   exit 0
 fi
+
+# A value copied out of tests/.env.e2e (the e2e runs' real cloud credentials)
+# must never reach a commit. Names the key and the file, never the value;
+# silent when the file is absent.
+node "$(git rev-parse --show-toplevel)/scripts/check-env-e2e-leak.js" || exit 1
 
 echo "Running pre-commit lint..."
 echo ""

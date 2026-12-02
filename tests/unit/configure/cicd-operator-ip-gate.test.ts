@@ -39,6 +39,7 @@ const m = vi.hoisted(() => ({
   gate: vi.fn(),
   deploy: vi.fn(),
   note: vi.fn(),
+  seed: vi.fn(),
   log: {
     info: vi.fn(),
     step: vi.fn(),
@@ -94,6 +95,11 @@ vi.mock('../../../src/lib/uncommitted-changes.js', () => ({
   snapshotFiles: () => new Map(),
   uncommittedChanges: () => [],
   uncommittedChangesLine: () => null,
+}));
+// The repo variables the build workflow bakes into the image: a gh write, so a fake.
+vi.mock('../../../src/lib/github-environments.js', async (orig) => ({
+  ...((await orig()) as Record<string, unknown>),
+  seedBuildVars: m.seed,
 }));
 vi.mock('../../../src/lib/operator-ip-gate.js', () => ({ requireEnvOperatorIpAccess: m.gate }));
 vi.mock('../../../src/lib/deploy/k8s/gitops-deploy.js', async (orig) => ({
@@ -173,6 +179,10 @@ beforeEach(() => {
   m.gate.mockImplementation(async () => {
     m.order.push('gate');
   });
+  m.seed.mockImplementation(async () => {
+    m.order.push('seed');
+    return ['VITE_PROJECT_NAME', 'VITE_PUBLIC_URL'];
+  });
   m.note.mockImplementation(async () => {
     m.order.push('note');
     return [];
@@ -195,7 +205,7 @@ describe('configure cicd <k8s env> lets the operator in first', () => {
     setTTY(undefined);
     await run();
     // One handover for the environment, after the gate and the notes.
-    expect(m.order).toEqual(['gate', 'note', 'deploy']);
+    expect(m.order).toEqual(['gate', 'note', 'seed', 'deploy']);
     expect(m.deploy).toHaveBeenCalledTimes(1);
     expect(m.deploy.mock.calls[0][0]).toEqual({
       projectDir: dir,
@@ -227,6 +237,25 @@ describe('configure cicd <k8s env> lets the operator in first', () => {
           'vibecarbon deploy prod',
       ),
     ]);
+  });
+
+  it("seeds the build workflow's VITE_* variables from the environment before the handover, so a k8s-only project does not ship empty client config", async () => {
+    setTTY(undefined);
+    await run();
+    expect(m.seed).toHaveBeenCalledWith({
+      VITE_PROJECT_NAME: 'proj',
+      VITE_PUBLIC_URL: 'https://app.example.test',
+    });
+  });
+
+  it('a variable that cannot be set warns and the handover goes on', async () => {
+    setTTY(undefined);
+    m.seed.mockRejectedValue(new Error('gh: HTTP 403'));
+    await run();
+    expect(said(m.log.warn).join('\n')).toContain(
+      "could not set the repo's VITE_* build variables (gh: HTTP 403)",
+    );
+    expect(m.deploy).toHaveBeenCalledTimes(1);
   });
 
   it('in a terminal the gate may ask', async () => {
@@ -366,7 +395,7 @@ describe('configure cicd <k8s-ha env> hands over each side whose kubeconfig is h
     expect(haEnvConfig.ha.enabled).toBe(true);
     project(haEnvConfig, ['prod-primary', 'prod-standby']);
     await run();
-    expect(m.order).toEqual(['gate', 'note', 'deploy']);
+    expect(m.order).toEqual(['gate', 'note', 'seed', 'deploy']);
     // One handover, both sides in it: every check covers both before either
     // is written, and both follow the one branch.
     expect(m.deploy).toHaveBeenCalledTimes(1);

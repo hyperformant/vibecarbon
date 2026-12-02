@@ -50,7 +50,8 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { applyCloudSecrets, CLOUD_SECRETS_APPLY_ARGV } from '../../../src/lib/deploy/k8s/k3s.js';
+import { applyCloudSecrets } from '../../../src/lib/deploy/k8s/k3s.js';
+import { SECRET_APPLY_ARGV } from '../../../src/lib/deploy/k8s/secret-apply.js';
 import { renderScript } from '../../../src/lib/iac/cloud-init.js';
 import { k3sVersion } from '../../../src/lib/images.js';
 import {
@@ -523,7 +524,7 @@ describe.skipIf(SKIPPED)(
           oldMaster();
           const ssa = (docs: { namespace: string; name: string; stringData: object }[]) =>
             kube(
-              [...CLOUD_SECRETS_APPLY_ARGV],
+              [...SECRET_APPLY_ARGV],
               docs
                 .map(({ namespace, name, stringData }) =>
                   [

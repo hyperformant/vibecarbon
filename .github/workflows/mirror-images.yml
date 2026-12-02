@@ -167,7 +167,7 @@ jobs:
           PINNED: ${{ matrix.digest }}
           INDEX: ${{ matrix.index }}
         # SRC is `<registry>/<repo>:<tag>` for both registries, e.g.
-        # docker.io/library/traefik:v3.7.19 or registry.k8s.io/pause:3.10.2.
+        # docker.io/library/traefik:v3.8.0 or registry.k8s.io/pause:3.10.2.
         # Upstream publishes a multi-platform index. vibecarbon runs x86-64
         # only (see tests/unit/deploy/workflow-platforms.test.ts), so resolve
         # the linux/amd64 child manifest and copy just that — hauling the other
@@ -199,9 +199,17 @@ jobs:
         # this exact jq program against a captured copy of upstream's index.
         run: |
           set -euo pipefail
+          # An index names its linux/amd64 child. An image with no index (a
+          # single manifest: DigitalOcean's and Linode's drivers) names itself,
+          # and its pin is that manifest.
           amd64_child() {
-            docker buildx imagetools inspect --raw "$1" \
-              | jq -r '[.manifests[] | select(.platform.os == "linux" and .platform.architecture == "amd64") | .digest][0]'
+            local child
+            child=$(docker buildx imagetools inspect --raw "$1" \
+              | jq -r '[(.manifests // [])[] | select(.platform.os == "linux" and .platform.architecture == "amd64") | .digest][0] // empty')
+            if [ -z "$child" ]; then
+              child=$(docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}')
+            fi
+            echo "$child"
           }
           if docker buildx imagetools inspect "$DST@$PINNED" > /dev/null 2>&1 \
             && [ "$(amd64_child "$DST" 2> /dev/null || true)" = "$PINNED" ]; then
@@ -240,7 +248,10 @@ jobs:
           set -euo pipefail
           docker buildx imagetools inspect "$DST@$PINNED"
           TAGGED=$(docker buildx imagetools inspect --raw "$DST" \
-            | jq -r '[.manifests[] | select(.platform.os == "linux" and .platform.architecture == "amd64") | .digest][0]')
+            | jq -r '[(.manifests // [])[] | select(.platform.os == "linux" and .platform.architecture == "amd64") | .digest][0] // empty')
+          if [ -z "$TAGGED" ]; then
+            TAGGED=$(docker buildx imagetools inspect "$DST" --format '{{.Manifest.Digest}}')
+          fi
           if [ "$TAGGED" != "$PINNED" ]; then
             echo "::error::$DST's linux/amd64 child is $TAGGED, not the pinned $PINNED" >&2
             exit 1
