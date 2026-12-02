@@ -84,6 +84,8 @@ let afterUp: (() => void) | null = null;
 let afterFailedUp: (() => void) | null = null;
 /** The next up rejects once it has applied its whole plan. */
 let upFailsAfterApply = false;
+/** The next up rejects with this before it applies anything. */
+let upThrows: Error | null = null;
 /** The worker Nodes registered with the cluster: a deleted machine's Node stays until kubectl deletes it. */
 let workerNodes: string[] = [];
 /** Workers whose machine comes up and never registers a Node: the provider calls it running. */
@@ -150,6 +152,11 @@ function planFor(cfg: Record<string, unknown>) {
 
 const upStackMock = vi.fn(async (...a: unknown[]) => {
   upOptions.push((a[2] ?? {}) as Record<string, unknown>);
+  if (upThrows) {
+    const err = upThrows;
+    upThrows = null;
+    throw err;
+  }
   const cfg = programs[programs.length - 1];
   let creates = 0;
   for (const e of planFor(cfg)) {
@@ -303,6 +310,7 @@ function provision(
     serverTypeOverride?: string;
     resuming?: boolean;
     readStandbySizes?: () => Promise<unknown>;
+    deps?: Record<string, unknown>;
   } = {},
 ) {
   const env = over.envConfig ?? envConfig();
@@ -324,6 +332,7 @@ function provision(
       readStandbySizes:
         over.readStandbySizes ??
         (async () => ({ servers: serverSizesInState(exported() as never), refreshed: true })),
+      ...over.deps,
     },
   } as never);
 }
@@ -362,6 +371,7 @@ beforeEach(() => {
   convergeCalls = [];
   upFailsAfterCreates = null;
   upFailsAfterApply = false;
+  upThrows = null;
   neverJoins = [];
   upOptions = [];
   afterUp = null;
@@ -683,6 +693,64 @@ describe('failover never resizes a standby server', () => {
       'Leftover workers may exist in stack e4-standby; re-run `vibecarbon failover e4` to ' +
         'finish the failover.',
     ]);
+  });
+
+  it('a resume never ups below the workers it found: 3 kept, a spec of 2, it ups with 3', async () => {
+    addWorker(1, 'cpx31');
+    addWorker(2, 'cpx31');
+    addWorker(3, 'cpx31');
+    const result = await provision({ resuming: true });
+
+    expectNoResize();
+    expect(minWorkersRun()).toEqual([3]);
+    expect(applied).toEqual([]);
+    expect(standby.filter((s) => s.role === 'worker')).toHaveLength(3);
+    expect(nodeDeletes).toEqual([]);
+    expect(result).toMatchObject({ provisioned: true, sizes: { worker: 'cpx31' } });
+    expect(said).toContain(
+      "the standby keeps its 3 workers rather than the spec's 2, since the promoted app may run " +
+        'on any of them.',
+    );
+  });
+
+  it('a first run with the same 3 workers and a spec of 2 still ups with 2, and says nothing of keeping them', async () => {
+    addWorker(1, 'cx23');
+    addWorker(2, 'cx23');
+    addWorker(3, 'cx23');
+    await provision();
+
+    expectNoResize();
+    expect(minWorkersRun()).toEqual([2]);
+    expect(applied).toEqual([{ op: 'delete', name: 'proj-e4-standby-worker-3' }]);
+    expect(said.join('\n')).not.toMatch(/rather than the spec's/);
+  });
+
+  it("a resume over 3 workers on two sizes drains them and ups with the spec's 2", async () => {
+    addWorker(1, 'cx23');
+    addWorker(2, 'cpx31');
+    addWorker(3, 'cx23');
+    await provision({ resuming: true });
+
+    expect(minWorkersRun()).toEqual([0, 2]);
+    expect(said.join('\n')).not.toMatch(/rather than the spec's/);
+  });
+
+  it('a resume over more workers than the spec counts them in its stall lines too', async () => {
+    addWorker(1, 'cpx31');
+    addWorker(2, 'cpx31');
+    addWorker(3, 'cpx31');
+    upThrows = Object.assign(new Error('the provider stalled a resize'), {
+      name: 'ResizeStallError',
+      logLines: ['the provider stalled a resize'],
+      hint: 'rerun',
+    });
+    const err = (await provision({
+      resuming: true,
+      deps: { countStandbyWorkers: async () => null, standbyLedger: { invalidateStep: () => {} } },
+    }).catch((e: unknown) => e)) as InstanceType<typeof AbortProvisioningError>;
+
+    expect(err).toBeInstanceOf(AbortProvisioningError);
+    expect(err.logLines?.[1]).toMatch(/^This failover asked for 3 workers on the standby,/);
   });
 
   it('a first run whose up fails still goes back to 0 workers', async () => {

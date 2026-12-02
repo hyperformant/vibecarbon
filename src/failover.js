@@ -1487,10 +1487,11 @@ export async function preflightPilotFailover(_envName, envConfig, deps = {}) {
  * removed first by a converge to 0 workers, which deletes and never resizes,
  * so `-server-type` applies. Not on a resume: the promoted app may run on
  * the workers, so ones that all run one size stay, `-server-type` or not,
- * and a failed up goes back to the workers it found, never to 0: only the
- * ones it added are deleted, since one that never joins would hold up every
- * rerun. Every converge it runs (that drain, the up and the revert, on a
- * first run, a rerun or a resumed failover alike) passes those sizes and
+ * the up never goes below their count whatever the spec says, and a failed
+ * up goes back to the workers it found, never to 0: only the ones it added
+ * are deleted, since one that never joins would hold up every rerun. Every
+ * converge it runs (that drain, the up and the revert, on a first run, a
+ * rerun or a resumed failover alike) passes those sizes and
  * `keepServerTypes`, whose preview refuses any plan that would still resize
  * a server, before the up: a guard that should never fire. The drain and the
  * up plan from the state the size read just refreshed (`stateRefreshed`), so
@@ -1508,7 +1509,8 @@ export async function preflightPilotFailover(_envName, envConfig, deps = {}) {
  *   resize's hint ends with it (failoverRerunCommand).
  * @param {boolean} [args.resuming]  The standby is already promoted (mode 'resume'): workers
  *   the unfinished run brought up that all run one size stay on it, `-server-type` or not,
- *   since the promoted app may run on them (failover-sizes.js keptStandbySizes).
+ *   and the up keeps at least as many as it found, since the promoted app may run on them
+ *   (failover-sizes.js keptStandbySizes).
  * @param {{ converge?: Function, kubectl?: Function, sleep?: Function, creds?: any, countStandbyWorkers?: () => Promise<number|null>, standbyLedger?: { invalidateStep: (step: string) => void }, readStandbySizes?: () => Promise<{ servers: Array<{ name: string, role: string|null, type: string|null }>, refreshed: boolean }|null> }} [args.deps]
  *   `deps.creds` is the preflight-resolved provider/token/S3 bundle, threaded in
  *   so this step never re-prompts for object-storage credentials (Task 9 review
@@ -1543,7 +1545,6 @@ async function _provisionStandbyCapacityImpl({
 }) {
   const standbyStack = envConfig.ha?.standby?.stack;
   const clusterRegion = envConfig.ha?.standby?.region;
-  const count = workerSpec.count;
 
   // The credentials the state read and the converge both use: resolved ONCE
   // per failover in preflight and threaded in as deps.creds, so an operator
@@ -1599,6 +1600,21 @@ async function _provisionStandbyCapacityImpl({
   const serverType = kept.worker;
   // Workers the standby's state holds now, before any converge.
   const keptWorkers = (standbyServers ?? []).filter((s) => s.role === 'worker').length;
+  // The workers the up converges to, and the Ready wait and the lines count:
+  // the spec's, except on a resume that keeps the workers it found, which
+  // never ups below them, since the promoted app may run on any of them. A
+  // first run, a rerun and a drain take the spec's count.
+  const count =
+    resuming && kept.drain.length === 0
+      ? Math.max(workerSpec.count, keptWorkers)
+      : workerSpec.count;
+  const workers = (n) => `${n} worker${n === 1 ? '' : 's'}`;
+  if (count > workerSpec.count) {
+    p.log.info(
+      `the standby keeps its ${workers(keptWorkers)} rather than the spec's ` +
+        `${workerSpec.count}, since the promoted app may run on any of them.`,
+    );
+  }
   // Pinned on EVERY converge (the up AND the revert), so
   // buildProgramConfig's current-type slots hold what the standby runs and the
   // converge never plans an in-place resize (reboot) of its master or db node
@@ -1882,7 +1898,6 @@ async function _provisionStandbyCapacityImpl({
     if (err?.name === 'NodesNeverJoinedError') {
       for (const line of err.message.split('\n').slice(1)) p.log.error(line);
     }
-    const workers = (n) => `${n} worker${n === 1 ? '' : 's'}`;
     // A resume that kept the workers it found: the promoted app may run on
     // them, so no converge to 0 takes them away, and the rerun that finishes
     // the failover keeps them again (keptStandbySizes). One that added none

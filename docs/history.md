@@ -3217,7 +3217,11 @@ app may run on them: without `-server-type` a line names the scale command
 that changes them later, and a `-server-type` naming another size is said
 not to apply and carried into the end report (even when DNS did not move).
 Workers on more than one size are drained on a resume too, and the line
-says the app is down until the new ones are Ready. A resume whose up fails
+says the app is down until the new ones are Ready. A resume over workers
+that all run one size never ups below their count: with more than
+`ha.standbyWorkerSpec.count`, it keeps them all and a line says so, and
+its Ready wait and stall lines count them too. A first run, a rerun and a
+drain take the spec's count. A resume whose up fails
 goes back to the workers it found, never to 0: a converge to that count
 deletes only the workers this run added (they are `worker-1..N` in every k8s
 program), and one that added none converges nothing. The drain and the up plan from
@@ -3270,7 +3274,8 @@ failover, and that the end report could suggest a downsize.
 **Do not undo:** do not read the standby's sizes from the record, or from
 the state without the refresh. Do not size workers by resizing them: drain
 to 0, then up. Do not drain or revert to 0 in a resumed failover over
-workers that all run one size, `-server-type` or not, and do not keep the
+workers that all run one size, `-server-type` or not, do not up it below
+the workers it found, and do not keep the
 workers its failed up added: a fresh server the provider calls running can
 never answer (five hits, the latest a Vultr master on 2026-12-01), every
 rerun would keep it and wait on it again, and `-server-type` does not apply
@@ -3286,7 +3291,8 @@ the line only when it resizes nothing but the roles it names.
 built program against the state, and whose cluster keeps a deleted
 machine's Node: the up, the revert, the drain on a rerun, with
 `-server-type`, and with workers on two sizes, the resume that keeps its
-workers with or without `-server-type`, drains mixed ones, goes back to
+workers with or without `-server-type`, never ups below their count,
+drains mixed ones, goes back to
 them when its up fails or a worker it added never joins, the pins and no
 `stateRefreshed` on that converge, a record behind the
 servers, a failed read, which converges skip the refresh, and the backstop
