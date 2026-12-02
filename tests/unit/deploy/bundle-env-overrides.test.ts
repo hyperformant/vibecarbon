@@ -33,6 +33,25 @@ describe('renderBundle envOverrides', () => {
     }
   });
 
+  it('replaces the local line in every form the parser reads, and never leaves two', () => {
+    projectDir = makeProjectDir(['export FOO=local', '  BAR=local', 'BAZ = local'].join('\n'));
+    process.chdir(projectDir);
+
+    const stage = renderBundle('myproj', {
+      envOverrides: { FOO: 'override', BAR: 'override', BAZ: 'override' },
+    });
+
+    try {
+      const raw = readFileSync(join(stage, '.env'), 'utf-8');
+      expect(raw).not.toContain('local');
+      for (const key of ['FOO', 'BAR', 'BAZ']) {
+        expect(raw.split('\n').filter((l) => l.includes(key))).toEqual([`${key}=override`]);
+      }
+    } finally {
+      rmSync(stage, { recursive: true, force: true });
+    }
+  });
+
   it('appends envOverrides keys that are missing from the local .env', () => {
     projectDir = makeProjectDir('FOO=local');
     process.chdir(projectDir);

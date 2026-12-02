@@ -72,6 +72,7 @@
  * every key here reaches it through its own environment). Dependency-free on
  * purpose so deploy code can import it without pulling in @clack/prompts.
  */
+import { dotenvLineKey } from './dotenv.js';
 
 /**
  * @typedef {'client-build' | 'runtime-config' | 'runtime-secret' | 'operator-secret'} ConfigClass
@@ -959,10 +960,7 @@ export function stripOperatorSecretLines(content) {
   const keys = new Set(operatorSecretKeys());
   return content
     .split('\n')
-    .filter((line) => {
-      const m = line.match(/^([A-Z_][A-Z0-9_]*)=/);
-      return !(m && keys.has(m[1]));
-    })
+    .filter((line) => !keys.has(dotenvLineKey(line)))
     .join('\n');
 }
 

@@ -46,6 +46,18 @@ export function parseDotenv(text) {
 }
 
 /**
+ * The key a dotenv line assigns, in every form the parsers read one: `KEY=`,
+ * `export KEY=`, indented, a space before the `=`. For the in-place rewriters
+ * and filters that work line by line: one that knows fewer forms leaves a key
+ * in a file it meant to replace it in or take it out of.
+ * @param {string} line
+ * @returns {string | undefined}
+ */
+export function dotenvLineKey(line) {
+  return /^\s*(?:export\s+)?([A-Z_][A-Z0-9_]*)\s*=/.exec(line)?.[1];
+}
+
+/**
  * `.env` then `.env.local` layered (local wins); a missing file contributes
  * nothing. The shell environment is NOT merged here — callers decide whether
  * the shell or the file wins.
