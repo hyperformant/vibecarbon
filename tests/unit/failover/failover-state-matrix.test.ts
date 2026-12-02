@@ -18,10 +18,11 @@
  * ssh, iac or config write runs; the journal helpers and the tri-state promote
  * are exercised on their own below.
  */
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as p from '@clack/prompts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readProjectConfigFile } from '../../../src/lib/config.js';
 import { listedFlip, writtenFlip } from '../../_shared/dns-flip-fake.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 import { k8sRoleKubectl } from '../helpers/k8s-role-kubectl.js';
@@ -991,8 +992,7 @@ describe('failover journal (R2)', () => {
     );
     vi.spyOn(process, 'cwd').mockReturnValue(dir);
   };
-  const readEnv = () =>
-    JSON.parse(readFileSync(join(dir, '.vibecarbon.json'), 'utf-8')).environments.e4;
+  const readEnv = () => readProjectConfigFile(dir).environments.e4;
 
   it('writes the journal shape through the config save and returns its id', async () => {
     seed(baseEnvConfig());

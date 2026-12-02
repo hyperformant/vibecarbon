@@ -2,9 +2,10 @@
  * Allowlist changes apply to the list on disk now, not to the copy a command
  * loaded when it started: an entry another terminal added meanwhile is kept.
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { readProjectConfigFile } from '../../../src/lib/config.js';
 import {
   addCidr,
   pruneCidrs,
@@ -19,10 +20,7 @@ const entry = (cidr: string, lastUsedAt = new Date().toISOString()) => ({
   addedAt: lastUsedAt,
   lastUsedAt,
 });
-const onDisk = () =>
-  JSON.parse(readFileSync(join(dir, '.vibecarbon.json'), 'utf-8')).operatorCidrs.map(
-    (e: { cidr: string }) => e.cidr,
-  );
+const onDisk = () => readProjectConfigFile(dir).operatorCidrs.map((e: { cidr: string }) => e.cidr);
 
 beforeEach(() => {
   dir = createTempDir('vc-cidrs-');

@@ -39,8 +39,6 @@
  * name, constants), never user input.
  */
 
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import {
   DB_CONTAINER,
   DB_POD,
@@ -72,6 +70,7 @@ import { getObjectStorageProvider } from '../../../src/lib/providers/index.js';
 import { shEscape } from '../../../src/lib/shell.js';
 import { WALG_ENV_SOURCE } from '../../../src/lib/walg/restore-layout.js';
 import type { DeployMode, VerificationResult } from '../scenarios/types.js';
+import { readProjectConfig } from '../utils/project-config.js';
 import {
   resolveBackupS3Target,
   resolveObjectStorageCreds,
@@ -961,7 +960,7 @@ async function defaultListKeys(
   provider: string,
 ): Promise<ListKeys | string> {
   const target = resolveBackupS3Target(projectDir, envPrefix);
-  if (!target) return `no backupS3 in ${envPrefix}'s .vibecarbon.json`;
+  if (!target) return `no backupS3 for ${envPrefix} in .vibecarbon/state.json`;
   const creds = resolveObjectStorageCreds(provider);
   if ('missing' in creds) return `${creds.missing.join(' and ')} not set for ${provider}`;
   const s3 = (await getObjectStorageProvider(
@@ -1187,12 +1186,8 @@ interface RawEnv {
 
 function readEnv(projectDir: string, env: string): RawEnv | null {
   try {
-    const path = join(projectDir, '.vibecarbon.json');
-    if (!existsSync(path)) return null;
-    const config = JSON.parse(readFileSync(path, 'utf-8')) as {
-      environments?: Record<string, RawEnv>;
-    };
-    return config.environments?.[env] ?? null;
+    const config = readProjectConfig<{ environments?: Record<string, RawEnv> }>(projectDir);
+    return config?.environments?.[env] ?? null;
   } catch {
     return null;
   }
@@ -1242,7 +1237,9 @@ export async function providerApiAReader(
       skipReason: 'manual DNS: failover flips no record, so there is nothing to read back',
     };
   }
-  if (!dns.zoneId) return { readA: null, error: `no dns.zoneId for ${env} in .vibecarbon.json` };
+  if (!dns.zoneId) {
+    return { readA: null, error: `no dns.zoneId for ${env} in .vibecarbon/state.json` };
+  }
   const token = resolveDnsToken(dns.provider, ctx);
   if (!token) {
     const row = (DNS_PROVIDERS as Record<string, { tokenEnv?: string }>)[dns.provider];
@@ -1277,7 +1274,10 @@ export async function checkDnsFlipVerified(opts: {
     return { checkName, status: 'skip', details: { skipped: true, reason: skipReason } };
   }
   if (!expectedIp) {
-    return fail(checkName, 'no promoted IP in .vibecarbon.json to compare the A records against');
+    return fail(
+      checkName,
+      'no promoted IP in .vibecarbon/state.json to compare the A records against',
+    );
   }
   if (!readA) {
     return fail(checkName, `cannot read the A records: ${readerError ?? 'no DNS provider reader'}`);

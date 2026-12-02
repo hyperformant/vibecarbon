@@ -17,7 +17,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pmScrubbedEnv } from '../../_shared/pm-env.js';
 import { REPO_ROOT } from '../../_shared/source-files.js';
@@ -32,8 +32,9 @@ export interface RealProjectOptions {
    */
   git?: boolean;
   /**
-   * Environment names to populate in .vibecarbon.json under `envs`.
-   * Default: ['prod'].
+   * Environment names `withDeployedState` writes a file for. Default:
+   * ['prod']. The project config gets nothing: a test that needs an
+   * environment record writes it itself.
    */
   envs?: string[];
   /**
@@ -109,16 +110,6 @@ export function realProject(opts: RealProjectOptions = {}): string {
   execFileSync('cp', ['-a', cached, clonePath], { stdio: 'ignore' });
 
   // Apply customizations to the clone.
-  const configPath = join(clonePath, '.vibecarbon.json');
-  const config = JSON.parse(readFileSync(configPath, 'utf-8'));
-
-  if (opts.envs) {
-    config.envs = Object.fromEntries(
-      opts.envs.map((env) => [env, { region: 'nbg1', domain: `${env}.example.com` }]),
-    );
-  }
-  writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
-
   if (opts.git === false) {
     rmSync(join(clonePath, '.git'), { recursive: true, force: true });
   }

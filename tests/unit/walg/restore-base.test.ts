@@ -345,7 +345,7 @@ describe('resolveS3Config reads the backups bucket through its one resolver', ()
         true,
       ),
     ).rejects.toThrow(
-      "prod's backups bucket myapp-abc123-backups is on record in xyz9, a region with no known object-storage endpoint, and no endpoint, so the CLI cannot tell which host holds it. Deploy prod again to record it, or add its endpoint to the prod entry in .vibecarbon.json.",
+      "prod's backups bucket myapp-abc123-backups is on record in xyz9, a region with no known object-storage endpoint, and no endpoint, so the CLI cannot tell which host holds it. Deploy prod again to record it, or add its endpoint to the prod entry in .vibecarbon/state.json.",
     );
   });
 

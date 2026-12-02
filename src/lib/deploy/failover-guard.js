@@ -431,7 +431,7 @@ export async function writeFailoverJournal(
     const envConfig = config.environments?.[ctx.environment];
     if (!envConfig) {
       throw new Error(
-        `failover journal: environment ${ctx.environment} is not in .vibecarbon.json`,
+        `failover journal: environment ${ctx.environment} is not in .vibecarbon/state.json`,
       );
     }
     envConfig.ha = {

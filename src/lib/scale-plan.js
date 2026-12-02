@@ -58,7 +58,7 @@ export function assertPersistedRoleTypes(Provider, envConfig, overrides = {}) {
     if (overrides[short] != null) continue;
     Provider.assertAmd64ServerType(
       current[short],
-      `.vibecarbon.json ${envConfig[long] ? long : 'serverType'}`,
+      `.vibecarbon/state.json ${envConfig[long] ? long : 'serverType'}`,
     );
   }
   return current;

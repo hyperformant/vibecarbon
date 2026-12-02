@@ -64,13 +64,12 @@
  * `DIGITALOCEAN_ACCESS_KEY` / `_SECRET_KEY` without a branch here.
  */
 
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { backupsTargetOf } from '../../../src/lib/backups-bucket.js';
 import { DB_CONTAINER, DB_POD } from '../../../src/lib/deploy/db-workload.js';
 import { getObjectStorageProvider, getProviderClass } from '../../../src/lib/providers/index.js';
 import { WALG_ENV_SOURCE } from '../../../src/lib/walg/restore-layout.js';
 import type { VerificationResult } from '../scenarios/types.js';
+import { readProjectConfig } from '../utils/project-config.js';
 import { sshFailureReason, sshOutput } from '../utils/ssh.js';
 
 /**
@@ -151,12 +150,10 @@ export function resolveBackupS3Target(
   envPrefix: string,
 ): BackupS3Target | null {
   try {
-    const configPath = join(projectDir, '.vibecarbon.json');
-    if (!existsSync(configPath)) return null;
-    const config = JSON.parse(readFileSync(configPath, 'utf-8')) as {
+    const config = readProjectConfig<{
       environments?: Record<string, Parameters<typeof backupsTargetOf>[0]>;
-    };
-    const target = backupsTargetOf(config.environments?.[envPrefix]);
+    }>(projectDir);
+    const target = backupsTargetOf(config?.environments?.[envPrefix]);
     if (!target?.region) return null;
     return {
       bucket: target.bucket,
@@ -458,8 +455,10 @@ export async function runBackupEvidenceChecks(
     // That is a legitimate shape (backups can be off), and the in-container
     // probe reports the same thing from the other side.
     return [
-      skip('backup_walg_wal_archived', { skipped: 'no backupS3 in .vibecarbon.json' }),
-      skip('backup_walg_canonical_prefix', { skipped: 'no backupS3 in .vibecarbon.json' }),
+      skip('backup_walg_wal_archived', { skipped: 'no backupS3 in .vibecarbon/state.json' }),
+      skip('backup_walg_canonical_prefix', {
+        skipped: 'no backupS3 in .vibecarbon/state.json',
+      }),
     ];
   }
 

@@ -8,7 +8,7 @@ import { exitCancelled, exitDeclined } from '../cli/exit-guard.js';
 import { spinner } from '../cli/progress.js';
 import { primaryEntryServerType } from '../cli/resolve-primary.js';
 import { c, link, printBanner } from '../colors.js';
-import { loadProjectConfig } from '../config.js';
+import { loadProjectConfig, STATE_FILE } from '../config.js';
 import {
   DNS_PROVIDERS,
   findZoneForDomain,
@@ -579,7 +579,7 @@ export class StorageBucketMismatchError extends Error {
   constructor(envName, persisted, expected) {
     super(
       `Environment "${envName}" is configured for bucket "${persisted}", but its app bucket is now "${expected}" (one bucket per environment). ` +
-        `To keep using the old bucket, set environments.${envName}.s3.bucketPin to "${persisted}" in .vibecarbon.json. ` +
+        `To keep using the old bucket, set environments.${envName}.s3.bucketPin to "${persisted}" in .vibecarbon/state.json. ` +
         `Or copy the objects across and redeploy: for a bucket that kept this environment's files under "${envName}/" run ` +
         `aws s3 sync s3://${persisted}/${envName}/ s3://${expected}/, ` +
         `for one that kept them at the root run aws s3 sync s3://${persisted} s3://${expected}; ` +
@@ -618,6 +618,7 @@ export function resolveEnvStorage(envName, envConfig, projectConfig) {
           pin,
           `bucketPin for environment "${envName}"`,
           `environments.${envName}.s3.bucketPin`,
+          STATE_FILE,
         )
       : deriveEnvAppBucketName(projectConfig, envName);
   const persisted = envConfig.s3?.bucket;
@@ -1088,7 +1089,7 @@ export async function gatherDeploymentConfig(args) {
     ['workerServerType', workerServerType],
   ]) {
     try {
-      Provider.assertAmd64ServerType(value, `.vibecarbon.json ${label}`);
+      Provider.assertAmd64ServerType(value, `.vibecarbon/state.json ${label}`);
     } catch (err) {
       p.log.error(err.message);
       process.exit(1);
@@ -1259,8 +1260,6 @@ export async function gatherDeploymentConfig(args) {
   const providerId = providerIdFor(envConfig);
 
   // S3 (Standardized)
-  let s3AccessKey = envConfig.s3?.accessKey;
-  let s3SecretKey = null;
   // Env-var override (Provider.S3_REGION_ENV — e.g. HETZNER_STORAGE_REGION,
   // DIGITALOCEAN_STORAGE_REGION) wins over project
   // config so operators can route the Pulumi-state + backup buckets to a
@@ -1270,20 +1269,17 @@ export async function gatherDeploymentConfig(args) {
   // on Pulumi backend ops (lock delete 503, history save 504, checkpoint
   // read conn-reset) — polymorphic over Provider since B6 so it applies to
   // every registered provider, not just Hetzner.
-  let s3CredentialSource = '.vibecarbon.json';
+  //
   // deferSave: pasted keys are written to .env.local only after the S3 check
   // below accepts them (or cannot reach the endpoint), never before. A wrong
   // pair saved up front came straight back on the next run.
-  let saveS3Credentials = null;
-  if (!s3AccessKey) {
-    const credentials = await Provider.promptObjectStorageCredentials(projectConfig.projectName, {
-      deferSave: true,
-    });
-    s3AccessKey = credentials.accessKey;
-    s3SecretKey = credentials.secretKey;
-    s3CredentialSource = credentials.source ?? 'what you pasted';
-    saveS3Credentials = credentials.save ?? null;
-  }
+  const credentials = await Provider.promptObjectStorageCredentials(projectConfig.projectName, {
+    deferSave: true,
+  });
+  let s3AccessKey = credentials.accessKey;
+  let s3SecretKey = credentials.secretKey;
+  let s3CredentialSource = credentials.source ?? 'what you pasted';
+  let saveS3Credentials = credentials.save ?? null;
 
   // ORDERING IS LOAD-BEARING: resolved AFTER promptObjectStorageCredentials,
   // whose guided flows write Provider.S3_REGION_ENV into process.env when

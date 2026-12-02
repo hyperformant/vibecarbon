@@ -1,7 +1,9 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { updateProjectConfig } from '../../../src/lib/config.js';
 import { seedDeployEnvConfig } from '../../../tests/e2e/utils/cli-runner.js';
+import { readProjectConfig } from '../../../tests/e2e/utils/project-config.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
 /**
@@ -22,10 +24,10 @@ describe('seedDeployEnvConfig', () => {
     projectDir = createTempDir('seed-env-config-test-');
   });
 
+  type Seeded = { environments: Record<string, Record<string, unknown>> };
+
   function readEnvConfig(envName: string): Record<string, unknown> {
-    const raw = readFileSync(join(projectDir, '.vibecarbon.json'), 'utf-8');
-    const config = JSON.parse(raw) as { environments: Record<string, Record<string, unknown>> };
-    return config.environments[envName];
+    return (readProjectConfig<Seeded>(projectDir) as Seeded).environments[envName];
   }
 
   it('writes provider for a DigitalOcean scenario', () => {
@@ -65,12 +67,28 @@ describe('seedDeployEnvConfig', () => {
     expect(readEnvConfig('e1')).not.toHaveProperty('serverType');
 
     // What the deploy (or a scale) recorded survives the warm redeploy's re-seed.
-    const configPath = join(projectDir, '.vibecarbon.json');
-    const config = JSON.parse(readFileSync(configPath, 'utf-8'));
-    config.environments.e1.serverType = 'cpx32';
-    writeFileSync(configPath, JSON.stringify(config));
+    updateProjectConfig((config: Seeded) => {
+      config.environments.e1.serverType = 'cpx32';
+    }, projectDir);
     seedDeployEnvConfig(projectDir, 'e1', settings);
     expect(readEnvConfig('e1').serverType).toBe('cpx32');
+  });
+
+  it('a re-seed after a deploy saved state lands in the state file, never beside it', () => {
+    // Every deploy is seeded first, and the first deploy saves the
+    // environment to .vibecarbon/state.json. A seed written straight into
+    // .vibecarbon.json would then put `environments` in both files, which the
+    // CLI refuses: the scenario's second deploy would stop before it started.
+    const settings = { domain: 'app.example.com', dnsProvider: 'cloudflare' };
+    seedDeployEnvConfig(projectDir, 'e1', { ...settings, region: 'nbg1' });
+    updateProjectConfig((config: Seeded) => {
+      config.environments.e1.status = 'deployed';
+    }, projectDir);
+    seedDeployEnvConfig(projectDir, 'e1', { ...settings, region: 'fsn1' });
+
+    expect(readEnvConfig('e1')).toMatchObject({ region: 'fsn1', status: 'deployed' });
+    const committed = JSON.parse(readFileSync(join(projectDir, '.vibecarbon.json'), 'utf-8'));
+    expect(committed).not.toHaveProperty('environments');
   });
 
   it('is idempotent across a re-seed (restore-after-destroy re-invocation): provider set once, stays set', () => {
@@ -108,5 +126,37 @@ describe('seedDeployEnvConfig', () => {
     expect(existsSync(join(projectDir, '.vibecarbon.json'))).toBe(true);
     expect(readEnvConfig('d1').provider).toBe('digitalocean');
     expect(readEnvConfig('e1')).not.toHaveProperty('provider');
+  });
+});
+
+describe('readProjectConfig', () => {
+  it('a project the CLI refuses to read is null, and the refusal is printed first', () => {
+    const projectDir = createTempDir('read-project-config-test-');
+    writeFileSync(join(projectDir, '.vibecarbon.json'), JSON.stringify({ environments: {} }));
+    mkdirSync(join(projectDir, '.vibecarbon'));
+    writeFileSync(
+      join(projectDir, '.vibecarbon', 'state.json'),
+      JSON.stringify({ rev: 1, environments: {} }),
+    );
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(readProjectConfig(projectDir)).toBeNull();
+      // Without the line a scenario fails later on "no server IPs found" and the cause is gone.
+      expect(warn.mock.calls.flat().join('\n')).toContain(
+        '"environments" is in both .vibecarbon.json and .vibecarbon/state.json',
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('no project file is null and says nothing', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(readProjectConfig(createTempDir('read-project-config-test-'))).toBeNull();
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

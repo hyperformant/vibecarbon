@@ -120,8 +120,8 @@ describe('vibecarbon ? / vibecarbon next', () => {
     stubs = dockerNotRunningStub();
     const configPath = join(project, '.vibecarbon.json');
     const config = JSON.parse(readFileSync(configPath, 'utf-8'));
-    // realProject() only ever writes the legacy `envs` key; the guide reads
-    // `environments`, so it has to be set explicitly here.
+    // realProject() records no environment; the guide reads `environments`,
+    // so it has to be set explicitly here.
     config.environments = {
       prod: { status: 'deployed', deployMode: 'compose', region: 'nbg1' },
     };

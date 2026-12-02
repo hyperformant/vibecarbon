@@ -3,12 +3,11 @@
  * Shared across CLI commands (add.js, s3.js, deploy.js, etc.)
  */
 
-import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as p from '@clack/prompts';
 import { writeSecretFile } from './command.js';
-import { projectConfigExists, readProjectConfigFile, updateProjectConfig } from './config.js';
+import { readProjectConfigFile } from './config.js';
 import { operatorSecretKeys } from './config-registry.js';
 import { formatDotenvLine, parseDotenv, readEnvFiles } from './dotenv.js';
 import { healLegacyDotenvQuoting, healLegacyDotenvText } from './dotenv-heal.js';
@@ -52,62 +51,14 @@ export function detectPackageManager(cwd = process.cwd()) {
 // ============================================================================
 
 /**
- * Whether a project manifest (.vibecarbon.json) exists in cwd. Callers that
- * need to distinguish "no project here" from "project with defaults" (e.g.
- * deciding whether to lazily persist a generated id) should use this rather
- * than re-deriving the manifest path themselves.
- *
- * @param {string} [cwd] - Working directory (defaults to process.cwd())
- * @returns {boolean}
- */
-export function manifestExists(cwd = process.cwd()) {
-  return projectConfigExists(cwd);
-}
-
-/**
  * Load the project manifest (.vibecarbon.json)
  * This tracks which services have been added to the project
  *
  * @param {string} [cwd] - Working directory (defaults to process.cwd())
- * @returns {object} - Manifest object with version and services
+ * @returns {object} - Manifest object with its services
  */
 export function loadManifest(cwd = process.cwd()) {
-  return readProjectConfigFile(cwd) ?? { version: '1', services: {} };
-}
-
-/**
- * The project's stable id, backfilling one into `.vibecarbon.json` when the
- * project doesn't have one yet.
- *
- * The id identifies a project to telemetry. It is created lazily, on first need,
- * rather than at `create` time, so projects scaffolded before ids existed
- * pick one up silently.
- *
- * `projectConfig` is whatever the caller already loaded (a manifest from
- * loadManifest, or the richer object from loadProjectConfig). It is only
- * READ for an id and, when one is minted, updated in place so the caller
- * sees it. The write itself always goes through a fresh loadManifest, so a
- * synthesized field the caller carries (loadProjectConfig fills in
- * `projectName`, and can carry `secrets` when there is no manifest at all)
- * can never leak into `.vibecarbon.json`.
- *
- * @param {object} [projectConfig] - Already-loaded project config or manifest
- * @param {string} [cwd] - Working directory (defaults to process.cwd())
- * @returns {string} The project id
- */
-export function ensureProjectId(projectConfig, cwd = process.cwd()) {
-  if (projectConfig?.projectId) return projectConfig.projectId;
-
-  // Under the config lock, so two commands backfilling at once agree on one
-  // id. A hand-made project with docker-compose.yml but no manifest gets one
-  // carrying the empty-project default plus the id.
-  const written = updateProjectConfig((manifest) => {
-    if (manifest.projectId) return;
-    if (Object.keys(manifest).length === 0) Object.assign(manifest, loadManifest(cwd));
-    manifest.projectId = randomUUID();
-  }, cwd);
-  if (projectConfig) projectConfig.projectId = written.projectId;
-  return written.projectId;
+  return readProjectConfigFile(cwd) ?? { services: {} };
 }
 
 // ============================================================================

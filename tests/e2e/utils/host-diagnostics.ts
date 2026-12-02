@@ -36,6 +36,7 @@ import { join } from 'node:path';
 import { redactCredentials } from '../../../src/lib/redact-credentials.js';
 import { sshRun } from '../../../src/lib/ssh.js';
 import { capTail } from './diagnostic-cap.js';
+import { readProjectConfig } from './project-config.js';
 
 export type K3sUnit = 'k3s' | 'k3s-agent';
 
@@ -197,7 +198,7 @@ export function findClusterHosts(projectDir: string, envPrefix: string): Cluster
   try {
     const vc = join(projectDir, '.vibecarbon');
     // biome-ignore lint/suspicious/noExplicitAny: free-form persisted config
-    const config = readJson(join(projectDir, '.vibecarbon.json')) as any;
+    const config = readProjectConfig<any>(projectDir);
     const envConfig = config?.environments?.[envPrefix];
     const stacks = [
       envPrefix,

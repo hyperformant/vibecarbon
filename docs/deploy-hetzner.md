@@ -62,7 +62,7 @@ migration = `destroy` + fresh deploy with `-restore`).
 
 Server types are picked automatically per region based on live availability
 (small shared-vCPU types for masters/workers, a larger type for the database
-node). You can override them in the deploy prompt or `.vibecarbon.json`.
+node). You can override them in the deploy prompt or `.vibecarbon/state.json`.
 
 ## x86-64 only
 
@@ -75,7 +75,7 @@ server type can still arrive as raw text:
 
 | Path | Behaviour on an ARM type |
 |------|--------------------------|
-| `deploy` (including types read from `.vibecarbon.json`) | exits 1 before provisioning |
+| `deploy` (including types read from `.vibecarbon/state.json`) | exits 1 before provisioning |
 | `scale -type cax…` | exits 1 |
 | `failover -server-type cax…` | exits 1 |
 | `failover` on a persisted ARM `ha.standbyWorkerSpec.serverType` | aborts before adding any capacity; the primary is untouched |
@@ -83,7 +83,7 @@ server type can still arrive as raw text:
 
 ### Migrating an environment created before this
 
-**An environment whose `.vibecarbon.json` carries a `cax*` type can no longer
+**An environment whose `.vibecarbon/state.json` carries a `cax*` type can no longer
 be redeployed.** This is deliberate: the amd64 app image cannot exec on arm64
 nodes, so those deploys were already broken. The guard just makes the failure
 immediate and legible instead of surfacing as `exec format error` after the
@@ -96,7 +96,7 @@ fix. The migration is a **replace + restore**:
 vibecarbon backup <env>     # capture a fresh base backup
 vibecarbon destroy <env>
 vibecarbon deploy <env>     # choose x86 types at the server-type prompt, or
-                            # edit the cax* values in .vibecarbon.json first
+                            # edit the cax* values in .vibecarbon/state.json first
 vibecarbon restore <env>
 ```
 
@@ -125,20 +125,20 @@ depends on the rest of the standby's topology:
   across architectures, so the only route is the replace + restore above.
 
 Check `ha.standby.masterServerType` and `ha.standby.dbServerType` in
-`.vibecarbon.json` to tell which case you are in before you rely on the flag.
+`.vibecarbon/state.json` to tell which case you are in before you rely on the flag.
 Either way, complete the replace + restore afterwards so the persisted config
 stops carrying an ARM type.
 
 ## Deploying
 
 ```bash
-# Interactive — prompts for env, mode, region, DNS, server types
+# Interactive: prompts for env, mode, region, DNS, server types
 vibecarbon deploy
 
-# Seeded — env and mode given, prompts for the rest
+# Seeded: env and mode given, prompts for the rest
 vibecarbon deploy prod -mode k8s-ha -region hel1
 
-# Scripted — settings from .vibecarbon.json, no confirmations
+# Scripted: settings from .vibecarbon/state.json, no confirmations
 vibecarbon deploy prod -y
 ```
 
@@ -262,14 +262,11 @@ uploads, so a redeploy of the same environment finds them again. `-purge`
 deletes this environment's app bucket and its backup folder together. A bucket
 you pinned with `environments.<env>.s3.bucketPin`, or the one per-project
 bucket (`<project>-<salt>-storage`) that environments deployed by older CLIs
-share, is never deleted by destroy; delete it by hand once nothing uses it. The Pulumi state bucket is kept and recorded as
-`retainedStateBucket` in `.vibecarbon.json`, so the redeploy resumes the same
-warm state backend. (CLIs before that field existed derived a fresh
-`…-pulumi-state-…` name on redeploy and left the kept one behind; if you find
-one, delete it by hand.)
+share, is never deleted by destroy; delete it by hand once nothing uses it. The Pulumi state bucket is kept, and
+the redeploy derives the same name, so it resumes the same warm state backend.
 
 **2. (Older CLIs only) Re-seed the environment block.** `destroy` removes
-`environments.<env>` from `.vibecarbon.json` and records what the
+`environments.<env>` from `.vibecarbon/state.json` and records what the
 environment *was* — provider, domain, DNS zone, backup bucket and schedule,
 region, server types, and its mode (a k8s-ha pair comes back as a pair) —
 under `destroyedEnvironments.<env>`. A later
@@ -338,7 +335,8 @@ vibecarbon backup <env>          # proves wal-g archives from the new server
 vibecarbon backup <env> -l       # the new backup is on a new timeline (base_00000002…)
 ```
 
-Commit the updated `.vibecarbon.json`.
+Nothing is left to commit: the environment's new record is in the git-ignored
+`.vibecarbon/state.json`.
 
 ## High availability
 
@@ -459,9 +457,15 @@ syncs the fences (any deploy while the project still has a pasted or retired
 key) takes it out of them. If no such deploy runs, the old deny stays in
 place, which does no harm since the key no longer exists.
 
-A fenced environment's key must be on the machine that deploys it. If it is
-missing (a fresh checkout, say), the deploy stops and asks you to paste it
-again, rather than quietly hand the app the shared key.
+A fenced environment's key must be on the machine that deploys it, and so
+must the environment's record in `.vibecarbon/state.json`, which is what says
+the environment is fenced. Git ignores both. With the record but not the key
+(a checkout that has `.vibecarbon/` but not `.env.local`), the deploy stops
+and asks you to paste the key again, rather than quietly hand the app the
+shared key. With neither (a fresh checkout that brought only `.env`), the
+deploy has no record that the environment was fenced, and the app gets the
+shared key with no warning. So copy `.vibecarbon/` from the checkout you last
+deployed from before you deploy from another one.
 
 ## Security notes
 

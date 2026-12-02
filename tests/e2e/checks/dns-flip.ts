@@ -206,7 +206,7 @@ export async function runDnsFailoverFlipCheck(
       details: {
         skipped: true,
         reason:
-          'promoted primary IP is unknown (no ha entry in .vibecarbon.json) — nothing to compare the record against',
+          'promoted primary IP is unknown (no ha entry in .vibecarbon/state.json) — nothing to compare the record against',
       },
     };
   }

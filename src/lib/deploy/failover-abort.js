@@ -76,7 +76,9 @@ export function recordFailoverAbort(
   updateProjectConfig((config) => {
     const envConfig = config.environments?.[ctx.environment];
     if (!envConfig) {
-      throw new Error(`failover abort: environment ${ctx.environment} is not in .vibecarbon.json`);
+      throw new Error(
+        `failover abort: environment ${ctx.environment} is not in .vibecarbon/state.json`,
+      );
     }
     const ha = { ...(envConfig.ha ?? {}) };
     delete ha.failoverInFlight;

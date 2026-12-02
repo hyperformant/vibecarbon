@@ -8,9 +8,10 @@
  * deployResult; and the final save spreads `haSeedRecord(deployResult)` into
  * the persisted `ha` block.
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readProjectConfigFile } from '../../../src/lib/config.js';
 import { readRepoFile } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
@@ -114,8 +115,7 @@ describe("k8s-ha replication effect: the abort's discardable standby (final revi
     );
     vi.spyOn(process, 'cwd').mockReturnValue(dir);
   };
-  const haOnDisk = () =>
-    JSON.parse(readFileSync(join(dir, '.vibecarbon.json'), 'utf-8')).environments.prod.ha;
+  const haOnDisk = () => readProjectConfigFile(dir).environments.prod.ha;
   const ctx = () =>
     ({
       s: { start: vi.fn(), stop: vi.fn() },

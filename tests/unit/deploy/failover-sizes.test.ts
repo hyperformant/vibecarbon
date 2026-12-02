@@ -46,7 +46,7 @@ describe('keptStandbySizes', () => {
     });
     expect(kept).toMatchObject({ master: 'cx33', db: 'cx23', worker: 'cx23', live: true });
     expect(kept.lines).toEqual([
-      `the standby's master runs cx33, not cx23 as .vibecarbon.json records, so it stays on cx33: ${NEVER_RESIZES_WHY}.`,
+      `the standby's master runs cx33, not cx23 as .vibecarbon/state.json records, so it stays on cx33: ${NEVER_RESIZES_WHY}.`,
     ]);
   });
 

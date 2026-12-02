@@ -10,7 +10,7 @@ import { environmentForStack } from '../environment-name.js';
 import { SERVER_OWNER_LABELS } from './create-timeout.js';
 
 const OPERATOR_CIDRS_HINT =
-  'no default; pass operatorCidrs from .vibecarbon.json or set ALLOWED_SSH_IPS=...';
+  'no default; pass operatorCidrs from .vibecarbon/state.json or set ALLOWED_SSH_IPS=...';
 
 /**
  * The stack's name, `<project>-<environment>` (a k8s program's cluster
@@ -109,7 +109,7 @@ export function replicationPeerIpFor(envConfig, stackName) {
     throw new Error(
       `ha.${peerRole}.dbIp ${JSON.stringify(peerIp)} in environment ${environment} ` +
         `is not an IPv4 address (the replication peer of stack ${stackName}; set it to that ` +
-        "database node's public IPv4 in .vibecarbon.json, or delete it and vibecarbon deploy " +
+        "database node's public IPv4 in .vibecarbon/state.json, or delete it and vibecarbon deploy " +
         'records it again)',
     );
   }

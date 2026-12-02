@@ -25,13 +25,6 @@ describe('realProject', () => {
     expect(pkg.scripts['dev:stop']).toBeDefined();
   }, 120_000);
 
-  it('envs option populates multi-env config', () => {
-    const p = realProject({ envs: ['prod', 'staging'] });
-    projects.push(p);
-    const cfg = JSON.parse(readFileSync(join(p, '.vibecarbon.json'), 'utf-8'));
-    expect(Object.keys(cfg.envs)).toEqual(expect.arrayContaining(['prod', 'staging']));
-  }, 120_000);
-
   it('withDeployedState writes .vibecarbon/<env>.json', () => {
     const p = realProject({ envs: ['prod'], withDeployedState: true });
     projects.push(p);

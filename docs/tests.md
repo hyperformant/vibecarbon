@@ -74,7 +74,7 @@ describe('vibecarbon add observability', () => {
 
 ### Harness primitives
 
-- **`realProject({ deployMode, git, envs, withDeployedState })`**: runs the real `vibecarbon create` once per test file, then hands each call a fresh copy in a temp dir. Options set `deployMode` and `envs` in `.vibecarbon.json`, remove `.git` (`git: false`), or write `.vibecarbon/<env>.json` as if a deploy already succeeded (`withDeployedState`, for post-deploy commands). Pass the path to **`destroyRealProject(path)`** in `afterEach`.
+- **`realProject({ deployMode, git, envs, withDeployedState })`**: runs the real `vibecarbon create` once per test file, then hands each call a fresh copy in a temp dir. Options remove `.git` (`git: false`) or write `.vibecarbon/<env>.json` for each name in `envs` as if a deploy already succeeded (`withDeployedState`, for post-deploy commands). It records no environment: a test that needs one writes `environments` itself, through `updateProjectConfig` when a command has already saved state. Pass the path to **`destroyRealProject(path)`** in `afterEach`.
 - **`installExecStubs([{ command, matches, respond, recordEnv }])`**: writes a fake executable per command (`ssh`, `docker`, `kubectl`, ...) into a temp `bin` directory and records every call. The first spec whose `matches` regex fits the joined argv answers with `respond` (`stdout`, `stderr`, `exitCode`). Pass the result as `runCli`'s `execStubs` option to put it first on `PATH`, read the calls with `calls()` or `callsTo(command)`, and call `teardown()` when done.
 - **`runCli(verb, flags, opts)`**: spawns `node src/cli.js <verb> <flags...>` via `spawnSync`. ANSI is stripped from stdout/stderr. Sets `HOME` to a per-process tmp and points `VIBECARBON_API_BASE` at a closed port by default, so a test never makes a silent production request. Returns `{ exitCode, stdout, stderr }`. **`runCliAsync`** is the same without blocking the event loop: use it whenever the test passes its own `apiBase`, because a server in the test process cannot answer while `spawnSync` runs.
 - **`assertSuccess` / `assertExitWith` / `assertFileWritten` / `assertFileUnchanged` / `assertFileMissing`**: throw plain `Error` with the relevant slice of `RunResult` so failures are legible without digging through raw stdio.
@@ -390,7 +390,7 @@ vacuously is worse than none: it launders confidence.
   exact key under `backups/<project>/<env>/walg/wal_005/`. A second assertion pins that
   nothing lives under a role-namespaced prefix (`…/walg/primary|standby/`), the
   split that makes a promoted standby read an empty folder. Bucket/region/endpoint
-  come from the project's own `.vibecarbon.json` `backupS3` block and the client is
+  come from the project's own `.vibecarbon/state.json` `backupS3` block and the client is
   the product's `getObjectStorageProvider`, so Hetzner Object Storage and DO Spaces
   share one code path; credentials resolve through `Provider.OBJECT_STORAGE_ENV`.
   Missing credentials against an env that *records* a bucket are a **failure, not a

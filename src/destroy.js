@@ -1713,9 +1713,9 @@ async function retainStateBucket(
   // A destroy that keeps the environment's entry (entryKeptReason) left
   // something the next `vibecarbon destroy` of this environment retries from
   // that entry, and the retry opens its stacks in this bucket. So -purge
-  // keeps it this time, without rotating the generation or forgetting the
-  // retained name: the retry must resolve this same bucket. The next clean
-  // destroy -purge deletes it. Plain output, like every kept bucket here.
+  // keeps it this time, without rotating the generation: the retry must
+  // resolve this same bucket. The next clean destroy -purge deletes it.
+  // Plain output, like every kept bucket here.
   if (args?.purgeBackups && entryKept) {
     spinner.start('Pulumi state bucket');
     spinner.stop(
@@ -1738,10 +1738,6 @@ async function retainStateBucket(
   // fresh name instead of recreating this one, which is the same-name
   // recreate that lost acked writes on 2026-08-07.
   if (args?.purgeBackups) {
-    // A purge carries nothing forward: drop any retained name whether or not
-    // the delete below succeeds, so the next deploy never resolves to a
-    // bucket that is gone (or about to be) and derives a fresh one instead.
-    delete projectConfig.retainedStateBucket;
     const region = envConfig.s3?.stateBucketRegion || (await recordedStorageRegion(envConfig));
     const Provider = providerFor(envConfig);
     spinner.start(`Purging Pulumi state bucket: ${stateBucket}`);
@@ -1785,18 +1781,15 @@ async function retainStateBucket(
     }
   }
 
-  // Keeping the bucket is only useful if the next deploy finds it. The
-  // derived name is stable across a plain destroy→deploy (stateBucketGeneration
-  // rotates only when -purge deletes the bucket), and recording the kept name
-  // also covers a bucket derived under an older scheme, so a redeploy finds
-  // this bucket again instead of orphaning it (vibecarbon-web 2026-09-15).
-  // resolveStateBucketName reads it ahead of derivation; the
-  // update-project-config step writes it (results.retainedStateBucket).
-  projectConfig.retainedStateBucket = stateBucket;
+  // Keeping the bucket is only useful if the next deploy finds it, and it
+  // does without a record: the derived name is stable across a plain
+  // destroy→deploy, since stateBucketGeneration rotates only when -purge
+  // deletes the bucket or leaves it for you to delete
+  // (tests/unit/destroy/state-bucket-next-deploy.test.ts walks each outcome).
   spinner.start('Pulumi state bucket');
   spinner.stop(
-    `Pulumi state bucket kept for reuse: ${stateBucket} (recorded as retainedStateBucket; ` +
-      'the next deploy resumes this warm state backend). ' +
+    `Pulumi state bucket kept for reuse: ${stateBucket} (the next deploy resumes this warm ` +
+      'state backend). ' +
       keptStateBucketNext(environment, entryKept, others),
   );
   // Deliberately NOT a ledger entry. All four severities mean something this
@@ -1927,9 +1920,9 @@ function keptAppBucketNext(environment, entryKept, providerName) {
  * environment stays listed and is the only one, that is a clean -purge of it.
  * With no environment left, nothing is there to destroy until a deploy
  * resumes the bucket. The line never sends you to the console: a plain
- * destroy records the name (retainedStateBucket) without rotating
- * stateBucketGeneration, so the next deploy would recreate a bucket you just
- * deleted, the same-name recreate that lost acked writes on 2026-08-07.
+ * destroy does not rotate stateBucketGeneration, so the next deploy would
+ * recreate a bucket you just deleted, the same-name recreate that lost acked
+ * writes on 2026-08-07.
  *
  * @param {string} environment
  * @param {{ because: string } | null} entryKept - entryKeptReason's verdict
@@ -2238,7 +2231,6 @@ async function revokeAppStorageKeyEffect(ctx) {
 //    instead of recreating one under the same name — see retainStateBucket.
 async function retainStateBucketEffect(ctx) {
   const { envConfig, projectConfig, environment, args, spinner, results } = ctx;
-  const before = projectConfig.retainedStateBucket;
   const outcome = await retainStateBucket(
     envConfig,
     projectConfig,
@@ -2253,11 +2245,6 @@ async function retainStateBucketEffect(ctx) {
   // (stateBucketLeakHint); the generation rotates all the same, so the next
   // deploy never recreates a name you may have just deleted.
   if (outcome?.abandoned) results.stateBucketAbandoned = true;
-  // What this destroy decided about retainedStateBucket, for the config write
-  // (which patches the file as it is then, not this in-memory copy).
-  if (projectConfig.retainedStateBucket !== before) {
-    results.retainedStateBucket = { value: projectConfig.retainedStateBucket };
-  }
 }
 
 // 3. Backup bucket: preserved by default; -purge deletes this environment's
@@ -2430,7 +2417,7 @@ export const ENTRY_KEEP_BY_CLASS = Object.freeze({
       },
       'update-project-config': {
         byHand: (env, args) =>
-          `If .vibecarbon.json still lists ${env}, run \`${retryDestroyCommand(env, args)}\` ` +
+          `If .vibecarbon/state.json still lists ${env}, run \`${retryDestroyCommand(env, args)}\` ` +
           'again to remove it.',
       },
       'cleanup-local-files': {
@@ -2536,10 +2523,10 @@ export function entryKeptReason(results, envConfig) {
 
 /**
  * The project-level fields this destroy decided, written whether or not the
- * environment's entry is removed: the retained state-bucket name
- * (retainStateBucket); after a -purge deleted the state bucket, or left it
- * for you to delete by hand, a fresh stateBucketGeneration; and what the app
- * key fence found about destroyed environments' buckets (recordFenceFindings).
+ * environment's entry is removed: after a -purge deleted the state bucket, or
+ * left it for you to delete by hand, a fresh stateBucketGeneration; and what
+ * the app key fence found about destroyed environments' buckets
+ * (recordFenceFindings).
  * A kept entry must not lose them: a -purge of the last environment deletes
  * the state bucket whether or not the entry stays, and the next deploy or
  * destroy must then derive a fresh name rather than recreate the deleted one
@@ -2550,10 +2537,6 @@ export function entryKeptReason(results, envConfig) {
  * @param {object} results
  */
 function writeProjectLevelFields(updatedConfig, results) {
-  if (results.retainedStateBucket) {
-    if (results.retainedStateBucket.value === undefined) delete updatedConfig.retainedStateBucket;
-    else updatedConfig.retainedStateBucket = results.retainedStateBucket.value;
-  }
   // `stateBucketGeneration` rotates ONLY when this destroy's -purge deleted
   // the derived state bucket (the last live environment), or meant to and
   // left it for you to delete by hand (stateBucketAbandoned). The next
@@ -2587,8 +2570,7 @@ function writeProjectLevelFields(updatedConfig, results) {
  */
 function decidedProjectLevelFields(results) {
   return Boolean(
-    results.retainedStateBucket ||
-      results.stateBucketPurged ||
+    results.stateBucketPurged ||
       results.stateBucketAbandoned ||
       results.fenceGone?.length ||
       results.fenceFound?.length ||
@@ -2625,7 +2607,7 @@ async function updateProjectConfigEffect(ctx) {
     spinner.stop('Configuration kept (Pulumi destroy was not verified; see the leak report)');
     results.leaks.unverified({
       resourceClass: 'project-config',
-      resource: `.vibecarbon.json → environments.${environment}`,
+      resource: `.vibecarbon/state.json → environments.${environment}`,
       reason:
         "entry KEPT because this environment's Pulumi destroy could not be verified — retrying needs it",
       hint: `Once you've verified/cleaned up any leftover resources, re-run \`${retryDestroyCommand(environment, args)}\`; it will target this environment normally instead of falling through to orphan-stack handling.`,
@@ -4317,7 +4299,7 @@ function reservedIpRetryHint(environment, args, Provider) {
   const noun = Provider.RESERVED_IP_NAME ?? 'reserved IP';
   return (
     `Run \`${retryDestroyCommand(environment, args)}\` again to retry it: the environment ` +
-    'stays in .vibecarbon.json until it is released. Or release it in the ' +
+    'stays in .vibecarbon/state.json until it is released. Or release it in the ' +
     `${Provider.NAME} console, where it is listed with your ${noun}s.`
   );
 }
@@ -4507,7 +4489,7 @@ export async function sweepTaggedReservedIps({
         resource: failure.address,
         hint: failure.serverTerminating
           ? `Run \`${retryDestroyCommand(environment, args)}\` again once the server is gone: the ` +
-            'environment stays in .vibecarbon.json, and that destroy releases it. Or release it ' +
+            'environment stays in .vibecarbon/state.json, and that destroy releases it. Or release it ' +
             `in the ${Provider.NAME} console after the server is deleted.`
           : reservedIpRetryHint(environment, args, Provider),
       };
@@ -4551,7 +4533,7 @@ export async function sweepTaggedReservedIps({
         reason: `the listing failed: ${error.message}, so vibecarbon could not confirm none is left`,
         hint:
           `Run \`${retryDestroyCommand(environment, args)}\` again to retry the check: the environment ` +
-          `stays in .vibecarbon.json until it runs clean. Or look in the ${Provider.NAME} console ` +
+          `stays in .vibecarbon/state.json until it runs clean. Or look in the ${Provider.NAME} console ` +
           `for a ${noun} labelled ${scope}; it keeps billing until it is released.`,
       },
       {
@@ -4959,7 +4941,7 @@ async function sweepOrphanedServers({
                 region: provider.serverRegion(sv),
               }),
               reason: `orphaned server delete failed: ${error.message}`,
-              hint: `Run \`${retryDestroyCommand(environment, args)}\` again to retry: the environment stays in .vibecarbon.json, and the re-run's orphaned-server sweep finds it by its labels. Or delete it via the ${Provider.NAME} console; it is outside Pulumi state.`,
+              hint: `Run \`${retryDestroyCommand(environment, args)}\` again to retry: the environment stays in .vibecarbon/state.json, and the re-run's orphaned-server sweep finds it by its labels. Or delete it via the ${Provider.NAME} console; it is outside Pulumi state.`,
             },
             {
               stacks: ownerStack ? [ownerStack] : stackEnvs,
@@ -5823,7 +5805,7 @@ async function removePulumiStackStateEffect(ctx) {
           'so the stack still describes the deleted resources',
         hint:
           `Set ${keys}, then run \`${retryDestroyCommand(environment, args)}\` again to remove it: the ` +
-          'environment stays in .vibecarbon.json until its stack state is removed.',
+          'environment stays in .vibecarbon/state.json until its stack state is removed.',
       });
     }
     return;
@@ -5870,7 +5852,7 @@ async function removePulumiStackStateEffect(ctx) {
         reason: `stack-state removal failed: ${error.message}`,
         hint:
           `Run \`${retryDestroyCommand(environment, args)}\` again to remove it: the environment stays ` +
-          'in .vibecarbon.json until its stack state is removed. The kept stack still describes ' +
+          'in .vibecarbon/state.json until its stack state is removed. The kept stack still describes ' +
           'deleted resources, and a deploy of this environment that selects it may fail ' +
           'deleting them (provider 404s).',
       });
@@ -5947,7 +5929,7 @@ function finishThenReport(stepLabel, effect) {
         hint:
           verdict === true
             ? `Run \`${retryDestroyCommand(ctx.environment, ctx.args)}\` again once the cause is addressed: ` +
-              'the environment stays in .vibecarbon.json, and the re-run runs this step again ' +
+              'the environment stays in .vibecarbon/state.json, and the re-run runs this step again ' +
               'to finish what it left. The remaining steps still ran.'
             : ['The remaining steps still ran.', verdict?.byHand?.(ctx.environment, ctx.args)]
                 .filter(Boolean)
@@ -6053,7 +6035,7 @@ async function main(argv = []) {
     );
 
     if (orphans.length > 0) {
-      p.log.warn('No environments found in .vibecarbon.json');
+      p.log.warn('No environments found in .vibecarbon/state.json');
       p.log.info(
         `Found ${orphans.length} orphan Pulumi stack(s), likely from interrupted deployments:`,
       );
@@ -6171,7 +6153,7 @@ async function main(argv = []) {
       process.exit(report.exitCode);
     }
 
-    p.log.error('No environments found in .vibecarbon.json');
+    p.log.error('No environments found in .vibecarbon/state.json');
     p.log.info('Nothing to destroy.');
     process.exit(1);
   }

@@ -1,4 +1,4 @@
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 /**
  * Finding #2: runK8sRestore performs a first-class VERIFIED standby re-seed for
@@ -18,6 +18,7 @@ import { join } from 'node:path';
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readProjectConfigFile } from '../../../src/lib/config.js';
 import { assertFailoverPreconditions } from '../../../src/lib/deploy/failover-guard.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
@@ -384,7 +385,7 @@ describe('runK8sRestore: a standby not re-seeded and verified is marked unproven
 
 describe('markStandbyUnproven', () => {
   it('sets replication degraded and drops the recorded identifier, keeping the rest', async () => {
-    const { readFileSync, rmSync, writeFileSync } = await import('node:fs');
+    const { rmSync, writeFileSync } = await import('node:fs');
     const { join } = await import('node:path');
     const { markStandbyUnproven } = await import('../../../src/lib/deploy/failover-guard.js');
     const dir = createTempDir('vc-unproven-');
@@ -400,8 +401,7 @@ describe('markStandbyUnproven', () => {
     const cwd = vi.spyOn(process, 'cwd').mockReturnValue(dir);
     try {
       markStandbyUnproven({ environment: 'prod' });
-      const env = JSON.parse(readFileSync(join(dir, '.vibecarbon.json'), 'utf-8')).environments
-        .prod;
+      const env = readProjectConfigFile(dir).environments.prod;
       expect(env).toEqual({ replication: 'degraded', degraded: true, ha: { enabled: true } });
     } finally {
       cwd.mockRestore();
@@ -703,8 +703,7 @@ describe('runK8sRestore: a busy reseed stage names the reseed command, never a r
 // then allows the promote. A restore whose verify fails stays degraded.
 describe('runK8sRestore: a verified HA restore clears the degraded flag', () => {
   let dir: string;
-  const readEnv = () =>
-    JSON.parse(readFileSync(join(dir, '.vibecarbon.json'), 'utf-8')).environments.prod;
+  const readEnv = () => readProjectConfigFile(dir).environments.prod;
   beforeEach(() => {
     dir = createTempDir('vc-proven-');
     writeFileSync(

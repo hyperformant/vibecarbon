@@ -1355,12 +1355,10 @@ export async function executeDeployment(args, gatheredConfig) {
   //      in one bucket safely — which is also what lets the e2e harness point
   //      every scenario at a single long-lived bucket instead of creating a
   //      brand-new one per run.
-  //   2b. The bucket the last destroy KEPT (`retainedStateBucket`). destroy
-  //      retains the state bucket and the state name stays stable; this
-  //      records the kept name so the redeploy resumes it.
   //   3. Derivation from the project base (projectStateBucketBase), for
   //      everyone else. Not s3Config.bucket: the app bucket is per env, the
-  //      state bucket per project.
+  //      state bucket per project. This is also the bucket the last destroy
+  //      kept: the derived name is stable until a -purge rotates it.
   //
   // `stateBucketGeneration` is embedded by the derivation. A plain destroy
   // KEEPS the state bucket (retainStateBucket) and leaves the generation
@@ -1373,7 +1371,6 @@ export async function executeDeployment(args, gatheredConfig) {
   const stateBucket = resolveStateBucketName({
     envStateBucket: s3Config.stateBucket,
     projectPin: projectConfig.stateBucket,
-    retained: projectConfig.retainedStateBucket,
     projectBase: projectStateBucketBase(projectConfig),
     generation: projectConfig.stateBucketGeneration,
   });
@@ -1456,7 +1453,6 @@ export async function executeDeployment(args, gatheredConfig) {
       const existingEnv = onDisk.environments?.[environment] ?? {};
       const skeletonEnv = {
         ...existingEnv,
-        envName: environment,
         status: 'deploying',
         deployMode,
         provider: config.provider,
@@ -1512,7 +1508,6 @@ export async function executeDeployment(args, gatheredConfig) {
             }
           : {}),
         imageSet,
-        lastAttempt: new Date().toISOString(),
         lastAttemptId: attemptId,
       };
       onDisk.environments = onDisk.environments ?? {};

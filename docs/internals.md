@@ -26,11 +26,12 @@ only with `-purge`). Recreating a just-deleted same-name bucket is how acked
 state writes were lost on 2026-08-07, and a warm bucket is what a redeploy
 resumes against; a kept-by-design bucket is neither a leak, unverified,
 foreign, nor a predicted leak, so it takes none of those labels. The kept
-name is recorded as project-level `retainedStateBucket` in `.vibecarbon.json`
-(it also covers a state bucket derived under an older name, so the next
-deploy never derives a fresh bucket and orphans the kept one);
-`resolveStateBucketName` reads it after the operator pin and before
-derivation. The app uploads bucket is separate: one per environment
+name needs no record: the derived name embeds `stateBucketGeneration`, which
+rotates only when a `-purge` of the last environment deletes the bucket or
+leaves it for you to delete by hand, so the next deploy derives the same name
+(`resolveStateBucketName`, after the operator pin;
+`tests/unit/destroy/state-bucket-next-deploy.test.ts` walks each outcome).
+The app uploads bucket is separate: one per environment
 (`deriveEnvAppBucketName`, read only through `resolveEnvStorage`), kept on
 plain destroy and deleted by `-purge`. Backups are one bucket per project and
 storage region (`<project>-<salt>-backups` for the first region,
@@ -120,6 +121,50 @@ on a NEW workflow or Dockerfile that isn't registered in its inventory.
 ## Edits the CLI makes after create
 
 **Edits the CLI makes after create** (`src/lib/template-edits.js`): the GitHub owner/repo rewrite above and `add`'s entries in `k8s/base/kustomization.yaml`. A stored checksum is always of the file without them: `upgrade` undoes them before it compares (`restore`) and makes them again on what it writes (`apply`), so it never reads its own edit as the user's. `restore` is null when an edit is missing, so a user who took one out keeps their file. A new post-create edit of a template-tracked file joins `templateEdits`, or the next template move strands that file behind a `.upgrade-new`. A template file a command writes whole after create (the CI workflows) records its checksum when written (`recordInstalledFile`); one installed before that is replaced only when it is byte for byte a shipped version (`src/lib/shipped-workflows.js`, census-checked against git history, append a hash when a workflow changes).
+
+## The project config is two files
+
+`src/lib/config.js` keeps a project's record in two files and hands every
+command one merged object.
+
+- `.vibecarbon.json` is committed. It holds what the project is: its name and
+  id, the bucket salt and the state bucket generation, the installed services,
+  the template version and file checksums, the state passphrase fingerprint,
+  the CI/CD flag and GitHub pair, and the hand-set `stateBucket` pin.
+- `.vibecarbon/state.json` is git-ignored. It holds what exists and what
+  happened: `environments`, `destroyedEnvironments`, `operatorCidrs` and
+  `retiredAppKeys`, and `rev`, a counter the writer raises on every state
+  write.
+
+`PROJECT_KEY_OWNER` in `src/lib/config.js` is the one table that says which
+file owns each top-level key. `readProjectConfigFile` merges the two files, and
+`updateProjectConfig` splits the changed object back by that table under one
+lock. A directory without `.vibecarbon.json` is not a project:
+`loadProjectConfig` returns null there, whatever else the directory holds. A
+key the table does not list cannot be saved: the write throws and
+changes neither file. That includes a project created before the split: its
+`.vibecarbon.json` still holds `version`, so its first save is refused. There
+is no migration; create a new project. A state key found in both files is refused on read, with
+a message that says which file to take it out of. No code reads or writes
+either file by hand, the e2e harness included
+(`tests/e2e/utils/project-config.ts` is its one door).
+
+The config file is written first, then the state file. A crash between the
+two leaves the environment's entry in the state file, so `destroy` can still
+finish.
+
+An environment's settings are state. Editing an environment by hand (a server
+type, worker bounds, a bucket pin, a backup schedule) means editing
+`.vibecarbon/state.json`. Git ignores that file, so the edit stays on the
+machine that made it and never reaches a teammate through a commit.
+
+**Guard:** `tests/unit/config/project-key-census.test.ts` (every key a writer
+touches has a row, and every row a writer),
+`tests/unit/config/project-state-split.test.ts`,
+`tests/unit/lib/project-config-access-census.test.ts` (no hand-built path in
+`src/`, `tests/e2e` or `tests/loadtest`, and no workflow or script names
+either file) and `tests/unit/lib/project-file-mention-census.test.ts` (a
+message names the file that holds what it talks about).
 
 ## Images and deploy-time values
 

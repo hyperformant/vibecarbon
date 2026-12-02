@@ -101,6 +101,42 @@ describe('vibecarbon — outside a project directory: canonical refusal', () => 
   }
 });
 
+// A project is a directory with a .vibecarbon.json. A compose file, a
+// package.json and a .env.local used to be enough: loadProjectConfig made a
+// project up from them, so the guard let any Node project with a compose file
+// through.
+describe('vibecarbon: a directory without .vibecarbon.json is not a project', () => {
+  let tmp: string;
+
+  beforeEach(() => {
+    tmp = createTempDir('vc-nomanifest-');
+    writeFileSync(join(tmp, 'docker-compose.yml'), 'services: {}\n');
+    writeFileSync(join(tmp, 'package.json'), JSON.stringify({ name: 'some-app' }));
+    writeFileSync(join(tmp, '.env.local'), 'PROJECT_NAME=some-app\n');
+  });
+
+  for (const { name, argv } of [
+    { name: 'access', argv: ['access', 'list'] },
+    { name: 'destroy', argv: ['destroy', 'prod', '-y'] },
+  ]) {
+    it(`${name} refuses and exits 1`, () => {
+      const result = runCli(argv[0], argv.slice(1), { cwd: tmp, timeoutMs: 15_000 });
+      const combined = `${result.stdout}\n${result.stderr}`;
+      expect(result.exitCode, combined).toBe(1);
+      expect(combined).toContain('Not in a Vibecarbon project directory.');
+      expect(combined).toContain(
+        'Run this command from within a project created with `vibecarbon create`.',
+      );
+    });
+  }
+
+  it('status lists registered projects, as it does outside any project', () => {
+    const result = runCli('status', ['-json'], { cwd: tmp, timeoutMs: 15_000 });
+    expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual({ mode: 'global', projects: [] });
+  });
+});
+
 // Below a project root the refusal is still correct — every command resolves
 // docker-compose.yml, .env.local, k8s overlays and relative arguments against
 // the cwd, so running from `src/client` would read a tree the user did not

@@ -17,10 +17,11 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cancel, confirm, intro, isCancel, log, multiselect, outro, spinner } from '@clack/prompts';
+import { readProjectConfigFile } from '../../src/lib/config.js';
 import { readEnvFiles } from '../../src/lib/dotenv.js';
 import { compare } from './compare.js';
 
@@ -77,10 +78,9 @@ const connectionsArg = getArg('--connections') ?? getArg('-c');
 // ── Config helpers ────────────────────────────────────────────────────────────
 
 function loadVibecarbonConfig(): VibecarbonConfig | null {
-  const p = join(projectDir, '.vibecarbon.json');
-  if (!existsSync(p)) return null;
+  // The CLI's own reader: .vibecarbon.json merged with .vibecarbon/state.json.
   try {
-    return JSON.parse(readFileSync(p, 'utf-8')) as VibecarbonConfig;
+    return readProjectConfigFile(projectDir) as VibecarbonConfig | null;
   } catch {
     return null;
   }
@@ -282,7 +282,7 @@ async function main() {
     log.error('No targets found.');
     log.info(
       config
-        ? 'No environments with status "deployed" found in .vibecarbon.json.\n  Run: vibecarbon deploy -e <env>'
+        ? 'No environments with status "deployed" found in .vibecarbon/state.json.\n  Run: vibecarbon deploy -e <env>'
         : `No .vibecarbon.json found in ${projectDir}.\n  Run from your project root or use --project-dir <path>`,
     );
     cancel('');

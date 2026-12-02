@@ -502,7 +502,7 @@ async function haProvisionServers(ctx) {
     throw new Error(
       `provision-ha-servers: the ${primaryStack} stack's server is ${ctx.primary.ip}, but the ` +
         `config records the promoted primary at ${promotedIp}. refusing to reconverge onto a ` +
-        'server that does not hold the primary database; check .vibecarbon.json servers[]',
+        'server that does not hold the primary database; check .vibecarbon/state.json servers[]',
     );
   }
 
@@ -615,7 +615,6 @@ async function haPersistPendingConfig(ctx) {
     ...(backupS3Config && { backupS3: backupS3Config }),
     ...(backupConfig && { backup: backupConfig }),
     services,
-    lastAttempt: new Date().toISOString(),
     // The id this deploy's add-on job runs with (haServiceOpts): readers
     // trust the job's status file only when it names this.
     lastAttemptId: ctx.attemptId ?? onDiskEnv.lastAttemptId,
@@ -1615,7 +1614,6 @@ async function haFinalizeConfig(ctx) {
     replication: degraded || !reconvergeComplete ? 'degraded' : 'streaming',
     degraded: degraded || !reconvergeComplete,
     deployedAt: reconvergeComplete ? new Date().toISOString() : pendingEnvConfig.deployedAt,
-    lastAttempt: undefined,
   };
   // The fence write's outcome, on the record (status shows a failed one).
   finalEnv.ha = { ...(finalEnv.ha ?? {}), backupFence: backupFenceRecord(fence) };

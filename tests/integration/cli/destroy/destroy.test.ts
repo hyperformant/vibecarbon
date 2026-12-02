@@ -15,12 +15,12 @@ describe('vibecarbon destroy', () => {
 
   it('-orphans accepted by parser', () => {
     const r = runCli('destroy', ['prod', '-orphans', '-y'], { cwd: project, timeoutMs: 15_000 });
-    assertExitWith(r, 1, 'No environments found in .vibecarbon.json');
+    assertExitWith(r, 1, 'No environments found in .vibecarbon/state.json');
   });
 
   it('-purge accepted by parser', () => {
     const r = runCli('destroy', ['prod', '-purge', '-y'], { cwd: project, timeoutMs: 15_000 });
-    assertExitWith(r, 1, 'No environments found in .vibecarbon.json');
+    assertExitWith(r, 1, 'No environments found in .vibecarbon/state.json');
   });
 
   it('rejects --destroy-orphans (CLI sweep replaced with -orphans)', () => {

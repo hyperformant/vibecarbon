@@ -4,6 +4,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { backupsTargetOf } from '../../../src/lib/backups-bucket.js';
+import { readProjectConfigFile } from '../../../src/lib/config.js';
 import {
   APP_STORAGE_SECRET_PREFIX,
   appStorageSecretKeys,
@@ -1580,7 +1581,7 @@ describe('(b) a fenced env whose key is not on this machine', () => {
 
 describe('configure storage -forget', () => {
   it('removes a retired id, refuses one still in use, and the next fence drops it', async () => {
-    const { writeFileSync, readFileSync } = await import('node:fs');
+    const { writeFileSync } = await import('node:fs');
     const { join } = await import('node:path');
     const dir = createTempDir('vc-forget-');
     const cwd = process.cwd();
@@ -1594,7 +1595,7 @@ describe('configure storage -forget', () => {
       process.chdir(dir);
       const { runForgetAppStorageKey } = await import('../../../src/configure.js');
       await runForgetAppStorageKey('AK_OLD');
-      const saved = JSON.parse(readFileSync(join(dir, '.vibecarbon.json'), 'utf-8'));
+      const saved = readProjectConfigFile(dir);
       expect(saved.retiredAppKeys).toEqual(['AK_OTHER']);
       for (const t of fenceTargets({ projectConfig: saved, environment: 'prod' })) {
         expect(t.deniedAccessKeyIds).not.toContain('AK_OLD');

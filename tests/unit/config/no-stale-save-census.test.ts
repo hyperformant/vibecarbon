@@ -1,6 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import {
+  CONFIG_FILE_LITERAL as LITERAL,
+  matchClose,
+  mutators,
+  type Source,
+} from '../../_shared/config-mutators.js';
 import { REPO_ROOT, sourceFiles } from '../../_shared/source-files.js';
 
 /**
@@ -20,8 +26,6 @@ import { REPO_ROOT, sourceFiles } from '../../_shared/source-files.js';
 const SRC = join(REPO_ROOT, 'src');
 const CONFIG = join('lib', 'config.js');
 
-type Source = { rel: string; text: string };
-
 const sources: Source[] = sourceFiles(SRC, { exts: ['.js'] }).map((file) => ({
   rel: relative(SRC, file),
   text: readFileSync(file, 'utf-8'),
@@ -38,15 +42,7 @@ const codeLines = (text: string) =>
 const LITERAL_ALLOWLIST: Record<string, string> = {
   [join('lib', 'deploy', 'delta.js')]:
     'read-only: classifies a changed repo path as the config file, never opens it',
-  [join('lib', 'deploy', 'prompts.js')]:
-    'a label: names where an object-storage credential came from in a log line',
 };
-
-/**
- * The file name as its own string token, or a path ending in it. (Inside
- * prose, as in a help line's `.vibecarbon.json`, it is a label.)
- */
-const LITERAL = /(['"])\.vibecarbon\.json\1|[/\\]\.vibecarbon\.json\b/;
 
 function literalOffenders({ rel, text }: Source): string[] {
   if (rel === CONFIG || rel in LITERAL_ALLOWLIST) return [];
@@ -59,79 +55,12 @@ function literalOffenders({ rel, text }: Source): string[] {
 const FS_WRITE =
   /\b(writeFileSync|writeFile|appendFileSync|appendFile|renameSync|rename|copyFileSync|copyFile|cpSync|createWriteStream|truncateSync|truncate)\s*\(/;
 
-/** A module that names the config file may not write any file at all. */
+/** A module that names the config file or the state file may not write any file at all. */
 function writeOffenders({ rel, text }: Source): string[] {
-  if (rel === CONFIG || !/\bCONFIG_FILE\b/.test(text)) return [];
+  if (rel === CONFIG || !/\b(CONFIG_FILE|STATE_FILE)\b/.test(text)) return [];
   return codeLines(text)
     .filter(({ line }) => FS_WRITE.test(line))
     .map(({ line, n }) => `${rel}:${n}: ${line.trim()}`);
-}
-
-/** Skip a string or template literal starting at i; returns the index after it. */
-function skipString(text: string, i: number): number {
-  const quote = text[i];
-  let j = i + 1;
-  while (j < text.length && text[j] !== quote) {
-    if (text[j] === '\\') j += 2;
-    else if (quote === '`' && text[j] === '$' && text[j + 1] === '{')
-      j = matchClose(text, j + 1) + 1;
-    else j += 1;
-  }
-  return j + 1;
-}
-
-/** Index of the bracket closing the one at `open`. */
-function matchClose(text: string, open: number): number {
-  const pairs: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
-  const stack = [pairs[text[open]]];
-  let i = open + 1;
-  while (i < text.length && stack.length > 0) {
-    const ch = text[i];
-    if (ch === "'" || ch === '"' || ch === '`') {
-      i = skipString(text, i);
-      continue;
-    }
-    if (ch === '/' && text[i + 1] === '/') {
-      i = text.indexOf('\n', i);
-      if (i < 0) return text.length;
-      continue;
-    }
-    if (ch === '/' && text[i + 1] === '*') {
-      i = text.indexOf('*/', i) + 2;
-      continue;
-    }
-    if (pairs[ch]) stack.push(pairs[ch]);
-    else if (ch === stack[stack.length - 1]) stack.pop();
-    i += 1;
-  }
-  return i - 1;
-}
-
-type Mutator = { at: string; param: string | null; body: string; inline: boolean };
-
-/** Every `updateProjectConfig(<mutator>, ...)` call's mutator. */
-function mutators({ rel, text }: Source): Mutator[] {
-  const out: Mutator[] = [];
-  const call = /\bupdateProjectConfig\(/g;
-  for (let m = call.exec(text); m; m = call.exec(text)) {
-    if (/function\s+$/.test(text.slice(Math.max(0, m.index - 12), m.index))) continue;
-    const open = m.index + m[0].length - 1;
-    const close = matchClose(text, open);
-    const args = text.slice(open + 1, close);
-    const at = `${rel}:${text.slice(0, m.index).split('\n').length}`;
-    const arrow = /^\s*(?:\(\s*([A-Za-z_$][\w$]*)?\s*\)|([A-Za-z_$][\w$]*))\s*=>\s*/.exec(args);
-    if (!arrow) {
-      out.push({ at, param: null, body: args, inline: false });
-      continue;
-    }
-    const param = arrow[1] ?? arrow[2] ?? null;
-    let body = args.slice(arrow[0].length);
-    if (body.startsWith('{') || body.startsWith('(')) {
-      body = body.slice(0, matchClose(body, 0) + 1);
-    }
-    out.push({ at, param, body, inline: true });
-  }
-  return out;
 }
 
 /** An identifier holding a whole project config loaded earlier. */
@@ -233,7 +162,7 @@ describe('.vibecarbon.json has one writer', () => {
     }
   });
 
-  it('no module that names CONFIG_FILE writes, renames, copies or streams a file', () => {
+  it('no module that names CONFIG_FILE or STATE_FILE writes, renames, copies or streams a file', () => {
     expect(all(writeOffenders)).toEqual([]);
   });
 
@@ -274,6 +203,9 @@ describe('the census catches the shapes it exists for', () => {
       writeOffenders(src('import { CONFIG_FILE } from "./config.js";\nawait writeFile(p, x);')),
     ).toHaveLength(1);
     expect(writeOffenders(src('const f = CONFIG_FILE;\ncopyFileSync(a, b);'))).toHaveLength(1);
+    expect(
+      writeOffenders(src('const p = join(cwd, STATE_FILE);\nwriteFileSync(p, x);')),
+    ).toHaveLength(1);
   });
 
   it('a mutator that spreads a stale config or ignores its argument', () => {

@@ -431,7 +431,7 @@ describe('failover never resizes a standby server', () => {
     expect(standby.find((s) => s.role === 'db')?.size).toBe('cx33');
     expect(result).toMatchObject({ sizes: { master: 'cx23', db: 'cx33', worker: 'cx23' } });
     expect(said).toContain(
-      "the standby's database server runs cx33, not cx23 as .vibecarbon.json records, so it " +
+      "the standby's database server runs cx33, not cx23 as .vibecarbon/state.json records, so it " +
         `stays on cx33: ${WHY}`,
     );
   });
