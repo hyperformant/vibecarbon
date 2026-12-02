@@ -898,57 +898,18 @@ export class ScalewayProvider extends BaseProvider {
   // ── k8s boot user-data (carbon/cloud-init/k3s/scaleway-*-init.sh) ───────
 
   /**
-   * Render the k3s master boot script. No API token: deployK3s hands the
-   * cluster its cloud credential itself (applyCloudSecrets, k8sCloudSecrets).
-   * The node finds its own identity and Private Network interface at boot
-   * (_scaleway-metadata.sh), so no address or subnet is rendered in.
-   * @param {{
-   *   k3s_version: string,
-   *   k3s_token: string,
-   * }} vars - The caller's whole share of the template's var set. The
-   *   rest, the CSI install's image rewrites (`csi_image_rewrites`) and the
-   *   CSI manifest it carries (`scaleway_csi_manifest`), is added here
-   *   (masterAddedVars).
-   * @returns {Promise<string>}
+   * The master's script takes k3s_version and k3s_token. No API token:
+   * deployK3s hands the cluster its cloud credential itself
+   * (applyCloudSecrets, k8sCloudSecrets). The node finds its own identity
+   * and Private Network interface at boot (_scaleway-metadata.sh), so no
+   * address or subnet is rendered in. The worker's also takes master_ip, the
+   * master's Private Network address. See BaseProvider.K8S_BOOT.
    */
-  static async getK8sMasterUserData(vars) {
-    const { loadCloudInit, masterAddedVars, renderScript } = await import('../iac/cloud-init.js');
-    return renderScript(loadCloudInit('scaleway-master-init.sh'), {
-      ...vars,
-      ...masterAddedVars('scaleway'),
-    });
-  }
-
-  /**
-   * Render the k3s worker boot script. The autoscaler's workers boot from
-   * this same render (renderCarbonAutoscalerConfig).
-   * @param {{
-   *   k3s_version: string,
-   *   k3s_token: string,
-   *   master_ip: string,
-   * }} vars - master_ip is the master's Private Network address.
-   * @returns {Promise<string>}
-   */
-  static async getK8sWorkerUserData(vars) {
-    const { loadCloudInit, renderScript } = await import('../iac/cloud-init.js');
-    return renderScript(loadCloudInit('scaleway-worker-init.sh'), vars);
-  }
-
-  /**
-   * Render the k3s database-node boot script: the worker script loaded as
-   * the db role, which adds the dedicated=db label and taint at join time
-   * (AGENT_ROLES in cloud-init.js).
-   * @param {{
-   *   k3s_version: string,
-   *   k3s_token: string,
-   *   master_ip: string,
-   * }} vars - Same set as getK8sWorkerUserData.
-   * @returns {Promise<string>}
-   */
-  static async getK8sDbUserData(vars) {
-    const { loadCloudInit, renderScript } = await import('../iac/cloud-init.js');
-    return renderScript(loadCloudInit('scaleway-worker-init.sh', { role: 'db' }), vars);
-  }
+  static K8S_BOOT = {
+    id: 'scaleway',
+    master: 'scaleway-master-init.sh',
+    worker: 'scaleway-worker-init.sh',
+  };
 
   // ── k8s program (iac/programs/scaleway-k8s.js) ─────────────────────────
 

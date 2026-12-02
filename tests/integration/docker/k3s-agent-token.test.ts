@@ -26,7 +26,6 @@ import { loadCloudInit } from '../../../src/lib/iac/cloud-init.js';
 import { k3sVersion } from '../../../src/lib/images.js';
 import { dockerRunner, dockerTierSkip, waitFor } from '../../_shared/docker-sync.js';
 import { k3sServerFlags } from '../../_shared/k3s-server-flags.js';
-import { readRepoFile } from '../../_shared/source-files.js';
 
 const SKIPPED = dockerTierSkip('k3s-agent-token', 'Docker and the wireguard module');
 
@@ -45,7 +44,7 @@ const LONG = 180_000;
 
 const { run, must } = dockerRunner({ timeoutMs: LONG });
 const kubectl = (...args: string[]) => run('docker', ['exec', MASTER, 'kubectl', ...args]);
-const script = (file: string) => readRepoFile('carbon/cloud-init/k3s', file);
+const script = (file: string) => loadCloudInit(file);
 /** `docker run` for a k3s node on the test network, at its own address. */
 const node = (name: string, ip: string, env: string[], args: string[]) =>
   must('docker', [

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { readRepoFile } from '../../_shared/source-files.js';
+import { loadCloudInit } from '../../../src/lib/iac/cloud-init.js';
 
 /**
  * The private-NIC wait loop of the Hetzner k3s init scripts, run against REAL
@@ -34,7 +34,7 @@ const docker = (args: string[], timeout = 120_000) =>
   execFileSync('docker', args, { encoding: 'utf-8', stdio: 'pipe', timeout });
 
 function loopOf(file: string): string {
-  const text = readRepoFile('carbon/cloud-init/k3s', file);
+  const text = loadCloudInit(file);
   const from = text.indexOf(START);
   const to = text.indexOf(END);
   expect(from, `${file}: loop start`).toBeGreaterThan(-1);

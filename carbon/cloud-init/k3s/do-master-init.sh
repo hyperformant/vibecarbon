@@ -1,30 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-# Boot timing marks, read by src/lib/deploy/boot-timing.js
-_m(){ echo "$1 $(date +%s.%N)">>/var/log/vcboot||true;}
-_m p
-
-# Note: This script runs AS PART of cloud-init (user_data), so we cannot wait for
-# cloud-init to complete (that would cause a deadlock). The script starts immediately.
-
-# sshd concurrency headroom - same rationale as docker-ce-setup.yaml's
-# 99-vibecarbon-concurrency.conf: the deploy fans concurrent ssh (builds,
-# tunnels, probes) past Ubuntu's MaxStartups 10:30:100 default, which drops
-# connections at the door (kex_exchange_identification reset; 2026-08-23).
-mkdir -p /etc/ssh/sshd_config.d
-printf 'MaxStartups 100:30:200\nMaxSessions 64\n' > /etc/ssh/sshd_config.d/99-vibecarbon-concurrency.conf
-systemctl reload ssh || systemctl reload sshd || true
-
-_m n
-
-# Validate k3s version is set
-K3S_TARGET_VERSION="${k3s_version}"
-if [ -z "$K3S_TARGET_VERSION" ]; then
-  echo "ERROR: k3s_version not set"
-  exit 1
-fi
-echo "Installing k3s version: $K3S_TARGET_VERSION"
+# @include _boot-preamble.sh
 
 # Node identity via DigitalOcean's metadata service (169.254.169.254,
 # path root /metadata/v1/ -- see master-init.sh for the equivalent
@@ -38,40 +15,9 @@ echo "Installing k3s version: $K3S_TARGET_VERSION"
 # metadata: never install k3s with an empty --node-ip (see
 # master-init.sh's RCA comment -- the failure mode it describes is
 # provider-agnostic, only the metadata source differs here).
-fetch_metadata() {
-  local path="$1"
-  local val=""
-  for i in $(seq 1 15); do
-    val=$(curl -sf --max-time 5 "http://169.254.169.254/metadata/v1/$path" || true)
-    if [ -n "$val" ]; then
-      break
-    fi
-    sleep 2
-  done
-  echo "$val"
-}
+# @include _do-metadata.sh
 
-PUBLIC_IP=$(fetch_metadata "interfaces/public/0/ipv4/address")
-if ! echo "$PUBLIC_IP" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$'; then
-  echo "FATAL: could not determine public IPv4 from DigitalOcean metadata; refusing to install k3s with an empty node-external-ip"
-  exit 1
-fi
-echo "Public IP: $PUBLIC_IP"
-
-PRIVATE_IP=$(fetch_metadata "interfaces/private/0/ipv4/address")
-if ! echo "$PRIVATE_IP" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$'; then
-  echo "FATAL: could not determine private VPC IPv4 from DigitalOcean metadata; refusing to install k3s with an empty node-ip"
-  exit 1
-fi
-echo "Private IP: $PRIVATE_IP"
-
-DROPLET_ID=$(fetch_metadata "id")
-if ! echo "$DROPLET_ID" | grep -qE '^[0-9]+$'; then
-  echo "FATAL: could not determine droplet id from DigitalOcean metadata; refusing to install k3s without a provider-id"
-  exit 1
-fi
-echo "Droplet ID: $DROPLET_ID"
-
+# @include _host-firewall-off.sh
 # @include _container-signals.sh
 # @include _stable-flowlabel.sh
 
@@ -176,23 +122,7 @@ if [ "$K3S_INSTALL_OK" != "true" ]; then
 fi
 
 # Wait for k3s to be ready (max 3 minutes -- if it hasn't started by then, something is wrong)
-_m r
-K3S_READY=false
-for i in $(seq 1 36); do
-  if kubectl get nodes 2>/dev/null | grep -q "Ready"; then
-    K3S_READY=true
-    break
-  fi
-  echo "Waiting for k3s to be ready... ($i/36)"
-  sleep 5
-done
-if [ "$K3S_READY" != "true" ]; then
-  echo "FATAL: k3s did not become ready within 3 minutes"
-  echo "k3s service status:"
-  systemctl status k3s --no-pager 2>&1 || true
-  journalctl -u k3s --no-pager -n 20 2>&1 || true
-  exit 1
-fi
+# @include _k3s-ready-wait.sh
 
 _m x
 

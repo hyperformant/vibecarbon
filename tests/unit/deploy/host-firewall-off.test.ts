@@ -4,11 +4,16 @@
  * cluster's own traffic and ingress; the cloud firewall group is the node's
  * filter. PATH holds only the fake directory, so the host's own ufw can never
  * run.
+ *
+ * Every provider's k8s node runs it, before the k3s install: the five scripts
+ * differ only where a provider fact forces it, and an image that starts
+ * shipping UFW active cannot break one provider's cluster.
  */
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { k8sBootScripts } from '../../_shared/k3s-boot-scripts.js';
 import { readRepoFile } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
@@ -63,5 +68,20 @@ describe('_host-firewall-off.sh (executed)', () => {
       "FATAL: could not disable UFW; left on, it drops the cluster's own traffic",
     );
     expect(r.stdout).not.toContain('after');
+  });
+});
+
+describe('every k8s node turns its host firewall off before the k3s install', async () => {
+  const sent = await k8sBootScripts();
+
+  it('walks five providers, three roles each', () => {
+    expect(sent).toHaveLength(15);
+  });
+
+  it.each(sent)('$provider $role', ({ userData }) => {
+    const disable = userData.indexOf('ufw --force disable');
+    const install = userData.search(/curl[^\n]*get\.k3s\.io/);
+    expect(disable, 'ufw disable').toBeGreaterThan(-1);
+    expect(install, 'k3s install').toBeGreaterThan(disable);
   });
 });

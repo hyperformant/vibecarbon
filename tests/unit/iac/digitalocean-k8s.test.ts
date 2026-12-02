@@ -355,7 +355,7 @@ describe('buildDigitalOceanK8sProgram — resource graph (via Pulumi mocks)', ()
     ]);
   });
 
-  it('renders master user-data through DigitalOceanProvider.getK8sMasterUserData + transliterateToAscii (no token, no placeholders)', () => {
+  it('renders master user-data through DigitalOceanProvider.getK8sMasterUserData, pure ASCII (no token, no placeholders)', () => {
     const master = byType('digitalocean:index/droplet:Droplet').find(
       (d) => d.inputs.name === `${CLUSTER_NAME}-master`,
     );

@@ -2,10 +2,11 @@
  * Which file in carbon/cloud-init/k3s/ each k8s provider boots each node
  * role from, found by asking the providers rather than by a hand list. A
  * provider's getK8s<Role>UserData({}) is its template loaded for the role
- * (loadCloudInit: includes resolved, role slots filled) with nothing
+ * (loadCloudInit: includes resolved, role slots filled), without its
+ * comment-only and blank lines (stripShellComments), with nothing
  * substituted but what the static adds itself (a master's CSI image
  * rewrites and embedded CSI manifest, masterAddedVars), so it equals exactly
- * one file loaded and filled that way. The db node
+ * one file loaded, stripped and filled that way. The db node
  * has no script of its own: it loads its provider's worker script as the db
  * role. The censuses walk this, so a new provider, role or script is checked
  * the day it lands, and a script no provider boots from is one they would
@@ -13,7 +14,12 @@
  */
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { loadCloudInit, masterAddedVars, renderScript } from '../../src/lib/iac/cloud-init.js';
+import {
+  loadCloudInit,
+  masterAddedVars,
+  renderScript,
+  stripShellComments,
+} from '../../src/lib/iac/cloud-init.js';
 import { PROVIDERS } from '../../src/lib/providers/index.js';
 import { k8sCensusProviders } from './k8s-built-ahead.js';
 
@@ -70,7 +76,7 @@ export async function k8sBootScripts(): Promise<
       const added = role === 'master' ? masterAddedVars(provider) : {};
       const files = bootScriptFiles().filter((file) => {
         const script = loadBootScript(file, role);
-        return script !== null && renderScript(script, added) === userData;
+        return script !== null && renderScript(stripShellComments(script), added) === userData;
       });
       out.push({ provider, role, files, userData });
     }

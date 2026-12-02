@@ -20,6 +20,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { renderCarbonAutoscalerConfig } from '../../../src/lib/deploy/k8s/k3s.js';
+import { stripShellComments } from '../../../src/lib/iac/cloud-init.js';
 import { DigitalOceanProvider } from '../../../src/lib/providers/digitalocean.js';
 import { HetznerProvider } from '../../../src/lib/providers/hetzner.js';
 import { REPO_ROOT, readRepoFile } from '../../_shared/source-files.js';
@@ -76,9 +77,15 @@ describe('private-NIC guard is wired into every Hetzner k3s role', () => {
   });
 
   it('embeds the guard byte-identically in all three roles (no hand-copy drift)', async () => {
+    // As a node is sent it: without the comment lines outside its heredocs
+    // (stripShellComments). The guard script itself is a heredoc, so every
+    // line of it, comments included, is still there.
+    const sent = stripShellComments(snippet);
+    expect(sent).toContain('\n# vibecarbon private-network address guard - see the RCA');
+    expect(sent.length).toBeLessThan(snippet.length);
     const renders = await hetznerRenders();
     for (const [role, script] of Object.entries(renders)) {
-      expect(script.includes(snippet), `${role} must embed the shared snippet verbatim`).toBe(true);
+      expect(script.includes(sent), `${role} must embed the shared snippet verbatim`).toBe(true);
     }
   });
 
@@ -131,11 +138,19 @@ describe('private-NIC guard is wired into every Hetzner k3s role', () => {
     // (_csi-image-mirror.sh), which took the master from 28,284 to 30,924
     // bytes: it must carry each mirror ref with its digest (862 bytes on
     // Hetzner) and the code that checks the rewrite, already cut to the
-    // bone. About half of every render is comment lines, so the next
-    // addition makes its room there, not here.
+    // bone. About half of every render was comment lines.
+    //
+    // Moved from 31KiB to 24KiB on 2026-12-02: comment-only and blank lines
+    // are no longer sent (stripShellComments), which took the master from
+    // 31,571 bytes, 173 under the old bound, to 17,888. The cap is the
+    // reason: the bound keeps 8KiB under it, and the master has about 6KiB
+    // to grow before this trips. A comment costs nothing now, so write them.
+    const HETZNER_USER_DATA_CAP = 32 * 1024;
     const renders = await hetznerRenders();
     for (const [role, script] of Object.entries(renders)) {
-      expect(Buffer.byteLength(script, 'utf-8'), role).toBeLessThan(31 * 1024);
+      expect(Buffer.byteLength(script, 'utf-8'), role).toBeLessThan(
+        HETZNER_USER_DATA_CAP - 8 * 1024,
+      );
     }
   });
 
