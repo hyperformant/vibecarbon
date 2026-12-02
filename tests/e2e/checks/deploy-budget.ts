@@ -63,6 +63,7 @@
  */
 
 import { readFileSync } from 'node:fs';
+import { isHATier } from '../../../src/lib/deploy/tier-registry.js';
 import { getProviderClass } from '../../../src/lib/providers/index.js';
 import { parsePerfLines } from '../metrics/reporter.js';
 import type { DeployMode, VerificationResult } from '../scenarios/types.js';
@@ -288,7 +289,7 @@ export function checkDeployBudget(
   }
 
   // HA state-lock invariants.
-  const ha = mode === 'compose-ha' || mode === 'k8s-ha';
+  const ha = isHATier(mode);
   let lockWaitS: number | null = null;
   if (ha) {
     const states = [...clean.matchAll(STATE_UP)];

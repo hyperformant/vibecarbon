@@ -61,36 +61,10 @@ const HAND_WRITTEN: readonly string[] = [
   // 'compose' or 'k8s' and throws on anything else, a value that is no tier
   // id included, where isHATier would answer false and let it through.
   "src/lib/walg/post-promote-backup.js: tier !== 'compose' && tier !== 'k8s' = isHATier, on tier ids only",
-  "tests/e2e/checks/addons-ready.ts: opts.mode.startsWith('compose') = isComposeTier",
-  "tests/e2e/checks/addons-ready.ts: opts.mode.startsWith('compose') = isComposeTier",
-  "tests/e2e/checks/app-functional.ts: opts.mode.endsWith('-ha') = isHATier",
-  "tests/e2e/checks/deploy-budget.ts: mode === 'compose-ha' || mode === 'k8s-ha' = isHATier",
-  "tests/e2e/checks/ha-integrity.ts: mode.startsWith('compose') = isComposeTier",
-  "tests/e2e/checks/host-restart.ts: mode.startsWith('k8s') = isK8sTier",
-  "tests/e2e/checks/replication.ts: mode.startsWith('compose') = isComposeTier",
-  "tests/e2e/checks/replication.ts: mode.startsWith('compose') = isComposeTier",
-  "tests/e2e/checks/standby-addons.ts: mode.startsWith('compose') = isComposeTier",
-  "tests/e2e/runner.ts: m === 'k8s' || m === 'k8s-ha' = isK8sTier",
-  "tests/e2e/runner.ts: mode.endsWith('-ha') = isHATier",
-  "tests/e2e/runner.ts: s.mode.endsWith('-ha') = isHATier",
-  "tests/e2e/scenarios/_run-lifecycle.ts: config.mode === 'compose' || config.mode === 'compose-ha' = isComposeTier",
-  "tests/e2e/scenarios/_run-lifecycle.ts: config.mode === 'compose-ha' || config.mode === 'k8s-ha' = isHATier",
-  "tests/e2e/scenarios/_run-lifecycle.ts: config.mode === 'compose-ha' || config.mode === 'k8s-ha' = isHATier",
-  "tests/e2e/scenarios/_run-lifecycle.ts: config.mode === 'k8s' || config.mode === 'k8s-ha' = isK8sTier",
-  "tests/e2e/scenarios/_run-lifecycle.ts: config.mode === 'k8s' || config.mode === 'k8s-ha' = isK8sTier",
-  "tests/e2e/scenarios/_run-lifecycle.ts: config.mode === 'k8s' || config.mode === 'k8s-ha' = isK8sTier",
+  // Stays for now: tests/unit/e2e/verify-scale-dns-pin.test.ts pins this line
+  // of postScaleResolutionPin by its text, and the replacement was made with
+  // every existing test untouched. Change the two together.
   "tests/e2e/scenarios/_run-lifecycle.ts: config.mode.startsWith('compose') = isComposeTier",
-  "tests/e2e/scenarios/_run-lifecycle.ts: config.mode.startsWith('compose') = isComposeTier",
-  "tests/e2e/scenarios/_run-lifecycle.ts: config.mode.startsWith('compose') = isComposeTier",
-  "tests/e2e/scenarios/_run-lifecycle.ts: config.mode.startsWith('k8s') = isK8sTier",
-  "tests/e2e/scenarios/_run-lifecycle.ts: config.mode.startsWith('k8s') = isK8sTier",
-  "tests/e2e/scenarios/_run-lifecycle.ts: config.mode.startsWith('k8s') = isK8sTier",
-  "tests/e2e/scenarios/add-features-step.ts: opts.mode.startsWith('compose') = isComposeTier",
-  "tests/e2e/utils/region-resolver.ts: mode.endsWith('-ha') = isHATier",
-  "tests/e2e/utils/region-resolver.ts: mode.startsWith('k8s') = isK8sTier",
-  "tests/e2e/utils/region-resolver.ts: mode.startsWith('k8s') = isK8sTier",
-  "tests/e2e/utils/region-resolver.ts: mode.startsWith('k8s') = isK8sTier",
-  "tests/e2e/utils/scale-output.ts: mode !== 'k8s' && mode !== 'k8s-ha' = !isK8sTier",
 ];
 
 /**

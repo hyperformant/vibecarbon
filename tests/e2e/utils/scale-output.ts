@@ -6,6 +6,7 @@
  * already resized), so the matrix passed it: 2026-11-13, 3 of 8 k8s scales
  * lost the re-patch to the master's reboot and verify-scale stayed green.
  */
+import { isK8sTier } from '../../../src/lib/deploy/tier-registry.js';
 
 /** The lines scale.js prints (src/scale.js repatchClusterAutoscaler). */
 export const CA_REPATCHED = /cluster-autoscaler re-patched \(([^)]*)\)/g;
@@ -16,7 +17,7 @@ export const CA_REPATCH_FAILED = /CA re-patch failed \(([^)]*)\)/g;
  * null when every cluster took the new ones. Compose modes have no autoscaler.
  */
 export function autoscalerRepatchProblem(output: string, mode: string): string | null {
-  if (mode !== 'k8s' && mode !== 'k8s-ha') return null;
+  if (!isK8sTier(mode)) return null;
   const failed = [...output.matchAll(CA_REPATCH_FAILED)].map((m) => m[1]);
   if (failed.length > 0) {
     return `verify-scale: the cluster autoscaler kept its old worker settings (${failed.join(', ')}): its re-patch failed`;

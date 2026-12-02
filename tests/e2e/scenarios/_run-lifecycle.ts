@@ -17,6 +17,7 @@ import { dirname, join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { failoverFenceServices } from '../../../src/lib/deploy/compose/ha.js';
 import { DB_CONTAINER, DB_POD } from '../../../src/lib/deploy/db-workload.js';
+import { isComposeTier, isHATier, isK8sTier } from '../../../src/lib/deploy/tier-registry.js';
 import { parseDotenv } from '../../../src/lib/dotenv.js';
 import { pauseImageRef } from '../../../src/lib/images.js';
 import { getProvider, getProviderClass } from '../../../src/lib/providers/index.js';
@@ -578,7 +579,7 @@ async function captureFailureDiagnostics(
 
   // 3. K8s state — both standalone and HA paths drop kubeconfig files in
   //    .vibecarbon/. Try standalone first, then HA primary, then HA standby.
-  if (config.mode === 'k8s' || config.mode === 'k8s-ha') {
+  if (isK8sTier(config.mode)) {
     const candidates = [
       join(config.projectDir, '.vibecarbon', `kubeconfig-${config.envPrefix}`),
       join(config.projectDir, '.vibecarbon', `kubeconfig-${config.envPrefix}-primary`),
@@ -750,7 +751,7 @@ async function captureFailureDiagnostics(
   //     section above said only "connection refused". Nothing here goes
   //     through the API, so it answers exactly when the API cannot. Bounded
   //     and redacted in tests/e2e/utils/host-diagnostics.ts.
-  if (config.mode === 'k8s' || config.mode === 'k8s-ha') {
+  if (isK8sTier(config.mode)) {
     const { getSshKeyPath } = await import('../utils/ssh.js');
     for (const [label, text] of await collectHostDiagnostics({
       hosts: findClusterHosts(config.projectDir, config.envPrefix),
@@ -783,7 +784,7 @@ async function captureFailureDiagnostics(
   //    rate limit vs bad token" was unrecoverable from artifacts. App
   //    container output still lives in the deploy logger's
   //    ~/.vibecarbon-e2e/logs/<env>-<ts>.log.
-  if (config.mode === 'compose' || config.mode === 'compose-ha') {
+  if (isComposeTier(config.mode)) {
     const { getServerIps, getSshKeyPath, e2eSshOpts } = await import('../utils/ssh.js');
     // Named nodeIps/nodeKey (not serverIps/sshKeyPath): the verify block's
     // handle-backfill census anchors on `serverIps = getServerIps(...)` and
@@ -937,7 +938,7 @@ export async function runLifecycle(
   // means baseline = 3 nodes (master + database + 1 worker) and a 6-pod
   // loadgen Deployment forces CA to spawn 4 extra workers + leave the 6th
   // replica Pending.
-  const isK8sMode = config.mode === 'k8s' || config.mode === 'k8s-ha';
+  const isK8sMode = isK8sTier(config.mode);
   const useExpandedAutoscaleBounds = options.expanded === true && isK8sMode;
   const expandedDeployBounds = useExpandedAutoscaleBounds ? { minWorkers: 1, maxWorkers: 5 } : {};
 
@@ -1320,7 +1321,7 @@ export async function runLifecycle(
           // has something to fix. Without this, a waitForHealthy timeout gives
           // us nothing to act on — we just know the domain never answered.
           try {
-            if (config.mode.startsWith('k8s') && serverIps.length > 0 && sshKeyPath) {
+            if (isK8sTier(config.mode) && serverIps.length > 0 && sshKeyPath) {
               const { execFileSync } = await import('node:child_process');
               // In HA mode dump diag from BOTH clusters. Previously we only
               // looked at serverIps[0] (primary master) and were blind to what
@@ -1476,7 +1477,7 @@ export async function runLifecycle(
         // Single public origin in every mode: Traefik routes the whole apex to
         // the app — there is no api. subdomain. Optional add-ons
         // (grafana/n8n/...) still use subdomains on compose, hence isCompose.
-        const isCompose = config.mode.startsWith('compose');
+        const isCompose = isComposeTier(config.mode);
         const apiDomain = config.domain;
 
         // Post-failover topology for SSH-based checks. BOTH HA modes promote the
@@ -1828,7 +1829,7 @@ export async function runLifecycle(
                 timeout: 15_000,
                 stdio: 'pipe',
               }).trim();
-            const isK8s = config.mode.startsWith('k8s');
+            const isK8s = isK8sTier(config.mode);
             const d = `/opt/${config.projectName}`;
 
             if (isK8s) {
@@ -1922,7 +1923,7 @@ export async function runLifecycle(
         //   failover must survive onto the promoted primary, and on k8s-ha each
         //   side's replication firewall rule (checks/scale-ha.ts). app-serves
         //   is covered by the shared health/app checks above.
-        const isHaMode = config.mode === 'compose-ha' || config.mode === 'k8s-ha';
+        const isHaMode = isHATier(config.mode);
         if (isHaMode) {
           const { primaryIp, standbyIp } = resolveHaDbIps(config.projectDir, config.envPrefix);
           const replResults: VerificationResult[] = [];
@@ -2813,7 +2814,7 @@ EOF`;
               const env = readEnvConfig(config.projectDir, config.envPrefix);
               const cpuClass = deployCpuClass(
                 config.provider,
-                config.mode.startsWith('k8s') ? env.masterServerType : env.serverType,
+                isK8sTier(config.mode) ? env.masterServerType : env.serverType,
               );
               // Budgets are for stock deploys: with add-ons the check is a
               // skip, recorded and never a miss.
@@ -2922,7 +2923,7 @@ EOF`;
             // replication settings are on the db argv, and on k8s the
             // replication hostPort is rendered into the db StatefulSet, so a
             // re-apply leaves its pod template unchanged).
-            if (config.mode === 'compose-ha' || config.mode === 'k8s-ha') {
+            if (isHATier(config.mode)) {
               await assertPrimaryNotRestartedAcross(stepId, deploy);
             } else {
               await deploy();
@@ -3445,7 +3446,7 @@ EOF`;
             projectDir: config.projectDir,
             projectName: config.projectName,
             envPrefix: config.envPrefix,
-            isCompose: config.mode.startsWith('compose'),
+            isCompose: isComposeTier(config.mode),
             provider: config.provider,
             phase: 'verify-scale',
           });
