@@ -4216,7 +4216,7 @@ file under `src/lib/deploy/k8s/` opens `.env.local`),
 `tests/integration/cli/remove/remove.test.ts` (a created project renders the
 same Secrets with `.env.local` deleted).
 
-#### 2026-12-02: The five provider classes say each shared thing once (#TBD)
+#### 2026-12-02: The five provider classes say each shared thing once (#680)
 
 A refactor: no provider sends or answers anything it did not before. The tag
 encoding is written once in `tag-labels.js` (`plainTag`, `encodeTags`), and
