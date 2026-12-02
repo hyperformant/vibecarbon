@@ -6128,12 +6128,15 @@ export async function applyK3sManifests({
   //     here closes the race deterministically — by the time we restart
   //     traefik, all NetworkPolicies + ClusterIssuers + IngressRoutes have
   //     landed and kube-router has had time to reconcile.
-  //     ignoreError=true is intentional: traefik uses hostPort 80/443 with
-  //     RollingUpdate, so the new pod can't start until the old one
-  //     terminates. We force-delete the existing pod (graceful would block
-  //     on the hostPort race), then wait briefly for the replacement to
-  //     stabilize. If anything in this block fails, the deploy still
-  //     succeeds — the public probe will catch a real issue.
+  //     The Deployment recreates (hostPort 80/443 fits one pod), so only
+  //     its current ReplicaSet makes the replacement. A project file from
+  //     before that strategy still surges: there the new pod waits Pending
+  //     behind the old one, this delete lets either ReplicaSet win the
+  //     ports, and the old Traefik can keep serving until `vibecarbon
+  //     upgrade` refreshes the file. The delete is forced so the restart
+  //     does not wait out the grace period. If anything in this block
+  //     fails, the deploy still succeeds — the public probe will catch a
+  //     real issue.
   // 10a. Never while an ACME challenge is live. Traefik serves the HTTP-01
   //     token Let's Encrypt fetches, and the Certificate was created by the
   //     base apply (step 5), so issuance can be mid-validation right now; a

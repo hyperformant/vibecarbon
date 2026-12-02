@@ -12,6 +12,12 @@ metadata:
     kustomize.toolkit.fluxcd.io/prune: disabled
 spec:
   replicas: 1
+  # Recreate, never a surge: hostPort 80/443 can be held by one pod. With a
+  # rolling update the new pod stayed Pending behind the old one, and the
+  # deploy's pod recycle then let either ReplicaSet win the ports, so a
+  # cluster could keep serving the old Traefik after a deploy.
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: vibecarbon-traefik
