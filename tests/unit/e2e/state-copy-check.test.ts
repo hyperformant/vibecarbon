@@ -46,6 +46,32 @@ beforeEach(() => {
 });
 
 describe('checkStateCopy', () => {
+  it('reads the object the pointer names, once, in one bounded attempt', async () => {
+    seed();
+    const calls: unknown[][] = [];
+    const r = await checkStateCopy(
+      { projectDir },
+      {
+        reader: async (pointer) => {
+          calls.push([pointer]);
+          return {
+            getObjectBytes: async (...args) => {
+              calls.push(args);
+              return local();
+            },
+          };
+        },
+      },
+    );
+    expect(r.status).toBe('pass');
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toEqual([POINTER]);
+    expect(calls[1].slice(0, 2)).toEqual([POINTER.bucket, KEY]);
+    const opts = calls[1][2] as { maxAttempts: number; abortSignal: AbortSignal };
+    expect(opts.maxAttempts).toBe(1);
+    expect(opts.abortSignal).toBeInstanceOf(AbortSignal);
+  });
+
   it('equal bytes pass, and the result names the bucket, the key and the revision', async () => {
     seed();
     const r = await checkStateCopy({ projectDir }, holding(local()));

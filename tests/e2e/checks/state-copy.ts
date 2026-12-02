@@ -15,11 +15,13 @@
  * not there and an unread object all fail (tests/unit/e2e/
  * hollow-pass-census.test.ts). One read, no retry. Never throws.
  */
-import { getObjectStorageProvider, getProviderClass } from '../../../src/lib/providers/index.js';
+import { getObjectStorageProvider } from '../../../src/lib/providers/index.js';
 import { isS3NotFound } from '../../../src/lib/providers/s3-base.js';
+import { STATE_COPY_TIMEOUT_MS } from '../../../src/lib/s3-timeouts.js';
 import { stateCopyKey } from '../../../src/lib/state-copy.js';
 import type { VerificationResult } from '../scenarios/types.js';
 import { readProjectConfig, readStateFile } from '../utils/project-config.js';
+import { resolveObjectStorageCreds } from './backup-evidence.js';
 
 export const STATE_COPY_CHECK_NAME = 'state_copy_in_bucket';
 
@@ -31,19 +33,24 @@ interface StateStorePointer {
 
 /** The slice of an object storage client the check reads through. */
 export interface StateCopyReader {
-  getObjectBytes(bucket: string, key: string): Promise<Buffer>;
+  getObjectBytes(
+    bucket: string,
+    key: string,
+    sendOptions?: { maxAttempts: number; abortSignal: AbortSignal },
+  ): Promise<Buffer>;
 }
 
-/** The provider's own storage class with the operator's keys, or null without them. */
+/**
+ * The provider's own storage class with the keys the harness holds (read the
+ * way the backup check reads them), or null without them.
+ */
 async function readerFor(pointer: StateStorePointer): Promise<StateCopyReader | null> {
-  const [accessEnv, secretEnv] = getProviderClass(pointer.provider).OBJECT_STORAGE_ENV;
-  const accessKey = process.env[accessEnv];
-  const secretKey = process.env[secretEnv];
-  if (!accessKey || !secretKey) return null;
+  const creds = resolveObjectStorageCreds(pointer.provider);
+  if ('missing' in creds) return null;
   return (await getObjectStorageProvider(
     pointer.provider,
-    accessKey,
-    secretKey,
+    creds.accessKey,
+    creds.secretKey,
     pointer.region,
   )) as StateCopyReader;
 }
@@ -88,7 +95,11 @@ export async function checkStateCopy(
   try {
     const reader = await (deps.reader ?? readerFor)(pointer);
     if (!reader) return fail(`no storage keys for ${pointer.provider} in the environment`, details);
-    remote = await reader.getObjectBytes(pointer.bucket, key);
+    // As the CLI reads it: one attempt under the same bound.
+    remote = await reader.getObjectBytes(pointer.bucket, key, {
+      maxAttempts: 1,
+      abortSignal: AbortSignal.timeout(STATE_COPY_TIMEOUT_MS),
+    });
   } catch (err) {
     return fail(
       isS3NotFound(err)
@@ -100,7 +111,8 @@ export async function checkStateCopy(
   if (!remote.equals(local)) {
     return fail(
       `the bucket's copy (revision ${revOf(remote)}) is not this machine's state file ` +
-        `(revision ${revOf(local)}): the last command did not send its changes`,
+        `(revision ${revOf(local)}): the last command did not send its changes. Its log says ` +
+        `why if the send failed ("could not save this run's changes")`,
       details,
     );
   }
