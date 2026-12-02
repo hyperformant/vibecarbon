@@ -23,9 +23,26 @@
  */
 import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { isTransientSshCommandError, scpWithRetry } from '../../../src/lib/ssh.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
+
+// The ladder's waits (node:timers/promises) are recorded and skipped, never run
+// for real; this file mocks nothing else.
+const waits = vi.hoisted(() => ({ requested: [] as number[] }));
+vi.mock('node:timers/promises', async (orig) => {
+  const actual = (await orig()) as typeof import('node:timers/promises');
+  return {
+    ...actual,
+    setTimeout: (ms?: number, value?: unknown) => {
+      if (ms === 5000 || ms === 10_000) {
+        waits.requested.push(ms);
+        return Promise.resolve(value);
+      }
+      return actual.setTimeout(ms, value);
+    },
+  };
+});
 
 /** The exact stderr from the 2026-08-11 merge-walg-role failure. */
 const TONIGHT_STDERR = [
@@ -116,6 +133,10 @@ describe('isTransientSshCommandError', () => {
   });
 });
 
+beforeEach(() => {
+  waits.requested.length = 0;
+});
+
 describe('scpWithRetry', () => {
   it('retries a transient transport failure and succeeds on the next attempt', async () => {
     const scp = fakeScp({ failTimes: 1, stderr: TONIGHT_STDERR });
@@ -167,21 +188,17 @@ describe('scpWithRetry', () => {
     // widens to DNS_NOT_SETTLED_RETRY_DELAYS_MS ([10s,15s,20s]) when it sees
     // one. scp deliberately does NOT: it runs no remote command, so
     // container-resolver wordings cannot reach it, and a 45s tail would only
-    // slow down a genuinely dead host. Pinned by ELAPSED TIME because that is
-    // the only externally visible difference between the two ladders — a
-    // first delay of 10s instead of 5s fails this.
+    // slow down a genuinely dead host. Pinned by the wait the ladder asks
+    // for: a first delay of 10s instead of 5s fails this.
     const scp = fakeScp({
       failTimes: 1,
       stderr: 'ssh: Could not resolve hostname h: Temporary failure in name resolution',
     });
-    const started = Date.now();
     await scpWithRetry(['/local/.env', 'root@1.2.3.4:/opt/app/.env'], {
       env: { PATH: scp.path },
     });
-    const elapsed = Date.now() - started;
     expect(scp.attempts(), 'a DNS wording is still transient — it must retry').toBe(2);
-    expect(elapsed, `expected the 5s transport rung, got ${elapsed}ms`).toBeLessThan(8_000);
-    expect(elapsed).toBeGreaterThanOrEqual(4_500);
+    expect(waits.requested, 'one retry, on the 5s transport rung').toEqual([5000]);
   }, 20_000);
 
   it('prepends the scp executable so no caller has to spawn it', async () => {

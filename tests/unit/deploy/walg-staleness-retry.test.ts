@@ -51,6 +51,23 @@ const RESTORE = {
   assertWritable: async () => 'writable',
 };
 
+// The shared never-started ladder's 5 s wait (node:timers/promises) is skipped;
+// any other wait is real.
+const sleeps = vi.hoisted(() => ({ requested: [] as number[] }));
+vi.mock('node:timers/promises', async (orig) => {
+  const actual = (await orig()) as typeof import('node:timers/promises');
+  return {
+    ...actual,
+    setTimeout: (ms?: number, value?: unknown) => {
+      if (ms === 5000) {
+        sleeps.requested.push(ms);
+        return Promise.resolve(value);
+      }
+      return actual.setTimeout(ms, value);
+    },
+  };
+});
+
 const runCommandAsync = vi.fn();
 vi.mock('../../../src/lib/command.js', async () => {
   const actual = await vi.importActual<typeof import('../../../src/lib/command.js')>(
@@ -450,10 +467,9 @@ describe('backupCompose — wal-g backup-push staleness retry', () => {
   });
 
   // The shared never-started ladder waits 5s before its retry (node:timers/
-  // promises, which fake timers do not reach), hence the longer timeout.
-  it('an ssh connection that never started (exit 255) is retried', {
-    timeout: 15_000,
-  }, async () => {
+  // promises, which fake timers do not reach); the wait is skipped above.
+  it('an ssh connection that never started (exit 255) is retried', async () => {
+    sleeps.requested.length = 0;
     const { backupCompose } = await composePromise;
     mockBackup((n) => {
       if (n === 1) {
@@ -470,6 +486,7 @@ describe('backupCompose — wal-g backup-push staleness retry', () => {
       backupCompose('10.0.0.1', '/tmp/key', 'testapp', { staleRetryDelaysMs: NO_DELAYS }),
     ).resolves.toMatchObject({ result: 'pushed' });
     expect(backupPushCount()).toBe(2);
+    expect(sleeps.requested, 'one 5 s wait before the retry').toEqual([5000]);
   });
 
   it('a failure with empty stderr falls back to the error message (no empty cause)', async () => {

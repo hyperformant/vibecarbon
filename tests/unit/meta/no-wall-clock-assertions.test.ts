@@ -28,7 +28,6 @@ const COMPLEXITY =
 
 /** file (relative to tests/unit) -> [sites allowed, why they must stay]. */
 const ALLOWED: Record<string, [number, string]> = {
-  'lib/scp-transient-retry.test.ts': [1, `${CEILING} (real 5 s retry rung)`],
   'e2e/ssh-reachability.test.ts': [1, CEILING],
   'template/tls-snapshot-script.test.ts': [1, CEILING],
   'providers/s3-definite-answers.test.ts': [1, CEILING],
