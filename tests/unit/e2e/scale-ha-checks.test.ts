@@ -1,14 +1,16 @@
 /**
- * The e2e k8s-ha checks on the replication firewall rule (checks/scale-ha.ts):
+ * The e2e HA checks on the replication firewall rule (checks/scale-ha.ts):
  *
- *   - verify-scale: replication, each side's firewall read, and (inline-rule
- *     providers) what the scale's ups kept: the peer each converge declared
- *     the rule from, and, where a refresh reads the rules back in place, no
- *     firewall change in the scale's own per-resource markers;
- *   - verify-failover and reconverge-deploy: each side's firewall read.
+ *   - verify-scale: replication and each side's firewall read on both HA
+ *     tiers, and, k8s-ha on inline-rule providers, what the scale's ups kept:
+ *     the peer each converge declared the rule from, and, where a refresh
+ *     reads the rules back in place, no firewall change in the scale's own
+ *     per-resource markers (a compose-ha scale runs no up);
+ *   - verify-failover and reconverge-deploy: each side's firewall read, both
+ *     HA tiers.
  *
- * k8s-ha runs them; k8s, compose and compose-ha run none. Every failure names
- * the stack and the expected peer address.
+ * k8s and compose run none. Every failure names the stack and the expected
+ * peer address.
  */
 import { describe, expect, it, vi } from 'vitest';
 import { replicationRuleNotice } from '../../../src/lib/iac/program-inputs.js';
@@ -21,7 +23,7 @@ import {
 import type { VerificationResult } from '../../e2e/scenarios/types.js';
 
 const pass = (checkName: string): VerificationResult => ({ checkName, status: 'pass' });
-const NON_HA_MODES = ['k8s', 'compose', 'compose-ha'];
+const NON_HA_MODES = ['k8s', 'compose'];
 
 describe('runScaleHaChecks', () => {
   const spies = () => ({
@@ -55,6 +57,23 @@ describe('runScaleHaChecks', () => {
     ]);
   });
 
+  // A compose-ha scale replaces its servers outside Pulumi, so it has no up
+  // to read: replication and the firewall read, never the scale markers.
+  it.each([true, false])(
+    'runs replication and the firewall read for compose-ha, never the scale markers (inline rules: %s)',
+    async (inlineFirewallRules) => {
+      const s = spies();
+      const out = await runScaleHaChecks({ mode: 'compose-ha', inlineFirewallRules, ...s });
+      expect(s.replication).toHaveBeenCalledTimes(1);
+      expect(s.firewalls).toHaveBeenCalledTimes(1);
+      expect(s.scaleUps).not.toHaveBeenCalled();
+      expect(out.map((r) => r.checkName)).toEqual([
+        'replication_streaming',
+        'replication_firewall:e-primary',
+      ]);
+    },
+  );
+
   it.each(NON_HA_MODES.flatMap((mode) => [true, false].map((inline) => [mode, inline] as const)))(
     'runs none for %s (inline rules: %s)',
     async (mode, inlineFirewallRules) => {
@@ -68,9 +87,9 @@ describe('runScaleHaChecks', () => {
 });
 
 describe('runHaFirewallChecks (verify-failover, reconverge-deploy)', () => {
-  it('reads the firewalls for k8s-ha', async () => {
+  it.each(['k8s-ha', 'compose-ha'])('reads the firewalls for %s', async (mode) => {
     const firewalls = vi.fn(async () => [pass('replication_firewall:e-standby')]);
-    const out = await runHaFirewallChecks({ mode: 'k8s-ha', firewalls });
+    const out = await runHaFirewallChecks({ mode, firewalls });
     expect(firewalls).toHaveBeenCalledTimes(1);
     expect(out.map((r) => r.checkName)).toEqual(['replication_firewall:e-standby']);
   });
@@ -127,6 +146,36 @@ describe('checkReplicationFirewalls', () => {
     expect(out.map((r) => r.status)).toEqual(['fail', 'fail']);
     expect(out[0].errorMessage).toContain('e-standby');
     expect(out[0].errorMessage).toContain('203.0.113.10');
+  });
+
+  // compose-ha: the peer is the other stack's server, read from servers[].
+  it("on compose-ha reads each stack firewall against the other stack's server", async () => {
+    const seen: [string, string][] = [];
+    const provider = {
+      findFirewallByName: async (name: string) => ({ id: name }),
+      buildReplicationFirewallRules: (fw: object, ip: string) => {
+        seen.push([(fw as { id: string }).id, ip]);
+        return null;
+      },
+    };
+    const out = await checkReplicationFirewalls({
+      provider,
+      projectName: 'p',
+      envName: 'e',
+      envConfig: {
+        deployMode: 'compose-ha',
+        ha: { primary: { stack: 'e-standby' }, standby: { stack: 'e-primary' } },
+        servers: [
+          { name: 'p-e-primary', stack: 'e-primary', ip: '203.0.113.10' },
+          { name: 'p-e-standby', stack: 'e-standby', ip: '203.0.113.20' },
+        ],
+      },
+    });
+    expect(out.every((r) => r.status === 'pass')).toBe(true);
+    expect(seen).toEqual([
+      ['p-e-standby-firewall', '203.0.113.10'],
+      ['p-e-primary-firewall', '203.0.113.20'],
+    ]);
   });
 
   it('fails when the peer has no recorded address, no provider, or no firewall', async () => {
