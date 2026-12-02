@@ -3336,7 +3336,7 @@ The generated project's `docker:up`, `docker:down` and `docker:logs` scripts (`c
 
 **Guard:** `tests/integration/template/compose-scripts-argv.test.ts`, `tests/integration/cli/console/console.test.ts`, `tests/unit/autoscaler/name-suffix-unbiased.test.ts`, `tests/unit/deploy/k8s-cloud-secrets.test.ts`, `tests/unit/e2e/cli-runner-hidden-password.test.ts` and `tests/unit/e2e/staging-ca-trust.test.ts`.
 
-#### 2026-12-01: Small leftovers from the reviews and proof runs close: what upgrade, destroy and the lock stop say, and what the censuses reach (#NNN)
+#### 2026-12-01: Small leftovers from the reviews and proof runs close: what upgrade, destroy and the lock stop say, and what the censuses reach (#647)
 
 Ten items the reviews of #635 to #642 and proof runs 2 and 3 left behind. The
 stop after a repo's first run on a new lock now says that the run deleted the
