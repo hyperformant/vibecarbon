@@ -94,7 +94,7 @@ function args() {
     providerId: 'hetzner',
     ProviderClass: {
       PROVIDER_ID_PREFIX: 'hcloud://',
-      K8S_IMAGE: 'ubuntu-26.04',
+      OS_IMAGE: 'ubuntu-26.04',
       K8S_STORAGE_CLASS: 'hcloud-volumes',
       k8sAutoscalerEnv: () => ({}),
       async getK8sWorkerUserData() {

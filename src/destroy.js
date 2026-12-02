@@ -153,10 +153,8 @@ export function planDestroyTargets(envConfig, projectConfig, environment) {
   // persists it at `envConfig.ingressIp` (orchestrator.js, before the record
   // points at it); k8s-ha persists one per cluster at
   // `envConfig.ha.primary/standby.ingressIp`. A record made before
-  // `ingressIp` existed has only the `floatingIp` keys, still read here, as
-  // is a DigitalOcean cluster's retired reserved IP that a deploy could not
-  // release (its records may still point at it). Compose tiers have neither,
-  // so all six are simply absent there. Each address once: on Hetzner and
+  // `ingressIp` existed has only the `floatingIp` keys, still read here.
+  // Compose tiers have neither, so all six are simply absent there. Each address once: on Hetzner and
   // Linode the ingress IP is the floating IP.
   const ownedIps = [
     ...new Set(
@@ -4314,59 +4312,32 @@ export function planK8sBackstopTargets({ plan, envConfig, projectConfig }) {
  * reserved IPs carry the k8s program's labels (`reservedIpLabelMatch`:
  * Linode by its tags, Scaleway by its tags and those of the server holding
  * it) is asked, and only an IP carrying this project's labels and
- * those of one of `stackEnvs` counts as ours. One of ours that is still
+ * those of one of `stackEnvs` counts as ours. Every provider the by-name
+ * backstop asks this of has it (DigitalOcean and Vultr clusters record no
+ * address), so one without it throws here and the address stays on record,
+ * never deleted. One of ours that is still
  * assigned (to a Linode, a Scaleway server, or any entity) is `held`: this
  * runs after the teardown, so whatever holds it is something the teardown
  * did not delete, and an address is never taken off a running server.
- *
- * DigitalOcean reserved IPs carry no tags, so DO is asked where the address
- * is assigned (`reservedIpAssignment`). This runs after the teardown, so
- * this cluster's droplets are deleted: an unassigned address is ours, one
- * assigned to a droplet that carries neither this project's tags nor those
- * of one of `stackEnvs` was reissued and is someone else's (`assigned`), and
- * one still assigned to a droplet that does carry them is ours, held by a
- * droplet the teardown did not delete (`held`). Neither assigned verdict is
- * ever deleted.
  *
  * @param {object} provider
  * @param {string} address
  * @param {string|undefined} projectName
  * @param {string[]} stackEnvs - the stacks the address may be (two for a k8s-ha environment-level one)
  * @returns {Promise<{verdict: 'ours'} | {verdict: 'released'} | {verdict: 'foreign', tags: string[]}
- *   | {verdict: 'assigned', droplet: {id: number, name: string}} | {verdict: 'held', holder: string, leaving?: true}>}
+ *   | {verdict: 'held', holder: string, leaving?: true}>}
  *   `holder` names what still holds an address of ours, as a phrase; `leaving`
  *   marks a holder its provider no longer lists (a Scaleway server on its way out)
  * @throws when the address cannot be read, or there is no project name to check tags against
  */
 async function savedReservedIpOwner(provider, address, projectName, stackEnvs) {
-  const labelsFor = (stackEnv) =>
-    projectName ? { project: projectName, environment: stackEnv } : {};
-  if (typeof provider.reservedIpAssignment === 'function') {
-    let droplet = null;
-    for (const stackEnv of stackEnvs) {
-      const read = await provider.reservedIpAssignment(address, labelsFor(stackEnv));
-      if (!read.found) return { verdict: 'released' };
-      if (!read.droplet) return { verdict: 'ours' };
-      if (!projectName) {
-        throw new Error(
-          `it is assigned to droplet ${read.droplet.name}, and there is no project name to check its tags against`,
-        );
-      }
-      if (read.matches) {
-        return {
-          verdict: 'held',
-          holder: `this cluster's droplet ${read.droplet.name} (${read.droplet.id})`,
-        };
-      }
-      droplet = read.droplet;
-    }
-    return { verdict: 'assigned', droplet };
-  }
-  if (typeof provider.reservedIpLabelMatch !== 'function') return { verdict: 'ours' };
   if (!projectName) throw new Error('no project name to check its tags against');
   let tags = [];
   for (const stackEnv of stackEnvs) {
-    const match = await provider.reservedIpLabelMatch(address, labelsFor(stackEnv));
+    const match = await provider.reservedIpLabelMatch(address, {
+      project: projectName,
+      environment: stackEnv,
+    });
     if (!match.found) return { verdict: 'released' };
     if (match.matches) {
       return match.holder
@@ -4410,8 +4381,8 @@ function reservedIpRetryHint(environment, args, Provider) {
  * Release one reserved IP the environment's record names (the address
  * path). Every provider is asked first whether the saved address is still
  * this cluster's (savedReservedIpOwner): Linode by the IP's own tags, and
- * DigitalOcean by the droplet it is assigned to. An assigned address is never
- * deleted. An address of ours that is not proven released keeps the
+ * Scaleway by its tags and those of the server holding it. An address still
+ * held is never deleted. An address of ours that is not proven released keeps the
  * environment's record (keepUnreleased): the record is the only place it is
  * named, so the next destroy retries it.
  *
@@ -4445,19 +4416,6 @@ async function releaseRecordedReservedIp({
         reason:
           `not released: it carries ${owner.tags.length ? owner.tags.join(', ') : 'no tags'}, ` +
           `not project ${projectName} and stack ${stackNames}, so the address was likely reissued`,
-        hint: `If it is this cluster's after all, release it in the ${Provider.NAME} console under reserved IPs.`,
-      });
-    } else if (owner.verdict === 'assigned') {
-      // This cluster's droplets are deleted by now, so a droplet holding
-      // the address is someone else's: never delete it out from under it.
-      const droplet = `${owner.droplet.name} (${owner.droplet.id})`;
-      s.stop(`Reserved IP ${address} left alone: it is assigned to droplet ${droplet}`);
-      results.leaks.foreign({
-        resourceClass: 'reserved-ip',
-        resource: address,
-        reason:
-          `not released: it is assigned to droplet ${droplet}, which is not project ` +
-          `${projectName} and stack ${stackNames}'s, so the address was likely reissued`,
         hint: `If it is this cluster's after all, release it in the ${Provider.NAME} console under reserved IPs.`,
       });
     } else if (owner.verdict === 'held') {
@@ -4656,8 +4614,8 @@ export async function sweepTaggedReservedIps({
  * - On a provider with `K8S_DESTROY_BACKSTOP` (DigitalOcean, Linode, Vultr, Scaleway), whose
  *   `pulumi destroy` has been seen to skip them: the firewall and SSH key by
  *   name, each recorded reserved IP by address (releaseRecordedReservedIp),
- *   then the VPC last. A Vultr cluster has no reserved IP, so none is on
- *   record there.
+ *   then the VPC last. A DigitalOcean or Vultr cluster has no reserved IP,
+ *   so none is on record there.
  * - On every provider whose reserved IPs carry the program's labels
  *   (`deleteReservedIpsByLabels`: Hetzner, Linode, Scaleway): the IPs labelled for the
  *   stack that no record names (sweepTaggedReservedIps), before the VPC.
@@ -4832,24 +4790,11 @@ async function sweepByName({ provider, target, results, s, projectName, environm
     }
   }
 
-  // Reserved IPs — unnamed on DO; attribution is the address persisted at
-  // deploy time (orchestrator.js): envConfig.floatingIp for single k8s,
+  // Reserved IPs: attribution is the address persisted at deploy time
+  // (orchestrator.js): envConfig.floatingIp for single k8s,
   // envConfig.ha.{primary,standby}.floatingIp per stack for HA, and an
   // environment-level one on HA as either side's (planK8sBackstopTargets).
   // Also feeds plan.ownedIps above so the DNS record finally matches.
-  //
-  // On DigitalOcean only clusters made before 2026-11 have one (today's
-  // program makes none), and this backstop is not belt-and-braces there,
-  // it is THE mechanism: the reserved IP is the one resource `pulumi
-  // destroy` was observed to leave behind every time. The upstream provider
-  // defects that explained it (a Delete that never unassigns + an
-  // assignment resource that deletes itself from state on refresh) were
-  // written up at the former `digitalocean.ReservedIp` construction site in
-  // src/lib/iac/programs/digitalocean-k8s.js (git history). By the time
-  // this runs the droplets are gone, so the IP should be unassigned.
-  // DigitalOcean's delete counts it released only once the read by address
-  // answers 404 (DigitalOceanProvider.deleteReservedIpByAddress): DO has
-  // answered a DELETE with success and kept the IP.
   const retry = reservedIpRetryHint(environment, args, Provider);
   for (const { address, stacks } of target.reservedIps) {
     const released = await releaseRecordedReservedIp({
@@ -5546,7 +5491,7 @@ async function destroyK8sTier({
     // cannot see it either (sweepTaggedReservedIps).
     // One pass per Pulumi STACK: k8s-ha is two stacks (`<env>-primary` /
     // `<env>-standby`), each with its own firewall/VPC (and reserved IP, on
-    // Linode or a DigitalOcean cluster made before 2026-11) — deriving
+    // Linode and Scaleway). Deriving
     // one cluster name from the user-facing environment here (the pre-d4
     // shape) named a cluster that never existed on HA and leaked all of them.
     // Target list + naming is planK8sBackstopTargets (exported, unit-pinned);

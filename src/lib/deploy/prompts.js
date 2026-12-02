@@ -171,7 +171,7 @@ export async function resolveProvider(args, envConfig) {
     // Existing or legacy environment: the binding wins. A contradicting
     // flag is a user error worth stopping on — silently proceeding on the
     // OTHER provider than the operator named would be worse than exiting.
-    const bound = envConfig.provider ?? 'hetzner';
+    const bound = providerIdFor(envConfig);
     if (args.provider && args.provider !== bound) {
       p.log.error(
         `This environment is bound to ${bound}; -provider ${args.provider} cannot change it. ` +
@@ -910,16 +910,16 @@ export async function gatherDeploymentConfig(args) {
   const config = {
     environment,
     // envConfig carries the provider chosen by a prior (possibly resumed)
-    // deploy of this environment; 'hetzner' is the only default today.
-    provider: envConfig.provider ?? 'hetzner',
+    // deploy of this environment.
+    provider: providerIdFor(envConfig),
     ha,
     observability: services.observability || false,
     deployMode,
   };
   const providerConfig = getProviderConfig(config.provider);
-  // Provider class already resolved above — config.provider is the same
-  // `envConfig.provider ?? 'hetzner'` fallback providerFor() applied to
-  // envConfig there, so no need to re-resolve it.
+  // Provider class already resolved above: config.provider is the same
+  // default providerFor() applied to envConfig there, so no need to
+  // re-resolve it.
 
   // Direct vs Push prompt (compose only, when CI/CD is configured).
   //

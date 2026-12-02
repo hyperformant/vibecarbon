@@ -566,7 +566,7 @@ describe('a long e2e-shaped k8s-ha primary: every tag fits and the autoscaler fi
 
 describe('LinodeProvider k8s constants', () => {
   it('pins the image, CIDR and storage class', () => {
-    expect(LinodeProvider.K8S_IMAGE).toBe('linode/ubuntu26.04');
+    expect(LinodeProvider.OS_IMAGE).toBe('linode/ubuntu26.04');
     expect(LinodeProvider.DEFAULT_VPC_CIDR).toBe('10.0.1.0/24');
     expect(LinodeProvider.K8S_STORAGE_CLASS).toBe('linode-block-storage-vibecarbon');
   });

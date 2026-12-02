@@ -7,7 +7,7 @@ import { renderCarbonAutoscalerConfig } from '../../../src/lib/deploy/k8s/k3s.js
 // creates; a name that exists nowhere fails each scale-up.
 const FakeProvider = {
   PROVIDER_ID_PREFIX: 'hcloud://',
-  K8S_IMAGE: 'ubuntu-26.04',
+  OS_IMAGE: 'ubuntu-26.04',
   async getK8sWorkerUserData() {
     return '#!/bin/sh\n';
   },

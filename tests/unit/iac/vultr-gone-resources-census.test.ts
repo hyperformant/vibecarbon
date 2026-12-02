@@ -3,7 +3,7 @@
  * treats it once it is gone.
  *
  * terraform-provider-vultr's Read drops a resource from state only when the
- * API's error contains one exact phrase. For four types that phrase is not
+ * API's error contains one exact phrase. For three types that phrase is not
  * what Vultr answers, so the refresh fails on a resource that is already
  * gone (e2e run 45922250720: `error: update failed`, then the destroy's own
  * 404). Each type is classified here as one of:
@@ -23,17 +23,12 @@
 import * as vultr from '@ediri/vultr';
 import * as pulumi from '@pulumi/pulumi';
 import { describe, expect, it } from 'vitest';
-import {
-  VULTR_GONE_PROBES,
-  VULTR_PROBED_UNDECLARED,
-  VULTR_READ_PRUNES,
-} from '../../../src/lib/iac/vultr-gone-resources.js';
+import { VULTR_GONE_PROBES, VULTR_READ_PRUNES } from '../../../src/lib/iac/vultr-gone-resources.js';
 import { VultrProvider } from '../../../src/lib/providers/vultr.js';
 import { REPO_ROOT, readRepoFile, sourceFiles } from '../../_shared/source-files.js';
 
 /** Vultr's 404 body for a missing id of each type, as measured on 2026-11-27. */
 const MEASURED_404: Record<string, string> = {
-  'vultr:index/reservedIp:ReservedIp': '{"error":"reserved ip not found","status":404}',
   'vultr:index/instance:Instance': '{"error":"instance not found","status":404}',
   'vultr:index/vpc:Vpc': '{"is_external_error":false,"error":"VPC not found.","status":404}',
   // Probed under a group that does not exist; a missing rule in a live group
@@ -123,7 +118,7 @@ async function registeredByPrograms(): Promise<Set<string>> {
   return new Set(registered);
 }
 
-/** The declared types no list classifies, and the classified ones nothing declares or excuses. */
+/** The declared types no list classifies, and the classified ones nothing declares. */
 function census(declared: Set<string>) {
   const probed = Object.keys(VULTR_GONE_PROBES);
   const readPrunes = Object.keys(VULTR_READ_PRUNES);
@@ -131,12 +126,7 @@ function census(declared: Set<string>) {
   return {
     unclassified: [...declared].filter((t) => !classified.has(t)).sort(),
     both: probed.filter((t) => readPrunes.includes(t)).sort(),
-    stale: [...classified]
-      .filter((t) => !declared.has(t) && !(t in VULTR_PROBED_UNDECLARED))
-      .sort(),
-    excusedButDeclared: Object.keys(VULTR_PROBED_UNDECLARED)
-      .filter((t) => declared.has(t))
-      .sort(),
+    stale: [...classified].filter((t) => !declared.has(t)).sort(),
   };
 }
 
@@ -162,7 +152,6 @@ describe('every Vultr type a program declares is classified for a gone resource'
       unclassified: [],
       both: [],
       stale: [],
-      excusedButDeclared: [],
     });
   });
 
@@ -207,9 +196,4 @@ describe("each classification holds against Vultr's measured 404", () => {
       expect(probe.notFound.test('Not Found')).toBe(false);
     },
   );
-
-  it('the one probed type no program declares says why it stays', () => {
-    expect(Object.keys(VULTR_PROBED_UNDECLARED)).toEqual(['vultr:index/reservedIp:ReservedIp']);
-    expect(VULTR_PROBED_UNDECLARED['vultr:index/reservedIp:ReservedIp']).toMatch(/never released/);
-  });
 });

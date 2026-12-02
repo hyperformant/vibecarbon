@@ -110,7 +110,7 @@ export function buildVultrK8sProgram(config) {
   // state passphrase (lib/iac/k3s-token.js). Never made here.
   const k3sToken = requireK3sToken(config, 'buildVultrK8sProgram');
   const vpcCidr = vpcCidrForCluster(clusterName, 24);
-  const osId = Number(VultrProvider.K8S_IMAGE);
+  const osId = Number(VultrProvider.OS_IMAGE);
   const minWorkers = config.minWorkers ?? 1;
 
   // One rule per (port, source): Vultr keeps one subnet per rule. No

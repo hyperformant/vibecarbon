@@ -47,7 +47,7 @@ const { loadConfig } = await import('../../../src/autoscaler/config.js');
 // Fixture rendered by the REAL renderCarbonAutoscalerConfig (Task 8) — not a
 // hand-written stand-in — so drift between what deploy renders and what scale
 // mutates is caught by this file rather than surfacing only in production.
-// K8S_IMAGE (M3 Task 2) must be a real value here — the config this produces
+// OS_IMAGE (M3 Task 2) must be a real value here — the config this produces
 // is fed through the REAL src/autoscaler/config.js loadConfig validator
 // below, which requires nodeGroups.*.image to be a non-empty string.
 // getK8sWorkerUserData (M3 Task 5b) mirrors HetznerProvider's own static
@@ -56,7 +56,7 @@ const { loadConfig } = await import('../../../src/autoscaler/config.js');
 // mutate, not which provider's cloud-init shape ends up embedded.
 const FakeProvider = {
   PROVIDER_ID_PREFIX: 'hcloud://',
-  K8S_IMAGE: 'ubuntu-26.04',
+  OS_IMAGE: 'ubuntu-26.04',
   async getK8sWorkerUserData(vars: Record<string, unknown>) {
     const { loadCloudInit, renderScript } = await import('../../../src/lib/iac/cloud-init.js');
     return renderScript(loadCloudInit('worker-init.sh'), vars);

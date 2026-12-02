@@ -73,8 +73,8 @@ describe('DigitalOceanProvider — identity/credentials statics (exact values)',
     expect(DigitalOceanProvider.DEFAULT_COMPOSE_TYPE).toBe('s-2vcpu-4gb');
   });
 
-  it("pins COMPOSE_IMAGE to digitalocean-compose.js's buildDigitalOceanComposeProgram `image: 'ubuntu-26-04-x64'` literal exactly", () => {
-    expect(DigitalOceanProvider.COMPOSE_IMAGE).toBe('ubuntu-26-04-x64');
+  it('pins OS_IMAGE to plain Ubuntu 26.04', () => {
+    expect(DigitalOceanProvider.OS_IMAGE).toBe('ubuntu-26-04-x64');
   });
 
   it('pins the real k8s-facing statics (M3 Task 1, live since Task 6 lifted the SUPPORTED_TIERS gate)', () => {

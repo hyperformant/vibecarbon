@@ -23,6 +23,7 @@ import {
   resolveS3KeyPair,
 } from './guided-setup-shared.js';
 import { normalizeOperatorValue } from './operator-env.js';
+import { HetznerProvider } from './providers/hetzner.js';
 
 /**
  * Validate a Hetzner API token by making a lightweight API call.
@@ -135,7 +136,7 @@ export async function getS3Credentials(projectName, options = {}) {
       provider: 'Hetzner',
       accessEnvKey: 'HETZNER_ACCESS_KEY',
       secretEnvKey: 'HETZNER_SECRET_KEY',
-      label: 'S3',
+      label: HetznerProvider.OBJECT_STORAGE_LABEL,
     },
     { displayKeysGuide: displayS3CredentialsGuide, saveIfWanted },
     projectName,

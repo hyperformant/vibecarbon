@@ -9,7 +9,7 @@
  *
  * (a) no file spells its own Docker install; (b) each provider's rendered
  * compose user data installs every Docker package, unpinned, through the real
- * renderer; (c) no provider's COMPOSE_IMAGE is a prebuilt Docker image.
+ * renderer; (c) no provider's OS_IMAGE is a prebuilt Docker image.
  */
 import { join, relative } from 'node:path';
 import { load as loadYaml } from 'js-yaml';
@@ -116,10 +116,10 @@ describe('wireguard-tools install refreshes with the quiet trimmed update', () =
   });
 });
 
-describe('(c) no compose COMPOSE_IMAGE is a prebuilt Docker image', () => {
+describe('(c) no compose OS_IMAGE is a prebuilt Docker image', () => {
   it.each(Object.entries(PROVIDERS))('%s boots a plain OS image', (_p, Provider) => {
-    expect(Provider.COMPOSE_IMAGE).toBeTruthy();
-    expect(Provider.COMPOSE_IMAGE).not.toMatch(/docker/i);
+    expect(Provider.OS_IMAGE).toBeTruthy();
+    expect(Provider.OS_IMAGE).not.toMatch(/docker/i);
   });
 
   it('no compose program names a Docker image either', () => {

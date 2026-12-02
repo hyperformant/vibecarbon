@@ -19,7 +19,7 @@ import { catalogPrice } from '../sizing.js';
 import {
   BaseProvider,
   deleteFailure,
-  deleteNetworkAt,
+  deleteFirewallFound,
   deleteRefused,
   deleteVpcByName,
   eventsOrWhyNot,
@@ -32,6 +32,7 @@ import {
   SERVER_VIEW_EVENTS,
   sweepLabels,
   WG_PORT,
+  waitUntilServerUp,
 } from './base.js';
 import { deleteServerAt } from './delete-server.js';
 import { decodeLabels, encodeTags, plainTag, withAllTags } from './tag-labels.js';
@@ -331,19 +332,8 @@ export class LinodeProvider extends BaseProvider {
    * @type {string[]}
    */
   static K8S_UNSUPPORTED_REGIONS = ['us-east', 'us-southeast'];
-
-  /**
-   * @param {string} region
-   * @returns {string|null}
-   */
-  static k8sRegionProblem(region) {
-    if (!LinodeProvider.K8S_UNSUPPORTED_REGIONS.includes(region)) return null;
-    const city = LinodeProvider.REGIONS[region]?.split(',')[0] ?? region;
-    return (
-      `Kubernetes on Linode does not run in ${city} (${region}): Linode has no VPC there ` +
-      "for the cluster's private network. Use us-iad, us-ord or another region."
-    );
-  }
+  static K8S_UNSUPPORTED_REASON =
+    "Linode has no VPC there for the cluster's private network. Use us-iad, us-ord or another region.";
 
   /** Pulumi destroy leaves the k8s reserved IP, VPC, firewall and key; destroy sweeps them by name. */
   static K8S_DESTROY_BACKSTOP = true;
@@ -479,6 +469,16 @@ export class LinodeProvider extends BaseProvider {
    * @type {string}
    */
   static K8S_STORAGE_CLASS = 'linode-block-storage-vibecarbon';
+  static CSI_DRIVER = {
+    name: 'linodebs.csi.linode.com',
+    regionKeys: ['topology.linode.com/region', 'topology.kubernetes.io/region'],
+    // The handle is the driver's volume key, `<volume id>-<label>`
+    // (linode-blockstorage-csi-driver v1.1.5 pkg/linode-volumes/utils.go:
+    // GetVolumeKey, read back with `strings.SplitN(key, "-", 2)`). Taken
+    // whole, it matched no volume, and destroy deferred every Linode CSI
+    // volume as not ours (live 2026-11-08).
+    volumeId: (handle) => /^(\d+)-./.exec(handle)?.[1] ?? null,
+  };
 
   /**
    * The `linode` Secret (key `token`) the CSI driver reads. See
@@ -496,13 +496,6 @@ export class LinodeProvider extends BaseProvider {
    * @type {string}
    */
   static DEFAULT_VPC_CIDR = '10.0.1.0/24';
-
-  /**
-   * The image every k8s node boots (byte-matched by the k8s program's image
-   * literal). Ubuntu 26.04: Linode ships it, and k3s needs no Docker.
-   * @type {string}
-   */
-  static K8S_IMAGE = 'linode/ubuntu26.04';
 
   // ── k8s boot user-data (carbon/cloud-init/k3s/linode-*-init.sh) ─────────
 
@@ -532,12 +525,11 @@ export class LinodeProvider extends BaseProvider {
   // ── Compose-tier replacement-server identity ────────────────────────────
 
   /**
-   * Matches linode-compose.js's buildLinodeComposeProgram
-   * `image: 'linode/ubuntu26.04'` literal exactly (the scale/replacement
-   * path bypasses Pulumi and must create byte-identical servers).
+   * Plain Ubuntu 26.04 (no Docker image on Linode; cloud-init installs it,
+   * and k3s needs none). See BaseProvider.OS_IMAGE.
    * @type {string}
    */
-  static COMPOSE_IMAGE = 'linode/ubuntu26.04';
+  static OS_IMAGE = 'linode/ubuntu26.04';
 
   /**
    * Returns the SAME rendered user-data linode-compose.js's Pulumi program
@@ -938,44 +930,26 @@ export class LinodeProvider extends BaseProvider {
    * @returns {Promise<object>}
    */
   async waitForServer(serverId, timeout = this.constructor.WAIT_FOR_SERVER_TIMEOUT_MS) {
-    const startTime = Date.now();
-    const pollInterval = 5000;
     let settledDown = 0;
-
-    while (Date.now() - startTime < timeout) {
-      try {
-        const response = await this.apiRequest(`/linode/instances/${serverId}`);
-        const instance = await response.json();
-
-        if (instance.status === 'running' && LinodeProvider.getPublicIP(instance)) {
-          return instance;
-        }
+    return waitUntilServerUp(
+      timeout,
+      async () => (await this.apiRequest(`/linode/instances/${serverId}`)).json(),
+      (instance) => instance.status === 'running' && LinodeProvider.getPublicIP(instance),
+      (instance) => {
         // A create that boots goes provisioning -> booting -> running. An
         // instance that settles in offline or stopped did not boot, and
         // waiting longer changes nothing. Two reads in a row, so the gap
         // between create and boot is not mistaken for it.
-        if (LinodeProvider.FAILED_BOOT_STATUSES.includes(instance.status)) {
-          settledDown += 1;
-          if (settledDown >= 2) {
-            throw new LinodeBootFailure(
-              `Linode instance ${serverId} did not boot: it is ${instance.status}. ` +
-                `Check its Lish console in the Linode Cloud Manager, then run the command again.`,
-            );
-          }
-        } else {
-          settledDown = 0;
-        }
-      } catch (error) {
-        if (error instanceof LinodeBootFailure) throw error;
-        if (Date.now() - startTime >= timeout - pollInterval) {
-          throw new Error(`Failed to check server status: ${error.message}`);
-        }
-      }
-
-      await new Promise((r) => setTimeout(r, pollInterval));
-    }
-
-    throw new Error('Server creation timed out');
+        settledDown = LinodeProvider.FAILED_BOOT_STATUSES.includes(instance.status)
+          ? settledDown + 1
+          : 0;
+        if (settledDown < 2) return null;
+        return new Error(
+          `Linode instance ${serverId} did not boot: it is ${instance.status}. ` +
+            `Check its Lish console in the Linode Cloud Manager, then run the command again.`,
+        );
+      },
+    );
   }
 
   /**
@@ -1335,16 +1309,11 @@ export class LinodeProvider extends BaseProvider {
    * @returns {Promise<{deleted: boolean, everExisted: boolean, apiError: (Error|null)}>}
    */
   async deleteFirewallByName(name) {
-    let everExisted = false;
-    try {
-      const fw = await this.findFirewallByName(name);
-      if (!fw) return { deleted: false, everExisted: false, apiError: null };
-      everExisted = true;
-      const apiError = await deleteNetworkAt(this, `/networking/firewalls/${fw.id}`);
-      return { deleted: apiError === null, everExisted, apiError };
-    } catch (err) {
-      return { deleted: false, everExisted, apiError: err };
-    }
+    return deleteFirewallFound(
+      this,
+      () => this.findFirewallByName(name),
+      (fw) => `/networking/firewalls/${fw.id}`,
+    );
   }
 
   /**
@@ -1431,9 +1400,7 @@ export class LinodeProvider extends BaseProvider {
    * every provider one way. Here the DELETE alone decides: 2xx or 404 is
    * released, a 4xx is a refusal (still held), and any other status, a 5xx
    * that outlasted fetchWithRetry's retries, proves nothing either way
-   * (deleteRefused). DigitalOcean's twin reads the address back because DO
-   * has kept an IP it answered a DELETE for; nothing like that has been seen
-   * on Linode, and destroy reads Linode's listing before it deletes
+   * (deleteRefused). Destroy reads Linode's listing before it deletes
    * (reservedIpLabelMatch).
    * @param {string} address
    * @returns {Promise<import('./base.js').ReservedIpRelease>}
@@ -1742,5 +1709,3 @@ export class LinodeProvider extends BaseProvider {
     return buildLinodeComposeProgram(config);
   }
 }
-
-class LinodeBootFailure extends Error {}

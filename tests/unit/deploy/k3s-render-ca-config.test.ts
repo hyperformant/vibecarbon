@@ -10,16 +10,16 @@ import { createTempDir } from '../../_shared/temp-dir.js';
 
 describe('renderCarbonAutoscalerConfig', () => {
   // Stand-in for a provider class — renderCarbonAutoscalerConfig reads
-  // PROVIDER_ID_PREFIX/K8S_IMAGE off it AND (M3 Task 5b) dispatches
+  // PROVIDER_ID_PREFIX/OS_IMAGE off it AND (M3 Task 5b) dispatches
   // getK8sWorkerUserData(vars) on it to render the worker cloud-init.
-  // K8S_IMAGE (M3 Task 2) mirrors HetznerProvider's real 'ubuntu-26.04'
+  // OS_IMAGE (M3 Task 2) mirrors HetznerProvider's real 'ubuntu-26.04'
   // value; getK8sWorkerUserData mirrors HetznerProvider's own static
   // exactly (wraps worker-init.sh via loadCloudInit/renderScript) so the
   // shape-only assertions below stay decoupled from a specific real
   // provider class while still exercising real template substitution.
   const FakeProvider = {
     PROVIDER_ID_PREFIX: 'hcloud://',
-    K8S_IMAGE: 'ubuntu-26.04',
+    OS_IMAGE: 'ubuntu-26.04',
     async getK8sWorkerUserData(vars: Record<string, unknown>) {
       const { loadCloudInit, renderScript } = await import('../../../src/lib/iac/cloud-init.js');
       return renderScript(loadCloudInit('worker-init.sh'), vars);
@@ -69,7 +69,7 @@ describe('renderCarbonAutoscalerConfig', () => {
   it('threads providerIdPrefix from whatever ProviderClass is passed', async () => {
     const OtherProvider = {
       PROVIDER_ID_PREFIX: 'digitalocean://',
-      K8S_IMAGE: 'ubuntu-26-04-x64',
+      OS_IMAGE: 'ubuntu-26-04-x64',
       getK8sWorkerUserData: FakeProvider.getK8sWorkerUserData,
     };
     const cfg = JSON.parse(
@@ -194,9 +194,9 @@ describe('renderCarbonAutoscalerConfig', () => {
   });
 });
 
-describe('K8S_IMAGE fail-fast guard (T2 review)', () => {
-  it('throws at render time when the provider class has no K8S_IMAGE', async () => {
-    const NoImageProvider = { name: 'NoImageProvider', PROVIDER_ID_PREFIX: 'x://', K8S_IMAGE: '' };
+describe('OS_IMAGE fail-fast guard (T2 review)', () => {
+  it('throws at render time when the provider class has no OS_IMAGE', async () => {
+    const NoImageProvider = { name: 'NoImageProvider', PROVIDER_ID_PREFIX: 'x://', OS_IMAGE: '' };
     await expect(
       renderCarbonAutoscalerConfig({
         k3sVersion: 'v1.37.2+k3s1',
@@ -211,7 +211,7 @@ describe('K8S_IMAGE fail-fast guard (T2 review)', () => {
         minWorkers: 1,
         maxWorkers: 2,
       }),
-    ).rejects.toThrow(/no K8S_IMAGE/);
+    ).rejects.toThrow(/no OS_IMAGE/);
   });
 });
 

@@ -105,8 +105,6 @@ function FakeProvider() {
         cloud.networks = cloud.networks.filter((n) => n !== name);
         return { deleted: true, apiError: null };
       },
-      // DigitalOcean's read by droplet; this fake reads by tags instead.
-      reservedIpAssignment: undefined,
       // The recorded address is this cluster's and still held by its db
       // server, which the sweep could not delete.
       reservedIpLabelMatch: async (address: string) =>
