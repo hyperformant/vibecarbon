@@ -561,7 +561,7 @@ Both gates require `super_admin` (the only elevated platform role). `super-admin
 - **NEVER** hardcode secrets, API keys, or passwords in source code
 - **MUST** use the `VITE_` prefix for any environment variable that needs client-side access
 - **NEVER** expose `BETTER_AUTH_SECRET` or a database password to the client: nothing secret may carry a `VITE_` prefix
-- **NEVER** make a value that differs between environments (the public origin, analytics) a `VITE_*` value: Vite bakes it into the one image every environment runs. The server fills such values into `index.html` when it serves it (`src/server/lib/client-settings.ts`, from `SITE_URL` and `PLAUSIBLE_*`)
+- **NEVER** make a value that differs between environments (the public origin, analytics, which add-ons are on) a `VITE_*` value: Vite bakes it into the one image every environment runs. The server fills such values into `index.html` when it serves it (`src/server/lib/client-settings.ts`, from `SITE_URL` and `PLAUSIBLE_*`), and the admin pages ask it which add-ons are on (`enabledAddons` from `/api/_internal/services/status`, read from `OBSERVABILITY_ENABLED` and `REDIS_ENABLED` at request time; `useEnabledServices` on the client)
 - **MUST** validate all server environment variables in `src/server/lib/env.ts`
 
 ## CSRF
