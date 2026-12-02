@@ -3346,7 +3346,7 @@ The two Pulumi installs in `test.yml` use `pulumi/actions` in install-only mode,
 
 **Guard:** `tests/unit/meta/workflows-no-pipe-to-shell.test.ts`.
 
-#### 2026-12-02: Status names the platform pods that are not healthy, and the e2e failure dump covers them (#NNN)
+#### 2026-12-02: Status names the platform pods that are not healthy, and the e2e failure dump covers them (#648)
 
 `vibecarbon status` rolls each platform namespace up as `healthy` and `total` and now also lists the pods that are not healthy, in the JSON as `unhealthy: [{name, reason, detail, health}]` and in the Servers block as one `namespace/workload` row per pod with the reason `classifyPod` gives (pending, CrashLoopBackOff, starting). A pod is named by its workload, as the app rows are. The e2e `status-health` failure line carries the same names (`standby: kube-system 6/7 (csi-vultr-controller-1 pending 0/2 nodes are available ...)`). The failure dump for `verify-status` now takes the cluster-wide bundle, and that bundle describes and logs (current and `--previous`) every not-Ready pod in the namespaces outside `kube-system` and `vibecarbon` too, with the same caps.
 
