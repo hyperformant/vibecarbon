@@ -146,7 +146,7 @@ updates:
   # upstream's linux/amd64 CHILD digest, which no ecosystem can propose (the
   # mirror tag's own digest is the index the job mints). Most of them take a
   # patch with no CLI release: version-channel.yml mirrors the new tag,
-  # smoke-tests it and publishes channel.json, and the templates name them by
+  # smoke-tests it and publishes the version lists, and the templates name them by
   # tokens the deploy fills, so no file here carries one. A new minor or major
   # of those, and every bump of the rest, follow the registry.k8s.io flow: edit
   # {tag, digest, index} in src/lib/images.js, merge, and publish-images mirrors

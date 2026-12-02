@@ -1092,9 +1092,10 @@ export const DIAG_NETSHOOT_IMAGE =
 // The channel (.github/workflows/version-channel.yml) moves these with no CLI
 // release, so a patched image reaches deploys on its own. The constants above
 // are the BUNDLED copy: what a deploy runs when the channel cannot be read, the
-// floor a channel entry may not go below, and the minor it may not leave (a
-// channel entry on another minor or major keeps this copy; moving a minor is a
-// CLI release, which is what tests the templates with it). src/lib/version-channel.js picks
+// floor a channel entry may not go below, and the lines this CLI stays on (it
+// takes only the channel's set on these minors; moving a minor is a CLI
+// release, which is what tests the templates with it, and the channel keeps
+// patching the old minor for the CLIs already out). src/lib/version-channel.js picks
 // the set for a command and activates it once; everything below reads that one
 // set, so both sides of an HA pair run the same refs by construction.
 //

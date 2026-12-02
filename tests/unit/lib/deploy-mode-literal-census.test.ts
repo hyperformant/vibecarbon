@@ -100,13 +100,7 @@ const SHAPE_ALLOWED: ReadonlyArray<{ file: string; shape: string; why: string }>
 ];
 
 /** Source files that compare a mode string as something other than a mode, and why. */
-const MODE_STRING_ALLOWED: ReadonlyArray<{ file: string; value: string; why: string }> = [
-  {
-    file: 'src/lib/version-channel.js',
-    value: 'kubernetes',
-    why: "the version channel's group of Kubernetes images (channel.json), not a mode",
-  },
-];
+const MODE_STRING_ALLOWED: ReadonlyArray<{ file: string; value: string; why: string }> = [];
 
 const parse = (path: string, text: string): AstNode =>
   parseAst(text, { lang: path.endsWith('.ts') ? 'ts' : 'js' } as never);

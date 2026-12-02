@@ -1,12 +1,13 @@
 /**
- * The version channel's client side (src/lib/version-channel.js). channel.json
+ * The version channel's client side (src/lib/version-channel.js). lines.json
  * chooses what runs on customer servers, so the validation here is a security
  * boundary: anything outside the exact shape rejects the whole file, and a
  * deploy goes on with the bundled copy. A read never blocks or fails a deploy.
  *
- * A CLI takes a channel version only on its own major and minor, at or above
- * the patch it bundles. An entry on a newer minor or major is a newer CLI's
- * version: that key stays bundled and the rest of the file still applies.
+ * lines.json holds one set per line set a release bundles. A CLI takes the one
+ * set whose every entry is on its own major and minor, at or above the patch
+ * it bundles. Sets on other lines, or with other keys, are other releases' and
+ * are never read; no set for this CLI means the bundled copy and one note.
  */
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -25,6 +26,7 @@ import {
   CHANNEL_URL,
   channelStep,
   chooseImageSet,
+  lineOf,
   parseChannelFile,
   parseImageSet,
   readChannel,
@@ -34,7 +36,14 @@ import {
 
 const DIGEST = `sha256:${'a'.repeat(64)}`;
 const bundled = bundledImageSet();
-const file = () => ({ schema: CHANNEL_SCHEMA, ...structuredClone(bundled) });
+type ImageSet = ReturnType<typeof bundledImageSet>;
+/** A fresh copy of the bundled set, to change one entry of. */
+const set = () => structuredClone(bundled);
+/** A lines.json holding `sets`, the bundled set alone by default. */
+const file = (...sets: unknown[]) => ({
+  schema: CHANNEL_SCHEMA,
+  sets: sets.length > 0 ? sets : [set()],
+});
 /** The bundled ref with its version part replaced: a same-package newer ref. */
 const withTag = (ref: string, tag: string) => `${ref.slice(0, ref.indexOf(':'))}:${tag}@${DIGEST}`;
 const tagOf = (ref: string) => ref.slice(ref.indexOf(':') + 1, ref.indexOf('@'));
@@ -56,6 +65,17 @@ const [, K3S_MAJOR, K3S_MINOR, K3S_PATCH, K3S_REV] = K3S_VERSION.match(
 const k3sPatched = `v${K3S_MAJOR}.${K3S_MINOR}.${K3S_PATCH}+k3s${Number(K3S_REV) + 1}`;
 /** The bundled k3s one minor up: a newer CLI's Kubernetes. */
 const k3sNextMinor = `v${K3S_MAJOR}.${Number(K3S_MINOR) + 1}.0+k3s1`;
+/** The bundled image ref one minor up: a newer release's line. */
+const nextMinor = (ref: string) => withTag(ref, bump(tagOf(ref), 1));
+/** The set a newer release bundles: Traefik and the whole Kubernetes set a minor up. */
+const newerRelease = (): ImageSet => {
+  const s = set();
+  s.images.traefik = nextMinor(bundled.images.traefik);
+  s.kubernetes.k3s = k3sNextMinor;
+  s.kubernetes.clusterAutoscaler = nextMinor(bundled.kubernetes.clusterAutoscaler);
+  s.kubernetes.kubectl = nextMinor(bundled.kubernetes.kubectl);
+  return s;
+};
 
 afterEach(() => {
   activateImageSet(null);
@@ -65,20 +85,18 @@ afterEach(() => {
 describe('parseChannelFile accepts only the exact shape', () => {
   it('takes the bundled set as a file, and returns a fresh object', () => {
     const input = file();
-    const { set, ahead } = parseChannelFile(input, bundled);
-    expect(set).toEqual(bundled);
-    expect(set.images).not.toBe(input.images);
-    expect(ahead).toEqual([]);
+    const taken = parseChannelFile(input, bundled);
+    expect(taken).toEqual(bundled);
+    expect(taken.images).not.toBe(input.sets[0].images);
   });
 
   it('takes a newer patch of every key', () => {
-    const input = file();
-    input.images.traefik = patched(bundled.images.traefik);
-    input.kubernetes.k3s = k3sPatched;
-    const { set, ahead } = parseChannelFile(input, bundled);
-    expect(set.images.traefik).toBe(input.images.traefik);
-    expect(set.kubernetes.k3s).toBe(k3sPatched);
-    expect(ahead).toEqual([]);
+    const s = set();
+    s.images.traefik = patched(bundled.images.traefik);
+    s.kubernetes.k3s = k3sPatched;
+    const taken = parseChannelFile(file(s), bundled);
+    expect(taken.images.traefik).toBe(s.images.traefik);
+    expect(taken.kubernetes.k3s).toBe(k3sPatched);
   });
 
   const traefik = bundled.images.traefik;
@@ -108,9 +126,11 @@ describe('parseChannelFile accepts only the exact shape', () => {
     ['an object', { ref: traefik }],
     ['null', null],
   ])('rejects the whole file for %s', (_what, ref) => {
-    const input = file() as Record<string, unknown> & ReturnType<typeof file>;
-    (input.images as Record<string, unknown>).traefik = ref;
-    expect(() => parseChannelFile(input, bundled)).toThrow(/images\.traefik/);
+    const s = set() as unknown as { images: Record<string, unknown> };
+    s.images.traefik = ref;
+    expect(() => parseChannelFile(file(s), bundled)).toThrow(/images\.traefik/);
+    // Beside a good set for this CLI too: there is no partial channel.
+    expect(() => parseChannelFile(file(set(), s), bundled)).toThrow(/images\.traefik/);
   });
 
   it.each([
@@ -121,32 +141,28 @@ describe('parseChannelFile accepts only the exact shape', () => {
     ['no k3s suffix', 'v1.37.2'],
     ['a prerelease', 'v1.37.2-rc1+k3s1'],
   ])('rejects the whole file for a k3s version with %s', (_what, version) => {
-    const input = file();
-    input.kubernetes.k3s = version;
-    expect(() => parseChannelFile(input, bundled)).toThrow(/kubernetes\.k3s/);
+    const s = set();
+    s.kubernetes.k3s = version;
+    expect(() => parseChannelFile(file(s), bundled)).toThrow(/kubernetes\.k3s/);
   });
 
-  /** A channel file being broken on purpose. */
-  type LooseFile = Record<string, unknown> & {
-    images: Record<string, unknown>;
-    kubernetes: Record<string, unknown>;
-  };
+  /** A lines.json being broken on purpose. */
+  type LooseFile = Record<string, unknown> & { sets: unknown };
 
   it.each([
-    ['a missing image', (f: LooseFile) => delete f.images.traefik],
-    ['an unknown image', (f: LooseFile) => (f.images.evil = f.images.traefik)],
-    ['a missing Kubernetes key', (f: LooseFile) => delete f.kubernetes.k3s],
-    ['an unknown Kubernetes key', (f: LooseFile) => (f.kubernetes.evil = 'x')],
     ['an unknown top-level key', (f: LooseFile) => (f.evil = true)],
-    [
-      'a __proto__ key',
-      (f: LooseFile) =>
-        Object.defineProperty(f.images, '__proto__', { value: 'x', enumerable: true }),
-    ],
+    ['no sets', (f: LooseFile) => delete (f as Record<string, unknown>).sets],
+    ['sets as an object', (f: LooseFile) => (f.sets = { 0: set() })],
+    ['a set that is not an object', (f: LooseFile) => (f.sets = [set(), 'x'])],
+    ['a set that is a list', (f: LooseFile) => (f.sets = [[set()]])],
+    ['a set with a third group', (f: LooseFile) => (f.sets = [{ ...set(), evil: {} }])],
+    ['a set whose images are a list', (f: LooseFile) => (f.sets = [{ ...set(), images: [] }])],
     ['another schema', (f: LooseFile) => (f.schema = CHANNEL_SCHEMA + 1)],
-    ['images as a list', (f: LooseFile) => (f.images = [f.images])],
-  ])('rejects the whole file for %s', (_what, mutate) => {
-    const input = file();
+    ["channel.json's schema-1 shape", () => undefined],
+  ])('rejects the whole file for %s', (what, mutate) => {
+    const input: LooseFile = what.startsWith('channel.json')
+      ? ({ schema: 1, ...set() } as unknown as LooseFile)
+      : file();
     mutate(input);
     expect(() => parseChannelFile(input, bundled)).toThrow();
   });
@@ -157,77 +173,70 @@ describe('parseChannelFile accepts only the exact shape', () => {
     }
   });
 
-  it('refuses a version below the bundled copy, so a list cannot roll a fix back', () => {
-    const input = file();
-    input.images.traefik = withTag(bundled.images.traefik, 'v3.0.0');
-    expect(() => parseChannelFile(input, bundled)).toThrow(/images\.traefik is older than/);
-    const k3s = file();
-    k3s.kubernetes.k3s = 'v1.20.0+k3s1';
-    expect(() => parseChannelFile(k3s, bundled)).toThrow(/kubernetes\.k3s is older than/);
+  it('refuses a patch below the bundled copy on its own line, so a list cannot roll a fix back', () => {
+    const s = set();
+    s.images.socat = withTag(bundled.images.socat, '1.8.1.2');
+    expect(() => parseChannelFile(file(s), bundled)).toThrow(/^images\.socat is older than/);
+    const k3s = set();
+    k3s.kubernetes.k3s = `v${K3S_MAJOR}.${K3S_MINOR}.${K3S_PATCH}+k3s${Number(K3S_REV) - 1}`;
+    expect(() => parseChannelFile(file(k3s), bundled)).toThrow(/^kubernetes\.k3s is older than/);
   });
 
   it('never repeats the rejected value in its reason', () => {
-    const input = file();
-    input.images.traefik = 'ghcr.io/evil/\u001b[2Jx';
-    expect(() => parseChannelFile(input, bundled)).toThrow(/^(?!.*evil).*$/s);
+    const s = set() as unknown as { images: Record<string, unknown> };
+    s.images.traefik = 'ghcr.io/evil/\u001b[2Jx';
+    expect(() => parseChannelFile(file(s), bundled)).toThrow(/^(?!.*evil).*$/s);
   });
 });
 
-describe('a CLI takes only its own minor', () => {
-  // A fixed floor, so each case reads as the versions it names.
-  const floor = structuredClone(bundled);
-  floor.images.traefik = withTag(bundled.images.traefik, 'v3.7.17');
-  floor.images.alpine = withTag(bundled.images.alpine, '3.24.4');
-  floor.kubernetes.k3s = 'v1.37.2+k3s1';
-  floor.kubernetes.clusterAutoscaler = withTag(bundled.kubernetes.clusterAutoscaler, 'v1.37.0');
-  floor.kubernetes.kubectl = withTag(bundled.kubernetes.kubectl, '1.37.2');
-  const channel = () => ({ schema: CHANNEL_SCHEMA, ...structuredClone(floor) });
-
-  it.each([
-    ['a patch up', 'v3.7.18'],
-    ['several patches up', 'v3.7.99'],
-    ['the same version', 'v3.7.17'],
-  ])('takes %s', (_what, tag) => {
-    const input = channel();
-    input.images.traefik = withTag(floor.images.traefik, tag);
-    const { set, ahead } = parseChannelFile(input, floor);
-    expect(set.images.traefik).toBe(input.images.traefik);
-    expect(ahead).toEqual([]);
+describe('a CLI takes only its own lines', () => {
+  it('takes its own set from among a newer release’s, which it never reads', () => {
+    const mine = set();
+    mine.images.socat = patched(bundled.images.socat);
+    const newer = newerRelease();
+    expect(parseChannelFile(file(newer, mine), bundled)).toEqual(mine);
+    expect(parseChannelFile(file(mine, newer), bundled)).toEqual(mine);
+    // And the newer release takes its own.
+    expect(parseChannelFile(file(newer, mine), newer)).toEqual(newer);
   });
 
-  it.each([
-    ['a patch below', 'v3.7.16'],
-    ['a minor below', 'v3.6.99'],
-    ['a major below', 'v2.99.0'],
-  ])('rejects the whole file for %s the bundled copy', (_what, tag) => {
-    const input = channel();
-    input.images.traefik = withTag(floor.images.traefik, tag);
-    expect(() => parseChannelFile(input, floor)).toThrow(/^images\.traefik is older than/);
+  it('a set off its lines on one key alone is not its set: no set means the bundled copy', () => {
+    const s = set();
+    s.images.traefik = nextMinor(bundled.images.traefik);
+    expect(() => parseChannelFile(file(s), bundled)).toThrow(
+      /^it lists no versions for this CLI yet$/,
+    );
   });
 
+  /** `version` one minor down, e.g. v3.7.19 to v3.6.19. */
+  const minorDown = (v: string) =>
+    v.replace(/^(v?\d+\.)(\d+)/, (_m, a, n) => `${a}${Number(n) - 1}`);
   it.each([
-    ['a minor up', 'v3.8.0'],
-    ['a major up', 'v4.0.0'],
-    ['a major up with a lower minor', 'v4.0.1'],
-  ])('keeps the bundled copy of a key the channel moved %s, and names it', (_what, tag) => {
-    const input = channel();
-    input.images.traefik = withTag(floor.images.traefik, tag);
-    const { set, ahead } = parseChannelFile(input, floor);
-    expect(set.images.traefik).toBe(floor.images.traefik);
-    expect(ahead).toEqual(['images.traefik']);
+    ['a minor below', minorDown],
+    ['a minor up', (v: string) => bump(v, 1)],
+    ['a major up', (v: string) => bump(v, 0)],
+  ])('a set with %s on a key is another line', (_what, moved) => {
+    const s = set();
+    s.images.traefik = withTag(bundled.images.traefik, moved(tagOf(bundled.images.traefik)));
+    expect(() => parseChannelFile(file(s), bundled)).toThrow(/lists no versions for this CLI/);
+    expect(parseChannelFile(file(s, set()), bundled)).toEqual(bundled);
   });
 
-  it('a minor move of one key leaves the patches of the others standing', () => {
-    const input = channel();
-    input.images.traefik = withTag(floor.images.traefik, 'v3.8.0');
-    input.images.alpine = withTag(floor.images.alpine, '3.24.5');
-    input.kubernetes.k3s = 'v1.37.2+k3s2';
-    const { set, ahead } = parseChannelFile(input, floor);
-    expect(set.images.traefik).toBe(floor.images.traefik);
-    expect(set.images.alpine).toBe(input.images.alpine);
-    expect(set.kubernetes.k3s).toBe('v1.37.2+k3s2');
-    expect(set.images.socat).toBe(floor.images.socat);
-    expect(ahead).toEqual(['images.traefik']);
+  it('a set with other keys is another release’s, unread however it looks', () => {
+    const later = set() as unknown as { images: Record<string, unknown> };
+    later.images.newKey = 'not even a ref';
+    expect(parseChannelFile(file(later, set()), bundled)).toEqual(bundled);
+    const fewer = set() as unknown as { images: Record<string, unknown> };
+    delete fewer.images.socat;
+    expect(parseChannelFile(file(fewer, set()), bundled)).toEqual(bundled);
+  });
+
+  it('two sets on its lines reject the whole file', () => {
+    const other = set();
+    other.images.socat = patched(bundled.images.socat);
+    expect(() => parseChannelFile(file(set(), other), bundled)).toThrow(
+      /^it lists more than one set for this CLI$/,
+    );
   });
 
   it.each([
@@ -238,28 +247,7 @@ describe('a CLI takes only its own minor', () => {
     ['a revision below is older', 'v1.37.2+k3s0', 'older'],
     ['a patch below is older, whatever its revision', 'v1.37.1+k3s9', 'older'],
   ])('k3s: %s', (_what, version, step) => {
-    expect(channelStep(version, floor.kubernetes.k3s)).toBe(step);
-    const input = channel();
-    input.kubernetes.k3s = version;
-    if (step === 'older') {
-      expect(() => parseChannelFile(input, floor)).toThrow(/^kubernetes\.k3s is older than/);
-      return;
-    }
-    const { set, ahead } = parseChannelFile(input, floor);
-    expect(set.kubernetes.k3s).toBe(step === 'take' ? version : floor.kubernetes.k3s);
-    expect(ahead).toEqual(step === 'take' ? [] : ['kubernetes.k3s']);
-  });
-
-  it('a Kubernetes minor names every key it moved, and the images still move', () => {
-    const input = channel();
-    input.kubernetes.k3s = 'v1.38.0+k3s1';
-    input.kubernetes.clusterAutoscaler = withTag(floor.kubernetes.clusterAutoscaler, 'v1.38.0');
-    input.kubernetes.kubectl = withTag(floor.kubernetes.kubectl, '1.38.1');
-    input.images.traefik = withTag(floor.images.traefik, 'v3.7.20');
-    const { set, ahead } = parseChannelFile(input, floor);
-    expect(set.kubernetes).toEqual(floor.kubernetes);
-    expect(set.images.traefik).toBe(input.images.traefik);
-    expect(ahead).toEqual(['kubernetes.k3s', 'kubernetes.clusterAutoscaler', 'kubernetes.kubectl']);
+    expect(channelStep(version, 'v1.37.2+k3s1')).toBe(step);
   });
 
   it.each([
@@ -274,19 +262,13 @@ describe('a CLI takes only its own minor', () => {
     expect(channelStep(version, floorVersion)).toBe(step);
   });
 
-  it('a shape fault still rejects the whole file, even beside a minor move', () => {
-    const input = channel();
-    input.images.traefik = withTag(floor.images.traefik, 'v3.8.0');
-    input.images.alpine = 'docker.io/alpine:3.24.5';
-    expect(() => parseChannelFile(input, floor)).toThrow(/images\.alpine/);
-  });
-
-  it('with no floor, holds the file to its shape only', () => {
-    const input = channel();
-    input.images.traefik = withTag(floor.images.traefik, 'v1.0.0');
-    const { set, ahead } = parseChannelFile(input);
-    expect(set.images.traefik).toBe(input.images.traefik);
-    expect(ahead).toEqual([]);
+  it.each([
+    ['v3.7.19', '3.7'],
+    ['1.8.1.3', '1.8'],
+    ['v1.37.2+k3s1', '1.37'],
+    ['v0.5.0', '0.5'],
+  ])('lineOf(%s) is %s', (version, line) => {
+    expect(lineOf(version)).toBe(line);
   });
 });
 
@@ -322,12 +304,11 @@ describe('readChannel', () => {
 
   it('reads the channel branch of this repo, with redirects refused', async () => {
     const fetchFn = answer(JSON.stringify(file()));
-    const { set, ahead, problem } = await readChannel({ fetchFn });
+    const { set: taken, problem } = await readChannel({ fetchFn });
     expect(problem).toBeUndefined();
-    expect(set).toEqual(bundled);
-    expect(ahead).toEqual([]);
+    expect(taken).toEqual(bundled);
     expect(CHANNEL_URL).toBe(
-      'https://raw.githubusercontent.com/hyperformant/vibecarbon/channel/channel.json',
+      'https://raw.githubusercontent.com/hyperformant/vibecarbon/channel/lines.json',
     );
     expect(fetchFn).toHaveBeenCalledWith(
       CHANNEL_URL,
@@ -335,23 +316,28 @@ describe('readChannel', () => {
     );
   });
 
-  it("hands back a newer CLI's minor as the bundled copy, named, and the rest as listed", async () => {
-    const f = file();
-    f.images.traefik = withTag(bundled.images.traefik, bump(tagOf(bundled.images.traefik), 1));
-    f.images.socat = patched(bundled.images.socat);
-    const { set, ahead, problem } = await readChannel({ fetchFn: answer(JSON.stringify(f)) });
+  it("takes its own line's patches from a file that also holds a newer release's", async () => {
+    const mine = set();
+    mine.images.socat = patched(bundled.images.socat);
+    const f = file(newerRelease(), mine);
+    const { set: taken, problem } = await readChannel({ fetchFn: answer(JSON.stringify(f)) });
     expect(problem).toBeUndefined();
-    expect(set?.images.traefik).toBe(bundled.images.traefik);
-    expect(set?.images.socat).toBe(f.images.socat);
-    expect(ahead).toEqual(['images.traefik']);
+    expect(taken).toEqual(mine);
+  });
+
+  it('a file with no set for this CLI is a problem, named plainly', async () => {
+    const f = file(newerRelease());
+    const { set: taken, problem } = await readChannel({ fetchFn: answer(JSON.stringify(f)) });
+    expect(taken).toBeUndefined();
+    expect(problem).toBe('it lists no versions for this CLI yet');
   });
 
   it('stops reading an answer that never ends, at the cap and not at the timeout', async () => {
     const pull = (c: ReadableStreamDefaultController) =>
       c.enqueue(new Uint8Array(32 * 1024).fill(32));
     const fetchFn = vi.fn(async () => new Response(new ReadableStream({ pull })));
-    const { set, problem } = await readChannel({ fetchFn });
-    expect(set).toBeUndefined();
+    const { set: taken, problem } = await readChannel({ fetchFn });
+    expect(taken).toBeUndefined();
     expect(problem).toBe('the file is too large');
   });
 
@@ -360,7 +346,11 @@ describe('readChannel', () => {
     ['a 404', answer('nope', 404)],
     ['bad JSON', answer('{not json')],
     ['the wrong shape', answer('{"schema":1}')],
-    ['a foreign ref', answer(JSON.stringify({ ...file(), images: { traefik: 'docker.io/x' } }))],
+    [
+      'a foreign ref',
+      answer(JSON.stringify(file({ ...set(), images: { traefik: 'docker.io/x' } }))),
+    ],
+    ['channel.json, the shape older CLIs read', answer(JSON.stringify({ schema: 1, ...set() }))],
     ['an oversized file', answer(' '.repeat(70_000))],
   ])('gives a problem and no set on %s', async (_what, fetchFn) => {
     const { set, problem } = await readChannel({ fetchFn });
@@ -441,12 +431,12 @@ describe('chooseImageSet', () => {
 
 describe('resolveDeployImageSet', () => {
   const moved = () => {
-    const f = file();
-    f.images.traefik = patched(bundled.images.traefik);
-    f.kubernetes.k3s = k3sPatched;
-    return f;
+    const s = set();
+    s.images.traefik = patched(bundled.images.traefik);
+    s.kubernetes.k3s = k3sPatched;
+    return file(s);
   };
-  const channelRead = (f: unknown) => vi.fn(async () => parseChannelFile(f, bundled));
+  const channelRead = (f: unknown) => vi.fn(async () => ({ set: parseChannelFile(f, bundled) }));
 
   it('reads once, activates the result, and every ref then comes from it', async () => {
     const read = channelRead(moved());
@@ -572,75 +562,46 @@ describe('resolveDeployImageSet', () => {
   });
 });
 
-describe("a channel ahead of this CLI's minor", () => {
-  /** A list a newer CLI release moved: traefik a minor up, socat a patch up. */
-  const newerTraefik = () => {
-    const f = file();
-    f.images.traefik = withTag(bundled.images.traefik, bump(tagOf(bundled.images.traefik), 1));
-    f.images.socat = patched(bundled.images.socat);
-    return f;
-  };
-  /** A list a newer CLI release moved to the next Kubernetes minor. */
-  const newerKubernetes = (f = file()) => {
-    f.kubernetes.k3s = k3sNextMinor;
-    for (const key of ['clusterAutoscaler', 'kubectl'] as const) {
-      f.kubernetes[key] = withTag(bundled.kubernetes[key], bump(tagOf(bundled.kubernetes[key]), 1));
-    }
-    return f;
-  };
-  const resolve = (f: unknown, envConfig: unknown = undefined, k8s = true) => {
+describe('a channel with no set for this CLI', () => {
+  /** What a deploy hears and runs when the channel answers `body`. */
+  const deploy = async (body: unknown, envConfig: unknown = undefined) => {
     const note = vi.fn();
-    const read = async () => parseChannelFile(f, bundled);
-    return resolveDeployImageSet({ envConfig, k8s, read, note }).then((set) => ({ set, note }));
+    const read = () => readChannel({ fetchFn: async () => new Response(JSON.stringify(body)) });
+    const resolved = await resolveDeployImageSet({ envConfig, k8s: true, read, note });
+    return { resolved, note };
   };
 
-  it('deploys the bundled copy of that key and the patches of the rest', async () => {
-    const f = newerTraefik();
-    const { set } = await resolve(f);
-    expect(set.images.traefik).toBe(bundled.images.traefik);
-    expect(set.images.socat).toBe(f.images.socat);
+  it('deploys the bundled copy, with one quiet note, exactly as for an unreadable file', async () => {
+    const { resolved, note } = await deploy(file(newerRelease()));
+    expect(resolved).toEqual(bundled);
     expect(traefikImageRef()).toBe(bundled.images.traefik);
-  });
-
-  it('says so once, plainly, naming what a newer vibecarbon brings', async () => {
-    const { note } = await resolve(newerTraefik());
-    expect(note).toHaveBeenCalledTimes(1);
-    const line = note.mock.calls[0][0] as string;
-    expect(line).toBe(
-      'a newer traefik needs a newer vibecarbon, so this deploy keeps the one this CLI was ' +
-        'tested with. update with npm i -g vibecarbon to get it',
-    );
-    expect(line).not.toMatch(/—/);
-    expect(line).not.toContain(DIGEST);
-  });
-
-  it('names a whole Kubernetes move once, beside an image, on a new cluster', async () => {
-    const { set, note } = await resolve(newerKubernetes(newerTraefik()));
-    expect(set.kubernetes).toEqual(bundled.kubernetes);
     expect(note).toHaveBeenCalledTimes(1);
     expect(note.mock.calls[0][0]).toBe(
-      'newer traefik and Kubernetes versions need a newer vibecarbon, so this deploy keeps the ' +
-        'ones this CLI was tested with. update with npm i -g vibecarbon to get them',
+      'version channel not used (it lists no versions for this CLI yet), deploying the versions ' +
+        'bundled with this CLI',
     );
+    const unreadable = await deploy('not a list');
+    expect(unreadable.resolved).toEqual(bundled);
+    expect(unreadable.note).toHaveBeenCalledTimes(1);
   });
 
-  it.each([
-    [
-      'an existing cluster, which keeps its own Kubernetes anyway',
-      { deployMode: 'kubernetes', imageSet: bundled, deployedAt: '2026-11-01' },
-      true,
-    ],
-    ['a compose deploy, which runs no Kubernetes', undefined, false],
-  ])('says nothing about Kubernetes on %s', async (_what, envConfig, k8s) => {
-    const { note } = await resolve(newerKubernetes(), envConfig, k8s);
-    expect(note).not.toHaveBeenCalled();
+  it('an existing cluster still keeps its recorded Kubernetes set', async () => {
+    const recorded = set();
+    recorded.kubernetes.k3s = 'v1.36.1+k3s1';
+    const { resolved } = await deploy(file(newerRelease()), {
+      deployMode: 'kubernetes',
+      imageSet: recorded,
+      deployedAt: '2026-11-01',
+    });
+    expect(resolved.kubernetes).toEqual(recorded.kubernetes);
   });
 
-  it('says nothing when the channel is on this CLI’s minor', async () => {
-    const f = file();
-    f.images.traefik = patched(bundled.images.traefik);
-    f.kubernetes.k3s = k3sPatched;
-    const { note } = await resolve(f);
+  it('says nothing when its own set is there', async () => {
+    const mine = set();
+    mine.images.traefik = patched(bundled.images.traefik);
+    mine.kubernetes.k3s = k3sPatched;
+    const { resolved, note } = await deploy(file(newerRelease(), mine));
+    expect(resolved).toEqual(mine);
     expect(note).not.toHaveBeenCalled();
   });
 });

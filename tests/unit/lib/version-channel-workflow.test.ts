@@ -165,6 +165,23 @@ describe('version-channel workflow', () => {
     expect(script.indexOf('version-channel.mjs write')).toBeLessThan(script.indexOf('git push'));
   });
 
+  it('plans and publishes both lists: channel.json for released CLIs, lines.json for the rest', () => {
+    expect(runs(jobs.plan)).toContain('node scripts/version-channel.mjs plan published');
+    const write = jobs.publish.steps?.find((s) => s.run?.includes('version-channel.mjs write'));
+    expect(write?.run).toBe('node scripts/version-channel.mjs write published');
+    expect(write?.env?.CHANNEL).toContain('needs.plan.outputs.channel');
+    expect(write?.env?.LINES).toContain('needs.plan.outputs.lines');
+    expect(runs(jobs.publish)).toContain('git add channel.json lines.json');
+  });
+
+  it('the plan and the publish read the release tags, blobless: their lines come from there', () => {
+    for (const name of ['plan', 'publish']) {
+      const [main] = jobs[name].steps ?? [];
+      expect(main.uses, name).toMatch(/^actions\/checkout@/);
+      expect(main.with, name).toEqual({ 'fetch-depth': 0, filter: 'blob:none' });
+    }
+  });
+
   it('a value from the plan reaches a shell only through env', () => {
     expect(allRuns).not.toContain('${{');
   });
@@ -193,7 +210,9 @@ describe('version-channel workflow', () => {
 
   it("the plan's outputs are the ones its script writes", () => {
     const out = planOutputs({
-      file: { schema: CHANNEL_SCHEMA, ...bundledImageSet() },
+      channel: { schema: 1, ...bundledImageSet() },
+      lines: { schema: CHANNEL_SCHEMA, sets: [bundledImageSet()] },
+      tip: bundledImageSet(),
       changed: false,
       include: [],
       refs: ['a', 'b'],
