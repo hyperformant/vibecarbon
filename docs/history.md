@@ -2454,7 +2454,7 @@ mutation-checked), and
 
 ### 2026-12: stalled resizes, GitOps rollouts, the deploy branch lock, Scaleway prices, add-on workloads, the k8s-ha handover
 
-#### 2026-12-02: compose-ha gets the replication rule, restore exit code, standby view and e2e checks k8s-ha has (#TBD)
+#### 2026-12-02: compose-ha gets the replication rule, restore exit code, standby view and e2e checks k8s-ha has (#694)
 
 Four places where compose-ha did less than k8s-ha now do the same:
 
