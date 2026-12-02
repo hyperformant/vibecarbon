@@ -2452,7 +2452,7 @@ mutation-checked), and
 
 ### 2026-12: stalled resizes, GitOps rollouts, the deploy branch lock, Scaleway prices, add-on workloads, the k8s-ha handover
 
-#### 2026-12-02: Provider facts live on the provider classes, and callers stop branching on a provider id (#TBD)
+#### 2026-12-02: Provider facts live on the provider classes, and callers stop branching on a provider id (#688)
 
 A refactor: no provider sends or answers anything it did not before. Each
 provider has one `OS_IMAGE`, read by both of its Pulumi programs, scale's
