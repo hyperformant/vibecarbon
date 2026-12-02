@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { load } from 'js-yaml';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { gitSafeEnv } from '../../../src/lib/command.js';
+import { secretValues } from '../../_shared/secret-manifest.js';
 import { REPO_ROOT } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
@@ -101,6 +102,10 @@ const storedSecret = (username: string, token: string) =>
   Buffer.from(
     JSON.stringify({ auths: { 'ghcr.io': { username, password: token, auth: 'x' } } }),
   ).toString('base64');
+
+/** The token in a pull Secret manifest kubectl was handed on stdin. */
+const heldToken = (manifest?: string): string =>
+  JSON.parse(secretValues(manifest ?? '')['.dockerconfigjson']).auths['ghcr.io'].password;
 
 type Reply = { status: number; headers?: Record<string, string>; body?: unknown };
 type Fetched = { url: string; headers: Record<string, string> };
@@ -418,17 +423,18 @@ describe('the ghcr probes', () => {
 describe('the Secret', () => {
   it('the Secret is a dockerconfigjson for ghcr.io in vibecarbon', () => {
     expect(GHCR_PULL_SECRET).toBe('ghcr-pull-secret');
-    const doc = load(ghcrPullSecretManifest({ username: 'octo', token: TOKEN })) as {
+    const manifest = ghcrPullSecretManifest({ username: 'octo', token: TOKEN });
+    const doc = load(manifest) as {
       kind: string;
       type: string;
       metadata: { name: string; namespace: string };
-      stringData: Record<string, string>;
     };
+    const values = secretValues(manifest);
     expect(doc.kind).toBe('Secret');
     expect(doc.metadata).toEqual({ name: 'ghcr-pull-secret', namespace: 'vibecarbon' });
     expect(doc.type).toBe('kubernetes.io/dockerconfigjson');
-    expect(Object.keys(doc.stringData)).toEqual(['.dockerconfigjson']);
-    expect(JSON.parse(doc.stringData['.dockerconfigjson'])).toEqual({
+    expect(Object.keys(values)).toEqual(['.dockerconfigjson']);
+    expect(JSON.parse(values['.dockerconfigjson'])).toEqual({
       auths: {
         'ghcr.io': {
           username: 'octo',
@@ -496,7 +502,7 @@ describe('the Secret', () => {
     const [write] = writes();
     expect(write.argv).toEqual(['replace', '-f', '-']);
     expect(write.input).toBe(ghcrPullSecretManifest({ username: 'octo', token: TOKEN }));
-    expect(write.input).toContain(TOKEN);
+    expect(heldToken(write.input)).toBe(TOKEN);
     expect(write.env?.KUBECONFIG).toBe(PRIMARY);
 
     // The token rode stdin only.
@@ -635,10 +641,7 @@ describe('resolveGhcrPull', () => {
       ['replace', PRIMARY],
       ['create', STANDBY],
     ]);
-    for (const write of writes()) {
-      expect(write.input).toContain(TOKEN);
-      expect(write.input).not.toContain(OLD_TOKEN);
-    }
+    for (const write of writes()) expect(heldToken(write.input)).toBe(TOKEN);
 
     // Headless with no GHCR_PULL_TOKEN: refused, saying why and what to export.
     h.kubectl.length = 0;
@@ -959,7 +962,7 @@ describe('resolveGhcrPull', () => {
     expect(
       await ensureGhcrPullSecretOn({ env: { KUBECONFIG: PRIMARY } as NodeJS.ProcessEnv, pull }),
     ).toBe('stored');
-    expect(writes()[0].input).toContain(TOKEN);
+    expect(heldToken(writes()[0].input)).toBe(TOKEN);
   });
 });
 

@@ -226,8 +226,8 @@ EU location, in which case `cpx22` is the cheapest box you can actually get.
 **Before you start**, from the working tree you deploy from (it needs
 `.env`, `.env.local` and `.vibecarbon/` — all three are gitignored, so a
 fresh clone or worktree has none of them; a deploy without `.env` stops at
-preflight with "The compose stack cannot start: these keys are empty or
-missing in .env" before anything is provisioned):
+preflight with "A deploy needs these keys, and they are empty or missing
+in .env" before anything is provisioned):
 
 ```bash
 vibecarbon status                # healthy, and note the deployed commit

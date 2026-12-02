@@ -15,7 +15,7 @@ import { REPO_ROOT, sourceFiles } from '../../_shared/source-files.js';
  *
  * Scope, stated plainly (M12, review 2026-09-19): this census covers
  * `process.env` reads ONLY. File-based reads of the same keys — the k8s
- * path's `envLocal?.X` / `loadEnvLocal(...)` over the project's `.env.local`,
+ * path's `envLocal?.X` / `loadShippedEnv(...)` over the project's `.env`,
  * every other `parseDotenv`-driven read of `.env`/`.env.local` (the one
  * dotenv reader, src/lib/dotenv.js), `getEnvValue(...)`
  * in up.js — are outside it and are NOT normalized by construction here. "Census
@@ -23,7 +23,7 @@ import { REPO_ROOT, sourceFiles } from '../../_shared/source-files.js';
  * "every read of a registered key is normalized". The file-based readers
  * that matter for operator values are `status`'s configure-family pass
  * (src/status.js computeConfigurationCheck, which validates what it reads)
- * and the k8s `.env.local` reads in src/lib/deploy/k8s/k3s.js (which do
+ * and the k8s `.env` reads in src/lib/deploy/k8s/k3s.js (which do
  * not); anything new that reads a registered key from a FILE should route
  * the value through `normalizeOperatorValue`/`validateOperatorValue` itself.
  *
@@ -160,7 +160,7 @@ const RUNTIME_DETECTION: Record<string, string> = {
  */
 const KNOWN_UNREGISTERED: Record<string, string> = {
   REPL_PASSWORD:
-    'generated at create time into .env.local (deploy/utils.js readReplPassword reads env first, then the file); ' +
+    'generated at create time into .env (deploy/utils.js readReplPassword reads env first, then the file); ' +
     'the registry excludes generated infra secrets by design (see its header), so it has no row and no shape. ' +
     'TODO(operator-config-hygiene follow-up): decide whether generated secrets get a registry class or stay out.',
   PROVIDER_API_TOKEN:

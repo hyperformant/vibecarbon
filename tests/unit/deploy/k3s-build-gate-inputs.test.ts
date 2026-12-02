@@ -377,14 +377,14 @@ describe('a domain change skips the build and re-runs the apply', () => {
   });
 
   // The analytics settings left the image with the domain. They reach the app
-  // Secret from .env.local, which the apply gate digests.
+  // Secret from .env, which the apply gate digests.
   it('re-applies for a new analytics setting while the image stays', () => {
-    writeFileSync(join(dir, '.env.local'), 'PLAUSIBLE_DOMAIN=a.example.com\n');
+    writeFileSync(join(dir, '.env'), 'PLAUSIBLE_DOMAIN=a.example.com\n');
     const before = gates('example.com');
-    writeFileSync(join(dir, '.env.local'), 'PLAUSIBLE_DOMAIN=b.example.com\n');
+    writeFileSync(join(dir, '.env'), 'PLAUSIBLE_DOMAIN=b.example.com\n');
     const after = gates('example.com');
     expect(after.build).toEqual(before.build);
-    expect(after.apply.envLocalDigest).not.toBe(before.apply.envLocalDigest);
+    expect(after.apply.shippedEnvDigest).not.toBe(before.apply.shippedEnvDigest);
   });
 
   it('deployK3s hands the gate the domain the apply renders', () => {

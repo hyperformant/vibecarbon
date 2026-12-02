@@ -356,13 +356,12 @@ export async function ensurePrimaryReplicationAccess(primaryIp, sshKeyPath, proj
   );
   // replPassword is generated at create time from crypto.randomBytes and is
   // restricted to base64url characters — no shell escaping needed.
-  // Read from process.env first (CI), then .env.local (the `vibecarbon create`
-  // default write target). Without the .env.local fallback, HA deploys fail
-  // the moment the CLI is invoked without the env var pre-exported.
+  // Read from process.env first (CI), then the project's .env, the file
+  // every mode ships (readReplPassword).
   const replPassword = readReplPassword();
   if (!replPassword) {
     throw new Error(
-      'REPL_PASSWORD is not set in process.env or .env.local. Regenerate your .env.local or run `vibecarbon configure` — HA deploys require a replication password generated at create time.',
+      "REPL_PASSWORD is not set in your shell or in the project's .env file. HA deploys need the replication password written there when the project was created.",
     );
   }
 
@@ -608,13 +607,12 @@ export async function configureStandbyReplication(
   const remoteDir = `/opt/${projectName}`;
   // replPassword is generated at create time from crypto.randomBytes and is
   // restricted to base64url characters — no shell escaping needed.
-  // Read from process.env first (CI), then .env.local (the `vibecarbon create`
-  // default write target). Without the .env.local fallback, HA deploys fail
-  // the moment the CLI is invoked without the env var pre-exported.
+  // Read from process.env first (CI), then the project's .env, the file
+  // every mode ships (readReplPassword).
   const replPassword = readReplPassword();
   if (!replPassword) {
     throw new Error(
-      'REPL_PASSWORD is not set in process.env or .env.local. Regenerate your .env.local or run `vibecarbon configure` — HA deploys require a replication password generated at create time.',
+      "REPL_PASSWORD is not set in your shell or in the project's .env file. HA deploys need the replication password written there when the project was created.",
     );
   }
 

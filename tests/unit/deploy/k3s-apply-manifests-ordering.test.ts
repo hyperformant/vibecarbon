@@ -12,6 +12,7 @@ import {
   MASTER_LABELS,
 } from '../../_shared/fake-nodes.js';
 import { namesHost } from '../../_shared/hosts.js';
+import { secretValues } from '../../_shared/secret-manifest.js';
 import { readRepoFile } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 import { certManagerLeaderStdout } from '../helpers/cert-manager-leader-fixture.js';
@@ -646,8 +647,8 @@ const caCalls = (pred: (a: string[]) => boolean) =>
   cmdCalls.filter((a) => a[0] === 'kubectl' && a.includes('deploy/cluster-autoscaler') && pred(a));
 // `apply -f -` calls carry their payload over stdin, not argv — this finds
 // the ONE piped Secret whose YAML declares the given metadata.name and
-// extracts+parses its `config.json` stringData value (a JSON string
-// literal wrapping the rendered carbon-autoscaler config document).
+// decodes+parses its `config.json` value (the rendered carbon-autoscaler
+// config document).
 function findAppliedSecretConfigJson(secretName: string) {
   const hit = stdinCalls.find(
     (c) =>
@@ -657,9 +658,9 @@ function findAppliedSecretConfigJson(secretName: string) {
       c.data.includes(`name: ${secretName}`),
   );
   if (!hit) return { hit: null, config: null };
-  const match = hit.data.match(/^ {2}config\.json: (".*")\s*$/m);
-  if (!match) return { hit, config: null };
-  const configJson = JSON.parse(match[1]); // un-escape the YAML double-quoted scalar
+  const doc = hit.data.split('\n---\n').find((d) => d.includes(`name: ${secretName}`)) ?? '';
+  const configJson = secretValues(doc)['config.json'];
+  if (!configJson) return { hit, config: null };
   return { hit, config: JSON.parse(configJson) };
 }
 
@@ -1436,12 +1437,12 @@ describe('a replaced provider token restarts the cluster autoscaler', () => {
       });
     const token = () => baseArgs('').apiToken;
 
-    it('are written into the Secret, one line each', async () => {
+    it('are written into the Secret, one key each', async () => {
       const { applyK3sManifests } = await k3sPromise;
       caSecretOut = '';
       await applyK3sManifests(envArgs());
       const applied = stdinCalls.find((c) => c.data.includes('name: carbon-autoscaler-config'));
-      expect(applied?.data.split('\n')).toContain('  EXTRA_ID: "id-2"');
+      expect(secretValues(applied?.data ?? '').EXTRA_ID).toBe('id-2');
     });
 
     it('a changed value restarts it, and the unchanged token is not read against the master', async () => {

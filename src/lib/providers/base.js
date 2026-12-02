@@ -735,7 +735,9 @@ export class BaseProvider {
    * script installs read (their secretKeyRefs), no more: every key is
    * another copy of the token
    * (tests/unit/deploy/k8s-cloud-secrets.test.ts holds them to a record of
-   * those manifests). None on a provider without a k8s tier.
+   * those manifests). None on a provider without a k8s tier. `stringData`
+   * holds the plain values; the one renderer writes them base64 under
+   * `data` (secretManifest, deploy/k8s/secret-apply.js).
    * @param {{token: string, region?: string}} _values - the operator's
    *   provider API token, and the cluster's region as `REGIONS` keys it (a
    *   zone on Scaleway, whose CSI controller reads it; the rest ignore it)
