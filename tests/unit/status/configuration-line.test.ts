@@ -308,3 +308,57 @@ describe('computeConfigurationCheck — base pass reads access/tls/state from th
     expect(problems.filter((p) => p.startsWith('DOCKER_HUB_TOKEN'))).toEqual([]);
   });
 });
+
+// A hand-typed value the parser stops reading at a quote (shell quoting is
+// the usual way in): every reader gets the short value, and a free-form
+// secret passes every shape rule. `status` names the key and the file. The
+// detection is the parser's own answer for the line, never a list of shell
+// idioms. Fixture values only.
+describe('computeConfigurationCheck: a value the parser cuts short at a quote is named', () => {
+  const dirs: string[] = [];
+  function projectDir(files: Record<string, string>): string {
+    const dir = createTempDir('vc-status-cut-short-');
+    for (const [name, content] of Object.entries(files)) writeFileSync(join(dir, name), content);
+    dirs.push(dir);
+    return dir;
+  }
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+  const cutShort = (key: string, file: string) =>
+    `${key} is cut short in ${file}: text after the closing quote is not read, put the whole value inside one pair of quotes`;
+
+  it('names the key and the file in place of a shape problem on the short read, and never the value', () => {
+    const cwd = projectDir({
+      '.env.local': "SMTP_HOST=smtp.example.com\nSMTP_PASS='pa'\\''ss-long-enough'\n",
+    });
+    const { problems } = computeConfigurationCheck({}, {}, { env: {}, cwd });
+    expect(problems).toEqual([cutShort('SMTP_PASS', '.env.local')]);
+    expect(problems.join('\n')).not.toContain('ss-long-enough');
+    expect(problems.join('\n')).not.toContain("'pa'");
+  });
+
+  it('names a free-form key no shape rule covers, in either file and either quote', () => {
+    const cwd = projectDir({ '.env': 'export MY_API_PASSWORD="abc"def\n' });
+    const { problems } = computeConfigurationCheck({}, {}, { env: {}, cwd });
+    expect(problems).toEqual([cutShort('MY_API_PASSWORD', '.env')]);
+  });
+
+  it('leaves whole values alone: quoted, bare, empty, with a comment after, with a quote inside', () => {
+    const cwd = projectDir({
+      '.env': [
+        'A="whole" # a comment',
+        "B='whole'",
+        'C=bare',
+        "D=it's",
+        'E=',
+        'F=abc#def',
+        'G="two\\nlines"',
+        "export H='x'",
+        "# I='x'y",
+        '',
+      ].join('\n'),
+    });
+    expect(computeConfigurationCheck({}, {}, { env: {}, cwd }).problems).toEqual([]);
+  });
+});

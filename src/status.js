@@ -984,11 +984,41 @@ function computeConfigurationCheck(projectConfig, environments, { env, cwd } = {
   for (const problem of configureFamily.problems) {
     problemByKey.set(problem.split(' ')[0], problem);
   }
+  // A shape problem on a short read would describe the wrong thing, so this
+  // line takes its place for the key.
+  for (const name of ['.env', '.env.local']) {
+    const file = join(cwd ?? process.cwd(), name);
+    for (const key of existsSync(file) ? keysCutShortAtQuote(readFileSync(file, 'utf-8')) : []) {
+      problemByKey.set(
+        key,
+        `${key} is cut short in ${name}: text after the closing quote is not read, put the whole value inside one pair of quotes`,
+      );
+    }
+  }
 
   return {
     problems: [...problemByKey.values()],
     checked: [...new Set([...shapeOnly.checked, ...deployed.checked, ...configureFamily.checked])],
   };
+}
+
+/**
+ * Keys whose value the dotenv parser stops reading at a closing quote with
+ * more text after it (`K='pa'\''ss'` reads as `pa`). Asked of the parser, a
+ * line at a time: its value opens with a character the parser treats as a
+ * quote, that quote closes on the line, and what follows is not a comment.
+ * @param {string} text
+ * @returns {string[]}
+ */
+function keysCutShortAtQuote(text) {
+  return text.split('\n').flatMap((line) => {
+    const [key] = Object.keys(parseDotenv(line));
+    const raw = line.slice(line.indexOf('=') + 1).trim();
+    const close = raw.indexOf(raw[0], 1);
+    if (key === undefined || close < 0 || parseDotenv(`K=${raw[0]}x${raw[0]}`).K !== 'x') return [];
+    const tail = raw.slice(close + 1).trim();
+    return tail && !tail.startsWith('#') ? [key] : [];
+  });
 }
 
 /**
