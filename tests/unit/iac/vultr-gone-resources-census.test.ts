@@ -8,7 +8,7 @@
  * gone (e2e run 45922250720: `error: update failed`, then the destroy's own
  * 404). Each type is classified here as one of:
  *   - VULTR_READ_PRUNES: its Read finds its phrase in Vultr's 404 and drops it;
- *   - VULTR_GONE_PROBES: its Read does not, so pruneVultrGoneResources reads
+ *   - VULTR_GONE_PROBES: its Read does not, so pruneGoneResources reads
  *     it by id and drops it on Vultr's own not-found before the refresh.
  *
  * The bodies below are the measured ones (2026-11-27, one GET of a missing id

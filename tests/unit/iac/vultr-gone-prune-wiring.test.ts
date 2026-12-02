@@ -1,5 +1,5 @@
 /**
- * pruneVultrGoneResources, and the three refreshes it runs before: the
+ * pruneGoneResources on a Vultr stack, and the three refreshes it runs before: the
  * pre-destroy refresh (destroyStack), the pre-up refresh (upStack's
  * prepareStackForUp) and the one that clears unfinished creates
  * (resolvePendingCreates, in the seal after a deploy's up).
@@ -38,7 +38,7 @@ vi.mock('../../../src/lib/fetch-retry.js', async (orig) => {
   return { ...actual, fetchWithRetry: (...args: unknown[]) => fetchWithRetryMock(...args) };
 });
 
-const { __resetStateProbesForTests, destroyStack, pruneVultrGoneResources, upStack } = await import(
+const { __resetStateProbesForTests, destroyStack, pruneGoneResources, upStack } = await import(
   '../../../src/lib/iac/index.js'
 );
 const { StackHeldError } = await import('../../../src/lib/iac/stack-lock.js');
@@ -201,7 +201,7 @@ describe('destroyStack on a Vultr stack (the civ3 re-run)', () => {
   });
 });
 
-describe('pruneVultrGoneResources', () => {
+describe('pruneGoneResources', () => {
   const open = async () => {
     const { getOrCreateStack } = await import('../../../src/lib/iac/index.js');
     return getOrCreateStack(STACK, () => {}, VULTR);
@@ -217,7 +217,7 @@ describe('pruneVultrGoneResources', () => {
       throw held;
     };
     const stack = await open();
-    await expect(pruneVultrGoneResources(stack, VULTR)).rejects.toBe(held);
+    await expect(pruneGoneResources(stack, VULTR)).rejects.toBe(held);
   });
 
   it('any other failed import leaves the state as it was, says so, and lets the refresh run', async () => {
@@ -231,7 +231,7 @@ describe('pruneVultrGoneResources', () => {
     };
     const stack = await open();
     const given = stateOf(VPC);
-    const out = await pruneVultrGoneResources(stack, VULTR, given);
+    const out = await pruneGoneResources(stack, VULTR, given);
     expect(out).toEqual({ removed: [], deployment: given });
     expect(logged.join('\n')).toContain(
       `[pulumi] vultr gone-resource check skipped for ${STACK}: error: state file contains errors`,
@@ -243,7 +243,7 @@ describe('pruneVultrGoneResources', () => {
     statefulStack(stateOf(VPC, MASTER));
     vultrApi([]);
     const stack = await open();
-    const out = await pruneVultrGoneResources(stack, VULTR);
+    const out = await pruneGoneResources(stack, VULTR);
     expect(out.removed).toEqual([]);
     expect(fakePulumi.imports).toEqual([]);
   });

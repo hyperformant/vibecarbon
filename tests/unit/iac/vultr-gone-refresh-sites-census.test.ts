@@ -1,9 +1,10 @@
 /**
- * Census: every `pulumi refresh` in src runs after pruneVultrGoneResources.
+ * Census: every `pulumi refresh` in src runs after pruneGoneResources.
  *
  * A refresh of a Vultr stack fails on a resource Vultr has already deleted
  * when the provider's Read cannot tell (lib/iac/vultr-gone-resources.js), so
- * every refresh is preceded by the prune. Its behaviour at each site is
+ * every refresh is preceded by the prune (a no-op on a provider with no
+ * STATE_GONE_PROBES). Its behaviour at each site is
  * tests/unit/iac/vultr-gone-prune-wiring.test.ts; this holds the set of
  * sites, so a new refresh fails here until it prunes first or is named below.
  *
@@ -46,12 +47,12 @@ const NOT_PULUMI = new Set([
 ]);
 const index = readRepoFile(INDEX);
 
-/** Whether `fn` in index.js calls pruneVultrGoneResources before offset `at`. */
+/** Whether `fn` in index.js calls pruneGoneResources before offset `at`. */
 function prunesBefore(fn: string, at: number) {
-  return findCalls(index, ['pruneVultrGoneResources']).some((c) => c.fn === fn && c.at < at);
+  return findCalls(index, ['pruneGoneResources']).some((c) => c.fn === fn && c.at < at);
 }
 
-describe('every refresh runs after the Vultr prune', () => {
+describe('every refresh runs after the gone-resource prune', () => {
   const sites = sourceFiles(`${REPO_ROOT}/src`, { exts: ['.js'], relativeTo: REPO_ROOT }).flatMap(
     (file) => refreshCalls(file, readRepoFile(file)),
   );

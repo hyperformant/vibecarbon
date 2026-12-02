@@ -918,6 +918,38 @@ export class BaseProvider {
    */
   static RESIZE_STALL_WATCH = Object.freeze({ notNeeded: '' });
 
+  /*
+   * Quirks of this provider's bridged Pulumi provider that lib/iac/index.js
+   * works around. Each is null where the provider has none, which costs
+   * nothing: no state read, no API call.
+   */
+
+  /**
+   * The resource types whose Read fails a refresh on a 404 instead of dropping
+   * the resource, with how to ask the API whether one is gone
+   * (lib/iac/gone-resources.js). pruneGoneResources takes those out of the
+   * state before every refresh.
+   * @type {Readonly<Record<string, import('../iac/gone-resources.js').GoneProbe>>|null}
+   */
+  static STATE_GONE_PROBES = null;
+
+  /**
+   * After a pre-up refresh, undo what the refresh wrote into the state that
+   * the up would fail on (repairRefreshedState in lib/iac/index.js). Takes
+   * exportStack's result and changes it in place; returns the log line for
+   * what it changed, or null when it changed nothing.
+   * @type {((state: object) => string|null)|null}
+   */
+  static repairRefreshedState = null;
+
+  /**
+   * Made once per `pulumi up` (runUp in lib/iac/index.js): `onEvent` sees each
+   * engine event, and `explain` turns the up's failure into a plainer error,
+   * or returns null to leave it as it is.
+   * @type {(() => {onEvent: (event: object) => void, explain: (err: unknown) => Error|null})|null}
+   */
+  static upFailureExplainer = null;
+
   /**
    * One read of a resizing server for the stall watch: whether it is powered
    * on (null when the provider's power state is missing or not one the class

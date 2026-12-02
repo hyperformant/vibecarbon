@@ -28,6 +28,7 @@
 
 import { canonicalCidr } from '../cidr.js';
 import { fetchWithRetry } from '../fetch-retry.js';
+import { VULTR_GONE_PROBES } from '../iac/vultr-gone-resources.js';
 import { catalogPrice } from '../sizing.js';
 import { tcpAnswers } from '../tcp-answers.js';
 import {
@@ -149,6 +150,11 @@ async function walkCursor(init, path, key) {
   return walk;
 }
 
+/** The firewall rule type whose `source` a refresh poisons (repairRefreshedState). */
+const FIREWALL_RULE_TYPE = 'vultr:index/firewallRule:FirewallRule';
+/** The provider schema's own enum for `source`: a rule SOURCE TYPE, never an address. */
+const RULE_SOURCE_VALID = new Set(['', 'cloudflare']);
+
 export class VultrProvider extends BaseProvider {
   /**
    * Object-storage operational limits (verified 2026-08-15). Vultr claims
@@ -202,6 +208,78 @@ export class VultrProvider extends BaseProvider {
   // hour, and twice (runs 45994716507, 46026681963) Vultr left a server
   // powered off on its old plan until that hour ran out.
   static RESIZE_STALL_WATCH = Object.freeze({ planInput: 'plan', publicIpOutput: 'mainIp' });
+
+  // Its Read fails a refresh on a 404 for these types instead of dropping
+  // the resource (lib/iac/vultr-gone-resources.js).
+  static STATE_GONE_PROBES = VULTR_GONE_PROBES;
+
+  /**
+   * After a refresh: put back the `vultr:index/firewallRule:FirewallRule`
+   * inputs the refresh poisons (BaseProvider.repairRefreshedState).
+   *
+   * `source` is WRITE-"" / READ-CIDR asymmetric on Vultr. terraform-provider-
+   * vultr v2.27.1 declares it `"" | "cloudflare"` (a rule SOURCE TYPE), but
+   * the API's READ derives an ADDRESS from subnet/subnet_size and returns it
+   * in the same field. `refresh` copies outputs into inputs, so after one
+   * refresh the stack's INPUTS hold a value the provider's own schema
+   * rejects.
+   *
+   * Proven on the live v2 rig (2026-08-20) by diffing two stacks of the same
+   * deploy: the standby, which had only ever been created, against the
+   * primary, which had been refreshed once:
+   *
+   *   standby (cold only)  inputs.source=''          outputs.source='0.0.0.0/0'
+   *   primary (refreshed)  inputs.source='0.0.0.0/0' outputs.source='0.0.0.0/0'
+   *
+   * Both downstream failures come from that one poisoned input:
+   *   - leave it, and `up` diffs it against a program that omits the field.
+   *     `source` is ForceNew, so the diff REPLACES the rule; replacement is
+   *     create-before-delete, so it POSTs a rule byte-identical to the live
+   *     one and Vultr answers `{"error":"This rule is already defined"}`.
+   *   - `ignoreChanges: ['source']` is worse, not better: it substitutes the
+   *     STATE value for the program's, so `up` fails validation outright with
+   *     `expected source to be one of ["" "cloudflare"], got 0.0.0.0/0`.
+   * Both were tried live and failed; neither is a fix, because the bad value
+   * must not survive the refresh at all.
+   *
+   * So the repair is to put inputs back the way a cold deploy leaves them.
+   * Narrow on purpose: one resource type, one field, and only when the value
+   * is outside the schema's own enum, so a legitimate `cloudflare` source
+   * (which we never set today) would be left alone rather than clobbered.
+   *
+   * Remove this when terraform-provider-vultr stops returning an address in a
+   * type field. RULE_SOURCE_VALID is the schema's enum: if the schema itself
+   * changes instead, change it there.
+   *
+   * A no-op when the state holds no Vultr firewall rule or its inputs are
+   * already clean, so the caller imports nothing.
+   * @param {{ deployment?: { resources?: object[] } }} state - exportStack's result, changed in place
+   * @returns {string|null} what was repaired, for the log; null when nothing was
+   */
+  static repairRefreshedState(state) {
+    let repaired = 0;
+    for (const r of state?.deployment?.resources ?? []) {
+      if (r?.type !== FIREWALL_RULE_TYPE) continue;
+      // BOTH sides, and outputs are the load-bearing half: Pulumi asks the
+      // provider to diff the program's inputs against the resource's STORED
+      // STATE (its outputs), so blanking inputs alone leaves `~source` on
+      // the diff and the rule still replaces. Verified live 2026-08-20:
+      // an inputs-only repair logged "repaired 7" and the very same up
+      // still failed every rule with "This rule is already defined".
+      let touched = false;
+      for (const side of ['inputs', 'outputs']) {
+        const source = r?.[side]?.source;
+        if (source === undefined || RULE_SOURCE_VALID.has(source)) continue;
+        r[side].source = '';
+        touched = true;
+      }
+      if (touched) repaired++;
+    }
+    if (repaired === 0) return null;
+    return `repaired ${repaired} vultr firewall rule ${
+      repaired === 1 ? 'input' : 'inputs'
+    }: refresh had written an API-derived CIDR into \`source\`, which the provider rejects as input`;
+  }
 
   /**
    * Regions with no NVMe block storage, which the k8s tiers' database volume
@@ -1343,7 +1421,7 @@ export class VultrProvider extends BaseProvider {
 
   /**
    * GET one resource by its path, for the pre-refresh prune
-   * (lib/iac/vultr-gone-resources.js): the HTTP status and the API's own
+   * (lib/iac/gone-resources.js): the HTTP status and the API's own
    * `error` text, null when the body has none. fetchWithRetry retries a 429,
    * a 5xx and a network error; a network that never answers throws.
    * @param {string} endpoint - e.g. `/instances/<id>`

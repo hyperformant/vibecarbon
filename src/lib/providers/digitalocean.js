@@ -20,7 +20,12 @@
  */
 
 import { fetchWithRetry } from '../fetch-retry.js';
-import { describeSizeUnavailable, SIZE_UNAVAILABLE_MESSAGE } from '../iac/size-unavailable.js';
+import {
+  createDropletPlanRecorder,
+  describeSizeUnavailable,
+  SIZE_UNAVAILABLE_MESSAGE,
+  sizeUnavailableError,
+} from '../iac/size-unavailable.js';
 import { readOperatorVar } from '../operator-env.js';
 import { catalogPrice } from '../sizing.js';
 import {
@@ -175,6 +180,21 @@ export class DigitalOceanProvider extends BaseProvider {
   static RESIZE_STALL_WATCH = Object.freeze({
     notNeeded: 'a resize is one resize action that completes or errors',
   });
+
+  /**
+   * A droplet size that went out of stock after the catalog check fails the
+   * up with one plain message (lib/iac/size-unavailable.js). The size and
+   * region each droplet was asked for come from the up's engine events: a
+   * create DO refuses is never written to state, so the message can only
+   * name them from there. A definite answer, so the up is not retried.
+   */
+  static upFailureExplainer() {
+    const recorder = createDropletPlanRecorder();
+    return {
+      onEvent: recorder.onEvent,
+      explain: (err) => sizeUnavailableError(err, { plans: recorder.plans }),
+    };
+  }
 
   /**
    * No reserved IP: a k8s cluster's domain points at its master droplet's

@@ -163,8 +163,8 @@ export function buildVultrK8sProgram(config) {
       const fields = cidrToVultrRuleFields(spec.cidr);
       // `source` is deliberately NOT set here, and must not be: a refresh
       // imports a CIDR into it that the provider rejects as input. Repaired
-      // centrally by repairVultrFirewallRuleInputs (lib/iac/index.js), which
-      // carries the full RCA; see vultr-compose.js.
+      // centrally by VultrProvider.repairRefreshedState (lib/providers/vultr.js),
+      // which carries the full RCA; see vultr-compose.js.
       // Named by what the rule admits (its notes, one per port and scope, and
       // its family), never by its place in the list: a rule that comes or
       // goes would rename every rule after it, and Pulumi deletes a renamed
