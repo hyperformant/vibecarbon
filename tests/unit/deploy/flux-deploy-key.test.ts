@@ -92,8 +92,10 @@ const github =
 /** A cluster whose flux-system Secret exists (or not) and takes every write. */
 const cluster =
   ({ secret = true } = {}) =>
-  (args: string[]) =>
-    args[0] === 'get' && args[1] === 'secret' && secret ? 'secret/flux-system\n' : '';
+  (args: string[]) => {
+    if (args[0] !== 'get' || args[1] !== 'secret' || !secret) return '';
+    return args.includes('jsonpath={.metadata.resourceVersion}') ? '100' : 'secret/flux-system\n';
+  };
 
 /** The objects a kubectl call can name, the first of which labels it. */
 const OBJECTS = [
@@ -117,6 +119,9 @@ const steps = () =>
     if (argv.includes('DELETE')) return `gh DELETE ${argv.at(-1)?.split('/').at(-1)}`;
     return `gh ${argv.slice(1).join(' ')}`;
   });
+
+/** The kubectl calls that change something: a read of the Secret's version before the add is not one. */
+const writes = () => h.calls.filter((c) => c.tool === 'kubectl' && !['get'].includes(c.argv[0]));
 
 /** The SSH wire fields of a public key blob: each a uint32 length, then its bytes. */
 function wireFields(blob: Buffer): Buffer[] {
@@ -206,7 +211,7 @@ describe('addDeployKey', () => {
     ]);
   });
 
-  it('no admin rights: says who can fix it, and touches no cluster', async () => {
+  it('no admin rights: says who can fix it, and writes nothing to the cluster', async () => {
     h.gh = (argv) => {
       if (argv.includes('POST')) throw ghFailed(argv, 'gh: Not Found (HTTP 404)\n');
       return github()(argv);
@@ -224,12 +229,12 @@ describe('addDeployKey', () => {
       'adding a deploy key to acme/shop needs admin rights on the repo. ' +
         'ask an admin to give you admin, or to run vibecarbon configure cicd prod',
     );
-    expect(h.calls.filter((c) => c.tool === 'kubectl')).toEqual([]);
+    expect(writes()).toEqual([]);
   });
 });
 
 describe('a refused add', () => {
-  it('any other refusal reaches the operator as gh said it, and touches no cluster', async () => {
+  it('any other refusal reaches the operator as gh said it, and writes nothing to the cluster', async () => {
     // A 422: GitHub already has this key (a key is unique across GitHub).
     let refused: Error | undefined;
     h.gh = (argv) => {
@@ -254,7 +259,7 @@ describe('a refused add', () => {
     expect(refused).toBeDefined();
     expect(err).toBe(refused);
     expect(err?.message).toContain('key is already in use');
-    expect(h.calls.filter((c) => c.tool === 'kubectl')).toEqual([]);
+    expect(writes()).toEqual([]);
   });
 });
 
@@ -327,6 +332,7 @@ describe('rotateFluxDeployKey', () => {
     // repo's other keys stay.
     expect(steps()).toEqual([
       'gh meta',
+      'kubectl get secret',
       'gh POST',
       'kubectl get secret',
       'kubectl replace',
@@ -382,11 +388,39 @@ describe('rotateFluxDeployKey', () => {
     await expect(rotate()).resolves.toEqual({ keyId: 42, removed: [] });
     expect(steps()).toEqual([
       'gh meta',
+      'kubectl get secret',
       'gh POST',
       'kubectl get secret',
       'kubectl create',
       'gh list',
     ]);
+  });
+
+  it("a Secret another run wrote meanwhile removes this run's own key and nobody else's", async () => {
+    // Run B added key 42 and found flux-system at version 100; run A wrote the
+    // Secret (version 101, holding key 41) before B did. B must not leave the
+    // cluster holding a key GitHub dropped, nor drop A's key 41.
+    h.gh = github({ keys: [{ id: 41, title: 'vibecarbon flux prod' }] });
+    h.kubectl = (args) => {
+      if (args[0] === 'replace') {
+        throw Object.assign(new Error('replace failed'), {
+          stderr:
+            'Error from server (Conflict): Operation cannot be fulfilled on secrets "flux-system": the object has been modified',
+        });
+      }
+      return cluster()(args);
+    };
+    await expect(rotate()).rejects.toThrow(/another configure cicd changed flux's key/);
+    expect(steps().filter((s) => s.startsWith('gh DELETE'))).toEqual(['gh DELETE 42']);
+    // The write was held to the version read before the key was added.
+    const write = h.calls.find((c) => c.argv[0] === 'replace');
+    expect(
+      (load(write?.input ?? '') as { metadata: { resourceVersion: string } }).metadata,
+    ).toEqual({
+      name: 'flux-system',
+      namespace: 'flux-system',
+      resourceVersion: '100',
+    });
   });
 
   it('host keys it cannot read stop it before any key is added', async () => {
@@ -408,7 +442,13 @@ describe('rotateFluxDeployKey', () => {
       return cluster()(args);
     };
     await expect(rotate()).rejects.toBe(refused);
-    expect(steps()).toEqual(['gh meta', 'gh POST', 'kubectl get secret', 'kubectl replace']);
+    expect(steps()).toEqual([
+      'gh meta',
+      'kubectl get secret',
+      'gh POST',
+      'kubectl get secret',
+      'kubectl replace',
+    ]);
   });
 
   it('an old-key list that fails after the Secret write warns and carries on: the new key works', async () => {
@@ -425,6 +465,7 @@ describe('rotateFluxDeployKey', () => {
     ).resolves.toEqual({ keyId: 42, removed: [] });
     expect(steps()).toEqual([
       'gh meta',
+      'kubectl get secret',
       'gh POST',
       'kubectl get secret',
       'kubectl replace',
@@ -541,6 +582,7 @@ describe('handOverCluster with the deploy key', () => {
       'kubectl get source-controller',
       'kubectl wait',
       'gh meta',
+      'kubectl get secret',
       'gh POST',
       'kubectl get secret',
       'kubectl replace',

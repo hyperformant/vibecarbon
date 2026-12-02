@@ -111,6 +111,39 @@ export async function applyFluxRoot({ env, projectDir }) {
 }
 
 /**
+ * The Secret's resourceVersion, or '' when it does not exist: what a writer
+ * reads before it starts, to hand to replaceWholeSecret as `expectVersion`.
+ *
+ * @param {{ env: NodeJS.ProcessEnv, namespace: string, name: string }} args
+ * @returns {Promise<string>}
+ */
+export async function secretVersion({ env, namespace, name }) {
+  const out = await runKubectlWithRetry(
+    [
+      'get',
+      'secret',
+      name,
+      '-n',
+      namespace,
+      '--ignore-not-found',
+      '-o',
+      'jsonpath={.metadata.resourceVersion}',
+    ],
+    { env, captureStdout: true, description: `flux: read the version of Secret/${name}` },
+  );
+  return String(out ?? '').trim();
+}
+
+/** The Secret changed since `expectVersion` was read: another writer got there first. */
+export class SecretChangedError extends Error {
+  /** @param {string} name */
+  constructor(name) {
+    super(`Secret/${name} was changed by another writer meanwhile`);
+    this.name = 'SecretChangedError';
+  }
+}
+
+/**
  * Write a Secret whole: `replace` when it exists, `create` when it does not,
  * so it ends up holding exactly the manifest's keys. An apply would merge,
  * and keep a key an earlier writer left (deploy.yml put a username and
@@ -118,21 +151,49 @@ export async function applyFluxRoot({ env, projectDir }) {
  * so a first write prints no NotFound error; an unreachable API fails here,
  * before anything is written. The manifest goes to kubectl on stdin only.
  *
- * @param {{ env: NodeJS.ProcessEnv, namespace: string, name: string, manifest: string }} args
+ * With `expectVersion` (secretVersion, read earlier) the write happens only
+ * if the Secret is still that version, the API server checking it: a Secret
+ * another run wrote meanwhile throws SecretChangedError and nothing is written.
+ *
+ * @param {{ env: NodeJS.ProcessEnv, namespace: string, name: string, manifest: string,
+ *   expectVersion?: string }} args
  * @returns {Promise<'created' | 'replaced'>}
  */
-export async function replaceWholeSecret({ env, namespace, name, manifest }) {
+export async function replaceWholeSecret({ env, namespace, name, manifest, expectVersion }) {
   const found = await runKubectlWithRetry(
     ['get', 'secret', name, '-n', namespace, '--ignore-not-found', '-o', 'name'],
     { env, captureStdout: true, description: `flux: look for Secret/${name}` },
   );
   const verb = found.trim() ? 'replace' : 'create';
-  await runKubectlWithRetry([verb, '-f', '-'], {
-    env,
-    input: manifest,
-    captureStdout: true,
-    description: `flux: ${verb} Secret/${name}`,
-  });
+  if (expectVersion !== undefined && (verb === 'replace') !== (expectVersion !== '')) {
+    throw new SecretChangedError(name);
+  }
+  const body =
+    verb === 'replace' && expectVersion
+      ? manifest.replace(
+          '\nmetadata:\n',
+          `\nmetadata:\n  resourceVersion: ${JSON.stringify(expectVersion)}\n`,
+        )
+      : manifest;
+  try {
+    await runKubectlWithRetry([verb, '-f', '-'], {
+      env,
+      input: body,
+      captureStdout: true,
+      description: `flux: ${verb} Secret/${name}`,
+    });
+  } catch (err) {
+    // The server's refusal of a stale resourceVersion, or a create that lost the race.
+    if (
+      expectVersion !== undefined &&
+      /Conflict|has been modified|AlreadyExists|already exists/i.test(
+        `${err?.stderr ?? ''} ${err?.message ?? ''}`,
+      )
+    ) {
+      throw new SecretChangedError(name);
+    }
+    throw err;
+  }
   return verb === 'replace' ? 'replaced' : 'created';
 }
 
