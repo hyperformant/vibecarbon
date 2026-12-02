@@ -28,6 +28,7 @@ import {
 type Captured = {
   type: string;
   name: string;
+  // biome-ignore lint/suspicious/noExplicitAny: a test double or parsed fixture, typed loosely on purpose
   inputs: Record<string, any>;
 };
 const captured: Captured[] = [];
@@ -188,12 +189,14 @@ describe('buildLinodeK8sProgram config guard', () => {
 });
 
 describe('buildLinodeK8sProgram resource graph', () => {
+  // biome-ignore lint/suspicious/noExplicitAny: a test double or parsed fixture, typed loosely on purpose
   let outputs: Record<string, any>;
 
   beforeAll(async () => {
     const raw = await buildLinodeK8sProgram(baseConfig)();
     // sshKey, vpc, subnet, firewall, reservedIp, master, db, 2 workers
     await waitFor(9);
+    // biome-ignore lint/suspicious/noExplicitAny: a test double or parsed fixture, typed loosely on purpose
     outputs = (await pulumi.output(raw).promise()) as Record<string, any>;
   });
 
@@ -307,18 +310,23 @@ describe('buildLinodeK8sProgram resource graph', () => {
       const fw = byType(captured, 'linode:index/firewall:Firewall')[0].inputs;
       expect(fw.inboundPolicy).toBe('DROP');
       expect(fw.outboundPolicy).toBe('ACCEPT');
+      // biome-ignore lint/suspicious/noExplicitAny: a test double or parsed fixture, typed loosely on purpose
       const ssh = rules().find((r: any) => r.ports === '22');
+      // biome-ignore lint/suspicious/noExplicitAny: a test double or parsed fixture, typed loosely on purpose
       const api = rules().find((r: any) => r.ports === '6443');
       expect(ssh.ipv4s).toEqual(['203.0.113.5/32']);
       expect(ssh.ipv6s).toEqual(['2001:db8::1/128']);
       expect(api.ipv4s).toEqual(['203.0.113.6/32']);
       expect(api.ipv6s).toBeUndefined();
       for (const p of ['80', '443']) {
+        // biome-ignore lint/suspicious/noExplicitAny: a test double or parsed fixture, typed loosely on purpose
         const r = rules().find((x: any) => x.ports === p);
         expect(r.ipv4s).toEqual(['0.0.0.0/0']);
         expect(r.ipv6s).toEqual(['::/0']);
       }
+      // biome-ignore lint/suspicious/noExplicitAny: a test double or parsed fixture, typed loosely on purpose
       const internal = rules().filter((r: any) => r.ipv4s?.[0] === '10.0.1.0/24');
+      // biome-ignore lint/suspicious/noExplicitAny: a test double or parsed fixture, typed loosely on purpose
       expect(internal.map((r: any) => `${r.protocol}:${r.ports ?? ''}`).sort()).toEqual([
         'ICMP:',
         'TCP:1-65535',
@@ -328,6 +336,7 @@ describe('buildLinodeK8sProgram resource graph', () => {
 
     it('keeps the VPC rules when applyOperatorCidrs rewrites the operator ports', () => {
       // Pulumi's ipv4s/ipv6s become the API's addresses.{ipv4,ipv6}.
+      // biome-ignore lint/suspicious/noExplicitAny: a test double or parsed fixture, typed loosely on purpose
       const apiShape = rules().map((r: any) => ({
         label: r.label,
         action: r.action,
@@ -341,8 +350,10 @@ describe('buildLinodeK8sProgram resource graph', () => {
       const rewritten = rewriteOperatorRules(apiShape, ['198.51.100.9/32']);
       expect(rewritten).toHaveLength(apiShape.length);
       const changed = rewritten.filter((r, i) => r !== apiShape[i]);
+      // biome-ignore lint/suspicious/noExplicitAny: a test double or parsed fixture, typed loosely on purpose
       expect(changed.map((r: any) => r.ports).sort()).toEqual(['22', '6443']);
       for (const r of changed) expect(r.addresses).toEqual({ ipv4: ['198.51.100.9/32'] });
+      // biome-ignore lint/suspicious/noExplicitAny: a test double or parsed fixture, typed loosely on purpose
       for (const r of rewritten.filter((x: any) => !['22', '6443'].includes(x.ports))) {
         expect(apiShape).toContainEqual(r);
       }
@@ -355,6 +366,7 @@ describe('buildLinodeK8sProgram with existingSshKeyId', () => {
     const start = captured.length;
     const raw = await buildLinodeK8sProgram({ ...baseConfig, existingSshKeyId: '424242' })();
     await waitFor(start + 8);
+    // biome-ignore lint/suspicious/noExplicitAny: a test double or parsed fixture, typed loosely on purpose
     const out = (await pulumi.output(raw).promise()) as Record<string, any>;
     expect(byType(captured.slice(start), 'linode:index/sshKey:SshKey')).toHaveLength(0);
     expect(out.sshKeyId).toBe('424242');

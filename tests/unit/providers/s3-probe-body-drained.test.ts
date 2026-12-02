@@ -75,6 +75,7 @@ describe('waitForBucketVisible GetObject body', () => {
       // biome-ignore lint/suspicious/noExplicitAny: diagnostic API
       (process as any)
         ._getActiveHandles()
+        // biome-ignore lint/suspicious/noExplicitAny: a test double or parsed fixture, typed loosely on purpose
         .filter((h: any) => h?.constructor?.name === 'Socket' && h.remotePort === port);
     try {
       const res = await client.send(new GetObjectCommand({ Bucket: 'b', Key: 'k' }));

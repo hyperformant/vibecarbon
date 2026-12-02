@@ -29,6 +29,7 @@ const SURFACES = [
   'AGENTS.md',
   'carbon/AGENTS.md',
   'docs/technical.md',
+  'docs/internals.md',
   'docs/design.md',
   'docs/tests.md',
   'docs/security.md',

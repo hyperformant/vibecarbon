@@ -27,9 +27,9 @@ describe('registry relay manifest', () => {
   // registry unreachable through the relay". Ready must mean socat accepts
   // on the very address the copy dials.
   it('is Ready only once socat accepts on the address the copy dials', () => {
-    // biome-ignore lint/suspicious/noExplicitAny: parsed YAML
     const pod = load(
       renderRegistryRelayManifest({ template: TEMPLATE, primaryMasterPrivateIp: '10.0.1.1' }),
+      // biome-ignore lint/suspicious/noExplicitAny: parsed YAML
     ) as any;
     const relay = pod.spec.containers[0];
     const listen = /^TCP-LISTEN:(\d+),bind=([\d.]+),/.exec(relay.args[0]);

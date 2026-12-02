@@ -15,6 +15,7 @@ describe('scale cutover recreate stops the add-on job first', () => {
     expect(up).toBeGreaterThan(-1);
     const cmd = src.slice(src.lastIndexOf('await sshRunScript(', up), up);
     expect(cmd).toContain(
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: a literal shell or compose placeholder, not a template
       `if [ -f ${'${ADDON_JOB_SCRIPT}'} ]; then sh ${'${ADDON_JOB_SCRIPT}'} stop; fi; `,
     );
     expect(ADDON_JOB_SCRIPT).toBe('addons-start.sh');

@@ -40,6 +40,7 @@ const EXTENSIONS = ['.js', '.ts', '.mjs'];
 const EXCEPTIONS: Array<{ file: string; pathPrefix: string; reason: string }> = [
   {
     file: 'src/lib/providers/linode.js',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a literal shell or compose placeholder, not a template
     pathPrefix: '/vpcs/${vpcId}/subnets',
     reason:
       'Reads the first subnet of a VPC we create with exactly one (10.0.1.0/24); the first page ' +

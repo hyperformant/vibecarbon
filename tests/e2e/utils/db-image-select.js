@@ -142,7 +142,7 @@ export async function ghcrManifestExists(ref, fetchImpl = fetch) {
   throw new E2EDbImageError(
     `ghcr answered HTTP ${res.status} for ${ref}` +
       (res.status === 401 || res.status === 403
-        ? ': the package is private. Flip it public in the org package settings (AGENTS.md).'
+        ? ': the package is private. Flip it public in the org package settings (docs/internals.md).'
         : ''),
   );
 }

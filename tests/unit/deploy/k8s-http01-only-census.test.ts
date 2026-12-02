@@ -14,12 +14,16 @@ const SCANNED = [
 
 // Template placeholders ({{X}}) are not always valid YAML; a file that does
 // not parse is skipped here and covered by the manifest dry-run.
+// biome-ignore lint/suspicious/noExplicitAny: a test double or parsed fixture, typed loosely on purpose
 function docs(): Array<{ file: string; doc: any }> {
   return sourceFiles(ROOT, { exts: ['.yaml', '.yml'] }).flatMap((file) => {
     try {
-      return loadAll(readFileSync(file, 'utf8'))
-        .map((doc) => ({ file, doc: doc as any }))
-        .filter((d) => d.doc && typeof d.doc === 'object');
+      return (
+        loadAll(readFileSync(file, 'utf8'))
+          // biome-ignore lint/suspicious/noExplicitAny: a test double or parsed fixture, typed loosely on purpose
+          .map((doc) => ({ file, doc: doc as any }))
+          .filter((d) => d.doc && typeof d.doc === 'object')
+      );
     } catch {
       return [];
     }

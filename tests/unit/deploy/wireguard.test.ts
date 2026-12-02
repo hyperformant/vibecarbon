@@ -366,7 +366,7 @@ describe('a tunnel that already matches is left alone', () => {
     selfIp: '10.99.0.1',
     selfPrivKeyPath: KEY,
     listenPort: 51821,
-    peerPubKey: 'B'.repeat(43) + '=',
+    peerPubKey: `${'B'.repeat(43)}=`,
     peerEndpoint: '157.245.209.44:51821',
     peerAllowedIp: '10.99.0.2/32',
   };
@@ -440,7 +440,7 @@ esac
     ['another tunnel address', { address: '35: wg0    inet 10.99.0.2/30 scope global wg0' }],
     ['a key that is not this one', { keyFilePublicKey: 'ROTATED' }],
     ['another listen port', { port: '51820' }],
-    ['another peer key', { peer: ['C'.repeat(43) + '=', ...live.peer.slice(1)] }],
+    ['another peer key', { peer: [`${'C'.repeat(43)}=`, ...live.peer.slice(1)] }],
     [
       'another peer endpoint',
       { peer: [live.peer[0], '(none)', '1.2.3.4:51821', ...live.peer.slice(3)] },

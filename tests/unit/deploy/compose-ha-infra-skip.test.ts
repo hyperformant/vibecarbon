@@ -48,7 +48,6 @@ const summaries = vi.fn();
 let dir: string;
 let cwd: string;
 let keyPath: string;
-let publicKey: string;
 
 const outputsFor = (stack: string, n: number) => ({
   serverIp: stack.endsWith('primary') ? '10.0.0.1' : '10.0.0.2',
@@ -57,7 +56,6 @@ const outputsFor = (stack: string, n: number) => ({
 });
 
 function setPublicKey(value: string) {
-  publicKey = value;
   writeFileSync(`${keyPath}.pub`, `${value}\n`);
 }
 
@@ -77,11 +75,14 @@ function makeCtx(over: Record<string, unknown> = {}) {
     state: new StateTracker('myapp', 'prod'),
     onProgress: () => {},
     ...over,
+    // biome-ignore lint/suspicious/noExplicitAny: a test double or parsed fixture, typed loosely on purpose
   } as Record<string, any>;
 }
 
 /** The context of the next deploy: servers[] records what the last one persisted. */
+// biome-ignore lint/suspicious/noExplicitAny: a test double or parsed fixture, typed loosely on purpose
 function warmCtx(first: Record<string, any>, over: Record<string, unknown> = {}) {
+  // biome-ignore lint/suspicious/noExplicitAny: a test double or parsed fixture, typed loosely on purpose
   const entry = (node: any, stack: string) => ({
     name: `myapp-${first.environment}-${stack}`,
     id: node.serverId,
@@ -135,6 +136,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+// biome-ignore lint/suspicious/noExplicitAny: a test double or parsed fixture, typed loosely on purpose
 const provision = (ctx: Record<string, any>) => COMPOSE_HA_EFFECTS.haProvisionServers(ctx);
 const ups = () => fake.upStack.mock.calls.length;
 
@@ -156,6 +158,7 @@ describe('compose-ha infra skip', () => {
   });
 
   // One test per hash input, each changing that input alone.
+  // biome-ignore lint/suspicious/noExplicitAny: a test double or parsed fixture, typed loosely on purpose
   const changes: Array<[string, (c: Record<string, any>) => void]> = [
     ['project name', (c) => (c.projectConfig = { ...c.projectConfig, projectName: 'other' })],
     ['primary region', (c) => (c.region = 'hel1')],
@@ -245,6 +248,7 @@ describe('compose-ha infra skip', () => {
     writeFileSync(join(dir, '.vibecarbon', 'deploy-state-staging.json'), JSON.stringify(ledger));
     const next = warmCtx(first, { environment: 'staging' });
     next.state = new StateTracker('myapp', 'staging');
+    // biome-ignore lint/suspicious/noExplicitAny: a test double or parsed fixture, typed loosely on purpose
     next.envConfig.servers = next.envConfig.servers.map((s: any) => ({
       ...s,
       name: s.name.replace('-prod-', '-staging-'),

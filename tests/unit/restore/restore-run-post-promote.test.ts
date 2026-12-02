@@ -45,9 +45,9 @@ vi.mock('../../../src/lib/ssh.js', async (orig) => ({
 const readBases = vi.fn();
 vi.mock('../../../src/lib/walg/restore-base.js', async (orig) => ({
   ...(await orig<typeof import('../../../src/lib/walg/restore-base.js')>()),
-  readEnvBaseBackups: async (...a: unknown[]) => (
-    readBases(...a),
-    {
+  readEnvBaseBackups: async (...a: unknown[]) => {
+    readBases(...a);
+    return {
       s3Config: { bucket: 'myapp-backups' },
       location: `s3://myapp-backups/backups/myapp/prod/walg/${LINEAGE}`,
       lineage: LINEAGE,
@@ -60,8 +60,8 @@ vi.mock('../../../src/lib/walg/restore-base.js', async (orig) => ({
           uncompressedBytes: 4096,
         },
       ],
-    }
-  ),
+    };
+  },
 }));
 // The live wal-g role bind probe (its refusal has its own tests in
 // compose-ha-reseed.test.ts): every db container binds the role directory.

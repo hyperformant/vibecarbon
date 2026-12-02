@@ -258,6 +258,7 @@ export async function runFrontendSmokeChecks(domain: string): Promise<Verificati
           .waitForFunction(
             (min) => {
               const root = document.getElementById('root');
+              // biome-ignore lint/performance/useDomNodeTextContent: the rendered text is what the check reads
               const txt = (root?.innerText ?? '').replace(/\s+/g, ' ').trim();
               return txt.includes('Something went wrong') || txt.length >= min;
             },
@@ -268,12 +269,14 @@ export async function runFrontendSmokeChecks(domain: string): Promise<Verificati
 
         return page.evaluate(() => {
           const root = document.getElementById('root');
+          // biome-ignore lint/performance/useDomNodeTextContent: the rendered text is what the check reads
           const txt = (root?.innerText ?? '').replace(/\s+/g, ' ').trim();
           const h1 = document.querySelector('h1');
           return {
             textLen: txt.length,
             errorBoundaryShown: txt.includes('Something went wrong'),
             title: document.title,
+            // biome-ignore lint/performance/useDomNodeTextContent: the rendered text is what the check reads
             h1: (h1 instanceof HTMLElement ? h1.innerText : '').trim().slice(0, 80),
             hasNav: !!document.querySelector('nav'),
           };

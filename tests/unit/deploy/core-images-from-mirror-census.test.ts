@@ -176,9 +176,6 @@ function jsSites(rel: string, text = readRepoFile(rel)): Site[] {
   return out;
 }
 
-/** The file a site is in: `where` is `<file>:<line>`, or a JS file alone. */
-const siteFile = (where: string) => where.replace(/:\d+$/, '');
-
 const fromMirrorOrIndirect = (site: Site) =>
   site.ref.startsWith(MIRROR_PREFIX) ||
   site.ref.startsWith('{{') ||
