@@ -88,9 +88,10 @@ describe('census (a): every key the app reads is delivered', () => {
     expect(missing, 'app env schema keys the app would never receive').toEqual([]);
   });
 
-  it('every process.env read in the app server is delivered, set explicitly, or platform-set', () => {
+  it('every env read in the app server is delivered, set explicitly, or platform-set', () => {
     // Read outside the zod schema (CORS_ORIGINS, PROJECT_NAME, the add-on
-    // flags, the Plausible pair the CSP derives from). Platform-set: k8s
+    // flags), or from an env object handed in: lib/client-settings.ts reads
+    // `env.SITE_URL` and `env.PLAUSIBLE_*` off process.env. Platform-set: k8s
     // injects KUBERNETES_*, the compose `environment:` block sets
     // DOCKER_API_PROXY, and DOCKER is the image's own marker.
     const platform = new Set(['DOCKER', 'DOCKER_API_PROXY']);
@@ -100,9 +101,12 @@ describe('census (a): every key the app reads is delivered', () => {
     }).filter((rel) => !/\.test\.ts$/.test(rel));
     const read_ = new Set<string>();
     for (const f of files) {
-      for (const m of readRepoFile(f).matchAll(/process\.env\.([A-Z][A-Z0-9_]*)/g)) read_.add(m[1]);
+      for (const m of readRepoFile(f).matchAll(/\benv\.([A-Z][A-Z0-9_]*)/g)) read_.add(m[1]);
     }
     expect(read_.size).toBeGreaterThan(5);
+    for (const key of ['SITE_URL', 'PLAUSIBLE_DOMAIN', 'PLAUSIBLE_SCRIPT_URL']) {
+      expect(read_, `the scan misses the ${key} read in client-settings.ts`).toContain(key);
+    }
     const missing = [...read_].filter(
       (k) =>
         !SET_EXPLICITLY(k) && !k.startsWith('KUBERNETES_') && !platform.has(k) && !allowed.has(k),
