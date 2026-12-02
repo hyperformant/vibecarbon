@@ -462,10 +462,15 @@ must the environment's record in `.vibecarbon/state.json`, which is what says
 the environment is fenced. Git ignores both. With the record but not the key
 (a checkout that has `.vibecarbon/` but not `.env.local`), the deploy stops
 and asks you to paste the key again, rather than quietly hand the app the
-shared key. With neither (a fresh checkout that brought only `.env`), the
-deploy has no record that the environment was fenced, and the app gets the
-shared key with no warning. So copy `.vibecarbon/` from the checkout you last
-deployed from before you deploy from another one.
+shared key. A fresh checkout takes the record from the project's state bucket
+when a command starts: `.vibecarbon.json` says where under `stateStore` (the
+first deploy adds it, so commit that file), and reading it needs the storage
+keys in `.env.local`. A checkout that cannot read the record stops there
+rather than deploy without it. The deploy SSH key is never in the bucket, so
+copy `.vibecarbon/` from the checkout you last deployed from before you deploy
+from another one. One case is not caught: a checkout of a commit from before
+the first deploy has no `stateStore`, so the deploy has no record that the
+environment was fenced, and the app gets the shared key with no warning.
 
 ## Security notes
 

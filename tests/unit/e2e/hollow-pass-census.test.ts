@@ -42,11 +42,18 @@
  *    server create, which the budget takes out of the deploy's time: a cold
  *    deploy always creates servers, so a log without one is never measured as
  *    if the provider had taken no time.
+ *
+ * 6. STATE COPY. tests/e2e/checks/state-copy.ts compares the state file with
+ *    its copy in the state bucket. Its hollow shape is nothing to compare (no
+ *    stateStore, no state file, no storage keys, no object, an unread
+ *    object): that must FAIL, never pass or skip.
  */
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { updateProjectConfig } from '../../../src/lib/config.js';
 import { REPO_ROOT } from '../../_shared/source-files.js';
+import { createTempDir } from '../../_shared/temp-dir.js';
 import {
   authSettingsShapeError,
   checkRoute,
@@ -74,6 +81,7 @@ import {
   checkUnknownPathNotFound,
 } from '../../e2e/checks/health.js';
 import * as standbyAddons from '../../e2e/checks/standby-addons.js';
+import * as stateCopy from '../../e2e/checks/state-copy.js';
 import * as tlsReuse from '../../e2e/checks/tls-reuse.js';
 import type { VerificationResult } from '../../e2e/scenarios/types.js';
 
@@ -920,5 +928,70 @@ describe('DEPLOY BUDGET: every check fails on a log without its markers', () => 
   it('every exported check in deploy-budget.ts is registered', () => {
     const exported = Object.keys(deployBudget).filter((k) => /^check[A-Z]/.test(k));
     expect(exported.sort()).toEqual(Object.keys(DEPLOY_BUDGET_MARKERLESS).sort());
+  });
+});
+
+// ---------------------------------------------------------------------------
+// State copy: nothing to compare fails, never passes
+// ---------------------------------------------------------------------------
+
+/** A scratch project, with or without the pointer and the state file. */
+function stateCopyProject({ pointer = true, state = true } = {}) {
+  const projectDir = createTempDir('vc-hollow-state-copy-');
+  const stateStore = { provider: 'hetzner', bucket: 'vc-e2e-state', region: 'fsn1' };
+  writeFileSync(
+    join(projectDir, '.vibecarbon.json'),
+    `${JSON.stringify({ projectName: 'p', ...(pointer ? { stateStore } : {}) })}\n`,
+  );
+  if (state) {
+    updateProjectConfig((c: Record<string, unknown>) => {
+      c.environments = { e1: {} };
+    }, projectDir);
+  }
+  return { projectDir };
+}
+const answering = (answer: () => Promise<Buffer>) => ({
+  reader: async () => ({ getObjectBytes: answer }),
+});
+const s3Answer = (name: string, status: number) => async () => {
+  throw Object.assign(new Error(name), { name, $metadata: { httpStatusCode: status } });
+};
+
+const STATE_COPY_HOLLOW: Record<string, Array<() => Promise<VerificationResult>>> = {
+  checkStateCopy: [
+    () =>
+      stateCopy.checkStateCopy(
+        stateCopyProject({ pointer: false }),
+        answering(async () => Buffer.from('{}')),
+      ),
+    () =>
+      stateCopy.checkStateCopy(
+        stateCopyProject({ state: false }),
+        answering(async () => Buffer.from('{}')),
+      ),
+    () => stateCopy.checkStateCopy(stateCopyProject(), { reader: async () => null }),
+    () => stateCopy.checkStateCopy(stateCopyProject(), answering(s3Answer('NoSuchKey', 404))),
+    () => stateCopy.checkStateCopy(stateCopyProject(), answering(s3Answer('AccessDenied', 403))),
+    () =>
+      stateCopy.checkStateCopy(
+        stateCopyProject(),
+        answering(async () => Buffer.from('')),
+      ),
+  ],
+};
+
+describe('STATE COPY: the check fails with nothing to compare', () => {
+  const cases = Object.entries(STATE_COPY_HOLLOW).flatMap(([name, runs]) =>
+    runs.map((run, i) => [`${name} #${i + 1}`, run] as const),
+  );
+
+  it.each(cases)('%s fails', async (_label, run) => {
+    const r = await run();
+    expect(r.status, r.errorMessage).toBe('fail');
+  });
+
+  it('every exported check in state-copy.ts is registered', () => {
+    const exported = Object.keys(stateCopy).filter((k) => /^check[A-Z]/.test(k));
+    expect(exported.sort()).toEqual(Object.keys(STATE_COPY_HOLLOW).sort());
   });
 });

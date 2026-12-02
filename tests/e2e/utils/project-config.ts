@@ -12,7 +12,11 @@
  * `environments` in `.vibecarbon.json` beside the state file's is a key in
  * both files, which every later command refuses.
  */
-import { readProjectConfigFile, updateProjectConfig } from '../../../src/lib/config.js';
+import {
+  readProjectConfigFile,
+  readStateFileBytes,
+  updateProjectConfig,
+} from '../../../src/lib/config.js';
 
 /**
  * The merged project config, or null when there is no project file or it
@@ -36,4 +40,9 @@ export function writeProjectConfig<T = Record<string, unknown>>(
   mutator: (config: T) => void,
 ): void {
   updateProjectConfig(mutator as (config: object) => void, projectDir);
+}
+
+/** The state file's bytes as they are on disk, or null when there is none. */
+export function readStateFile(projectDir: string): Buffer | null {
+  return readStateFileBytes(projectDir);
 }

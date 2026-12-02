@@ -24,6 +24,8 @@
  * - Delete history and locks first, then the backup, then the stack file in
  *   its own call, so a half-done delete leaves a stack the next sweep finds
  *   and finishes.
+ * - A project's state copy (`vibecarbon/<project>/`) goes once none of its
+ *   stacks is kept (sweepStateCopies).
  * - Never a failed sweep. Stacks cost nothing, so every failure is a warning.
  */
 
@@ -48,6 +50,7 @@ export type ProbeResult = 'gone' | 'present' | 'unknown';
 export type ResourceProbe = (r: RecordedResource) => Promise<ProbeResult>;
 
 const STACKS = '.pulumi/stacks/';
+const STATE_COPIES = 'vibecarbon/';
 const PROBE_CONCURRENCY = 4;
 
 /**
@@ -257,5 +260,37 @@ export async function sweepRunStacks(
   if (deleted.length > 0) {
     console.log(`${tag} [sweep] Deleted ${deleted.length} stale stack(s): ${deleted.join(', ')}`);
   }
+  await sweepStateCopies(tag, ownsProject, store, listPrefix, kept);
   return { deleted, kept };
+}
+
+/**
+ * A project's state file has a copy in this bucket
+ * (`vibecarbon/<project>/state.json`, src/lib/state-copy.js). A clean final
+ * destroy deletes it; a run that died earlier leaves it, and one that died
+ * before its first stack left a copy and no stack. So the copy of an owned
+ * project goes unless one of its stacks was kept this pass. Never throws.
+ */
+async function sweepStateCopies(
+  tag: string,
+  ownsProject: (pulumiProject: string) => boolean,
+  store: StateStoreApi,
+  listPrefix: string,
+  kept: string[],
+): Promise<void> {
+  try {
+    const keptProjects = new Set(kept.map((name) => name.split('/')[0]));
+    const copies = await store.list(`${STATE_COPIES}${listPrefix.slice(STACKS.length)}`);
+    const stale = copies.keys.filter((key) => {
+      const project = key.slice(STATE_COPIES.length).split('/')[0];
+      return ownsProject(project) && !keptProjects.has(project);
+    });
+    if (stale.length === 0) return;
+    const gone = await store.remove(stale);
+    if (gone.length > 0) {
+      console.log(`${tag} [sweep] Deleted ${gone.length} stale state file(s): ${gone.join(', ')}`);
+    }
+  } catch (e) {
+    console.warn(`${tag} [sweep] State copy cleanup skipped: ${errText(e)}`);
+  }
 }

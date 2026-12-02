@@ -107,6 +107,7 @@ import {
   checkPromotedPrimaryOnlyRunning,
   checkStandbyPrimaryOnlyAbsent,
 } from '../checks/standby-addons.js';
+import { checkStateCopy } from '../checks/state-copy.js';
 import { checkStatusHealth, type RetiredServer } from '../checks/status-health.js';
 import {
   checkNoNewCertificateRequest,
@@ -1695,6 +1696,12 @@ export async function runLifecycle(
           async () => [await checkClientSettings(config.domain)],
         );
         allResults.push(...clientSettingsResults);
+
+        // The state file's copy in the state bucket, which is how a second
+        // machine finds this environment and its journals (checks/
+        // state-copy.ts). The command this step verifies has ended by now,
+        // and its last act was to send its changes.
+        allResults.push(await checkStateCopy({ projectDir: config.projectDir }));
 
         // Configure-key propagation canary: assert the billing secret seeded
         // into .env.local after `create` actually reached the running app

@@ -34,11 +34,19 @@ const MAY_NAME_CONFIG: Record<string, { why: string; lines?: number }> = {
   [join('lib', 'config.js')]: {
     why: 'owns both paths, and its own errors say which file to fix',
   },
+  [join('lib', 'state-copy.js')]: {
+    why: '`stateStore`, where the state copy lives, is a committed key; its other lines name the state file',
+    lines: 1,
+  },
   [join('lib', 'state-passphrase.js')]: {
     why: 'the passphrase fingerprint (`stateEncryption`) is committed so a team shares it',
   },
   [join('lib', 'iac', 'state-error.js')]: {
     why: 'tells a teammate to pull the committed fingerprint',
+  },
+  [join('lib', 'deploy', 'orchestrator.js')]: {
+    why: 'tells the operator to commit `stateStore`, a config key the first deploy adds; its environment lines name the state file',
+    lines: 1,
   },
   [join('lib', 'deploy', 'delta.js')]: {
     why: 'classifies a changed repo path as the config file, never opens it',

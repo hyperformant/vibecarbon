@@ -16,15 +16,16 @@ import { existsSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import * as p from '@clack/prompts';
 import { COMMANDS, loadAllSpecs } from './lib/cli/command-registry.js';
-import { installUnsettledExitGuard } from './lib/cli/exit-guard.js';
+import { exitCancelled, installUnsettledExitGuard } from './lib/cli/exit-guard.js';
 import { formatExamples, renderCommandList } from './lib/cli/help.js';
-import { enterJsonMode, wantsJson } from './lib/cli/json-mode.js';
+import { enterJsonMode, wantsJson, writeJson } from './lib/cli/json-mode.js';
 import { c, link } from './lib/colors.js';
 import { dbImageOverrideProblem, setDbImageWarningSink } from './lib/images.js';
 import { applyNetworkDefaults } from './lib/net-defaults.js';
 import { perfEnabled, perfTimer } from './lib/perf.js';
 import { bootstrapOperatorEnv } from './lib/project.js';
 import { compareVersions, floorFor, parseVersion } from './lib/runtime-floors.js';
+import { syncProjectState } from './lib/state-copy.js';
 import { recordCommandStart, reportCrash, settlePendingTelemetry } from './lib/telemetry/index.js';
 import { printUpdateNotice, refreshUpdateCache } from './lib/telemetry/update-check.js';
 import { VERSION } from './lib/version.js';
@@ -195,6 +196,13 @@ ${c.bold('DOCUMENTATION')}
 `);
 }
 
+/** The conflict question of the state copy, asked in the terminal. */
+async function askWhichStateCopy(question) {
+  const answer = await p.select(question);
+  if (p.isCancel(answer)) exitCancelled();
+  return answer;
+}
+
 function showVersion() {
   console.log(`vibecarbon v${VERSION}`);
 }
@@ -253,9 +261,32 @@ async function main() {
   // reserved for the JSON document (written via writeJson), and clack output,
   // spinners, banners, warnings and stray console.log go to stderr. See
   // lib/cli/json-mode.js.
-  const jsonEntry = COMMANDS.find((e) => e.name === command || e.aliases?.includes(command));
-  if (jsonEntry && subcommandArgs.includes('-json')) {
-    if (wantsJson(await jsonEntry.loadSpec(), subcommandArgs)) enterJsonMode();
+  const entry = COMMANDS.find((e) => e.name === command || e.aliases?.includes(command));
+  const json =
+    !!entry &&
+    subcommandArgs.includes('-json') &&
+    wantsJson(await entry.loadSpec(), subcommandArgs);
+  if (json) enterJsonMode();
+
+  // The project's state has a copy in its state bucket once a deploy made one
+  // (lib/state-copy.js). A command that works on deployed environments reads
+  // it before it runs: another machine's deploy, or a journal that says a
+  // failover is half done, must be on this machine first. A project that
+  // never deployed has no copy, and this returns without a network call.
+  // A refusal stops the command here: it must not run on no record at all.
+  const syncsState = !!entry?.syncsState && !asksHelpOrVersion(subcommandArgs);
+  if (syncsState) {
+    try {
+      await syncProjectState(process.cwd(), {
+        when: 'start',
+        // Which copy to keep when both changed is asked only of a person.
+        prompt: process.stdin.isTTY && !json ? askWhichStateCopy : undefined,
+      });
+    } catch (error) {
+      p.log.error(error.message, { output: process.stderr });
+      if (json) writeJson({ error: error.message });
+      process.exit(1);
+    }
   }
 
   const commandTimer = perfTimer(`cli.${command}.total`);
@@ -422,6 +453,19 @@ async function main() {
     await reportCrash(command, error);
     throw error; // preserve today's failure behavior exactly
   } finally {
+    // First, so a command that threw still leaves its changes in the bucket.
+    // A command that ends with process.exit skips this; its changes reach the
+    // bucket with this machine's next command. A failed send warns, and the
+    // next command sends: it never replaces the command's own error or exit code.
+    if (syncsState) {
+      try {
+        await syncProjectState(process.cwd(), { when: 'end' });
+      } catch (error) {
+        p.log.warn(`could not send this run's changes to the state bucket: ${error.message}`, {
+          output: process.stderr,
+        });
+      }
+    }
     // Fallback for commands that never draw a banner (console, diagnose,
     // shell, telemetry). Banner commands already printed it under the logo;
     // the once-guard makes this a no-op for them.
