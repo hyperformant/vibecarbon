@@ -348,7 +348,7 @@ describe.skipIf(SKIPPED)(
       };
       const hand = (token: string) =>
         applyCloudSecrets({
-          env: { ...process.env, KUBECONFIG: kubeconfig },
+          kubeconfig,
           ProviderClass: Seeing,
           token,
           region: CLOUD_SECRETS_ZONE,

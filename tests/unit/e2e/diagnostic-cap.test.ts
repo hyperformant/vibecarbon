@@ -53,13 +53,22 @@ describe('the failure bundle keeps a line-bounded section whole', () => {
     expect(capTail(section, DIAGNOSTIC_SECTION_MAX_CHARS)).toBe(section);
   });
 
-  it('safeRun caps through capTail, with the shared default', () => {
+  it('every section capture caps through capTail, with the shared default', () => {
     const src = readFileSync(LIFECYCLE, 'utf-8');
-    const at = src.indexOf('const safeRun = (');
+    const at = src.indexOf('const capture = (');
     expect(at).toBeGreaterThan(-1);
     const body = src.slice(at, src.indexOf('\n  };\n', at));
     expect(body).toMatch(/maxChars = DIAGNOSTIC_SECTION_MAX_CHARS/);
     expect(body.match(/capTail\(/g)?.length).toBe(2); // success and failure paths
+    // safeRun and safeSsh are the only runners, and both go through capture:
+    // safeRun hands its own cap on, safeSsh keeps the default.
+    const runners = src.slice(src.indexOf('const safeRun = ('), src.indexOf('const sections'));
+    expect(runners).toMatch(
+      /maxChars = DIAGNOSTIC_SECTION_MAX_CHARS,\n {2}\): string => capture\(cmd, /,
+    );
+    expect(runners).toMatch(/, maxChars\);/);
+    expect(runners).toMatch(/const safeSsh = [^\n]*\n {4}capture\('ssh', /);
+    expect(runners.match(/execFileSync\(/g)?.length).toBe(2);
   });
 });
 

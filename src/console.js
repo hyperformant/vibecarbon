@@ -10,11 +10,14 @@
  * common is the project-name+role suffix, e.g. `master`, `db`,
  * `worker-1`, or the full server name.
  *
- * Tries `hcloud server request-console` (which prints the noVNC URL
- * directly) when available; otherwise falls back to printing the
- * Hetzner Cloud Console URL and the server ID so the operator can
- * click through. Does NOT auto-open a browser — the operator may be
- * remote/headless; printing the URL is the lowest-friction path.
+ * Prints the server's Hetzner Cloud Console link, where the console opens
+ * behind the operator's own Hetzner login. For a raw noVNC session it names
+ * `hcloud server request-console <id>` for the operator to run. vibecarbon
+ * never requests console credentials itself: the password they come with
+ * opens the server's console, so printing it here put it in scrollback,
+ * terminal recordings and CI logs (CodeQL js/clear-text-logging). Does NOT
+ * auto-open a browser — the operator may be remote/headless; printing the
+ * URL is the lowest-friction path.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -64,7 +67,7 @@ export const SPEC = {
   examples: [
     {
       command: 'vibecarbon console master',
-      description: 'opens the noVNC URL for the master node (kernel-boot debug)',
+      description: 'prints the console link for the master node (kernel-boot debug)',
     },
   ],
 };
@@ -151,24 +154,18 @@ export async function run(args) {
 
   const server = matches[0];
   console.log(`${c.bold('Server:')}  ${server.name} (id=${server.id})`);
-
-  // Try `hcloud server request-console` first — gives a direct noVNC URL.
-  try {
-    const consoleOut = execFileSync(
-      'hcloud',
-      ['server', 'request-console', String(server.id), '-o', 'json'],
-      { env, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'] },
-    );
-    const data = JSON.parse(consoleOut);
-    console.log(`${c.bold('noVNC URL:')} ${data.wss_url ?? '(none returned)'}`);
-    console.log(`${c.bold('Password:')}  ${data.password ?? '(none)'}`);
-    console.log('');
-    console.log(c.dim('Paste the URL into a noVNC client, or use the Hetzner web console.'));
-  } catch {
-    // Fallback: print the Hetzner Cloud Console URL.
-    console.log(
-      `${c.bold('Open in Hetzner Cloud Console:')} ${link(`https://console.hetzner.cloud/projects/_/servers/${server.id}/graphics`)}`,
-    );
-    console.log(c.dim('(Replace `_` with your project ID — visible in the URL when logged in.)'));
-  }
+  console.log(
+    `${c.bold('Open in Hetzner Cloud Console:')} ${link(`https://console.hetzner.cloud/projects/_/servers/${server.id}/graphics`)}`,
+  );
+  console.log(c.dim("(replace `_` with your project id, it's in the url once you're logged in)"));
+  console.log('');
+  // Never `hcloud server request-console` from here: its password opens this
+  // server's console, and anything this prints can end up in a log.
+  console.log(
+    c.dim(
+      `need a raw noVNC session instead? run \`hcloud server request-console ${server.id}\` ` +
+        "yourself, with your token in HCLOUD_TOKEN. vibecarbon doesn't fetch the console " +
+        'password, so it never lands in its output or your logs.',
+    ),
+  );
 }

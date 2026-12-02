@@ -34,16 +34,20 @@
  * group state re-enters it via `_runLocked`.
  */
 
-import { randomBytes } from 'node:crypto';
+import { randomInt } from 'node:crypto';
 
 const BASE36_CHARS = '0123456789abcdefghijklmnopqrstuvwxyz';
 
-/** RFC1123-safe lowercase base36 suffix, drawn from crypto.randomBytes. */
+/**
+ * RFC1123-safe lowercase base36 suffix. Each character is drawn with
+ * crypto.randomInt, so all 36 are equally likely. A random byte modulo 36 was
+ * not: 256 is not a multiple of 36, so '0' to '3' each had 8 chances in 256
+ * and every other character 7.
+ */
 function randomBase36(length) {
-  const bytes = randomBytes(length);
   let out = '';
   for (let i = 0; i < length; i++) {
-    out += BASE36_CHARS[bytes[i] % BASE36_CHARS.length];
+    out += BASE36_CHARS[randomInt(BASE36_CHARS.length)];
   }
   return out;
 }

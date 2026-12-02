@@ -8,13 +8,14 @@
  *   node scripts/docker-up.js --dry-run # Show command without running
  */
 
-import { execSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import { DEV_S3_BASE_PORT } from './lib/dev-s3.js';
 import { readEnvFiles } from './lib/dotenv.js';
 import {
-  buildComposeCommand,
+  buildComposeArgs,
   discoverOptionalServices,
+  formatDockerCommand,
   getEnabledServices,
   loadManifest,
   parseArgs,
@@ -78,13 +79,16 @@ function runServiceDbInit(manifest, { all, verbose }) {
 
   if (scripts.length === 0) return;
 
-  if (verbose) console.log('Phase 1.5 — running DB init scripts for services:', scripts.map((s) => s.name).join(', '));
+  if (verbose) console.log('Phase 1.5 (service DB init), running init scripts for:', scripts.map((s) => s.name).join(', '));
 
   for (const { name, path } of scripts) {
     if (verbose) console.log(`  Running DB init for ${name}...`);
     try {
-      execSync(`docker compose -f docker-compose.yml exec -T db bash < ${path}`, {
-        stdio: verbose ? 'inherit' : 'pipe',
+      // The script reaches bash on stdin, read here. No shell runs on this
+      // side, so its path stays a file name however the service is named.
+      execFileSync('docker', ['compose', '-f', 'docker-compose.yml', 'exec', '-T', 'db', 'bash'], {
+        input: readFileSync(path),
+        stdio: ['pipe', verbose ? 'inherit' : 'pipe', verbose ? 'inherit' : 'pipe'],
         env: { ...process.env, ...getPortEnvVars() },
       });
     } catch (error) {
@@ -141,21 +145,21 @@ const execOpts = { stdio: 'inherit', env: { ...process.env, ...portEnv, ...build
 const hasOptionalServices = args.all || getEnabledServices(manifest).length > 0;
 
 if (hasOptionalServices) {
-  const coreCmd = buildComposeCommand('up -d --wait', { services: {} }, { prod: args.prod });
-  const fullCmd = buildComposeCommand('up -d', manifest, { prod: args.prod, all: args.all });
+  const coreArgs = buildComposeArgs(['up', '-d', '--wait'], { services: {} }, { prod: args.prod });
+  const fullArgs = buildComposeArgs(['up', '-d'], manifest, { prod: args.prod, all: args.all });
 
   if (args.dryRun) {
-    console.log('Phase 1 (core, blocking):', coreCmd);
+    console.log('Phase 1 (core, blocking):', formatDockerCommand(coreArgs));
     console.log('Phase 1.5 (service DB init): run idempotent init scripts via exec -T db bash');
-    console.log('Phase 2 (optional, background):', fullCmd);
+    console.log('Phase 2 (optional, background):', formatDockerCommand(fullArgs));
     console.log('With port env:', portEnv);
     process.exit(0);
   }
 
   // Phase 1: Start core services and wait until healthy (~17s)
-  if (args.verbose) console.log('Phase 1 — core services:', coreCmd);
+  if (args.verbose) console.log('Phase 1 (core services):', formatDockerCommand(coreArgs));
   try {
-    execSync(coreCmd, execOpts);
+    execFileSync('docker', coreArgs, execOpts);
   } catch (error) {
     diagnoseFailure();
     process.exit(error.status || 1);
@@ -168,28 +172,31 @@ if (hasOptionalServices) {
 
   // Phase 2: Start optional services in background (no --wait)
   // Core services are already running so Docker skips them (idempotent up -d)
-  if (args.verbose) console.log('Phase 2 — optional services:', fullCmd);
+  if (args.verbose) console.log('Phase 2 (optional services):', formatDockerCommand(fullArgs));
   console.log('Starting optional services in background...');
   try {
-    execSync(fullCmd, execOpts);
+    execFileSync('docker', fullArgs, execOpts);
   } catch (error) {
     // Non-fatal: optional services failing to launch shouldn't block dev
     console.warn('Warning: some optional services may have failed to start.');
   }
 
 } else {
-  const cmd = buildComposeCommand('up -d --wait', manifest, { prod: args.prod, all: args.all });
+  const composeArgs = buildComposeArgs(['up', '-d', '--wait'], manifest, {
+    prod: args.prod,
+    all: args.all,
+  });
 
   if (args.dryRun) {
-    console.log('Would run:', cmd);
+    console.log('Would run:', formatDockerCommand(composeArgs));
     console.log('With port env:', portEnv);
     process.exit(0);
   }
 
-  if (args.verbose) console.log('Running:', cmd);
+  if (args.verbose) console.log('Running:', formatDockerCommand(composeArgs));
 
   try {
-    execSync(cmd, execOpts);
+    execFileSync('docker', composeArgs, execOpts);
   } catch (error) {
     diagnoseFailure();
     process.exit(error.status || 1);
@@ -202,7 +209,7 @@ if (hasOptionalServices) {
 // when S3_* is unset).
 if (!args.prod) {
   try {
-    execSync('node scripts/ensure-dev-bucket.js', { stdio: 'inherit' });
+    execFileSync(process.execPath, ['scripts/ensure-dev-bucket.js'], { stdio: 'inherit' });
   } catch {
     // Never block dev startup on storage.
   }
@@ -213,10 +220,12 @@ if (!args.prod) {
  */
 function diagnoseFailure() {
   try {
-    const logs = execSync('docker compose logs --tail 20 app db 2>&1', {
+    // Both streams, the way `2>&1` read them: no shell needed for that.
+    const result = spawnSync('docker', ['compose', 'logs', '--tail', '20', 'app', 'db'], {
       encoding: 'utf-8',
       env: { ...process.env, ...getPortEnvVars() },
     });
+    const logs = `${result.stdout ?? ''}${result.stderr ?? ''}`;
 
     if (logs.includes('password authentication failed')) {
       console.error(`

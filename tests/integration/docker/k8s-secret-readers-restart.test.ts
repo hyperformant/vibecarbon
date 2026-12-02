@@ -115,7 +115,7 @@ describe.skipIf(SKIPPED)(`a cloud Secret's readers, on a node (k3s ${VERSION})`,
   const template = (id: string) => workload(id).spec.template;
   const handTo = (ProviderClass: typeof BaseProvider, token: string) =>
     applyCloudSecrets({
-      env: { ...process.env, KUBECONFIG: kubeconfig },
+      kubeconfig,
       ProviderClass,
       token,
       masterId: MASTER_ID,

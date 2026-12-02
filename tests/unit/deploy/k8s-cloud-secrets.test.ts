@@ -671,7 +671,7 @@ describe('applyCloudSecrets', () => {
   /** applyCloudSecrets with TOKEN, or with the token given, undefined included, on prod's cluster. */
   const apply = (Provider: typeof BaseProvider, ...token: [string?]) =>
     applyCloudSecrets({
-      env: { ...process.env, KUBECONFIG },
+      kubeconfig: KUBECONFIG,
       ProviderClass: Provider,
       token: token.length > 0 ? token[0] : TOKEN,
       region: CLOUD_SECRETS_ZONE,
@@ -1160,7 +1160,7 @@ describe('applyCloudSecrets', () => {
       const tokenChecks = newTokenChecks();
       const hand = (token: string, masterId = MASTER_ID) =>
         applyCloudSecrets({
-          env: { ...process.env, KUBECONFIG },
+          kubeconfig: KUBECONFIG,
           ProviderClass: PROVIDERS.hetzner,
           token,
           region: CLOUD_SECRETS_ZONE,
@@ -1202,7 +1202,7 @@ describe('applyCloudSecrets', () => {
     it('a k8s-ha cluster is named by its stack', async () => {
       apiStatus = 404;
       const err = await applyCloudSecrets({
-        env: { ...process.env, KUBECONFIG },
+        kubeconfig: KUBECONFIG,
         ProviderClass: PROVIDERS.hetzner,
         token: TOKEN,
         region: CLOUD_SECRETS_ZONE,
@@ -1232,7 +1232,7 @@ describe('applyCloudSecrets', () => {
       });
       const applyUnrecorded = (Provider: typeof BaseProvider) =>
         applyCloudSecrets({
-          env: { ...process.env, KUBECONFIG },
+          kubeconfig: KUBECONFIG,
           ProviderClass: Provider,
           token: TOKEN,
           region: CLOUD_SECRETS_ZONE,
@@ -1283,7 +1283,7 @@ describe('applyCloudSecrets', () => {
         nodeIds = '';
         rotation(PROVIDERS.hetzner);
         const err = await applyCloudSecrets({
-          env: { ...process.env, KUBECONFIG },
+          kubeconfig: KUBECONFIG,
           ProviderClass: PROVIDERS.hetzner,
           token: TOKEN,
           region: CLOUD_SECRETS_ZONE,
@@ -1790,11 +1790,43 @@ describe('applyCloudSecrets', () => {
         read: ['carbon-autoscaler-config'],
         recreate: [],
       };
-      await restartSecretReaders({ env: { KUBECONFIG }, ...found, wait: false });
+      await restartSecretReaders({ kubeconfig: KUBECONFIG, ...found, wait: false });
       expect(restarts()).toHaveLength(1);
       expect(waits()).toEqual([]);
-      await restartSecretReaders({ env: { KUBECONFIG }, ...found });
+      await restartSecretReaders({ kubeconfig: KUBECONFIG, ...found });
       expect(waits()).toHaveLength(1);
+    });
+
+    it("a by-hand line names the cluster's kubeconfig and no other value of this process's environment", async () => {
+      // The operator's own KUBECONFIG and an unrelated variable, both marked:
+      // neither belongs in a message, while kubectl still runs with all of it.
+      const ENV_MARK = 'vc-sentinel-env-value';
+      vi.stubEnv('KUBECONFIG', `/home/op/.kube/${ENV_MARK}`);
+      vi.stubEnv('VC_TEST_ENV_VALUE', ENV_MARK);
+      try {
+        failWhen = /^-n kube-system rollout restart /;
+        kubectlFails = Object.assign(new Error('Command failed: kubectl rollout restart'), {
+          status: 1,
+          stderr: 'error: forbidden\n',
+        });
+        const err = await restartSecretReaders({
+          kubeconfig: KUBECONFIG,
+          namespace: 'kube-system',
+          readers: ['deployment/cluster-autoscaler'],
+          read: ['carbon-autoscaler-config'],
+          recreate: [],
+        }).catch((e: Error) => e);
+        expect(err).toBeInstanceOf(Error);
+        expect((err as Error).message).toContain(
+          `\`KUBECONFIG='${KUBECONFIG}' kubectl -n kube-system rollout restart deployment/cluster-autoscaler\``,
+        );
+        expect((err as Error).message).not.toContain(ENV_MARK);
+        const [{ env }] = calls.filter(({ argv }) => argv.includes('restart'));
+        expect(env?.KUBECONFIG).toBe(KUBECONFIG);
+        expect(env?.VC_TEST_ENV_VALUE).toBe(ENV_MARK);
+      } finally {
+        vi.unstubAllEnvs();
+      }
     });
   });
 
@@ -2751,7 +2783,7 @@ describe('deployK3s hands the token over on every deploy', () => {
   it('applyCloudSecrets runs in its own span with the deploy token and this cluster', () => {
     const { text } = span('cloudSecrets');
     expect(text.replace(/\s+/g, ' ')).toContain(
-      'applyCloudSecrets({ env: kubeEnv, ProviderClass: Provider, token: options.apiToken, ' +
+      'applyCloudSecrets({ kubeconfig, ProviderClass: Provider, token: options.apiToken, ' +
         'region: options.region, masterId: infraOutputs.masterId, environment: options.environment, ' +
         'operatorEnv: options.operatorEnv ?? options.environment, tokenChecks, })',
     );

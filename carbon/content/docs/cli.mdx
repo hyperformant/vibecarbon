@@ -1262,17 +1262,19 @@ _No flags beyond -h and -v._
 {/* END GENERATED: flags console */}
 
 ```bash
-# Open the noVNC URL for the master node
+# Print the console link for the master node
 vibecarbon console master
 
 # Specific server by full name
 vibecarbon console myproject-prod-db
 ```
 
-The `<node>` argument is a substring matched against server names. Tries
-`hcloud server request-console` (which prints the noVNC URL directly) when
-available; otherwise prints the Hetzner Cloud Console URL and the server ID
-so you can click through. Does NOT auto-open a browser.
+The `<node>` argument is a substring matched against server names. It prints
+the server's Hetzner Cloud Console link, where the console opens behind your
+own Hetzner login. For a raw noVNC session it names the
+`hcloud server request-console <id>` command to run yourself: vibecarbon never
+fetches the console password, so it stays out of its output and your logs. It
+does not open a browser.
 
 ---
 

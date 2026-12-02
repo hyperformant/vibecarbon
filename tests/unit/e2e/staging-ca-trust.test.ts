@@ -190,6 +190,19 @@ describe('trustLetsEncryptStagingRoots', () => {
     expect(env.NODE_EXTRA_CA_CERTS).toBe(STAGING_CA_BUNDLE);
     expect(env.NODE_EXTRA_CA_CERTS?.startsWith('/')).toBe(true);
   });
+
+  it('a missing operator bundle is replaced with a warning that names the variable, never its value', () => {
+    // tests/.env.e2e holds secrets, and anything read from the env may come
+    // from it: a warning says which variable, not what it held.
+    const value = join(tmpdir(), 'vc-sentinel-missing-ca-value.pem');
+    const env: NodeJS.ProcessEnv = { NODE_EXTRA_CA_CERTS: value };
+    const warnings: string[] = [];
+    trustLetsEncryptStagingRoots({ env, applyInProcess: false, warn: (m) => warnings.push(m) });
+    expect(env.NODE_EXTRA_CA_CERTS).toBe(STAGING_CA_BUNDLE);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('NODE_EXTRA_CA_CERTS');
+    expect(warnings[0]).not.toContain('vc-sentinel-missing-ca-value');
+  });
 });
 
 describe('setupE2EEnv', () => {
