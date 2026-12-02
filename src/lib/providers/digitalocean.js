@@ -139,6 +139,7 @@ export class DigitalOceanProvider extends BaseProvider {
   // prompting. Independent of Hetzner's HETZNER_ACCESS_KEY/HETZNER_SECRET_KEY on
   // purpose — the two providers' object stores are separate accounts.
   static OBJECT_STORAGE_ENV = ['DIGITALOCEAN_ACCESS_KEY', 'DIGITALOCEAN_SECRET_KEY'];
+  static OBJECT_STORAGE_LABEL = 'Spaces';
   // Read by the DO CCM at node bootstrap to match the k8s Node against its
   // droplet — stamped on real nodes now that SUPPORTED_TIERS includes `k8s`.
   static PROVIDER_ID_PREFIX = 'digitalocean://';
@@ -351,6 +352,11 @@ export class DigitalOceanProvider extends BaseProvider {
    * @type {string}
    */
   static K8S_STORAGE_CLASS = 'do-block-storage';
+  static CSI_DRIVER = {
+    name: 'dobs.csi.digitalocean.com',
+    regionKeys: ['region', 'topology.kubernetes.io/region'],
+    volumeId: (handle) => handle,
+  };
 
   /**
    * The one `digitalocean` Secret (key `access-token`) both the CCM and the

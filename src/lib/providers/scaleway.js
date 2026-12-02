@@ -146,6 +146,12 @@ const TERMINATE_WAIT_MS = 120_000;
 /** How long deleteServer keeps trying to delete a detached SBS volume. */
 const SBS_DELETE_WAIT_MS = 60_000;
 
+/** A Scaleway zone, as scaleway-csi writes it in a volumeHandle (`fr-par-1`). */
+const CSI_ZONE_RE = /^[a-z]{2}-[a-z]{3,7}-\d{1,2}$/;
+
+/** A Block volume id, as scaleway-csi writes it in a volumeHandle (lowercase hex). */
+const CSI_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 /**
  * Servers this process asked Scaleway to terminate that were still there
  * when deleteServer stopped waiting (TERMINATE_WAIT_MS). Module-level, not
@@ -438,6 +444,9 @@ export class ScalewayProvider extends BaseProvider {
   // The SAME IAM key pair signs both the Instance API and S3
   // (audit-verified) — no separate object-storage credential exists.
   static OBJECT_STORAGE_ENV = ['SCALEWAY_ACCESS_KEY', 'SCALEWAY_SECRET_KEY'];
+  // Scaleway takes the access key, secret key and project id together
+  // (scalewayOperatorIds), so getApiToken collects all three.
+  static TOKEN_COMPANION_ENV = ['SCALEWAY_ACCESS_KEY', 'SCALEWAY_DEFAULT_PROJECT_ID'];
   // Scaleway Object Storage REJECTS the `x-amz-checksum-sha256:
   // UNSIGNED-PAYLOAD` sentinel that Pulumi 3.256.0 + its vendored gocloud.dev
   // send for `request_checksum_calculation=when_required` — the mode Pulumi
@@ -679,6 +688,19 @@ export class ScalewayProvider extends BaseProvider {
    * @type {string}
    */
   static K8S_STORAGE_CLASS = 'scaleway-block-vibecarbon';
+  static CSI_DRIVER = {
+    name: 'csi.scaleway.com',
+    regionKeys: ['topology.csi.scaleway.com/zone'],
+    // The handle is `<zone>/<volume uuid>` (scaleway-csi v0.3.6
+    // pkg/driver/helpers.go): the Block volume id is the uuid, deleted in
+    // whichever zone holds it (deleteVolume).
+    volumeId: (handle) => {
+      const [zone, uuid, ...rest] = handle.split('/');
+      return rest.length === 0 && CSI_ZONE_RE.test(zone) && CSI_UUID_RE.test(uuid ?? '')
+        ? uuid
+        : null;
+    },
+  };
 
   /**
    * A refresh does not read the security group's rules back in place.

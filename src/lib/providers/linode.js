@@ -472,6 +472,16 @@ export class LinodeProvider extends BaseProvider {
    * @type {string}
    */
   static K8S_STORAGE_CLASS = 'linode-block-storage-vibecarbon';
+  static CSI_DRIVER = {
+    name: 'linodebs.csi.linode.com',
+    regionKeys: ['topology.linode.com/region', 'topology.kubernetes.io/region'],
+    // The handle is the driver's volume key, `<volume id>-<label>`
+    // (linode-blockstorage-csi-driver v1.1.5 pkg/linode-volumes/utils.go:
+    // GetVolumeKey, read back with `strings.SplitN(key, "-", 2)`). Taken
+    // whole, it matched no volume, and destroy deferred every Linode CSI
+    // volume as not ours (live 2026-11-08).
+    volumeId: (handle) => /^(\d+)-./.exec(handle)?.[1] ?? null,
+  };
 
   /**
    * The `linode` Secret (key `token`) the CSI driver reads. See

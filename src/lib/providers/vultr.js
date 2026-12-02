@@ -356,6 +356,13 @@ export class VultrProvider extends BaseProvider {
    * @type {string}
    */
   static K8S_STORAGE_CLASS = 'vultr-block-storage-vibecarbon';
+  static CSI_DRIVER = {
+    name: 'block.csi.vultr.com',
+    regionKeys: ['region', 'topology.kubernetes.io/region'],
+    // The handle is the block storage id, a UUID (vultr-csi v0.19.1
+    // driver/controller.go). Anything else is not one we can delete by.
+    volumeId: (handle) => (VULTR_BLOCK_ID.test(handle) ? handle : null),
+  };
 
   /**
    * Vultr's refusal to attach NVMe block storage to a server, which never

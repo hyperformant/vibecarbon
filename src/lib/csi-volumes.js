@@ -97,66 +97,22 @@
 
 import { existsSync as nodeExistsSync } from 'node:fs';
 import { runCommand as nodeRunCommand } from './command.js';
-
-/** A UUID, as Vultr and Scaleway spell their block storage ids (lowercase hex). */
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-/** A Scaleway zone, as scaleway-csi writes it in a volumeHandle (`fr-par-1`). */
-const SCALEWAY_ZONE_RE = /^[a-z]{2}-[a-z]{3,7}-\d{1,2}$/;
+import { PROVIDERS } from './providers/index.js';
 
 /**
  * CSI drivers whose `volumeHandle` we know how to hand to a provider's
- * `deleteVolume()`. A PV from any other driver (local-path, longhorn, nfs, a
- * foreign cloud) is deliberately IGNORED rather than guessed at — deleting by
- * an id we can't interpret is how you delete the wrong thing.
- *
- * `regionKeys` are the PV nodeAffinity matchExpression keys each driver writes
- * its topology segment under (see the module doc for the upstream constants).
- * `volumeId` reads the provider volume id out of a `volumeHandle`, or returns
- * null for a handle it cannot read.
+ * `deleteVolume()`, by driver name: each provider's CSI_DRIVER (base.js), with
+ * its id. A PV from any other driver (local-path, longhorn, nfs, a foreign
+ * cloud) is deliberately IGNORED rather than guessed at.
  */
-const CSI_DRIVERS = {
-  'csi.hetzner.cloud': {
-    providerId: 'hetzner',
-    regionKeys: ['csi.hetzner.cloud/location'],
-    volumeId: (handle) => handle,
-  },
-  'dobs.csi.digitalocean.com': {
-    providerId: 'digitalocean',
-    regionKeys: ['region', 'topology.kubernetes.io/region'],
-    volumeId: (handle) => handle,
-  },
-  'linodebs.csi.linode.com': {
-    providerId: 'linode',
-    regionKeys: ['topology.linode.com/region', 'topology.kubernetes.io/region'],
-    // The handle is the driver's volume key, `<volume id>-<label>`
-    // (linode-blockstorage-csi-driver v1.1.5 pkg/linode-volumes/utils.go:
-    // GetVolumeKey, read back with `strings.SplitN(key, "-", 2)`). Taken
-    // whole, it matched no volume, and destroy deferred every Linode CSI
-    // volume as not ours (live 2026-11-08).
-    volumeId: (handle) => /^(\d+)-./.exec(handle)?.[1] ?? null,
-  },
-  'block.csi.vultr.com': {
-    providerId: 'vultr',
-    regionKeys: ['region', 'topology.kubernetes.io/region'],
-    // The handle is the block storage id, a UUID (vultr-csi v0.19.1
-    // driver/controller.go). Anything else is not one we can delete by.
-    volumeId: (handle) => (UUID_RE.test(handle) ? handle : null),
-  },
-  'csi.scaleway.com': {
-    providerId: 'scaleway',
-    regionKeys: ['topology.csi.scaleway.com/zone'],
-    // The handle is `<zone>/<volume uuid>` (scaleway-csi v0.3.6
-    // pkg/driver/helpers.go): the Block volume id is the uuid, deleted in
-    // whichever zone holds it (ScalewayProvider.deleteVolume).
-    volumeId: (handle) => {
-      const [zone, uuid, ...rest] = handle.split('/');
-      return rest.length === 0 && SCALEWAY_ZONE_RE.test(zone) && UUID_RE.test(uuid ?? '')
-        ? uuid
-        : null;
-    },
-  },
-};
+const CSI_DRIVERS = Object.fromEntries(
+  Object.entries(PROVIDERS)
+    .filter(([, Provider]) => Provider.CSI_DRIVER)
+    .map(([providerId, Provider]) => [
+      Provider.CSI_DRIVER.name,
+      { providerId, ...Provider.CSI_DRIVER },
+    ]),
+);
 
 /**
  * Generic region keys tried after the driver-specific ones. Harmless when

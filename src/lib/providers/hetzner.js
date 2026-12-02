@@ -58,6 +58,7 @@ export class HetznerProvider extends BaseProvider {
   static IAC_STACK_CONFIG = { 'hcloud:pollFunction': 'constant', 'hcloud:pollInterval': '1s' };
   // The pair getS3Credentials (hetzner-guided-setup.js) reads before prompting.
   static OBJECT_STORAGE_ENV = ['HETZNER_ACCESS_KEY', 'HETZNER_SECRET_KEY'];
+  static OBJECT_STORAGE_LABEL = 'S3';
   // Stamped on nodes by hcloud-cloud-controller-manager (see K8S_ASSETS).
   static PROVIDER_ID_PREFIX = 'hcloud://';
   static DEFAULT_REGION = 'nbg1';
@@ -431,6 +432,11 @@ export class HetznerProvider extends BaseProvider {
    * @type {string}
    */
   static K8S_STORAGE_CLASS = 'hcloud-volumes';
+  static CSI_DRIVER = {
+    name: 'csi.hetzner.cloud',
+    regionKeys: ['csi.hetzner.cloud/location'],
+    volumeId: (handle) => handle,
+  };
 
   /**
    * The `hcloud` Secret (key `token`) both the cloud controller and the CSI

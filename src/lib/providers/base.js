@@ -678,6 +678,20 @@ export class BaseProvider {
   static K8S_STORAGE_CLASS = '';
 
   /**
+   * The CSI driver this provider's k8s clusters provision volumes with, as
+   * destroy reads the cluster's PersistentVolumes (csi-volumes.js):
+   *   - `name`: the driver, as a PV's `spec.csi.driver` names it;
+   *   - `regionKeys`: the PV nodeAffinity matchExpression keys the driver
+   *     writes its topology segment under;
+   *   - `volumeId(handle)`: the provider volume id `deleteVolume()` takes,
+   *     read out of the PV's `volumeHandle`, or null for a handle it cannot
+   *     read (deleting by an id we can't interpret deletes the wrong thing).
+   * null: no driver whose volumes a destroy may delete.
+   * @type {{ name: string, regionKeys: string[], volumeId: (handle: string) => string|null }|null}
+   */
+  static CSI_DRIVER = null;
+
+  /**
    * The smallest volume, in GiB, this provider's CSI driver can create. Every
    * render that resolves `{{K8S_STORAGE_CLASS}}` raises a `storage: <n>Gi`
    * request below it in the same file to it (renderK8sStorageClassPlaceholder
@@ -1096,6 +1110,22 @@ export class BaseProvider {
    * @type {[string, string]|[]}
    */
   static OBJECT_STORAGE_ENV = [];
+
+  /**
+   * What this provider calls its object storage, in prompts and menu hints
+   * (`configure`'s provider menu, the guided key prompt).
+   * @type {string}
+   */
+  static OBJECT_STORAGE_LABEL = 'Object Storage';
+
+  /**
+   * The env vars `promptApiToken` collects alongside TOKEN_ENV, setting them
+   * on process.env, for a provider whose API credential is more than one
+   * value. `configure` saves and summarizes them with the token, and offers
+   * no separate object-storage step for keys among them.
+   * @type {string[]}
+   */
+  static TOKEN_COMPANION_ENV = [];
 
   /**
    * The providerID scheme this provider's CCM stamps on nodes, e.g.

@@ -21,6 +21,7 @@ import {
   resolveApiToken,
   resolveS3KeyPair,
 } from './guided-setup-shared.js';
+import { LinodeProvider } from './providers/linode.js';
 
 const API_BASE = 'https://api.linode.com/v4';
 
@@ -139,7 +140,7 @@ export async function getS3Credentials(projectName, options = {}) {
       provider: 'Linode',
       accessEnvKey: 'LINODE_ACCESS_KEY',
       secretEnvKey: 'LINODE_SECRET_KEY',
-      label: 'Object Storage',
+      label: LinodeProvider.OBJECT_STORAGE_LABEL,
     },
     { displayKeysGuide: displayS3CredentialsGuide, saveIfWanted },
     projectName,
