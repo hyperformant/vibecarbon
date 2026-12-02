@@ -81,48 +81,56 @@ export class PaddleProvider implements BillingProvider {
     return { url: (data.urls?.general?.overview as string) ?? '' };
   }
 
+  /**
+   * Null when Paddle answers 404: it has no such subscription, and a second
+   * request would hear the same. Any other failure (a 5xx, a network error, a
+   * body that is not a subscription) is logged with the subscription id and
+   * thrown, so the checkout webhook answers 500 and Paddle delivers the event
+   * again instead of the app storing nothing. The same contract as Stripe's.
+   */
   async getSubscription(params: {
     customerId: string;
     subscriptionId: string;
   }): Promise<SubscriptionInfo | null> {
+    // biome-ignore lint/suspicious/noExplicitAny: Paddle API response shape
+    let sub: any;
     try {
       const response = await this.request(
         'GET',
         `/subscriptions/${params.subscriptionId}?include=next_transaction`
       );
-
-      // biome-ignore lint/suspicious/noExplicitAny: Paddle API response shape
-      const sub = response.data as any;
-      if (!sub) return null;
-
-      const item = sub.items?.[0];
-      const price = item?.price;
-      const product = price?.product;
-
-      return {
-        id: sub.id as string,
-        status: this.normalizePaddleStatus(String(sub.status ?? '')),
-        planId: planIdFromPriceId(String(price?.id ?? ''), priceIdsFor('paddle')),
-        priceId: String(price?.id ?? ''),
-        currentPeriodEnd: (sub.current_billing_period?.ends_at as string) ?? null,
-        cancelAtPeriodEnd: sub.scheduled_change?.action === 'cancel',
-        price: {
-          unitAmount: Number.parseInt(String(price?.unit_price?.amount ?? '0'), 10),
-          currency: String(price?.unit_price?.currency_code ?? 'USD'),
-          interval: String(price?.billing_cycle?.interval ?? 'month'),
-        },
-        product: {
-          id: String(product?.id ?? ''),
-          name: String(product?.name ?? ''),
-        },
-      };
+      sub = response.data;
+      if (!sub?.id) throw new Error('Paddle answered with no subscription');
     } catch (error) {
+      if ((error as { status?: number }).status === 404) return null;
       logger.error(
-        { error, subscriptionId: params.subscriptionId },
+        { err: error, subscriptionId: params.subscriptionId },
         'Failed to fetch Paddle subscription'
       );
-      return null;
+      throw error;
     }
+
+    const item = sub.items?.[0];
+    const price = item?.price;
+    const product = price?.product;
+
+    return {
+      id: sub.id as string,
+      status: this.normalizePaddleStatus(String(sub.status ?? '')),
+      planId: planIdFromPriceId(String(price?.id ?? ''), priceIdsFor('paddle')),
+      priceId: String(price?.id ?? ''),
+      currentPeriodEnd: (sub.current_billing_period?.ends_at as string) ?? null,
+      cancelAtPeriodEnd: sub.scheduled_change?.action === 'cancel',
+      price: {
+        unitAmount: Number.parseInt(String(price?.unit_price?.amount ?? '0'), 10),
+        currency: String(price?.unit_price?.currency_code ?? 'USD'),
+        interval: String(price?.billing_cycle?.interval ?? 'month'),
+      },
+      product: {
+        id: String(product?.id ?? ''),
+        name: String(product?.name ?? ''),
+      },
+    };
   }
 
   async handleWebhook(params: {
@@ -209,7 +217,10 @@ export class PaddleProvider implements BillingProvider {
     if (!response.ok) {
       const errorBody = await response.text();
       logger.error({ status: response.status, body: errorBody, path }, 'Paddle API request failed');
-      throw new Error(`Paddle API error (${response.status}): ${errorBody}`);
+      // The status rides on the error: a 404 is an answer, anything else a failure.
+      throw Object.assign(new Error(`Paddle API error (${response.status}): ${errorBody}`), {
+        status: response.status,
+      });
     }
 
     // biome-ignore lint/suspicious/noExplicitAny: Paddle API response shape varies

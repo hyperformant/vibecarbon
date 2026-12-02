@@ -33,10 +33,10 @@ import {
   getEnvValue,
   isDraft,
   loadSiteName,
-  loadSiteUrl,
   parseFrontmatter,
   substituteMdxProps,
 } from './lib/seo-content';
+import { SITE_URL_TOKEN } from '../src/server/lib/client-settings';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -399,7 +399,8 @@ function buildLlmsFullTxt(
 // Main
 // ============================================================================
 
-const siteUrl = loadSiteUrl();
+// The server fills in each environment's origin (src/server/lib/client-settings.ts).
+const siteUrl = SITE_URL_TOKEN;
 const docs = loadDir('content/docs', '/docs');
 // Blog sorts newest-first (matching the client page); docs keep their
 // explicit `order` frontmatter from loadDir.

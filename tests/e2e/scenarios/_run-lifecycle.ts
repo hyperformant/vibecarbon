@@ -32,6 +32,7 @@ import {
   smtpConfiguredFromEnv,
 } from '../checks/app-functional.js';
 import { runBackupEvidenceChecks } from '../checks/backup-evidence.js';
+import { CLIENT_SETTINGS_CHECK_NAME, checkClientSettings } from '../checks/client-settings.js';
 import { resolveComposeFirewallServers, runCloudFirewallChecks } from '../checks/cloud-firewall.js';
 import {
   CONFIG_CANARY_SECRET,
@@ -1683,6 +1684,16 @@ export async function runLifecycle(
           runAppApiChecks(config.domain),
         );
         allResults.push(...appApiResults);
+
+        // The environment's own origin, filled in at request time: og:url on
+        // `/`, the sitemap and robots.txt, and no token the build left. One
+        // image serves every environment (checks/client-settings.ts).
+        const clientSettingsResults = await behindTlsGate(
+          tls,
+          [CLIENT_SETTINGS_CHECK_NAME],
+          async () => [await checkClientSettings(config.domain)],
+        );
+        allResults.push(...clientSettingsResults);
 
         // Configure-key propagation canary: assert the billing secret seeded
         // into .env.local after `create` actually reached the running app

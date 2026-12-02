@@ -134,7 +134,6 @@ describe('startAppImageBuild: the build overlaps provisioning', () => {
     state: h.args.state,
     projectDir: '/p',
     projectName: 'quorum',
-    domain: 'q.example.test',
     perfPrefix: 'k3s',
     deps: h.args.deps,
     ...extra,
@@ -154,7 +153,6 @@ describe('startAppImageBuild: the build overlaps provisioning', () => {
       '/p',
       'quorum',
       false,
-      'q.example.test',
       expect.objectContaining({ quiet: true }),
     );
   });
@@ -197,7 +195,7 @@ describe('startAppImageBuild: the build overlaps provisioning', () => {
       await expect(reapInFlight({ early, stopClusterAutoscaler })).resolves.toBeUndefined();
       expect(stopClusterAutoscaler).toHaveBeenCalledTimes(1);
     }
-    const signal = (cold.buildAppImage.mock.calls[0] as unknown[])[4] as { signal: AbortSignal };
+    const signal = (cold.buildAppImage.mock.calls[0] as unknown[])[3] as { signal: AbortSignal };
     expect(signal.signal.aborted).toBe(true);
     await expect(reapInFlight({})).resolves.toBeUndefined();
   });
@@ -222,7 +220,7 @@ describe('startAppImageBuild: the build overlaps provisioning', () => {
   it('abort() cancels the build (its signal reaches docker build)', () => {
     const h = harness('primary');
     const early = startAppImageBuild(startArgs(h));
-    const opts = h.buildAppImage.mock.calls[0][4] as { signal: AbortSignal };
+    const opts = h.buildAppImage.mock.calls[0][3] as { signal: AbortSignal };
     expect(opts.signal.aborted).toBe(false);
     early?.abort();
     expect(opts.signal.aborted).toBe(true);
@@ -311,7 +309,7 @@ describe('deliverAppImage: takes the early build and retags it for the registry'
   it('no early build: builds now and retags the same way', async () => {
     const h = harness('primary');
     await expect(deliverAppImage(h.args)).resolves.toBe('10.0.1.1:5000/quorum:built');
-    expect(h.buildAppImage).toHaveBeenCalledExactlyOnceWith('/p', 'quorum', false, undefined);
+    expect(h.buildAppImage).toHaveBeenCalledExactlyOnceWith('/p', 'quorum', false);
     expect(h.tagImage).toHaveBeenCalledExactlyOnceWith(
       'vibecarbon-local/quorum:built',
       '10.0.1.1:5000/quorum:built',
@@ -341,7 +339,7 @@ describe('the early inputs plus the real master IP hash like a fresh read', () =
     const { writeFileSync } = await import('node:fs');
     const dir = createTempDir('vc-early-inputs-');
     writeFileSync(join(dir, 'Dockerfile'), 'FROM scratch\n');
-    const args = { projectName: 'q', domain: undefined, projectDir: dir };
+    const args = { projectName: 'q', projectDir: dir };
     const early = buildK3sBuildInputs({ ...args, masterPrivateIp: null });
     const fresh = buildK3sBuildInputs({ ...args, masterPrivateIp: '10.110.0.2' });
     expect(JSON.stringify({ ...early, masterPrivateIp: '10.110.0.2' })).toBe(JSON.stringify(fresh));

@@ -194,15 +194,16 @@ async function setVariable(key, value) {
  * Seed repo-level GitHub Actions variables that the build workflow
  * (vibecarbon-build.yml) reads as `--build-arg` inputs. Vite inlines these
  * VITE_* values into the browser bundle at image-build time; without them the
- * CI-built GHCR image ships empty client config (VITE_PUBLIC_URL, feature
+ * CI-built GHCR image ships empty client config (project name, feature
  * flags).
  *
  * These are non-secret build inputs (everything VITE_* is shipped to
  * browsers), so they go to repo VARIABLES, not secrets.
  * Repo-level (not per-environment) because vibecarbon-build.yml builds one
- * push-triggered image per repo — it reflects the most recent push-mode
- * deploy's domain/config. Multi-domain setups should use local-build deploys
- * for non-canonical environments.
+ * push-triggered image per repo, which every environment runs. So none of
+ * them may differ per environment: the public origin and analytics reach the
+ * browser at request time from the app's runtime env instead
+ * (carbon/src/server/lib/client-settings.ts).
  *
  * Empty values are skipped (setVariable returns false) so optional VITE_*
  * (e.g. unconfigured analytics) don't create blank variables.

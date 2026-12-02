@@ -1,5 +1,4 @@
 import { serve } from '@hono/node-server';
-import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { createMiddleware } from 'hono/factory';
@@ -9,13 +8,14 @@ import { auth } from './auth';
 import { pool } from './db/client';
 import { startDatabase } from './db/startup';
 import { startHostMaintenanceEmails } from './jobs/host-maintenance-email';
+import { clientSettingsFromEnv } from './lib/client-settings';
 import { buildConnectSrc } from './lib/csp';
 import { isApiDocsEnabled } from './lib/docs-settings';
 import { env } from './lib/env';
 import { handleAppError } from './lib/errors';
 import { logger } from './lib/logger';
 import { createRateLimiter } from './lib/rate-limiter';
-import { createSeoShell } from './lib/seo';
+import { serveClient } from './lib/seo';
 import { accessLog } from './middleware/access-log';
 import { applyAuthRateLimits } from './middleware/auth-rate-limits';
 import { apiCors } from './middleware/cors';
@@ -56,22 +56,14 @@ app.onError(handleAppError);
 // ============================================================================
 
 // Analytics (Plausible) CSP allowance. `configure analytics` sets
-// VITE_PLAUSIBLE_* in .env; the injected tag (see client index.html) can
-// only load its script and POST /api/event if the CSP allows that origin.
-// Derived from the configured script URL so Plausible Cloud and
-// self-hosted instances both work — and gated on the same env that gates
-// the tag, so an unconfigured project opens nothing. Without this the tag
-// renders and every pageview is silently blocked (vibecarbon.com,
-// 2026-08-23: 0 visitors under a perfectly rendered tag).
-const plausibleOrigin = (() => {
-  if (!process.env.VITE_PLAUSIBLE_DOMAIN) return null;
-  try {
-    return new URL(process.env.VITE_PLAUSIBLE_SCRIPT_URL || 'https://plausible.io/js/script.js')
-      .origin;
-  } catch {
-    return null;
-  }
-})();
+// PLAUSIBLE_* in .env; the tag the server renders into index.html
+// (lib/client-settings.ts) can only load its script and POST /api/event if
+// the CSP allows that origin. Derived from the configured script URL so
+// Plausible Cloud and self-hosted instances both work, and from the same
+// settings that render the tag, so an unconfigured project opens nothing.
+// Without this the tag renders and every pageview is silently blocked
+// (vibecarbon.com, 2026-08-23: 0 visitors under a perfectly rendered tag).
+const plausibleOrigin = clientSettingsFromEnv(process.env).plausible?.origin ?? null;
 
 // Security headers (X-Content-Type-Options, X-Frame-Options, etc.)
 app.use(
@@ -569,49 +561,9 @@ if (process.env.NODE_ENV !== 'production') {
 // ============================================================================
 
 if (process.env.NODE_ENV === 'production') {
-  // Serve the SPA shell with per-route title/meta, JSON-LD, and content HTML
-  // spliced in (built by scripts/generate-seo.ts) so crawlers that don't
-  // execute JS see real content; hydration replaces it for browsers.
-  // The handler memoizes rendered HTML per route and serves content-hash
-  // ETags, answering If-None-Match revalidations with 304 (pairs with the
-  // no-cache policy below: cheap revalidation instead of re-download).
-  const seoShell = createSeoShell();
-
-  // Must come before the '/*' static middleware, whose directory-index
-  // resolution would otherwise serve the raw index.html for '/'.
-  app.get('/', seoShell.handler);
-
-  // Static assets with cache headers
-  app.use(
-    '/assets/*',
-    serveStatic({
-      root: './dist/client',
-      onFound: (_path, c) => {
-        c.header('Cache-Control', 'public, immutable, max-age=31536000');
-      },
-    })
-  );
-
-  // Serve static files from dist/client. HTML (index.html for `/`) must NOT be
-  // heuristically cached, or returning visitors keep loading a stale index that
-  // references old hash-busted asset URLs after a deploy. `no-cache` still allows
-  // 304 revalidation, so it's cheap — only the tiny HTML is re-checked.
-  app.use(
-    '/*',
-    serveStatic({
-      root: './dist/client',
-      onFound: (path, c) => {
-        if (path.endsWith('.html')) c.header('Cache-Control', 'no-cache');
-        // hono's mime map has no `md` entry (falls through to octet-stream,
-        // a download) — the llms.txt markdown mirrors should display as text.
-        if (path.endsWith('.md')) c.header('Content-Type', 'text/markdown; charset=utf-8');
-      },
-    })
-  );
-
-  // SPA fallback - serve the (possibly SEO-injected) shell for client-side
-  // routing (always revalidate).
-  app.get('/*', seoShell.handler);
+  // The SPA shell, the files that name the public origin and the static
+  // files, each environment's values filled in (lib/seo.ts serveClient).
+  serveClient(app);
 } else {
   // Development: redirect root to API docs (frontend served by Vite dev server).
   // With the API docs turned off there is nothing to redirect to, so say so

@@ -712,7 +712,7 @@ async function haWaitDockerReady(ctx) {
  */
 async function haTransferImage(ctx) {
   const projectName = ctx.projectConfig.projectName;
-  const { primary, standby, sshKeyPath, imageRef, domain, isComposeLocal, isDirectDeploy } = ctx;
+  const { primary, standby, sshKeyPath, imageRef, isComposeLocal, isDirectDeploy } = ctx;
   const nodes = [
     ['primary', primary],
     ['standby', standby],
@@ -746,7 +746,7 @@ async function haTransferImage(ctx) {
   } else if (isDirectDeploy) {
     const { buildRemote } = await import('../remote-build.js');
     const { collectComposeBuildArgs } = await import('../compose/build-args.js');
-    const haBuildArgs = collectComposeBuildArgs(process.cwd(), { projectName, domain });
+    const haBuildArgs = collectComposeBuildArgs(process.cwd(), { projectName });
     ctx.onProgress('Building the app image on primary + standby (no local docker)...');
     // Direct mode keeps the remoteBuild markers, for the fan and the await.
     ctx.imageTransferMarker = 'deploy.ha.compose.remoteBuild';

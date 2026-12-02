@@ -77,8 +77,8 @@ describe('dotenvPromptProblem', () => {
   });
 
   it('refuses "$" in a VITE_* value and a control character anywhere', () => {
-    expect(dotenvPromptProblem('VITE_PLAUSIBLE_DOMAIN', 'a$b')).toMatch(
-      /^VITE_PLAUSIBLE_DOMAIN it contains "\$"/,
+    expect(dotenvPromptProblem('VITE_GITHUB_REPO_URL', 'a$b')).toMatch(
+      /^VITE_GITHUB_REPO_URL it contains "\$"/,
     );
     expect(dotenvPromptProblem('SMTP_PASS', 'tab\there')).toMatch(
       /^SMTP_PASS it contains a control character/,
