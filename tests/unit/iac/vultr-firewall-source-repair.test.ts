@@ -25,7 +25,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
-import { repairVultrFirewallRuleInputs } from '../../../src/lib/iac/index.js';
+import { repairRefreshedState } from '../../../src/lib/iac/index.js';
 import { importingWorkspace } from '../../_shared/fake-stack-import.js';
 import { REPO_ROOT, readRepoFile } from '../../_shared/source-files.js';
 
@@ -79,7 +79,17 @@ const fakeStack = (state: unknown) => {
   };
 };
 
-describe('repairVultrFirewallRuleInputs', () => {
+/**
+ * The repair as an up runs it on a Vultr stack (repairRefreshedState, through
+ * VultrProvider.repairRefreshedState): how many rules it repaired, read from
+ * the line it logs (0 when none).
+ */
+const repairVultr = async (stack: unknown) => {
+  const logged = await repairRefreshedState(stack as never, { provider: 'vultr' });
+  return Number(logged?.match(/^repaired (\d+) vultr firewall rule/)?.[1] ?? 0);
+};
+
+describe('the Vultr firewall rule repair', () => {
   it('blanks an API-derived CIDR that refresh wrote into inputs', async () => {
     // The exact poisoning observed live: primary stack, all 7 rules.
     const state = stateWith([
@@ -89,7 +99,7 @@ describe('repairVultrFirewallRuleInputs', () => {
     ]);
     const { stack, importDeployment, imported } = fakeStack(state);
 
-    const repaired = await repairVultrFirewallRuleInputs(stack as never);
+    const repaired = await repairVultr(stack);
 
     expect(repaired).toBe(3);
     expect(importDeployment).toHaveBeenCalledTimes(1);
@@ -104,7 +114,7 @@ describe('repairVultrFirewallRuleInputs', () => {
     // real write against the backend, so a no-op repair must not do one.
     const { stack, importDeployment } = fakeStack(stateWith([{ source: '' }, { source: '' }]));
 
-    expect(await repairVultrFirewallRuleInputs(stack as never)).toBe(0);
+    expect(await repairVultr(stack)).toBe(0);
     expect(importDeployment).not.toHaveBeenCalled();
   });
 
@@ -118,7 +128,7 @@ describe('repairVultrFirewallRuleInputs', () => {
     const state = stateWith([{ source: '', outSource: '0.0.0.0/0' }]);
     const { stack, imported } = fakeStack(state);
 
-    expect(await repairVultrFirewallRuleInputs(stack as never)).toBe(1);
+    expect(await repairVultr(stack)).toBe(1);
     const rule = (imported[0] as typeof state).deployment.resources[1];
     expect(rule.outputs.source).toBe('');
     expect(rule.inputs.source).toBe('');
@@ -177,7 +187,7 @@ describe('repairVultrFirewallRuleInputs', () => {
     const before = structuredClone(state);
     const { stack, importDeployment, imported } = fakeStack(state);
 
-    expect(await repairVultrFirewallRuleInputs(stack as never)).toBe(6);
+    expect(await repairVultr(stack)).toBe(6);
     expect(importDeployment).toHaveBeenCalledTimes(1);
     const after = (imported[0] as typeof state).deployment.resources;
     const rules = after.filter((r) => r.type === RULE);
@@ -204,7 +214,7 @@ describe('repairVultrFirewallRuleInputs', () => {
   it('leaves inputs that never had a source alone', async () => {
     const { stack, importDeployment } = fakeStack(stateWith([{}, {}]));
 
-    expect(await repairVultrFirewallRuleInputs(stack as never)).toBe(0);
+    expect(await repairVultr(stack)).toBe(0);
     expect(importDeployment).not.toHaveBeenCalled();
   });
 
@@ -213,7 +223,7 @@ describe('repairVultrFirewallRuleInputs', () => {
     // every non-empty source would silently rewrite a deliberate choice.
     const { stack, importDeployment } = fakeStack(stateWith([{ source: 'cloudflare' }]));
 
-    expect(await repairVultrFirewallRuleInputs(stack as never)).toBe(0);
+    expect(await repairVultr(stack)).toBe(0);
     expect(importDeployment).not.toHaveBeenCalled();
   });
 
@@ -222,7 +232,7 @@ describe('repairVultrFirewallRuleInputs', () => {
       stateWith([{ source: '0.0.0.0/0' }], 'hcloud:index/firewall:Firewall'),
     );
 
-    expect(await repairVultrFirewallRuleInputs(stack as never)).toBe(0);
+    expect(await repairVultr(stack)).toBe(0);
     expect(importDeployment).not.toHaveBeenCalled();
   });
 
@@ -235,7 +245,7 @@ describe('repairVultrFirewallRuleInputs', () => {
       workspace: importingWorkspace(vi.fn()),
     };
 
-    await expect(repairVultrFirewallRuleInputs(stack as never)).resolves.toBe(0);
+    await expect(repairVultr(stack)).resolves.toBe(0);
   });
 
   it('swallows an import failure the same way', async () => {
@@ -247,7 +257,14 @@ describe('repairVultrFirewallRuleInputs', () => {
       }),
     };
 
-    await expect(repairVultrFirewallRuleInputs(stack as never)).resolves.toBe(0);
+    await expect(repairVultr(stack)).resolves.toBe(0);
+  });
+
+  it('reads no state on a provider with nothing to repair', async () => {
+    const { stack, importDeployment } = fakeStack(stateWith([{ source: '0.0.0.0/0' }]));
+    expect(await repairRefreshedState(stack as never, { provider: 'hetzner' })).toBeNull();
+    expect(stack.exportStack).not.toHaveBeenCalled();
+    expect(importDeployment).not.toHaveBeenCalled();
   });
 });
 
@@ -258,9 +275,9 @@ describe('the repair is actually wired into the pre-up path', () => {
   it('runs after the pre-up refresh, not somewhere else', () => {
     // Comment-stripped: the prose above the call quotes the function name
     // while explaining it, so a raw grep would be satisfied by its own docs.
-    expect(code).toMatch(/await repairVultrFirewallRuleInputs\(stack\);/);
+    expect(code).toMatch(/await repairRefreshedState\(stack, options\);/);
     const refreshAt = code.indexOf("'pre-up refresh'");
-    const repairAt = code.indexOf('await repairVultrFirewallRuleInputs(');
+    const repairAt = code.indexOf('await repairRefreshedState(');
     expect(refreshAt).toBeGreaterThan(-1);
     expect(repairAt).toBeGreaterThan(refreshAt);
   });
@@ -271,8 +288,9 @@ describe('the repair is actually wired into the pre-up path', () => {
     // above would quietly become an assertion about documentation.
     const count = (s: string, re: RegExp) => s.match(re)?.length ?? 0;
     expect(count(iac, /refresh/gi)).toBeGreaterThan(count(code, /refresh/gi));
-    // Exactly two code occurrences survive: the definition and the call.
-    expect(count(code, /repairVultrFirewallRuleInputs/g)).toBe(2);
+    // Exactly four code occurrences survive: the definition, its two reads
+    // of the provider's hook, and the call.
+    expect(count(code, /repairRefreshedState/g)).toBe(4);
   });
 });
 
@@ -304,7 +322,7 @@ describe('no program tries to fix this itself', () => {
       });
 
       it('points the next reader at the central repair', () => {
-        expect(raw()).toMatch(/repairVultrFirewallRuleInputs/);
+        expect(raw()).toMatch(/repairRefreshedState/);
       });
     });
   }

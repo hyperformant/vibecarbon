@@ -5,14 +5,15 @@
  * flexible IPs) and keeps its own.
  *
  * Each provider passes what is its own: the server's path, how long to wait,
- * how to read a refusal's error body, and whether its no-wait DELETE goes
- * through apiRequest or bare. The transports are each provider's on purpose
+ * and whether its no-wait DELETE goes through apiRequest or bare; a refusal
+ * is read through the class's errorReason (refusalReason). The transports are each provider's on purpose
  * (see HetznerProvider.deleteServer): apiRequest adds a JSON Content-Type,
  * the wait path's bareRequest does not, and the poll probe is a plain,
  * un-retried fetch.
  */
 
 import { pollUntil } from '../retry.js';
+import { refusalReason } from './base.js';
 
 /**
  * DELETE a server; refuse unless the answer is ok or a 404 (already gone);
@@ -23,8 +24,6 @@ import { pollUntil } from '../retry.js';
  * @param {number|string} serverId - named in the poll's description
  * @param {object} how
  * @param {boolean} how.waitUntilGone
- * @param {(body: any) => string|undefined} how.reason - the provider's
- *   refusal text from the error body; 'Unknown error' when it has none
  * @param {number} [how.budgetMs] - how long to wait for the 404 (default 60 s)
  * @param {boolean} [how.bareDelete] - the no-wait DELETE is bare too (Vultr)
  * @returns {Promise<void|boolean>} undefined without waitUntilGone; with it,
@@ -34,7 +33,7 @@ export async function deleteServerAt(
   provider,
   path,
   serverId,
-  { waitUntilGone, reason, budgetMs = 60_000, bareDelete = false },
+  { waitUntilGone, budgetMs = 60_000, bareDelete = false },
 ) {
   const response =
     waitUntilGone || bareDelete
@@ -42,8 +41,9 @@ export async function deleteServerAt(
       : await provider.apiRequest(path, { method: 'DELETE' });
 
   if (!response.ok && response.status !== 404) {
-    const error = await response.json().catch(() => ({}));
-    throw new Error(`Failed to delete server: ${reason(error) || 'Unknown error'}`);
+    throw new Error(
+      `Failed to delete server: ${await refusalReason(provider.constructor, response)}`,
+    );
   }
   if (!waitUntilGone) return;
 

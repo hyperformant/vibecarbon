@@ -41,6 +41,7 @@ import {
 } from '../../providers/linode.js';
 import { serverResourceOptions, workerResourceOptions } from '../create-timeout.js';
 import { requireK3sToken } from '../k3s-token.js';
+import { k8sNode } from '../k8s-node.js';
 import {
   requireK8sNodeNamesFit,
   requireOperatorCidrs,
@@ -249,9 +250,11 @@ export function buildLinodeK8sProgram(config) {
     ];
     const authorizedKeys = [config.sshPublicKey.trim()];
 
-    const masterUserData = await LinodeProvider.getK8sMasterUserData({
-      k3s_version: config.k3sVersion,
-      k3s_token: k3sToken,
+    // Linode takes user data base64-encoded, under the metadata service.
+    const metadatas = ({ userData }) =>
+      pulumi.secret(userData.apply((ud) => [{ userData: toB64(ud) }]));
+    const cluster = { clusterName, labels, k3sVersion: config.k3sVersion, k3sToken };
+    const masterNode = k8sNode(LinodeProvider, cluster, 'master', {
       project_tag: encodeLabel('project', config.projectName),
     });
     const master = new linode.Instance(
@@ -265,18 +268,14 @@ export function buildLinodeK8sProgram(config) {
         interfaceGeneration: 'legacy_config',
         interfaces: interfaces(MASTER_IP),
         ipv4s: [reservedIp.address],
-        metadatas: pulumi.secret([{ userData: toB64(masterUserData) }]),
+        metadatas: metadatas(masterNode),
         firewallId,
-        tags: encodeLabels({ ...labels, role: 'master', cluster: clusterName }),
+        tags: encodeLabels(masterNode.labels),
       },
       serverResourceOptions('linode:index/instance:Instance', { deleteBeforeReplace: true }),
     );
 
-    const dbUserData = await LinodeProvider.getK8sDbUserData({
-      k3s_version: config.k3sVersion,
-      k3s_token: k3sToken,
-      master_ip: MASTER_IP,
-    });
+    const dbNode = k8sNode(LinodeProvider, cluster, 'db', { master_ip: MASTER_IP });
     const dbServer = new linode.Instance(
       'db',
       {
@@ -287,23 +286,14 @@ export function buildLinodeK8sProgram(config) {
         authorizedKeys,
         interfaceGeneration: 'legacy_config',
         interfaces: interfaces(DB_IP),
-        metadatas: pulumi.secret([{ userData: toB64(dbUserData) }]),
+        metadatas: metadatas(dbNode),
         firewallId,
-        tags: encodeLabels({
-          ...labels,
-          role: 'db',
-          'node-pool': 'db-pool',
-          cluster: clusterName,
-        }),
+        tags: encodeLabels(dbNode.labels),
       },
       serverResourceOptions('linode:index/instance:Instance', { deleteBeforeReplace: true }),
     );
 
-    const workerUserData = await LinodeProvider.getK8sWorkerUserData({
-      k3s_version: config.k3sVersion,
-      k3s_token: k3sToken,
-      master_ip: MASTER_IP,
-    });
+    const workerNode = k8sNode(LinodeProvider, cluster, 'worker', { master_ip: MASTER_IP });
     const workers = [];
     for (let i = 0; i < minWorkers; i++) {
       workers.push(
@@ -317,17 +307,9 @@ export function buildLinodeK8sProgram(config) {
             authorizedKeys,
             interfaceGeneration: 'legacy_config',
             interfaces: interfaces(`10.0.1.${WORKER_IP_BASE + i}`),
-            metadatas: pulumi.secret([{ userData: toB64(workerUserData) }]),
+            metadatas: metadatas(workerNode),
             firewallId,
-            // 'cluster-autoscaler/node': 'static' marks Pulumi-owned workers
-            // apart from autoscaler-spawned ones for the destroy sweep.
-            tags: encodeLabels({
-              ...labels,
-              role: 'worker',
-              'node-pool': 'worker-pool',
-              'cluster-autoscaler/node': 'static',
-              cluster: clusterName,
-            }),
+            tags: encodeLabels(workerNode.labels),
           },
           workerResourceOptions('linode:index/instance:Instance', {
             deleteBeforeReplace: true,

@@ -124,7 +124,9 @@ describe('shared snippets census', async () => {
     '_host-firewall-off.sh',
     '_container-signals.sh',
     '_stable-flowlabel.sh',
-    '_k3s-system-image-mirror.yaml',
+    // registries.yaml, and the one k3s install with its retries.
+    '_k3s-registries.sh',
+    '_k3s-install.sh',
   ];
   const BY_ROLE = {
     master: ['_k3s-ready-wait.sh', '_csi-image-mirror.sh'],
@@ -136,7 +138,7 @@ describe('shared snippets census', async () => {
   // Hetzner attaches the private network after boot, so its scripts wait for
   // the interface themselves and install the guard that keeps its address.
   const BY_PROVIDER: Record<string, string[]> = {
-    hetzner: ['_private-net-guard.sh'],
+    hetzner: ['_hetzner-node-ips.sh', '_private-net-guard.sh'],
     digitalocean: ['_do-metadata.sh'],
     linode: ['_linode-metadata.sh'],
     vultr: ['_vultr-metadata.sh'],
@@ -208,7 +210,7 @@ describe('loadCloudInit roles', () => {
         expect(db).toContain(flag);
       }
       // The db flags end the k3s agent's argument list.
-      expect(db).toMatch(/--node-taint="dedicated=db:NoSchedule"; then\n/);
+      expect(db).toMatch(/--node-taint="dedicated=db:NoSchedule"\n/);
       expect(worker).toContain('echo "k3s worker installation complete!"');
       expect(db).toContain('echo "k3s database node installation complete!"');
       // The host reporter reaches the db node over SSH (prePullImages), so

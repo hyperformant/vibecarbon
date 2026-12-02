@@ -381,7 +381,15 @@ describe('k3s system images come from the mirror (ruling D3)', () => {
       'docker.io/rancher/mirrored-pause:3.10.2',
     ],
   };
-  const SNIPPET = 'carbon/cloud-init/k3s/_k3s-system-image-mirror.yaml';
+  const SNIPPET = 'carbon/cloud-init/k3s/_k3s-registries.sh';
+  /** The registries.yaml heredoc of a script, `<< REGEOF` to `REGEOF`. */
+  const registriesHeredoc = (text: string) =>
+    text.match(
+      /cat > \/etc\/rancher\/k3s\/registries\.yaml (<< '?REGEOF'?\n[\s\S]*?\nREGEOF)\n/,
+    )?.[1];
+  /** The flags of a script's k3s install call (_k3s-install.sh's k3s_install). */
+  const installFlags = (text: string, role = '(?:server|agent)') =>
+    text.match(new RegExp(`k3s_install ${role} \\\\\n((?:[^\\n]*\\\\\n)*[^\\n]*)`))?.[1] ?? '';
   // [label, script] for every provider's master, worker and db node. The db
   // node boots its provider's worker script loaded as the db role.
   const ROLE_SCRIPTS = ['', 'do-', 'linode-', 'vultr-', 'scaleway-'].flatMap((p) => [
@@ -422,20 +430,27 @@ describe('k3s system images come from the mirror (ruling D3)', () => {
     expect(K3S_SYSTEM_REGISTRY).toMatch(/^[a-z0-9-]+\.invalid$/);
   });
 
-  it('the registries.yaml snippet mirrors ONLY the alias onto ghcr, rewriting exactly those repos', () => {
-    const doc = loadYaml(`mirrors:\n${readRepoFile(SNIPPET)}`) as {
-      mirrors: Record<string, unknown>;
-    };
-    expect(doc.mirrors).toEqual({ [K3S_SYSTEM_REGISTRY]: EXPECTED_ALIAS_MIRROR });
-    // Nothing a shell would expand: the DO scripts write registries.yaml
-    // through an UNQUOTED heredoc.
-    expect(readRepoFile(SNIPPET)).not.toMatch(/[`\\]|\$[\w{(]/);
+  it('the registries.yaml snippet mirrors ONLY the local registry and the alias onto ghcr, rewriting exactly those repos', () => {
+    const heredoc = registriesHeredoc(readRepoFile(SNIPPET));
+    expect(heredoc, 'the snippet has no registries.yaml heredoc').toBeDefined();
+    const written = execFileSync('bash', ['-c', `cat ${heredoc}`], {
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH, REGISTRY_IP: '10.0.0.9' },
+    });
+    const doc = loadYaml(written) as { mirrors: Record<string, unknown> };
+    expect(doc.mirrors).toEqual({
+      '10.0.0.9:5000': { endpoint: ['http://10.0.0.9:5000'] },
+      [K3S_SYSTEM_REGISTRY]: EXPECTED_ALIAS_MIRROR,
+    });
+    // Nothing a shell would expand but the registry's address: the heredoc is
+    // UNQUOTED.
+    expect(heredoc?.replaceAll('$REGISTRY_IP', '')).not.toMatch(/[`\\]|\$[\w{(]/);
   });
 
   it.each(SERVER_SCRIPTS)('%s runs k3s with the alias as its system default registry', (name) => {
     // Agents inherit it from the server (k3s pkg/agent/config: PauseImage and
     // the packaged manifests are prefixed with controlConfig.SystemDefaultRegistry).
-    const flags = loadCloudInit(name).match(/sh -s - server \\\n([\s\S]*?); then/)?.[1] ?? '';
+    const flags = installFlags(loadCloudInit(name), 'server');
     expect(flags).toContain(`--system-default-registry "${K3S_SYSTEM_REGISTRY}" \\`);
   });
 
@@ -475,16 +490,17 @@ describe('k3s system images come from the mirror (ruling D3)', () => {
   it.each(ROLE_SCRIPTS)(
     '%s writes the alias mirror into registries.yaml before k3s starts',
     (name, script) => {
-      const heredoc = script.match(
-        /cat > \/etc\/rancher\/k3s\/registries\.yaml (<< '?REGEOF'?\n[\s\S]*?\nREGEOF)\n/,
-      )?.[1];
+      const heredoc = registriesHeredoc(script);
       expect(heredoc, `${name} has no registries.yaml heredoc`).toBeDefined();
-      // Run the heredoc through bash exactly as cloud-init will (quoted or not),
-      // with the per-node local-registry address the script would know.
-      const written = execFileSync('bash', ['-c', `cat ${heredoc}`], {
+      // The registry's address the script sets before the snippet.
+      const registryIp = script.match(/^REGISTRY_IP=.*$/m)?.[0];
+      expect(registryIp, `${name} sets no REGISTRY_IP`).toBeDefined();
+      // Run the heredoc through bash exactly as cloud-init will, with the
+      // per-node local-registry address the script would know.
+      const written = execFileSync('bash', ['-c', `${registryIp}\ncat ${heredoc}`], {
         encoding: 'utf8',
         env: { PATH: process.env.PATH, PRIVATE_IP: '10.0.0.9', master_ip: '10.0.0.1' },
-      }).replace(/\$\{(\w+)\}/g, '10.0.0.1'); // renderScript's ${var}s in quoted heredocs
+      });
       const doc = loadYaml(written) as { mirrors: Record<string, { endpoint?: string[] }> };
       expect(doc.mirrors[K3S_SYSTEM_REGISTRY]).toEqual(EXPECTED_ALIAS_MIRROR);
       expect(Object.keys(doc.mirrors)).toHaveLength(2);
@@ -492,13 +508,13 @@ describe('k3s system images come from the mirror (ruling D3)', () => {
       // No fallback to a mirrored registry's own host, not even the alias's
       // DNS lookup: the flag sits on the one k3s install line (server or agent;
       // both accept it in v1.37, `k3s server --help` and `k3s agent --help`).
-      const install = script.match(/sh -s - (?:server|agent) \\\n([\s\S]*?); then/)?.[1] ?? '';
+      const install = installFlags(script);
       expect(install).toContain('--disable-default-registry-endpoint \\');
       // Only one registries.yaml write per script, and no other mirror config.
       expect(script.match(/registries\.yaml << /g)).toHaveLength(1);
       // k3s reads registries.yaml only at start, so it must exist before install.
       expect(script.indexOf('registries.yaml << ')).toBeLessThan(
-        script.search(/curl[^\n]*get\.k3s\.io/),
+        script.search(/^[^#\n]*k3s_install (?:server|agent) \\$/m),
       );
     },
   );

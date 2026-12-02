@@ -162,10 +162,11 @@ describe('LinodeProvider k8s user-data statics', () => {
 
   it('master mirrors its own private IP, agents mirror the master', async () => {
     const master = await LinodeProvider.getK8sMasterUserData(masterVars);
-    expect(master).toContain('"$PRIVATE_IP:5000":');
+    // The registries.yaml snippet mirrors $REGISTRY_IP:5000.
+    expect(master).toContain('REGISTRY_IP="$PRIVATE_IP"\n');
     for (const render of ['getK8sWorkerUserData', 'getK8sDbUserData'] as const) {
       const rendered = await LinodeProvider[render](agentVars);
-      expect(rendered).toContain('"10.0.1.2:5000":');
+      expect(rendered).toContain('REGISTRY_IP="10.0.1.2"\n');
       expect(rendered).toContain('K3S_URL="https://10.0.1.2:6443"');
     }
   });

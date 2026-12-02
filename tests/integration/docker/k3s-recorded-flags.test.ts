@@ -21,6 +21,7 @@
  *
  * Every container and network here is named vctest-* and removed in afterAll.
  */
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -52,10 +53,16 @@ const LONG = 230_000;
 const { run, must } = dockerRunner({ timeoutMs: LONG });
 const kubectl = (...args: string[]) => must('docker', ['exec', NODE, 'kubectl', ...args]);
 
-/** registries.yaml as master-init.sh writes it, with the same snippet. */
+/** registries.yaml as master-init.sh writes it: its snippet's heredoc, run by bash. */
 function registriesYaml() {
-  const snippet = readRepoFile('carbon/cloud-init/k3s/_k3s-system-image-mirror.yaml');
-  return `mirrors:\n${snippet}`;
+  const heredoc = readRepoFile('carbon/cloud-init/k3s/_k3s-registries.sh').match(
+    /registries\.yaml (<< REGEOF\n[\s\S]*?\nREGEOF)\n/,
+  )?.[1];
+  if (!heredoc) throw new Error('_k3s-registries.sh has no registries.yaml heredoc');
+  return execFileSync('bash', ['-c', `cat ${heredoc}`], {
+    encoding: 'utf8',
+    env: { PATH: process.env.PATH, REGISTRY_IP: NODE_IP },
+  });
 }
 
 describeDocker(`k3s ${VERSION} with the flags in master-init.sh`, () => {

@@ -245,13 +245,13 @@ describe('renderCarbonAutoscalerConfig dispatches through ProviderClass.getK8sWo
     // DO-only: do-worker-init.sh derives provider-id from DO's metadata
     // service at boot — this literal never appears in Hetzner's template.
     expect(cloudInit).toContain('provider-id=digitalocean://');
-    expect(cloudInit).toContain('10.10.0.11:5000');
+    expect(cloudInit).toContain('REGISTRY_IP="10.10.0.11"\n');
     // Hetzner-only: worker-init.sh's metadata path / private-network-NIC
     // discovery grep / hardcoded registry-mirror literal — none of these
     // exist in DO's template (DO derives its own IPs from a different
     // metadata path and has no static 10.0.1.1 registry mirror).
     expect(cloudInit).not.toContain('hetzner/v1/metadata');
-    expect(cloudInit).not.toContain('10.0.1.1:5000');
+    expect(cloudInit).not.toContain('REGISTRY_IP=10.0.1.1');
     expect(cloudInit).not.toContain("grep 'inet 10\\.0\\.'");
   });
 

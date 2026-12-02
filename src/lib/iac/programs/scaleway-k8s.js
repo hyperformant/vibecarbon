@@ -54,6 +54,7 @@ import { cidrContainsIp } from '../../cidr.js';
 import { encodeLabels, ScalewayProvider } from '../../providers/scaleway.js';
 import { serverResourceOptions, workerResourceOptions } from '../create-timeout.js';
 import { requireK3sToken } from '../k3s-token.js';
+import { k8sNode } from '../k8s-node.js';
 import {
   requireK8sNodeNamesFit,
   requireOperatorCidrs,
@@ -262,17 +263,15 @@ export function buildScalewayK8sProgram(config) {
     // Master. Its boot script reads its own identity and finds its Private
     // Network NIC from Scaleway's metadata, so its user data needs neither.
     const ingress = flexibleIp('ingress', 'master');
-    const masterUserData = await ScalewayProvider.getK8sMasterUserData({
-      k3s_version: config.k3sVersion,
-      k3s_token: k3sToken,
-    });
+    const cluster = { clusterName, labels, k3sVersion: config.k3sVersion, k3sToken };
+    const masterNode = k8sNode(ScalewayProvider, cluster, 'master');
     const master = new scaleway.instance.Server(
       'master',
       {
         ...node(`${clusterName}-master`, config.masterServerType, ingress),
         // Plain text under the user-data store's `cloud-init` key.
-        userData: pulumi.secret({ 'cloud-init': masterUserData }),
-        tags: encodeLabels({ ...labels, role: 'master', cluster: clusterName }),
+        userData: pulumi.secret({ 'cloud-init': masterNode.userData }),
+        tags: encodeLabels(masterNode.labels),
       },
       serverResourceOptions(SERVER, { deleteBeforeReplace: true }),
     );
@@ -290,37 +289,20 @@ export function buildScalewayK8sProgram(config) {
     const masterDeps = config.priorMaster ? [] : [master];
 
     const dbIp = flexibleIp('db-ip', 'db');
-    const dbUserData = pulumi.all([masterPrivateIp]).apply(([ip]) =>
-      ScalewayProvider.getK8sDbUserData({
-        k3s_version: config.k3sVersion,
-        k3s_token: k3sToken,
-        master_ip: ip,
-      }),
-    );
+    const dbNode = k8sNode(ScalewayProvider, cluster, 'db', { master_ip: masterPrivateIp });
     const db = new scaleway.instance.Server(
       'db',
       {
         ...node(`${clusterName}-db`, config.dbServerType, dbIp),
-        userData: pulumi.secret({ 'cloud-init': dbUserData }),
-        tags: encodeLabels({
-          ...labels,
-          role: 'db',
-          'node-pool': 'db-pool',
-          cluster: clusterName,
-        }),
+        userData: pulumi.secret({ 'cloud-init': dbNode.userData }),
+        tags: encodeLabels(dbNode.labels),
       },
       serverResourceOptions(SERVER, { deleteBeforeReplace: true, dependsOn: masterDeps }),
     );
 
     // Every worker joins the same master over the same address, so the user
     // data is rendered once.
-    const workerUserData = pulumi.all([masterPrivateIp]).apply(([ip]) =>
-      ScalewayProvider.getK8sWorkerUserData({
-        k3s_version: config.k3sVersion,
-        k3s_token: k3sToken,
-        master_ip: ip,
-      }),
-    );
+    const workerNode = k8sNode(ScalewayProvider, cluster, 'worker', { master_ip: masterPrivateIp });
     const workerIps = [];
     for (let i = 0; i < minWorkers; i++) {
       const ip = flexibleIp(`worker-${i + 1}-ip`, 'worker');
@@ -329,16 +311,8 @@ export function buildScalewayK8sProgram(config) {
         `worker-${i + 1}`,
         {
           ...node(`${clusterName}-worker-${i + 1}`, config.workerServerType, ip),
-          userData: pulumi.secret({ 'cloud-init': workerUserData }),
-          // 'cluster-autoscaler/node': 'static' marks Pulumi-owned workers
-          // apart from autoscaler-spawned ones for the destroy sweep.
-          tags: encodeLabels({
-            ...labels,
-            role: 'worker',
-            'node-pool': 'worker-pool',
-            'cluster-autoscaler/node': 'static',
-            cluster: clusterName,
-          }),
+          userData: pulumi.secret({ 'cloud-init': workerNode.userData }),
+          tags: encodeLabels(workerNode.labels),
         },
         // The join trigger stays on a first deploy too: the worker waits on
         // the master's address anyway, so leaving it out would gain nothing

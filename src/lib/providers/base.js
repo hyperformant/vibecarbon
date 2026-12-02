@@ -492,6 +492,53 @@ async function k8sUserData(Provider, role, vars) {
   );
 }
 
+/**
+ * Why a provider's API refused `response`: the reason its JSON error body
+ * gives (the class's errorReason), or 'Unknown error' when the body is not
+ * JSON or gives none. Reads the body.
+ * @param {{ errorReason: (body: object) => string|undefined }} Provider
+ * @param {Response} response
+ * @returns {Promise<string>}
+ */
+export async function refusalReason(Provider, response) {
+  const body = (await response.json().catch(() => null)) ?? {};
+  return Provider.errorReason(body) || 'Unknown error';
+}
+
+/**
+ * fetchServerTypes's body for a provider whose catalog is one paginated
+ * listing (DigitalOcean, Linode, Vultr): `walk` lists it, the class's
+ * parseCatalog turns it into the catalog statics, and they are set on the
+ * class. Once loaded, later calls return true without asking again. Never
+ * throws: false leaves SERVER_TYPES as the offline fallback.
+ *
+ * Three answers keep the fallback, because each would otherwise wipe
+ * SERVER_TYPES and set the truthy `_locationTypes = {}` short-circuit,
+ * trading the populated fallback for nothing for the process's life:
+ *   - an incomplete walk: a truncated catalog must never pose as live truth
+ *     (the truncated-listing failure class of 2026-07-30);
+ *   - an empty one: a 200 whose body lacks the list's key walks "complete"
+ *     with no items, and no provider's catalog is ever really empty;
+ *   - a catalog parseCatalog filters to nothing (PR #214 re-review): the same
+ *     hole one layer down.
+ * @param {typeof BaseProvider & { parseCatalog: (items: object[]) => { SERVER_TYPES: object } }} Provider
+ * @param {() => Promise<{items: object[], complete: boolean}>} walk
+ * @returns {Promise<boolean>} true if live data was loaded
+ */
+export async function loadCatalog(Provider, walk) {
+  if (Provider._locationTypes) return true; // already fetched
+  try {
+    const { items, complete } = await walk();
+    if (!complete || items.length === 0) return false;
+    const catalog = Provider.parseCatalog(items);
+    if (Object.keys(catalog.SERVER_TYPES).length === 0) return false;
+    Object.assign(Provider, catalog);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export class BaseProvider {
   /**
    * Provider display name (e.g., "Hetzner Cloud")
@@ -917,6 +964,48 @@ export class BaseProvider {
    * @type {Readonly<{ planInput: string, publicIpOutput?: string } | { notNeeded: string }>}
    */
   static RESIZE_STALL_WATCH = Object.freeze({ notNeeded: '' });
+
+  /*
+   * Quirks of this provider's bridged Pulumi provider that lib/iac/index.js
+   * works around. Each is null where the provider has none, which costs
+   * nothing: no state read, no API call.
+   */
+
+  /**
+   * The resource types whose Read fails a refresh on a 404 instead of dropping
+   * the resource, with how to ask the API whether one is gone
+   * (lib/iac/gone-resources.js). pruneGoneResources takes those out of the
+   * state before every refresh.
+   * @type {Readonly<Record<string, import('../iac/gone-resources.js').GoneProbe>>|null}
+   */
+  static STATE_GONE_PROBES = null;
+
+  /**
+   * After a pre-up refresh, undo what the refresh wrote into the state that
+   * the up would fail on (repairRefreshedState in lib/iac/index.js). Takes
+   * exportStack's result and changes it in place; returns the log line for
+   * what it changed, or null when it changed nothing.
+   * @type {((state: object) => string|null)|null}
+   */
+  static repairRefreshedState = null;
+
+  /**
+   * Made once per `pulumi up` (runUp in lib/iac/index.js): `onEvent` sees each
+   * engine event, and `explain` turns the up's failure into a plainer error,
+   * or returns null to leave it as it is.
+   * @type {(() => {onEvent: (event: object) => void, explain: (err: unknown) => Error|null})|null}
+   */
+  static upFailureExplainer = null;
+
+  /**
+   * The reason in an error body of this provider's API, or '' when it gives
+   * none (refusalReason). Each provider words its errors in its own field.
+   * @param {any} _body - the parsed JSON body; {} when it was not JSON
+   * @returns {string|undefined}
+   */
+  static errorReason(_body) {
+    return '';
+  }
 
   /**
    * One read of a resizing server for the stall watch: whether it is powered

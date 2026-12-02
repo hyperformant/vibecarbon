@@ -1,7 +1,7 @@
 /**
- * findGoneVultrResources: which resources of a Vultr stack's state Vultr says
- * are gone, read by id, and VultrProvider.readResourceStatus, the GET it reads
- * them with.
+ * findGoneResources with VultrProvider.STATE_GONE_PROBES: which resources of
+ * a Vultr stack's state Vultr says are gone, read by id, and
+ * VultrProvider.readResourceStatus, the GET it reads them with.
  *
  * Only Vultr's own not-found for that id drops a resource: a 404 whose
  * `error` is the type's wording. A 2xx, 401, 403, another 404, a 5xx or a
@@ -16,7 +16,7 @@ vi.mock('../../../src/lib/fetch-retry.js', async (orig) => {
   return { ...actual, fetchWithRetry: (...args: unknown[]) => fetchWithRetryMock(...args) };
 });
 
-import { findGoneVultrResources } from '../../../src/lib/iac/vultr-gone-resources.js';
+import { findGoneResources } from '../../../src/lib/iac/gone-resources.js';
 import { VultrProvider } from '../../../src/lib/providers/vultr.js';
 
 const STACK = 'urn:pulumi:civ3::vibecarbon';
@@ -76,7 +76,11 @@ function provider(answers: Record<string, Answer> = {}, fallback: 'gone' | 'live
   };
 }
 
-describe('findGoneVultrResources', () => {
+/** The finder as the prune runs it on a Vultr stack. */
+const findGoneVultrResources = (state: unknown, p: unknown) =>
+  findGoneResources(state as never, p as never, VultrProvider.STATE_GONE_PROBES);
+
+describe('findGoneResources on a Vultr stack', () => {
   it('reads each Instance, Vpc and FirewallRule by id, and nothing else', async () => {
     const p = provider({}, 'live');
     expect(await findGoneVultrResources(STATE, p)).toEqual([]);

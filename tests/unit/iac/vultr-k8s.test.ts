@@ -334,7 +334,7 @@ describe('buildVultrK8sProgram resource graph', () => {
       ].sort(),
     );
     expect(rules.filter((r) => ['22', '6443'].includes(String(r.port)))).toEqual([]);
-    // `source` is never set: see repairVultrFirewallRuleInputs.
+    // `source` is never set: see VultrProvider.repairRefreshedState.
     for (const r of rules) expect(r).not.toHaveProperty('source');
   });
 

@@ -205,9 +205,9 @@ describe('k3sServerFlags', () => {
     // datastore, CA keys included, is left to k3s: it makes a random one on
     // the master, and no second server ever joins. The Docker tier runs it:
     // tests/integration/docker/k3s-agent-token.test.ts.
-    /** The line a script installs k3s with, the env before `sh -s -` included. */
+    /** The line a script installs k3s with, the env before `k3s_install` included. */
     const installLine = (text: string, role: 'server' | 'agent') =>
-      text.split('\n').find((line) => new RegExp(`\\bsh -s - ${role} \\\\$`).test(line)) ?? '';
+      text.split('\n').find((line) => new RegExp(`\\bk3s_install ${role} \\\\$`).test(line)) ?? '';
 
     it('walks every boot script: each k8s provider role boots from one, and each script is one', () => {
       expect(BOOT.length).toBeGreaterThan(0);

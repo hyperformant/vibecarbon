@@ -40,6 +40,7 @@ import {
   parseCreateTimeouts,
   SERVER_RESOURCE_TYPES,
 } from './create-timeout.js';
+import { findGoneResources } from './gone-resources.js';
 import { requirePulumiProject } from './pulumi-project.js';
 import {
   createResizeStallWatch,
@@ -48,7 +49,6 @@ import {
   serversInState,
 } from './resize-stall.js';
 import { createResourceTimer } from './resource-timing.js';
-import { createDropletPlanRecorder, sizeUnavailableError } from './size-unavailable.js';
 import { runPastStaleLock, StackHeldError } from './stack-lock.js';
 import { dropResourcesByUrn } from './state-drop.js';
 import {
@@ -80,7 +80,6 @@ import {
   stateSealRecorded,
 } from './state-seal.js';
 import { emitStateTelemetry, recordStateOp, recordStateRetry } from './state-telemetry.js';
-import { findGoneVultrResources } from './vultr-gone-resources.js';
 import { makeWorkspaceDir } from './workspace-dir.js';
 
 // Re-exported so this module stays the iac layer's public surface while the
@@ -689,111 +688,62 @@ export async function importStackState(stack, state) {
 }
 
 /**
- * `vultr:index/firewallRule:FirewallRule` inputs the pre-up refresh poisons.
- *
- * `source` is WRITE-"" / READ-CIDR asymmetric on Vultr. terraform-provider-
- * vultr v2.27.1 declares it `"" | "cloudflare"` — a rule SOURCE TYPE — but
- * the API's READ derives an ADDRESS from subnet/subnet_size and returns it
- * in the same field. `refresh` copies outputs into inputs, so after one
- * refresh the stack's INPUTS hold a value the provider's own schema
- * rejects.
- *
- * Proven on the live v2 rig (2026-08-20) by diffing two stacks of the same
- * deploy — the standby, which had only ever been created, against the
- * primary, which had been refreshed once:
- *
- *   standby (cold only)  inputs.source=''          outputs.source='0.0.0.0/0'
- *   primary (refreshed)  inputs.source='0.0.0.0/0' outputs.source='0.0.0.0/0'
- *
- * Both downstream failures come from that one poisoned input:
- *   - leave it, and `up` diffs it against a program that omits the field.
- *     `source` is ForceNew, so the diff REPLACES the rule; replacement is
- *     create-before-delete, so it POSTs a rule byte-identical to the live
- *     one and Vultr answers `{"error":"This rule is already defined"}`.
- *   - `ignoreChanges: ['source']` is worse, not better: it substitutes the
- *     STATE value for the program's, so `up` fails validation outright with
- *     `expected source to be one of ["" "cloudflare"], got 0.0.0.0/0`.
- * Both were tried live and failed; neither is a fix, because the bad value
- * must not survive the refresh at all.
- *
- * So the repair is to put inputs back the way a cold deploy leaves them.
- * Narrow on purpose — one resource type, one field, and only when the value
- * is outside the schema's own enum, so a legitimate `cloudflare` source
- * (which we never set today) would be left alone rather than clobbered.
- *
- * Remove this when terraform-provider-vultr stops returning an address in a
- * type field; `sourceEnum` below is the check that will start failing loudly
- * if the schema itself changes instead.
+ * The provider class `options` names, or null when it names none.
+ * @param {{ provider?: string } | undefined} options
  */
-const VULTR_FIREWALL_RULE_TYPE = 'vultr:index/firewallRule:FirewallRule';
-const VULTR_RULE_SOURCE_VALID = new Set(['', 'cloudflare']);
+function providerClassOf(options) {
+  return options?.provider ? getProviderClass(options.provider) : null;
+}
 
 /**
- * Undo the refresh's poisoning of vultr FirewallRule `source` inputs.
- *
- * No-op on every other provider and on any stack that holds no Vultr
- * firewall rules, and a no-op when the inputs are already clean — the
- * expensive import only runs when something actually changed.
+ * After a pre-up refresh, undo what the refresh wrote into the state that the
+ * up would fail on: the provider's repairRefreshedState (Vultr's firewall rule
+ * `source`, see VultrProvider.repairRefreshedState). A no-op, with no state
+ * read, on a provider that has none; no import when nothing changed.
  *
  * Never throws: this is a repair on the way to `up`, and `up`'s own error is
  * always a better thing to surface than a failure inside the repair.
  *
  * @param {import('@pulumi/pulumi/automation').Stack} stack
- * @returns {Promise<number>} count of inputs repaired
+ * @param {{ provider?: string }} options
+ * @returns {Promise<string|null>} the line logged for what was repaired, or null
  */
-export async function repairVultrFirewallRuleInputs(stack) {
+export async function repairRefreshedState(stack, options) {
+  const Provider = providerClassOf(options);
+  if (!Provider?.repairRefreshedState) return null;
   try {
     const state = await stack.exportStack();
-    const resources = state?.deployment?.resources ?? [];
-    let repaired = 0;
-    for (const r of resources) {
-      if (r?.type !== VULTR_FIREWALL_RULE_TYPE) continue;
-      // BOTH sides, and outputs are the load-bearing half: Pulumi asks the
-      // provider to diff the program's inputs against the resource's STORED
-      // STATE (its outputs), so blanking inputs alone leaves `~source` on
-      // the diff and the rule still replaces. Verified live 2026-08-20 —
-      // an inputs-only repair logged "repaired 7" and the very same up
-      // still failed every rule with "This rule is already defined".
-      let touched = false;
-      for (const side of ['inputs', 'outputs']) {
-        const source = r?.[side]?.source;
-        if (source === undefined || VULTR_RULE_SOURCE_VALID.has(source)) continue;
-        r[side].source = '';
-        touched = true;
-      }
-      if (touched) repaired++;
-    }
-    if (repaired > 0) {
+    const repaired = Provider.repairRefreshedState(state);
+    if (repaired) {
       await withStateBackendRetry(
         () => importStackState(stack, state),
         'post-refresh state repair',
       );
-      progressLog(
-        `[pulumi] repaired ${repaired} vultr firewall rule ${
-          repaired === 1 ? 'input' : 'inputs'
-        }: refresh had written an API-derived CIDR into \`source\`, which the provider rejects as input`,
-      );
+      progressLog(`[pulumi] ${repaired}`);
     }
     return repaired;
   } catch (err) {
-    progressLog(`[pulumi] vultr firewall input repair warning: ${summarizePulumiError(err)}`);
-    return 0;
+    progressLog(
+      `[pulumi] ${options.provider} post-refresh state repair warning: ${summarizePulumiError(err)}`,
+    );
+    return null;
   }
 }
 
 /**
- * Before a refresh of a Vultr stack, take out of its state every resource
- * Vultr says is gone but whose provider cannot tell: its Read fails the
- * refresh on the 404 instead of dropping it (lib/iac/vultr-gone-resources.js
- * says which types and why). Each one is read by id first, and only Vultr's
- * own not-found for that id drops it; any other answer leaves the state as it
- * was. One line per resource taken out.
+ * Before a refresh, take out of the stack's state every resource the
+ * provider's API says is gone but whose Pulumi provider cannot tell: its Read
+ * fails the refresh on the 404 instead of dropping it. The provider class
+ * lists those types (STATE_GONE_PROBES; Vultr's, and why, in
+ * lib/iac/vultr-gone-resources.js). Each one is read by id first, and only
+ * the API's own not-found for that id drops it; any other answer leaves the
+ * state as it was. One line per resource taken out.
  *
  * Runs before every refresh in this module: the pre-up refresh
  * (prepareStackForUp), the pre-destroy refresh (destroyStack) and the one
  * that clears unfinished creates (resolvePendingCreates). A no-op, with no
- * export and no API call, on every other provider and without a token; no
- * import when nothing is gone.
+ * export and no API call, on a provider with no probes and without a token;
+ * no import when nothing is gone.
  *
  * The import takes the stack's lock. A lock whose holder is gone is cleared
  * (runPastStaleLock); one a live run holds stops here with StackHeldError,
@@ -808,13 +758,16 @@ export async function repairVultrFirewallRuleInputs(stack) {
  *   the URNs taken out. `deployment`: the state as it now stands, or the one
  *   handed in (null when none was and nothing was read).
  */
-export async function pruneVultrGoneResources(stack, options, deployment = null) {
-  if (options?.provider !== 'vultr' || !options.providerToken) return { removed: [], deployment };
+export async function pruneGoneResources(stack, options, deployment = null) {
+  const Provider = providerClassOf(options);
+  const probes = Provider?.STATE_GONE_PROBES;
+  if (!probes || !options.providerToken) return { removed: [], deployment };
+  const id = options.provider;
   try {
     const state =
       deployment ??
-      (await withStateBackendRetry(() => stack.exportStack(), 'vultr gone-resource export'));
-    const gone = await findGoneVultrResources(state, getProvider('vultr', options.providerToken));
+      (await withStateBackendRetry(() => stack.exportStack(), `${id} gone-resource export`));
+    const gone = await findGoneResources(state, getProvider(id, options.providerToken), probes);
     if (gone.length === 0) return { removed: [], deployment: state };
     const result = dropResourcesByUrn(
       state,
@@ -822,12 +775,12 @@ export async function pruneVultrGoneResources(stack, options, deployment = null)
     );
     await withStateBackendRetry(
       () => runPastStaleLock(stack, () => importStackState(stack, result.deployment)),
-      'vultr gone-resource import',
+      `${id} gone-resource import`,
     );
     for (const g of gone) {
       progressLog(
         `[pulumi] took the ${kindOf(g.type)} ${g.name} (id ${g.id}) out of ${stack.name}'s state: ` +
-          `Vultr says it's gone ("${g.said}"), and the refresh would fail on it instead of dropping it`,
+          `${Provider.NAME} says it's gone ("${g.said}"), and the refresh would fail on it instead of dropping it`,
       );
     }
     return { removed: result.removed, deployment: result.deployment };
@@ -835,7 +788,7 @@ export async function pruneVultrGoneResources(stack, options, deployment = null)
     if (err instanceof StackHeldError) throw err;
     if (!isStatePassphraseFailure(err)) {
       progressLog(
-        `[pulumi] vultr gone-resource check skipped for ${stack.name}: ${summarizePulumiError(err)}`,
+        `[pulumi] ${id} gone-resource check skipped for ${stack.name}: ${summarizePulumiError(err)}`,
       );
     }
     return { removed: [], deployment };
@@ -964,8 +917,8 @@ async function prepareStackForUp(stackName, program, options, label = 'pre-up re
   } catch {
     /* exportStack failed — fall through and refresh as before */
   }
-  // Vultr: what its refresh would fail on rather than drop, taken out first.
-  if (state) state = (await pruneVultrGoneResources(stack, options, state)).deployment;
+  // What the refresh would fail on rather than drop, taken out first.
+  if (state) state = (await pruneGoneResources(stack, options, state)).deployment;
   const needsRefresh =
     !state || (state.deployment?.resources ?? []).some((r) => r.type !== 'pulumi:pulumi:Stack');
   let refreshed = true;
@@ -974,7 +927,7 @@ async function prepareStackForUp(stackName, program, options, label = 'pre-up re
     // The refresh above is what makes this necessary — see the function's
     // own doc. Runs whether or not the refresh threw: a partially-applied
     // refresh poisons state just as thoroughly as a complete one.
-    await repairVultrFirewallRuleInputs(stack);
+    await repairRefreshedState(stack, options);
   }
   return { stack, refreshed };
 }
@@ -1032,9 +985,9 @@ async function runUp(stack, options) {
     options.perfStem && perfEnabled()
       ? createResourceTimer({ stem: options.perfStem, record: perfRecord })
       : null;
-  // Size and region each droplet was asked for: a create DO refuses is never
-  // written to state, so an out-of-stock message can only name them from here.
-  const dropletPlans = createDropletPlanRecorder();
+  // What the provider reads from this up's events to word its failure plainly
+  // (DigitalOcean: the size and region each droplet was asked for).
+  const explainer = providerClassOf(options)?.upFailureExplainer?.() ?? null;
   // A resize the provider abandoned (a server left off on its old plan)
   // interrupts the up; its rejection then becomes the watch's one error.
   const stallWatch = resizeStallWatchFor(options);
@@ -1054,7 +1007,7 @@ async function runUp(stack, options) {
               color: 'never',
               ...(stallWatch && { signal: stallWatch.signal }),
               onEvent: (event) => {
-                dropletPlans.onEvent(event);
+                explainer?.onEvent(event);
                 resourceTimer?.onEvent(event);
                 stallWatch?.onEvent(event);
               },
@@ -1180,11 +1133,11 @@ async function runUp(stack, options) {
         const stalled = createTimeoutError(err, { resources });
         if (stalled) throw stalled;
       }
-      // DigitalOcean refused the create because the size went out of stock
-      // after the catalog check. A definite answer, so one plain message and
-      // no retry (the full text is in the log above).
-      const outOfStock = sizeUnavailableError(err, { plans: dropletPlans.plans });
-      if (outOfStock) throw outOfStock;
+      // A failure the provider words plainly (DigitalOcean: a droplet size
+      // that went out of stock after the catalog check). A definite answer,
+      // so one plain message and no retry (the full text is in the log above).
+      const explained = explainer?.explain(err);
+      if (explained) throw explained;
       throw err;
     }
   } finally {
@@ -1259,8 +1212,8 @@ async function runUp(stack, options) {
  * export and finishes before an import, seconds apart, and an up takes minutes
  * holding the stack's lock: one still running when an import comes makes that
  * import fail (StackHeldError), which ends in the warning below. The DIY
- * backend has no compare-and-swap to close the window; the Vultr repair has
- * the same one.
+ * backend has no compare-and-swap to close the window; repairRefreshedState
+ * has the same one.
  *
  * Logs how many values it sealed, a number only, on every up: a second
  * deploy that seals any means a refresh handed them back plain.
@@ -1480,8 +1433,8 @@ async function resolvePendingCreates(stack, exported, options) {
     );
     return null;
   }
-  // Vultr: a resource gone since the up would fail this refresh too.
-  await pruneVultrGoneResources(stack, options, exported);
+  // A resource gone since the up would fail this refresh too.
+  await pruneGoneResources(stack, options, exported);
   await withStateBackendRetry(
     () =>
       runPastStaleLock(stack, () =>
@@ -1625,10 +1578,10 @@ export async function destroyStack(stackName, program, options = {}) {
   // by direct API cleanup). Without this, hcloud returns 404 and pulumi
   // treats it as a hard error — surfaced in orphan-stack cleanup as
   // "server not found (not_found, ...)".
-  // Vultr's Read fails the refresh on that 404 for some types instead, so
-  // those are taken out first (pruneVultrGoneResources). They count as the
-  // stack's: a stack that held only those is not an empty one.
-  const pruned = await pruneVultrGoneResources(stack, options, takeProbedDeployment(stack));
+  // Some providers' Read fails the refresh on that 404 for some types instead
+  // (Vultr's), so those are taken out first (pruneGoneResources). They count
+  // as the stack's: a stack that held only those is not an empty one.
+  const pruned = await pruneGoneResources(stack, options, takeProbedDeployment(stack));
   await refreshBestEffort(stack, stackName, 'pre-destroy refresh', options);
   // A DigitalOcean Droplet's delete detaches every volume DO lists on it,
   // re-read from the live API (state's `volume_ids` is ignored), and fails on

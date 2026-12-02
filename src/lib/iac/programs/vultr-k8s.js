@@ -52,6 +52,7 @@ import * as pulumi from '@pulumi/pulumi';
 import { cidrToVultrRuleFields, encodeLabels, VultrProvider } from '../../providers/vultr.js';
 import { serverResourceOptions, workerResourceOptions } from '../create-timeout.js';
 import { requireK3sToken } from '../k3s-token.js';
+import { k8sNode } from '../k8s-node.js';
 import {
   requireK8sNodeNamesFit,
   requireOperatorCidrs,
@@ -162,8 +163,8 @@ export function buildVultrK8sProgram(config) {
       const fields = cidrToVultrRuleFields(spec.cidr);
       // `source` is deliberately NOT set here, and must not be: a refresh
       // imports a CIDR into it that the provider rejects as input. Repaired
-      // centrally by repairVultrFirewallRuleInputs (lib/iac/index.js), which
-      // carries the full RCA; see vultr-compose.js.
+      // centrally by VultrProvider.repairRefreshedState (lib/providers/vultr.js),
+      // which carries the full RCA; see vultr-compose.js.
       // Named by what the rule admits (its notes, one per port and scope, and
       // its family), never by its place in the list: a rule that comes or
       // goes would rename every rule after it, and Pulumi deletes a renamed
@@ -195,16 +196,14 @@ export function buildVultrK8sProgram(config) {
     // Vultr's metadata, so its user data needs neither. Replaced
     // create-first, as on DigitalOcean: it holds no address a successor needs
     // freed first, and Vultr picks every VPC address itself.
-    const masterUserData = await VultrProvider.getK8sMasterUserData({
-      k3s_version: config.k3sVersion,
-      k3s_token: k3sToken,
-    });
+    const cluster = { clusterName, labels, k3sVersion: config.k3sVersion, k3sToken };
+    const masterNode = k8sNode(VultrProvider, cluster, 'master');
     const master = new vultr.Instance(
       'master',
       {
         ...node(`${clusterName}-master`, config.masterServerType),
-        userData: pulumi.secret(masterUserData),
-        tags: encodeLabels({ ...labels, role: 'master', cluster: clusterName }),
+        userData: pulumi.secret(masterNode.userData),
+        tags: encodeLabels(masterNode.labels),
       },
       serverResourceOptions(INSTANCE, { dependsOn: rules }),
     );
@@ -227,37 +226,20 @@ export function buildVultrK8sProgram(config) {
       });
     const masterDeps = config.priorMaster ? [firewall, ...rules] : [master, firewall, ...rules];
 
-    const dbUserData = pulumi.all([masterPrivateIp]).apply(([ip]) =>
-      VultrProvider.getK8sDbUserData({
-        k3s_version: config.k3sVersion,
-        k3s_token: k3sToken,
-        master_ip: ip,
-      }),
-    );
+    const dbNode = k8sNode(VultrProvider, cluster, 'db', { master_ip: masterPrivateIp });
     const dbServer = new vultr.Instance(
       'db',
       {
         ...node(`${clusterName}-db`, config.dbServerType),
-        userData: pulumi.secret(dbUserData),
-        tags: encodeLabels({
-          ...labels,
-          role: 'db',
-          'node-pool': 'db-pool',
-          cluster: clusterName,
-        }),
+        userData: pulumi.secret(dbNode.userData),
+        tags: encodeLabels(dbNode.labels),
       },
       serverResourceOptions(INSTANCE, { dependsOn: masterDeps }),
     );
 
     // Every worker joins the same master over the same address, so the user
     // data is rendered once.
-    const workerUserData = pulumi.all([masterPrivateIp]).apply(([ip]) =>
-      VultrProvider.getK8sWorkerUserData({
-        k3s_version: config.k3sVersion,
-        k3s_token: k3sToken,
-        master_ip: ip,
-      }),
-    );
+    const workerNode = k8sNode(VultrProvider, cluster, 'worker', { master_ip: masterPrivateIp });
     const workers = [];
     for (let i = 0; i < minWorkers; i++) {
       workers.push(
@@ -265,16 +247,8 @@ export function buildVultrK8sProgram(config) {
           `worker-${i + 1}`,
           {
             ...node(`${clusterName}-worker-${i + 1}`, config.workerServerType),
-            userData: pulumi.secret(workerUserData),
-            // 'cluster-autoscaler/node': 'static' marks Pulumi-owned workers
-            // apart from autoscaler-spawned ones for the destroy sweep.
-            tags: encodeLabels({
-              ...labels,
-              role: 'worker',
-              'node-pool': 'worker-pool',
-              'cluster-autoscaler/node': 'static',
-              cluster: clusterName,
-            }),
+            userData: pulumi.secret(workerNode.userData),
+            tags: encodeLabels(workerNode.labels),
           },
           // The join trigger stays on a first deploy too: the worker waits
           // on the master's address anyway, so leaving it out would gain
