@@ -8,6 +8,7 @@
 import * as pulumi from '@pulumi/pulumi';
 import { describe, expect, it, vi } from 'vitest';
 import { k8sNode } from '../../../src/lib/iac/k8s-node.js';
+import { PROVIDERS } from '../../../src/lib/providers/index.js';
 import { resolveOutputs } from '../../_shared/pulumi-secrets.js';
 
 const { created } = vi.hoisted(() => ({
@@ -138,15 +139,14 @@ describe('every k8s program labels its nodes through k8sNode', () => {
     k3sToken: 'tok',
   };
   it.each([
-    ['hetzner', 'buildHetznerK8sProgram', 'fsn1'],
-    ['digitalocean', 'buildDigitalOceanK8sProgram', 'nyc3'],
-    ['linode', 'buildLinodeK8sProgram', 'us-east'],
-    ['vultr', 'buildVultrK8sProgram', 'ewr'],
-    ['scaleway', 'buildScalewayK8sProgram', 'fr-par-1'],
-  ])('%s: each node carries its role and the cluster name', async (id, builder, location) => {
-    const mod = await import(`../../../src/lib/iac/programs/${id}-k8s.js`);
+    ['hetzner', 'fsn1'],
+    ['digitalocean', 'nyc3'],
+    ['linode', 'us-east'],
+    ['vultr', 'ewr'],
+    ['scaleway', 'fr-par-1'],
+  ] as const)('%s: each node carries its role and the cluster name', async (id, location) => {
     created.length = 0;
-    await mod[builder]({ ...k8s, location })();
+    await (await PROVIDERS[id].getK8sProgram({ ...k8s, location }))();
     const nodes = created.filter(({ name }) => /^(master|db|worker-\d+)$/.test(name));
     expect(nodes.map(({ name }) => name).sort()).toEqual(['db', 'master', 'worker-1', 'worker-2']);
     for (const { name, args } of nodes) {
