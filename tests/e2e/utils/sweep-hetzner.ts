@@ -3,7 +3,9 @@
  * tests/e2e/scenarios/_run-lifecycle.ts so the one provider dispatch
  * (./sweep-provider.ts) can reach it without loading the whole lifecycle.
  */
+
 import type { SweepBreakdown } from '../metrics/db.js';
+import { boundedFetch } from './bounded-fetch.js';
 import {
   assertSweepableProjectName,
   bucketSource,
@@ -89,7 +91,7 @@ export async function sweepOrphanedHetznerResources(
   // placement-group, firewall, ssh-key, floating-IP, network and bucket
   // passes all match on `startsWith(projectName)`).
   assertSweepableProjectName('Hetzner', projectName);
-  const fetchImpl = deps.fetchImpl ?? fetch;
+  const fetchImpl = deps.fetchImpl ?? boundedFetch;
   console.log(`${tag} Sweeping orphaned Hetzner resources for ${projectName}...`);
   const counts: SweepBreakdown = {
     servers: 0,

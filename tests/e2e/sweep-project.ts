@@ -14,9 +14,14 @@
  */
 
 import { join } from 'node:path';
+import { applyNetworkDefaults } from '../../src/lib/net-defaults.js';
 import { testConfig } from '../config.js';
 import { readE2EEnv } from './utils/e2e-env-file.js';
+import { sweepAll } from './utils/sweep-all.ts';
 import { sweepProjectOrphans } from './utils/sweep-provider.ts';
+
+// IPv4 first and a connect budget Node's 250 ms default cannot give a slow path.
+applyNetworkDefaults();
 
 const names = process.argv.slice(2).filter((n) => n.startsWith('testapp-'));
 if (names.length === 0) {
@@ -45,15 +50,15 @@ if (providers.length === 0) {
   process.exit(2);
 }
 
-for (const name of names) {
-  for (const { id, token } of providers) {
-    const { counts } = await sweepProjectOrphans({
-      tag: '[sweep-project]',
-      provider: id,
-      projectName: name,
-      token,
-      env,
-    });
-    console.log(`${name} (${id}): ${JSON.stringify(counts)}`);
-  }
+const failed = await sweepAll({
+  names,
+  providers,
+  sweep: ({ id, token }, name) =>
+    sweepProjectOrphans({ tag: '[sweep-project]', provider: id, projectName: name, token, env }),
+});
+if (failed.length > 0) {
+  console.error(
+    `[sweep-project] not clean, so leaks cannot be ruled out:\n  ${failed.join('\n  ')}`,
+  );
+  process.exit(1);
 }

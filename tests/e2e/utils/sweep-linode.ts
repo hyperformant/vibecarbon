@@ -17,6 +17,7 @@
  * k8s tier, kept now so the family stays uniform.
  */
 import type { SweepBreakdown } from '../metrics/db.js';
+import { boundedFetch } from './bounded-fetch.js';
 import { walkProviderPages } from './provider-pages.js';
 import {
   createSweep,
@@ -157,7 +158,7 @@ export async function sweepOrphanedLinodeResources(
   const fetchImpl =
     deps.fetchImpl ??
     (((url: RequestInfo | URL, init?: RequestInit) =>
-      fetch(url, {
+      boundedFetch(url, {
         ...init,
         headers: { Authorization: `Bearer ${token}`, ...(init?.headers ?? {}) },
       })) as typeof fetch);
