@@ -117,7 +117,9 @@ describe('vibecarbon remove', () => {
       assertSuccess(runCli('remove', ['redis', '-y'], { cwd: project, timeoutMs: 30_000 }));
       const off = render();
       expect(Object.keys(off.app)).not.toContain('REDIS_URL');
-      expect(Object.keys(off.infra)).not.toContain('REDIS_PASSWORD');
+      // The password stays in .env, so it stays in the infra Secret: the
+      // redis Deployment a CLI-applied deploy leaves behind requires it.
+      expect(off.infra.REDIS_PASSWORD).toBe(on.infra.REDIS_PASSWORD);
       // The flag stays, as the explicit false the app server reads.
       expect(off.app.REDIS_ENABLED).toBe('false');
 

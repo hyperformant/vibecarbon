@@ -339,16 +339,20 @@ describe.skipIf(SKIPPED)(`the deploy's Secrets on a real apiserver (k3s ${VERSIO
       expect(read(...AUTOSCALER).data.VCTEST_PROJECT_ID).toBe('p-1');
       const withIt = await versions();
 
-      // What `vibecarbon remove redis` leaves in .env.local: the flag false,
-      // the password still there. And a provider that reads no extra env.
+      // What `vibecarbon remove redis` leaves in .env: the flag false, the
+      // password still there. And a provider that reads no extra env. The
+      // app loses REDIS_URL; the infra Secret keeps REDIS_PASSWORD, which the
+      // redis Deployment this deploy does not delete still requires.
       const removed = { ...withRedis, REDIS_ENABLED: 'false' };
       await deploy({ envLocal: removed });
       expect(keysOf(APP)).not.toContain('REDIS_URL');
       expect(read(...APP).data.REDIS_ENABLED).toBe('false');
-      expect(keysOf(INFRA)).not.toContain('REDIS_PASSWORD');
+      expect(read(...INFRA).data.REDIS_PASSWORD).toBe(REDIS);
       expect(keysOf(AUTOSCALER)).toEqual(['config.json', 'token']);
       const withoutIt = await versions();
       expect(withoutIt).not.toBe(withIt);
+      // Only the app's Secret moved: nothing left the infra one.
+      expect(withoutIt.split(',')[1]).toBe(withIt.split(',')[1]);
 
       // A key that only leaves, nothing else changed (`configure` cleared
       // the analytics domain): gone, not written empty, and the app Secret's

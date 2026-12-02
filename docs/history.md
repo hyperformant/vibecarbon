@@ -4114,17 +4114,23 @@ Secret's resourceVersion with no value changed.
 - Every writer of one Secret sends every key each time (the cluster
   autoscaler's has two writers, deploy and `scale`). A writer that leaves a
   key out now removes it.
-- A deploy the CLI applies itself does not delete a removed add-on's
-  workloads (Flux prunes them). Its Secret keys now leave, so such a leftover
-  pod does not start again. Delete the workload; do not put the key back.
+- An add-on's password follows the file: it is sent whenever `.env` holds
+  it, never gated on the add-on's `*_ENABLED` flag (`INFRA_SECRET_KEYS`).
+  `vibecarbon remove` only flips the flag, and the leftover workload of a
+  removed add-on keeps running until it is deleted (Flux prunes it; a deploy
+  the CLI applies does not), which this change leaves as it was. With
+  `REDIS_PASSWORD` gated on the flag, that pod lost a key it requires: its
+  next start failed, and `scale` and `update`, which wait for every pod,
+  failed with it. Only the app's `REDIS_URL` follows the flag.
 
 A Secret an older CLI wrote keeps the keys it had, since nobody owns them as
 `data`. Clusters are created again, never deployed over.
 
 **Guard:** `tests/integration/docker/k8s-secret-last-applied.test.ts` (on
 the k3s the CLI installs: a `data` key the CLI stops applying leaves and a
-`stringData` one never does; `REDIS_URL`, `REDIS_PASSWORD` and an autoscaler
-env key leave when a deploy stops sending them; the app Secret's
+`stringData` one never does; `REDIS_URL` and an autoscaler env key leave
+when a deploy stops sending them, and `REDIS_PASSWORD` stays after `remove
+redis`; the app Secret's
 resourceVersion moves when a key only leaves and stays on an unchanged
 deploy; the restore marker survives a deploy when a patch set it, when the
 patch cleared it, and when `deploy -restore` applied it and the patch then

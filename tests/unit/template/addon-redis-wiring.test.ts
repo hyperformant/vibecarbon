@@ -42,9 +42,20 @@ describe('redis addon: k8s wiring', () => {
     expect(redis).toMatch(/secretKeyRef:\s+name: vibecarbon-infra-secrets\s+key: REDIS_PASSWORD/);
   });
 
-  it('neither Secret wires redis when the addon is off', () => {
-    const envLocal = { REDIS_PASSWORD: 'SENTINEL_REDIS_PASSWORD' };
-    expect(buildInfraSecretData({ envLocal })).not.toHaveProperty('REDIS_PASSWORD');
-    expect(buildAppSecretData({ envLocal })).not.toHaveProperty('REDIS_URL');
+  // `remove redis` flips REDIS_ENABLED and leaves the password in .env, as it
+  // does n8n's and Metabase's. A deploy the CLI applies does not delete the
+  // add-on's Deployment, and that pod requires the key: without it the pod's
+  // next start fails and `scale` and `update` wait on it and fail.
+  it('with the addon off the app has no REDIS_URL, and the password still follows the file', () => {
+    for (const envLocal of [
+      { REDIS_PASSWORD: 'SENTINEL_REDIS_PASSWORD' },
+      { REDIS_ENABLED: 'false', REDIS_PASSWORD: 'SENTINEL_REDIS_PASSWORD' },
+    ]) {
+      expect(buildInfraSecretData({ envLocal }).REDIS_PASSWORD).toBe('SENTINEL_REDIS_PASSWORD');
+      expect(buildAppSecretData({ envLocal })).not.toHaveProperty('REDIS_URL');
+    }
+    expect(buildInfraSecretData({ envLocal: { REDIS_ENABLED: 'true' } })).not.toHaveProperty(
+      'REDIS_PASSWORD',
+    );
   });
 });
