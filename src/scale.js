@@ -1451,7 +1451,7 @@ async function prepareReplacementServer(ctx, server, newServerId, s, { backupS3 
     // 'scale.sideloadImage'. From 2026-11 a scale with local docker records
     // scale.localBuild and scale.imageDelivery instead.
     const built = await perfAsync('scale.remoteBuildImage', () =>
-      buildRemote(newIp, sshKeyPath, oldAppImage, process.cwd(), scaleBuildArgs),
+      buildRemote(newIp, sshKeyPath, oldAppImage, process.cwd(), scaleBuildArgs, dockerHubCreds),
     );
     // buildRemote returns false on failure (after its own retries). Without
     // the image, `docker compose up` below would pull it and die a minute

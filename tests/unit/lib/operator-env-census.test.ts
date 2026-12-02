@@ -88,6 +88,8 @@ const ALLOWLIST = new Set([READER, REGISTRY]);
  * a new file must earn its own line here.
  */
 const ALIAS_ALLOWLIST: Record<string, string> = {
+  [join('lib', 'deploy', 'remote-build.js')]:
+    'buildDockerConfig(registryCreds, env) reads env.DOCKER_CONFIG only, the operator docker config dir (not a credential), to carry plugin dirs and proxies into the build',
   'backup.js':
     'passes the whole env to a child-process runner (env: process.env), a spawn bag not a read',
   'cli.js':

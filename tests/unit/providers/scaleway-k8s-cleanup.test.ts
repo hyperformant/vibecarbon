@@ -653,7 +653,7 @@ describe("a flexible IP tagged ours, attached to another stack's server", () => 
         {
           address: '203.0.113.1',
           held: true,
-          reason: 'it is still attached to server other-prod-master, which was not deleted',
+          reason: 'it is still attached to server other-prod-master, which is still there',
         },
       ],
     });
@@ -745,7 +745,7 @@ describe('two stacks whose names join to the same string', () => {
           {
             address: own,
             held: true,
-            reason: `it is still attached to server ${holder}, which was not deleted`,
+            reason: `it is still attached to server ${holder}, which is still there`,
           },
         ],
       });

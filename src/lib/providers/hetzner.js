@@ -1661,7 +1661,7 @@ export class HetznerProvider extends BaseProvider {
         failed.push({
           address: ip.ip,
           held: true,
-          reason: `it is still assigned to server ${ip.server}, which was not deleted`,
+          reason: `it is still assigned to server ${ip.server}, which is still there`,
         });
         continue;
       }

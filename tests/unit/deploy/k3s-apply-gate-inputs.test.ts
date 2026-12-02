@@ -370,6 +370,21 @@ describe('buildK3sApplyInputs: the autoscaler worker pool opens the gate', () =>
     expect(new StateTracker('proj', 'prod').shouldSkip('k3s-apply', inputs(change))).toBe(false);
   });
 
+  it("a provider's raised volume floor opens the gate", () => {
+    deployed();
+    const tracker = new StateTracker('proj', 'prod');
+    expect(tracker.shouldSkip('k3s-apply', inputs({ minVolumeGi: 10 }))).toBe(false);
+    expect(tracker.shouldSkip('k3s-apply', inputs({ minVolumeGi: 0 }))).toBe(true);
+  });
+
+  it('deployK3s hands the gate the provider volume floor', () => {
+    const src = readRepoFile('src/lib/deploy/k8s/k3s.js');
+    const gateCall = src.slice(src.indexOf('buildK3sApplyInputs({\n    imageTag,'));
+    expect(gateCall.slice(0, gateCall.indexOf('});'))).toContain(
+      'minVolumeGi: Provider.K8S_MIN_VOLUME_GI,',
+    );
+  });
+
   it('the same pool keeps it shut', () => {
     deployed();
     expect(new StateTracker('proj', 'prod').shouldSkip('k3s-apply', inputs())).toBe(true);

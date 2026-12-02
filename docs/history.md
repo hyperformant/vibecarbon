@@ -3474,6 +3474,19 @@ floor.
 **Guard:** `tests/unit/deploy/git-hooks-ci-guard.test.ts` (the hooks still
 skip under CI), `tests/unit/lib/node-version-pins.test.ts` (the floor leg still
 runs both tiers on the pinned version).
+#### 2026-12-02: Parked leftovers close: the Vultr volume floor gates the apply, the build holds only the deploy's registry login, and a server with no python3 stops (#TBD)
+
+Five items parked from reviews. Two were already fixed on main: a cluster autoscaler that cannot resolve its firewall refuses the scale-up (`firewall-not-found`, #595), and a failover that stops while provisioning says what is true for its mode (`provisionAbortCopy`, #643). `savedReservedIpOwner` keeping only the last stack's tags was not real: both providers that read tags return the address's own tags whatever stack they are asked about.
+
+The k3s-apply skip gate now keys on the provider's volume floor (`K8S_MIN_VOLUME_GI`), which the apply uses to raise every volume request and no manifest digest sees. The reserved-IP sweep's reason now says the holder "is still there" rather than "was not deleted", which it cannot know. `dockerLoginOnServer` fails when the server has no python3 instead of overwriting the whole docker login file. Rule two of the secret-read census holds any call handed an `['ssh', ...]` argv, not only the named runners. A direct-mode build (`DOCKER_HOST=ssh://`) runs with a docker config of its own that holds only the deploy's registry login. The `composeRunningProbe` test held its lock with `sleep 1`, a stretch of wall-clock time a loaded machine can outlast; the holder now keeps the lock until its stdin closes. The same class failed a commit's hook: the autoscaler's `NodeGroupIncreaseSize` test bounded the response at 100 ms and read 137. It now proves the response arrived while the create call was still pending, five more sub-second bounds (telemetry, db attach watch, file upload, operator IP detect) went the same way, and `tests/unit/meta/no-wall-clock-assertions.test.ts` refuses a new wall-clock duration assertion outside a reasoned allowlist of second-scale hang ceilings.
+
+**Why:** BuildKit answers a registry challenge from the daemon with the client's docker logins. Run against a local dind daemon with no logins of its own, a fake registry saw the operator's Basic credential on four of five requests with the operator's config and none with an empty one. The operator's personal logins reached the server's daemon. The overwrite fallback would have dropped every other registry's login, and cloud-init needs python3, so the branch was only reachable on a server that had already failed.
+
+**Do not undo:** pointing the remote build back at `~/.docker/config.json`. The deploy's own Docker Hub login is still given to the build, so the pull-limit protection stays. The build's config also carries the operator's `cliPluginsExtraDirs`, their `cli-plugins` directory and `proxies`, never `auths`, `credsStore` or `credHelpers`: moving `DOCKER_CONFIG` moves where the CLI finds buildx, and Docker Desktop and Homebrew point at it from the operator's config.
+
+**Guard:** `tests/unit/deploy/remote-build.test.ts`, `tests/unit/deploy/compose-docker-login-no-python.test.ts`, `tests/unit/deploy/k3s-apply-gate-inputs.test.ts`, `tests/unit/lib/secret-read-census.test.ts`.
+
+**Compatibility note:** the first redeploy after this release re-runs `k3s-apply` once on every k8s environment (the gate gained an input).
 
 ## Added and later removed
 

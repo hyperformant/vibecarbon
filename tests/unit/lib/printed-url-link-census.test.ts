@@ -73,6 +73,7 @@ const ALLOW: { why: string; sites: string[] }[] = [
       'src/add.js GITHUB_RAW_BASE https://raw.githubusercontent.com/{*}/{*}',
       'src/lib/kubeconfig.js operatorKubeconfigText https://{*}:6443',
       'src/lib/deploy/compose/index.js registryHost https://index.docker.io/v1/',
+      'src/lib/deploy/remote-build.js buildDockerConfig https://index.docker.io/v1/',
     ],
   },
   {

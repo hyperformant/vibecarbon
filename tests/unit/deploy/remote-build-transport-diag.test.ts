@@ -11,7 +11,8 @@
  * drop" or the probe's own ssh -vv tail. Diagnostics must never mask the
  * real failure: the throw still happens, buildRemote still returns false.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { skipRetryWaits } from '../../_shared/skip-retry-waits.js';
 
 const runCommand = vi.fn();
 const runCommandAsync = vi.fn();
@@ -24,7 +25,17 @@ vi.mock('@clack/prompts', () => ({
   log: { error: vi.fn(), info: vi.fn(), warn: vi.fn(), success: vi.fn(), step: vi.fn() },
 }));
 
-const { buildRemote } = await import('../../../src/lib/deploy/remote-build.js');
+const { TRANSPORT_DROP_RETRY_DELAYS_MS, buildRemote } = await import(
+  '../../../src/lib/deploy/remote-build.js'
+);
+
+// The transport ladder's real waits (3 s, 6 s) are skipped: these tests pin what
+// the exhausted ladder reports, not how long it waits.
+let waits: ReturnType<typeof skipRetryWaits>;
+beforeEach(() => {
+  waits = skipRetryWaits(TRANSPORT_DROP_RETRY_DELAYS_MS);
+});
+afterEach(() => waits.restore());
 
 function transportDropError() {
   // The real shape from linode runs 32614839037/32620565774 — and the real

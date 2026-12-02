@@ -4385,7 +4385,7 @@ async function releaseRecordedReservedIp({
         {
           resourceClass: 'reserved-ip',
           resource: address,
-          reason: `not released: it is still assigned to ${owner.holder}, which was not deleted`,
+          reason: `not released: it is still assigned to ${owner.holder}, which is still there`,
           hint: retry,
         },
         addressGone,

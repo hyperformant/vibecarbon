@@ -1613,7 +1613,7 @@ export class LinodeProvider extends BaseProvider {
         failed.push({
           address: ip.address,
           held: true,
-          reason: `it is still assigned to ${holder}, which was not deleted`,
+          reason: `it is still assigned to ${holder}, which is still there`,
         });
         continue;
       }

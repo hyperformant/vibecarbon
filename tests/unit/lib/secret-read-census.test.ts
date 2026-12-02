@@ -236,7 +236,7 @@ describe("every read of a Secret's data is a secret read", () => {
 
 /** A server file whose content is a secret, as an ssh command names it. */
 const SECRET_FILE = /(^|[\s/'"=])(app)?\.env(?![.\w-])|\.docker\/config\.json|k3s\.yaml/;
-/** The ssh runners: each takes the command, then its options. */
+/** The ssh runners by name: each takes the command, then its options. Any call given an `['ssh', ...]` argv is held as well. */
 const SSH_RUNNERS = new Set(['sshRun', 'sshRunAsync', 'sshKubectl', 'sshRunScript']);
 /**
  * Calls held to the rule by name but exempt, each with its reason.
@@ -297,7 +297,15 @@ describe('every ssh command on a server .env, docker login file or kubeconfig is
       const name = calleeName(n);
       // The injected ssh runner of readOldAppEnv (`run`, sshRun by default)
       // is held too: its name alone says nothing, so its argv decides.
-      if (!SSH_RUNNERS.has(name ?? '') && name !== 'run') return;
+      // Any call handed an ssh argv is a runner too, whatever it is called:
+      // `runCommandAsync(['ssh', ...])` has no name to list.
+      const takesSshArgv = n.arguments.some(
+        (a: Node) =>
+          a.type === 'ArrayExpression' &&
+          a.elements[0]?.type === 'Literal' &&
+          a.elements[0].value === 'ssh',
+      );
+      if (!SSH_RUNNERS.has(name ?? '') && name !== 'run' && !takesSshArgv) return;
       const fn = [...ancestors].reverse().find((a) => isFunctionNode(a)) ?? null;
       const named = n.arguments
         .flatMap((a: Node) => textsOf(file, fn, a, 3))

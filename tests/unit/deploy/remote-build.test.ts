@@ -1,3 +1,7 @@
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 // remote-build shells out via command.js: runCommand (sync) for the SSH probe,
@@ -13,6 +17,7 @@ vi.mock('../../../src/lib/command.js', async (orig) => {
 
 const { runCommand, runCommandAsync } = await import('../../../src/lib/command.js');
 const {
+  buildDockerConfig,
   buildRemote,
   isTransientBuildError,
   isDnsNotSettledBuildError,
@@ -23,6 +28,7 @@ const {
 const { PLATFORM_BUILD_FLAG } = await import('../../../src/lib/deploy/platform.js');
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.mocked(runCommand).mockReset();
   vi.mocked(runCommandAsync).mockReset();
   vi.useRealTimers();
@@ -248,5 +254,120 @@ describe('buildRemote target platform', () => {
     // vibecarbon is amd64-only; this build runs on the target VPS, so the pin
     // is redundant today but keeps the invariant explicit at the build itself.
     expect(argv.filter((a) => a.startsWith('--platform'))).toHaveLength(1);
+  });
+});
+
+describe("buildRemote's docker config", () => {
+  // BuildKit hands the client's registry logins to the daemon that builds, so
+  // the build runs with a config of its own: the deploy's login, nothing else.
+  async function configSeenByBuild(creds?: { username: string; token: string }) {
+    const { readFileSync } = await import('node:fs');
+    vi.mocked(runCommand).mockReturnValue(true);
+    // An operator config dir with nothing in it, wherever the test runs.
+    vi.stubEnv('DOCKER_CONFIG', `${process.env.TMPDIR ?? '/tmp'}/vc-no-operator-docker-config`);
+    let seen: { dir?: string; text?: string } = {};
+    vi.mocked(runCommandAsync).mockImplementation((async (
+      _argv: string[],
+      opts: { env: Record<string, string> },
+    ) => {
+      const dir = opts.env.DOCKER_CONFIG;
+      seen = { dir, text: readFileSync(`${dir}/config.json`, 'utf-8') };
+      return '';
+    }) as never);
+    await buildRemote('1.2.3.4', '/tmp/key', 'proj-app:local', '/tmp/ctx', {}, creds);
+    return seen;
+  }
+
+  it("is not the operator's own, and holds no login when the deploy has none", async () => {
+    const seen = await configSeenByBuild();
+    expect(seen.dir).toBeTruthy();
+    expect(seen.dir).not.toBe(process.env.DOCKER_CONFIG);
+    expect(JSON.parse(seen.text ?? '')).toEqual({ auths: {} });
+  });
+
+  it("holds the deploy's registry login and nothing else", async () => {
+    const seen = await configSeenByBuild({ username: 'hubuser', token: 'hubtoken' });
+    expect(JSON.parse(seen.text ?? '')).toEqual({
+      auths: {
+        'https://index.docker.io/v1/': { auth: Buffer.from('hubuser:hubtoken').toString('base64') },
+      },
+    });
+  });
+});
+
+describe("buildDockerConfig carries the CLI's plugin dirs, never the operator's logins", () => {
+  // Real docker CLI: a stub plugin answers docker-cli-plugin-metadata.
+  const stubPlugin = (dir: string, name: string) => {
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, `docker-${name}`);
+    writeFileSync(
+      file,
+      `#!/bin/sh\nif [ "$1" = docker-cli-plugin-metadata ]; then echo '{"SchemaVersion":"0.1.0","Vendor":"vctest","Version":"1.0.0","ShortDescription":"stub"}'; exit 0; fi\necho ran-${name}\n`,
+      { mode: 0o755 },
+    );
+  };
+  const dockerRuns = (config: string, plugin: string) =>
+    spawnSync('docker', [plugin], {
+      env: { ...process.env, DOCKER_CONFIG: config },
+      encoding: 'utf-8',
+    });
+
+  it("both of the operator's plugin dirs resolve under the build config, and no login comes along", () => {
+    const root = mkdtempSync(join(tmpdir(), 'vc-docker-plugins-'));
+    try {
+      const operator = join(root, 'operator');
+      const extra = join(root, 'extra');
+      stubPlugin(join(operator, 'cli-plugins'), 'vcalpha');
+      stubPlugin(extra, 'vcbeta');
+      mkdirSync(operator, { recursive: true });
+      writeFileSync(
+        join(operator, 'config.json'),
+        JSON.stringify({
+          cliPluginsExtraDirs: [extra],
+          proxies: { default: { httpProxy: 'http://proxy.example:3128' } },
+          auths: { 'ghcr.io': { auth: 'b3BlcmF0b3I6U0VDUkVU' } },
+          credsStore: 'desktop',
+          credHelpers: { 'gcr.io': 'gcloud' },
+        }),
+      );
+      const config = buildDockerConfig(
+        { username: 'hubuser', token: 'hubtoken' },
+        { DOCKER_CONFIG: operator },
+        '/nonexistent-home',
+      );
+      expect(Object.keys(config.auths)).toEqual(['https://index.docker.io/v1/']);
+      expect(config).not.toHaveProperty('credsStore');
+      expect(config).not.toHaveProperty('credHelpers');
+      expect(JSON.stringify(config)).not.toContain('b3BlcmF0b3I6U0VDUkVU');
+      expect(config.proxies).toEqual({ default: { httpProxy: 'http://proxy.example:3128' } });
+
+      const build = join(root, 'build');
+      mkdirSync(build);
+      writeFileSync(join(build, 'config.json'), JSON.stringify(config));
+      for (const plugin of ['vcalpha', 'vcbeta']) {
+        const r = dockerRuns(build, plugin);
+        expect(r.stdout.trim(), `${plugin}: ${r.stderr}`).toBe(`ran-${plugin}`);
+      }
+      // The control: the credential-free config the build had before finds neither.
+      const bare = join(root, 'bare');
+      mkdirSync(bare);
+      writeFileSync(join(bare, 'config.json'), '{"auths":{}}');
+      expect(dockerRuns(bare, 'vcalpha').stdout).not.toContain('ran-');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('a missing or invalid operator config is no plugin dirs and no failure', () => {
+    const root = mkdtempSync(join(tmpdir(), 'vc-docker-plugins-'));
+    try {
+      expect(buildDockerConfig(null, { DOCKER_CONFIG: join(root, 'absent') }, root)).toEqual({
+        auths: {},
+      });
+      writeFileSync(join(root, 'config.json'), '{not json');
+      expect(buildDockerConfig(null, { DOCKER_CONFIG: root }, root)).toEqual({ auths: {} });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

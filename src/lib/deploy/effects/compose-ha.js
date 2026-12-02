@@ -757,7 +757,14 @@ async function haTransferImage(ctx) {
           onNode(
             role,
             node.ip,
-            buildRemote(node.ip, sshKeyPath, imageRef, process.cwd(), haBuildArgs).then((ok) => {
+            buildRemote(
+              node.ip,
+              sshKeyPath,
+              imageRef,
+              process.cwd(),
+              haBuildArgs,
+              ctx.dockerHubCreds,
+            ).then((ok) => {
               if (!ok) throw new Error('remote build failed');
             }),
           ),
