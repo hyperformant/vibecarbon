@@ -521,10 +521,10 @@ Mode support by provider (same facts as the README architecture diagram):
 |---|:---:|:---:|:---:|:---:|:---:|
 | `compose` | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `compose-ha` | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `k8s` | ✅ | ✅ | ✅ | ✅ | — |
-| `k8s-ha` | ✅ | ✅ | ✅ | ✅ | — |
+| `k8s` | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `k8s-ha` | ✅ | ✅ | ✅ | ✅ | ✅ |
 
-Every cell that ships runs the same CLI, the same lifecycle commands, and the same e2e gate. A dash is a mode not yet built for that provider: requesting it fails at deploy-mode selection with an explicit capability-gate error (`assertTierSupported()` in `src/lib/providers/index.js`).
+Every cell runs the same CLI, the same lifecycle commands, and the same e2e gate. The table is each provider class's `SUPPORTED_TIERS`, and today every provider lists all four. A mode a provider does not list would fail at deploy-mode selection with an explicit capability-gate error (`assertTierSupported()` in `src/lib/providers/index.js`).
 
 All deployments include:
 - Automatic HTTPS via Traefik

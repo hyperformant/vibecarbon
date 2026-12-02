@@ -63,8 +63,8 @@ import {
   reportSweep,
   sweepBuckets,
   sweepClass,
-  sweepOwnsServer,
-  sweepOwnsVolume,
+  sweepServers,
+  sweepVolumes,
 } from './sweep-core.js';
 
 /**
@@ -269,46 +269,13 @@ export async function sweepOrphanedScalewayResources(
   // 1. Instances. deleteServer is the full billing-leak-safe chain
   // (terminate → wait gone → delete detached SBS volumes → release IPs),
   // so the arms below only see what a FAILED destroy left behind.
-  await sweepClass(sweep, {
-    listing: 'instance list',
-    cleanupFailed: 'Instance cleanup failed',
-    count: 'servers',
-    list: () => provider.listServersDetailed(),
-    owned: (server) => sweepOwnsServer(server, projectName),
-    announce: (server) => `Deleting orphaned instance ${server.id} (${server.name})`,
-    remove: async (server) => {
-      await provider.deleteServer(server.id, { waitUntilGone: true });
-      return true;
-    },
-    thrown: (server) => `Instance ${server.id} delete failed`,
-  });
+  await sweepServers(sweep, provider, { noun: 'instance', nameOf: (server) => server.name });
 
   // 2. Volumes — the merged Instance+Block listing (every SBS root volume
   // lives in /block/v1; reading only the Instance API would report clean
   // over a dead-certain leak). Project-named volumes delete on prefix;
   // pvc-* CSI volumes delete ONLY with a matching project tag (header).
-  await sweepClass(sweep, {
-    listing: 'volume list',
-    cleanupFailed: 'Volume cleanup failed',
-    count: 'volumes',
-    list: () => provider.listVolumesDetailed(),
-    owned: (volume) =>
-      sweepOwnsVolume(
-        sweep,
-        {
-          name: volume.name ?? '',
-          attached: provider.volumeAttachedServerIds(volume).length > 0,
-          projectTag: () => provider.volumeLabels(volume).project,
-        },
-        { pvcPrefix: 'pvc' },
-      ),
-    announce: (volume) => `Deleting orphaned volume ${volume.id} (${volume.name ?? ''})`,
-    remove: async (volume) => {
-      await provider.deleteVolume(volume.id);
-      return true;
-    },
-    thrown: (volume) => `Volume ${volume.id} delete failed`,
-  });
+  await sweepVolumes(sweep, provider, { nameOf: (volume) => volume.name ?? '', pvcPrefix: 'pvc' });
 
   // 3. Security groups — per-zone enumeration (zone-scoped resources),
   // each deleted by the id and zone listed here. Not by name: the

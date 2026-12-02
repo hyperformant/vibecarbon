@@ -24,8 +24,8 @@ import {
   reportSweep,
   sweepBuckets,
   sweepClass,
-  sweepOwnsServer,
-  sweepOwnsVolume,
+  sweepServers,
+  sweepVolumes,
 } from './sweep-core.js';
 import { runTagOwner, sweepRunTags } from './sweep-run-tags.js';
 
@@ -170,46 +170,17 @@ export async function sweepOrphanedLinodeResources(
 
   // 1. Instances. deleteServer(waitUntilGone) polls until 404 so dependent
   // sweeps below never race Linode's async teardown.
-  await sweepClass(sweep, {
-    listing: 'instance list',
-    cleanupFailed: 'Instance cleanup failed',
-    count: 'servers',
-    list: () => provider.listServersDetailed(),
-    owned: (instance) => sweepOwnsServer(instance, projectName),
-    announce: (instance) => `Deleting orphaned instance ${instance.id} (${instance.label})`,
-    remove: async (instance) => {
-      await provider.deleteServer(instance.id, { waitUntilGone: true });
-      return true;
-    },
-    thrown: (instance) => `Instance ${instance.id} delete failed`,
-  });
+  await sweepServers(sweep, provider, { noun: 'instance', nameOf: (instance) => instance.label });
 
   // 2. Volumes. Project-labeled volumes delete on prefix; pvc-* CSI volumes
   // delete ONLY with a matching project tag (see header — cross-run safety).
   // Linode squeezes a tag past 50 characters, so the decoded tag is compared
   // to labelValue, not the raw project name.
   const ownProject = provider.labelValue('project', projectName);
-  await sweepClass(sweep, {
-    listing: 'volume list',
-    cleanupFailed: 'Volume cleanup failed',
-    count: 'volumes',
-    list: () => provider.listVolumesDetailed(),
-    owned: (volume) =>
-      sweepOwnsVolume(
-        sweep,
-        {
-          name: volume.label,
-          attached: provider.volumeAttachedServerIds(volume).length > 0,
-          projectTag: () => provider.volumeLabels(volume).project,
-        },
-        { pvcPrefix: 'pvc', project: ownProject },
-      ),
-    announce: (volume) => `Deleting orphaned volume ${volume.id} (${volume.label})`,
-    remove: async (volume) => {
-      await provider.deleteVolume(volume.id);
-      return true;
-    },
-    thrown: (volume) => `Volume ${volume.id} delete failed`,
+  await sweepVolumes(sweep, provider, {
+    nameOf: (volume) => volume.label,
+    pvcPrefix: 'pvc',
+    project: ownProject,
   });
 
   // 3. Firewalls / profile SSH keys. The provider exposes only exact-label

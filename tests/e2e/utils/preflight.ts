@@ -206,25 +206,38 @@ export async function checkAcmeDirectory(
   };
 }
 
-/** Hetzner Cloud API — list servers (authoritative health for the API). */
+/**
+ * Hetzner Cloud API — list servers (authoritative health for the API). The
+ * request carries the run's token, so a 401 is a bad HETZNER_API_TOKEN and
+ * fails, as on the other four providers (`failOn401`).
+ */
 async function checkHetzner(token?: string): Promise<PreflightCheck> {
   if (!token) return { service: 'hetzner', status: 'failed', latencyMs: 0, detail: 'no token' };
-  return timed('hetzner', () =>
-    fetch('https://api.hetzner.cloud/v1/servers?per_page=1', {
-      headers: { Authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    }),
+  return timed(
+    'hetzner',
+    () =>
+      fetch('https://api.hetzner.cloud/v1/servers?per_page=1', {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      }),
+    { failOn401: true },
   );
 }
 
-/** Cloudflare API — /user/tokens/verify is the canonical health-of-token check. */
+/**
+ * Cloudflare API — /user/tokens/verify is the canonical health-of-token
+ * check, so a 401 is a bad CLOUDFLARE_API_TOKEN and fails (`failOn401`).
+ */
 async function checkCloudflare(token?: string): Promise<PreflightCheck> {
   if (!token) return { service: 'cloudflare', status: 'failed', latencyMs: 0, detail: 'no token' };
-  return timed('cloudflare', () =>
-    fetch('https://api.cloudflare.com/client/v4/user/tokens/verify', {
-      headers: { Authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    }),
+  return timed(
+    'cloudflare',
+    () =>
+      fetch('https://api.cloudflare.com/client/v4/user/tokens/verify', {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      }),
+    { failOn401: true },
   );
 }
 
@@ -970,11 +983,11 @@ async function timed(
   options: {
     /**
      * Classify a 401 response as 'failed' instead of the generic "any
-     * non-5xx is ok" rule. Off by default — Docker Hub's token endpoint
-     * (and Hetzner's/Cloudflare's checks) treat a 401 as "endpoint is up",
-     * which is what every existing caller wants. Only DigitalOcean's
-     * account check (a real auth probe, not an intentionally-unauthed
-     * endpoint) opts in.
+     * non-5xx is ok" rule. Every check that sends the run's token opts in:
+     * the five compute APIs and Cloudflare's token verify, where a 401 is a
+     * bad token. Off for the checks that send none (Docker Hub's token
+     * endpoint and the object-storage HEADs), where a 401 or 403 is the
+     * endpoint saying it is up.
      */
     failOn401?: boolean;
   } = {},
