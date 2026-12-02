@@ -32,7 +32,7 @@ import {
   sweepLabels,
 } from './base.js';
 import { deleteServerAt } from './delete-server.js';
-import { decodeLabels, withAllTags } from './tag-labels.js';
+import { decodeLabels, encodeTags, plainTag, withAllTags } from './tag-labels.js';
 
 // Ports whose inbound rules applyOperatorCidrs rewrites — same set as
 // HetznerProvider/DigitalOceanProvider (SSH, k8s API for future parity).
@@ -58,11 +58,10 @@ const WG_PORT = '51821';
 const TAG_MAX = 50;
 
 /**
- * Encode a label key/value pair into a Linode tag string. Same `key:value`
- * wire encoding as DigitalOcean's encodeLabel for tags of 50 characters or
- * fewer, so the destroy-sweep and listing matchers behave alike on the two
- * tag-based providers. Characters outside [A-Za-z0-9:_-] become `-` (Linode
- * allows more, but DO's charset keeps the encoding round-trippable on both).
+ * Encode a label key/value pair into a Linode tag string: the shared
+ * `key:value` encoding (plainTag, tag-labels.js) for tags of 50 characters
+ * or fewer, so the destroy-sweep and listing matchers behave alike on every
+ * tag-based provider.
  *
  * A tag of 50 or fewer characters is returned as is. A longer one becomes
  * exactly 50: the `key:` head, a prefix of the value, `-`, and an 8-hex
@@ -77,7 +76,7 @@ const TAG_MAX = 50;
  * @returns {string}
  */
 export function encodeLabel(key, value) {
-  const tag = `${key}:${value}`.replace(/[^A-Za-z0-9:_-]/g, '-');
+  const tag = plainTag(key, value);
   if (tag.length <= TAG_MAX) return tag;
   const head = tag.slice(0, tag.indexOf(':') + 1);
   const room = TAG_MAX - head.length - 9;
@@ -85,12 +84,12 @@ export function encodeLabel(key, value) {
 }
 
 /**
- * Encode a labels object into an array of Linode tag strings.
+ * Encode a labels object into an array of Linode tag strings, each capped.
  * @param {Object<string,string>} [labels]
  * @returns {string[]}
  */
-export function encodeLabels(labels = {}) {
-  return Object.entries(labels).map(([k, v]) => encodeLabel(k, v));
+export function encodeLabels(labels) {
+  return encodeTags(labels, encodeLabel);
 }
 
 // decodeLabels, the inverse of encodeLabels, is the same for the four
@@ -1524,7 +1523,7 @@ export class LinodeProvider extends BaseProvider {
    * @throws when the listing cannot be read
    */
   async reservedIpLabelMatch(address, labels) {
-    const wanted = Object.entries(labels ?? {}).map(([k, v]) => encodeLabel(k, v));
+    const wanted = encodeLabels(labels ?? {});
     const ip = (await this._listReservedIps()).find((i) => i.address === address);
     if (!ip) return { found: false };
     const tags = ip.tags ?? [];

@@ -76,7 +76,12 @@ import {
   waitUntilServerUp,
 } from './base.js';
 import { transliterateWith } from './cloud-init-ascii.js';
-import { decodeLabels, withAllTags } from './tag-labels.js';
+import {
+  decodeLabels,
+  plainTag as encodeLabel,
+  encodeTags as encodeLabels,
+  withAllTags,
+} from './tag-labels.js';
 
 // Ports whose inbound rules applyOperatorCidrs rewrites — same set as the
 // sibling providers (SSH, k8s API for future parity).
@@ -345,36 +350,12 @@ function sameProject(a, b) {
   return typeof a === 'string' && typeof b === 'string' && a.toLowerCase() === b.toLowerCase();
 }
 
-/**
- * Encode a label key/value pair into a Scaleway tag string — same
- * `key:value` wire encoding as the DO/Linode/Vultr tag-based providers
- * (byte-compatible so the destroy-sweep/listing matchers behave
- * identically). Conservative charset for round-trip safety. NOTE: Scaleway
- * has a special `AUTHORIZED_KEY=…` instance-tag convention for
- * per-instance SSH keys — we deliberately never use it (see the class
- * header's dedicated-Project doctrine), so our `key:value` tags can never
- * collide with it (`=` is not in our charset).
- * Named export for the Pulumi IaC program (scaleway-compose.js).
- * @param {string} key
- * @param {string} value
- * @returns {string}
- */
-export function encodeLabel(key, value) {
-  return `${key}:${value}`.replace(/[^A-Za-z0-9:_-]/g, '-');
-}
-
-/**
- * Encode a labels object into an array of Scaleway tag strings.
- * @param {Object<string,string>} [labels]
- * @returns {string[]}
- */
-export function encodeLabels(labels = {}) {
-  return Object.entries(labels).map(([k, v]) => encodeLabel(k, v));
-}
-
-// decodeLabels, the inverse of encodeLabels, is the same for the four
-// tag-string providers (tag-labels.js); re-exported for the e2e sweeps.
-export { decodeLabels };
+// A label as a Scaleway tag, and back: the shared encoding (tag-labels.js).
+// Scaleway's `AUTHORIZED_KEY=...` instance-tag convention for per-instance
+// SSH keys is never used (the class header's dedicated-Project doctrine), and
+// no tag of ours can collide with it: `=` is not in the charset. Re-exported
+// for the IaC programs and the e2e sweeps.
+export { decodeLabels, encodeLabel, encodeLabels };
 
 // The shared cloud-init template carries typographic characters in its
 // comments (em-dashes, live as of 2026-08-09), and Scaleway user data

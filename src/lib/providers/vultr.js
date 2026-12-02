@@ -42,7 +42,12 @@ import {
   waitUntilServerUp,
 } from './base.js';
 import { deleteServerAt } from './delete-server.js';
-import { decodeLabels, withAllTags } from './tag-labels.js';
+import {
+  decodeLabels,
+  plainTag as encodeLabel,
+  encodeTags as encodeLabels,
+  withAllTags,
+} from './tag-labels.js';
 
 // Ports whose inbound rules applyOperatorCidrs rewrites, the same set as the
 // sibling providers': SSH, and a k8s cluster's Kubernetes API. A group gets
@@ -95,32 +100,9 @@ function requireCompleteRules(firewall) {
   }
 }
 
-/**
- * Encode a label key/value pair into a Vultr tag string — same `key:value`
- * wire encoding as the DO/Linode tag-based providers (byte-compatible so
- * the destroy-sweep/listing matchers behave identically). Conservative
- * charset for round-trip safety.
- * Named export for the Pulumi IaC program (vultr-compose.js).
- * @param {string} key
- * @param {string} value
- * @returns {string}
- */
-export function encodeLabel(key, value) {
-  return `${key}:${value}`.replace(/[^A-Za-z0-9:_-]/g, '-');
-}
-
-/**
- * Encode a labels object into an array of Vultr tag strings.
- * @param {Object<string,string>} [labels]
- * @returns {string[]}
- */
-export function encodeLabels(labels = {}) {
-  return Object.entries(labels).map(([k, v]) => encodeLabel(k, v));
-}
-
-// decodeLabels, the inverse of encodeLabels, is the same for the four
-// tag-string providers (tag-labels.js); re-exported for the e2e sweeps.
-export { decodeLabels };
+// A label as a Vultr tag, and back: the shared encoding (tag-labels.js).
+// Re-exported for the IaC programs and the e2e sweeps.
+export { decodeLabels, encodeLabel, encodeLabels };
 
 /**
  * Split a CIDR into Vultr's `{subnet, subnet_size, ip_type}` rule fields.

@@ -39,7 +39,12 @@ import {
 } from './base.js';
 import { transliterateWith } from './cloud-init-ascii.js';
 import { deleteServerAt } from './delete-server.js';
-import { decodeLabels } from './tag-labels.js';
+import {
+  decodeLabels,
+  plainTag as encodeLabel,
+  encodeTags as encodeLabels,
+  withAllTags,
+} from './tag-labels.js';
 
 // C9-equivalent — the ingress ports applyOperatorCidrs's rule-rewrite
 // touches, mirroring Hetzner's set: SSH and the k8s API.
@@ -69,35 +74,11 @@ export function transliterateToAscii(input) {
   return transliterateWith(input, () => '?');
 }
 
-/**
- * Encode a label key/value pair into a DigitalOcean tag string. DO tags only
- * allow letters, numbers, `:`, `_`, `-` — every other character is replaced
- * with `-`. Named export (not a class member) so the Pulumi IaC program (B5)
- * can import it directly and tag its `@pulumi/digitalocean` resources with
- * the identical encoding used here, keeping REST and IaC tag shapes from
- * ever drifting apart.
- * @param {string} key
- * @param {string} value
- * @returns {string}
- */
-export function encodeLabel(key, value) {
-  return `${key}:${value}`.replace(/[^A-Za-z0-9:_-]/g, '-');
-}
-
-/**
- * Encode a labels object into an array of DO tag strings (encodeLabel per
- * entry) — the shape DO's `tags` droplet field and `?tag_name=` query param
- * expect.
- * @param {Object<string,string>} [labels]
- * @returns {string[]}
- */
-export function encodeLabels(labels = {}) {
-  return Object.entries(labels).map(([k, v]) => encodeLabel(k, v));
-}
-
-// decodeLabels, the inverse of encodeLabels, is the same for the four
-// tag-string providers (tag-labels.js); re-exported for the e2e sweeps.
-export { decodeLabels };
+// A label as a DigitalOcean tag, and back: the shared encoding
+// (tag-labels.js), whose charset is DigitalOcean's. Re-exported so the IaC
+// programs tag their resources with the encoding the REST calls here match
+// on, and for the e2e sweeps.
+export { decodeLabels, encodeLabel, encodeLabels };
 
 /** @typedef {import('./base.js').ReservedIpRelease} ReservedIpRelease */
 
@@ -1110,15 +1091,7 @@ export class DigitalOceanProvider extends BaseProvider {
 
     const { items: droplets, complete, status } = await walkPages(this.apiToken, path, 'droplets');
 
-    const items =
-      rest.length === 0
-        ? droplets
-        : (() => {
-            const remainingTags = rest.map(([k, v]) => encodeLabel(k, v));
-            return droplets.filter((d) =>
-              remainingTags.every((tag) => (d.tags || []).includes(tag)),
-            );
-          })();
+    const items = withAllTags(droplets, Object.fromEntries(rest), encodeLabel);
 
     return status === undefined ? { items, complete } : { items, complete, status };
   }
@@ -1619,7 +1592,7 @@ export class DigitalOceanProvider extends BaseProvider {
     }
     const droplet = (await response.json())?.reserved_ip?.droplet;
     if (!droplet) return { found: true, droplet: null };
-    const wanted = Object.entries(labels ?? {}).map(([k, v]) => encodeLabel(k, v));
+    const wanted = encodeLabels(labels ?? {});
     const tags = droplet.tags ?? [];
     return {
       found: true,
