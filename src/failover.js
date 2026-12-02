@@ -534,24 +534,6 @@ export async function waitForAppTierGone(ip, sshKeyPath, deployments, opts = {})
   }
 }
 
-/**
- * Scale a list of deployments via SSH+kubectl, swallowing per-deployment
- * "not found" so one missing chart-name doesn't abort the whole failover.
- * Reports each result so the operator can see what actually scaled.
- *
- * Entries are the persisted scale-up list shape `{ name, namespace?, replicas }`
- * (Task 7). `namespace` defaults to `'vibecarbon'` (the cluster-autoscaler
- * entry lives in `kube-system`). `replicas` is either a fixed count — e.g. `0`
- * to quiesce/scale-down — or the literal string `'up'`, which scales EACH entry
- * to its OWN persisted `replicas` value (the deploy-rendered target, so a
- * multi-replica component comes back at its real count, not a hardcoded 1/2).
- *
- * @param {string} ip
- * @param {string} sshKeyPath
- * @param {Array<{ name: string, namespace?: string, replicas?: number }>} deployments
- * @param {number|'up'} replicas
- * @param {string} label
- */
 /** Is this kubectl failure a missing object? */
 function isNotFound(err) {
   return /not found|no objects passed/i.test(err instanceof Error ? err.message : String(err));
@@ -996,6 +978,19 @@ async function promoteTlsFromSnapshot({
  * ssh's own 255), so a caller can tell a cluster that answered and refused
  * from one that never answered.
  *
+ * Entries are the persisted scale-up list shape `{ name, namespace?, replicas }`.
+ * `namespace` defaults to `'vibecarbon'` (the cluster-autoscaler entry lives
+ * in `kube-system`). `replicas` is either a fixed count (`0` to quiesce) or the
+ * literal string `'up'`, which scales EACH entry to its OWN persisted
+ * `replicas` value (the deploy-rendered target, so a multi-replica component
+ * comes back at its real count).
+ *
+ * @param {string} ip
+ * @param {string} sshKeyPath
+ * @param {Array<{ name: string, namespace?: string, replicas?: number }>} deployments
+ * @param {number|'up'} replicas
+ * @param {string} label
+ * @param {object} [opts]
  * @returns {Promise<{ reached: boolean, failed: string[] }>}
  */
 export async function scaleDeployments(ip, sshKeyPath, deployments, replicas, label, opts = {}) {
@@ -2115,10 +2110,14 @@ async function standbyStallLines({
  */
 function standDownLines({ envName, envConfig, providerName }) {
   const wait = `wait until ${providerName} has finished or reverted the resize`;
+  // Any deploy before then runs the standby's up, which asks for the same
+  // resize again and may stop on it again.
+  const early = `Any deploy before ${providerName} has finished or reverted the resize asks it for the same resize again, and may stop on it again.`;
   if (!envConfig?.ha?.failoverInFlight) {
     return [
       `To call the failover off instead, ${wait}, then run a deploy, which converges each ` +
         `cluster to its role and so takes the standby back to 0 workers: vibecarbon deploy ${envName}`,
+      early,
     ];
   }
   return [
@@ -2127,6 +2126,7 @@ function standDownLines({ envName, envConfig, providerName }) {
       `vibecarbon failover ${envName} -abort`,
     'After that, a deploy converges each cluster to its role and so takes the standby back to ' +
       `0 workers: vibecarbon deploy ${envName}`,
+    early,
   ];
 }
 

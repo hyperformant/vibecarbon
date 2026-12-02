@@ -206,14 +206,15 @@ it('counts the servers of a role a stopped up left in its state', () => {
     vultr('db', 'db'),
     vultr('worker-1', 'worker'),
     vultr('worker-2', 'worker'),
-    // A replace's old half, marked for deletion: on its way out.
+    // A replace's old half, marked for deletion: a cancel may not have deleted
+    // it, and it bills until it is gone, so it counts.
     vultr('worker-2', 'worker', { delete: true }),
     // Not a server, whatever its tags.
     { type: 'vultr:index/vpc:Vpc', outputs: { tags: ['role:worker'] } },
     // A Hetzner server labels by map.
     { type: 'hcloud:index/server:Server', inputs: { labels: { role: 'worker' } } },
   ];
-  expect(serversInState(resources, 'worker')).toBe(3);
+  expect(serversInState(resources, 'worker')).toBe(4);
   expect(serversInState(resources, 'db')).toBe(1);
   expect(serversInState(resources, 'compose')).toBe(0);
   expect(serversInState(undefined, 'worker')).toBe(0);

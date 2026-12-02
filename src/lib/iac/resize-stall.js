@@ -166,7 +166,8 @@ function roleOf(labels) {
  * How many servers of `role` a stack's state holds: what a stopped up left
  * standing, from the checkpoint it wrote as each step finished. The stack's
  * outputs are no count of it: the program registers them when it finishes,
- * which a stopped up need not reach.
+ * which a stopped up need not reach. The old half of a replace, marked for
+ * deletion, counts too: it still exists and bills until the provider removes it.
  * @param {readonly any[] | null | undefined} resources - exportStack().deployment.resources
  * @param {string} role - `worker`, `master`, `db` or `compose`
  * @returns {number}
@@ -175,8 +176,9 @@ export function serversInState(resources, role) {
   let count = 0;
   for (const resource of resources ?? []) {
     const serverClass = SERVER_RESOURCE_TYPES[resource?.type];
-    // A server marked for deletion is on its way out: a replace's old half.
-    if (!serverClass || resource.delete) continue;
+    // A server marked for deletion (a replace's old half) is counted: a cancel
+    // may never have got to delete it, and the provider bills it until it does.
+    if (!serverClass) continue;
     const labels =
       resource.outputs?.[serverClass.labelsInput] ?? resource.inputs?.[serverClass.labelsInput];
     if (roleOf(labels) === role) count += 1;
