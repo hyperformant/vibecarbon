@@ -79,7 +79,7 @@ flowchart TD
 - **Contact Form**: Public form with honeypot spam protection, admin panel for submissions
 - **Newsletter**: Double opt-in subscription, admin compose/send, CSV export
 - **File Uploads**: Drag-and-drop uploads with avatar support, backed by S3-compatible object storage on your deploy provider (Hetzner Object Storage, DigitalOcean Spaces, Linode/Vultr/Scaleway Object Storage)
-- **Email**: Transactional email via SMTP — welcome, invite, billing, contact notifications
+- **Email**: Transactional email via SMTP (welcome, invite, billing, contact notifications)
 - **Blog**: MDX-powered blog with frontmatter, auto-generated sitemap and RSS
 - **Changelog**: MDX-powered changelog with version tags
 - **Documentation**: MDX-powered docs with sidebar navigation, full-text search (Cmd+K), and prev/next links

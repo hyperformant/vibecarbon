@@ -102,7 +102,7 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
  *
  * Holds the spinner while the setting is in flight instead of optimistically
  * rendering, so a disabled docs page never flashes its content before
- * disappearing. Note this is a visibility gate, not a security boundary —
+ * disappearing. Note this is a visibility gate, not a security boundary:
  * the docs bundles still ship to the client either way.
  */
 function DocsRoute({ surface, children }: { surface: 'user' | 'api'; children: React.ReactNode }) {

@@ -8,9 +8,9 @@ This guide explains the differences between local development and production dep
 vibecarbon deploy
 ```
 
-is the supported path to production. It provisions servers on your chosen cloud provider via Pulumi, configures DNS and TLS, syncs environment variables and secrets, sets up S3-compatible backup storage, and starts the services — all from one command.
+is the supported path to production. It provisions servers on your chosen cloud provider via Pulumi, configures DNS and TLS, syncs environment variables and secrets, sets up S3-compatible backup storage, and starts the services, all from one command.
 
-See the in-app deployment guide (`content/docs/deployment.mdx`, rendered at `/docs/deployment`) for the full flow, provider options, and Kubernetes/HA modes. The rest of this document describes the production **stack** — the services and settings that differ between local and production regardless of how you deploy — plus an appendix on what `vibecarbon deploy` does under the hood.
+See the in-app deployment guide (`content/docs/deployment.mdx`, rendered at `/docs/deployment`) for the full flow, provider options, and Kubernetes/HA modes. The rest of this document describes the production **stack** (the services and settings that differ between local and production regardless of how you deploy), plus an appendix on what `vibecarbon deploy` does under the hood.
 
 ## Keeping servers up to date
 
@@ -304,7 +304,7 @@ For very large deployments, consider external managed PostgreSQL:
 
 ## Under the hood / manual operation
 
-`vibecarbon deploy` is the recommended way to get the production stack onto a server — it provisions the machine, wires up DNS/TLS, syncs secrets, and starts the services for you. This section shows what it's doing under the hood, useful for debugging a deploy or for air-gapped/manual operation. It is not the recommended path.
+`vibecarbon deploy` is the recommended way to get the production stack onto a server: it provisions the machine, wires up DNS/TLS, syncs secrets, and starts the services for you. This section shows what it's doing under the hood, useful for debugging a deploy or for air-gapped/manual operation. It is not the recommended path.
 
 ```bash
 # SSH to your production server

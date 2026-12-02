@@ -182,7 +182,7 @@ Run `vibecarbon deploy -h` for all flags (regions, disaster-recovery
 | Promote the standby region (HA) | `vibecarbon failover <env>` |
 | Localize connectivity failures | `vibecarbon diagnose <env>` |
 | Tear everything down | `vibecarbon destroy <env>` |
-| Move to another region / server type | replace + restore — [see below](#moving-to-a-different-region-or-server-type) |
+| Move to another region / server type | replace + restore ([see below](#moving-to-a-different-region-or-server-type)) |
 
 Scheduled backups are installed automatically at deploy time (wal-g archiving
 to your Object Storage bucket).
@@ -210,8 +210,8 @@ With GitOps on Kubernetes (`vibecarbon configure cicd`), the certificate belongs
 ## Moving to a different region or server type
 
 Hetzner cannot move a server between locations, and a rescale only works
-within the same architecture and to a *larger* disk. Everything else — a new
-location, a cheaper generation, a smaller box — is the same **replace +
+within the same architecture and to a *larger* disk. Everything else (a new
+location, a cheaper generation, a smaller box) is the same **replace +
 restore** used for the ARM migration above. Budget 15–25 minutes of downtime
 for a single-server compose environment (DNS is unproxied, so nothing serves
 the site while the old server is gone and the new one is not yet up).
@@ -219,12 +219,12 @@ the site while the old server is gone and the new one is not yet up).
 Since Hetzner's 2026-06-15 repricing this is worth doing: US locations
 (`ash`, `hil`) carry no `cx` line and price CPX at ~3x the EU rate, and the
 legacy `cpx*1` generation now costs *more* than its `cpx*2` successor. Pick
-by live price and availability — `vibecarbon deploy` only offers types the
+by live price and availability: `vibecarbon deploy` only offers types the
 API reports as orderable, and the `cx` line is frequently sold out in every
 EU location, in which case `cpx22` is the cheapest box you can actually get.
 
 **Before you start**, from the working tree you deploy from (it needs
-`.env`, `.env.local` and `.vibecarbon/` — all three are gitignored, so a
+`.env`, `.env.local` and `.vibecarbon/`. All three are gitignored, so a
 fresh clone or worktree has none of them; a deploy without `.env` stops at
 preflight with "A deploy needs these keys, and they are empty or missing
 in .env" before anything is provisioned):
@@ -235,7 +235,7 @@ vibecarbon backup <env>          # fresh wal-g base backup
 vibecarbon backup <env> -l       # it is at the top of the list
 ```
 
-Deploy the **same commit that is live** — an infrastructure move should not
+Deploy the **same commit that is live**: an infrastructure move should not
 ship application changes as a side effect. If your branch is ahead, do the
 move from a detached worktree at the deployed commit and copy the three
 gitignored items in.
@@ -267,8 +267,8 @@ the redeploy derives the same name, so it resumes the same warm state backend.
 
 **2. (Older CLIs only) Re-seed the environment block.** `destroy` removes
 `environments.<env>` from `.vibecarbon/state.json` and records what the
-environment *was* — provider, domain, DNS zone, backup bucket and schedule,
-region, server types, and its mode (a k8s-ha pair comes back as a pair) —
+environment *was* (provider, domain, DNS zone, backup bucket and schedule,
+region, server types, and its mode (a k8s-ha pair comes back as a pair))
 under `destroyedEnvironments.<env>`. A later
 `deploy <env>` seeds from that record (it says so: "Re-using the settings of
 the previous prod environment…"), flags override it, and it is cleared once
@@ -299,7 +299,7 @@ default, not the cheapest type):
 ```
 
 Leave `servers`, `s3`, `status`, `deployedAt`, `deployedCommit` and
-`lastAttempt` out — deploy writes them.
+`lastAttempt` out: deploy writes them.
 
 **3. Deploy.** Fully scripted from the block above (or with the placement
 on the command line):
@@ -313,7 +313,7 @@ Provisioning, DNS, the certificate, the image push and the stack come up in
 a few minutes; the environment ends healthy on an **empty** database.
 Deploys resume, so if a step fails, fix the cause and re-run the same command.
 
-**4. Restore.** Check that `latest` is still the pre-destroy backup — the new
+**4. Restore.** Check that `latest` is still the pre-destroy backup. The new
 server archives into the same bucket on the configured schedule, so do this
 before its first scheduled base backup lands (or pass the pre-destroy
 timestamp as `-source` for a point-in-time restore instead):
@@ -324,7 +324,7 @@ vibecarbon restore <env> -source latest                  # type "<env>" to confi
 vibecarbon restore <env> -y -source latest -confirm <env>   # scripted
 ```
 
-**5. Verify** — don't trust `pg_stat_user_tables.n_live_tup` right after a
+**5. Verify.** Don't trust `pg_stat_user_tables.n_live_tup` right after a
 restore (planner statistics are not part of a base backup and read 0 until
 autovacuum runs); compare real `COUNT(*)`s against numbers you took before
 step 1, then:

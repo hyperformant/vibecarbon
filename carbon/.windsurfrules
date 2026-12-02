@@ -59,14 +59,14 @@
 - App pages use `<SidebarProvider>` + `<AppSidebar />` + `<SidebarInset>` layout
 
 ### UI
-- **Two design libraries**: Shadcn UI primitives (`src/client/components/ui/`) for interface elements; Launch UI blocks (MIT, vendored copy/paste; retinted to the OKLCH palette) for marketing/landing sections. Build custom only when neither fits — and comment why.
+- **Two design libraries**: Shadcn UI primitives (`src/client/components/ui/`) for interface elements; Launch UI blocks (MIT, vendored copy/paste; retinted to the OKLCH palette) for marketing/landing sections. Build custom only when neither fits, and comment why.
 - Shadcn UI components in `src/client/components/ui/`
 - Use `cn()` from `@/lib/utils` for conditional classes
 - Use `toast` from `sonner` for notifications
 - Button `asChild` with Link children: add `className="inline-flex items-center gap-2"` to the Link, `shrink-0` on icons
 
 ### Data Fetching
-- **NEVER use raw `fetch` in `useEffect`** — always use `useQuery` for reads, `useMutation` for writes. Raw fetch bypasses deduplication/caching and React StrictMode will double-fire it.
+- **NEVER use raw `fetch` in `useEffect`**: always use `useQuery` for reads, `useMutation` for writes. Raw fetch bypasses deduplication/caching and React StrictMode will double-fire it.
 - **Gate authenticated queries** with `enabled: !!user` to prevent 401s for logged-out users
 - **Call the API through `apiJson` / `apiFetch`** from `@/lib/api.ts`: the session is an HttpOnly cookie sent same-origin, so never add an `Authorization` header
 - Shared hooks in `src/client/hooks/api/`

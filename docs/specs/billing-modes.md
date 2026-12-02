@@ -22,11 +22,11 @@ Three symptoms, one cause:
 
 | Surface | One-time support |
 | :--- | :--- |
-| Catalog types (`billing-catalog.types.ts`) | models `month \| year \| one_time` — the only place that does |
+| Catalog types (`billing-catalog.types.ts`) | models `month \| year \| one_time`, the only place that does |
 | `createCheckout` | accepts `mode?: 'subscription' \| 'payment'` |
 | CLI catalog sync | already split: provider read → provider-agnostic write |
 | Webhook route | drops `mode: 'payment'` |
-| Schema | `customers`, `subscriptions` — no purchase record |
+| Schema | `customers`, `subscriptions` (no purchase record) |
 | Emails | `subscriptionConfirmEmail`, `paymentFailedEmail` only |
 | Onboarding | imports the demo `plans` and never reads the catalog |
 
@@ -57,7 +57,7 @@ Paddle and Polar inherit it instead of each growing their own branch.
 
 ### Purchase record
 
-A `purchases` table: provider, provider event id (unique — every provider
+A `purchases` table: provider, provider event id (unique: every provider
 retries), customer, price id, amount, currency, `created_at`, `fulfilled_at`.
 The unique event id is the idempotency key; a replayed webhook is a no-op.
 
@@ -84,7 +84,7 @@ its customer gets a clean receipt.
 
 Providers retry on non-2xx, but a purchase that is recorded, ACKed, and then
 fails to send is lost while looking complete. `fulfilled_at` stays null until
-the email is out, and the existing pg_cron worker retries unfulfilled rows —
+the email is out, and the existing pg_cron worker retries unfulfilled rows:
 a column and a small job, not new infrastructure. Without it a transient SMTP
 failure means a paying customer receives nothing and nothing reports it.
 
@@ -110,7 +110,7 @@ Findings from the first implementation that any generalisation must carry:
   no-op. Webhook tests must pin this.
 - **Record before delivering, and never fail the webhook on delivery.** Once
   ACKed, the provider never redelivers. A delivery failure stores
-  `fulfillment_error`, leaves `fulfilled_at` null, and still returns 200 —
+  `fulfillment_error`, leaves `fulfilled_at` null, and still returns 200:
   failing the webhook would replay the whole event when only the email needs
   retrying. A paid session with NO email is the one case that must fail the
   webhook (nothing to fulfil to; let the provider retry).
@@ -120,4 +120,4 @@ Findings from the first implementation that any generalisation must carry:
   idempotency by applying the migration twice in one transaction.
 - **Verify the deployed surface, not the deploy exit code.** The first "live"
   claim was disproven by one curl: a known API route returned JSON while the
-  new route returned the SPA shell — the running build predated the change.
+  new route returned the SPA shell: the running build predated the change.

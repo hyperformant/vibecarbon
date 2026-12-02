@@ -70,7 +70,7 @@ For Kubernetes stateful workloads (`k8s`), PVCs target DigitalOcean's Block Stor
 ## Deploying
 
 ```bash
-# Interactive mode picker — select DigitalOcean as provider
+# Interactive mode picker: select DigitalOcean as provider
 vibecarbon deploy
 
 # Scripted deployment

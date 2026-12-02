@@ -1,19 +1,19 @@
 /**
- * AI / search crawler registry — the single source of truth for "which bot is
+ * AI / search crawler registry: the single source of truth for "which bot is
  * this?" across the server.
  *
  * Used by `middleware/crawler-tracking.ts` (to record hits) and by
  * `routes/v1/admin/crawlers.ts` (to label them on the AI Visibility page).
- * `lib/seo.ts` and `scripts/generate-seo.ts` reference this list in prose —
- * keep this file the place the names actually live.
+ * `lib/seo.ts` and `scripts/generate-seo.ts` reference this list in prose.
+ * Keep this file the place the names actually live.
  *
  * Categories:
- *   - `ai-training`  — fetches corpus material for model training / grounding
+ *   - `ai-training`:   fetches corpus material for model training / grounding
  *                      datasets (GPTBot, ClaudeBot, CCBot, Google-Extended…).
- *   - `ai-search`    — fetches a page to answer a live user question, i.e. the
+ *   - `ai-search`:     fetches a page to answer a live user question, i.e. the
  *                      surface that can actually cite you (OAI-SearchBot,
  *                      PerplexityBot, ChatGPT-User…).
- *   - `search`       — classic web-search indexing (Googlebot, Bingbot).
+ *   - `search`:        classic web-search indexing (Googlebot, Bingbot).
  *
  * The distinction is the whole point of the feature: `ai-search` hits are the
  * ones that turn into referral traffic, `ai-training` hits are not.
@@ -34,7 +34,7 @@ export interface Crawler {
 /**
  * ORDER IS LOAD-BEARING: `classifyCrawler` returns the FIRST match, so every
  * entry whose `match` contains another entry's `match` must come first.
- * Concretely, `applebot-extended` contains `applebot` — swapping those two
+ * Concretely, `applebot-extended` contains `applebot`. Swapping those two
  * lines silently reclassifies every Apple AI-training fetch as plain search.
  * The same specific-before-generic rule is why `Google-Extended` precedes
  * `Googlebot`.
@@ -95,7 +95,7 @@ export const CRAWLERS: readonly Crawler[] = [
 
 /**
  * Identify the crawler behind a User-Agent header, or `null` for anything that
- * isn't a known bot (which is the overwhelmingly common case — browsers).
+ * isn't a known bot (which is the overwhelmingly common case: browsers).
  *
  * Case-insensitive substring match against the ordered registry above.
  */

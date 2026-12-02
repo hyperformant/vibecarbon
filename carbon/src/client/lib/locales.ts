@@ -9,7 +9,7 @@
  *
  * This lives apart from `i18n.ts` on purpose. Asking "which languages does
  * this build have" should not drag in i18next's module-level `init()` as a
- * side effect — the language switcher needs the answer, not the framework.
+ * side effect: the language switcher needs the answer, not the framework.
  *
  * The project ships English only. Translations are reintroduced by adding
  * locale files back; see

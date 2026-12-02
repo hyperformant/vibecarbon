@@ -4,18 +4,18 @@
 # mutex, poll gate) is registered here under a ROOT-CAUSE CLASS with an
 # explicit attribution. Enforced by
 # tests/unit/lib/mitigation-attribution-census.test.ts. Policy: AGENTS.md
-# "Mitigation policy" — 1 mitigation per class with proof of RCA; a class
+# "Mitigation policy": 1 mitigation per class with proof of RCA; a class
 # whose root fix has not landed is FROZEN at its audited size. Do not bump
 # frozenSites to admit another layer; land the root fix instead (the
 # 2026-08-14 Pulumi post-mortem documents where the other road goes).
 #
 # attribution:
-#   external-proven   — trigger outside our code, with hard evidence
+#   external-proven:    trigger outside our code, with hard evidence
 #                       (run id, request id, upstream issue, URL, commit).
-#   external-asserted — external attribution from error text/timing only.
+#   external-asserted:  external attribution from error text/timing only.
 #                       Requires proofDebtSpec: the discriminating
 #                       experiment that would settle it.
-#   ours              — trigger is our own code, load, or ordering. AS OF
+#   ours:               trigger is our own code, load, or ordering. AS OF
 #                       2026-08-16 an `ours` class may not carry mitigation
 #                       sites AT ALL: our own bugs get root fixes, never
 #                       retries (census rule R7). An `ours` entry may exist
@@ -52,7 +52,7 @@ classes:
     sites:
       - site: "src/lib/iac/state-error.js :: THROTTLE_PATTERN"
         notes: >-
-          Server-side backpressure (SlowDown/503) — the store's own signal,
+          Server-side backpressure (SlowDown/503): the store's own signal,
           retried with backoff. LOCK_CONTENTION retries ride the same
           classifier decision.
       - site: "src/lib/iac/state-error.js :: LOCK_CONTENTION_PATTERN"
@@ -119,7 +119,7 @@ classes:
       ...:6443 connection timed out, RCA 2026-06-01 k8s-ha standby) and WAN
       drops mid-sideload (kex_exchange timeout 21min into a healthy deploy,
       iter-wave1a 2026-05-01). Replaces `k8s-control-plane-warmup`
-      (attribution was OURS): its root fix LANDED 2026-08-16 — condition
+      (attribution was OURS): its root fix LANDED 2026-08-16: condition
       probes (awaitControlPlaneServing / awaitCertManagerAdmission /
       awaitPostgresAccepting, src/lib/deploy/k8s/readiness.js) replace the
       warm-up ladders, which are DELETED, not retained. What survives here is
@@ -221,12 +221,12 @@ classes:
       record does not answer, and nothing operator-side can flush them.
       Live-proven 2026-08-29 (e4 regressions 5 and 7): local router served
       NOERROR/0-answers for e4.carbonstack.dev while 1.1.1.1 served the
-      record, for the better part of an hour, twice — failing first the
+      record, for the better part of an hour, twice, failing first the
       deploy's public health probe (118 ENOTFOUND attempts) and then the
       browser verify check (blank page; every dnsSafeFetch check green).
-      OUR amplifier — hetzner-dns createDNSRecord rewriting existing rrsets
+      OUR amplifier (hetzner-dns createDNSRecord rewriting existing rrsets
       as DELETE+POST, which had the authoritative fleet itself answering
-      NODATA mid-rewrite — was root-fixed the same night (3f9d235, atomic
+      NODATA mid-rewrite) was root-fixed the same night (3f9d235, atomic
       set_records). What remains is genuinely external: resolvers customers
       and operators sit behind cache negative answers from legitimately
       record-less windows (before a first deploy; after a destroy), so every
@@ -236,7 +236,7 @@ classes:
       - site: "src/lib/deploy/public-dns-lookup.js :: makePublicDnsLookup"
         detectable: false
         notes: >-
-          not a retry ladder — the deploy health probe's undici
+          not a retry ladder: the deploy health probe's undici
           connect.lookup resolves via explicit 1.1.1.1/8.8.8.8 with a
           system-resolver fallback for egress-filtered networks; replaced
           the dns.setServers call that had been a documented no-op since
@@ -252,7 +252,7 @@ classes:
         notes: >-
           harness hygiene for the consumers that cannot be pinned
           (psql/openssl child processes); unprivileged, fail-open, clears
-          only the LOCAL systemd-resolved layer — the router layer above it
+          only the LOCAL systemd-resolved layer. The router layer above it
           is why the pins exist
 
   - class: wan-transfer-transients
@@ -261,8 +261,8 @@ classes:
       Drops and stalls on multi-minute WAN transfers from the operator uplink
       (docker push over ssh tunnel, remote builds). Replaces
       `uplink-congestion` (attribution was OURS): its root fix LANDED
-      2026-08-16 — per-process tunnel-push mutex (91a66a3e) plus the
-      cross-process host-wide uplink lock (src/lib/deploy/uplink-lock.js) —
+      2026-08-16: per-process tunnel-push mutex (91a66a3e) plus the
+      cross-process host-wide uplink lock (src/lib/deploy/uplink-lock.js),
       and the self-inflicted-throttle settle tail was DELETED with it
       (DEFAULT_PUSH_SETTLE_DELAYS_MS shrunk to registry-pod-reschedule scale).
       What survives here absorbs single-connection WAN weather only; whether
@@ -314,7 +314,7 @@ classes:
       looped "MountVolume.MountDevice failed ... mkfs.ext4 ... does not exist
       and no size was specified" while the VolumeAttachment objects read
       attached:true and DigitalOcean's own API showed both volumes attached
-      to NO droplet (droplet_ids: []) — the CSI controller recorded an attach
+      to NO droplet (droplet_ids: []). The CSI controller recorded an attach
       that never held at the provider. Discriminating experiment PERFORMED
       live on the kept rig: a pod bounce did NOT heal it (fresh attach reused
       the stale record, both PVCs then wedged); deleting the VolumeAttachments
@@ -369,13 +369,13 @@ classes:
       NotReady in k3s, kubelet unreachable from the
       master (proxy 502 dialing :10250), SSH to the public IP timed out
       during banner exchange, Hetzner Cloud API status "running"
-      throughout — a kernel/host wedge, not anything the workload did. The
+      throughout: a kernel/host wedge, not anything the workload did. The
       db pod froze in Init and the db install's wait expired (then a Helm
       chart's --wait, now the db StatefulSet's rollout wait). Detection is
       evidence-gated: summarizeNotReadyNodes (k3s.js) appends the NotReady
       node clause to the db rollout failure error, and the classifier requires
-      BOTH the stuck-pod and NotReady-node clauses before attributing here
-      — a stuck pod on healthy nodes stays [unknown] (ours until proven
+      BOTH the stuck-pod and NotReady-node clauses before attributing here.
+      A stuck pod on healthy nodes stays [unknown] (ours until proven
       otherwise). Retry is the only remedy: the rebuilt deploy lands on a
       fresh host.
     sites: []
@@ -396,8 +396,8 @@ classes:
       sweep, fec58e1f), LE rateLimited ACME responses.
     sites: []
 
-# Every INFRA_PATTERNS reason in tests/e2e/utils/classify-failure.ts —
-# i.e. everything eligible for the runner's E2E_RETRY_FLAKES auto-retry —
+# Every INFRA_PATTERNS reason in tests/e2e/utils/classify-failure.ts
+# (i.e. everything eligible for the runner's E2E_RETRY_FLAKES auto-retry)
 # maps to a class above. The census fails if a reason maps to an 'ours'
 # class: our own defects must never auto-retry.
 flakeRetry:

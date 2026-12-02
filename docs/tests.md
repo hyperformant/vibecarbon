@@ -147,11 +147,11 @@ The Hetzner leg lands wherever `tests/config.ts`
 `fsn1`), cheapest viable type-pair first (`cx23/cx33` → `cpx22/cpx32` →
 `ccx13/ccx23`). Hetzner's 2026-06-15 repricing put US CPX at ~3x the EU cx
 line, the legacy `cpx21/31` pair above its `cpx22/32` successor, and every
-short-lived matrix VM bills a full hour — so the matrix stays in the EU on
+short-lived matrix VM bills a full hour, so the matrix stays in the EU on
 the cheapest shared line (`tests/unit/e2e/hetzner-capacity-cost-guard.test.ts`
 pins this). Numbers recorded since 2026-09 are therefore runner (US) → EU
 DC; the `regions` dispatch input (default empty) exists for a deliberate US
-record run (`ash,hil`). The "US" in the workflow filename is historical —
+record run (`ash,hil`). The "US" in the workflow filename is historical:
 it is referenced by artifact names, `release.yml`/`test.yml`, the
 `sweep-*-ci.ts` scripts and several unit tests, so it was not renamed.
 

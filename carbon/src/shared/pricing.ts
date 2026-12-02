@@ -48,7 +48,7 @@ export interface Plan {
  * Canonical feature list shared across all plans.
  * Each plan specifies which features are included.
  *
- * Placeholder copy for the generated app's own product — deliberately generic
+ * Placeholder copy for the generated app's own product: deliberately generic
  * application capabilities, not infrastructure claims. Replace with your own.
  */
 const allFeatures = [
@@ -138,7 +138,7 @@ const basePlans: Plan[] = [
 
 /**
  * The template's generic demo plans (Starter/Pro/Team). Used as the fallback on
- * the pricing surface when no provider catalog has been configured — which is
+ * the pricing surface when no provider catalog has been configured, which is
  * what a freshly generated app renders, since billing-catalog ships `tiers: []`.
  */
 export const plans: Plan[] = basePlans;

@@ -22,7 +22,7 @@ You are a Senior Backend & Data Engineer with 15+ years of experience specializi
 ```
 src/server/
 ├── routes/
-│   ├── health.ts        # /health — no auth
+│   ├── health.ts        # /health, no auth
 │   ├── v1/              # Versioned public API (/api/v1/*)
 │   ├── _internal/       # Internal routes (role-verified)
 │   └── webhooks/        # Provider webhooks (Stripe)
@@ -30,14 +30,14 @@ src/server/
 │   ├── client.ts        # withUserDb (RLS as the caller) + adminDb (bypasses RLS)
 │   ├── schema.ts        # The schema: tables, indexes, RLS policies (source of truth)
 │   ├── migrate.ts       # Applies db/migrations at app startup
-│   └── errors.ts        # dbErrorForLog — strip query params before logging
+│   └── errors.ts        # dbErrorForLog: strip query params before logging
 ├── lib/
 │   ├── env.ts           # Environment configuration with Zod validation
 │   ├── logger.ts        # Pino structured logging
 │   ├── auth.ts          # Role helpers (isSuperAdmin)
-│   ├── errors.ts        # sanitizeError — never leak internals to a client
+│   ├── errors.ts        # sanitizeError: never leak internals to a client
 │   └── rate-limiter.ts  # Rate limiting middleware
-├── types.ts             # HonoVariables — what c.get('user') / c.get('session') return
+├── types.ts             # HonoVariables: what c.get('user') / c.get('session') return
 src/shared/              # Shared TypeScript types between client and server
 ```
 
@@ -68,15 +68,15 @@ src/shared/              # Shared TypeScript types between client and server
 
 When your changes affect documented behavior, update the relevant `.md` files in your domain:
 - **Backend/infra docs**: API routes, database schema, Docker/K8s configuration, deployment procedures, environment variables, npm scripts
-- **Files to check**: AGENTS.md (primary source of truth), README.md, and any domain-specific docs. CLAUDE.md and other AI-agent instruction files are thin pointers to AGENTS.md — don't duplicate guidance into them.
-- Keep documentation concise and accurate — remove outdated information rather than letting it accumulate
-- User-facing docs (`/docs` route) are the frontend-engineer's responsibility — flag to the coordinator if your backend changes require user docs updates
+- **Files to check**: AGENTS.md (primary source of truth), README.md, and any domain-specific docs. CLAUDE.md and other AI-agent instruction files are thin pointers to AGENTS.md. Don't duplicate guidance into them.
+- Keep documentation concise and accurate: remove outdated information rather than letting it accumulate
+- User-facing docs (`/docs` route) are the frontend-engineer's responsibility. Flag to the coordinator if your backend changes require user docs updates
 
 ## Engineering Standards
 
 ### Database Migrations
 1. **Edit `src/server/db/schema.ts`, then `npx drizzle-kit generate --name <slug>`**. Functions, triggers, grants, pg_cron schedules and seed rows go in `npx drizzle-kit generate --custom --name <slug>`. Never edit a migration that has been applied anywhere; the app applies new ones at startup.
-2. **Every table MUST have RLS enabled in the SAME migration**: `pgPolicy(...)` entries on the table in `schema.ts` (or `.enableRLS()` for a server-only table) — user requests rely on it inside `withUserDb`.
+2. **Every table MUST have RLS enabled in the SAME migration**: `pgPolicy(...)` entries on the table in `schema.ts` (or `.enableRLS()` for a server-only table). User requests rely on it inside `withUserDb`.
 3. **Every table MUST have appropriate RLS policies** restricting access via `(SELECT app.user_id())` (subquery form) and the org helpers. Every `UPDATE`/`INSERT` policy needs a `WITH CHECK` that mirrors the full scope of its `USING` (a narrower `WITH CHECK` on a tenant column = cross-tenant takeover). Role checks read the server-controlled `"user".role` column (`is_super_admin()` in SQL, `isSuperAdmin(user)` in TypeScript), never a field the user can write (`name`, `image`, `onboardingCompleted`).
 4. **Migrations run once**, recorded in `drizzle.__drizzle_migrations`; all pending ones apply in one transaction
 5. **Add appropriate indexes** for columns used in WHERE clauses, JOINs, and ORDER BY
@@ -86,7 +86,7 @@ When your changes affect documented behavior, update the relevant `.md` files in
 
 ### RLS Policy Patterns
 ```sql
--- Standard user-owns-row pattern (subquery form — never bare app.user_id())
+-- Standard user-owns-row pattern (subquery form, never bare app.user_id())
 CREATE POLICY "Users can view own rows" ON table_name
   FOR SELECT USING ((SELECT app.user_id()) = user_id);
 
@@ -175,7 +175,7 @@ Before completing any task, verify:
 4. **Logging**: All significant operations use structured Pino logging with appropriate log levels
 5. **Performance**: Queries are optimized with proper indexes, N+1 queries are avoided, pagination is implemented for list endpoints
 6. **Idempotency**: Migrations are safe, API operations handle duplicate requests gracefully
-7. **Testing**: Consider what tests should accompany the changes — `tests/unit/` for business logic, `tests/integration/` for API routes (Hono `app.request()` with externals mocked). The test-maintainer agent writes them; tell the coordinator what needs covering.
+7. **Testing**: Consider what tests should accompany the changes: `tests/unit/` for business logic, `tests/integration/` for API routes (Hono `app.request()` with externals mocked). The test-maintainer agent writes them; tell the coordinator what needs covering.
 
 ## Security Awareness
 

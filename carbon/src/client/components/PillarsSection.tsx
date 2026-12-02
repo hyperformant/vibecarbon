@@ -18,11 +18,11 @@ import sovereignLightUrl from '../assets/pillars/sovereign-light.svg';
  * pillar name, its locked definition, the canonical belief line from
  * the 4s-claims-architecture spec, and the
  * pillar's mark from assets/pillars/ (light/dark pairs, per the Logo.tsx
- * asset convention — decorative, so aria-hidden; the name beside it is the
- * accessible label).
+ * asset convention). Decorative, so aria-hidden; the name beside it is the
+ * accessible label.
  *
  * Deliberately NOT a four-up card grid: the marks run down the center of the section
- * as a spine — name and definition to the left, belief to the right — with
+ * as a spine (name and definition to the left, belief to the right) with
  * hairline segments connecting mark to mark. The spine replaces the earlier
  * ledger's horizontal rules as the structural device: same commitments-
  * listed-plainly content, threaded on one axis instead of ruled into rows.
@@ -100,7 +100,7 @@ export function PillarsSection() {
                   <div className="hidden w-px flex-1 bg-border/60 md:block" />
                 </div>
 
-                {/* The definition heads the description it defines — the name
+                {/* The definition heads the description it defines. The name
                     stands alone on its side of the spine. */}
                 <div className="max-w-xl md:col-span-5 md:py-14">
                   <div

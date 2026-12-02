@@ -4,13 +4,13 @@
  * AI and search crawlers fetch raw HTML without executing JavaScript, so
  * serving the bare SPA shell makes every page look empty to them. The crawlers
  * this app recognises (GPTBot, ClaudeBot, PerplexityBot, OAI-SearchBot,
- * Bingbot, Googlebot and the rest) are enumerated in `lib/crawlers.ts` — that
+ * Bingbot, Googlebot and the rest) are enumerated in `lib/crawlers.ts`. That
  * registry is the source of truth, and the middleware that records their hits
  * for the admin "AI Visibility" page reads the same list.
  *
  * Instead of prerendering the React app, the server
- * splices per-route metadata and content — generated at build time by
- * scripts/generate-seo.ts from the same MDX the client renders — into the
+ * splices per-route metadata and content (generated at build time by
+ * scripts/generate-seo.ts from the same MDX the client renders) into the
  * shell. Hydration replaces #root, so browser users see the SPA unchanged.
  */
 
@@ -28,7 +28,7 @@ export interface RouteSeo {
   title: string;
   description: string;
   canonical?: string;
-  /** Build-time rendered HTML from repo-controlled MDX — trusted, injected verbatim. */
+  /** Build-time rendered HTML from repo-controlled MDX: trusted, injected verbatim. */
   html?: string;
   jsonLd?: Record<string, unknown>;
 }
@@ -52,7 +52,7 @@ function replaceMetaContent(html: string, attr: string, key: string, value: stri
   );
 }
 
-/** Pure shell transform — exported for unit tests. */
+/** Pure shell transform, exported for unit tests. */
 export function injectSeo(shell: string, meta: RouteSeo): string {
   let out = shell;
   out = out.replace(/<title>[^<]*<\/title>/, () => `<title>${escapeHtml(meta.title)}</title>`);
@@ -77,7 +77,7 @@ export function injectSeo(shell: string, meta: RouteSeo): string {
     // <noscript>: browsers never paint the crawler content (no flash of
     // unstyled text before hydration); non-JS crawlers read the text as-is.
     // A literal </noscript> inside the content would end the element early and
-    // let the rest parse as live HTML — neutralize it (trusted MDX today, but
+    // let the rest parse as live HTML. Neutralize it (trusted MDX today, but
     // a docs page quoting a <noscript> example must not break the page).
     const safeHtml = meta.html.replace(/<\/noscript/gi, () => '&lt;/noscript');
     out = out.replace(

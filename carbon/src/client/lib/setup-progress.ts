@@ -24,7 +24,7 @@ export interface SetupFlags {
   payments: boolean;
   /** Running in a deployed production environment. */
   deployed: boolean;
-  /** Operator opted out of charging — completes the payments step. */
+  /** Operator opted out of charging. Completes the payments step. */
   billingOptOut: boolean;
 }
 

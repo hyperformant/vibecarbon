@@ -115,13 +115,13 @@ async function k8sRequestWithStatus(
         ca: creds.ca,
         // Verification stays ON for every endpoint. It used to be
         //   rejectUnauthorized: endpoint.host === (process.env.KUBERNETES_SERVICE_HOST ?? '')
-        // which disabled it entirely on the gateway:6443 fallback — and, when
+        // which disabled it entirely on the gateway:6443 fallback and, when
         // KUBERNETES_SERVICE_HOST was unset, compared against '' and so
         // disabled it for EVERY request. This call carries the pod's
         // ServiceAccount token in an Authorization header, so anything able to
         // intercept pod->node:6443 could harvest cluster credentials.
         //
-        // The real problem was never the CA — `creds.ca` is the cluster CA and
+        // The real problem was never the CA: `creds.ca` is the cluster CA and
         // is already loaded here. It is only that the apiserver cert is issued
         // for the ClusterIP/master hostname, not for the gateway IP we dial on
         // the fallback. So keep the chain check and relax ONLY the hostname

@@ -39,7 +39,7 @@ const DEFAULT_HERO_BADGE = (
   <ShimmerBadge className="animate-appear">React · Postgres · Stripe</ShimmerBadge>
 );
 
-// Neutral placeholder — swap for a <Screenshot .../> of your own app.
+// Neutral placeholder: swap for a <Screenshot .../> of your own app.
 const DEFAULT_HERO_MOCKUP = (
   <div className="bg-muted/40 text-muted-foreground grid aspect-[16/10] w-full place-items-center text-sm">
     Your app preview
