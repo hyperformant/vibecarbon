@@ -503,7 +503,11 @@ describe('the bucket cannot be reached', () => {
     expect(lines).toEqual([
       `warn: could not reach the state bucket ${BUCKET} (InternalError: We encountered an internal error.), so this run uses the copy on this machine, revision 6. vibecarbon syncs the two the next time the bucket answers.`,
     ]);
-    expect(existsSync(markerPath())).toBe(false);
+    // Noted as sent, never as shared: only the bucket holding these bytes makes them shared.
+    expect(marker()).toEqual({
+      bucket: BUCKET,
+      sending: { rev: 6, sha: sha(localBytes() as Buffer) },
+    });
   });
 
   it('end: warns, and the changes stay local', async () => {
@@ -516,7 +520,10 @@ describe('the bucket cannot be reached', () => {
     expect(lines).toEqual([
       `warn: could not save this run's changes to the state bucket ${BUCKET} (${NO_ANSWER}). They are safe in .vibecarbon/state.json on this machine, and the next vibecarbon command sends them.`,
     ]);
-    expect(existsSync(markerPath())).toBe(false);
+    expect(marker()).toEqual({
+      bucket: BUCKET,
+      sending: { rev: 6, sha: sha(localBytes() as Buffer) },
+    });
   });
 
   it('a call ended by its 10 s signal reads as no answer, not as "Request aborted"', async () => {
@@ -639,8 +646,61 @@ describe('both sides changed', () => {
     const { lines, log } = recorder();
     await syncProjectState(dir, { when: 'end', store, log, prompt: async () => 'machine' });
     expect(lines).toEqual([
-      `warn: the state bucket ${BUCKET} changed while this command ran, so this run's changes were not sent. They are in .vibecarbon/state.json on this machine, and the next vibecarbon command asks which copy to keep.`,
+      `warn: the state bucket ${BUCKET} changed while this command ran, so this run's changes were not sent. They are in .vibecarbon/state.json on this machine. Run vibecarbon status in a terminal to choose which copy to keep.`,
     ]);
     expect(remote(store)?.equals(before as Buffer)).toBe(true);
+  });
+});
+
+describe('a send whose answer was lost', () => {
+  /** The PUT lands in the bucket, then the call fails here (the 10 s signal, a dropped connection). */
+  function landsThenFails(store: ReturnType<typeof fakeStore>) {
+    store.onPut = () => {
+      store.onPut = null;
+      throw refused();
+    };
+  }
+
+  it("cold: the next sync finds what was sent and pushes this machine's later changes", async () => {
+    seedProject();
+    seedState({ rev: 2, ...PROD });
+    const store = fakeStore();
+    landsThenFails(store);
+    await syncProjectState(dir, { when: 'end', store, log: recorder().log });
+    // The deploy keeps writing after its mid-deploy send.
+    seedState({ rev: 5, environments: { prod: { region: 'nbg1' } } });
+    await syncProjectState(dir, { when: 'start', store, log: recorder().log });
+    expect(remote(store)?.equals(localBytes() as Buffer)).toBe(true);
+    expect(marker()).toEqual({ bucket: BUCKET, rev: 5, sha: sha(localBytes() as Buffer) });
+  });
+
+  it('warm: the same, with an earlier synced revision on the marker', async () => {
+    seedProject();
+    seedMarker({ rev: 1, ...PROD });
+    seedState({ rev: 2, environments: { prod: { region: 'hel1' } } });
+    const store = fakeStore();
+    putRemote(store, { rev: 1, ...PROD });
+    landsThenFails(store);
+    await syncProjectState(dir, { when: 'end', store, log: recorder().log });
+    seedState({ rev: 3, environments: { prod: { region: 'nbg1' } } });
+    await syncProjectState(dir, { when: 'start', store, log: recorder().log });
+    expect(JSON.parse((remote(store) as Buffer).toString()).rev).toBe(3);
+    expect(marker()).toEqual({ bucket: BUCKET, rev: 3, sha: sha(localBytes() as Buffer) });
+  });
+
+  it('a send that never landed, and another machine wrote: still a conflict', async () => {
+    seedProject();
+    seedMarker({ rev: 1, ...PROD });
+    seedState({ rev: 2, environments: { prod: { region: 'hel1' } } });
+    const store = fakeStore();
+    putRemote(store, { rev: 1, ...PROD });
+    store.putError = refused();
+    await syncProjectState(dir, { when: 'end', store, log: recorder().log });
+    store.putError = null;
+    putRemote(store, { rev: 2, environments: { prod: { region: 'fsn1' }, staging: {} } });
+    seedState({ rev: 3, environments: { prod: { region: 'nbg1' } } });
+    await expect(syncProjectState(dir, { when: 'start', store })).rejects.toThrow(
+      /since they last matched/,
+    );
   });
 });

@@ -134,8 +134,21 @@ function readMarker(cwd, bucket) {
  */
 function writeMarker(cwd, bucket, { rev, sha }) {
   if (readMarker(cwd, bucket)?.rev > rev) return;
+  writeMarkerFile(cwd, { bucket, rev, sha });
+}
+
+/**
+ * Note `doc` as being sent, before the PUT. A send can land in the bucket and
+ * still fail here (the 10 s signal, a crash before writeMarker); the next sync
+ * then finds exactly these bytes in the bucket and counts them as shared.
+ */
+function markSending(cwd, bucket, { rev, sha }) {
+  writeMarkerFile(cwd, { ...readMarker(cwd, bucket), bucket, sending: { rev, sha } });
+}
+
+function writeMarkerFile(cwd, marker) {
   const path = markerPath(cwd);
-  writeFileSync(`${path}.tmp`, `${JSON.stringify({ bucket, rev, sha })}\n`);
+  writeFileSync(`${path}.tmp`, `${JSON.stringify(marker)}\n`);
   renameSync(`${path}.tmp`, path);
 }
 
@@ -216,7 +229,8 @@ export async function syncProjectState(
   const key = stateCopyKey(config.projectName);
 
   let local = docOf(readStateFileBytes(cwd), LOCAL);
-  const synced = readMarker(cwd, bucket);
+  const marker = readMarker(cwd, bucket);
+  let synced = marker?.sha ? { rev: marker.rev, sha: marker.sha } : null;
   // Nothing to send, so no network call.
   if (when === 'end' && (!local || local.sha === synced?.sha)) return;
 
@@ -283,14 +297,16 @@ export async function syncProjectState(
     return failed(describe(err));
   }
 
+  // A send whose answer never came, found in the bucket byte for byte.
+  if (remote && marker?.sending?.sha === remote.sha) synced = marker.sending;
   let outcome = decideSync({ local, synced, remote });
   let chosen = false;
   if (outcome === 'conflict') {
     if (when === 'end') {
       return log.warn(
         `the state bucket ${bucket} changed while this command ran, so this run's changes were ` +
-          'not sent. They are in .vibecarbon/state.json on this machine, and the next vibecarbon ' +
-          'command asks which copy to keep.',
+          'not sent. They are in .vibecarbon/state.json on this machine. Run vibecarbon status ' +
+          'in a terminal to choose which copy to keep.',
       );
     }
     const mine = openJournals(local.doc);
@@ -367,6 +383,7 @@ export async function syncProjectState(
     bumpStateRev(floor, cwd);
     local = docOf(readStateFileBytes(cwd), LOCAL);
   }
+  markSending(cwd, bucket, local);
   try {
     await bounded('stateCopy.put', (opts) => store.putObjectBytes(bucket, key, local.bytes, opts));
   } catch (err) {

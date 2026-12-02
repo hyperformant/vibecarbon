@@ -18,7 +18,7 @@ import * as p from '@clack/prompts';
 import { COMMANDS, loadAllSpecs } from './lib/cli/command-registry.js';
 import { exitCancelled, installUnsettledExitGuard } from './lib/cli/exit-guard.js';
 import { formatExamples, renderCommandList } from './lib/cli/help.js';
-import { enterJsonMode, wantsJson } from './lib/cli/json-mode.js';
+import { enterJsonMode, wantsJson, writeJson } from './lib/cli/json-mode.js';
 import { c, link } from './lib/colors.js';
 import { dbImageOverrideProblem, setDbImageWarningSink } from './lib/images.js';
 import { applyNetworkDefaults } from './lib/net-defaults.js';
@@ -284,6 +284,7 @@ async function main() {
       });
     } catch (error) {
       p.log.error(error.message, { output: process.stderr });
+      if (json) writeJson({ error: error.message });
       process.exit(1);
     }
   }
@@ -452,9 +453,10 @@ async function main() {
     await reportCrash(command, error);
     throw error; // preserve today's failure behavior exactly
   } finally {
-    // First, so a command that failed still leaves its changes in the bucket.
-    // A failed send warns, and the next command sends: it never replaces the
-    // command's own error or exit code.
+    // First, so a command that threw still leaves its changes in the bucket.
+    // A command that ends with process.exit skips this; its changes reach the
+    // bucket with this machine's next command. A failed send warns, and the
+    // next command sends: it never replaces the command's own error or exit code.
     if (syncsState) {
       try {
         await syncProjectState(process.cwd(), { when: 'end' });
