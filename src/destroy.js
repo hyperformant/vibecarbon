@@ -91,6 +91,7 @@ import {
 import { deriveEnvAppBucketName } from './lib/providers/s3-base.js';
 import { generateBucketSalt } from './lib/secrets.js';
 import { sshKeyPathFor } from './lib/ssh.js';
+import { deleteStateCopy, stateCopyKey } from './lib/state-copy.js';
 import {
   findStatePassphraseProblem,
   STATE_PASSPHRASE_KEY,
@@ -270,15 +271,20 @@ const SPEC = {
 // ============================================================================
 
 /**
- * Find Pulumi stacks in the configured backend that aren't tracked in
- * .vibecarbon.json. Pulumi state is authoritative — if a stack exists
- * there but the env isn't in our project config (or its HA sibling), it's
- * an orphan left behind by an interrupted deploy.
+ * Find Pulumi stacks in the project's state backend that no environment on
+ * record names. Pulumi state is authoritative: if a stack exists there but
+ * the env isn't in our project config (or its HA sibling), it's an orphan.
+ *
+ * `s3Config` is the project's state bucket with the keys to read it (main
+ * builds it from `stateStore`, where the first deploy records the bucket).
+ * It used to be `projectConfig.s3Config`, a key nothing writes, so the scan
+ * only ever read the local backend, which no deploy uses.
  */
-async function findOrphanPulumiStacks(projectConfig) {
+async function findOrphanPulumiStacks(projectConfig, s3Config, provider) {
   const { listStacks } = await import('./lib/iac/index.js');
   const stackNames = await listStacks({
-    s3Config: projectConfig?.s3Config,
+    s3Config,
+    provider,
     // Scopes the listing to THIS project's state keys. In a shared/pinned
     // bucket, an unscoped listing reported OTHER projects' stacks as this
     // project's orphans (review finding, 2026-08-15).
@@ -2231,6 +2237,7 @@ async function revokeAppStorageKeyEffect(ctx) {
 //    instead of recreating one under the same name — see retainStateBucket.
 async function retainStateBucketEffect(ctx) {
   const { envConfig, projectConfig, environment, args, spinner, results } = ctx;
+  const entryKept = entryKeptReason(results, envConfig);
   const outcome = await retainStateBucket(
     envConfig,
     projectConfig,
@@ -2238,13 +2245,57 @@ async function retainStateBucketEffect(ctx) {
     spinner,
     results.leaks,
     environment,
-    entryKeptReason(results, envConfig),
+    entryKept,
   );
   if (outcome?.purged) results.stateBucketPurged = true;
   // A purge it could not finish leaves the bucket for you to delete by hand
   // (stateBucketLeakHint); the generation rotates all the same, so the next
   // deploy never recreates a name you may have just deleted.
   if (outcome?.abandoned) results.stateBucketAbandoned = true;
+
+  // -purge of the project's last environment leaves nothing behind, so the
+  // copy of the state file in the state bucket goes too, and `stateStore`
+  // with it (writeProjectLevelFields): left in place, this command's own end
+  // sync would send the copy straight back. Same rule as the bucket above: a
+  // destroy that keeps the entry, or leaves another environment, keeps both.
+  const pointer = projectConfig.stateStore;
+  if (
+    !pointer ||
+    !args?.purgeBackups ||
+    otherEnvironmentNames(projectConfig, environment).length > 0 ||
+    entryKept
+  ) {
+    return;
+  }
+  results.stateCopyGone = true;
+  // The copy went with the bucket this purge deleted, or is in the bucket its
+  // leak line already tells you to delete.
+  if ((outcome?.purged || outcome?.abandoned) && pointer.bucket === envConfig.s3?.stateBucket) {
+    return;
+  }
+  const Provider = providerFor(pointer);
+  const key = stateCopyKey(projectConfig.projectName);
+  try {
+    const creds = await Provider.promptObjectStorageCredentials(projectConfig.projectName, {
+      save: false,
+      skipPrompts: !process.stdin.isTTY,
+    });
+    if (!creds) throw new Error('no object-storage credentials were available');
+    const store = await getObjectStorageProvider(
+      providerIdFor(pointer),
+      creds.accessKey,
+      creds.secretKey,
+      pointer.region,
+    );
+    await deleteStateCopy(store, pointer.bucket, projectConfig.projectName);
+  } catch (error) {
+    results.leaks.leak({
+      resourceClass: 'bucket',
+      resource: describeResource({ name: `${pointer.bucket}/${key}`, region: pointer.region }),
+      reason: `could not delete ${key} from ${pointer.bucket}: ${error.message}`,
+      hint: `delete that object in the ${Provider.NAME} console`,
+    });
+  }
 }
 
 // 3. Backup bucket: preserved by default; -purge deletes this environment's
@@ -2550,6 +2601,10 @@ function writeProjectLevelFields(updatedConfig, results) {
   if (results.stateBucketPurged || results.stateBucketAbandoned) {
     updatedConfig.stateBucketGeneration = generateBucketSalt();
   }
+  // The state copy went with the last environment's -purge
+  // (retainStateBucketEffect): nothing is left for the pointer to name, and
+  // the next deploy writes a new one.
+  if (results.stateCopyGone) delete updatedConfig.stateStore;
   // What the fence found about destroyed environments' buckets: one in no
   // region is marked not found, one read again is cleared, and one found
   // in another region has it written into the record (recordFenceFindings).
@@ -2572,6 +2627,7 @@ function decidedProjectLevelFields(results) {
   return Boolean(
     results.stateBucketPurged ||
       results.stateBucketAbandoned ||
+      results.stateCopyGone ||
       results.fenceGone?.length ||
       results.fenceFound?.length ||
       results.fenceLocated?.length,
@@ -6026,10 +6082,37 @@ async function main(argv = []) {
   });
 
   if (!projectConfig.environments || Object.keys(projectConfig.environments).length === 0) {
-    // Check for orphan Pulumi stacks (deployment interrupted before config save)
+    // Check for orphan Pulumi stacks: ones no environment on record names.
+    // They are where this project's state is: the bucket `stateStore` names,
+    // on the provider that deployed there. A project with no `stateStore`
+    // never got a state bucket, so only PULUMI_BACKEND_URL or the local
+    // backend can hold a stack of it (and the provider is the default).
+    const stateStore = projectConfig.stateStore;
+    const orphanProvider = providerFor(stateStore ?? projectConfig);
+    const orphanProviderId = providerIdFor(stateStore ?? projectConfig);
+    let orphanS3Config = null;
+    if (stateStore) {
+      const S3Class = await orphanProvider.getObjectStorageProviderClass();
+      orphanS3Config = await resolveDestroyS3Config(orphanProvider, projectConfig.projectName, {
+        bucket: stateStore.bucket,
+        stateBucket: stateStore.bucket,
+        region: stateStore.region,
+        endpoint: S3Class.ENDPOINTS[stateStore.region],
+      });
+      // Without the keys the bucket cannot be listed, and an unread bucket
+      // must not print as "no orphan stacks".
+      if (!orphanS3Config) {
+        p.log.error(
+          `No environments found in .vibecarbon/state.json, and the bucket ${stateStore.bucket} ` +
+            'could not be checked for stacks left behind: reading it needs ' +
+            `${orphanProvider.OBJECT_STORAGE_ENV.join(' and ')}. Add them to .env.local, then run this again.`,
+        );
+        process.exit(1);
+      }
+    }
     const orphanScan = spinner();
     orphanScan.start('Scanning for orphan Pulumi stacks...');
-    const orphans = await findOrphanPulumiStacks(projectConfig);
+    const orphans = await findOrphanPulumiStacks(projectConfig, orphanS3Config, orphanProviderId);
     orphanScan.stop(
       orphans.length > 0 ? `Found ${orphans.length} orphan stack(s)` : 'No orphan stacks found',
     );
@@ -6043,8 +6126,8 @@ async function main(argv = []) {
         p.log.info(`  • ${c.bold(orphan.name)}`);
       }
 
-      // Auto-destroying orphans is dangerous: when projectConfig.s3Config is
-      // null (e.g., a typo in the saved config), listStacks falls back to
+      // Auto-destroying orphans is dangerous: with no state bucket on record
+      // (a project with no stateStore), listStacks falls back to
       // the local file:// backend at ~/.vibecarbon/pulumi-state/, which is
       // GLOBAL across projects/scenarios. A scenario's -y destroy then
       // nukes other scenarios' stacks (observed 2026-04-26 batch run #5:
@@ -6076,42 +6159,17 @@ async function main(argv = []) {
         exitDeclined();
       }
 
-      // Load the HCLOUD token + S3 backend config the same way the
-      // main destroy path does. Pulumi's hcloud provider needs a valid
-      // token to delete resources; an empty token surfaces as
-      // "Missing Hetzner Cloud API token" mid-destroy. The s3Config
-      // must match the one findOrphanPulumiStacks used to discover
-      // these stacks, otherwise resolveBackendUrl picks a different
-      // backend and the destroy can't find them.
-      // projectConfig has no `.provider` field (provider is environment-
-      // scoped) — providerIdFor/providerFor always resolve the sanctioned
-      // 'hetzner' default here (see access.js's single-provider-per-project
-      // assumption), so this never throws on an unregistered provider id.
-      const orphanProvider = providerFor(projectConfig);
-      const orphanApiToken = resolveProviderToken(providerIdFor(projectConfig)) || '';
-
-      // Fast-fail BEFORE resolving S3 backend credentials (M3 Task 9g fix
-      // round 1): resolveDestroyS3Config below is an async call that can
-      // reach an interactive prompt on a real TTY. This guard must stay
-      // ahead of it — pre-9g there was no await here at all, so a missing
-      // token always exited immediately; keep that ordering rather than
-      // burning a credentials prompt right before failing anyway.
+      // The provider's token deletes the resources: an empty one surfaces as
+      // "Missing API token" mid-destroy, so stop here instead. The state
+      // backend is the one the scan above read (orphanS3Config), so the
+      // destroy opens the stacks it found.
+      const orphanApiToken = resolveProviderToken(orphanProviderId) || '';
       if (!orphanApiToken) {
         p.log.error(
           `No ${orphanProvider.NAME} API token found. Set ${orphanProvider.TOKEN_ENV} in your shell or the project's .env.local — cannot destroy orphan stacks.`,
         );
         process.exit(1);
       }
-
-      // Credentials resolved provider-aware via resolveDestroyS3Config (M3
-      // Task 9g) — same fix, same resolver, as the tracked-environment
-      // destroy path above. A raw process.env.HETZNER_ACCESS_KEY/HETZNER_SECRET_KEY
-      // read here has the identical DO-403 failure mode.
-      const orphanS3Config = await resolveDestroyS3Config(
-        orphanProvider,
-        projectConfig.projectName,
-        projectConfig?.s3Config,
-      );
 
       // Same ledger and exit policy as an environment destroy: a failed
       // orphan stack is a leak the scripted caller must see, not a spinner
@@ -6124,7 +6182,7 @@ async function main(argv = []) {
           await destroyOrphanPulumiStack(orphan, {
             apiToken: orphanApiToken,
             s3Config: orphanS3Config,
-            provider: providerIdFor(projectConfig),
+            provider: orphanProviderId,
             projectName: projectConfig.projectName,
           });
           orphanSpinner.stop(`Destroyed: ${orphan.name}`);

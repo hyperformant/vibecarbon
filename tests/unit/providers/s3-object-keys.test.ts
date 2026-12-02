@@ -14,7 +14,7 @@ type Calls = {
   listObjectKeys: (b: string, prefix: string) => Promise<string[]>;
   getObjectBytes: (b: string, key: string, opts?: unknown) => Promise<Buffer>;
   putObjectBytes: (b: string, key: string, body: Buffer, opts?: unknown) => Promise<void>;
-  deleteObjectKeys: (b: string, keys: string[]) => Promise<void>;
+  deleteObjectKeys: (b: string, keys: string[], opts?: unknown) => Promise<void>;
 };
 
 function provider(answer: (c: Sent) => unknown) {
@@ -103,6 +103,13 @@ describe('S3CompatibleProvider object keys', () => {
     );
     expect(batches.map((b) => b.length)).toEqual([1000, 500]);
     expect(batches.flat().map((o) => o.Key)).toEqual(keys);
+  });
+
+  it("deleteObjectKeys hands the caller's send options to _send", async () => {
+    const { p, send } = provider(() => ({}));
+    const opts = { maxAttempts: 1, abortSignal: AbortSignal.timeout(60_000) };
+    await p.deleteObjectKeys('state-b', ['h/a'], opts);
+    expect(send.mock.calls[0][1]).toBe(opts);
   });
 
   it('a key the store reports in Errors fails the delete, rather than counting as gone', async () => {

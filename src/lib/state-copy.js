@@ -145,6 +145,26 @@ async function bounded(name, call) {
   }
 }
 
+/**
+ * Delete the bucket's copy: `destroy -purge` took the project's last
+ * environment. A bucket or a key that is not there is what was asked for.
+ * Throws with the reason in plain words.
+ * @param {object} store - an object storage client for the bucket's region
+ * @param {string} bucket
+ * @param {string} projectName
+ */
+export async function deleteStateCopy(store, bucket, projectName) {
+  const { describeS3Error, isS3NotFound } = await import('./providers/s3-base.js');
+  try {
+    await bounded('stateCopy.delete', (opts) =>
+      store.deleteObjectKeys(bucket, [stateCopyKey(projectName)], opts),
+    );
+  } catch (err) {
+    if (isS3NotFound(err)) return;
+    throw new Error(describeS3Error(err, { endpoint: store.endpoint }));
+  }
+}
+
 /** Warnings and notes go to stderr: stdout belongs to the command. */
 const STDERR_LOG = {
   info: (message) => p.log.info(message, { output: process.stderr }),

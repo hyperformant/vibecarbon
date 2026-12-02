@@ -538,14 +538,16 @@ export class S3CompatibleProvider {
    * failed, so a key in its Errors throws rather than counting as removed.
    * @param {string} bucketName
    * @param {readonly string[]} keys
+   * @param {Parameters<S3CompatibleProvider['_send']>[1]} [sendOptions]
    * @returns {Promise<void>}
    */
-  async deleteObjectKeys(bucketName, keys) {
+  async deleteObjectKeys(bucketName, keys, sendOptions = undefined) {
     const BATCH = 1000;
     for (let i = 0; i < keys.length; i += BATCH) {
       const batch = keys.slice(i, i + BATCH).map((Key) => ({ Key }));
       const res = await this._send(
         new DeleteObjectsCommand({ Bucket: bucketName, Delete: { Objects: batch } }),
+        sendOptions,
       );
       const failed = res?.Errors ?? [];
       if (failed.length > 0) {
