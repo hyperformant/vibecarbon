@@ -114,6 +114,25 @@ const REGISTRY = [
       'tests/unit/providers/list-endpoint-pagination-sweep.test.ts',
     ],
   },
+  // One page walk per provider for its compute listings and its DNS backend,
+  // as listHetznerPages is for Hetzner's: until 2026-12 each DNS backend
+  // walked its pages with a copy of the provider's loop.
+  ...(
+    [
+      ['walkDigitalOceanPages', 'digitalocean'],
+      ['walkLinodePages', 'linode'],
+      ['walkVultrCursor', 'vultr'],
+    ] as const
+  ).map(([helper, id]) => ({
+    helper,
+    definition: `src/lib/providers/${id}.js`,
+    consumers: [`src/lib/${id}-dns.js`],
+    deepTests: [
+      'tests/unit/dns/dns-page-walk.test.ts',
+      'tests/unit/dns/find-a-records-at.test.ts',
+      'tests/unit/providers/listings-completeness-signal.test.ts',
+    ],
+  })),
   {
     helper: 'deleteApexAndWildcard',
     // Cloudflare's is the one dnsBackend builds, like every backend's but

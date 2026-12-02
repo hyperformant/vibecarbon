@@ -14,9 +14,9 @@
  * Two Vultr-shaped hazards this module handles explicitly:
  *   1. CURSOR pagination. Vultr answers with `meta.links.next`, and "no more
  *      pages" is an EMPTY STRING, not a missing key — a null-check alone would
- *      loop forever. Same idiom as `_walkCursor` in src/lib/providers/vultr.js,
- *      reimplemented locally because DNS backends must not import provider
- *      classes.
+ *      loop forever. The walk is walkVultrCursor in src/lib/providers/vultr.js,
+ *      the one every Vultr listing shares; this module imports the function,
+ *      not the provider class.
  *   2. Record updates are PATCH and answer 204 No Content. Parsing a body off
  *      that response throws, so the update path returns the record it wrote
  *      rather than a parsed one.
@@ -55,14 +55,9 @@ import {
   wholeZone,
 } from './dns-backend-helpers.js';
 import { fetchWithRetry } from './fetch-retry.js';
+import { WALK_MAX_PAGES, WALK_PAGE_SIZE, walkVultrCursor } from './providers/vultr.js';
 
 const API_BASE = 'https://api.vultr.com/v2';
-
-// Vultr's per_page maximum, and the cursor-walk guard. 500 x 20 = 10000
-// records, far beyond any zone we manage; the guard exists so a server-side
-// pagination bug can't spin a deploy forever.
-const PER_PAGE = 500;
-const MAX_PAGES = 20;
 
 // ============================================================================
 // HELPERS
@@ -97,12 +92,13 @@ async function apiError(response, prefix) {
 }
 
 /**
- * Cursor-paginated collection walk (Vultr's `meta.links.next` idiom).
- * A terminal page reports `next` as an EMPTY STRING, so the loop exits on
- * falsiness rather than on the key being absent. Past MAX_PAGES the walk
- * stops: by default with what it has read, or, given `pastGuard`, by
- * throwing it, for a caller that must not take part of the collection for
- * the whole (deleteDNSRecord).
+ * Cursor-paginated collection walk (Vultr's `meta.links.next` idiom), through
+ * walkVultrCursor (providers/vultr.js): Vultr's per_page maximum,
+ * 500, and a 20-page guard, 10,000 records, far beyond any zone we manage. A
+ * page that fails throws the API's error. Past the guard the walk stops: by
+ * default with what it has read, or, given `pastGuard`, by throwing it, for a
+ * caller that must not take part of the collection for the whole
+ * (deleteDNSRecord).
  *
  * @param {string} apiToken
  * @param {string} path - e.g. '/domains'
@@ -112,27 +108,10 @@ async function apiError(response, prefix) {
  * @returns {Promise<object[]>}
  */
 async function walkCursor(apiToken, path, key, errorPrefix, { pastGuard } = {}) {
-  const items = [];
-  let cursor = '';
-
-  for (let guard = 0; guard < MAX_PAGES; guard++) {
-    const response = await fetchWithRetry(
-      `${API_BASE}${path}?per_page=${PER_PAGE}${cursor ? `&cursor=${cursor}` : ''}`,
-      { headers: bearerHeaders(apiToken) },
-    );
-
-    if (!response.ok) throw await apiError(response, errorPrefix);
-
-    const data = await response.json();
-    if (Array.isArray(data[key])) items.push(...data[key]);
-
-    const next = data.meta?.links?.next;
-    if (!next) return items;
-    cursor = next;
-  }
-
-  if (pastGuard) throw new Error(pastGuard);
-  return items;
+  const walk = await walkVultrCursor({ headers: bearerHeaders(apiToken) }, path, key);
+  if (walk.response) throw await apiError(walk.response, errorPrefix);
+  if (!walk.complete && pastGuard) throw new Error(pastGuard);
+  return walk.items;
 }
 
 /**
@@ -149,7 +128,7 @@ async function getRecords(apiToken, zoneName, { whole = false } = {}) {
     `/domains/${zoneName}/records`,
     'records',
     'Vultr DNS API error',
-    wholeZone(whole, MAX_PAGES * PER_PAGE),
+    wholeZone(whole, WALK_MAX_PAGES * WALK_PAGE_SIZE),
   );
 }
 

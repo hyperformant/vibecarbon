@@ -82,11 +82,13 @@ function notProven(reason) {
 /**
  * Walk every page of a DigitalOcean collection (`links.pages.next` says
  * whether another page follows), at most 20 pages. The one page walk every
- * listing in this file shares.
+ * listing in this file shares (walkPages), and digitalocean-dns.js's.
  *
  * Soft-fail: a non-ok page ends the walk and returns the rows read so far
- * with its `status`. `complete` is true only when the last page was read, so
- * a short or empty result with `complete: false` is not the whole account.
+ * with its `status`, and the `response`, its body unread, so the DNS backend
+ * can throw the API's own message. `complete` is true only when the last page
+ * was read, so a short or empty result with `complete: false` is not the
+ * whole account.
  *
  * With `find`, the walk stops at the first page holding a matching row and
  * returns it as `match`, without reading the pages after it.
@@ -96,16 +98,16 @@ function notProven(reason) {
  *   `/droplets?per_page=50`
  * @param {string} key - response body key holding the array, e.g. `droplets`
  * @param {(row: object) => boolean} [find]
- * @returns {Promise<{ items: object[], complete: boolean, status?: number, match?: object }>}
+ * @returns {Promise<{ items: object[], complete: boolean, status?: number, response?: Response, match?: object }>}
  */
-async function walkPages(token, path, key, find) {
+export async function walkDigitalOceanPages(token, path, key, find) {
   const items = [];
   let page = 1;
   for (let guard = 0; guard < 20; guard++) {
     const response = await fetchWithRetry(`${DigitalOceanProvider.API_BASE}${path}&page=${page}`, {
       headers: { Authorization: `Bearer ${token}` },
     });
-    if (!response.ok) return { items, complete: false, status: response.status };
+    if (!response.ok) return { items, complete: false, status: response.status, response };
     const data = await response.json();
     const rows = Array.isArray(data[key]) ? data[key] : [];
     items.push(...rows);
@@ -115,6 +117,12 @@ async function walkPages(token, path, key, find) {
     page++;
   }
   return { items, complete: false };
+}
+
+/** walkDigitalOceanPages for this file's listings, which answer with the status alone. */
+async function walkPages(token, path, key, find) {
+  const { response: _unread, ...walk } = await walkDigitalOceanPages(token, path, key, find);
+  return walk;
 }
 
 export class DigitalOceanProvider extends BaseProvider {

@@ -38,13 +38,14 @@ import {
   wholeZone,
 } from './dns-backend-helpers.js';
 import { fetchWithRetry } from './fetch-retry.js';
+import { walkDigitalOceanPages } from './providers/digitalocean.js';
 
 const API_BASE = 'https://api.digitalocean.com/v2';
 
-// per_page ceiling we ask for, and the page-walk guard. 200 x 20 = 4000
-// records, far beyond any zone we manage; the guard exists so a server-side
-// pagination bug can't spin a deploy forever (same idiom as the sibling
-// providers' walks in src/lib/providers/digitalocean.js).
+// per_page ceiling we ask for, and the page-walk guard of the walk in
+// providers/digitalocean.js. 200 x 20 = 4000 records, far beyond any zone we
+// manage; the guard exists so a server-side pagination bug can't spin a
+// deploy forever.
 const PER_PAGE = 200;
 const MAX_PAGES = 20;
 
@@ -83,10 +84,11 @@ async function apiError(response, prefix) {
 }
 
 /**
- * Walk a paginated DO collection to completion. Past MAX_PAGES the walk
- * stops: by default with what it has read, or, given `pastGuard`, by
- * throwing it, for a caller that must not take part of the collection for
- * the whole (deleteDNSRecord).
+ * Walk a paginated DO collection to completion, through the provider's page
+ * walk (providers/digitalocean.js). A page that fails throws the API's error.
+ * Past MAX_PAGES the walk stops: by default with what it has read, or, given
+ * `pastGuard`, by throwing it, for a caller that must not take part of the
+ * collection for the whole (deleteDNSRecord).
  * @param {string} apiToken
  * @param {string} path - e.g. '/domains' (no query)
  * @param {string} key - response array key (e.g. 'domains')
@@ -95,23 +97,10 @@ async function apiError(response, prefix) {
  * @returns {Promise<object[]>}
  */
 async function walkPages(apiToken, path, key, errorPrefix, { pastGuard } = {}) {
-  const items = [];
-
-  for (let page = 1; page <= MAX_PAGES; page++) {
-    const response = await fetchWithRetry(`${API_BASE}${path}?per_page=${PER_PAGE}&page=${page}`, {
-      headers: bearerHeaders(apiToken),
-    });
-
-    if (!response.ok) throw await apiError(response, errorPrefix);
-
-    const data = await response.json();
-    if (Array.isArray(data[key])) items.push(...data[key]);
-
-    if (!data.links?.pages?.next) return items;
-  }
-
-  if (pastGuard) throw new Error(pastGuard);
-  return items;
+  const walk = await walkDigitalOceanPages(apiToken, `${path}?per_page=${PER_PAGE}`, key);
+  if (walk.response) throw await apiError(walk.response, errorPrefix);
+  if (!walk.complete && pastGuard) throw new Error(pastGuard);
+  return walk.items;
 }
 
 /**

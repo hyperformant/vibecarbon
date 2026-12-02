@@ -51,6 +51,7 @@ import {
   wholeZone,
 } from './dns-backend-helpers.js';
 import { fetchWithRetry } from './fetch-retry.js';
+import { walkLinodePages } from './providers/linode.js';
 
 const API_BASE = 'https://api.linode.com/v4';
 
@@ -125,9 +126,11 @@ async function apiError(response, prefix) {
 
 /**
  * Walk a paginated Linode collection to completion via the `page`/`pages`
- * envelope. Past MAX_PAGES the walk stops: by default with what it has read,
- * or, given `pastGuard`, by throwing it, for a caller that must not take part
- * of the collection for the whole (deleteDNSRecord).
+ * envelope, through the provider's page walk (providers/linode.js). A page
+ * that fails throws the API's error. Past MAX_PAGES the walk stops: by
+ * default with what it has read, or, given `pastGuard`, by throwing it, for a
+ * caller that must not take part of the collection for the whole
+ * (deleteDNSRecord).
  * @param {string} apiToken
  * @param {string} path - e.g. '/domains'
  * @param {string} errorPrefix
@@ -135,24 +138,13 @@ async function apiError(response, prefix) {
  * @returns {Promise<object[]>}
  */
 async function walkPages(apiToken, path, errorPrefix, { pastGuard } = {}) {
-  const items = [];
-
-  for (let page = 1; page <= MAX_PAGES; page++) {
-    const response = await fetchWithRetry(
-      `${API_BASE}${path}?page=${page}&page_size=${PAGE_SIZE}`,
-      { headers: bearerHeaders(apiToken) },
-    );
-
-    if (!response.ok) throw await apiError(response, errorPrefix);
-
-    const data = await response.json();
-    if (Array.isArray(data.data)) items.push(...data.data);
-
-    if (!data.pages || page >= data.pages) return items;
-  }
-
-  if (pastGuard) throw new Error(pastGuard);
-  return items;
+  const walk = await walkLinodePages({ headers: bearerHeaders(apiToken) }, path, {
+    pageSize: PAGE_SIZE,
+    maxPages: MAX_PAGES,
+  });
+  if (walk.response) throw await apiError(walk.response, errorPrefix);
+  if (!walk.complete && pastGuard) throw new Error(pastGuard);
+  return walk.items;
 }
 
 /**
