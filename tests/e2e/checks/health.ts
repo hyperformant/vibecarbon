@@ -44,12 +44,16 @@ async function resolvePublicIp(domain: string): Promise<string | null> {
  * The address a VERIFICATION CHECK should dial for `domain`.
  *
  * This is the single resolution seam every HTTP check in the e2e harness goes
- * through (dnsSafeFetch, waitForHealthy, and checkSslValid). Under an active resolution pin
- * (tests/e2e/utils/dns-pin.ts — entered only for verify-failover on compose-ha)
- * it returns the pinned IP so the checks reach the PROMOTED node regardless of
- * where the operator's resolver chain is in the A-record's TTL. Callers keep
- * sending the domain as `Host` and TLS `servername`, so certificate validity
- * and name-based routing are still fully exercised.
+ * through (dnsSafeFetch, waitForHealthy, and checkSslValid). Under an active
+ * resolution pin (tests/e2e/utils/dns-pin.ts) it returns the pinned IP, so the
+ * checks reach the address the record was just moved to, wherever the
+ * operator's resolver chain is in the A record's TTL. The pin is entered by
+ * the steps that follow a record move: verify-failover and verify-failback on
+ * both HA modes, the observability checks of k8s-ha's reconverge-deploy,
+ * verify-scale on the compose modes, and verify-restore, which pins to the
+ * address the zone's authoritative servers publish. verify-deploy is never
+ * pinned. Callers keep sending the domain as `Host` and TLS `servername`, so
+ * certificate validity and name-based routing are still fully exercised.
  *
  * Outside a pin it is exactly `resolvePublicIp` — the customer cold path.
  *
@@ -90,7 +94,7 @@ function timeoutSignal(ms: number): AbortSignal {
  * caller can proceed and let the checks fail loudly with fresh context.
  *
  * DELIBERATELY UNPINNED. Its default resolver is `resolvePublicIp`, never
- * `resolveCheckIp` — under a verify-failover resolution pin the latter would
+ * `resolveCheckIp` — under a resolution pin the latter would
  * hand back the pinned IP and this gate would return true instantly without
  * having observed a single real DNS answer. Its whole job is to watch the
  * PUBLISHED record move; a pin-aware version of it would be a false green.
@@ -176,7 +180,7 @@ export async function dnsSafeFetch(
 
       const req = httpsRequest(
         {
-          // The DIAL address — the pinned IP under a verify-failover pin, the
+          // The DIAL address — the pinned IP under a resolution pin, the
           // publicly-resolved one otherwise. `Host` and `servername` below stay
           // on the domain either way, so the server must still route by name
           // and present a certificate valid for the domain, never for the IP.

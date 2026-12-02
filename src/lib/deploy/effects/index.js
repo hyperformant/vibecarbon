@@ -24,7 +24,7 @@ import { providerFor, providerIdFor } from '../../providers/index.js';
 import { queueBootTiming } from '../boot-timing.js';
 import { VC_COMPOSE } from '../compose/command.js';
 import { requireDeployKey } from '../deploy-key.js';
-import { requireDnsSetup } from '../dns-result.js';
+import { writeApexRecord } from '../dns-result.js';
 import { buildRemote } from '../remote-build.js';
 import { fingerprintSecret } from '../secret-fingerprint.js';
 import { generateSSHKeyPair } from '../utils.js';
@@ -442,22 +442,19 @@ async function setupServerFiles(ctx) {
  */
 async function writeDnsRecord(ctx, { onProgress: report = () => {} } = {}) {
   const { serverIp, domain, dnsProvider, dnsZoneId, dnsToken, state, dnsWarmupPromise } = ctx;
-  await perfAsync('deploy.dns.warm', async () => {
-    await dnsWarmupPromise;
+  return writeApexRecord({
+    step: 'compose-dns-update',
+    domain,
+    dnsProvider,
+    ip: serverIp,
+    state,
+    dnsWarmupPromise,
+    getDnsProvider: async (id) => (await import('../../dns-provider.js')).getDnsProvider(id),
+    // onProgress suppresses setupSimple's own internal spinner, which would
+    // fight the caller's (or, in the background, another step's) for the line.
+    write: (updateDnsIp) =>
+      updateDnsIp(dnsToken, dnsZoneId, domain, serverIp, { onProgress: report }),
   });
-  const dnsUpdateInputs = { domain, dnsProvider, serverIp };
-  if (state.shouldSkip('compose-dns-update', dnsUpdateInputs)) return { written: false };
-  state.startStep('compose-dns-update', dnsUpdateInputs);
-  const { getDnsProvider } = await import('../../dns-provider.js');
-  const { setupSimple: updateDnsIp } = await getDnsProvider(dnsProvider);
-  // onProgress suppresses setupSimple's own internal spinner, which would
-  // fight the caller's (or, in the background, another step's) for the line.
-  const dnsResult = await perfAsync('deploy.dns.create', () =>
-    updateDnsIp(dnsToken, dnsZoneId, domain, serverIp, { onProgress: report }),
-  );
-  requireDnsSetup(dnsResult, `DNS A record for ${domain}`);
-  state.completeStep('compose-dns-update', { serverIp });
-  return { written: true };
 }
 
 /**

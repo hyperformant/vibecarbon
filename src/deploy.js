@@ -12,7 +12,13 @@ import { resolveDockerHubCreds } from './lib/deploy/docker-hub.js';
 import { executeDeployment } from './lib/deploy/orchestrator.js';
 import { assertOperatorConfig, operatorCheckEnvs } from './lib/deploy/preflight.js';
 import { gatherDeploymentConfig, promptEnvironmentName } from './lib/deploy/prompts.js';
-import { OFFERED_TIERS, TIERS } from './lib/deploy/tier-registry.js';
+import {
+  isComposeTier,
+  isHATier,
+  isK8sTier,
+  OFFERED_TIERS,
+  TIERS,
+} from './lib/deploy/tier-registry.js';
 import { normalizeEnvName } from './lib/deploy/utils.js';
 import { withDeployLog } from './lib/deploy-logger.js';
 import { operatorScopesForProviderAndDns } from './lib/dns-provider.js';
@@ -146,9 +152,9 @@ function buildLegacyArgs(values, positional) {
     yes: !!values.y,
     full: !!values.full,
     // Mode flags — orchestrator branches on these.
-    compose: mode === 'compose' || mode === 'compose-ha',
-    k8s: mode === 'k8s' || mode === 'k8s-ha',
-    ha: mode === 'compose-ha' || mode === 'k8s-ha',
+    compose: isComposeTier(mode),
+    k8s: isK8sTier(mode),
+    ha: isHATier(mode),
     // HA standby region — settable via -standby-region, else the interactive
     // prompt / saved config / same-continent default fill it in.
     secondaryRegion: values['standby-region'] || null,

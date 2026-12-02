@@ -31,6 +31,7 @@
  *     PRE-teardown interactive guards that run in destroy.js's main() before any
  *     plan executes — they are intentionally NOT plan steps.
  */
+import { isK8sTier } from '../tier-registry.js';
 import { defineStep } from './step.js';
 
 // The shared teardown tail (decomposed from the former `finishDestroy`), in the
@@ -109,7 +110,7 @@ export function planDestroy(tier) {
       ...composeTail(),
     ];
   }
-  if (tier === 'k8s' || tier === 'k8s-ha') {
+  if (isK8sTier(tier)) {
     // One black-box teardown effect for both k8s tiers — the primary+standby
     // fan-out is carried by ctx.plan.stackEnvs, exactly as the removed
     // DESTROY_STRATEGIES table shared destroyK8sTier across k8s and k8s-ha.

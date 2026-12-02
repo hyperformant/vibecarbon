@@ -29,6 +29,7 @@
  * built from the project name, never user input.
  */
 
+import { isComposeTier } from '../../../src/lib/deploy/tier-registry.js';
 import {
   composePromotionServices,
   composeStandbyScaledServices,
@@ -244,7 +245,7 @@ const FP_SCRIPT =
 
 /** Remote command printing `FP=<sha256 of the key>` or `FP=MISSING`; the value is never printed. */
 export function buildN8nKeyFingerprintCommand(mode: DeployMode, projectName: string): string {
-  const read = mode.startsWith('compose')
+  const read = isComposeTier(mode)
     ? `v=$(sed -n 's/^${N8N_KEY}=//p' /opt/${projectName}/.env 2>/dev/null | head -n1 | tr -d '\\r' | sed -e 's/^"\\(.*\\)"$/\\1/' -e "s/^'\\(.*\\)'$/\\1/")`
     : `v=$(${KUBECTL} get secret ${N8N_SECRET} -o jsonpath='{.data.${N8N_KEY}}' 2>/dev/null | base64 -d 2>/dev/null)`;
   return `${read}; ${FP_SCRIPT}`;
