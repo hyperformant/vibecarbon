@@ -3,12 +3,13 @@
 # badge) and uploads a SARIF copy to GitHub code scanning.
 name: OpenSSF Scorecard
 
+# Weekly and on a branch protection change, not on every push to main: the
+# score moves with repo settings and workflow files, not with each merge.
 on:
   branch_protection_rule:
   schedule:
     - cron: '30 4 * * 1'
-  push:
-    branches: [main]
+  workflow_dispatch: {}
 
 permissions: read-all
 

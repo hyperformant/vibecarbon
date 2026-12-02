@@ -16,7 +16,7 @@ licensed.
 
 ## Before you open a pull request
 
-Run the pre-push gate locally:
+Run what CI gates locally (the git hooks run a faster subset: lint on commit, lint + unit on push):
 
 ```bash
 pnpm test:prepush   # lint + unit + integration
