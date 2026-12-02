@@ -22,7 +22,7 @@ import { pauseImageRef } from '../../../src/lib/images.js';
 import { getProvider, getProviderClass } from '../../../src/lib/providers/index.js';
 import { gitScrubbedEnv } from '../../_shared/git-env.js';
 import { addonAttemptId, checkAddonsReady } from '../checks/addons-ready.js';
-import { runAppApiChecks } from '../checks/app-api.js';
+import { APP_API_CHECK_NAMES, runAppApiChecks } from '../checks/app-api.js';
 import {
   adminSignIn,
   buildDbHandle,
@@ -70,8 +70,12 @@ import {
   verifyDnsFlip,
 } from '../checks/ha-integrity.js';
 import {
+  behindTlsGate,
+  blockedByTls,
+  checkSslValid,
   dnsSafeFetch,
   runHealthChecks,
+  tlsGateFrom,
   waitForAppServing,
   waitForDnsToPoint,
   waitForHealthy,
@@ -1316,9 +1320,31 @@ export async function runLifecycle(
 
     return withResolutionPin(verifyPin, () =>
       executeStep(stepName, command, async (stepId) => {
-        // Wait for the service to become healthy before running detailed checks
+        // The TLS gate. Every HTTPS check verifies the certificate against
+        // the trust store ssl_valid uses, so ssl_valid runs first: until it
+        // passes, the checks that need a trusted certificate are reported
+        // blocked by it instead of failing on the certificate under their own
+        // names, and the waits below never spend their budget on it. Checks
+        // over SSH, a provider's API or DNS run either way. A deploy that
+        // finished TLS pending gets ssl_valid's longer window.
+        console.log(`${tag} Checking the certificate ${config.domain} serves (ssl_valid)...`);
+        const ssl = await checkSslValid(config.domain, {
+          tlsPending: readRecordedTlsState(config.projectDir, config.envPrefix) === 'pending',
+        });
+        const tls = tlsGateFrom(ssl);
+        if (!tls.open) {
+          console.warn(
+            `${tag} [${stepName}] ssl_valid did not pass, so the checks that need a trusted ` +
+              `certificate are reported as blocked by it: ${tls.reason}`,
+          );
+        }
+
+        // Wait for the service to become healthy before running detailed
+        // checks. A closed gate skips the wait: it could only time out on the
+        // certificate.
         console.log(`${tag} Waiting for ${config.domain} to become healthy...`);
-        const healthy = await waitForHealthy(config.domain, TIMEOUTS[stepName], 10_000);
+        const healthy =
+          !tls.open || (await waitForHealthy(config.domain, TIMEOUTS[stepName], 10_000));
         if (!healthy) {
           // Before throwing, dump on-cluster diagnostics so the next iteration
           // has something to fix. Without this, a waitForHealthy timeout gives
@@ -1592,23 +1618,23 @@ export async function runLifecycle(
         // app answers /api/health before its auth routes are mounted behind
         // the router on a cold start.
         console.log(`${tag} Waiting for ${apiDomain}/api/auth/ok to become ready...`);
-        const apiHealthy = await waitForHealthy(
-          apiDomain,
-          Math.min(TIMEOUTS[stepName], 120_000),
-          5_000,
-          '/api/auth/ok',
-        );
+        const apiHealthy =
+          !tls.open ||
+          (await waitForHealthy(
+            apiDomain,
+            Math.min(TIMEOUTS[stepName], 120_000),
+            5_000,
+            '/api/auth/ok',
+          ));
         if (!apiHealthy) {
           console.warn(
             `${tag} Auth API on ${apiDomain} did not become healthy within 120s — functional checks may fail`,
           );
         }
 
-        // Infrastructure health checks (app endpoint, always on main domain).
-        // A deploy that finished TLS pending gets ssl_valid's longer window.
-        const healthResults = await runHealthChecks(config.domain, {
-          tlsPending: readRecordedTlsState(config.projectDir, config.envPrefix) === 'pending',
-        });
+        // Infrastructure health checks (app endpoint, always on main domain),
+        // with the ssl_valid the gate already ran.
+        const healthResults = await runHealthChecks(config.domain, { ssl });
         allResults.push(...healthResults);
 
         // Certificate reuse: verify-deploy records the served serial; a
@@ -1633,7 +1659,9 @@ export async function runLifecycle(
             // deterministic half: nothing but vibecarbon-tls may cover the
             // domain, whichever certificate Traefik happens to serve now.
             for (const result of [
-              checkServedIsSecret(tlsServedSerial, primaryKubeconfig),
+              tls.open
+                ? checkServedIsSecret(tlsServedSerial, primaryKubeconfig)
+                : blockedByTls('tls_served_is_secret', tls),
               checkOneCertificatePerName({
                 domain: config.domain,
                 ...readClusterTlsInventory(primaryKubeconfig),
@@ -1646,7 +1674,9 @@ export async function runLifecycle(
             }
           }
         } else if (stepName === 'verify-restore' || isPostFailoverVerify(stepName)) {
-          allResults.push(await recordTlsReused(stepName));
+          allResults.push(
+            tls.open ? await recordTlsReused(stepName) : blockedByTls('tls_reused', tls),
+          );
         }
 
         // Evidence for any SSH-unreachability diagnosis raised later in this
@@ -1673,13 +1703,16 @@ export async function runLifecycle(
           // created and configured CORS on (2026-10-20 verify-restore CORS 403).
           // The settle gate runs inside that check, before its first upload.
           appStorage: resolveAppStorage(config.projectDir, config.envPrefix),
+          tls,
         });
         allResults.push(...appResults);
 
         // App API-layer checks — the app's own /api/v1/* Hono routes on the MAIN
         // domain. Catches a
         // broken app backend that 500s while the platform stays green.
-        const appApiResults = await runAppApiChecks(config.domain);
+        const appApiResults = await behindTlsGate(tls, APP_API_CHECK_NAMES, () =>
+          runAppApiChecks(config.domain),
+        );
         allResults.push(...appApiResults);
 
         // Configure-key propagation canary: assert the billing secret seeded
@@ -1719,7 +1752,9 @@ export async function runLifecycle(
         // Frontend render smoke — loads the SPA in headless Chrome and asserts it
         // doesn't white-screen (React crash / ErrorBoundary). Self-skips (pass)
         // if no browser binary is available on the runner.
-        const frontendResults = await runFrontendSmokeChecks(config.domain);
+        const frontendResults = await behindTlsGate(tls, ['frontend_render'], () =>
+          runFrontendSmokeChecks(config.domain),
+        );
         allResults.push(...frontendResults);
 
         // Cloud-firewall presence — compose/compose-ha only, verify-deploy only
@@ -1769,15 +1804,17 @@ export async function runLifecycle(
           // mint the vc-admin-token cookie from the admin session that
           // auth_admin_login signed in, then read Grafana's and Prometheus'
           // own JSON (see checks/feature-observability.ts).
-          const obsResults = await runObservabilityChecks({
-            appDomain: config.domain,
-            isCompose,
-            adminJar,
-            adminUnavailableReason:
-              adminCreds.adminEmail && adminCreds.adminPassword
-                ? undefined
-                : 'ADMIN_EMAIL/ADMIN_PASSWORD not found in .env.local',
-          });
+          const obsResults = await behindTlsGate(tls, OBSERVABILITY_CHECK_NAMES, () =>
+            runObservabilityChecks({
+              appDomain: config.domain,
+              isCompose,
+              adminJar,
+              adminUnavailableReason:
+                adminCreds.adminEmail && adminCreds.adminPassword
+                  ? undefined
+                  : 'ADMIN_EMAIL/ADMIN_PASSWORD not found in .env.local',
+            }),
+          );
           allResults.push(...obsResults);
         }
 

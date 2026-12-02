@@ -127,6 +127,9 @@ export function authSettingsShapeError(body: unknown): string | null {
   return null;
 }
 
+/** runAppApiChecks' checks, by name: all over HTTPS. */
+export const APP_API_CHECK_NAMES = ['app_api_notifications', 'app_api_auth_settings'] as const;
+
 /**
  * Run app API-layer checks against the main domain (where the app's Hono
  * server serves /api/v1/*).
