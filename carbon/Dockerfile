@@ -31,13 +31,10 @@ ARG VITE_REDIS_ENABLED
 ARG VITE_OBSERVABILITY_ENABLED
 # Routing mode: 'subdomain' (compose) or 'path' (k8s)
 ARG VITE_ROUTING_MODE
-# Analytics (optional — empty by default, no tracking unless configured)
-ARG VITE_PLAUSIBLE_DOMAIN
-ARG VITE_PLAUSIBLE_SCRIPT_URL
 ARG VITE_GITHUB_REPO_URL
-# Public canonical URL (apex domain) for og: tags + sitemap. Set at deploy from
-# the real domain; defaults to localhost for local builds.
-ARG VITE_PUBLIC_URL
+# Nothing that differs between environments goes here: one image serves every
+# environment. The public origin and analytics reach the page at request time
+# from the app's own environment (src/server/lib/client-settings.ts).
 
 WORKDIR /app
 
@@ -80,8 +77,6 @@ ENV VITE_METABASE_ENABLED=$VITE_METABASE_ENABLED
 ENV VITE_REDIS_ENABLED=$VITE_REDIS_ENABLED
 ENV VITE_OBSERVABILITY_ENABLED=$VITE_OBSERVABILITY_ENABLED
 ENV VITE_ROUTING_MODE=$VITE_ROUTING_MODE
-ENV VITE_PLAUSIBLE_DOMAIN=$VITE_PLAUSIBLE_DOMAIN
-ENV VITE_PLAUSIBLE_SCRIPT_URL=$VITE_PLAUSIBLE_SCRIPT_URL
 ENV VITE_GITHUB_REPO_URL=$VITE_GITHUB_REPO_URL
 RUN npm run build:client
 RUN npm run build:server

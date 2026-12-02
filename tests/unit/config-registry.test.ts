@@ -79,7 +79,7 @@ describe('config-registry', () => {
   it('isSecretKey reflects classification', () => {
     expect(isSecretKey('STRIPE_SECRET_KEY')).toBe(true);
     expect(isSecretKey('BILLING_PROVIDER')).toBe(false);
-    expect(isSecretKey('VITE_PLAUSIBLE_DOMAIN')).toBe(false);
+    expect(isSecretKey('PLAUSIBLE_DOMAIN')).toBe(false);
     expect(isSecretKey('NONEXISTENT')).toBe(false);
   });
 
