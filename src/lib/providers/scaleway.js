@@ -1955,8 +1955,8 @@ export class ScalewayProvider extends BaseProvider {
    * Register an SSH key — Project-level IAM resource (global API), scoped
    * to the operator's DEDICATED Scaleway Project (class header). Reuse-or-
    * create by key MATERIAL (the Linode lifecycle lesson): same material →
-   * return the existing key's id without POSTing; a failed listing
-   * degrades to create-anyway.
+   * return the existing key's id without POSTing. A listing that failed or
+   * stopped early throws: part of the list is not "no such key".
    * @param {string} name
    * @param {string} publicKey
    * @returns {Promise<string>} SSH key UUID
@@ -1964,9 +1964,10 @@ export class ScalewayProvider extends BaseProvider {
   async createSSHKey(name, publicKey) {
     const targetMaterial = normalizePublicKey(publicKey);
 
-    const { items: existingKeys } = await this._walkPageSize('/iam/v1alpha1/ssh-keys', 'ssh_keys');
-    const match = existingKeys.find((k) => normalizePublicKey(k.public_key) === targetMaterial);
+    const walk = await this._walkPageSize('/iam/v1alpha1/ssh-keys', 'ssh_keys');
+    const match = walk.items.find((k) => normalizePublicKey(k.public_key) === targetMaterial);
     if (match) return match.id;
+    listingWhole(walk, 'Scaleway SSH key');
 
     const body = { name, public_key: publicKey.trim(), project_id: configuredProjectId() };
     const response = await this.apiRequest('/iam/v1alpha1/ssh-keys', {
@@ -2627,9 +2628,9 @@ export class ScalewayProvider extends BaseProvider {
    * show is never read as gone (serverZoneError), and this throws.
    * @param {{server?: {id: string, name?: string}|null}} ip
    * @param {string[]} wanted - the stack's tags, as the IP carries them
-   * @returns {Promise<{holder: string|null, foreign: string|null}>}
+   * @returns {Promise<{holder: string|null, foreign: string|null, leaving?: true}>}
    *   holder names the server, null when unattached; foreign, when set, says
-   *   whose that server is instead
+   *   whose that server is instead; leaving marks a holder no zone lists
    * @throws when the holding server cannot be read
    */
   async _flexibleIpHolder(ip, wanted) {
@@ -2639,7 +2640,7 @@ export class ScalewayProvider extends BaseProvider {
     try {
       server = await this.getServer(ip.server.id);
     } catch (err) {
-      if (err.status === 404) return { holder, foreign: null };
+      if (err.status === 404) return { holder, foreign: null, leaving: true };
       const why = err.status ? `HTTP ${err.status}` : err.message;
       throw new Error(`could not read ${holder}, which holds it (${why})`);
     }
@@ -2659,10 +2660,11 @@ export class ScalewayProvider extends BaseProvider {
    * environment match nothing.
    * @param {string} address
    * @param {Object<string,string>} labels
-   * @returns {Promise<{ found: false } | { found: true, matches: boolean, tags: string[], holder: string|null }>}
+   * @returns {Promise<{ found: false } | { found: true, matches: boolean, tags: string[], holder: string|null, leaving?: true }>}
    *   found is false when the account holds no flexible IP at that address;
    *   holder names the server it is attached to, null when unattached; tags
-   *   are the IP's, and what its holder is when that is someone else
+   *   are the IP's, and what its holder is when that is someone else; leaving
+   *   marks a holder no zone lists any more
    * @throws when the listing, or the server holding a tagged one, cannot be read
    */
   async reservedIpLabelMatch(address, labels) {
@@ -2673,9 +2675,9 @@ export class ScalewayProvider extends BaseProvider {
     if (wanted === null || !wanted.every((t) => tags.includes(t))) {
       return { found: true, matches: false, tags, holder: flexibleIpHolderName(ip) };
     }
-    const { holder, foreign } = await this._flexibleIpHolder(ip, wanted);
+    const { holder, foreign, leaving } = await this._flexibleIpHolder(ip, wanted);
     if (foreign) return { found: true, matches: false, tags: [...tags, foreign], holder };
-    return { found: true, matches: true, tags, holder };
+    return { found: true, matches: true, tags, holder, ...(leaving && { leaving }) };
   }
 
   /**
@@ -2730,7 +2732,7 @@ export class ScalewayProvider extends BaseProvider {
         failed.push({
           address: ip.address,
           held: true,
-          reason: `it is still attached to server ${server}, which is still there`,
+          reason: `it is still attached to server ${server}, which is ${held.leaving ? 'on its way out' : 'still there'}`,
         });
         continue;
       }

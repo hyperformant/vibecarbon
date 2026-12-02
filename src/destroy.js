@@ -4249,8 +4249,9 @@ export function planK8sBackstopTargets({ plan, envConfig, projectConfig }) {
  * @param {string|undefined} projectName
  * @param {string[]} stackEnvs - the stacks the address may be (two for a k8s-ha environment-level one)
  * @returns {Promise<{verdict: 'ours'} | {verdict: 'released'} | {verdict: 'foreign', tags: string[]}
- *   | {verdict: 'assigned', droplet: {id: number, name: string}} | {verdict: 'held', holder: string}>}
- *   `holder` names what still holds an address of ours, as a phrase
+ *   | {verdict: 'assigned', droplet: {id: number, name: string}} | {verdict: 'held', holder: string, leaving?: true}>}
+ *   `holder` names what still holds an address of ours, as a phrase; `leaving`
+ *   marks a holder its provider no longer lists (a Scaleway server on its way out)
  * @throws when the address cannot be read, or there is no project name to check tags against
  */
 async function savedReservedIpOwner(provider, address, projectName, stackEnvs) {
@@ -4284,7 +4285,9 @@ async function savedReservedIpOwner(provider, address, projectName, stackEnvs) {
     const match = await provider.reservedIpLabelMatch(address, labelsFor(stackEnv));
     if (!match.found) return { verdict: 'released' };
     if (match.matches) {
-      return match.holder ? { verdict: 'held', holder: match.holder } : { verdict: 'ours' };
+      return match.holder
+        ? { verdict: 'held', holder: match.holder, leaving: match.leaving }
+        : { verdict: 'ours' };
     }
     tags = match.tags;
   }
@@ -4385,7 +4388,7 @@ async function releaseRecordedReservedIp({
         {
           resourceClass: 'reserved-ip',
           resource: address,
-          reason: `not released: it is still assigned to ${owner.holder}, which is still there`,
+          reason: `not released: it is still assigned to ${owner.holder}, which is ${owner.leaving ? 'on its way out' : 'still there'}`,
           hint: retry,
         },
         addressGone,

@@ -360,6 +360,7 @@ export async function awaitFluxReconcile({ env, envName, kubeconfigPath, now = (
         { env, captureStdout: true, description: `flux: wait for ${object} to reconcile` },
       );
     } catch (waitErr) {
+      if (waitErr?.code === 'OPERATOR_IP_CHANGED') throw waitErr;
       throw await notFinished({ env, envName, kubeconfigPath, kind, does, timeoutSec, waitErr });
     }
     const [status, ...message] = (

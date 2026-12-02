@@ -66,6 +66,7 @@ const REGISTRY = [
     definition: 'src/lib/providers/hetzner-pagination.js',
     consumers: [
       'src/lib/providers/hetzner.js', // destroy sweeps + fetchServerTypes catalog
+      'src/lib/hetzner-dns.js', // zone and rrset listings, read whole or not at all
       'scripts/sweep-hetzner.js', // standalone zero-orphan audit
       'tests/e2e/utils/sweep-hetzner.ts', // per-run orphan sweep (lifecycle + iter-step)
     ],
