@@ -24,6 +24,7 @@
  * never deleted — better a loud leak than a cross-run data loss.
  */
 import type { SweepBreakdown } from '../metrics/db.js';
+import { boundedFetch, SWEEP_S3_TIMEOUTS } from './bounded-fetch.js';
 import { walkProviderPages } from './provider-pages.js';
 import {
   createSweep,
@@ -109,6 +110,10 @@ async function defaultSpaces(key: string, secret: string): Promise<DoSweepSpaces
           region,
           credentials: { accessKeyId: key, secretAccessKey: secret },
           forcePathStyle: false,
+          // The SDK has no bound of its own: a silent Spaces endpoint held the
+          // sweep for 15 minutes. One try, and null (unreadable) is the answer.
+          requestHandler: { ...SWEEP_S3_TIMEOUTS },
+          maxAttempts: 1,
         });
         const resp = await s3.send(new ListBucketsCommand({}));
         return (resp.Buckets ?? []).map((b) => b.Name).filter((n): n is string => !!n);
@@ -145,7 +150,7 @@ export async function sweepOrphanedDigitalOceanResources(
   const fetchImpl =
     deps.fetchImpl ??
     (((url: RequestInfo | URL, init?: RequestInit) =>
-      fetch(url, {
+      boundedFetch(url, {
         ...init,
         headers: { Authorization: `Bearer ${token}`, ...(init?.headers ?? {}) },
       })) as typeof fetch);

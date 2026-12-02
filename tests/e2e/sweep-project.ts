@@ -14,9 +14,13 @@
  */
 
 import { join } from 'node:path';
+import { applyNetworkDefaults } from '../../src/lib/net-defaults.js';
 import { testConfig } from '../config.js';
 import { readE2EEnv } from './utils/e2e-env-file.js';
 import { sweepProjectOrphans } from './utils/sweep-provider.ts';
+
+// IPv4 first and a connect budget Node's 250 ms default cannot give a slow path.
+applyNetworkDefaults();
 
 const names = process.argv.slice(2).filter((n) => n.startsWith('testapp-'));
 if (names.length === 0) {
@@ -45,15 +49,32 @@ if (providers.length === 0) {
   process.exit(2);
 }
 
+// One provider's failure never stops the others: a sweep that dies in the
+// middle leaves the rest unswept, which is how a DigitalOcean hang hid three
+// providers (2026-12-01). Each section names itself before it starts, so a
+// stall names the provider, and the run exits 1 naming every one that failed.
+const failed: string[] = [];
 for (const name of names) {
   for (const { id, token } of providers) {
-    const { counts } = await sweepProjectOrphans({
-      tag: '[sweep-project]',
-      provider: id,
-      projectName: name,
-      token,
-      env,
-    });
-    console.log(`${name} (${id}): ${JSON.stringify(counts)}`);
+    console.log(`[sweep-project] ${name} (${id}): sweeping...`);
+    try {
+      const { counts, enumFailed } = await sweepProjectOrphans({
+        tag: '[sweep-project]',
+        provider: id,
+        projectName: name,
+        token,
+        env,
+      });
+      console.log(`${name} (${id}): ${JSON.stringify(counts)}`);
+      if (enumFailed) failed.push(`${id} (${name}): a listing could not be read to its end`);
+    } catch (e) {
+      failed.push(`${id} (${name}): ${e instanceof Error ? e.message : e}`);
+    }
   }
+}
+if (failed.length > 0) {
+  console.error(
+    `[sweep-project] not clean, so leaks cannot be ruled out:\n  ${failed.join('\n  ')}`,
+  );
+  process.exit(1);
 }

@@ -21,6 +21,7 @@
 // First, before every other import: e2e destroys record leaked volumes in the
 // e2e home's ledger (~/.vibecarbon-e2e), so that is the ledger this reads.
 import '../tests/e2e/utils/e2e-home.js';
+import { boundedFetch } from '../tests/e2e/utils/bounded-fetch.js';
 
 import { HETZNER_API_BASE, listHetznerPages } from '../src/lib/providers/hetzner-pagination.js';
 import { ledgerEntriesFor, pruneVolumeLedger } from '../src/lib/volume-ledger.js';
@@ -107,7 +108,7 @@ export async function listScopedResources(type, key) {
 
 // One DELETE attempt. 404 counts as success (already gone).
 async function delOnce(type, id) {
-  const res = await fetch(`${API}/${type}/${id}`, { method: 'DELETE', headers });
+  const res = await boundedFetch(`${API}/${type}/${id}`, { method: 'DELETE', headers });
   return res.ok || res.status === 404;
 }
 

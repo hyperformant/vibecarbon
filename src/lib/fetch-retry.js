@@ -40,6 +40,10 @@ setGlobalDispatcher(
 );
 
 const DEFAULT_MAX_ATTEMPTS = 5;
+// One attempt's bound. fetch() has none of its own until undici's 300 s header
+// timeout, and that error reads as transient, so a silent API held a caller for
+// 5 x 300 s. A TimeoutError is not transient: it fails the call, loudly, at once.
+const ATTEMPT_TIMEOUT_MS = 60_000;
 const TRANSIENT_STATUS = new Set([408, 425, 429, 500, 502, 503, 504]);
 
 function isTransientNetworkError(err) {
@@ -76,7 +80,10 @@ export async function fetchWithRetry(url, init = {}) {
   let lastErr;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
-      const response = await fetch(url, fetchInit);
+      const response = await fetch(url, {
+        ...fetchInit,
+        signal: fetchInit.signal ?? AbortSignal.timeout(ATTEMPT_TIMEOUT_MS),
+      });
       if (response.ok || !TRANSIENT_STATUS.has(response.status)) {
         return response;
       }
