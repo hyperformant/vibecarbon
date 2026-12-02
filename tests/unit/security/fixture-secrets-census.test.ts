@@ -39,6 +39,18 @@ function issued(make: () => string): string {
   }
 }
 const hetznerToken = () => issued(() => randomString(64));
+/**
+ * An S3 access key id as a store issues one: a letter and a digit among its
+ * 20, which is what the rule asks for, and no other provider's prefix at its
+ * head. Twenty random draws hold no digit about once in 670 (measured), and
+ * begin `SCW` about once in 47,000, which reads as a Scaleway access key too.
+ */
+const s3AccessKeyId = () => {
+  for (;;) {
+    const id = issued(() => randomString(20, UPPER_ALNUM));
+    if (/[A-Z]/.test(id) && /\d/.test(id) && !/^(SCW|AKIA|ASIA)/.test(id)) return id;
+  }
+};
 const rulesIn = (text: string) => issuedLooking(text).map((f) => f.rule);
 
 /**
@@ -177,11 +189,7 @@ describe('the fixture-secret check itself', () => {
       ['a CLI argument list', `run(['deploy', '--token', '${token}']);`, 'hetzner-or-linode-token'],
       ['a command line', `$ vibecarbon deploy --token ${token}`, 'hetzner-or-linode-token'],
       ['a suffixed name', `HCLOUD_TOKEN_E2E=${token}`, 'hetzner-or-linode-token'],
-      [
-        'an id suffix',
-        `AWS_ACCESS_KEY_ID: '${issued(() => randomString(20, UPPER_ALNUM))}'`,
-        's3-access-key-id',
-      ],
+      ['an id suffix', `AWS_ACCESS_KEY_ID: '${s3AccessKeyId()}'`, 's3-access-key-id'],
       [
         'a provider-keyed map',
         `const tokens = { hetzner: '${token}' };`,

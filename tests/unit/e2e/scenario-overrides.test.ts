@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { DNS_PROVIDERS } from '../../../src/lib/dns-provider.js';
 import { overrideDnsProvider, resolveBaseDomain } from '../../e2e/utils/scenario-overrides.js';
 
 describe('overrideDnsProvider (E2E_DNS_PROVIDER knob)', () => {
@@ -21,12 +22,14 @@ describe('overrideDnsProvider (E2E_DNS_PROVIDER knob)', () => {
     expect(scenarios[1].dnsProvider).toBe('cloudflare');
   });
 
-  it('accepts every native DNS backend in the registry', () => {
-    // The allowlist tracks DNS_PROVIDERS (src/lib/dns-provider.js) minus
-    // `manual`. `vultr` is accepted here even though it has no e2e base
-    // domain yet — the missing-domain failure belongs to resolveBaseDomain
-    // (pinned below), not to this knob.
-    for (const p of ['hetzner', 'cloudflare', 'digitalocean', 'linode', 'vultr'] as const) {
+  it('accepts every DNS backend the registry has, so the two cannot drift', () => {
+    // The allowlist is DNS_PROVIDERS (src/lib/dns-provider.js), read, not
+    // copied: a hand-kept copy left Scaleway out. A backend without an e2e
+    // base domain is accepted here too: that failure belongs to
+    // resolveBaseDomain (pinned below), not to this knob.
+    const backends = Object.keys(DNS_PROVIDERS);
+    expect(backends).toContain('scaleway');
+    for (const p of backends) {
       expect(overrideDnsProvider(scenarios, p).map((s) => s.dnsProvider)).toEqual([p, p]);
     }
   });
@@ -37,7 +40,7 @@ describe('overrideDnsProvider (E2E_DNS_PROVIDER knob)', () => {
 
   it('names every valid provider in the rejection message', () => {
     expect(() => overrideDnsProvider(scenarios, 'route53')).toThrow(
-      /hetzner, cloudflare, digitalocean, linode, vultr/,
+      `E2E_DNS_PROVIDER must be one of ${Object.keys(DNS_PROVIDERS).join(', ')}; got 'route53'`,
     );
   });
 
@@ -71,8 +74,9 @@ describe('resolveBaseDomain (E2E_DOMAIN knob)', () => {
   });
 
   it('throws naming the missing key when the DNS provider has no domain — never "x.undefined"', () => {
-    // vultr is a selectable DNS backend with no delegated e2e zone yet. The
-    // pre-fix behavior returned undefined and the caller interpolated
+    // A selectable DNS backend with no entry in the domains map (this
+    // fixture has none for vultr). The pre-fix behavior returned undefined
+    // and the caller interpolated
     // `v1.undefined` as a real domain, failing ~20 min later at cert
     // issuance with an error naming neither the scenario nor the cause.
     expect(() => resolveBaseDomain(domains, 'vultr', undefined)).toThrow(/'vultr'/);

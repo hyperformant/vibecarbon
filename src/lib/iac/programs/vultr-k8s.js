@@ -30,7 +30,7 @@
  *   - One writer per rule. The program declares only the rules nothing else
  *     writes: the web (80, 443) and the VPC. The operator ports (22, 6443)
  *     are REST's: deployK3s writes them right after the up, before its first
- *     ssh (writeOperatorRulesAfterUp, VultrProvider.K8S_OPERATOR_RULES_AFTER_UP),
+ *     ssh (writeOperatorRulesAfterUp, VultrProvider.OPERATOR_RULES_AFTER_UP),
  *     and `vibecarbon access` rewrites them. So is the k8s-ha replication
  *     rule (UDP 51821). Each REST writer changes only its own rules
  *     (VultrProvider.setFirewallRules is a minimal diff), so the program's

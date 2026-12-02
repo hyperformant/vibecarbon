@@ -1,7 +1,7 @@
 /**
  * Ruling RV5, one writer per firewall rule. On a provider whose k8s program
  * leaves the operator rules (SSH on 22, the Kubernetes API on 6443) to REST
- * (K8S_OPERATOR_RULES_AFTER_UP: Vultr), a fresh cluster's firewall has
+ * (OPERATOR_RULES_AFTER_UP: Vultr), a fresh cluster's firewall has
  * neither after the up, so deployK3s writes them right after it and before
  * its first ssh (waitForK3sReady). writeOperatorRulesAfterUp
  * (lib/operator-ip.js) is that push: this file holds what it does, which
@@ -24,7 +24,7 @@ import { stubNoServers } from '../../_shared/no-servers.js';
 import { readRepoFile } from '../../_shared/source-files.js';
 import { vultrFirewallApi } from '../../_shared/vultr-firewall-api.js';
 
-type ProviderClass = typeof BaseProvider & { K8S_OPERATOR_RULES_AFTER_UP: boolean };
+type ProviderClass = typeof BaseProvider & { OPERATOR_RULES_AFTER_UP: boolean };
 const classes = Object.entries(PROVIDERS) as [string, ProviderClass][];
 const OPERATOR = [{ cidr: '203.0.113.5/32' }, { cidr: '2001:db8::1/128' }];
 
@@ -37,16 +37,16 @@ afterEach(() => {
 
 describe('which providers write the operator rules after the up', () => {
   it('Vultr only: every other k8s program writes them itself', () => {
-    expect(BaseProvider.K8S_OPERATOR_RULES_AFTER_UP).toBe(false);
+    expect(BaseProvider.OPERATOR_RULES_AFTER_UP).toBe(false);
     expect(
       classes
-        .filter(([, P]) => P.K8S_OPERATOR_RULES_AFTER_UP)
+        .filter(([, P]) => P.OPERATOR_RULES_AFTER_UP)
         .map(([id]) => id)
         .sort(),
     ).toEqual(['vultr']);
   });
 
-  it.each(classes.filter(([, P]) => !P.K8S_OPERATOR_RULES_AFTER_UP))(
+  it.each(classes.filter(([, P]) => !P.OPERATOR_RULES_AFTER_UP))(
     '%s: the push does nothing, and calls no API',
     async (_id, Provider) => {
       const find = vi.spyOn(Provider.prototype, 'findFirewallByName');
@@ -94,6 +94,7 @@ describe('Vultr: the push after the up', () => {
           projectName: 'acme',
           stackName,
           operatorCidrs: OPERATOR,
+          k8sApi: true,
         }),
       ).toBe(true);
       expect(api.calls.every((c) => c.method === 'POST')).toBe(true);
@@ -117,6 +118,7 @@ describe('Vultr: the push after the up', () => {
       projectName: 'acme',
       stackName: 'prod',
       operatorCidrs: OPERATOR,
+      k8sApi: true,
     };
     await writeOperatorRulesAfterUp(args);
     api.calls.length = 0;
@@ -181,6 +183,8 @@ describe('deployK3s writes the operator rules after the up, before its first ssh
     expect(args).toContain('projectName: options.projectName,');
     expect(args).toContain('stackName: options.environment,');
     expect(args).toContain('operatorCidrs: options.operatorCidrs ?? [],');
+    // A cluster: the Kubernetes API too (a compose server gets SSH alone).
+    expect(args).toContain('k8sApi: true,');
   });
 
   it('before anything in the deploy reaches a node', () => {

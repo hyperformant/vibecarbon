@@ -3476,7 +3476,7 @@ EOF`;
           const scaleProvider = getProviderClass(config.provider ?? 'hetzner');
           const haScaleResults = await runScaleHaChecks({
             mode: config.mode,
-            inlineFirewallRules: !scaleProvider.K8S_OPERATOR_RULES_AFTER_UP,
+            inlineFirewallRules: !scaleProvider.OPERATOR_RULES_AFTER_UP,
             replication: () => {
               const { primaryIp, standbyIp } = resolveHaDbIps(config.projectDir, config.envPrefix);
               return runReplicationChecks({

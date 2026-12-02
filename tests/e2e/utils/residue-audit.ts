@@ -411,16 +411,31 @@ export async function inventory(
       },
     );
   const SCW_PAGE = 100;
-  const scalewayPaged = (u: string, key: string, h: Record<string, string>) => {
+  // `sizeParam` is the API's own page-size parameter: `per_page` on the
+  // Instance API, `page_size` on Block Storage, Load Balancer, VPC, IAM and
+  // Domains (as the provider's _walkPageSize and scaleway-dns.js send it).
+  // The end-of-list rule below reads a page shorter than SCW_PAGE as the
+  // last one, so the API must have been asked for SCW_PAGE rows: sent the
+  // other parameter, it pages at its own smaller default, and a full default
+  // page beside no usable `total_count` read as the whole list.
+  const scalewayPaged = (
+    u: string,
+    key: string,
+    h: Record<string, string>,
+    sizeParam: 'per_page' | 'page_size',
+  ) => {
     let collected = 0;
     let total: number | undefined;
     return chain<any>(
-      withParam(withParam(u, 'per_page', SCW_PAGE), 'page', 1),
+      withParam(withParam(u, sizeParam, SCW_PAGE), 'page', 1),
       h,
       (j) => j[key] ?? [],
       (j, url, n, taken) => {
         collected += taken;
-        if (typeof j.total_count === 'number') total = j.total_count;
+        // A count counts only when it is a positive number (the product
+        // catalog walk's rule, docs/history.md 2026-12-01): 0 beside a full
+        // page must not end the walk there.
+        if (typeof j.total_count === 'number' && j.total_count > 0) total = j.total_count;
         if (typeof total === 'number') {
           if (collected >= total) return null;
           if (taken === 0)
@@ -653,23 +668,33 @@ export async function inventory(
     const api = 'https://api.scaleway.com';
     const regions = ['fr-par', 'nl-ams', 'pl-waw'];
     const zones = regions.flatMap((r) => [1, 2, 3].map((n) => `${r}-${n}`));
-    const zoned: Array<[string, string, string, string, string]> = [
-      ['instance/v1', 'servers', 'servers', 'server', `project=${pid}`],
-      ['instance/v1', 'volumes', 'volumes', 'volume', `project=${pid}`],
-      ['instance/v1', 'ips', 'ips', 'ip', `project=${pid}`],
-      ['instance/v1', 'security_groups', 'security_groups', 'firewall', `project=${pid}`],
-      ['block/v1', 'volumes', 'volumes', 'volume', `project_id=${pid}`],
-      ['lb/v1', 'lbs', 'lbs', 'load-balancer', `project_id=${pid}`],
+    // The last two columns are each API's own dialect: its project filter
+    // and its page-size parameter (scalewayPaged).
+    type Size = 'per_page' | 'page_size';
+    const zoned: Array<[string, string, string, string, string, Size]> = [
+      ['instance/v1', 'servers', 'servers', 'server', `project=${pid}`, 'per_page'],
+      ['instance/v1', 'volumes', 'volumes', 'volume', `project=${pid}`, 'per_page'],
+      ['instance/v1', 'ips', 'ips', 'ip', `project=${pid}`, 'per_page'],
+      [
+        'instance/v1',
+        'security_groups',
+        'security_groups',
+        'firewall',
+        `project=${pid}`,
+        'per_page',
+      ],
+      ['block/v1', 'volumes', 'volumes', 'volume', `project_id=${pid}`, 'page_size'],
+      ['lb/v1', 'lbs', 'lbs', 'load-balancer', `project_id=${pid}`, 'page_size'],
     ];
     for (const z of zones) {
-      for (const [svc, path, key, kind, filter] of zoned) {
+      for (const [svc, path, key, kind, filter, size] of zoned) {
         // fr-par-3 has no Load Balancer service: it answers 501 (seen 2026-11-13).
         if (svc === 'lb/v1' && z === 'fr-par-3') continue;
         kinds.push({
           label: `${svc.split('/')[0]} ${path} ${z}`,
           run: async () =>
-            (await scalewayPaged(`${api}/${svc}/zones/${z}/${path}?${filter}`, key, h)).map((r) =>
-              row(kind, r.name ?? r.address, z, r.creation_date ?? r.created_at),
+            (await scalewayPaged(`${api}/${svc}/zones/${z}/${path}?${filter}`, key, h, size)).map(
+              (r) => row(kind, r.name ?? r.address, z, r.creation_date ?? r.created_at),
             ),
         });
       }
@@ -685,7 +710,12 @@ export async function inventory(
           label: `${path} ${r}`,
           run: async () =>
             (
-              await scalewayPaged(`${api}/vpc/v2/regions/${r}/${path}?project_id=${pid}`, key, h)
+              await scalewayPaged(
+                `${api}/vpc/v2/regions/${r}/${path}?project_id=${pid}`,
+                key,
+                h,
+                'page_size',
+              )
             ).map((n) => row('network', n.name, r, n.created_at)),
         });
       }
@@ -693,9 +723,14 @@ export async function inventory(
     kinds.push({
       label: 'ssh-key',
       run: async () =>
-        (await scalewayPaged(`${api}/iam/v1alpha1/ssh-keys?project_id=${pid}`, 'ssh_keys', h)).map(
-          (k) => row('ssh-key', k.name, undefined, k.created_at),
-        ),
+        (
+          await scalewayPaged(
+            `${api}/iam/v1alpha1/ssh-keys?project_id=${pid}`,
+            'ssh_keys',
+            h,
+            'page_size',
+          )
+        ).map((k) => row('ssh-key', k.name, undefined, k.created_at)),
     });
     kinds.push({
       label: `dns ${zone}`,
@@ -704,12 +739,14 @@ export async function inventory(
           `${api}/domain/v2beta1/dns-zones?domain=${encodeURIComponent(zone)}&project_id=${pid}`,
           'dns_zones',
           h,
+          'page_size',
         );
         if (!zs.some((x) => x.domain === zone && !x.subdomain)) return zoneAbsent(zone);
         const recs = await scalewayPaged(
           `${api}/domain/v2beta1/dns-zones/${zone}/records`,
           'records',
           h,
+          'page_size',
         );
         return recs.flatMap((x) => rec(zone, x.name, x.type));
       },

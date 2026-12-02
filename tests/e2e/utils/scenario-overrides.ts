@@ -1,47 +1,45 @@
 /**
  * Scenario-level env overrides for the e2e matrix.
  *
- * The baseline matrix (tests/config.ts) splits DNS providers for coverage:
- * Hetzner scenarios alternate hetzner/cloudflare DNS, and each non-Hetzner
- * cloud that has a delegated e2e zone runs on its OWN native DNS backend
- * (DigitalOcean scenarios on DigitalOcean DNS, Linode on Linode DNS) —
- * exercising every DNS provider path we ship rather than funnelling them all
- * through Cloudflare. Perf-focused runs (the CI US-region workflow) don't
- * want that split: DNS provider variance adds noise, and a Cloudflare
- * dependency means an extra credential. These knobs let a run pin
- * everything to one provider / one base domain:
+ * The baseline matrix (tests/config.ts) runs each cloud's scenarios on that
+ * cloud's OWN native DNS backend (Hetzner on Hetzner DNS, DigitalOcean on
+ * DigitalOcean DNS, and so on for all five), exercising every native DNS
+ * path we ship. A run that wants one DNS backend for everything (to keep
+ * DNS variance out of perf numbers, say) can pin every scenario to one
+ * provider / one base domain:
  *
  *   E2E_DNS_PROVIDER=hetzner   → every scenario uses Hetzner DNS
  *   E2E_DOMAIN=carbonstack.dev → every scenario's base domain (env prefixes
  *                                still namespace subdomains: ci1.<domain>…)
  *
- * Both are no-ops when unset — the local matrix keeps its coverage split.
+ * Both are no-ops when unset: the matrix keeps each cloud on its own DNS.
  */
+import { DNS_PROVIDERS } from '../../../src/lib/dns-provider.js';
 
 /**
- * DNS backends a run may be pinned to. Mirrors the `DNS_PROVIDERS` registry
- * in src/lib/dns-provider.js minus `manual` — pinning the whole matrix to
+ * DNS backends a run may be pinned to: the rows of the `DNS_PROVIDERS`
+ * registry (src/lib/dns-provider.js), read and not copied, so a backend
+ * added there can be pinned without an edit here (a hand-kept copy left
+ * Scaleway out). `manual` is not a row: pinning the whole matrix to
  * hand-edited DNS is not a thing a run can do.
  *
  * Membership here is NOT a promise that the provider has an e2e base domain:
- * `vultr` is selectable (a scenario may name it once its apex domain is
- * delegated) but has no entry in the domains map yet, so pinning to it fails
- * loudly in `resolveBaseDomain` rather than silently producing `x.undefined`.
+ * pinning to a backend with no entry in the domains map fails loudly in
+ * `resolveBaseDomain` rather than silently producing `x.undefined`.
  */
-const PROVIDERS = ['hetzner', 'cloudflare', 'digitalocean', 'linode', 'vultr'] as const;
-export type DnsProvider = (typeof PROVIDERS)[number];
+const PROVIDERS: readonly string[] = Object.keys(DNS_PROVIDERS);
 
 /** Force every scenario onto one DNS provider (E2E_DNS_PROVIDER). */
-export function overrideDnsProvider<T extends { dnsProvider: DnsProvider }>(
+export function overrideDnsProvider<T extends { dnsProvider: string }>(
   scenarios: readonly T[],
   provider: string | undefined,
 ): readonly T[] {
   const p = provider?.trim();
   if (!p) return scenarios;
-  if (!(PROVIDERS as readonly string[]).includes(p)) {
+  if (!PROVIDERS.includes(p)) {
     throw new Error(`E2E_DNS_PROVIDER must be one of ${PROVIDERS.join(', ')}; got '${p}'`);
   }
-  return scenarios.map((s) => ({ ...s, dnsProvider: p as DnsProvider }));
+  return scenarios.map((s) => ({ ...s, dnsProvider: p }));
 }
 
 /**
@@ -56,8 +54,8 @@ export function overrideDnsProvider<T extends { dnsProvider: DnsProvider }>(
  * scenario can name it; this is where that debt comes due.
  */
 export function resolveBaseDomain(
-  domains: Readonly<Partial<Record<DnsProvider, string>>>,
-  dnsProvider: DnsProvider,
+  domains: Readonly<Record<string, string | undefined>>,
+  dnsProvider: string,
   domainOverride: string | undefined,
 ): string {
   const d = domainOverride?.trim();

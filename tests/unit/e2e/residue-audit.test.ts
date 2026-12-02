@@ -489,6 +489,81 @@ describe('inventory', () => {
     expect(out.incomplete.join(' ')).toMatch(/pagination/);
   });
 
+  it("Scaleway: every listing is asked for pages in its own API's dialect, and a row on page 2 is read", async () => {
+    // The Instance API pages with `per_page`. Block Storage, Load Balancer,
+    // VPC, IAM and Domains page with `page_size` (the provider's
+    // _walkPageSize and scaleway-dns.js send it; preflight.ts says so of
+    // Block). The audit sent `per_page` to all of them, so those five paged at
+    // their own default size, and a full default page is shorter than the 100
+    // the walk asked for: beside no `total_count` it read as the last page.
+    //
+    // The fake pages as each API does: by its own size parameter, 20 rows
+    // when that is not sent, the other parameter ignored, and no
+    // `total_count`. Every listing holds 101 rows, the last one residue.
+    const zone = (testConfig.e2e.domains as Record<string, string>).scaleway;
+    const sizeParam = (u: URL) => (u.pathname.startsWith('/instance/') ? 'per_page' : 'page_size');
+    const asked: URL[] = [];
+    const f = (async (u: string) => {
+      const url = new URL(u);
+      asked.push(url);
+      const key = (url.pathname.split('/').pop() as string).replaceAll('-', '_');
+      const size = Number(url.searchParams.get(sizeParam(url)) ?? 20);
+      const page = Number(url.searchParams.get('page') ?? 1);
+      const all = Array.from({ length: 101 }, (_, i) =>
+        i < 100
+          ? { name: `row-${i}`, domain: 'not-the-zone.example', type: 'A' }
+          : { name: 'last-row', domain: zone, subdomain: '', type: 'A' },
+      );
+      return json({ [key]: all.slice((page - 1) * size, page * size) });
+    }) as unknown as typeof fetch;
+
+    const out = await inventory('scaleway', ENV, f, { s3: s3Empty, makeStore: okStore() });
+    expect(out.complete, out.incomplete.join('; ')).toBe(true);
+
+    // Each API got its own size parameter, and never the other one.
+    for (const url of asked) {
+      const other = sizeParam(url) === 'per_page' ? 'page_size' : 'per_page';
+      expect(url.searchParams.get(sizeParam(url)), url.pathname).toBe('100');
+      expect(url.searchParams.has(other), url.pathname).toBe(false);
+    }
+    // Every listing was read to its second page, where it ended.
+    const listings = [...new Set(asked.map((u) => u.pathname))];
+    expect(listings.length).toBeGreaterThan(50);
+    for (const path of listings) {
+      const pages = asked.filter((u) => u.pathname === path).map((u) => u.searchParams.get('page'));
+      expect(pages, path).toEqual(['1', '2']);
+    }
+    // And the row past the first hundred is in the inventory, once per
+    // listing. The zone listing has no row of its own: its row 101 is the
+    // zone, and finding it is what lets the records be read.
+    expect(listings).toContain(`/domain/v2beta1/dns-zones/${zone}/records`);
+    expect(out.rows.filter((r) => r.name === `last-row.${zone}`)).toHaveLength(1);
+    expect(out.rows.filter((r) => r.name === 'last-row')).toHaveLength(listings.length - 2);
+  });
+
+  it('Scaleway: a total_count of 0 beside a full page does not end the walk', async () => {
+    // A count counts only when it is a positive number (the product catalog
+    // walk's rule, docs/history.md 2026-12-01): 0 beside a hundred rows is
+    // not the provider saying the list is over.
+    const f = (async (u: string) => {
+      const url = new URL(u);
+      if (url.pathname !== '/block/v1/zones/fr-par-1/volumes') return json({});
+      const page = Number(url.searchParams.get('page') ?? 1);
+      return json({
+        volumes:
+          page === 1
+            ? Array.from({ length: 100 }, (_, i) => ({ name: `row-${i}` }))
+            : [{ name: 'last-row' }],
+        total_count: 0,
+      });
+    }) as unknown as typeof fetch;
+    const out = await inventory('scaleway', ENV, f, { s3: s3Empty, makeStore: okStore() });
+    expect(out.complete, out.incomplete.join('; ')).toBe(true);
+    expect(out.rows.filter((r) => r.kind === 'volume' && r.region === 'fr-par-1')).toHaveLength(
+      101,
+    );
+  });
+
   it('follows next pages and reads every row', async () => {
     const seen: string[] = [];
     const f = (async (u: string) => {

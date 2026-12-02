@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   DotenvValueError,
+  dotenvLineKey,
   dotenvValueProblem,
   encodeDotenvValue,
   formatDotenvLine,
@@ -113,6 +114,23 @@ describe('parseDotenv / readEnvFiles', () => {
     writeFileSync(join(dir, '.env.local'), 'B=from-local\nC=3\n');
     expect(readEnvFiles(dir)).toEqual({ A: '1', B: 'from-local', C: '3' });
   });
+});
+
+describe('dotenvLineKey', () => {
+  // Every form of one assignment Node's parser reads. A line filter that knows
+  // fewer of them leaves a key in a file it meant to take it out of.
+  const ASSIGNS = ['A=1', 'export A=1', '  A=1', '\tA=1', 'A =1', 'A = 1', 'export  A = 1'];
+  it.each(ASSIGNS)('names the key the parser reads from %j', (line) => {
+    expect(Object.keys(parseDotenv(line))).toEqual(['A']);
+    expect(dotenvLineKey(line)).toBe('A');
+  });
+  it.each(['', '# A=1', '  # A=1', 'A:1', 'export A', 'no assignment here'])(
+    'names no key in %j, as the parser reads none',
+    (line) => {
+      expect(parseDotenv(line)).toEqual({});
+      expect(dotenvLineKey(line)).toBeUndefined();
+    },
+  );
 });
 
 describe('template copy is byte-identical', () => {

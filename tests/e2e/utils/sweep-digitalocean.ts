@@ -31,8 +31,8 @@ import {
   reportSweep,
   sweepBuckets,
   sweepClass,
-  sweepOwnsServer,
-  sweepOwnsVolume,
+  sweepServers,
+  sweepVolumes,
 } from './sweep-core.js';
 import { runTagOwner, sweepRunTags } from './sweep-run-tags.js';
 
@@ -163,44 +163,11 @@ export async function sweepOrphanedDigitalOceanResources(
   // 1. Droplets. deleteServer(waitUntilGone) polls until 404 so the
   // dependent sweeps below never race DO's async teardown (the DO analogue
   // of the Hetzner sweep's 1b settle-wait).
-  await sweepClass(sweep, {
-    listing: 'droplet list',
-    cleanupFailed: 'Droplet cleanup failed',
-    count: 'servers',
-    list: () => provider.listServersDetailed(),
-    owned: (droplet) => sweepOwnsServer(droplet, projectName),
-    announce: (droplet) => `Deleting orphaned droplet ${droplet.id} (${droplet.name})`,
-    remove: async (droplet) => {
-      await provider.deleteServer(droplet.id, { waitUntilGone: true });
-      return true;
-    },
-    thrown: (droplet) => `Droplet ${droplet.id} delete failed`,
-  });
+  await sweepServers(sweep, provider, { noun: 'droplet', nameOf: (droplet) => droplet.name });
 
   // 2. Volumes. Project-named volumes delete on prefix; pvc-* CSI volumes
   // delete ONLY with a matching project tag (see header — cross-run safety).
-  await sweepClass(sweep, {
-    listing: 'volume list',
-    cleanupFailed: 'Volume cleanup failed',
-    count: 'volumes',
-    list: () => provider.listVolumesDetailed(),
-    owned: (volume) =>
-      sweepOwnsVolume(
-        sweep,
-        {
-          name: volume.name,
-          attached: provider.volumeAttachedServerIds(volume).length > 0,
-          projectTag: () => provider.volumeLabels(volume).project,
-        },
-        { pvcPrefix: 'pvc-' },
-      ),
-    announce: (volume) => `Deleting orphaned volume ${volume.id} (${volume.name})`,
-    remove: async (volume) => {
-      await provider.deleteVolume(volume.id);
-      return true;
-    },
-    thrown: (volume) => `Volume ${volume.id} delete failed`,
-  });
+  await sweepVolumes(sweep, provider, { nameOf: (volume) => volume.name, pvcPrefix: 'pvc-' });
 
   // 3. Firewalls / SSH keys / VPCs. The provider exposes only exact-name
   // lookups for these, so enumeration walks the API directly (preflight's
