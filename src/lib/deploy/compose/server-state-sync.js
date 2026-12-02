@@ -21,6 +21,7 @@ import { syncServerState } from '../../iac/server-state.js';
 import { providerIdFor } from '../../providers/index.js';
 import { stateS3Fields } from '../s3-record.js';
 import { COMPOSE_HA_INFRA_STEP, StateTracker } from '../state.js';
+import { isHATier } from '../tier-registry.js';
 import { composeHaStackOf } from './ha-role-swap.js';
 
 /**
@@ -114,7 +115,7 @@ export function scaledServerStateEntry(ctx, server) {
   const replacement = server._replacement;
   return {
     stack: composeServerStack({
-      ha: ctx.tier === 'compose-ha',
+      ha: isHATier(ctx.tier),
       environment: ctx.environment,
       projectName: ctx.projectName,
       server,

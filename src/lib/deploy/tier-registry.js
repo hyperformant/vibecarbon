@@ -4,7 +4,27 @@
  * prompt time, see prompts.js). Everything downstream should dispatch on the
  * tier id returned here instead of re-deriving mode+ha combinations.
  */
-export const TIERS = ['compose', 'compose-ha', 'k8s', 'k8s-ha'];
+
+/**
+ * What each tier is, for a caller that branches on a kind of tier rather than
+ * on one tier:
+ *   - runtime: what runs the app, a compose host or a k3s cluster;
+ *   - ha: a primary and a standby, each in its own region;
+ *   - writeFence: a failover, or a compose scale's cutover, can leave the role
+ *     primary write-fenced (write-fence.js), so deploy lifts a stranded fence
+ *     and proves the primary takes writes after bring-up. Single k8s does
+ *     neither.
+ * TIERS and every predicate below read this table, so a tier is described once
+ * (tests/unit/lib/deploy/tier-traits.test.ts).
+ */
+const TRAITS = Object.freeze({
+  compose: { runtime: 'compose', ha: false, writeFence: true },
+  'compose-ha': { runtime: 'compose', ha: true, writeFence: true },
+  k8s: { runtime: 'k8s', ha: false, writeFence: false },
+  'k8s-ha': { runtime: 'k8s', ha: true, writeFence: true },
+});
+
+export const TIERS = Object.keys(TRAITS);
 
 /**
  * The tiers offered to a NEW environment: the deploy picker, `-mode` help and
@@ -54,9 +74,20 @@ export function resolveTier(envConfig = {}) {
   }
 }
 
-export const isHATier = (tier) => tier === 'compose-ha' || tier === 'k8s-ha';
-export const isComposeTier = (tier) => tier === 'compose' || tier === 'compose-ha';
-export const isK8sTier = (tier) => tier === 'k8s' || tier === 'k8s-ha';
+/**
+ * What runs a tier's app: 'compose' or 'k8s', or null for a value that is no
+ * tier id.
+ *
+ * @param {string | null | undefined} tier
+ * @returns {'compose'|'k8s'|null}
+ */
+export const runtimeOf = (tier) => TRAITS[tier]?.runtime ?? null;
+
+export const isHATier = (tier) => TRAITS[tier]?.ha === true;
+export const isComposeTier = (tier) => runtimeOf(tier) === 'compose';
+export const isK8sTier = (tier) => runtimeOf(tier) === 'k8s';
+/** Every tier that can leave its role primary write-fenced: all but single k8s. */
+export const hasWriteFence = (tier) => TRAITS[tier]?.writeFence === true;
 
 export function pulumiStackEnvs(tier, environment) {
   // BOTH HA tiers are two-stack: compose-ha's provision fan-out calls

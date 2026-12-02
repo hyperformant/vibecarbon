@@ -2374,7 +2374,7 @@ async function scaleK8s(environment, envConfig, projectConfig, parsed) {
   }
   // k8s-ha: the serving primary's own record, not the top level, which
   // describes the side that was primary at the first deploy.
-  if (envConfig.ha?.enabled) {
+  if (isHATier(parsed.tier)) {
     const primary = haStacksFrom(envConfig)?.primary;
     currentMasterType = primary?.masterServerType || currentMasterType;
     currentDbType = primary?.dbServerType || currentDbType;
@@ -2384,7 +2384,7 @@ async function scaleK8s(environment, envConfig, projectConfig, parsed) {
   // 3. Display current config
   const pad = 18;
   const configLines = [`${'Environment'.padEnd(pad)} ${c.bold(environment)}`];
-  if (envConfig.ha?.enabled && envConfig.secondaryRegion) {
+  if (isHATier(parsed.tier) && envConfig.secondaryRegion) {
     configLines.push(`${'Primary region'.padEnd(pad)} ${c.bold(region)}`);
     configLines.push(
       `${'Standby region'.padEnd(pad)} ${c.bold(envConfig.secondaryRegion)}  ${c.dim('(will be scaled identically)')}`,

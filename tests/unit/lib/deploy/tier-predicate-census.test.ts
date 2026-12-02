@@ -1,6 +1,6 @@
 /**
  * Census: a test of which tiers something applies to is written once, in the
- * tier registry (isHATier, isComposeTier, isK8sTier in
+ * tier registry (isHATier, isComposeTier, isK8sTier, hasWriteFence in
  * src/lib/deploy/tier-registry.js).
  *
  * The CLI and the e2e harness both branch on the tier, and the harness decides
@@ -20,16 +20,20 @@
  * A comparison with one tier id (`tier === 'compose-ha'`) names a tier, not a
  * class of tiers, and is not one.
  *
- * Two rules:
+ * Three rules:
  *   1. Every one found, anywhere in src/ and tests/e2e/, answers exactly as a
  *      registry predicate (or its negation) for every tier id the registry
  *      knows. This is the proof that replacing it changes nothing.
  *   2. HAND_WRITTEN lists every one there is, so a new one fails here until
  *      it calls the registry or is listed with its reason.
+ *   3. NAMED holds the number of comparisons with one tier id in each src/
+ *      file, so a new one fails here until a registry trait states it or the
+ *      count is raised for a branch that really is about that one tier.
  */
 import { parseAst } from 'vite';
 import { describe, expect, it } from 'vitest';
 import {
+  hasWriteFence,
   isComposeTier,
   isHATier,
   isK8sTier,
@@ -46,6 +50,7 @@ const REGISTRY_ANSWERS: ReadonlyArray<{ name: string; answer: (tier: string) => 
   { name: 'isHATier', answer: isHATier },
   { name: 'isComposeTier', answer: isComposeTier },
   { name: 'isK8sTier', answer: isK8sTier },
+  { name: 'hasWriteFence', answer: hasWriteFence },
 ].flatMap(({ name, answer }) => [
   { name, answer },
   { name: `!${name}`, answer: (tier: string) => !answer(tier) },
@@ -172,8 +177,13 @@ function sameAs(test: (tier: string) => boolean): string | null {
   return exact ? exact.name : `${equal[0].name}, on tier ids only`;
 }
 
-/** Every hand-written tier predicate in one file's text. */
-function handWrittenPredicates(file: string, src: string): Found[] {
+/**
+ * One file's text: every hand-written tier predicate in it (`found`), and every
+ * comparison of a value with one tier id outside them (`named`, rule 3):
+ * `tier === 'compose-ha'`, and `kind === 'k8s'` too, since 'compose' and 'k8s'
+ * are also the runtime names (runtimeOf).
+ */
+function scan(file: string, src: string): { found: Found[]; named: string[] } {
   const ast = parseAst(src, { lang: file.endsWith('.ts') ? 'ts' : 'js' } as never);
   const found: Found[] = [];
   const inChain = new Set<AstNode>();
@@ -214,17 +224,57 @@ function handWrittenPredicates(file: string, src: string): Found[] {
     }
   });
 
+  const named: string[] = [];
   walkAst(ast, (n) => {
-    if (n.type !== 'CallExpression' || inChain.has(n)) return;
+    if (inChain.has(n)) return;
     const atom = atomOf(n, src);
-    if (!atom?.standalone || atom.selects.length < 2) return;
+    if (n.type === 'BinaryExpression' && atom) named.push(oneLine(src.slice(n.start, n.end)));
+    if (n.type !== 'CallExpression' || !atom?.standalone || atom.selects.length < 2) return;
     found.push({ file, text: oneLine(src.slice(n.start, n.end)), same: sameAs(atom.test) });
   });
 
-  return found;
+  return { found, named };
 }
 
+/** Every hand-written tier predicate in one file's text. */
+const handWrittenPredicates = (file: string, src: string): Found[] => scan(file, src).found;
+
 const line = (f: Found) => `${f.file}: ${f.text}`;
+
+/**
+ * How many comparisons name one tier id, per src/ file (rule 3). What is left
+ * is about that one tier: its own plan and deploy branch, its own record shape
+ * (compose-ha's servers[] pair, k8s-ha's ha.primary/ha.standby), a step only it
+ * runs, or a runtime kind a target carries. A comparison a trait states (HA,
+ * the runtime, the write fence) asks the registry instead.
+ */
+const NAMED: Readonly<Record<string, number>> = {
+  'src/destroy.js': 1,
+  'src/failover.js': 2,
+  'src/lib/cli/resolve-primary.js': 1,
+  'src/lib/deploy/compose/ha-role-swap.js': 2,
+  'src/lib/deploy/k8s/gitops-deploy.js': 1,
+  'src/lib/deploy/orchestrator.js': 10,
+  'src/lib/deploy/plan/deploy-plan.js': 4,
+  'src/lib/deploy/plan/destroy-plan.js': 2,
+  'src/lib/deploy/prompts.js': 1,
+  'src/lib/deploy/walg-role.js': 1,
+  'src/lib/destroy/preview.js': 2,
+  'src/lib/destroy/server-naming.js': 1,
+  'src/lib/env-identity.js': 1,
+  'src/lib/iac/resize-stall.js': 1,
+  'src/lib/kubeconfig.js': 2,
+  'src/lib/status/host-states.js': 1,
+  'src/lib/status/remote-containers.js': 2,
+  'src/lib/update/execute.js': 1,
+  'src/lib/update/inspect.js': 4,
+  'src/lib/update/inventory.js': 3,
+  'src/lib/update/plan.js': 2,
+  'src/lib/walg/post-promote-backup.js': 1,
+  'src/restore.js': 2,
+  'src/scale.js': 1,
+  'src/status.js': 1,
+};
 
 /** Every hand-written tier predicate in src/ and the e2e harness, outside the registry. */
 function census(): Found[] {
@@ -258,6 +308,7 @@ describe('the census reads the shapes it is for', () => {
           "const d = ['k8s', 'k8s-ha'].includes(env?.tier);",
           "const e = 'compose' === t || t === 'compose-ha' || other;",
           "if (kind !== 'compose' && kind !== 'k8s') refuse();",
+          "const g = t === 'compose' || t === 'compose-ha' || t === 'k8s-ha';",
         ].join('\n'),
       ),
     ).toEqual([
@@ -266,6 +317,7 @@ describe('the census reads the shapes it is for', () => {
       "'compose' === t || t === 'compose-ha' = isComposeTier",
       // A value that is neither is refused here and is no HA tier there.
       "kind !== 'compose' && kind !== 'k8s' = isHATier, on tier ids only",
+      "t === 'compose' || t === 'compose-ha' || t === 'k8s-ha' = hasWriteFence",
       "cfg.mode.startsWith('compose') = isComposeTier",
       "mode.endsWith('-ha') = isHATier",
       "['k8s', 'k8s-ha'].includes(env?.tier) = isK8sTier",
@@ -301,6 +353,22 @@ describe('the census reads the shapes it is for', () => {
       ),
     ).toEqual([]);
   });
+
+  it('counts each comparison with one tier id outside a predicate, a runtime kind too', () => {
+    expect(
+      scan(
+        'x.js',
+        [
+          "if (tier === 'compose-ha') a();",
+          "const b = 'k8s-ha' !== t && ready;",
+          "const c = target.kind === 'k8s' ? 'pods' : 'containers';",
+          "if (tier !== 'k8s' && tier !== 'k8s-ha') stop();",
+          "const d = role === 'master' || runtimeOf(tier) == null;",
+          "const e = cfg.mode.startsWith('compose');",
+        ].join('\n'),
+      ).named,
+    ).toEqual(["tier === 'compose-ha'", "'k8s-ha' !== t", "target.kind === 'k8s'"]);
+  });
 });
 
 describe('a tier predicate is written once, in the registry', () => {
@@ -312,5 +380,21 @@ describe('a tier predicate is written once, in the registry', () => {
 
   it('and HAND_WRITTEN lists every one', () => {
     expect(found.map((f) => `${line(f)} = ${f.same}`).sort()).toEqual([...HAND_WRITTEN].sort());
+  });
+});
+
+describe('a comparison names one tier only where it is about that tier', () => {
+  it('NAMED holds the count of each src/ file', () => {
+    const counts: Record<string, number> = {};
+    for (const file of sourceFiles(`${REPO_ROOT}/src`, {
+      exts: ['.js'],
+      skip: ['node_modules'],
+      relativeTo: REPO_ROOT,
+    })) {
+      if (file === REGISTRY) continue;
+      const n = scan(file, readRepoFile(file)).named.length;
+      if (n > 0) counts[file] = n;
+    }
+    expect(counts).toEqual(NAMED);
   });
 });
