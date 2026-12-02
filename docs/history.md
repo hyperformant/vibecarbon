@@ -3336,6 +3336,8 @@ The generated project's `docker:up`, `docker:down` and `docker:logs` scripts (`c
 
 **Guard:** `tests/integration/template/compose-scripts-argv.test.ts`, `tests/integration/cli/console/console.test.ts`, `tests/unit/autoscaler/name-suffix-unbiased.test.ts`, `tests/unit/deploy/k8s-cloud-secrets.test.ts`, `tests/unit/e2e/cli-runner-hidden-password.test.ts` and `tests/unit/e2e/staging-ca-trust.test.ts`.
 
+Replaced for #106 and #107 on 2026-12-01 (#TBD): both transports verify the certificate, and the checks that ride them wait for `ssl_valid` as the TLS gate.
+
 #### 2026-12-01: No workflow pipes a downloaded script into a shell (#646)
 
 The two Pulumi installs in `test.yml` use `pulumi/actions` in install-only mode, pinned by commit SHA, with the version read from the installed `@pulumi/pulumi` package by a step before it, so the CLI and the SDK still move together. `e2e-us-perf.yml` installs the latest Pulumi the same way, the latest stable kubectl with `azure/setup-kubectl`, and the latest Helm 3 by resolving the newest stable v3 release and checking the archive against the `.sha256sum` that release publishes. That closes Scorecard alerts #151, #204, #67 and #173.
@@ -3383,6 +3385,16 @@ child that is stopped at the bound it was given).
 **Do not undo:** do not turn the pod list back into a count. A rollup that cannot name its shortfall costs a rerun to diagnose.
 
 **Guard:** `tests/unit/status/remote-containers.test.ts`, `tests/unit/status/render-environment.test.ts`, `tests/unit/e2e/status-health-check.test.ts`, `tests/unit/e2e/cluster-scoped-diagnostics.test.ts`.
+
+#### 2026-12-01: Four security cleanups: the magic-link cleanup lock, verified e2e HTTPS behind ssl_valid, Secrets with no plain-text copy, and a pre-commit check for e2e credentials (#TBD)
+
+The template's magic-link sign-in clears an expired cleanup lock before the cleanup that removes a password and second factor nobody proved, and a magic-link session on an address that is still unverified (a live lock held the cleanup off) is deleted and refused with "request a new sign-in link". The e2e harness's HTTPS transports, `dnsSafeFetch` and `waitForHealthy`, verify the certificate against the trust store `ssl_valid` uses, and `ssl_valid` runs first in the verify step as the TLS gate: until it passes, each check that needs a trusted certificate is reported as a skip blocked by `ssl_valid`, and the checks over SSH, a provider's API or DNS still run. Every Secret the CLI renders is written by a server-side apply under `vibecarbon-cli` or replaced whole, and each deploy removes kubectl's last-applied annotation from Secrets an earlier version applied client-side, so the first deploy after the upgrade rolls the app pods once. The pre-commit hook stops a commit when a file git tracks or is about to commit holds a value of 12 characters or more from `tests/.env.e2e`, and names the key and the file, never the value.
+
+**Why:** a lock left by an interrupted sign-in, or one held during a second, signed the user in without the cleanup, so a password an attacker set on the address before its owner proved it survived the owner's first magic link (Better Auth review F3). CodeQL #106 and #107: the two transports accepted any certificate, so an app check could pass against the wrong server. A client-side `kubectl apply` keeps every value it applied in plain text in the Secret's `kubectl.kubernetes.io/last-applied-configuration` annotation, which also keeps the old values after a rotation. A value copied out of `tests/.env.e2e` into a fixture or a note is a credential in a public repository.
+
+**Do not undo:** do not let a magic-link session stand on an unverified address. Do not turn certificate verification off in an e2e transport to get past a certificate that is still being issued: that is `ssl_valid` failing, and the gate reports it that way. Do not write a Secret with a client-side `kubectl apply` or `--save-config`.
+
+**Guard:** `carbon/tests/db/auth-mfa.test.ts`, `carbon/tests/db/auth-account-linking.test.ts`, `tests/unit/e2e/tls-gate.test.ts`, `tests/unit/deploy/secret-writer-census.test.ts`, `tests/integration/docker/k8s-secret-last-applied.test.ts`, `tests/unit/security/env-e2e-leak.test.ts` and `tests/integration/hooks/env-e2e-leak.test.ts`.
 
 ## Added and later removed
 
