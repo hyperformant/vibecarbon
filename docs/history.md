@@ -4263,7 +4263,7 @@ region of every provider), `list-networks-load-balancers.test.ts` and
 checks that every package the autoscaler loads at start is installed in its
 image.
 
-#### 2026-12-02: The project's state is copied to its state bucket (#TBD)
+#### 2026-12-02: The project's state is copied to its state bucket (#683)
 
 Once a deploy has created the state bucket, `.vibecarbon/state.json` is also
 kept there as `vibecarbon/<project>/state.json`, and `.vibecarbon.json`
