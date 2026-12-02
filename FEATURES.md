@@ -225,7 +225,7 @@
 ## Product Analytics (Plausible)
 
 - Built-in support for Plausible Analytics (privacy-friendly, cookie-free)
-- The server adds the script to the page's `<head>` from its own environment, so each environment can have its own; nothing loads while unconfigured
+- The server adds the script to the page's `<head>` when it serves it; nothing loads while unconfigured
 - Environment variables: `PLAUSIBLE_DOMAIN`, `PLAUSIBLE_SCRIPT_URL`
 - Works with Plausible Cloud or self-hosted Plausible
 - No cookies and no cross-site tracking, so nothing to put behind a consent banner
