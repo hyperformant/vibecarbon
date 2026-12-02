@@ -92,7 +92,8 @@ export function resolveE2EAcmeCa(env = process.env) {
       label: "Let's Encrypt production",
     };
   }
-  throw new Error(`E2E_ACME_CA must be "staging" (default) or "production", got "${env.E2E_ACME_CA}".`);
+  // Its name only: the value may come from tests/.env.e2e, which holds secrets.
+  throw new Error('E2E_ACME_CA must be "staging" (the default) or "production".');
 }
 
 const PEM_BLOCK = /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g;
@@ -217,9 +218,11 @@ export function trustLetsEncryptStagingRoots(opts = {}) {
       );
       merged = true;
     } else {
+      // The variable's name only, never its value: everything this reads
+      // from the env may have come from tests/.env.e2e, which holds secrets.
       warn(
-        `[e2e-env] NODE_EXTRA_CA_CERTS pointed at a missing file (${existing}); ` +
-          `replacing it with the Let's Encrypt staging bundle.`,
+        "[e2e-env] NODE_EXTRA_CA_CERTS names a file that doesn't exist, so it's replaced " +
+          "with the Let's Encrypt staging bundle. Point it at a real CA file to keep your own roots.",
       );
     }
   }

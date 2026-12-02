@@ -8,8 +8,8 @@
  *   node scripts/docker-down.js --dry-run # Show command without running
  */
 
-import { execSync } from 'node:child_process';
-import { buildComposeCommand, loadManifest, parseArgs } from './lib/manifest.js';
+import { execFileSync } from 'node:child_process';
+import { buildComposeArgs, formatDockerCommand, loadManifest, parseArgs } from './lib/manifest.js';
 
 const rawArgs = process.argv.slice(2);
 const args = parseArgs(rawArgs);
@@ -42,22 +42,22 @@ Examples:
 }
 
 const manifest = loadManifest();
-let action = 'down';
-if (removeVolumes) action += ' -v';
-if (removeImages) action += ' --rmi local';
-const cmd = buildComposeCommand(action, manifest, { prod: args.prod, all: args.all });
+const action = ['down'];
+if (removeVolumes) action.push('-v');
+if (removeImages) action.push('--rmi', 'local');
+const composeArgs = buildComposeArgs(action, manifest, { prod: args.prod, all: args.all });
 
 if (args.dryRun) {
-  console.log('Would run:', cmd);
+  console.log('Would run:', formatDockerCommand(composeArgs));
   process.exit(0);
 }
 
 if (args.verbose) {
-  console.log('Running:', cmd);
+  console.log('Running:', formatDockerCommand(composeArgs));
 }
 
 try {
-  execSync(cmd, { stdio: 'inherit' });
+  execFileSync('docker', composeArgs, { stdio: 'inherit' });
 } catch (error) {
   process.exit(error.status || 1);
 }

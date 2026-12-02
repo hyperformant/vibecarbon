@@ -132,21 +132,34 @@ export function isServiceEnabled(manifest, serviceName) {
 }
 
 /**
- * Build docker compose command with appropriate files
- * @param {string} action - The compose action (up, down, logs, etc.)
+ * Build the arguments `docker` runs a compose action with, one array element
+ * per argument. The scripts hand them to `execFileSync('docker', ...)`, never
+ * to a shell: a compose file name is whatever sits in the project directory,
+ * and a name like `docker-compose.a$(id).yml` has to reach docker as that one
+ * literal argument, not as a command line a shell expands.
+ *
+ * @param {string[]} action - The compose action and its flags, e.g. ['up', '-d', '--wait']
  * @param {Object} manifest - The vibecarbon manifest
- * @param {Object} options - Options for command building
+ * @param {Object} options - Options for file selection
  * @param {boolean} options.prod - Use production config
  * @param {boolean} options.all - Include all optional services
- * @param {string[]} options.extraArgs - Additional arguments
- * @returns {string} The full docker compose command
+ * @returns {string[]} The arguments after `docker`, starting with 'compose'
  */
-export function buildComposeCommand(action, manifest, options = {}) {
+export function buildComposeArgs(action, manifest, options = {}) {
   const files = getComposeFiles(manifest, { prod: options.prod, all: options.all });
-  const fileArgs = files.map((f) => `-f ${f}`).join(' ');
-  const extraArgs = options.extraArgs ? options.extraArgs.join(' ') : '';
+  return ['compose', ...files.flatMap((file) => ['-f', file]), ...action];
+}
 
-  return `docker compose ${fileArgs} ${action} ${extraArgs}`.trim();
+/**
+ * The command a script prints for --dry-run and -v, quoted so it pastes into
+ * a shell as exactly the arguments the script runs.
+ *
+ * @param {string[]} args - The arguments after `docker`
+ * @returns {string}
+ */
+export function formatDockerCommand(args) {
+  const quote = (arg) => (/^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", "'\\''")}'`);
+  return ['docker', ...args].map(quote).join(' ');
 }
 
 /**
