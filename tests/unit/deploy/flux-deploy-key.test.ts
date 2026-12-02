@@ -555,7 +555,7 @@ describe('handOverCluster with the deploy key', () => {
       'ssh: handshake failed: ssh: unable to authenticate, attempted methods [none publickey], no supported methods remain';
     h.gh = github({ keys: [{ id: 7, title: 'vibecarbon flux prod' }] });
     h.kubectl = (args) => {
-      if (args.includes('source-controller')) return 'deployment.apps/source-controller\n';
+      if (args.includes('source-controller')) return 'source-controller v2.10.0';
       if (args[2] === 'get' && args[3] === 'gitrepository/vibecarbon') return `False\n${refusal}`;
       if (args[2] === 'get' && args[3] === 'kustomization/vibecarbon-base') return 'True\nApplied';
       return cluster()(args);
@@ -591,6 +591,8 @@ describe('handOverCluster with the deploy key', () => {
       // A public package: no pull Secret, and a stale one is deleted.
       'kubectl delete secret',
       'kubectl apply',
+      // Any root Kustomization an earlier file left is looked for after it.
+      'kubectl get',
       'kubectl annotate gitrepository/vibecarbon',
       'kubectl wait gitrepository/vibecarbon',
       'kubectl get gitrepository/vibecarbon',

@@ -444,7 +444,7 @@ export function inspectK8sTlsSecret(secretJsonText, { dnsNames, now = new Date()
  * fix gains the label in our `replace`, and that one write moves it between
  * the caches once. The
  * Certificate has no secretTemplate (carbon/k8s/base/traefik/certificate.yaml,
- * carbon/scripts/render-tls-certificate.mjs), so no template labels apply.
+ * src/lib/deploy/renderers/render-tls-certificate.mjs), so no template labels apply.
  * Every writer of this Secret goes through here
  * (tests/unit/deploy/tls-secret-writer-census.test.ts).
  */

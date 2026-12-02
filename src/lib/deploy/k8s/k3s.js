@@ -50,13 +50,6 @@ import { isIPv4 } from 'node:net';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as p from '@clack/prompts';
-import {
-  renderBackupCronJob,
-  renderBackupSettingsConfigMap,
-  resolveBackupSettings,
-} from '../../../../carbon/scripts/render-backup-settings.mjs';
-import { writeCertManagerKustomization } from '../../../../carbon/scripts/render-cert-manager.mjs';
-import { renderTlsCertificateManifest } from '../../../../carbon/scripts/render-tls-certificate.mjs';
 import { backupStorageConfig } from '../../backups-bucket.js';
 import { progressLog, spinner } from '../../cli/progress.js';
 import { checkDependency, runCommandAsync } from '../../command.js';
@@ -136,6 +129,13 @@ import { requireDeployKey } from '../deploy-key.js';
 import { digestDir, digestPaths } from '../digest.js';
 import { deliverImage } from '../layer-delta.js';
 import { waitForRemoteMarker } from '../remote-marker.js';
+import {
+  renderBackupCronJob,
+  renderBackupSettingsConfigMap,
+  resolveBackupSettings,
+} from '../renderers/render-backup-settings.mjs';
+import { writeCertManagerKustomization } from '../renderers/render-cert-manager.mjs';
+import { renderTlsCertificateManifest } from '../renderers/render-tls-certificate.mjs';
 import {
   attachRefusalsOf,
   READ_WRITE_PGOPTIONS,
@@ -5253,7 +5253,7 @@ export async function applyK3sManifests({
   };
   // 1. Install cert-manager: ONE apply of the upstream manifest with our
   //    settings rendered in as kustomize patches
-  //    (carbon/scripts/render-cert-manager.mjs): the controller flag (a 5
+  //    (src/lib/deploy/renderers/render-cert-manager.mjs): the controller flag (a 5
   //    minute minimum backoff) and the control-plane pin of all three
   //    Deployments.
   //

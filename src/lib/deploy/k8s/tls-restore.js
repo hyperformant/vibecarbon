@@ -2,7 +2,7 @@
  * k8s TLS certificate reuse: the Secret the deploy restores from the last
  * snapshot before cert-manager would issue, and the snapshot it saves once
  * the domain is trusted. (The Certificate itself is rendered by
- * carbon/scripts/render-tls-certificate.mjs, shared with the GitOps workflow.)
+ * src/lib/deploy/renderers/render-tls-certificate.mjs, shared with the GitOps workflow.)
  *
  * The overwrite rule. A restore writes Secret/vibecarbon-tls only when the
  * cluster has none, or has one that does not pass inspectK8sTlsSecret for
@@ -50,9 +50,9 @@ import {
 /**
  * cert-manager's minimum backoff after a failed CertificateRequest, rendered
  * into the controller's args with the rest of its install
- * (carbon/scripts/render-cert-manager.mjs).
+ * (src/lib/deploy/renderers/render-cert-manager.mjs).
  */
-export { CERT_MANAGER_MIN_BACKOFF } from '../../../../carbon/scripts/render-cert-manager.mjs';
+export { CERT_MANAGER_MIN_BACKOFF } from '../renderers/render-cert-manager.mjs';
 
 /** The reason a restore leaves a valid live Secret alone. */
 export const LIVE_SECRET_VALID = 'live Secret valid';

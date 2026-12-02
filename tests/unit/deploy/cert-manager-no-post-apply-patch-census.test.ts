@@ -6,7 +6,7 @@
  * the controller rolled twice per deploy, warm redeploys included, and a
  * controller handoff can miss a restored Secret/vibecarbon-tls and issue a
  * new certificate (DO k8s-ha e2e, 2026-11). Every setting now renders into
- * the one apply (carbon/scripts/render-cert-manager.mjs), so an identical
+ * the one apply (src/lib/deploy/renderers/render-cert-manager.mjs), so an identical
  * re-apply is a no-op. A later patch, set, edit, label, annotate, scale or
  * rollout restart of one of those Deployments would bring the restart back.
  *
@@ -16,7 +16,7 @@
  * of its Deployments fails. Comments may describe the history.
  *
  * Second rule: the upstream release manifest is named in ONE file,
- * carbon/scripts/render-cert-manager.mjs. A `releases/download/.../
+ * src/lib/deploy/renderers/render-cert-manager.mjs. A `releases/download/.../
  * cert-manager.yaml` anywhere else on a deploy surface is a bare upstream
  * apply in waiting: it would strip the rendered flags and pin, and roll the
  * controller. Comments included, so a copy-paste source cannot hide there.
@@ -101,7 +101,7 @@ describe('cert-manager Deployments are never changed after their apply', () => {
 
 /** The upstream release manifest URL: a bare apply of it bypasses the render. */
 const UPSTREAM_MANIFEST = /releases\/download\/[^\s'"`]*cert-manager\.yaml/;
-const RENDERER = 'carbon/scripts/render-cert-manager.mjs';
+const RENDERER = 'src/lib/deploy/renderers/render-cert-manager.mjs';
 const URL_ROOTS = ['src', 'carbon', 'scripts', '.github'];
 
 /** Lines naming the upstream manifest URL. */

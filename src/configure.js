@@ -1772,6 +1772,22 @@ export async function runConfigureCicd(envName) {
   // cluster, then the lock on vibecarbon/deploy, the push and each handover
   // (deployK8sGitOps). A k8s-ha pair is never left with one side re-keyed.
   const domain = envConfig.domain || envConfig.dns?.domain || null;
+  // The build workflow bakes the repo's VITE_* variables into the app image
+  // Flux runs. A k8s-only project never ran the compose push deploy that
+  // seeds them, so without this its image ships empty client config.
+  try {
+    const { collectComposeBuildArgs } = await import('./lib/deploy/compose/build-args.js');
+    const { seedBuildVars } = await import('./lib/github-environments.js');
+    const applied = await seedBuildVars(
+      collectComposeBuildArgs(cwd, { projectName: projectConfig.projectName, domain }),
+    );
+    if (applied.length > 0)
+      p.log.info(`seeded ${applied.length} VITE build variable(s) for the build`);
+  } catch (err) {
+    p.log.warn(
+      `could not set the repo's VITE_* build variables (${err?.message ?? err}), so the next build may bake empty client settings. run this again once gh works.`,
+    );
+  }
   // Once Flux has the side that serves, the record says ci/cd ships the code
   // (status and the deploy summary read it), on a stop part way too.
   const { recordFluxShipsCode } = await import('./lib/deploy/flux-ships-code.js');

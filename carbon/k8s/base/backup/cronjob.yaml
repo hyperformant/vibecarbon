@@ -43,8 +43,7 @@ metadata:
     component: backup
 spec:
   # DEPLOY-owned, per environment: the CLI deploy fills this in
-  # (scripts/render-backup-settings.mjs) from the environment backup
-  # config, on a GitOps cluster too. Flux does not build this object (see
+  # from the environment backup config, on a GitOps cluster too. Flux does not build this object (see
   # the vibecarbon-base patches in k8s/flux/clusters/*), so it never sees
   # the placeholder.
   schedule: "{{BACKUP_SCHEDULE}}"

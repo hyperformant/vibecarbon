@@ -2,11 +2,11 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { setupComposeBackupCron } from '../../../src/lib/deploy/compose/index.js';
 import {
   DEFAULT_BACKUP_RETENTION_DAYS,
   DEFAULT_BACKUP_SCHEDULE,
-} from '../../../carbon/scripts/render-backup-settings.mjs';
-import { setupComposeBackupCron } from '../../../src/lib/deploy/compose/index.js';
+} from '../../../src/lib/deploy/renderers/render-backup-settings.mjs';
 import { withHostReporter } from '../../../src/lib/host-reporter.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 

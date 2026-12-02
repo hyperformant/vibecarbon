@@ -3384,6 +3384,16 @@ child that is stopped at the bound it was given).
 
 **Guard:** `tests/unit/status/remote-containers.test.ts`, `tests/unit/status/render-environment.test.ts`, `tests/unit/e2e/status-health-check.test.ts`, `tests/unit/e2e/cluster-scoped-diagnostics.test.ts`.
 
+#### 2026-12-02: The parked GitOps and configure cicd leftovers close (#TBD)
+
+`diagnose` and `shell` under `CI=true` no longer detect, save or push the runner's address, as `status` already did not: the wrapper they share passed `yes: false`, which is what let CI through. A lock timeout while recording a push that worked is said and no longer read as a failed push. `configure cicd` writes flux's Secret only if it is still the version read before the new deploy key was added, so a run that loses to another removes its own key and never the winner's. A stored pull token is no longer called stale for a rate limit (a 403 carrying `x-ratelimit-remaining: 0` or `retry-after`, from GitHub or ghcr), and one stored under another username is kept and written again under its owner's login. `configure cicd <k8s env>` seeds the repo's `VITE_*` build variables from the environment, which a k8s-only project never did. Flux older than the pinned release is upgraded with the same server-side apply, and the retired root Kustomizations an earlier cluster file left (`vibecarbon-production-*`, the cert-manager webhook's) are switched to `prune: false` and then deleted. The three renderers moved from `carbon/scripts/` to `src/lib/deploy/renderers/`: only the CLI runs them, and a new project got three files nothing there ran.
+
+**Why:** each was parked from the CI/CD reviews (#590 to #592, #636 to #642). Already fixed on main and checked, not changed: the notes for the repo secrets `seedOrgSecrets` left (#640), the app image no longer flipping between the local registry and `:main` and a push to main rolling out (#636), Flux no longer owning replica counts so a k8s-ha standby stays at zero (#636), and a committed `{{IMAGE_TAG}}` being refused (#636).
+
+**Do not undo:** do not delete a root Kustomization before turning its pruning off. It prunes, and what it applied is what `vibecarbon-base` applies now, the database included. Do not put the renderers back under `carbon/`.
+
+**Guard:** `tests/unit/access/operator-ip-everywhere.test.ts`, `tests/unit/deploy/flux-deploy-key.test.ts`, `tests/unit/deploy/ghcr-pull-secret.test.ts`, `tests/unit/deploy/flux-bootstrap.test.ts`, `tests/unit/configure/cicd-operator-ip-gate.test.ts`, and the renderer census in `tests/unit/deploy/gitops-retired-copies.test.ts`.
+
 ## Added and later removed
 
 | What | Removed | Why |
