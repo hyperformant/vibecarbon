@@ -386,9 +386,13 @@ export async function eventsOrWhyNot(read) {
 
 /**
  * The k3s boot user-data for one node role of `Provider`: its K8S_BOOT script
- * loaded for the role, the vars filled, and its wire step applied. The one
- * render behind getK8sMasterUserData, getK8sWorkerUserData and
- * getK8sDbUserData.
+ * loaded for the role, its comment-only and blank lines dropped
+ * (stripShellComments: a node is sent no comments), the vars filled, and its
+ * wire step applied. The one render behind getK8sMasterUserData,
+ * getK8sWorkerUserData and getK8sDbUserData.
+ *
+ * The lines are dropped from the template, before any var is filled, so which
+ * lines go depends on the repo's files alone, never on a deploy's values.
  *
  * The render helper is imported here, never at this file's top level, like
  * the IAC PROGRAM DISPATCH statics below: every command loads this file at
@@ -399,12 +403,16 @@ export async function eventsOrWhyNot(read) {
  * @returns {Promise<string>}
  */
 async function k8sUserData(Provider, role, vars) {
-  const { loadCloudInit, masterAddedVars, renderScript } = await import('../iac/cloud-init.js');
+  const { loadCloudInit, masterAddedVars, renderScript, stripShellComments } = await import(
+    '../iac/cloud-init.js'
+  );
   const { id, master, worker } = Provider.K8S_BOOT;
-  return Provider.k8sUserDataForWire(
+  const [template, added] =
     role === 'master'
-      ? renderScript(loadCloudInit(master), { ...vars, ...masterAddedVars(id) })
-      : renderScript(loadCloudInit(worker, { role }), vars),
+      ? [loadCloudInit(master), masterAddedVars(id)]
+      : [loadCloudInit(worker, { role }), {}];
+  return Provider.k8sUserDataForWire(
+    renderScript(stripShellComments(template), { ...vars, ...added }),
   );
 }
 

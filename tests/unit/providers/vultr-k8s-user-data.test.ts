@@ -210,7 +210,7 @@ describe('VultrProvider k8s user-data statics', () => {
   describe.each(roles)('%s: names the host after its Vultr hostname', (_role, vars, fn) => {
     const run = async (hostname: string) => {
       const rendered = await render(fn, vars);
-      const start = rendered.indexOf('# Vultr instance metadata: one JSON document.');
+      const start = rendered.indexOf('VMETA=""');
       const endMarker = 'echo "Node name: $NODE_NAME"';
       const end = rendered.indexOf(endMarker);
       expect(start, 'identity block start').toBeGreaterThan(-1);
