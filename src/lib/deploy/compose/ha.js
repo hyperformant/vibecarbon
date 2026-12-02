@@ -11,7 +11,7 @@ import { existsSync, rmSync } from 'node:fs';
 import { isIP } from 'node:net';
 import * as p from '@clack/prompts';
 import { errorFirstLine } from '../../cli/error-line.js';
-import { exitCancelled, exitDeclined } from '../../cli/exit-guard.js';
+import { confirmOrExit } from '../../cli/exit-guard.js';
 import { resolvePrimary } from '../../cli/resolve-primary.js';
 import { c } from '../../colors.js';
 import { loadProjectConfig, updateProjectConfig } from '../../config.js';
@@ -2174,17 +2174,9 @@ export async function failoverComposeHA(
   }
 
   if (!parsed.yes) {
-    const confirm = await p.confirm({
+    await confirmOrExit({
       message: `Execute failover for ${c.bold(envName)}?`,
     });
-    // Ctrl-C/ESC and an explicit "no" are different answers: one is an
-    // interrupt, the other a considered refusal. Both stop the run.
-    if (p.isCancel(confirm)) {
-      exitCancelled();
-    }
-    if (!confirm) {
-      exitDeclined();
-    }
   }
 
   const s = tracker.spinner();

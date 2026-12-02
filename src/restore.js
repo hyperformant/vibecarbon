@@ -21,7 +21,7 @@ import * as p from '@clack/prompts';
 import { identifyServers } from './failover.js';
 import { formatInstant } from './lib/backup-format.js';
 import { resolveEnvContext } from './lib/cli/env-context.js';
-import { exitCancelled, exitDeclined } from './lib/cli/exit-guard.js';
+import { confirmOrExit, exitCancelled } from './lib/cli/exit-guard.js';
 import { introCommand } from './lib/cli/intro.js';
 import { parseFlagsOrExit } from './lib/cli/parse-flags.js';
 import { resolvePrimary } from './lib/cli/resolve-primary.js';
@@ -565,17 +565,9 @@ export async function run(args, deps = {}) {
   }
 
   if (!values.y) {
-    const confirm = await p.confirm({
+    await confirmOrExit({
       message: `Restore ${c.bold(base.name)} to ${c.bold(envName)}?`,
     });
-    // Ctrl-C/ESC and an explicit "no" are different answers: one is an
-    // interrupt, the other a considered refusal. Both stop the run.
-    if (p.isCancel(confirm)) {
-      exitCancelled();
-    }
-    if (!confirm) {
-      exitDeclined();
-    }
   }
 
   // SECURITY: the production type-to-confirm runs UNCONDITIONALLY — even with

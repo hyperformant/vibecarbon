@@ -16,7 +16,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import * as p from '@clack/prompts';
 import { errorFirstLine, errorReason } from './lib/cli/error-line.js';
-import { exitCancelled, exitDeclined } from './lib/cli/exit-guard.js';
+import { confirmOrExit, exitCancelled } from './lib/cli/exit-guard.js';
 import { introCommand } from './lib/cli/intro.js';
 import { parseFlagsOrExit } from './lib/cli/parse-flags.js';
 import { spinner } from './lib/cli/progress.js';
@@ -460,18 +460,10 @@ async function scaleCompose(environment, envConfig, projectConfig, options = {})
     'Your app pauses while its database moves, from the write fence to the DNS flip. Scale prints how long.',
   );
 
-  const confirmed =
-    options.yes ||
-    (await p.confirm({
+  if (!options.yes) {
+    await confirmOrExit({
       message: `Scale ${serverLabel} from ${currentType} to ${newType}?`,
-    }));
-  // Ctrl-C/ESC and an explicit "no" are different answers: one is an
-  // interrupt, the other a considered refusal. Both stop the run.
-  if (p.isCancel(confirmed)) {
-    exitCancelled();
-  }
-  if (!confirmed) {
-    exitDeclined();
+    });
   }
 
   // Prepare shared resources
