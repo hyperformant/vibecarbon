@@ -361,8 +361,8 @@ describe('a k8s-ha deploy writes its DNS records once, through setupHA', () => {
       'zone-1',
       DOMAIN,
       [
-        { name: 'dnsapp-hel1', ip: P.floatingIp },
-        { name: 'dnsapp-nbg1', ip: S.floatingIp },
+        { healthCheck: 'dnsapp-prod-primary-health', ip: P.floatingIp },
+        { healthCheck: 'dnsapp-prod-standby-health', ip: S.floatingIp },
       ],
       { onProgress: expect.any(Function) },
     );

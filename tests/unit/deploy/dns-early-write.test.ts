@@ -211,8 +211,8 @@ describe('compose-ha: the HA records are written while both servers boot', () =>
     dnsZoneId: 'zone-1',
     dnsToken: 'tok',
     onProgress: () => {},
-    primary: { ip: '203.0.113.1', stack: 'e2-primary' },
-    standby: { ip: '203.0.113.2', stack: 'e2-standby' },
+    primary: { ip: '203.0.113.1', stack: 'primary' },
+    standby: { ip: '203.0.113.2', stack: 'standby' },
   });
   const REAL = ['haStartDnsUpdate', 'haUpdateDns'];
 
@@ -232,8 +232,8 @@ describe('compose-ha: the HA records are written while both servers boot', () =>
       'zone-1',
       'e2.example.com',
       [
-        { name: 'quorum-e2-e2-primary', ip: '203.0.113.1', region: 'nyc3' },
-        { name: 'quorum-e2-e2-standby', ip: '203.0.113.2', region: 'sfo3' },
+        { healthCheck: 'quorum-e2-primary-health', ip: '203.0.113.1', region: 'nyc3' },
+        { healthCheck: 'quorum-e2-standby-health', ip: '203.0.113.2', region: 'sfo3' },
       ],
       { onProgress: expect.any(Function) },
     );

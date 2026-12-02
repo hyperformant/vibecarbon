@@ -160,6 +160,22 @@ export function hasAutomatedDns(dnsProvider) {
 }
 
 /**
+ * The name of the health check an HA deploy's setupHA creates for one node, on
+ * a backend that has them: the project and the node's Pulumi stack
+ * (`<environment>-primary` or `<environment>-standby`, pulumiStackEnvs). The
+ * stack is the node's birth identity, so a failover that swaps the roles keeps
+ * every name, and two environments in the same regions never share one. Both
+ * HA deploy writers name their checks with this; destroy deletes the same name
+ * for each of the environment's stacks (planDestroyTargets).
+ * @param {string} projectName
+ * @param {string} stack - the node's Pulumi stack
+ * @returns {string}
+ */
+export function haHealthCheckName(projectName, stack) {
+  return `${projectName}-${stack}-health`;
+}
+
+/**
  * The hint on a DNS record whose delete the API refused (destroy's
  * cleanupDnsRecords and compose-ha's teardown). The by-hand delete is the step
  * that works: a re-run would bring the token that was just refused, and a DNS

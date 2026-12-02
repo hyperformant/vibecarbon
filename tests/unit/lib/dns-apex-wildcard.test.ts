@@ -80,9 +80,15 @@ describe('cloudflare setupSimple / setupHA', () => {
       if (fn === 'setupSimple') {
         await mod.setupSimple('tok', 'zone', 'e1.example.com', '1.2.3.4', { onProgress: () => {} });
       } else {
-        await mod.setupHA('tok', 'zone', 'e1.example.com', [{ name: 's1', ip: '1.2.3.4' }], {
-          onProgress: () => {},
-        });
+        await mod.setupHA(
+          'tok',
+          'zone',
+          'e1.example.com',
+          [{ healthCheck: 's1-health', ip: '1.2.3.4' }],
+          {
+            onProgress: () => {},
+          },
+        );
       }
       const aCreates = fetchMock.mock.calls
         .filter(([url, init]) => init?.method === 'POST' && String(url).endsWith('/dns_records'))

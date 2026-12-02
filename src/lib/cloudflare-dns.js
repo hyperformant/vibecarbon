@@ -461,7 +461,8 @@ export async function deleteHealthCheck(apiToken, zoneId, name) {
  * @param {string} apiToken - Cloudflare API token
  * @param {string} zoneId - Zone ID
  * @param {string} domain - Domain name
- * @param {Array} servers - Array of server objects with name and ip
+ * @param {Array<{ip: string, healthCheck: string}>} servers - primary first;
+ *   `healthCheck` is the name of the node's health check (haHealthCheckName)
  * @returns {Promise<object>} - Setup result
  */
 export async function setupHA(apiToken, zoneId, domain, servers, options = {}) {
@@ -504,18 +505,19 @@ export async function setupHA(apiToken, zoneId, domain, servers, options = {}) {
       proxied: false,
     });
 
-    // Create health checks for monitoring both regions
+    // Create health checks for monitoring both regions, each under the name
+    // the caller gives it (haHealthCheckName), the name destroy deletes.
     for (const server of servers) {
-      s?.start(`Creating health check for ${server.name}`);
+      s?.start(`Creating health check ${server.healthCheck}`);
       const created = await createHealthCheckOrWarn(apiToken, zoneId, {
-        name: `${server.name}-health`,
+        name: server.healthCheck,
         address: server.ip,
         path: '/api/health',
       });
       s?.stop(
         created
-          ? `Health check created for ${server.name}`
-          : `Health check skipped for ${server.name}`,
+          ? `Health check created: ${server.healthCheck}`
+          : `Health check skipped: ${server.healthCheck}`,
       );
     }
 

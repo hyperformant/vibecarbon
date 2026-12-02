@@ -1024,6 +1024,8 @@ async function isPrimaryReachable(primaryIp, sshKeyPath, remoteDir) {
  * @param {string} options.projectName
  * @param {string} options.environment
  * @param {object} options.envConfig
+ * @param {string[]} [options.healthChecks] - the deploy's health checks, by name
+ *   (destroy's planDestroyTargets)
  * @param {string} options.providerToken
  * @param {Function} [options.onProgress]
  * @returns {Promise<{ leaks: Array<{ resourceClass: string, resource: string, reason: string }> }>}
@@ -1031,7 +1033,14 @@ async function isPrimaryReachable(primaryIp, sshKeyPath, remoteDir) {
  *   clean teardown.
  */
 export async function destroyComposeHA(options) {
-  const { projectName, environment, envConfig, providerToken, onProgress = () => {} } = options;
+  const {
+    projectName,
+    environment,
+    envConfig,
+    healthChecks = [],
+    providerToken,
+    onProgress = () => {},
+  } = options;
 
   const sshKeyPath = sshKeyPathFor(environment);
   const provider = new (providerFor(envConfig))(providerToken);
@@ -1244,9 +1253,7 @@ export async function destroyComposeHA(options) {
           }
           if (typeof dns.deleteHealthCheck === 'function') {
             await Promise.allSettled(
-              (envConfig.servers || []).map((server) =>
-                dns.deleteHealthCheck(token, zoneId, `${server.name}-health`),
-              ),
+              healthChecks.map((name) => dns.deleteHealthCheck(token, zoneId, name)),
             );
           }
         } catch (error) {

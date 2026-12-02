@@ -130,8 +130,8 @@ describe('k8s-ha DNS: written once both ingress IPs are known', () => {
       'zone-1',
       'e4.example.com',
       [
-        { name: 'q-nbg1', ip: '203.0.113.1' },
-        { name: 'q-hel1', ip: '203.0.113.2' },
+        { healthCheck: 'q-e4-primary-health', ip: '203.0.113.1' },
+        { healthCheck: 'q-e4-standby-health', ip: '203.0.113.2' },
       ],
       { onProgress: expect.any(Function) },
     );
@@ -255,8 +255,8 @@ describe('k8s-ha DNS: written once both ingress IPs are known', () => {
     });
     await K8S_HA_EFFECTS.haK8sProvisionClusters(ctx);
     expect(setupHA.mock.calls[0][3]).toEqual([
-      { name: 'q-nbg1', ip: '198.51.100.1' },
-      { name: 'q-hel1', ip: '198.51.100.2' },
+      { healthCheck: 'q-e4-primary-health', ip: '198.51.100.1' },
+      { healthCheck: 'q-e4-standby-health', ip: '198.51.100.2' },
     ]);
     const env = config().environments.e4;
     expect(env.ha.primary).not.toHaveProperty('floatingIp');

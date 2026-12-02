@@ -39,7 +39,12 @@ import * as p from '@clack/prompts';
 import { spinner } from '../../cli/progress.js';
 import { c, link } from '../../colors.js';
 import { loadProjectConfig, updateProjectConfig } from '../../config.js';
-import { DNS_PROVIDERS, getDnsProvider, hasAutomatedDns } from '../../dns-provider.js';
+import {
+  DNS_PROVIDERS,
+  getDnsProvider,
+  haHealthCheckName,
+  hasAutomatedDns,
+} from '../../dns-provider.js';
 import { summarizePulumiError } from '../../iac/index.js';
 import { replicationPeerIpFor } from '../../iac/program-inputs.js';
 import { perfAsync } from '../../perf.js';
@@ -119,6 +124,17 @@ async function haK8sUploadSshKey(ctx) {
 }
 
 /**
+ * The Pulumi stack serving as `role`: stacks are cluster IDENTITIES ("e4-primary"
+ * named at birth); roles flip at failover, which persists the swap under
+ * envConfig.ha.{primary,standby}.stack (options.haStacks).
+ * @param {object} options the deploy options (ctx.options)
+ * @param {'primary'|'standby'} role
+ * @returns {string}
+ */
+const stackServing = (options, role) =>
+  options.haStacks?.[role]?.stack ?? `${options.environment}-${role}`;
+
+/**
  * Deploy the primary and standby clusters in parallel (deployK3s ×2 — the k8s
  * per-cluster block reused ×2), each with its OWN StateTracker + PrefixedTracker
  * + perfPrefix so the two concurrent deploys stay isolated. The standby takes
@@ -132,13 +148,11 @@ async function haK8sProvisionClusters(ctx) {
   const options = ctx.options;
   const { sharedSshKeyPath, sharedSshPublicKey, sharedSshKeyId, sharedSshKeyName } = ctx;
 
-  // Role↔stack mapping: stacks are cluster IDENTITIES ("e4-primary" named at
-  // birth); roles flip at failover. failover persists the swap under
-  // envConfig.ha.{primary,standby}.stack — deploy is the role reconciler and
-  // must follow it, or a post-failover redeploy would re-warm the pilot
-  // cluster and zero the serving one.
-  const primaryEnv = options.haStacks?.primary?.stack ?? `${options.environment}-primary`;
-  const standbyEnv = options.haStacks?.standby?.stack ?? `${options.environment}-standby`;
+  // Role↔stack mapping (stackServing): deploy is the role reconciler and must
+  // follow it, or a post-failover redeploy would re-warm the pilot cluster and
+  // zero the serving one.
+  const primaryEnv = stackServing(options, 'primary');
+  const standbyEnv = stackServing(options, 'standby');
   const primaryRegion = options.haStacks?.primary?.region ?? options.region;
   const standbyRegion = options.haStacks?.standby?.region ?? options.secondaryRegion;
 
@@ -906,7 +920,8 @@ function ingressRecord(cluster) {
 
 /**
  * Write the HA records: apex + wildcard at the role primary's ingress IP
- * (clusterIngressIp), both clusters named for setupHA's health checks. The
+ * (clusterIngressIp), each cluster's health check named by its stack
+ * (haHealthCheckName, the names destroy deletes). The
  * targets go on disk first (ha.primary/standby.ingressIp, the role slots
  * destroy's ownedIps reads and failover swaps), so a deploy that fails after
  * this write leaves records destroy removes. A refused write throws.
@@ -934,8 +949,14 @@ async function writeK8sHaDnsRecords(options, { primary, standby, warmup, onProgr
     options.dnsZoneId,
     options.domain,
     [
-      { name: `${options.projectName}-${options.region}`, ip: primaryIp },
-      { name: `${options.projectName}-${options.secondaryRegion}`, ip: standbyIp },
+      {
+        healthCheck: haHealthCheckName(options.projectName, stackServing(options, 'primary')),
+        ip: primaryIp,
+      },
+      {
+        healthCheck: haHealthCheckName(options.projectName, stackServing(options, 'standby')),
+        ip: standbyIp,
+      },
     ],
     { onProgress },
   );

@@ -104,16 +104,21 @@ describe('Cloudflare setup never reports success past a refused write', () => {
       .mockResolvedValueOnce(forbidden())
       .mockResolvedValueOnce(json(200, { success: true, result: { id: 'hc2' } }));
     const result = await setupHA('t', 'zone', 'app.example.com', [
-      { name: 'a', ip: '203.0.113.1' },
-      { name: 'b', ip: '203.0.113.2' },
+      { healthCheck: 'a-health', ip: '203.0.113.1' },
+      { healthCheck: 'b-health', ip: '203.0.113.2' },
     ]);
     expect(result.success).toBe(true);
-    // The second check is attempted independently of the first one's refusal.
+    // The second check is attempted independently of the first one's refusal,
+    // under the name the caller gave it (the name destroy deletes).
     expect(fetchMock).toHaveBeenCalledTimes(6);
+    expect(JSON.parse(fetchMock.mock.calls[5][1].body)).toMatchObject({
+      name: 'b-health',
+      address: '203.0.113.2',
+    });
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0][0])).toMatch(/paid cloudflare plan/);
-    expect(stops.join('\n')).toMatch(/Health check skipped for a/);
-    expect(stops.join('\n')).toMatch(/Health check created for b/);
+    expect(stops.join('\n')).toMatch(/Health check skipped: a-health/);
+    expect(stops.join('\n')).toMatch(/Health check created: b-health/);
     warn.mockRestore();
   });
 
@@ -138,7 +143,7 @@ describe('Cloudflare setup never reports success past a refused write', () => {
       .mockResolvedValueOnce(listEmpty())
       .mockResolvedValueOnce(forbidden());
     const result = await setupHA('t', 'zone', 'app.example.com', [
-      { name: 'a', ip: '203.0.113.1' },
+      { healthCheck: 'a-health', ip: '203.0.113.1' },
     ]);
     expect(result.success).toBe(false);
     expect(result.error).toMatch(/403/);
