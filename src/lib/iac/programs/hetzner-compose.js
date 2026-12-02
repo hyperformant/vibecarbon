@@ -4,6 +4,7 @@ import { HetznerProvider } from '../../providers/hetzner.js';
 import { loadComposeUserData } from '../compose-cloud-init.js';
 import { serverResourceOptions } from '../create-timeout.js';
 import { requireOperatorCidrs, sshKeyIdOutput, stackIdentity } from '../program-inputs.js';
+import { hetznerReplicationRules } from './hetzner-k8s.js';
 
 /**
  * @typedef {Object} ComposeStackConfig
@@ -28,23 +29,8 @@ export function buildHetznerComposeProgram(config) {
   requireOperatorCidrs(config);
   const allowedSshIps = config.allowedSshIps;
   const userData = loadComposeUserData();
-  // compose-ha: the WireGuard replication rule (UDP 51821 from the peer
-  // server), as hetzner-k8s.js declares it: field for field
-  // HetznerProvider.buildReplicationFirewallRules's rule, last, where REST
-  // appends it (tests/unit/iac/k8s-firewall-round-trip-census.test.ts). None
-  // until the peer is on record: the deploy's REST step opens it then.
-  // Without it every up after the first replaced this firewall
-  // (replaceOnChanges below) and left it without the rule.
-  const replicationRules = config.replicationPeerIp
-    ? [
-        {
-          direction: 'in',
-          protocol: 'udp',
-          port: '51821',
-          sourceIps: [`${config.replicationPeerIp}/32`],
-        },
-      ]
-    : [];
+  // compose-ha: the replication rule from the peer server.
+  const replicationRules = hetznerReplicationRules(config.replicationPeerIp);
 
   return async () => {
     let sshKeyId;

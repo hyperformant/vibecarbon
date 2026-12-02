@@ -10,6 +10,7 @@ import {
 import { loadComposeUserData } from '../compose-cloud-init.js';
 import { serverResourceOptions } from '../create-timeout.js';
 import { requireOperatorCidrs, sshKeyIdOutput, stackIdentity } from '../program-inputs.js';
+import { linodeReplicationRules } from './linode-k8s.js';
 
 /**
  * @typedef {Object} ComposeStackConfig
@@ -46,23 +47,8 @@ export function buildLinodeComposeProgram(config) {
   const worldAddresses = { ipv4: ['0.0.0.0/0'], ipv6: ['::/0'] };
   const userData = loadComposeUserData();
   const userDataB64 = Buffer.from(userData, 'utf-8').toString('base64');
-  // compose-ha: the WireGuard replication rule (UDP 51821 from the peer
-  // server), as linode-k8s.js declares it: field for field
-  // LinodeProvider.buildReplicationFirewallRules's rule, its label included,
-  // last, where REST appends it
-  // (tests/unit/iac/k8s-firewall-round-trip-census.test.ts). None until the
-  // peer is on record: the deploy's REST step opens it then.
-  const replicationRules = config.replicationPeerIp
-    ? [
-        {
-          label: 'wg-replication',
-          action: 'ACCEPT',
-          protocol: 'UDP',
-          ports: '51821',
-          ipv4s: [`${config.replicationPeerIp}/32`],
-        },
-      ]
-    : [];
+  // compose-ha: the replication rule from the peer server.
+  const replicationRules = linodeReplicationRules(config.replicationPeerIp);
 
   return async () => {
     // Profile-level SSH key resource: Linode instances take raw key

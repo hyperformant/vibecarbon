@@ -95,6 +95,31 @@ export function networkZoneFor(location) {
  */
 
 /**
+ * The HA replication rule (UDP 51821 from the peer), k8s and compose alike:
+ * declared from the peer's recorded address (replicationPeerIpFor), so an up
+ * keeps what the deploy's REST step wrote instead of replacing the whole
+ * firewall without it (replaceOnChanges). Field for field
+ * HetznerProvider.buildReplicationFirewallRules's rule, so no description,
+ * placed where the REST writers leave it
+ * (tests/unit/iac/k8s-firewall-round-trip-census.test.ts). None until the
+ * peer is on record: the deploy's REST step opens it then.
+ * @param {string} [peerIp] the peer's database node (k8s-ha) or server
+ *                          (compose-ha), as recorded
+ */
+export function hetznerReplicationRules(peerIp) {
+  return peerIp
+    ? [
+        {
+          direction: 'in',
+          protocol: 'udp',
+          port: '51821',
+          sourceIps: [`${peerIp}/32`],
+        },
+      ]
+    : [];
+}
+
+/**
  * Build an inline Pulumi program for the given cluster config.
  * @param {K8sStackConfig} config
  * @returns {() => Promise<Record<string, unknown>>}
@@ -110,23 +135,8 @@ export function buildHetznerK8sProgram(config) {
   const privateNetworkRange = config.privateNetworkRange ?? '10.0.0.0/8';
   const subnetRange = config.subnetRange ?? '10.0.1.0/24';
   const minWorkers = config.minWorkers ?? 1;
-  // k8s-ha: the WireGuard replication rule (UDP 51821 from the peer cluster's
-  // database node), declared from the peer's recorded address
-  // (replicationPeerIpFor) so an up keeps what the deploy's REST step wrote.
-  // Field for field HetznerProvider.buildReplicationFirewallRules's rule, so
-  // no description, in the order the REST writers produce
-  // (tests/unit/iac/k8s-firewall-round-trip-census.test.ts). None until the
-  // peer is on record: the deploy's REST step opens it then.
-  const replicationRules = config.replicationPeerIp
-    ? [
-        {
-          direction: 'in',
-          protocol: 'udp',
-          port: '51821',
-          sourceIps: [`${config.replicationPeerIp}/32`],
-        },
-      ]
-    : [];
+  // k8s-ha: the replication rule from the peer cluster's database node.
+  const replicationRules = hetznerReplicationRules(config.replicationPeerIp);
 
   return async () => {
     // SSH key — either reuse an existing one (HA shared key) or create.

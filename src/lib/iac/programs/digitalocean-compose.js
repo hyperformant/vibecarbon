@@ -8,6 +8,7 @@ import {
 import { loadComposeUserData } from '../compose-cloud-init.js';
 import { serverResourceOptions } from '../create-timeout.js';
 import { requireOperatorCidrs, sshKeyIdOutput, stackIdentity } from '../program-inputs.js';
+import { digitaloceanReplicationRules } from './digitalocean-k8s.js';
 
 // DO's user-data delivery pipeline double-encodes non-ASCII (RCA
 // 2026-07-25, droplet evidence: a rendered em-dash — UTF-8 `E2 80 94` —
@@ -70,20 +71,8 @@ export function buildDigitalOceanComposeProgram(config) {
   requireOperatorCidrs(config);
   const allowedSshIps = config.allowedSshIps;
   const userData = loadDoComposeUserData();
-  // compose-ha: the WireGuard replication rule (UDP 51821 from the peer
-  // server), as digitalocean-k8s.js declares it: field for field
-  // DigitalOceanProvider.buildReplicationFirewallRules's rule, last, where
-  // REST appends it (tests/unit/iac/k8s-firewall-round-trip-census.test.ts).
-  // None until the peer is on record: the deploy's REST step opens it then.
-  const replicationRules = config.replicationPeerIp
-    ? [
-        {
-          protocol: 'udp',
-          portRange: '51821',
-          sourceAddresses: [`${config.replicationPeerIp}/32`],
-        },
-      ]
-    : [];
+  // compose-ha: the replication rule from the peer server.
+  const replicationRules = digitaloceanReplicationRules(config.replicationPeerIp);
 
   return async () => {
     // SshKey has no tags/labels input in @pulumi/digitalocean (DO's SSH-key
