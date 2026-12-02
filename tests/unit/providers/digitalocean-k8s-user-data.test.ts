@@ -169,13 +169,19 @@ describe('M3 Task 3 — DigitalOceanProvider k8s user-data statics', () => {
     });
   });
 
+  it('k8sUserDataForWire sends pure ASCII: mapped typography, and ? for the rest', () => {
+    expect(DigitalOceanProvider.k8sUserDataForWire('a \u2014 \u201cb\u201d\u2026 \u00fc')).toBe(
+      'a -- "b"... ?',
+    );
+  });
+
   it('do-{master,worker}-init.sh ship in carbon/cloud-init/k3s/, and the worker loads as the db node', () => {
     expect(() => loadCloudInit('do-master-init.sh')).not.toThrow();
     expect(() => loadCloudInit('do-worker-init.sh')).not.toThrow();
     expect(() => loadCloudInit('do-worker-init.sh', { role: 'db' })).not.toThrow();
   });
 
-  // Mirrors transliterateToAscii's own codePoint check (digitalocean-compose.js)
+  // Mirrors transliterateToAscii's own codePoint check (providers/digitalocean.js)
   // rather than a control-character regex range, which static analysis flags.
   function isPureAscii(text: string): boolean {
     for (const ch of text) {

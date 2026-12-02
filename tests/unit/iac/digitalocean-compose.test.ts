@@ -5,8 +5,8 @@ import { describe, expect, it } from 'vitest';
 import {
   buildDigitalOceanComposeProgram,
   renderDoUserData,
-  transliterateToAscii,
 } from '../../../src/lib/iac/programs/digitalocean-compose.js';
+import { transliterateToAscii } from '../../../src/lib/providers/digitalocean.js';
 import { namesHost } from '../../_shared/hosts.js';
 import { REPO_ROOT } from '../../_shared/source-files.js';
 

@@ -1,7 +1,6 @@
 import * as digitalocean from '@pulumi/digitalocean';
 import * as pulumi from '@pulumi/pulumi';
-import { transliterateWith } from '../../providers/cloud-init-ascii.js';
-import { encodeLabels } from '../../providers/digitalocean.js';
+import { encodeLabels, transliterateToAscii } from '../../providers/digitalocean.js';
 import { loadComposeCloudInit } from '../compose-cloud-init.js';
 import { serverResourceOptions } from '../create-timeout.js';
 import { spliceDockerInstall } from '../docker-install.js';
@@ -37,16 +36,6 @@ import { requireOperatorCidrs, sshKeyIdOutput, stackIdentity } from '../program-
 // with no observed mangling, so byte-identity there is preserved.
 
 /**
- * Transliterate a string to pure ASCII using the shared typography map, with
- * a '?' fallback for any non-ASCII character the map doesn't cover.
- * @param {string} input
- * @returns {string}
- */
-export function transliterateToAscii(input) {
-  return transliterateWith(input, () => '?');
-}
-
-/**
  * Splice the Docker-CE install block into the shared compose cloud-init's
  * `runcmd:` list, immediately after the `runcmd:` key — so the install
  * steps run BEFORE the shared file's own `systemctl enable --now docker`
@@ -54,7 +43,7 @@ export function transliterateToAscii(input) {
  * changes such that the `runcmd:` anchor can't be found, since a silent
  * no-op splice would ship a droplet that fails at `docker compose up` with
  * no diagnostic pointing back here. The final render is transliterated to
- * pure ASCII — see transliterateToAscii above for why.
+ * pure ASCII — see the RCA above for why.
  * @param {string} sharedYaml - carbon/cloud-init/docker-ce-setup.yaml content
  * @returns {string}
  */

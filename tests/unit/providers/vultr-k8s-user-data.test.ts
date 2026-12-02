@@ -186,8 +186,8 @@ describe('VultrProvider k8s user-data statics', () => {
   it('master mirrors its own private IP, agents mirror the master', async () => {
     const master = await VultrProvider.getK8sMasterUserData(masterVars);
     expect(master).toContain('"$PRIVATE_IP:5000":');
-    for (const fn of [VultrProvider.getK8sWorkerUserData, VultrProvider.getK8sDbUserData]) {
-      const rendered = await fn(agentVars);
+    for (const fn of ['getK8sWorkerUserData', 'getK8sDbUserData'] as const) {
+      const rendered = await VultrProvider[fn](agentVars);
       expect(rendered).toContain('"10.191.255.254:5000":');
       expect(rendered).toContain('K3S_URL="https://10.191.255.254:6443"');
       expect(rendered).toContain(`K3S_TOKEN="${TOKEN}"`);
