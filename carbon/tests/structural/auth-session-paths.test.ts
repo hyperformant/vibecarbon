@@ -19,6 +19,11 @@ import { describe, expect, it } from 'vitest';
  * `ctx.context.session` in hooks, the twoFactor verify flow, the magic-link
  * cleanup in revoke-unproven-account-access). Any upgrade is a re-review of
  * src/server/auth/, then a bump of PINNED_VERSION.
+ *
+ * package.json names that one version exactly, with no range. npm replays the
+ * lockfile, but pnpm and bun resolve the tree when the project is created, so
+ * a range handed them the newest patch, one nobody had reviewed, and this
+ * test failed on a project its owner had not touched.
  */
 
 const PINNED_VERSION = '1.7.29';
@@ -116,6 +121,18 @@ describe('Better Auth session-creating calls are all classified', () => {
       pkg.version,
       'Better Auth was upgraded. Re-review src/server/auth/ against the new version (hooks, ' +
         'twoFactor verify flow, session creation), then update PINNED_VERSION here.'
+    ).toBe(PINNED_VERSION);
+  });
+
+  it(`package.json names Better Auth as exactly ${PINNED_VERSION}, with no range`, () => {
+    const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as {
+      dependencies: Record<string, string>;
+    };
+    expect(
+      pkg.dependencies['better-auth'],
+      'Keep Better Auth at one exact version in package.json. A range lets a fresh install ' +
+        'take a version src/server/auth/ was not reviewed against. To upgrade: re-review, ' +
+        'then move this version and PINNED_VERSION together.'
     ).toBe(PINNED_VERSION);
   });
 
