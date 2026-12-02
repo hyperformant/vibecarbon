@@ -295,6 +295,11 @@ function acquireConfigLock(lockPath, timeoutMs) {
  * Internal: every write goes through updateProjectConfig.
  */
 function saveProjectConfig(file, config, cwd) {
+  writeProjectFile(file, `${JSON.stringify(config, null, 2)}\n`, cwd);
+}
+
+/** The atomic write under saveProjectConfig, for content that is already bytes. */
+function writeProjectFile(file, content, cwd) {
   const configPath = join(cwd, file);
   // .vibecarbon/ may not exist before the first state write.
   mkdirSync(dirname(configPath), { recursive: true });
@@ -304,7 +309,7 @@ function saveProjectConfig(file, config, cwd) {
   const fd = openSync(tmpPath, 'w', mode);
   try {
     fchmodSync(fd, mode);
-    writeSync(fd, `${JSON.stringify(config, null, 2)}\n`);
+    writeSync(fd, content);
     fsyncSync(fd);
   } finally {
     closeSync(fd);
@@ -411,6 +416,69 @@ export function updateProjectConfig(
   } finally {
     release();
   }
+}
+
+// The three calls below are for lib/state-copy.js alone, which keeps a copy of
+// the state file in the project's state bucket. They work on the file's bytes:
+// the copy is compared and sent byte for byte.
+
+/** Run `fn` under the project's config lock, the one updateProjectConfig takes. */
+function withConfigLock(cwd, fn) {
+  const release = acquireConfigLock(`${join(cwd, CONFIG_FILE)}.lock`, CONFIG_LOCK_TIMEOUT_MS);
+  try {
+    return fn();
+  } finally {
+    release();
+  }
+}
+
+/**
+ * The state file's bytes as they are on disk, or null when there is none.
+ * @param {string} [cwd]
+ * @returns {Buffer|null}
+ */
+export function readStateFileBytes(cwd = process.cwd()) {
+  try {
+    return readFileSync(join(cwd, STATE_FILE));
+  } catch (err) {
+    if (err?.code === 'ENOENT') return null;
+    throw err;
+  }
+}
+
+/**
+ * Replace the state file with `bytes` (the bucket's copy), under the config
+ * lock, only if the file is still what the caller decided on: `expected`, its
+ * bytes then, or null for no file. A command that wrote meanwhile keeps what
+ * it wrote.
+ *
+ * @param {Buffer} bytes
+ * @param {Buffer|null} expected
+ * @param {string} [cwd]
+ * @returns {boolean} whether the file was replaced
+ */
+export function adoptStateFile(bytes, expected, cwd = process.cwd()) {
+  return withConfigLock(cwd, () => {
+    const now = readStateFileBytes(cwd);
+    if (expected === null ? now !== null : !now?.equals(expected)) return false;
+    writeProjectFile(STATE_FILE, bytes, cwd);
+    return true;
+  });
+}
+
+/**
+ * Raise the state file's `rev` to at least `minRev`, under the config lock.
+ * A hand edit changes the file and not its revision, and the copy sent to the
+ * bucket has to outrank the one it replaces.
+ *
+ * @param {number} minRev
+ * @param {string} [cwd]
+ */
+export function bumpStateRev(minRev, cwd = process.cwd()) {
+  withConfigLock(cwd, () => {
+    const { rev = 0, ...state } = JSON.parse(readFileSync(join(cwd, STATE_FILE), 'utf-8'));
+    if (rev < minRev) saveProjectConfig(STATE_FILE, { rev: minRev, ...state }, cwd);
+  });
 }
 
 /**

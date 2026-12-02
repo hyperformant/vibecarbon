@@ -8,8 +8,11 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  adoptStateFile,
+  bumpStateRev,
   loadProjectConfig,
   readProjectConfigFile,
+  readStateFileBytes,
   STATE_FILE,
   updateProjectConfig,
 } from '../../../src/lib/config.js';
@@ -254,5 +257,71 @@ describe('the read merges both files', () => {
   it('no .vibecarbon.json is no project, even with a state file', () => {
     seedState({ rev: 1, environments: { prod: {} } });
     expect(readProjectConfigFile(dir)).toBeNull();
+  });
+});
+
+/** For lib/state-copy.js, which keeps a copy of the state file in the state bucket. */
+describe('the state file as bytes', () => {
+  const bytes = (doc: unknown) => Buffer.from(`${JSON.stringify(doc, null, 2)}\n`);
+
+  it('readStateFileBytes: the file as it is on disk, or null when there is none', () => {
+    seedConfig({ projectName: 'myapp' });
+    expect(readStateFileBytes(dir)).toBeNull();
+    seedState({ rev: 2, environments: { prod: {} } });
+    expect(readStateFileBytes(dir)?.equals(readFileSync(statePath()))).toBe(true);
+  });
+
+  it('adoptStateFile writes the given bytes when there was no file, and makes .vibecarbon/', () => {
+    seedConfig({ projectName: 'myapp' });
+    const copy = Buffer.from('{"rev":7,"environments":{"prod":{"region":"fsn1"}}}');
+    expect(adoptStateFile(copy, null, dir)).toBe(true);
+    expect(readFileSync(statePath()).equals(copy)).toBe(true);
+    expect(readProjectConfigFile(dir)).toEqual({
+      projectName: 'myapp',
+      environments: { prod: { region: 'fsn1' } },
+    });
+    expect(existsSync(`${statePath()}.tmp`)).toBe(false);
+    expect(existsSync(`${configPath()}.lock`)).toBe(false);
+  });
+
+  it('adoptStateFile replaces the file only while it is still the one the caller read', () => {
+    seedConfig({ projectName: 'myapp' });
+    seedState({ rev: 2, environments: { prod: {} } });
+    const read = readStateFileBytes(dir);
+    const copy = bytes({ rev: 3, environments: { prod: { region: 'fsn1' } } });
+    // Another command writes between the read and the adopt.
+    updateProjectConfig((config) => {
+      config.environments.prod.status = 'deploying';
+    }, dir);
+    expect(adoptStateFile(copy, read, dir)).toBe(false);
+    expect(readJson(statePath())).toEqual({
+      rev: 3,
+      environments: { prod: { status: 'deploying' } },
+    });
+    expect(adoptStateFile(copy, readStateFileBytes(dir), dir)).toBe(true);
+    expect(readFileSync(statePath()).equals(copy)).toBe(true);
+  });
+
+  it('adoptStateFile leaves a file alone when the caller saw none', () => {
+    seedConfig({ projectName: 'myapp' });
+    seedState({ rev: 1, environments: { prod: {} } });
+    expect(adoptStateFile(bytes({ rev: 9 }), null, dir)).toBe(false);
+    expect(readJson(statePath()).rev).toBe(1);
+  });
+
+  it('bumpStateRev raises rev and keeps everything else, and never lowers it', () => {
+    seedConfig({ projectName: 'myapp' });
+    seedState({ rev: 4, environments: { prod: { region: 'fsn1' } } });
+    bumpStateRev(6, dir);
+    expect(text(statePath())).toBe(
+      `${JSON.stringify({ rev: 6, environments: { prod: { region: 'fsn1' } } }, null, 2)}\n`,
+    );
+    bumpStateRev(5, dir);
+    expect(readJson(statePath()).rev).toBe(6);
+    // The next write goes on from there.
+    updateProjectConfig((config) => {
+      config.environments.prod.region = 'nbg1';
+    }, dir);
+    expect(readJson(statePath()).rev).toBe(7);
   });
 });
