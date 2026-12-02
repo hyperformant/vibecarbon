@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { parseDotenv } from '../../../src/lib/dotenv.js';
 
 /**
  * Tests for sitemap and RSS generation logic.
@@ -89,16 +88,6 @@ ${urls}
 /** Slugs as undated sitemap entries under `prefix`. */
 const pages = (prefix: string, slugs: string[], lastmod?: string): SitemapEntry[] =>
   slugs.map((s) => ({ route: `${prefix}/${s}`, lastmod }));
-
-/**
- * generate-sitemap.ts reads SITE_URL through `readEnvFiles` (carbon/scripts/
- * lib/dotenv.js, the template's copy of the one dotenv reader); this mirror
- * does the same through `parseDotenv` on the file text instead of re-rolling
- * a KEY= regex.
- */
-function loadSiteUrlFromEnvContent(content: string): string | null {
-  return parseDotenv(content).SITE_URL ?? null;
-}
 
 // ============================================================================
 // RSS FUNCTIONS (mirror generate-rss.ts)
@@ -290,35 +279,6 @@ describe('Sitemap generation', () => {
       );
       const urlCount = (sitemap.match(/<url>/g) || []).length;
       expect(urlCount).toBe(PUBLIC_ROUTES.length + 3); // public + 1 blog + 1 changelog + 1 doc
-    });
-  });
-
-  describe('loadSiteUrlFromEnvContent', () => {
-    it('extracts unquoted URL', () => {
-      expect(loadSiteUrlFromEnvContent('SITE_URL=https://myapp.com')).toBe('https://myapp.com');
-    });
-
-    it('extracts single-quoted URL', () => {
-      expect(loadSiteUrlFromEnvContent("SITE_URL='https://myapp.com'")).toBe('https://myapp.com');
-    });
-
-    it('extracts double-quoted URL', () => {
-      expect(loadSiteUrlFromEnvContent('SITE_URL="https://myapp.com"')).toBe('https://myapp.com');
-    });
-
-    it('handles URL among other env vars', () => {
-      const content = `DB_HOST=localhost
-SITE_URL=https://myapp.com
-PORT=3000`;
-      expect(loadSiteUrlFromEnvContent(content)).toBe('https://myapp.com');
-    });
-
-    it('returns null when SITE_URL not found', () => {
-      expect(loadSiteUrlFromEnvContent('PORT=3000\nDB_HOST=localhost')).toBeNull();
-    });
-
-    it('returns null for empty content', () => {
-      expect(loadSiteUrlFromEnvContent('')).toBeNull();
     });
   });
 });

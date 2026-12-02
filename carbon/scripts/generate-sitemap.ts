@@ -3,7 +3,8 @@
  *
  * Run: npx tsx scripts/generate-sitemap.ts
  *
- * Reads SITE_URL from .env.local and outputs sitemap.xml to dist/client/.
+ * Outputs sitemap.xml to dist/client/, with the public origin left as the
+ * token the server fills in for each environment (src/server/lib/client-settings.ts).
  * Includes static routes and dynamic blog post routes.
  *
  * <lastmod> is only written when the build actually knows when a page last
@@ -16,7 +17,8 @@
 import { readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isDraft, loadSiteUrl, parseFrontmatter } from './lib/seo-content';
+import { isDraft, parseFrontmatter } from './lib/seo-content';
+import { SITE_URL_TOKEN } from '../src/server/lib/client-settings';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -97,7 +99,8 @@ ${urls}
 `;
 }
 
-const siteUrl = loadSiteUrl();
+// The server fills in each environment's origin (src/server/lib/client-settings.ts).
+const siteUrl = SITE_URL_TOKEN;
 const sitemap = generateSitemap(siteUrl);
 
 const outDir = resolve(__dirname, '../dist/client');
@@ -105,8 +108,8 @@ mkdirSync(outDir, { recursive: true });
 writeFileSync(resolve(outDir, 'sitemap.xml'), sitemap);
 
 // robots.txt is a static public/ file (Vite copies it verbatim, so its
-// `Sitemap:` line still carries the create-time {{SITE_URL}} → localhost).
-// Rewrite it to the real base URL now that we know it.
+// `Sitemap:` line still carries the create-time {{SITE_URL}}, localhost).
+// Point it at the token the server fills in.
 try {
   const robotsPath = resolve(outDir, 'robots.txt');
   const robots = readFileSync(robotsPath, 'utf-8');

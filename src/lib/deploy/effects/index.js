@@ -254,7 +254,6 @@ async function transferImage(ctx) {
     localImageTag,
     composeLocalBuildPromise,
     projectConfig,
-    domain,
   } = ctx;
   // F2: kick the image transfer off WITHOUT awaiting so it streams concurrently
   // with the two registry logins + the bundle upload (setupServerFiles) + DNS.
@@ -280,7 +279,6 @@ async function transferImage(ctx) {
       const { collectComposeBuildArgs } = await import('../compose/build-args.js');
       const directBuildArgs = collectComposeBuildArgs(process.cwd(), {
         projectName: projectConfig.projectName,
-        domain,
       });
       const success = await perfAsync('deploy.image.directBuild', () =>
         buildRemote(

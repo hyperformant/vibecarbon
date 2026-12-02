@@ -2,9 +2,9 @@
  * Unit tests for collectComposeBuildArgs + buildArgFlags.
  *
  * Verifies that VITE_* values flow through from .env.local into docker
- * --build-arg flags, with VITE_PUBLIC_URL + VITE_PROJECT_NAME rewritten
- * for production. Regression for vibecarbon.com 2026-05-19 where the
- * browser bundle shipped with empty VITE_* values.
+ * --build-arg flags, with VITE_PROJECT_NAME rewritten for production.
+ * Regression for vibecarbon.com 2026-05-19 where the browser bundle shipped
+ * with empty VITE_* values.
  */
 
 import { writeFileSync } from 'node:fs';
@@ -35,7 +35,7 @@ describe('collectComposeBuildArgs', () => {
     writeEnvLocal(
       [
         'VITE_PROJECT_NAME="my-app"',
-        'VITE_PLAUSIBLE_DOMAIN="my-app.com"',
+        'VITE_GITHUB_REPO_URL="my-app.com"',
         'VITE_N8N_ENABLED="true"',
         'SITE_URL="http://localhost:3000"', // not VITE_, must be excluded
         'DB_PASSWORD="secret"', // not VITE_, must be excluded
@@ -44,28 +44,35 @@ describe('collectComposeBuildArgs', () => {
     const args = collectComposeBuildArgs(tmpDir);
     expect(args).toEqual({
       VITE_PROJECT_NAME: 'my-app',
-      VITE_PLAUSIBLE_DOMAIN: 'my-app.com',
+      VITE_GITHUB_REPO_URL: 'my-app.com',
       VITE_N8N_ENABLED: 'true',
     });
     expect(args).not.toHaveProperty('SITE_URL');
     expect(args).not.toHaveProperty('DB_PASSWORD');
   });
 
-  // The browser talks only to the app's own origin (auth included, at
-  // /api/auth), so no gateway URL is synthesized into the bundle any more.
-  it('bakes no gateway URL into the client, even with a domain', () => {
-    writeEnvLocal('VITE_PROJECT_NAME="x"');
-    const args = collectComposeBuildArgs(tmpDir, { domain: 'example.com' });
-    expect(Object.keys(args).sort()).toEqual(['VITE_PROJECT_NAME', 'VITE_PUBLIC_URL']);
+  // One image serves every environment of a project, so nothing that differs
+  // per environment is a build arg: the app fills its public origin and
+  // analytics in at request time (carbon/src/server/lib/client-settings.ts).
+  // Two environments on two domains once both showed the last one's address.
+  it('takes no domain: the same args for every environment', () => {
+    writeEnvLocal('VITE_PROJECT_NAME="x"\nSITE_URL="https://staging.example.com"');
+    const staging = collectComposeBuildArgs(tmpDir, {
+      projectName: 'x',
+      domain: 'staging.example.com',
+    } as { projectName: string });
+    const production = collectComposeBuildArgs(tmpDir, {
+      projectName: 'x',
+      domain: 'example.com',
+    } as { projectName: string });
+    expect(staging).toEqual({ VITE_PROJECT_NAME: 'x' });
+    expect(production).toEqual(staging);
   });
 
-  it('emits VITE_PUBLIC_URL as the apex domain (og: tags + sitemap) when domain is given', () => {
-    writeEnvLocal('VITE_PROJECT_NAME="x"');
-    expect(collectComposeBuildArgs(tmpDir, { domain: 'example.com' }).VITE_PUBLIC_URL).toBe(
-      'https://example.com',
-    );
-    // No domain (e.g. IP-only deploy) → not emitted, client falls back locally.
-    expect(collectComposeBuildArgs(tmpDir, {}).VITE_PUBLIC_URL).toBeUndefined();
+  it('never collects the analytics settings, which the server reads at runtime', () => {
+    writeFileSync(join(tmpDir, '.env'), 'PLAUSIBLE_DOMAIN="example.com"\n');
+    writeEnvLocal('PLAUSIBLE_SCRIPT_URL="https://plausible.io/js/script.js"\n');
+    expect(collectComposeBuildArgs(tmpDir)).toEqual({});
   });
 
   it('overrides VITE_PROJECT_NAME with the deploy projectName', () => {
@@ -80,17 +87,14 @@ describe('collectComposeBuildArgs', () => {
         'VITE_N8N_ENABLED="true"',
         'VITE_OBSERVABILITY_ENABLED="false"',
         'VITE_REDIS_ENABLED="true"',
-        'VITE_PLAUSIBLE_DOMAIN="myapp.com"',
+        'VITE_GITHUB_REPO_URL="myapp.com"',
       ].join('\n'),
     );
-    const args = collectComposeBuildArgs(tmpDir, {
-      projectName: 'proj',
-      domain: 'example.com',
-    });
+    const args = collectComposeBuildArgs(tmpDir, { projectName: 'proj' });
     expect(args.VITE_N8N_ENABLED).toBe('true');
     expect(args.VITE_OBSERVABILITY_ENABLED).toBe('false');
     expect(args.VITE_REDIS_ENABLED).toBe('true');
-    expect(args.VITE_PLAUSIBLE_DOMAIN).toBe('myapp.com');
+    expect(args.VITE_GITHUB_REPO_URL).toBe('myapp.com');
   });
 
   // The client bundle must agree with the server runtime env: bundle.js ships
@@ -100,40 +104,40 @@ describe('collectComposeBuildArgs', () => {
   // into the image while the server ran this project's secret from .env —
   // every browser auth call answered 401.
   it('prefers a non-empty .env value over .env.local for the same VITE_ key', () => {
-    writeFileSync(join(tmpDir, '.env'), 'VITE_PLAUSIBLE_DOMAIN="prod-anon-jwt"\n');
-    writeEnvLocal('VITE_PLAUSIBLE_DOMAIN="old-project-anon-jwt"\n');
+    writeFileSync(join(tmpDir, '.env'), 'VITE_GITHUB_REPO_URL="prod-anon-jwt"\n');
+    writeEnvLocal('VITE_GITHUB_REPO_URL="old-project-anon-jwt"\n');
     const args = collectComposeBuildArgs(tmpDir);
-    expect(args.VITE_PLAUSIBLE_DOMAIN).toBe('prod-anon-jwt');
+    expect(args.VITE_GITHUB_REPO_URL).toBe('prod-anon-jwt');
   });
 
   it('falls back to .env.local for VITE_ keys empty or missing in .env', () => {
     writeFileSync(
       join(tmpDir, '.env'),
-      ['VITE_PLAUSIBLE_DOMAIN=""', 'VITE_PROJECT_NAME="my-app"'].join('\n'),
+      ['VITE_GITHUB_REPO_URL=""', 'VITE_PROJECT_NAME="my-app"'].join('\n'),
     );
-    writeEnvLocal(['VITE_PLAUSIBLE_DOMAIN="local-anon-jwt"', 'VITE_N8N_ENABLED="true"'].join('\n'));
+    writeEnvLocal(['VITE_GITHUB_REPO_URL="local-anon-jwt"', 'VITE_N8N_ENABLED="true"'].join('\n'));
     const args = collectComposeBuildArgs(tmpDir);
-    expect(args.VITE_PLAUSIBLE_DOMAIN).toBe('local-anon-jwt'); // empty in .env
+    expect(args.VITE_GITHUB_REPO_URL).toBe('local-anon-jwt'); // empty in .env
     expect(args.VITE_N8N_ENABLED).toBe('true'); // missing from .env
     expect(args.VITE_PROJECT_NAME).toBe('my-app');
   });
 
   it('collects VITE_ keys from .env alone when no .env.local exists', () => {
-    writeFileSync(join(tmpDir, '.env'), 'VITE_PLAUSIBLE_DOMAIN="prod-anon-jwt"\n');
+    writeFileSync(join(tmpDir, '.env'), 'VITE_GITHUB_REPO_URL="prod-anon-jwt"\n');
     const args = collectComposeBuildArgs(tmpDir);
-    expect(args.VITE_PLAUSIBLE_DOMAIN).toBe('prod-anon-jwt');
+    expect(args.VITE_GITHUB_REPO_URL).toBe('prod-anon-jwt');
   });
 });
 
 describe('buildArgFlags', () => {
   it('flattens a dict into alternating --build-arg / K=V tokens', () => {
     const flags = buildArgFlags({
-      VITE_PUBLIC_URL: 'https://example.com',
+      VITE_GITHUB_REPO_URL: 'https://github.com/o/r',
       VITE_PROJECT_NAME: 'proj',
     });
     expect(flags).toEqual([
       '--build-arg',
-      'VITE_PUBLIC_URL=https://example.com',
+      'VITE_GITHUB_REPO_URL=https://github.com/o/r',
       '--build-arg',
       'VITE_PROJECT_NAME=proj',
     ]);

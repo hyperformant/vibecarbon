@@ -17,7 +17,9 @@
  * Real git and a local bare origin. The origin's post-receive hook stands in
  * for CI: every commit pushed to main gets an image. `gh` and the package
  * manager the hooks call are stubs on PATH, and `gh api` answers from that
- * list of images.
+ * list of images as GitHub does from a package's versions: the newest first,
+ * 30 to a page unless `per_page` says otherwise, and only the first page
+ * unless gh is told `--paginate`.
  */
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -58,7 +60,9 @@ beforeEach(() => {
   shown = vi.spyOn(p.log, 'message');
   warned = vi.spyOn(p.log, 'warn');
   // gh: authenticated, the repo is acme/shop, and a tag exists when a commit
-  // it abbreviates is in the image list.
+  // it abbreviates is in the pages of the image list gh was asked to read.
+  // A dispatched build publishes the images in `on-dispatch`, when a test
+  // wrote that file.
   writeFileSync(
     join(bin, 'gh'),
     `#!/bin/sh
@@ -67,9 +71,16 @@ case "$1" in
   repo) echo '{"owner":{"login":"acme"},"name":"shop"}' ;;
   api)
     tag=$(printf '%s' "$4" | sed 's/.*== "\\(.*\\)").*/\\1/')
-    grep -q "^$tag" "${images}" && echo "$tag"
+    per=$(printf '%s' "$2" | sed -n 's/.*per_page=\\([0-9][0-9]*\\).*/\\1/p')
+    case " $* " in
+      *" --paginate "*) cat "${images}" ;;
+      *) tail -n "\${per:-30}" "${images}" ;;
+    esac | grep -q "^$tag" && echo "$tag"
     exit 0 ;;
-  workflow) echo "dispatch $*" >> "${join(bin, 'calls')}"; exit 0 ;;
+  workflow)
+    echo "dispatch $*" >> "${join(bin, 'calls')}"
+    [ -f "${join(bin, 'on-dispatch')}" ] && cat "${join(bin, 'on-dispatch')}" >> "${images}"
+    exit 0 ;;
   *) exit 1 ;;
 esac
 `,
@@ -253,6 +264,47 @@ describe('ensureCIImageReady commits and pushes only what HEAD needs for an imag
     expect(calls()).toHaveLength(before);
   });
 
+  it('origin at HEAD with no image: nothing to commit or push, so it dispatches the build and waits for it', async () => {
+    stubNpm();
+    const { dir, origin } = project();
+    await deploy(dir);
+    const head = git(dir, 'rev-parse', 'HEAD');
+    // CI has nothing for HEAD though origin's main is HEAD: its build failed,
+    // or the package was deleted. The dispatched build publishes it.
+    writeFileSync(images, '');
+    writeFileSync(join(bin, 'on-dispatch'), `${head}\n`);
+    const before = calls().length;
+
+    await expect(deploy(dir)).resolves.toMatchObject({
+      imageTag: git(dir, 'rev-parse', '--short', 'HEAD'),
+    });
+    // No hook ran, so nothing was committed or pushed: the one call is the dispatch, on main.
+    expect(calls().slice(before)).toEqual([
+      'dispatch workflow run vibecarbon-build.yml --ref main',
+    ]);
+    expect(git(dir, 'rev-parse', 'HEAD')).toBe(head);
+    expect(originMain(origin)).toBe(head);
+  });
+
+  it('finds an image CI built long ago, past the first page of versions, and dispatches no build', async () => {
+    stubNpm();
+    const { dir, origin } = project();
+    await deploy(dir);
+    const head = git(dir, 'rev-parse', 'HEAD');
+    // 100 versions newer than HEAD's: past the first page at any size GitHub
+    // allows. Read as missing, the deploy dispatched a build nobody needed
+    // (which this then publishes, so the wait ends and the test can say so).
+    appendFileSync(images, Array.from({ length: 100 }, (_, i) => `newer-version-${i}\n`).join(''));
+    writeFileSync(join(bin, 'on-dispatch'), `${head}\n`);
+    const before = calls().length;
+
+    await expect(deploy(dir)).resolves.toMatchObject({
+      imageTag: git(dir, 'rev-parse', '--short', 'HEAD'),
+    });
+    expect(calls().slice(before)).toEqual([]);
+    expect(originMain(origin)).toBe(head);
+  });
+
   it("an edited CI file is the builder's: the deploy pushes their commit and leaves the edit alone", async () => {
     stubNpm();
     const { dir, origin } = project();
@@ -316,7 +368,7 @@ describe('ensureCIImageReady commits and pushes only what HEAD needs for an imag
 
     await expect(deploy(dir)).rejects.toThrow(
       `CI builds images only from pushes to main, so pushing feat would not build one for ${tag}. ` +
-        `merge feat into main, check out main, then rerun ${RERUN}`,
+        `check out main, merge feat, then rerun ${RERUN}`,
     );
     expect(git(origin, 'branch', '--list', 'feat')).toBe('');
     expect(calls()).toHaveLength(before);

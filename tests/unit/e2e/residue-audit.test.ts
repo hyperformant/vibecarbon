@@ -2,11 +2,14 @@
 import { DeleteBucketCommand, ListBucketsCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { describe, expect, it } from 'vitest';
 import { testConfig } from '../../config.js';
+import { attemptTagFor, runTagFor, scenarioDomain } from '../../e2e/utils/fresh-dns-names.js';
 import {
   auditExitCode,
   classify,
+  dnsRunTag,
   FIXTURES,
   type InventoryRow,
+  inFlightRunTags,
   inventory,
   KIND_CONCURRENCY,
   listBucketsOnly,
@@ -144,6 +147,102 @@ describe('classify', () => {
 
   it('everything else is other', () => {
     expect(classify(row({ name: 'my-real-app' }), NOW)).toBe('other');
+  });
+});
+
+// A DNS name carries its run's tag, not a time, and four of the five providers
+// return no date with a record. So a DNS row is aged by its own date where the
+// provider sends one, else by a dated row of the same run, else it is residue.
+describe('a per-run DNS row with no date of its own', () => {
+  const dns = (name: string, createdAt?: string, provider = 'hetzner') =>
+    row({ provider, kind: 'dns-record', name, createdAt });
+
+  it('reads the run tag back the way fresh-dns-names writes it, a retry included', () => {
+    const runId = 'ABC123DE-0000-4000-8000-000000000000';
+    for (const attempt of [1, 2, 3]) {
+      const name = scenarioDomain('e1', attemptTagFor(runId, attempt), 'carbonstack.dev');
+      expect(dnsRunTag(name), name).toBe(runTagFor(runId));
+      expect(dnsRunTag(`standby.${name}`), name).toBe(runTagFor(runId));
+    }
+    expect(dnsRunTag('cil1-abc123r2.linode.appcarbon.dev')).toBe('abc123');
+    expect(dnsRunTag('www.appcarbon.dev')).toBeUndefined();
+    expect(dnsRunTag('x1-abcdef.example.io')).toBeUndefined();
+  });
+
+  it('is in flight when a dated row of the same run is, on any provider', () => {
+    const rows = [
+      dns('l1-abc123.linode.appcarbon.dev', ago(2 * H), 'linode'),
+      dns('e1-abc123.carbonstack.dev'),
+      dns('standby.e1-abc123r2.carbonstack.dev'),
+    ];
+    const runs = inFlightRunTags(rows, NOW);
+    expect([...runs]).toEqual(['abc123']);
+    expect(rows.map((r) => classify(r, NOW, runs))).toEqual([
+      'in-flight',
+      'in-flight',
+      'in-flight',
+    ]);
+  });
+
+  it('stays residue when no dated row of its run is in flight', () => {
+    const rows = [
+      dns('l1-abc123.linode.appcarbon.dev', ago(7 * H), 'linode'), // its run, but old
+      dns('l1-def456.linode.appcarbon.dev', ago(1 * H), 'linode'), // young, another run
+      dns('e1-abc123.carbonstack.dev'),
+      dns('e1-999999.carbonstack.dev'),
+    ];
+    const runs = inFlightRunTags(rows, NOW);
+    expect([...runs]).toEqual(['def456']);
+    expect(rows.map((r) => classify(r, NOW, runs))).toEqual([
+      'residue',
+      'in-flight',
+      'residue',
+      'residue',
+    ]);
+  });
+
+  it('is not proven in flight by an undated row, or by a server of the same scenario', () => {
+    // A server name carries its scenario's start time and a random id, never
+    // the run tag, so a young server says nothing about a DNS name. Even an id
+    // that happens to equal the tag proves nothing.
+    const rows = [
+      dns('e1-abc123.carbonstack.dev'),
+      dns('standby.e1-abc123.carbonstack.dev'),
+      row({
+        provider: 'hetzner',
+        name: `testapp-compose-${NOW - H}-abc123-master`,
+        createdAt: ago(H),
+      }),
+    ];
+    const runs = inFlightRunTags(rows, NOW);
+    expect(runs.size).toBe(0);
+    expect(classify(rows[0], NOW, runs)).toBe('residue');
+  });
+
+  it('a dated DNS row goes by its own date, whatever its run', () => {
+    const runs = new Set(['abc123']);
+    expect(classify(dns('e1-abc123.carbonstack.dev', ago(7 * H)), NOW, runs)).toBe('residue');
+    expect(classify(dns('e1-999999.carbonstack.dev', ago(1 * H)), NOW, runs)).toBe('in-flight');
+  });
+
+  it('reads a date with no zone designator as UTC, wherever the audit runs', () => {
+    // Linode's dates look like 2026-11-14T10:00:00 and are UTC.
+    const bare = (ms: number) => ago(ms).slice(0, 19);
+    const saved = process.env.TZ;
+    try {
+      for (const tz of ['America/Chicago', 'Asia/Tokyo', 'UTC']) {
+        process.env.TZ = tz;
+        expect(classify(dns('l1-abc123.linode.appcarbon.dev', bare(7 * H)), NOW), tz).toBe(
+          'residue',
+        );
+        expect(classify(dns('l1-abc123.linode.appcarbon.dev', bare(2 * H)), NOW), tz).toBe(
+          'in-flight',
+        );
+      }
+    } finally {
+      if (saved === undefined) delete process.env.TZ;
+      else process.env.TZ = saved;
+    }
   });
 });
 
@@ -459,6 +558,35 @@ describe('inventory', () => {
     expect(vpcs.map((r) => [r.name, classify(r, NOW)])).toEqual([
       ['default', 'fixture'],
       ['testapp-k8s-1731000000000-abc123-network', 'residue'],
+    ]);
+  });
+
+  it("dates a Linode DNS row with the record's own created time", async () => {
+    // Linode sends UTC with no zone designator.
+    const bare = (ms: number) => ago(ms).slice(0, 19);
+    const f = (async (u: string) => {
+      const url = String(u);
+      if (url.includes('/v4/domains/7/records')) {
+        return json({
+          data: [
+            { id: 1, type: 'A', name: 'l1-abc123', created: bare(2 * H) },
+            { id: 2, type: 'A', name: 'l1-def456', created: bare(7 * H) },
+            { id: 3, type: 'NS', name: '', created: bare(900 * H) },
+          ],
+          pages: 1,
+        });
+      }
+      if (/\/v4\/domains\?/.test(url)) {
+        return json({ data: [{ id: 7, domain: 'linode.appcarbon.dev' }], pages: 1 });
+      }
+      return json({});
+    }) as unknown as typeof fetch;
+    const out = await inventory('linode', ENV, f, { s3: s3Empty, makeStore: okStore() });
+    expect(out.complete, out.incomplete.join('; ')).toBe(true);
+    const dns = out.rows.filter((r) => r.kind === 'dns-record');
+    expect(dns.map((r) => [r.name, r.createdAt, classify(r, NOW)])).toEqual([
+      ['l1-abc123.linode.appcarbon.dev', bare(2 * H), 'in-flight'],
+      ['l1-def456.linode.appcarbon.dev', bare(7 * H), 'residue'],
     ]);
   });
 

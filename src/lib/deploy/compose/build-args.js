@@ -21,16 +21,14 @@
  * Selection rule: every key starting with `VITE_` is pulled through —
  * seeded from .env.local, then overridden by any non-empty value in `.env`
  * (the deploy's server-runtime baseline, so the client is built from the
- * same config the server runs with). We further rewrite the values that
- * must differ between local dev and production (mirrors bundle.js's
- * runtime .env rewrites):
- *   - VITE_PROJECT_NAME: forced to the deploy's projectName (the operator
- *     might have changed it in .env.local during local dev iteration)
- *   - VITE_PUBLIC_URL: https://${domain}, the one public origin
+ * same config the server runs with). VITE_PROJECT_NAME is forced to the
+ * deploy's projectName (the operator might have changed it in .env.local
+ * during local dev iteration).
  *
- * All other VITE_* values (feature flags, plausible config, etc.) flow
- * through unchanged. The browser talks only to the app's own origin (auth
- * included, at /api/auth), so no gateway URL or key is baked in.
+ * Nothing here depends on the environment: one image serves every
+ * environment of a project. Values that differ per environment (the public
+ * origin, analytics) are never VITE_*: the app fills them in at request time
+ * from its own runtime env (carbon/src/server/lib/client-settings.ts).
  */
 
 import { existsSync, readFileSync } from 'node:fs';
@@ -39,11 +37,11 @@ import { parseDotenv } from '../../dotenv.js';
 
 /**
  * @param {string} cwd - Project root (where .env.local lives)
- * @param {{ projectName?: string, domain?: string }} [opts]
+ * @param {{ projectName?: string }} [opts]
  * @returns {Record<string, string>} Build args keyed by ARG name
  */
 export function collectComposeBuildArgs(cwd, opts = {}) {
-  const { projectName, domain } = opts;
+  const { projectName } = opts;
   const args = {};
   // .env.local seeds the args, but `.env` overrides it for any key it holds
   // non-empty: `.env` is the SAME baseline bundle.js ships as the server's
@@ -65,15 +63,7 @@ export function collectComposeBuildArgs(cwd, opts = {}) {
       if (k.startsWith('VITE_') && v && v.trim() !== '') args[k] = v;
     }
   }
-  // Prod rewrites — these must match what bundle.js writes into the
-  // server's runtime .env so the client + server agree on the URL.
   if (projectName) args.VITE_PROJECT_NAME = projectName;
-  // Public canonical URL (apex domain) baked into the client at build time —
-  // drives og:url / og:image / twitter:image and the generated sitemap.
-  // Without this the client falls back to the create-time SITE_URL
-  // (localhost), so social previews + sitemap point at localhost on every
-  // deployed site.
-  if (domain) args.VITE_PUBLIC_URL = `https://${domain}`;
   return args;
 }
 

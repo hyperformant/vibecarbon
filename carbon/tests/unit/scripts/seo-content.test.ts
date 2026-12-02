@@ -3,7 +3,6 @@ import {
   decodeHtmlEntities,
   isDraft,
   loadSiteName,
-  loadSiteUrl,
   parseFrontmatter,
   substituteMdxProps,
 } from '../../../scripts/lib/seo-content';
@@ -70,18 +69,6 @@ describe('parseFrontmatter', () => {
     const { fm, body } = parseFrontmatter('# Just markdown\n');
     expect(fm).toEqual({});
     expect(body).toBe('# Just markdown\n');
-  });
-});
-
-describe('loadSiteUrl', () => {
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
-  it('prefers VITE_PUBLIC_URL over SITE_URL and drops a trailing slash', () => {
-    vi.stubEnv('VITE_PUBLIC_URL', 'https://app.example.com/');
-    vi.stubEnv('SITE_URL', 'https://other.example.com');
-    expect(loadSiteUrl()).toBe('https://app.example.com');
   });
 });
 

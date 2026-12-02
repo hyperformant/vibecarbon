@@ -68,43 +68,51 @@ export class PolarProvider implements BillingProvider {
     return { url: response.data.url as string };
   }
 
+  /**
+   * Null when Polar answers 404: it has no such subscription, and a second
+   * request would hear the same. Any other failure (a 5xx, a network error, a
+   * body that is not a subscription) is logged with the subscription id and
+   * thrown, so the checkout webhook answers 500 and Polar delivers the event
+   * again instead of the app storing nothing. The same contract as Stripe's.
+   */
   async getSubscription(params: {
     customerId: string;
     subscriptionId: string;
   }): Promise<SubscriptionInfo | null> {
+    let sub: Record<string, unknown>;
     try {
       const response = await this.request('GET', `/v1/subscriptions/${params.subscriptionId}`);
-
-      const sub = response.data;
-      if (!sub) return null;
-
-      const price = sub.price as Record<string, unknown> | undefined;
-      const product = sub.product as Record<string, unknown> | undefined;
-
-      return {
-        id: sub.id as string,
-        status: this.normalizePolarStatus(sub.status as string),
-        planId: planIdFromPriceId((price?.id as string) ?? '', priceIdsFor('polar')),
-        priceId: (price?.id as string) ?? '',
-        currentPeriodEnd: (sub.current_period_end as string) ?? null,
-        cancelAtPeriodEnd: (sub.cancel_at_period_end as boolean) ?? false,
-        price: {
-          unitAmount: (price?.price_amount as number) ?? 0,
-          currency: (price?.price_currency as string) ?? 'usd',
-          interval: (price?.recurring_interval as string) ?? 'month',
-        },
-        product: {
-          id: (product?.id as string) ?? '',
-          name: (product?.name as string) ?? '',
-        },
-      };
+      sub = response.data;
+      if (!sub?.id) throw new Error('Polar answered with no subscription');
     } catch (error) {
+      if ((error as { status?: number }).status === 404) return null;
       logger.error(
-        { error, subscriptionId: params.subscriptionId },
+        { err: error, subscriptionId: params.subscriptionId },
         'Failed to fetch Polar subscription'
       );
-      return null;
+      throw error;
     }
+
+    const price = sub.price as Record<string, unknown> | undefined;
+    const product = sub.product as Record<string, unknown> | undefined;
+
+    return {
+      id: sub.id as string,
+      status: this.normalizePolarStatus(sub.status as string),
+      planId: planIdFromPriceId((price?.id as string) ?? '', priceIdsFor('polar')),
+      priceId: (price?.id as string) ?? '',
+      currentPeriodEnd: (sub.current_period_end as string) ?? null,
+      cancelAtPeriodEnd: (sub.cancel_at_period_end as boolean) ?? false,
+      price: {
+        unitAmount: (price?.price_amount as number) ?? 0,
+        currency: (price?.price_currency as string) ?? 'usd',
+        interval: (price?.recurring_interval as string) ?? 'month',
+      },
+      product: {
+        id: (product?.id as string) ?? '',
+        name: (product?.name as string) ?? '',
+      },
+    };
   }
 
   async handleWebhook(params: {
@@ -144,15 +152,12 @@ export class PolarProvider implements BillingProvider {
     return response.data.id as string;
   }
 
+  /** A 404 means the customer is already gone; any other failure throws, as Stripe's does. */
   async deleteCustomer(customerId: string): Promise<void> {
     try {
       await this.request('DELETE', `/v1/customers/${customerId}`);
     } catch (error) {
-      // Polar may return 404 if customer was already removed
-      logger.warn(
-        { error, customerId },
-        'Failed to delete Polar customer (may already be deleted)'
-      );
+      if ((error as { status?: number }).status !== 404) throw error;
     }
   }
 
@@ -199,7 +204,10 @@ export class PolarProvider implements BillingProvider {
     if (!response.ok) {
       const errorBody = await response.text();
       logger.error({ status: response.status, body: errorBody, path }, 'Polar API request failed');
-      throw new Error(`Polar API error (${response.status}): ${errorBody}`);
+      // The status rides on the error: a 404 is an answer, anything else a failure.
+      throw Object.assign(new Error(`Polar API error (${response.status}): ${errorBody}`), {
+        status: response.status,
+      });
     }
 
     // DELETE responses may have no body

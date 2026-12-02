@@ -709,7 +709,7 @@ export class DigitalOceanProvider extends BaseProvider {
   async _resolveSshKeyId(entry) {
     if (typeof entry === 'number' || /^\d+$/.test(String(entry))) return entry;
 
-    const { match, status } = await walkPages(
+    const { match, complete, status } = await walkPages(
       this.apiToken,
       '/account/keys?per_page=50',
       'ssh_keys',
@@ -721,6 +721,11 @@ export class DigitalOceanProvider extends BaseProvider {
       );
     }
     if (match) return match.id;
+    if (!complete) {
+      throw new Error(
+        `DigitalOcean ssh key listing incomplete while resolving "${entry}" to an ID`,
+      );
+    }
     throw new Error(
       `DigitalOcean ssh key "${entry}" not found — cannot resolve to an ID for droplet create`,
     );
@@ -1031,7 +1036,7 @@ export class DigitalOceanProvider extends BaseProvider {
    * @returns {Promise<{cores: number, memoryGb: number, architecture: string, disk: number}>}
    */
   async getServerType(name) {
-    const { match, status } = await walkPages(
+    const { match, complete, status } = await walkPages(
       this.apiToken,
       '/sizes?per_page=200',
       'sizes',
@@ -1048,6 +1053,7 @@ export class DigitalOceanProvider extends BaseProvider {
         disk: match.disk,
       };
     }
+    if (!complete) throw new Error(`Failed to fetch server type "${name}": listing incomplete`);
     throw new Error(`Server type "${name}" not found`);
   }
 

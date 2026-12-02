@@ -738,7 +738,7 @@ export class LinodeProvider extends BaseProvider {
     // Raw OpenSSH public key material (ssh-ed25519 / ssh-rsa / ecdsa-…).
     if (/^(ssh|ecdsa)-/.test(s)) return s;
 
-    const { match, status } = await this._walkPages('/profile/sshkeys', {
+    const { match, complete, status } = await this._walkPages('/profile/sshkeys', {
       find: (k) => k.label === s || String(k.id) === s,
     });
     if (status !== undefined) {
@@ -747,6 +747,11 @@ export class LinodeProvider extends BaseProvider {
       );
     }
     if (match) return match.ssh_key;
+    if (!complete) {
+      throw new Error(
+        `Linode ssh key listing incomplete while resolving "${entry}" to key material`,
+      );
+    }
     throw new Error(
       `Linode ssh key "${entry}" not found — cannot resolve to key material for instance create`,
     );
@@ -1128,13 +1133,13 @@ export class LinodeProvider extends BaseProvider {
   async createSSHKey(name, publicKey) {
     const targetMaterial = normalizePublicKey(publicKey);
 
-    // A failed listing degrades to create-anyway rather than blocking the
-    // caller — worst case is the pre-fix behavior (a duplicate key the
-    // sweep reports), never a missing key.
-    const { match } = await this._walkPages('/profile/sshkeys', {
+    const walk = await this._walkPages('/profile/sshkeys', {
       find: (k) => normalizePublicKey(k.ssh_key) === targetMaterial,
     });
-    if (match) return match.id;
+    if (walk.match) return walk.match.id;
+    // Part of the list is not "no such key": a create off it would leave the
+    // duplicate this dedupe exists to prevent.
+    listingWhole(walk, 'Linode SSH key');
 
     const response = await this.apiRequest('/profile/sshkeys', {
       method: 'POST',

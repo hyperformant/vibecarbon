@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Hono } from 'hono';
@@ -10,7 +10,8 @@ vi.mock('@server/lib/logger', () => ({
   logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
 
-const { createSeoShell, injectSeo } = await import('@server/lib/seo');
+const { createSeoShell, createSiteUrlFiles, injectSeo, serveClient } = await import('@server/lib/seo');
+const { clientSettingsFromEnv } = await import('@server/lib/client-settings');
 
 // Mirrors the shape of the built dist/client/index.html: the tags injectSeo
 // rewrites must already exist in the shell for the replacement to land.
@@ -271,5 +272,165 @@ describe('createSeoShell', () => {
       const res = await app.request('/');
       expect(res.status).toBe(404);
     });
+  });
+});
+
+// One image runs in every environment of a project, so the page has to differ
+// by the server's environment, not by the build (lib/client-settings.ts).
+describe('client settings at request time', () => {
+  // What the build writes: tokens where the per-environment values go.
+  const BUILT = `<!DOCTYPE html>
+<html>
+  <head>
+    <title>My SaaS</title>
+    <meta name="description" content="Default description" />
+    <meta property="og:title" content="My SaaS" />
+    <meta property="og:description" content="Default description" />
+    <meta property="og:url" content="%SITE_URL%" />
+    <meta property="og:image" content="%SITE_URL%/og-image.png" />
+    <meta name="twitter:title" content="My SaaS" />
+    <meta name="twitter:description" content="Default description" />
+    <!-- %ANALYTICS% -->
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>`;
+  const MANIFEST = {
+    routes: {
+      '/docs/getting-started': {
+        title: 'Getting Started',
+        description: 'Docs',
+        canonical: '%SITE_URL%/docs/getting-started',
+        jsonLd: { '@type': 'TechArticle', url: '%SITE_URL%/docs/getting-started' },
+      },
+    },
+  };
+  const STAGING = clientSettingsFromEnv({ SITE_URL: 'https://staging.example.com' });
+  const PRODUCTION = clientSettingsFromEnv({
+    SITE_URL: 'https://example.com',
+    PLAUSIBLE_DOMAIN: 'example.com',
+  });
+  let dir: string;
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  function build() {
+    dir = mkdtempSync(join(tmpdir(), 'seo-env-test-'));
+    writeFileSync(join(dir, 'index.html'), BUILT);
+    writeFileSync(join(dir, 'route-meta.json'), JSON.stringify(MANIFEST));
+    writeFileSync(join(dir, 'sitemap.xml'), '<loc>%SITE_URL%/pricing</loc>');
+    return {
+      shell: (settings: typeof STAGING) =>
+        createSeoShell(join(dir, 'index.html'), join(dir, 'route-meta.json'), [], settings),
+      files: (settings: typeof STAGING) => {
+        const app = new Hono();
+        app.get('/*', createSiteUrlFiles(dir, settings), (c) => c.text('next', 418));
+        return app;
+      },
+    };
+  }
+
+  it('serves one built index.html differently under two environments', () => {
+    const built = build();
+    const staging = built.shell(STAGING).render('/') as string;
+    const production = built.shell(PRODUCTION).render('/') as string;
+    expect(staging).toContain('<meta property="og:url" content="https://staging.example.com" />');
+    expect(staging).not.toContain('<script');
+    expect(production).toContain('<meta property="og:url" content="https://example.com" />');
+    expect(production).toContain(
+      '<script defer data-domain="example.com" src="https://plausible.io/js/script.js"></script>'
+    );
+    for (const html of [staging, production]) expect(html).not.toContain('%');
+  });
+
+  it("fills the origin in a route's canonical, og:url and JSON-LD", () => {
+    const html = build().shell(PRODUCTION).render('/docs/getting-started') as string;
+    expect(html).toContain('<link rel="canonical" href="https://example.com/docs/getting-started" />');
+    expect(html).toContain('<meta property="og:url" content="https://example.com/docs/getting-started" />');
+    expect(html).toContain('"url":"https://example.com/docs/getting-started"');
+    expect(html).not.toContain('%SITE_URL%');
+  });
+
+  it('gives each environment its own ETag', async () => {
+    const built = build();
+    const etag = async (settings: typeof STAGING) => {
+      const app = new Hono();
+      app.get('/*', built.shell(settings).handler);
+      return (await app.request('/docs/getting-started')).headers.get('ETag');
+    };
+    expect(await etag(STAGING)).not.toBe(await etag(PRODUCTION));
+  });
+
+  it('serves the sitemap with the origin filled in, as XML', async () => {
+    const built = build();
+    const res = await built.files(STAGING).request('/sitemap.xml');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Content-Type')).toBe('application/xml; charset=utf-8');
+    expect(await res.text()).toBe('<loc>https://staging.example.com/pricing</loc>');
+    expect(await (await built.files(PRODUCTION).request('/sitemap.xml')).text()).toBe(
+      '<loc>https://example.com/pricing</loc>'
+    );
+  });
+
+  // What src/server/index.ts runs in production: the routes in their order.
+  // The static middleware would serve the build's tokens as they are, so the
+  // filled routes must come first.
+  it('the production routes serve every page and file filled in', async () => {
+    const dist = mkdtempSync(join(tmpdir(), 'seo-dist-test-'));
+    try {
+      mkdirSync(join(dist, 'client', 'assets'), { recursive: true });
+      mkdirSync(join(dist, 'seo'));
+      writeFileSync(join(dist, 'client', 'index.html'), BUILT);
+      writeFileSync(join(dist, 'client', 'robots.txt'), 'Sitemap: %SITE_URL%/sitemap.xml');
+      writeFileSync(join(dist, 'client', 'assets', 'app.js'), 'ok');
+      const home = { title: 'Home', description: 'Home', canonical: '%SITE_URL%' };
+      const manifest = { routes: { ...MANIFEST.routes, '/': home } };
+      writeFileSync(join(dist, 'seo', 'route-meta.json'), JSON.stringify(manifest));
+      const app = new Hono();
+      serveClient(app, dist, PRODUCTION);
+      const page = async (path: string) => {
+        const res = await app.request(path);
+        return { status: res.status, body: await res.text() };
+      };
+      // The home page, a manifest route, a private page and an unknown path
+      // (a real 404, still the filled shell).
+      for (const [path, code] of [
+        ['/', 200],
+        ['/docs/getting-started', 200],
+        ['/reset-password', 200],
+        ['/no/such/page', 404],
+      ] as const) {
+        const { status, body } = await page(path);
+        expect(status, path).toBe(code);
+        expect(body, path).toContain('content="https://example.com');
+        expect(body, path).toContain('data-domain="example.com"');
+        expect(body, path).not.toContain('%');
+      }
+      expect(await page('/robots.txt')).toEqual({
+        status: 200,
+        body: 'Sitemap: https://example.com/sitemap.xml',
+      });
+      expect(await page('/assets/app.js')).toEqual({ status: 200, body: 'ok' });
+      // The built file itself is never served with its tokens.
+      const raw = await app.request('/index.html');
+      expect(raw.status).toBe(301);
+      expect(raw.headers.get('Location')).toBe('/');
+    } finally {
+      rmSync(dist, { recursive: true, force: true });
+    }
+  });
+
+  it('src/server/index.ts registers those routes in production', () => {
+    const index = readFileSync(join(import.meta.dirname, '../../../src/server/index.ts'), 'utf-8');
+    expect(index).toMatch(
+      /\nif \(process\.env\.NODE_ENV === 'production'\) \{[^}]*\n {2}serveClient\(app\);\n\} else \{/
+    );
+  });
+
+  it('passes on a file the build did not write, and any path it does not own', async () => {
+    const app = build().files(PRODUCTION);
+    expect((await app.request('/rss.xml')).status).toBe(418);
+    writeFileSync(join(dir, 'other.xml'), '%SITE_URL%');
+    expect((await app.request('/other.xml')).status).toBe(418);
   });
 });

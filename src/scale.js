@@ -684,8 +684,10 @@ export async function readOldAppEnv(
       { secret: true },
     );
   } catch (err) {
+    // As readOldServerEnv: a changed operator IP names its own cause.
+    if (err?.code === 'OPERATOR_IP_CHANGED') throw err;
     throw new Error(
-      `could not read app.env on the old server ${ip} (${err.message}), so scale stopped rather than give the new app the account-wide storage key. Run scale again once the old server answers.`,
+      `could not read app.env on the old server ${ip} (${errorReason(err)}), so scale stopped rather than give the new app the account-wide storage key. Run scale again once the old server answers.`,
     );
   }
   if (String(text ?? '').trim() === NO_APP_ENV_MARKER) return null;
@@ -1361,7 +1363,7 @@ async function prepareReplacementServer(ctx, server, newServerId, s, { backupS3 
             tag: oldAppImage,
             built: sharedAppImageBuild(ctx, oldAppImage, () =>
               perfAsync('scale.localBuild', () =>
-                buildComposeAppImage({ tag: oldAppImage, projectName, domain }),
+                buildComposeAppImage({ tag: oldAppImage, projectName }),
               ),
             ),
           }),
@@ -1446,7 +1448,7 @@ async function prepareReplacementServer(ctx, server, newServerId, s, { backupS3 
     // Pass the VITE_* build args (same as deploy/HA). Vite inlines
     // import.meta.env.VITE_* at build time, so without these the new
     // server's frontend bundle ships empty client config.
-    const scaleBuildArgs = collectComposeBuildArgs(process.cwd(), { projectName, domain });
+    const scaleBuildArgs = collectComposeBuildArgs(process.cwd(), { projectName });
     // Perf history: before 2026-08-23 this build was labelled
     // 'scale.sideloadImage'. From 2026-11 a scale with local docker records
     // scale.localBuild and scale.imageDelivery instead.
