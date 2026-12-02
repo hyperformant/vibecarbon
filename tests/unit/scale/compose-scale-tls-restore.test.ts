@@ -211,7 +211,6 @@ vi.mock('../../../src/lib/ssh.js', async (orig) => {
       const { assertSshRunArgv } = await import('../../_shared/ssh-contract.js');
       assertSshRunArgv(argv);
       if (argv[0] === 'cat' && String(argv[1]).endsWith('/.env')) {
-        // An old server deployed before HTTP-01 everywhere: it holds DNS-01 tokens.
         return OLD_SERVER_ENV;
       }
       // The replacement's wal-g role write reads back the role it wrote.
@@ -286,35 +285,19 @@ function reset({ snapshot = acmeJson({}) as string | null } = {}) {
   h.state.setupOptions = null;
 }
 
-const OLD_SERVER_ENV = [
-  'APP_IMAGE=myapp-app:local',
-  'FOO=keep',
-  'ACME_DNS_PROVIDER=digitalocean',
-  'ACME_DNS_DELAY_BEFORE_CHECKS=90s',
-  'DO_AUTH_TOKEN=do-secret',
-  'DO_PROPAGATION_TIMEOUT=300',
-  'CF_DNS_API_TOKEN=cf-secret',
-  'HETZNER_API_TOKEN=hz-secret',
-  'HETZNER_PROPAGATION_TIMEOUT=600',
-  'LINODE_TOKEN=li-secret',
-  'VULTR_API_KEY=vu-secret',
-  'VULTR_PROPAGATION_TIMEOUT=300',
-  'SCW_SECRET_KEY=sw-secret',
-  '',
-].join('\n');
+const OLD_SERVER_ENV = ['APP_IMAGE=myapp-app:local', 'FOO=keep', ''].join('\n');
 
 const tlsAndStack = (events: string[]) =>
   events.filter((e) => /^(pull|up|tls):/.test(e) && !e.startsWith('tls:read'));
 
-describe('the scale replay drops every DNS-01 variable from the old server .env', () => {
-  it('replays the other variables and none of the DNS tokens', async () => {
+describe('the scale replay carries the old server .env over', () => {
+  it('replays its variables, and passes no DNS token or challenge', async () => {
     reset();
     await SCALE_EFFECTS.scaleServers(makeCtx());
-    const replayed = h.state.setupOptions?.envOverrides as Record<string, string>;
-    expect(replayed.FOO).toBe('keep');
-    expect(replayed.APP_IMAGE).toBe('myapp-app:local');
-    expect(Object.keys(replayed).sort()).toEqual(['APP_IMAGE', 'FOO']);
-    expect(JSON.stringify(h.state.setupOptions)).not.toMatch(/-secret/);
+    expect(h.state.setupOptions?.envOverrides).toEqual({
+      APP_IMAGE: 'myapp-app:local',
+      FOO: 'keep',
+    });
     expect(h.state.setupOptions).not.toHaveProperty('dnsToken');
     expect(h.state.setupOptions).not.toHaveProperty('dnsChallenge');
   });

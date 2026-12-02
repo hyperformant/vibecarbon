@@ -84,7 +84,6 @@ import {
   staleObservabilityTlsProblem,
 } from './k8s/index.js';
 import { clusterIngressIp } from './k8s/ingress-ip.js';
-import { createDeployDropRetired, releaseRetiredReservedIps } from './k8s/retired-reserved-ip.js';
 import { checkDeployPrerequisites, operatorCheckEnvs } from './preflight.js';
 import { fetchPublicDomain, publicCurlResolveArgs } from './public-domain-probe.js';
 import { tierPsqlFor } from './replication.js';
@@ -1019,27 +1018,6 @@ function pendingStandbyRecord(secondaryRegion, types) {
 }
 
 /**
- * The floating IP a k8s-ha side records: the cluster's own (Hetzner, Linode),
- * else a reserved IP the same stack still has on record (a DigitalOcean
- * cluster made before 2026-11 whose release failed,
- * k8s/retired-reserved-ip.js), so the next deploy or destroy can still
- * release it. Matched by stack, which a failover's role swap carries along,
- * else by role for a side recorded without one.
- */
-function sideFloatingIp(result, priorHa) {
-  if (result.floatingIp) return result.floatingIp;
-  const byStack = [priorHa?.primary, priorHa?.standby].find(
-    (side) => side?.stack && side.stack === result.stack,
-  );
-  if (byStack) return byStack.floatingIp;
-  // A record saved before sides carried `.stack` (never swapped, since a
-  // failover records it): matched by role, as destroy's backstop does.
-  const role = ['primary', 'standby'].find((r) => String(result.stack ?? '').endsWith(`-${r}`));
-  const byRole = role ? priorHa?.[role] : undefined;
-  return byRole && !byRole.stack ? byRole.floatingIp : undefined;
-}
-
-/**
  * The success save's per-side k8s-ha record: each cluster's IPs (`ingressIp`
  * is the address its records point at, clusterIngressIp), region, stack
  * identity and the server types it ACTUALLY deployed with, plus the pilot
@@ -1047,15 +1025,14 @@ function sideFloatingIp(result, priorHa) {
  *
  * @param {{primary: object, standby: object}} deployResult - the fan-out's per-side results
  * @param {{region: string, secondaryRegion: string, minWorkers?: number}} fallback
- * @param {object} [priorHa] - the `ha` record on disk before this save
  * @returns {{primary: object, standby: object, standbyWorkerSpec: object}}
  */
-export function haSidesRecord(deployResult, { region, secondaryRegion, minWorkers }, priorHa) {
+export function haSidesRecord(deployResult, { region, secondaryRegion, minWorkers }) {
   return {
     primary: {
       masterIp: deployResult.primary.masterIp,
       ingressIp: clusterIngressIp(deployResult.primary),
-      floatingIp: sideFloatingIp(deployResult.primary, priorHa),
+      floatingIp: deployResult.primary.floatingIp,
       dbIp: deployResult.primary.dbIp,
       // The database node's PRIVATE IP — the local WireGuard-relay
       // endpoint the failover/restore re-seed dials (deterministic
@@ -1084,7 +1061,7 @@ export function haSidesRecord(deployResult, { region, secondaryRegion, minWorker
     standby: {
       masterIp: deployResult.standby.masterIp,
       ingressIp: clusterIngressIp(deployResult.standby),
-      floatingIp: sideFloatingIp(deployResult.standby, priorHa),
+      floatingIp: deployResult.standby.floatingIp,
       dbIp: deployResult.standby.dbIp,
       dbPrivateIp: deployResult.standby.dbPrivateIp,
       region: deployResult.standby.region ?? secondaryRegion,
@@ -2084,10 +2061,6 @@ export async function executeDeployment(args, gatheredConfig) {
   }
 
   let deployResult;
-  // Where this run's managed-DNS writer has the domain's records and since
-  // when ({target, changedAt}, k8s tiers): read by the release of a retired
-  // DigitalOcean reserved IP below. Null when the records are kept by hand.
-  let dnsWrite = null;
   // Single k8s's A record writer (set in the dispatch below, finished after it).
   let k8sDns = null;
   try {
@@ -2436,7 +2409,6 @@ export async function executeDeployment(args, gatheredConfig) {
       // not race the 0.0.0.0 warm-up write of the same apex record.
       const k8sHaCtx = { options: deploymentConfig, dnsWarmupPromise, stateBackend };
       await perfAsync('deploy.ha.k8s.full', () => runPlan(planDeploy('k8s-ha'), k8sHaCtx, EFFECTS));
-      dnsWrite = k8sHaCtx.dnsWrite ?? null;
       // The retired cluster is the standby this deploy just rebuilt and gated on
       // streaming (or finalized degraded under -allow-degraded): this deploy
       // stamps deployedAt, so the fence comes off here, before that save. A
@@ -2537,7 +2509,7 @@ export async function executeDeployment(args, gatheredConfig) {
       // DigitalOcean its master's own address, so a master this run replaced
       // has its record at the new address before the probe below (the early
       // write already set it, or this call does).
-      dnsWrite = await k8sDns.finish(deployResult);
+      await k8sDns.finish(deployResult);
     }
 
     // --- Verifiable success gate for k8s ---
@@ -2753,50 +2725,6 @@ export async function executeDeployment(args, gatheredConfig) {
         throw new Error(`Public health probe failed: ${reason}`);
       }
     }
-  }
-
-  // A DigitalOcean k8s cluster made before 2026-11 still has its reserved IP
-  // on record, assigned to the master (every up takes it out of the stack's
-  // state, lib/iac/retired-resources.js). Release it by address once the
-  // domain's own nameservers no longer answer with it, no A record in a
-  // managed zone has it, and the record's TTL has passed since DNS moved,
-  // else keep it for a later deploy; with DNS kept by hand, say where to
-  // point the records (k8s/retired-reserved-ip.js). After the public probe,
-  // which throws on failure; before the save below, which reads the record
-  // fresh and so keeps only an address that stayed. A no-op on Hetzner and
-  // Linode.
-  if (isK8sTier(tier)) {
-    const IngressProvider = providerFor(envConfig);
-    const ingressProviderId = providerIdFor(envConfig);
-    // A warm redeploy skips the up, so the stack can still list the address:
-    // the release takes it out first, as every up would, or destroy would
-    // fail on an address already gone. Every address the surgery takes out
-    // that the stack's record lacks is recorded (createDeployDropRetired).
-    const dropRetired = createDeployDropRetired({
-      environment,
-      providerId: ingressProviderId,
-      providerToken: apiToken,
-      s3Config,
-      projectName: projectConfig.projectName,
-    });
-    // Managed DNS: every A record in the zone at the address, through the
-    // same backend and token that wrote the records.
-    const zoneRecordsAt =
-      hasAutomatedDns(dnsProvider) && dnsToken && dnsZoneId
-        ? async (address) =>
-            (await getDnsProvider(dnsProvider)).findARecordsAt(dnsToken, dnsZoneId, address)
-        : null;
-    await releaseRetiredReservedIps({
-      environment,
-      Provider: IngressProvider,
-      provider: new IngressProvider(apiToken),
-      log: p.log,
-      domain,
-      dnsWrite,
-      newAddress: clusterIngressIp(deployResult.primary ?? deployResult),
-      dropRetired,
-      zoneRecordsAt,
-    });
   }
 
   // --- STEP 6: Finalize Config (Consolidated) ---
@@ -3062,11 +2990,7 @@ export async function executeDeployment(args, gatheredConfig) {
           // leaves it unset, so an unplanned failover refuses until one does.
           ...haSeedRecord(deployResult),
           ...(deployResult.primary && {
-            ...haSidesRecord(
-              deployResult,
-              { region, secondaryRegion, minWorkers },
-              persistedEnvConfig.ha,
-            ),
+            ...haSidesRecord(deployResult, { region, secondaryRegion, minWorkers }),
             scaleUpList: deriveScaleUpList({
               appManifestText: readFileSync(
                 join(process.cwd(), 'k8s/base/app/deployment.yaml'),
@@ -3128,10 +3052,7 @@ export async function executeDeployment(args, gatheredConfig) {
         // attribute the k8s DNS A record to this env (it points at the
         // floating IP, not any server's own IP) and, on Linode, can't
         // backstop-release the reserved IP by address either — both leaked
-        // silently. A DigitalOcean cluster has none: a reserved IP the env
-        // still records here is one the release above could not free, and
-        // the spread of persistedEnvConfig keeps it for the next deploy or
-        // destroy. HA persists its own per-cluster floatingIp under
+        // silently. A DigitalOcean or Vultr cluster has none. HA persists its own per-cluster floatingIp under
         // `ha.primary/standby` above instead; this key is absent there
         // since `deployResult.floatingIp` is undefined for an HA result
         // shape.

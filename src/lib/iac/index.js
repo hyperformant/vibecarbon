@@ -48,7 +48,6 @@ import {
   serversInState,
 } from './resize-stall.js';
 import { createResourceTimer } from './resource-timing.js';
-import { dropStackResources } from './retired-resources.js';
 import { createDropletPlanRecorder, sizeUnavailableError } from './size-unavailable.js';
 import { runPastStaleLock, StackHeldError } from './stack-lock.js';
 import { dropResourcesByUrn } from './state-drop.js';
@@ -505,9 +504,7 @@ export function takeProbedDeployment(stack) {
  * The probe is a full export (`stack export --show-secrets`): `stack output`
  * and a plain export succeed under a wrong passphrase whenever the secrets
  * sit in resources, not stack outputs (E5/E7, 2026-11-11), so neither can
- * tell. The retired-resource surgery's own export reads the same way, but it
- * runs on one provider only and after the open, so it never stands in for
- * this one; it reads this one's export instead.
+ * tell.
  *
  * @param {object} stack - the Automation API Stack just selected
  * @param {string} key - backend URL, project and stack
@@ -776,72 +773,6 @@ export async function repairVultrFirewallRuleInputs(stack) {
 }
 
 /**
- * Take the resources the provider's programs no longer declare
- * (`RETIRED_STACK_RESOURCES`) out of the stack's state, so the `up` or preview
- * that follows never deletes them (lib/iac/retired-resources.js says why).
- * Every `up` runs it before its refresh (prepareStackForUp), convergeClusterInfra
- * before its preview, and the deploy before it releases a retired address
- * (lib/deploy/k8s/retired-reserved-ip.js), so deploy, scale and failover all
- * do. A no-op, and no import, when nothing matches: every provider but
- * DigitalOcean, and a DigitalOcean stack already without them.
- *
- * `recordAddresses` gets the addresses taken out, before the import: the
- * stack is their last record, and the deploy and destroy release them only
- * by the address the environment's record keeps.
- *
- * The import takes the stack's lock. A lock whose holder is gone is cleared
- * (runPastStaleLock); one a live run holds stops here with StackHeldError,
- * unchanged, so the caller can tell "in use" from "unreadable".
- *
- * Throws, unlike the Vultr repair above: a stack it could not read or write
- * back may still hold the resources, and the `up` would then delete them.
- * Nothing in the cloud has changed when it throws, so a rerun is safe.
- *
- * @param {import('@pulumi/pulumi/automation').Stack} stack
- * @param {string|undefined} providerId
- * @param {{recordAddresses?: (addresses: string[]) => unknown}} [options]
- * @returns {Promise<{removed: string[], addresses: string[], deployment: object|null}>}
- *   `removed`: the URNs taken out. `deployment`: the stack's state as it now
- *   stands (after the import, or as exported when nothing matched), null
- *   when the provider retires nothing and no export ran.
- */
-export async function dropRetiredStackResources(stack, providerId, { recordAddresses } = {}) {
-  const retired = providerId ? (getProviderClass(providerId).RETIRED_STACK_RESOURCES ?? []) : [];
-  if (retired.length === 0) return { removed: [], addresses: [], deployment: null };
-  let result;
-  try {
-    // The open that returned `stack` has just read its state (the probe in
-    // getOrCreateStack): use that read rather than export a second time.
-    const state =
-      takeProbedDeployment(stack) ??
-      (await withStateBackendRetry(() => stack.exportStack(), 'retired-resource export'));
-    result = dropStackResources(state, retired);
-    if (result.removed.length > 0) {
-      if (recordAddresses && result.addresses.length > 0) await recordAddresses(result.addresses);
-      await withStateBackendRetry(
-        () => runPastStaleLock(stack, () => importStackState(stack, result.deployment)),
-        'retired-resource import',
-      );
-    }
-  } catch (err) {
-    if (err instanceof StackHeldError) throw err;
-    throw new Error(
-      `Could not take the retired reserved IP out of stack "${stack.name}"'s state, so ` +
-        'Pulumi was not run: it would have deleted that address while your domain may still ' +
-        `point at it. Nothing changed in the cloud; run the command again. Underlying: ${summarizePulumiError(err)}`,
-      { cause: err },
-    );
-  }
-  if (result.removed.length > 0) {
-    progressLog(
-      `[pulumi] took ${result.removed.map((urn) => urn.split('::').pop()).join(' and ')} out of ` +
-        `${stack.name}'s state: the address stays assigned until a deploy releases it`,
-    );
-  }
-  return { removed: result.removed, addresses: result.addresses, deployment: result.deployment };
-}
-
-/**
  * Before a refresh of a Vultr stack, take out of its state every resource
  * Vultr says is gone but whose provider cannot tell: its Read fails the
  * refresh on the 404 instead of dropping it (lib/iac/vultr-gone-resources.js
@@ -905,8 +836,6 @@ export async function pruneVultrGoneResources(stack, options, deployment = null)
 /**
  * Run `pulumi up` and return the raw outputs. Streams Pulumi logs to an
  * optional `onOutput` sink so callers can forward progress to a spinner.
- * `options.recordRetiredAddresses` records the addresses the retired-resource
- * surgery takes out of the stack (dropRetiredStackResources).
  */
 async function upStackImpl(stackName, program, options = {}) {
   // `options.perfStem` is the caller's own perf timer name (e.g.
@@ -993,12 +922,6 @@ export function refreshFailureCause(err) {
  */
 async function prepareStackForUp(stackName, program, options, label = 'pre-up refresh') {
   const stack = await getOrCreateStack(stackName, program, options);
-  // Before the refresh too: refreshing ReservedIpAssignment drops it from
-  // state on its own when the API reports the IP elsewhere, and that is not a
-  // decision to leave to a Read.
-  const surgery = await dropRetiredStackResources(stack, options.provider, {
-    recordAddresses: options.recordRetiredAddresses,
-  });
   if (options.stateRefreshed) return { stack, refreshed: true };
   recordStateOp('refresh');
 
@@ -1024,12 +947,11 @@ async function prepareStackForUp(stackName, program, options, label = 'pre-up re
   // to reconcile). Refresh still pays plugin spawn + cloud API listing,
   // ~3-8s on cold compose deploys for nothing. exportStack() failure
   // falls through to the safer always-refresh path.
-  // Read the state at most once per up: the surgery above already did on a
-  // provider that retires resources (DigitalOcean, from the open's probe),
-  // and the open's probe did on the first open of this stack in the process.
+  // Read the state at most once per up: the open's probe did on the first
+  // open of this stack in the process.
   let state = null;
   try {
-    state = surgery.deployment ?? takeProbedDeployment(stack) ?? (await stack.exportStack());
+    state = takeProbedDeployment(stack) ?? (await stack.exportStack());
   } catch {
     /* exportStack failed — fall through and refresh as before */
   }
@@ -1328,8 +1250,8 @@ async function runUp(stack, options) {
  * export and finishes before an import, seconds apart, and an up takes minutes
  * holding the stack's lock: one still running when an import comes makes that
  * import fail (StackHeldError), which ends in the warning below. The DIY
- * backend has no compare-and-swap to close the window; the Vultr repair and
- * the retired-resource surgery have the same one.
+ * backend has no compare-and-swap to close the window; the Vultr repair has
+ * the same one.
  *
  * Logs how many values it sealed, a number only, on every up: a second
  * deploy that seals any means a refresh handed them back plain.
@@ -2071,13 +1993,12 @@ export async function countStackServers(stackName, role, options) {
  * made outside Pulumi, is in the state only once a refresh has read it, and
  * the up that follows plans from the refreshed state. Failover keeps each of
  * them at this size (src/lib/deploy/failover-sizes.js), so it reads what the
- * up will see. `recordRetiredAddresses` is the up's: the refresh first takes
- * out what the programs no longer declare (dropRetiredStackResources).
+ * up will see.
  * `refreshed` is false when the refresh failed (logged): the sizes are then
  * the state's as it stood, and the up must refresh for itself
  * (prepareStackForUp `stateRefreshed`).
  * @param {string} stackName
- * @param {{ provider: string, providerToken?: string, s3Config?: object, projectName: string, recordRetiredAddresses?: (addresses: string[]) => unknown }} options
+ * @param {{ provider: string, providerToken?: string, s3Config?: object, projectName: string }} options
  * @returns {Promise<{ servers: import('./resize-stall.js').ServerSize[], refreshed: boolean }>}
  */
 export async function readStackServerSizes(stackName, options) {
@@ -2093,7 +2014,7 @@ export async function readStackServerSizes(stackName, options) {
  * exist; none is ever created here.
  * @param {string} stackName
  * @param {string} label - the state read's name in a retry's log line
- * @param {{ provider: string, providerToken?: string, s3Config?: object, projectName: string, recordRetiredAddresses?: (addresses: string[]) => unknown }} options
+ * @param {{ provider: string, providerToken?: string, s3Config?: object, projectName: string }} options
  * @param {{ refresh?: boolean }} [read]
  * @returns {Promise<{ resources: any[] | undefined, refreshed: boolean }>} `refreshed`: as
  *   prepareStackForUp's; false without a refresh

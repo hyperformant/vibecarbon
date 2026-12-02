@@ -2003,24 +2003,19 @@ async function countStandbyWorkers({ envConfig, standbyStack, creds, projectName
 /**
  * Each server the standby stack's state holds, with its role and size, after
  * the refresh an up runs first (lib/iac/index.js readStackServerSizes), or
- * null with no credentials to read it (a test that injects the converge). A
- * reserved IP the refresh takes out of the state goes onto the env's record,
- * as the converge's own surgery does (k8s/retired-reserved-ip.js).
+ * null with no credentials to read it (a test that injects the converge).
  * `refreshed` says whether that refresh finished (a failed one is logged).
- * @param {{ envName: string, envConfig: object, standbyStack: string, creds: any, projectName: string }} args
+ * @param {{ envConfig: object, standbyStack: string, creds: any, projectName: string }} args
  * @returns {Promise<{ servers: Array<{ name: string, role: string|null, type: string|null }>, refreshed: boolean }|null>}
  */
-async function readStandbyServerSizes({ envName, envConfig, standbyStack, creds, projectName }) {
+async function readStandbyServerSizes({ envConfig, standbyStack, creds, projectName }) {
   if (!creds) return null;
   const { readStackServerSizes } = await import('./lib/iac/index.js');
-  const { recordRetiredReservedIps } = await import('./lib/deploy/k8s/retired-reserved-ip.js');
   return readStackServerSizes(standbyStack, {
     provider: providerIdFor(envConfig),
     providerToken: creds.apiToken,
     s3Config: buildStateS3Config(envConfig, creds.s3Creds),
     projectName,
-    recordRetiredAddresses: (addresses) =>
-      recordRetiredReservedIps({ environment: envName, stackName: standbyStack, addresses }),
   });
 }
 

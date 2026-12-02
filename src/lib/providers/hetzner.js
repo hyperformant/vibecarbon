@@ -468,19 +468,6 @@ export class HetznerProvider extends BaseProvider {
   }
 
   /**
-   * What master-init.sh created beside the `hcloud` token and nothing has
-   * read since the initial public release (CCM v1.20.0 and CSI v2.18.1
-   * onward read `hcloud`/`token` only, and ccm.yaml, unlike
-   * ccm-networks.yaml, reads no network): the `hcloud-csi` Secret, a second
-   * copy of the token, and the `network` key of `hcloud`. See
-   * BaseProvider.K8S_RETIRED_CLOUD_SECRETS.
-   */
-  static K8S_RETIRED_CLOUD_SECRETS = Object.freeze([
-    { namespace: 'kube-system', name: 'hcloud-csi' },
-    { namespace: 'kube-system', name: 'hcloud', keys: ['network'] },
-  ]);
-
-  /**
    * Matches hetzner-k8s.js's `image: 'ubuntu-26.04'` literal (the master,
    * db, and worker `hcloud.Server` resources all use the same slug —
    * lib/iac/programs/hetzner-k8s.js:243,283,318) exactly.

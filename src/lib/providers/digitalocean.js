@@ -205,22 +205,6 @@ export class DigitalOceanProvider extends BaseProvider {
   static K8S_FLOATING_IP = false;
 
   /**
-   * The reserved IP a k8s cluster made before 2026-11 holds, and its
-   * assignment to the master. Taken out of the stack's state before any `up`
-   * or preview (deploy, scale, failover), never deleted by Pulumi: the
-   * address stays on the master and keeps serving until the deploy has seen
-   * DNS move off it and releases it by address
-   * (lib/deploy/k8s/retired-reserved-ip.js). See lib/iac/retired-resources.js.
-   */
-  static RETIRED_STACK_RESOURCES = Object.freeze([
-    Object.freeze({ type: 'digitalocean:index/reservedIp:ReservedIp', name: 'ingress' }),
-    Object.freeze({
-      type: 'digitalocean:index/reservedIpAssignment:ReservedIpAssignment',
-      name: 'ingress-assignment',
-    }),
-  ]);
-
-  /**
    * Pulumi destroy has left the k8s VPC, firewall and key behind (and the
    * reserved IP clusters made before 2026-11 still hold); destroy sweeps them
    * by name, and the reserved IP by its recorded address.
@@ -416,21 +400,6 @@ export class DigitalOceanProvider extends BaseProvider {
       { namespace: 'kube-system', name: 'digitalocean', stringData: { 'access-token': token } },
     ];
   }
-
-  /**
-   * What the deploy.yml of an earlier vibecarbon's GitOps layer wrote into
-   * every cluster, whatever the provider (`configure cicd`): kube-system/hcloud,
-   * from the repo's HETZNER_API_TOKEN Actions secret, which held the
-   * operator's Hetzner Cloud token, if any. Nothing on a DigitalOcean cluster reads it.
-   * See BaseProvider.K8S_RETIRED_CLOUD_SECRETS.
-   */
-  static K8S_RETIRED_CLOUD_SECRETS = Object.freeze([
-    {
-      namespace: 'kube-system',
-      name: 'hcloud',
-      copyOf: "your repo's HETZNER_API_TOKEN Actions secret",
-    },
-  ]);
 
   /**
    * The FIXED-ERA VPC range — the literal every DO k8s stack provisioned
@@ -1607,12 +1576,8 @@ export class DigitalOceanProvider extends BaseProvider {
   }
 
   /**
-   * Delete a Reserved IP by its address. k8s clusters made before 2026-11
-   * had one (`digitalocean-k8s.js`'s former `ReservedIp('ingress')`); today's
-   * program makes none. Two callers release it: the first deploy on the
-   * current program (lib/deploy/k8s/retired-reserved-ip.js), once DNS points
-   * at the master, and the destroy sweep's backstop (M3 Task 9f), for a
-   * cluster destroyed before that deploy or whose release failed. DO's
+   * Delete a Reserved IP by its address, for the destroy sweep's backstop
+   * (M3 Task 9f). Today's k8s program makes none. DO's
    * Reserved IP has no `name` field at all, and the wire API's own path param
    * is the address itself (`DELETE /v2/reserved_ips/{reserved_ip}`), so the
    * only durable attribution is the address recorded as `envConfig.floatingIp`

@@ -264,21 +264,8 @@ describe("the probe's export is the up path's read", () => {
     expect(beforeRefresh).toEqual(['select:e1', 'exportStack']);
   });
 
-  it('DigitalOcean: one export serves the probe, the retired-resource surgery and the refresh check', async () => {
-    const urn = (type: string, name: string) => `urn:pulumi:e1::proj::${type}::${name}`;
-    fakePulumi.behaviour.exportStack = () => ({
-      deployment: {
-        resources: [
-          ...POPULATED.deployment.resources,
-          {
-            urn: urn('digitalocean:index/reservedIp:ReservedIp', 'ingress'),
-            type: 'digitalocean:index/reservedIp:ReservedIp',
-            id: '203.0.113.9',
-            outputs: { ipAddress: '203.0.113.9' },
-          },
-        ],
-      },
-    });
+  it('every provider reads the same way: DigitalOcean, one export before the refresh', async () => {
+    fakePulumi.behaviour.exportStack = () => structuredClone(POPULATED);
 
     await upStack('e1', async () => ({}), {
       ...BASE,
@@ -287,7 +274,7 @@ describe("the probe's export is the up path's read", () => {
     });
 
     const beforeRefresh = fakePulumi.calls.slice(0, fakePulumi.calls.indexOf('refresh'));
-    expect(beforeRefresh).toEqual(['select:e1', 'exportStack', 'importStack']);
+    expect(beforeRefresh).toEqual(['select:e1', 'exportStack']);
   });
 
   it('only the open that probed reuses it: a later up in the process reads the state afresh', async () => {

@@ -624,9 +624,7 @@ export class BaseProvider {
    * reserved) IP for its ingress, exported as the `floatingIp` output, which
    * deployK3s then requires. Hetzner, Linode and Scaleway do. DigitalOcean
    * and Vultr do not: their clusters' domains point at the master's own
-   * address (clusterIngressIp, lib/deploy/k8s/ingress-ip.js), and a deploy
-   * releases the reserved IP a DigitalOcean cluster made before that still
-   * has on record (lib/deploy/k8s/retired-reserved-ip.js). The program census
+   * address (clusterIngressIp, lib/deploy/k8s/ingress-ip.js). The program census
    * (tests/unit/iac/k8s-floating-ip-output-census.test.ts) holds every k8s
    * program's outputs to this flag.
    * @type {boolean}
@@ -735,27 +733,6 @@ export class BaseProvider {
   }
 
   /**
-   * Cloud Secrets, and keys of them, that an earlier vibecarbon wrote and
-   * nothing reads any more. A deploy removes them once its apply has
-   * handed the token over, and keeps one a Deployment, StatefulSet,
-   * DaemonSet or CronJob on the cluster still reads, saying what reads it
-   * (applyCloudSecrets; a Job or a bare pod is not checked): a server-side apply
-   * never deletes an object it stops sending, and never removes a data key
-   * first set through stringData, so without this every existing cluster
-   * would keep the copy for good. An entry with `keys`
-   * names keys of a Secret the deploy still applies; one without names the
-   * whole Secret. `copyOf` says what a whole Secret is a copy of when that is
-   * not this provider's own API token (a Secret an earlier deploy.yml wrote
-   * from a GitHub secret, say), for the lines that remove or keep it. Drop an
-   * entry once no cluster made before its removal is left. REMOVE AFTER
-   * 2027-02-13, with removeRetired in deploy/k8s/k3s.js: three months after
-   * 0.53.0, the first release that wrote none of them (docs/history.md, Dated
-   * bridges).
-   * @type {ReadonlyArray<{namespace: string, name: string, keys?: string[], copyOf?: string}>}
-   */
-  static K8S_RETIRED_CLOUD_SECRETS = Object.freeze([]);
-
-  /**
    * The CSI attach refusals this provider gives that never clear on the
    * server that got them: the wordings of a FailedAttachVolume event's
    * message that, once they have held two minutes, stop the db rollout wait
@@ -769,16 +746,6 @@ export class BaseProvider {
    * @type {ReadonlyArray<RegExp>}
    */
   static ATTACH_REFUSALS_PERMANENT = Object.freeze([]);
-
-  /**
-   * Resources this provider's programs once declared and no longer do, which
-   * every `up` and preview takes out of the stack's state first
-   * (lib/iac/retired-resources.js, `dropRetiredStackResources`) so Pulumi
-   * never deletes them: what they hold is released another way, once that
-   * is safe. Matched by type token and logical name.
-   * @type {ReadonlyArray<{type: string, name: string}>}
-   */
-  static RETIRED_STACK_RESOURCES = Object.freeze([]);
 
   /**
    * The Pulumi type token of the server (VM) this provider's IaC programs

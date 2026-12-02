@@ -787,21 +787,6 @@ export class ScalewayProvider extends BaseProvider {
   }
 
   /**
-   * What the deploy.yml of an earlier vibecarbon's GitOps layer wrote into
-   * every cluster, whatever the provider (`configure cicd`): kube-system/hcloud,
-   * from the repo's HETZNER_API_TOKEN Actions secret. Nothing on a Scaleway
-   * cluster reads it. No Scaleway boot script ever wrote a cloud Secret, so
-   * there is none of those to retire. See BaseProvider.K8S_RETIRED_CLOUD_SECRETS.
-   */
-  static K8S_RETIRED_CLOUD_SECRETS = Object.freeze([
-    {
-      namespace: 'kube-system',
-      name: 'hcloud',
-      copyOf: "your repo's HETZNER_API_TOKEN Actions secret",
-    },
-  ]);
-
-  /**
    * scaleway-csi creates a Block volume with a name and nothing else (no
    * tags), so a detached `pvc-*` volume in the cluster's zone could be any
    * cluster's: destroy reports one no capture names instead of deleting it

@@ -1,15 +1,10 @@
 /**
- * The CLI's server-side apply takes over the cloud Secrets an earlier
- * vibecarbon's boot script made, on a real apiserver, removes what nothing
- * reads any more, and restarts what reads a changed one.
+ * The CLI's server-side apply of the cloud Secrets, on a real apiserver:
+ * what it writes, what it leaves alone, and what it restarts.
  *
  * deployK3s hands the provider API token to the cluster on every deploy
- * (applyCloudSecrets). Masters an earlier vibecarbon booted hold the same
- * Secrets from their boot script's `kubectl create secret generic ... |
- * kubectl apply -f -`, a client-side apply, and Hetzner's hold two things
- * nothing reads: a second copy of the token in hcloud-csi, and hcloud's
- * network key. Whether a server-side apply owned by vibecarbon-cli takes
- * those over without a conflict, and what it leaves in them, is the
+ * (applyCloudSecrets). What a server-side apply owned by vibecarbon-cli
+ * stores, and what it does to a Secret another manager owns, is the
  * apiserver's and kubectl's business, so this asks a real one: the k3s
  * release the CLI installs (or VC_K3S_VERSION, the release the version
  * channel is about to publish), control plane only, and the kubectl on this
@@ -19,28 +14,17 @@
  * (k8sCensusProviders), the cloud controller and CSI driver manifests its
  * boot script applies are applied here from the same URLs, so the workloads
  * that read the token are upstream's own, and what they read is held to the
- * census's record of it (tests/_shared/cloud-secret-readers.ts). Then each
- * test starts from what an old master has: the old boot script's Secret
- * commands (tests/_shared/legacy-master-init-secrets.ts) run on the node,
- * none where the boot scripts never wrote one (NO_LEGACY_BOOT_SECRETS), and
- * no workload carries a restart. The tests of what a deploy
- * removes also run the old GitOps deploy.yml's step
- * (tests/_shared/legacy-gitops-secrets.ts) with this machine's kubectl, as a
- * runner did, on every provider: it wrote kube-system/hcloud whatever the
- * provider, and nothing on a DigitalOcean, Linode or Vultr cluster reads it.
- * applyCloudSecrets runs from here.
- * It must take the Secrets over with exactly the keys it writes, delete the
- * Secrets it no longer writes (and never call a retired key kept that the
- * takeover itself dropped, though something reads it), and leave no
- * last-applied annotation, a copy
- * of the token the boot script applied, whatever the kubectl (run it with an
- * older one first on PATH to check one). It must leave an unchanged Secret
- * alone, resourceVersion included, since it runs on every deploy, replace a
- * rotated token, and restart exactly the workloads that read a changed one:
- * no pod reads a Secret again once it has started. (With no node, those
- * readers run at zero replicas, so the CLI's wait for each restart finishes
- * at once.) A new one restarts
- * nothing: the kubelet starts what waited for it
+ * census's record of it (tests/_shared/cloud-secret-readers.ts). Each test
+ * starts from what a new master has: no cloud Secret, and no workload
+ * carrying a restart. applyCloudSecrets runs from here. It must create the
+ * Secrets with exactly the keys it writes, owned by its field manager alone,
+ * with no last-applied annotation (a plain copy of the token). It must leave
+ * an unchanged Secret alone, resourceVersion included, since it runs on
+ * every deploy, replace a rotated token, and restart exactly the workloads
+ * that read a changed one: no pod reads a Secret again once it has started.
+ * (With no node, those readers run at zero replicas, so the CLI's wait for
+ * each restart finishes at once.) A new one restarts nothing: the kubelet
+ * starts what waited for it
  * (tests/integration/docker/k8s-secret-readers-restart.test.ts).
  *
  * Needs Docker, kubectl and GitHub (the upstream manifests). The version
@@ -51,8 +35,6 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyCloudSecrets } from '../../../src/lib/deploy/k8s/k3s.js';
-import { SECRET_APPLY_ARGV } from '../../../src/lib/deploy/k8s/secret-apply.js';
-import { renderScript } from '../../../src/lib/iac/cloud-init.js';
 import { k3sVersion } from '../../../src/lib/images.js';
 import {
   CLOUD_SECRET_READERS,
@@ -64,12 +46,6 @@ import {
 } from '../../_shared/cloud-secret-readers.js';
 import { dockerRunner, dockerTierSkip, sleepSync } from '../../_shared/docker-sync.js';
 import { k8sCensusProviders } from '../../_shared/k8s-built-ahead.js';
-import { legacyGitopsSecrets } from '../../_shared/legacy-gitops-secrets.js';
-import {
-  LEGACY_MASTER_INIT_SECRETS,
-  NO_LEGACY_BOOT_SECRETS,
-} from '../../_shared/legacy-master-init-secrets.js';
-import { masterInitSecrets } from '../../_shared/master-init-secrets.js';
 import { REPO_ROOT } from '../../_shared/source-files.js';
 import { cleanupTempDir, createTempDir } from '../../_shared/temp-dir.js';
 
@@ -80,11 +56,10 @@ const IMAGE = `rancher/k3s:${VERSION.replace('+', '-')}`;
 const NODE = `vctest-k3s-secrets-${process.pid}`;
 const LONG = 180_000;
 
-/** What the boot script renders: a real token is shell-safe, so this one is. */
+/** The token a first deploy hands over. */
 const BOOT_TOKEN = 'vc-sentinel-token-boot-1d2c';
 /** A rotated token, YAML-hostile, so the stdin manifest's quoting is proven too. */
 const ROTATED_TOKEN = `vc-sentinel-token-rotated: "dq" 'sq' #hash \\bs {x}`;
-const NETWORK = '4210337';
 const RESTARTED_AT = 'kubectl.kubernetes.io/restartedAt';
 const LAST_APPLIED = 'kubectl.kubernetes.io/last-applied-configuration';
 
@@ -105,12 +80,8 @@ const K8S_PROVIDERS = k8sCensusProviders('csi');
 
 const { run, must } = dockerRunner({ timeoutMs: LONG });
 
-/** The old boot script's value for a template variable, by the naming the scripts used. */
-const bootValue = (variable: string) =>
-  variable === 'network_id' ? NETWORK : variable.endsWith('_token') ? BOOT_TOKEN : undefined;
-
 describe.skipIf(SKIPPED)(
-  `the CLI takes over the boot script's cloud Secrets (k3s ${VERSION})`,
+  `the CLI's server-side apply of the cloud Secrets (k3s ${VERSION})`,
   () => {
     let dir: string;
     let kubeconfig: string;
@@ -290,12 +261,6 @@ describe.skipIf(SKIPPED)(
       let installed: Workload[];
       /** The manifest URLs applied so far, in order. */
       const applied: string[] = [];
-      // A provider whose boot scripts never wrote a Secret leaves none to take over.
-      const legacy = NO_LEGACY_BOOT_SECRETS.includes(providerId)
-        ? []
-        : masterInitSecrets(LEGACY_MASTER_INIT_SECRETS[providerId]);
-      const gitops = legacyGitopsSecrets();
-
       // What the boot script installs besides the Secrets: upstream's cloud
       // controller and CSI driver, from the URLs it applies them from.
       beforeAll(async () => {
@@ -327,10 +292,8 @@ describe.skipIf(SKIPPED)(
 
       // Each provider's cluster holds only its own manifests' objects, as a
       // real one does, so everything they made goes, last applied first (a
-      // CRD's objects before the CRD). Its controllers: Hetzner's read
-      // kube-system/hcloud, which a DigitalOcean, Linode or Vultr deploy must
-      // find nothing reading before it removes the old deploy.yml's copy. And
-      // its cluster-scoped objects: two drivers can name one alike with an
+      // CRD's objects before the CRD). Its controllers, and its
+      // cluster-scoped objects: two drivers can name one alike with an
       // immutable field that differs (Linode's and Vultr's
       // csi-controller-attacher-binding, each bound to its own ClusterRole).
       afterAll(() => {
@@ -357,25 +320,12 @@ describe.skipIf(SKIPPED)(
           environment: 'test',
         });
       const expected = (token: string) => cloudSecretsOf(Provider, token);
-      /** Whether the cluster holds a Secret. */
-      const holds = (namespace: string, name: string) =>
-        kube([
-          '-n',
-          namespace,
-          'get',
-          'secret',
-          name,
-          '--ignore-not-found',
-          '-o',
-          'name',
-        ]).trim() !== '';
-
       /**
-       * An old master: the old boot script's Secrets as it created them and
-       * no restart stamped on any workload, whatever the test before left.
+       * A new master: no cloud Secret, and no restart stamped on any
+       * workload, whatever the test before left.
        */
-      const oldMaster = () => {
-        for (const { namespace, name } of [...legacy, ...gitops, ...expected(BOOT_TOKEN)]) {
+      const newMaster = () => {
+        for (const { namespace, name } of expected(BOOT_TOKEN)) {
           kube(['-n', namespace, 'delete', 'secret', name, '--ignore-not-found']);
         }
         for (const w of workloads()) {
@@ -395,36 +345,7 @@ describe.skipIf(SKIPPED)(
             ]),
           ]);
         }
-        for (const { namespace, name, keys, command } of legacy) {
-          const vars = Object.fromEntries(Object.values(keys).map((v) => [v, bootValue(v)]));
-          must('docker', ['exec', '-i', NODE, 'sh', '-eu'], { input: renderScript(command, vars) });
-          expect(read(namespace, name).managers).toEqual(['kubectl-client-side-apply:Update']);
-        }
         expect(restarted()).toEqual([]);
-      };
-
-      /**
-       * What the old GitOps deploy.yml's step left in the cluster: its shell,
-       * run with this machine's kubectl as a runner ran it, the repo secret
-       * holding the boot token and the network variable the network id, so a
-       * Secret the CLI writes keeps its values and nothing restarts.
-       */
-      const oldGitopsStep = () => {
-        for (const { env, run: shell } of gitops) {
-          const values = Object.fromEntries(
-            Object.entries(env).map(([variable, from]) => [
-              variable,
-              from.startsWith('secrets.') ? BOOT_TOKEN : NETWORK,
-            ]),
-          );
-          must('sh', ['-eu'], {
-            input: shell,
-            env: { ...process.env, KUBECONFIG: kubeconfig, ...values },
-          });
-        }
-        for (const { namespace, name } of gitops) {
-          expect(read(namespace, name).managers).toContain('github-actions-deploy:Apply');
-        }
       };
 
       it('what upstream reads is what the census records', () => {
@@ -432,32 +353,15 @@ describe.skipIf(SKIPPED)(
         expect(secretRefs(installed)).toEqual(byJson(CLOUD_SECRET_READERS[providerId].refs));
       });
 
-      // Nothing to take over where the boot scripts never wrote a Secret.
-      it.runIf(legacy.length > 0)(
-        'takes over what the old boot script made, with no conflict, keeps only what it writes, and restarts nothing',
+      it(
+        'creates the Secrets a new master lacks, owned by the CLI alone, with no last-applied record, and restarts nothing',
         async () => {
-          oldMaster();
-          for (const { namespace, name } of expected(BOOT_TOKEN)) {
-            expect(read(namespace, name).annotations).toHaveProperty([LAST_APPLIED]);
-          }
-          await hand(BOOT_TOKEN);
-          // A Secret it no longer writes is gone, and one it does holds only
-          // the keys it writes: nothing reads the rest.
-          for (const { namespace, name } of legacy) {
-            const kept = expected(BOOT_TOKEN).some(
-              (w) => w.namespace === namespace && w.name === name,
-            );
-            expect(holds(namespace, name), `${namespace}/${name}`).toBe(kept);
-          }
-          for (const { namespace, name, stringData } of expected(BOOT_TOKEN)) {
+          newMaster();
+          await hand(ROTATED_TOKEN);
+          for (const { namespace, name, stringData } of expected(ROTATED_TOKEN)) {
             const secret = read(namespace, name);
             expect(secret.data).toEqual(stringData);
-            expect(secret.managers).toContain('vibecarbon-cli:Apply');
-            // The boot script's client-side record of what it applied, token
-            // and all, goes with the takeover, whatever the kubectl: 1.26 and
-            // later drop it as they move its fields to the server-side
-            // manager, and for 1.24 and 1.25, which keep it (measured against
-            // this k3s, 2026-11-11), applyCloudSecrets removes it.
+            expect(secret.managers).toEqual(['vibecarbon-cli:Apply']);
             expect(secret.annotations).not.toHaveProperty([LAST_APPLIED]);
           }
           expect(restarted()).toEqual([]);
@@ -468,7 +372,7 @@ describe.skipIf(SKIPPED)(
       it(
         'leaves an unchanged Secret alone, resourceVersion included, and restarts nothing',
         async () => {
-          oldMaster();
+          newMaster();
           await hand(BOOT_TOKEN);
           const before = expected(BOOT_TOKEN).map(({ namespace, name }) => read(namespace, name));
           await hand(BOOT_TOKEN);
@@ -480,12 +384,12 @@ describe.skipIf(SKIPPED)(
       );
 
       it(
-        'replaces a rotated token, with no conflict, and restarts exactly what reads it',
+        'replaces a rotated token, and restarts exactly what reads it',
         async () => {
-          oldMaster();
-          // Where no boot script wrote one, an earlier deploy handed it over.
+          newMaster();
           // A new Secret restarts nothing.
-          if (legacy.length === 0) await hand(BOOT_TOKEN);
+          await hand(BOOT_TOKEN);
+          expect(restarted()).toEqual([]);
           await hand(ROTATED_TOKEN);
           for (const { namespace, name, stringData } of expected(ROTATED_TOKEN)) {
             expect(read(namespace, name).data).toEqual(stringData);
@@ -500,211 +404,9 @@ describe.skipIf(SKIPPED)(
       );
 
       it(
-        'creates the Secrets a new master lacks, and restarts nothing',
-        async () => {
-          // A master the current boot script booted: no cloud Secret at all.
-          oldMaster();
-          for (const { namespace, name } of legacy) {
-            kube(['-n', namespace, 'delete', 'secret', name]);
-          }
-          await hand(ROTATED_TOKEN);
-          for (const { namespace, name, stringData } of expected(ROTATED_TOKEN)) {
-            expect(read(namespace, name).data).toEqual(stringData);
-          }
-          expect(restarted()).toEqual([]);
-        },
-        LONG,
-      );
-
-      it.runIf(Provider.K8S_RETIRED_CLOUD_SECRETS.length > 0)(
-        'removes what the apply alone leaves: a Secret it stopped sending, a key an earlier apply set',
-        async () => {
-          // The cluster as an earlier CLI left it: its server-side apply sent
-          // every key the old boot script set, through stringData.
-          oldMaster();
-          const ssa = (docs: { namespace: string; name: string; stringData: object }[]) =>
-            kube(
-              [...SECRET_APPLY_ARGV],
-              docs
-                .map(({ namespace, name, stringData }) =>
-                  [
-                    'apiVersion: v1',
-                    'kind: Secret',
-                    `metadata: {name: ${name}, namespace: ${namespace}}`,
-                    `stringData: ${JSON.stringify(stringData)}`,
-                  ].join('\n'),
-                )
-                .join('\n---\n'),
-            );
-          if (legacy.length > 0) {
-            ssa(
-              legacy.map(({ namespace, name, keys }) => ({
-                namespace,
-                name,
-                stringData: Object.fromEntries(
-                  Object.entries(keys).map(([key, variable]) => [key, bootValue(variable)]),
-                ),
-              })),
-            );
-          }
-          // And a project on GitOps: the old deploy.yml's step ran too.
-          oldGitopsStep();
-          // The premise: an apply of only what the CLI writes now leaves both.
-          ssa(expected(BOOT_TOKEN));
-          const retired = Provider.K8S_RETIRED_CLOUD_SECRETS;
-          for (const { namespace, name, keys } of retired) {
-            if (!keys) expect(holds(namespace, name), `${namespace}/${name}`).toBe(true);
-            else
-              expect(Object.keys(read(namespace, name).data)).toEqual(expect.arrayContaining(keys));
-          }
-          // A deploy removes them.
-          await hand(BOOT_TOKEN);
-          for (const { namespace, name, keys } of retired) {
-            if (!keys) expect(holds(namespace, name), `${namespace}/${name}`).toBe(false);
-          }
-          for (const { namespace, name, stringData } of expected(BOOT_TOKEN)) {
-            expect(read(namespace, name).data).toEqual(stringData);
-          }
-          expect(restarted()).toEqual([]);
-        },
-        LONG,
-      );
-
-      it.runIf(Provider.K8S_RETIRED_CLOUD_SECRETS.some((r) => !r.keys))(
-        'a retired Secret a CronJob still reads is kept, and goes once nothing does',
-        async () => {
-          oldMaster();
-          oldGitopsStep();
-          // A CronJob reads through its Job template, which the list must
-          // reach on a real apiserver: suspended, so no Job runs.
-          const whole = Provider.K8S_RETIRED_CLOUD_SECRETS.filter((r) => !r.keys);
-          const crons = whole.map(({ namespace, name }) => ({
-            apiVersion: 'batch/v1',
-            kind: 'CronJob',
-            metadata: { name: `vctest-reads-${name}`, namespace },
-            spec: {
-              schedule: '0 0 1 1 *',
-              suspend: true,
-              jobTemplate: {
-                spec: {
-                  template: {
-                    spec: {
-                      restartPolicy: 'Never',
-                      containers: [
-                        {
-                          name: 'c',
-                          image: 'busybox',
-                          env: [{ name: 'T', valueFrom: { secretKeyRef: { name, key: 'token' } } }],
-                        },
-                      ],
-                    },
-                  },
-                },
-              },
-            },
-          }));
-          kube(
-            ['apply', '-f', '-'],
-            JSON.stringify({ apiVersion: 'v1', kind: 'List', items: crons }),
-          );
-          try {
-            await hand(BOOT_TOKEN);
-            for (const { namespace, name } of whole) {
-              expect(holds(namespace, name), `${namespace}/${name}`).toBe(true);
-            }
-          } finally {
-            for (const { metadata } of crons) {
-              kube([
-                '-n',
-                metadata.namespace,
-                'delete',
-                'cronjob',
-                metadata.name,
-                '--ignore-not-found',
-              ]);
-            }
-          }
-          await hand(BOOT_TOKEN);
-          for (const { namespace, name } of whole) {
-            expect(holds(namespace, name), `${namespace}/${name}`).toBe(false);
-          }
-        },
-        LONG,
-      );
-
-      it.runIf(Provider.K8S_RETIRED_CLOUD_SECRETS.some((r) => r.keys))(
-        'a retired key the takeover drops is never called kept, though something reads it',
-        async () => {
-          oldMaster();
-          // An operator's own workload reading each retired key, at zero
-          // replicas: removeRetired keeps a key something reads, but the
-          // takeover apply may already have dropped it.
-          const keyed = Provider.K8S_RETIRED_CLOUD_SECRETS.flatMap(({ namespace, name, keys }) =>
-            (keys ?? []).map((key) => ({ namespace, name, key, app: `vctest-reads-${key}` })),
-          );
-          const readers = keyed.map(({ namespace, name, key, app }) => ({
-            apiVersion: 'apps/v1',
-            kind: 'Deployment',
-            metadata: { name: app, namespace },
-            spec: {
-              replicas: 0,
-              selector: { matchLabels: { app } },
-              template: {
-                metadata: { labels: { app } },
-                spec: {
-                  containers: [
-                    {
-                      name: 'c',
-                      image: 'busybox',
-                      env: [{ name: 'V', valueFrom: { secretKeyRef: { name, key } } }],
-                    },
-                  ],
-                },
-              },
-            },
-          }));
-          kube(
-            ['apply', '-f', '-'],
-            JSON.stringify({ apiVersion: 'v1', kind: 'List', items: readers }),
-          );
-          const lines: string[] = [];
-          vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
-            lines.push(args.map(String).join(' '));
-          });
-          try {
-            await hand(BOOT_TOKEN);
-          } finally {
-            for (const { namespace, app } of keyed) {
-              kube(['-n', namespace, 'delete', 'deployment', app, '--ignore-not-found']);
-            }
-          }
-          // kubectl 1.26 and later drop it in the takeover; 1.24 and 1.25 leave it.
-          const minor = Number(
-            JSON.parse(must('kubectl', ['version', '--client', '-o', 'json'])).clientVersion.minor,
-          );
-          for (const { namespace, name, key, app } of keyed) {
-            const kept = `Kept the ${key} key in ${namespace}/${name}`;
-            expect(key in read(namespace, name).data).toBe(minor < 26);
-            if (key in read(namespace, name).data) {
-              // kubectl 1.24 and 1.25 leave it: it stays while read.
-              expect(lines.join('\n')).toContain(kept);
-            } else {
-              expect(lines.join('\n')).not.toContain(kept);
-              expect(lines.join('\n')).toContain(
-                `The apply took the ${key} key out of ${namespace}/${name} (kubectl 1.26 and ` +
-                  "later drop a key an earlier vibecarbon's boot script set once a deploy takes " +
-                  `its Secret over), and deployment/${app} still reads it`,
-              );
-            }
-          }
-        },
-        LONG,
-      );
-
-      it(
         'wins over another server-side owner of the same keys (--force-conflicts)',
         async () => {
-          oldMaster();
+          newMaster();
           // Someone else's server-side apply, say an operator's own tooling,
           // took the keys over with another value. Without --force-conflicts
           // the deploy's apply would stop on the conflict.

@@ -56,10 +56,6 @@ vi.mock('../../../src/lib/ssh.js', async (orig) => {
   };
 });
 
-vi.mock('../../../src/lib/deploy/k8s/retired-reserved-ip.js', () => ({
-  recordRetiredReservedIps: () => {},
-}));
-
 // --- the fake standby stack and the fake engine over it ---------------------
 
 const HCLOUD = 'hcloud:index/server:Server';
@@ -208,7 +204,6 @@ vi.mock('../../../src/lib/iac/index.js', () => ({
       for (const metadata of events) onEvent({ resourcePreEvent: { metadata } });
     },
   }),
-  dropRetiredStackResources: async () => ({ removed: [], addresses: [], deployment: null }),
   classifyK3sTokenProbe: () => ({
     status: 'recovered',
     priorK3sToken: 'SENTINEL-k3s-token',

@@ -228,22 +228,7 @@ describe('configure cicd names a token secret still at GitHub that no workflow r
     expect(infos).toEqual([]);
   });
 
-  it('docs/security.md says what an earlier vibecarbon left at GitHub and in the cluster, and what to do', () => {
-    // The k8s providers whose deploy retires the whole kube-system/hcloud
-    // Secret, which nothing on their clusters reads (Hetzner retires one key
-    // of its own), named as prose lists them.
-    const retiring = Object.values(PROVIDERS)
-      .filter(
-        (P) =>
-          P.SUPPORTED_TIERS.includes('k8s') &&
-          P.K8S_RETIRED_CLOUD_SECRETS.some(
-            (s: { namespace: string; name: string; keys?: string[] }) =>
-              s.namespace === 'kube-system' && s.name === 'hcloud' && !s.keys,
-          ),
-      )
-      .map((P) => P.NAME);
-    expect(retiring.length).toBeGreaterThan(1);
-    const retiringList = `${retiring.slice(0, -1).join(', ')} or ${retiring[retiring.length - 1]}`;
+  it('docs/security.md says what an earlier vibecarbon left at GitHub, and what to do', () => {
     const doc = readFileSync('docs/security.md', 'utf8');
     const gitops = doc.slice(doc.indexOf('**GitOps** (`vibecarbon configure cicd`)'));
     const para = gitops.slice(0, gitops.indexOf('\n'));
@@ -261,8 +246,6 @@ describe('configure cicd names a token secret still at GitHub that no workflow r
       'Once no workflow reads one of these secrets, `configure cicd` names it each time it runs, ' +
         'with `gh secret delete <name>`, and leaves deleting it to you, since it may be a name ' +
         'you set yourself.',
-      `On a ${retiringList} cluster nothing reads \`kube-system/hcloud\`, and a deploy removes it`,
-      'so rotate that token too.',
     ]) {
       expect(para).toContain(said);
     }

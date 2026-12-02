@@ -27,11 +27,9 @@
  *      so neither the maker nor its callers are held to this rule, unless
  *      another file defines a function of the same name.
  *   4. every temp-dir prefix src/ makes is either one the stale sweep removes
- *      (STALE_SECRET_PREFIXES: it held secrets, so a leftover from an earlier
- *      version or a killed run must go) or listed below with why it never
- *      holds one. A secret-bearing name src/ no longer makes is swept only as
- *      a legacy entry (LEGACY_SECRET_TEMP), which must name the versions that
- *      made it and its shape.
+ *      (STALE_SECRET_PREFIXES: it held secrets, so a leftover from a killed
+ *      run must go) or listed below with why it never holds one. A name src/
+ *      no longer makes is not swept.
  *   5. the temp-dir.js functions are called by their own names: never
  *      imported under another name or passed by reference, which rules 3 and
  *      4 could not follow.
@@ -42,7 +40,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { LEGACY_SECRET_TEMP, STALE_SECRET_PREFIXES } from '../../../src/lib/temp-dir.js';
+import { STALE_SECRET_PREFIXES } from '../../../src/lib/temp-dir.js';
 import { sourceFiles } from '../../_shared/source-files.js';
 import { CODE, lexMask } from '../helpers/js-call-scan.js';
 
@@ -265,43 +263,6 @@ function aliasViolations(file: string, text: string, mask: Uint8Array): string[]
   return bad;
 }
 
-/**
- * Rule 4's legacy half: each LEGACY_SECRET_TEMP entry names the versions that
- * made it (the only reason a name src/ no longer makes may be swept) and an
- * exact shape: a dir prefix src/ no longer makes, or an anchored file name.
- */
-function legacyViolations(
-  entries: ReadonlyArray<Record<string, unknown>>,
-  found: Map<string, string>,
-): string[] {
-  const bad: string[] = [];
-  for (const entry of entries) {
-    const id = String(entry.prefix ?? entry.name);
-    if (!/\bv\d+\.\d+\.\d+\b/.test(String(entry.versions ?? ''))) {
-      bad.push(`${id}: no version range; a legacy entry names the versions that made it`);
-    }
-    if (String(entry.held ?? '').length <= 20)
-      bad.push(`${id}: says too little about what it held`);
-    if (entry.shape === 'dir') {
-      if (typeof entry.prefix !== 'string' || entry.prefix.length === 0) {
-        bad.push(`${id}: a dir entry needs its prefix`);
-      } else if (found.has(entry.prefix)) {
-        bad.push(
-          `${id}: src/ still makes it (${found.get(entry.prefix)}), so it belongs in STALE_SECRET_PREFIXES`,
-        );
-      }
-    } else if (entry.shape === 'file') {
-      const name = entry.name;
-      if (!(name instanceof RegExp) || !name.source.startsWith('^') || !name.source.endsWith('$')) {
-        bad.push(`${id}: a file entry needs an exact name pattern (^...$)`);
-      }
-    } else {
-      bad.push(`${id}: shape must be 'dir' or 'file'`);
-    }
-  }
-  return bad;
-}
-
 /** What `files` (path to source) do that the census forbids. */
 function tempViolations(files: Record<string, string>): string[] {
   const sources = Object.entries(files).map(([file, text]) => source(file, text));
@@ -409,9 +370,6 @@ describe('temp dir census (src/)', () => {
     }
     for (const prefix of STALE_SECRET_PREFIXES) expect(prefix in NO_SECRET_PREFIXES).toBe(false);
     for (const why of Object.values(NO_SECRET_PREFIXES)) expect(why.length).toBeGreaterThan(20);
-    // A name src/ no longer makes is swept only with the versions that made it.
-    expect(LEGACY_SECRET_TEMP.length).toBeGreaterThan(0);
-    expect(legacyViolations(LEGACY_SECRET_TEMP, found)).toEqual([]);
   });
 
   it('every exit-owned maker is one the census finds, and says why', () => {
@@ -634,35 +592,6 @@ describe('the census bites', () => {
         "import { makeTempDir, removeTempDir } from '../temp-dir.js';\nfunction f() {\n  const d = makeTempDir('x-');\n  removeTempDir(d);\n}\n",
       ),
     ).toEqual([]);
-  });
-
-  it('a legacy entry without its versions, still made, or without an exact shape', () => {
-    const found = new Map([['vc-made-', 'src/a.js:1']]);
-    const held = 'a secret that a released version wrote here';
-    expect(
-      legacyViolations(
-        [
-          { shape: 'dir', prefix: 'vc-old-', versions: 'up to v0.50.1', held },
-          { shape: 'file', name: /^vc-old-\d+\.yaml$/, versions: 'up to v0.49.0', held },
-        ],
-        found,
-      ),
-    ).toEqual([]);
-    expect(
-      legacyViolations([{ shape: 'dir', prefix: 'vc-old-', versions: 'old ones', held }], found),
-    ).toEqual([expect.stringMatching(/vc-old-: no version range/)]);
-    expect(
-      legacyViolations(
-        [{ shape: 'dir', prefix: 'vc-made-', versions: 'up to v0.50.1', held }],
-        found,
-      ),
-    ).toEqual([expect.stringMatching(/src\/ still makes it \(src\/a\.js:1\)/)]);
-    expect(
-      legacyViolations(
-        [{ shape: 'file', name: /vc-old-\d+\.yaml/, versions: 'up to v0.49.0', held }],
-        found,
-      ),
-    ).toEqual([expect.stringMatching(/exact name pattern/)]);
   });
 
   it('the helper itself and an allowed file are exempt where stated', () => {

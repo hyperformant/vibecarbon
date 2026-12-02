@@ -191,10 +191,6 @@ import { clusterProbe } from './node-join-probe.js';
 import { nodeRead, nodeReadOverSsh } from './node-join-read.js';
 import { WORKER_NODE_SELECTOR } from './node-roles.js';
 import {
-  removeRetiredObservabilityCertificate,
-  retireObservabilityCertificateIfPresent,
-} from './one-certificate.js';
-import {
   awaitAppAdminReady,
   awaitCertManagerAdmission,
   awaitCertManagerLeader,
@@ -212,8 +208,7 @@ import {
   raiseReplicasTo,
   replicasPatchArgv,
 } from './replicas.js';
-import { recordRetiredReservedIps } from './retired-reserved-ip.js';
-import { dropLastAppliedArgv, LAST_APPLIED_ANNOTATION, SECRET_APPLY_ARGV } from './secret-apply.js';
+import { SECRET_APPLY_ARGV } from './secret-apply.js';
 import { staleSiteUrlReaders, staleSiteUrlRefusal } from './site-url-readers.js';
 import { tlsApplyTimingLines, tlsRestoreTimingLine } from './tls-reissue-watch.js';
 import { k8sTlsRestoreLine, quietKubectl, restoreK8sTlsSecret } from './tls-restore.js';
@@ -1851,12 +1846,6 @@ export const INFRA_SECRET_KEYS = [
  */
 export const SECRET_KEYS = [...new Set([...INFRA_SECRET_KEYS, ...APP_RUNTIME_KEYS])];
 
-/**
- * The single Secret the app and infra keys shared before they were split.
- * applyK3sManifests deletes it once the rollout has moved every pod off it.
- */
-export const LEGACY_VIBECARBON_SECRET = 'vibecarbon-secrets';
-
 /** The Redis add-on's password, when the add-on is on. */
 function redisPassword(envLocal) {
   return envLocal.REDIS_ENABLED === 'true' && envLocal.REDIS_PASSWORD
@@ -2022,20 +2011,17 @@ function parseKubectlJson(text, what) {
 /**
  * What a Secret holds now, or null when there is no such Secret:
  * `fingerprints`, a keyed digest (fingerprintSecret, ../secret-fingerprint.js)
- * of each of `keys`, '' for a key it lacks, for change detection; and
- * `lastApplied`, whether it carries kubectl's last-applied annotation, which
- * a client-side apply fills with the values it applied. Read with
- * captureStdout, one Secret per kubectl call: the values, the annotation's
- * included, stay in this process, only the digests and the annotation's
- * presence outlive the call, nothing is printed or logged, and a call that
- * fails has printed nothing to stdout for the CI log to echo.
+ * of each of `keys`, '' for a key it lacks, for change detection. Read with
+ * captureStdout, one Secret per kubectl call: the values stay in this
+ * process, only the digests outlive the call, nothing is printed or logged,
+ * and a call that fails has printed nothing to stdout for the CI log to echo.
  *
  * It takes no abort signal. A read killed after kubectl wrote the Secret is a
  * failed command, and under CI or DEBUG a failed command's captured output
  * is printed; a read is one short call, so letting it finish costs nothing.
  *
  * @param {{env: NodeJS.ProcessEnv, namespace: string, name: string, keys: string[]}} args
- * @returns {Promise<{fingerprints: Record<string, string>, lastApplied: boolean}|null>}
+ * @returns {Promise<{fingerprints: Record<string, string>}|null>}
  */
 export async function readSecretFingerprints({ env, namespace, name, keys }) {
   const out = await runKubectlWithRetry(
@@ -2060,7 +2046,6 @@ export async function readSecretFingerprints({ env, namespace, name, keys }) {
           : '',
       ]),
     ),
-    lastApplied: typeof secret?.metadata?.annotations?.[LAST_APPLIED_ANNOTATION] === 'string',
   };
 }
 
@@ -2100,71 +2085,19 @@ function kubeconfigByHand(kubeconfig) {
 }
 
 /**
- * Remove kubectl's last-applied annotation from a Secret. A failure warns
- * and the deploy goes on: the Secret and its readers are right without it,
- * and the next deploy reads the annotation again and tries again. Output
- * captured: kubectl prints only the Secret's name, and nothing here echoes.
- *
- * @param {{env: NodeJS.ProcessEnv, kubeconfig: string, namespace: string, name: string}} args
- */
-async function dropLastApplied({ env, kubeconfig, namespace, name }) {
-  try {
-    await runKubectlWithRetry(dropLastAppliedArgv(namespace, [name]), {
-      env,
-      captureStdout: true,
-      description: `drop the last-applied record from Secret ${namespace}/${name}`,
-    });
-  } catch (err) {
-    progressLog(
-      `Couldn't remove kubectl's last-applied record from ${namespace}/${name}, which ` +
-        'may hold an earlier copy of your token; the next deploy tries again. To ' +
-        `remove it now, run \`${kubeconfigByHand(kubeconfig)} ` +
-        `kubectl -n ${namespace} annotate secret ${name} ${LAST_APPLIED_ANNOTATION}-\`.\n${err.message}`,
-    );
-  }
-}
-
-/**
  * Write Secrets the CLI renders: one server-side apply of all of them
  * (SECRET_APPLY_ARGV, secret-apply.js), so no value lands in a last-applied
- * annotation, then the removal of the annotation an earlier CLI's
- * client-side apply left, one call per namespace. The removal is a no-op on
- * a Secret without it. A failed removal warns and the deploy goes on, as in
- * dropLastApplied: the Secrets and their readers are right without it, and
- * the next deploy removes it.
+ * annotation.
  *
- * @param {{env: NodeJS.ProcessEnv, kubeconfig: string, secrets: Array<{namespace: string, name: string, manifest: string}>, description: string, signal?: AbortSignal}} args
+ * @param {{env: NodeJS.ProcessEnv, secrets: Array<{namespace: string, name: string, manifest: string}>, description: string, signal?: AbortSignal}} args
  */
-export async function applySecrets({ env, kubeconfig, secrets, description, signal }) {
+export async function applySecrets({ env, secrets, description, signal }) {
   await runKubectlWithRetry([...SECRET_APPLY_ARGV], {
     env,
     input: secrets.map(({ manifest }) => manifest).join('\n---\n'),
     description: `${description}: kubectl apply --server-side ${secrets.map(({ name }) => name).join(' ')}`,
     ...(signal && { signal }),
   });
-  const byNamespace = new Map();
-  for (const { namespace, name } of secrets) {
-    byNamespace.set(namespace, [...(byNamespace.get(namespace) ?? []), name]);
-  }
-  for (const [namespace, names] of byNamespace) {
-    try {
-      await runKubectlWithRetry(dropLastAppliedArgv(namespace, names), {
-        env,
-        captureStdout: true,
-        description: `${description}: drop the last-applied record from ${names.join(' ')}`,
-        ...(signal && { signal }),
-      });
-    } catch (err) {
-      if (signal?.aborted) throw err;
-      progressLog(
-        `Couldn't remove kubectl's last-applied record from ${names.map((n) => `${namespace}/${n}`).join(', ')}, ` +
-          'which an earlier vibecarbon left and which may hold earlier copies of their values; ' +
-          'the next deploy tries again. To remove it now, run ' +
-          `\`${kubeconfigByHand(kubeconfig)} kubectl -n ${namespace} annotate secret ` +
-          `${names.join(' ')} ${LAST_APPLIED_ANNOTATION}-\`.\n${err.message}`,
-      );
-    }
-  }
 }
 
 /**
@@ -2217,63 +2150,6 @@ export function secretReaders(list, secretNames) {
     }
   }
   return [...readers].sort();
-}
-
-/**
- * Of `keys` of Secret `secretName`, the ones a workload in a `kubectl get -o
- * json` list (WORKLOAD_KINDS) reads, each with its readers as `kind/name`,
- * sorted: an env var's secretKeyRef of the key, an envFrom of
- * the Secret (every key), or a secret or projected volume of it whose items
- * name the key, or that has none (it mounts every key). Containers, init
- * and ephemeral ones too, as secretReaders.
- *
- * @param {{items?: Array<{kind?: string, metadata?: {name?: string}, spec?: object}>}} list
- * @param {string} secretName
- * @param {string[]} keys
- * @returns {Record<string, string[]>} only the keys something reads
- */
-export function secretKeyReaders(list, secretName, keys) {
-  const wanted = new Set(keys);
-  /** @type {Record<string, Set<string>>} */
-  const found = {};
-  for (const item of list?.items ?? []) {
-    if (!item?.kind || !item.metadata?.name) continue;
-    const pod = podSpecOf(item);
-    const read = new Set();
-    const every = () => {
-      for (const key of keys) read.add(key);
-    };
-    /** A secret or projected volume's items: none mounts every key. */
-    const mounted = (items) => {
-      if (!items?.length) return every();
-      for (const { key } of items) if (wanted.has(key)) read.add(key);
-    };
-    for (const c of [
-      ...(pod.containers ?? []),
-      ...(pod.initContainers ?? []),
-      ...(pod.ephemeralContainers ?? []),
-    ]) {
-      for (const e of c?.env ?? []) {
-        const ref = e?.valueFrom?.secretKeyRef;
-        if (ref?.name === secretName && wanted.has(ref.key)) read.add(ref.key);
-      }
-      if ((c?.envFrom ?? []).some((e) => e?.secretRef?.name === secretName)) every();
-    }
-    for (const v of pod.volumes ?? []) {
-      if (v?.secret?.secretName === secretName) mounted(v.secret.items);
-      for (const source of v?.projected?.sources ?? []) {
-        if (source?.secret?.name === secretName) mounted(source.secret.items);
-      }
-    }
-    for (const key of read) {
-      found[key] = (found[key] ?? new Set()).add(
-        `${item.kind.toLowerCase()}/${item.metadata.name}`,
-      );
-    }
-  }
-  return Object.fromEntries(
-    Object.entries(found).map(([key, readers]) => [key, [...readers].sort()]),
-  );
 }
 
 /** `a`, `a and b`, `a, b and c`. */
@@ -2336,7 +2212,7 @@ export const WORKLOAD_KINDS = 'deployments,statefulsets,daemonsets,cronjobs';
 
 /**
  * The workloads in a namespace (WORKLOAD_KINDS), as one `kubectl get -o
- * json` list: what secretReaders and secretKeyReaders read.
+ * json` list: what secretReaders reads.
  *
  * @param {{env: NodeJS.ProcessEnv, namespace: string, signal?: AbortSignal}} args
  */
@@ -2547,224 +2423,6 @@ export async function restartSecretReaders({
 }
 
 /**
- * What a retired whole Secret is a copy of, for the lines that look for,
- * remove or keep it: the entry's own `copyOf` (one an earlier deploy.yml
- * wrote from a GitHub secret), else this provider's API token.
- *
- * @param {typeof import('../../providers/base.js').BaseProvider} ProviderClass
- * @param {{copyOf?: string}} retired
- */
-function retiredCopyOf(ProviderClass, retired) {
-  return retired.copyOf ?? `your ${ProviderClass.NAME} API token`;
-}
-
-/**
- * Delete a cloud Secret an earlier vibecarbon wrote that nothing reads any
- * more (ProviderClass.K8S_RETIRED_CLOUD_SECRETS), one more copy of a
- * token, once removeRetired has found it there and no workload reading it.
- * `--ignore-not-found`, and kubectl prints a line only when it deleted one,
- * and only then does this say so. A failure warns and the deploy goes on:
- * nothing reads it, and the next deploy tries again.
- *
- * @param {{env: NodeJS.ProcessEnv, kubeconfig: string, ProviderClass: typeof import('../../providers/base.js').BaseProvider, namespace: string, name: string, copyOf?: string}} args
- */
-async function deleteRetiredSecret({ env, kubeconfig, ProviderClass, namespace, name, copyOf }) {
-  const what = `${namespace}/${name}, an extra copy of ${retiredCopyOf(ProviderClass, { copyOf })} that nothing reads`;
-  let out;
-  try {
-    out = await runKubectlWithRetry(
-      ['-n', namespace, 'delete', 'secret', name, '--ignore-not-found'],
-      { env, captureStdout: true, description: `delete Secret ${namespace}/${name}` },
-    );
-  } catch (err) {
-    progressLog(
-      `Couldn't remove ${what}; the next deploy tries again. To remove it now, run ` +
-        `\`${kubeconfigByHand(kubeconfig)} ` +
-        `kubectl -n ${namespace} delete secret ${name}\`.\n${err.message}`,
-    );
-    return;
-  }
-  if (String(out ?? '').trim() !== '') progressLog(`Removed ${what}.`);
-}
-
-/**
- * Remove data keys an earlier vibecarbon wrote into a cloud Secret this
- * deploy still applies, and nothing reads any more
- * (ProviderClass.K8S_RETIRED_CLOUD_SECRETS), with a JSON merge patch that
- * sets each to null. The apply alone does not: kubectl 1.24 and 1.25 leave
- * a key the boot script set where it is (1.26 and later hand its fields to
- * this apply's manager, which then drops what it no longer sends), and a key
- * an earlier server-side apply set through stringData stays whatever a later
- * one sends (measured against k3s 1.37, 2026-11-11;
- * tests/integration/docker/k8s-cloud-secrets-takeover.test.ts). A failure
- * warns and the deploy goes on: nothing reads them, and the next deploy
- * tries again.
- *
- * @param {{env: NodeJS.ProcessEnv, kubeconfig: string, namespace: string, name: string, keys: string[]}} args
- */
-async function removeRetiredKeys({ env, kubeconfig, namespace, name, keys }) {
-  const patch = JSON.stringify({ data: Object.fromEntries(keys.map((key) => [key, null])) });
-  const these = `the ${listing(keys)} ${keys.length === 1 ? 'key' : 'keys'}`;
-  const them = keys.length === 1 ? 'it' : 'them';
-  try {
-    await runKubectlWithRetry(
-      ['-n', namespace, 'patch', 'secret', name, '--type=merge', '-p', patch],
-      { env, captureStdout: true, description: `remove ${these} from Secret ${namespace}/${name}` },
-    );
-  } catch (err) {
-    progressLog(
-      `Couldn't remove ${these} from ${namespace}/${name}, which nothing reads any more; the next ` +
-        `deploy tries again. To remove ${them} now, run ` +
-        `\`${kubeconfigByHand(kubeconfig)} ` +
-        `kubectl -n ${namespace} patch secret ${name} --type=merge -p '${patch}'\`.\n${err.message}`,
-    );
-    return;
-  }
-  progressLog(`Removed ${these} from ${namespace}/${name}: nothing reads ${them} any more.`);
-}
-
-/**
- * Whether a Secret exists, by name only: `-o name` prints no value, so
- * none of it reaches this process.
- *
- * @param {{env: NodeJS.ProcessEnv, namespace: string, name: string}} args
- */
-async function secretExists({ env, namespace, name }) {
-  const out = await runKubectlWithRetry(
-    ['-n', namespace, 'get', 'secret', name, '--ignore-not-found', '-o', 'name'],
-    { env, captureStdout: true, description: `look for Secret ${namespace}/${name}` },
-  );
-  return String(out ?? '').trim() !== '';
-}
-
-/**
- * Why a retired key can be gone after the apply although no patch removed
- * it (removeRetiredKeys says how this was measured).
- */
-const TAKEOVER_DROPS_KEYS =
-  "kubectl 1.26 and later drop a key an earlier vibecarbon's boot script set once a deploy " +
-  'takes its Secret over';
-
-/**
- * Remove what an earlier vibecarbon wrote that this deploy found, the whole
- * Secrets (`whole`, deleteRetiredSecret) and the keys of Secrets it applies
- * (`keyed`, removeRetiredKeys), and only what no workload in its namespace
- * reads now (secretReaders, secretKeyReaders): the census holds the record
- * to what upstream's manifests read, and this holds it to what the cluster
- * runs, which an operator's own workload or an older controller may
- * differ from. A Deployment, StatefulSet, DaemonSet or CronJob counts
- * (WORKLOAD_KINDS); a Job or a bare pod does not. One kept says what still
- * reads it, and the next deploy looks again. A list that fails keeps everything in its namespace and
- * says so; the deploy goes on either way.
- *
- * The apply itself may already have taken a retired key out
- * (TAKEOVER_DROPS_KEYS), so each Secret with one is read again first, and
- * what is gone is said as such: never "kept" for a key the apply removed,
- * and a reader of a key that is gone is named, since it gets no value for
- * it when it next starts. Only a deploy that found a retired key makes that
- * read: the one that takes an old master's Secrets over, or one while
- * something still reads the key.
- *
- * @param {{env: NodeJS.ProcessEnv, kubeconfig: string, ProviderClass: typeof import('../../providers/base.js').BaseProvider, whole: Array<{namespace: string, name: string, copyOf?: string}>, keyed: Array<{namespace: string, name: string, keys: string[]}>}} args
- */
-async function removeRetired({ env, kubeconfig, ProviderClass, whole, keyed }) {
-  const theKeys = (keys) => `the ${listing(keys)} ${keys.length === 1 ? 'key' : 'keys'}`;
-  const namespaces = [...new Set([...whole, ...keyed].map(({ namespace }) => namespace))];
-  for (const namespace of namespaces) {
-    const secrets = whole.filter((r) => r.namespace === namespace);
-    /** Each Secret's retired keys as the apply left them: `left` still there, `gone` not. */
-    const keys = [];
-    for (const r of keyed.filter((k) => k.namespace === namespace)) {
-      let after;
-      try {
-        after = await readSecretFingerprints({ env, namespace, name: r.name, keys: r.keys });
-      } catch (err) {
-        progressLog(
-          `Couldn't check what the apply left of ${theKeys(r.keys)} in ${namespace}/${r.name}, ` +
-            `so this deploy did nothing more with ${r.keys.length === 1 ? 'it' : 'them'}; the ` +
-            `next deploy looks again.\n${err.message}`,
-        );
-        continue;
-      }
-      keys.push({
-        name: r.name,
-        left: r.keys.filter((key) => after?.fingerprints[key]),
-        gone: r.keys.filter((key) => !after?.fingerprints[key]),
-      });
-    }
-    let list;
-    try {
-      list = await listWorkloads({ env, namespace });
-    } catch (err) {
-      for (const { name, gone } of keys) {
-        if (gone.length > 0) {
-          progressLog(
-            `The apply took ${theKeys(gone)} out of ${namespace}/${name}: ${TAKEOVER_DROPS_KEYS}.`,
-          );
-        }
-      }
-      const what = [
-        ...secrets.map(({ name }) => `${namespace}/${name}`),
-        ...keys
-          .filter(({ left }) => left.length > 0)
-          .map(({ name, left }) => `${theKeys(left)} in ${namespace}/${name}`),
-      ];
-      if (what.length === 0) continue;
-      const one = secrets.length + keys.reduce((n, r) => n + r.left.length, 0) === 1;
-      progressLog(
-        `Couldn't check what reads ${listing(what)}, so this deploy kept ${one ? 'it' : 'them'}; ` +
-          `the next deploy tries again.\n${err.message}`,
-      );
-      continue;
-    }
-    const kept = (what, readers) =>
-      progressLog(
-        `Kept ${what}, because ${listing(readers)} still ${readers.length === 1 ? 'reads' : 'read'} ` +
-          'it. The next deploy removes it once nothing does.',
-      );
-    for (const { name, copyOf } of secrets) {
-      const readers = secretReaders(list, [name]);
-      if (readers.length === 0) {
-        await deleteRetiredSecret({ env, kubeconfig, ProviderClass, namespace, name, copyOf });
-      } else {
-        kept(
-          `${namespace}/${name}, an extra copy of ${retiredCopyOf(ProviderClass, { copyOf })}`,
-          readers,
-        );
-      }
-    }
-    for (const { name, left, gone } of keys) {
-      const read = secretKeyReaders(list, name, [...left, ...gone]);
-      for (const key of left) {
-        if (read[key]) kept(`the ${key} key in ${namespace}/${name}`, read[key]);
-      }
-      for (const key of gone) {
-        if (!read[key]) continue;
-        const r1 = read[key].length === 1;
-        progressLog(
-          `The apply took the ${key} key out of ${namespace}/${name} (${TAKEOVER_DROPS_KEYS}), ` +
-            `and ${listing(read[key])} still ${r1 ? 'reads' : 'read'} it: ` +
-            `${r1 ? 'it gets' : 'they get'} no value for it when ${r1 ? 'it starts' : 'they start'} ` +
-            `again. To give ${r1 ? 'it' : 'them'} one, run \`${kubeconfigByHand(kubeconfig)} kubectl -n ` +
-            `${namespace} patch secret ${name} --type=merge -p '{"stringData":{"${key}":"<value>"}}'\`.`,
-        );
-      }
-      const goneUnread = gone.filter((key) => !read[key]);
-      if (goneUnread.length > 0) {
-        progressLog(
-          `Removed ${theKeys(goneUnread)} from ${namespace}/${name}: nothing reads ` +
-            `${goneUnread.length === 1 ? 'it' : 'them'} any more.`,
-        );
-      }
-      const unread = left.filter((key) => !read[key]);
-      if (unread.length > 0) {
-        await removeRetiredKeys({ env, kubeconfig, namespace, name, keys: unread });
-      }
-    }
-  }
-}
-
-/**
  * The provider's id for the cluster's master server as the master node
  * carries it: its spec.providerID less ProviderClass.PROVIDER_ID_PREFIX,
  * which the cloud controller sets when it first initializes the node. For a
@@ -2838,10 +2496,8 @@ function assertTokenSeesThisCluster({
  * Secrets on the next deploy.
  *
  * Server-side, owned by the field manager vibecarbon-cli, with
- * --force-conflicts: a master an earlier vibecarbon booted holds the same
- * Secrets from its boot script's client-side `kubectl apply`, and this apply
- * takes them over without a conflict; an unchanged apply leaves the Secret
- * alone, resourceVersion included
+ * --force-conflicts; an unchanged apply leaves the Secret alone,
+ * resourceVersion included
  * (tests/integration/docker/k8s-cloud-secrets-takeover.test.ts).
  *
  * The controllers read the token when they start. So each Secret is read
@@ -2852,23 +2508,6 @@ function assertTokenSeesThisCluster({
  * master booted, and the kubelet starts them on its own retry
  * (restartSecretReaders says why a restart there does harm). Nothing is
  * listed for a new one either, so a first deploy never fails on the list.
- *
- * What an earlier vibecarbon wrote and nothing reads any more
- * (ProviderClass.K8S_RETIRED_CLOUD_SECRETS) goes too, once the apply has
- * handed the token over, so an apply that fails leaves the copies the
- * running controllers may read: a whole Secret is looked for alongside the
- * reads, by name (secretExists), and a retired key the read found is
- * known; after the apply each goes unless a workload still reads it
- * (removeRetired). A steady-state deploy is one look per retired Secret.
- * Every failure there warns, and the next deploy tries again.
- *
- * The boot script's client-side apply left kubectl's last-applied annotation
- * on its Secrets, a copy of what it applied, token included. kubectl 1.26 and
- * later drop it as this apply takes a Secret over; 1.24 and 1.25, inside the
- * CLI's floor, keep it, and a replaced token would live on there. So a
- * Secret the read found carrying it has it removed after the apply
- * (dropLastApplied): once, on the deploy that takes the Secret over, and
- * never on one that finds none.
  *
  * A token the Secrets don't hold yet (one is new, or now gets other
  * values) is first read against the cluster's master
@@ -2912,39 +2551,13 @@ export async function applyCloudSecrets({
         `Set ${ProviderClass.TOKEN_ENV} (in .env.local or your shell), then deploy again.`,
     );
   }
-  const retired = ProviderClass.K8S_RETIRED_CLOUD_SECRETS;
-  /** The retired keys of a Secret this deploy applies. */
-  const retiredKeys = (namespace, name) =>
-    retired
-      .filter((r) => r.keys && r.namespace === namespace && r.name === name)
-      .flatMap((r) => r.keys);
   const names = secrets.map(({ namespace, name }) => `${namespace}/${name}`);
   progressLog(`Handing your ${ProviderClass.NAME} API token to the cluster (${names.join(', ')}).`);
-  const retiredWhole = retired.filter((r) => !r.keys);
-  const [live, retiredThere] = await Promise.all([
-    Promise.all(
-      secrets.map(({ namespace, name, stringData }) =>
-        readSecretFingerprints({
-          env,
-          namespace,
-          name,
-          keys: [...Object.keys(stringData), ...retiredKeys(namespace, name)],
-        }),
-      ),
+  const live = await Promise.all(
+    secrets.map(({ namespace, name, stringData }) =>
+      readSecretFingerprints({ env, namespace, name, keys: Object.keys(stringData) }),
     ),
-    Promise.all(
-      retiredWhole.map((r) =>
-        secretExists({ env, namespace: r.namespace, name: r.name }).catch((err) => {
-          progressLog(
-            `Couldn't look for ${r.namespace}/${r.name}, an extra copy of ` +
-              `${retiredCopyOf(ProviderClass, r)} an earlier vibecarbon made; the next deploy ` +
-              `looks again.\n${err.message}`,
-          );
-          return false;
-        }),
-      ),
-    ),
-  ]);
+  );
   /** Per namespace, the Secrets that existed and this deploy changes. */
   const changed = new Map();
   secrets.forEach(({ namespace, name, stringData }, i) => {
@@ -2974,22 +2587,6 @@ export async function applyCloudSecrets({
       .join('\n---\n'),
     description: `applyCloudSecrets: kubectl apply --server-side ${names.join(' ')}`,
   });
-  await removeRetired({
-    env,
-    kubeconfig,
-    ProviderClass,
-    whole: retiredWhole.filter((_, i) => retiredThere[i]),
-    keyed: secrets
-      .map(({ namespace, name }, i) => ({
-        namespace,
-        name,
-        keys: retiredKeys(namespace, name).filter((key) => live[i]?.fingerprints[key]),
-      }))
-      .filter(({ keys }) => keys.length > 0),
-  });
-  for (const [i, { namespace, name }] of secrets.entries()) {
-    if (live[i]?.lastApplied) await dropLastApplied({ env, kubeconfig, namespace, name });
-  }
   for (const found of readers) await restartSecretReaders({ kubeconfig, ...found });
 }
 
@@ -3055,7 +2652,6 @@ export async function applyVibecarbonSecrets({
   };
   await applySecrets({
     env,
-    kubeconfig,
     secrets: Object.entries(secrets).map(([name, stringData]) => ({
       namespace: 'vibecarbon',
       name,
@@ -3114,7 +2710,6 @@ export async function applyObservabilitySecrets({ kubeconfig, envLocal, domain }
   });
   await applySecrets({
     env,
-    kubeconfig,
     secrets: [
       {
         namespace: ns,
@@ -4363,10 +3958,8 @@ export async function zeroWorkloadsOnStandby({ env, workloads, kubectl = runKube
  * zeroWorkloadsOnStandby from the declaration when the add-on is in the
  * project tree; `leftoverWorkloads` are the namespace's declared Deployments
  * that list did not cover (the add-on left the tree but its stack is still on
- * the cluster), zeroed here once the namespace is found. The retired
- * grafana-tls Certificate and Secret go too (one certificate per name, see
- * ./one-certificate.js). No-op when the namespace is absent, which is every
- * freshly deployed standby.
+ * the cluster), zeroed here once the namespace is found. No-op when the
+ * namespace is absent, which is every freshly deployed standby.
  *
  * @param {{ env: Record<string, string|undefined>, leftoverWorkloads?: Array<{kind: string, name: string, namespace: string}>, kubectl?: typeof runKubectlWithRetry }} args
  * @returns {Promise<boolean>} true when a leftover stack's namespace was found
@@ -4388,7 +3981,6 @@ export async function settleObservabilityOnStandby({
   ).trim();
   if (!ns) return false;
   await zeroWorkloadsOnStandby({ env, workloads: leftoverWorkloads, kubectl });
-  await removeRetiredObservabilityCertificate({ env, kubectl });
   return true;
 }
 
@@ -5080,8 +4672,7 @@ export async function applyK3sManifests({
       // once the apply below is done, and what reads it is found before that
       // apply (findSecretReaders). Both writers of this Secret (this apply,
       // `scale`) apply it server-side, so no value lands in a last-applied
-      // annotation, and applySecrets removes the one an earlier CLI's
-      // client-side apply left. The read takes no stop signal
+      // annotation. The read takes no stop signal
       // (readSecretFingerprints says why); it is one short call.
       const caBefore = await readSecretFingerprints({
         env,
@@ -5115,7 +4706,6 @@ export async function applyK3sManifests({
         : null;
       await applySecrets({
         env,
-        kubeconfig,
         signal: caStop.signal,
         secrets: [
           {
@@ -5834,17 +5424,6 @@ export async function applyK3sManifests({
       removeTempDir(renderedObservabilityDir);
     }
   }
-  // One certificate per name: Grafana's IngressRoute takes vibecarbon-tls
-  // from Traefik's global store (`tls: {}`). An env deployed before that
-  // still holds the grafana-tls Certificate and Secret (and, where the
-  // add-on has since left the project tree, the old route naming them),
-  // which no apply manages any more. Removed wherever the observability
-  // namespace exists, whatever the project tree holds, and after the apply
-  // above so the Grafana route never names a Secret that is gone. A pilot
-  // standby does it in settleObservabilityOnStandby.
-  if (!pilotStandby) {
-    await retireObservabilityCertificateIfPresent({ env, kubectl: runKubectlWithRetry });
-  }
   // (Considered: setting HCLOUD_NETWORK on the Hetzner CCM so it populates
   // each Node's InternalIP from the Hetzner private network. Reverted —
   // because k3s installs with `--node-ip=<public>` per master-init.sh,
@@ -6089,16 +5668,6 @@ export async function applyK3sManifests({
       migrationWatch.catch(() => {});
     }
   }
-  // 9a. Delete the pre-split `vibecarbon-secrets` Secret. The app, the db and
-  //     the add-ons now read vibecarbon-app-secrets and
-  //     vibecarbon-infra-secrets, and this deploy's rollout replaced every pod
-  //     that referenced the old Secret, so nothing uses it any more. Leaving
-  //     it would keep a copy of every infra password in a Secret no one owns.
-  //     A no-op once it is gone.
-  await runKubectlWithRetry(
-    ['-n', 'vibecarbon', 'delete', 'secret', LEGACY_VIBECARBON_SECRET, '--ignore-not-found'],
-    { env, description: `applyK3sManifests: delete Secret/${LEGACY_VIBECARBON_SECRET}` },
-  );
   // 9b. Wait for the app to report its migrations applied and its super
   //     admin ready (one probe). The app migrates, then creates the admin
   //     at startup from ADMIN_EMAIL / ADMIN_PASSWORD (delivered through the
@@ -6810,15 +6379,6 @@ async function deployK3sSteps(options, inFlight) {
         projectName: options.projectName,
         // Where the seal records its marker.
         ledger: state,
-        // A DigitalOcean cluster made before 2026-11: the reserved IP the up
-        // takes out of this stack goes onto the environment's record, where
-        // the release and destroy find it (k8s/retired-reserved-ip.js).
-        recordRetiredAddresses: (addresses) =>
-          recordRetiredReservedIps({
-            environment: options.operatorEnv ?? options.environment,
-            stackName: options.environment,
-            addresses,
-          }),
         // Recover stale-EMPTY outputs reads in place (read-only poll inside
         // upStack) — the hard gate below stays the loud last resort. Same
         // family member as the compose provision sites (bc94b18): this gate
@@ -6879,11 +6439,9 @@ async function deployK3sSteps(options, inFlight) {
     // fallback there is harmless.
     vpcCidr = Provider.DEFAULT_VPC_CIDR,
   } = infraOutputs;
-  // The cluster's floating IP, only on a provider whose clusters have one. A
-  // DigitalOcean cluster made before 2026-11 saved its reserved IP here; a
-  // skipped step hands that result back, and it must not become the
-  // domain's address again (infraFloatingIp, ./ingress-ip.js).
-  const floatingIp = infraFloatingIp(infraOutputs, Provider);
+  // The cluster's floating IP, only on a provider whose clusters have one
+  // (infraFloatingIp, ./ingress-ip.js).
+  const floatingIp = infraFloatingIp(infraOutputs);
   if (!masterPrivateIp || !dbPrivateIp) {
     throw new Error(
       'k3s-infra step result is missing masterPrivateIp/dbPrivateIp — the IaC ' +

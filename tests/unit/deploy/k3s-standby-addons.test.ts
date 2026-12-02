@@ -6,9 +6,9 @@
  * the zeroed app tier), by a patch of `spec.replicas` alone under the field
  * manager Flux leaves alone (replicasPatchArgv), which rolls no pods.
  * The zero lands straight after the app's own zero patch, so the window between
- * `apply -k` and the zero is the app's. The observability step only clears
- * the retired grafana-tls Certificate now; the scaling comes from the
- * declaration.
+ * `apply -k` and the zero is the app's. The observability step zeroes only
+ * a stack the project tree no longer declares; the rest of the scaling comes
+ * from the declaration.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -26,8 +26,6 @@ function fakeKubectl(existing: string[]) {
   const calls: string[][] = [];
   const kubectl = async (argv: string[]) => {
     calls.push(argv);
-    // The observability IngressRoute list: none name grafana-tls.
-    if (argv.includes('ingressroute') && argv.includes('get')) return '{"items":[]}';
     const at = argv.indexOf('get');
     if (at !== -1) {
       const name = argv[at + 2];
@@ -93,27 +91,10 @@ describe('settleObservabilityOnStandby', () => {
     expect(calls.every((a) => a.includes('get'))).toBe(true);
   });
 
-  it('deletes the retired grafana-tls Certificate and Secret, patches and scales nothing', async () => {
+  it('with the namespace and nothing left over: it is found, and nothing is patched, scaled or deleted', async () => {
     const { calls, kubectl } = fakeKubectl(['vibecarbon-observability']);
     expect(await settleObservabilityOnStandby({ env: {}, kubectl })).toBe(true);
-    expect(calls.some((a) => a.includes('scale'))).toBe(false);
-    expect(calls.some((a) => a.includes('patch'))).toBe(false);
-    expect(calls).toContainEqual([
-      '-n',
-      'vibecarbon-observability',
-      'delete',
-      'certificate',
-      'grafana-tls',
-      '--ignore-not-found',
-    ]);
-    expect(calls).toContainEqual([
-      '-n',
-      'vibecarbon-observability',
-      'delete',
-      'secret',
-      'grafana-tls',
-      '--ignore-not-found',
-    ]);
+    expect(calls.every((a) => a.includes('get'))).toBe(true);
   });
 });
 

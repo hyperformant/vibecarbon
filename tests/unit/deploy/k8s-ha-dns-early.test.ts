@@ -316,51 +316,6 @@ describe('k8s-ha DNS: written once both ingress IPs are known', () => {
     expect(ha.standby).toMatchObject({ ingressIp: '198.51.100.2', floatingIp: '203.0.113.2' });
   });
 
-  it('the barrier reports where the records point and since when (ctx.dnsWrite)', async () => {
-    // The orchestrator releases a DigitalOcean env's retired reserved IP only
-    // once the record's TTL has passed since this write (retired-reserved-ip.js).
-    IPS = {
-      'e4-primary': { masterIp: '198.51.100.1' },
-      'e4-standby': { masterIp: '198.51.100.2' },
-    };
-    vi.useFakeTimers({ toFake: ['Date'] });
-    try {
-      vi.setSystemTime(Date.parse('2026-11-11T09:00:00Z'));
-      const ctx: Record<string, unknown> = {
-        options: options(),
-        dnsWarmupPromise: Promise.resolve(),
-      };
-      await K8S_HA_EFFECTS.haK8sProvisionClusters(ctx);
-      vi.setSystemTime(Date.parse('2026-11-11T09:20:00Z'));
-      await K8S_HA_EFFECTS.haK8sUpdateDns(ctx);
-      // The early write's time, not the barrier's: nothing was written then.
-      expect(ctx.dnsWrite).toEqual({
-        target: '198.51.100.1',
-        changedAt: Date.parse('2026-11-11T09:00:00Z'),
-      });
-
-      // A primary whose address moved after the early write: the barrier's own write.
-      ctx.primaryResult = { masterIp: '198.51.100.11' };
-      await K8S_HA_EFFECTS.haK8sUpdateDns(ctx);
-      expect(ctx.dnsWrite).toEqual({
-        target: '198.51.100.11',
-        changedAt: Date.parse('2026-11-11T09:20:00Z'),
-      });
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('manual DNS: the barrier reports no write', async () => {
-    const ctx: Record<string, unknown> = {
-      options: options({ dnsProvider: 'manual' }),
-      dnsWarmupPromise: Promise.resolve(),
-    };
-    await K8S_HA_EFFECTS.haK8sProvisionClusters(ctx);
-    await K8S_HA_EFFECTS.haK8sUpdateDns(ctx);
-    expect(ctx.dnsWrite).toBeUndefined();
-  });
-
   it('manual DNS: nothing written early', async () => {
     const ctx: Record<string, unknown> = {
       options: options({ dnsProvider: 'manual' }),

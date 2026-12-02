@@ -154,10 +154,6 @@ vi.mock('../../../src/lib/deploy/state.js', async (orig) => ({
       const s = this.steps.get(step);
       return s?.status === 'completed' ? s.result : null;
     }
-    getStepCompletedAt(step: string) {
-      const s = this.steps.get(step);
-      return s?.status === 'completed' ? (s.completedAt ?? null) : null;
-    }
     invalidateStep(step: string) {
       this.steps.delete(step);
     }

@@ -4162,11 +4162,8 @@ export async function resolveDestroyS3Config(Provider, projectName, s3Fields, op
  *
  * - `reservedIps` are recorded floating/reserved IPs only (`floatingIp`,
  *   never `ingressIp`), so the backstop never releases a master's own
- *   address. A DigitalOcean cluster made since 2026-11 has none
- *   (K8S_FLOATING_IP false; its domain points at the master); one made before
- *   still has its reserved IP recorded until a deploy releases it
- *   (lib/deploy/k8s/retired-reserved-ip.js), and this releases it if that
- *   deploy never ran or its release failed.
+ *   address. A DigitalOcean or Vultr cluster has none (K8S_FLOATING_IP
+ *   false; its domain points at the master).
  * - `sshKeyName` is null on HA: both clusters share one key created OUTSIDE
  *   Pulumi (`${project}-${env}-ha-key`), swept by its own block.
  * - A k8s-ha side's address follows the STACK identity: failover swaps roles
@@ -4174,8 +4171,7 @@ export async function resolveDestroyS3Config(Provider, projectName, s3Fields, op
  *   and fall back to the role suffix for pre-swap configs that never
  *   persisted it.
  * - On k8s-ha an environment-level `floatingIp` is read too, as either
- *   side's, the way the deploy's release reads it (retiredReservedIpStacks):
- *   the address is any stack's that may hold it (`stacks`, its owner check
+ *   side's: the address is any stack's that may hold it (`stacks`, its owner check
  *   accepts each), and it is released once, by the first.
  *
  * @param {{plan: {tier: string, stackEnvs: string[]}, envConfig: object, projectConfig: {projectName: string}}} args

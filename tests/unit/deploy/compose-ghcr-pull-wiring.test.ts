@@ -187,9 +187,6 @@ vi.mock('../../../src/lib/deploy/state.js', async (orig) => ({
     getStepResult() {
       return null;
     }
-    getStepCompletedAt() {
-      return null;
-    }
     invalidateStep() {}
     clear() {}
   },

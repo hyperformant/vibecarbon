@@ -429,21 +429,6 @@ export class VultrProvider extends BaseProvider {
   }
 
   /**
-   * What the deploy.yml of an earlier vibecarbon's GitOps layer wrote into
-   * every cluster, whatever the provider (`configure cicd`): kube-system/hcloud,
-   * from the repo's HETZNER_API_TOKEN Actions secret. Nothing on a Vultr
-   * cluster reads it. No Vultr boot script ever wrote a cloud Secret, so
-   * there is none of those to retire. See BaseProvider.K8S_RETIRED_CLOUD_SECRETS.
-   */
-  static K8S_RETIRED_CLOUD_SECRETS = Object.freeze([
-    {
-      namespace: 'kube-system',
-      name: 'hcloud',
-      copyOf: "your repo's HETZNER_API_TOKEN Actions secret",
-    },
-  ]);
-
-  /**
    * No fixed range: vultr-k8s.js derives a /24 per cluster
    * (vpcCidrForCluster) and exports it as `vpcCidr`, the value deployK3s
    * reads. @type {string}

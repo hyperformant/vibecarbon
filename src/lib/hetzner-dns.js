@@ -18,7 +18,6 @@ import {
   bearerHeaders,
   bearerJsonHeaders,
   pairDeleteResult,
-  relativeToFqdn,
   setupApexAndWildcard,
   setupHaRecords,
   writeARecords,
@@ -342,27 +341,6 @@ export async function readARecords(apiToken, zoneId, name) {
   return rrsets
     .filter((r) => r.type === 'A' && r.name === relativeName)
     .flatMap((r) => rrsetARecords(r, relativeName, 'A'));
-}
-
-/**
- * Every A record in the zone whose value is `address`, by fully qualified
- * name. The deploy asks before it releases an address the domain used to
- * point at (lib/deploy/k8s/retired-reserved-ip.js): a record outside the
- * apex and the wildcard, one the user added, would hand its name to whoever
- * the address goes to next. Throws when the zone's records cannot be listed.
- *
- * @param {string} apiToken
- * @param {string} zoneId - Zone identity
- * @param {string} address - an IPv4 address
- * @returns {Promise<string[]>} sorted, each name once
- */
-export async function findARecordsAt(apiToken, zoneId, address) {
-  const zoneName = await zoneNameForId(apiToken, zoneId);
-  const rrsets = await getRrsets(apiToken, zoneId);
-  const names = rrsets
-    .filter((r) => r.type === 'A' && (r.records ?? []).some((rec) => rec.value === address))
-    .map((r) => relativeToFqdn(r.name, zoneName));
-  return [...new Set(names)].sort();
 }
 
 /**

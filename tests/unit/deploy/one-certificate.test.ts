@@ -1,24 +1,17 @@
 /**
  * One certificate per name on k8s: the observability add-on no longer issues
  * its own `grafana-tls` for the app domain (see
- * one-certificate-per-name-census.test.ts for the RCA). Two things remain for
- * an env or a project that still has it:
- *
- * - the cluster: a redeploy deletes the Certificate and its Secret,
- *   idempotently (removeRetiredObservabilityCertificate);
- * - the project tree: `vibecarbon add` copied the add-on's k8s files into
- *   k8s/base/observability, and `vibecarbon upgrade` refreshes them. A
- *   deploy of a project whose copy still issues grafana-tls is refused
- *   before anything is provisioned, naming `vibecarbon upgrade`
- *   (staleObservabilityTlsProblem).
+ * one-certificate-per-name-census.test.ts for the RCA). One thing remains for
+ * a project that still has it: `vibecarbon add` copied the add-on's k8s files
+ * into k8s/base/observability, and `vibecarbon upgrade` refreshes them. A
+ * deploy of a project whose copy still issues grafana-tls is refused before
+ * anything is provisioned, naming `vibecarbon upgrade`
+ * (staleObservabilityTlsProblem).
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-  RETIRED_OBSERVABILITY_CERTIFICATE,
-  removeRetiredObservabilityCertificate,
-  retireObservabilityCertificateIfPresent,
   staleClusterIssuersProblem,
   staleObservabilityTlsProblem,
 } from '../../../src/lib/deploy/k8s/one-certificate.js';
@@ -56,13 +49,6 @@ spec:
 `;
 
 describe('staleObservabilityTlsProblem', () => {
-  it('names the retired certificate', () => {
-    expect(RETIRED_OBSERVABILITY_CERTIFICATE).toEqual({
-      namespace: 'vibecarbon-observability',
-      name: 'grafana-tls',
-    });
-  });
-
   it('passes a project without the observability add-on', () => {
     const dir = createTempDir('vc-one-cert-');
     expect(staleObservabilityTlsProblem(dir)).toBeNull();
@@ -172,84 +158,6 @@ describe('staleClusterIssuersProblem', () => {
     expect(call).toBeLessThan(operatorIp);
     expect(orch.slice(tierGate, call)).toContain('if (isK8sTier(tier)) {');
     expect(orch.slice(call, operatorIp)).toMatch(/throw new Error\(staleClusterIssuers\)/);
-  });
-});
-
-const NS = 'vibecarbon-observability';
-const routeList = (routes: { name: string; secretName?: string }[]) =>
-  JSON.stringify({
-    items: routes.map((r) => ({
-      metadata: { name: r.name },
-      spec: { tls: r.secretName ? { secretName: r.secretName } : {} },
-    })),
-  });
-
-/** A kubectl stand-in: the namespace exists when `namespace` is set; routes answer the list. */
-function fakeKubectl({ namespace = true, routes = '{"items":[]}' } = {}) {
-  const calls: string[][] = [];
-  const kubectl = async (argv: string[]) => {
-    calls.push(argv);
-    if (argv.includes('namespace')) return namespace ? `namespace/${NS}\n` : '';
-    if (argv.includes('ingressroute') && argv.includes('get')) return routes;
-    return '';
-  };
-  return { calls, kubectl };
-}
-
-describe('removeRetiredObservabilityCertificate', () => {
-  it('deletes any IngressRoute naming grafana-tls, then the Certificate, then its Secret', async () => {
-    const { calls, kubectl } = fakeKubectl({
-      routes: routeList([
-        { name: 'vibecarbon-grafana', secretName: 'grafana-tls' },
-        { name: 'other', secretName: 'vibecarbon-tls' },
-        { name: 'sni' },
-      ]),
-    });
-    await removeRetiredObservabilityCertificate({ env: {}, kubectl });
-    expect(calls).toEqual([
-      ['-n', NS, 'get', 'ingressroute', '-o', 'json'],
-      ['-n', NS, 'delete', 'ingressroute', 'vibecarbon-grafana', '--ignore-not-found'],
-      ['-n', NS, 'delete', 'certificate', 'grafana-tls', '--ignore-not-found'],
-      ['-n', NS, 'delete', 'secret', 'grafana-tls', '--ignore-not-found'],
-    ]);
-  });
-
-  it('an empty route list deletes no route, still the Certificate and Secret', async () => {
-    const { calls, kubectl } = fakeKubectl({ routes: routeList([]) });
-    await removeRetiredObservabilityCertificate({ env: {}, kubectl });
-    expect(calls.filter((a) => a.includes('delete')).map((a) => a[3])).toEqual([
-      'certificate',
-      'secret',
-    ]);
-  });
-
-  it('an unparseable route list throws and deletes nothing (never read as "no routes")', async () => {
-    for (const routes of ['', 'not json', '{"kind":"Status"}']) {
-      const { calls, kubectl } = fakeKubectl({ routes });
-      await expect(removeRetiredObservabilityCertificate({ env: {}, kubectl })).rejects.toThrow(
-        /IngressRoute/,
-      );
-      expect(calls.some((a) => a.includes('delete'))).toBe(false);
-    }
-  });
-});
-
-describe('retireObservabilityCertificateIfPresent', () => {
-  it('gated on the observability namespace, not on the project files', async () => {
-    const absent = fakeKubectl({ namespace: false });
-    expect(
-      await retireObservabilityCertificateIfPresent({ env: {}, kubectl: absent.kubectl }),
-    ).toBe(false);
-    expect(absent.calls).toEqual([['get', 'namespace', NS, '--ignore-not-found', '-o', 'name']]);
-
-    const present = fakeKubectl({ namespace: true });
-    expect(
-      await retireObservabilityCertificateIfPresent({ env: {}, kubectl: present.kubectl }),
-    ).toBe(true);
-    expect(present.calls.filter((a) => a.includes('delete')).map((a) => a[3])).toEqual([
-      'certificate',
-      'secret',
-    ]);
   });
 });
 
