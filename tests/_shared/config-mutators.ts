@@ -5,6 +5,8 @@
  * tests/unit/config/project-key-census.test.ts).
  */
 
+import { escapeRegExp } from './regexp.js';
+
 /** A source file: its path from the walked root, and its text. */
 export type Source = { rel: string; text: string };
 
@@ -70,9 +72,7 @@ function writerAliases(text: string): string[] {
 export function mutators({ rel, text }: Source): Mutator[] {
   const out: Mutator[] = [];
   // An alias is matched as a bare call only: `hash.update(` is another function.
-  const aliases = writerAliases(text).map(
-    (name) => `|(?<![.\\w$])${name.replace(/\$/g, '\\$')}\\(`,
-  );
+  const aliases = writerAliases(text).map((name) => `|(?<![.\\w$])${escapeRegExp(name)}\\(`);
   const call = new RegExp(`\\bupdateProjectConfig\\(${aliases.join('')}`, 'g');
   for (let m = call.exec(text); m; m = call.exec(text)) {
     if (/function\s+$/.test(text.slice(Math.max(0, m.index - 12), m.index))) continue;
