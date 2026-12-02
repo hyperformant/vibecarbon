@@ -35,7 +35,7 @@ If the CLI cannot reach the provider API it falls back to a built-in list,
 which is a best-effort snapshot rather than a guarantee; run the deploy prompt
 with a valid API token to select from live availability.
 
-All settings can be overridden interactively during the deploy prompt. After the first deploy, choices are saved to `.vibecarbon/state.json` and reused automatically on subsequent deploys.
+All settings can be overridden interactively during the deploy prompt. After the first deploy, choices are saved to `.vibecarbon/state.json` and reused automatically on subsequent deploys. A copy goes to your project's state bucket, so [a second machine](/docs/deployment#working-from-a-second-machine) gets them too.
 
 ## Managing Multiple Environments
 

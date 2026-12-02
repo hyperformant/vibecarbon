@@ -181,7 +181,20 @@ Production requires these environment variables in your project's `.env` file â€
 
 ### Your state passphrase
 
-`VIBECARBON_STATE_PASSPHRASE` in `.env.local` encrypts the secrets in your Pulumi state, the record vibecarbon keeps of your servers so it can scale, fail over and destroy them. `vibecarbon create` makes it (an older project gets one on its first deploy), and `.vibecarbon.json` records only its fingerprint. Keep a copy in your password manager: without it, vibecarbon can't read that state. Teammates who deploy this project pull `.vibecarbon.json` and copy the same value into their own `.env.local`. They also copy the project's `.vibecarbon/` folder from the machine that deployed: git ignores it, and it holds each environment's record and deploy key. If the passphrase is ever lost, run `vibecarbon backup <env>` for each environment before you destroy anything, so you keep a copy of its database.
+`VIBECARBON_STATE_PASSPHRASE` in `.env.local` encrypts the secrets in your Pulumi state, the record vibecarbon keeps of your servers so it can scale, fail over and destroy them. `vibecarbon create` makes it (an older project gets one on its first deploy), and `.vibecarbon.json` records only its fingerprint. Keep a copy in your password manager: without it, vibecarbon can't read that state. Teammates who deploy this project pull `.vibecarbon.json` and copy the same value into their own `.env.local`. To deploy, they also need what [a second machine](#working-from-a-second-machine) needs. If the passphrase is ever lost, run `vibecarbon backup <env>` for each environment before you destroy anything, so you keep a copy of its database.
+
+### Working from a second machine
+
+vibecarbon saves your environments in `.vibecarbon/state.json`, which git ignores, and keeps a copy in your project's state bucket. The first deploy adds a `stateStore` entry to `.vibecarbon.json` that says where the copy is. Commit it.
+
+On another machine:
+
+1. Clone the repo. `.vibecarbon.json` comes with it.
+2. Put your storage keys and `VIBECARBON_STATE_PASSPHRASE` in `.env.local`.
+3. Run `vibecarbon status`. It reads your environments from the bucket.
+4. Before you deploy or open a shell, copy the `.vibecarbon/` folder from the first machine. It holds the deploy key and the kubeconfigs, which never go in the bucket.
+
+Every command that works on a deployed environment reads the copy when it starts and sends its changes when it ends. If two machines changed things since they last matched, vibecarbon asks which copy to keep. If it can't read the copy on a machine that has none of its own, it stops and says what it needs, so a deploy never runs as if your servers didn't exist.
 
 ## SMTP Configuration
 

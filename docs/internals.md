@@ -166,6 +166,83 @@ touches has a row, and every row a writer),
 either file) and `tests/unit/lib/project-file-mention-census.test.ts` (a
 message names the file that holds what it talks about).
 
+## The state file's copy in the state bucket
+
+`.vibecarbon/state.json` is git-ignored, so on its own a second machine has
+no environments and none of the journals that say a failover or a scale is
+half done. `src/lib/state-copy.js` keeps a copy of the file in the project's
+state bucket.
+
+- **The pointer.** The first deploy adds `stateStore: { provider, bucket,
+  region }` to `.vibecarbon.json`, right after its own bucket step returned
+  (`src/lib/deploy/orchestrator.js`). It is committed, and it is how a clone
+  finds the copy. A project with no `stateStore` is local only:
+  `syncProjectState` returns before any network call.
+- **The object.** `vibecarbon/<projectName>/state.json` in that bucket, the
+  state file's exact bytes. Per project because a pinned bucket is shared,
+  and outside `.pulumi/`, where Pulumi lists stacks. Deploy keys, kubeconfigs
+  and `known_hosts` files are never copied.
+- **The marker.** `.vibecarbon/state.synced` holds `{ bucket, rev, sha }` of
+  the document this machine last knew to be equal on both sides.
+
+`decideSync` compares the three, each as `{ rev, sha }`. First match wins:
+
+| The bucket's copy | This machine's file | Outcome |
+|---|---|---|
+| none | none | `none` |
+| none | present | `push` |
+| present | none | `adopt` |
+| the file's bytes | | `in-sync` |
+| the marked document, or an older revision than the marked one | differs | `push` |
+| a higher revision than the file | the marked document | `adopt` |
+| anything else | | `conflict` |
+
+Neither side ever replaces the other when both changed. `syncProjectState`
+runs at three points:
+
+- **Start** (`src/cli.js`, before a command whose registry entry says
+  `syncsState: true`, and not for `-h` or `-v`). `adopt` replaces the file
+  through `adoptStateFile`, which does nothing when a command wrote the file
+  since it was read. `push` sends what an earlier command left unsent. On a
+  `conflict` the operator chooses which copy to keep, in a terminal outside
+  `-json`; anywhere else the command stops and names `vibecarbon status`. A
+  machine with no state file stops when the copy cannot be read (no storage
+  keys, a bucket that does not answer) and when the bucket holds none
+  (`none`): the pointer says a deploy made servers, and a deploy that went on
+  without their record would make a new deploy key. A machine with a state
+  file and an unreadable bucket warns and runs on its own copy.
+- **Once a deploy's bucket exists** (`orchestrator.js`, after the second
+  skeleton save): writes the pointer when there is none, then sends, through
+  the storage client the deploy just verified.
+- **End** (the `finally` of `src/cli.js`): sends this run's changes, with no
+  network call when the file is the marked document. A send that fails, or a
+  bucket that changed meanwhile, is a warning: the next command's start
+  handles it. A command that leaves through `process.exit` skips this, and
+  the next command's start sends what it left.
+
+A hand edit changes the file's bytes and not `rev`, so a push first raises
+`rev` above the marked one.
+
+Every call is one `_send` of `s3-base.js` (`getObjectBytes`,
+`putObjectBytes`, `deleteObjectKeys`) with `maxAttempts: 1` under a 10 s abort
+signal (`STATE_COPY_TIMEOUT_MS`), the same on all five providers. There is no
+retry of ours: what was not sent stays in the local file and the next command
+sends it. The SDK client's own retry of a 5xx or a dropped connection still
+runs inside those 10 s. The bucket is never created or probed for the copy.
+
+`destroy -purge` of a project's last environment deletes the object (a
+derived bucket goes whole, the object in it) and takes `stateStore` out of
+`.vibecarbon.json`. `destroy` with no environments left lists the pointer's
+bucket for stacks left behind.
+
+**Guard:** `tests/unit/lib/state-copy.test.ts`,
+`tests/unit/cli/command-registry.test.ts` (every command says whether it
+syncs), `tests/unit/deploy/state-copy-first-deploy.test.ts`,
+`tests/unit/deploy/deploy-key-on-a-clone.test.ts`,
+`tests/unit/destroy/state-copy-removal.test.ts`,
+`tests/integration/cli/_global/state-copy.test.ts` and the e2e check
+`checkStateCopy` (`tests/e2e/checks/state-copy.ts`).
+
 ## Images and deploy-time values
 
 ### K8s deploy-time patches (separate from generation-time placeholders)
