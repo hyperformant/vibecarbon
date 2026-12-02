@@ -26,6 +26,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { csiSidecarSetImagePlan, k3sVersion } from '../../../src/lib/images.js';
 import { PROVIDERS } from '../../../src/lib/providers/index.js';
 import {
+  type CsiWorkloads,
   csiManifest,
   runCsiInstallRewrite,
   UPSTREAM_CSI_MANIFESTS,
@@ -126,6 +127,17 @@ describe.skipIf(SKIPPED)(`the deploy's CSI re-pin on a real k3s (${VERSION})`, (
       expect(status, stderr).toBe(0);
       kube(['apply', '-f', '-'], installed as string);
       kube(['apply', '-f', '-'], csiManifest(upstream, UPSTREAM_NS));
+      // The cloud controller manager, where the provider installs one, is a
+      // manifest of its own with its own rewrite, and the plan re-pins it too.
+      const ccm = (UPSTREAM_CSI_MANIFESTS as unknown as Record<string, { ccm?: CsiWorkloads }>)[
+        provider
+      ].ccm;
+      if (ccm) {
+        const rewritten = runCsiInstallRewrite(rendered, csiManifest(ccm), { ccm: true });
+        expect(rewritten.status, rewritten.stderr).toBe(0);
+        kube(['apply', '-f', '-'], rewritten.installed as string);
+        kube(['apply', '-f', '-'], csiManifest(ccm, UPSTREAM_NS));
+      }
 
       const plan = csiSidecarSetImagePlan(provider);
       expect(plan.length).toBeGreaterThan(0);

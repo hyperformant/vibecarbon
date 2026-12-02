@@ -208,14 +208,21 @@ export function loadCloudInit(name, { role = 'worker' } = {}) {
  * check would refuse the empty list on the node, where nobody watches.
  *
  * @param {string} providerId - 'hetzner' | 'digitalocean' | 'linode'
- * @returns {{ csi_image_rewrites: string }}
+ * @returns {{ csi_image_rewrites: string, ccm_image_rewrites?: string }}
  */
 export function csiImageRewriteVars(providerId) {
   const rewrites = csiInstallImageRewrites(providerId);
   if (rewrites.length === 0) {
     throw new Error(`cloud-init: provider "${providerId}" has no CSI image rewrites`);
   }
-  return { csi_image_rewrites: rewrites.map(({ from, to }) => `${from} ${to}`).join('\n') };
+  const lines = (list) => list.map(({ from, to }) => `${from} ${to}`).join('\n');
+  // A provider that installs its cloud controller manager from a manifest of
+  // its own (Hetzner, DigitalOcean) has a second list; the others have none.
+  const ccm = csiInstallImageRewrites(providerId, 'ccm');
+  return {
+    csi_image_rewrites: lines(rewrites),
+    ...(ccm.length > 0 ? { ccm_image_rewrites: lines(ccm) } : {}),
+  };
 }
 
 /**

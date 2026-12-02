@@ -43,7 +43,8 @@ export const EMBEDDED_CSI_FILES: Readonly<Record<string, string>> = Object.fromE
  *   carbon/cloud-init/k3s/_scaleway-csi.yaml (scaleway-csi v0.3.6, the
  *   committed render of its Helm chart; the master carries it in its user data)
  * (hetzner and digitalocean fetched 2026-11-05, linode 2026-11-07; those three
- * re-checked 2026-11-19; vultr fetched and scaleway rendered 2026-11-26). Keyed workload ->
+ * re-checked 2026-11-19; vultr fetched and scaleway rendered 2026-11-26; both
+ * cloud controller managers fetched 2026-12-02). Keyed workload ->
  * container -> image, exactly as upstream spells them, because both seams
  * address them that way: the install rewrite matches the `image:` value
  * verbatim, and `kubectl set image` addresses containers BY NAME. A rename or retag upstream turns
@@ -53,6 +54,14 @@ export const EMBEDDED_CSI_FILES: Readonly<Record<string, string>> = Object.fromE
 export const UPSTREAM_CSI_MANIFESTS = {
   hetzner: {
     version: 'v2.24.1',
+    // The cloud controller manager, a manifest of its own (v1.39.2):
+    // https://github.com/hetznercloud/hcloud-cloud-controller-manager/releases/download/v1.39.2/ccm.yaml
+    ccm: {
+      'deployment/hcloud-cloud-controller-manager': {
+        'hcloud-cloud-controller-manager':
+          'docker.io/hetznercloud/hcloud-cloud-controller-manager:v1.39.2',
+      },
+    },
     workloads: {
       'daemonset/hcloud-csi-node': {
         'csi-node-driver-registrar':
@@ -71,6 +80,14 @@ export const UPSTREAM_CSI_MANIFESTS = {
   },
   digitalocean: {
     version: 'v4.19.0',
+    // The cloud controller manager, a manifest of its own (v0.1.72):
+    // https://raw.githubusercontent.com/digitalocean/digitalocean-cloud-controller-manager/v0.1.72/releases/digitalocean-cloud-controller-manager/v0.1.72.yml
+    ccm: {
+      'deployment/digitalocean-cloud-controller-manager': {
+        'digitalocean-cloud-controller-manager':
+          'digitalocean/digitalocean-cloud-controller-manager:v0.1.72',
+      },
+    },
     workloads: {
       'statefulset/csi-do-controller': {
         'csi-provisioner': 'registry.k8s.io/sig-storage/csi-provisioner:v6.3.0',
@@ -226,6 +243,24 @@ function csiInstallSnippet(rendered: string): string {
   return rendered.slice(start, end + 3);
 }
 
+/** The `CCM_IMAGE_REWRITES="..."` assignment a rendered master carries. */
+function ccmRewritesLine(rendered: string): string {
+  const start = rendered.indexOf('CCM_IMAGE_REWRITES="');
+  const end = rendered.indexOf('"\n', start + 'CCM_IMAGE_REWRITES="'.length);
+  if (start < 0 || end < 0) throw new Error('the rendered master carries no CCM_IMAGE_REWRITES');
+  return rendered.slice(start, end + 1);
+}
+
+/** The cloud controller manager's "<upstream ref> <mirror ref>" pairs, as [from, to]. */
+export function renderedCcmRewrites(rendered: string): [string, string][] {
+  const line = ccmRewritesLine(rendered);
+  return line
+    .slice('CCM_IMAGE_REWRITES="'.length, -1)
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => l.split(' ') as [string, string]);
+}
+
 /** The "<upstream ref> <mirror ref>" pairs a rendered master carries, as [from, to]. */
 export function renderedCsiRewrites(rendered: string): [string, string][] {
   const snippet = csiInstallSnippet(rendered);
@@ -249,7 +284,7 @@ export function renderedCsiRewrites(rendered: string): [string, string][] {
 export function runCsiInstallRewrite(
   rendered: string,
   manifest: string,
-  { downloadFails = false } = {},
+  { downloadFails = false, ccm = false } = {},
 ): { status: number | null; stdout: string; stderr: string; installed: string | null } {
   const dir = createTempDir('vc-csi-rewrite-');
   try {
@@ -272,7 +307,9 @@ export function runCsiInstallRewrite(
     const script = [
       'set -euo pipefail',
       csiInstallSnippet(rendered),
-      `if csi_fetch_mirrored https://example.invalid/csi.yaml "$OUT"; then echo "returned 0"; else echo "returned $?"; fi`,
+      // The cloud controller manager's install passes its own list.
+      ...(ccm ? [ccmRewritesLine(rendered)] : []),
+      `if csi_fetch_mirrored https://example.invalid/csi.yaml "$OUT"${ccm ? ' "$CCM_IMAGE_REWRITES"' : ''}; then echo "returned 0"; else echo "returned $?"; fi`,
       'echo continued',
     ].join('\n');
     const result = spawnSync('bash', ['-c', script], {
