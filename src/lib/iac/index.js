@@ -108,9 +108,12 @@ mkdirSync(LOCAL_STATE_DIR, { recursive: true });
  * State lives in a DEDICATED bucket (`s3Config.stateBucket`), separate from
  * the app storage bucket, so `destroy` deleting the app bucket can never yank
  * the Pulumi backend out from under an in-flight destroy. The `?? bucket`
- * fallback preserves behavior for any un-migrated path (configs persisted
- * before the dedicated-state-bucket change, whose state still lives in the app
- * bucket) — the deploy path always sets `stateBucket`.
+ * fallback serves one record: the skeleton a deploy saves before s3-setup
+ * settles the state bucket (orchestrator.js saveSkeletonEnv). A destroy of an
+ * environment whose deploy stopped there has only `bucket` to ask, and that
+ * bucket's NoSuchBucket is how it learns nothing was made
+ * (never-provisioned-k8s-destroy.test.ts). The deploy path always sets
+ * `stateBucket`.
  *
  * `provider` is optional and affects ONLY the checksum query parameter below.
  * A caller that omits it gets Pulumi's own default behavior, which is what
