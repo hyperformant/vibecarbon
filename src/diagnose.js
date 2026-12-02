@@ -38,7 +38,12 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseFlagsOrExit } from './lib/cli/parse-flags.js';
-import { AmbiguousPrimaryError, resolvePrimary } from './lib/cli/resolve-primary.js';
+import {
+  AmbiguousPrimaryError,
+  resolvePair,
+  resolvePrimary,
+  serverRole,
+} from './lib/cli/resolve-primary.js';
 import { c } from './lib/colors.js';
 import { loadProjectConfig } from './lib/config.js';
 import { VC_COMPOSE } from './lib/deploy/compose/command.js';
@@ -799,7 +804,8 @@ export async function diagnoseCompose(ctx) {
   for (const server of servers) {
     const ip = server?.ip;
     if (!ip) continue;
-    report.subsection(`server ${ip}${server?.role ? ` (${server.role})` : ''}`);
+    const role = serverRole(envConfig, server);
+    report.subsection(`server ${ip}${role ? ` (${role})` : ''}`);
 
     // Container states + health. `ps -a` catches exited/crashed containers a
     // plain `ps` hides — and modern compose folds the health-check result into
@@ -1082,7 +1088,9 @@ export async function run(args) {
     label: clusterLabel(cluster),
     kubeconfig: cluster.path,
     controlplaneIp:
-      cluster.role === 'primary' ? controlplaneIp : (envConfig?.ha?.standby?.masterIp ?? null),
+      cluster.role === 'primary'
+        ? controlplaneIp
+        : (resolvePair(envConfig, { env: envName })?.standby?.ip ?? null),
   }));
 
   // Resolved once per flow — see providerFor() in lib/providers/index.js.

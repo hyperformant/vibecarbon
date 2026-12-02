@@ -19,15 +19,12 @@ describe('fluxShipsCode', () => {
   it("a deploy's own read of the cluster decides for that run: gitops, the primary's on k8s-ha", () => {
     expect(fluxShipsCode({ tier: 'k8s', deployResult: { gitops: true } })).toBe(true);
     expect(fluxShipsCode({ tier: 'k8s', deployResult: { gitops: false } })).toBe(false);
-    expect(
-      fluxShipsCode({
-        tier: 'k8s-ha',
-        deployResult: { primary: { gitops: true }, standby: { gitops: false } },
-      }),
-    ).toBe(true);
-    expect(
-      fluxShipsCode({ tier: 'k8s-ha', deployResult: { primary: { gitops: false }, gitops: true } }),
-    ).toBe(false);
+    // k8s-ha's result carries the primary's read (one result shape for every tier).
+    expect(fluxShipsCode({ tier: 'k8s-ha', deployResult: { gitops: true } })).toBe(true);
+    expect(fluxShipsCode({ tier: 'k8s-ha', deployResult: { gitops: false } })).toBe(false);
+    expect(readRepoFile('src/lib/deploy/orchestrator.js')).toMatch(
+      /gitops: k8sHaCtx\.primaryResult\?\.gitops,/,
+    );
     // A record that says otherwise loses to what the deploy read.
     expect(
       fluxShipsCode({

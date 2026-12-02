@@ -26,6 +26,7 @@
 import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
+import { resolvePair } from './cli/resolve-primary.js';
 import { tierOrNull } from './deploy/tier-registry.js';
 
 const FIELD = 'disable-compression';
@@ -131,7 +132,7 @@ export function localKubeconfigPath(projectDir, stack) {
  * @returns {{ path: string, candidates: string[] }}
  */
 export function resolveKubeconfigPath(projectDir, environment, envConfig) {
-  const roleStack = envConfig?.ha?.primary?.stack;
+  const roleStack = resolvePair(envConfig)?.primary?.stack;
   const stacks = [
     ...new Set([...(roleStack ? [roleStack] : []), `${environment}-primary`, environment]),
   ];
@@ -165,7 +166,7 @@ export function clusterKubeconfigs(projectDir, environment, envConfig) {
     return [{ stack: environment, side: null, role: 'primary', path: serving }];
   }
   const born = { primary: `${environment}-primary`, standby: `${environment}-standby` };
-  const primaryStack = envConfig?.ha?.primary?.stack ?? born.primary;
+  const primaryStack = resolvePair(envConfig)?.primary?.stack ?? born.primary;
   const standbyStack = primaryStack === born.primary ? born.standby : born.primary;
   const sideOf = (stack) => (stack === born.primary ? 'primary' : 'standby');
   return [

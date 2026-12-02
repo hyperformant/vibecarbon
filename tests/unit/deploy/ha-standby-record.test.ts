@@ -19,7 +19,7 @@ vi.mock('../../../src/lib/ssh.js', async (importOriginal) => ({
 }));
 
 const { haStacksFrom } = await import('../../../src/lib/deploy/standby-types.js');
-const { swapHaRoles } = await import('../../../src/failover.js');
+const { swapHaRoles } = await import('../../../src/lib/deploy/failover-guard.js');
 
 describe('haStacksFrom', () => {
   it('no ha record: null', () => {

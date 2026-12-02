@@ -32,6 +32,7 @@
  * an SSH/exec error — the check reports fail with a diagnostic, it never throws.
  */
 
+import { resolvePair } from '../../../src/lib/cli/resolve-primary.js';
 import { DB_CONTAINER, DB_POD } from '../../../src/lib/deploy/db-workload.js';
 import { isComposeTier } from '../../../src/lib/deploy/tier-registry.js';
 import type { DeployMode, VerificationResult } from '../scenarios/types.js';
@@ -212,9 +213,8 @@ interface RawEnvConfig {
  * `.vibecarbon.json`. For BOTH HA modes the master/VPS IP is the right SSH
  * target: compose-ha's `db` service and k8s-ha's kubectl both run there.
  *
- * Mirrors src/failover.js's identifyServers so the test's notion of
- * primary/standby matches the CLI's — prefer the nested ha.primary/ha.standby
- * block, fall back to the servers[] array keyed by name/region.
+ * Reads the pair through resolvePair, as src/failover.js's identifyServers
+ * does, so the test's notion of primary/standby matches the CLI's.
  */
 export function resolveHaDbIps(
   projectDir: string,
@@ -225,36 +225,15 @@ export function resolveHaDbIps(
     const envConfig = config?.environments?.[env];
     if (!envConfig) return { primaryIp: null, standbyIp: null };
 
-    if (envConfig.ha?.primary?.masterIp && envConfig.ha?.standby?.masterIp) {
-      return {
-        primaryIp: envConfig.ha.primary.masterIp,
-        standbyIp: envConfig.ha.standby.masterIp,
-      };
-    }
-
-    const servers = envConfig.servers ?? [];
-    const primaryRegion = envConfig.region;
-    const standbyRegion = envConfig.secondaryRegion || envConfig.ha?.failoverRegion;
-    if (servers.length >= 2) {
-      // `role` FIRST. A compose-HA failover records itself by flipping this
-      // field in place (failoverComposeHA) — it never reorders the array and
-      // never renames the servers, because `<project>-<env>-primary` is a
-      // Pulumi resource identity that outlives the role it was born with.
-      // Resolving by name/region/index therefore keeps naming the OLD primary
-      // forever, which is what pointed verify-failover's SSH checks at the
-      // decommissioned node (2026-08-10/11 d2 compose-ha).
-      const byRole = (role: string) => servers.find((s) => s.role === role);
-      const byName = (role: string) => servers.find((s) => s.name === role);
-      const byRegion = (region?: string) =>
-        region ? servers.find((s) => s.name?.includes(region)) : undefined;
-      const primary =
-        byRole('primary') || byName('primary') || byRegion(primaryRegion) || servers[0];
-      const standby =
-        byRole('standby') || byName('standby') || byRegion(standbyRegion) || servers[1];
-      return { primaryIp: primary?.ip ?? null, standbyIp: standby?.ip ?? null };
-    }
-
-    return { primaryIp: null, standbyIp: null };
+    // The roles as the CLI reads them (resolvePair): a failover exchanges
+    // ha.primary and ha.standby and never reorders or renames servers[],
+    // because `<project>-<env>-primary` is a Pulumi resource identity that
+    // outlives the role it was born with. Resolving by name/region/index
+    // keeps naming the OLD primary forever, which is what pointed
+    // verify-failover's SSH checks at the decommissioned node (2026-08-10/11
+    // d2 compose-ha).
+    const pair = resolvePair(envConfig, { env });
+    return { primaryIp: pair?.primary?.ip ?? null, standbyIp: pair?.standby?.ip ?? null };
   } catch {
     return { primaryIp: null, standbyIp: null };
   }

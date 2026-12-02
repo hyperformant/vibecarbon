@@ -9,24 +9,18 @@
 
 import { link } from '../colors.js';
 import { hasAutomatedDns } from '../dns-provider.js';
-import { clusterIngressIp } from './k8s/ingress-ip.js';
 
 /**
- * The public entry IP for each tier's result shape: the cluster's ingress IP
- * for k8s (single and HA, matching the k8s DNS update: clusterIngressIp, the
- * floating IP or on DigitalOcean the master's own), the primary for
- * compose-HA, the lone VPS for compose.
+ * The public entry IP of a deploy's serving node (the orchestrator's
+ * primaryNodeOf): a k8s master's cluster ingress IP (matching the k8s DNS
+ * update: clusterIngressIp, the floating IP or on DigitalOcean the master's
+ * own), else the node's own address (a compose server).
  *
- * @param {object} deployResult
+ * @param {{ ip?: string, ingressIp?: string }|undefined} node
  * @returns {string|null}
  */
-export function entryIpFor(deployResult) {
-  return (
-    clusterIngressIp(deployResult?.primary) ||
-    deployResult?.primaryIp ||
-    clusterIngressIp(deployResult) ||
-    null
-  );
+export function entryIpFor(node) {
+  return node?.ingressIp || node?.ip || null;
 }
 
 /**

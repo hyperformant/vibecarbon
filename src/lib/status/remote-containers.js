@@ -17,7 +17,7 @@
  */
 
 import { existsSync as fsExistsSync } from 'node:fs';
-import { resolvePrimary } from '../cli/resolve-primary.js';
+import { resolvePair, resolvePrimary } from '../cli/resolve-primary.js';
 import { isHATier, runtimeOf, tierOrNull } from '../deploy/tier-registry.js';
 import {
   ADDON_STATUS_READ_CMD,
@@ -38,28 +38,22 @@ const APP_NAMESPACE = 'vibecarbon';
 /**
  * Pick the primary and standby entries of an HA `servers[]`.
  *
- * The primary is whatever resolvePrimary names (k8s-ha: `ha.primary.masterIp`;
- * compose-ha: the `role: 'primary'` entry), so this block can never disagree
- * with backup, restore or failover about which node is live. The standby is
- * the `ha.standby.masterIp` entry, else the `role: 'standby'` one. No
- * name or position fallback: with the primary resolved from recorded roles, a
- * standby that carries neither an address nor a role is unknown, and guessing
- * one is how a status row ends up reporting the retired node. The
- * returned entries keep their own `name`, so the Servers block can still find
- * its rollup by name.
+ * The two sides resolvePair reads (k8s-ha: each cluster's master), the
+ * primary through resolvePrimary, so this
+ * block can never disagree with backup, restore or failover about which node
+ * is live. No name or position fallback: a side with no recorded address is
+ * unknown, and guessing one is how a status row ends up reporting the retired
+ * node. Each side keeps its servers[] entry's `name`, so the Servers block can
+ * still find its rollup by name.
  *
  * @param {object} envConfig
  * @returns {object[]} `[primary, standby]`, minus any side that could not be resolved
  */
 function pickHaPair(envConfig, env) {
-  const servers = envConfig.servers || [];
-  const primaryIp = resolvePrimary(envConfig, { env })?.ip;
-  const standbyIp = envConfig.ha?.standby?.masterIp;
-  const primary = servers.find((s) => s.ip === primaryIp);
-  const standby =
-    (standbyIp && servers.find((s) => s.ip === standbyIp)) ||
-    servers.find((s) => s.role === 'standby');
-  return [primary, standby].filter(Boolean);
+  // resolvePrimary refuses a pair with servers but no recorded primary.
+  const primary = resolvePrimary(envConfig, { env });
+  const standby = resolvePair(envConfig, { env })?.standby;
+  return [primary, standby].filter((side) => side?.ip);
 }
 
 /**

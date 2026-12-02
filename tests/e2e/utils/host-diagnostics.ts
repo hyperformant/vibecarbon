@@ -33,6 +33,7 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { HA_ROLES, resolvePair } from '../../../src/lib/cli/resolve-primary.js';
 import { redactCredentials } from '../../../src/lib/redact-credentials.js';
 import { sshRun } from '../../../src/lib/ssh.js';
 import { capTail } from './diagnostic-cap.js';
@@ -200,12 +201,13 @@ export function findClusterHosts(projectDir: string, envPrefix: string): Cluster
     // biome-ignore lint/suspicious/noExplicitAny: free-form persisted config
     const config = readProjectConfig<any>(projectDir);
     const envConfig = config?.environments?.[envPrefix];
+    const pair = resolvePair(envConfig, { env: envPrefix });
     const stacks = [
       envPrefix,
       `${envPrefix}-primary`,
       `${envPrefix}-standby`,
-      envConfig?.ha?.primary?.stack,
-      envConfig?.ha?.standby?.stack,
+      pair?.primary?.stack,
+      pair?.standby?.stack,
     ].filter((s, i, all): s is string => typeof s === 'string' && s !== '' && all.indexOf(s) === i);
 
     for (const stack of stacks) {
@@ -218,8 +220,8 @@ export function findClusterHosts(projectDir: string, envPrefix: string): Cluster
     }
 
     if (envConfig) {
-      for (const role of ['primary', 'standby'] as const) {
-        const side = envConfig.ha?.[role];
+      for (const role of HA_ROLES) {
+        const side = pair?.[role];
         if (!side) continue;
         push(`${role} master`, side.masterIp, 'k3s');
         push(`${role} db`, side.dbIp, 'k3s-agent');

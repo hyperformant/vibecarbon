@@ -20,10 +20,14 @@ const RETIRED = '10.2.0.1';
 const k8sHa = () => ({
   deployMode: 'kubernetes',
   secondaryRegion: 'hel1',
-  ha: { enabled: true, primary: { masterIp: PRIMARY }, standby: { masterIp: RETIRED } },
+  ha: {
+    enabled: true,
+    primary: { masterIp: PRIMARY, stack: 'prod-standby' },
+    standby: { masterIp: RETIRED, stack: 'prod-primary' },
+  },
   servers: [
-    { name: 'app-prod-primary', role: 'standby', ip: RETIRED },
-    { name: 'app-prod-standby', role: 'primary', ip: PRIMARY },
+    { name: 'primary', stack: 'prod-primary', ip: RETIRED },
+    { name: 'standby', stack: 'prod-standby', ip: PRIMARY },
   ],
 });
 
@@ -152,7 +156,7 @@ describe('preDestroyBackup', () => {
 
   it('an ambiguous primary stops the destroy (no silent "backed up"), and -force overrides', async () => {
     const env = k8sHa();
-    env.servers[0].role = 'primary'; // two claim primary
+    env.ha.standby.stack = 'prod-standby'; // both roles name one stack
     const { deps, logs } = harness();
     await expect(preDestroyBackup(opts(env), deps)).rejects.toThrow(new Exit(1));
     const err = logs.find(([k]) => k === 'error')?.[1] ?? '';

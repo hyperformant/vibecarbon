@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AmbiguousPrimaryError, resolvePrimary } from '../../../src/lib/cli/resolve-primary.js';
 import { readRepoFile } from '../../_shared/source-files.js';
 
-const { backupOfferIp } = await import('../../../src/destroy.js');
+const { backupOfferIp, teardownPair } = await import('../../../src/destroy.js');
 const { controlplaneIpOf } = await import('../../../src/diagnose.js');
 const { rejectedChecks } = await import('../../../src/status.js');
 const { composeFailoverAbortBackend, failoverComposeHA } = await import(
@@ -17,31 +17,46 @@ const { composeFailoverAbortBackend, failoverComposeHA } = await import(
 const A = '10.0.0.1';
 const B = '10.0.0.9';
 
+const SERVERS = [
+  { name: 'app-prod-primary', stack: 'prod-primary', ip: A },
+  { name: 'app-prod-standby', stack: 'prod-standby', ip: B },
+];
+
+/** Both roles name one stack: no record says which node holds the live database. */
 const twoPrimaries = () => ({
   deployMode: 'compose-ha',
   region: 'nbg1',
   secondaryRegion: 'ash',
-  ha: { enabled: true },
-  servers: [
-    { name: 'app-prod-primary', role: 'primary', ip: A },
-    { name: 'app-prod-standby', role: 'primary', ip: B },
-  ],
+  ha: { enabled: true, primary: { stack: 'prod-primary' }, standby: { stack: 'prod-primary' } },
+  servers: SERVERS.map((sv) => ({ ...sv })),
 });
 
+/** A pair with its servers but no roles on record. */
+const noRoles = () => ({ ...twoPrimaries(), ha: { enabled: true } });
+
+const errorOf = (fn: () => unknown) => {
+  try {
+    fn();
+  } catch (e) {
+    return e as Error;
+  }
+  return undefined;
+};
+
 describe('AmbiguousPrimaryError is actionable', () => {
-  it('names the env and the deploy remedy', () => {
-    const env = twoPrimaries();
-    let err: unknown;
-    try {
-      resolvePrimary(env, { env: 'prod' });
-    } catch (e) {
-      err = e;
-    }
+  it('no recorded primary: names the env and the deploy remedy', () => {
+    const err = errorOf(() => resolvePrimary(noRoles(), { env: 'prod' }));
     expect(err).toBeInstanceOf(AmbiguousPrimaryError);
-    expect((err as Error).message).toMatch(/^prod: /);
-    expect((err as Error).message).toMatch(
-      /Run `vibecarbon deploy prod` to record the server roles\.$/,
-    );
+    expect(err?.message).toMatch(/^prod: /);
+    expect(err?.message).toMatch(/Run `vibecarbon deploy prod` to record the server roles\.$/);
+  });
+
+  it('both roles on one stack: names the record to fix, never a deploy', () => {
+    const err = errorOf(() => resolvePrimary(twoPrimaries(), { env: 'prod' }));
+    expect(err).toBeInstanceOf(AmbiguousPrimaryError);
+    expect(err?.message).toMatch(/^prod: ha\.primary and ha\.standby both name stack prod-primary/);
+    expect(err?.message).toMatch(/in \.vibecarbon\/state\.json to the stack serving each role/);
+    expect(err?.message).not.toMatch(/vibecarbon deploy/);
   });
 
   it('returns the matched servers[] record as entry', () => {
@@ -64,9 +79,17 @@ describe('destroy stays the escape hatch', () => {
     expect(warn.mock.calls[0][0]).toMatch(/Skipping the pre-destroy backup offer.*prod/);
   });
 
+  it('teardown reads both recorded sides even when the roles are ambiguous', () => {
+    const env = twoPrimaries();
+    expect(teardownPair(env)).toEqual({ primary: env.ha.primary, standby: env.ha.standby });
+    env.ha.standby.stack = 'prod-standby';
+    expect(teardownPair(env).standby).toMatchObject({ ip: B, role: 'standby' });
+    expect(teardownPair({ deployMode: 'compose' })).toEqual({});
+  });
+
   it('a resolvable primary is offered', () => {
     const env = twoPrimaries();
-    env.servers[1].role = 'standby';
+    env.ha.standby.stack = 'prod-standby';
     expect(backupOfferIp(env, 'prod', vi.fn())).toBe(A);
   });
 });
@@ -76,10 +99,14 @@ describe('diagnose probes the role primary', () => {
     const env = {
       deployMode: 'kubernetes',
       secondaryRegion: 'hel1',
-      ha: { enabled: true, primary: { masterIp: B }, standby: { masterIp: A } },
+      ha: {
+        enabled: true,
+        primary: { masterIp: B, stack: 'prod-standby' },
+        standby: { masterIp: A, stack: 'prod-primary' },
+      },
       servers: [
-        { name: 'primary', role: 'standby', ip: A },
-        { name: 'standby', role: 'primary', ip: B },
+        { name: 'primary', stack: 'prod-primary', ip: A },
+        { name: 'standby', stack: 'prod-standby', ip: B },
       ],
     };
     expect(controlplaneIpOf(env, 'prod')).toBe(B);
@@ -118,14 +145,11 @@ describe('compose failover refuses two primaries (not first-wins)', () => {
     ).rejects.toThrow(AmbiguousPrimaryError);
   });
 
-  it('zero primaries keeps the names-deploy refusal wording', () => {
-    const env = twoPrimaries();
-    env.servers[0].role = 'standby';
-    env.servers[1].role = 'standby';
+  it('no roles on record keeps the names-deploy refusal wording', () => {
     expect(() =>
       composeFailoverAbortBackend({
         envName: 'prod',
-        envConfig: env,
+        envConfig: noRoles(),
         projectName: 'app',
         sshKeyPath: '/nonexistent',
       }),

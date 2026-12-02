@@ -226,8 +226,18 @@ const OLD_PRIMARY = '1.1.1.1';
 const OLD_STANDBY = '2.2.2.2';
 
 function makeCtx(target: 'both' | 'primary' | 'standby') {
-  const primary = { ip: OLD_PRIMARY, id: 'p-old', role: 'primary', name: 'myapp-prod-primary' };
-  const standby = { ip: OLD_STANDBY, id: 's-old', role: 'standby', name: 'myapp-prod-standby' };
+  const primary = {
+    ip: OLD_PRIMARY,
+    id: 'p-old',
+    stack: 'prod-primary',
+    name: 'myapp-prod-primary',
+  };
+  const standby = {
+    ip: OLD_STANDBY,
+    id: 's-old',
+    stack: 'prod-standby',
+    name: 'myapp-prod-standby',
+  };
   let n = 0;
   const provider = {
     createServer: vi.fn(async (args: { name: string }) => {
@@ -257,6 +267,7 @@ function makeCtx(target: 'both' | 'primary' | 'standby') {
         deployMode: 'compose-ha',
         backup: { lineage: LINEAGE },
         servers: [primary, standby],
+        ha: { primary: { stack: 'prod-primary' }, standby: { stack: 'prod-standby' } },
       },
       projectConfig: { projectName: 'myapp', environments: {} },
       projectName: 'myapp',
@@ -494,12 +505,16 @@ describe('rejoinComposeStandby on a pair that has failed over', () => {
     );
     const warnings: string[] = [];
     // Roles inverted against the stacks: the -primary stack's node is the standby.
-    const primary = { ip: OLD_STANDBY, role: 'primary', name: 'myapp-prod-standby' };
-    const standby = { ip: OLD_PRIMARY, role: 'standby', name: 'myapp-prod-primary' };
+    const primary = { ip: OLD_STANDBY, stack: 'prod-standby', name: 'myapp-prod-standby' };
+    const standby = { ip: OLD_PRIMARY, stack: 'prod-primary', name: 'myapp-prod-primary' };
     const out = await rejoinComposeStandby({
       environment: 'prod',
       projectName: 'myapp',
-      envConfig: { deployMode: 'compose-ha', servers: [standby, primary] },
+      envConfig: {
+        deployMode: 'compose-ha',
+        servers: [standby, primary],
+        ha: { primary: { stack: 'prod-standby' }, standby: { stack: 'prod-primary' } },
+      },
       primary: { ip: primary.ip, entry: primary },
       standby: { ip: standby.ip, entry: standby },
       sshKeyPath: '/key',

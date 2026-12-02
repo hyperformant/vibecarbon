@@ -33,6 +33,7 @@
  */
 
 import { cidrContainsIp } from './cidr.js';
+import { HA_ROLES, resolvePair } from './cli/resolve-primary.js';
 import { readProjectConfigFile, updateProjectConfig } from './config.js';
 import { isHATier, tierOrNull } from './deploy/tier-registry.js';
 import { assertNoForeignNameClaim } from './destroy/name-claims.js';
@@ -291,9 +292,10 @@ export function envFirewallSides(environment, envConfig) {
  */
 export function envHasServers(envConfig) {
   if (Array.isArray(envConfig?.servers) && envConfig.servers.length > 0) return true;
-  return ['primary', 'standby'].some((side) => {
-    const s = envConfig?.ha?.[side];
-    return !!(s?.ingressIp || s?.masterIp || s?.floatingIp || s?.dbIp || s?.ip);
+  const pair = resolvePair(envConfig);
+  return HA_ROLES.some((role) => {
+    const s = pair?.[role];
+    return !!(s?.ingressIp || s?.ip || s?.floatingIp || s?.dbIp);
   });
 }
 

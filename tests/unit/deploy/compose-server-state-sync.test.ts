@@ -66,14 +66,15 @@ describe('composeServerStack', () => {
       m.composeServerStack({ ha: false, environment: 'prod', projectName: 'myapp', server: {} }),
     ).toBe('prod');
   });
-  it('compose-ha: the stack the node was born in, even after a failover swapped its role', () => {
-    const swapped = { name: 'myapp-prod-standby', role: 'primary' };
+  it('compose-ha: the stack the node was born in, whatever role it plays or name it carries', () => {
+    // After a failover ha.primary names this node's stack; the entry is unchanged.
+    const promoted = { name: 'myapp-prod-standby', stack: 'prod-standby' };
     expect(
       m.composeServerStack({
         ha: true,
         environment: 'prod',
         projectName: 'myapp',
-        server: swapped,
+        server: promoted,
       }),
     ).toBe('prod-standby');
     expect(
@@ -81,7 +82,7 @@ describe('composeServerStack', () => {
         ha: true,
         environment: 'prod',
         projectName: 'myapp',
-        server: { role: 'primary' },
+        server: { name: 'renamed', stack: 'prod-primary' },
       }),
     ).toBe('prod-primary');
   });
@@ -90,7 +91,7 @@ describe('composeServerStack', () => {
 describe('record, sync, clear (the scale side)', () => {
   const server = {
     name: 'myapp-prod-primary',
-    role: 'primary',
+    stack: 'prod-primary',
     id: 'old',
     _replacement: { id: 'new', ip: '9.9.9.9', serverType: 'cpx41' },
   };

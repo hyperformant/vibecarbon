@@ -110,8 +110,12 @@ describe('checkReplication — standby-side threading (k8s-HA)', () => {
   const k8sHaEnvConfig = () => ({
     deployMode: 'kubernetes',
     secondaryRegion: 'fsn1',
-    ha: { enabled: true, standby: { masterIp: STANDBY_IP } },
-    servers: [{ name: 'primary', role: 'primary', ip: PRIMARY_IP }],
+    ha: {
+      enabled: true,
+      primary: { masterIp: PRIMARY_IP, stack: 'prod-primary' },
+      standby: { masterIp: STANDBY_IP, stack: 'prod-standby' } as Record<string, unknown>,
+    },
+    servers: [{ name: 'primary', stack: 'prod-primary', ip: PRIMARY_IP }],
   });
 
   function makeDeps({ primaryLagOut, standbyOut, byteLagOut = 'streaming|1024' }) {
@@ -215,8 +219,15 @@ describe('checkReplication — standby-side threading (k8s-HA)', () => {
     const envConfig = {
       deployMode: 'compose-ha',
       secondaryRegion: 'fsn1',
-      ha: { enabled: true, standby: { masterIp: STANDBY_IP } },
-      servers: [{ name: 'primary', role: 'primary', ip: PRIMARY_IP }],
+      ha: {
+        enabled: true,
+        primary: { stack: 'prod-primary' },
+        standby: { stack: 'prod-standby' },
+      },
+      servers: [
+        { name: 'myproj-prod-primary', stack: 'prod-primary', ip: PRIMARY_IP },
+        { name: 'myproj-prod-standby', stack: 'prod-standby', ip: STANDBY_IP },
+      ],
     };
     const sshRun = vi.fn(async (_ip, _key, argv) => {
       const cmd = argv[argv.length - 1];

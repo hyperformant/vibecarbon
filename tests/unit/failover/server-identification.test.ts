@@ -34,24 +34,41 @@ describe('identifyServers', () => {
     });
   });
 
-  it('identifies servers from the servers array by role', () => {
+  it('compose-ha: each side is the servers[] entry of the stack its role names', () => {
     const envConfig = {
+      deployMode: 'compose-ha',
+      ha: { enabled: true, primary: { stack: 'prod-primary' }, standby: { stack: 'prod-standby' } },
       servers: [
-        { ip: '1.2.3.4', name: 'app-fsn1', role: 'primary' },
-        { ip: '5.6.7.8', name: 'app-nbg1', role: 'standby' },
+        { ip: '5.6.7.8', name: 'app-prod-standby', stack: 'prod-standby', region: 'nbg1' },
+        { ip: '1.2.3.4', name: 'app-prod-primary', stack: 'prod-primary', region: 'fsn1' },
       ],
       region: 'fsn1',
       secondaryRegion: 'nbg1',
     };
 
     const result = identifyServers('prod', envConfig, { environments: {} });
+    // A compose node has no cluster ingress, so no floating IP.
     expect(result).toEqual({
-      primary: { ip: '1.2.3.4', region: 'fsn1', envKey: 'prod' },
-      standby: { ip: '5.6.7.8', region: 'nbg1', envKey: 'prod' },
+      primary: { ip: '1.2.3.4', floatingIp: null, region: 'fsn1', envKey: 'prod' },
+      standby: { ip: '5.6.7.8', floatingIp: null, region: 'nbg1', envKey: 'prod' },
     });
   });
 
-  it('refuses a roleless servers array instead of guessing from order or names', () => {
+  it('after a failover the promoted node is the primary, its own region with it', () => {
+    const envConfig = {
+      deployMode: 'compose-ha',
+      ha: { enabled: true, primary: { stack: 'prod-standby' }, standby: { stack: 'prod-primary' } },
+      servers: [
+        { ip: '1.2.3.4', name: 'app-prod-primary', stack: 'prod-primary', region: 'fsn1' },
+        { ip: '5.6.7.8', name: 'app-prod-standby', stack: 'prod-standby', region: 'nbg1' },
+      ],
+    };
+    const result = identifyServers('prod', envConfig, { environments: {} });
+    expect(result?.primary).toMatchObject({ ip: '5.6.7.8', region: 'nbg1' });
+    expect(result?.standby).toMatchObject({ ip: '1.2.3.4', region: 'fsn1' });
+  });
+
+  it('never guesses from order or names: a servers array with no roles on record is no pair', () => {
     const envConfig = {
       servers: [
         { ip: '1.2.3.4', name: 'server-a' },
@@ -60,24 +77,17 @@ describe('identifyServers', () => {
       region: 'fsn1',
       secondaryRegion: 'nbg1',
     };
-    expect(() => identifyServers('prod', envConfig, { environments: {} })).toThrow(
-      /exactly one server with role 'primary'/,
-    );
+    expect(identifyServers('prod', envConfig, { environments: {} })).toBeNull();
   });
 
-  it('uses ha.failoverRegion as secondary region', () => {
+  it('refuses a pair whose roles both name one stack', () => {
     const envConfig = {
-      servers: [
-        { ip: '1.2.3.4', name: 'a', role: 'primary' },
-        { ip: '5.6.7.8', name: 'b', role: 'standby' },
-      ],
-      region: 'fsn1',
-      ha: { failoverRegion: 'hel1' },
+      ha: { enabled: true, primary: { stack: 'prod-primary' }, standby: { stack: 'prod-primary' } },
+      servers: [{ ip: '1.2.3.4', name: 'a', stack: 'prod-primary' }],
     };
-
-    const result = identifyServers('prod', envConfig, { environments: {} });
-    expect(result).not.toBeNull();
-    expect(result?.standby.region).toBe('hel1');
+    expect(() => identifyServers('prod', envConfig, { environments: {} })).toThrow(
+      /both name stack prod-primary/,
+    );
   });
 
   it('returns null when no HA config and insufficient servers', () => {
@@ -87,12 +97,10 @@ describe('identifyServers', () => {
     ).toBeNull();
   });
 
-  it('returns null when servers exist but no regions defined', () => {
+  it('returns null when a side names a stack with no server on record', () => {
     const envConfig = {
-      servers: [
-        { ip: '1.2.3.4', name: 'a', role: 'primary' },
-        { ip: '5.6.7.8', name: 'b', role: 'standby' },
-      ],
+      ha: { enabled: true, primary: { stack: 'prod-primary' }, standby: { stack: 'prod-standby' } },
+      servers: [{ ip: '1.2.3.4', name: 'a', stack: 'prod-primary' }],
     };
     expect(identifyServers('prod', envConfig, { environments: {} })).toBeNull();
   });

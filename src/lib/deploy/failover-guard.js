@@ -21,6 +21,7 @@
 import { randomUUID } from 'node:crypto';
 import * as p from '@clack/prompts';
 import { exitCancelled, exitDeclined } from '../cli/exit-guard.js';
+import { resolvePair } from '../cli/resolve-primary.js';
 import { updateProjectConfig } from '../config.js';
 import { otherARecords } from '../dns-backend-helpers.js';
 import { DEGRADED_CAUSE } from './env-safety-fields.js';
@@ -461,6 +462,91 @@ export async function clearFailoverJournal(ctx) {
   updateProjectConfig((config) => {
     const ha = config.environments?.[ctx.environment]?.ha;
     if (ha) delete ha.failoverInFlight;
+  });
+}
+
+/**
+ * Persist a completed failover: the ONE role swap, for both HA tiers. It
+ * exchanges `ha.primary` and `ha.standby` wholesale (each names its stack, and
+ * k8s-ha's carry the cluster's addresses and types, which ride along); no
+ * servers[] entry names a role (resolvePair). The top-level region and
+ * secondaryRegion take the sides' regions, failoverRegion follows the standby,
+ * and the env reads `replication: 'degraded'` until a reconverge deploy streams
+ * from the new primary. `lastFailover` is stamped (the failback guard compares
+ * it with deployedAt), and the same save clears the failover journal (R2),
+ * the write-fence marker (the retired side's read-only state belongs to the
+ * retired-node handling now) and an abort's discardable-standby record (it
+ * names the old standby, now the primary: standby-lineage.js).
+ *
+ * k8s-ha's worker records follow the roles: the new primary's worker is the
+ * old `standbyWorkerSpec.serverType`, and `standbyWorkerSpec.serverType`
+ * becomes the old primary's (`ha.primary.workerServerType`, else the env's
+ * top-level `workerServerType`), so neither side is handed a type its
+ * location may not sell. `masterServerType`, `dbServerType` and
+ * `workerServerType` are what the promoted side runs, read from its stack's
+ * state by the failover; each wins over the record, so a later deploy or
+ * scale plans no resize from a record behind them. The top-level types then
+ * take the new primary's: the deploy wizard reads them as the primary's, and
+ * a destroy keeps them (env-identity.js). compose-ha records none of these,
+ * so for it the type steps change nothing.
+ *
+ * Patches the FRESH config under the config lock: the journal and a reseed's
+ * identifier were saved mid-run, and an in-memory copy would write them back
+ * stale. Throws when the environment or its pair is missing: the promotion
+ * and DNS flip already happened, and a swap that cannot be saved leaves the
+ * roles on record backwards, so the failover must not report success.
+ *
+ * @param {string} envName
+ * @param {{ override?: string, attemptId?: string, masterServerType?: string, dbServerType?: string, workerServerType?: string }} [options]
+ */
+export function swapHaRoles(
+  envName,
+  { override, attemptId, masterServerType, dbServerType, workerServerType } = {},
+) {
+  updateProjectConfig((config) => {
+    const envConfig = config.environments?.[envName];
+    if (!envConfig) {
+      throw new Error(
+        `could not persist the role swap: ${envName} is not in .vibecarbon/state.json`,
+      );
+    }
+    const pair = resolvePair(envConfig, { env: envName });
+    if (!pair?.primary || !pair.standby) {
+      throw new Error(
+        `could not persist the role swap: ${envName} records no ha.primary and ha.standby ` +
+          'in .vibecarbon/state.json',
+      );
+    }
+    const ha = envConfig.ha;
+    const primaryWorker = ha.primary.workerServerType || envConfig.workerServerType;
+    const standbyWorker = workerServerType || ha.standbyWorkerSpec?.serverType;
+    [ha.primary, ha.standby] = [ha.standby, ha.primary];
+    delete ha.standby.workerServerType;
+    if (standbyWorker) ha.primary.workerServerType = standbyWorker;
+    if (masterServerType) ha.primary.masterServerType = masterServerType;
+    if (dbServerType) ha.primary.dbServerType = dbServerType;
+    if (primaryWorker && ha.standbyWorkerSpec) {
+      ha.standbyWorkerSpec = { ...ha.standbyWorkerSpec, serverType: primaryWorker };
+    }
+    for (const key of ['masterServerType', 'dbServerType', 'workerServerType']) {
+      if (ha.primary[key]) envConfig[key] = ha.primary[key];
+    }
+
+    const [oldRegion, oldSecondary] = [envConfig.region, envConfig.secondaryRegion];
+    envConfig.region = pair.standby.region ?? oldSecondary;
+    envConfig.secondaryRegion = pair.primary.region ?? oldRegion;
+    ha.failoverRegion = envConfig.secondaryRegion;
+    envConfig.replication = 'degraded';
+    envConfig.degraded = true;
+    envConfig.lastFailover = new Date().toISOString();
+    // The failover's attempt id, the one its add-on job on the promoted node
+    // was started with: that node's status file is the current one now.
+    if (attemptId) envConfig.lastAttemptId = attemptId;
+    if (override) envConfig.lastFailoverOverride = override;
+    else delete envConfig.lastFailoverOverride;
+    delete ha.failoverInFlight;
+    delete ha.writeFence;
+    delete ha.discardableStandby;
   });
 }
 

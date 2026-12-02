@@ -17,10 +17,10 @@ import { confirmOrExit, exitCancelled } from './lib/cli/exit-guard.js';
 import { introCommand } from './lib/cli/intro.js';
 import { parseFlagsOrExit } from './lib/cli/parse-flags.js';
 import { spinner } from './lib/cli/progress.js';
-import { resolvePrimary } from './lib/cli/resolve-primary.js';
+import { resolvePair } from './lib/cli/resolve-primary.js';
 import { assertInteractiveStdin } from './lib/cli/tty-guard.js';
 import { c } from './lib/colors.js';
-import { loadProjectConfig, updateProjectConfig } from './lib/config.js';
+import { loadProjectConfig } from './lib/config.js';
 import {
   backupFenceWarning,
   recordBackupFence,
@@ -51,6 +51,7 @@ import {
   promotionUnknownMessage,
   readReplicaState,
   recordSystemIdentifier,
+  swapHaRoles,
   UNPROVEN_RISK_LINE,
   writeFailoverJournal,
 } from './lib/deploy/failover-guard.js';
@@ -263,70 +264,26 @@ export function detectScenario(envConfig) {
 }
 
 /**
- * Identify primary and standby servers from the environment config.
- * HA deployments store server info in ha.primary/ha.standby within the environment,
- * or as separate entries in the servers array with region identifiers in their names.
+ * Identify primary and standby servers from the environment config, through
+ * resolvePair (the one reader of the pair both HA tiers save). Null when
+ * either side has no address on record.
  *
- * k8s-ha's `floatingIp` here is each cluster's DNS target, clusterIngressIp of
- * its record: the recorded ingressIp, else its floating IP, else its master
- * (DigitalOcean clusters have no floating IP).
+ * `floatingIp` here is each side's DNS target, clusterIngressIp of its record:
+ * on k8s-ha the recorded ingressIp, else its floating IP, else its master
+ * (DigitalOcean clusters have no floating IP); a compose-ha node has none.
  */
 export function identifyServers(envName, envConfig, _projectConfig) {
-  // Check for HA config with primary/standby info nested in the environment
-  if (envConfig.ha?.primary && envConfig.ha?.standby) {
-    return {
-      primary: {
-        ip: envConfig.ha.primary.masterIp,
-        dbIp: envConfig.ha.primary.dbIp,
-        dbPrivateIp: envConfig.ha.primary.dbPrivateIp,
-        floatingIp: clusterIngressIp(envConfig.ha.primary),
-        region: envConfig.ha.primary.region,
-        envKey: envName,
-      },
-      standby: {
-        ip: envConfig.ha.standby.masterIp,
-        dbIp: envConfig.ha.standby.dbIp,
-        dbPrivateIp: envConfig.ha.standby.dbPrivateIp,
-        floatingIp: clusterIngressIp(envConfig.ha.standby),
-        region: envConfig.ha.standby.region,
-        envKey: envName,
-      },
-    };
-  }
-
-  // compose-ha: servers[] carries the persisted roles. A failover flips `role`
-  // in place and leaves array order and names alone (the name is a Pulumi
-  // resource identity), so position and name say nothing about who is primary;
-  // resolvePrimary is the one reader of the roles and refuses a roleless or
-  // contradictory list instead of guessing.
-  const servers = envConfig.servers || [];
-  const primaryRegion = envConfig.region;
-  const standbyRegion = envConfig.secondaryRegion || envConfig.ha?.failoverRegion;
-
-  if (servers.length >= 2 && primaryRegion && standbyRegion) {
-    const primaryIp = resolvePrimary(envConfig, { env: envName })?.ip;
-    const primary = servers.find((s) => s.ip === primaryIp);
-    const standby = servers.find((s) => s.role === 'standby') || servers.find((s) => s !== primary);
-
-    return {
-      primary: {
-        ip: primary.ip,
-        dbIp: primary.dbIp,
-        dbPrivateIp: primary.dbPrivateIp,
-        region: primaryRegion,
-        envKey: envName,
-      },
-      standby: {
-        ip: standby.ip,
-        dbIp: standby.dbIp,
-        dbPrivateIp: standby.dbPrivateIp,
-        region: standbyRegion,
-        envKey: envName,
-      },
-    };
-  }
-
-  return null;
+  const pair = resolvePair(envConfig, { env: envName });
+  if (!pair?.primary?.ip || !pair.standby?.ip) return null;
+  const side = (s) => ({
+    ip: s.ip,
+    dbIp: s.dbIp,
+    dbPrivateIp: s.dbPrivateIp,
+    floatingIp: clusterIngressIp(s),
+    region: s.region,
+    envKey: envName,
+  });
+  return { primary: side(pair.primary), standby: side(pair.standby) };
 }
 
 // ============================================================================
@@ -1391,7 +1348,8 @@ export async function preflightPilotFailover(_envName, envConfig, deps = {}) {
   const ha = envConfig.ha ?? {};
   const workerSpec = ha.standbyWorkerSpec;
   const scaleUpList = ha.scaleUpList;
-  const standbyStack = ha.standby?.stack;
+  const pair = resolvePair(envConfig, { env: _envName });
+  const standbyStack = pair?.standby?.stack;
 
   // Config-presence gate: these are written by `vibecarbon deploy` (Task 7).
   // Their absence means this env predates pilot-light HA (or was hand-edited) —
@@ -1399,7 +1357,7 @@ export async function preflightPilotFailover(_envName, envConfig, deps = {}) {
   // ha.primary / ha.standby are the role objects the terminal swap rewrites:
   // without both, a promote would end with nothing to persist and the journal
   // left set, so refuse here, before anything is written.
-  if (!workerSpec || !Array.isArray(scaleUpList) || !standbyStack || !ha.primary || !ha.standby) {
+  if (!workerSpec || !Array.isArray(scaleUpList) || !standbyStack || !pair.primary) {
     p.log.error('Pilot-light failover config missing. Run `vibecarbon deploy` first');
     process.exit(1);
   }
@@ -1534,8 +1492,9 @@ async function _provisionStandbyCapacityImpl({
   resuming = false,
   deps = {},
 }) {
-  const standbyStack = envConfig.ha?.standby?.stack;
-  const clusterRegion = envConfig.ha?.standby?.region;
+  const standby = resolvePair(envConfig, { env: envName })?.standby;
+  const standbyStack = standby?.stack;
+  const clusterRegion = standby?.region;
 
   // The credentials the state read and the converge both use: resolved ONCE
   // per failover in preflight and threaded in as deps.creds, so an operator
@@ -1578,8 +1537,8 @@ async function _provisionStandbyCapacityImpl({
   const kept = keptStandbySizes({
     servers: standbyServers,
     record: {
-      master: envConfig.ha?.standby?.masterServerType,
-      db: envConfig.ha?.standby?.dbServerType,
+      master: standby?.masterServerType,
+      db: standby?.dbServerType,
     },
     workerType: workerSpec.serverType,
     override: serverTypeOverride,
@@ -2416,110 +2375,6 @@ function provisionAbortCopy({ envName, mode, planned, journalAtEntry }) {
       : `Failover aborted before any change to the primary${notAnswering}.`,
     hint: `Nothing to clean up on the primary. Resolve the issue and re-run ${withType}.`,
   };
-}
-
-/** Exchange the 'primary' and 'standby' roles in a servers[] list; other roles ride along. */
-function swapServerRoles(servers) {
-  const flip = { primary: 'standby', standby: 'primary' };
-  return (servers ?? []).map((sv) => (flip[sv.role] ? { ...sv, role: flip[sv.role] } : sv));
-}
-
-/**
- * Persist the post-failover role swap — the SINGLE terminal write that lets a
- * later `vibecarbon deploy` converge the recovered ex-primary to pilot-light
- * (Task 6's role reconciler reads ha.{primary,standby}.stack as the role↔stack
- * map, so this write is what points a redeploy at the right clusters).
- *
- * Swaps ha.primary↔ha.standby WHOLESALE — the objects carry their own stack +
- * region + IP fields, which ride along — and the top-level region↔secondaryRegion.
- * Flags the env `replication: 'degraded'` / `degraded: true`: honest until a
- * reconverge deploy re-establishes streaming from the NEW primary. The worker
- * types swap with the roles: the new primary's is the old standby's
- * `standbyWorkerSpec.serverType`, and `standbyWorkerSpec.serverType` becomes
- * the old primary's (`ha.primary.workerServerType`, else the env's top-level
- * `workerServerType` for a record that predates it), so neither side is handed
- * a type its location may not sell. The top-level master, db and worker
- * types follow too: they take the new primary's recorded types, so the top
- * level always describes the serving primary. scaleUpList is role-agnostic
- * and stays.
- *
- * `masterServerType`, `dbServerType` and `workerServerType` are what the
- * promoted side runs, read from its stack's state by the failover
- * (provisionStandbyCapacity's `sizes`); each wins over the record, so a
- * later deploy or scale builds the new primary from the sizes it runs and
- * plans no resize from a record that was behind them.
- *
- * Patches the FRESH project config under the config lock (never a stale
- * in-memory envConfig — the deploy paths save mid-flight). Exported for tests.
- *
- * @param {string} envName
- * @param {{override?: string, masterServerType?: string, dbServerType?: string, workerServerType?: string}} [options]
- */
-export function swapHaRoles(
-  envName,
-  { override, masterServerType, dbServerType, workerServerType } = {},
-) {
-  let swapped = false;
-  updateProjectConfig((config) => {
-    const envConfig = config.environments?.[envName];
-    // Nothing structured to swap: leave the file untouched (warned below).
-    if (!envConfig?.ha?.primary || !envConfig.ha.standby) return;
-    swapped = true;
-    const ha = envConfig.ha;
-    const primaryWorker = ha.primary.workerServerType || envConfig.workerServerType;
-    const standbyWorker = workerServerType || ha.standbyWorkerSpec?.serverType;
-    // Swap the role objects wholesale (stack / region / IP fields ride along).
-    [ha.primary, ha.standby] = [ha.standby, ha.primary];
-    // The worker records follow the roles. The standby's worker record is
-    // standbyWorkerSpec alone, so the old primary's moves there.
-    delete ha.standby.workerServerType;
-    if (standbyWorker) ha.primary.workerServerType = standbyWorker;
-    // The promoted side's master and db as they run.
-    if (masterServerType) ha.primary.masterServerType = masterServerType;
-    if (dbServerType) ha.primary.dbServerType = dbServerType;
-    if (primaryWorker && ha.standbyWorkerSpec) {
-      ha.standbyWorkerSpec = { ...ha.standbyWorkerSpec, serverType: primaryWorker };
-    }
-    // The top-level types describe the serving primary, as the top-level
-    // region does: the deploy wizard reads them as the primary's, and they
-    // are what a destroy keeps (env-identity.js, which drops `ha`), so a
-    // rebuild after a destroy must not put the old primary's types in the
-    // new primary's location.
-    for (const key of ['masterServerType', 'dbServerType', 'workerServerType']) {
-      if (ha.primary[key]) envConfig[key] = ha.primary[key];
-    }
-    // servers[] records the same roles; resolvePrimary refuses a config whose
-    // two records disagree. db, worker and master entries carry other roles.
-    envConfig.servers = swapServerRoles(envConfig.servers);
-
-    // Swap the top-level regions to match the new primary / standby.
-    [envConfig.region, envConfig.secondaryRegion] = [envConfig.secondaryRegion, envConfig.region];
-    // failoverRegion tracks the standby's region — keep it consistent.
-    ha.failoverRegion = envConfig.secondaryRegion;
-    // Honest DR posture until a reconverge deploy re-establishes streaming.
-    envConfig.replication = 'degraded';
-    envConfig.degraded = true;
-    // The failback guard compares this with deployedAt: until a deploy
-    // reconverges, the new standby is the old primary and holds no replica.
-    envConfig.lastFailover = new Date().toISOString();
-    // A failover that skipped the replica proof says so on the record.
-    if (override) envConfig.lastFailoverOverride = override;
-    else delete envConfig.lastFailoverOverride;
-    // R2: the journal is cleared by the same save that persists the swap, so no
-    // crash can leave a swapped config that still claims a failover in flight.
-    delete ha.failoverInFlight;
-    // The retired side's read-only state now belongs to the retired-node
-    // handling, not to the interrupted-fence marker.
-    delete ha.writeFence;
-    // An abort's discardable-standby record names the OLD standby, which is
-    // now the primary: it must never outlive the role change (standby-lineage.js).
-    delete ha.discardableStandby;
-  });
-  if (!swapped) {
-    // The promotion + DNS flip already happened, so warn rather than throw — a
-    // role reconcile just can't be persisted here.
-    p.log.warn('Could not persist role swap, ha.primary/standby missing from config');
-  }
 }
 
 /** How long `-abort` waits for the standby's db pod to be gone after the scale to zero. */
@@ -4111,7 +3966,7 @@ export async function run(args) {
   p.outro(c.success('Done'));
 }
 
-// Exported for tests. (failoverHA, swapHaRoles, gatePromotedApiReadiness,
+// Exported for tests. (failoverHA, gatePromotedApiReadiness,
 // waitForPromotedApiServing, promotedProbeArgv,
 // preflightPilotFailover, provisionStandbyCapacity, and AbortProvisioningError
 // are exported inline at their definitions above.)

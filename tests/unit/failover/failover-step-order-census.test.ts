@@ -33,7 +33,7 @@
  * Both modes, both tiers: the first base backup on the new timeline
  * (pushBaseBackupAfterPromote, H2b) comes after the wal-g role move
  * (restorePromotedWalgRole / auditComposeWalgRole) and after the role-swap save that clears
- * ha.failoverInFlight (swapHaRoles / swapComposeHaRoles), and after the DNS
+ * ha.failoverInFlight (swapHaRoles, both tiers), and after the DNS
  * flip. It is anchored on those calls, not on the config save underneath.
  * A wal-g role move that failed skips it (one error names both), and a failed
  * push fails the command once the roles are saved.
@@ -416,13 +416,15 @@ async function runCompose(
     deployedAt: '2026-10-01T00:00:00.000Z',
     dns: { provider: 'cloudflare', zoneId: 'zone-1' },
     servers: [
-      { name: 'myapp-prod-primary', role: 'primary', ip: PRIMARY_IP, region: 'nbg1' },
-      { name: 'myapp-prod-standby', role: 'standby', ip: STANDBY_IP, region: 'ash' },
+      { name: 'myapp-prod-primary', stack: 'prod-primary', ip: PRIMARY_IP, region: 'nbg1' },
+      { name: 'myapp-prod-standby', stack: 'prod-standby', ip: STANDBY_IP, region: 'ash' },
     ],
     ha: {
       enabled: true,
       failoverRegion: 'ash',
       systemIdentifier: SYSID,
+      primary: { stack: 'prod-primary' },
+      standby: { stack: 'prod-standby' },
       ...(over.journal && {
         failoverInFlight: { target: 'standby', systemIdentifier: SYSID, primaryLsn: null },
       }),

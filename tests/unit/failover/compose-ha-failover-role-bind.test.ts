@@ -44,11 +44,16 @@ const baseEnv = () => ({
   deployMode: 'compose-ha',
   replication: 'streaming',
   deployedAt: '2026-10-01T00:00:00.000Z',
-  ha: { enabled: true, systemIdentifier: '7412345678901234567' } as Record<string, unknown>,
+  ha: {
+    enabled: true,
+    systemIdentifier: '7412345678901234567',
+    primary: { stack: 'prod-primary' },
+    standby: { stack: 'prod-standby' },
+  } as Record<string, unknown>,
   domain: 'app.example.com',
   servers: [
-    { role: 'primary', ip: PRIMARY, region: 'nbg1' },
-    { role: 'standby', ip: STANDBY, region: 'ash' },
+    { stack: 'prod-primary', ip: PRIMARY, region: 'nbg1' },
+    { stack: 'prod-standby', ip: STANDBY, region: 'ash' },
   ],
 });
 const projectConfig = { projectName: 'myapp', environments: {} };

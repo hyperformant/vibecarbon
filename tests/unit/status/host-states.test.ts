@@ -178,10 +178,14 @@ describe('checkHostStates', () => {
       'production',
       {
         deployMode: 'compose-ha',
-        ha: { enabled: true },
+        ha: {
+          enabled: true,
+          primary: { stack: 'production-primary' },
+          standby: { stack: 'production-standby' },
+        },
         servers: [
-          { name: 'a', ip: '1.1.1.1', role: 'primary' },
-          { name: 'b', ip: '2.2.2.2', role: 'standby' },
+          { name: 'a', ip: '1.1.1.1', stack: 'production-primary' },
+          { name: 'b', ip: '2.2.2.2', stack: 'production-standby' },
         ],
       },
       { sshRun, sshKeyPathFor: () => KEY, existsSync: () => true },
@@ -230,10 +234,14 @@ describe('checkHostStates', () => {
       {
         deployMode: 'kubernetes',
         secondaryRegion: 'hel1',
-        ha: { enabled: true, primary: { masterIp: '1.1.1.1' }, standby: { masterIp: '2.2.2.2' } },
+        ha: {
+          enabled: true,
+          primary: { masterIp: '1.1.1.1', stack: 'production-primary' },
+          standby: { masterIp: '2.2.2.2', stack: 'production-standby' },
+        },
         servers: [
-          { name: 'p', ip: '1.1.1.1', role: 'primary' },
-          { name: 's', ip: '2.2.2.2', role: 'standby' },
+          { name: 'p', ip: '1.1.1.1', stack: 'production-primary' },
+          { name: 's', ip: '2.2.2.2', stack: 'production-standby' },
         ],
       },
       { snapshots, sshKeyPathFor: () => KEY, existsSync: () => true },

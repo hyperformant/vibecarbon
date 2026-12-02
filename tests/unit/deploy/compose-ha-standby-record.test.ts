@@ -114,8 +114,18 @@ describe('compose-ha standby type on record before its server exists', () => {
         provider: 'hetzner',
         ha: { enabled: true, pendingStandby: pending },
         servers: [
-          { name: 'testapp-production-primary', role: 'primary', id: '1', serverType: 'cpx22' },
-          { name: 'testapp-production-standby', role: 'standby', id: '2', serverType: 'cpx42' },
+          {
+            name: 'testapp-production-primary',
+            stack: 'production-primary',
+            id: '1',
+            serverType: 'cpx22',
+          },
+          {
+            name: 'testapp-production-standby',
+            stack: 'production-standby',
+            id: '2',
+            serverType: 'cpx42',
+          },
         ],
       },
     });

@@ -66,7 +66,7 @@ vi.mock('../../../src/lib/deploy/k8s/ha/image-copy.js', () => ({
 
 const { K8S_HA_EFFECTS } = await import('../../../src/lib/deploy/effects/k8s-ha.js');
 const { haStacksFrom } = await import('../../../src/lib/deploy/standby-types.js');
-const { swapHaRoles } = await import('../../../src/failover.js');
+const { swapHaRoles } = await import('../../../src/lib/deploy/failover-guard.js');
 const { planDestroyTargets, planK8sBackstopTargets } = await import('../../../src/destroy.js');
 
 let dir: string;

@@ -79,6 +79,12 @@ interface ModeFixture {
   dbHost: string;
 }
 
+/** compose-ha's two servers, each with the stack it was born as. */
+const COMPOSE_HA_SERVERS = [
+  { name: 'primary', stack: `${ENV}-primary`, ip: PRIMARY, region: 'r1' },
+  { name: 'standby', stack: `${ENV}-standby`, ip: STANDBY, region: 'r2' },
+];
+
 const MODES: ModeFixture[] = [
   {
     mode: 'compose',
@@ -97,22 +103,26 @@ const MODES: ModeFixture[] = [
       provider,
       region: 'r1',
       secondaryRegion: 'r2',
-      ha: { enabled: true, failoverRegion: 'r2' },
-      servers: [
-        { name: 'primary', ip: PRIMARY, region: 'r1' },
-        { name: 'standby', ip: STANDBY, region: 'r2' },
-      ],
+      ha: {
+        enabled: true,
+        failoverRegion: 'r2',
+        primary: { stack: `${ENV}-primary` },
+        standby: { stack: `${ENV}-standby` },
+      },
+      servers: COMPOSE_HA_SERVERS,
     }),
-    // failoverComposeHA flips `role` in place; order and names stay.
+    // swapHaRoles exchanges ha.primary / ha.standby; servers[] untouched.
     failedOver: (provider) => ({
       provider,
       region: 'r2',
       secondaryRegion: 'r1',
-      ha: { enabled: true, failoverRegion: 'r1' },
-      servers: [
-        { name: 'primary', ip: PRIMARY, role: 'standby', region: 'r1' },
-        { name: 'standby', ip: STANDBY, role: 'primary', region: 'r2' },
-      ],
+      ha: {
+        enabled: true,
+        failoverRegion: 'r1',
+        primary: { stack: `${ENV}-standby` },
+        standby: { stack: `${ENV}-primary` },
+      },
+      servers: COMPOSE_HA_SERVERS,
     }),
     dbHost: PRIMARY,
   },

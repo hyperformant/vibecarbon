@@ -18,6 +18,7 @@
  */
 
 import { randomBytes } from 'node:crypto';
+import { resolvePair } from '../cli/resolve-primary.js';
 import { loadProjectConfig } from '../config.js';
 import { hasSentinelLine, refusalFromError, sentinelLinePayload } from '../remote-sentinel.js';
 import { getPostgresPod, sshKubectl } from '../ssh.js';
@@ -1425,10 +1426,8 @@ function assertReseedTarget({ envName, standbyIp, primaryIp, envConfig }) {
   if (!envName) {
     throw new Error('reseed refused: no envName; the reseed reads its target from the env config');
   }
-  const configured = {
-    standby: envConfig?.ha?.standby?.masterIp,
-    primary: envConfig?.ha?.primary?.masterIp,
-  };
+  const pair = resolvePair(envConfig, { env: envName });
+  const configured = { standby: pair?.standby?.ip, primary: pair?.primary?.ip };
   if (!configured.standby || !configured.primary) {
     throw new Error(
       `reseed refused: .vibecarbon/state.json names no k8s-ha primary and standby for ${envName}; nothing was touched`,

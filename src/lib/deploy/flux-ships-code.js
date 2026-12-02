@@ -18,7 +18,7 @@ const CICD_FIELD = 'cicd';
 
 /**
  * From a deploy's result when there is one (deployK3s read the cluster:
- * `gitops`, on the primary of a k8s-ha pair), which is the truth for that
+ * `gitops`, the primary's on a k8s-ha pair), which is the truth for that
  * run; otherwise from the record. Never on a Compose tier, where a deploy
  * always ships the code.
  *
@@ -27,7 +27,7 @@ const CICD_FIELD = 'cicd';
  */
 export function fluxShipsCode({ tier, deployResult, envConfig }) {
   if (!isK8sTier(tier ?? tierOrNull(envConfig))) return false;
-  if (deployResult) return Boolean(deployResult.primary?.gitops ?? deployResult.gitops);
+  if (deployResult) return Boolean(deployResult.gitops);
   return envConfig?.[CICD_FIELD] === true;
 }
 

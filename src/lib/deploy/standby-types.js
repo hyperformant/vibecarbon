@@ -8,6 +8,7 @@
  * both resolve through `k8sStandbyTypes`, so the two always agree.
  */
 
+import { resolvePair } from '../cli/resolve-primary.js';
 import { haStandbyType } from '../sizing.js';
 
 /**
@@ -20,15 +21,15 @@ import { haStandbyType } from '../sizing.js';
  * `ha.standbyWorkerSpec.serverType`, the one record failover brings the
  * standby's workers up from and `scale -type` updates. A failover swaps
  * `ha.primary` and `ha.standby` wholesale and moves the worker records with
- * them (failover.js swapHaRoles), so the record follows the role.
+ * them (failover-guard.js swapHaRoles), so the record follows the role.
  *
  * @param {object|undefined} envConfig
  * @returns {{primary: object, standby: object}|null} null when the env has no ha record
  */
 export function haStacksFrom(envConfig) {
-  const ha = envConfig?.ha;
-  if (!ha?.primary && !ha?.standby) return null;
-  const stacked = Boolean(ha.primary?.stack && ha.standby?.stack);
+  const pair = resolvePair(envConfig);
+  if (!pair) return null;
+  const stacked = Boolean(pair.primary?.stack && pair.standby?.stack);
   const side = (record, workerServerType) => ({
     ...(stacked ? { stack: record.stack, region: record.region } : {}),
     ...(record?.masterServerType ? { masterServerType: record.masterServerType } : {}),
@@ -36,8 +37,8 @@ export function haStacksFrom(envConfig) {
     ...(workerServerType ? { workerServerType } : {}),
   });
   return {
-    primary: side(ha.primary, ha.primary?.workerServerType),
-    standby: side(ha.standby, ha.standbyWorkerSpec?.serverType),
+    primary: side(pair.primary, pair.primary?.workerServerType),
+    standby: side(pair.standby, envConfig.ha.standbyWorkerSpec?.serverType),
   };
 }
 

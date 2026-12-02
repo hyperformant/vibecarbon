@@ -249,7 +249,7 @@ vi.mock('../../../src/lib/deploy/plan/runner.js', async (orig) => {
 const { HetznerProvider } = await import('../../../src/lib/providers/hetzner.js');
 const { executeDeployment } = await import('../../../src/lib/deploy/orchestrator.js');
 const { loadProjectConfig } = await import('../../../src/lib/config.js');
-const { swapHaRoles } = await import('../../../src/failover.js');
+const { swapHaRoles } = await import('../../../src/lib/deploy/failover-guard.js');
 const { planDeploy } = await import('../../../src/lib/deploy/plan/deploy-plan.js');
 
 const DOMAIN = 'app.example.com';

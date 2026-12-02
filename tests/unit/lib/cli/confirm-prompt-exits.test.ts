@@ -219,9 +219,10 @@ const SITES: Site[] = [
       composeHa.failoverComposeHA(
         'prod',
         recordedEnv('compose-ha', {
+          ha: { primary: { stack: 'prod-primary' }, standby: { stack: 'prod-standby' } },
           servers: [
-            { role: 'primary', ...HA_SERVERS.primary },
-            { role: 'standby', ...HA_SERVERS.standby },
+            { stack: 'prod-primary', ...HA_SERVERS.primary },
+            { stack: 'prod-standby', ...HA_SERVERS.standby },
           ],
         }),
         { projectName: 'myapp' },

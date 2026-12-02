@@ -50,6 +50,7 @@
  */
 
 import * as p from '@clack/prompts';
+import { resolvePair } from '../cli/resolve-primary.js';
 import { providerFor } from '../providers/index.js';
 import { hasSentinelLine } from '../remote-sentinel.js';
 import {
@@ -73,7 +74,7 @@ import {
   VolumeAttachRefusedError,
   WRITE_FENCE_SETTING,
 } from './replication.js';
-import { isComposeTier, isHATier, isK8sTier, tierOrNull } from './tier-registry.js';
+import { isHATier, isK8sTier, tierOrNull } from './tier-registry.js';
 import {
   COMPOSE_WALG_ROLE_HOST_DIR,
   DB_ROLE_CONFIGMAP,
@@ -145,13 +146,8 @@ export function haTierOf(envConfig) {
  */
 export function retiredSides({ envConfig, tier }) {
   if (!swappedSinceLastDeploy(envConfig) || !isHATier(tier)) return [];
-  if (isComposeTier(tier)) {
-    return (envConfig.servers ?? [])
-      .filter((sv) => sv?.role === 'standby' && sv.ip)
-      .map((sv) => ({ ip: sv.ip, ...(sv.name && { name: sv.name }) }));
-  }
-  const ip = envConfig.ha?.standby?.masterIp;
-  return ip ? [{ ip }] : [];
+  const standby = resolvePair(envConfig)?.standby;
+  return standby?.ip ? [{ ip: standby.ip, ...(standby.name && { name: standby.name }) }] : [];
 }
 
 /** True when `ip` is a side the persisted roles call retired, on either HA tier. */

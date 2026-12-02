@@ -450,7 +450,7 @@ describe('isHaConfigured', () => {
     ).toBe(false);
   });
 
-  it('a recorded stack is: k8s-ha sides, or compose-ha role-tagged servers', async () => {
+  it('a recorded stack is, on either HA tier: ha.primary / ha.standby name one', async () => {
     const { isHaConfigured } = await import('../../../src/status.js');
     expect(
       isHaConfigured({ ha: { primary: { stack: 'e4-primary', floatingIp: '203.0.113.1' } } }),
@@ -458,11 +458,22 @@ describe('isHaConfigured', () => {
     expect(
       isHaConfigured({
         deployMode: 'compose-ha',
-        ha: { enabled: true, failoverRegion: 'hel1' },
+        ha: {
+          enabled: true,
+          failoverRegion: 'hel1',
+          primary: { stack: 'e2-primary' },
+          standby: { stack: 'e2-standby' },
+        },
         servers: [
-          { name: 'q-e2-primary', ip: '1.1.1.1', role: 'primary' },
-          { name: 'q-e2-standby', ip: '2.2.2.2', role: 'standby' },
+          { name: 'q-e2-primary', ip: '1.1.1.1', stack: 'e2-primary' },
+          { name: 'q-e2-standby', ip: '2.2.2.2', stack: 'e2-standby' },
         ],
+      }),
+    ).toBe(true);
+    // A presence check: an ambiguous pair is still a pair, and never throws.
+    expect(
+      isHaConfigured({
+        ha: { primary: { stack: 'e2-primary' }, standby: { stack: 'e2-primary' } },
       }),
     ).toBe(true);
   });
@@ -474,10 +485,15 @@ describe('renderEnvironment: the HA row names the standby region', () => {
   const pair = {
     deployMode: 'compose-ha',
     provider: 'hetzner',
-    ha: { enabled: true, failoverRegion: 'hel1' },
+    ha: {
+      enabled: true,
+      failoverRegion: 'hel1',
+      primary: { stack: 'production-primary' },
+      standby: { stack: 'production-standby' },
+    },
     servers: [
-      { name: 'q-primary', ip: '1.1.1.1', role: 'primary' },
-      { name: 'q-standby', ip: '2.2.2.2', role: 'standby' },
+      { name: 'q-primary', ip: '1.1.1.1', stack: 'production-primary' },
+      { name: 'q-standby', ip: '2.2.2.2', stack: 'production-standby' },
     ],
   };
 

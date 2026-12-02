@@ -561,19 +561,34 @@ async function haPersistPendingConfig(ctx) {
     ...envConfig.s3,
     ...loadedProjectConfig.environments?.[environment]?.s3,
   };
-  // Each entry is named by the node's STACK (its birth identity, which the
-  // role-swap detector reads) and carries its ROLE: identical on a normal
-  // deploy, crosswise after a failover, where the reconverge keeps the
-  // promoted node primary. Role primary first.
-  const serverEntry = (node, role, fallbackRegion, fallbackType) => ({
-    name: `${projectName}-${environment}-${stackOf(node, role)}`,
-    id: node.serverId,
-    ip: node.ip,
-    ...(node.firewallId && { firewallId: node.firewallId }),
-    region: node.region ?? fallbackRegion,
-    serverType: node.serverType ?? fallbackType,
-    role,
-  });
+  // Each entry is named and stacked by the node's STACK (its birth identity);
+  // the roles are ha.primary / ha.standby, which name the stack serving each
+  // (resolvePair): the same stacks on a normal deploy, crosswise after a
+  // failover, where the reconverge keeps the promoted node primary. Role
+  // primary first.
+  const serverEntry = (node, role, fallbackRegion, fallbackType) => {
+    const stack = `${environment}-${stackOf(node, role)}`;
+    return {
+      name: `${projectName}-${stack}`,
+      stack,
+      id: node.serverId,
+      ip: node.ip,
+      ...(node.firewallId && { firewallId: node.firewallId }),
+      region: node.region ?? fallbackRegion,
+      serverType: node.serverType ?? fallbackType,
+    };
+  };
+  const primaryEntry = serverEntry(primary, 'primary', region, serverType);
+  // The standby's OWN resolved type, not the primary's: scale and failover
+  // read this back, and recording the primary's SKU here would send a later
+  // resize at a type the standby's region may not stock.
+  const standbyEntry = serverEntry(standby, 'standby', standbyRegion, standbyServerType);
+  // The deploy result's nodes (the orchestrator's final save): these records,
+  // with the role each plays.
+  ctx.nodes = [
+    { role: 'primary', ...primaryEntry },
+    { role: 'standby', ...standbyEntry },
+  ];
   const primaryRegion = primary.region ?? region;
   const secondaryRegion = standby.region ?? standbyRegion;
   // Built on the record as it is on disk now, never on envConfig (the record
@@ -594,14 +609,13 @@ async function haPersistPendingConfig(ctx) {
     region: primaryRegion,
     secondaryRegion,
     serverType,
-    ha: { enabled: true, failoverRegion: secondaryRegion },
-    servers: [
-      serverEntry(primary, 'primary', region, serverType),
-      // The standby's OWN resolved type, not the primary's: scale and failover
-      // read this back, and recording the primary's SKU here would send a
-      // later resize at a type the standby's region may not stock.
-      serverEntry(standby, 'standby', standbyRegion, standbyServerType),
-    ],
+    ha: {
+      enabled: true,
+      failoverRegion: secondaryRegion,
+      primary: { stack: primaryEntry.stack },
+      standby: { stack: standbyEntry.stack },
+    },
+    servers: [primaryEntry, standbyEntry],
     domain: domain || null,
     dnsProvider: dnsProvider || null,
     // Registry-driven: ANY automated backend with a zone persists (the

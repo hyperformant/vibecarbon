@@ -10,6 +10,7 @@
  * "no restart due".
  */
 import { existsSync as fsExistsSync } from 'node:fs';
+import { resolvePair } from '../cli/resolve-primary.js';
 import { hostReporterScript } from '../host-reporter.js';
 import { hostStateFromNode, mainPackage, parseHostState } from '../host-state.js';
 import { printable } from '../printable.js';
@@ -82,9 +83,7 @@ export async function checkHostStates(envName, envConfig, deps = {}) {
 
   const keyPath = d.sshKeyPathFor(envName);
   const haveKey = !!keyPath && d.existsSync(keyPath);
-  const standbyIp =
-    envConfig.ha?.standby?.masterIp ??
-    (envConfig.servers ?? []).find((s) => s.role === 'standby')?.ip;
+  const standbyIp = resolvePair(envConfig, { env: envName })?.standby?.ip;
   const groups = await Promise.all(
     targets.map((target) => {
       if (target.kind === 'k8s')

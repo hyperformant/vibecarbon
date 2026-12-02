@@ -90,7 +90,8 @@ export function createK8sDnsWriter({
     },
     /**
      * The post-deploy barrier: the early write settled, then the cluster's
-     * ingress IP set. `cluster` is deployK3s's result.
+     * ingress IP set. `cluster` is the deploy result's master node
+     * (k8sClusterNodes: its `ingressIp` and `floatingIp` are the cluster's).
      */
     async finish(cluster) {
       if (early) await early;

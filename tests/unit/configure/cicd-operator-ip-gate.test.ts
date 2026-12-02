@@ -130,6 +130,12 @@ const haEnvConfig = {
   },
 };
 
+/** The roles after a failover: ha.primary names the -standby stack, ha.standby the -primary. */
+const SWAPPED = {
+  primary: { stack: 'prod-standby', region: 'fsn1' },
+  standby: { stack: 'prod-primary', region: 'nbg1' },
+};
+
 class Exit extends Error {
   constructor(readonly code: number | undefined) {
     super(`exit ${code}`);
@@ -361,7 +367,7 @@ describe('configure cicd records that ci/cd ships the code once flux has the sid
   it('after a failover only the promoted standby counts: the old primary alone records nothing', async () => {
     const swapped = {
       ...haEnvConfig,
-      ha: { ...haEnvConfig.ha, primary: { stack: 'prod-standby' } },
+      ha: { ...haEnvConfig.ha, ...SWAPPED },
     };
     project(swapped, ['prod-primary']);
     await run();
@@ -412,7 +418,7 @@ describe('configure cicd <k8s-ha env> hands over each side whose kubeconfig is h
   });
 
   it('after a failover the promoted standby is handed over as the primary', async () => {
-    project({ ...haEnvConfig, ha: { ...haEnvConfig.ha, primary: { stack: 'prod-standby' } } }, [
+    project({ ...haEnvConfig, ha: { ...haEnvConfig.ha, ...SWAPPED } }, [
       'prod-primary',
       'prod-standby',
     ]);

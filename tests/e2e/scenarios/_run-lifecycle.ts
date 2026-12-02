@@ -15,6 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { performance } from 'node:perf_hooks';
+import { resolvePair } from '../../../src/lib/cli/resolve-primary.js';
 import { failoverFenceServices } from '../../../src/lib/deploy/compose/ha.js';
 import { DB_CONTAINER, DB_POD } from '../../../src/lib/deploy/db-workload.js';
 import { isComposeTier, isHATier, isK8sTier } from '../../../src/lib/deploy/tier-registry.js';
@@ -386,8 +387,9 @@ function readHaPrimary(
   projectDir: string,
   env: string,
 ): { stack: string | null; region: string | null } {
-  const primary = readEnvConfig(projectDir, env).ha?.primary as
+  const primary = resolvePair(readEnvConfig(projectDir, env), { env })?.primary as
     | { stack?: string; region?: string }
+    | null
     | undefined;
   return { stack: primary?.stack ?? null, region: primary?.region ?? null };
 }
@@ -399,7 +401,10 @@ function readHaPrimary(
  */
 function haRoleKubeconfig(projectDir: string, env: string, role: 'primary' | 'standby'): string {
   // Unreadable config: fall back to the birth name.
-  const side = readEnvConfig(projectDir, env).ha?.[role] as { stack?: string } | undefined;
+  const side = resolvePair(readEnvConfig(projectDir, env), { env })?.[role] as
+    | { stack?: string }
+    | null
+    | undefined;
   return join(projectDir, '.vibecarbon', `kubeconfig-${side?.stack ?? `${env}-${role}`}`);
 }
 
@@ -1483,12 +1488,11 @@ export async function runLifecycle(
 
         // Post-failover topology for SSH-based checks. BOTH HA modes promote the
         // FORMER STANDBY and retire the old primary — k8s-ha scales its services
-        // to 0, compose-ha stops its containers outright (6affb594). Each mode
-        // records the new roles differently: k8s-ha swaps ha.primary/ha.standby
-        // wholesale (swapHaRoles' terminal write), compose-ha flips the `role`
-        // field on each servers[] entry in place (failoverComposeHA). Neither
-        // reorders servers[], so serverIps[0] keeps naming the OLD primary.
-        // resolveHaDbIps() understands both shapes, so anchor sshCheckMasterIp to
+        // to 0, compose-ha stops its containers outright (6affb594). Both
+        // record the new roles the same way: swapHaRoles exchanges
+        // ha.primary/ha.standby and never reorders servers[], so serverIps[0]
+        // keeps naming the OLD primary. resolveHaDbIps() reads the pair
+        // (resolvePair), so anchor sshCheckMasterIp to
         // it on every HA mode — this guard used to read `=== 'k8s-ha'` while its
         // own comment claimed both, and compose-ha spent two nights (2026-08-10,
         // -11) running every SSH/exec check against the decommissioned node.

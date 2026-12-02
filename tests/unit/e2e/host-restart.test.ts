@@ -21,9 +21,15 @@ const ENV = 'prod-e2e1';
 const DOMAIN = 'app.example.test';
 
 const composeHaConfig = {
+  deployMode: 'compose-ha',
+  ha: {
+    enabled: true,
+    primary: { stack: 'prod-e2e1-primary' },
+    standby: { stack: 'prod-e2e1-standby' },
+  },
   servers: [
-    { name: 'prod-e2e1-standby', ip: '10.0.0.2', role: 'standby' },
-    { name: 'prod-e2e1-primary', ip: '10.0.0.1', role: 'primary' },
+    { name: 'prod-e2e1-standby', stack: 'prod-e2e1-standby', ip: '10.0.0.2' },
+    { name: 'prod-e2e1-primary', stack: 'prod-e2e1-primary', ip: '10.0.0.1' },
   ],
 };
 const k8sConfig = { servers: [{ name: 'master', ip: '10.1.0.1', role: 'master' }] };

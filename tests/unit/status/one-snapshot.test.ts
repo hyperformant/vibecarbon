@@ -38,10 +38,14 @@ const envConfig = () => ({
   secondaryRegion: 'hel1',
   provider: 'hetzner',
   backup: { lineage: LINEAGE, schedule: '0 3 * * *' },
-  ha: { enabled: true, primary: { masterIp: P }, standby: { masterIp: S } },
+  ha: {
+    enabled: true,
+    primary: { masterIp: P, stack: 'prod-primary' },
+    standby: { masterIp: S, stack: 'prod-standby' },
+  },
   servers: [
-    { name: 'primary', ip: P, role: 'primary' },
-    { name: 'standby', ip: S, role: 'standby' },
+    { name: 'primary', ip: P, stack: 'prod-primary' },
+    { name: 'standby', ip: S, stack: 'prod-standby' },
   ],
 });
 

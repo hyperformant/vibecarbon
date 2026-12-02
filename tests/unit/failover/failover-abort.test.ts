@@ -40,15 +40,23 @@ const { composeHaStandbyResyncHint } = await import(
 const JOURNAL = { id: 'j1', target: 'standby', systemIdentifier: '7412345678901234567' };
 const ABORT = /vibecarbon failover prod -abort/;
 
+/** The pair's roles (resolvePair); an abort keeps them. */
+const ROLES = { primary: { stack: 'prod-primary' }, standby: { stack: 'prod-standby' } };
+
 const journalEnv = (over: Record<string, unknown> = {}) => ({
   deployMode: 'compose-ha',
   replication: 'streaming',
   servers: [
-    { name: 'myapp-prod-primary', role: 'primary', ip: '10.0.0.1' },
-    { name: 'myapp-prod-standby', role: 'standby', ip: '10.0.0.2' },
+    { name: 'myapp-prod-primary', stack: 'prod-primary', ip: '10.0.0.1' },
+    { name: 'myapp-prod-standby', stack: 'prod-standby', ip: '10.0.0.2' },
   ],
   ...over,
-  ha: { enabled: true, systemIdentifier: JOURNAL.systemIdentifier, failoverInFlight: JOURNAL },
+  ha: {
+    enabled: true,
+    systemIdentifier: JOURNAL.systemIdentifier,
+    failoverInFlight: JOURNAL,
+    ...ROLES,
+  },
 });
 
 /** A backend whose every step records its name, with overridable verdicts. */
@@ -270,7 +278,7 @@ describe('recordFailoverAbort: the one save', () => {
     );
     recordFailoverAbort({ environment: 'prod' }, { fenceLifted: true });
     const after = readEnv();
-    expect(after.ha).toEqual({ enabled: true });
+    expect(after.ha).toEqual({ enabled: true, ...ROLES });
     expect(after.replication).toBe('degraded');
     expect(after.degraded).toBe(true);
     expect(after.servers).toHaveLength(2);
@@ -297,6 +305,7 @@ describe('recordFailoverAbort: the one save', () => {
     recordFailoverAbort({ environment: 'prod' }, { fenceLifted: false });
     expect(readEnv().ha).toEqual({
       enabled: true,
+      ...ROLES,
       writeFence: { node: 'myapp-prod-primary', ip: '10.0.0.1', at: 'x' },
     });
   });

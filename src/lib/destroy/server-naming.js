@@ -41,7 +41,7 @@
  *   deploy   compose-ha   `${p}-${e}-primary` / `-standby`   iac program, via
  *                                                            stackEnv
  *   scale    both         the same names + `-new`            scale.js
- *   failover both         (none — flips a role FIELD only)   failover.js
+ *   failover both         (none: swaps ha roles only)        failover-guard.js
  *   restore  both         (none — reuses the live servers)   restore.js
  *
  * `-new` is therefore the ONLY transient suffix in the lifecycle, and

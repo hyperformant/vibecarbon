@@ -14,7 +14,7 @@ import {
 } from '../backups-bucket.js';
 import { formatCommandNote } from '../cli/help.js';
 import { progressLog, spinner } from '../cli/progress.js';
-import { resolvePrimary } from '../cli/resolve-primary.js';
+import { HA_ROLES, resolvePair, resolvePrimary } from '../cli/resolve-primary.js';
 import { c, link } from '../colors.js';
 import { runCommand, runCommandAsync } from '../command.js';
 import { loadProjectConfig, registerProject, updateProjectConfig } from '../config.js';
@@ -609,16 +609,6 @@ function rolePrimaryOf(envConfig, environment) {
 }
 
 /**
- * The deployed role primary's address, by tier: the server a deploy-time read
- * of the database (its lineage) goes to.
- */
-function deployedPrimaryIp(tier, deployResult) {
-  if (tier === 'compose-ha') return deployResult?.primaryIp ?? null;
-  if (tier === 'k8s-ha') return deployResult?.primary?.masterIp ?? null;
-  return deployResult?.masterIp ?? null;
-}
-
-/**
  * psql on the role primary over the tier's transport, every tier (compose
  * single included): the write-fence checks and the deploy-time lineage read.
  */
@@ -1019,67 +1009,204 @@ function pendingStandbyRecord(secondaryRegion, types) {
 }
 
 /**
- * The success save's per-side k8s-ha record: each cluster's IPs (`ingressIp`
- * is the address its records point at, clusterIngressIp), region, stack
- * identity and the server types it ACTUALLY deployed with, plus the pilot
- * standby's worker spec. Exported for tests.
+ * The deploy result's nodes, every tier alike: `role` (an HA pair's `primary`
+ * and `standby`; k8s's `master`, `db` and `worker`; a compose server has
+ * none), `name`, `ip`, `region` and, on an HA side, the Pulumi `stack` it was
+ * born as. A compose server carries its provider record (`id`,
+ * `providerServerName`, `firewallId`, `serverType`); a k8s master carries its
+ * cluster's `ingressIp` (clusterIngressIp) and `floatingIp`, and on k8s-ha the
+ * cluster's `dbPrivateIp` and its three server types.
  *
- * @param {{primary: object, standby: object}} deployResult - the fan-out's per-side results
- * @param {{region: string, secondaryRegion: string, minWorkers?: number}} fallback
- * @returns {{primary: object, standby: object, standbyWorkerSpec: object}}
+ * @typedef {Record<string, any> & { role?: string, name: string, ip: string, region?: string, stack?: string }} DeployNode
  */
-export function haSidesRecord(deployResult, { region, secondaryRegion, minWorkers }) {
+
+/** The fields of a node a servers[] entry keeps; the rest go to the env's `ha` or top level. */
+const SERVER_ENTRY_FIELDS = [
+  'name',
+  'id',
+  'providerServerName',
+  'firewallId',
+  'stack',
+  'ip',
+  'dbIp',
+  'region',
+  'serverType',
+  'role',
+];
+
+/**
+ * A node's servers[] entry. An HA side's role is not kept on it: the pair's
+ * roles are `ha.primary` / `ha.standby` (resolvePair), and the entry carries
+ * the stack they name. Exported for tests.
+ *
+ * @param {DeployNode} node
+ * @returns {object}
+ */
+export function serverEntryOf(node) {
+  const entry = Object.fromEntries(
+    SERVER_ENTRY_FIELDS.filter((key) => node[key] != null).map((key) => [key, node[key]]),
+  );
+  if (HA_ROLES.includes(entry.role)) delete entry.role;
+  return entry;
+}
+
+/**
+ * The node a deploy left serving: an HA pair's primary, else the k8s master,
+ * else the one compose server.
+ *
+ * @param {{ nodes?: DeployNode[] }|undefined} deployResult
+ * @returns {DeployNode|undefined}
+ */
+export function primaryNodeOf(deployResult) {
+  const nodes = deployResult?.nodes ?? [];
+  return (
+    nodes.find((n) => n.role === 'primary') ??
+    nodes.find((n) => n.role === 'master') ??
+    (nodes.length === 1 ? nodes[0] : undefined)
+  );
+}
+
+/**
+ * A single k8s cluster's nodes, from deployK3s's result: the master (with the
+ * cluster's ingress and floating IPs, and `dbIp` so a reader of that entry
+ * needs no second lookup), the database node and each worker, so scale,
+ * destroy and the e2e verify-scale can enumerate every IP without re-deriving
+ * worker IPs from Pulumi outputs. Exported for tests.
+ *
+ * @param {object} cluster - deployK3s's result
+ * @param {{ region: string, serverType?: string }} where
+ * @returns {DeployNode[]}
+ */
+export function k8sClusterNodes(cluster, { region, serverType }) {
+  const node = (role, name, ip, extra = {}) => ({ role, name, ip, region, serverType, ...extra });
+  return [
+    node('master', 'master', cluster.masterIp, {
+      dbIp: cluster.dbIp,
+      ingressIp: clusterIngressIp(cluster),
+      floatingIp: cluster.floatingIp,
+    }),
+    ...(cluster.dbIp ? [node('db', 'db', cluster.dbIp)] : []),
+    ...(Array.isArray(cluster.workerIps) ? cluster.workerIps : []).flatMap((ip, idx) =>
+      ip ? [node('worker', `worker-${idx + 1}`, ip)] : [],
+    ),
+  ];
+}
+
+/**
+ * One k8s-ha side's node, from the fan-out's per-side result: the cluster's
+ * master address, its stack identity (a redeploy reads it back as
+ * `ha.<role>.stack`, standby-types.js haStacksFrom, so a post-failover
+ * redeploy follows the role-stack mapping), the region and server types it
+ * ACTUALLY deployed with (a failover or scale converge reads them back for the
+ * stack's Pulumi `location` and current types, so they must be the deployed
+ * reality, not the possibly swapped options-level flags), and the database
+ * node's private IP (the WireGuard-relay endpoint the failover and restore
+ * re-seed dial). Exported for tests.
+ *
+ * @param {'primary'|'standby'} role
+ * @param {object} result - the side's fan-out result
+ * @param {string} fallbackRegion - the options-level region, when the result has none
+ * @returns {DeployNode}
+ */
+export function k8sHaSideNode(role, result, fallbackRegion) {
   return {
-    primary: {
-      masterIp: deployResult.primary.masterIp,
-      ingressIp: clusterIngressIp(deployResult.primary),
-      floatingIp: deployResult.primary.floatingIp,
-      dbIp: deployResult.primary.dbIp,
-      // The database node's PRIVATE IP — the local WireGuard-relay
-      // endpoint the failover/restore re-seed dials (deterministic
-      // 10.0.1.2 in the IaC program; persisted so identifyServers
-      // can surface it without hardcoding).
-      dbPrivateIp: deployResult.primary.dbPrivateIp,
-      // The region + server types this side ACTUALLY deployed to,
-      // from the fan-out result (fall back to the options value only
-      // if absent). A failover/scale converge reads these back for the
-      // stack's Pulumi `location` and current server types, so they
-      // must reflect the deployed reality, not the (possibly swapped)
-      // options-level flags or the shared primary types.
-      region: deployResult.primary.region ?? region,
-      masterServerType: deployResult.primary.masterServerType,
-      dbServerType: deployResult.primary.dbServerType,
-      // The standby's worker is recorded in standbyWorkerSpec below; a
-      // failover swaps the two worker records with the roles.
-      workerServerType: deployResult.primary.workerServerType,
-      // Task 6/7: cluster identity (Pulumi stack name). A redeploy
-      // reads THIS back as `envConfig.ha.primary.stack` (see the
-      // haStacks derivation above, ~line 702) so a post-failover
-      // redeploy follows the role↔stack mapping instead of
-      // re-birthing the `${environment}-primary` default.
-      stack: deployResult.primary.stack,
-    },
-    standby: {
-      masterIp: deployResult.standby.masterIp,
-      ingressIp: clusterIngressIp(deployResult.standby),
-      floatingIp: deployResult.standby.floatingIp,
-      dbIp: deployResult.standby.dbIp,
-      dbPrivateIp: deployResult.standby.dbPrivateIp,
-      region: deployResult.standby.region ?? secondaryRegion,
-      // The standby's region-resolved types (may differ from the
-      // primary's) — provisionStandbyCapacity pins them so a failover
-      // converge never resizes the standby's master/db node.
-      masterServerType: deployResult.standby.masterServerType,
-      dbServerType: deployResult.standby.dbServerType,
-      stack: deployResult.standby.stack,
-    },
-    // Pilot-light failover config: what `vibecarbon failover` will
-    // provision (worker count/type) and bring up (app tier), derived
-    // from this deploy's own inputs — never hardcoded in failover.
-    standbyWorkerSpec: {
-      count: minWorkers ?? 1,
-      serverType: deployResult.standby.workerServerType,
-    },
+    role,
+    name: role,
+    stack: result.stack,
+    ip: result.masterIp,
+    dbIp: result.dbIp,
+    region: result.region ?? fallbackRegion,
+    ingressIp: clusterIngressIp(result),
+    floatingIp: result.floatingIp,
+    dbPrivateIp: result.dbPrivateIp,
+    masterServerType: result.masterServerType,
+    dbServerType: result.dbServerType,
+    workerServerType: result.workerServerType,
+  };
+}
+
+/**
+ * What the success save records of a deploy's nodes, every tier alike: its
+ * servers[] (serverEntryOf) and the region its primary runs in; for an HA
+ * pair the region its standby runs in and the pair's sides (haSidesRecord);
+ * for single k8s the cluster's ingress addresses, at the top level. The pair
+ * readers (resolvePair, resolvePrimary) read back exactly this. Exported for
+ * tests.
+ *
+ * @param {string} tier
+ * @param {{ nodes: DeployNode[] }} deployResult
+ * @param {{ ha: boolean, region: string, secondaryRegion?: string|null, minWorkers?: number }} opts
+ *   ha: the deploy is an HA pair's (the save's isHADeploy)
+ * @returns {{ servers: object[], region: string, secondaryRegion?: string,
+ *   haSides?: object, floatingIp?: string, ingressIp?: string }}
+ */
+export function nodesRecord(tier, deployResult, { ha, region, secondaryRegion, minWorkers }) {
+  const servers = deployResult.nodes.map(serverEntryOf);
+  const primary = primaryNodeOf(deployResult);
+  if (!ha) {
+    // Single (non-HA) k8s's floating ingress IP (M3 Task 9f), on the
+    // providers whose clusters have one (Hetzner, Linode), and the address
+    // the domain's records point at (clusterIngressIp: the floating IP, or on
+    // DigitalOcean the master's own). destroy attributes the k8s DNS A record
+    // to this env by them (it points at the floating IP, not any server's own
+    // IP) and, on Linode, backstop-releases the reserved IP by address:
+    // without them both leaked silently. A DigitalOcean or Vultr cluster has
+    // no floating IP. HA records each side's under `ha.primary/standby`.
+    const k8s = isK8sTier(tier);
+    return {
+      servers,
+      region,
+      ...(k8s && primary?.floatingIp && { floatingIp: primary.floatingIp }),
+      ...(k8s && primary?.ingressIp && { ingressIp: primary.ingressIp }),
+    };
+  }
+  const standby = deployResult.nodes.find((n) => n.role === 'standby');
+  return {
+    servers,
+    region: primary?.region || region,
+    secondaryRegion: standby?.region ?? secondaryRegion,
+    haSides: haSidesRecord(tier, deployResult.nodes, { minWorkers }),
+  };
+}
+
+/**
+ * The success save's `ha.primary` / `ha.standby`, from the HA nodes: each
+ * names the stack serving its role (resolvePair). A k8s-ha side also records
+ * its cluster: the master's address, the ingress IP its records point at, its
+ * floating IP, database addresses, region and the types it runs (the
+ * standby's region-resolved types may differ from the primary's;
+ * provisionStandbyCapacity pins them so a failover converge never resizes the
+ * standby's master or db node). The primary's worker type is recorded too; the
+ * standby's is the pilot standby's worker spec, what `vibecarbon failover`
+ * provisions (derived from this deploy's own inputs, never hardcoded in
+ * failover), and a failover moves the two worker records with the roles. A
+ * compose-ha node's record is its servers[] entry.
+ * Exported for tests.
+ *
+ * @param {string} tier
+ * @param {DeployNode[]} nodes
+ * @param {{ minWorkers?: number }} opts
+ * @returns {{primary: object, standby: object, standbyWorkerSpec?: object}}
+ */
+export function haSidesRecord(tier, nodes, { minWorkers }) {
+  const [primary, standby] = HA_ROLES.map((role) => nodes.find((n) => n.role === role));
+  if (!isK8sTier(tier))
+    return { primary: { stack: primary.stack }, standby: { stack: standby.stack } };
+  const cluster = (n) => ({
+    masterIp: n.ip,
+    ingressIp: n.ingressIp,
+    floatingIp: n.floatingIp,
+    dbIp: n.dbIp,
+    dbPrivateIp: n.dbPrivateIp,
+    region: n.region,
+    masterServerType: n.masterServerType,
+    dbServerType: n.dbServerType,
+    stack: n.stack,
+  });
+  return {
+    primary: { ...cluster(primary), workerServerType: primary.workerServerType },
+    standby: cluster(standby),
+    standbyWorkerSpec: { count: minWorkers ?? 1, serverType: standby.workerServerType },
   };
 }
 
@@ -2011,14 +2138,12 @@ export async function executeDeployment(args, gatheredConfig) {
     const { COMPOSE_KEPT_AS, COMPOSE_WHERE, namedComposeServers, serverStores } = await import(
       './compose/ghcr-login.js'
     );
-    const recorded =
-      tier === 'compose-ha'
-        ? ['primary', 'standby'].flatMap((role) =>
-            (envConfig?.servers ?? []).filter(
-              (sv) => sv?.role === role && !isRetiredSide(envConfig, sv.ip),
-            ),
-          )
-        : [resolvePrimary(envConfig, { env: environment })?.entry];
+    const pair = resolvePair(envConfig, { env: environment });
+    const recorded = isHATier(tier)
+      ? HA_ROLES.map((role) => pair?.[role]).filter(
+          (side) => side?.ip && !isRetiredSide(envConfig, side.ip),
+        )
+      : [resolvePrimary(envConfig, { env: environment })?.entry];
     ghcrPull = await resolveGhcrPull({
       owner: ciReady.githubOwner,
       repo: ciReady.repoName,
@@ -2243,7 +2368,7 @@ export async function executeDeployment(args, gatheredConfig) {
     // and left it as legitimate config-shaping, not dead dispatch).
     const { planDeploy } = await import('./plan/deploy-plan.js');
     const { runPlan } = await import('./plan/runner.js');
-    const { EFFECTS } = await import('./effects/index.js');
+    const { EFFECTS, composeServerRecord } = await import('./effects/index.js');
 
     // A compose scale replaced a server outside Pulumi and could not point the
     // stack at the new one (or was killed before it did): repair that state
@@ -2323,10 +2448,14 @@ export async function executeDeployment(args, gatheredConfig) {
       };
       await runPlan(planDeploy('compose'), composeCtx, EFFECTS);
       deployResult = {
-        masterIp: composeCtx.serverIp,
-        serverId: composeCtx.providerServerId || 'manual',
-        serverName: composeCtx.providerServerName,
-        firewallId: composeCtx.providerFirewallId,
+        // The server's record: the one persist-provisioned-server saved when
+        // this deploy created it, else the one on record (a warm deploy
+        // provisions nothing, so the server is still what that record says).
+        nodes: [
+          composeCtx.serverProvisioned || !composeServer
+            ? composeServerRecord(composeCtx)
+            : composeServer,
+        ],
         // The verify-tls verdict (trusted or pending), persisted as envConfig.tls.
         ...(composeCtx.tlsState && { tls: composeCtx.tlsState }),
       };
@@ -2385,11 +2514,9 @@ export async function executeDeployment(args, gatheredConfig) {
       const reconvergeIncomplete = !!composeHaCtx.reconverge && !composeHaCtx.reconvergeComplete;
       const haDegraded = !!composeHaCtx.degraded || reconvergeIncomplete;
       deployResult = {
-        success: true,
-        primaryIp: composeHaCtx.primary.ip,
-        standbyIp: composeHaCtx.standby.ip,
+        // The pair's records, as persist-pending-config saved them.
+        nodes: composeHaCtx.nodes,
         domain,
-        deployMode: 'compose-ha',
         degraded: haDegraded,
         replication: haDegraded ? 'degraded' : 'streaming',
         // haSeedRecord persists the identifier only when streaming was verified.
@@ -2409,7 +2536,12 @@ export async function executeDeployment(args, gatheredConfig) {
       // image delivery and manifest apply. k8s-ha's fan-out owns its own hook.
       const k8sCtx = { options: { ...deploymentConfig, onInfraReady: k8sDns.onInfraReady } };
       await runPlan(planDeploy('k8s'), k8sCtx, EFFECTS);
-      deployResult = k8sCtx.clusterResult;
+      const cluster = k8sCtx.clusterResult;
+      deployResult = {
+        nodes: k8sClusterNodes(cluster, { region, serverType }),
+        gitops: cluster.gitops,
+        tlsRestoredAt: cluster.tlsRestoredAt,
+      };
     } else {
       // k8s-ha: two clusters (primary + standby) deployed in parallel + the
       // WireGuard replication transport, run through the plan (planDeploy →
@@ -2447,8 +2579,13 @@ export async function executeDeployment(args, gatheredConfig) {
         recordBackupFence({ environment }, fence);
       }
       deployResult = {
-        primary: k8sHaCtx.primaryResult,
-        standby: k8sHaCtx.standbyResult,
+        nodes: [
+          k8sHaSideNode('primary', k8sHaCtx.primaryResult, region),
+          k8sHaSideNode('standby', k8sHaCtx.standbyResult, secondaryRegion),
+        ],
+        // Flux runs the pair's app when it runs the primary's (deployK3s read it).
+        gitops: k8sHaCtx.primaryResult?.gitops,
+        tlsRestoredAt: k8sHaCtx.primaryResult?.tlsRestoredAt,
         domain,
         replicationStatus: k8sHaCtx.replicationStatus,
         ...k8sHaDegradedVerdict(k8sHaCtx),
@@ -2467,7 +2604,7 @@ export async function executeDeployment(args, gatheredConfig) {
   // writes. Fenced with no failover in flight is lifted with a warning; with a
   // journal, the failover is mid-flight and this deploy refuses.
   if (hasWriteFence(tier)) {
-    const primaryIp = deployedPrimaryIp(tier, deployResult);
+    const primaryIp = primaryNodeOf(deployResult)?.ip;
     if (primaryIp) {
       const writable = await assertRolePrimaryWritable({
         environment,
@@ -2499,7 +2636,7 @@ export async function executeDeployment(args, gatheredConfig) {
           projectDir: process.cwd(),
           environment,
           ha: isHATier(tier),
-          masterIp: deployResult.primary?.masterIp || deployResult.masterIp,
+          masterIp: primaryNodeOf(deployResult)?.ip,
           gitops,
         }),
       ),
@@ -2523,7 +2660,7 @@ export async function executeDeployment(args, gatheredConfig) {
       // DigitalOcean its master's own address, so a master this run replaced
       // has its record at the new address before the probe below (the early
       // write already set it, or this call does).
-      await k8sDns.finish(deployResult);
+      await k8sDns.finish(primaryNodeOf(deployResult));
     }
 
     // --- Verifiable success gate for k8s ---
@@ -2570,8 +2707,7 @@ export async function executeDeployment(args, gatheredConfig) {
           backupS3Config,
           // k8s: deployK3s's own result; k8s-ha: the primary's (the issuing
           // cluster, whose kubeconfig this phase reads).
-          tlsRestoredAt:
-            deployResult?.tlsRestoredAt ?? deployResult?.primary?.tlsRestoredAt ?? null,
+          tlsRestoredAt: deployResult?.tlsRestoredAt ?? null,
         });
       } else {
         // Build a concise one-line failure summary as the spinner stop text
@@ -2742,107 +2878,10 @@ export async function executeDeployment(args, gatheredConfig) {
   }
 
   // --- STEP 6: Finalize Config (Consolidated) ---
-  // Persist dbIp alongside masterIp for k8s deploys. The failover flow
-  // in src/failover.js needs the database node IP (where the postgres pod
-  // runs) to pg_basebackup-reseed standby from primary — without it, the
-  // failover uses whatever (potentially stale) state standby has. Compose
-  // deploys only have a single masterIp so dbIp is omitted there.
-  const servers = [];
-  if (deployResult.primary) {
-    // k8s-HA shape: { primary: { masterIp, dbIp }, standby: {...} }
-    servers.push(
-      {
-        name: 'primary',
-        role: 'primary',
-        ip: deployResult.primary.masterIp,
-        dbIp: deployResult.primary.dbIp,
-        region,
-      },
-      {
-        name: 'standby',
-        role: 'standby',
-        ip: deployResult.standby.masterIp,
-        dbIp: deployResult.standby.dbIp,
-        region: secondaryRegion,
-      },
-    );
-  } else if (deployResult.primaryIp && deployResult.standbyIp) {
-    // compose-HA shape: { primaryIp, standbyIp } — no dbIp because
-    // compose-HA runs the database on the same VM as the app.
-    servers.push(
-      { name: 'primary', role: 'primary', ip: deployResult.primaryIp, region, serverType },
-      {
-        name: 'standby',
-        role: 'standby',
-        ip: deployResult.standbyIp,
-        region: secondaryRegion,
-        serverType,
-      },
-    );
-  } else if (deployResult.masterIp) {
-    // Single-server fall-through: hit by compose (one VPS) and k8s
-    // (master + database + worker[s]) deploys.
-    //
-    // Compose: persist the Hetzner-assigned `id` + literal name (e.g.
-    // `${projectName}-${environment}`) so `vibecarbon destroy` can locate
-    // the VPS via the API and `vibecarbon scale` can run its blue-green
-    // migration through the Hetzner provider. The role-style
-    // `name: 'master'` is kept because existing call-sites filter on it
-    // (failover, etc.). Without `providerServerName`, destroy's name-fallback
-    // searches Hetzner for the literal "master" — never matches — and the
-    // next deploy collides on the unique server name. Without `id`, scale
-    // treats the server as "deployed via --ssh, can't resize through the
-    // API" and silently no-ops. scaleCompose replays the old server's full
-    // `.env` into the new bundle as `envOverrides`, so the migration path
-    // works end-to-end across both fields.
-    //
-    // K8s: in addition to the master entry, persist one entry per node
-    // role (db + worker-N) so post-deploy commands (scale, destroy,
-    // e2e verify-scale) can enumerate every IP without having to
-    // re-derive worker IPs from Pulumi outputs. The master entry is found
-    // by its role through resolvePrimary, never by position. `dbIp` is also
-    // kept on the master entry so a reader of that entry needs no second
-    // lookup for the db node; it duplicates the dedicated db entry below.
-    servers.push({
-      name: 'master',
-      ...(deployResult.serverId &&
-        deployResult.serverId !== 'manual' && { id: deployResult.serverId }),
-      ...(deployResult.serverName && { providerServerName: deployResult.serverName }),
-      // Compose only: `scale` re-attaches the blue-green replacement to this
-      // firewall. K8s never sets it — its nodes are covered by the cluster
-      // firewall (Hetzner: applied by the Pulumi program; DO: attached by tag).
-      ...(deployResult.firewallId && { firewallId: deployResult.firewallId }),
-      ip: deployResult.masterIp,
-      dbIp: deployResult.dbIp,
-      region,
-      serverType,
-      ...(isComposeTier(tier) ? {} : { role: 'master' }),
-    });
-    // K8s only — compose has neither a separate database node nor worker
-    // pool. Compose deploys leave servers as a single-element array.
-    if (isK8sTier(tier)) {
-      if (deployResult.dbIp) {
-        servers.push({
-          name: 'db',
-          ip: deployResult.dbIp,
-          region,
-          serverType,
-          role: 'db',
-        });
-      }
-      const workerIps = Array.isArray(deployResult.workerIps) ? deployResult.workerIps : [];
-      workerIps.forEach((wIp, idx) => {
-        if (!wIp) return;
-        servers.push({
-          name: `worker-${idx + 1}`,
-          ip: wIp,
-          region,
-          serverType,
-          role: 'worker',
-        });
-      });
-    }
-  }
+  // Every tier's deploy result lists its nodes in one shape (deployResult
+  // .nodes): servers[] is those nodes, and an HA pair's roles go to
+  // ha.primary / ha.standby (haSidesRecord), never onto a servers[] entry.
+  const primaryNode = primaryNodeOf(deployResult);
 
   // The code this deploy shipped, or null on a cluster Flux runs.
   const shipped = shippedCodeRecord({ tier, deployResult });
@@ -2873,6 +2912,12 @@ export async function executeDeployment(args, gatheredConfig) {
   // k8s-HA scale would try to create a fresh stack and Hetzner would
   // reject the duplicate SshKey post.
   const isHADeploy = !!config.ha && !!secondaryRegion;
+  const nodes = nodesRecord(tier, deployResult, {
+    ha: isHADeploy,
+    region,
+    secondaryRegion,
+    minWorkers,
+  });
 
   // The app-bucket finalize started after s3-setup ran beside IaC; wait for
   // it here, before the final save and the outro, and report its warnings.
@@ -2915,7 +2960,7 @@ export async function executeDeployment(args, gatheredConfig) {
   // Unreadable fails the deploy before the final save, so the rerun records it.
   let backupLineage;
   {
-    const primaryIp = deployedPrimaryIp(tier, deployResult);
+    const primaryIp = primaryNode?.ip;
     // The backups bucket at its own region and endpoint; the uploads bucket
     // only for an environment with no backups target (the legacy path,
     // where wal-g archives into the uploads bucket).
@@ -2965,31 +3010,28 @@ export async function executeDeployment(args, gatheredConfig) {
       deployMode,
       // How the app image was made, so a compose scale makes it the same way.
       ...imageBuildRecord(tier, buildMode),
-      // Persist the region each side ACTUALLY deployed to (from the fan-out's
-      // per-side result), not the options-level `region`/`secondaryRegion`.
+      // Persist the region each HA side ACTUALLY deployed to (its node in the
+      // deploy result), not the options-level `region`/`secondaryRegion`.
       // After a failover swap, a redeploy passing the ORIGINAL flags deploys
       // correctly (the fan-out follows haStacks), but persisting the flags
       // un-swapped would feed later converges (scale/failover/deploy) the
       // wrong Pulumi `location` for a stack — planning a full node+volume
-      // replacement of the serving cluster. Top-level region must equal
-      // ha.primary.region (status/scale read both). Non-HA/compose keep
-      // today's value (deployResult.primary is undefined there).
-      region: deployResult?.primary?.region ?? region,
+      // replacement of the serving cluster. Top-level region must equal the
+      // primary's (status/scale read both). A single-node tier keeps the
+      // options-level value.
+      region: nodes.region,
       ...(isHADeploy && {
-        secondaryRegion: deployResult?.standby?.region ?? secondaryRegion,
+        secondaryRegion: nodes.secondaryRegion,
         // Finding #1: persist DR posture. A default (gated) HA deploy that
         // reaches this point is streaming with a standby that holds the app
         // image; only `-allow-degraded` finalizes a warm/degraded standby,
         // which the inner deploy flags on deployResult.
         ...haDegradedRecord(deployResult),
-        // Persist per-cluster ingressIp (+ floatingIp where the cluster
-        // has one) and dbIp under ha.primary / ha.standby so
-        // failover.identifyServers takes the structured path that
-        // surfaces each cluster's ingress address. Without these,
-        // identifyServers falls through to the flat `servers[]` lookup
-        // which has only `ip` — failover then targets the standby's
-        // master IP for the DNS A record even where the cluster takes
-        // traffic at a floating IP.
+        // The pair: ha.primary / ha.standby name the stack serving each
+        // role (resolvePair), and on k8s-ha carry each cluster's ingressIp
+        // (+ floatingIp where the cluster has one) and dbIp, so failover
+        // repoints the DNS A record at the cluster's ingress address, not
+        // its master's own.
         ha: {
           enabled: true,
           failoverRegion: secondaryRegion,
@@ -3003,8 +3045,8 @@ export async function executeDeployment(args, gatheredConfig) {
           // standby against it; a deploy that could not prove streaming
           // leaves it unset, so an unplanned failover refuses until one does.
           ...haSeedRecord(deployResult),
-          ...(deployResult.primary && {
-            ...haSidesRecord(deployResult, { region, secondaryRegion, minWorkers }),
+          ...nodes.haSides,
+          ...(isK8sTier(tier) && {
             scaleUpList: deriveScaleUpList({
               appManifestText: readFileSync(
                 join(process.cwd(), 'k8s/base/app/deployment.yaml'),
@@ -3033,18 +3075,7 @@ export async function executeDeployment(args, gatheredConfig) {
         hasAutomatedDns(dnsProvider) && dnsZoneId
           ? { provider: dnsProvider, zoneId: dnsZoneId }
           : null,
-      // Prefer the inner deploy's richer `servers` (with `id`) when it
-      // already wrote one. Compose-HA persists
-      //   [{ name, id, ip, region, serverType, role }, ...]
-      // The outer `servers` we'd build here drops `id` (deployResult
-      // for compose-HA only carries primaryIp/standbyIp). Falling back
-      // to the inner save preserves the IDs that destroyComposeHA needs.
-      servers:
-        Array.isArray(persistedEnvConfig.servers) &&
-        persistedEnvConfig.servers.length > 0 &&
-        persistedEnvConfig.servers.some((s) => s.id != null)
-          ? persistedEnvConfig.servers
-          : servers,
+      servers: nodes.servers,
       // Persist k8s sizing inputs so post-deploy `vibecarbon scale` can
       // rebuild the same Pulumi inputs without falling back to defaults.
       // Without `minWorkers/maxWorkers` here, scale.js would read
@@ -3057,25 +3088,9 @@ export async function executeDeployment(args, gatheredConfig) {
         masterServerType,
         dbServerType,
         workerServerType,
-        // Single (non-HA) k8s's floating ingress IP (M3 Task 9f), on the
-        // providers whose clusters have one (Hetzner, Linode). `status.js`
-        // has read `envConfig.floatingIp` for a long time, but nothing ever
-        // wrote it — deployResult.floatingIp comes straight back from
-        // deployK3s/Pulumi outputs and was only ever used in-memory for the
-        // DNS warm-up above. Without persisting it, `destroy` can't
-        // attribute the k8s DNS A record to this env (it points at the
-        // floating IP, not any server's own IP) and, on Linode, can't
-        // backstop-release the reserved IP by address either — both leaked
-        // silently. A DigitalOcean or Vultr cluster has none. HA persists its own per-cluster floatingIp under
-        // `ha.primary/standby` above instead; this key is absent there
-        // since `deployResult.floatingIp` is undefined for an HA result
-        // shape.
-        ...(deployResult.floatingIp && { floatingIp: deployResult.floatingIp }),
-        // The address the domain's records point at (clusterIngressIp): the
-        // floating IP, or on DigitalOcean the master's own. destroy
-        // attributes the records by it; an HA result has none at the top
-        // level (each side records its own under `ha`).
-        ...(clusterIngressIp(deployResult) && { ingressIp: clusterIngressIp(deployResult) }),
+        // Single k8s's ingress addresses (nodesRecord); none on k8s-ha.
+        ...(nodes.floatingIp && { floatingIp: nodes.floatingIp }),
+        ...(nodes.ingressIp && { ingressIp: nodes.ingressIp }),
         minWorkers,
         maxWorkers,
       }),
@@ -3148,8 +3163,12 @@ export async function executeDeployment(args, gatheredConfig) {
         environment,
         domain,
         dnsProvider,
-        entryIp: entryIpFor(deployResult),
-        servers,
+        entryIp: entryIpFor(primaryNode),
+        // An HA side by its role; every other node by its name.
+        servers: deployResult.nodes.map((n) => ({
+          name: HA_ROLES.includes(n.role) ? n.role : n.name,
+          ip: n.ip,
+        })),
       }),
     ),
     'Your app is live',

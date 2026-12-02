@@ -1,13 +1,15 @@
 /**
  * Compose-HA role swap: the detector, and the role-aware reconverge plan.
  *
- * THE SHAPE. `vibecarbon failover` persists a compose-HA swap by flipping the
- * `role` FIELD on `envConfig.servers[]` (see swapComposeHaRoles in ./ha.js).
- * Nothing else moves: entry `name`s and the two Pulumi stacks (`${env}-primary`
- * / `${env}-standby`) keep their birth identity, and so do the WireGuard tunnel
- * addresses (the `-primary` stack's node keeps 10.99.0.1, R11: re-addressing
- * would rewrite the serving primary's wg0 and replication overlay, which
- * recreates its db).
+ * THE SHAPE. A compose-HA pair is saved as both HA tiers save it (resolvePair,
+ * src/lib/cli/resolve-primary.js): `ha.primary` / `ha.standby` name the Pulumi
+ * stack serving each role, and each servers[] entry carries its own `stack`
+ * (`${env}-primary` / `${env}-standby`, the identity a node is born with) and
+ * no role. `vibecarbon failover` exchanges the two `ha` objects (swapHaRoles,
+ * failover-guard.js). Nothing else moves: entry `name`s, the two stacks and
+ * the WireGuard tunnel addresses keep their birth identity (the `-primary`
+ * stack's node keeps 10.99.0.1, R11: re-addressing would rewrite the serving
+ * primary's wg0 and replication overlay, which recreates its db).
  *
  * THE RECONVERGE (R12). `vibecarbon deploy` on such an environment resolves the
  * pair by ROLE (`planComposeHaReconverge`): the promoted node stays the primary
@@ -21,9 +23,6 @@
  *   - DNS points at the promoted node: managed DNS is repointed by the deploy
  *     itself, manual DNS must be moved first (only while a reseed is due).
  *
- * k8s-HA reconverges on its own model: `swapHaRoles` (src/failover.js) swaps
- * `ha.primary` / `ha.standby`, objects that carry their own `.stack`.
- *
  * Until a reconverge has verified streaming, `lastFailover` stays set, and a
  * second `vibecarbon failover` and `restore`'s standby re-seed refuse with the
  * reconverge (`vibecarbon deploy`) as the way back.
@@ -34,6 +33,7 @@
  * executeDeployment, ahead of every infra mutation.
  */
 
+import { resolvePair } from '../../cli/resolve-primary.js';
 import {
   assertNoFailoverInFlight,
   failoverInFlightNextStep,
@@ -41,63 +41,27 @@ import {
 } from '../failover-guard.js';
 import { tierOrNull } from '../tier-registry.js';
 
-const PRIMARY = 'primary';
-const STANDBY = 'standby';
 /** The two Pulumi stack suffixes a compose-HA environment is born with. */
-const STACKS = [PRIMARY, STANDBY];
+const STACKS = ['primary', 'standby'];
 
 /**
- * Read the stack identity out of ONE name string: exact match against the two
- * expected stack names first, then a `-primary` / `-standby` suffix fallback
- * (which survives a project/environment rename in config after the deploy).
+ * The stack a servers[] entry (or a resolvePair side) was born as, as its
+ * suffix: 'primary' or 'standby', from the entry's recorded `stack`.
  *
- * Returns null when the string matches neither — and also when it somehow
- * matches BOTH, because an ambiguous identity is not an identity. Answering
- * "primary" whenever primary happens to be tested first would silently pick a
- * side on exactly the inputs we understand least.
- *
+ * @param {{stack?: string}|undefined} entry
+ * @param {string} _projectName
+ * @param {string} environment
  * @returns {'primary'|'standby'|null}
  */
-function identityFromName(name, projectName, environment) {
-  if (typeof name !== 'string' || name === '') return null;
-  const exact = STACKS.filter((stack) => name === `${projectName}-${environment}-${stack}`);
-  if (exact.length === 1) return exact[0];
-  if (exact.length > 1) return null;
-  const suffixed = STACKS.filter((stack) => name.endsWith(`-${stack}`));
-  return suffixed.length === 1 ? suffixed[0] : null;
+export function composeHaStackOf(entry, _projectName, environment) {
+  return STACKS.find((stack) => entry?.stack === `${environment}-${stack}`) ?? null;
 }
 
 /**
- * Which Pulumi stack was this servers[] entry provisioned as?
- *
- * `name` is the STRONG signal and is consulted alone first: haPersistPendingConfig
- * writes `name: ${projectName}-${environment}-<suffix>` at provisioning time and
- * every later writer preserves it (failover's role flip and scale's blue-green
- * replacement both spread the original entry). `providerServerName` is only a
- * fallback for entries that never got a `name` — scale stamps the *permanent*
- * provider name there, and after a scale-following-failover the two fields can
- * point at DIFFERENT stacks. Reading them as one pool let whichever stack was
- * tested first win, which on that crosswise shape resolved the pair backwards
- * and silenced the guard on a genuinely swapped environment.
- *
- * @returns {'primary'|'standby'|null} null when identity can't be established.
- */
-function stackIdentityOf(entry, projectName, environment) {
-  return (
-    identityFromName(entry?.name, projectName, environment) ??
-    identityFromName(entry?.providerServerName, projectName, environment)
-  );
-}
-
-/**
- * Detect an active compose-HA failover role swap in a persisted environment.
- *
- * Fires only on positive evidence: a compose-HA environment with exactly two
- * servers, each resolvable to a distinct Pulumi stack and each carrying a
- * primary/standby role, where the role assignment is INVERTED relative to the
- * stacks. Anything less — a legacy config with no role fields, a half-persisted
- * deploy, any other tier — returns null, because refusing a deploy on a guess
- * is its own outage.
+ * Detect an active compose-HA failover role swap in a persisted environment:
+ * the role primary is the node born as the standby stack. Anything less (a
+ * pair not on record, any other tier) returns null, because refusing a deploy
+ * on a guess is its own outage.
  *
  * @param {object} args
  * @param {string} args.projectName
@@ -112,43 +76,17 @@ function stackIdentityOf(entry, projectName, environment) {
  */
 export function detectComposeHaRoleSwap({ projectName, environment, envConfig } = {}) {
   if (tierOrNull(envConfig) !== 'compose-ha') return null;
-  const servers = Array.isArray(envConfig.servers) ? envConfig.servers : [];
-  if (servers.length !== 2) return null;
-
-  const byStack = new Map();
-  for (const entry of servers) {
-    const stack = stackIdentityOf(entry, projectName, environment);
-    const role = typeof entry?.role === 'string' ? entry.role : null;
-    // Both signals are required. Without the stack we don't know what deploy
-    // would treat this node as; without the role we have no claim to contradict.
-    if (!stack || !role || byStack.has(stack)) return null;
-    byStack.set(stack, { ip: entry.ip ?? null, role, name: entry.name ?? null });
-  }
-  if (byStack.size !== STACKS.length) return null;
-
-  const provisionedPrimary = byStack.get(PRIMARY);
-  const provisionedStandby = byStack.get(STANDBY);
-  const swapped = provisionedPrimary.role === STANDBY || provisionedStandby.role === PRIMARY;
-  if (!swapped) return null;
-
+  const pair = resolvePair(envConfig, { env: environment });
+  if (!pair?.primary || !pair.standby) return null;
+  const primaryStack = composeHaStackOf(pair.primary, projectName, environment);
+  const standbyStack = composeHaStackOf(pair.standby, projectName, environment);
+  if (primaryStack !== 'standby' || standbyStack !== 'primary') return null;
+  const node = (side) => ({ ip: side.ip ?? null, role: side.role, name: side.name ?? null });
   return {
     environment,
-    byStack: { primary: provisionedPrimary, standby: provisionedStandby },
+    byStack: { primary: node(pair.standby), standby: node(pair.primary) },
     lastFailover: envConfig.lastFailover ?? null,
   };
-}
-
-/**
- * The stack a servers[] entry belongs to, for the WireGuard address lookup
- * (`wgIpOf`). A legacy entry with no stack-shaped name falls back to its role:
- * the detector cannot read a swap there, so it is treated as never swapped.
- *
- * @returns {'primary'|'standby'|null}
- */
-export function composeHaStackOf(entry, projectName, environment) {
-  const stack = stackIdentityOf(entry, projectName, environment);
-  if (stack) return stack;
-  return entry?.role === PRIMARY || entry?.role === STANDBY ? entry.role : null;
 }
 
 /**
@@ -283,15 +221,15 @@ export function planComposeHaReconverge({ projectName, environment, envConfig } 
   const swapped = detectComposeHaRoleSwap({ projectName, environment, envConfig });
   if (!swapped && !swappedSinceLastDeploy(envConfig)) return null;
 
-  const servers = Array.isArray(envConfig.servers) ? envConfig.servers : [];
-  const promoted = servers.find((sv) => sv?.role === PRIMARY);
-  const retired = servers.find((sv) => sv?.role === STANDBY);
-  if (servers.length !== 2 || !promoted || !retired) return null;
+  const pair = resolvePair(envConfig, { env: environment });
+  const promoted = pair?.primary?.entry;
+  const retired = pair?.standby?.entry;
+  if (!promoted || !retired) return null;
   // Stack identity must be read, never assumed: it picks each stack's Pulumi
   // location and each node's tunnel address.
-  const promotedStack = stackIdentityOf(promoted, projectName, environment);
-  const retiredStack = stackIdentityOf(retired, projectName, environment);
-  if (!promotedStack || !retiredStack || promotedStack === retiredStack) return null;
+  const promotedStack = composeHaStackOf(promoted, projectName, environment);
+  const retiredStack = composeHaStackOf(retired, projectName, environment);
+  if (!promotedStack || !retiredStack) return null;
   return {
     promoted: reconvergeNode(promoted, promotedStack),
     retired: reconvergeNode(retired, retiredStack),

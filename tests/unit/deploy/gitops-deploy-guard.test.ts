@@ -288,7 +288,7 @@ describe('a deploy on a cluster Flux runs records no commit it did not ship', ()
     expect(
       shippedCodeRecord({
         tier: 'k8s-ha',
-        deployResult: { primary: { gitops: true }, standby: { gitops: true } },
+        deployResult: { gitops: true },
         ...git,
       }),
     ).toBeNull();
