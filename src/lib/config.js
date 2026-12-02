@@ -26,21 +26,85 @@ import { vibecarbonHome } from './vibecarbon-home.js';
  */
 export const CONFIG_FILE = '.vibecarbon.json';
 
+/**
+ * The project's state file: what deploys and this machine record. It sits in
+ * the git-ignored `.vibecarbon/` directory, so it is never committed.
+ */
+export const STATE_FILE = join('.vibecarbon', 'state.json');
+
+/**
+ * Which file owns each top-level key of the project config. Callers read and
+ * write one merged object; this table is how the write splits it. A key that
+ * is not listed cannot be saved, so a new key is placed here on purpose
+ * (census: tests/unit/config/project-key-census.test.ts).
+ */
+export const PROJECT_KEY_OWNER = Object.freeze({
+  // committed: .vibecarbon.json
+  version: 'config',
+  projectName: 'config',
+  projectId: 'config',
+  bucketSalt: 'config',
+  stateBucketGeneration: 'config',
+  stateBucket: 'config', // the hand-set pin
+  templateVersion: 'config',
+  fileChecksums: 'config',
+  services: 'config',
+  stateEncryption: 'config',
+  cicdEnabled: 'config',
+  github: 'config',
+  // not committed: .vibecarbon/state.json
+  environments: 'state',
+  destroyedEnvironments: 'state',
+  operatorCidrs: 'state',
+  retiredAppKeys: 'state',
+  retainedStateBucket: 'state',
+  provider: 'state',
+});
+
 /** Whether `cwd` has a project config file. */
 export function projectConfigExists(cwd = process.cwd()) {
   return existsSync(join(cwd, CONFIG_FILE));
 }
 
 /**
- * The project config file as written (no synthesized fields), or null when
- * there is none.
+ * The state file's keys and its revision counter, and `config` merged with
+ * them. A missing state file is empty. A key in both files is refused: the
+ * state file would shadow a hand edit of the other.
+ */
+function mergeStateFile(config, cwd) {
+  const statePath = join(cwd, STATE_FILE);
+  let rev = 0;
+  let state = {};
+  if (existsSync(statePath)) {
+    try {
+      ({ rev = 0, ...state } = JSON.parse(readFileSync(statePath, 'utf-8')));
+    } catch (err) {
+      throw new Error(`${statePath} is not valid JSON (${err.message}); fix it and rerun`);
+    }
+  }
+  for (const key of Object.keys(state)) {
+    if (!Object.hasOwn(config, key)) continue;
+    const [keeper, other] =
+      PROJECT_KEY_OWNER[key] === 'config' ? [CONFIG_FILE, STATE_FILE] : [STATE_FILE, CONFIG_FILE];
+    throw new Error(
+      `"${key}" is in both ${CONFIG_FILE} and ${STATE_FILE}. vibecarbon keeps it in ${keeper}, ` +
+        `so remove it from ${other}, then run this again.`,
+    );
+  }
+  return { rev, state, merged: { ...config, ...state } };
+}
+
+/**
+ * The project config as written (no synthesized fields): .vibecarbon.json
+ * merged with the state file. Null when there is no .vibecarbon.json.
  *
  * @param {string} [cwd]
  * @returns {object|null}
  */
 export function readProjectConfigFile(cwd = process.cwd()) {
   const configPath = join(cwd, CONFIG_FILE);
-  return existsSync(configPath) ? JSON.parse(readFileSync(configPath, 'utf-8')) : null;
+  if (!existsSync(configPath)) return null;
+  return mergeStateFile(JSON.parse(readFileSync(configPath, 'utf-8')), cwd).merged;
 }
 
 /**
@@ -88,10 +152,8 @@ function sanitizeHostname(name) {
  */
 export function loadProjectConfig(cwd = process.cwd()) {
   // Try to load .vibecarbon.json
-  const configPath = join(cwd, CONFIG_FILE);
-  if (existsSync(configPath)) {
-    const config = JSON.parse(readFileSync(configPath, 'utf-8'));
-
+  const config = readProjectConfigFile(cwd);
+  if (config) {
     // If projectName is missing or empty, try to get it from .env.local or package.json
     if (!config.projectName) {
       const envPath = join(cwd, '.env.local');
@@ -305,16 +367,18 @@ function acquireConfigLock(lockPath, timeoutMs) {
 }
 
 /**
- * Write the config atomically: `.vibecarbon.json.tmp` in the same directory,
- * fsync, rename over the file, fsync the directory. A crash at any point
- * leaves either the old file or the new one, never a truncated one. The file
- * keeps its permission bits (set with fchmod, so the umask cannot narrow
+ * Write one of the two project files atomically: `<file>.tmp` in the same
+ * directory, fsync, rename over the file, fsync the directory. A crash at any
+ * point leaves either the old file or the new one, never a truncated one. The
+ * file keeps its permission bits (set with fchmod, so the umask cannot narrow
  * them). A symlinked .vibecarbon.json is replaced by a regular file holding
  * the new config; the link's target is left as it was.
  * Internal: every write goes through updateProjectConfig.
  */
-function saveProjectConfig(config, cwd) {
-  const configPath = join(cwd, CONFIG_FILE);
+function saveProjectConfig(file, config, cwd) {
+  const configPath = join(cwd, file);
+  // .vibecarbon/ may not exist before the first state write.
+  mkdirSync(dirname(configPath), { recursive: true });
   const tmpPath = `${configPath}.tmp`;
   // Keep the file's mode: the rename replaces the inode.
   const mode = existsSync(configPath) ? statSync(configPath).mode & 0o777 : 0o644;
@@ -337,7 +401,7 @@ function saveProjectConfig(config, cwd) {
     throw err;
   }
   try {
-    const dirFd = openSync(cwd, 'r');
+    const dirFd = openSync(dirname(configPath), 'r');
     try {
       fsyncSync(dirFd);
     } finally {
@@ -349,10 +413,19 @@ function saveProjectConfig(config, cwd) {
 }
 
 /**
- * The one way to change .vibecarbon.json: under the cross-process config lock,
- * reload the file from disk, apply `mutator`, write it atomically.
+ * The one way to change the project config: under the cross-process config
+ * lock, reload both files from disk, apply `mutator` to the merged object,
+ * split the result by PROJECT_KEY_OWNER and write each file that changed,
+ * atomically.
  *
- * The mutator receives the freshly read config (the raw file, never the
+ * .vibecarbon.json is written before the state file. Only a destroy changes
+ * both at once (it removes the environment and rotates
+ * stateBucketGeneration), and a crash between the two writes then leaves the
+ * rotation done and the environment still listed, which a rerun of destroy
+ * finishes. The other order would leave the environment gone and the old
+ * bucket name in use.
+ *
+ * The mutator receives the freshly read config (the raw files, never the
  * fields loadProjectConfig synthesizes) and either changes it in place or
  * returns a replacement. Patch only the fields you own: whatever another
  * step or another terminal saved since you last read is in `config` and must
@@ -371,14 +444,23 @@ export function updateProjectConfig(
   const configPath = join(cwd, CONFIG_FILE);
   const release = acquireConfigLock(`${configPath}.lock`, lockTimeoutMs);
   try {
-    let current = {};
-    if (existsSync(configPath)) {
+    let onDisk = {};
+    const hasConfigFile = existsSync(configPath);
+    if (hasConfigFile) {
       try {
-        current = JSON.parse(readFileSync(configPath, 'utf-8'));
+        onDisk = JSON.parse(readFileSync(configPath, 'utf-8'));
       } catch (err) {
         throw new Error(`${configPath} is not valid JSON (${err.message}); fix it and rerun`);
       }
     }
+    const { rev, state, merged: current } = mergeStateFile(onDisk, cwd);
+    // Taken before the mutator runs: it changes these objects in place. A
+    // missing .vibecarbon.json always counts as changed, so a state file never
+    // exists without it (the reader takes that for "no project").
+    const was = {
+      config: hasConfigFile ? JSON.stringify(onDisk) : null,
+      state: JSON.stringify(state),
+    };
     const unchanged = JSON.stringify(current);
     const returned = mutator(current);
     if (typeof returned?.then === 'function') {
@@ -388,7 +470,24 @@ export function updateProjectConfig(
     }
     const next = returned ?? current;
     // A no-op mutator writes nothing (and never creates a missing file).
-    if (JSON.stringify(next) !== unchanged) saveProjectConfig(next, cwd);
+    if (JSON.stringify(next) === unchanged) return next;
+    const split = { config: {}, state: {} };
+    for (const [key, value] of Object.entries(next)) {
+      if (value === undefined) continue; // JSON drops it
+      if (!Object.hasOwn(PROJECT_KEY_OWNER, key)) {
+        throw new Error(
+          `"${key}" is not a key vibecarbon keeps, so the project config was not saved. ` +
+            `Remove it from ${CONFIG_FILE}, then run this again.`,
+        );
+      }
+      split[PROJECT_KEY_OWNER[key]][key] = value;
+    }
+    if (JSON.stringify(split.config) !== was.config) {
+      saveProjectConfig(CONFIG_FILE, split.config, cwd);
+    }
+    if (JSON.stringify(split.state) !== was.state) {
+      saveProjectConfig(STATE_FILE, { rev: rev + 1, ...split.state }, cwd);
+    }
     return next;
   } finally {
     release();

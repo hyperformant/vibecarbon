@@ -6,8 +6,8 @@ import { REPO_ROOT, sourceFiles } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
 /**
- * Census: the project config file is read through `lib/config.js`, never by
- * hand-rolling its path.
+ * Census: the project config (`.vibecarbon.json` and the state file beside
+ * it) is read through `lib/config.js`, never by hand-rolling a path.
  *
  * Written after `ciAvailable()` spent an unknown stretch of time reading
  * `join(cwd, 'vibecarbon.json')` — no leading dot. The file it looked for
@@ -29,13 +29,23 @@ const CONFIG_OWNERS = [join('lib', 'config.js')];
 /** A path build against the config filename, in either spelling. */
 const HAND_ROLLED = /join\([^)]*['"]\.?vibecarbon\.json['"]\s*\)/;
 
+/**
+ * A path to the state file: its two parts joined, the whole path as one
+ * string, or a longer path ending in it. (Inside a sentence, as in a message
+ * that names `.vibecarbon/state.json`, it is a label.)
+ */
+const STATE_HAND_ROLLED =
+  /['"]\.vibecarbon['"]\s*,\s*['"]state\.json['"]|(['"`])\.vibecarbon[/\\]state\.json\1|[/\\}]\.vibecarbon[/\\]state\.json/;
+
+const handRolled = (line: string) => HAND_ROLLED.test(line) || STATE_HAND_ROLLED.test(line);
+
 describe('project config is read through one accessor', () => {
   it('no module outside the owners builds a path to the config file', () => {
     const offenders = sourceFiles(SRC, { exts: ['.js'] })
       .map((file) => ({ rel: relative(SRC, file), src: readFileSync(file, 'utf-8') }))
       .filter(({ rel }) => !CONFIG_OWNERS.includes(rel))
       .filter(({ src }) =>
-        src.split('\n').some((line) => !/^\s*(\/\/|\*)/.test(line) && HAND_ROLLED.test(line)),
+        src.split('\n').some((line) => !/^\s*(\/\/|\*)/.test(line) && handRolled(line)),
       )
       .map(({ rel }) => rel);
 
@@ -56,6 +66,14 @@ describe('project config is read through one accessor', () => {
     const owner = readFileSync(join(SRC, CONFIG_OWNERS[0]), 'utf-8');
     expect(owner).toContain("export const CONFIG_FILE = '.vibecarbon.json';");
     expect(owner).toMatch(/join\(cwd, CONFIG_FILE\)/);
+    // The state file's path, in each shape a second implementation would take.
+    expect(owner).toContain("export const STATE_FILE = join('.vibecarbon', 'state.json');");
+    expect(handRolled(`join(cwd, '.vibecarbon', 'state.json')`)).toBe(true);
+    expect(handRolled(`readFileSync('.vibecarbon/state.json')`)).toBe(true);
+    expect(handRolled(['const p = `$', '{dir}/.vibecarbon/state.json`;'].join(''))).toBe(true);
+    expect(handRolled(`p.log.info('the sizes are recorded in .vibecarbon/state.json');`)).toBe(
+      false,
+    );
   });
 
   it('ciAvailable reads the file that is actually written', () => {

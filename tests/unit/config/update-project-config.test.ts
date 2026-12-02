@@ -1,13 +1,14 @@
 /**
- * .vibecarbon.json writes are atomic and never stale (backup/restore
+ * Project config writes are atomic and never stale (backup/restore
  * integrity M6).
  *
  * Every write is one locked read-modify-write: take `.vibecarbon.json.lock`
- * (O_EXCL, works across processes), reload the file, apply the caller's
- * mutator, write `.vibecarbon.json.tmp`, fsync, rename. Two CLI invocations in
- * two terminals (a failover in one, a destroy of another env in the other)
- * can no longer clobber each other's fields, and a crash mid-write never
- * leaves a truncated config.
+ * (O_EXCL, works across processes), reload both files, apply the caller's
+ * mutator, write each changed file to its `.tmp`, fsync, rename. Two CLI
+ * invocations in two terminals (a failover in one, a destroy of another env
+ * in the other) can no longer clobber each other's fields, and a crash
+ * mid-write never leaves a truncated file. How the two files split is in
+ * project-state-split.test.ts.
  */
 import { spawn } from 'node:child_process';
 import {
@@ -38,7 +39,7 @@ vi.mock('node:fs', async (orig) => {
   };
 });
 
-const { updateProjectConfig } = await import('../../../src/lib/config.js');
+const { readProjectConfigFile, updateProjectConfig } = await import('../../../src/lib/config.js');
 const { swapHaRoles } = await import('../../../src/failover.js');
 const { writeWriteFenceMarker, writeScaleCutoverJournal } = await import(
   '../../../src/lib/deploy/write-fence.js'
@@ -51,7 +52,8 @@ const CONFIG_JS = pathToFileURL(resolve('src/lib/config.js')).href;
 
 let dir: string;
 const configPath = () => join(dir, '.vibecarbon.json');
-const readConfig = () => JSON.parse(readFileSync(configPath(), 'utf-8'));
+/** The merged view every command reads: .vibecarbon.json and the state file. */
+const readConfig = () => readProjectConfigFile(dir);
 const seed = (config: unknown) => writeFileSync(configPath(), JSON.stringify(config, null, 2));
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -142,7 +144,9 @@ describe('updateProjectConfig', () => {
     });
     expect(result.environments.prod.region).toBe('nbg1');
     expect(readFileSync(configPath(), 'utf-8').endsWith('}\n')).toBe(true);
-    expect(readdirSync(dir).sort()).toEqual(['.vibecarbon.json']);
+    // No lock or tmp file is left beside either file.
+    expect(readdirSync(dir).sort()).toEqual(['.vibecarbon', '.vibecarbon.json']);
+    expect(readdirSync(join(dir, '.vibecarbon'))).toEqual(['state.json']);
   });
 
   it('a mutator may return a replacement object instead of mutating in place', () => {
@@ -165,12 +169,14 @@ describe('updateProjectConfig', () => {
 
   it('reads the raw file, never the synthesized fields loadProjectConfig adds', () => {
     // No .vibecarbon.json, a .env.local with a secret: the write must not
-    // carry `secrets` (or a synthesized projectName) into the JSON.
+    // carry `secrets` (or a synthesized projectName) into either file.
     writeFileSync(join(dir, '.env.local'), 'PROJECT_NAME=myapp\nSOME_SECRET=hunter2\n');
     updateProjectConfig((config) => {
       config.environments = { dev: {} };
     }, dir);
     expect(readConfig()).toEqual({ environments: { dev: {} } });
+    // The state file never exists without .vibecarbon.json beside it.
+    expect(JSON.parse(readFileSync(configPath(), 'utf-8'))).toEqual({});
   });
 
   it('refuses an async mutator: the lock cannot be held across an await', () => {
@@ -341,16 +347,19 @@ describe('the lock', () => {
   });
 
   it('four processes racing read-modify-writes, after breaking the same stale lock, lose none', async () => {
-    seed({ projectName: 'myapp', counter: 0 });
+    // One counter in each file, so a lost write to either one shows.
+    seed({ projectName: 'myapp', services: { counter: 0 } });
     writeFileSync(join(dir, '.vibecarbon.json.lock'), `${await deadPid()}\n`);
     const script = join(dir, 'racer.mjs');
     writeFileSync(
       script,
       `const { updateProjectConfig } = await import(${JSON.stringify(CONFIG_JS)});
+const racer = \`racer\${process.argv[2]}\`;
 for (let i = 0; i < 25; i++) {
   updateProjectConfig((config) => {
-    config.counter += 1;
-    config[\`racer\${process.argv[2]}\`] = (config[\`racer\${process.argv[2]}\`] ?? 0) + 1;
+    config.services.counter += 1;
+    config.environments ??= {};
+    config.environments[racer] = { count: (config.environments[racer]?.count ?? 0) + 1 };
   }, ${JSON.stringify(dir)});
 }
 `,
@@ -363,9 +372,13 @@ for (let i = 0; i < 25; i++) {
     );
     expect(await Promise.all(racers)).toEqual([0, 0, 0, 0]);
     const saved = readConfig();
-    expect(saved.counter).toBe(100);
-    expect([saved.racer0, saved.racer1, saved.racer2, saved.racer3]).toEqual([25, 25, 25, 25]);
+    expect(saved.services.counter).toBe(100);
+    expect([0, 1, 2, 3].map((n) => saved.environments[`racer${n}`].count)).toEqual([
+      25, 25, 25, 25,
+    ]);
     expect(readdirSync(dir).filter((f) => f.startsWith('.vibecarbon.json.'))).toEqual([]);
+    expect(readdirSync(join(dir, '.vibecarbon'))).toEqual(['state.json']);
+    expect(JSON.parse(readFileSync(join(dir, '.vibecarbon', 'state.json'), 'utf-8')).rev).toBe(100);
   });
 
   it('a wait past a second prints one stderr line naming the lock and its holder', async () => {
@@ -397,11 +410,11 @@ for (let i = 0; i < 25; i++) {
     const holder = holderProcess('config.projectName = "held";', 200);
     await holder.locked;
     updateProjectConfig((config) => {
-      config.after = true;
+      config.cicdEnabled = true;
     }, dir);
     await holder.exited;
     expect(write.mock.calls.filter(([c]) => String(c).includes('waiting for'))).toEqual([]);
-    expect(readConfig()).toMatchObject({ projectName: 'held', after: true });
+    expect(readConfig()).toMatchObject({ projectName: 'held', cicdEnabled: true });
   });
 
   it('refuses a nested call instead of deadlocking on its own lock', () => {
