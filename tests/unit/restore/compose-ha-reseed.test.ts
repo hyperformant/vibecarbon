@@ -2,6 +2,7 @@ import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as p from '@clack/prompts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resolvePrimary } from '../../../src/lib/cli/resolve-primary.js';
 import { readProjectConfigFile } from '../../../src/lib/config.js';
 import { assertFailoverPreconditions } from '../../../src/lib/deploy/failover-guard.js';
 import { runComposeRestore } from '../../../src/restore.js';
@@ -79,29 +80,36 @@ const baseArgs = {
   probeRoleBind: async () => true,
 };
 
-// The restore target (serverIp) is derived in run() as the role==='primary'
-// server, falling back to servers[0]. This mirrors that derivation so the
-// post-failover case (roles swapped, array order preserved) is locked down:
-// servers[0] is the standby after a failover, so an index-0 pick would target
-// the wrong node and re-seed basebackup-from-self.
-function deriveRestoreServerIp(servers: Array<{ ip: string; role?: string }>) {
-  const primary = servers?.find((sv) => sv.role === 'primary');
-  return primary?.ip || servers?.[0]?.ip;
-}
+/** The pair's two stacks: 10.0.0.1 was born primary, 10.0.0.2 standby. */
+const PAIR_SERVERS = [
+  { name: 'myapp-prod-primary', stack: 'prod-primary', ip: '10.0.0.1' },
+  { name: 'myapp-prod-standby', stack: 'prod-standby', ip: '10.0.0.2' },
+];
+/** The saved roles (resolvePair): the stack serving each, swapped after a failover. */
+const pairHa = ({ swapped = false } = {}) =>
+  swapped
+    ? { primary: { stack: 'prod-standby' }, standby: { stack: 'prod-primary' } }
+    : { primary: { stack: 'prod-primary' }, standby: { stack: 'prod-standby' } };
+/** A compose-ha pair as a deploy saves it. */
+const pairRecord = (opts: { swapped?: boolean } = {}) => ({
+  servers: PAIR_SERVERS,
+  ha: pairHa(opts),
+});
 
+// The restore target (serverIp) is the role primary resolvePrimary reads. A
+// failover exchanges ha.primary and ha.standby and keeps servers[] order, so
+// servers[0] is the retired node then, and an index-0 pick would target the
+// wrong node and re-seed basebackup-from-self.
 describe('restore target selection (role-aware)', () => {
-  it('picks the role===primary node even when it is not servers[0] (post-failover)', () => {
-    // After a failover ha.js swaps roles but preserves array order, so the
-    // standby sits at index 0 and the promoted primary at index 1.
-    const servers = [
-      { ip: '10.0.0.2', role: 'standby' },
-      { ip: '10.0.0.1', role: 'primary' },
-    ];
-    expect(deriveRestoreServerIp(servers)).toBe('10.0.0.1');
+  it('picks the role primary even when it is not servers[0] (post-failover)', () => {
+    const envConfig = { deployMode: 'compose-ha', ...pairRecord({ swapped: true }) };
+    expect(resolvePrimary(envConfig)?.ip).toBe('10.0.0.2');
   });
 
-  it('falls back to servers[0] when no role is present (non-HA compose)', () => {
-    expect(deriveRestoreServerIp([{ ip: '10.0.0.9' }])).toBe('10.0.0.9');
+  it('is the only server on non-HA compose', () => {
+    expect(resolvePrimary({ deployMode: 'compose', servers: [{ ip: '10.0.0.9' }] })?.ip).toBe(
+      '10.0.0.9',
+    );
   });
 });
 
@@ -116,10 +124,7 @@ describe('runComposeRestore — compose-ha standby re-seed', () => {
       s,
       envConfig: {
         deployMode: 'compose-ha',
-        servers: [
-          { ip: '10.0.0.1', role: 'primary' },
-          { ip: '10.0.0.2', role: 'standby' },
-        ],
+        ...pairRecord(),
       },
       restoreCompose,
       configureStandbyReplication,
@@ -168,7 +173,8 @@ describe('runComposeRestore — compose-ha standby re-seed', () => {
       s,
       envConfig: {
         deployMode: 'compose-ha',
-        servers: [{ ip: '10.0.0.1', role: 'primary' }],
+        servers: [PAIR_SERVERS[0]],
+        ha: { primary: { stack: 'prod-primary' } },
       },
       restoreCompose,
       configureStandbyReplication,
@@ -193,10 +199,7 @@ describe('runComposeRestore — compose-ha standby re-seed', () => {
         s,
         envConfig: {
           deployMode: 'compose-ha',
-          servers: [
-            { ip: '10.0.0.1', role: 'primary' },
-            { ip: '10.0.0.2', role: 'standby' },
-          ],
+          ...pairRecord(),
         },
         restoreCompose,
         configureStandbyReplication,
@@ -243,10 +246,7 @@ describe('runComposeRestore — compose-ha standby re-seed', () => {
       envConfig: {
         deployMode: 'compose-ha',
         lastFailover: '2026-10-05T00:00:00.000Z',
-        servers: [
-          { name: 'myapp-prod-primary', ip: '10.0.0.1', role: 'standby' },
-          { name: 'myapp-prod-standby', ip: '10.0.0.2', role: 'primary' },
-        ],
+        ...pairRecord({ swapped: true }),
       },
       restoreCompose,
       configureStandbyReplication,
@@ -262,7 +262,9 @@ describe('runComposeRestore — compose-ha standby re-seed', () => {
     warn.mockRestore();
   });
 
-  it('skips the re-seed on an older config without stack names when a failover came after the last deploy', async () => {
+  it('skips the re-seed when a failover came after the last deploy, even with the stacks back on their roles', async () => {
+    // A reconverged pair failed over again: its stacks serve their birth
+    // roles once more, so only lastFailover/deployedAt says it is swapped.
     const restoreCompose = vi.fn().mockResolvedValue(undefined);
     const configureStandbyReplication = vi.fn().mockResolvedValue(true);
     const warn = vi.spyOn(p.log, 'warn').mockImplementation(() => {});
@@ -270,16 +272,12 @@ describe('runComposeRestore — compose-ha standby re-seed', () => {
 
     await runComposeRestore({
       ...baseArgs,
-      serverIp: '10.0.0.2',
       s,
       envConfig: {
         deployMode: 'compose-ha',
         deployedAt: '2026-10-01T00:00:00.000Z',
         lastFailover: '2026-10-05T00:00:00.000Z',
-        servers: [
-          { ip: '10.0.0.1', role: 'standby' },
-          { ip: '10.0.0.2', role: 'primary' },
-        ],
+        ...pairRecord(),
       },
       restoreCompose,
       configureStandbyReplication,
@@ -302,11 +300,8 @@ describe('runComposeRestore — compose-ha standby re-seed', () => {
         s: makeSpinner(),
         envConfig: {
           deployMode: 'compose-ha',
-          ha: { failoverInFlight: { id: 'j', target: 'standby' } },
-          servers: [
-            { name: 'myapp-prod-primary', ip: '10.0.0.1', role: 'primary' },
-            { name: 'myapp-prod-standby', ip: '10.0.0.2', role: 'standby' },
-          ],
+          servers: PAIR_SERVERS,
+          ha: { ...pairHa(), failoverInFlight: { id: 'j', target: 'standby' } },
         },
         restoreCompose,
         configureStandbyReplication,
@@ -330,10 +325,7 @@ describe('runComposeRestore — compose-ha standby re-seed', () => {
         deployMode: 'compose-ha',
         deployedAt: '2026-10-06T00:00:00.000Z',
         lastFailover: '2026-10-05T00:00:00.000Z',
-        servers: [
-          { ip: '10.0.0.1', role: 'primary' },
-          { ip: '10.0.0.2', role: 'standby' },
-        ],
+        ...pairRecord(),
       },
       restoreCompose,
       configureStandbyReplication,
@@ -345,10 +337,7 @@ describe('runComposeRestore — compose-ha standby re-seed', () => {
 describe('runComposeRestore: a standby not re-seeded and verified is marked unproven (I2)', () => {
   const pair = {
     deployMode: 'compose-ha',
-    servers: [
-      { name: 'myapp-prod-primary', ip: '10.0.0.1', role: 'primary' },
-      { name: 'myapp-prod-standby', ip: '10.0.0.2', role: 'standby' },
-    ],
+    ...pairRecord(),
   };
   const run = async (over: Record<string, unknown>) => {
     const markStandbyUnproven = vi.fn();
@@ -440,10 +429,7 @@ describe('runComposeRestore: the restored primary is proven writable first (M4)'
       s: makeSpinner(),
       envConfig: {
         deployMode: 'compose-ha',
-        servers: [
-          { name: 'myapp-prod-primary', ip: '10.0.0.1', role: 'primary' },
-          { name: 'myapp-prod-standby', ip: '10.0.0.2', role: 'standby' },
-        ],
+        ...pairRecord(),
       },
       restoreCompose: vi.fn(async (_ip, _key, _project, point) => {
         order.push('restore');
@@ -497,10 +483,7 @@ describe('runComposeRestore: the first base on the restored timeline (H2b)', () 
   const haEnv = {
     deployMode: 'compose-ha',
     backup: { retentionDays: 14 },
-    servers: [
-      { ip: '10.0.0.1', role: 'primary' },
-      { ip: '10.0.0.2', role: 'standby' },
-    ],
+    ...pairRecord(),
   };
 
   it('pushes on the restored primary after restoreCompose (which retired .vc-prev), before the re-seed', async () => {
@@ -571,10 +554,7 @@ describe('runComposeRestore: the first base on the restored timeline (H2b)', () 
 describe('runComposeRestore: a db that predates the live wal-g role is refused before anything changes', () => {
   const haEnv = {
     deployMode: 'compose-ha',
-    servers: [
-      { ip: '10.0.0.1', role: 'primary' },
-      { ip: '10.0.0.2', role: 'standby' },
-    ],
+    ...pairRecord(),
   };
 
   it('probes the primary and the standby bind; a missing one refuses before restoreCompose', async () => {
@@ -679,10 +659,7 @@ describe('runComposeRestore: a verified HA restore clears the degraded flag', ()
       s: makeSpinner(),
       envConfig: {
         deployMode: 'compose-ha',
-        servers: [
-          { ip: '10.0.0.1', role: 'primary' },
-          { ip: '10.0.0.2', role: 'standby' },
-        ],
+        ...pairRecord(),
       },
       restoreCompose: vi.fn().mockResolvedValue(undefined),
       configureStandbyReplication: vi.fn().mockResolvedValue(true),
@@ -704,10 +681,7 @@ describe('runComposeRestore: a verified HA restore clears the degraded flag', ()
       s: makeSpinner(),
       envConfig: {
         deployMode: 'compose-ha',
-        servers: [
-          { ip: '10.0.0.1', role: 'primary' },
-          { ip: '10.0.0.2', role: 'standby' },
-        ],
+        ...pairRecord(),
       },
       restoreCompose: vi.fn().mockResolvedValue(undefined),
       configureStandbyReplication: vi.fn().mockResolvedValue(true),

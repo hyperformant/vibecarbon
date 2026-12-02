@@ -23,6 +23,7 @@
  * naming the provider, so the matrix never deploys a type a customer would
  * not get.
  */
+import { resolvePair } from '../../../src/lib/cli/resolve-primary.js';
 import { isHATier, isK8sTier } from '../../../src/lib/deploy/tier-registry.js';
 import { getProviderClass } from '../../../src/lib/providers/index.js';
 import { cheapestRoleSet, haRoleSets, regionFits } from '../../../src/lib/sizing.js';
@@ -413,11 +414,12 @@ export async function deployedScaleTarget(
   if (candidates.length === 0) throw noScaleTarget(type);
 
   const isHa = isHATier(mode);
-  const primaryRegion = (isHa && envConfig.ha?.primary?.region) || envConfig.region;
+  const pair = isHa ? resolvePair(envConfig) : null;
+  const primaryRegion = pair?.primary?.region || envConfig.region;
   if (!primaryRegion) {
     throw new Error('the deploy recorded no region in .vibecarbon/state.json');
   }
-  const standbyRegion = isHa ? (envConfig.ha?.standby?.region ?? envConfig.secondaryRegion) : null;
+  const standbyRegion = isHa ? (pair?.standby?.region ?? envConfig.secondaryRegion) : null;
 
   const role = scaleKeyRole(mode);
   const sides: ScaleSide[] = [

@@ -12,9 +12,9 @@ import { isIP } from 'node:net';
 import * as p from '@clack/prompts';
 import { errorFirstLine } from '../../cli/error-line.js';
 import { confirmOrExit } from '../../cli/exit-guard.js';
-import { resolvePrimary } from '../../cli/resolve-primary.js';
+import { resolvePair } from '../../cli/resolve-primary.js';
 import { c } from '../../colors.js';
-import { loadProjectConfig, updateProjectConfig } from '../../config.js';
+import { loadProjectConfig } from '../../config.js';
 import { environmentServerNames } from '../../destroy/server-naming.js';
 import { waitForDNSPropagation } from '../../dns-propagation.js';
 import {
@@ -55,6 +55,7 @@ import {
   promotionUnknownMessage,
   readReplicaState,
   recordSystemIdentifier,
+  swapHaRoles,
   UNPROVEN_RISK_LINE,
   writeFailoverJournal,
 } from '../failover-guard.js';
@@ -1781,54 +1782,6 @@ export async function startOldPrimaryWriters(ip, sshKeyPath, containers) {
 }
 
 /**
- * Persist a compose-HA failover: flip the two `role` fields in place (names and
- * array order keep their Pulumi identity, see ha-role-swap.js), swap the
- * regions, stamp lastFailover and clear the failover journal in the same save
- * (R2). Patches the fresh config under the config lock: the journal and a
- * reseed's identifier were saved mid-run, and an in-memory copy would write
- * them back stale.
- *
- * @param {string} envName
- * @param {{ override?: string }} [opts]
- */
-export function swapComposeHaRoles(envName, { override, attemptId } = {}) {
-  updateProjectConfig((config) => {
-    const envConfig = config.environments?.[envName];
-    if (!envConfig) {
-      throw new Error(
-        `could not persist the role swap: ${envName} is not in .vibecarbon/state.json`,
-      );
-    }
-    const servers = envConfig.servers || [];
-    const oldPrimary = servers.find((sv) => sv.role === 'primary');
-    const oldStandby = servers.find((sv) => sv.role === 'standby');
-    envConfig.servers = servers.map((sv) => ({
-      ...sv,
-      role: sv.role === 'primary' ? 'standby' : 'primary',
-    }));
-    envConfig.region = oldStandby?.region ?? envConfig.secondaryRegion;
-    envConfig.secondaryRegion = oldPrimary?.region ?? envConfig.region;
-    envConfig.ha = { ...(envConfig.ha ?? {}), failoverRegion: envConfig.secondaryRegion };
-    delete envConfig.ha.failoverInFlight;
-    // The retired node's read-only state now belongs to the retired-node
-    // handling, not to the interrupted-fence marker.
-    delete envConfig.ha.writeFence;
-    // An abort's discardable-standby record names the old standby, now the
-    // primary: it must never outlive the role change (standby-lineage.js).
-    delete envConfig.ha.discardableStandby;
-    // Honest DR posture, as k8s swapHaRoles: the retired node replicates nothing.
-    envConfig.replication = 'degraded';
-    envConfig.degraded = true;
-    envConfig.lastFailover = new Date().toISOString();
-    // The failover's attempt id, the one its add-on job on the promoted node
-    // was started with: that node's status file is the current one now.
-    if (attemptId) envConfig.lastAttemptId = attemptId;
-    if (override) envConfig.lastFailoverOverride = override;
-    else delete envConfig.lastFailoverOverride;
-  });
-}
-
-/**
  * The managed-DNS flip: every backend's upsertApexAndWildcard repoints apex +
  * wildcard at the promoted node (per-provider wire details live with the
  * backends), and flipAndVerifyDns judges each record by the write's own
@@ -1913,17 +1866,15 @@ export function composeFailoverAbortBackend({
     flipDns = flipComposeDns,
     writeFence = writeComposeBackupFence,
   } = deps;
-  const servers = envConfig.servers || [];
-  // Zero primaries keeps the refusal below; two throw from the resolver
-  // instead of first-wins.
-  const primaryServer = servers.some((sv) => sv.role === 'primary')
-    ? resolvePrimary(envConfig, { env: envName })?.entry
-    : undefined;
-  const standbyServer = servers.find((sv) => sv.role === 'standby');
+  // A pair not on record keeps the refusal below; one naming a stack twice
+  // throws from the resolver.
+  const pair = resolvePair(envConfig, { env: envName });
+  const primaryServer = pair?.primary?.entry;
+  const standbyServer = pair?.standby?.entry;
   if (!primaryServer?.ip || !standbyServer?.ip) {
     throw new FailoverRefusedError(
       `Abort refused: the primary and standby of ${envName} could not be read from ` +
-        '.vibecarbon/state.json (servers[] with role primary and standby)',
+        '.vibecarbon/state.json (ha.primary and ha.standby)',
     );
   }
   const remoteDir = `/opt/${projectName}`;
@@ -2118,7 +2069,7 @@ export async function failoverComposeHA(
     liftStranded = liftStrandedWriteFence,
     fenceOldPrimary = stopOldPrimaryApp,
     confirmUnproven = confirmUnprovenFailover,
-    swapRoles = swapComposeHaRoles,
+    swapRoles = swapHaRoles,
     flipDns = flipComposeDns,
     writeFence = writeComposeBackupFence,
     recordFence = recordBackupFence,
@@ -2139,13 +2090,11 @@ export async function failoverComposeHA(
       }),
   } = deps ?? {};
 
-  const servers = envConfig.servers || [];
-  // Zero primaries keeps the "could not identify" exit below; two throw from
-  // the resolver instead of first-wins.
-  const primaryServer = servers.some((s) => s.role === 'primary')
-    ? resolvePrimary(envConfig, { env: envName })?.entry
-    : undefined;
-  const standbyServer = servers.find((s) => s.role === 'standby');
+  // A pair not on record keeps the "could not identify" exit below; one
+  // naming a stack twice throws from the resolver.
+  const pair = resolvePair(envConfig, { env: envName });
+  const primaryServer = pair?.primary?.entry;
+  const standbyServer = pair?.standby?.entry;
   const writerServices = failoverFenceServices(envConfig);
   const promotionServices = composePromotionServices(enabledAddonNames(envConfig));
 

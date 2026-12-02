@@ -20,7 +20,7 @@ import * as p from '@clack/prompts';
 import { introCommand } from './lib/cli/intro.js';
 import { writeJson } from './lib/cli/json-mode.js';
 import { parseFlagsOrExit } from './lib/cli/parse-flags.js';
-import { resolvePrimary } from './lib/cli/resolve-primary.js';
+import { resolvePair, resolvePrimary } from './lib/cli/resolve-primary.js';
 import { c, link } from './lib/colors.js';
 import { runCommand, runCommandAsync } from './lib/command.js';
 import { cleanStaleProjects, loadGlobalRegistry, loadProjectConfig } from './lib/config.js';
@@ -615,7 +615,7 @@ export async function checkReplication(envName, envConfig, projectName, deps = {
       sshKeyPathFor: _getKey,
       existsSync: _exists,
     });
-  const standbyIp = envConfig.ha?.standby?.masterIp;
+  const standbyIp = resolvePair(envConfig, { env: envName })?.standby?.ip;
   const standbyPod =
     !isCompose && standbyIp
       ? snapshots.get(standbyIp).then((snap) => dbPod(snap).metadata.name)
@@ -1421,19 +1421,18 @@ export function formatReplicationLine(r) {
 }
 
 /**
- * Whether an env has an HA pair to show: a recorded stack. k8s-ha records
- * each cluster's stack under ha.primary/standby (the success save); compose-ha
- * records its two servers, named by stack, with their roles (from
- * persist-pending-config on). Neither the deploy skeleton's `ha` (enabled,
- * failoverRegion, the standby's planned types) nor the floating IPs the early
- * k8s-ha DNS write persists count: a first deploy that died there has no pair.
+ * Whether an env has an HA pair to show: a recorded stack. Both HA tiers
+ * record each side's stack under ha.primary/standby (resolvePair): k8s-ha at
+ * its success save, compose-ha from persist-pending-config on. Neither the
+ * deploy skeleton's `ha` (enabled, failoverRegion, the standby's planned
+ * types) nor the floating IPs the early k8s-ha DNS write persists count: a
+ * first deploy that died there has no pair. A presence check only, so it
+ * never throws on a record resolvePair would refuse.
  * @param {object} envConfig
  */
 export function isHaConfigured(envConfig) {
   const ha = envConfig?.ha;
-  if (!ha) return false;
-  if (ha.primary?.stack || ha.standby?.stack) return true;
-  return (envConfig.servers ?? []).some((sv) => sv?.role === 'standby');
+  return Boolean(ha?.primary?.stack || ha?.standby?.stack);
 }
 
 /**

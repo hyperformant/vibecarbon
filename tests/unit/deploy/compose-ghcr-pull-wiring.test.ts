@@ -84,6 +84,13 @@ vi.mock('../../../src/lib/deploy/plan/runner.js', async (orig) => {
               c.primary = { ip: '203.0.113.5', stack: 'primary' };
               c.standby = { ip: '203.0.113.6', stack: 'standby' };
             }
+            // The deploy result's nodes, as the real effect records them.
+            if (s.effect === 'haPersistPendingConfig') {
+              c.nodes = [
+                { role: 'primary', stack: 'prod-primary', ip: '203.0.113.5' },
+                { role: 'standby', stack: 'prod-standby', ip: '203.0.113.6' },
+              ];
+            }
           },
         ]),
       );
@@ -355,6 +362,10 @@ describe.each(['compose', 'compose-ha'] as const)('a %s push deploy', (tier) => 
 });
 
 describe('the stores a redeploy reads a stored token from', () => {
+  const PAIR = [
+    { name: 'shop-prod-primary', stack: 'prod-primary', id: '7', ip: '203.0.113.5' },
+    { name: 'shop-prod-standby', stack: 'prod-standby', id: '8', ip: '203.0.113.6' },
+  ];
   it('compose: the environment recorded server, named for the environment', async () => {
     withDeployKey();
     const warm = gathered('compose', {
@@ -371,10 +382,12 @@ describe('the stores a redeploy reads a stored token from', () => {
     withDeployKey();
     const warm = gathered('compose-ha', {
       envConfig: {
-        servers: [
-          { name: 'shop-prod-primary', id: '7', ip: '203.0.113.5', role: 'primary' },
-          { name: 'shop-prod-standby', id: '8', ip: '203.0.113.6', role: 'standby' },
-        ],
+        ha: {
+          enabled: true,
+          primary: { stack: 'prod-primary' },
+          standby: { stack: 'prod-standby' },
+        },
+        servers: PAIR,
       },
     });
     await expect(executeDeployment({ yes: true }, warm as never)).rejects.toThrow(
@@ -387,16 +400,18 @@ describe('the stores a redeploy reads a stored token from', () => {
 
   it('a side a failover retired is not a store: this deploy rebuilds it', async () => {
     withDeployKey();
-    // A failover since the last deploy swapped the roles: the standby entry
-    // is the old primary, which the deploy reconverges.
+    // A failover since the last deploy swapped the roles: the role standby
+    // is the old primary (the -primary stack), which the deploy reconverges.
     const warm = gathered('compose-ha', {
       envConfig: {
         deployedAt: '2026-11-20T00:00:00Z',
         lastFailover: '2026-11-25T00:00:00Z',
-        servers: [
-          { name: 'shop-prod-primary', id: '7', ip: '203.0.113.5', role: 'primary' },
-          { name: 'shop-prod-standby', id: '8', ip: '203.0.113.6', role: 'standby' },
-        ],
+        ha: {
+          enabled: true,
+          primary: { stack: 'prod-standby' },
+          standby: { stack: 'prod-primary' },
+        },
+        servers: PAIR,
       },
     });
     await executeDeployment({ yes: true }, warm as never).catch(() => {});

@@ -78,8 +78,8 @@ describe('checkReplication reads the slot on the primary', () => {
       {
         deployMode: 'kubernetes',
         secondaryRegion: 'hel1',
-        ha: { enabled: true },
-        servers: [{ name: 'primary', role: 'primary', ip: '10.1.2.2' }],
+        ha: { enabled: true, primary: { masterIp: '10.1.2.2', stack: 'prod-primary' } },
+        servers: [{ name: 'primary', stack: 'prod-primary', ip: '10.1.2.2' }],
       },
       'myproj',
       {
@@ -118,8 +118,8 @@ describe('the slot query names the standby slot and travels quoting-safe', () =>
       'prod',
       {
         deployMode: 'compose-ha',
-        ha: { enabled: true },
-        servers: [{ name: 'p', role: 'primary', ip: '10.0.0.1' }],
+        ha: { enabled: true, primary: { stack: 'prod-primary' } },
+        servers: [{ name: 'p', stack: 'prod-primary', ip: '10.0.0.1' }],
       },
       'myproj',
       {

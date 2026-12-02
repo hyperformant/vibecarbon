@@ -246,8 +246,8 @@ function makeCtx({ tier = 'compose', ca = 'staging' as string | null } = {}) {
     deleteServer: vi.fn(async () => {}),
     renameServer: vi.fn(async () => {}),
   };
-  const primary = { ip: '1.1.1.1', id: 'old-id', role: 'primary', name: 'primary' };
-  const standby = { ip: '2.2.2.2', id: 'sb-id', role: 'standby', name: 'standby' };
+  const primary = { ip: '1.1.1.1', id: 'old-id', stack: 'prod-primary', name: 'primary' };
+  const standby = { ip: '2.2.2.2', id: 'sb-id', stack: 'prod-standby', name: 'standby' };
   const servers = tier === 'compose' ? [{ ip: '1.1.1.1', id: 'old-id' }] : [primary, standby];
   return {
     tier,
@@ -262,6 +262,13 @@ function makeCtx({ tier = 'compose', ca = 'staging' as string | null } = {}) {
       dnsProvider: 'hetzner',
       dns: { zoneId: 'z' },
       ...(ca ? { tls: { state: 'trusted', ca } } : {}),
+      ...(tier === 'compose-ha' && {
+        ha: {
+          enabled: true,
+          primary: { stack: 'prod-primary' },
+          standby: { stack: 'prod-standby' },
+        },
+      }),
       servers,
     },
     projectConfig: { projectName: 'myapp', environments: {} },

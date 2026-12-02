@@ -6,7 +6,7 @@
  */
 
 import { isIP } from 'node:net';
-import { resolvePrimary } from '../cli/resolve-primary.js';
+import { HA_ROLES, resolvePair, resolvePrimary } from '../cli/resolve-primary.js';
 import { isWorkerNode } from '../deploy/k8s/node-roles.js';
 import { resolveTier } from '../deploy/tier-registry.js';
 import { hostStateFromNode } from '../host-state.js';
@@ -105,8 +105,9 @@ function dropBorrowedAddresses(targets, masterIps) {
  * @param {string} envName
  * @param {object} envConfig
  * @param {{ sshKubectl?: Function }} [deps]
- * An `AmbiguousPrimaryError` from `resolvePrimary` propagates on purpose: with
- * unclear roles, guessing which server is primary could update the wrong one.
+ * An `AmbiguousPrimaryError` from `resolvePrimary` or `resolvePair`
+ * propagates on purpose: with unclear roles, guessing which server is primary
+ * could update the wrong one.
  *
  * Nothing recorded at all lists nothing, for the caller to say so. A side
  * the tier expects but has no address for (a k8s cluster, or a compose-ha
@@ -139,18 +140,16 @@ export async function listUpdateTargets(envName, envConfig, deps = { sshKubectl 
       });
     }
   } else if (tier === 'compose-ha') {
-    const sideOf = (sv) => (sv.role === 'standby' ? 'standby' : 'primary');
-    for (const sv of servers) {
-      if (!sv.ip) {
+    // Each side's server, by the role resolvePair reads.
+    const pair = resolvePair(envConfig, { env: envName });
+    for (const side of HA_ROLES) {
+      const sv = pair?.[side]?.entry;
+      if (sv?.ip) {
+        targets.push({ name: sv.name, ip: sv.ip, side, role: 'server', kind: 'compose' });
+      } else if (sv) {
         skipped.push({ name: sv.name, ip: null, reason: 'no public address' });
-        continue;
-      }
-      targets.push({ name: sv.name, ip: sv.ip, side: sideOf(sv), role: 'server', kind: 'compose' });
-    }
-    // A side the tier expects but has no server on record is named, as on k8s.
-    if (servers.length > 0) {
-      for (const side of ['primary', 'standby']) {
-        if (servers.some((sv) => sideOf(sv) === side)) continue;
+      } else if (servers.length > 0) {
+        // A side the tier expects but has no server on record is named, as on k8s.
         skipped.push({
           name: `${side} server`,
           ip: null,
@@ -164,7 +163,10 @@ export async function listUpdateTargets(envName, envConfig, deps = { sshKubectl 
       { masterIp: resolvePrimary(envConfig, { env: envName })?.ip, side: 'primary' },
     ];
     if (tier === 'k8s-ha')
-      clusters.push({ masterIp: envConfig.ha?.standby?.masterIp, side: 'standby' });
+      clusters.push({
+        masterIp: resolvePair(envConfig, { env: envName })?.standby?.ip,
+        side: 'standby',
+      });
     if (clusters.some((c) => c.masterIp)) {
       for (const c of clusters) {
         if (!c.masterIp) {

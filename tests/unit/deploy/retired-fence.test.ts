@@ -66,16 +66,22 @@ const k8sSwapped = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-/** A compose-ha env right after a failover: the -primary stack's node is role standby. */
+/** A compose-ha pair's roles after a failover: ha.standby names the -primary stack. */
+const COMPOSE_SWAPPED_ROLES = {
+  primary: { stack: 'prod-standby' },
+  standby: { stack: 'prod-primary' },
+};
+
+/** A compose-ha env right after a failover: the -primary stack's node is the role standby. */
 const composeSwapped = (over: Record<string, unknown> = {}) => ({
   deployMode: 'compose-ha',
   deployedAt: '2026-10-01T00:00:00.000Z',
   lastFailover: '2026-10-02T00:00:00.000Z',
   servers: [
-    { name: 'myapp-prod-primary', role: 'standby', ip: RETIRED_IP },
-    { name: 'myapp-prod-standby', role: 'primary', ip: PROMOTED_IP },
+    { name: 'myapp-prod-primary', stack: 'prod-primary', ip: RETIRED_IP },
+    { name: 'myapp-prod-standby', stack: 'prod-standby', ip: PROMOTED_IP },
   ],
-  ha: { enabled: true },
+  ha: { enabled: true, ...COMPOSE_SWAPPED_ROLES },
   ...over,
 });
 
@@ -926,7 +932,9 @@ describe('the stranded-fence lifter never lifts a retired node', () => {
     const lifted: string[] = [];
     const verdict = await liftStrandedWriteFence({
       environment: 'prod',
-      envConfig: composeSwapped({ ha: { enabled: true, writeFence: { ip: RETIRED_IP } } }),
+      envConfig: composeSwapped({
+        ha: { enabled: true, ...COMPOSE_SWAPPED_ROLES, writeFence: { ip: RETIRED_IP } },
+      }),
       rolePrimary: { ip: RETIRED_IP },
       exec: async () => '',
       log: () => {},
@@ -946,7 +954,9 @@ describe('the stranded-fence lifter never lifts a retired node', () => {
     const lifted: string[] = [];
     const verdict = await liftStrandedWriteFence({
       environment: 'prod',
-      envConfig: composeSwapped({ ha: { enabled: true, writeFence: { ip: PROMOTED_IP } } }),
+      envConfig: composeSwapped({
+        ha: { enabled: true, ...COMPOSE_SWAPPED_ROLES, writeFence: { ip: PROMOTED_IP } },
+      }),
       rolePrimary: { ip: PROMOTED_IP },
       exec: async () => '',
       log: () => {},

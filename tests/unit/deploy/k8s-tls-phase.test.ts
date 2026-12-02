@@ -391,9 +391,10 @@ describe('TLS phase: re-issue of a restored certificate (tls-reissue-watch.js)',
   it('the deploy hands the TLS phase the restore time of the single cluster or the HA primary', () => {
     const k8s = SRC.slice(SRC.indexOf('// --- Verifiable success gate for k8s ---'));
     const call = k8s.slice(k8s.indexOf('verifyK8sTls('), k8s.indexOf('verifyK8sTls(') + 600);
-    expect(call).toMatch(
-      /tlsRestoredAt:\s+deployResult\?\.tlsRestoredAt \?\? deployResult\?\.primary\?\.tlsRestoredAt \?\? null/,
-    );
+    expect(call).toMatch(/tlsRestoredAt:\s+deployResult\?\.tlsRestoredAt \?\? null/);
+    // Each tier's result carries it: the single cluster's, or the HA primary's.
+    expect(SRC).toMatch(/tlsRestoredAt: cluster\.tlsRestoredAt,/);
+    expect(SRC).toMatch(/tlsRestoredAt: k8sHaCtx\.primaryResult\?\.tlsRestoredAt,/);
   });
 });
 

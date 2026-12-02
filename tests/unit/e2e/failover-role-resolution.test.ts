@@ -1,16 +1,17 @@
 /**
  * Post-failover role resolution — the CLASS census.
  *
- * `failoverComposeHA` persists a compose-HA failover by flipping the `role`
- * FIELD on each `servers[]` entry (src/lib/deploy/compose/ha.js: "swap
- * primary/standby roles so subsequent commands reflect reality"). It
- * deliberately leaves the ARRAY ORDER and the server NAMES alone — the droplet
- * named `<project>-<env>-primary` keeps that name forever, because the name is
- * a Pulumi resource identity, not a role.
+ * A failover persists itself by exchanging `ha.primary` and `ha.standby`
+ * (swapHaRoles, src/lib/deploy/failover-guard.js), each naming the Pulumi stack
+ * serving its role. It deliberately leaves the `servers[]` ARRAY ORDER, the
+ * server NAMES and each entry's `stack` alone — the droplet named
+ * `<project>-<env>-primary` keeps that name forever, because the name is a
+ * Pulumi resource identity, not a role.
  *
  * Every reader that answers "which node is the primary?" therefore has to
- * consult `role`. Two of them did not, and both silently returned the OLD
- * primary after a failover:
+ * read the pair (resolvePair). Before that reader, two of these consulted
+ * the order or names, and both silently returned the OLD primary after a
+ * failover:
  *
  *   - tests/e2e/checks/replication.ts  resolveHaDbIps
  *   - tests/e2e/utils/ssh.ts           getServerIps
@@ -25,7 +26,7 @@
  * marker had been written to.
  *
  * These tests pin the property on every member of the class: given a config in
- * the exact shape failoverComposeHA persists, the promoted node is the primary.
+ * the exact shape a failover persists, the promoted node is the primary.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -41,36 +42,49 @@ const OLD_PRIMARY = '159.203.64.163';
 /** The promoted standby (sfo3) — now serving, now the write target. */
 const PROMOTED = '146.190.161.189';
 
+/** The pair's two nodes, each with the stack it was born as. */
+const SERVERS = [
+  { name: 'testapp-d2-primary', stack: 'd2-primary', ip: OLD_PRIMARY, region: 'nyc3' },
+  { name: 'testapp-d2-standby', stack: 'd2-standby', ip: PROMOTED, region: 'sfo3' },
+];
+
 /**
- * A compose-HA environment exactly as `failoverComposeHA` leaves it: `role`
- * flipped in place, array order and names untouched, `region`/`secondaryRegion`
- * swapped, `ha.failoverRegion` pointed back at the old primary's region.
+ * A compose-HA environment exactly as a failover leaves it: ha.primary and
+ * ha.standby exchanged, array order, names and stacks untouched,
+ * `region`/`secondaryRegion` swapped, `ha.failoverRegion` pointed back at the
+ * old primary's region.
  */
 function postFailoverComposeHaEnv() {
   return {
+    deployMode: 'compose-ha',
     domain: 'd2.do.appcarbon.dev',
     region: 'sfo3',
     secondaryRegion: 'nyc3',
     lastFailover: '2026-08-11T18:37:31.000Z',
-    ha: { enabled: true, failoverRegion: 'nyc3' },
-    servers: [
-      { name: 'testapp-d2-primary', ip: OLD_PRIMARY, role: 'standby', region: 'nyc3' },
-      { name: 'testapp-d2-standby', ip: PROMOTED, role: 'primary', region: 'sfo3' },
-    ],
+    ha: {
+      enabled: true,
+      failoverRegion: 'nyc3',
+      primary: { stack: 'd2-standby' },
+      standby: { stack: 'd2-primary' },
+    },
+    servers: SERVERS,
   };
 }
 
-/** The same environment BEFORE any failover — roles in their deployed order. */
+/** The same environment BEFORE any failover — the stacks serve their birth roles. */
 function preFailoverComposeHaEnv() {
   return {
+    deployMode: 'compose-ha',
     domain: 'd2.do.appcarbon.dev',
     region: 'nyc3',
     secondaryRegion: 'sfo3',
-    ha: { enabled: true, failoverRegion: 'sfo3' },
-    servers: [
-      { name: 'testapp-d2-primary', ip: OLD_PRIMARY, role: 'primary', region: 'nyc3' },
-      { name: 'testapp-d2-standby', ip: PROMOTED, role: 'standby', region: 'sfo3' },
-    ],
+    ha: {
+      enabled: true,
+      failoverRegion: 'sfo3',
+      primary: { stack: 'd2-primary' },
+      standby: { stack: 'd2-standby' },
+    },
+    servers: SERVERS,
   };
 }
 
@@ -148,7 +162,7 @@ describe('post-failover role resolution (compose-HA)', () => {
       expect(servers?.standby.ip).toBe(PROMOTED);
     });
 
-    it('still prefers the nested ha.primary/ha.standby block (k8s-HA swaps it wholesale)', () => {
+    it('reads a k8s-HA pair the same way (ha.<role>.masterIp, swapped wholesale)', () => {
       const servers = identifyServers(
         'e4',
         {
@@ -156,12 +170,12 @@ describe('post-failover role resolution (compose-HA)', () => {
           secondaryRegion: 'hel1',
           ha: {
             enabled: true,
-            primary: { masterIp: PROMOTED, region: 'hel1' },
-            standby: { masterIp: OLD_PRIMARY, region: 'nbg1' },
+            primary: { masterIp: PROMOTED, region: 'hel1', stack: 'e4-standby' },
+            standby: { masterIp: OLD_PRIMARY, region: 'nbg1', stack: 'e4-primary' },
           },
           servers: [
-            { name: 'primary', ip: OLD_PRIMARY },
-            { name: 'standby', ip: PROMOTED },
+            { name: 'primary', stack: 'e4-primary', ip: OLD_PRIMARY },
+            { name: 'standby', stack: 'e4-standby', ip: PROMOTED },
           ],
         },
         {},

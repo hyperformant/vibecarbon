@@ -20,22 +20,39 @@ import { readRepoFile } from '../../_shared/source-files.js';
 
 const SCALE_SRC = readRepoFile('src', 'scale.js');
 
+/** A compose-ha pair: the roles name the stacks (resolvePair). */
+const PAIR = {
+  deployMode: 'compose-ha',
+  ha: { enabled: true, primary: { stack: 'prod-primary' }, standby: { stack: 'prod-standby' } },
+};
+const PRIMARY_ARM = { stack: 'prod-primary', ip: '10.0.0.1' };
+const STANDBY_ARM = { stack: 'prod-standby', ip: '10.0.0.2' };
+
 describe('shouldUpdateApexDns', () => {
   it('the standby arm never writes apex DNS', () => {
-    expect(shouldUpdateApexDns({ role: 'standby' })).toBe(false);
+    expect(shouldUpdateApexDns(PAIR, STANDBY_ARM)).toBe(false);
   });
 
   it('the primary arm writes apex DNS', () => {
-    expect(shouldUpdateApexDns({ role: 'primary' })).toBe(true);
+    expect(shouldUpdateApexDns(PAIR, PRIMARY_ARM)).toBe(true);
+  });
+
+  it('after a failover the role, not the stack, decides: the -standby stack writes', () => {
+    const swapped = {
+      ...PAIR,
+      ha: { ...PAIR.ha, primary: PAIR.ha.standby, standby: PAIR.ha.primary },
+    };
+    expect(shouldUpdateApexDns(swapped, STANDBY_ARM)).toBe(true);
+    expect(shouldUpdateApexDns(swapped, PRIMARY_ARM)).toBe(false);
   });
 
   it('a non-HA single server (no role) writes apex DNS', () => {
-    expect(shouldUpdateApexDns({})).toBe(true);
+    expect(shouldUpdateApexDns({ deployMode: 'compose' }, { ip: '10.0.0.1' })).toBe(true);
   });
 
   it('an HA pair yields exactly one writer — the race is structurally impossible', () => {
-    const arms = [{ role: 'primary' }, { role: 'standby' }];
-    expect(arms.filter(shouldUpdateApexDns)).toHaveLength(1);
+    const arms = [PRIMARY_ARM, STANDBY_ARM];
+    expect(arms.filter((arm) => shouldUpdateApexDns(PAIR, arm))).toHaveLength(1);
   });
 });
 
@@ -43,10 +60,11 @@ describe('scaleServers wiring', () => {
   it('step 9a (updateDNS + propagation wait) is gated on shouldUpdateApexDns', () => {
     // Structural pin: the per-arm pipeline's DNS block must consult the
     // predicate — a bare `if (domain)` reintroduces the two-writer race.
-    expect(SCALE_SRC).toMatch(/if\s*\(domain\s*&&\s*shouldUpdateApexDns\(server\)\)/);
+    const GUARD = /if\s*\(domain\s*&&\s*shouldUpdateApexDns\(envConfig,\s*server\)\)/;
+    expect(SCALE_SRC).toMatch(GUARD);
     // And the perf-tagged updateDNS call lives inside that gated block
     // (within a few hundred chars of the guard).
-    const guardIdx = SCALE_SRC.search(/if\s*\(domain\s*&&\s*shouldUpdateApexDns\(server\)\)/);
+    const guardIdx = SCALE_SRC.search(GUARD);
     const updateIdx = SCALE_SRC.indexOf("'scale.updateDNS'", guardIdx);
     expect(guardIdx).toBeGreaterThan(-1);
     expect(updateIdx).toBeGreaterThan(guardIdx);

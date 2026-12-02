@@ -417,8 +417,8 @@ export async function run(args) {
         satisfied: !!actionSeed,
       },
     ],
-    // 'primary', not 'first': a prior failover swaps the `role` field in place
-    // and preserves array order, so servers[0] is the RETIRED node. Backing up
+    // 'primary', not 'first': a prior failover exchanges ha.primary and
+    // ha.standby and preserves array order, so servers[0] is the RETIRED node. Backing up
     // from it would archive a stopped, demoted database — same class as the
     // e2e role-resolution defect (see env-context.js's serverIp docs).
     serverIp: 'primary',

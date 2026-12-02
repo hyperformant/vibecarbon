@@ -40,7 +40,7 @@ vi.mock('node:fs', async (orig) => {
 });
 
 const { readProjectConfigFile, updateProjectConfig } = await import('../../../src/lib/config.js');
-const { swapHaRoles } = await import('../../../src/failover.js');
+const { swapHaRoles } = await import('../../../src/lib/deploy/failover-guard.js');
 const { writeWriteFenceMarker, writeScaleCutoverJournal } = await import(
   '../../../src/lib/deploy/write-fence.js'
 );

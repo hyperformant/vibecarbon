@@ -6,7 +6,7 @@
 import * as p from '@clack/prompts';
 import { exitCancelled, exitDeclined } from '../cli/exit-guard.js';
 import { spinner } from '../cli/progress.js';
-import { primaryEntryServerType } from '../cli/resolve-primary.js';
+import { primaryEntryServerType, resolvePair } from '../cli/resolve-primary.js';
 import { c, link, printBanner } from '../colors.js';
 import { loadProjectConfig, STATE_FILE } from '../config.js';
 import {
@@ -1110,7 +1110,7 @@ export async function gatherDeploymentConfig(args) {
       args.secondaryRegion &&
       envConfig.secondaryRegion &&
       args.secondaryRegion !== envConfig.secondaryRegion &&
-      !envConfig.ha?.standby?.stack,
+      !resolvePair(envConfig, { env: environment })?.standby?.stack,
   );
   if (ha) {
     // The k8s-ha pilot-light standby places a master and a db, no worker.

@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readRepoFile } from '../../_shared/source-files.js';
 
-// A compose-HA failover persists the swap by flipping the `role` FIELD on
-// servers[]: array order, entry names, and the Pulumi stack names are all
-// untouched. `vibecarbon deploy` then RECONVERGES by role (Task 3b): the
-// promoted node stays the primary and the retired node is rebuilt as the
-// standby (compose-ha-reconverge.test.ts covers the effects). Until that
-// deploy verified streaming, failover refuses the swapped env.
+// A compose-HA failover persists the swap by exchanging ha.primary and
+// ha.standby (swapHaRoles): servers[] order, entry names, each entry's `stack`
+// and the Pulumi stack names are all untouched. `vibecarbon deploy` then
+// RECONVERGES by role (Task 3b): the promoted node stays the primary and the
+// retired node is rebuilt as the standby (compose-ha-reconverge.test.ts covers
+// the effects). Until that deploy verified streaming, failover refuses the
+// swapped env.
 //
 // These tests pin the detector's semantics, the reconverge preconditions'
 // position (ahead of every infra mutation), and the recovery text.
@@ -107,42 +108,50 @@ const { TIERS } = await import('../../../src/lib/deploy/tier-registry.js');
 const PROJECT = 'testapp';
 const ENV = 'prod';
 
-/** The exact servers[] shape haPersistPendingConfig writes, with the two roles
- *  parameterized so a post-failover swap is one argument away. */
-const composeHaServers = (primaryStackRole: string, standbyStackRole: string) => [
+/** The exact servers[] shape haPersistPendingConfig writes: each entry carries
+ *  its stack and no role. */
+const composeHaServers = () => [
   {
     name: `${PROJECT}-${ENV}-primary`,
+    stack: `${ENV}-primary`,
     id: 101,
     ip: '10.0.0.1',
     region: 'nbg1',
     serverType: 'cx23',
-    role: primaryStackRole,
   },
   {
     name: `${PROJECT}-${ENV}-standby`,
+    stack: `${ENV}-standby`,
     id: 102,
     ip: '10.0.0.2',
     region: 'fsn1',
     serverType: 'cx23',
-    role: standbyStackRole,
   },
 ];
 
-const healthyComposeHa = () => ({
-  deployMode: 'compose-ha',
-  ha: { enabled: true, failoverRegion: 'fsn1' },
-  region: 'nbg1',
-  secondaryRegion: 'fsn1',
-  servers: composeHaServers('primary', 'standby'),
+/** The saved roles (resolvePair): the stack serving each. */
+const roles = (primary: string, standby: string) => ({
+  primary: { stack: `${ENV}-${primary}` },
+  standby: { stack: `${ENV}-${standby}` },
 });
 
-/** Exactly what failoverComposeHA persists: roles flipped in place. */
+const healthyComposeHa = () => ({
+  deployMode: 'compose-ha',
+  ha: { enabled: true, failoverRegion: 'fsn1', ...roles('primary', 'standby') } as Record<
+    string,
+    unknown
+  >,
+  region: 'nbg1',
+  secondaryRegion: 'fsn1',
+  servers: composeHaServers() as Array<Record<string, unknown>>,
+});
+
+/** Exactly what a compose failover persists: ha.primary and ha.standby exchanged. */
 const swappedComposeHa = () => ({
   ...healthyComposeHa(),
   region: 'fsn1',
   secondaryRegion: 'nbg1',
-  ha: { enabled: true, failoverRegion: 'nbg1' },
-  servers: composeHaServers('standby', 'primary'),
+  ha: { enabled: true, failoverRegion: 'nbg1', ...roles('standby', 'primary') },
   lastFailover: '2026-08-10T22:15:00.000Z',
 });
 
@@ -172,8 +181,8 @@ const HEALTHY_BY_TIER: Record<string, Record<string, unknown>> = {
       standby: { stack: `${ENV}-standby`, region: 'fsn1' },
     },
     servers: [
-      { name: 'primary', ip: '10.0.2.1', dbIp: '10.0.2.2', region: 'nbg1' },
-      { name: 'standby', ip: '10.0.2.3', dbIp: '10.0.2.4', region: 'fsn1' },
+      { name: 'primary', stack: `${ENV}-primary`, ip: '10.0.2.1', dbIp: '10.0.2.2' },
+      { name: 'standby', stack: `${ENV}-standby`, ip: '10.0.2.3', dbIp: '10.0.2.4' },
     ],
   },
 };
@@ -182,7 +191,7 @@ const detect = (envConfig: unknown) =>
   detectComposeHaRoleSwap({ projectName: PROJECT, environment: ENV, envConfig });
 
 describe('compose-HA role-swap detector', () => {
-  it('fires on the post-failover shape: the -primary stack entry carries role standby', () => {
+  it('fires on the post-failover shape: ha.primary names the -standby stack', () => {
     const detail = detect(swappedComposeHa());
     expect(detail).not.toBeNull();
     expect(detail.byStack.primary.ip).toBe('10.0.0.1');
@@ -196,48 +205,44 @@ describe('compose-HA role-swap detector', () => {
     expect(detect(healthyComposeHa())).toBeNull();
   });
 
-  it('resolves stack identity from the name suffix when the project was renamed', () => {
+  // Identity is the recorded `stack`, never a name: a renamed project, or
+  // scale's blue-green replacement (it spreads the original entry and stamps
+  // `providerServerName` with the provider name of the server's CURRENT
+  // role), can leave the names pointing anywhere.
+  it('still fires when the project was renamed (identity is the stack, not the name)', () => {
     const renamed = swappedComposeHa();
     renamed.servers = renamed.servers.map((s) => ({
       ...s,
-      name: s.name.replace(`${PROJECT}-${ENV}-`, 'oldname-oldenv-'),
+      name: String(s.name).replace(`${PROJECT}-${ENV}-`, 'oldname-oldenv-'),
     }));
     expect(detect(renamed)).not.toBeNull();
   });
 
-  it('falls back to providerServerName only when `name` yields no identity', () => {
+  it('still fires when the names carry no stack at all', () => {
     const swapped = swappedComposeHa();
     swapped.servers = swapped.servers.map((s) => ({
       ...s,
       providerServerName: s.name,
-      // Bare 'primary'/'standby' matches neither expected stack name nor the
-      // `-primary`/`-standby` suffix, so identity has to come from the fallback.
-      name: s.role === 'primary' ? 'standby' : 'primary',
+      name: s.stack === `${ENV}-primary` ? 'standby' : 'primary',
     }));
     expect(detect(swapped)).not.toBeNull();
   });
 
-  // `scale`'s blue-green replacement spreads the original entry (keeping `name`)
-  // and stamps `providerServerName` with the permanent provider name. Scaling a
-  // FAILED-OVER environment can therefore leave the two fields pointing at
-  // different stacks. `name` is the provisioning-time signal and must win:
-  // reading both as one pool let whichever stack was tested first decide, which
-  // resolved this shape backwards and silenced the guard.
-  it('fires on the crosswise scale-after-failover shape (name wins over providerServerName)', () => {
+  it('fires on the crosswise scale-after-failover shape (names crosswise to the stacks)', () => {
     const crosswise = {
       ...swappedComposeHa(),
       servers: [
         {
           name: `${PROJECT}-${ENV}-primary`,
+          stack: `${ENV}-primary`,
           providerServerName: `${PROJECT}-${ENV}-standby`,
           ip: '10.0.0.1',
-          role: 'standby',
         },
         {
           name: `${PROJECT}-${ENV}-standby`,
+          stack: `${ENV}-standby`,
           providerServerName: `${PROJECT}-${ENV}-primary`,
           ip: '10.0.0.2',
-          role: 'primary',
         },
       ],
     };
@@ -247,21 +252,21 @@ describe('compose-HA role-swap detector', () => {
     expect(detail.byStack.standby.ip).toBe('10.0.0.2');
   });
 
-  it('fires on the mirror of the crosswise shape', () => {
+  it('fires on the mirror of the crosswise shape (servers[] order says nothing)', () => {
     const mirrored = {
       ...swappedComposeHa(),
       servers: [
         {
           name: `${PROJECT}-${ENV}-standby`,
+          stack: `${ENV}-standby`,
           providerServerName: `${PROJECT}-${ENV}-primary`,
           ip: '10.0.0.2',
-          role: 'primary',
         },
         {
           name: `${PROJECT}-${ENV}-primary`,
+          stack: `${ENV}-primary`,
           providerServerName: `${PROJECT}-${ENV}-standby`,
           ip: '10.0.0.1',
-          role: 'standby',
         },
       ],
     };
@@ -271,52 +276,55 @@ describe('compose-HA role-swap detector', () => {
     expect(detail.byStack.standby.ip).toBe('10.0.0.2');
   });
 
-  it('stays silent when a scaled env was never failed over (roles still match `name`)', () => {
+  it('stays silent when a scaled env was never failed over (the roles still name their stacks)', () => {
     const scaledOnly = {
       ...healthyComposeHa(),
       servers: [
         {
           name: `${PROJECT}-${ENV}-primary`,
+          stack: `${ENV}-primary`,
           providerServerName: `${PROJECT}-${ENV}-standby`,
           ip: '10.0.0.1',
-          role: 'primary',
         },
         {
           name: `${PROJECT}-${ENV}-standby`,
+          stack: `${ENV}-standby`,
           providerServerName: `${PROJECT}-${ENV}-primary`,
           ip: '10.0.0.2',
-          role: 'standby',
         },
       ],
     };
     expect(detect(scaledOnly)).toBeNull();
   });
 
-  it('does not fire on a legacy compose-HA config with no role fields', () => {
-    const legacy = healthyComposeHa();
-    legacy.servers = legacy.servers.map(({ role: _role, ...rest }) => rest);
-    expect(detect(legacy)).toBeNull();
+  it('does not fire on a pair not on record (no ha.primary / ha.standby)', () => {
+    const unrecorded = healthyComposeHa();
+    unrecorded.ha = { enabled: true, failoverRegion: 'fsn1' };
+    expect(detect(unrecorded)).toBeNull();
   });
 
-  it('does not fire when stack identity cannot be resolved from any entry', () => {
-    const nameless = swappedComposeHa();
-    nameless.servers = nameless.servers.map(({ name: _name, ...rest }) => rest);
-    expect(detect(nameless)).toBeNull();
+  it('does not fire on stacks outside the pair the environment is born with', () => {
+    const foreign = swappedComposeHa();
+    foreign.ha = {
+      enabled: true,
+      primary: { stack: 'other-standby' },
+      standby: { stack: 'other-primary' },
+    };
+    expect(detect(foreign)).toBeNull();
   });
 
-  it('does not fire when both entries resolve to the SAME stack', () => {
+  it('refuses when both roles name the SAME stack, naming the record to fix', () => {
     const ambiguous = swappedComposeHa();
-    ambiguous.servers = ambiguous.servers.map((s) => ({
-      ...s,
-      name: `${PROJECT}-${ENV}-primary`,
-    }));
-    expect(detect(ambiguous)).toBeNull();
+    ambiguous.ha = { enabled: true, ...roles('primary', 'primary') };
+    expect(() => detect(ambiguous)).toThrow(
+      /both name stack prod-primary.*Set ha\.primary\.stack and ha\.standby\.stack/,
+    );
   });
 
-  it('does not fire on roles outside the primary/standby pair', () => {
-    const odd = healthyComposeHa();
-    odd.servers = composeHaServers('master', 'worker');
-    expect(detect(odd)).toBeNull();
+  it('does not fire with only one role on record', () => {
+    const half = healthyComposeHa();
+    half.ha = { enabled: true, primary: { stack: `${ENV}-standby` } };
+    expect(detect(half)).toBeNull();
   });
 
   it('does not fire on a partially-provisioned env (servers still empty)', () => {

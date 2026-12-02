@@ -20,7 +20,12 @@ import { confirmOrExit, exitCancelled } from './lib/cli/exit-guard.js';
 import { introCommand } from './lib/cli/intro.js';
 import { parseFlagsOrExit } from './lib/cli/parse-flags.js';
 import { spinner } from './lib/cli/progress.js';
-import { primaryEntryServerType, resolvePrimary } from './lib/cli/resolve-primary.js';
+import {
+  primaryEntryServerType,
+  resolvePair,
+  resolvePrimary,
+  serverRole,
+} from './lib/cli/resolve-primary.js';
 import { requireTTYOrFlags } from './lib/cli/tty-guard.js';
 import { c, link } from './lib/colors.js';
 import { checkDependency, runCommand } from './lib/command.js';
@@ -374,7 +379,8 @@ async function scaleCompose(environment, envConfig, projectConfig, options = {})
     `${'Server type'.padEnd(pad)} ${c.bold(currentType)}`,
   ];
   for (const server of servers) {
-    const role = server.role ? ` (${server.role})` : '';
+    const serverRoleNow = serverRole(envConfig, server);
+    const role = serverRoleNow ? ` (${serverRoleNow})` : '';
     const id = server.id ? ` [id: ${server.id}]` : ' [no provider id, not scalable]';
     configLines.push(`${'Server'.padEnd(pad)} ${server.ip}${role}${id}`);
   }
@@ -383,8 +389,8 @@ async function scaleCompose(environment, envConfig, projectConfig, options = {})
   // For compose-ha: select which server(s) to scale
   let targetServers = resizableServers;
   if (isHATier(tier) && resizableServers.length > 1) {
-    const primaryServer = resizableServers.find((s) => s.role === 'primary');
-    const standbyServer = resizableServers.find((s) => s.role === 'standby');
+    const primaryServer = resizableServers.find((s) => serverRole(envConfig, s) === 'primary');
+    const standbyServer = resizableServers.find((s) => serverRole(envConfig, s) === 'standby');
 
     // Non-interactive: default to both servers when -y is set
     let target;
@@ -873,13 +879,14 @@ export async function resumeComposeCutover(ctx) {
   const oldEntry = servers.find((sv) => sv.id === cutover.oldId);
   // The old server as the arm knew it (the config may already name the new one).
   const server = oldEntry ?? { ...recorded, id: cutover.oldId, ip: cutover.oldIp };
-  const label = server.role ? `${server.role} (${cutover.oldIp})` : cutover.oldIp;
+  const role = serverRole(envConfig, server);
+  const label = role ? `${role} (${cutover.oldIp})` : cutover.oldIp;
   const { newServerId, newIp } = cutover;
   p.log.warn(
     `A scale of ${environment} stopped mid-cutover (old server ${cutover.oldIp}, new server ${newIp}); resuming it.`,
   );
 
-  const managesDns = !!domain && shouldUpdateApexDns(server);
+  const managesDns = !!domain && shouldUpdateApexDns(envConfig, server);
   let state = recorded || !managesDns ? 'moved' : null;
   let pending = [];
   if (!state) {
@@ -975,7 +982,9 @@ export async function resumeComposeCutover(ctx) {
   });
   // compose-ha: the standby streamed from the old primary.
   if (isHATier(tier)) {
-    const standbyEntry = servers.find((sv) => sv.role === 'standby' && sv.id !== cutover.oldId);
+    const standbyEntry = servers.find(
+      (sv) => serverRole(envConfig, sv) === 'standby' && sv.id !== cutover.oldId,
+    );
     if (standbyEntry?.ip) {
       const replication = await rejoinComposeStandby({
         environment,
@@ -1025,16 +1034,17 @@ export async function resumeComposeCutover(ctx) {
  * sequential code's last-writer-wins was documented as benign, but it never
  * was: deploy's setupHA points apex at the PRIMARY only and failover is the
  * only legitimate repointer, so a standby arm writing apex→standby-IP
- * strands production traffic on the pilot-light standby. `role` reflects the
- * CURRENT role (failover swaps it), so the primary's replacement — or the
- * single server on non-HA compose, which carries no role — is the one
- * writer.
+ * strands production traffic on the pilot-light standby. The role is the
+ * CURRENT one (serverRole: failover swaps ha.primary / ha.standby), so the
+ * primary's replacement (or the single server on non-HA compose, which has
+ * no role) is the one writer.
  *
- * @param {{role?: string}} server
+ * @param {object} envConfig
+ * @param {{stack?: string}} server - a servers[] entry
  * @returns {boolean}
  */
-export function shouldUpdateApexDns(server) {
-  return server?.role !== 'standby';
+export function shouldUpdateApexDns(envConfig, server) {
+  return serverRole(envConfig, server) !== 'standby';
 }
 
 /** `<n>s` (or `<m>m <s>s`) for a measured pause. */
@@ -1051,7 +1061,8 @@ function formatPause(ms) {
  */
 async function createReplacementServer(ctx, server, s) {
   const { provider, Provider, newType, region, sshKeyId, projectName, environment } = ctx;
-  const newServerName = `${projectName}-${environment}${server.role ? `-${server.role}` : ''}-new`;
+  const role = serverRole(ctx.envConfig, server);
+  const newServerName = `${projectName}-${environment}${role ? `-${role}` : ''}-new`;
   s.start(`Creating new ${c.bold(newType)} server...`);
   const createServerArgs = await buildReplacementServerArgs(Provider, {
     name: newServerName,
@@ -1119,7 +1130,10 @@ function scaleGhcrPull(ctx, imagePlan, appImage) {
         projectName: ctx.projectName,
         envName: ctx.environment,
         stores: serverStores(
-          namedComposeServers(ctx.environment, ctx.targetServers ?? []),
+          namedComposeServers(
+            ctx.environment,
+            (ctx.targetServers ?? []).map((sv) => ({ ...sv, role: serverRole(ctx.envConfig, sv) })),
+          ),
           ctx.sshKeyPath,
         ),
         keptAs: COMPOSE_KEPT_AS,
@@ -1359,7 +1373,7 @@ async function prepareReplacementServer(ctx, server, newServerId, s, { backupS3 
       ip: newIp,
       sshKeyPath,
       projectName,
-      stack: composeHaStackOf(server, projectName, environment) ?? server.role,
+      stack: composeHaStackOf(server, projectName, environment),
     });
   }
 
@@ -1439,7 +1453,7 @@ async function prepareReplacementServer(ctx, server, newServerId, s, { backupS3 
   //     replacement takes the role of the server it replaces (C10: a
   //     compose-ha standby replacement must never start as an archiving
   //     primary). Single compose has one server, the primary.
-  const walgRole = isHATier(tier) ? server.role : 'primary';
+  const walgRole = isHATier(tier) ? serverRole(ctx.envConfig, server) : 'primary';
   await perfAsync('scale.writeNodeRole', () =>
     writeComposeWalgRole({ ip: newIp, sshKeyPath, projectName, role: walgRole }),
   );
@@ -1487,16 +1501,18 @@ async function restoreReplacementTls(ctx, newIp, backupS3, s) {
 /** The servers[] entry for a replacement: the original entry, with what changed. */
 function replacementEntry(ctx, server, { newServerId, newIp }) {
   const { projectName, environment, region, newType } = ctx;
+  const role = serverRole(ctx.envConfig, server);
   // We spread the original `server` entry first so any field we don't
   // explicitly touch carries over verbatim. We deliberately keep
-  // `server.name` (the role label and stack identity) because failover.js,
-  // diagnose.js, destroy.js and the compose-ha stack lookup (wgIpOf) all read
-  // it. The provider's name goes into `providerServerName` so destroy's
-  // name-fallback can locate the VPS.
+  // `server.name` and `server.stack` (the stack identity ha.primary /
+  // ha.standby name, resolvePair) because failover.js, diagnose.js, destroy.js
+  // and the compose-ha stack lookup (wgIpOf) all read them. The provider's
+  // name, by the server's current role, goes into `providerServerName` so
+  // destroy's name-fallback can locate the VPS.
   return {
     ...server,
     id: newServerId,
-    providerServerName: `${projectName}-${environment}${server.role ? `-${server.role}` : ''}`,
+    providerServerName: `${projectName}-${environment}${role ? `-${role}` : ''}`,
     ip: newIp,
     region: server.region || region,
     serverType: newType,
@@ -1623,7 +1639,7 @@ async function scaleServers(ctx) {
   primaryReady?.promise.catch(() => {});
 
   const scalePrimaryArm = async (server) => {
-    const label = ha ? `${server.role} (${server.ip})` : server.ip;
+    const label = ha ? `${serverRole(envConfig, server)} (${server.ip})` : server.ip;
     const s = spinner();
     const newServerId = await createReplacementServer(ctx, server, s);
     let newIp;
@@ -1767,7 +1783,7 @@ async function scaleServers(ctx) {
       // stale record fails every challenge with a 30+ min retry. Gated to ONE
       // writer: the standby's replacement never touches apex (see
       // shouldUpdateApexDns — the two-writer upsert race, run 31970876667).
-      if (domain && shouldUpdateApexDns(server)) {
+      if (domain && shouldUpdateApexDns(envConfig, server)) {
         s.start('Updating DNS to new server...');
         try {
           await perfAsync('scale.updateDNS', () => updateDNS(envConfig, apiToken, domain, newIp));
@@ -2012,7 +2028,7 @@ async function scaleServers(ctx) {
   // scale, or a standby arm that stopped): the standby streamed from the old
   // primary. Reseed it from the new one.
   if (ha && primaryTarget?._replacement && !standbyTarget?._replacement) {
-    const standbyEntry = (envConfig.servers ?? []).find((sv) => sv.role === 'standby');
+    const standbyEntry = resolvePair(envConfig, { env: environment })?.standby?.entry;
     if (standbyEntry?.ip) {
       // Never throws: an unproven reseed marks replication degraded and warns.
       const replication = await rejoinComposeStandby({
@@ -2319,9 +2335,9 @@ export async function run(args) {
         assertScaleNotRetired({
           environment,
           envConfig,
-          targetIps: [envConfig.ha?.primary?.masterIp, envConfig.ha?.standby?.masterIp].filter(
-            Boolean,
-          ),
+          targetIps: ['primary', 'standby']
+            .map((role) => resolvePair(envConfig, { env: environment })?.[role]?.ip)
+            .filter(Boolean),
         }),
       );
     }
@@ -2498,10 +2514,9 @@ async function scaleK8s(environment, envConfig, projectConfig, parsed) {
   // With the live catalog loaded, refuse a type a cluster's location does not
   // sell before any Pulumi run (offline there is nothing to check against).
   if (Provider._locationTypes) {
-    const primaryRegion = (isHA && envConfig.ha?.primary?.region) || region;
-    const standbyRegion = isHA
-      ? (envConfig.ha?.standby?.region ?? envConfig.secondaryRegion)
-      : null;
+    const pair = isHA ? resolvePair(envConfig, { env: environment }) : null;
+    const primaryRegion = pair?.primary?.region || region;
+    const standbyRegion = isHA ? (pair?.standby?.region ?? envConfig.secondaryRegion) : null;
     const sides = [
       [isHA ? 'primary' : 'cluster', primaryRegion],
       ...(standbyRegion ? [['standby', standbyRegion]] : []),
@@ -2635,15 +2650,16 @@ function resolveHaClusterRoles({ environment, envConfig, region, secondaryRegion
   if (!isHA) {
     return { primary: { clusterEnv: environment, clusterRegion: region, role: 'primary' } };
   }
+  const pair = resolvePair(envConfig, { env: environment });
   return {
     primary: {
-      clusterEnv: envConfig.ha?.primary?.stack ?? `${environment}-primary`,
-      clusterRegion: envConfig.ha?.primary?.region ?? region,
+      clusterEnv: pair?.primary?.stack ?? `${environment}-primary`,
+      clusterRegion: pair?.primary?.region ?? region,
       role: 'primary',
     },
     standby: {
-      clusterEnv: envConfig.ha?.standby?.stack ?? `${environment}-standby`,
-      clusterRegion: envConfig.ha?.standby?.region ?? secondaryRegion,
+      clusterEnv: pair?.standby?.stack ?? `${environment}-standby`,
+      clusterRegion: pair?.standby?.region ?? secondaryRegion,
       role: 'standby',
     },
   };
@@ -3493,7 +3509,7 @@ async function scaleUpdateK8sConfig(ctx) {
     // move the peer's firewall back to the old node. Only a defined value that
     // differs from the record is saved.
     const movedDb = (role) => {
-      const recorded = envConfig.ha?.[role];
+      const recorded = resolvePair(envConfig, { env: environment })?.[role];
       const converged = ctx.convergedDb?.[role];
       if (!isHA || !recorded || !converged) return null;
       const moved = Object.fromEntries(

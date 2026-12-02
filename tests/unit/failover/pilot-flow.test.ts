@@ -15,7 +15,7 @@
  * These tests drive the exported building blocks directly with injected deps
  * (`converge`, `kubectl`, `sleep`) so no Pulumi/SSH ever runs.
  */
-import { rmSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as p from '@clack/prompts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -35,10 +35,8 @@ import {
   failoverRerunCommand,
   preflightPilotFailover,
   provisionStandbyCapacity,
-  swapHaRoles,
   waitForWorkersReady,
 } from '../../../src/failover.js';
-import { readProjectConfigFile } from '../../../src/lib/config.js';
 import { assertNoFailoverInFlight } from '../../../src/lib/deploy/failover-guard.js';
 import { waitForStandbyCaughtUp } from '../../../src/lib/deploy/replication.js';
 import { StateTracker } from '../../../src/lib/deploy/state.js';
@@ -2065,56 +2063,6 @@ describe('preflightPilotFailover exit branches', () => {
     // The stack read doubles as the freshness source: outputs surface so the
     // caller can prefer the live dbPrivateIp over the persisted one.
     expect(out.standbyOutputs).toMatchObject({ dbPrivateIp: '10.10.0.9' });
-  });
-});
-
-describe('swapHaRoles', () => {
-  let dir: string;
-  afterEach(() => {
-    vi.restoreAllMocks();
-    if (dir) rmSync(dir, { recursive: true, force: true });
-  });
-
-  it('swaps stacks + regions wholesale, flags degraded, preserves scale config', () => {
-    dir = createTempDir('vc-swap-');
-    const config = {
-      projectName: 'proj',
-      environments: {
-        e4: {
-          region: 'nbg1',
-          secondaryRegion: 'ash',
-          replication: 'streaming',
-          degraded: false,
-          ha: {
-            enabled: true,
-            failoverRegion: 'ash',
-            primary: { masterIp: '10.0.0.1', region: 'nbg1', stack: 'e4-primary' },
-            standby: { masterIp: '10.0.0.9', region: 'ash', stack: 'e4-standby' },
-            standbyWorkerSpec: { count: 2, serverType: 'cx23' },
-            scaleUpList: SCALE_UP_LIST,
-          },
-        },
-      },
-    };
-    writeFileSync(join(dir, '.vibecarbon.json'), JSON.stringify(config));
-    vi.spyOn(process, 'cwd').mockReturnValue(dir);
-
-    swapHaRoles('e4');
-
-    const out = readProjectConfigFile(dir);
-    const env = out.environments.e4;
-    // Primary/standby objects swapped wholesale (stack fields ride along).
-    expect(env.ha.primary.stack).toBe('e4-standby');
-    expect(env.ha.standby.stack).toBe('e4-primary');
-    // Top-level regions swapped.
-    expect(env.region).toBe('ash');
-    expect(env.secondaryRegion).toBe('nbg1');
-    // Honest DR posture until a reconverge deploy re-establishes streaming.
-    expect(env.replication).toBe('degraded');
-    expect(env.degraded).toBe(true);
-    // Role-agnostic pilot-light config is preserved untouched.
-    expect(env.ha.standbyWorkerSpec).toEqual({ count: 2, serverType: 'cx23' });
-    expect(env.ha.scaleUpList).toEqual(SCALE_UP_LIST);
   });
 });
 

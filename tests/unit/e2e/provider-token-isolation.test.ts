@@ -39,8 +39,17 @@ describe('verifyDnsFlip token routing', () => {
       JSON.stringify({
         environments: {
           e4: {
+            deployMode: 'compose-ha',
             dns: { provider: 'digitalocean', zoneId: 'zone-1' },
-            servers: [{ role: 'primary', ip: '203.0.113.9' }],
+            ha: {
+              enabled: true,
+              primary: { stack: 'e4-primary' },
+              standby: { stack: 'e4-standby' },
+            },
+            servers: [
+              { stack: 'e4-primary', ip: '203.0.113.9' },
+              { stack: 'e4-standby', ip: '203.0.113.10' },
+            ],
           },
         },
       }),

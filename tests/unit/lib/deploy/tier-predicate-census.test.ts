@@ -244,17 +244,16 @@ const line = (f: Found) => `${f.file}: ${f.text}`;
 /**
  * How many comparisons name one tier id, per src/ file (rule 3). What is left
  * is about that one tier: its own plan and deploy branch, its own record shape
- * (compose-ha's servers[] pair, k8s-ha's ha.primary/ha.standby), a step only it
+ * (k8s-ha's cluster records under ha.primary/ha.standby), a step only it
  * runs, or a runtime kind a target carries. A comparison a trait states (HA,
  * the runtime, the write fence) asks the registry instead.
  */
 const NAMED: Readonly<Record<string, number>> = {
   'src/destroy.js': 1,
   'src/failover.js': 2,
-  'src/lib/cli/resolve-primary.js': 1,
   'src/lib/deploy/compose/ha-role-swap.js': 2,
   'src/lib/deploy/k8s/gitops-deploy.js': 1,
-  'src/lib/deploy/orchestrator.js': 10,
+  'src/lib/deploy/orchestrator.js': 7,
   'src/lib/deploy/plan/deploy-plan.js': 4,
   'src/lib/deploy/plan/destroy-plan.js': 2,
   'src/lib/deploy/prompts.js': 1,

@@ -66,7 +66,7 @@ type K8sProvider = {
   getK8sProgram: (config: object) => Promise<() => Promise<Record<string, unknown>>>;
 };
 
-const { haSidesRecord } = await import('../../../src/lib/deploy/orchestrator.js');
+const { haSidesRecord, k8sHaSideNode } = await import('../../../src/lib/deploy/orchestrator.js');
 
 /** The k8s sellers, and the programs built ahead of their tier. */
 const k8sProviders = k8sCensusProviders('program') as unknown as [string, K8sProvider][];
@@ -117,8 +117,12 @@ describe('k8s program outputs match K8S_FLOATING_IP', () => {
     const record = JSON.parse(
       JSON.stringify(
         haSidesRecord(
-          { primary: cluster('prod-primary'), standby: cluster('prod-standby') },
-          { region: 'a', secondaryRegion: 'b' },
+          'k8s-ha',
+          [
+            k8sHaSideNode('primary', cluster('prod-primary'), 'a'),
+            k8sHaSideNode('standby', cluster('prod-standby'), 'b'),
+          ],
+          { minWorkers: 1 },
         ),
       ),
     );

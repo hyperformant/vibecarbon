@@ -50,8 +50,18 @@ async function runDecision(
 }
 
 const servers = (primaryType: string, standbyType: string) => [
-  { name: 'testapp-production-primary', role: 'primary', id: '1', serverType: primaryType },
-  { name: 'testapp-production-standby', role: 'standby', id: '2', serverType: standbyType },
+  {
+    name: 'testapp-production-primary',
+    stack: 'production-primary',
+    id: '1',
+    serverType: primaryType,
+  },
+  {
+    name: 'testapp-production-standby',
+    stack: 'production-standby',
+    id: '2',
+    serverType: standbyType,
+  },
 ];
 
 describe('compose-ha server type per stack, after a scale', () => {
@@ -65,11 +75,17 @@ describe('compose-ha server type per stack, after a scale', () => {
   });
 
   it('after a failover the types follow the birth stack, not the role', async () => {
-    const swapped = [
-      { name: 'testapp-production-primary', role: 'standby', id: '1', serverType: 'cpx32' },
-      { name: 'testapp-production-standby', role: 'primary', id: '2', serverType: 'cpx42' },
-    ];
-    const ctx = await runDecision('cpx22', { serverType: 'cpx22', servers: swapped });
+    // The roles swapped (ha.primary names the -standby stack); the entries did not.
+    const swapped = {
+      serverType: 'cpx22',
+      ha: {
+        enabled: true,
+        primary: { stack: 'production-standby' },
+        standby: { stack: 'production-primary' },
+      },
+      servers: servers('cpx32', 'cpx42'),
+    };
+    const ctx = await runDecision('cpx22', swapped);
     expect(ctx.primaryStackServerType).toBe('cpx32');
     expect(ctx.standbyServerType).toBe('cpx42');
   });

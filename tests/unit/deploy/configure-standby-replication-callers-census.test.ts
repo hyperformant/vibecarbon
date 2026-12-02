@@ -4,8 +4,8 @@
  *
  * C2: `configureStandbyReplication(standbyIp, primaryIp, …)` wipes the
  * target's PGDATA and basebackups it from the role primary. A compose failover
- * flips only the `role` fields, and until a deploy reconverges the pair, the
- * node with role standby is the retired node frozen at the failover. Every
+ * exchanges only ha.primary and ha.standby, and until a deploy reconverges the
+ * pair, the node with role standby is the retired node frozen at the failover. Every
  * caller outside the deploy must therefore check the swap before it reseeds.
  *
  * Rule: every use of `configureStandbyReplication` in `src/` (a call, or a

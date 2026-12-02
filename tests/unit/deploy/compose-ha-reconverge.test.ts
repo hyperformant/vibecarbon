@@ -271,26 +271,34 @@ const composeHa = await import('../../../src/lib/deploy/compose/ha.js');
 const wireguard = await import('../../../src/lib/deploy/wireguard.js');
 const composeIndex = await import('../../../src/lib/deploy/compose/index.js');
 
-const servers = (primaryStackRole: string, standbyStackRole: string) => [
+const { resolvePair } = await import('../../../src/lib/cli/resolve-primary.js');
+
+const servers = () => [
   {
     name: 'myapp-prod-primary',
+    stack: 'prod-primary',
     id: '1',
     ip: RETIRED_IP,
     region: 'nbg1',
     serverType: 'cpx22',
-    role: primaryStackRole,
   },
   {
     name: 'myapp-prod-standby',
+    stack: 'prod-standby',
     id: '2',
     ip: PROMOTED_IP,
     region: 'ash',
     serverType: 'cpx22',
-    role: standbyStackRole,
   },
 ];
 
-/** What swapComposeHaRoles persists after one completed failover. */
+/** The saved roles (resolvePair): the stack serving each. */
+const roles = (primary: string, standby: string) => ({
+  primary: { stack: `prod-${primary}` },
+  standby: { stack: `prod-${standby}` },
+});
+
+/** What swapHaRoles persists after one completed failover. */
 const swappedEnv = (extra: Record<string, unknown> = {}) => ({
   deployMode: 'compose-ha',
   provider: 'hetzner',
@@ -298,12 +306,17 @@ const swappedEnv = (extra: Record<string, unknown> = {}) => ({
   region: 'ash',
   secondaryRegion: 'nbg1',
   serverType: 'cpx22',
-  ha: { enabled: true, failoverRegion: 'nbg1', systemIdentifier: SYSID },
+  ha: {
+    enabled: true,
+    failoverRegion: 'nbg1',
+    systemIdentifier: SYSID,
+    ...roles('standby', 'primary'),
+  },
   replication: 'degraded',
   degraded: true,
   lastFailover: '2026-10-20T12:00:00.000Z',
   deployedAt: '2026-10-19T12:00:00.000Z',
-  servers: servers('standby', 'primary'),
+  servers: servers(),
   ...extra,
 });
 
@@ -394,7 +407,7 @@ describe('planComposeHaReconverge', () => {
 
   it('is null for a pair whose roles match their stacks and that has not failed over', () => {
     const envConfig = swappedEnv({
-      servers: servers('primary', 'standby'),
+      ha: { enabled: true, systemIdentifier: SYSID, ...roles('primary', 'standby') },
       lastFailover: undefined,
     });
     expect(
@@ -690,15 +703,9 @@ describe('reconverge effects', () => {
     expect(env.degraded).toBe(false);
     expect((env.ha as Record<string, unknown>).systemIdentifier).toBe(SYSID);
     // Roles stay correct; stack identity (names) unchanged.
-    const sv = env.servers as Array<{ name: string; role: string; ip: string }>;
-    expect(sv.find((s) => s.role === 'primary')).toMatchObject({
-      name: 'myapp-prod-standby',
-      ip: PROMOTED_IP,
-    });
-    expect(sv.find((s) => s.role === 'standby')).toMatchObject({
-      name: 'myapp-prod-primary',
-      ip: RETIRED_IP,
-    });
+    const pair = resolvePair(env);
+    expect(pair?.primary).toMatchObject({ name: 'myapp-prod-standby', ip: PROMOTED_IP });
+    expect(pair?.standby).toMatchObject({ name: 'myapp-prod-primary', ip: RETIRED_IP });
   });
 
   it('(f2) the final save keeps records written to disk mid-run, and owns only what it decided', async () => {
@@ -815,8 +822,8 @@ describe('reconverge effects', () => {
     let env = envOnDisk();
     expect(env.lastFailover).toBe('2026-10-20T12:00:00.000Z');
     expect(env.replication).toBe('degraded');
-    const sv = () => env.servers as Array<{ name: string; role: string }>;
-    expect(sv().find((s) => s.role === 'primary')?.name).toBe('myapp-prod-standby');
+    const primaryName = () => resolvePair(env)?.primary?.name;
+    expect(primaryName()).toBe('myapp-prod-standby');
 
     h.reseedFails = false;
     await runReconverge(baseCtx({ envConfig: envOnDisk() }));
@@ -824,7 +831,7 @@ describe('reconverge effects', () => {
     expect(composeHa.configureStandbyReplication).toHaveBeenCalledTimes(2);
     expect(env.lastFailover).toBeUndefined();
     expect(env.replication).toBe('streaming');
-    expect(sv().find((s) => s.role === 'primary')?.name).toBe('myapp-prod-standby');
+    expect(primaryName()).toBe('myapp-prod-standby');
   });
 });
 

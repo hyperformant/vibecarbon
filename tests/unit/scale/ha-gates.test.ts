@@ -18,9 +18,10 @@ const swapped = {
   deployMode: 'compose-ha',
   deployedAt: '2026-10-01T00:00:00.000Z',
   lastFailover: '2026-10-05T00:00:00.000Z',
+  ha: { enabled: true, primary: { stack: 'prod-standby' }, standby: { stack: 'prod-primary' } },
   servers: [
-    { name: 'myapp-prod-primary', role: 'standby', ip: '10.0.0.1' },
-    { name: 'myapp-prod-standby', role: 'primary', ip: '10.0.0.2' },
+    { name: 'myapp-prod-primary', stack: 'prod-primary', ip: '10.0.0.1' },
+    { name: 'myapp-prod-standby', stack: 'prod-standby', ip: '10.0.0.2' },
   ],
 };
 

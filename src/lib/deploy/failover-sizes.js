@@ -24,6 +24,7 @@
  * Pure: no I/O. The lines are the user's.
  */
 
+import { resolvePair } from '../cli/resolve-primary.js';
 import { link } from '../colors.js';
 
 /** The roles a k8s-ha cluster runs, in the order the lines name them. */
@@ -231,7 +232,7 @@ export function resizeGuardHint(rerunCommand, { drained = false } = {}) {
  * @returns {{ master?: string, db?: string, worker?: string }}
  */
 export function oldPrimarySizes(envConfig) {
-  const primary = envConfig?.ha?.primary ?? {};
+  const primary = resolvePair(envConfig)?.primary ?? {};
   const pick = (key) => primary[key] || envConfig?.[key] || envConfig?.serverType || undefined;
   return {
     master: pick('masterServerType'),

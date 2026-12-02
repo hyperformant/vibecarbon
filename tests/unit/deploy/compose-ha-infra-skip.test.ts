@@ -87,7 +87,7 @@ function warmCtx(first: Record<string, any>, over: Record<string, unknown> = {})
     name: `myapp-${first.environment}-${stack}`,
     id: node.serverId,
     ip: node.ip,
-    role: stack,
+    stack: `${first.environment}-${stack}`,
   });
   return makeCtx({
     state: new StateTracker('myapp', first.environment),
@@ -252,6 +252,7 @@ describe('compose-ha infra skip', () => {
     next.envConfig.servers = next.envConfig.servers.map((s: any) => ({
       ...s,
       name: s.name.replace('-prod-', '-staging-'),
+      stack: s.stack.replace('prod-', 'staging-'),
     }));
     await provision(next);
     expect(ups()).toBe(4);

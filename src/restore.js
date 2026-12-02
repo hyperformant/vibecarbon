@@ -24,7 +24,7 @@ import { resolveEnvContext } from './lib/cli/env-context.js';
 import { confirmOrExit, exitCancelled } from './lib/cli/exit-guard.js';
 import { introCommand } from './lib/cli/intro.js';
 import { parseFlagsOrExit } from './lib/cli/parse-flags.js';
-import { resolvePrimary } from './lib/cli/resolve-primary.js';
+import { resolvePair, resolvePrimary } from './lib/cli/resolve-primary.js';
 import { requireTTYOrFlags } from './lib/cli/tty-guard.js';
 import { c } from './lib/colors.js';
 import { updateProjectConfig } from './lib/config.js';
@@ -761,7 +761,7 @@ export async function assertComposeRestoreTargets({
 }) {
   const probeNodes = [serverIp];
   if (tierOrNull(envConfig) === 'compose-ha') {
-    const standbyIp = envConfig.servers?.find((sv) => sv.role === 'standby')?.ip;
+    const standbyIp = resolvePair(envConfig, { env: envName })?.standby?.ip;
     if (standbyIp && standbyIp !== serverIp) probeNodes.push(standbyIp);
   }
   for (const ip of probeNodes) {
@@ -954,7 +954,7 @@ export async function runComposeRestore({
   // gets here: the restore refuses up front.
   if (tierOrNull(envConfig) === 'compose-ha') {
     const primary = resolvePrimary(envConfig, { env: envName })?.entry;
-    const standby = envConfig.servers?.find((sv) => sv.role === 'standby');
+    const standby = resolvePair(envConfig, { env: envName })?.standby?.entry;
     if (
       detectComposeHaRoleSwap({ projectName, environment: envName, envConfig }) ||
       swappedSinceLastDeploy(envConfig)

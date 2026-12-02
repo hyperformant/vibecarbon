@@ -260,7 +260,7 @@ describe('the orchestrator wires it', () => {
     expect(args).not.toMatch(/\.floatingIp = ingressIp/);
   });
 
-  it("the post-deploy DNS block goes through the same writer, with deployK3s's result", () => {
-    expect(src).toMatch(/await k8sDns\.finish\(deployResult\)/);
+  it("the post-deploy DNS block goes through the same writer, with the cluster's master node", () => {
+    expect(src).toMatch(/await k8sDns\.finish\(primaryNodeOf\(deployResult\)\)/);
   });
 });

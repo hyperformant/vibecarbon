@@ -189,10 +189,15 @@ async function runCompose({
     replication: 'streaming',
     deployedAt: '2026-10-01T00:00:00.000Z',
     servers: [
-      { name: 'myapp-prod-primary', role: 'primary', ip: '10.0.0.1', region: 'nbg1' },
-      { name: 'myapp-prod-standby', role: 'standby', ip: '10.0.0.2', region: 'ash' },
+      { name: 'myapp-prod-primary', stack: 'prod-primary', ip: '10.0.0.1', region: 'nbg1' },
+      { name: 'myapp-prod-standby', stack: 'prod-standby', ip: '10.0.0.2', region: 'ash' },
     ],
-    ha: { enabled: true, systemIdentifier: SYSID },
+    ha: {
+      enabled: true,
+      systemIdentifier: SYSID,
+      primary: { stack: 'prod-primary' },
+      standby: { stack: 'prod-standby' },
+    },
   };
   const deps = {
     keyExists: () => true,

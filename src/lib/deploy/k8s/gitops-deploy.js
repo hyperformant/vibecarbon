@@ -36,6 +36,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as p from '@clack/prompts';
 import { spinner } from '../../cli/progress.js';
+import { resolvePair } from '../../cli/resolve-primary.js';
 import { gitSafeEnv } from '../../command.js';
 import { environmentForStack } from '../../environment-name.js';
 import {
@@ -958,7 +959,8 @@ export function gitopsTargets(envName, envConfig) {
   // The recorded shape (`kubernetes` plus `ha.enabled`), read through the
   // tier registry: a literal mode here once missed every real k8s-ha record.
   if (tierOrNull(envConfig) !== 'k8s-ha') return [{ suffix: null, envName, role: 'primary' }];
-  const primaryStack = envConfig.ha?.primary?.stack ?? `${envName}-primary`;
+  const primaryStack =
+    resolvePair(envConfig, { env: envName })?.primary?.stack ?? `${envName}-primary`;
   const roleOf = (stack) => (stack === primaryStack ? 'primary' : 'standby');
   return ['primary', 'standby'].map((suffix) => ({
     suffix,

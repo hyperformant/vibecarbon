@@ -26,13 +26,12 @@ import { composeHaStackOf } from './ha-role-swap.js';
 
 /**
  * The Pulumi stack a compose server was born in: the env itself on single
- * compose, `<env>-primary` / `<env>-standby` on compose-ha (by the node's
- * stack identity, which survives a failover's role swap).
+ * compose, `<env>-primary` / `<env>-standby` on compose-ha (the entry's
+ * `stack`, which a failover's role swap never changes).
  */
 export function composeServerStack({ ha, environment, projectName, server }) {
   if (!ha) return environment;
-  const stack = composeHaStackOf(server, projectName, environment) ?? server?.role;
-  return `${environment}-${stack}`;
+  return `${environment}-${composeHaStackOf(server, projectName, environment)}`;
 }
 
 /**

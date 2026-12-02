@@ -180,7 +180,8 @@ export function serverStores(servers, sshKeyPath) {
  * each side of compose-ha. An entry with no address is left out.
  *
  * @param {string} environment
- * @param {Array<{ ip?: string, role?: string } | null | undefined>} entries - servers[] entries
+ * @param {Array<{ ip?: string, role?: string } | null | undefined>} entries - servers[] entries,
+ *   each with the role it plays (resolvePair's sides, or serverRole) on compose-ha
  * @returns {Array<{ name: string, ip: string }>}
  */
 export function namedComposeServers(environment, entries) {

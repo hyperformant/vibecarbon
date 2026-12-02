@@ -32,8 +32,7 @@ const {
   readWriteFence,
   writeWriteFenceMarker,
 } = await import('../../../src/lib/deploy/write-fence.js');
-const { swapComposeHaRoles } = await import('../../../src/lib/deploy/compose/ha.js');
-const { swapHaRoles } = await import('../../../src/failover.js');
+const { swapHaRoles } = await import('../../../src/lib/deploy/failover-guard.js');
 const { writeFenceRow, checkReplication } = await import('../../../src/status.js');
 
 const PRIMARY = { name: 'myapp-prod-primary', ip: '10.0.0.1' };
@@ -71,6 +70,11 @@ describe('marker persistence', () => {
     vi.spyOn(process, 'cwd').mockReturnValue(dir);
   };
   const readEnv = () => readProjectConfigFile(dir).environments.prod;
+  const COMPOSE_SERVERS = [
+    { name: 'myapp-prod-primary', stack: 'prod-primary', ip: '10.0.0.1', region: 'nbg1' },
+    { name: 'myapp-prod-standby', stack: 'prod-standby', ip: '10.0.0.2', region: 'ash' },
+  ];
+  const COMPOSE_ROLES = { primary: { stack: 'prod-primary' }, standby: { stack: 'prod-standby' } };
 
   it('writes { node, ip, at } through the config save, keeping the rest of ha; clear removes only it', () => {
     seed({ ha: { enabled: true, systemIdentifier: 'x' } });
@@ -87,13 +91,10 @@ describe('marker persistence', () => {
   it('the compose role-swap save of a completed failover clears the marker with the journal', () => {
     seed({
       deployMode: 'compose-ha',
-      servers: [
-        { name: 'myapp-prod-primary', role: 'primary', ip: '10.0.0.1', region: 'nbg1' },
-        { name: 'myapp-prod-standby', role: 'standby', ip: '10.0.0.2', region: 'ash' },
-      ],
-      ha: { enabled: true, failoverInFlight: JOURNAL, writeFence: MARKER },
+      servers: COMPOSE_SERVERS,
+      ha: { enabled: true, ...COMPOSE_ROLES, failoverInFlight: JOURNAL, writeFence: MARKER },
     });
-    swapComposeHaRoles('prod');
+    swapHaRoles('prod');
     expect(readEnv().ha.writeFence).toBeUndefined();
     expect(readEnv().ha.failoverInFlight).toBeUndefined();
   });
@@ -142,13 +143,10 @@ describe('marker persistence', () => {
   it('the compose role-swap save drops it too', () => {
     seed({
       deployMode: 'compose-ha',
-      servers: [
-        { name: 'myapp-prod-primary', role: 'primary', ip: '10.0.0.1', region: 'nbg1' },
-        { name: 'myapp-prod-standby', role: 'standby', ip: '10.0.0.2', region: 'ash' },
-      ],
-      ha: { enabled: true, discardableStandby: { ...DISCARD, ip: '10.0.0.2' } },
+      servers: COMPOSE_SERVERS,
+      ha: { enabled: true, ...COMPOSE_ROLES, discardableStandby: { ...DISCARD, ip: '10.0.0.2' } },
     });
-    swapComposeHaRoles('prod');
+    swapHaRoles('prod');
     expect(readEnv().ha).not.toHaveProperty('discardableStandby');
   });
 });
@@ -351,8 +349,8 @@ describe('status shows a write-fenced primary', () => {
       {
         deployMode: 'kubernetes',
         secondaryRegion: 'hel1',
-        ha: { enabled: true },
-        servers: [{ name: 'p', role: 'primary', ip: '10.0.0.1' }],
+        ha: { enabled: true, primary: { masterIp: '10.0.0.1', stack: 'prod-primary' } },
+        servers: [{ name: 'primary', stack: 'prod-primary', ip: '10.0.0.1' }],
       },
       'myapp',
       {

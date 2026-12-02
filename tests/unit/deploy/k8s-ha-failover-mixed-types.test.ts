@@ -61,9 +61,9 @@ vi.mock('@clack/prompts', async (orig) => ({
 
 const { DigitalOceanProvider } = await import('../../../src/lib/providers/digitalocean.js');
 const { K8S_HA_EFFECTS } = await import('../../../src/lib/deploy/effects/k8s-ha.js');
-const { haSidesRecord } = await import('../../../src/lib/deploy/orchestrator.js');
+const { haSidesRecord, k8sHaSideNode } = await import('../../../src/lib/deploy/orchestrator.js');
 const { haStacksFrom } = await import('../../../src/lib/deploy/standby-types.js');
-const { swapHaRoles } = await import('../../../src/failover.js');
+const { swapHaRoles } = await import('../../../src/lib/deploy/failover-guard.js');
 const { SCALE_EFFECTS } = await import('../../../src/scale.js');
 const { envIdentityOf } = await import('../../../src/lib/env-identity.js');
 const clack = await import('@clack/prompts');
@@ -129,15 +129,14 @@ async function fanOut(env: Record<string, unknown>, extra: Record<string, unknow
 function saveSuccess(ctx: Record<string, unknown>) {
   store.current?.updateProjectConfig((config: Config) => {
     const env = config.environments.prod;
-    const result = { primary: ctx.primaryResult, standby: ctx.standbyResult };
+    const nodes = [
+      k8sHaSideNode('primary', ctx.primaryResult as never, env.region as string),
+      k8sHaSideNode('standby', ctx.standbyResult as never, env.secondaryRegion as string),
+    ];
     env.ha = {
       ...(env.ha ?? {}),
       enabled: true,
-      ...haSidesRecord(result as never, {
-        region: env.region,
-        secondaryRegion: env.secondaryRegion,
-        minWorkers: 1,
-      }),
+      ...haSidesRecord('k8s-ha', nodes, { minWorkers: 1 }),
     };
   });
 }

@@ -39,6 +39,7 @@
  * name, constants), never user input.
  */
 
+import { resolvePair } from '../../../src/lib/cli/resolve-primary.js';
 import {
   DB_CONTAINER,
   DB_POD,
@@ -1208,16 +1209,14 @@ export function readSwappedSinceLastDeploy(projectDir: string, env: string): boo
  * The IP the A records must carry: k8s-ha flips them to the primary's ingress
  * IP (clusterIngressIp, as src/failover.js reads it: the recorded ingressIp,
  * else the floating IP, else the master, which is what DigitalOcean clusters
- * use), compose-ha to the node whose role is primary.
+ * use), compose-ha to the node whose role is primary (resolvePair).
  */
 export function readServingIp(projectDir: string, env: string): string | null {
   const envConfig = readEnv(projectDir, env);
   if (!envConfig) return null;
-  const ha = envConfig.ha;
-  if (ha?.primary?.masterIp && ha?.standby?.masterIp) {
-    return clusterIngressIp(ha.primary);
-  }
-  return (envConfig.servers ?? []).find((s) => s.role === 'primary')?.ip ?? null;
+  const primary = resolvePair(envConfig, { env })?.primary;
+  if (primary?.masterIp) return clusterIngressIp(primary);
+  return primary?.ip ?? null;
 }
 
 /**

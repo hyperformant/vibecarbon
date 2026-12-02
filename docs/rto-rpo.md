@@ -198,16 +198,20 @@ customer cold path, and pinning it would hide an unpublished record.
 ## Compose-HA after a failover
 
 `vibecarbon failover` on a `compose-ha` environment promotes the standby,
-repoints DNS, and records the swap by flipping the `role` field on the two
-`servers[]` entries. The Pulumi stacks keep their birth identity (the promoted
+repoints DNS, and records the swap by exchanging `ha.primary` and `ha.standby`,
+which name the stack serving each role (`swapHaRoles` in
+`src/lib/deploy/failover-guard.js`, the one swap both HA tiers use). The
+`servers[]` entries carry their stack and no role, so they are untouched. The
+Pulumi stacks keep their birth identity (the promoted
 node is still stack `<env>-standby`, the retired node still `<env>-primary`),
 and so do the WireGuard tunnel addresses: the `-primary` stack's node keeps
 `10.99.0.1` whatever its role, because re-addressing would recreate the serving
 primary's database.
 
 To get back to two nodes, run `vibecarbon deploy <env>`. It rebuilds the
-retired node as the new standby, with no downtime. Deploy resolves the pair by
-role (`src/lib/deploy/compose/ha-role-swap.js`): the promoted node keeps
+retired node as the new standby, with no downtime. Deploy reads the pair from
+`ha.primary` / `ha.standby` (`resolvePair` in `src/lib/cli/resolve-primary.js`,
+and `src/lib/deploy/compose/ha-role-swap.js`): the promoted node keeps
 serving as the primary and its database is never stopped, restarted or
 reseeded; the retired node's app tier is held at zero, and it is reseeded from
 the promoted node over the promoted node's own tunnel address. It refuses, with
@@ -240,7 +244,7 @@ What the environment's DR posture actually is while it sits in that state:
   it did not land, so a failover that reported success is your evidence. A
   failover that exited non-zero is not: treat the environment as unbacked-up
   until you have verified it.
-- `restore`, `scale` and `status` resolve the node by `role`, so they follow the
+- `restore`, `scale` and `status` read the roles through `resolvePair`, so they follow the
   promotion correctly, and so does `deploy` (the reconverge above). `backup`
   resolves `servers[0]` (`serverIp: 'first'`), which post-failover is the
   **retired** node, so take on-demand backups against the promoted node until
@@ -253,8 +257,9 @@ What the environment's DR posture actually is while it sits in that state:
   `kubectl -n vibecarbon exec db-0 -c db -- cat /var/lib/vibecarbon/role/walg-role`
   on k8s. It must print `standby`.
 
-The k8s-HA equivalent reconverges on its own model: `swapHaRoles` swaps
-`ha.primary` / `ha.standby` wholesale (each carries its own `.stack`), the
+k8s-HA records its pair the same way, and the same `swapHaRoles` swaps
+`ha.primary` / `ha.standby` wholesale (each carries its own `.stack` and its
+cluster's addresses and types), the
 orchestrator derives `haStacks` from them, and the reconverge deploy documented
 under "Recovery & Fail-back (k8s-ha)" in `docs/deploy-hetzner.md` is a green e2e
 step.

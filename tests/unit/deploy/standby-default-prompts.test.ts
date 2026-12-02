@@ -276,13 +276,17 @@ describe('deploy wizard HA standby', () => {
       envConfig: {
         provider: 'digitalocean',
         deployMode: 'compose-ha',
-        ha: { enabled: true },
+        ha: {
+          enabled: true,
+          primary: { stack: 'prod-primary' },
+          standby: { stack: 'prod-standby' },
+        },
         region: 'nyc3',
         secondaryRegion: 'sfo3',
         serverType: 's-2vcpu-4gb',
         servers: [
-          { role: 'primary', serverType: 's-2vcpu-4gb', region: 'nyc3' },
-          { role: 'standby', serverType: 's-2vcpu-4gb-amd', region: 'sfo3' },
+          { stack: 'prod-primary', serverType: 's-2vcpu-4gb', region: 'nyc3' },
+          { stack: 'prod-standby', serverType: 's-2vcpu-4gb-amd', region: 'sfo3' },
         ],
       },
     });

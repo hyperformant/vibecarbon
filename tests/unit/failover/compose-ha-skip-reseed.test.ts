@@ -196,15 +196,20 @@ const envConfig = {
   deployMode: 'compose-ha',
   replication: 'streaming',
   deployedAt: '2026-10-01T00:00:00.000Z',
-  ha: { enabled: true, systemIdentifier: SYSID },
+  ha: {
+    enabled: true,
+    systemIdentifier: SYSID,
+    primary: { stack: 'prod-primary' },
+    standby: { stack: 'prod-standby' },
+  },
   domain: 'app.example.com',
   // Managed DNS so the post-flip TLS gate is reachable; no token in the test
   // env, so the DNS flip itself takes its warn branch without touching the
   // network.
   dns: { provider: 'digitalocean', zoneId: 'zone-1' },
   servers: [
-    { role: 'primary', ip: '1.1.1.1', region: 'nbg1' },
-    { role: 'standby', ip: '2.2.2.2', region: 'ash' },
+    { stack: 'prod-primary', ip: '1.1.1.1', region: 'nbg1' },
+    { stack: 'prod-standby', ip: '2.2.2.2', region: 'ash' },
   ],
 };
 const projectConfig = { projectName: 'myapp', environments: { prod: envConfig } };

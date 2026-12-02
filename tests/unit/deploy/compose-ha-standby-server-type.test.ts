@@ -139,8 +139,8 @@ describe('compose-ha standby server type', () => {
         envConfig: {
           provider: 'hetzner',
           servers: [
-            { role: 'primary', serverType: 'cx23', region: 'hel1' },
-            { role: 'standby', serverType: 'cpx32', region: 'fsn1' },
+            { stack: 'production-primary', serverType: 'cx23', region: 'hel1' },
+            { stack: 'production-standby', serverType: 'cpx32', region: 'fsn1' },
           ],
         },
       });

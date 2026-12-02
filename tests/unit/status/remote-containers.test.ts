@@ -18,19 +18,36 @@ describe('planContainerTargets', () => {
     ).toEqual([{ serverName: 'prod', ip: '1.1.1.1', kind: 'compose' }]);
   });
 
-  // Shapes below are what the product writes, not invented ones:
-  //   compose-ha (effects/compose-ha.js)   { name: '<proj>-<env>-primary', ip, role: 'primary' }
-  //   compose-ha (orchestrator.js ~1452)   { name: 'primary', ip, region, serverType }   (no role)
-  //   kubernetes-ha (orchestrator.js ~1440) { name: 'primary', ip, dbIp, region }  (no role)
-  //                                        + ha.primary.masterIp / ha.standby.masterIp
-  it('compose-ha (effects shape): role-tagged primary and standby, both compose', () => {
+  // The shape both HA tiers save (resolvePair): each servers[] entry carries
+  // its stack and no role; ha.primary / ha.standby name the stack serving
+  // each role, and on k8s-ha carry the cluster's masterIp.
+  const composePair = {
+    deployMode: 'compose-ha',
+    servers: [
+      { name: 'letsgo-prod-primary', stack: 'prod-primary', id: 1, ip: '1.1.1.1', region: 'fsn1' },
+      { name: 'letsgo-prod-standby', stack: 'prod-standby', id: 2, ip: '2.2.2.2', region: 'hel1' },
+    ],
+  };
+  const roles = (primary: string, standby: string) => ({
+    primary: { stack: primary },
+    standby: { stack: standby },
+  });
+
+  it('compose-ha: the primary and standby by ha.primary / ha.standby, both compose', () => {
+    expect(
+      planContainerTargets({ ...composePair, ha: roles('prod-primary', 'prod-standby') }),
+    ).toEqual([
+      { serverName: 'letsgo-prod-primary', ip: '1.1.1.1', kind: 'compose' },
+      { serverName: 'letsgo-prod-standby', ip: '2.2.2.2', kind: 'compose' },
+    ]);
+  });
+
+  it('compose-ha: servers[] order says nothing about the roles', () => {
     expect(
       planContainerTargets({
-        deployMode: 'compose-ha',
-        servers: [
-          { name: 'letsgo-prod-primary', id: 1, ip: '1.1.1.1', region: 'fsn1', role: 'primary' },
-          { name: 'letsgo-prod-standby', id: 2, ip: '2.2.2.2', region: 'hel1', role: 'standby' },
-        ],
+        ...composePair,
+        servers: [...composePair.servers].reverse(),
+        ha: roles('prod-primary', 'prod-standby'),
       }),
     ).toEqual([
       { serverName: 'letsgo-prod-primary', ip: '1.1.1.1', kind: 'compose' },
@@ -38,32 +55,10 @@ describe('planContainerTargets', () => {
     ]);
   });
 
-  it('compose-ha (orchestrator shape): orchestrator primary and standby', () => {
+  it('compose-ha after failover: the roles follow ha, not the (unchanged) names', () => {
+    // A failover exchanges ha.primary and ha.standby and never renames.
     expect(
-      planContainerTargets({
-        deployMode: 'compose-ha',
-        ha: { enabled: true, failoverRegion: 'hel1' },
-        servers: [
-          { name: 'primary', role: 'primary', ip: '1.1.1.1', region: 'fsn1', serverType: 'cpx31' },
-          { name: 'standby', role: 'standby', ip: '2.2.2.2', region: 'hel1', serverType: 'cpx31' },
-        ],
-      }),
-    ).toEqual([
-      { serverName: 'primary', ip: '1.1.1.1', kind: 'compose' },
-      { serverName: 'standby', ip: '2.2.2.2', kind: 'compose' },
-    ]);
-  });
-
-  it('compose-ha after failover: role wins over the (unchanged) name suffix', () => {
-    // failoverComposeHA flips `role` in place and never renames (ha.js ~1831).
-    expect(
-      planContainerTargets({
-        deployMode: 'compose-ha',
-        servers: [
-          { name: 'letsgo-prod-primary', ip: '1.1.1.1', role: 'standby' },
-          { name: 'letsgo-prod-standby', ip: '2.2.2.2', role: 'primary' },
-        ],
-      }),
+      planContainerTargets({ ...composePair, ha: roles('prod-standby', 'prod-primary') }),
     ).toEqual([
       { serverName: 'letsgo-prod-standby', ip: '2.2.2.2', kind: 'compose' },
       { serverName: 'letsgo-prod-primary', ip: '1.1.1.1', kind: 'compose' },
@@ -96,9 +91,14 @@ describe('planContainerTargets', () => {
     expect(
       planContainerTargets(
         recordedEnv('k8s-ha', {
+          ha: {
+            enabled: true,
+            primary: { masterIp: '1.1.1.1', stack: 'prod-primary' },
+            standby: { masterIp: '2.2.2.2', stack: 'prod-standby' },
+          },
           servers: [
-            { name: 'primary', role: 'primary', ip: '1.1.1.1', dbIp: '3.3.3.3', region: 'fsn1' },
-            { name: 'standby', role: 'standby', ip: '2.2.2.2', dbIp: '4.4.4.4', region: 'hel1' },
+            { name: 'primary', stack: 'prod-primary', ip: '1.1.1.1', dbIp: '3.3.3.3' },
+            { name: 'standby', stack: 'prod-standby', ip: '2.2.2.2', dbIp: '4.4.4.4' },
           ],
         }),
       ),
@@ -109,19 +109,19 @@ describe('planContainerTargets', () => {
   });
 
   it('kubernetes-ha after failover: ha.primary.masterIp picks the promoted entry first', () => {
-    // swapHaRoles (failover.js) swaps ha.primary/ha.standby and the servers[] roles;
+    // swapHaRoles (failover-guard.js) exchanges ha.primary and ha.standby;
     // the primary is read from ha.primary.masterIp.
     expect(
       planContainerTargets(
         recordedEnv('k8s-ha', {
           ha: {
             enabled: true,
-            primary: { masterIp: '2.2.2.2', dbIp: '4.4.4.4', region: 'hel1' },
-            standby: { masterIp: '1.1.1.1', dbIp: '3.3.3.3', region: 'fsn1' },
+            primary: { masterIp: '2.2.2.2', dbIp: '4.4.4.4', stack: 'prod-standby' },
+            standby: { masterIp: '1.1.1.1', dbIp: '3.3.3.3', stack: 'prod-primary' },
           },
           servers: [
-            { name: 'primary', ip: '1.1.1.1', dbIp: '3.3.3.3', region: 'fsn1' },
-            { name: 'standby', ip: '2.2.2.2', dbIp: '4.4.4.4', region: 'hel1' },
+            { name: 'primary', stack: 'prod-primary', ip: '1.1.1.1', dbIp: '3.3.3.3' },
+            { name: 'standby', stack: 'prod-standby', ip: '2.2.2.2', dbIp: '4.4.4.4' },
           ],
         }),
       ),
@@ -556,13 +556,14 @@ const checkWithContract = (
   } as Parameters<typeof checkRemoteContainers>[3]);
 
 describe('checkRemoteContainers', () => {
-  // effects/compose-ha.js shape, names shortened for the assertions below
+  // The saved compose-ha shape, names shortened for the assertions below
   const composeHa = {
     deployMode: 'compose-ha',
     servers: [
-      { name: 'p', id: 1, ip: '1.1.1.1', region: 'fsn1', role: 'primary' },
-      { name: 's', id: 2, ip: '2.2.2.2', region: 'hel1', role: 'standby' },
+      { name: 'p', stack: 'prod-primary', id: 1, ip: '1.1.1.1', region: 'fsn1' },
+      { name: 's', stack: 'prod-standby', id: 2, ip: '2.2.2.2', region: 'hel1' },
     ],
+    ha: { primary: { stack: 'prod-primary' }, standby: { stack: 'prod-standby' } },
   };
   const base = () => ({
     sshKeyPathFor: vi.fn(() => '/tmp/key'),

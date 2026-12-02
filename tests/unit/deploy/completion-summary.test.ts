@@ -1,31 +1,56 @@
 import { describe, expect, it } from 'vitest';
 import { completionSummaryLines, entryIpFor } from '../../../src/lib/deploy/completion-summary.js';
+import {
+  k8sClusterNodes,
+  k8sHaSideNode,
+  primaryNodeOf,
+} from '../../../src/lib/deploy/orchestrator.js';
+
+/** The serving node's entry IP, from the nodes a deploy result lists. */
+const entryOf = (nodes: Array<Record<string, unknown>>) => entryIpFor(primaryNodeOf({ nodes }));
+const where = { region: 'nbg1', serverType: 'cx23' };
 
 // Without a domain the deploy used to end on "complete!" with the server IP
 // long scrolled away. The closing note must always say where the site lives.
 describe('entryIpFor', () => {
   it('uses the lone VPS for compose', () => {
-    expect(entryIpFor({ masterIp: '1.1.1.1' })).toBe('1.1.1.1');
+    expect(entryOf([{ name: 'master', ip: '1.1.1.1' }])).toBe('1.1.1.1');
   });
   it('uses the primary for compose-HA', () => {
-    expect(entryIpFor({ primaryIp: '2.2.2.2', standbyIp: '3.3.3.3' })).toBe('2.2.2.2');
+    expect(
+      entryOf([
+        { role: 'standby', name: 'standby', ip: '3.3.3.3' },
+        { role: 'primary', name: 'primary', ip: '2.2.2.2' },
+      ]),
+    ).toBe('2.2.2.2');
   });
   it('prefers the floating IP for k8s', () => {
-    expect(entryIpFor({ masterIp: '1.1.1.1', floatingIp: '9.9.9.9' })).toBe('9.9.9.9');
+    expect(
+      entryOf(
+        k8sClusterNodes({ masterIp: '1.1.1.1', floatingIp: '9.9.9.9', dbIp: '1.1.1.2' }, where),
+      ),
+    ).toBe('9.9.9.9');
   });
   it('prefers the primary floating IP for k8s-HA', () => {
     expect(
-      entryIpFor({ primary: { masterIp: '1.1.1.1', floatingIp: '9.9.9.9' }, standby: {} }),
+      entryOf([
+        k8sHaSideNode('primary', { masterIp: '1.1.1.1', floatingIp: '9.9.9.9' }, 'nbg1'),
+        k8sHaSideNode('standby', { masterIp: '2.2.2.1', floatingIp: '8.8.8.8' }, 'hel1'),
+      ]),
     ).toBe('9.9.9.9');
   });
   it('uses the master for a k8s cluster without a floating IP (DigitalOcean)', () => {
-    expect(entryIpFor({ masterIp: '1.1.1.1' })).toBe('1.1.1.1');
-    expect(entryIpFor({ primary: { masterIp: '1.1.1.1' }, standby: { masterIp: '2.2.2.1' } })).toBe(
-      '1.1.1.1',
-    );
+    expect(entryOf(k8sClusterNodes({ masterIp: '1.1.1.1' }, where))).toBe('1.1.1.1');
+    expect(
+      entryOf([
+        k8sHaSideNode('primary', { masterIp: '1.1.1.1' }, 'nyc3'),
+        k8sHaSideNode('standby', { masterIp: '2.2.2.1' }, 'sfo3'),
+      ]),
+    ).toBe('1.1.1.1');
   });
   it('returns null when nothing is known', () => {
-    expect(entryIpFor({})).toBeNull();
+    expect(entryOf([])).toBeNull();
+    expect(entryIpFor(undefined)).toBeNull();
   });
 });
 

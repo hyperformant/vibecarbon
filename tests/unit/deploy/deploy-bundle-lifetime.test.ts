@@ -293,6 +293,11 @@ const PROVISION = {
   'compose-ha': (ctx: Record<string, unknown>) => {
     ctx.primary = { ip: '203.0.113.5', stack: 'primary' };
     ctx.standby = { ip: '203.0.113.6', stack: 'standby' };
+    // And the deploy result's nodes, as persist-pending-config records them.
+    ctx.nodes = [
+      { role: 'primary', stack: 'prod-primary', ip: '203.0.113.5' },
+      { role: 'standby', stack: 'prod-standby', ip: '203.0.113.6' },
+    ];
   },
 } as const;
 const PROVISION_EFFECT = {

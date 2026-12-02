@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { composeServerRecord } from '../../../src/lib/deploy/effects/index.js';
+import { serverEntryOf } from '../../../src/lib/deploy/orchestrator.js';
 import { readRepoFile } from '../../_shared/source-files.js';
 
 // Reader/writer mismatch guard for the compose firewall id.
@@ -45,10 +47,16 @@ describe('compose firewallId survives the whole export -> persist -> read chain'
   });
 
   it('both persist paths write firewallId onto the SERVER entry', () => {
-    // Single compose: orchestrator builds servers[0] from deployResult.
-    expect(readRepoFile('src/lib/deploy/orchestrator.js')).toMatch(
-      /deployResult\.firewallId\s*&&\s*\{\s*firewallId:\s*deployResult\.firewallId\s*\}/,
-    );
+    // Single compose: the deploy result's node (composeServerRecord) carries
+    // it, and the final save's servers[] entry (serverEntryOf) keeps it.
+    const node = composeServerRecord({
+      serverIp: '203.0.113.5',
+      providerServerId: 7,
+      providerFirewallId: 'fw-7',
+      region: 'nbg1',
+      serverType: 'cx23',
+    });
+    expect(serverEntryOf(node).firewallId).toBe('fw-7');
     // compose-ha: one entry per node (serverEntry, built for the role primary
     // and the role standby), each with its own stack's firewall.
     const ha = readRepoFile('src/lib/deploy/effects/compose-ha.js');

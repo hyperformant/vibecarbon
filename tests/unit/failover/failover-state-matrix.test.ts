@@ -50,14 +50,13 @@ vi.mock('../../../src/lib/ssh.js', async (importOriginal) => ({
 }));
 
 const ssh = await import('../../../src/lib/ssh.js');
-const { confirmUnprovenFailover, failoverHA, swapHaRoles } = await import(
-  '../../../src/failover.js'
-);
+const { confirmUnprovenFailover, failoverHA } = await import('../../../src/failover.js');
 const {
   assertFailoverPreconditions,
   clearFailoverJournal,
   FailoverRefusedError,
   readReplicaState,
+  swapHaRoles,
   writeFailoverJournal,
 } = await import('../../../src/lib/deploy/failover-guard.js');
 const { liftStrandedWriteFence } = await import('../../../src/lib/deploy/write-fence.js');

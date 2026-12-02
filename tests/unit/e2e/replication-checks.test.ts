@@ -257,7 +257,30 @@ describe('resolveHaDbIps', () => {
     expect(resolveHaDbIps(dir, 'prod')).toEqual({ primaryIp: '1.1.1.1', standbyIp: '2.2.2.2' });
   });
 
-  it('falls back to servers[] matched by name', () => {
+  it('reads compose-ha by the stacks ha.primary / ha.standby name, not by name or order', () => {
+    const servers = [
+      { ip: '9.9.9.9', name: 'standby', stack: 'prod-standby' },
+      { ip: '8.8.8.8', name: 'primary', stack: 'prod-primary' },
+    ];
+    write({
+      environments: {
+        prod: {
+          deployMode: 'compose-ha',
+          region: 'nbg1',
+          secondaryRegion: 'hel1',
+          ha: {
+            enabled: true,
+            primary: { stack: 'prod-standby' },
+            standby: { stack: 'prod-primary' },
+          },
+          servers,
+        },
+      },
+    });
+    expect(resolveHaDbIps(dir, 'prod')).toEqual({ primaryIp: '9.9.9.9', standbyIp: '8.8.8.8' });
+  });
+
+  it('servers[] names alone are no pair: nulls, never a guess', () => {
     write({
       environments: {
         prod: {
@@ -270,7 +293,7 @@ describe('resolveHaDbIps', () => {
         },
       },
     });
-    expect(resolveHaDbIps(dir, 'prod')).toEqual({ primaryIp: '8.8.8.8', standbyIp: '9.9.9.9' });
+    expect(resolveHaDbIps(dir, 'prod')).toEqual({ primaryIp: null, standbyIp: null });
   });
 
   it('returns nulls when config is missing or the env is absent', () => {

@@ -35,6 +35,7 @@ vi.mock('../../../src/lib/config.js', async (orig) => {
 });
 
 const { COMPOSE_HA_EFFECTS } = await import('../../../src/lib/deploy/effects/compose-ha.js');
+const { resolvePair } = await import('../../../src/lib/cli/resolve-primary.js');
 
 function baseCtx(overrides: Record<string, unknown> = {}) {
   return {
@@ -54,8 +55,11 @@ function baseCtx(overrides: Record<string, unknown> = {}) {
   } as Record<string, unknown>;
 }
 
-const serversOf = (ctx: Record<string, unknown>) =>
-  (ctx.pendingEnvConfig as { servers: { role: string; serverType: string }[] }).servers;
+/** Each role's servers[] entry, read the way every command reads the pair. */
+const sideOf = (ctx: Record<string, unknown>, role: 'primary' | 'standby') =>
+  resolvePair(ctx.pendingEnvConfig as Record<string, unknown>)?.[role]?.entry as
+    | { serverType: string }
+    | undefined;
 
 describe('haPersistPendingConfig — standby server type', () => {
   it('runs at all (the bare-identifier ReferenceError regression)', async () => {
@@ -68,9 +72,8 @@ describe('haPersistPendingConfig — standby server type', () => {
   it("records each node its OWN type, not the primary's for both", async () => {
     const ctx = baseCtx();
     await COMPOSE_HA_EFFECTS.haPersistPendingConfig(ctx);
-    const servers = serversOf(ctx);
-    expect(servers.find((s) => s.role === 'primary')?.serverType).toBe('g6-standard-4');
-    expect(servers.find((s) => s.role === 'standby')?.serverType).toBe('g6-standard-2');
+    expect(sideOf(ctx, 'primary')?.serverType).toBe('g6-standard-4');
+    expect(sideOf(ctx, 'standby')?.serverType).toBe('g6-standard-2');
   });
 
   it("keeps the env-level serverType as the PRIMARY's", async () => {

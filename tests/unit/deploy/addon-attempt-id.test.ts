@@ -2,8 +2,9 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readProjectConfigFile } from '../../../src/lib/config.js';
-import { composeStartAddonJobCmd, swapComposeHaRoles } from '../../../src/lib/deploy/compose/ha.js';
+import { composeStartAddonJobCmd } from '../../../src/lib/deploy/compose/ha.js';
 import { reconcileCommand } from '../../../src/lib/deploy/compose/index.js';
+import { swapHaRoles } from '../../../src/lib/deploy/failover-guard.js';
 import { attemptEnv, mintAttemptId } from '../../../src/lib/services/addon-start.js';
 import { readRepoFile } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
@@ -57,16 +58,22 @@ describe('a failover passes its own id to the job and saves the same id', () => 
         projectName: 'demo',
         environments: {
           e2: {
+            deployMode: 'compose-ha',
             lastAttemptId: '000000000000',
+            ha: {
+              enabled: true,
+              primary: { stack: 'e2-primary' },
+              standby: { stack: 'e2-standby' },
+            },
             servers: [
-              { name: 'demo-e2-primary', role: 'primary', region: 'nyc3' },
-              { name: 'demo-e2-standby', role: 'standby', region: 'sfo3' },
+              { name: 'demo-e2-primary', stack: 'e2-primary', region: 'nyc3' },
+              { name: 'demo-e2-standby', stack: 'e2-standby', region: 'sfo3' },
             ],
           },
         },
       }),
     );
-    swapComposeHaRoles('e2', { attemptId: 'a1b2c3d4e5f6' });
+    swapHaRoles('e2', { attemptId: 'a1b2c3d4e5f6' });
     const env = readProjectConfigFile(dir).environments.e2;
     expect(env.lastAttemptId).toBe('a1b2c3d4e5f6');
   });

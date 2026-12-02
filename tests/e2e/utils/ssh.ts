@@ -8,6 +8,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { HA_ROLES, resolvePair } from '../../../src/lib/cli/resolve-primary.js';
 import { sshKeyPathFor } from '../../../src/lib/ssh.js';
 import type { ResourceMetrics } from '../scenarios/types.js';
 import { redactHostDiagnostics } from './host-diagnostics.js';
@@ -397,33 +398,23 @@ export function getServerIps(projectDir: string, env: string): string[] {
       out.push(ip);
     };
 
-    // HA deployments still persist a top-level `ha.primary` / `ha.standby`
-    // block alongside the servers array. Pull master + database from each
-    // — verify-scale needs every Hetzner-managed node, and the standby
-    // cluster's db node is otherwise invisible to the test.
-    if (envConfig.ha?.enabled && envConfig.ha.primary && envConfig.ha.standby) {
-      push(envConfig.ha.primary.masterIp);
-      push(envConfig.ha.primary.dbIp);
-      push(envConfig.ha.standby.masterIp);
-      push(envConfig.ha.standby.dbIp);
+    // HA pairs (resolvePair), role primary first: callers treat
+    // serverIps[0] as "the master" (the node to SSH for exec-based checks),
+    // and a failover exchanges ha.primary and ha.standby without reordering
+    // servers[], so array order names the OLD primary once a failover has
+    // happened. Each side's master + database: verify-scale needs every
+    // provider-managed node, and the standby cluster's db node is otherwise
+    // invisible to the test.
+    const pair = resolvePair(envConfig, { env });
+    for (const role of HA_ROLES) {
+      push(pair?.[role]?.ip);
+      push(pair?.[role]?.dbIp);
     }
 
-    // Non-HA deployments (and HA's per-cluster role entries): one entry per
-    // node role on k8s (master + database + worker-N), one VPS on compose.
-    // We also surface any `dbIp` carried on the master entry for
-    // back-compat with older `.vibecarbon.json` files persisted before the
-    // multi-entry shape landed.
-    // Role-primary first. Callers treat serverIps[0] as "the master" (the node
-    // to SSH for exec-based checks), and a compose-HA failover flips the `role`
-    // field in place without reordering the array — so array order names the
-    // OLD primary once a failover has happened. Only HA compose configs carry
-    // primary/standby roles; k8s configs use master/database/worker and are
-    // left in their existing, meaningful order.
-    const servers = envConfig.servers ?? [];
-    const rolePrimary = servers.find((s) => s.role === 'primary');
-    for (const srv of rolePrimary
-      ? [rolePrimary, ...servers.filter((s) => s !== rolePrimary)]
-      : servers) {
+    // Every other node: one entry per node role on k8s (master + database +
+    // worker-N), one VPS on compose. We also surface any `dbIp` carried on the
+    // master entry.
+    for (const srv of envConfig.servers ?? []) {
       push(srv.ip);
       push(srv.dbIp);
     }

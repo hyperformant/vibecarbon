@@ -15,6 +15,7 @@
 
 import { existsSync } from 'node:fs';
 import { basename, isAbsolute, relative } from 'node:path';
+import { HA_ROLES, resolvePair } from '../cli/resolve-primary.js';
 import { environmentForStack } from '../environment-name.js';
 
 /**
@@ -27,11 +28,8 @@ import { environmentForStack } from '../environment-name.js';
  */
 export function recordsServers(envConfig) {
   const servers = Array.isArray(envConfig?.servers) ? envConfig.servers : [];
-  return (
-    servers.some((server) => !!server?.ip) ||
-    !!envConfig?.ha?.primary?.masterIp ||
-    !!envConfig?.ha?.standby?.masterIp
-  );
+  const pair = resolvePair(envConfig);
+  return servers.some((server) => !!server?.ip) || HA_ROLES.some((role) => !!pair?.[role]?.ip);
 }
 
 /** The environment's servers exist, and this machine lacks the key they trust. */

@@ -913,9 +913,11 @@ describe('readServingIp', () => {
     expect(
       readServingIp(
         write({
+          deployMode: 'compose-ha',
+          ha: { enabled: true, primary: { stack: 'e-standby' }, standby: { stack: 'e-primary' } },
           servers: [
-            { ip: '4.4.4.4', role: 'standby' },
-            { ip: '5.5.5.5', role: 'primary' },
+            { ip: '4.4.4.4', stack: 'e-primary' },
+            { ip: '5.5.5.5', stack: 'e-standby' },
           ],
         }),
         'e',

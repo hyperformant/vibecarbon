@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import * as p from '@clack/prompts';
 import { backupsBucketHolders, backupsTargetOf } from './lib/backups-bucket.js';
 import { exitCancelled, exitDeclined } from './lib/cli/exit-guard.js';
-import { AmbiguousPrimaryError, resolvePrimary } from './lib/cli/resolve-primary.js';
+import { AmbiguousPrimaryError, resolvePair, resolvePrimary } from './lib/cli/resolve-primary.js';
 import { knownHostsPath } from './lib/host-keys.js';
 
 // Handle Ctrl+C — without this, SIGINT is swallowed during subprocess/fetch
@@ -156,16 +156,15 @@ export function planDestroyTargets(envConfig, projectConfig, environment) {
   // `ingressIp` existed has only the `floatingIp` keys, still read here.
   // Compose tiers have neither, so all six are simply absent there. Each address once: on Hetzner and
   // Linode the ingress IP is the floating IP.
+  const sides = teardownSides(envConfig);
   const ownedIps = [
     ...new Set(
       [
         ...(envConfig.servers || []).map((srv) => srv.ip),
         envConfig.ingressIp,
-        envConfig.ha?.primary?.ingressIp,
-        envConfig.ha?.standby?.ingressIp,
+        ...sides.map((side) => side.ingressIp),
         envConfig.floatingIp,
-        envConfig.ha?.primary?.floatingIp,
-        envConfig.ha?.standby?.floatingIp,
+        ...sides.map((side) => side.floatingIp),
       ].filter(Boolean),
     ),
   ];
@@ -352,6 +351,30 @@ async function emptyStackListingDoubt(providerId, s3Config, projectName) {
  * observed in compose restore re-deploys hitting this exact NoSuchBucket
  * error.
  */
+/**
+ * The HA pair as resolvePair reads it, for a teardown: destroy takes both
+ * sides whatever role each holds, and is the escape hatch for a
+ * misconfigured environment, so a pair resolvePair refuses (both sides on one
+ * stack) still has both recorded sides read. Exported for tests.
+ *
+ * @param {object} envConfig
+ * @returns {{ primary?: object|null, standby?: object|null }}
+ */
+export function teardownPair(envConfig) {
+  try {
+    return resolvePair(envConfig) ?? {};
+  } catch (err) {
+    if (!(err instanceof AmbiguousPrimaryError)) throw err;
+    return { primary: envConfig.ha.primary, standby: envConfig.ha.standby };
+  }
+}
+
+/** Both recorded HA sides of a teardown (teardownPair), roles aside. */
+const teardownSides = (envConfig) => {
+  const pair = teardownPair(envConfig);
+  return [pair.primary, pair.standby].filter(Boolean);
+};
+
 /**
  * The server a pre-destroy backup would run on, or null. Destroy is the escape
  * hatch for a misconfigured environment, so roles that name no single primary
@@ -924,8 +947,7 @@ export function configuredClusterRegions(envConfig) {
     ...new Set(
       [
         envConfig?.region,
-        envConfig?.ha?.primary?.region,
-        envConfig?.ha?.standby?.region,
+        ...teardownSides(envConfig).map((side) => side.region),
         ...(envConfig?.servers ?? []).map((sv) => sv?.region ?? sv?.location),
       ].filter((r) => typeof r === 'string' && r),
     ),
@@ -4044,11 +4066,8 @@ export function recordsInfrastructure(envConfig) {
   return (
     (envConfig.servers || []).length > 0 ||
     !!envConfig.ingressIp ||
-    !!envConfig.ha?.primary?.ingressIp ||
-    !!envConfig.ha?.standby?.ingressIp ||
     !!envConfig.floatingIp ||
-    !!envConfig.ha?.primary?.floatingIp ||
-    !!envConfig.ha?.standby?.floatingIp
+    teardownSides(envConfig).some((side) => !!side.ingressIp || !!side.floatingIp)
   );
 }
 
@@ -4253,9 +4272,9 @@ export async function resolveDestroyS3Config(Provider, projectName, s3Fields, op
  * - `sshKeyName` is null on HA: both clusters share one key created OUTSIDE
  *   Pulumi (`${project}-${env}-ha-key`), swept by its own block.
  * - A k8s-ha side's address follows the STACK identity: failover swaps roles
- *   under `envConfig.ha.{primary,standby}.stack`, so match by `.stack` first
- *   and fall back to the role suffix for pre-swap configs that never
- *   persisted it.
+ *   under `envConfig.ha.{primary,standby}.stack` (teardownPair), so match by
+ *   `.stack` first and fall back to the role suffix for a side recorded
+ *   without one (the early DNS write's, before the success save).
  * - On k8s-ha an environment-level `floatingIp` is read too, as either
  *   side's: the address is any stack's that may hold it (`stacks`, its owner check
  *   accepts each), and it is released once, by the first.
@@ -4265,7 +4284,8 @@ export async function resolveDestroyS3Config(Provider, projectName, s3Fields, op
  */
 export function planK8sBackstopTargets({ plan, envConfig, projectConfig }) {
   const isHA = isHATier(plan.tier);
-  const haEntries = [envConfig.ha?.primary, envConfig.ha?.standby].filter(Boolean);
+  const pair = teardownPair(envConfig);
+  const haEntries = [pair.primary, pair.standby].filter(Boolean);
   /** address -> the stacks it may be, the first the one that releases it */
   const stacksOf = new Map();
   const add = (address, stackEnv) => {
@@ -4281,9 +4301,9 @@ export function planK8sBackstopTargets({ plan, envConfig, projectConfig }) {
     }
     const byStack = haEntries.find((e) => e.stack === stackEnv);
     const byRoleSuffix = stackEnv.endsWith('-primary')
-      ? envConfig.ha?.primary
+      ? pair.primary
       : stackEnv.endsWith('-standby')
-        ? envConfig.ha?.standby
+        ? pair.standby
         : null;
     add(byStack?.floatingIp ?? byRoleSuffix?.floatingIp, stackEnv);
   }

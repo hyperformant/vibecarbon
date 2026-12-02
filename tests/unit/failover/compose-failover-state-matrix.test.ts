@@ -171,14 +171,11 @@ vi.mock('../../../src/lib/deploy/compose/tls-restore.js', async (orig) => ({
 const { ACME_DISARM_ENV } = await import('../../../src/lib/deploy/acme-role.js');
 const composeSsh = await import('../../../src/lib/deploy/compose/index.js');
 const { restoreFailoverTls } = await import('../../../src/lib/deploy/compose/tls-restore.js');
-const {
-  failoverComposeHA,
-  flipComposeDns,
-  promoteComposeStandby,
-  stopOldPrimaryApp,
-  swapComposeHaRoles,
-} = await import('../../../src/lib/deploy/compose/ha.js');
-const { FailoverRefusedError } = await import('../../../src/lib/deploy/failover-guard.js');
+const { failoverComposeHA, flipComposeDns, promoteComposeStandby, stopOldPrimaryApp } =
+  await import('../../../src/lib/deploy/compose/ha.js');
+const { FailoverRefusedError, swapHaRoles } = await import(
+  '../../../src/lib/deploy/failover-guard.js'
+);
 const { liftStrandedWriteFence } = await import('../../../src/lib/deploy/write-fence.js');
 
 const SYSID = '7412345678901234567';
@@ -205,6 +202,12 @@ const replica = (over: Partial<State> = {}): State => ({
 const primaryDb = (over: Partial<State> = {}): State =>
   replica({ inRecovery: false, receiverStatus: null, lastMsgAgeS: null, ...over });
 
+/** The roles a pair saves (resolvePair): the stack serving each. */
+const roles = (primary: string, standby: string) => ({
+  primary: { stack: primary },
+  standby: { stack: standby },
+});
+
 /** A compose-HA env exactly as a streaming deploy leaves it. */
 const baseEnvConfig = (over: Record<string, unknown> = {}) => ({
   deployMode: 'compose-ha',
@@ -213,14 +216,15 @@ const baseEnvConfig = (over: Record<string, unknown> = {}) => ({
   replication: 'streaming',
   deployedAt: '2026-10-01T00:00:00.000Z',
   servers: [
-    { name: 'myapp-prod-primary', role: 'primary', ip: PRIMARY_IP, region: 'nbg1' },
-    { name: 'myapp-prod-standby', role: 'standby', ip: STANDBY_IP, region: 'ash' },
+    { name: 'myapp-prod-primary', stack: 'prod-primary', ip: PRIMARY_IP, region: 'nbg1' },
+    { name: 'myapp-prod-standby', stack: 'prod-standby', ip: STANDBY_IP, region: 'ash' },
   ],
   ...over,
   ha: {
     enabled: true,
     failoverRegion: 'ash',
     systemIdentifier: SYSID,
+    ...roles('prod-primary', 'prod-standby'),
     ...((over.ha as Record<string, unknown>) ?? {}),
   },
 });
@@ -768,16 +772,10 @@ describe('failoverComposeHA state matrix', () => {
   });
 
   it('failback before a reconverging deploy refuses and names vibecarbon deploy', async () => {
-    // No stack names on the servers, so the role-swap detector has no identity
-    // to read: the guard's lastFailover/deployedAt check is what refuses.
+    // The roles still name their birth stacks, so the role-swap detector finds
+    // no swap: the guard's lastFailover/deployedAt check is what refuses.
     const { order, thrown } = await run({
-      envConfig: baseEnvConfig({
-        lastFailover: '2026-10-05T00:00:00.000Z',
-        servers: [
-          { role: 'primary', ip: PRIMARY_IP, region: 'nbg1' },
-          { role: 'standby', ip: STANDBY_IP, region: 'ash' },
-        ],
-      }),
+      envConfig: baseEnvConfig({ lastFailover: '2026-10-05T00:00:00.000Z' }),
     });
     expect(thrown).toBeInstanceOf(FailoverRefusedError);
     expect(thrown?.message).toMatch(/vibecarbon deploy/);
@@ -1248,14 +1246,11 @@ describe('failoverComposeHA planned fence and catch-up (H1)', () => {
 });
 
 describe('failoverComposeHA on a role-swapped env (C2)', () => {
-  /** What one compose failover leaves: the born-primary node now carries role standby. */
+  /** What one compose failover leaves: ha.standby names the born-primary stack. */
   const swapped = () =>
     baseEnvConfig({
       lastFailover: '2026-10-05T00:00:00.000Z',
-      servers: [
-        { name: 'myapp-prod-primary', role: 'standby', ip: PRIMARY_IP, region: 'nbg1' },
-        { name: 'myapp-prod-standby', role: 'primary', ip: STANDBY_IP, region: 'ash' },
-      ],
+      ha: roles('prod-standby', 'prod-primary'),
     });
 
   it('throws before any ssh call, naming the retired node and the documented recovery', async () => {
@@ -1293,9 +1288,10 @@ describe('failoverComposeHA on a role-swapped env (C2)', () => {
     // address is 10.99.0.2, and that is what the reseed must dial.
     const reconverged = baseEnvConfig({
       servers: [
-        { name: 'myapp-prod-standby', role: 'primary', ip: PRIMARY_IP, region: 'ash' },
-        { name: 'myapp-prod-primary', role: 'standby', ip: STANDBY_IP, region: 'nbg1' },
+        { name: 'myapp-prod-standby', stack: 'prod-standby', ip: PRIMARY_IP, region: 'ash' },
+        { name: 'myapp-prod-primary', stack: 'prod-primary', ip: STANDBY_IP, region: 'nbg1' },
       ],
+      ha: roles('prod-standby', 'prod-primary'),
     });
     const { captured, thrown } = await run({
       envConfig: reconverged,
@@ -1372,14 +1368,14 @@ describe('promoteComposeStandby (proof, not inference)', () => {
   });
 });
 
-describe('swapComposeHaRoles (the terminal save)', () => {
+describe('swapHaRoles on compose-ha (the terminal save)', () => {
   let dir: string;
   afterEach(() => {
     vi.restoreAllMocks();
     if (dir) rmSync(dir, { recursive: true, force: true });
   });
 
-  it('flips the roles in place, marks replication degraded and clears the journal in one save', () => {
+  it('exchanges ha.primary and ha.standby, marks replication degraded and clears the journal in one save', () => {
     dir = createTempDir('vc-compose-swap-');
     const env = baseEnvConfig({
       ha: { failoverInFlight: { target: 'standby', systemIdentifier: SYSID } },
@@ -1390,13 +1386,13 @@ describe('swapComposeHaRoles (the terminal save)', () => {
     );
     vi.spyOn(process, 'cwd').mockReturnValue(dir);
 
-    swapComposeHaRoles('prod', { override: 'force-unproven' });
+    swapHaRoles('prod', { override: 'force-unproven' });
 
     const saved = readProjectConfigFile(dir).environments.prod;
-    expect(saved.servers.map((sv: { name: string; role: string }) => [sv.name, sv.role])).toEqual([
-      ['myapp-prod-primary', 'standby'],
-      ['myapp-prod-standby', 'primary'],
-    ]);
+    expect(saved.ha.primary).toEqual({ stack: 'prod-standby' });
+    expect(saved.ha.standby).toEqual({ stack: 'prod-primary' });
+    // servers[] is the nodes: untouched, no role on any entry.
+    expect(saved.servers).toEqual(env.servers);
     expect(saved.region).toBe('ash');
     expect(saved.secondaryRegion).toBe('nbg1');
     expect(saved.replication).toBe('degraded');
@@ -1464,10 +1460,6 @@ describe('failoverComposeHA DNS flip is verified (R5)', () => {
         domain: 'app.example.com',
         dns: { provider: 'cloudflare', zoneId: 'z1' },
         lastFailover: '2026-10-05T00:00:00.000Z',
-        servers: [
-          { role: 'primary', ip: PRIMARY_IP, region: 'nbg1' },
-          { role: 'standby', ip: STANDBY_IP, region: 'ash' },
-        ],
       }),
     });
     expect(rerun.thrown).toBeInstanceOf(FailoverRefusedError);

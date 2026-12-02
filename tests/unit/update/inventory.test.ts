@@ -13,6 +13,13 @@ const nodeList = (nodes: Node[]) =>
     })),
   });
 
+/** A compose-ha record as its deploy saves it: the roles name the stacks. */
+const composeHa = (servers: Array<Record<string, unknown>>) => ({
+  deployMode: 'compose-ha',
+  ha: { enabled: true, primary: { stack: 'prod-primary' }, standby: { stack: 'prod-standby' } },
+  servers,
+});
+
 describe('listUpdateTargets', () => {
   it('compose gives the one server, named master', async () => {
     const cfg = { deployMode: 'compose', servers: [{ name: 'master', ip: '1.1.1.1' }] };
@@ -25,13 +32,11 @@ describe('listUpdateTargets', () => {
   });
 
   it('compose-ha gives primary and standby', async () => {
-    const cfg = {
-      deployMode: 'compose-ha',
-      servers: [
-        { name: 'p', ip: '1.1.1.1', role: 'primary' },
-        { name: 's', ip: '2.2.2.2', role: 'standby' },
-      ],
-    };
+    // servers[] order says nothing: the roles are ha.primary / ha.standby.
+    const cfg = composeHa([
+      { name: 's', ip: '2.2.2.2', stack: 'prod-standby' },
+      { name: 'p', ip: '1.1.1.1', stack: 'prod-primary' },
+    ]);
     const r = await listUpdateTargets('prod', cfg, { sshKubectl: vi.fn() });
     expect(r.targets.map((t) => [t.name, t.side])).toEqual([
       ['p', 'primary'],
@@ -84,8 +89,8 @@ describe('listUpdateTargets', () => {
       secondaryRegion: 'hel1',
       ha: { enabled: true, primary: { masterIp: '1.1.1.1' }, standby: { masterIp: '2.2.2.2' } },
       servers: [
-        { name: 'a', ip: '1.1.1.1', role: 'primary' },
-        { name: 'b', ip: '2.2.2.2', role: 'standby' },
+        { name: 'a', ip: '1.1.1.1', stack: 'prod-primary' },
+        { name: 'b', ip: '2.2.2.2', stack: 'prod-standby' },
       ],
     };
     const r = await listUpdateTargets('prod', cfg, { sshKubectl });
@@ -264,8 +269,8 @@ describe('listUpdateTargets', () => {
           secondaryRegion: 'hel1',
           ha: { enabled: true, primary: { masterIp: '1.1.1.1' }, standby: { masterIp: '2.2.2.2' } },
           servers: [
-            { name: 'a', ip: '1.1.1.1', role: 'primary' },
-            { name: 'b', ip: '2.2.2.2', role: 'standby' },
+            { name: 'a', ip: '1.1.1.1', stack: 'prod-primary' },
+            { name: 'b', ip: '2.2.2.2', stack: 'prod-standby' },
           ],
         },
         { sshKubectl },
@@ -280,14 +285,10 @@ describe('listUpdateTargets', () => {
 
   describe('an empty or partial inventory', () => {
     it.each([
-      ['standby', [{ name: 'p', ip: '1.1.1.1', role: 'primary' }], ['p']],
-      ['primary', [{ name: 's', ip: '2.2.2.2', role: 'standby' }], ['s']],
+      ['standby', [{ name: 'p', ip: '1.1.1.1', stack: 'prod-primary' }], ['p']],
+      ['primary', [{ name: 's', ip: '2.2.2.2', stack: 'prod-standby' }], ['s']],
     ])('compose-ha with no %s server skips that side, naming it', async (side, servers, names) => {
-      const r = await listUpdateTargets(
-        'prod',
-        { deployMode: 'compose-ha', servers },
-        { sshKubectl: vi.fn() },
-      );
+      const r = await listUpdateTargets('prod', composeHa(servers), { sshKubectl: vi.fn() });
       expect(r.targets.map((t) => t.name)).toEqual(names);
       expect(r.skipped).toEqual([
         { name: `${side} server`, ip: null, reason: `no recorded address for the ${side} server` },
@@ -311,7 +312,7 @@ describe('listUpdateTargets', () => {
         deployMode: 'kubernetes',
         secondaryRegion: 'hel1',
         ha: { enabled: true, primary: { masterIp: '1.1.1.1' } },
-        servers: [{ name: 'a', ip: '1.1.1.1', role: 'primary' }],
+        servers: [{ name: 'a', ip: '1.1.1.1', stack: 'prod-primary' }],
       };
       const r = await listUpdateTargets('prod', cfg, { sshKubectl });
       expect(r.targets.map((t) => t.ip)).toEqual(['1.1.1.1']);
@@ -372,13 +373,10 @@ describe('listUpdateTargets', () => {
     expect(compose.skipped).toEqual([{ name: 'master', ip: null, reason: 'no public address' }]);
     const ha = await listUpdateTargets(
       'prod',
-      {
-        deployMode: 'compose-ha',
-        servers: [
-          { name: 'p', ip: '1.1.1.1', role: 'primary' },
-          { name: 's', role: 'standby' },
-        ],
-      },
+      composeHa([
+        { name: 'p', ip: '1.1.1.1', stack: 'prod-primary' },
+        { name: 's', stack: 'prod-standby' },
+      ]),
       { sshKubectl: vi.fn() },
     );
     expect(ha.targets.map((t) => t.name)).toEqual(['p']);
