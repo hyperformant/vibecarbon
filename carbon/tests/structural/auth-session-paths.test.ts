@@ -21,7 +21,7 @@ import { describe, expect, it } from 'vitest';
  * src/server/auth/, then a bump of PINNED_VERSION.
  */
 
-const PINNED_VERSION = '1.7.28';
+const PINNED_VERSION = '1.7.29';
 
 const ROOT = join(__dirname, '..', '..');
 const DIST = join(ROOT, 'node_modules', 'better-auth', 'dist');
@@ -65,20 +65,15 @@ const CLASSIFIED: Record<string, Site> = {
     credentialPaths: [],
     why: 'magic link: proves the email by a mailed token',
   },
-  'plugins/two-factor/index.mjs': {
-    count: 3,
-    credentialPaths: ['/two-factor/enable', '/two-factor/disable'],
-    why: 'enable/disable re-issue the current session (password checked when the account has one)',
-  },
-  'plugins/two-factor/totp/index.mjs': {
+  'plugins/two-factor/session.mjs': {
     count: 1,
-    credentialPaths: ['/two-factor/verify-totp'],
-    why: 'verify-totp re-issues the current session when it confirms an enrollment',
-  },
-  'plugins/two-factor/otp/index.mjs': {
-    count: 1,
-    credentialPaths: ['/two-factor/verify-otp'],
-    why: 'verify-otp re-issues an existing session (path disabled; classified anyway)',
+    credentialPaths: [
+      '/two-factor/enable',
+      '/two-factor/disable',
+      '/two-factor/verify-totp',
+      '/two-factor/verify-otp',
+    ],
+    why: 'replaceSession, the one helper that re-issues the current session: enable and disable (password checked when the account has one), verify-totp when it confirms an enrollment, verify-otp (path disabled; classified anyway). Until 1.7.29 these were five calls in index, totp/index and otp/index; the three steps and the endpoint paths are unchanged',
   },
   'plugins/two-factor/verify-two-factor.mjs': {
     count: 1,
