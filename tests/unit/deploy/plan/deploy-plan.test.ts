@@ -109,19 +109,34 @@ describe('planDeploy(compose)', () => {
 // isolation (two clusters colliding on one ctx) and risk drift on a hardened
 // path, so — per the Task 5 brief's "wrap the existing function rather than
 // inlining it" — the single-cluster deploy is the one `deploy-cluster` step and
-// the shared per-cluster block k8s-ha reuses ×2 IS this deployK3s call.
-const EXPECTED_K8S_SEQUENCE = ['deploy-cluster'];
+// the shared per-cluster block k8s-ha reuses ×2 IS this deployK3s call. Then
+// the DNS barrier (the health probe resolves the domain) and every tier's gates.
+const EXPECTED_K8S_SEQUENCE = [
+  'deploy-cluster',
+  'update-dns',
+  'verify-health',
+  'verify-tls',
+  'snapshot-tls',
+];
 
 describe('planDeploy(k8s)', () => {
   it('produces the k8s deploy step sequence (pure — no config needed)', () => {
     expect(planStepNames(planDeploy('k8s'))).toEqual(EXPECTED_K8S_SEQUENCE);
   });
 
-  it('is a single unconditional step wrapping the deployK3s pipeline', () => {
+  it('one unconditional step wraps the deployK3s pipeline', () => {
     const [step] = planDeploy('k8s');
     expect(step.name).toBe('deploy-cluster');
     expect(step.effect).toBe('k8sDeployCluster');
     expect(step.when).toBeUndefined();
+  });
+
+  it("the DNS barrier finishes the cluster's own record writer, on managed DNS with a domain", () => {
+    const byName = Object.fromEntries(planDeploy('k8s').map((s) => [s.name, s]));
+    expect(byName['update-dns'].effect).toBe('k8sUpdateDns');
+    expect(byName['update-dns'].when({ domain: 'x.com', dnsProvider: 'hetzner' })).toBe(true);
+    expect(byName['update-dns'].when({ domain: 'x.com', dnsProvider: 'manual' })).toBe(false);
+    expect(byName['update-dns'].when({ domain: null, dnsProvider: 'hetzner' })).toBe(false);
   });
 });
 
@@ -146,6 +161,9 @@ const EXPECTED_K8S_HA_SEQUENCE = [
   'verify-streaming',
   'copy-standby-image',
   'update-dns',
+  'verify-health',
+  'verify-tls',
+  'snapshot-tls',
   'finalize',
 ];
 
@@ -168,6 +186,9 @@ describe('planDeploy(k8s-ha)', () => {
     // before DNS points anything at either cluster.
     expect(idx('copy-standby-image')).toBe(idx('verify-streaming') + 1);
     expect(idx('update-dns')).toBeGreaterThan(idx('copy-standby-image'));
+    // The gates probe the domain, so they follow the DNS barrier, and the
+    // summary that calls the deploy complete follows them.
+    expect(idx('verify-health')).toBe(idx('update-dns') + 1);
     expect(idx('finalize')).toBe(names.length - 1);
   });
 
@@ -196,9 +217,11 @@ describe('planDeploy(k8s-ha)', () => {
     // deployK8sHA gated its firewall (apiToken), DNS (domain/provider) and
     // degraded handling INSIDE the function body, not at the phase boundary —
     // so no phase carries a when-predicate, mirroring compose-ha's provisioning.
-    // open-state-backend included: it runs on every HA deploy (F5).
+    // open-state-backend included: it runs on every HA deploy (F5). The only
+    // gated steps are every tier's shared TLS gate (a domain) and its snapshot
+    // (a trusted verdict).
     const gated = planDeploy('k8s-ha').filter((step) => step.when);
-    expect(planStepNames(gated)).toEqual([]);
+    expect(planStepNames(gated)).toEqual(['verify-tls', 'snapshot-tls']);
   });
 
   it('marks the DR gate + replication + finalize steps `required` (unskippable)', () => {
@@ -224,7 +247,7 @@ describe('planDeploy(k8s-ha)', () => {
     // Pin the tonight-failing invariant directly: given a cold-deploy ctx (the
     // shape the orchestrator builds — `{ options: deploymentConfig }` and a new
     // state backend, with no primaryResult/replicationStatus yet), runPlan must
-    // execute all 10 effects in order. No step may be when-skipped out; the replication setup,
+    // execute all 13 effects in order. No step may be when-skipped out; the replication setup,
     // verify-streaming gate and finalize MUST all fire. Effects are stubbed so
     // this stays a pure ordering assertion (no SSH/kubectl).
     const ran: string[] = [];
@@ -241,9 +264,19 @@ describe('planDeploy(k8s-ha)', () => {
       haK8sVerifyStreaming: record('verify-streaming'),
       haK8sCopyStandbyImage: record('copy-standby-image'),
       haK8sUpdateDns: record('update-dns'),
+      verifyHealth: record('verify-health'),
+      // A trusted verdict, so the snapshot runs too.
+      verifyTlsReady: async (ctx: Record<string, unknown>) => {
+        ran.push('verify-tls');
+        ctx.tlsState = { state: 'trusted' };
+      },
+      snapshotTls: record('snapshot-tls'),
       haK8sFinalize: record('finalize'),
     };
     const coldCtx = {
+      tier: 'k8s-ha',
+      domain: 'e4.appcarbon.dev',
+      dnsProvider: 'cloudflare',
       stateBackend: { provider: 'hetzner', projectName: 'testapp' },
       options: {
         projectName: 'testapp',
@@ -297,6 +330,7 @@ const EXPECTED_COMPOSE_HA_SEQUENCE = [
   'write-replication-overlay',
   'configure-replication',
   'verify-streaming',
+  'verify-health',
   'verify-tls',
   'snapshot-tls',
   'setup-backup-cron',
@@ -402,6 +436,34 @@ describe('planDeploy, every tier', () => {
       }));
     expect(shape()).toEqual(shape());
   });
+
+  it.each(TIERS)(
+    '%s runs the one health gate, then the one TLS gate and its snapshot, once each',
+    (tier) => {
+      const steps = planDeploy(tier);
+      const names = planStepNames(steps);
+      const gates = ['verify-health', 'verify-tls', 'snapshot-tls'];
+      for (const g of gates)
+        expect(
+          names.filter((n) => n === g),
+          g,
+        ).toHaveLength(1);
+      const at = gates.map((g) => names.indexOf(g));
+      expect(at).toEqual([...at].sort((a, b) => a - b));
+      // The same steps every tier: the same effects (effects/gates.js) and gates.
+      const byName = Object.fromEntries(steps.map((s) => [s.name, s]));
+      expect(gates.map((g) => byName[g].effect)).toEqual([
+        'verifyHealth',
+        'verifyTlsReady',
+        'snapshotTls',
+      ]);
+      expect(byName['verify-health'].when).toBeUndefined();
+      expect(byName['verify-tls'].when({ domain: 'x.com' })).toBe(true);
+      expect(byName['verify-tls'].when({ domain: null })).toBe(false);
+      expect(byName['snapshot-tls'].when({ tlsState: { state: 'trusted' } })).toBe(true);
+      expect(byName['snapshot-tls'].when({ tlsState: { state: 'pending' } })).toBe(false);
+    },
+  );
 
   it.each(TIERS)('%s references only effects that exist in the registry', async (tier) => {
     const { EFFECTS } = await import('../../../../src/lib/deploy/effects/index.js');

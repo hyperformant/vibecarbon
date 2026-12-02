@@ -157,7 +157,7 @@ const SPAWNERS: Record<string, Spawner> = {
       'through upgradeKubeconfig; helm runs with the same env; ' +
       '`kubectl version --client` contacts no cluster',
   },
-  'src/lib/deploy/orchestrator.js': {
+  'src/lib/deploy/effects/gates.js': {
     side: 'operator',
     resolves: true,
     kubeconfig: 'resolveKubeconfigPath (kubeconfig.js), built on localKubeconfigPath',
@@ -178,7 +178,7 @@ const SPAWNERS: Record<string, Spawner> = {
   },
   'src/lib/deploy/k8s/tls-restore.js': {
     side: 'operator',
-    kubeconfig: "its caller's env (k3s.js, orchestrator.js); failover uses its ssh runner",
+    kubeconfig: "its caller's env (k3s.js, effects/gates.js); failover uses its ssh runner",
   },
   'src/lib/deploy/k8s/db-pod-warning.js': {
     side: 'operator',

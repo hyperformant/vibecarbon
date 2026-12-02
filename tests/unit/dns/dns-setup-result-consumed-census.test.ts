@@ -56,7 +56,12 @@ describe('DNS setup results are consumed', () => {
     .filter(({ source }) => aliasesOf(source).length > 0);
 
   it('finds the deploy-path callers (the walk is not vacuous)', () => {
-    expect(callers.length).toBeGreaterThanOrEqual(4);
+    // dns-result.js holds the record writers (writeApexRecord for compose and
+    // single k8s, writeHaRecords for both HA tiers); the orchestrator makes the
+    // 0.0.0.0 warm-up write.
+    expect(callers.map((c) => c.file)).toEqual(
+      expect.arrayContaining(['lib/deploy/dns-result.js', 'lib/deploy/orchestrator.js']),
+    );
   });
 
   for (const { file, source } of callers) {

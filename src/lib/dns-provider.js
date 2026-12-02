@@ -164,9 +164,10 @@ export function hasAutomatedDns(dnsProvider) {
  * a backend that has them: the project and the node's Pulumi stack
  * (`<environment>-primary` or `<environment>-standby`, pulumiStackEnvs). The
  * stack is the node's birth identity, so a failover that swaps the roles keeps
- * every name, and two environments in the same regions never share one. Both
- * HA deploy writers name their checks with this; destroy deletes the same name
- * for each of the environment's stacks (planDestroyTargets).
+ * every name, and two environments in the same regions never share one. The
+ * HA deploy writer (writeHaRecords, deploy/dns-result.js) names its checks with
+ * this; destroy deletes the same name for each of the environment's stacks
+ * (planDestroyTargets).
  * @param {string} projectName
  * @param {string} stack - the node's Pulumi stack
  * @returns {string}

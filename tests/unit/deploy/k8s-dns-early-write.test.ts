@@ -260,7 +260,12 @@ describe('the orchestrator wires it', () => {
     expect(args).not.toMatch(/\.floatingIp = ingressIp/);
   });
 
-  it("the post-deploy DNS block goes through the same writer, with the cluster's master node", () => {
-    expect(src).toMatch(/await k8sDns\.finish\(primaryNodeOf\(deployResult\)\)/);
+  it("the k8s plan's update-dns step goes through the same writer, with the cluster's result", () => {
+    // The orchestrator hands the plan the writer; the step's effect finishes it.
+    const branch = src.slice(src.indexOf("} else if (tier === 'k8s') {"));
+    expect(branch.slice(0, branch.indexOf('} else {'))).toMatch(/^\s*k8sDns,$/m);
+    expect(readRepoFile('src/lib/deploy/effects/k8s.js')).toMatch(
+      /await ctx\.k8sDns\.finish\(ctx\.primaryResult\)/,
+    );
   });
 });

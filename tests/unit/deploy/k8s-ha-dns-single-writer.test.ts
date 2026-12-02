@@ -11,9 +11,9 @@
  * set_records; not on a backend whose setupSimple writes something setupHA
  * does not (Cloudflare's setupSimple adds a `<domain>-health` check).
  *
- * Drives the REAL executeDeployment through its post-deploy DNS block, with
- * the real plan, the real DNS effects and the real single-k8s writer, and stops
- * at the public probe that follows. Effects that only touch servers (ssh keys,
+ * Drives the REAL executeDeployment through its plan's DNS steps, with the
+ * real plan, the real DNS effects and the real single-k8s writer, and stops
+ * at the health gate's public probe that follows (verify-health). Effects that only touch servers (ssh keys,
  * firewalls, replication, the image copy) are stubbed, and every step of each
  * k8s plan must be classified real or stubbed here, so a new step cannot slip
  * in unexamined. The 0.0.0.0 warm-up at deploy start is the one setupSimple
@@ -225,9 +225,18 @@ const classified = vi.hoisted(() => {
   };
   return {
     stubs,
+    // The gates run as shipped: the stop is verify-health's probe, so neither
+    // the TLS gate nor finalize is reached.
     real: {
-      'k8s-ha': ['haK8sProvisionClusters', 'haK8sUpdateDns', 'haK8sFinalize'],
-      k8s: ['k8sDeployCluster'],
+      'k8s-ha': [
+        'haK8sProvisionClusters',
+        'haK8sUpdateDns',
+        'verifyHealth',
+        'verifyTlsReady',
+        'snapshotTls',
+        'haK8sFinalize',
+      ],
+      k8s: ['k8sDeployCluster', 'k8sUpdateDns', 'verifyHealth', 'verifyTlsReady', 'snapshotTls'],
     } as Record<string, string[]>,
   };
 });

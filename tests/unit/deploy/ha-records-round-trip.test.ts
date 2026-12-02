@@ -14,12 +14,9 @@ import { resolvePair, resolvePrimary, serverRole } from '../../../src/lib/cli/re
 import { readProjectConfigFile, updateProjectConfig } from '../../../src/lib/config.js';
 import { COMPOSE_HA_EFFECTS } from '../../../src/lib/deploy/effects/compose-ha.js';
 import { composeServerRecord } from '../../../src/lib/deploy/effects/index.js';
+import { k8sHaSideNode } from '../../../src/lib/deploy/effects/k8s-ha.js';
 import { swapHaRoles } from '../../../src/lib/deploy/failover-guard.js';
-import {
-  k8sClusterNodes,
-  k8sHaSideNode,
-  nodesRecord,
-} from '../../../src/lib/deploy/orchestrator.js';
+import { k8sClusterNodes, nodesRecord } from '../../../src/lib/deploy/orchestrator.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
 // biome-ignore lint/suspicious/noExplicitAny: tests read deep, untyped JSON out of the writes

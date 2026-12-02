@@ -1,18 +1,48 @@
 /**
- * The compose(-ha) verify-tls effect reports the TLS state instead of failing
- * the deploy (a deploy reports its TLS state; it does not wait out a CA). It
- * looks for a trusted apex certificate for the first-look budget, then sets
- * ctx.tlsState, which the orchestrator persists as envConfig.tls. A pending
- * state is one warning naming the reason and `vibecarbon status`; the
- * server's tls-retry cron finishes issuance in the background.
+ * Every tier's verify-tls effect (effects/gates.js) reports the TLS state
+ * instead of failing the deploy (a deploy reports its TLS state; it does not
+ * wait out a CA). It looks for a trusted apex certificate for the first-look
+ * budget, then sets ctx.tlsState, which the orchestrator persists as
+ * envConfig.tls. A pending state is one warning naming the reason and
+ * `vibecarbon status`; the compose server's tls-retry cron, or cert-manager on
+ * k8s, finishes issuance in the background.
  */
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createTempDir } from '../../_shared/temp-dir.js';
 
 const H = vi.hoisted(() => ({
   wait: vi.fn(),
   ssh: vi.fn(async () => 'time="..." level=error msg="unable to obtain ACME certificate"'),
   cron: vi.fn(async (..._args: unknown[]) => {}),
+  // k8s: the cluster's issuer, its ACME watchdog and the kubectl it runs.
+  identity: vi.fn(() => ({
+    issuerName: 'letsencrypt-staging',
+    dnsNames: ['app.example.com'],
+    ca: 'staging',
+  })),
+  watchdog: vi.fn(async () => ({ action: 'none' })),
+  makeWatchdog: vi.fn(),
+  run: vi.fn(async (..._args: unknown[]) => ''),
 }));
+
+vi.mock('../../../src/lib/deploy/k8s/index.js', async (orig) => {
+  const actual = (await orig()) as Record<string, unknown>;
+  return {
+    ...actual,
+    k8sTlsIdentity: H.identity,
+    createAcmeIssuanceWatchdog: (opts: unknown) => {
+      H.makeWatchdog(opts);
+      return H.watchdog;
+    },
+  };
+});
+
+vi.mock('../../../src/lib/command.js', async (orig) => {
+  const actual = (await orig()) as Record<string, unknown>;
+  return { ...actual, runCommandAsync: H.run };
+});
 
 vi.mock('../../../src/lib/deploy/tls-ready.js', async (orig) => {
   const actual = (await orig()) as Record<string, unknown>;
@@ -151,6 +181,130 @@ describe('verifyTlsReady: manual DNS', () => {
     expect(msg).toContain('Once app.example.com points at this server');
     // The command on its own indented line, nothing glued to it.
     expect(msg.split('\n')).toContain('  vibecarbon deploy prod');
+  });
+});
+
+describe('verifyTlsReady: compose-ha', () => {
+  it("names the cause from the role primary's Traefik log", async () => {
+    H.wait.mockResolvedValue({ trusted: false, reason: 'self-signed certificate', served: null });
+    const c = ctx({ serverIp: undefined, primary: { ip: '1.1.1.1' }, standby: { ip: '2.2.2.2' } });
+    await EFFECTS.verifyTlsReady(c);
+    expect(H.ssh).toHaveBeenCalledTimes(1);
+    expect((H.ssh.mock.calls[0] as unknown[])[0]).toBe('1.1.1.1');
+    expect(c.tlsState).toMatchObject({ state: 'pending' });
+  });
+});
+
+/**
+ * k8s and k8s-ha run the same look: the first-look budget (the health gate
+ * already reached the domain), the ACME watchdog on the serving cluster, the
+ * issuer's CA, and cert-manager as the one who retries.
+ */
+describe.each(['k8s', 'k8s-ha'])('verifyTlsReady: %s', (tier) => {
+  let dir = '';
+  /** The serving cluster's stack: single k8s's, or the role primary after a failover. */
+  const serving = tier === 'k8s' ? 'prod' : 'prod-standby';
+  const envConfig =
+    tier === 'k8s'
+      ? { deployMode: 'kubernetes' }
+      : {
+          deployMode: 'kubernetes',
+          ha: {
+            enabled: true,
+            primary: { stack: 'prod-standby' },
+            standby: { stack: 'prod-primary' },
+          },
+          secondaryRegion: 'hel1',
+        };
+  const k8sCtx = (over: Record<string, unknown> = {}) =>
+    ctx({ tier, environment: 'prod', envConfig, serverIp: undefined, ...over });
+  const kubeconfig = (stack: string) => join(dir, '.vibecarbon', `kubeconfig-${stack}`);
+
+  beforeEach(() => {
+    dir = createTempDir('vc-verify-tls-k8s-');
+    vi.spyOn(process, 'cwd').mockReturnValue(dir);
+    mkdirSync(join(dir, '.vibecarbon'));
+    // The tier's own files; on k8s-ha both sides', and the look must pick the serving one.
+    for (const stack of tier === 'k8s' ? ['prod'] : ['prod-primary', 'prod-standby']) {
+      writeFileSync(kubeconfig(stack), '');
+    }
+    H.makeWatchdog.mockClear();
+    H.run.mockClear();
+  });
+  afterEach(() => {
+    vi.mocked(process.cwd).mockRestore();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('looks for the first-look budget, even on manual DNS', async () => {
+    H.wait.mockResolvedValue({ trusted: true, elapsedMs: 1_000 });
+    await EFFECTS.verifyTlsReady(k8sCtx({ dnsProvider: 'manual' }));
+    expect(H.wait).toHaveBeenCalledWith(
+      'app.example.com',
+      expect.objectContaining({ budgetMs: TLS_FIRST_LOOK_BUDGET_MS }),
+    );
+  });
+
+  it("runs the ACME watchdog against the serving cluster's kubeconfig", async () => {
+    H.wait.mockResolvedValue({ trusted: true, elapsedMs: 1_000 });
+    await EFFECTS.verifyTlsReady(k8sCtx());
+    const [, opts] = H.wait.mock.calls[0] as [string, Record<string, unknown>];
+    expect(opts.onPoll).toBe(H.watchdog);
+    const { runKubectl } = H.makeWatchdog.mock.calls[0][0] as {
+      runKubectl: (argv: string[]) => Promise<string>;
+    };
+    await runKubectl(['get', 'orders']);
+    expect((H.run.mock.calls[0] as unknown[])[0]).toEqual([
+      'kubectl',
+      '--kubeconfig',
+      kubeconfig(serving),
+      'get',
+      'orders',
+    ]);
+  });
+
+  it('no kubeconfig on disk: the look runs without a watchdog', async () => {
+    rmSync(join(dir, '.vibecarbon'), { recursive: true, force: true });
+    H.wait.mockResolvedValue({ trusted: true, elapsedMs: 1_000 });
+    await EFFECTS.verifyTlsReady(k8sCtx());
+    const [, opts] = H.wait.mock.calls[0] as [string, Record<string, unknown>];
+    expect(opts.onPoll).toBeUndefined();
+    expect(H.makeWatchdog).not.toHaveBeenCalled();
+  });
+
+  it("trusted: records the issuer's CA, with no warning", async () => {
+    H.wait.mockResolvedValue({ trusted: true, elapsedMs: 1_000 });
+    const c = k8sCtx();
+    await EFFECTS.verifyTlsReady(c);
+    expect(c.tlsState).toMatchObject({ state: 'trusted', ca: 'staging' });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('pending: one warning that names cert-manager, no server log read, no exit', async () => {
+    H.wait.mockResolvedValue({
+      trusted: false,
+      reason: 'order errored: 403 orderNotReady',
+      served: { subject: 'TRAEFIK DEFAULT CERT', issuer: 'TRAEFIK DEFAULT CERT' },
+    });
+    const c = k8sCtx();
+    await EFFECTS.verifyTlsReady(c);
+    expect(c.tlsState).toMatchObject({
+      state: 'pending',
+      reason: 'order errored: 403 orderNotReady',
+      ca: 'staging',
+    });
+    expect(warn).toHaveBeenCalledTimes(1);
+    const msg = String(warn.mock.calls[0][0]);
+    expect(msg).toMatch(/^TLS pending: app\.example\.com does not serve a trusted certificate yet/);
+    expect(msg).toContain('order errored: 403 orderNotReady');
+    expect(msg).toContain('cert-manager keeps retrying issuance');
+    expect(msg).toContain('`vibecarbon status`');
+    expect(msg).not.toContain('Traefik/ACME log tail');
+    expect(msg).not.toContain('port 80');
+    expect(msg).not.toContain('vibecarbon deploy prod');
+    expect(msg).not.toContain('\u2014');
+    expect(H.ssh).not.toHaveBeenCalled();
+    expect(exit).not.toHaveBeenCalled();
   });
 });
 

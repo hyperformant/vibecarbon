@@ -48,8 +48,9 @@ describe('compose solves HTTP-01 only', () => {
   });
 
   it('the pending-TLS fix hint points at HTTP-01 (A record, port 80), never at a DNS-01 solver', () => {
-    const text = readRepoFile('src/lib/deploy/effects/index.js');
-    const hint = text.match(/fixHint: `([^`]*)`/)?.[1] ?? '';
+    // The TLS gate's compose hint (k8s has none: cert-manager names its own cause).
+    const text = readRepoFile('src/lib/deploy/effects/gates.js');
+    const hint = text.match(/fixHint: k8s\s*\?\s*''\s*:\s*`([^`]*)`/)?.[1] ?? '';
     expect(hint).toContain('HTTP-01');
     expect(hint).toContain('port 80');
     expect(text).not.toMatch(/DNS-01 solver/);

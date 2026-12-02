@@ -3,8 +3,8 @@
  * Logic for executing the deployment after configuration is gathered
  */
 
-import { existsSync, readFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import * as p from '@clack/prompts';
 import {
   backupStorageConfig,
@@ -15,13 +15,13 @@ import {
 import { formatCommandNote } from '../cli/help.js';
 import { progressLog, spinner } from '../cli/progress.js';
 import { HA_ROLES, resolvePair, resolvePrimary } from '../cli/resolve-primary.js';
-import { c, link } from '../colors.js';
-import { runCommand, runCommandAsync } from '../command.js';
+import { c } from '../colors.js';
+import { runCommand } from '../command.js';
 import { loadProjectConfig, registerProject, updateProjectConfig } from '../config.js';
 import { writeLogDetail } from '../deploy-logger.js';
 import { getDnsProvider, hasAutomatedDns, operatorConfigForDns } from '../dns-provider.js';
 import { clearDestroyedRecord } from '../env-identity.js';
-import { localKubeconfigPath, resolveKubeconfigPath } from '../kubeconfig.js';
+import { localKubeconfigPath } from '../kubeconfig.js';
 import { readOperatorVar } from '../operator-env.js';
 import { ensureOperatorIpAccess } from '../operator-ip.js';
 import { perfAsync, perfTimer } from '../perf.js';
@@ -76,19 +76,9 @@ import { DEGRADED_CAUSE, preserveSafetyFields } from './env-safety-fields.js';
 import { assertNoFailoverInFlight, haSeedRecord, readReplicaState } from './failover-guard.js';
 import { fluxShipsCode, recordShippedCode } from './flux-ships-code.js';
 import { fenceInfoLines } from './hetzner-app-key-fence.js';
-import {
-  checkReissueAfterRestore,
-  createAcmeIssuanceWatchdog,
-  deriveScaleUpList,
-  failoverAddonManifests,
-  k8sTlsIdentity,
-  liveK8sTlsSecretSerial,
-  quietKubectl,
-  snapshotK8sTlsSecret,
-} from './k8s/index.js';
+import { deriveScaleUpList, failoverAddonManifests } from './k8s/index.js';
 import { clusterIngressIp } from './k8s/ingress-ip.js';
 import { checkDeployPrerequisites, operatorCheckEnvs } from './preflight.js';
-import { fetchPublicDomain, publicCurlResolveArgs } from './public-domain-probe.js';
 import { tierPsqlFor } from './replication.js';
 import {
   clearRetiredFence,
@@ -100,175 +90,12 @@ import { envS3Record } from './s3-record.js';
 import { haStacksFrom } from './standby-types.js';
 import { StateTracker } from './state.js';
 import { hasWriteFence, isComposeTier, isHATier, isK8sTier, resolveTier } from './tier-registry.js';
-import { probeTlsTrustOnce, TLS_FIRST_LOOK_BUDGET_MS } from './tls-ready.js';
-import { caSlug, normalizeSerial, tlsSnapshotS3Prefix } from './tls-snapshot.js';
+import { caSlug, tlsSnapshotS3Prefix } from './tls-snapshot.js';
 import {
   assertNoScaleCutoverInFlight,
   assertRolePrimaryWritable,
   liftStrandedWriteFence,
 } from './write-fence.js';
-
-/**
- * Probe the public /api/health endpoint to verify the app is reachable
- * over the internet.
- *
- * K8s cold deploys need a generous budget: after the GHA workflow returns,
- * cert-manager may still be finishing cert issuance, DNS may be
- * propagating, and the ingress may be picking up new routes. 10 minutes
- * handles first-deploy cert+DNS tail without false-negatives. Compose
- * already has a faster on-server health gate before we ever get here, so
- * 60s is enough to catch DNS edge cases.
- *
- * When `ACME_CA_SERVER` is set to a Let's Encrypt staging URL (e2e
- * tests, dev envs avoiding LE rate limits), cert-manager issues a cert
- * signed by the LE Staging CA which Node's default trust store does not
- * include — fetch() would reject every probe with "self-signed cert"
- * even though the app is healthy. Detect that case and use an undici
- * dispatcher whose trust store is the system roots PLUS the vendored LE
- * staging roots (src/lib/deploy/staging-ca.js) — verification stays on,
- * so an actually-broken chain still fails the probe. Real-world prod
- * runs are unaffected.
- *
- * `verifyTls: false` is the ONE verification opt-out, and only the k8s
- * deploy's app phase passes it: that phase asks whether the app answers from
- * the public internet, while the trust verdict is the TLS phase's
- * (verifyK8sTls), which probes with full verification and records a miss as
- * TLS pending. A chain is never silently passed. Everything else (SNI,
- * public DNS) is the same in both phases (publicProbeConnect).
- *
- * Returns `{ ok: true, status }` on first 2xx, or a structured failure
- * descriptor on timeout — never null. Capturing last-status and last-error
- * lets the caller throw with actionable context (e.g. "lastStatus=503 over
- * 120 attempts" tells you ingress is up but app is failing) instead of the
- * old opaque null which made the error message default to whatever stderr
- * tail the runner happened to scrape (the 2026-04-27 morning matrix's k8s
- * timeout surfaced as a CSP header dump because of this exact gap).
- */
-async function probePublicHealth(
-  domain,
-  {
-    timeoutMs = 60_000,
-    intervalMs = 10_000,
-    onPoll = null,
-    onPollEvery = 6,
-    verifyTls = true,
-  } = {},
-) {
-  const url = `https://${domain}/api/health`;
-  const deadline = Date.now() + timeoutMs;
-  let abortReason = null;
-  let firstAttempt = true;
-  let attempts = 0;
-  let lastStatus = null;
-  let lastErrorClass = null;
-  let lastErrorMessage = null;
-  let lastErrorCause = null;
-  // The probe runs IMMEDIATELY after we (re)write the DNS record, so the
-  // system resolver may hold a stale entry for the name, worst of all a
-  // NEGATIVE one: any query made while the record didn't exist (a prior
-  // teardown window, a failure diagnostic's curl) is cached as NXDOMAIN for
-  // the zone's SOA minimum TTL (an hour on Hetzner DNS) by systemd-resolved
-  // and most home routers, and the probe then ENOTFOUNDs for its whole
-  // budget against a healthy deploy (e4 2026-08-28: 118 attempts while
-  // 1.1.1.1 served the record the entire time). fetchPublicDomain resolves
-  // through public DNS on every attempt (public-domain-probe.js, the one
-  // path every probe of the app's domain takes), with SNI pinned to the
-  // domain and the shared trust policy.
-  // Periodic progress logging: every 5 attempts, write a one-line summary
-  // of the most recent failure class + lastStatus to stderr. Without this,
-  // the only signal we get from a 5-min probe is the FINAL outcome — which
-  // tells us nothing about whether the early failures were DNS-related,
-  // TCP-refused, or app-side 5xx. iter-perfwave2 analysis: k8s-ha probe
-  // hits exactly 300s = 30 × 10s (DNS TTL match suspicious), but with no
-  // per-attempt visibility we can't distinguish "DNS cached for 300s" from
-  // "ACME issuance pending for 300s" from "app slow to converge".
-  const startTime = Date.now();
-  const logProgress = () => {
-    const elapsedSec = Math.round((Date.now() - startTime) / 1000);
-    const lastSig = lastStatus
-      ? `lastStatus=${lastStatus}`
-      : lastErrorCause
-        ? `lastError=${lastErrorClass}/${lastErrorCause}`
-        : lastErrorClass
-          ? `lastError=${lastErrorClass}`
-          : 'no-response-yet';
-    // Route through progressLog: the caller wraps probePublicHealth in an active
-    // spinner ("Probing https://…/api/health"), and this every-5-attempts line
-    // would otherwise shred that spinner's cursor line. progressLog updates the
-    // spinner message when one is up, else falls back to console.error verbatim.
-    progressLog(`[probe] ${url} attempt=${attempts} elapsed=${elapsedSec}s ${lastSig}`);
-  };
-  while (Date.now() < deadline) {
-    if (!firstAttempt) await new Promise((r) => setTimeout(r, intervalMs));
-    firstAttempt = false;
-    attempts++;
-    try {
-      const res = await fetchPublicDomain(
-        url,
-        { method: 'GET', signal: AbortSignal.timeout(8_000) },
-        { verifyTls },
-      );
-      lastStatus = res.status;
-      if (res.ok) return { ok: true, status: String(res.status), attempts };
-    } catch (err) {
-      // Capture failure class + short message so the eventual throw can
-      // say *why* the probe never reached 2xx. Common patterns:
-      //   - TimeoutError → ingress not routing or pod hung
-      //   - TypeError "fetch failed" → DNS or TCP refused
-      //   - Error "self-signed certificate" → the served chain validates
-      //     against NEITHER the system roots nor the pinned LE staging
-      //     roots: genuinely bad cert, or ACME issuance hasn't replaced the
-      //     ingress default self-signed cert yet (retry usually clears it)
-      // Undici nests the actual reason in err.cause (e.g. ENOTFOUND,
-      // ECONNREFUSED, EAI_AGAIN, UND_ERR_SOCKET). The wrapper "fetch
-      // failed" is useless without it — capture the cause's name+message
-      // so we can distinguish DNS failure from TCP refused from TLS
-      // handshake failure without re-running the matrix.
-      lastErrorClass = err?.name ?? 'Unknown';
-      lastErrorMessage = (err instanceof Error ? err.message : String(err)).slice(0, 200);
-      const cause = err && typeof err === 'object' && 'cause' in err ? err.cause : null;
-      if (cause) {
-        const causeName = cause?.name ?? cause?.code ?? 'UnknownCause';
-        const causeMsg = (cause instanceof Error ? cause.message : String(cause)).slice(0, 200);
-        lastErrorCause = `${causeName}: ${causeMsg}`;
-      }
-    }
-    if (attempts % 5 === 0) logProgress();
-    // Watchdog hook. The probe can only ever observe "the URL still doesn't
-    // serve" — it cannot tell a slow cold start apart from an issuance that
-    // is dead and will never complete. `onPoll` looks at the cluster
-    // resources behind the URL and can repair a terminally-failed ACME
-    // order, or tell us to stop waiting. It fails open by contract, so a
-    // watchdog problem can never be the reason a deploy fails.
-    // The watchdog fails open internally too, but the probe does not take
-    // that on trust: a throw from anything reached through `onPoll` must
-    // cost this probe nothing but the current tick.
-    if (onPoll && attempts % onPollEvery === 0) {
-      try {
-        const verdict = await onPoll(attempts);
-        if (verdict?.action === 'abort') {
-          abortReason = verdict.reason;
-          break;
-        }
-      } catch (err) {
-        progressLog(
-          `[probe] watchdog poll threw, continuing: ${err instanceof Error ? err.message : err}`,
-        );
-      }
-    }
-  }
-  return {
-    ok: false,
-    attempts,
-    timeoutMs,
-    lastStatus,
-    lastErrorClass,
-    lastErrorMessage,
-    lastErrorCause,
-    abortReason,
-    url,
-  };
-}
 
 /**
  * The origins one environment's app bucket allows. SECURITY: never a `*`
@@ -664,178 +491,6 @@ export async function liftStrandedFenceAtEntry({
 }
 
 /**
- * One-line summary of a failed probePublicHealth run. A watchdog abort wins
- * over the network-level summary: "order errored: 403 orderNotReady ..." is
- * the cause, while "self-signed certificate (118 attempts)" is only the
- * symptom of it.
- *
- * @param {object|null|undefined} probeResult
- * @returns {string}
- */
-function probeFailureReason(probeResult) {
-  const r = probeResult ?? {};
-  if (r.abortReason) return `${r.abortReason}, probe stopped after ${r.attempts} attempts`;
-  if (r.lastStatus) {
-    return `last HTTP status ${r.lastStatus} after ${r.attempts} attempts over ${Math.round((r.timeoutMs ?? 0) / 1000)}s`;
-  }
-  if (r.lastErrorClass) {
-    return `${r.lastErrorClass}: ${r.lastErrorMessage}${r.lastErrorCause ? ` (cause: ${r.lastErrorCause})` : ''} (${r.attempts} attempts)`;
-  }
-  return 'never connected';
-}
-
-/**
- * The k8s deploy's TLS phase, after the app phase found the app answering:
- * does the domain serve a trusted chain? One first look
- * (TLS_FIRST_LOOK_BUDGET_MS) with full verification and the ACME issuance
- * watchdog, which repairs a terminally-failed Order in place or aborts the
- * look with the ACME problem as the reason (acme-order-recovery.js).
- *
- * THE RULE: a deploy reports its TLS state; it does not wait out a CA. A miss
- * is TLS pending: recorded (the final save persists it as envConfig.tls),
- * one warning, and the deploy still succeeds, while cert-manager keeps
- * retrying in the background (its minimum backoff is CERT_MANAGER_MIN_BACKOFF).
- * A hit is trusted, and the primary cluster's Secret is saved as the env's
- * snapshot now instead of at the next scheduled backup (its public serial is
- * logged). One certificate per name: a trusted domain must serve the very
- * certificate Secret/vibecarbon-tls holds, since that is the one the snapshot
- * and every restore cover; a different served serial is one warning (another
- * certificate for the same name is loaded in Traefik). On a deploy whose
- * restore wrote Secret/vibecarbon-tls (`tlsRestoredAt`), a trusted domain
- * also gets the one-shot re-issue check (tls-reissue-watch.js): a
- * CertificateRequest created after the restore is one warning with
- * cert-manager's reason. Never throws.
- *
- * The snapshot goes to the backups bucket at its own region and endpoint
- * (backupStorageConfig), never through the uploads bucket's host.
- *
- * @param {{ domain: string, environment: string, projectName: string,
- *   kubeconfig: string, s3Config?: object,
- *   backupS3Config?: import('../backups-bucket.js').BackupsTarget | null,
- *   tlsRestoredAt?: string|null, deps?: object }} args
- * @returns {Promise<{ state: 'trusted'|'pending', checkedAt: string, reason?: string, ca: string }>}
- */
-export async function verifyK8sTls({
-  domain,
-  environment,
-  projectName,
-  kubeconfig,
-  s3Config,
-  backupS3Config,
-  tlsRestoredAt = null,
-  deps = {},
-}) {
-  const probe = deps.probe ?? probePublicHealth;
-  const reissueCheck = deps.reissueCheck ?? checkReissueAfterRestore;
-  const identity = deps.identity ?? k8sTlsIdentity;
-  const kubeconfigExists = deps.kubeconfigExists ?? existsSync;
-  const kubectlFor =
-    deps.kubectlFor ?? ((path) => quietKubectl({ ...process.env, KUBECONFIG: path }));
-  const makeWatchdog =
-    deps.makeWatchdog ??
-    ((path) =>
-      createAcmeIssuanceWatchdog({
-        runKubectl: async (argv) =>
-          (
-            await runCommandAsync(['kubectl', '--kubeconfig', path, ...argv], {
-              silent: true,
-              timeout: 30_000,
-            })
-          ).trim(),
-        log: (msg) => progressLog(msg),
-      }));
-  const snapshot = deps.snapshot ?? snapshotK8sTlsSecret;
-  const servedSerial =
-    deps.servedSerial ?? (async (d) => (await probeTlsTrustOnce(d)).serialNumber ?? null);
-  const secretSerial = deps.secretSerial ?? liveK8sTlsSecretSerial;
-  const { dnsNames, ca } = identity({ projectDir: process.cwd(), domain });
-  const haveKubeconfig = kubeconfigExists(kubeconfig);
-  const s = (deps.spinner ?? spinner)({ indicator: 'timer' });
-  s.start(`Waiting for ${domain} to serve a trusted TLS certificate`);
-  const result = await perfAsync('deploy.tls.ready', () =>
-    probe(domain, {
-      timeoutMs: TLS_FIRST_LOOK_BUDGET_MS,
-      onPoll: haveKubeconfig ? makeWatchdog(kubeconfig) : null,
-    }),
-  );
-  const checkedAt = new Date().toISOString();
-  if (!result?.ok) {
-    const reason = result?.abortReason ?? probeFailureReason(result);
-    s.stop('TLS pending: the domain does not serve a trusted certificate yet');
-    p.log.warn(
-      `TLS pending: ${domain} does not serve a trusted certificate yet (${reason}). ` +
-        'The app is deployed, and cert-manager keeps retrying issuance in the background. ' +
-        'Run `vibecarbon status` to follow it.',
-    );
-    return { state: 'pending', checkedAt, reason, ca };
-  }
-  s.stop('TLS certificate trusted');
-  if (!haveKubeconfig) {
-    p.log.warn(
-      `TLS certificate snapshot not saved (no kubeconfig at ${kubeconfig}). The deploy still succeeded, and the next scheduled backup saves it.`,
-    );
-  } else {
-    const saved = await perfAsync('deploy.tls.snapshot', () =>
-      snapshot({
-        s3Config: backupStorageConfig(s3Config, backupS3Config),
-        projectName,
-        envName: environment,
-        ca,
-        dnsNames,
-        runKubectl: kubectlFor(kubeconfig),
-      }),
-    );
-    if (!saved?.ok) {
-      p.log.warn(
-        `TLS certificate snapshot not saved (${saved?.reason ?? 'unknown'}). The deploy still succeeded, and the next scheduled backup saves it.`,
-      );
-    } else if (saved.serial) {
-      p.log.info(`TLS certificate snapshot saved (serial ${saved.serial}).`);
-    }
-    await warnOnServedSerialMismatch({
-      domain,
-      environment,
-      readServed: () => servedSerial(domain),
-      readSecret: () => secretSerial(kubectlFor(kubeconfig)),
-    });
-    if (tlsRestoredAt) {
-      await reissueCheck({
-        restoredAt: tlsRestoredAt,
-        domain,
-        environment,
-        runKubectl: kubectlFor(kubeconfig),
-        warn: (message) => p.log.warn(message),
-      });
-    }
-  }
-  return { state: 'trusted', checkedAt, ca };
-}
-
-/**
- * Warn when `domain` serves another certificate than Secret/vibecarbon-tls
- * holds. Both serials are public. Silent when either cannot be read: an
- * unread serial proves nothing either way. Never throws.
- *
- * @param {{ domain: string, environment: string,
- *   readServed: () => Promise<string|null>, readSecret: () => Promise<string|null> }} args
- */
-async function warnOnServedSerialMismatch({ domain, environment, readServed, readSecret }) {
-  let served = '';
-  let secret = '';
-  try {
-    [served, secret] = (await Promise.all([readServed(), readSecret()])).map(normalizeSerial);
-  } catch {
-    return;
-  }
-  if (!served || !secret || served === secret) return;
-  p.log.warn(
-    `${domain} serves certificate serial ${served}, but Secret vibecarbon-tls holds serial ${secret}. ` +
-      'Traefik has a second certificate for this name, so a restored certificate may not be the one your domain serves. ' +
-      `Run \`vibecarbon diagnose ${environment}\` and look for another Certificate or TLS Secret that covers ${domain}.`,
-  );
-}
-
-/**
  * The env safety fields the deploy's final write decides (env-safety-fields.js);
  * every other one keeps its value on disk. An HA deploy sets its replication
  * state and the standby's proven identifier (or leaves none when it could not
@@ -1090,39 +745,6 @@ export function k8sClusterNodes(cluster, { region, serverType }) {
       ip ? [node('worker', `worker-${idx + 1}`, ip)] : [],
     ),
   ];
-}
-
-/**
- * One k8s-ha side's node, from the fan-out's per-side result: the cluster's
- * master address, its stack identity (a redeploy reads it back as
- * `ha.<role>.stack`, standby-types.js haStacksFrom, so a post-failover
- * redeploy follows the role-stack mapping), the region and server types it
- * ACTUALLY deployed with (a failover or scale converge reads them back for the
- * stack's Pulumi `location` and current types, so they must be the deployed
- * reality, not the possibly swapped options-level flags), and the database
- * node's private IP (the WireGuard-relay endpoint the failover and restore
- * re-seed dial). Exported for tests.
- *
- * @param {'primary'|'standby'} role
- * @param {object} result - the side's fan-out result
- * @param {string} fallbackRegion - the options-level region, when the result has none
- * @returns {DeployNode}
- */
-export function k8sHaSideNode(role, result, fallbackRegion) {
-  return {
-    role,
-    name: role,
-    stack: result.stack,
-    ip: result.masterIp,
-    dbIp: result.dbIp,
-    region: result.region ?? fallbackRegion,
-    ingressIp: clusterIngressIp(result),
-    floatingIp: result.floatingIp,
-    dbPrivateIp: result.dbPrivateIp,
-    masterServerType: result.masterServerType,
-    dbServerType: result.dbServerType,
-    workerServerType: result.workerServerType,
-  };
 }
 
 /**
@@ -2324,6 +1946,8 @@ export async function executeDeployment(args, gatheredConfig) {
     };
 
     const deployCtx = {
+      // The tier picks what each shared step asks (effects/gates.js).
+      tier,
       projectConfig,
       environment,
       envConfig,
@@ -2336,8 +1960,8 @@ export async function executeDeployment(args, gatheredConfig) {
       dnsZoneId,
       dnsToken,
       backupConfig,
-      // The backups bucket: compose-ha's replication and both compose tiers'
-      // restore-tls / snapshot-tls read it.
+      // The backups bucket: compose-ha's replication, the compose tiers'
+      // restore-tls and every tier's snapshot-tls read it.
       backupS3Config,
       imageRef,
       bundlePath,
@@ -2389,9 +2013,9 @@ export async function executeDeployment(args, gatheredConfig) {
     }
 
     // Single k8s's A record (k8s/dns-record.js): started from deployK3s's
-    // onInfraReady, finished by the post-deploy block below. Single k8s only.
-    // A k8s-ha deploy's records have one writer, its plan's update-dns step
-    // (effects/k8s-ha.js, the provider's setupHA), and a second, single-cluster
+    // onInfraReady, finished by the plan's update-dns step. Single k8s only.
+    // A k8s-ha deploy's records have one writer, writeHaRecords (dns-result.js,
+    // the provider's setupHA, compose-ha's too), and a second, single-cluster
     // write after it would replace the HA records with setupSimple's while the
     // first certificate may still be issuing. Compose never touches the k8s engine.
     k8sDns =
@@ -2526,21 +2150,27 @@ export async function executeDeployment(args, gatheredConfig) {
         ...(composeHaCtx.tlsState && { tls: composeHaCtx.tlsState }),
       };
     } else if (tier === 'k8s') {
-      // Single-cluster k3s runs through the plan as a single black-box step that
-      // wraps deployK3s (preserving its `deploy.k3s.full` perf span). ctx carries
-      // the deploymentConfig deployK3s consumes UNCHANGED under ctx.options; the
-      // effect fills ctx.clusterResult, which is deployK3s's return read back into
-      // the single-cluster deployResult the post-dispatch k8s block expects.
-      // One addition: onInfraReady starts the domain's A record write the moment
-      // the cluster's addresses exist (k8s/dns-record.js), so it overlaps the
-      // image delivery and manifest apply. k8s-ha's fan-out owns its own hook.
-      const k8sCtx = { options: { ...deploymentConfig, onInfraReady: k8sDns.onInfraReady } };
+      // Single-cluster k3s runs through the plan: one black-box step that
+      // wraps deployK3s (preserving its `deploy.k3s.full` perf span), then the
+      // DNS barrier and every tier's gates. ctx carries the deploymentConfig
+      // deployK3s consumes UNCHANGED under ctx.options; the effect fills
+      // ctx.primaryResult, deployK3s's return, read back into the
+      // single-cluster deployResult. One addition: onInfraReady starts the
+      // domain's A record write the moment the cluster's addresses exist
+      // (k8s/dns-record.js), so it overlaps the image delivery and manifest
+      // apply; the plan's update-dns step finishes it. k8s-ha's fan-out owns
+      // its own hook.
+      const k8sCtx = {
+        ...deployCtx,
+        options: { ...deploymentConfig, onInfraReady: k8sDns.onInfraReady },
+        k8sDns,
+      };
       await runPlan(planDeploy('k8s'), k8sCtx, EFFECTS);
-      const cluster = k8sCtx.clusterResult;
+      const cluster = k8sCtx.primaryResult;
       deployResult = {
         nodes: k8sClusterNodes(cluster, { region, serverType }),
         gitops: cluster.gitops,
-        tlsRestoredAt: cluster.tlsRestoredAt,
+        ...(k8sCtx.tlsState && { tls: k8sCtx.tlsState }),
       };
     } else {
       // k8s-ha: two clusters (primary + standby) deployed in parallel + the
@@ -2551,9 +2181,10 @@ export async function executeDeployment(args, gatheredConfig) {
       // HA deployResult the post-dispatch block + config-persist expect. The
       // headline `deploy.ha.k8s.full` perf span (which contains the effects'
       // deploy.ha.k8s.* sub-stages) wraps the whole pipeline, as before.
-      // dnsWarmupPromise: the early HA DNS write (haK8sProvisionClusters) must
-      // not race the 0.0.0.0 warm-up write of the same apex record.
-      const k8sHaCtx = { options: deploymentConfig, dnsWarmupPromise, stateBackend };
+      // dnsWarmupPromise (in deployCtx): the early HA DNS write
+      // (haK8sProvisionClusters) must not race the 0.0.0.0 warm-up write of the
+      // same apex record.
+      const k8sHaCtx = { ...deployCtx, options: deploymentConfig };
       await perfAsync('deploy.ha.k8s.full', () => runPlan(planDeploy('k8s-ha'), k8sHaCtx, EFFECTS));
       // The retired cluster is the standby this deploy just rebuilt and gated on
       // streaming (or finalized degraded under -allow-degraded): this deploy
@@ -2579,13 +2210,11 @@ export async function executeDeployment(args, gatheredConfig) {
         recordBackupFence({ environment }, fence);
       }
       deployResult = {
-        nodes: [
-          k8sHaSideNode('primary', k8sHaCtx.primaryResult, region),
-          k8sHaSideNode('standby', k8sHaCtx.standbyResult, secondaryRegion),
-        ],
+        // The pair, as the fan-out recorded it (k8sHaSideNode).
+        nodes: k8sHaCtx.nodes,
         // Flux runs the pair's app when it runs the primary's (deployK3s read it).
         gitops: k8sHaCtx.primaryResult?.gitops,
-        tlsRestoredAt: k8sHaCtx.primaryResult?.tlsRestoredAt,
+        ...(k8sHaCtx.tlsState && { tls: k8sHaCtx.tlsState }),
         domain,
         replicationStatus: k8sHaCtx.replicationStatus,
         ...k8sHaDegradedVerdict(k8sHaCtx),
@@ -2642,239 +2271,6 @@ export async function executeDeployment(args, gatheredConfig) {
       ),
       'Cluster + app ready',
     );
-
-    // --- Post-deploy DNS barrier (single k8s) ---
-    // The dnsWarmupPromise (started in Step 4) created records pointing at
-    // 0.0.0.0; the probe below needs them at the cluster's real IP, or it
-    // resolves to 0.0.0.0 and times out. Single k8s started that write at
-    // infra-ready: finish() awaits it (a refusal fails the deploy here) and is
-    // then a gated no-op, writing only when nothing did or the IP moved.
-    //
-    // k8s-ha has no writer here (k8sDns is null): its plan's update-dns step
-    // wrote the records through setupHA, at the serving primary, and settled
-    // before the plan returned. Compose writes in its own plans. Local-first
-    // k3s manages DNS records here rather than via Flux annotations +
-    // external-dns.
-    if (k8sDns && domain && hasAutomatedDns(dnsProvider)) {
-      // The cluster's ingress IP (clusterIngressIp): its floating IP, or on
-      // DigitalOcean its master's own address, so a master this run replaced
-      // has its record at the new address before the probe below (the early
-      // write already set it, or this call does).
-      await k8sDns.finish(primaryNodeOf(deployResult));
-    }
-
-    // --- Verifiable success gate for k8s ---
-    // The deploy's rollout proved the app healthy inside the cluster; this
-    // probe confirms it is reachable from the public internet. DNS
-    // propagation and ingress routing need to land before a user can
-    // actually load the URL, and
-    // either one failing mid-deploy would leave us exiting 0 while the URL
-    // returns 5xx. Certificate issuance is judged separately (the TLS phase
-    // below) and never fails the deploy.
-    //
-    // K8s first-deploy timing on a cold cluster: the DNS warmup record
-    // (0.0.0.0) → real IP swap propagates through Cloudflare's edge in 1-3
-    // min (TTL=auto = 5 min worst case). Old 10-min budget tripped on the
-    // cold tail (observed 2026-04-25 batch run #1, k8s standalone and k8s-ha
-    // both failed at the probe). 20 min covers the p99 cold path; warm
-    // rollouts still finish in <60s.
-    if (domain) {
-      const s = spinner();
-      s.start(`Probing ${link(`https://${domain}/api/health`)} ...`);
-      // Two phases. The APP phase (here) asks whether the app answers from
-      // the public internet: DNS propagation and ingress routing roll up
-      // here, with TLS verification off so a certificate still being issued
-      // cannot hold it (p99 cold k8s-ha = 8-12 min; warm <60s). Its failure
-      // is the hard one. The TLS phase (verifyK8sTls, below) then gives the
-      // CA one first look with full verification and the ACME watchdog: a
-      // miss finishes the deploy with TLS pending instead of failing it.
-      const { path: probeKubeconfig } = resolveKubeconfigPath(
-        process.cwd(),
-        environment,
-        envConfig,
-      );
-      const probeResult = await perfAsync('deploy.health.probe', () =>
-        probePublicHealth(domain, { timeoutMs: 1_200_000, verifyTls: false }),
-      );
-      if (probeResult?.ok) {
-        s.stop(`App is serving requests (HTTP ${probeResult.status})`);
-        deployResult.tls = await verifyK8sTls({
-          domain,
-          environment,
-          projectName: projectConfig.projectName,
-          kubeconfig: probeKubeconfig,
-          s3Config,
-          backupS3Config,
-          // k8s: deployK3s's own result; k8s-ha: the primary's (the issuing
-          // cluster, whose kubeconfig this phase reads).
-          tlsRestoredAt: deployResult?.tlsRestoredAt ?? null,
-        });
-      } else {
-        // Build a concise one-line failure summary as the spinner stop text
-        // AND as the first line of the diagnostic dump below. The runner
-        // captures the stderr tail as the step's error message; if this
-        // line is the most recent error-level emission, the runner's
-        // failure attribution will say WHAT went wrong (last status, last
-        // network error class) instead of just dumping curl HEAD response
-        // headers — which was the 2026-04-27 morning matrix's "[unknown]
-        // CSP header dump" failure mode.
-        const reason = probeFailureReason(probeResult);
-        s.stop(
-          `Public health probe failed against ${link(`https://${domain}/api/health`)}; ${reason}`,
-        );
-        // Capture diagnostics inline so a CI run failure surfaces the
-        // root cause without requiring a follow-up `vibecarbon diagnose`.
-        // The cluster is about to be destroyed by the test runner; once
-        // it's gone, kubectl probes return nothing. We spawn each tool via
-        // runCommandAsync (array argv, no shell) — domain and environment come
-        // from validated config, but we still avoid shell-string interp.
-        try {
-          const { path: kubeconfig, candidates: kubeconfigCandidates } = resolveKubeconfigPath(
-            process.cwd(),
-            environment,
-            envConfig,
-          );
-          // Run each tool via runCommandAsync. Capture stderr alongside stdout
-          // (kubectl prints errors to stderr; without merging we get the
-          // useless first line of err.message — observed 2026-04-26 run #5
-          // where every kubectl probe surfaced as "(kubectl failed: Command
-          // failed: kubectl ...)" with no actual diagnostic).
-          const safeRun = async (cmd, argv) => {
-            try {
-              const output = await runCommandAsync([cmd, ...argv], {
-                silent: true,
-                timeout: 30_000,
-              });
-              return output.trim();
-            } catch (err) {
-              const stdout = err?.stdout?.toString?.()?.trim() ?? '';
-              const stderr = err?.stderr?.toString?.()?.trim() ?? '';
-              const tail = [stdout, stderr].filter(Boolean).join('\n').slice(0, 2000);
-              return `(${cmd} failed exit=${err?.status ?? '?'}):\n${tail || (err instanceof Error ? err.message : String(err))}`;
-            }
-          };
-          const dig = await safeRun('dig', ['+short', domain, '@1.1.1.1']);
-          const kcExists = existsSync(kubeconfig);
-          // One kubectl read through the deploy's kubeconfig, or the line the
-          // dump shows in its place when there is none.
-          const kube = (argv, skipped = '(skipped: no kubeconfig)') =>
-            kcExists ? safeRun('kubectl', ['--kubeconfig', kubeconfig, ...argv]) : skipped;
-          // ALL namespaces, not just `vibecarbon`: a vibecarbon-only dump
-          // cannot show a Certificate elsewhere (a leftover or a user's own)
-          // racing ours for the same ACME order, exactly the ambiguity that
-          // made the 2026-08-11 e3 post-mortem harder than it needed to be.
-          const certs = await kube(
-            [
-              'get',
-              'certificate,certificaterequest,order,challenge',
-              '--all-namespaces',
-              '-o',
-              'wide',
-            ],
-            `(kubeconfig not present at ${kubeconfig}, checked ${kubeconfigCandidates.join(', ')})`,
-          );
-          const events = await kube([
-            'get',
-            'events',
-            '-n',
-            'vibecarbon',
-            '--sort-by=.lastTimestamp',
-          ]);
-          // Trim events to the most recent 30 lines.
-          const recentEvents = events.split('\n').slice(-30).join('\n');
-          // Direct curl probes — surface the actual TLS/HTTP error from the
-          // public side (cert-manager not yet issued, traefik not routing,
-          // app 503, etc.). curl exits non-zero on connect/TLS errors so we
-          // route through safeRun. -k skips cert validation — we want the
-          // body even if origin's cert is staging or self-signed. Pinned to
-          // the public answer (--resolve), like every probe of the domain:
-          // an unpinned curl asks the system resolver, which may hold a stale
-          // NXDOMAIN, and caches one more if the record is not there yet.
-          const curlPin = await publicCurlResolveArgs(domain);
-          const curlVerbose = await safeRun('curl', [
-            '-skvI',
-            '--max-time',
-            '10',
-            ...curlPin,
-            `https://${domain}/api/health`,
-          ]);
-          const curlPodIp = await safeRun('curl', [
-            '-skv',
-            '--max-time',
-            '10',
-            '--http1.1',
-            ...curlPin,
-            `https://${domain}/api/health`,
-          ]);
-          // Pods + endpoints + app logs. When traefik returns a 19-byte
-          // "404 page not found" but everything in cert-manager is green,
-          // the cause is almost always "service `app` has zero endpoints
-          // because all app pods are NotReady". Capturing pod state +
-          // endpoints + the app pod's stdout (where the readiness probe
-          // failure logs live — `Readiness check failed: { error: ... }`)
-          // turns "deploy probe got 404" from a riddle into a directly
-          // actionable error.
-          const pods = await kube(['get', 'pods', '-n', 'vibecarbon', '-o', 'wide']);
-          const endpoints = await kube(['get', 'endpoints', '-n', 'vibecarbon']);
-          // App pod logs (last 100 lines). If multiple replicas, this picks
-          // by deployment selector — same as `kubectl logs deploy/app`.
-          const appLogs = await kube([
-            'logs',
-            'deployment/app',
-            '-n',
-            'vibecarbon',
-            '--tail=100',
-            '--all-containers',
-          ]);
-          p.log.error(
-            `Deploy completed but the app is not serving traffic.\n` +
-              `\n--- DNS (dig +short ${domain}) ---\n${dig || '(empty)'}\n` +
-              `\n--- cert-manager state (all namespaces) ---\n${certs}\n` +
-              `\n--- Pods (vibecarbon ns) ---\n${pods}\n` +
-              `\n--- Service endpoints (vibecarbon ns) ---\n${endpoints}\n` +
-              `\n--- App pod logs (last 100) ---\n${appLogs}\n` +
-              `\n--- Recent events (last 30) ---\n${recentEvents}\n` +
-              `\n--- curl -kvI https://${domain}/api/health (HEAD) ---\n${curlVerbose}\n` +
-              `\n--- curl -kv https://${domain}/api/health (GET) ---\n${curlPodIp}\n`,
-          );
-        } catch (diagErr) {
-          // The serving cluster's file, from the project: k8s-ha has no
-          // kubeconfig-<env>, and none lives under ~/.
-          const servingKubeconfig = relative(
-            process.cwd(),
-            resolveKubeconfigPath(process.cwd(), environment, envConfig).path,
-          );
-          p.log.error(
-            `Deploy completed but the app is not serving traffic. Check:\n` +
-              `  - DNS: dig +short ${domain}\n` +
-              `  - Pods: kubectl --kubeconfig ${servingKubeconfig} get pods -A\n` +
-              `  - Certs: kubectl --kubeconfig ${servingKubeconfig} get certificate -n vibecarbon\n` +
-              `(Auto-diagnostic capture failed: ${diagErr instanceof Error ? diagErr.message : String(diagErr)})`,
-          );
-        }
-        // Emit the structured probe reason as the VERY LAST line on BOTH
-        // stdout and stderr so the e2e runner's failure-tail capture
-        // grabs it regardless of which stream wins. An earlier version
-        // wrote it to stderr only, but the runner's `detail = stdoutClean
-        // || stderrClean` prefers stdout — where @clack's p.log.error
-        // wrote a CSP header dump from the curl -kvI diagnostic, masking
-        // the structured reason in matrix attributions. Writing to both
-        // streams costs nothing and guarantees the runner sees it as the
-        // last line.
-        const failLine = `\nFAIL: public health probe never reached 2xx; ${reason}\n`;
-        console.error(failLine);
-        console.log(failLine);
-        // Throw rather than process.exit(1): process.exit aborts before
-        // the deploy-logger's stream flushes, so the entire diagnostic
-        // dump above is silently lost from the .vibecarbon/logs/ file.
-        // (RCA from k8s-ha probe failure 2026-04-30: detail log ended
-        // mid-spinner with no diagnostic preserved.) withDeployLog's
-        // catch path writes the error trace, awaits the file close, then
-        // re-throws — so the deploy still exits non-zero, but with a
-        // self-contained log.
-        throw new Error(`Public health probe failed: ${reason}`);
-      }
-    }
   }
 
   // --- STEP 6: Finalize Config (Consolidated) ---
