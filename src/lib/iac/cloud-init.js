@@ -106,9 +106,9 @@ export function resolveIncludes(name, dir = CLOUD_INIT_DIR, { omit = [] } = {}) 
 /**
  * The roles a k3s agent template (a provider's worker-init.sh) boots as,
  * filled into the template's role slots by loadCloudInit: `@{role_flags}` ends
- * the k3s agent's argument list, and `@{role_label}` / `@{role_name}` name the
- * node in its install log lines. A slot left unfilled would ship as literal
- * text, so loading checks that none remains.
+ * the k3s agent's argument list, and `@{role_name}` names the node in its
+ * install-complete log line. A slot left unfilled would ship as literal text,
+ * so loading checks that none remains.
  *
  * The dedicated database node runs its provider's worker bootstrap with three
  * differences:
@@ -118,7 +118,7 @@ export function resolveIncludes(name, dir = CLOUD_INIT_DIR, { omit = [] } = {}) 
  *    are boot-time flags rather than a post-join `kubectl label`/`kubectl
  *    taint`, so the node is never briefly schedulable for general workloads
  *    between join and label.
- *  - its name in the install log lines.
+ *  - its name in the install-complete log line.
  *  - no host reporter. The deploy installs it on the db node and the master
  *    over SSH on every run (prePullImages in src/lib/deploy/k8s/k3s.js); only
  *    autoscaler-spawned workers, which no deploy session reaches, need it in
@@ -126,18 +126,17 @@ export function resolveIncludes(name, dir = CLOUD_INIT_DIR, { omit = [] } = {}) 
  */
 const AGENT_ROLES = {
   worker: {
-    slots: { role_flags: '', role_label: 'worker', role_name: 'worker' },
+    slots: { role_flags: '', role_name: 'worker' },
     omit: [],
   },
   db: {
     slots: {
       role_flags: [
         ' \\',
-        '      --node-label="dedicated=db" \\',
-        '      --node-label="node-pool=db-pool" \\',
-        '      --node-taint="dedicated=db:NoSchedule"',
+        '  --node-label="dedicated=db" \\',
+        '  --node-label="node-pool=db-pool" \\',
+        '  --node-taint="dedicated=db:NoSchedule"',
       ].join('\n'),
-      role_label: 'database-node',
       role_name: 'database node',
     },
     omit: ['_host-reporter.sh'],

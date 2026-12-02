@@ -121,9 +121,10 @@ describe('upStack: an out-of-stock droplet fails with the plain message, once', 
     const stack = stackFailing(new Error(STOCKOUT));
     selectStackMock.mockResolvedValue(stack);
     const { upStack } = await import('../../../src/lib/iac/index.js');
-    const caught = await upStack('e1', () => ({}), { projectName: 'acme' }).catch(
-      (e: unknown) => e,
-    );
+    const caught = await upStack('e1', () => ({}), {
+      projectName: 'acme',
+      provider: 'digitalocean',
+    }).catch((e: unknown) => e);
     expect((caught as Error).name).toBe('SizeUnavailableError');
     expect((caught as Error).message).toContain('"s-4vcpu-8gb" in nyc3');
     expect(stack.up).toHaveBeenCalledTimes(1);
@@ -133,6 +134,8 @@ describe('upStack: an out-of-stock droplet fails with the plain message, once', 
     const other = new Error(OTHER_422S[0]);
     selectStackMock.mockResolvedValue(stackFailing(other));
     const { upStack } = await import('../../../src/lib/iac/index.js');
-    await expect(upStack('e1', () => ({}), { projectName: 'acme' })).rejects.toBe(other);
+    await expect(
+      upStack('e1', () => ({}), { projectName: 'acme', provider: 'digitalocean' }),
+    ).rejects.toBe(other);
   });
 });

@@ -71,6 +71,7 @@ import {
   listedInWhole,
   listingWhole,
   normalizePublicKey,
+  refusalReason,
   replaceWireguardPeerRules,
   OPERATOR_LOCKED_PORTS as SHARED_OPERATOR_LOCKED_PORTS,
   RETIRED_DB_PORTS as SHARED_RETIRED_DB_PORTS,
@@ -216,8 +217,7 @@ function serverZoneError(failure, serverId, refusedIn) {
  * @returns {Promise<Error>}
  */
 async function refusal(res) {
-  const error = await res.json().catch(() => ({}));
-  return new Error(`HTTP ${res.status}: ${error.message || 'Unknown error'}`);
+  return new Error(`HTTP ${res.status}: ${await refusalReason(ScalewayProvider, res)}`);
 }
 
 /**
@@ -483,6 +483,11 @@ export class ScalewayProvider extends BaseProvider {
   static SUPPORTED_TIERS = ['compose', 'compose-ha', 'k8s', 'k8s-ha'];
 
   static SERVER_RESOURCE_TYPE = 'scaleway:instance/server:Server';
+
+  /** Its API's error body: `{message, type}`. */
+  static errorReason(body) {
+    return body.message;
+  }
 
   // Not watched: the provider stops the server, changes its type in one API
   // call and starts it again, with nothing left running in the background.
@@ -1417,8 +1422,7 @@ export class ScalewayProvider extends BaseProvider {
     });
 
     if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      throw new Error(`Scaleway API error: ${error.message || 'Unknown error'}`);
+      throw new Error(`Scaleway API error: ${await refusalReason(ScalewayProvider, response)}`);
     }
 
     const { server } = await response.json();
@@ -1596,8 +1600,9 @@ export class ScalewayProvider extends BaseProvider {
         method: 'DELETE',
       });
       if (!delRes.ok && delRes.status !== 404) {
-        const error = await delRes.json().catch(() => ({}));
-        throw new Error(`Failed to delete server: ${error.message || 'Unknown error'}`);
+        throw new Error(
+          `Failed to delete server: ${await refusalReason(ScalewayProvider, delRes)}`,
+        );
       }
     }
 
@@ -1701,8 +1706,9 @@ export class ScalewayProvider extends BaseProvider {
       body: JSON.stringify({ name }),
     });
     if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      throw new Error(`Failed to rename server: ${error.message || 'Unknown error'}`);
+      throw new Error(
+        `Failed to rename server: ${await refusalReason(ScalewayProvider, response)}`,
+      );
     }
   }
 
@@ -1720,12 +1726,14 @@ export class ScalewayProvider extends BaseProvider {
     if (!zone) throw serverZoneError('Failed to get server', serverId, refusedIn);
     const response = await this.apiRequest(`/instance/v1/zones/${zone}/servers/${serverId}`);
     if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
       // The status goes with it: a 401, 403 or 404 is a token that can't see
       // the server (assertTokenSeesCluster).
-      throw Object.assign(new Error(`Failed to get server: ${error.message || 'Unknown error'}`), {
-        status: response.status,
-      });
+      throw Object.assign(
+        new Error(`Failed to get server: ${await refusalReason(ScalewayProvider, response)}`),
+        {
+          status: response.status,
+        },
+      );
     }
     const { server } = await response.json();
     return { zone, ...server };
@@ -1896,8 +1904,9 @@ export class ScalewayProvider extends BaseProvider {
     });
 
     if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      throw new Error(`Failed to create SSH key: ${error.message || 'Unknown error'}`);
+      throw new Error(
+        `Failed to create SSH key: ${await refusalReason(ScalewayProvider, response)}`,
+      );
     }
 
     const key = await response.json();
@@ -2061,9 +2070,8 @@ export class ScalewayProvider extends BaseProvider {
       { method: 'PUT', body: JSON.stringify({ rules: wireRules }) },
     );
     if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
       throw new Error(
-        `Scaleway security-group rules replace failed (${response.status}): ${error.message || 'unknown error'}`,
+        `Scaleway security-group rules replace failed (${response.status}): ${await refusalReason(ScalewayProvider, response)}`,
       );
     }
   }

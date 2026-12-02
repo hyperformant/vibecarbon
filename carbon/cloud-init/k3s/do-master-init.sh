@@ -21,34 +21,13 @@ set -euo pipefail
 # @include _container-signals.sh
 # @include _stable-flowlabel.sh
 
-# Configure containerd to mirror pulls for the local registry running on
-# THIS master, to this master's OWN private IP. Cluster-autoscaler-spawned
-# workers pull the app image from here on-demand (sideload only reaches
-# workers that exist at sideload time). k3s only reads
-# /etc/rancher/k3s/registries.yaml on agent start, so this MUST land
-# before the k3s install step below.
-#
-# master-init.sh's compute-provider equivalent can hardcode this mirror to
-# a template-supplied static private IP, because that provider's IaC
-# program pins every master's private IP at create time. DigitalOcean's
-# VPC has no equivalent static-IP assignment -- this master doesn't know
-# its own private IP until the metadata fetch above resolves it at boot --
-# so this block runs AFTER that fetch and mirrors to the runtime
-# $PRIVATE_IP instead of a template var.
-#
-# Plain http://$PRIVATE_IP:5000 -- the registry runs HTTP on the private
-# network. Do NOT add `insecure_skip_verify: true` here: that flag only
-# affects HTTPS endpoints, and recent k3s versions place it incorrectly
-# when present (k3s-io/k3s#13215), which can break containerd config
-# generation.
-mkdir -p /etc/rancher/k3s
-cat > /etc/rancher/k3s/registries.yaml << REGEOF
-mirrors:
-  "$PRIVATE_IP:5000":
-    endpoint:
-      - "http://$PRIVATE_IP:5000"
-# @include _k3s-system-image-mirror.yaml
-REGEOF
+# The node-local registry runs on THIS master, at its OWN private IP.
+# DigitalOcean's VPC has no static-IP assignment, so this master doesn't know
+# its private IP until the metadata fetch above resolves it at boot: a shell
+# variable, not a template var (master-init.sh's equivalent is a constant,
+# because that provider's program pins the master's private IP).
+REGISTRY_IP="$PRIVATE_IP"
+# @include _k3s-registries.sh
 
 # Install the k3s master.
 # The k3s token joins agents only: --agent-token, and no --token. It sits in
@@ -90,36 +69,25 @@ REGEOF
 # --system-default-registry: k3s system images come only from our ghcr mirror
 # (registries.yaml above; K3S_SYSTEM_IMAGE_MIRRORS). Agents inherit it.
 _m k
-K3S_INSTALL_OK=false
-for attempt in 1 2 3 4 5; do
-  if curl -sfL --max-time 120 --retry 3 --retry-delay 10 https://get.k3s.io | INSTALL_K3S_VERSION="${k3s_version}" sh -s - server \
-      --disable-default-registry-endpoint \
-      --cluster-init \
-      --agent-token "${k3s_token}" \
-      --tls-san "$PUBLIC_IP" \
-      --tls-san "$PRIVATE_IP" \
-      --node-ip "$PRIVATE_IP" \
-      --node-external-ip "$PUBLIC_IP" \
-      --advertise-address "$PRIVATE_IP" \
-      --flannel-iface "eth1" \
-      --disable traefik \
-      --disable=servicelb \
-      --disable gateway-api-crd \
-      --disable-cloud-controller \
-      --system-default-registry "vibecarbon-system.invalid" \
-      --kubelet-arg="cloud-provider=external" \
-      --kubelet-arg="provider-id=digitalocean://$DROPLET_ID" \
-      --write-kubeconfig-mode=600; then
-    K3S_INSTALL_OK=true
-    break
-  fi
-  echo "k3s install attempt $attempt failed (likely transient GitHub/CDN issue), retrying in 20s..."
-  sleep 20
-done
-if [ "$K3S_INSTALL_OK" != "true" ]; then
-  echo "k3s install failed after 5 attempts -- check GitHub CDN status" >&2
-  exit 1
-fi
+# @include _k3s-install.sh
+k3s_install server \
+  --disable-default-registry-endpoint \
+  --cluster-init \
+  --agent-token "${k3s_token}" \
+  --tls-san "$PUBLIC_IP" \
+  --tls-san "$PRIVATE_IP" \
+  --node-ip "$PRIVATE_IP" \
+  --node-external-ip "$PUBLIC_IP" \
+  --advertise-address "$PRIVATE_IP" \
+  --flannel-iface "eth1" \
+  --disable traefik \
+  --disable=servicelb \
+  --disable gateway-api-crd \
+  --disable-cloud-controller \
+  --system-default-registry "vibecarbon-system.invalid" \
+  --kubelet-arg="cloud-provider=external" \
+  --kubelet-arg="provider-id=digitalocean://$DROPLET_ID" \
+  --write-kubeconfig-mode=600
 
 # Wait for k3s to be ready (max 3 minutes -- if it hasn't started by then, something is wrong)
 # @include _k3s-ready-wait.sh
@@ -211,8 +179,8 @@ done
 # replace, but re-diff this block against any future csi-digitalocean
 # version bump that adds one.
 #
-# Hard-fail on exhaustion, mirroring the k3s-install boolean-flag idiom
-# above (K3S_INSTALL_OK): unlike the CCM/CSI-apply loops above (which
+# Hard-fail on exhaustion, as the k3s install above does (k3s_install):
+# unlike the CCM/CSI-apply loops above (which
 # fall through silently -- their objects are still reachable and
 # self-healing via kubectl's own reconciliation on a later apply), a
 # silently-exhausted patch here would still let the ready marker below

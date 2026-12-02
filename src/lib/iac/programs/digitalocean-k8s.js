@@ -86,6 +86,7 @@ import * as pulumi from '@pulumi/pulumi';
 import { DigitalOceanProvider, encodeLabels } from '../../providers/digitalocean.js';
 import { serverResourceOptions, workerResourceOptions } from '../create-timeout.js';
 import { requireK3sToken } from '../k3s-token.js';
+import { k8sNode } from '../k8s-node.js';
 import { requireOperatorCidrs, sshKeyIdOutput, stackIdentity } from '../program-inputs.js';
 import { vpcCidrForCluster } from '../vpc-cidr.js';
 
@@ -278,10 +279,8 @@ export function buildDigitalOceanK8sProgram(config) {
     // pre-create) nor an ingress IP (the cluster has none besides its own
     // address) — its var set is exactly {k3s_version, k3s_token}. No API
     // token: deployK3s hands it to the cluster itself (applyCloudSecrets).
-    const masterUserData = await DigitalOceanProvider.getK8sMasterUserData({
-      k3s_version: config.k3sVersion,
-      k3s_token: k3sToken,
-    });
+    const cluster = { clusterName, labels, k3sVersion: config.k3sVersion, k3sToken };
+    const masterNode = k8sNode(DigitalOceanProvider, cluster, 'master');
     const master = new digitalocean.Droplet(
       'master',
       {
@@ -291,8 +290,8 @@ export function buildDigitalOceanK8sProgram(config) {
         image,
         vpcUuid: network.id,
         sshKeys: [sshKeyIdForDroplet],
-        tags: encodeLabels({ ...labels, role: 'master', cluster: clusterName }),
-        userData: pulumi.secret(masterUserData),
+        tags: encodeLabels(masterNode.labels),
+        userData: pulumi.secret(masterNode.userData),
         dropletAgent: false, // skip DO's Droplet Console agent (saves 44-68s of first boot)
       },
       // dependsOn firewall (M3 Task 5b): DO firewalls attach by tag, not by
@@ -318,13 +317,7 @@ export function buildDigitalOceanK8sProgram(config) {
     // master's REAL private IP, only known once Pulumi has created it —
     // unlike Hetzner's hardcoded '10.0.1.1', DO has no static-IP
     // assignment to pin this to ahead of time (M3 dossier §4-repo).
-    const dbUserData = pulumi.all([masterPrivateIp]).apply(([ip]) =>
-      DigitalOceanProvider.getK8sDbUserData({
-        k3s_version: config.k3sVersion,
-        k3s_token: k3sToken,
-        master_ip: ip,
-      }),
-    );
+    const dbNode = k8sNode(DigitalOceanProvider, cluster, 'db', { master_ip: masterPrivateIp });
     const dbServer = new digitalocean.Droplet(
       'db',
       {
@@ -334,13 +327,8 @@ export function buildDigitalOceanK8sProgram(config) {
         image,
         vpcUuid: network.id,
         sshKeys: [sshKeyIdForDroplet],
-        tags: encodeLabels({
-          ...labels,
-          role: 'db',
-          'node-pool': 'db-pool',
-          cluster: clusterName,
-        }),
-        userData: pulumi.secret(dbUserData),
+        tags: encodeLabels(dbNode.labels),
+        userData: pulumi.secret(dbNode.userData),
         dropletAgent: false, // skip DO's Droplet Console agent (saves 44-68s of first boot)
       },
       // dependsOn firewall explicitly (M3 Task 5b), not just transitively
@@ -354,15 +342,10 @@ export function buildDigitalOceanK8sProgram(config) {
     // affinity primitive (hcloud.PlacementGroup's DO equivalent simply
     // doesn't exist; M3 dossier §8-repo). Every worker shares the SAME
     // rendered user-data (all join the same master over the same private
-    // IP), so it's computed once outside the loop, mirroring
-    // hetzner-k8s.js's workerUserData reuse.
-    const workerUserData = pulumi.all([masterPrivateIp]).apply(([ip]) =>
-      DigitalOceanProvider.getK8sWorkerUserData({
-        k3s_version: config.k3sVersion,
-        k3s_token: k3sToken,
-        master_ip: ip,
-      }),
-    );
+    // IP), so it's computed once outside the loop.
+    const workerNode = k8sNode(DigitalOceanProvider, cluster, 'worker', {
+      master_ip: masterPrivateIp,
+    });
     const workers = [];
     for (let i = 0; i < minWorkers; i++) {
       workers.push(
@@ -377,16 +360,9 @@ export function buildDigitalOceanK8sProgram(config) {
             sshKeys: [sshKeyIdForDroplet],
             // 'cluster-autoscaler/node': 'static' encodes to
             // 'cluster-autoscaler-node:static' (Task 1 canonical tag
-            // contract) — distinguishes Pulumi-static workers from
-            // CA-spawned ones, which the destroy sweep relies on.
-            tags: encodeLabels({
-              ...labels,
-              role: 'worker',
-              'node-pool': 'worker-pool',
-              'cluster-autoscaler/node': 'static',
-              cluster: clusterName,
-            }),
-            userData: pulumi.secret(workerUserData),
+            // contract).
+            tags: encodeLabels(workerNode.labels),
+            userData: pulumi.secret(workerNode.userData),
             dropletAgent: false, // skip DO's Droplet Console agent (saves 44-68s of first boot)
           },
           // dependsOn firewall explicitly (M3 Task 5b), not just

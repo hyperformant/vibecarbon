@@ -242,10 +242,11 @@ describe('ScalewayProvider k8s user-data statics', () => {
 
   it('master mirrors its own private IP, agents mirror the master', async () => {
     const master = await ScalewayProvider.getK8sMasterUserData(masterVars);
-    expect(master).toContain('"$PRIVATE_IP:5000":');
+    // The registries.yaml snippet mirrors $REGISTRY_IP:5000.
+    expect(master).toContain('REGISTRY_IP="$PRIVATE_IP"\n');
     for (const fn of ['getK8sWorkerUserData', 'getK8sDbUserData'] as const) {
       const rendered = await ScalewayProvider[fn](agentVars);
-      expect(rendered).toContain('"10.191.255.254:5000":');
+      expect(rendered).toContain('REGISTRY_IP="10.191.255.254"\n');
       expect(rendered).toContain('K3S_URL="https://10.191.255.254:6443"');
       expect(rendered).toContain(`K3S_TOKEN="${TOKEN}"`);
     }

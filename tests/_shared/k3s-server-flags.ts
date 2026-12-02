@@ -1,7 +1,8 @@
 /**
  * The `k3s server` arguments a real master installs with, read out of
- * carbon/cloud-init/k3s/master-init.sh. The k3s smoke test runs these, so a flag
- * added there is tested with no edit to the test.
+ * carbon/cloud-init/k3s/master-init.sh: the arguments of its
+ * `k3s_install server` call (_k3s-install.sh). The k3s smoke test runs these,
+ * so a flag added there is tested with no edit to the test.
  */
 
 /** Shell words of one argument line, quotes removed. Enough for this list. */
@@ -21,11 +22,11 @@ export function k3sServerFlags(
   role: 'server' | 'agent' = 'server',
 ): string[] {
   const lines = script.split('\n');
-  const start = lines.findIndex((line) => new RegExp(`\\bsh -s - ${role} \\\\$`).test(line));
+  const start = lines.findIndex((line) => new RegExp(`\\bk3s_install ${role} \\\\$`).test(line));
   if (start === -1) throw new Error(`no k3s ${role} install line in the script`);
   const flags: string[] = [];
   for (const line of lines.slice(start + 1)) {
-    flags.push(...words(line.replace(/\\$/, '').replace(/; then$/, '')));
+    flags.push(...words(line.replace(/\\$/, '')));
     if (!line.endsWith('\\')) break;
   }
   return flags.map((flag) =>

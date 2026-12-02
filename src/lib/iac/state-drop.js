@@ -3,7 +3,7 @@
  * reference to them, so `pulumi stack import` accepts what is left.
  *
  * The state surgery's one way to drop a resource: the Vultr pre-refresh
- * prune (./vultr-gone-resources.js) goes through it.
+ * prune (pruneGoneResources in ./index.js) goes through it.
  */
 
 /**

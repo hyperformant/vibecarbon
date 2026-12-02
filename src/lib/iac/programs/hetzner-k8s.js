@@ -24,6 +24,7 @@ import * as pulumi from '@pulumi/pulumi';
 import { HetznerProvider } from '../../providers/hetzner.js';
 import { serverResourceOptions, workerResourceOptions } from '../create-timeout.js';
 import { requireK3sToken } from '../k3s-token.js';
+import { k8sNode } from '../k8s-node.js';
 import { requireOperatorCidrs, sshKeyIdOutput, stackIdentity } from '../program-inputs.js';
 
 // Hetzner location → private-network zone. Single source of truth: this is
@@ -269,19 +270,14 @@ export function buildHetznerK8sProgram(config) {
     // state passphrase. The cloud controller and CSI driver read the token
     // from the `hcloud` kube-system Secret, which deployK3s applies from the
     // operator's machine (applyCloudSecrets).
-    const masterUserData = floatingIp.ipAddress.apply((ip) =>
-      HetznerProvider.getK8sMasterUserData({
-        k3s_version: config.k3sVersion,
-        k3s_token: k3sToken,
-        cluster_name: clusterName,
-        disable_traefik: 'true',
-        floating_ip: ip,
-        // Stamped onto every CSI-created volume (HCLOUD_VOLUME_EXTRA_LABELS)
-        // so shared-project enumeration (e2e sweeps) can attribute pvc-*
-        // volumes to their owner — same `project` label the servers carry.
-        project_name: config.projectName,
-      }),
-    );
+    const cluster = { clusterName, labels, k3sVersion: config.k3sVersion, k3sToken };
+    const masterNode = k8sNode(HetznerProvider, cluster, 'master', {
+      floating_ip: floatingIp.ipAddress,
+      // Stamped onto every CSI-created volume (HCLOUD_VOLUME_EXTRA_LABELS)
+      // so shared-project enumeration (e2e sweeps) can attribute pvc-*
+      // volumes to their owner: the `project` label the servers carry too.
+      project_name: config.projectName,
+    });
 
     const master = new hcloud.Server(
       'master',
@@ -292,11 +288,11 @@ export function buildHetznerK8sProgram(config) {
         location: config.location,
         sshKeys: [sshKeyId],
         firewallIds: [firewall.id.apply((id) => Number.parseInt(id, 10))],
-        labels: { ...labels, role: 'master' },
+        labels: masterNode.labels,
         networks: [
           { networkId: network.id.apply((id) => Number.parseInt(id, 10)), ip: '10.0.1.1' },
         ],
-        userData: pulumi.secret(masterUserData),
+        userData: pulumi.secret(masterNode.userData),
       },
       serverResourceOptions('hcloud:index/server:Server', { dependsOn: [subnet] }),
     );
@@ -313,11 +309,7 @@ export function buildHetznerK8sProgram(config) {
     // public IP on 6443 at all. Mirrors the worker-init pattern below.
     // Hardcoding 10.0.1.1 also drops the master.ipv4Address.apply() wrapper,
     // removing a needless cross-resource dep that delayed cloud-init render.
-    const dbUserData = await HetznerProvider.getK8sDbUserData({
-      k3s_version: config.k3sVersion,
-      k3s_token: k3sToken,
-      master_ip: '10.0.1.1',
-    });
+    const dbNode = k8sNode(HetznerProvider, cluster, 'db', { master_ip: '10.0.1.1' });
     // NOTE: previously `dependsOn: [master]` — we dropped that so Hetzner
     // provisions master + database in parallel, saving ~30-60s on the
     // critical path. The database node's cloud-init (worker-init.sh) already
@@ -332,11 +324,11 @@ export function buildHetznerK8sProgram(config) {
         location: config.location,
         sshKeys: [sshKeyId],
         firewallIds: [firewall.id.apply((id) => Number.parseInt(id, 10))],
-        labels: { ...labels, role: 'db', 'node-pool': 'db-pool' },
+        labels: dbNode.labels,
         networks: [
           { networkId: network.id.apply((id) => Number.parseInt(id, 10)), ip: '10.0.1.2' },
         ],
-        userData: pulumi.secret(dbUserData),
+        userData: pulumi.secret(dbNode.userData),
       },
       serverResourceOptions('hcloud:index/server:Server', { dependsOn: [subnet] }),
     );
@@ -349,12 +341,7 @@ export function buildHetznerK8sProgram(config) {
       type: 'spread',
       labels,
     });
-    const workerUserData = await HetznerProvider.getK8sWorkerUserData({
-      k3s_version: config.k3sVersion,
-      k3s_token: k3sToken,
-      master_ip: '10.0.1.1',
-      cluster_name: clusterName,
-    });
+    const workerNode = k8sNode(HetznerProvider, cluster, 'worker', { master_ip: '10.0.1.1' });
     const workers = [];
     for (let i = 0; i < minWorkers; i++) {
       workers.push(
@@ -368,19 +355,14 @@ export function buildHetznerK8sProgram(config) {
             sshKeys: [sshKeyId],
             firewallIds: [firewall.id.apply((id) => Number.parseInt(id, 10))],
             placementGroupId: placementGroup.id.apply((id) => Number.parseInt(id, 10)),
-            labels: {
-              ...labels,
-              role: 'worker',
-              'node-pool': 'worker-pool',
-              'cluster-autoscaler/node': 'static',
-            },
+            labels: workerNode.labels,
             networks: [
               {
                 networkId: network.id.apply((id) => Number.parseInt(id, 10)),
                 ip: `10.0.1.${10 + i}`,
               },
             ],
-            userData: pulumi.secret(workerUserData),
+            userData: pulumi.secret(workerNode.userData),
           },
           workerResourceOptions('hcloud:index/server:Server', {
             dependsOn: [subnet],

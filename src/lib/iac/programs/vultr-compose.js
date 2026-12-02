@@ -81,9 +81,9 @@ export function buildVultrComposeProgram(config) {
       // provider schema takes `"" | "cloudflare"` (a rule SOURCE TYPE),
       // while the Vultr API's READ derives a CIDR and returns it in that
       // same field — so a refresh imports a value the provider itself
-      // rejects as input. Repaired centrally by
-      // repairVultrFirewallRuleInputs (lib/iac/index.js), which carries the
-      // full RCA. Do NOT "fix" it here: declaring source fails validation
+      // rejects as input. Repaired centrally after each refresh by
+      // VultrProvider.repairRefreshedState (lib/providers/vultr.js), which
+      // carries the full RCA. Do NOT "fix" it here: declaring source fails validation
       // (invalid value), and ignoreChanges feeds the poisoned state value
       // straight back in — both were tried live on 2026-08-20 and failed.
       new vultr.FirewallRule(`rule-${spec.notes}-${fields.ip_type}`, {

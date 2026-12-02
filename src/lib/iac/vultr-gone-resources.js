@@ -30,9 +30,11 @@
  * Only Vultr's own not-found for that id counts: an HTTP 404 whose `error` is
  * the type's wording. Any other answer (2xx, 401, 403, another 404, a 5xx
  * fetchWithRetry could not get past, a network error) leaves the resource in
- * state for the refresh to read. Remove a type from VULTR_GONE_PROBES once
- * the provider's Read matches the API's wording; its fixture then moves to
- * VULTR_READ_PRUNES.
+ * state for the refresh to read (./gone-resources.js). Remove a type from
+ * VULTR_GONE_PROBES once the provider's Read matches the API's wording; its
+ * fixture then moves to VULTR_READ_PRUNES.
+ *
+ * VultrProvider.STATE_GONE_PROBES is VULTR_GONE_PROBES.
  */
 
 /** Pulumi type tokens (`vultr.<Class>.__pulumiType`). */
@@ -82,7 +84,7 @@ function firewallRulePath(r) {
  * The types the refresh cannot drop: how to GET one by id, the provider
  * Read's phrase (which Vultr's 404 does not contain), and Vultr's own
  * not-found wording for it.
- * @type {Readonly<Record<string, {path: (r: object) => string|null, readLooksFor: string, notFound: RegExp}>>}
+ * @type {Readonly<Record<string, import('./gone-resources.js').GoneProbe>>}
  */
 export const VULTR_GONE_PROBES = Object.freeze({
   [INSTANCE]: {
@@ -111,65 +113,3 @@ export const VULTR_READ_PRUNES = Object.freeze({
   'vultr:index/firewallGroup:FirewallGroup': '"status":404',
   'vultr:index/sSHKey:SSHKey': 'Invalid ssh key',
 });
-
-/**
- * @typedef {Object} GoneVultrResource
- * @property {string} urn
- * @property {string} type
- * @property {string} name - the logical name (the URN's last segment)
- * @property {string} id
- * @property {string} said - Vultr's own not-found text
- */
-
-/**
- * The resources of `state` Vultr says are gone: each one of a probed type is
- * read by id (`provider.readResourceStatus`, all at once), and only an HTTP
- * 404 whose `error` is that type's not-found wording counts. A resource
- * whose URN another state entry shares (the older copy of a replacement,
- * awaiting its delete) counts only when every entry with that URN is gone,
- * since the drop goes by URN. Never throws: a read that throws (the network)
- * leaves its resource in state.
- *
- * @param {{ deployment?: { resources?: object[] } }} state - exportStack's result
- * @param {{ readResourceStatus: (endpoint: string) => Promise<{status: number, error: string|null}> }} provider
- * @returns {Promise<GoneVultrResource[]>} in state order, one per URN
- */
-export async function findGoneVultrResources(state, provider) {
-  const resources = state?.deployment?.resources ?? [];
-  const asked = resources.map((r) => {
-    const probe = VULTR_GONE_PROBES[r?.type];
-    const endpoint = probe?.path(r) ?? null;
-    return { r, probe, endpoint };
-  });
-  const answers = await Promise.all(
-    asked.map(async ({ probe, endpoint }) => {
-      if (!endpoint) return null;
-      try {
-        const { status, error } = await provider.readResourceStatus(endpoint);
-        if (status !== 404 || typeof error !== 'string') return null;
-        return probe.notFound.test(error.trim()) ? error.trim() : null;
-      } catch {
-        return null;
-      }
-    }),
-  );
-  const entriesOf = new Map();
-  for (const { r } of asked) entriesOf.set(r?.urn, (entriesOf.get(r?.urn) ?? 0) + 1);
-  const goneOf = new Map();
-  asked.forEach(({ r }, i) => {
-    if (answers[i] !== null) goneOf.set(r.urn, [...(goneOf.get(r.urn) ?? []), i]);
-  });
-  const gone = [];
-  for (const [urn, indexes] of goneOf) {
-    if (indexes.length !== entriesOf.get(urn)) continue;
-    const { r } = asked[indexes[0]];
-    gone.push({
-      urn,
-      type: r.type,
-      name: String(urn).split('::').pop(),
-      id: r.id,
-      said: answers[indexes[0]],
-    });
-  }
-  return gone;
-}

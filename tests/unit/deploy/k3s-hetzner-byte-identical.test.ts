@@ -73,6 +73,12 @@
  * RE-CAPTURED 2026-12-02 (host firewall off on every provider): the embedded
  * worker script gained the four lines of `_host-firewall-off.sh` before the
  * container-signals snippet; `cloudInit` is the only field that changed.
+ * RE-CAPTURED 2026-12-02 (shared boot blocks): registries.yaml is written by
+ * `_k3s-registries.sh` from `REGISTRY_IP=10.0.1.1` (an unquoted heredoc, same
+ * file content), the install retry loop is `_k3s-install.sh`'s `k3s_install`
+ * function (same command, unlabelled log lines), and the address wait is
+ * `_hetzner-node-ips.sh`, which adds the master's "may not be attached" line to
+ * the FATAL path; `cloudInit` is the only field that changed.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
