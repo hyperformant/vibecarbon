@@ -12,12 +12,15 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   BILLING_EXTRAS,
+  computeEnvBreakdown,
   computeEnvMonthly,
   extrasFor,
   main,
   parseHetznerExtras,
+  pricingEntry,
   providerEntry,
   renderCostGrid,
+  renderPricingDoc,
   replaceSection,
   storageLine,
 } from '../../../scripts/cost-grid.js';
@@ -285,6 +288,35 @@ describe('on the 2026-10-22 catalogs', () => {
     );
   });
 
+  it('every itemized breakdown adds up to its total, one server line per server', () => {
+    for (const [Provider, id] of EXPECTED) restores.push(seedCatalog(Provider, `2026-10-22/${id}`));
+    const servers = { compose: 1, 'compose-ha': 2, k8s: 3, 'k8s-ha': 5 };
+    for (const [Provider] of EXPECTED) {
+      for (const mode of Object.keys(servers) as Array<keyof typeof servers>) {
+        const { monthly, items } = computeEnvBreakdown(Provider, mode);
+        const sum = items.reduce((total, i) => total + i.monthly, 0);
+        expect(Math.round(sum * 100) / 100).toBe(monthly);
+        expect(items.filter((i) => / server \(/.test(i.item))).toHaveLength(servers[mode]);
+      }
+    }
+  });
+
+  it('the pricing doc has a four-mode grid, a section per provider, and the minimum with storage', () => {
+    for (const [Provider, id] of EXPECTED) restores.push(seedCatalog(Provider, `2026-10-22/${id}`));
+    const md = renderPricingDoc({
+      date: '22 October 2026',
+      providers: EXPECTED.map(([Provider]) => pricingEntry(Provider)),
+    });
+    expect(md).toContain('| Provider | compose | compose-ha | k8s | k8s-ha |');
+    for (const name of ['Hetzner', 'DigitalOcean', 'Vultr', 'Linode', 'Scaleway']) {
+      expect(md).toContain(`## ${name}`);
+    }
+    // DigitalOcean compose: the $24 environment plus the $5 Spaces base.
+    expect(md).toMatch(/\| DigitalOcean \| \$29 \|/);
+    expect(md).toContain('| all | | Load balancer | $0.00 (none) |');
+    expect(md).not.toContain('\u2014');
+  });
+
   it('a EUR Hetzner account is labelled and priced in EUR, never as USD', () => {
     restores.push(
       seedCatalog(HetznerProvider, '2026-10-22/hetzner', { pricing: 'hetzner-pricing-eur' }),
@@ -376,14 +408,16 @@ describe('billing extras', () => {
     expect(String(volume.note)).toMatch(/2026-11-25 and 2026-11-26/);
     expect(String(volume.note)).toMatch(/not yet read from this page/);
     // The same per-cluster rule as DigitalOcean's: the db volume alone.
-    expect(extrasFor(VultrProvider).perCluster('ewr')).toBe(0.1 * 10);
-    expect(extrasFor(VultrProvider).perServer).toBe(0);
+    expect(extrasFor(VultrProvider).ingressIp('ewr')).toBe(0);
+    expect(extrasFor(VultrProvider).dbVolume).toBe(0.1 * 10);
+    expect(extrasFor(VultrProvider).rootVolume).toBe(0);
   });
 
   it('a DigitalOcean k8s cluster bills no ingress IP, only its db volume (the domain points at the master)', () => {
     expect(BILLING_EXTRAS.digitalocean).not.toHaveProperty('reservedIp');
     expect(DigitalOceanProvider.K8S_FLOATING_IP).toBe(false);
-    expect(extrasFor(DigitalOceanProvider).perCluster('nyc3')).toBe(0.1 * 10);
+    expect(extrasFor(DigitalOceanProvider).ingressIp('nyc3')).toBe(0);
+    expect(extrasFor(DigitalOceanProvider).dbVolume).toBe(0.1 * 10);
   });
 
   // The product catalog's Volume Low Latency 5K, read 2026-12-01: €0.000129999
@@ -403,7 +437,7 @@ describe('billing extras', () => {
     expect(String(root.note)).toMatch(/Volume Low Latency 5K/);
     expect(String(root.note)).toMatch(/not yet confirmed on an invoice/);
     // One per server: 40 x 0.000129999 x 730 = €3.80.
-    expect(extrasFor(ScalewayProvider).perServer).toBeCloseTo(0.000129999 * 40 * 730, 10);
+    expect(extrasFor(ScalewayProvider).rootVolume).toBeCloseTo(0.000129999 * 40 * 730, 10);
   });
 
   it('the Scaleway db volume is priced as the root volume is, unverified', () => {
@@ -412,10 +446,7 @@ describe('billing extras', () => {
     expect(String(volume.note)).toMatch(/10\.74 GB, billed as 11/);
     expect(String(volume.note)).toMatch(/Volume Low Latency 5K/);
     // One per cluster, on top of the root volume every server carries.
-    expect(extrasFor(ScalewayProvider).perCluster('fr-par-1')).toBeCloseTo(
-      0.000129999 * 11 * 730,
-      10,
-    );
+    expect(extrasFor(ScalewayProvider).dbVolume).toBeCloseTo(0.000129999 * 11 * 730, 10);
   });
 
   it('every Scaleway volume vibecarbon creates takes the default 5,000 IOPS, the class the grid prices', () => {

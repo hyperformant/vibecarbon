@@ -339,6 +339,8 @@ Plus object storage for backups and uploads, billed once per provider account an
 <sub>Prices and availability from each provider's API on 1 December 2026, excluding VAT. Each server has at least twice its measured peak RAM, and compose servers never go below 4 GB. Totals include billed public IPv4 (Hetzner, Scaleway), the k8s ingress IP and database volume, and Scaleway's 40 GB root volume. The region in a cell is where a new project deploys by default, the cheapest location on the provider's home continent; HA standbys sit in a second location on the same continent, and both sides of an HA pair run the same class of server whenever both locations sell one. Peak RAM was measured 20 October 2026 on Hetzner with the observability add-on running, so a default install uses less. Hetzner bills this account in USD; EUR accounts are billed in EUR. Hetzner's cheaper cx23 comes and goes from stock in the EU, and new deploys pick it automatically when it is in stock.</sub>
 <!-- END:cost-grid -->
 
+Every line item, per provider: [docs/pricing.md](./docs/pricing.md).
+
 ---
 
 ## License

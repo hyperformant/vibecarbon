@@ -7,6 +7,7 @@
  * Usage:
  *   node scripts/cost-grid.js          print the section's markdown
  *   node scripts/cost-grid.js --write  replace README.md's cost-grid section
+ *   node scripts/cost-grid.js --pricing  write docs/pricing.md, every mode itemized
  *   node scripts/cost-grid.js --help   print the usage
  *
  * Reads each provider's live catalog with read-only GETs (fetchServerTypes,
@@ -26,7 +27,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { isHATier, isK8sTier, OFFERED_TIERS } from '../src/lib/deploy/tier-registry.js';
+import { isHATier, isK8sTier, OFFERED_TIERS, TIERS } from '../src/lib/deploy/tier-registry.js';
 import { PROVIDERS } from '../src/lib/providers/index.js';
 import {
   catalogPrice,
@@ -76,7 +77,7 @@ export const BILLING_EXTRAS = {
   digitalocean: {
     // The db PVC, 10 GiB on do-block-storage, one per cluster. No ingress
     // IP: a DigitalOcean cluster's domain points at its master's own address
-    // (its billed IPv4 is the server's, which setMonthly already counts).
+    // (its billed IPv4 is the server's, which computeEnvBreakdown already counts).
     volume: {
       perGbMonthly: 0.1,
       gb: 10,
@@ -85,6 +86,7 @@ export const BILLING_EXTRAS = {
     },
     objectStorage: {
       text: '$5',
+      monthly: 5,
       source: 'https://docs.digitalocean.com/products/spaces/details/pricing/',
       checked: '2026-10-22',
     },
@@ -92,7 +94,7 @@ export const BILLING_EXTRAS = {
   vultr: {
     // No ingress IP, as on DigitalOcean: a Vultr cluster's domain points at
     // its master's own address (its billed IPv4 is the server's, which
-    // setMonthly already counts).
+    // computeEnvBreakdown already counts).
     // The db PVC, 10Gi on NVMe block storage (vultr-block-storage-vibecarbon,
     // which Vultr sells from 10 GB), one per cluster. $1 per 10 GB a month is
     // the price the plan states, not yet read from this page: it refused
@@ -107,6 +109,7 @@ export const BILLING_EXTRAS = {
     },
     objectStorage: {
       text: '$18',
+      monthly: 18,
       source: 'https://api.vultr.com/v2/object-storage/tiers',
       checked: '2026-10-22',
     },
@@ -131,6 +134,7 @@ export const BILLING_EXTRAS = {
     },
     objectStorage: {
       text: '$5',
+      monthly: 5,
       source: 'https://api.linode.com/v4/object-storage/types',
       checked: '2026-10-22',
     },
@@ -173,6 +177,8 @@ export const BILLING_EXTRAS = {
     },
     objectStorage: {
       text: 'usage-based (cents at this size)',
+      // Billed per GB stored; a new project's backups and uploads come to cents.
+      monthly: 0,
       source: 'https://www.scaleway.com/en/pricing/storage/',
       checked: '2026-10-20',
     },
@@ -224,78 +230,66 @@ export function parseHetznerExtras(payload) {
 }
 
 /**
- * The extras `computeEnvMonthly` adds for `Provider`: per k8s cluster (an
- * ingress IP where the provider gives one, and the db volume) and per server
- * (a root volume). `live` is what parseHetznerExtras read, where it read
- * anything.
+ * The extras `computeEnvBreakdown` adds for `Provider`, one price each: per
+ * k8s cluster an ingress IP (where the provider gives one; 0 where the domain
+ * points at the master) and the db volume, and per server a root volume (0
+ * where the server price includes its disk). `live` is what
+ * parseHetznerExtras read, where it read anything.
  *
  * @param {object} Provider
  * @param {{floatingIpMonthly?: Record<string, number>|null, volumePerGbMonthly?: number|null}} [live]
- * @returns {{perCluster: (location: string) => number, perServer: number}}
+ * @returns {{ingressIp: (location: string) => number, dbVolume: number, rootVolume: number}}
  */
 export function extrasFor(Provider, live = {}) {
   const id = providerId(Provider);
   const table = BILLING_EXTRAS[id] ?? {};
+  const none = { ingressIp: () => 0, dbVolume: 0, rootVolume: 0 };
   if (id === 'hetzner') {
     const perGb = live.volumePerGbMonthly ?? table.volume.perGbMonthly;
     return {
-      perCluster: (location) =>
-        (live.floatingIpMonthly?.[location] ?? table.floatingIp.monthly) + perGb * table.volume.gb,
-      perServer: 0,
+      ...none,
+      ingressIp: (location) => live.floatingIpMonthly?.[location] ?? table.floatingIp.monthly,
+      dbVolume: perGb * table.volume.gb,
     };
   }
   // No ingress IP (K8S_FLOATING_IP false), only the db volume: DigitalOcean and Vultr.
   if (id === 'digitalocean' || id === 'vultr') {
-    return { perCluster: () => table.volume.perGbMonthly * table.volume.gb, perServer: 0 };
+    return { ...none, dbVolume: table.volume.perGbMonthly * table.volume.gb };
   }
   // A reserved ingress IP billed by the hour, and the db volume: Linode.
   if (table.reservedIp && table.volume) {
     const ip = table.reservedIp;
     return {
-      perCluster: () => ip.perHour * ip.hoursPerMonth + table.volume.perGbMonthly * table.volume.gb,
-      perServer: 0,
+      ...none,
+      ingressIp: () => ip.perHour * ip.hoursPerMonth,
+      dbVolume: table.volume.perGbMonthly * table.volume.gb,
     };
   }
   if (id === 'scaleway') {
-    const root = table.rootVolume;
-    const volume = table.volume;
+    const { rootVolume: root, volume } = table;
     return {
-      perCluster: () => volume.perGbHour * volume.gb * volume.hoursPerMonth,
-      perServer: root.perGbHour * root.gb * root.hoursPerMonth,
+      ...none,
+      dbVolume: volume.perGbHour * volume.gb * volume.hoursPerMonth,
+      rootVolume: root.perGbHour * root.gb * root.hoursPerMonth,
     };
   }
-  return { perCluster: () => 0, perServer: 0 };
-}
-
-/** Servers plus billed IPv4, unrounded, through priceFor and ipv4MonthlyAt. */
-function setMonthly(Provider, location, types, mode) {
-  const ipv4 = ipv4MonthlyAt(Provider, location);
-  let total = 0;
-  for (const type of Object.values(types)) {
-    const price = Provider.priceFor(type, location);
-    if (price === null || ipv4 === null) {
-      throw new Error(
-        `cost-grid: ${Provider.NAME} ${mode} has no price for ${type} in ${location}`,
-      );
-    }
-    total += price + ipv4;
-  }
-  return total;
+  return none;
 }
 
 /**
- * The monthly bill for one environment of `mode` on `Provider`, at the
- * location a new project pre-selects and, for HA, its default standby
- * partner, with each set's types as the wizard resolves them. Needs a loaded
- * catalog (fetchServerTypes, or seedCatalog in tests). Sums unrounded prices
- * and rounds to cents once, at the end.
+ * The line items of one environment of `mode` on `Provider`: each server
+ * with its billed IPv4 and root volume, and per k8s cluster the ingress IP
+ * and db volume, at the location a new project pre-selects and, for HA, its
+ * default standby partner, with each set's types as the wizard resolves
+ * them. Needs a loaded catalog (fetchServerTypes, or seedCatalog in tests).
+ * `monthly` sums the unrounded items and rounds to cents once, at the end.
  *
  * @param {object} Provider - a provider class
  * @param {string} mode - compose, compose-ha, k8s or k8s-ha
  * @param {ReturnType<typeof extrasFor>} [extras]
- * @returns {{monthly: number, locations: string[]}}
+ * @returns {{monthly: number, locations: string[], items: Array<{site: string, location: string, item: string, monthly: number}>}}
  */
-export function computeEnvMonthly(Provider, mode, extras = extrasFor(Provider)) {
+export function computeEnvBreakdown(Provider, mode, extras = extrasFor(Provider)) {
   if (!Provider.SUPPORTED_TIERS.includes(mode)) {
     throw new Error(`cost-grid: ${Provider.NAME} does not support ${mode}`);
   }
@@ -305,32 +299,65 @@ export function computeEnvMonthly(Provider, mode, extras = extrasFor(Provider)) 
   // The location the wizard pre-selects for this mode: for HA, ranked by
   // the pair it creates (cheapestDefaultRegion with `ha`).
   const primary = cheapestDefaultRegion(Provider, roles, { ha });
-  const cluster = (location) => (k8s ? extras.perCluster(location) : 0);
-  if (!ha) {
-    const set = cheapestRoleSet(Provider, primary, roles);
-    if (!set) throw new Error(`cost-grid: ${Provider.NAME} ${mode} is not orderable in ${primary}`);
-    const monthly =
-      setMonthly(Provider, primary, set.types, mode) +
-      cluster(primary) +
-      roles.length * extras.perServer;
-    return { monthly: Math.round(monthly * 100) / 100, locations: [primary] };
-  }
-
   // HA: the pair the wizard creates by default (haDefaultPair): its standby
   // location, and both sides on one CPU class, the best both locations sell
   // (haRoleSets). The k8s-ha pilot-light standby places a master and a db.
-  const pair = haDefaultPair(Provider, primary, roles);
-  if (!pair) throw new Error(`cost-grid: ${Provider.NAME} ${mode} is not orderable in ${primary}`);
-  const standby = pair.standbyRegion;
-  const monthly =
-    setMonthly(Provider, primary, pair.primary, mode) +
-    cluster(primary) +
-    roles.length * extras.perServer +
-    setMonthly(Provider, standby, pair.standby, mode) +
-    cluster(standby) +
-    Object.keys(pair.standby).length * extras.perServer;
-  const locations = [primary, standby];
-  return { monthly: Math.round(monthly * 100) / 100, locations };
+  const pair = ha ? haDefaultPair(Provider, primary, roles) : null;
+  const set = ha ? null : cheapestRoleSet(Provider, primary, roles);
+  if (!(ha ? pair : set)) {
+    throw new Error(`cost-grid: ${Provider.NAME} ${mode} is not orderable in ${primary}`);
+  }
+  const sites = ha
+    ? [
+        ['primary', primary, pair.primary],
+        ['standby', pair.standbyRegion, pair.standby],
+      ]
+    : [['primary', primary, set.types]];
+
+  const items = [];
+  // A zero-priced IPv4 stays as a row (the doc prints it as included); a
+  // zero root volume or ingress IP is one the provider does not bill.
+  const add = (site, location, item, monthly, keepZero = false) => {
+    if (monthly > 0 || keepZero) items.push({ site, location, item, monthly });
+  };
+  for (const [site, location, types] of sites) {
+    const ipv4 = ipv4MonthlyAt(Provider, location);
+    for (const [role, type] of Object.entries(types)) {
+      const price = Provider.priceFor(type, location);
+      if (price === null || ipv4 === null) {
+        throw new Error(
+          `cost-grid: ${Provider.NAME} ${mode} has no price for ${type} in ${location}`,
+        );
+      }
+      add(site, location, `${role} server (${type})`, price);
+      add(site, location, `${role} public IPv4`, ipv4, true);
+      add(site, location, `${role} root volume`, extras.rootVolume);
+    }
+    if (k8s) {
+      add(site, location, 'k8s ingress IP', extras.ingressIp(location));
+      add(site, location, 'database volume', extras.dbVolume);
+    }
+  }
+  const total = items.reduce((sum, i) => sum + i.monthly, 0);
+  return {
+    monthly: Math.round(total * 100) / 100,
+    locations: sites.map(([, location]) => location),
+    items,
+  };
+}
+
+/**
+ * The monthly bill for one environment of `mode` on `Provider`
+ * (computeEnvBreakdown without its items).
+ *
+ * @param {object} Provider - a provider class
+ * @param {string} mode - compose, compose-ha, k8s or k8s-ha
+ * @param {ReturnType<typeof extrasFor>} [extras]
+ * @returns {{monthly: number, locations: string[]}}
+ */
+export function computeEnvMonthly(Provider, mode, extras = extrasFor(Provider)) {
+  const { monthly, locations } = computeEnvBreakdown(Provider, mode, extras);
+  return { monthly, locations };
 }
 
 /**
@@ -369,6 +396,14 @@ export function storageLine(Provider) {
   if (code === 'EUR')
     return `€${EUR.toFixed(2)} (this EUR account; $${USD.toFixed(2)} on USD accounts)`;
   return `$${USD.toFixed(2)} (this USD account; €${EUR.toFixed(2)} on EUR accounts)`;
+}
+
+/** The object storage base price per month for `Provider`, in the account's currency. */
+export function storageMonthly(Provider) {
+  const id = providerId(Provider);
+  const table = BILLING_EXTRAS[id].objectStorage;
+  if (id !== 'hetzner') return table.monthly;
+  return table.byCurrency[currencyCode(currencySymbol(Provider))] ?? table.byCurrency.USD;
 }
 
 function money(currency, monthly) {
@@ -443,6 +478,112 @@ export function renderCostGrid({ providers, date, storage }) {
   ].join('\n');
 }
 
+const DNS_NAMES = {
+  hetzner: 'Hetzner DNS',
+  digitalocean: 'DigitalOcean DNS',
+  vultr: 'Vultr DNS',
+  linode: 'Linode DNS',
+  scaleway: 'Scaleway Domains and DNS',
+};
+
+const MODE_SUMMARY = {
+  compose: '1 server running every service with Docker Compose.',
+  'compose-ha':
+    '2 compose servers: a primary and a standby in a second location. Not offered in the deploy wizard today.',
+  k8s: '3 servers (master, database, worker) running k3s, with a database volume.',
+  'k8s-ha':
+    '5 servers: the 3 of k8s plus a pilot-light standby (master and database) in a second location, each cluster with its own database volume.',
+};
+
+/**
+ * One provider and mode's itemized table for docs/pricing.md: every line
+ * computeEnvBreakdown priced, then load balancer, DNS and object storage, and
+ * the minimum the mode costs.
+ */
+function pricingTable(entry, mode) {
+  const { currency } = entry;
+  const row = entry.breakdown[mode];
+  const amount = (n) => (n === 0 ? `${currency}0.00` : `${currency}${n.toFixed(2)}`);
+  const lines = row.items.map(
+    (i) =>
+      `| ${i.site} | ${i.location} | ${i.item} | ${i.monthly === 0 ? 'included in the server' : amount(i.monthly)} |`,
+  );
+  const failover = isHATier(mode) ? 'none; failover moves DNS to the standby' : 'none';
+  lines.push(
+    `| all | | Load balancer | ${amount(0)} (${failover}) |`,
+    `| all | | DNS zone and records (${DNS_NAMES[entry.id]}) | ${amount(0)} |`,
+    `| account | | Object storage (backups, uploads) | ${entry.storageMonthly === 0 ? entry.storageText : amount(entry.storageMonthly)} |`,
+  );
+  return [
+    `**${mode}**: ${amount(row.monthly + entry.storageMonthly)} a month (${row.locations.join(' + ')})`,
+    '',
+    '| Site | Location | Item | Monthly |',
+    '|---|---|---|---|',
+    ...lines,
+    `| | | **Environment subtotal** | **${amount(row.monthly)}** |`,
+    `| | | **Minimum with object storage** | **${amount(row.monthly + entry.storageMonthly)}** |`,
+  ].join('\n');
+}
+
+/**
+ * docs/pricing.md: a grid of the minimum monthly cost per provider and mode
+ * (one environment plus the account's object storage), then each provider's
+ * itemized tables. Pure.
+ *
+ * @param {{providers: Array<{id: string, label: string, currency: string, storageMonthly: number, storageText: string, breakdown: Record<string, ReturnType<typeof computeEnvBreakdown>|'unsupported'>}>, date: string}} doc
+ * @returns {string}
+ */
+export function renderPricingDoc({ providers, date }) {
+  const cell = (p, mode) => {
+    const row = p.breakdown[mode];
+    if (!row || row === 'unsupported') return 'not yet';
+    return `${money(p.currency, Math.round((row.monthly + p.storageMonthly) * 100) / 100)}`;
+  };
+  const sections = providers.flatMap((p) => [
+    `## ${NAMES[p.id] ?? p.label}`,
+    '',
+    `Billed in ${currencyCode(p.currency)}. Object storage: ${p.storageText}, billed once per account and shared by every project on it.`,
+    '',
+    ...TIERS.filter((mode) => p.breakdown[mode] && p.breakdown[mode] !== 'unsupported').flatMap(
+      (mode) => [pricingTable(p, mode), ''],
+    ),
+  ]);
+  return [
+    '<!-- Generated by `node scripts/cost-grid.js --pricing`; edit the script, not this file. -->',
+    '',
+    '# What vibecarbon costs to run',
+    '',
+    `You pay your cloud provider directly. This is the smallest monthly bill for one environment of each deploy mode, at the servers and locations a new project gets by default, priced from each provider's API on ${date}, excluding VAT.`,
+    '',
+    '## Deploy modes',
+    '',
+    '| Mode | What it runs |',
+    '|---|---|',
+    ...TIERS.map((mode) => `| ${mode} | ${MODE_SUMMARY[mode]} |`),
+    '',
+    '## Minimum monthly cost',
+    '',
+    'One environment plus the object storage account it backs up to.',
+    '',
+    `| Provider | ${TIERS.join(' | ')} |`,
+    `|---|${TIERS.map(() => '---').join('|')}|`,
+    ...providers.map((p) => `| ${p.label} | ${TIERS.map((mode) => cell(p, mode)).join(' | ')} |`),
+    '',
+    '**How the numbers are built**',
+    '',
+    "- **Servers:** the cheapest type that gives each server at least twice its measured peak RAM (compose never below 4 GB), in the cheapest location on the provider's home continent. HA pairs run the same CPU class on both sides when both locations sell one.",
+    '- **IPs:** one public IPv4 per server, billed separately on Hetzner and Scaleway and included in the server price elsewhere. k8s adds an ingress IP on Hetzner (floating IP) and Linode (reserved IP); DigitalOcean and Vultr point the domain at the master.',
+    "- **Storage:** k8s keeps the database on a 10 GiB block volume per cluster. Scaleway bills each server's 40 GB root volume separately; the other providers include the disk in the server price. Object storage holds backups and uploads.",
+    '- **Load balancers:** none. vibecarbon routes traffic with Traefik on the servers, and HA failover moves DNS records to the standby.',
+    "- **DNS:** the provider's own DNS, at no charge. Cloudflare DNS is an option on its own free plan; its health checks need a paid Cloudflare plan, and deploys skip them without one.",
+    "- **Not included:** traffic beyond each plan's included transfer, snapshots, a domain registration, and the tax your account pays.",
+    '',
+    ...sections,
+  ]
+    .join('\n')
+    .replace(/\n+$/, '\n');
+}
+
 const BEGIN = '<!-- BEGIN:cost-grid -->';
 const END = '<!-- END:cost-grid -->';
 
@@ -482,15 +623,14 @@ async function fetchHetznerExtras(Provider, token) {
 }
 
 /**
- * Load every provider's live catalog and render the section. Writes notes
- * (skipped providers, fallbacks) to `log`.
+ * Load every provider's live catalog: each loaded provider with its extras.
+ * Writes notes (skipped providers, fallbacks) to `log`.
  *
  * @param {NodeJS.ProcessEnv} env
  * @param {(line: string) => void} log
  */
-export async function buildGrid(env, log) {
-  const providers = [];
-  const storage = {};
+async function loadProviders(env, log) {
+  const loaded = [];
   for (const id of PROVIDER_ORDER) {
     const Provider = PROVIDERS[id];
     const token = env[Provider.TOKEN_ENV];
@@ -512,24 +652,65 @@ export async function buildGrid(env, log) {
       }
       extras = extrasFor(Provider, live);
     }
-    providers.push(providerEntry(Provider, extras));
-    storage[id] = storageLine(Provider);
+    loaded.push({ Provider, extras });
   }
-  if (providers.length === 0) throw new Error('cost-grid: no provider could be priced');
+  if (loaded.length === 0) throw new Error('cost-grid: no provider could be priced');
+  return loaded;
+}
+
+/** The README section, from every provider's live catalog. */
+export async function buildGrid(env, log) {
+  const loaded = await loadProviders(env, log);
+  const providers = loaded.map(({ Provider, extras }) => providerEntry(Provider, extras));
+  const storage = Object.fromEntries(
+    loaded.map(({ Provider }) => [providerId(Provider), storageLine(Provider)]),
+  );
   return renderCostGrid({ providers, date: today(), storage });
 }
 
-const USAGE = `Usage: node scripts/cost-grid.js [--write]
+/**
+ * One provider's docs/pricing.md entry: providerEntry's label and currency,
+ * every mode itemized (computeEnvBreakdown), and its object storage.
+ */
+export function pricingEntry(Provider, extras = extrasFor(Provider)) {
+  const { id, label, currency } = providerEntry(Provider, extras);
+  const breakdown = Object.fromEntries(
+    TIERS.map((mode) => [
+      mode,
+      Provider.SUPPORTED_TIERS.includes(mode)
+        ? computeEnvBreakdown(Provider, mode, extras)
+        : 'unsupported',
+    ]),
+  );
+  return {
+    id,
+    label,
+    currency,
+    breakdown,
+    storageMonthly: storageMonthly(Provider),
+    storageText: storageLine(Provider),
+  };
+}
+
+/** docs/pricing.md, from every provider's live catalog. */
+export async function buildPricing(env, log) {
+  const loaded = await loadProviders(env, log);
+  const providers = loaded.map(({ Provider, extras }) => pricingEntry(Provider, extras));
+  return renderPricingDoc({ providers, date: today() });
+}
+
+const USAGE = `Usage: node scripts/cost-grid.js [--write | --pricing]
 
 Prints the README's cost-grid section, priced from each provider's live catalog.
 
   --write     replace the section in README.md
+  --pricing   write docs/pricing.md, every mode itemized per provider
   -h, --help  print this usage
 
 Hetzner and DigitalOcean need HETZNER_API_TOKEN and DIGITALOCEAN_API_TOKEN;
 without one, that provider is skipped with a note.`;
 
-const KNOWN_ARGS = new Set(['--write', '--help', '-h']);
+const KNOWN_ARGS = new Set(['--write', '--pricing', '--help', '-h']);
 
 /** The CLI: print the section, or with --write replace it in README.md. */
 export async function main(argv = process.argv.slice(2), env = process.env) {
@@ -541,12 +722,19 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
     console.log(USAGE);
     return;
   }
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+  if (argv.includes('--pricing')) {
+    const doc = await buildPricing(env, (line) => console.error(line));
+    writeFileSync(join(root, 'docs', 'pricing.md'), doc);
+    console.error('updated docs/pricing.md');
+    return;
+  }
   const section = await buildGrid(env, (line) => console.error(line));
   if (!argv.includes('--write')) {
     console.log(section);
     return;
   }
-  const readmePath = join(dirname(fileURLToPath(import.meta.url)), '..', 'README.md');
+  const readmePath = join(root, 'README.md');
   writeFileSync(readmePath, replaceSection(readFileSync(readmePath, 'utf8'), section));
   console.error('updated README.md');
 }
