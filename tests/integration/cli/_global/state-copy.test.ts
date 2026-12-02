@@ -153,8 +153,9 @@ describe('a clone of a deployed project: deploy prod -y', () => {
   });
 
   /** The CLI, not blocking this process: the object store runs in it. */
-  function deploy(endpoint: string): Promise<RunResult> {
-    const child = spawnCli('deploy', ['prod', '-y'], {
+  const deploy = (endpoint: string) => cli('deploy', ['prod', '-y'], endpoint);
+  function cli(verb: string, args: string[], endpoint: string): Promise<RunResult> {
+    const child = spawnCli(verb, args, {
       cwd: project,
       env: {
         ...KEYS,
@@ -194,6 +195,25 @@ describe('a clone of a deployed project: deploy prod -y', () => {
     );
     expect(r.exitCode).toBe(1);
     noKeyMade();
+  }, 60_000);
+
+  it('a command that changes state sends it when it ends: access add', async () => {
+    // Another machine's copy with no environment left: nothing to push to a firewall.
+    s3.objects.set(
+      OBJECT,
+      Buffer.from(`${JSON.stringify({ rev: 3, operatorCidrs: [] }, null, 2)}\n`),
+    );
+    const r = await cli('access', ['add', '198.51.100.7/32'], s3.endpoint);
+    expect(r.exitCode, r.stderr).toBe(0);
+    // The start's read, then the end's read and write.
+    expect(s3.requests).toEqual([`GET ${OBJECT}`, `GET ${OBJECT}`, `PUT ${OBJECT}`]);
+    const sent = s3.objects.get(OBJECT) as Buffer;
+    expect(sent.equals(readStateFileBytes(project) as Buffer)).toBe(true);
+    const doc = JSON.parse(String(sent));
+    expect(doc.operatorCidrs.map((entry: { cidr: string }) => entry.cidr)).toEqual([
+      '198.51.100.7/32',
+    ]);
+    expect(doc.rev).toBeGreaterThan(3);
   }, 60_000);
 
   it('the bucket cannot be reached: the deploy stops, and never runs as a first deploy', async () => {
