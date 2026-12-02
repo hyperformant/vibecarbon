@@ -625,6 +625,7 @@ describe("a flexible IP tagged ours, attached to another stack's server", () => 
     expect(await provider().reservedIpLabelMatch('203.0.113.1', OURS)).toMatchObject({
       matches: true,
       holder: 'server other-prod-master (srv-9)',
+      leaving: true,
     });
   });
 
@@ -660,11 +661,18 @@ describe("a flexible IP tagged ours, attached to another stack's server", () => 
     expect(deletes(calls)).toEqual([]);
   });
 
-  it('the label sweep reports one whose server no zone lists (404) as held', async () => {
+  it('the label sweep reports one whose server no zone lists (404) as held, by a server on its way out', async () => {
     api({ ips: [ip] });
-    expect(await provider().deleteReservedIpsByLabels(OURS)).toMatchObject({
+    // It used to say "which is still there" of a server that had just answered 404.
+    expect(await provider().deleteReservedIpsByLabels(OURS)).toEqual({
       deleted: [],
-      failed: [{ address: '203.0.113.1', held: true }],
+      failed: [
+        {
+          address: '203.0.113.1',
+          held: true,
+          reason: 'it is still attached to server other-prod-master, which is on its way out',
+        },
+      ],
     });
   });
 
