@@ -306,6 +306,41 @@ describe('k8s-ha failover with mixed standby types (DigitalOcean sfo3 + tor1)', 
     expect(ha.standbyWorkerSpec).toEqual({ count: 1, serverType: AMD.worker });
   });
 
+  // A record behind the standby's servers (a scale that stopped before its
+  // save): failover keeps what runs (failover-sizes.js) and the swap records
+  // it, so the reconverge deploy builds the new primary on what it runs and
+  // plans no resize from the stale record.
+  it('failover records the sizes the promoted side runs, and the redeploy builds it on them', async () => {
+    const first = await fanOut(store.current?.state.disk.environments.prod);
+    saveSuccess(first.ctx);
+    // Master and db both run other sizes than their record: each swap write
+    // (master and db) is what carries its own into the new primary's record.
+    const runs = { master: 's-4vcpu-8gb-intel', db: 's-2vcpu-4gb-intel', worker: INTEL.worker };
+    const before = store.current?.state.disk.environments.prod.ha.standby;
+    expect(before.masterServerType).toBe(INTEL.master);
+    expect(before.dbServerType).toBe(INTEL.db);
+    expect(runs.master).not.toBe(INTEL.master);
+    expect(runs.db).not.toBe(INTEL.db);
+
+    swapHaRoles('prod', {
+      masterServerType: runs.master,
+      dbServerType: runs.db,
+      workerServerType: runs.worker,
+    });
+    const env = store.current?.state.disk.environments.prod;
+    const promoted = {
+      masterServerType: runs.master,
+      dbServerType: runs.db,
+      workerServerType: runs.worker,
+    };
+    expect(env.ha.primary).toMatchObject({ region: 'tor1', ...promoted });
+    expect(env).toMatchObject(promoted);
+
+    const second = await fanOut(env);
+    expect(second.primary).toEqual({ region: 'tor1', ...promoted });
+    expect(second.standby).toEqual({ ...first.primary });
+  });
+
   it('a record without ha.primary.workerServerType swaps the top-level worker into the standby spec', () => {
     store.current?.updateProjectConfig((config: Config) => {
       config.environments.prod.ha = {

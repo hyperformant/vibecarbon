@@ -56,6 +56,14 @@ import {
   writeFailoverJournal,
 } from './lib/deploy/failover-guard.js';
 import {
+  keptStandbySizes,
+  NEVER_RESIZES_WHY,
+  oldPrimarySizes,
+  promotedSizeReport,
+  resizeGuardHint,
+  resizeRefusalLines,
+} from './lib/deploy/failover-sizes.js';
+import {
   PROMOTABLE_CERTIFICATES,
   PROMOTE_ISSUER_ANNOTATION,
 } from './lib/deploy/k8s/acme-issuer-policy.js';
@@ -214,7 +222,8 @@ const SPEC = {
     {
       name: 'server-type',
       value: '<id>',
-      description: 'Worker server type override for pilot-light failover provisioning (e.g. cx33)',
+      description:
+        "Server type for the standby's workers (e.g. cx33). Workers up on another type are replaced, never resized, since a resize could stall the failover. A resumed failover keeps them, since the promoted app may run on them",
     },
     {
       name: 'confirm',
@@ -1470,6 +1479,25 @@ export async function preflightPilotFailover(_envName, envConfig, deps = {}) {
  * it does not revert: that converge would touch the stuck server again, and
  * the rerun its hint names uses the workers this one made.
  *
+ * It resizes nothing (lib/deploy/failover-sizes.js): the master and the
+ * database server keep the size the standby stack's state says they run,
+ * read after the refresh an up runs first, and the record counts only where
+ * it agrees (a line says so where it does not). The workers come up on
+ * `-server-type`, else the spec; workers already up on another size are
+ * removed first by a converge to 0 workers, which deletes and never resizes,
+ * so `-server-type` applies. Not on a resume: the promoted app may run on
+ * the workers, so ones that all run one size stay, `-server-type` or not,
+ * the up never goes below their count whatever the spec says, and a failed
+ * up goes back to the workers it found, never to 0: only the ones it added
+ * are deleted, since one that never joins would hold up every rerun. Every
+ * converge it runs (that drain, the up and the revert, on a first run, a
+ * rerun or a resumed failover alike) passes those sizes and
+ * `keepServerTypes`, whose preview refuses any plan that would still resize
+ * a server, before the up: a guard that should never fire. The drain and the
+ * up plan from the state the size read just refreshed (`stateRefreshed`), so
+ * a resize the provider finishes after that read cannot reach their plan
+ * unseen by the preview.
+ *
  * @param {object} args
  * @param {string} args.envName
  * @param {object} args.envConfig
@@ -1479,13 +1507,21 @@ export async function preflightPilotFailover(_envName, envConfig, deps = {}) {
  * @param {string|null} [args.serverTypeOverride]  `-server-type` — wins over spec.
  * @param {string|null} [args.rerunCommand]  This failover as the operator gave it: a stalled
  *   resize's hint ends with it (failoverRerunCommand).
- * @param {{ converge?: Function, kubectl?: Function, sleep?: Function, creds?: any, countStandbyWorkers?: () => Promise<number|null>, standbyLedger?: { invalidateStep: (step: string) => void } }} [args.deps]
+ * @param {boolean} [args.resuming]  The standby is already promoted (mode 'resume'): workers
+ *   the unfinished run brought up that all run one size stay on it, `-server-type` or not,
+ *   and the up keeps at least as many as it found, since the promoted app may run on them
+ *   (failover-sizes.js keptStandbySizes).
+ * @param {{ converge?: Function, kubectl?: Function, sleep?: Function, creds?: any, countStandbyWorkers?: () => Promise<number|null>, standbyLedger?: { invalidateStep: (step: string) => void }, readStandbySizes?: () => Promise<{ servers: Array<{ name: string, role: string|null, type: string|null }>, refreshed: boolean }|null> }} [args.deps]
  *   `deps.creds` is the preflight-resolved provider/token/S3 bundle, threaded in
  *   so this step never re-prompts for object-storage credentials (Task 9 review
  *   finding #1 — an operator without a creds file is prompted at most once).
  *   `countStandbyWorkers` and `standbyLedger` stand in for the state read and
  *   the deploy ledger a stalled resize's stop uses (standbyStallLines).
- * @returns {Promise<{ provisioned: true }>}
+ *   `readStandbySizes` stands in for the standby stack's state read
+ *   (readStandbyServerSizes); null means nothing was read.
+ * @returns {Promise<{ provisioned: true, sizes?: { master?: string, db?: string, worker: string }, askedWorker?: string }>}
+ *   `sizes`: what the standby runs now, when its state was read. `askedWorker`: a
+ *   `-server-type` a resume kept out, for the scale line at the end.
  */
 export async function provisionStandbyCapacity(args) {
   const _t = perfTimer('failover.provisionWorkers');
@@ -1504,22 +1540,89 @@ async function _provisionStandbyCapacityImpl({
   workerSpec,
   serverTypeOverride,
   rerunCommand = null,
+  resuming = false,
   deps = {},
 }) {
   const standbyStack = envConfig.ha?.standby?.stack;
   const clusterRegion = envConfig.ha?.standby?.region;
-  const count = workerSpec.count;
-  const serverType = serverTypeOverride || workerSpec.serverType;
 
-  // The standby's region-resolved master/database types persisted at deploy
-  // (may differ from the primary's when the standby region doesn't stock the
-  // same SKU). Pinning them on EVERY converge (the up AND the
-  // 0-worker revert) keeps buildProgramConfig's current-type slots matched to
-  // the standby's reality, so the converge never plans an in-place resize
-  // (reboot) of the standby's master/db node mid-failover. Undefined on envs
-  // that predate this persist → falls back to envConfig, matching prior behavior.
-  const standbyMasterType = envConfig.ha?.standby?.masterServerType;
-  const standbyDbType = envConfig.ha?.standby?.dbServerType;
+  // The credentials the state read and the converge both use: resolved ONCE
+  // per failover in preflight and threaded in as deps.creds, so an operator
+  // without a creds file is prompted at most once (finding #1). Resolved here
+  // only for a caller that threaded none. A test that injects deps.converge
+  // resolves nothing.
+  let creds = deps.creds ?? null;
+  if (!creds && !deps.converge) creds = await resolveConvergeCreds({ envConfig, projectConfig });
+
+  // What each standby server runs, from its stack's state after the refresh
+  // an up runs first: the sizes every converge below keeps
+  // (lib/deploy/failover-sizes.js). The record alone was not enough: an env
+  // without ha.standby's types fell back to the primary's, a scale that
+  // stopped before its save (a stalled resize) left the record behind the
+  // servers, and a resize Vultr finished after the stop is in the state only
+  // once a refresh has read it. Nothing has changed if it fails.
+  let read;
+  try {
+    read = await (
+      deps.readStandbySizes ??
+      (() =>
+        readStandbyServerSizes({
+          envName,
+          envConfig,
+          standbyStack,
+          creds,
+          projectName: projectConfig.projectName,
+        }))
+    )();
+  } catch (err) {
+    const line =
+      `could not read the standby's servers from its state (${firstErrorLine(err)}), so failover ` +
+      "can't tell what size each one runs. nothing was changed.";
+    throw new AbortProvisioningError(`Failover aborted: ${line}`, { cause: err, logLines: [line] });
+  }
+  const standbyServers = read?.servers ?? null;
+  // The read's refresh finished: the drain and the up plan from that state
+  // instead of refreshing again. Never after a failed refresh, or a test's
+  // read, which refreshed nothing.
+  const stateRefreshed = read?.refreshed === true;
+  const kept = keptStandbySizes({
+    servers: standbyServers,
+    record: {
+      master: envConfig.ha?.standby?.masterServerType,
+      db: envConfig.ha?.standby?.dbServerType,
+    },
+    workerType: workerSpec.serverType,
+    override: serverTypeOverride,
+    resuming,
+    envName,
+  });
+  for (const line of kept.lines) p.log.info(line);
+  const serverType = kept.worker;
+  // Workers the standby's state holds now, before any converge.
+  const keptWorkers = (standbyServers ?? []).filter((s) => s.role === 'worker').length;
+  // The workers the up converges to, and the Ready wait and the lines count:
+  // the spec's, except on a resume that keeps the workers it found, which
+  // never ups below them, since the promoted app may run on any of them. A
+  // first run, a rerun and a drain take the spec's count.
+  const count =
+    resuming && kept.drain.length === 0
+      ? Math.max(workerSpec.count, keptWorkers)
+      : workerSpec.count;
+  const workers = (n) => `${n} worker${n === 1 ? '' : 's'}`;
+  if (count > workerSpec.count) {
+    p.log.info(
+      `the standby keeps its ${workers(keptWorkers)} rather than the spec's ` +
+        `${workerSpec.count}, since the promoted app may run on any of them.`,
+    );
+  }
+  // Pinned on EVERY converge (the up AND the revert), so
+  // buildProgramConfig's current-type slots hold what the standby runs and the
+  // converge never plans an in-place resize (reboot) of its master or db node
+  // mid-failover. Undefined only when neither the state nor the record names
+  // one (a test that reads no state).
+  const standbyMasterType = kept.master;
+  const standbyDbType = kept.db;
+  const fromState = "the standby stack's state";
 
   // Architecture gate on every type that will actually reach Pulumi.
   // `-server-type` was already checked in run(); what this adds is the three
@@ -1550,13 +1653,17 @@ async function _provisionStandbyCapacityImpl({
   // Hetzner cannot rescale across architectures. Say so rather than pointing at
   // a flag that would not help.
   const Provider = providerFor(envConfig);
+  const liveRole = (role) =>
+    kept.live && (standbyServers ?? []).some((s) => s.role === role && s.type);
   const guardedTypes = [
     {
       type: serverType,
       role: 'standby worker',
       source: serverTypeOverride
         ? '-server-type'
-        : '.vibecarbon.json ha.standbyWorkerSpec.serverType',
+        : serverType === workerSpec.serverType
+          ? '.vibecarbon.json ha.standbyWorkerSpec.serverType'
+          : fromState,
       // The worker type is the one `-server-type` overrides, so a re-run with
       // an x86 value unblocks this path whichever source it came from.
       flagFixable: true,
@@ -1564,13 +1671,13 @@ async function _provisionStandbyCapacityImpl({
     {
       type: standbyMasterType,
       role: 'standby master',
-      source: '.vibecarbon.json ha.standby.masterServerType',
+      source: liveRole('master') ? fromState : '.vibecarbon.json ha.standby.masterServerType',
       flagFixable: false,
     },
     {
       type: standbyDbType,
       role: 'standby database',
-      source: '.vibecarbon.json ha.standby.dbServerType',
+      source: liveRole('db') ? fromState : '.vibecarbon.json ha.standby.dbServerType',
       flagFixable: false,
     },
   ];
@@ -1603,20 +1710,13 @@ async function _provisionStandbyCapacityImpl({
   }
 
   // Resolve the converge seam. Default = the hardened IaC converge bound with
-  // this env's provider/token/creds, reused for BOTH the up and the revert
-  // (s3Creds threaded in → convergeClusterInfra never re-prompts). The creds are
-  // resolved ONCE per failover in preflight and threaded in as deps.creds — so
-  // an operator without a creds file is prompted at most once (finding #1). We
-  // fall back to resolving here only if the caller didn't thread them. Tests
-  // inject deps.converge (and skip all cred resolution / real Pulumi).
-  let creds = deps.creds ?? null;
+  // this env's provider/token/creds (above), reused for BOTH the up and the
+  // revert (s3Creds threaded in → convergeClusterInfra never re-prompts).
+  // Tests inject deps.converge (and skip all cred resolution / real Pulumi).
   let converge = deps.converge;
-  if (!converge) {
-    if (!creds) creds = await resolveConvergeCreds({ envConfig, projectConfig });
-    converge = await makeDefaultConverge(creds);
-  }
+  if (!converge) converge = await makeDefaultConverge(creds);
 
-  const convergeArgs = (overrides) => ({
+  const convergeArgs = (overrides, { planOnReadState = false } = {}) => ({
     projectConfig,
     envConfig,
     clusterEnv: standbyStack,
@@ -1628,12 +1728,20 @@ async function _provisionStandbyCapacityImpl({
     action: 'failover',
     rerunCommand,
     side: 'standby',
-    // Pin the standby's resolved master/database types on both the up and the
-    // revert (see standbyMasterType/standbyDbType above). The per-call
-    // overrides (minWorkers/workerServerType) win when spread last.
+    // The backstop: the preview refuses any plan that still resizes a server
+    // the standby holds, before the up (ServerResizeRefusedError).
+    keepServerTypes: true,
+    // The drain and the up: the up skips its own refresh and plans from the
+    // state the size read refreshed, as the preview did. Never the revert,
+    // whose up follows a failed one and must refresh past what it left.
+    ...(planOnReadState && stateRefreshed && { stateRefreshed: true }),
+    // Pin the sizes the standby runs on both the up and the revert (see
+    // kept above), the workers' too. The per-call overrides (minWorkers) win
+    // when spread last.
     overrides: {
       ...(standbyMasterType ? { masterServerType: standbyMasterType } : {}),
       ...(standbyDbType ? { dbServerType: standbyDbType } : {}),
+      workerServerType: serverType,
       ...overrides,
     },
     label: standbyStack,
@@ -1649,8 +1757,20 @@ async function _provisionStandbyCapacityImpl({
     deps,
   });
 
+  // Whether the drain below removed the standby's workers: then a refusal
+  // that follows did change something, and says so.
+  let drained = false;
   try {
-    const up = await converge(convergeArgs({ minWorkers: count, workerServerType: serverType }));
+    // Workers already up on another size than this failover's: removed
+    // first, by a converge to 0 workers (deletes, never a resize), then
+    // every worker comes up on one size. Their Nodes go with them, or the
+    // new workers, which reuse their names, could not join.
+    if (kept.drain.length > 0) {
+      await converge(convergeArgs({ minWorkers: 0 }, { planOnReadState: true }));
+      drained = true;
+      await reapStaleStandbyWorkers(servers.standby.ip, sshKeyPathFor(envName), { deps });
+    }
+    const up = await converge(convergeArgs({ minWorkers: count }, { planOnReadState: true }));
 
     // Gate on the freshly-provisioned workers registering Ready before the
     // caller scales the app tier onto them. One that never does is named,
@@ -1710,8 +1830,31 @@ async function _provisionStandbyCapacityImpl({
       }
     }
 
-    return { provisioned: true };
+    return {
+      provisioned: true,
+      ...(kept.live && {
+        sizes: {
+          ...(standbyMasterType && { master: standbyMasterType }),
+          ...(standbyDbType && { db: standbyDbType }),
+          worker: serverType,
+        },
+      }),
+      ...(kept.asked && { askedWorker: kept.asked }),
+    };
   } catch (err) {
+    // The preview planned to resize a server the standby holds, and the
+    // converge stopped before its up (keepServerTypes): a guard that should
+    // never fire, since every size comes from the state the preview plans
+    // on. Nothing changed by that converge, so nothing to revert. Say what it
+    // would have resized, that it is a bug, and the way on.
+    if (err?.name === 'ServerResizeRefusedError') {
+      const logLines = resizeRefusalLines(err.resizes ?? [], { drained });
+      throw new AbortProvisioningError(`Failover aborted: ${logLines[0]}`, {
+        cause: err,
+        logLines,
+        hint: resizeGuardHint(rerunCommand ?? `vibecarbon failover ${envName}`, { drained }),
+      });
+    }
     // The converge stopped before it opened the standby stack: its k3s token
     // probe couldn't read the stack (R22), or the standby's program refused to
     // build from the project's config (ConvergeBuildError). Nothing to revert,
@@ -1747,30 +1890,72 @@ async function _provisionStandbyCapacityImpl({
         hint: err.hint,
       });
     }
-    // Generic abort: ANY provisioning failure converges the standby back to 0
-    // workers (the primary is still serving and was never touched), then aborts.
+    // Generic abort: a provisioning failure converges the standby back to 0
+    // workers (this run never touched the primary), then aborts. A resume
+    // over the workers it kept goes back to those instead, below.
     const cause = firstErrorLine(err);
     // A worker that never joined: each further one is a line of its own.
     if (err?.name === 'NodesNeverJoinedError') {
       for (const line of err.message.split('\n').slice(1)) p.log.error(line);
     }
-    const revertNotice =
-      `Provisioning failed (${cause}). Converging the standby back to 0 workers, ` +
-      `the primary is untouched.`;
+    // A resume that kept the workers it found: the promoted app may run on
+    // them, so no converge to 0 takes them away, and the rerun that finishes
+    // the failover keeps them again (keptStandbySizes). One that added none
+    // changes nothing here.
+    const keepFound = resuming && kept.drain.length === 0 && keptWorkers > 0;
+    if (keepFound && count <= keptWorkers) {
+      const kept0 =
+        `Provisioning failed (${cause}). The standby keeps its workers rather than going back ` +
+        'to 0, since the promoted app may run on them, and the rerun that finishes this ' +
+        'failover uses them.';
+      p.log.warn(kept0);
+      throw new AbortProvisioningError(
+        `Failover aborted: standby worker provisioning failed (${cause}).`,
+        { cause: err, logLines: [kept0] },
+      );
+    }
+    // One that added workers goes back to the ones it found, never below.
+    // An added worker may be a fresh server the provider calls running that
+    // never answers: kept, every rerun would keep it and wait on it again,
+    // with no way past it, since -server-type does not apply over workers
+    // that all run one size. Workers are worker-1..N in every k8s program,
+    // so this converge deletes only the ones this run added. A Node one of
+    // them registered goes NotReady with its machine, and the rerun's reap
+    // (onlyNotReady, above) removes it; the kept ones' Nodes stay.
+    const revertTo = keepFound ? keptWorkers : 0;
+    const revertNotice = keepFound
+      ? `Provisioning failed (${cause}). Converging the standby back to the ` +
+        `${workers(keptWorkers)} it had before this run.`
+      : `Provisioning failed (${cause}). Converging the standby back to 0 workers, ` +
+        `the primary is untouched.`;
     p.log.warn(revertNotice);
     const logLines = [revertNotice];
 
     try {
-      await converge(convergeArgs({ minWorkers: 0 }));
-      // Pulumi just deleted every worker machine, so every worker Node left
-      // is stale: remove them, or a re-run's workers could not join.
-      await reapStaleStandbyWorkers(servers.standby.ip, sshKeyPathFor(envName), { deps });
-      p.log.info('Standby converged back to 0 workers; no leftover capacity.');
+      await converge(convergeArgs({ minWorkers: revertTo }));
+      if (keepFound) {
+        const back =
+          `Standby back to its ${workers(keptWorkers)}: the converge removed only workers this ` +
+          'run added, since one that never joins would hold up every rerun, and kept the ones ' +
+          'the promoted app may run on. The rerun that finishes this failover uses them.';
+        p.log.info(back);
+        logLines.push(back);
+      } else {
+        // Pulumi just deleted every worker machine, so every worker Node left
+        // is stale: remove them, or a re-run's workers could not join.
+        await reapStaleStandbyWorkers(servers.standby.ip, sshKeyPathFor(envName), { deps });
+        p.log.info('Standby converged back to 0 workers; no leftover capacity.');
+      }
     } catch (revertErr) {
       // Revert ALSO failed — capacity may be stranded. Report the stack + the
       // exact commands to finish the cleanup. Best-effort state summary (real
       // path only; creds is null when a test injects deps.converge).
-      const revCause = firstErrorLine(revertErr);
+      // The revert's own preview refusing a resize (the guard above) is
+      // named in its own words, the servers it spared on lines of their own.
+      const refused = revertErr?.name === 'ServerResizeRefusedError';
+      const revCause = refused
+        ? `its preview would have resized a server, and ${NEVER_RESIZES_WHY}; this is a bug in vibecarbon, please report it with this log`
+        : firstErrorLine(revertErr);
       const summary = creds
         ? await summarizeStandbyStack({
             envConfig,
@@ -1779,12 +1964,19 @@ async function _provisionStandbyCapacityImpl({
             projectName: projectConfig.projectName,
           })
         : [];
+      // A resume's standby is already promoted: its rerun finishes the
+      // failover, -server-type does not apply over workers that all run one
+      // size (keptStandbySizes), and destroy would take the promoted side.
       const leftover = [
-        `Revert to 0 workers FAILED (${revCause}).`,
+        `Revert to ${workers(revertTo)} FAILED (${revCause}).`,
+        ...(refused ? resizeRefusalLines(revertErr.resizes ?? []).slice(1) : []),
         ...summary,
-        `Leftover workers may exist in stack ${standbyStack}; re-run ` +
-          `\`vibecarbon failover ${envName}\` (optionally with \`-server-type <id>\`) ` +
-          `or \`vibecarbon destroy ${envName}\` to clean up.`,
+        resuming
+          ? `Leftover workers may exist in stack ${standbyStack}; re-run ` +
+            `\`vibecarbon failover ${envName}\` to finish the failover.`
+          : `Leftover workers may exist in stack ${standbyStack}; re-run ` +
+            `\`vibecarbon failover ${envName}\` (optionally with \`-server-type <id>\`) ` +
+            `or \`vibecarbon destroy ${envName}\` to clean up.`,
       ];
       for (const line of leftover) p.log.error(line);
       logLines.push(...leftover);
@@ -1811,6 +2003,30 @@ async function countStandbyWorkers({ envConfig, standbyStack, creds, projectName
     providerToken: creds.apiToken,
     s3Config: buildStateS3Config(envConfig, creds.s3Creds),
     projectName,
+  });
+}
+
+/**
+ * Each server the standby stack's state holds, with its role and size, after
+ * the refresh an up runs first (lib/iac/index.js readStackServerSizes), or
+ * null with no credentials to read it (a test that injects the converge). A
+ * reserved IP the refresh takes out of the state goes onto the env's record,
+ * as the converge's own surgery does (k8s/retired-reserved-ip.js).
+ * `refreshed` says whether that refresh finished (a failed one is logged).
+ * @param {{ envName: string, envConfig: object, standbyStack: string, creds: any, projectName: string }} args
+ * @returns {Promise<{ servers: Array<{ name: string, role: string|null, type: string|null }>, refreshed: boolean }|null>}
+ */
+async function readStandbyServerSizes({ envName, envConfig, standbyStack, creds, projectName }) {
+  if (!creds) return null;
+  const { readStackServerSizes } = await import('./lib/iac/index.js');
+  const { recordRetiredReservedIps } = await import('./lib/deploy/k8s/retired-reserved-ip.js');
+  return readStackServerSizes(standbyStack, {
+    provider: providerIdFor(envConfig),
+    providerToken: creds.apiToken,
+    s3Config: buildStateS3Config(envConfig, creds.s3Creds),
+    projectName,
+    recordRetiredAddresses: (addresses) =>
+      recordRetiredReservedIps({ environment: envName, stackName: standbyStack, addresses }),
   });
 }
 
@@ -2085,6 +2301,133 @@ export function dnsStrategyFor(dnsProvider) {
 /** Manual DNS: no auth, no flip — failoverHA prints the epilogue instead. */
 const MANUAL_DNS_STRATEGY = {};
 
+/**
+ * The provider's catalog: each type's vCPU and RAM (`Provider.SERVER_TYPES`,
+ * the offline one at least) and, when the live one could be read, what each
+ * location sells (`Provider._locationTypes`, else null). Best-effort: without
+ * it the size report leaves the "does it sell it" check to scale, which makes
+ * it again.
+ * @param {{ envConfig: object, creds?: { apiToken?: string } | null }} args
+ * @returns {Promise<{ specs: Record<string, { vcpu?: number, ram?: number }>, sells: Record<string, Set<string>> | null }>}
+ */
+async function loadProviderCatalog({ envConfig, creds }) {
+  const Provider = providerFor(envConfig);
+  if (creds?.apiToken) {
+    try {
+      await Provider.fetchServerTypes(creds.apiToken);
+    } catch {
+      /* the offline specs below, and no "does it sell it" check */
+    }
+  }
+  return { specs: Provider.SERVER_TYPES ?? {}, sells: Provider._locationTypes ?? null };
+}
+
+/**
+ * Print each role the promoted side runs on a smaller server than the old
+ * primary did, and the scale line that sizes them up (failover-sizes.js
+ * promotedSizeReport). Nothing when none does. The catalog is read only when
+ * some role runs another type at all.
+ * @param {object} args
+ * @param {string} args.envName
+ * @param {object} args.envConfig - as it stood before the role swap
+ * @param {string|undefined} args.promotedRegion
+ * @param {{ master?: string, db?: string, worker?: string }} args.promoted
+ * @param {string|null} args.serverTypeOverride - the failover's `-server-type`
+ * @param {string|null} [args.askedWorker] - a `-server-type` a resume kept out
+ * @param {boolean} [args.askedOnly] - say only that one (DNS did not move)
+ * @param {() => Promise<{ specs: Record<string, { vcpu?: number, ram?: number }>, sells: Record<string, Set<string>> | null }>} args.loadCatalog
+ */
+async function printPromotedSizeReport({
+  envName,
+  envConfig,
+  promotedRegion,
+  promoted,
+  serverTypeOverride,
+  askedWorker = null,
+  askedOnly = false,
+  loadCatalog,
+}) {
+  const oldPrimary = oldPrimarySizes(envConfig);
+  const differs = ['master', 'db', 'worker'].some(
+    (role) =>
+      promoted[role] &&
+      oldPrimary[role] &&
+      promoted[role].toLowerCase() !== oldPrimary[role].toLowerCase(),
+  );
+  const asked = !!askedWorker && askedWorker.toLowerCase() !== promoted.worker?.toLowerCase();
+  if (!asked && (askedOnly || !differs)) return;
+  let catalog = null;
+  try {
+    catalog = await loadCatalog();
+  } catch {
+    catalog = null;
+  }
+  const sells = promotedRegion ? catalog?.sells?.[promotedRegion] : undefined;
+  const report = promotedSizeReport({
+    envName,
+    promotedRegion,
+    promoted,
+    oldPrimary,
+    serverTypeOverride,
+    askedWorker,
+    askedOnly,
+    specOf: (type) => catalog?.specs?.[type] ?? null,
+    sold: (type) => (sells ? sells.has(type) : null),
+  });
+  if (!report) return;
+  p.log.info(report.heading);
+  for (const line of report.roles) p.log.message(`  ${line}`);
+  if (report.next) p.log.info(report.next);
+  if (report.command) p.log.message(`  ${report.command}`);
+}
+
+/**
+ * What a failover that stopped at its provisioning step (step 2) says about
+ * the primary, and the generic way on, true for each mode it stops in. This
+ * run changed nothing on the primary, but an earlier run may have:
+ *   - resume: it promoted the standby, and the old primary is out of
+ *     service; the rerun finishes, and -server-type would not apply over
+ *     the workers it kept (failover-sizes.js keptStandbySizes);
+ *   - a journal at entry: it quiesced the primary and journaled a promote
+ *     that may still land, so the primary stays quiesced (unquiesce);
+ *   - unplanned: the primary did not answer when this run started;
+ *   - planned, a first run: the primary is untouched and serving.
+ * @param {{ envName: string, mode: string, planned: boolean, journalAtEntry: boolean }} args
+ * @returns {{ head: string, hint: string }}
+ */
+function provisionAbortCopy({ envName, mode, planned, journalAtEntry }) {
+  const rerun = `\`vibecarbon failover ${envName}\``;
+  const withType = `${rerun} (optionally with \`-server-type <id>\`)`;
+  if (mode === 'resume') {
+    return {
+      head:
+        'Failover aborted before it finished: an earlier run of it already promoted the ' +
+        'standby, and the old primary is out of service, so the site may be down until this ' +
+        'failover finishes.',
+      hint: `Resolve the issue and re-run ${rerun} to finish the failover.`,
+    };
+  }
+  const notAnswering = planned ? '' : ', which did not answer from here when it started';
+  if (journalAtEntry) {
+    return {
+      head:
+        `Failover aborted before this run changed the primary${notAnswering}. An earlier run ` +
+        'of this failover journaled a promote that may still land, so ' +
+        `${planned ? 'the primary stays quiesced and ' : ''}the site may be down until this ` +
+        'failover finishes or is called off.',
+      hint:
+        `Resolve the issue and re-run ${withType} to finish it, or call it off with ` +
+        `\`vibecarbon failover ${envName} -abort\`.`,
+    };
+  }
+  return {
+    head: planned
+      ? 'Failover aborted before any change to the primary; it is still serving.'
+      : `Failover aborted before any change to the primary${notAnswering}.`,
+    hint: `Nothing to clean up on the primary. Resolve the issue and re-run ${withType}.`,
+  };
+}
+
 /** Exchange the 'primary' and 'standby' roles in a servers[] list; other roles ride along. */
 function swapServerRoles(servers) {
   const flip = { primary: 'standby', standby: 'primary' };
@@ -2110,16 +2453,22 @@ function swapServerRoles(servers) {
  * level always describes the serving primary. scaleUpList is role-agnostic
  * and stays.
  *
- * `workerServerType` is the type the promoted side's workers were provisioned
- * with when it differs from the record (`failover -server-type`); it wins.
+ * `masterServerType`, `dbServerType` and `workerServerType` are what the
+ * promoted side runs, read from its stack's state by the failover
+ * (provisionStandbyCapacity's `sizes`); each wins over the record, so a
+ * later deploy or scale builds the new primary from the sizes it runs and
+ * plans no resize from a record that was behind them.
  *
  * Patches the FRESH project config under the config lock (never a stale
  * in-memory envConfig — the deploy paths save mid-flight). Exported for tests.
  *
  * @param {string} envName
- * @param {{override?: string, workerServerType?: string}} [options]
+ * @param {{override?: string, masterServerType?: string, dbServerType?: string, workerServerType?: string}} [options]
  */
-export function swapHaRoles(envName, { override, workerServerType } = {}) {
+export function swapHaRoles(
+  envName,
+  { override, masterServerType, dbServerType, workerServerType } = {},
+) {
   let swapped = false;
   updateProjectConfig((config) => {
     const envConfig = config.environments?.[envName];
@@ -2135,6 +2484,9 @@ export function swapHaRoles(envName, { override, workerServerType } = {}) {
     // standbyWorkerSpec alone, so the old primary's moves there.
     delete ha.standby.workerServerType;
     if (standbyWorker) ha.primary.workerServerType = standbyWorker;
+    // The promoted side's master and db as they run.
+    if (masterServerType) ha.primary.masterServerType = masterServerType;
+    if (dbServerType) ha.primary.dbServerType = dbServerType;
     if (primaryWorker && ha.standbyWorkerSpec) {
       ha.standbyWorkerSpec = { ...ha.standbyWorkerSpec, serverType: primaryWorker };
     }
@@ -2568,6 +2920,9 @@ export async function failoverHA(
         tier: 'k8s-ha',
       }),
     pushBaseBackup = pushBaseBackupAfterPromote,
+    // The provider's catalog, for the size report's specs and its "does it
+    // sell it" check.
+    loadSizeCatalog = loadProviderCatalog,
   } = deps;
 
   const servers = identify(envName, envConfig, projectConfig);
@@ -2805,10 +3160,13 @@ export async function failoverHA(
   // STEP 2 — Provision standby worker capacity (0→N). The ONLY step that adds
   // cloud capacity, and it runs FIRST: on ANY failure here (an
   // AbortProvisioningError OR a pre-converge cred-resolution throw) the
-  // still-serving primary is untouched. Clean abort — replay the abort's
-  // logLines, tell the operator nothing needs cleanup on the primary, exit 1.
+  // primary is untouched by this run. Clean abort — replay the abort's
+  // logLines, say what state the primary is in for this mode
+  // (provisionAbortCopy), exit 1.
+  /** @type {{ sizes?: { master?: string, db?: string, worker?: string }, askedWorker?: string } | undefined} */
+  let provisioned;
   try {
-    await provision({
+    provisioned = await provision({
       envName,
       envConfig,
       projectConfig,
@@ -2816,20 +3174,19 @@ export async function failoverHA(
       workerSpec,
       serverTypeOverride: parsed.serverType,
       rerunCommand: failoverRerunCommand(envName, parsed),
+      // Already promoted: the workers an unfinished run brought up may carry
+      // the app, so they keep their size unless -server-type says otherwise.
+      resuming: mode === 'resume',
       deps: { creds },
     });
   } catch (err) {
     const lines = Array.isArray(err?.logLines) ? err.logLines : [firstErrorLine(err)];
-    p.log.error('Failover aborted before any change to the primary; it is still serving.');
+    const copy = provisionAbortCopy({ envName, mode, planned, journalAtEntry });
+    p.log.error(copy.head);
     for (const line of lines) p.log.message(`  ${line}`);
     // A failure that names its own next step (a stalled resize) says it;
     // the rest get the generic one.
-    p.log.info(
-      typeof err?.hint === 'string'
-        ? err.hint
-        : `Nothing to clean up on the primary. Resolve the issue and re-run ` +
-            `\`vibecarbon failover ${envName}\` (optionally with \`-server-type <id>\`).`,
-    );
+    p.log.info(typeof err?.hint === 'string' ? err.hint : copy.hint);
     process.exit(1);
   }
 
@@ -3296,11 +3653,15 @@ export async function failoverHA(
     : mode === 'resume'
       ? envConfig?.ha?.failoverInFlight?.override
       : undefined;
-  // The promoted side's workers came up on -server-type when given
-  // (provisionStandbyCapacity), so the swap records that type for them.
+  // The promoted side's sizes as it runs them (provisionStandbyCapacity read
+  // them from its state, and its workers came up on the size it names), so
+  // the record tells the truth to the next deploy or scale.
+  const promotedSizes = provisioned?.sizes;
   const swapOptions = {
     ...(override && { override }),
-    ...(parsed.serverType && { workerServerType: parsed.serverType }),
+    ...(promotedSizes?.master && { masterServerType: promotedSizes.master }),
+    ...(promotedSizes?.db && { dbServerType: promotedSizes.db }),
+    ...(promotedSizes?.worker && { workerServerType: promotedSizes.worker }),
   };
   swapRoles(envName, Object.keys(swapOptions).length > 0 ? swapOptions : undefined);
   // The old primary is now the retired side: fence it (marker, app at zero,
@@ -3387,6 +3748,25 @@ export async function failoverHA(
       `  Then re-run \`vibecarbon deploy ${envName}\` to converge the ex-primary to ` +
         `pilot-light and re-establish streaming.`,
     );
+  }
+
+  // The promoted side kept the sizes it ran as the standby: where it runs
+  // smaller servers than the old primary did, say so, with the scale line
+  // that sizes them up, and so for a -server-type a resume kept out. After a
+  // DNS flip that was not confirmed only that -server-type is carried: the
+  // error that says so comes next, and the site comes first.
+  const askedWorker = provisioned?.askedWorker ?? null;
+  if (promotedSizes && (dnsFlip.ok || askedWorker)) {
+    await printPromotedSizeReport({
+      envName,
+      envConfig,
+      promotedRegion: servers.standby.region,
+      promoted: promotedSizes,
+      serverTypeOverride: parsed.serverType ?? null,
+      askedWorker,
+      askedOnly: !dnsFlip.ok,
+      loadCatalog: () => loadSizeCatalog({ envConfig, creds }),
+    });
   }
 
   // TERMINAL: the failover itself succeeded (promoted, scaled, DNS flipped, role

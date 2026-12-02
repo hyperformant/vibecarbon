@@ -43,7 +43,12 @@ import {
   SERVER_RESOURCE_TYPES,
 } from './create-timeout.js';
 import { requirePulumiProject } from './pulumi-project.js';
-import { createResizeStallWatch, ResizeStallError, serversInState } from './resize-stall.js';
+import {
+  createResizeStallWatch,
+  ResizeStallError,
+  serverSizesInState,
+  serversInState,
+} from './resize-stall.js';
 import { createResourceTimer } from './resource-timing.js';
 import { dropStackResources } from './retired-resources.js';
 import { createDropletPlanRecorder, sizeUnavailableError } from './size-unavailable.js';
@@ -1185,7 +1190,7 @@ async function upStackImpl(stackName, program, options = {}) {
   // `deploy.k3s.iac.upStack`); the markers below hang off it so every arm of
   // a deploy stays distinguishable.
   const prepare = options.perfStem ? perfTimer(`${options.perfStem}.prepare`) : null;
-  const stack = await prepareStackForUp(stackName, program, options);
+  const { stack } = await prepareStackForUp(stackName, program, options);
   prepare?.end();
   return runUp(stack, options);
 }
@@ -1202,8 +1207,9 @@ async function upStackImpl(stackName, program, options = {}) {
  *
  * @param {import('@pulumi/pulumi/automation').Stack} stack
  * @param {string} stackName
- * @param {'pre-up refresh' | 'pre-destroy refresh'} label
+ * @param {'pre-up refresh' | 'pre-destroy refresh' | 'pre-read refresh'} label
  * @param {{ onOutput?: (out: string) => void }} options
+ * @returns {Promise<boolean>} whether the refresh finished
  */
 async function refreshBestEffort(stack, stackName, label, options) {
   try {
@@ -1214,12 +1220,14 @@ async function refreshBestEffort(stack, stackName, label, options) {
         ),
       label,
     );
+    return true;
   } catch (err) {
     if (err instanceof StackHeldError) throw err;
     if (isStatePassphraseFailure(err)) {
       throw passphraseRefusal(err, stackName, label, projectDirOf(options));
     }
     progressLog(`[pulumi] ${label} warning: ${refreshFailureCause(err)}`);
+    return false;
   }
 }
 
@@ -1247,8 +1255,20 @@ export function refreshFailureCause(err) {
 /**
  * Select (or create) the stack and bring its state up to date for `up`:
  * refresh a populated stack, repair what the refresh poisons.
+ *
+ * `options.stateRefreshed`: the caller brought this stack's state up to date
+ * through this very function a moment ago and nothing has changed it since
+ * but its own ups (failover, whose size read is that refresh:
+ * readStackServerSizes). The up then plans from that state rather than
+ * refreshing again, so a resize the provider finishes in between cannot slip
+ * into the plan unseen by the preview the caller ran on it. No other command
+ * sets it.
+ *
+ * @returns {Promise<{ stack: any, refreshed: boolean }>} `refreshed`: the
+ *   state is as current as a refresh makes it (refreshed now, nothing to
+ *   refresh, or the caller's); false when the refresh failed.
  */
-async function prepareStackForUp(stackName, program, options) {
+async function prepareStackForUp(stackName, program, options, label = 'pre-up refresh') {
   const stack = await getOrCreateStack(stackName, program, options);
   // Before the refresh too: refreshing ReservedIpAssignment drops it from
   // state on its own when the API reports the IP elsewhere, and that is not a
@@ -1256,6 +1276,7 @@ async function prepareStackForUp(stackName, program, options) {
   const surgery = await dropRetiredStackResources(stack, options.provider, {
     recordAddresses: options.recordRetiredAddresses,
   });
+  if (options.stateRefreshed) return { stack, refreshed: true };
   recordStateOp('refresh');
 
   // Refresh state before `up` to purge pending operations from a crashed
@@ -1293,14 +1314,15 @@ async function prepareStackForUp(stackName, program, options) {
   if (state) state = (await pruneVultrGoneResources(stack, options, state)).deployment;
   const needsRefresh =
     !state || (state.deployment?.resources ?? []).some((r) => r.type !== 'pulumi:pulumi:Stack');
+  let refreshed = true;
   if (needsRefresh) {
-    await refreshBestEffort(stack, stackName, 'pre-up refresh', options);
+    refreshed = await refreshBestEffort(stack, stackName, label, options);
     // The refresh above is what makes this necessary — see the function's
     // own doc. Runs whether or not the refresh threw: a partially-applied
     // refresh poisons state just as thoroughly as a complete one.
     await repairVultrFirewallRuleInputs(stack);
   }
-  return stack;
+  return { stack, refreshed };
 }
 
 /**
@@ -2315,14 +2337,54 @@ async function stateBucketConfirmedMissing(err, options) {
  * @returns {Promise<number>}
  */
 export async function countStackServers(stackName, role, options) {
-  const stack = await getOrCreateStack(stackName, async () => ({}), {
-    ...options,
-    requireExisting: true,
+  const { resources } = await readStackResources(stackName, 'server count', options);
+  return serversInState(resources, role);
+}
+
+/**
+ * Each server stack `stackName` holds, with its role and its size, read from
+ * its state after the same refresh an up runs first (prepareStackForUp): a
+ * resize the provider finished after a stopped up (resize-stall.js), or one
+ * made outside Pulumi, is in the state only once a refresh has read it, and
+ * the up that follows plans from the refreshed state. Failover keeps each of
+ * them at this size (src/lib/deploy/failover-sizes.js), so it reads what the
+ * up will see. `recordRetiredAddresses` is the up's: the refresh first takes
+ * out what the programs no longer declare (dropRetiredStackResources).
+ * `refreshed` is false when the refresh failed (logged): the sizes are then
+ * the state's as it stood, and the up must refresh for itself
+ * (prepareStackForUp `stateRefreshed`).
+ * @param {string} stackName
+ * @param {{ provider: string, providerToken?: string, s3Config?: object, projectName: string, recordRetiredAddresses?: (addresses: string[]) => unknown }} options
+ * @returns {Promise<{ servers: import('./resize-stall.js').ServerSize[], refreshed: boolean }>}
+ */
+export async function readStackServerSizes(stackName, options) {
+  const { resources, refreshed } = await readStackResources(stackName, 'server sizes', options, {
+    refresh: true,
   });
+  return { servers: serverSizesInState(resources), refreshed };
+}
+
+/**
+ * The resources stack `stackName`'s state holds, read without an update: as
+ * the open read it, or after the refresh an up runs first. The stack must
+ * exist; none is ever created here.
+ * @param {string} stackName
+ * @param {string} label - the state read's name in a retry's log line
+ * @param {{ provider: string, providerToken?: string, s3Config?: object, projectName: string, recordRetiredAddresses?: (addresses: string[]) => unknown }} options
+ * @param {{ refresh?: boolean }} [read]
+ * @returns {Promise<{ resources: any[] | undefined, refreshed: boolean }>} `refreshed`: as
+ *   prepareStackForUp's; false without a refresh
+ */
+async function readStackResources(stackName, label, options, { refresh = false } = {}) {
+  const open = { ...options, requireExisting: true, stateRefreshed: false };
+  const { stack, refreshed } = refresh
+    ? await prepareStackForUp(stackName, async () => ({}), open, 'pre-read refresh')
+    : { stack: await getOrCreateStack(stackName, async () => ({}), open), refreshed: false };
+  // The open's own read is the state before any refresh: used only without one.
   const state =
-    takeProbedDeployment(stack) ??
-    (await withStateBackendRetry(() => stack.exportStack(), `server count ${stackName}`));
-  return serversInState(state?.deployment?.resources, role);
+    (refresh ? null : takeProbedDeployment(stack)) ??
+    (await withStateBackendRetry(() => stack.exportStack(), `${label} ${stackName}`));
+  return { resources: state?.deployment?.resources, refreshed };
 }
 
 /**
