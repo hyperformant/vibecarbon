@@ -92,7 +92,7 @@ export function getServiceUrl(
   if (hostname.includes('localhost')) {
     // Dev: subdomain routing via docker-compose (e.g., grafana.localhost).
     // Port-shifted stacks (DEV_PORT_OFFSET, set by `vibecarbon up` when
-    // another project holds the defaults) serve traefik at 80+offset — a
+    // another project holds the defaults) serve traefik at 80+offset. A
     // port-less link would land on whichever OTHER project owns :80.
     // VITE_DEV_PORT_OFFSET is the client-visible twin `vibecarbon up`
     // writes alongside DEV_PORT_OFFSET.

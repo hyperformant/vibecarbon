@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils';
  * Site footer. One footer for every public page: wordmark-only brand column,
  * link columns under uppercase micro-headings, and an optional trailing column
  * of icon buttons (socials, package registries…) laid out two per row. A single
- * top hairline is the only rule — no copyright bar (copyright notice has been
+ * top hairline is the only rule: no copyright bar (copyright notice has been
  * legally optional since the Berne Convention; drop it unless your counsel
  * disagrees). Dashboard pages render no footer at all.
  */
@@ -100,7 +100,7 @@ export default function FooterSection({
   const docsVisibility = useDocsVisibility();
 
   // Drop links to a documentation surface the operator turned off, then drop
-  // any column left with nothing in it — the default "Docs" column is entirely
+  // any column left with nothing in it. The default "Docs" column is entirely
   // user-docs links, so hiding them would otherwise leave a bare heading.
   const visibleColumns = columns
     .map((column) => ({

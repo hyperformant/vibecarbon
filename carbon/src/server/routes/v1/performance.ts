@@ -49,7 +49,7 @@ performanceRoutes.get('/', async (c) => {
   // Gather server metrics
   const mem = process.memoryUsage();
 
-  // Disk usage of the container root — on overlayfs this reflects the host
+  // Disk usage of the container root: on overlayfs this reflects the host
   // volume backing it, which is the disk that silently fills on small VPSes
   // (docker images, WAL archives, logs). Best-effort: null when statfs is
   // unavailable so the card renders "--" instead of failing the endpoint.
@@ -65,7 +65,7 @@ performanceRoutes.get('/', async (c) => {
       usedPercent: total > 0 ? Math.round((used / total) * 100) : 0,
     };
   } catch {
-    // statfs unsupported on this platform — omit the metric.
+    // statfs unsupported on this platform: omit the metric.
   }
 
   const server = {

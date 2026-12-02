@@ -10,7 +10,7 @@ import { Button } from './button';
  * Pricing tier column. Adapted from Launch UI (MIT) for Vite: lucide
  * (CircleCheckBig) -> Tabler (IconCircleCheck), next/link -> plain <a>, and the
  * "one-time payment / plus local taxes" copy reframed for a monthly
- * subscription. Retint is automatic — `brand` maps to the template teal.
+ * subscription. Retint is automatic: `brand` maps to the template teal.
  */
 
 const pricingColumnVariants = cva(

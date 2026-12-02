@@ -434,10 +434,10 @@ describe('renderUnifiedPerfTableMd', () => {
     const md = renderUnifiedPerfTableMd(fixtureData());
     const lines = md.split('\n');
     expect(lines).toContain(
-      '| Hetzner Cloud | `compose` | 4m 42s | 29.4s | 13.3s | 4m 56s | 4m 41s | 39.4s | — |',
+      '| Hetzner Cloud | `compose` | 4m 42s | 29.4s | 13.3s | 4m 56s | 4m 41s | 39.4s | - |',
     );
     expect(lines).toContain(
-      '| Vultr | `compose` | 6m 43s | 29.4s | 13.3s | 4m 56s | 4m 41s | 39.4s | — |',
+      '| Vultr | `compose` | 6m 43s | 29.4s | 13.3s | 4m 56s | 4m 41s | 39.4s | - |',
     );
     expect(lines).toContain(
       '| Linode | `compose` | _pending_ | _pending_ | _pending_ | _pending_ | _pending_ | _pending_ | _pending_ |',
@@ -449,7 +449,7 @@ describe('renderUnifiedPerfTableMd', () => {
     delete data.providers.vultr.scenarios.compose['warm-deploy'];
     const md = renderUnifiedPerfTableMd(data);
     expect(md.split('\n')).toContain(
-      '| Vultr | `compose` | 6m 43s | — | 13.3s | 4m 56s | 4m 41s | 39.4s | — |',
+      '| Vultr | `compose` | 6m 43s | - | 13.3s | 4m 56s | 4m 41s | 39.4s | - |',
     );
   });
 

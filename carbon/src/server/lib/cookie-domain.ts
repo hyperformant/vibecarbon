@@ -3,7 +3,7 @@
  * Mirrors the client's getCookieDomain(): last two labels, so the cookie
  * rides to admin subdomains (grafana.example.com) in compose mode. Shares
  * that helper's two-label limitation on multi-part TLDs (example.co.uk
- * scopes to .co.uk) — acceptable because SITE_URL is operator-controlled.
+ * scopes to .co.uk), acceptable because SITE_URL is operator-controlled.
  * localhost (and any single-label or unparseable host) is host-only.
  */
 export function parentCookieDomain(siteUrl: string): string | undefined {

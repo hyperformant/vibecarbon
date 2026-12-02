@@ -298,7 +298,7 @@ async function getRunningContainers(): Promise<Map<string, DockerContainer> | nu
   }
 
   // Engine API, not the docker CLI: the production app container ships no
-  // CLI — it reaches the list-and-logs app-docker-proxy instead (local dev
+  // CLI. It reaches the list-and-logs app-docker-proxy instead (local dev
   // uses the host socket directly). See lib/docker-api.ts.
   const project = process.env.PROJECT_NAME;
   if (!project) return null;
@@ -613,7 +613,7 @@ async function restartContainer(container: string): Promise<{ success: boolean; 
     const errorMessage = error instanceof Error ? error.message : 'Unknown error';
     logger.error({ container, error: errorMessage }, 'Failed to restart container');
     // The production app container ships no docker CLI (and the socket proxy
-    // is read-only by design) — restarts must run on the host. Say so
+    // is read-only by design). Restarts must run on the host. Say so
     // instead of surfacing a bare "Command failed".
     if (/not found|ENOENT/i.test(errorMessage)) {
       return { success: false, error: RESTART_UNAVAILABLE };
@@ -847,7 +847,7 @@ servicesStatusRoutes.get('/logs', async (c) => {
 
   // --- Docker: fetch logs via the Engine API ---
   // Never the docker CLI: the production app container ships no CLI, no
-  // compose files, and no socket — only the list-and-logs app-docker-proxy
+  // compose files, and no socket: only the list-and-logs app-docker-proxy
   // (DOCKER_API_PROXY, set in docker-compose.prod.yml). Local dev talks to
   // /var/run/docker.sock directly. Same shape as the k8s branch above:
   // per-container fetch over HTTP, lines prefixed with the service name.
@@ -909,8 +909,8 @@ servicesStatusRoutes.get('/logs', async (c) => {
       );
     }
 
-    // Detail (incl. Docker API response text) stays in the server log above —
-    // don't echo internal Docker state to the browser.
+    // Detail (incl. Docker API response text) stays in the server log above.
+    // Don't echo internal Docker state to the browser.
     return c.json(
       {
         success: false,

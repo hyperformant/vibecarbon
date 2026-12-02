@@ -247,7 +247,7 @@ function Spotlight({
 
   // Integrations without a hosted signup page (e.g. "Any SMTP") point their CTA
   // at an internal guide instead. With that documentation turned off the button
-  // would lead nowhere, so it is dropped — the option itself stays, because the
+  // would lead nowhere, so it is dropped. The option itself stays, because the
   // configure command above is what actually does the work.
   const showCta = selected ? isDocsHrefVisible(selected.url, docsVisibility) : false;
 

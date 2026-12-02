@@ -21,11 +21,11 @@ export function __resetDocsSettingsCache(): void {
  *
  * Governs the Scalar reference (/api/docs), the raw spec
  * (/api/openapi.json), and the dev-only Swagger UI (/api/swagger) as one
- * unit — the spec is what the other two render, so serving it while hiding
+ * unit: the spec is what the other two render, so serving it while hiding
  * the viewers would not actually take the documentation down.
  *
  * Cached for 30s to keep the DB off these request paths. On a read failure
- * this FAILS OPEN — returns the last-known value, or true if none — because
+ * this FAILS OPEN (returns the last-known value, or true if none) because
  * the setting defaults to enabled, so failing open only restores pre-feature
  * behavior. The spec documents route shapes, never secrets, and every
  * privileged path it lists carries its own bearer-auth requirement that this
@@ -42,7 +42,7 @@ export async function isApiDocsEnabled(): Promise<boolean> {
       .where(eq(appSettings.key, 'api_docs_enabled'))
       .limit(1);
     const value = (row?.value ?? null) as { enabled?: boolean } | null;
-    // Absent row means the migration has not run yet — treat as enabled.
+    // Absent row means the migration has not run yet: treat as enabled.
     const enabled = value?.enabled !== false;
     cache = { value: enabled, expiresAt: Date.now() + TTL_MS };
     return enabled;

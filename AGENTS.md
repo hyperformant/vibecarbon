@@ -188,10 +188,10 @@ This project uses Claude Code's experimental agent teams feature. A **lead-coord
 
 | Agent | Role | Quality Gate |
 |-------|------|-------------|
-| `lead-coordinator` | Decomposes tasks, delegates, synthesizes results | — |
+| `lead-coordinator` | Decomposes tasks, delegates, synthesizes results | - |
 | `backend-engineer` | Backend APIs, database, DevOps, backend/infra `.md` docs | `pnpm lint` (includes the type check) on idle |
 | `frontend-engineer` | Frontend UI, components, styling, `/docs` route, frontend `.md` docs | `pnpm lint` (includes the type check) on idle |
-| `security-reviewer` | Security auditing after backend/infra changes | — |
+| `security-reviewer` | Security auditing after backend/infra changes | - |
 | `test-maintainer` | Test writing after any code change | `pnpm test:unit` on task complete |
 
 **Invocation**: Use the lead-coordinator for complex multi-step tasks. For simple single-domain tasks, invoke the specialist directly.
