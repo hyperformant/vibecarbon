@@ -26,7 +26,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { OFFERED_TIERS } from '../src/lib/deploy/tier-registry.js';
+import { isHATier, isK8sTier, OFFERED_TIERS } from '../src/lib/deploy/tier-registry.js';
 import { PROVIDERS } from '../src/lib/providers/index.js';
 import {
   catalogPrice,
@@ -299,8 +299,8 @@ export function computeEnvMonthly(Provider, mode, extras = extrasFor(Provider)) 
   if (!Provider.SUPPORTED_TIERS.includes(mode)) {
     throw new Error(`cost-grid: ${Provider.NAME} does not support ${mode}`);
   }
-  const k8s = mode.startsWith('k8s');
-  const ha = mode.endsWith('-ha');
+  const k8s = isK8sTier(mode);
+  const ha = isHATier(mode);
   const roles = k8s ? ['master', 'db', 'worker'] : ['compose'];
   // The location the wizard pre-selects for this mode: for HA, ranked by
   // the pair it creates (cheapestDefaultRegion with `ha`).

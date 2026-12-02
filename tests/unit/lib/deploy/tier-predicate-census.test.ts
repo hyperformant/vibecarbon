@@ -67,14 +67,6 @@ const HAND_WRITTEN: readonly string[] = [
   "tests/e2e/scenarios/_run-lifecycle.ts: config.mode.startsWith('compose') = isComposeTier",
 ];
 
-/**
- * One copy another branch replaces the same night (refactor/provider-classes
- * owns src/lib/providers/). Rule 2 passes with it there or gone, so the two
- * branches merge in either order; rule 1 still proves it. Delete this once
- * both are on main.
- */
-const REPLACED_ELSEWHERE = "src/lib/providers/index.js: tier === 'k8s' || tier === 'k8s-ha'";
-
 interface Atom {
   /** The value tested, as written (`config.mode`). */
   subject: string;
@@ -319,11 +311,6 @@ describe('a tier predicate is written once, in the registry', () => {
   });
 
   it('and HAND_WRITTEN lists every one', () => {
-    expect(
-      found
-        .map((f) => `${line(f)} = ${f.same}`)
-        .filter((entry) => !entry.startsWith(`${REPLACED_ELSEWHERE} = `))
-        .sort(),
-    ).toEqual([...HAND_WRITTEN].sort());
+    expect(found.map((f) => `${line(f)} = ${f.same}`).sort()).toEqual([...HAND_WRITTEN].sort());
   });
 });
