@@ -47,7 +47,7 @@ import { VERSION } from '../version.js';
 import { walgPrefixFor } from '../walg/restore-base.js';
 import { composeHaStackOf } from './compose/ha-role-swap.js';
 import { collectDeployDelta, formatDeployDeltaLines } from './delta.js';
-import { assertOperatorConfig } from './preflight.js';
+import { assertOperatorConfig, projectUpgradeProblem } from './preflight.js';
 import {
   DEFAULT_BACKUP_RETENTION_DAYS,
   DEFAULT_BACKUP_SCHEDULE,
@@ -896,6 +896,14 @@ export async function gatherDeploymentConfig(args) {
     args.region || envConfig.region,
     ha ? args.secondaryRegion || envConfig.secondaryRegion : null,
   );
+
+  // The files this tier cannot deploy without, now that the tier is known and
+  // before any token, catalog or storage prompt.
+  const missingFile = projectUpgradeProblem(process.cwd(), { tier: deployTier });
+  if (missingFile) {
+    p.log.error(missingFile);
+    process.exit(1);
+  }
 
   const isComposeDeploy = isComposeTier(tierOrNull({ deployMode }));
   const config = {

@@ -52,13 +52,15 @@ describe('noDeployDelta', () => {
 });
 
 describe('preflightPasses', () => {
-  it('is the three preflight exports, passing, fresh per call', () => {
+  it('is the four preflight exports, passing, fresh per call', () => {
     const preflight = preflightPasses();
     expect(Object.keys(preflight).sort()).toEqual([
       'assertOperatorConfig',
       'checkDeployPrerequisites',
       'operatorCheckEnvs',
+      'projectUpgradeProblem',
     ]);
+    expect(preflight.projectUpgradeProblem()).toBeNull();
     expect(vi.isMockFunction(preflight.assertOperatorConfig)).toBe(true);
     expect(preflight.assertOperatorConfig()).toBeUndefined();
     expect(preflight.checkDeployPrerequisites()).toBeUndefined();

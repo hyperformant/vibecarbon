@@ -36,6 +36,7 @@ vi.mock('../../../src/lib/colors.js', async (orig) => ({
 vi.mock('../../../src/lib/telemetry/update-check.js', () => ({ printUpdateNotice() {} }));
 vi.mock('../../../src/lib/deploy/preflight.js', () => ({
   assertOperatorConfig() {},
+  projectUpgradeProblem: () => null,
 }));
 
 let projectConfig: Record<string, unknown> = {};

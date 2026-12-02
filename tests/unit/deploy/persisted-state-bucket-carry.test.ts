@@ -39,6 +39,7 @@ vi.mock('../../../src/lib/deploy/delta.js', () => ({
 }));
 vi.mock('../../../src/lib/deploy/preflight.js', () => ({
   assertOperatorConfig: vi.fn(),
+  projectUpgradeProblem: () => null,
 }));
 vi.mock('../../../src/lib/ci-setup.js', () => ({ ciAvailable: () => false }));
 

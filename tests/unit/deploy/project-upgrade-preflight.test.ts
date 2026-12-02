@@ -1,5 +1,6 @@
 /**
- * Deploy refuses a project with no docker-compose.yml, and names
+ * Deploy refuses a project that lacks a file it cannot run without
+ * (docker-compose.yml; on k8s also k8s/base/db/statefulset.yaml), and names
  * `vibecarbon upgrade`, which restores the project files.
  */
 import { join } from 'node:path';
@@ -28,6 +29,31 @@ describe('projectUpgradeProblem', () => {
     expect(projectUpgradeProblem('/p', { read: () => null })).toContain(
       'Run `vibecarbon upgrade` first',
     );
+  });
+
+  it.each(['k8s', 'k8s-ha'])(
+    '%s: refuses a project with no db StatefulSet file, by name',
+    (tier) => {
+      const read = readerFor({ 'docker-compose.yml': TEMPLATE_COMPOSE });
+      expect(projectUpgradeProblem('/p', { read, tier })).toBe(
+        'This project has no k8s/base/db/statefulset.yaml, which every vibecarbon project ships. ' +
+          'Run `vibecarbon upgrade` first to restore the project files, then deploy again.',
+      );
+      expect(
+        projectUpgradeProblem('/p', {
+          read: readerFor({
+            'docker-compose.yml': TEMPLATE_COMPOSE,
+            'statefulset.yaml': 'kind: StatefulSet\n',
+          }),
+          tier,
+        }),
+      ).toBeNull();
+    },
+  );
+
+  it('compose: the k8s file is not asked for', () => {
+    const read = readerFor({ 'docker-compose.yml': TEMPLATE_COMPOSE });
+    expect(projectUpgradeProblem('/p', { read, tier: 'compose' })).toBeNull();
   });
 
   it('reads <cwd>/docker-compose.yml', () => {

@@ -10,6 +10,7 @@ import {
   tooOldMessage,
   unreadableMessage,
 } from '../runtime-floors.js';
+import { isK8sTier } from './tier-registry.js';
 
 /**
  * The Pulumi release that taught the DIY S3 backend to accept
@@ -391,19 +392,27 @@ export function checkDeployPrerequisites(
 
 /**
  * Why this project cannot be deployed until `vibecarbon upgrade` restores
- * its files, or null when it can: it has no docker-compose.yml, which every
- * project ships whatever its deploy mode. The bundle copies only the files
- * it finds, so without this a compose deploy would start a server with no
- * stack to run.
+ * its files, or null when it can: it lacks a file the deploy cannot run
+ * without. docker-compose.yml, which every project ships whatever its deploy
+ * mode: the bundle copies only the files it finds, so a compose deploy
+ * would start a server with no stack to run. On a k8s tier also the db
+ * StatefulSet: the render reads it after the cluster is provisioned, where a
+ * missing file is a raw ENOENT on servers already paid for.
  *
  * @param {string} cwd
- * @param {{ read?: (path: string) => string | null }} [deps]
+ * @param {{ read?: (path: string) => string | null, tier?: string | null }} [deps] - `tier`
+ *   once it is known (the first call, at deploy's entry, has none)
  * @returns {string | null}
  */
-export function projectUpgradeProblem(cwd, { read = readFileOrNull } = {}) {
-  if (read(join(cwd, 'docker-compose.yml')) !== null) return null;
+export function projectUpgradeProblem(cwd, { read = readFileOrNull, tier = null } = {}) {
+  const needed = [
+    'docker-compose.yml',
+    ...(isK8sTier(tier) ? ['k8s/base/db/statefulset.yaml'] : []),
+  ];
+  const missing = needed.find((rel) => read(join(cwd, rel)) === null);
+  if (!missing) return null;
   return (
-    'This project has no docker-compose.yml, which every vibecarbon project ships. ' +
+    `This project has no ${missing}, which every vibecarbon project ships. ` +
     'Run `vibecarbon upgrade` first to restore the project files, then deploy again.'
   );
 }
