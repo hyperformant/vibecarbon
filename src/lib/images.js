@@ -829,9 +829,9 @@ export const SOCAT_MIRROR = {
 export const ALPINE_K8S_MIRROR = {
   upstream: DOCKERHUB_UPSTREAM_REGISTRY,
   repo: 'alpine/k8s',
-  tag: '1.37.2',
-  digest: 'sha256:bd844bea70da4fbca6e10062d0e282809874045a86aaf60e58ca5a296f04d99d',
-  index: 'sha256:dcb7185e112a453aa72f426754849a97357727ef8f40168fb208c8cf59952042',
+  tag: '1.37.3',
+  digest: 'sha256:9395d154a03d7d610c81bb2e57ada36077ef303f0b32e004eb8ef71a237ac6dc',
+  index: 'sha256:13dc944ef9f90986517337e9145e0f25457a825ff2b5c285e06252542326e5aa',
 };
 
 /**
