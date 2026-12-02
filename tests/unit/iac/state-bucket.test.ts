@@ -4,10 +4,9 @@ import { resolveBackendUrl } from '../../../src/lib/iac/index.js';
 // @ts-expect-error — JS module without types
 import {
   deriveStateBucketName,
+  projectStateBucketBase,
   resolveStateBucketName,
-} from '../../../src/lib/providers/hetzner-s3.js';
-// @ts-expect-error — JS module without types
-import { projectStateBucketBase } from '../../../src/lib/providers/s3-base.js';
+} from '../../../src/lib/providers/s3-base.js';
 import { REPO_ROOT, readRepoFile, sourceFiles } from '../../_shared/source-files.js';
 
 // Finding 1: Pulumi state must live in a DEDICATED bucket, not the app storage

@@ -23,7 +23,7 @@
  * API Documentation: https://www.vultr.com/api/ (object-storage section)
  */
 
-import { deriveStateBucketName, S3CompatibleProvider, sanitizeBucketName } from './s3-base.js';
+import { S3CompatibleProvider } from './s3-base.js';
 
 export class VultrObjectStorageProvider extends S3CompatibleProvider {
   /** A new bucket answers from its first request here, so nothing waits. */
@@ -105,5 +105,3 @@ export class VultrObjectStorageProvider extends S3CompatibleProvider {
     return 'ewr1';
   }
 }
-
-export { deriveStateBucketName, sanitizeBucketName };

@@ -33,7 +33,11 @@ import {
   providerFor,
   providerIdFor,
 } from '../providers/index.js';
-import { formatS3SetupFailure, projectStateBucketBase } from '../providers/s3-base.js';
+import {
+  formatS3SetupFailure,
+  projectStateBucketBase,
+  resolveStateBucketName,
+} from '../providers/s3-base.js';
 import { readSshVersion } from '../runtime-floors.js';
 import { mintAttemptId } from '../services/addon-start.js';
 import { sshKeyPathFor } from '../ssh.js';
@@ -1299,7 +1303,6 @@ export async function executeDeployment(args, gatheredConfig) {
   }
 
   const s3Spinner = spinner();
-  const { resolveStateBucketName } = await import('../providers/hetzner-s3.js');
   const s3Provider = await getObjectStorageProvider(
     providerIdFor(envConfig),
     s3Config.accessKey,

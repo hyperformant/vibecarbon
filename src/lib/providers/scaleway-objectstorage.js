@@ -33,7 +33,7 @@
  * API Documentation: https://www.scaleway.com/en/docs/object-storage/
  */
 
-import { deriveStateBucketName, S3CompatibleProvider, sanitizeBucketName } from './s3-base.js';
+import { S3CompatibleProvider } from './s3-base.js';
 
 /**
  * Derive a Scaleway Object Storage REGION from a compute ZONE by stripping
@@ -90,5 +90,3 @@ export class ScalewayObjectStorageProvider extends S3CompatibleProvider {
     return 'fr-par';
   }
 }
-
-export { deriveStateBucketName, sanitizeBucketName };

@@ -1167,7 +1167,7 @@ export class HetznerProvider extends BaseProvider {
     // shared walk asks for the max page size (50) and follows every page. It
     // is best effort: a refused page ends it with what it has, and the create
     // below then says whether the key is new.
-    const ssh_keys = await this.#listAllPages('/ssh_keys', 'ssh_keys');
+    const { items: ssh_keys } = await this.#pages('/ssh_keys', 'ssh_keys');
 
     const newKeyPart = publicKey.split(' ').slice(0, 2).join(' ');
 
@@ -1232,14 +1232,7 @@ export class HetznerProvider extends BaseProvider {
         .join(',');
       query = `label_selector=${encodeURIComponent(selector)}`;
     }
-    return listHetznerPages({
-      path: '/servers',
-      key: 'servers',
-      query,
-      token: this.apiToken,
-      apiBase: HetznerProvider.API_BASE,
-      fetchImpl: fetchWithRetry,
-    });
+    return this.#pages('/servers', 'servers', query);
   }
 
   /**
@@ -1540,14 +1533,11 @@ export class HetznerProvider extends BaseProvider {
   async deleteReservedIpsByLabels(labels, { except = [] } = {}) {
     const wanted = sweepLabels(labels);
     const selector = wanted.map(([k, v]) => `${k}=${v}`).join(',');
-    const { items, complete, status } = await listHetznerPages({
-      path: '/floating_ips',
-      key: 'floating_ips',
-      query: `label_selector=${encodeURIComponent(selector)}`,
-      token: this.apiToken,
-      apiBase: HetznerProvider.API_BASE,
-      fetchImpl: fetchWithRetry,
-    });
+    const { items, complete, status } = await this.#pages(
+      '/floating_ips',
+      'floating_ips',
+      `label_selector=${encodeURIComponent(selector)}`,
+    );
     if (!complete) {
       throw new Error(
         status === undefined
@@ -1594,33 +1584,26 @@ export class HetznerProvider extends BaseProvider {
    */
   async backstopResourceListed(kind, name, labels) {
     if (kind !== 'reserved-ip') return super.backstopResourceListed(kind, name, labels);
-    const listing = await listHetznerPages({
-      path: '/floating_ips',
-      key: 'floating_ips',
-      token: this.apiToken,
-      apiBase: HetznerProvider.API_BASE,
-      fetchImpl: fetchWithRetry,
-    });
+    const listing = await this.#pages('/floating_ips', 'floating_ips');
     return listedInWhole(listing, 'Floating IP', (ip) => ip.ip === name);
   }
 
   /**
-   * Walk a paginated Hetzner list endpoint and return every entry, via the
-   * shared walker in ./hetzner-pagination.js (the same one
-   * scripts/sweep-hetzner.js uses — see that module for why an un-paginated
+   * Walk a paginated Hetzner list endpoint with this provider's token, via
+   * the shared walker in ./hetzner-pagination.js (the same one
+   * scripts/sweep-hetzner.js uses; see that module for why an un-paginated
    * GET is a correctness bug, not a performance one).
    *
-   * Soft-fail contract, unchanged from the hand-rolled walk this replaces:
-   * `[]` on a non-ok first page, and a non-ok mid-walk yields the pages
-   * collected so far.
+   * Soft-fail, as the walker is: a non-ok page ends the walk with the pages
+   * collected so far, `complete: false` and its `status`.
    *
    * @param {string} path - Collection path, e.g. `/volumes`.
    * @param {string} key - Response body key holding the array, e.g. `volumes`.
    * @param {string} [query] - Extra query params (already encoded).
-   * @returns {Promise<object[]>}
+   * @returns {Promise<{items: object[], complete: boolean, status?: number}>}
    */
-  async #listAllPages(path, key, query = '') {
-    const { items } = await listHetznerPages({
+  #pages(path, key, query = '') {
+    return listHetznerPages({
       path,
       key,
       query,
@@ -1628,7 +1611,6 @@ export class HetznerProvider extends BaseProvider {
       apiBase: HetznerProvider.API_BASE,
       fetchImpl: fetchWithRetry,
     });
-    return items;
   }
 
   /**
@@ -1640,14 +1622,7 @@ export class HetznerProvider extends BaseProvider {
    * @returns {Promise<{items: object[], complete: boolean, status?: number}>}
    */
   async listNetworksDetailed() {
-    return listHetznerPages({
-      path: '/networks',
-      key: 'networks',
-      query: '',
-      token: this.apiToken,
-      apiBase: HetznerProvider.API_BASE,
-      fetchImpl: fetchWithRetry,
-    });
+    return this.#pages('/networks', 'networks');
   }
 
   /**
@@ -1657,14 +1632,7 @@ export class HetznerProvider extends BaseProvider {
    * @returns {Promise<{ items: object[], complete: boolean, status?: number }>}
    */
   async listVolumesDetailed() {
-    return listHetznerPages({
-      path: '/volumes',
-      key: 'volumes',
-      query: '',
-      token: this.apiToken,
-      apiBase: HetznerProvider.API_BASE,
-      fetchImpl: fetchWithRetry,
-    });
+    return this.#pages('/volumes', 'volumes');
   }
 
   /**
@@ -1685,14 +1653,7 @@ export class HetznerProvider extends BaseProvider {
    * @returns {Promise<{items: object[], complete: boolean, status?: number}>}
    */
   async listLoadBalancersDetailed() {
-    return listHetznerPages({
-      path: '/load_balancers',
-      key: 'load_balancers',
-      query: '',
-      token: this.apiToken,
-      apiBase: HetznerProvider.API_BASE,
-      fetchImpl: fetchWithRetry,
-    });
+    return this.#pages('/load_balancers', 'load_balancers');
   }
 
   /**
