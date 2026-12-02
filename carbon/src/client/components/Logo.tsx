@@ -23,7 +23,7 @@ export const PROJECT_DISPLAY_NAME =
 // filenames: logo-icon.svg is the standalone mark; logo-{light,dark}.svg the
 // full lockup; logo-wordmark-{light,dark}.svg the wordmark alone.
 // PROJECT_DISPLAY_NAME supplies the images' alt text. The browser-tab favicon
-// is a separate swap — replace src/client/public/favicon.svg.
+// is a separate swap: replace src/client/public/favicon.svg.
 
 interface LogoProps {
   size?: 'sm' | 'default' | 'lg';
@@ -59,10 +59,10 @@ interface WordmarkTextProps {
 
 /**
  * Wordmark-only half of the logo, exported at the same height as <Logo> for
- * each size tier so the two compose edge-to-edge with a plain gap — no
+ * each size tier so the two compose edge-to-edge with a plain gap. No
  * fused-image or margin tuning needed. Pair with a standalone <Logo> for a
  * collapsible sidebar header: the icon stays a single, never-swapped element
- * (the standard collapse pattern — see shadcn/ui's TeamSwitcher), and only this
+ * (the standard collapse pattern, see shadcn/ui's TeamSwitcher), and only this
  * wordmark piece toggles visibility via `group-data-[collapsible=icon]`.
  */
 export function WordmarkText({ size = 'default', className, forceTheme }: WordmarkTextProps) {

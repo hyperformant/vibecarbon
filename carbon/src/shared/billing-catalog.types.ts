@@ -13,7 +13,7 @@
 export interface CatalogTier {
   /** Provider price ID (e.g. Stripe `price_...`). */
   priceId: string;
-  /** Product name — the tier's display name. */
+  /** Product name: the tier's display name. */
   name: string;
   description: string | null;
   /** Feature bullets, from the product's provider "marketing features". */

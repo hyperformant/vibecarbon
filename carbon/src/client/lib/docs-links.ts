@@ -9,7 +9,7 @@
  * these checks or an explicit visibility flag.
  */
 
-/** The API reference route. Kept distinct from `/docs` — it is a separate toggle. */
+/** The API reference route. Kept distinct from `/docs`: it is a separate toggle. */
 const API_DOCS_PATH = '/api/docs';
 
 /** True for the API reference route and anything nested under it. */

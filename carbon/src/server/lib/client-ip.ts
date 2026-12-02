@@ -22,7 +22,7 @@ let warnedAboutMissingIP = false;
  * address of the host it received the connection from. With N trusted proxy
  * hops in front of this server (`TRUSTED_PROXY_HOPS`, default 1 = Traefik), the
  * real client IP is the Nth entry counted from the RIGHT. Every entry to the
- * left of that is attacker-supplied and MUST be ignored — trusting the leftmost
+ * left of that is attacker-supplied and MUST be ignored. Trusting the leftmost
  * value (as the previous implementations did) lets a client spoof an arbitrary
  * IP and mint fresh rate-limit / login-lockout buckets at will.
  *

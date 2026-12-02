@@ -125,7 +125,7 @@ export async function listProjectContainers(project: string): Promise<DockerCont
 /**
  * Strip the multiplexed-stream framing the Engine API uses for non-TTY
  * containers: frames of [type(1) 0x00 0x00 0x00 size(4, BE)] + payload.
- * TTY containers return the raw byte stream instead — detected by the first
+ * TTY containers return the raw byte stream instead, detected by the first
  * frame header not matching (log text starts with a printable byte).
  */
 export function demuxDockerLogs(buf: Buffer): string {

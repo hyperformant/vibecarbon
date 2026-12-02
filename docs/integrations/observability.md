@@ -32,7 +32,7 @@ To enable observability locally:
 docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d
 ```
 
-Access Grafana at: **http://grafana.localhost** (via Traefik — Grafana no longer
+Access Grafana at: **http://grafana.localhost** (via Traefik: Grafana no longer
 publishes a host port). Anonymous access is disabled, so sign in with your
 `ADMIN_EMAIL` / `ADMIN_PASSWORD` (the module's compose file maps them to Grafana's
 `GF_SECURITY_ADMIN_USER` / `GF_SECURITY_ADMIN_PASSWORD`; there are no separate
@@ -51,8 +51,8 @@ Access Grafana at: **https://grafana.yourdomain.com**
 `vibecarbon add observability` also installs the Kubernetes manifests into
 `k8s/base/observability/` and adds an `observability/` entry to
 `k8s/base/kustomization.yaml`. The k8s deploy applies the base kustomization
-(`kubectl apply -k k8s/base`), so the stack — Prometheus, Grafana, Loki, and
-their RBAC / PVCs / NetworkPolicies — comes up alongside the app with no extra
+(`kubectl apply -k k8s/base`), so the stack (Prometheus, Grafana, Loki, and
+their RBAC / PVCs / NetworkPolicies) comes up alongside the app with no extra
 flags.
 
 On Kubernetes, Grafana is exposed at **`https://<domain>/admin/grafana`** behind

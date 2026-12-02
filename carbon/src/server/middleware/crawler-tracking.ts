@@ -12,7 +12,7 @@ import type { HonoVariables } from '../types';
  * "AI Visibility" page.
  *
  * Registered as `app.use('*', crawlerTracking)` in `src/server/index.ts`,
- * immediately after the request logger and BEFORE the `/api/*` rate limiters —
+ * immediately after the request logger and BEFORE the `/api/*` rate limiters:
  * crawler traffic hits `/`, `/docs/*`, `/llms.txt` and the `.md` mirrors, never
  * the API.
  *
@@ -26,10 +26,10 @@ import type { HonoVariables } from '../types';
  *    turn into a log flood or a failed page load.
  *  - A per-crawler hourly cap bounds the damage from a misbehaving bot (or a
  *    spoofed UA) hammering the site. Plain counters + window timestamps,
- *    deliberately no timer — this module must not keep the event loop alive
+ *    deliberately no timer: this module must not keep the event loop alive
  *    (see the rate-limiter's setInterval, which tests have to mock away).
  *
- * SECURITY: no IP address and no other request header is stored — only the
+ * SECURITY: no IP address and no other request header is stored. Only the
  * crawler name, a bucketed path, and a truncated User-Agent. There is
  * deliberately no personal data here, so the table needs no retention story
  * beyond the prune scheduled in db/migrations/0002_baseline_post.sql.
@@ -40,7 +40,7 @@ const MAX_USER_AGENT_LENGTH = 256;
 /**
  * Belt-and-braces cap on the stored path. After bucketing (below) a path can
  * only be a repo-controlled manifest key or OTHER_PATH, so this should never
- * bite — it stays because `path` is part of `crawler_hits_daily`'s primary key,
+ * bite. It stays because `path` is part of `crawler_hits_daily`'s primary key,
  * where an oversized value would fail the index-tuple limit at rollup time.
  */
 const MAX_PATH_LENGTH = 1024;
@@ -74,7 +74,7 @@ const TRACKED_EXTENSIONS = new Set(['md', 'txt', 'xml']);
 /**
  * Generated files that are not routes in the SEO manifest but are exactly the
  * things AI crawlers fetch. Kept in sync with scripts/generate-seo.ts and
- * generate-sitemap.ts / generate-rss.ts by hand — the list is tiny and stable.
+ * generate-sitemap.ts / generate-rss.ts by hand: the list is tiny and stable.
  */
 const FIXED_TRACKED_FILES = [
   '/llms.txt',
@@ -96,7 +96,7 @@ let knownPaths: Set<string> | null = null;
  * SEO manifest, each route's `.md` mirror, and the fixed generated files.
  *
  * SECURITY (HIGH-1): without this allow-list, `path` is attacker-controlled
- * with unbounded cardinality — the SPA fallback serves *any* URL, and this
+ * with unbounded cardinality: the SPA fallback serves *any* URL, and this
  * middleware runs before routing, so `GET /<random>` with a spoofed `GPTBot`
  * UA would mint a brand-new `crawler_hits_daily` primary key on every request.
  * That table is a permanent rollup, so unbounded key cardinality is unbounded
@@ -146,7 +146,7 @@ function hasUntrackedExtension(path: string): boolean {
   const lastSegment = path.slice(path.lastIndexOf('/') + 1);
   const dot = lastSegment.lastIndexOf('.');
   // dot <= 0 means "no extension" (or a dotfile like `.well-known`), which is
-  // the normal SPA-route shape — those we DO track.
+  // the normal SPA-route shape. Those we DO track.
   if (dot <= 0) return false;
   return !TRACKED_EXTENSIONS.has(lastSegment.slice(dot + 1).toLowerCase());
 }

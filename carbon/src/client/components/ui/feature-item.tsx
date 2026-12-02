@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils';
 /*
  * Feature-grid item primitive from Launch UI (MIT). Vendored under this name
  * because the template already ships an unrelated Shadcn `Item` primitive at
- * ui/item.tsx — this is the simpler icon + title + description card the Launch
+ * ui/item.tsx. This is the simpler icon + title + description card the Launch
  * UI "items" block composes. Pure layout over Shadcn tokens; nothing to convert.
  */
 

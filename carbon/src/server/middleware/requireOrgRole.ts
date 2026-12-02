@@ -59,7 +59,7 @@ export function requireOrgRole(roles: string[]) {
         type = body?.type;
         organizationId = body?.organizationId;
       } catch {
-        // Malformed JSON — let the handler's own validation return the 400 so
+        // Malformed JSON: let the handler's own validation return the 400 so
         // error handling stays in one place. No data is accessed here.
         await next();
         return;

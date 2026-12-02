@@ -19,7 +19,7 @@ const ORG_BILLING_ROLES = ['OWNER', 'ADMIN'];
 
 const billingRoutes = new Hono<{ Variables: HonoVariables }>();
 
-// Strict limiters on the provider-cost routes — each creates a Stripe/Paddle/
+// Strict limiters on the provider-cost routes: each creates a Stripe/Paddle/
 // Polar checkout/setup/portal object, so the app-wide 100/min/IP still allows
 // 100 provider objects/min. Registered BEFORE the route handlers (Hono applies
 // middleware in registration order). Authed + org-role gated already, so a
@@ -477,7 +477,7 @@ billingRoutes.post('/checkout', requireAal2, requireOrgRole(ORG_BILLING_ROLES), 
 });
 
 // ============================================================================
-// SETUP (add payment method without subscribing — Stripe-only feature)
+// SETUP (add payment method without subscribing, Stripe-only feature)
 // ============================================================================
 
 const setupSchema = z.object({

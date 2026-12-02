@@ -60,7 +60,7 @@ const SITE_NAME = loadSiteName(indexHtml);
 function loadSiteDescription(): string {
   const match = indexHtml?.match(/<meta\s+name="description"\s+content="([^"]*)"/);
   if (match?.[1]) return decodeHtmlEntities(match[1]);
-  return `${SITE_NAME} — product documentation, blog, and changelog.`;
+  return `${SITE_NAME}: product documentation, blog, and changelog.`;
 }
 
 const SITE_DESCRIPTION = loadSiteDescription();
@@ -183,7 +183,7 @@ function linkListHtml(siteUrl: string, pages: ContentPage[]): string {
   const items = pages
     .map(
       (p) =>
-        `<li><a href="${escapeHtml(`${siteUrl}${p.route}`)}">${escapeHtml(p.title)}</a>${p.description ? ` — ${escapeHtml(p.description)}` : ''}</li>`
+        `<li><a href="${escapeHtml(`${siteUrl}${p.route}`)}">${escapeHtml(p.title)}</a>${p.description ? `: ${escapeHtml(p.description)}` : ''}</li>`
     )
     .join('\n');
   return `<ul>\n${items}\n</ul>`;
@@ -281,7 +281,7 @@ function buildRouteMeta(
   };
   routes['/docs'] = {
     title: fullTitle('Documentation'),
-    description: `${SITE_NAME} documentation — setup, guides, and reference.`,
+    description: `${SITE_NAME} documentation: setup, guides, and reference.`,
     canonical: canonical('/docs'),
     html: `<main><h1>${escapeHtml(SITE_NAME)} Documentation</h1>${linkListHtml(siteUrl, docs)}</main>`,
   };
@@ -392,7 +392,7 @@ function buildLlmsFullTxt(
   const sections = [...docs, ...blog, ...changelog].map(
     (p) => `<!-- Source: ${siteUrl}${p.route} -->\n\n${pageMarkdown(p)}`
   );
-  return `# ${SITE_NAME} — full documentation\n\n> ${SITE_DESCRIPTION}\n\n${sections.join('\n\n---\n\n')}\n`;
+  return `# ${SITE_NAME}: full documentation\n\n> ${SITE_DESCRIPTION}\n\n${sections.join('\n\n---\n\n')}\n`;
 }
 
 // ============================================================================

@@ -205,7 +205,7 @@ export function createRateLimiter(options: { windowMs: number; max: number }) {
     // SECURITY: prefer a per-user bucket for authenticated requests so a single
     // account behind a shared/NAT'd IP can't exhaust everyone else's budget (and
     // can't dodge its own limit by rotating IPs). Falls back to the trusted
-    // client IP — resolved via getClientIp, which ignores attacker-supplied
+    // client IP, resolved via getClientIp, which ignores attacker-supplied
     // X-Forwarded-For entries. Note: the app-wide limiters in index.ts run
     // before the auth middleware sets `user`, so those key by IP.
     const user = c.get('user');

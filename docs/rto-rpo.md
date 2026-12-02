@@ -33,9 +33,9 @@ customer-identical path (no shortcuts, per house e2e rules).
 | Published figure | Source | Exact query (`sqlite3 tests/results/e2e.db`) |
 | :--- | :--- | :--- |
 | Failover command wall-clock (incl. provisioning) | `steps.duration_ms`, `name='failover'` | `SELECT s.duration_ms FROM steps s JOIN scenarios sc ON s.scenario_id=sc.id WHERE sc.mode='k8s-ha' AND s.name='failover' AND s.status='pass' AND sc.run_id='<run>';` |
-| — worker provisioning (IaC 0→N) | `perf_substep` `failover.provisionWorkers` | `SELECT p.duration_ms FROM perf_substep p JOIN steps s ON p.step_id=s.id JOIN scenarios sc ON s.scenario_id=sc.id WHERE p.name='failover.provisionWorkers' AND sc.run_id='<run>';` |
-| — standby db promotion | `perf_substep` `failover.promoteStandby` | same as above with `p.name='failover.promoteStandby'` |
-| — remainder (quiesce, catch-up gate, wal-g write-guard move, app scale-up, readiness gate, DNS flip) | derived: total − provisioning − promotion | arithmetic over the three queries above |
+| - worker provisioning (IaC 0→N) | `perf_substep` `failover.provisionWorkers` | `SELECT p.duration_ms FROM perf_substep p JOIN steps s ON p.step_id=s.id JOIN scenarios sc ON s.scenario_id=sc.id WHERE p.name='failover.provisionWorkers' AND sc.run_id='<run>';` |
+| - standby db promotion | `perf_substep` `failover.promoteStandby` | same as above with `p.name='failover.promoteStandby'` |
+| - remainder (quiesce, catch-up gate, wal-g write-guard move, app scale-up, readiness gate, DNS flip) | derived: total − provisioning − promotion | arithmetic over the three queries above |
 | Planned outage-side upper bound | derived: total − provisioning | see below |
 | Post-failover verification | `steps.duration_ms`, `name='verify-failover'` | same as the first query with `s.name='verify-failover'` |
 | Planned RPO = 0 evidence | `verifications` `replication_failover_continuity` | `SELECT v.status FROM verifications v JOIN steps s ON v.step_id=s.id JOIN scenarios sc ON s.scenario_id=sc.id WHERE v.check_name='replication_failover_continuity' AND sc.run_id='<run>';` |

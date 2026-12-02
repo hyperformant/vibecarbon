@@ -82,7 +82,7 @@ async function resolveHighestPlan(userId: string): Promise<PlanId> {
 export function requirePlan(minimumPlan: PlanId) {
   return async (c: Context<{ Variables: HonoVariables }>, next: Next) => {
     // If billing isn't configured at all (dev / self-hosted with no provider),
-    // allow all requests. Uses isBillingConfigured() — provider-agnostic —
+    // allow all requests. Uses isBillingConfigured() (provider-agnostic)
     // rather than the Stripe-only check, so Paddle/Polar deployments gate too.
     if (!isBillingConfigured()) {
       await next();

@@ -44,7 +44,7 @@ import { FloatingLogoMark } from './FloatingLogoMark';
 
 /**
  * The stack drawn as a cross-section: six labeled strata whose left-edge
- * accent steps teal→magenta with depth — the "nothing hidden, all the way
+ * accent steps teal→magenta with depth: the "nothing hidden, all the way
  * down" motif shared with the Grounded pillar mark. Each layer card carries
  * its technologies as brand-mark chips.
  *
@@ -64,7 +64,7 @@ function depthColor(i: number, count: number) {
 
 /** A chip is either an icon-fronted feature name or a brand-marked product
  *  (one or two SVG urls); `badge` renders a muted mono affix (e.g. "add-on").
- *  Brand marks ship at their official colors, unmodified — a mark whose
+ *  Brand marks ship at their official colors, unmodified. A mark whose
  *  official color doesn't survive both themes gets a Tabler feature icon
  *  instead, never a recolored logo. */
 type Chip = ({ name: string; icon: IconComponent } | { name: string; imgs: string[] }) & {

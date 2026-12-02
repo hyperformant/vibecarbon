@@ -724,8 +724,8 @@ A project created before the per-project state passphrase gets one too. It encry
 ## telemetry
 
 Control anonymous usage analytics. `vibecarbon` sends command names,
-versions, and (when inside a project) the provider and deploy mode — never
-arguments, paths, or personal data — to help prioritize development. The
+versions, and (when inside a project) the provider and deploy mode (never
+arguments, paths, or personal data) to help prioritize development. The
 version update check is separate and always runs (it carries no data).
 
 {/* BEGIN GENERATED: flags telemetry */}
@@ -847,7 +847,7 @@ vibecarbon destroy prod -y -confirm myapp-prod
 
 The following are deleted from the environment's cloud provider: servers and
 all data on them, volumes (orphaned PVCs), firewalls, and SSH keys (deployment
-keys only) — plus DNS records and health checks at whichever DNS provider the
+keys only), plus DNS records and health checks at whichever DNS provider the
 environment uses. GitHub is left alone: destroy changes nothing there. A k8s environment that ran
 `configure cicd` leaves each cluster's `vibecarbon flux <cluster>` deploy key on
 your repo, and the write side too: the `vibecarbon deploy branch` key, the
@@ -862,8 +862,8 @@ gh repo deploy-key delete <id>
 ```
 
 > Production environments (`prod` or `production`) require a type-to-confirm
-> prompt **even with `-y`**. This is a hard guard that can't be bypassed —
-> scripts supply the value with `-confirm <project>-<env>`; without it, and
+> prompt **even with `-y`**. This is a hard guard that can't be bypassed.
+> Scripts supply the value with `-confirm <project>-<env>`; without it, and
 > with no terminal to type in, the command exits instead of waiting.
 
 Each storage region of a project normally has one backups bucket, shared by
@@ -925,7 +925,7 @@ vibecarbon backup prod -action create -y
 Restore the database to a point in time. Restore is wal-g-native: it fetches
 the latest base backup from object storage and replays WAL either to the
 present (`latest`) or to an ISO-8601 instant (point-in-time recovery). There
-is no "restore this file" — backups are not files.
+is no "restore this file": backups are not files.
 
 ```bash
 # Interactive: prompts for env and restore point
@@ -1275,7 +1275,7 @@ bypasses the firewall entirely.
 
 | Variable | Description |
 |----------|-------------|
-| `HETZNER_API_TOKEN`, `DIGITALOCEAN_API_TOKEN`, `LINODE_API_TOKEN`, `VULTR_API_TOKEN`, `SCALEWAY_SECRET_KEY` | Your environment provider's API token — enables live server status checks and deployment. You only need the one for the provider that environment uses. |
+| `HETZNER_API_TOKEN`, `DIGITALOCEAN_API_TOKEN`, `LINODE_API_TOKEN`, `VULTR_API_TOKEN`, `SCALEWAY_SECRET_KEY` | Your environment provider's API token. Enables live server status checks and deployment. You only need the one for the provider that environment uses. |
 | `CLOUDFLARE_API_TOKEN` | Required for Cloudflare DNS operations |
 | `ALLOWED_SSH_IPS` | Bootstrap CIDRs for non-interactive deploys (CI) |
 | `DEV_PORT_OFFSET` | Port offset for local development (set by `vibecarbon up`) |

@@ -22,7 +22,7 @@ npm run test:coverage  # writes coverage/ HTML (v8)
 npm run test:prepush   # what the pre-push git hook runs (lint + all three tiers)
 ```
 
-The pre-push hook is installed automatically by `vibecarbon create` — bypass with `git push --no-verify` only if you understand why the tests are red.
+The pre-push hook is installed automatically by `vibecarbon create`. Bypass with `git push --no-verify` only if you understand why the tests are red.
 
 ## Database tier
 
@@ -72,14 +72,14 @@ tests/
         └── contact.test.ts            src/server/routes/v1/contact.ts
 ```
 
-**Heuristic** — if the test imports `react` or `@testing-library/react`, it's `component`. If it imports anything from `src/server/`, it's `integration`. Otherwise it's `unit`.
+**Heuristic**: if the test imports `react` or `@testing-library/react`, it's `component`. If it imports anything from `src/server/`, it's `integration`. Otherwise it's `unit`.
 
 ## Tier picking guide
 
 - **Could this be a pure function?** Refactor it into one and write a `unit` test. Cheap, fast, never flaky.
 - **Behavior depends on the DOM, focus, keyboard, or React state transitions?** `component` tier.
 - **You want to assert what the Hono route returns for a real request?** `integration` tier.
-- **You want to prove two files agree on a key set, schema, or constants?** `structural` test under `tests/structural/` — runs under `unit`.
+- **You want to prove two files agree on a key set, schema, or constants?** `structural` test under `tests/structural/` (runs under `unit`).
 
 ## Helpers
 
@@ -92,12 +92,12 @@ All under `tests/_helpers/`:
 | `factories.ts` → `makeUser`, `makeOrg`, `makeContactSubmission` | Plausible domain objects to hand back from a mocked query. |
 | `drizzle-mock.ts` → `queryChain(run)` | Standing in for a Drizzle query: every builder method returns the chain, and awaiting it calls `run` for the rows (or throws, to simulate a failed query). |
 | `env.ts` → `mockEnv({...})` | Temporarily swap process.env vars for one test; returns a restore closure. |
-| `setup-rtl.ts` | Wired into the `component` project — loads jest-dom matchers and runs RTL's cleanup between tests. |
+| `setup-rtl.ts` | Wired into the `component` project: loads jest-dom matchers and runs RTL's cleanup between tests. |
 | `setup-integration.ts` | Wired into the `integration` project. Seeds plausible env values (auth secret, site URL, db host) so server modules pass zod validation when imported. |
 
 ## Mocking the external boundary
 
-Server-side modules are imported with their relative paths inside `src/server/`. Pass the path alias `@server/...` to `vi.mock` — vitest matches by resolved file path, so it'll intercept whichever path the production code happens to use.
+Server-side modules are imported with their relative paths inside `src/server/`. Pass the path alias `@server/...` to `vi.mock`: vitest matches by resolved file path, so it'll intercept whichever path the production code happens to use.
 
 The database seam is `@server/db/client`. Replace `adminDb` and `withUserDb` with `queryChain` doubles, so the route logic runs without Postgres; the `db` tier above is where queries meet the real engine and RLS.
 
@@ -128,12 +128,12 @@ vi.mock('@server/lib/stripe', () => ({
   stripe: { checkout: { sessions: { create: vi.fn() } } },
 }));
 
-// SMTP — fire-and-forget
+// SMTP: fire-and-forget
 vi.mock('@server/lib/email', () => ({
   sendEmail: vi.fn().mockResolvedValue(undefined),
 }));
 
-// Rate limiter — the real one starts a 60s setInterval at module load;
+// Rate limiter: the real one starts a 60s setInterval at module load;
 // replace with a pass-through middleware so tests exit cleanly.
 vi.mock('@server/lib/rate-limiter', () => ({
   createRateLimiter: () => async (_c: unknown, next: () => Promise<void>) => {
@@ -141,13 +141,13 @@ vi.mock('@server/lib/rate-limiter', () => ({
   },
 }));
 
-// Logger — quiet the expected error-path log
+// Logger: quiet the expected error-path log
 vi.mock('@server/lib/logger', () => ({
   logger: { error: vi.fn(), info: vi.fn(), warn: vi.fn(), debug: vi.fn() },
 }));
 ```
 
-Client-side fetch — stub the global and unstub in afterEach:
+Client-side fetch. Stub the global and unstub in afterEach:
 
 ```ts
 beforeEach(() => {
@@ -156,7 +156,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 ```
 
-TanStack Query in component tests — wrap with a fresh QueryClient each render, `retry: false` so rejected fetches surface immediately:
+TanStack Query in component tests. Wrap with a fresh QueryClient each render, `retry: false` so rejected fetches surface immediately:
 
 ```tsx
 function makeWrapper() {
@@ -169,9 +169,9 @@ const { result } = renderHook(() => useMyHook(), { wrapper: makeWrapper() });
 
 ## Don't mock these
 
-- `zod` schemas — they're the contract; test the route's behavior through them.
+- `zod` schemas: they're the contract; test the route's behavior through them.
 - The route file under test (obviously).
-- `clsx`, `class-variance-authority`, or other pure UI utilities — let them run.
+- `clsx`, `class-variance-authority`, or other pure UI utilities: let them run.
 
 ## What we deliberately don't do (yet)
 

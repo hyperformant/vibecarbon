@@ -270,7 +270,7 @@ export default function Dashboard() {
               selectedOrganizationRole ? (
                 <span className="capitalize">{selectedOrganizationRole.toLowerCase()}</span>
               ) : (
-                '—'
+                '–'
               )
             }
             hint={selectedOrganization?.name ?? 'No active org'}

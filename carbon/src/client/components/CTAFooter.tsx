@@ -25,7 +25,7 @@ export function CTAFooter({
 
   return (
     <footer ref={ref} className="relative">
-      {/* Background layer — fades/slides in as the footer scrolls into view. */}
+      {/* Background layer: fades/slides in as the footer scrolls into view. */}
       <motion.div
         style={{ opacity, y: prefersReducedMotion ? 0 : y }}
         className={`absolute inset-0 ${gradient}`}

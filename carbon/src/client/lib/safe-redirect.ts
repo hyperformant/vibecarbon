@@ -16,7 +16,7 @@ export function getSafeRedirect(redirectParam: string | null): string {
 
   // Absolute URLs: allow ONLY the current host or a subdomain of it. The login
   // page is served on the app's own origin, so anchoring on
-  // window.location.hostname is exact — this preserves the admin-tool
+  // window.location.hostname is exact. This preserves the admin-tool
   // ForwardAuth flow (login on the apex, redirect back to the grafana./n8n.
   // subdomains) while rejecting look-alikes. The previous "last two DNS
   // labels" heuristic was an OPEN REDIRECT on multi-part public suffixes:
@@ -39,7 +39,7 @@ export function getSafeRedirect(redirectParam: string | null): string {
 }
 
 /**
- * Navigate to redirect target — uses window.location for absolute URLs
+ * Navigate to redirect target. Uses window.location for absolute URLs
  * (cross-subdomain) and react-router navigate for relative paths.
  */
 export function performRedirect(redirect: string, navigate: ReturnType<typeof useNavigate>) {

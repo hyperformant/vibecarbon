@@ -13,7 +13,7 @@ import type { HonoVariables } from '../types';
 const healthRoutes = new Hono<{ Variables: HonoVariables }>();
 
 // Liveness probe: returns 200 if the server process is running.
-// No external dependency checks — if this handler executes, the server is alive.
+// No external dependency checks: if this handler executes, the server is alive.
 // `adminReady` says whether the startup bootstrap has confirmed the
 // ADMIN_EMAIL super admin can sign in; `adminStatus` says why not
 // (pending, or terminal: skipped / refused / failed, see auth/admin-status.ts).

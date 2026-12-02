@@ -41,7 +41,7 @@ newsletterRoutes.post('/subscribe', async (c) => {
       .limit(1);
 
     if (existing?.status === 'active') {
-      // Already subscribed — don't reveal this to prevent email enumeration
+      // Already subscribed: don't reveal this to prevent email enumeration
       return c.json({ success: true, message: 'Check your email to confirm your subscription.' });
     }
 
@@ -109,7 +109,7 @@ newsletterRoutes.get('/confirm', async (c) => {
   }
 
   try {
-    // NOTE: confirmation_token is intentionally NOT cleared here — it doubles as
+    // NOTE: confirmation_token is intentionally NOT cleared here: it doubles as
     // the per-subscriber unsubscribe secret (see the unsubscribe route below).
     // Re-confirmation is already prevented by the `status = 'pending'` filter.
     const [data] = await adminDb
@@ -145,7 +145,7 @@ newsletterRoutes.get('/unsubscribe', async (c) => {
   // SECURITY: require the per-subscriber token (confirmation_token) so a caller
   // can't unsubscribe an arbitrary address by guessing/knowing only the email.
   // The token was matched against the wrong column (`id`) before, and was
-  // optional — either flaw let anyone unsubscribe anyone.
+  // optional. Either flaw let anyone unsubscribe anyone.
   if (!email || !token) {
     return c.json({ error: 'Missing email or unsubscribe token' }, 400);
   }

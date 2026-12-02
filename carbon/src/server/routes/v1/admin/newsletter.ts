@@ -23,9 +23,9 @@ adminNewsletterRoutes.use('*', requireSuperAdmin);
  *
  * SECURITY: subscriber `name` is attacker-controlled via the public /subscribe
  * endpoint. Two hazards are handled:
- *  1. CSV structure — always quote and double any internal `"` so a value can't
+ *  1. CSV structure: always quote and double any internal `"` so a value can't
  *     inject extra columns/rows.
- *  2. CSV/formula injection — a cell beginning with `= + - @` or a control char
+ *  2. CSV/formula injection: a cell beginning with `= + - @` or a control char
  *     (tab, CR) is executed as a formula by Excel/Sheets when the file is opened.
  *     Prefix such cells with a single quote to neutralize them.
  */

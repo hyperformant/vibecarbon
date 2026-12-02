@@ -60,7 +60,7 @@ k8s/
 
 `vibecarbon deploy <env>` provisions the Hetzner servers, network, firewall,
 and floating IP via Pulumi (Automation API; no Pulumi CLI required). Stack
-state is stored in your Hetzner S3 bucket — there are no `.tf` files or
+state is stored in your Hetzner S3 bucket. There are no `.tf` files or
 local state to manage.
 
 ```bash
@@ -168,11 +168,11 @@ Worker VMs are provisioned at deploy time; the interactive deploy prompt asks fo
 
 ### Cluster Autoscaler (VPS-level)
 
-VPS-level autoscaling is on by default with a bounded ceiling — every k8s deploy installs cluster-autoscaler against the Hetzner Cloud API.
+VPS-level autoscaling is on by default with a bounded ceiling: every k8s deploy installs cluster-autoscaler against the Hetzner Cloud API.
 
 **Defaults**
 
-- `min=1, max=3` — one static worker, plus up to two CA-spawned workers on demand.
+- `min=1, max=3`: one static worker, plus up to two CA-spawned workers on demand.
 
 **Deploy-time bounds**
 
@@ -184,7 +184,7 @@ vibecarbon deploy prod -mode k8s
 **Re-tuning bounds without a full deploy**
 
 ```bash
-# The interactive scale flow re-tunes the CA bounds — no Pulumi run needed
+# The interactive scale flow re-tunes the CA bounds, no Pulumi run needed
 # for the CA-managed pool
 vibecarbon scale prod
 ```
@@ -200,7 +200,7 @@ The static floor is what your project quota is reserved for; CA scales additiona
 
 **HA mode symmetry**
 
-In `--ha` mode both clusters use the same `--min-workers/--max-workers` bounds — the standby is kept failover-ready (its scaler doesn't bring up additional workers while the cluster is dormant, but the bounds are pre-configured so failover is instant). While dormant, the standby's TLS certificate is intentionally self-signed (only the primary holds a Let's Encrypt certificate, because Let's Encrypt validates over HTTP-01 and only the cluster your DNS points at can answer); failover re-points the standby's certificate at the real issuer as part of promotion, so the promoted cluster serves a trusted certificate within a couple of minutes.
+In `--ha` mode both clusters use the same `--min-workers/--max-workers` bounds. The standby is kept failover-ready (its scaler doesn't bring up additional workers while the cluster is dormant, but the bounds are pre-configured so failover is instant). While dormant, the standby's TLS certificate is intentionally self-signed (only the primary holds a Let's Encrypt certificate, because Let's Encrypt validates over HTTP-01 and only the cluster your DNS points at can answer); failover re-points the standby's certificate at the real issuer as part of promotion, so the promoted cluster serves a trusted certificate within a couple of minutes.
 
 **Hetzner project quota**
 

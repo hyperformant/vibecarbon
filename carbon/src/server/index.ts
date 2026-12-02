@@ -116,8 +116,8 @@ app.use('*', accessLog());
 app.use('*', migrationsGate());
 
 // AI Visibility: record AI/search-crawler document fetches (fire-and-forget,
-// never awaited). Deliberately registered here — on '*' and BEFORE the /api/*
-// limiters — because crawlers fetch '/', '/docs/*', '/llms.txt' and the .md
+// never awaited). Deliberately registered here (on '*' and BEFORE the /api/*
+// limiters) because crawlers fetch '/', '/docs/*', '/llms.txt' and the .md
 // mirrors, never the API. The middleware itself filters out API/asset paths.
 app.use('*', crawlerTracking);
 
@@ -125,7 +125,7 @@ app.use('*', crawlerTracking);
 app.use('/api/v1/*', createRateLimiter({ windowMs: 60 * 1000, max: 100 }));
 // Both the exact liveness path AND the sub-paths: `/api/health` is an EXACT
 // Hono match, so a bare `/api/health` rule would leave `/api/health/ready`
-// (which does a DB round-trip) unlimited — an unauthenticated DB-amplification
+// (which does a DB round-trip) unlimited: an unauthenticated DB-amplification
 // vector. Cover the bare path and the glob.
 app.use('/api/health', createRateLimiter({ windowMs: 60 * 1000, max: 100 }));
 app.use('/api/health/*', createRateLimiter({ windowMs: 60 * 1000, max: 100 }));

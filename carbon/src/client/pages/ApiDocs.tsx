@@ -28,7 +28,7 @@ export default function ApiDocs() {
                 --scalar-color-3: oklch(0.55 0.02 261);
                 --scalar-color-accent: oklch(0.82 0.14 192);
 
-                /* Backgrounds — transparent so the app background shows through */
+                /* Backgrounds: transparent so the app background shows through */
                 --scalar-background-1: transparent;
                 --scalar-background-2: oklch(0.18 0.025 258 / 0.5);
                 --scalar-background-3: oklch(0.22 0.03 255 / 0.5);
@@ -37,7 +37,7 @@ export default function ApiDocs() {
                 /* Border */
                 --scalar-border-color: oklch(0.33 0.025 195 / 0.6);
 
-                /* Radius — match app's --radius system */
+                /* Radius: match app's --radius system */
                 --scalar-radius: var(--radius);
                 --scalar-radius-lg: var(--radius-xl);
 
