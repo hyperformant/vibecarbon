@@ -11,10 +11,9 @@
  *
  * The check is deliberately strict: a Vibecarbon project always has
  * `docker-compose.yml` at its root (templated by `vibecarbon create`),
- * even for cloud-only k8s deploys. Requiring both `.vibecarbon.json`
- * (loadProjectConfig, with package.json fallback) AND `docker-compose.yml`
- * means the Vibecarbon source repo itself — which has a package.json but
- * no docker-compose.yml — is correctly rejected.
+ * even for cloud-only k8s deploys. Both `.vibecarbon.json`
+ * (loadProjectConfig) and `docker-compose.yml` are required, so a Node
+ * repo that only has a compose file is rejected.
  */
 
 import * as p from '@clack/prompts';

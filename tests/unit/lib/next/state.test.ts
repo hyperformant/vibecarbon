@@ -67,7 +67,7 @@ describe('detectProjectState', () => {
     expect((result as { subdir: string | null }).subdir).toBe(sub);
   });
 
-  it('does not adopt an ancestor that only satisfies the package.json fallback', async () => {
+  it('does not adopt an ancestor that has no .vibecarbon.json', async () => {
     dir = createTempDir('next-state-');
     writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'some-monorepo' }));
     writeFileSync(join(dir, 'docker-compose.yml'), 'services: {}\n');

@@ -139,7 +139,9 @@ command one merged object.
 `PROJECT_KEY_OWNER` in `src/lib/config.js` is the one table that says which
 file owns each top-level key. `readProjectConfigFile` merges the two files, and
 `updateProjectConfig` splits the changed object back by that table under one
-lock. A key the table does not list cannot be saved: the write throws and
+lock. A directory without `.vibecarbon.json` is not a project:
+`loadProjectConfig` returns null there, whatever else the directory holds. A
+key the table does not list cannot be saved: the write throws and
 changes neither file. A state key found in both files is refused on read, with
 a message that says which file to take it out of. No code reads or writes
 either file by hand, the e2e harness included

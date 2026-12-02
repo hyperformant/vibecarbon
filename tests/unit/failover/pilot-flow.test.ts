@@ -18,7 +18,7 @@
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as p from '@clack/prompts';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { k8sRoleKubectl } from '../helpers/k8s-role-kubectl.js';
 
 // The first base backup on the new timeline has its own tests
@@ -1891,6 +1891,13 @@ describe('failoverHA: the promoted sizes, said at the end', () => {
 });
 
 describe('preflightPilotFailover exit branches', () => {
+  // The preflight reads the project it runs in, as failover does after its
+  // "in a project" guard.
+  beforeEach(() => {
+    const dir = createTempDir('vc-pilot-preflight-');
+    writeFileSync(join(dir, '.vibecarbon.json'), JSON.stringify({ projectName: 'vibecarbon' }));
+    vi.spyOn(process, 'cwd').mockReturnValue(dir);
+  });
   afterEach(() => vi.restoreAllMocks());
 
   it('exits(1) when the pilot-light config is missing', async () => {

@@ -167,9 +167,8 @@ describe('updateProjectConfig', () => {
     expect(readdirSync(dir)).toEqual(['.vibecarbon.json']);
   });
 
-  it('reads the raw file, never the synthesized fields loadProjectConfig adds', () => {
-    // No .vibecarbon.json, a .env.local with a secret: the write must not
-    // carry `secrets` (or a synthesized projectName) into either file.
+  it('a write with no .vibecarbon.json saves only what the mutator set', () => {
+    // A .env.local with a secret beside it: nothing from it reaches either file.
     writeFileSync(join(dir, '.env.local'), 'PROJECT_NAME=myapp\nSOME_SECRET=hunter2\n');
     updateProjectConfig((config) => {
       config.environments = { dev: {} };
