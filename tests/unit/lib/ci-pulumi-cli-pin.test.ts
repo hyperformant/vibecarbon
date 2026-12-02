@@ -29,7 +29,10 @@ describe('CI installs a pinned pulumi CLI for the integration tier', () => {
 
   it('pins the version to the installed @pulumi/pulumi SDK, never latest', () => {
     expect(integration).toMatch(/require\('@pulumi\/pulumi\/package\.json'\)\.version/);
-    expect(integration).toMatch(/get\.pulumi\.com \| sh -s -- --version "\$version"/);
+    expect(integration).toMatch(/uses: pulumi\/actions@[0-9a-f]{40} # v\d/);
+    expect(integration).toMatch(
+      /pulumi-version: \$\{\{ steps\.pulumi-version\.outputs\.version \}\}/,
+    );
   });
 
   it('the real-engine test fails, never skips, under CI', () => {

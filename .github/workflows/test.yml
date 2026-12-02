@@ -148,11 +148,14 @@ jobs:
       # under CI without it.
       # Pinned to the @pulumi/pulumi SDK version the lockfile installed, so the
       # CLI and SDK move together with no second version literal to keep in sync.
+      - name: Resolve Pulumi version
+        id: pulumi-version
+        run: echo "version=$(node -p "require('@pulumi/pulumi/package.json').version")" >> "$GITHUB_OUTPUT"
+
       - name: Install Pulumi CLI
-        run: |
-          version="$(node -p "require('@pulumi/pulumi/package.json').version")"
-          curl -fsSL https://get.pulumi.com | sh -s -- --version "$version" --no-edit-path
-          echo "$HOME/.pulumi/bin" >> "$GITHUB_PATH"
+        uses: pulumi/actions@0ce33695f880624d4f27bd6db25e680c7df4d551 # v7.2.0
+        with:
+          pulumi-version: ${{ steps.pulumi-version.outputs.version }}
 
       - name: Run integration tests
         run: pnpm test:integration
@@ -214,11 +217,14 @@ jobs:
 
       # Same step as the integration job. This job ran without it while the
       # runner image shipped a pulumi CLI; ubuntu-26.04 does not.
+      - name: Resolve Pulumi version
+        id: pulumi-version
+        run: echo "version=$(node -p "require('@pulumi/pulumi/package.json').version")" >> "$GITHUB_OUTPUT"
+
       - name: Install Pulumi CLI
-        run: |
-          version="$(node -p "require('@pulumi/pulumi/package.json').version")"
-          curl -fsSL https://get.pulumi.com | sh -s -- --version "$version" --no-edit-path
-          echo "$HOME/.pulumi/bin" >> "$GITHUB_PATH"
+        uses: pulumi/actions@0ce33695f880624d4f27bd6db25e680c7df4d551 # v7.2.0
+        with:
+          pulumi-version: ${{ steps.pulumi-version.outputs.version }}
 
       - name: Run integration tests
         run: pnpm test:integration
