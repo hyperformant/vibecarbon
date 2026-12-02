@@ -32,28 +32,21 @@ import {
   listedInWhole,
   listingWhole,
   normalizePublicKey,
+  OPERATOR_LOCKED_PORTS,
+  RETIRED_DB_PORTS,
   replaceWireguardPeerRules,
   SERVER_VIEW_EVENTS,
-  standbyPairOrNeighbour,
+  WG_PORT,
   waitUntilServerUp,
 } from './base.js';
 import { transliterateWith } from './cloud-init-ascii.js';
 import { deleteServerAt } from './delete-server.js';
-import { decodeLabels } from './tag-labels.js';
-
-// C9-equivalent — the ingress ports applyOperatorCidrs's rule-rewrite
-// touches, mirroring Hetzner's set: SSH and the k8s API.
-const SSH_PORT = '22';
-const K8S_API_PORT = '6443';
-const OPERATOR_LOCKED_PORTS = new Set([SSH_PORT, K8S_API_PORT]);
-// Inbound DB ports a retired external pooler once opened to the operator
-// CIDRs; applyOperatorCidrs deletes any such rule (the database has no
-// public port).
-const RETIRED_DB_PORTS = new Set(['5432', '6543']);
-
-// The single replication port for the WireGuard tunnel (see wireguard.js —
-// WG_PORT=51821; 51820 is flannel-wg's). Shared by buildReplicationFirewallRules.
-const WG_PORT = '51821';
+import {
+  decodeLabels,
+  plainTag as encodeLabel,
+  encodeTags as encodeLabels,
+  withAllTags,
+} from './tag-labels.js';
 
 /**
  * Transliterate user data to pure ASCII: known typography by the shared map
@@ -69,35 +62,11 @@ export function transliterateToAscii(input) {
   return transliterateWith(input, () => '?');
 }
 
-/**
- * Encode a label key/value pair into a DigitalOcean tag string. DO tags only
- * allow letters, numbers, `:`, `_`, `-` — every other character is replaced
- * with `-`. Named export (not a class member) so the Pulumi IaC program (B5)
- * can import it directly and tag its `@pulumi/digitalocean` resources with
- * the identical encoding used here, keeping REST and IaC tag shapes from
- * ever drifting apart.
- * @param {string} key
- * @param {string} value
- * @returns {string}
- */
-export function encodeLabel(key, value) {
-  return `${key}:${value}`.replace(/[^A-Za-z0-9:_-]/g, '-');
-}
-
-/**
- * Encode a labels object into an array of DO tag strings (encodeLabel per
- * entry) — the shape DO's `tags` droplet field and `?tag_name=` query param
- * expect.
- * @param {Object<string,string>} [labels]
- * @returns {string[]}
- */
-export function encodeLabels(labels = {}) {
-  return Object.entries(labels).map(([k, v]) => encodeLabel(k, v));
-}
-
-// decodeLabels, the inverse of encodeLabels, is the same for the four
-// tag-string providers (tag-labels.js); re-exported for the e2e sweeps.
-export { decodeLabels };
+// A label as a DigitalOcean tag, and back: the shared encoding
+// (tag-labels.js), whose charset is DigitalOcean's. Re-exported so the IaC
+// programs tag their resources with the encoding the REST calls here match
+// on, and for the e2e sweeps.
+export { decodeLabels, encodeLabel, encodeLabels };
 
 /** @typedef {import('./base.js').ReservedIpRelease} ReservedIpRelease */
 
@@ -198,7 +167,7 @@ export class DigitalOceanProvider extends BaseProvider {
 
   // M3 Task 6 lifted k8s; d4 (2026-08-27) lifted k8s-ha — the pilot-light
   // standby is the SAME digitalocean-k8s.js program instantiated in the
-  // standby region (getDefaultStandbyRegion below picks it), with failover
+  // standby region (getDefaultStandbyRegion picks it), with failover
   // as a pure DNS flip between the two clusters' master addresses.
   static SUPPORTED_TIERS = ['compose', 'compose-ha', 'k8s', 'k8s-ha'];
 
@@ -244,7 +213,7 @@ export class DigitalOceanProvider extends BaseProvider {
   };
 
   // Continent grouping for HA standby selection — same purpose as
-  // HetznerProvider.REGION_CONTINENT (see getDefaultStandbyRegion below).
+  // HetznerProvider.REGION_CONTINENT (see getDefaultStandbyRegion).
   static REGION_CONTINENT = {
     nyc3: 'na',
     sfo3: 'na',
@@ -350,14 +319,6 @@ export class DigitalOceanProvider extends BaseProvider {
   // M3 Task 1 — real k8s node-type default (DO's Basic droplet line has no
   // separate k8s-sized tier, so this matches DEFAULT_COMPOSE_TYPE).
   static DEFAULT_K8S_NODE_TYPE = 's-2vcpu-4gb';
-
-  // Overrides BaseProvider's 180s default: `ubuntu-26-04-x64` has no
-  // preinstalled Docker, so cloud-init installs the latest docker-ce from
-  // Docker's apt repo INSIDE the boot script (iac/docker-install.js, the same
-  // install every compose provider runs) — realistically 3-5 minutes on
-  // small droplets. RCA'd from a real d1 e2e failure: cloud-init never
-  // reached the ready marker within the 180s Hetzner-calibrated budget.
-  static CLOUD_INIT_READY_TIMEOUT_MS = 600_000;
 
   // Overrides BaseProvider's 300s waitForServer budget. RCA 2026-09-01 (d2
   // compose-ha scale, PG17 cert run): a routine nyc3 droplet was still not
@@ -608,29 +569,17 @@ export class DigitalOceanProvider extends BaseProvider {
   // publish amd64-only images regardless); and offline, DO's uniform Basic
   // droplet line means a requested type is assumed stocked everywhere.
 
-  /**
-   * The static HA standby pair for a given primary: a DIFFERENT region on
-   * the same continent, so failover stays intra-continent. Mirrors
-   * HetznerProvider.getDefaultStandbyRegion's contract.
-   * @param {string} primaryRegion
-   * @returns {string} the static pair, before prices
-   */
-  static conventionalStandbyRegion(primaryRegion) {
-    // Conventional pairings, kept where they apply (bidirectional).
-    const PAIRS = {
-      nyc3: 'sfo3',
-      sfo3: 'nyc3',
-      fra1: 'ams3',
-      ams3: 'fra1',
-      sgp1: 'syd1',
-      syd1: 'sgp1',
-    };
-    return (
-      standbyPairOrNeighbour(DigitalOceanProvider.REGION_CONTINENT, primaryRegion, PAIRS) ??
-      // No same-continent partner (e.g. a future single-region continent).
-      'sfo3'
-    );
-  }
+  // Conventional pairings, kept where they apply (bidirectional).
+  static STANDBY_PAIRS = {
+    nyc3: 'sfo3',
+    sfo3: 'nyc3',
+    fra1: 'ams3',
+    ams3: 'fra1',
+    sgp1: 'syd1',
+    syd1: 'sgp1',
+  };
+  // No same-continent partner (a future single-region continent).
+  static STANDBY_LAST_RESORT = 'sfo3';
 
   /**
    * Get public IPv4 address of a droplet.
@@ -1110,15 +1059,7 @@ export class DigitalOceanProvider extends BaseProvider {
 
     const { items: droplets, complete, status } = await walkPages(this.apiToken, path, 'droplets');
 
-    const items =
-      rest.length === 0
-        ? droplets
-        : (() => {
-            const remainingTags = rest.map(([k, v]) => encodeLabel(k, v));
-            return droplets.filter((d) =>
-              remainingTags.every((tag) => (d.tags || []).includes(tag)),
-            );
-          })();
+    const items = withAllTags(droplets, Object.fromEntries(rest), encodeLabel);
 
     return status === undefined ? { items, complete } : { items, complete, status };
   }
@@ -1362,7 +1303,7 @@ export class DigitalOceanProvider extends BaseProvider {
    * cluster traffic, WireGuard replication) unchanged, and deleting any
    * inbound tcp/5432 or tcp/6543 rule (RETIRED_DB_PORTS). Composes findFirewallByName + a
    * `{protocol, ports, sources}` rule-rewrite + setFirewallRules — mirrors
-   * HetznerProvider.applyOperatorCidrs's SSH_PORT/K8S_API_PORT pair (Task 7
+   * HetznerProvider.applyOperatorCidrs's OPERATOR_LOCKED_PORTS pair (Task 7
    * controller-added requirement: post-Task-6 tier lift, an operator-IP
    * change left the 6443 rule pointing at stale sources, locking kubectl
    * out of DO k8s clusters).
@@ -1458,23 +1399,14 @@ export class DigitalOceanProvider extends BaseProvider {
   }
 
   /**
-   * List ALL VPCs (DO's private-network equivalent), walking pagination
-   * (M3 Task 5b — same per_page=50 + guarded links.pages.next walk as
-   * listServers). A DO account starts with ~10 default VPCs; a single-page
-   * fetch could silently truncate before the cluster's own VPC, causing
-   * carbon-autoscaler's `_lookupNetworkId` (groups.js) to refuse worker
-   * creation. Soft-fail contract: [] on a non-ok first-page response
-   * (mid-walk failure keeps whatever was already collected), matching
-   * listServers.
-   * @returns {Promise<object[]>}
-   */
-  async listNetworks() {
-    return (await this.listNetworksDetailed()).items;
-  }
-
-  /**
-   * listNetworks with the walk's completeness signal, for a caller that must
-   * not read part of the list as the whole (deleteVpcByName).
+   * ALL VPCs (DO's private-network equivalent), walking pagination (the
+   * same per_page=50 + guarded links.pages.next walk as listServers), with
+   * the walk's completeness signal for a caller that must not read part of
+   * the list as the whole (deleteVpcByName). The base's listNetworks is its
+   * `items`. A DO account starts with about 10 default VPCs; a single-page
+   * fetch could truncate before the cluster's own VPC, and
+   * carbon-autoscaler's `_lookupNetworkId` (groups.js) would refuse to
+   * create workers.
    * @returns {Promise<{items: object[], complete: boolean, status?: number}>}
    */
   async listNetworksDetailed() {
@@ -1619,7 +1551,7 @@ export class DigitalOceanProvider extends BaseProvider {
     }
     const droplet = (await response.json())?.reserved_ip?.droplet;
     if (!droplet) return { found: true, droplet: null };
-    const wanted = Object.entries(labels ?? {}).map(([k, v]) => encodeLabel(k, v));
+    const wanted = encodeLabels(labels ?? {});
     const tags = droplet.tags ?? [];
     return {
       found: true,
@@ -1629,20 +1561,11 @@ export class DigitalOceanProvider extends BaseProvider {
   }
 
   /**
-   * List ALL load balancers, walking pagination (M3 Task 5b — same
-   * per_page=50 + guarded links.pages.next walk as listServers). A
-   * single-page fetch could silently miss load balancers past the first
-   * page, causing the destroy sweep to leak them. Soft-fail contract: []
-   * on a non-ok first-page response, matching listServers.
-   * @returns {Promise<object[]>}
-   */
-  async listLoadBalancers() {
-    return (await this.listLoadBalancersDetailed()).items;
-  }
-
-  /**
-   * listLoadBalancers with the walk's completeness signal, for a caller that
-   * must not read a short listing as "no load balancers" (destroy).
+   * ALL load balancers, walking pagination (the same walk as listServers: a
+   * single-page fetch could miss load balancers past the first page, and the
+   * destroy sweep would leak them), with the walk's completeness signal for
+   * a caller that must not read a short listing as "no load balancers"
+   * (destroy). The base's listLoadBalancers is its `items`.
    * @returns {Promise<{items: object[], complete: boolean, status?: number}>}
    */
   async listLoadBalancersDetailed() {

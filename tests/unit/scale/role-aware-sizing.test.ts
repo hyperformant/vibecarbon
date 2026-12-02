@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { secretValues } from '../../_shared/secret-manifest.js';
 import { type Config as ConfigJson, projectConfigStore } from '../helpers/project-config-store.js';
 
 // Task 11: role-aware HA scale sizing. Stacks are cluster IDENTITIES named at
@@ -236,10 +237,8 @@ describe('scaleApplyK8sChanges — role-aware HA stack/region resolution', () =>
     });
 
     // Finds the `kubectl apply -f -` call for this clusterEnv and decodes
-    // the worker-pool node group off the re-applied config.json (the YAML
-    // is built with JSON.stringify per field, so each stringData key is a
-    // single line — see carbonAutoscalerSecretYaml in
-    // src/lib/deploy/k8s/autoscaler-secret.js).
+    // the worker-pool node group off the re-applied config.json (see
+    // carbonAutoscalerSecretYaml in src/lib/deploy/k8s/autoscaler-secret.js).
     const findAppliedWorkerPool = (clusterEnv: string) => {
       const call = vi
         .mocked(runCommand)
@@ -251,10 +250,8 @@ describe('scaleApplyK8sChanges — role-aware HA stack/region resolution', () =>
             typeof (options as { input?: string } | undefined)?.input === 'string',
         );
       if (!call) return null;
-      const yaml = (call[1] as { input: string }).input;
-      const line = yaml.split('\n').find((l) => l.startsWith('  config.json: '));
-      if (!line) return null;
-      const configJson = JSON.parse(line.slice('  config.json: '.length));
+      const configJson = secretValues((call[1] as { input: string }).input)['config.json'];
+      if (!configJson) return null;
       return JSON.parse(configJson).nodeGroups['worker-pool'];
     };
 
@@ -288,17 +285,14 @@ describe('scaleApplyK8sChanges — role-aware HA stack/region resolution', () =>
           typeof (options as { input?: string } | undefined)?.input === 'string',
       );
     if (!applyCall) throw new Error('expected an `apply -f -` call with input');
-    const yaml = (applyCall[1] as { input: string }).input;
-    const tokenLine = yaml.split('\n').find((l) => l.startsWith('  token: '));
-    expect(tokenLine).toBeDefined();
-    const token = JSON.parse((tokenLine as string).slice('  token: '.length));
+    const { token } = secretValues((applyCall[1] as { input: string }).input);
     // 'tok-secret' is the base64-decoded value the mocked `get secret ...
     // jsonpath={.data.token}` call returns — round-tripped, not re-derived
     // from ctx.apiToken ('tok' in baseApplyCtx).
     expect(token).toBe('tok-secret');
   });
 
-  it("re-writes the provider's autoscaler env keys: a client-side apply without one would delete it", async () => {
+  it("re-writes the provider's autoscaler env keys: an apply without one would remove it", async () => {
     const envConfig = { minWorkers: 1, maxWorkers: 2 };
     const k8sAutoscalerEnv = vi.fn(() => ({ SCALEWAY_DEFAULT_PROJECT_ID: 'proj-uuid' }));
     await SCALE_EFFECTS.scaleApplyK8sChanges({
@@ -321,8 +315,9 @@ describe('scaleApplyK8sChanges — role-aware HA stack/region resolution', () =>
           typeof (options as { input?: string } | undefined)?.input === 'string',
       );
     if (!applyCall) throw new Error('expected an `apply -f -` call with input');
-    const yaml = (applyCall[1] as { input: string }).input;
-    expect(yaml.split('\n')).toContain('  SCALEWAY_DEFAULT_PROJECT_ID: "proj-uuid"');
+    expect(secretValues((applyCall[1] as { input: string }).input)).toMatchObject({
+      SCALEWAY_DEFAULT_PROJECT_ID: 'proj-uuid',
+    });
   });
 
   it('Scaleway without SCALEWAY_DEFAULT_PROJECT_ID: a bounds-only scale refuses before it changes or records anything', async () => {
@@ -438,10 +433,7 @@ describe('scaleApplyK8sChanges: each cluster keeps its own recorded types for th
           typeof (options as { input?: string } | undefined)?.input === 'string',
       );
     if (!call) return null;
-    const line = (call[1] as { input: string }).input
-      .split('\n')
-      .find((l) => l.startsWith('  config.json: '));
-    return JSON.parse(JSON.parse((line as string).slice('  config.json: '.length))).nodeGroups[
+    return JSON.parse(secretValues((call[1] as { input: string }).input)['config.json']).nodeGroups[
       'worker-pool'
     ];
   };

@@ -53,9 +53,7 @@ import * as p from '@clack/prompts';
 import { backupStorageConfig } from '../../backups-bucket.js';
 import { progressLog, spinner } from '../../cli/progress.js';
 import { checkDependency, runCommandAsync } from '../../command.js';
-import { featureKeys } from '../../config-registry.js';
 import { writeLogDetail } from '../../deploy-logger.js';
-import { parseDotenv } from '../../dotenv.js';
 import { environmentForStack } from '../../environment-name.js';
 import { buildHostKeyOptsForPath, knownHostsPath, seedKnownHosts } from '../../host-keys.js';
 import { withHostReporter } from '../../host-reporter.js';
@@ -80,6 +78,7 @@ import { readOperatorVar } from '../../operator-env.js';
 import { writeOperatorRulesAfterUp } from '../../operator-ip.js';
 import { assertOperatorIpUnchanged } from '../../operator-ip-guard.js';
 import { perfAsync } from '../../perf.js';
+import { findMissingRequiredEnv, readShippedEnv } from '../../project.js';
 import { providerFor, providerIdFor } from '../../providers/index.js';
 import { hasSentinelLine } from '../../remote-sentinel.js';
 import { runWithRetry } from '../../retry.js';
@@ -209,7 +208,7 @@ import {
   raiseReplicasTo,
   replicasPatchArgv,
 } from './replicas.js';
-import { SECRET_APPLY_ARGV } from './secret-apply.js';
+import { SECRET_APPLY_ARGV, secretManifest } from './secret-apply.js';
 import { tlsApplyTimingLines, tlsRestoreTimingLine } from './tls-reissue-watch.js';
 import { k8sTlsRestoreLine, quietKubectl, restoreK8sTlsSecret } from './tls-restore.js';
 import { assertTokenSeesCluster, newTokenChecks } from './token-sees-cluster.js';
@@ -539,48 +538,39 @@ export function buildK3sApplyInputs({
     // Secret at apply, so a CLI whose only change is a k3s boot script still
     // re-applies and the autoscaler's next node boots the new script.
     bundledCloudInitDigest: digestDir(CLOUD_INIT_DIR),
-    envLocalDigest: digestEnvLocalSecrets(projectDir),
+    shippedEnvDigest: digestShippedEnv(projectDir),
   };
 }
 
 /**
- * Digest of the `.env.local` values this step actually consumes.
+ * Digest of the `.env` values this step consumes.
  *
  * Fifth member of the #244 family (compose-setup-files 2026-07-11, k3s-apply's
  * manifest trees in #202, storageClass in #234, k3s-build's source+build-args
  * in #244): a gate input that does not cover something the step reads.
  *
- * `k3s-apply` loads `.env.local` and feeds it to applyVibecarbonSecrets (the
- * app and infra Secrets — every configure-managed OAuth/SMTP/billing
- * key plus REDIS_*) and to ACME_CA_SERVER. None of that was in the gate. `.env.local` sits in neither
- * digested manifest tree, and .dockerignore keeps it out of the build context
- * so no source digest sees it either.
+ * `k3s-apply` loads the project's `.env` (loadShippedEnv) and feeds it to
+ * applyVibecarbonSecrets (the app and infra Secrets: every configure-managed
+ * OAuth/SMTP/billing key plus REDIS_*) and to the issuer pick
+ * (ACME_CA_SERVER). `.env` sits in neither digested manifest tree, and
+ * .dockerignore keeps it out of the build context, so no source digest sees
+ * it either. Without this input `vibecarbon configure` writes a Google OAuth
+ * secret, `vibecarbon deploy` runs with nothing else changed, k3s-apply
+ * skips, and the setting never reaches the cluster while both commands
+ * exit 0.
  *
- * So: `vibecarbon configure` writes a Google OAuth secret or SMTP creds to
- * .env.local, `vibecarbon deploy` runs, nothing else changed — k3s-build skips
- * and returns the prior tag, every other apply input is byte-identical, and
- * k3s-apply SKIPS. The Secret is never re-applied and the values never
- * re-rendered. Both commands exit 0 and the setting silently never reaches the
- * cluster. Only VITE_* keys were covered, and only transitively (they ride
- * k3s-build's buildArgsDigest, and a rebuild mints a new tag that busts this
- * gate).
- *
- * Digests the VALUES, not the file: a comment edit or key reordering must not
- * force a redeploy, and the digest must not depend on unrelated keys. Missing
- * file hashes to a stable empty marker rather than throwing — a project may
- * legitimately have none (CI supplies the env).
+ * Digests the values, not the file: a comment edit or key reordering must not
+ * force a redeploy, and the digest must not depend on unrelated keys.
+ * `.env.local` is no input: nothing in it ships (project.js readShippedEnv).
+ * A missing `.env` hashes to a fixed marker instead of throwing: a gate input
+ * must never be the thing that fails a deploy (loadShippedEnv is).
  *
  * @param {string} projectDir
  * @returns {string}
  */
-export function digestEnvLocalSecrets(projectDir) {
-  // existsSync first: loadEnvLocal THROWS on a missing file (it is the deploy
-  // path's hard precondition), but a gate input must never be the thing that
-  // fails a deploy — and CI projects legitimately supply the env another way.
-  const envPath = join(projectDir, '.env.local');
-  if (!existsSync(envPath)) return 'no-env-local';
-  const envLocal = loadEnvLocal(envPath);
-  if (!envLocal) return 'no-env-local';
+export function digestShippedEnv(projectDir) {
+  const shipped = readShippedEnv(projectDir);
+  if (!shipped) return 'no-env';
   // Keyed (HMAC under a machine-local key): the digest lands in the persisted
   // deploy state and must reveal nothing about the values.
   const hash = secretHmac();
@@ -588,7 +578,7 @@ export function digestEnvLocalSecrets(projectDir) {
   // SECRET_KEYS because the issuer pick reads it directly.
   const watched = [...new Set([...SECRET_KEYS, 'ACME_CA_SERVER'])].sort();
   for (const key of watched) {
-    const value = envLocal[key];
+    const value = shipped[key];
     if (value === undefined) continue;
     hash.update(`${key}=${value}\n`);
   }
@@ -1260,7 +1250,7 @@ export function certificateDnsNames(domain) {
 /**
  * The ClusterIssuer this project's deploy uses. `ACME_CA_SERVER` points at
  * staging for e2e tests (and any dev env that wants to avoid LE rate
- * limits): read from .env.local first (per-project), then from the
+ * limits): read from the project's .env first, then from the
  * operator's environment, so the e2e harness can inject the staging URL
  * without writing it into the project. Anything else gets the prod issuer.
  *
@@ -1275,16 +1265,14 @@ export function k8sIssuerName({ envLocal }) {
 /**
  * The project's TLS identity as the k8s deploy renders it: the issuer, the
  * Certificate's names and the snapshot CA. Read from the project's
- * .env.local the same way applyK3sManifests does, for the code that runs
+ * .env the same way applyK3sManifests does, for the code that runs
  * after the apply (the deploy's TLS phase).
  *
  * @param {{ projectDir: string, domain: string }} args
  * @returns {{ issuerName: string, dnsNames: string[], ca: 'prod'|'staging' }}
  */
 export function k8sTlsIdentity({ projectDir, domain }) {
-  const envPath = join(projectDir, '.env.local');
-  const envLocal = existsSync(envPath) ? loadEnvLocal(envPath) : null;
-  const issuerName = k8sIssuerName({ envLocal });
+  const issuerName = k8sIssuerName({ envLocal: readShippedEnv(projectDir) });
   return {
     issuerName,
     dnsNames: certificateDnsNames(domain),
@@ -1604,21 +1592,36 @@ export async function prePullImages({ nodeIps, sshKeyPath, khPath, extraImages =
 }
 
 /**
- * Read a `.env.local` file into a plain object — the deploy path's hard
- * precondition, so a MISSING file throws (callers that merely want a
- * fingerprint existsSync first; see digestEnvLocalSecrets).
+ * The project's `.env`, the file every mode ships (project.js readShippedEnv),
+ * as the map the deploy fills the cluster's Secrets from, and the one door to
+ * the Secret apply (deployK3s is its only caller, and applyK3sManifests'
+ * only one). The Secrets are applied whole (secret-apply.js): a key the map
+ * lacks leaves the cluster. So a missing file throws, and so does a file
+ * that lacks a key the deploy needs (findMissingRequiredEnv, the list the
+ * deploy's preflight reads): without DB_PASSWORD the database does not come
+ * back from its next restart. `.env.local` is not read and need not exist.
  *
- * Parsing is `parseDotenv` (src/lib/dotenv.js), the codebase's one dotenv
- * reader (Node's util.parseEnv).
+ * shortcut: the map is still passed around as `envLocal`, the name it had
+ * while k8s read `.env.local` (22 test files spell it); rename it in a
+ * change of its own.
  *
- * @param {string} envPath
+ * @param {string} projectDir
  * @returns {Record<string, string>}
  */
-function loadEnvLocal(envPath) {
-  if (!existsSync(envPath)) {
-    throw new Error(`loadEnvLocal: ${envPath} not found. Run 'vibecarbon create' to generate it.`);
+export function loadShippedEnv(projectDir) {
+  const shipped = readShippedEnv(projectDir);
+  if (!shipped) {
+    throw new Error(
+      `${projectDir}/.env is missing, and a deploy ships .env. Copy it from the checkout you last deployed from.`,
+    );
   }
-  return parseDotenv(readFileSync(envPath, 'utf-8'));
+  const missing = findMissingRequiredEnv(projectDir);
+  if (missing.length > 0) {
+    throw new Error(
+      `${projectDir}/.env lacks ${missing.join(', ')}. A deploy fills the cluster's Secrets from .env, so applying it would take those keys off the cluster. Nothing was applied. Copy .env from the checkout you last deployed from.`,
+    );
+  }
+  return shipped;
 }
 
 /**
@@ -1818,10 +1821,18 @@ async function captureK3sInstallDiag(host, sshKeyPath, khPath) {
  * never in the app's Secret. Each is read by key (secretKeyRef), only by the
  * pod that uses it: DB_PASSWORD (the db superuser; the db StatefulSet and the
  * app pod's migrate init container, never the app container), REPL_PASSWORD
- * (no pod reads it: setupReplication takes it from .env.local and the reseed
- * reads it back from this Secret over SSH) and the add-on roles' own database passwords
- * (generated by `vibecarbon add`, healed by `upgrade`; read by the metabase
- * and n8n Deployments, present only when the add-on is installed).
+ * (no pod reads it: setupReplication takes it from .env and the reseed
+ * reads it back from this Secret over SSH) and the add-ons' own passwords
+ * (generated by `vibecarbon add`, healed by `upgrade`; read by the metabase,
+ * n8n and redis Deployments, present only when the add-on was installed).
+ *
+ * Each follows the file: sent whenever `.env` holds it, never gated on the
+ * add-on's `*_ENABLED` flag. `vibecarbon remove` only flips that flag, and a
+ * deploy the CLI applies does not delete the add-on's Deployment (Flux
+ * prunes it), whose pod still requires its key. A Secret is applied whole
+ * (secret-apply.js), so a gated key would leave it: the leftover pod then
+ * fails its next start, and `scale` and `update`, which wait for every pod,
+ * fail with it. REDIS_PASSWORD was gated until 2026-12-02.
  *
  * These are generated at deploy time (not user-configured), so they stay
  * local here rather than in the config-registry.
@@ -1831,11 +1842,12 @@ export const INFRA_SECRET_KEYS = [
   'REPL_PASSWORD',
   'METABASE_DB_PASSWORD',
   'N8N_DB_PASSWORD',
+  'REDIS_PASSWORD',
   'N8N_ENCRYPTION_KEY',
 ];
 
 /**
- * Every `.env.local` key that reaches either cluster Secret: the infra
+ * Every `.env` key that reaches either cluster Secret: the infra
  * passwords above plus the app's runtime keys (APP_RUNTIME_KEYS, which folds
  * in every configure-managed billing/OAuth/SMTP key from the config-registry).
  * The k3s-apply gate digests these values. Client-side VITE_* keys are
@@ -1843,7 +1855,7 @@ export const INFRA_SECRET_KEYS = [
  */
 export const SECRET_KEYS = [...new Set([...INFRA_SECRET_KEYS, ...APP_RUNTIME_KEYS])];
 
-/** The Redis add-on's password, when the add-on is on. */
+/** The Redis add-on's password when the add-on is on: what the app's REDIS_URL carries. */
 function redisPassword(envLocal) {
   return envLocal.REDIS_ENABLED === 'true' && envLocal.REDIS_PASSWORD
     ? envLocal.REDIS_PASSWORD
@@ -1851,7 +1863,7 @@ function redisPassword(envLocal) {
 }
 
 /**
- * The `stringData` of Secret `vibecarbon-app-secrets`, which the app
+ * The values of Secret `vibecarbon-app-secrets`, which the app
  * Deployment reads whole through envFrom: the app's runtime keys
  * (buildAppRuntimeEnv), its object-storage keys from the appStorageCredential
  * hand-off, and the Redis add-on's REDIS_URL (`redis` is the add-on's
@@ -1865,7 +1877,7 @@ function redisPassword(envLocal) {
  * it lives here and not in k8s/base, which every environment on a Flux
  * branch shares (the app Deployment reads it by key, as SITE_URL and
  * BETTER_AUTH_URL, and the n8n and Metabase add-ons by that key alone).
- * Without one, .env.local's SITE_URL stays.
+ * Without one, .env's SITE_URL stays.
  *
  * No VC_ENV: compose's WAL-G prefix reads it, but k8s renders WALG_S3_PREFIX_BASE
  * from s3Config.walgPrefix (buildDbManifestValues) and nothing in carbon/k8s
@@ -1884,53 +1896,45 @@ export function buildAppSecretData({ envLocal, s3Config, environment, domain }) 
   // `vibecarbon update <env>` hint (k8s-ha stack names lose their role suffix).
   if (environment) serverEnv.VIBECARBON_ENV = environmentForStack(environment);
   if (domain) serverEnv.SITE_URL = `https://${domain}`;
-  const data = buildAppRuntimeEnv(serverEnv, extras);
-  // A server-side apply of stringData never removes a key the manifest leaves
-  // out (secret-apply.js), so a cleared analytics key would keep its old value
-  // and the tag would stay on. '' overwrites it; the app reads '' as off.
-  // shortcut: the analytics keys only; every optional runtime key has the
-  // same gap, fix it for all of them where the Secret is applied.
-  for (const key of featureKeys('analytics')) data[key] ??= '';
-  return data;
+  // A key left out here leaves the Secret on the next apply (secret-apply.js).
+  return buildAppRuntimeEnv(serverEnv, extras);
 }
 
 /**
- * The `stringData` of Secret `vibecarbon-infra-secrets`: the infra passwords
- * (INFRA_SECRET_KEYS), the Redis add-on's REDIS_PASSWORD (the redis
- * Deployment's required secretKeyRef), WAL-G's credentials file and the
- * backup bucket name. Every consumer reads it by key, never whole, and the
+ * The values of Secret `vibecarbon-infra-secrets`: the infra passwords
+ * (INFRA_SECRET_KEYS, each whenever `.env` holds it), WAL-G's credentials
+ * file and the backup bucket name. Every consumer reads it by key, never whole, and the
  * app container reads none of it (only the migrate init container reads
  * DB_PASSWORD, to run the migrations as the owner). Also the Secret that
  * carries the restore marker (RESTORE_MARKER_KEYS, src/lib/walg/restore-marker.js):
  * `vibecarbon restore` patches it in, and `deploy -restore` passes its
  * resolved `restore` point so the marker lands with the rest, before the db
  * StatefulSet applies. Without one no marker key is written, so an apply
- * leaves a restore's patched keys alone. Clearing is the restore's own patch
- * once the restored database is proven, never this. Pure.
+ * leaves a restore's patched keys alone: they are the patch's fields, not
+ * this apply's (secret-apply.js). Clearing is the restore's own patch once
+ * the restored database is proven, never this. Pure.
  *
  * @param {{envLocal: Record<string,string>, s3Config?: {accessKey: string, secretKey: string, bucket: string, endpoint: string, region: string}, backupTarget?: import('../../backups-bucket.js').BackupsTarget|null, restore?: {backup: string, target: string, recoveryConf: string}|null}} args
  * @returns {Record<string,string>}
  */
 export function buildInfraSecretData({ envLocal, s3Config, backupTarget, restore }) {
   /** @type {Record<string,string>} */
-  const stringData = {};
+  const values = {};
   for (const key of INFRA_SECRET_KEYS) {
-    if (envLocal[key]) stringData[key] = envLocal[key];
+    if (envLocal[key]) values[key] = envLocal[key];
   }
-  const redis = redisPassword(envLocal);
-  if (redis) stringData.REDIS_PASSWORD = redis;
   if (s3Config) {
     // AWS-SDK-format credentials file for wal-g in the db pod, mounted as a
     // file (AWS_SHARED_CREDENTIALS_FILE) rather than env so a rotated key
     // reaches wal-g without a pod-template change. See the walg-s3-creds
     // volume in k8s/base/db/statefulset.yaml.
-    stringData.S3_CREDENTIALS_INI = `[default]\naws_access_key_id=${s3Config.accessKey}\naws_secret_access_key=${s3Config.secretKey}\n`;
+    values.S3_CREDENTIALS_INI = `[default]\naws_access_key_id=${s3Config.accessKey}\naws_secret_access_key=${s3Config.secretKey}\n`;
   }
   if (backupTarget?.bucket) {
-    stringData.S3_BACKUP_BUCKET = backupTarget.bucket;
+    values.S3_BACKUP_BUCKET = backupTarget.bucket;
   }
-  if (restore) Object.assign(stringData, restoreMarkerStringData({ ...restore, origin: 'deploy' }));
-  return stringData;
+  if (restore) Object.assign(values, restoreMarkerStringData({ ...restore, origin: 'deploy' }));
+  return values;
 }
 
 /** The app pod-template annotation that records the Secrets' resourceVersions. */
@@ -1976,30 +1980,6 @@ export async function readAppSecretVersions({ env }) {
     versions.push(`${label}:${rv}`);
   }
   return versions.join(',');
-}
-
-/**
- * A Secret manifest for kubectl to read on stdin (`-f -`), values
- * JSON-quoted, never on argv.
- *
- * @param {string} name
- * @param {Record<string, string>} stringData
- * @param {string} [namespace]
- * @param {string} [type] - Opaque, or a type whose keys Kubernetes checks
- *   (kubernetes.io/dockerconfigjson)
- * @returns {string}
- */
-export function secretManifest(name, stringData, namespace = 'vibecarbon', type = 'Opaque') {
-  return [
-    'apiVersion: v1',
-    'kind: Secret',
-    'metadata:',
-    `  name: ${name}`,
-    `  namespace: ${namespace}`,
-    `type: ${type}`,
-    'stringData:',
-    ...Object.entries(stringData).map(([k, v]) => `  ${k}: ${JSON.stringify(v)}`),
-  ].join('\n');
 }
 
 /** kubectl's JSON output, parsed; a parse error never quotes what it read. */
@@ -2054,12 +2034,14 @@ export async function readSecretFingerprints({ env, namespace, name, keys }) {
 }
 
 /**
- * Whether a Secret that existed held other values than `stringData`, from
- * its readSecretFingerprints; false for one that did not exist.
+ * Whether a Secret that existed held other values than `values`, from its
+ * readSecretFingerprints; false for one that did not exist. Only the keys
+ * being written are compared: each of these Secrets has the same keys on
+ * every deploy, so a key that only leaves is not a case it has.
  */
-export function secretDataChanged(live, stringData) {
+export function secretDataChanged(live, values) {
   if (!live) return false;
-  return Object.entries(stringData).some(
+  return Object.entries(values).some(
     ([key, value]) => live.fingerprints[key] !== fingerprintSecret(value),
   );
 }
@@ -2596,9 +2578,10 @@ export async function applyCloudSecrets({
 
 /**
  * Apply the two in-cluster Secrets, `vibecarbon-app-secrets` and
- * `vibecarbon-infra-secrets`, from the project's `.env.local`. Idempotent:
- * each is rendered as a Secret manifest and piped to `kubectl apply -f -`
- * so re-runs upsert cleanly.
+ * `vibecarbon-infra-secrets`, from the project's `.env`. Idempotent:
+ * each is rendered as a Secret manifest (secretManifest) and applied
+ * server-side on stdin (applySecrets), so a re-run changes nothing, and a
+ * key this deploy no longer writes leaves the Secret (secret-apply.js).
  *
  * Must run BEFORE the base/ kustomization apply, because the app Deployment
  * (envFrom) and the db StatefulSet (secretKeyRef) reference them.
@@ -2656,10 +2639,10 @@ export async function applyVibecarbonSecrets({
   };
   await applySecrets({
     env,
-    secrets: Object.entries(secrets).map(([name, stringData]) => ({
+    secrets: Object.entries(secrets).map(([name, values]) => ({
       namespace: 'vibecarbon',
       name,
-      manifest: secretManifest(name, stringData),
+      manifest: secretManifest(name, values),
     })),
     description: 'applyVibecarbonSecrets',
   });
@@ -4989,7 +4972,7 @@ export async function applyK3sManifests({
   await perfAsync(`deploy.${perfPrefix}.db.preflight`, async () => {
     await assertDbStorageClass({ storageClass, env });
   });
-  // Issuer choice (k8sIssuerName): ACME_CA_SERVER from .env.local or the
+  // Issuer choice (k8sIssuerName): ACME_CA_SERVER from .env or the
   // operator's environment picks staging or prod, both HTTP-01 (see
   // pickIssuerName). Computed before the base
   // is rendered: the backup settings below (the TLS snapshot folder is per
@@ -6753,7 +6736,7 @@ async function deployK3sSteps(options, inFlight) {
         ? 'Applying secrets, config and the manifests flux leaves to the cli'
         : 'Applying k8s manifests + starting the database + rolling out app',
     );
-    const envLocal = loadEnvLocal(join(projectDir, '.env.local'));
+    const envLocal = loadShippedEnv(projectDir);
     const applied = await perfAsync(`deploy.${perfPrefix}.applyManifests`, () =>
       applyK3sManifests({
         inFlight,

@@ -37,28 +37,20 @@ import {
   listedInWhole,
   listingWhole,
   normalizePublicKey,
+  OPERATOR_LOCKED_PORTS,
+  RETIRED_DB_PORTS,
   replaceWireguardPeerRules,
-  standbyPairOrNeighbour,
+  SSH_PORT,
+  WG_PORT,
   waitUntilServerUp,
 } from './base.js';
 import { deleteServerAt } from './delete-server.js';
-import { decodeLabels, withAllTags } from './tag-labels.js';
-
-// Ports whose inbound rules applyOperatorCidrs rewrites, the same set as the
-// sibling providers': SSH, and a k8s cluster's Kubernetes API. A group gets
-// them from the deploy after its up (OPERATOR_RULES_AFTER_UP).
-const SSH_PORT = '22';
-const K8S_API_PORT = '6443';
-const OPERATOR_LOCKED_PORTS = new Set([SSH_PORT, K8S_API_PORT]);
-// Inbound DB ports a retired external pooler once opened to the operator
-// CIDRs; applyOperatorCidrs deletes any such rule (the database has no
-// public port).
-const RETIRED_DB_PORTS = new Set(['5432', '6543']);
-
-// WireGuard replication port (wireguard.js WG_PORT): the k8s-ha replication
-// rule, written over REST (buildReplicationFirewallRules); the member is
-// contract-required and unit-pinned.
-const WG_PORT = '51821';
+import {
+  decodeLabels,
+  plainTag as encodeLabel,
+  encodeTags as encodeLabels,
+  withAllTags,
+} from './tag-labels.js';
 
 /**
  * What Vultr treats as one firewall rule: it refuses a second with the same
@@ -95,32 +87,9 @@ function requireCompleteRules(firewall) {
   }
 }
 
-/**
- * Encode a label key/value pair into a Vultr tag string — same `key:value`
- * wire encoding as the DO/Linode tag-based providers (byte-compatible so
- * the destroy-sweep/listing matchers behave identically). Conservative
- * charset for round-trip safety.
- * Named export for the Pulumi IaC program (vultr-compose.js).
- * @param {string} key
- * @param {string} value
- * @returns {string}
- */
-export function encodeLabel(key, value) {
-  return `${key}:${value}`.replace(/[^A-Za-z0-9:_-]/g, '-');
-}
-
-/**
- * Encode a labels object into an array of Vultr tag strings.
- * @param {Object<string,string>} [labels]
- * @returns {string[]}
- */
-export function encodeLabels(labels = {}) {
-  return Object.entries(labels).map(([k, v]) => encodeLabel(k, v));
-}
-
-// decodeLabels, the inverse of encodeLabels, is the same for the four
-// tag-string providers (tag-labels.js); re-exported for the e2e sweeps.
-export { decodeLabels };
+// A label as a Vultr tag, and back: the shared encoding (tag-labels.js).
+// Re-exported for the IaC programs and the e2e sweeps.
+export { decodeLabels, encodeLabel, encodeLabels };
 
 /**
  * Split a CIDR into Vultr's `{subnet, subnet_size, ip_type}` rule fields.
@@ -347,11 +316,6 @@ export class VultrProvider extends BaseProvider {
   // The k8s node type a k8s-ha standby falls back to when no type was given
   // (effects/k8s-ha.js); the master and worker candidates' first.
   static DEFAULT_K8S_NODE_TYPE = 'vc2-2c-4gb';
-
-  // No Docker-preinstalled OS on Vultr (Marketplace Docker is an app, not
-  // an os_id) — cloud-init installs docker-ce, same 3-5min budget class as
-  // DO/Linode.
-  static CLOUD_INIT_READY_TIMEOUT_MS = 600_000;
 
   // Vultr reports OS readiness (`server_status`) separately from subscription
   // state, and the OS leg is the slow one: CI run 31663154544 took ~295s from
@@ -590,30 +554,20 @@ export class VultrProvider extends BaseProvider {
   // `architecture: 'x86'` constant because Vultr's cloud-compute lines are
   // x86.
 
-  /**
-   * The static HA standby pair — conventional pairs, then same-continent,
-   * mirroring the sibling providers' contract (contract-tested for every
-   * region). lax pairs with sjc, which the k8s tiers cannot use:
-   * cheapestStandbyRegion gives that pair way to a partner that can.
-   * @param {string} primaryRegion
-   * @returns {string} the static pair, before prices
-   */
-  static conventionalStandbyRegion(primaryRegion) {
-    const PAIRS = {
-      ewr: 'ord',
-      ord: 'ewr',
-      lax: 'sjc',
-      sjc: 'lax',
-      ams: 'lhr',
-      lhr: 'ams',
-      sgp: 'syd',
-      syd: 'sgp',
-    };
-    return (
-      standbyPairOrNeighbour(VultrProvider.REGION_CONTINENT, primaryRegion, PAIRS) ??
-      (primaryRegion === 'ewr' ? 'ord' : 'ewr')
-    );
-  }
+  // Conventional pairings (bidirectional), before a same-continent
+  // neighbour. lax pairs with sjc, which the k8s tiers cannot use:
+  // cheapestStandbyRegion gives that pair way to a partner that can.
+  static STANDBY_PAIRS = {
+    ewr: 'ord',
+    ord: 'ewr',
+    lax: 'sjc',
+    sjc: 'lax',
+    ams: 'lhr',
+    lhr: 'ams',
+    sgp: 'syd',
+    syd: 'sgp',
+  };
+  static STANDBY_LAST_RESORT = 'ewr';
 
   /**
    * Public IPv4 of an instance. Vultr reports `main_ip` — with the
@@ -1330,7 +1284,9 @@ export class VultrProvider extends BaseProvider {
   }
 
   /**
-   * List ALL VPCs (soft-fail []). The k8s tiers make one per stack,
+   * List ALL VPCs. Its own, not the base's: [] once any read came back with
+   * an HTTP error, where the base answers the pages already read
+   * (list-networks-load-balancers.test.ts). The k8s tiers make one per stack,
    * described `${clusterName}-network` (vultr-k8s.js); `name` is the
    * provider-neutral identity callers match on (autoscaler groups.js,
    * destroy.js), and Vultr calls it `description`. The compose tier makes
@@ -1432,7 +1388,8 @@ export class VultrProvider extends BaseProvider {
   }
 
   /**
-   * List ALL load balancers (soft-fail []).
+   * List ALL load balancers. Its own, like listNetworks: [] once any read
+   * came back with an HTTP error.
    * @returns {Promise<object[]>}
    */
   async listLoadBalancers() {

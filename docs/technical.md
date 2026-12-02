@@ -314,7 +314,7 @@ When modifying template files in `carbon/`, these placeholders are replaced at g
 | `{{DB_PASSWORD}}` | PostgreSQL password (never substituted into a checked-in file) |
 | `{{REPL_PASSWORD}}` | Replication password for the HA modes (never substituted into a checked-in file) |
 
-Secret placeholders go to `.env.local` and are patched in at deploy time. Deploy-time placeholders (`{{DOMAIN}}`, `{{DB_IMAGE}}`, `{{WALG_S3_PREFIX_BASE}}`, ...) stay in the scaffold until `vibecarbon deploy` fills them.
+Secret placeholders go to `.env` (and to `.env.local` for local dev) and are patched in at deploy time. Deploy-time placeholders (`{{DOMAIN}}`, `{{DB_IMAGE}}`, `{{WALG_S3_PREFIX_BASE}}`, ...) stay in the scaffold until `vibecarbon deploy` fills them.
 
 ---
 

@@ -2,12 +2,11 @@
  * Call-site census for the provider-owned wait budgets (cloud-init readiness
  * and waitForServer's create→ready wait).
  *
- * setupServer (src/lib/deploy/compose/index.js) defaults its timeoutMs to the
- * Hetzner-calibrated 180s. That default exists for byte-compat, but every real
- * call site MUST pass the provider-owned budget
- * (Provider.CLOUD_INIT_READY_TIMEOUT_MS): providers that install docker-ce
- * inside cloud-init (DigitalOcean) override it to 600s, and a call site that
- * omits the argument silently reverts them to 180s.
+ * setupServer (src/lib/deploy/compose/index.js) has no budget of its own:
+ * every call site MUST pass the provider's
+ * (Provider.CLOUD_INIT_READY_TIMEOUT_MS, 600 s on all five because each
+ * installs docker-ce inside cloud-init). It once defaulted to 180 s, and a
+ * call site that left the argument out silently got that.
  *
  * RCA 2026-09-01 (PG17 cert run, d2 compose-ha): haSetupServers called
  * setupServer(ip, sshKeyPath) with no budget — the DO standby's cloud-init

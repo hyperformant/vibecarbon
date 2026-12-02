@@ -41,6 +41,44 @@ import { REPO_ROOT, readRepoFile } from '../../_shared/source-files.js';
 
 const REGISTRY = [
   {
+    // What a deploy ships is the project's `.env`, in every mode. One read
+    // for compose's bundle and the k8s Secrets: until 2026-12-02 k8s read
+    // `.env.local`, and one project deployed two values for one key.
+    helper: 'readShippedEnv',
+    definition: 'src/lib/project.js',
+    consumers: [
+      'src/lib/deploy/k8s/k3s.js', // the app and infra Secrets, the gate, the issuer
+      'src/lib/deploy/utils.js', // the replication password, both HA tiers
+    ],
+    deepTests: ['tests/unit/deploy/k8s-reads-shipped-env.test.ts'],
+  },
+  {
+    // Compose's side of readShippedEnv: the bundle ships the text line for line.
+    helper: 'readShippedEnvText',
+    definition: 'src/lib/project.js',
+    consumers: ['src/lib/deploy/bundle.js'],
+    deepTests: ['tests/unit/deploy/k8s-reads-shipped-env.test.ts'],
+  },
+  {
+    // The one manifest of every Secret the CLI renders: values base64 under
+    // `data`, so a key a writer stops sending leaves the Secret. A second
+    // renderer that wrote `stringData` (the autoscaler's did, until
+    // 2026-12-02) keeps every key it ever sent.
+    helper: 'secretManifest',
+    definition: 'src/lib/deploy/k8s/secret-apply.js',
+    consumers: [
+      'src/lib/deploy/k8s/k3s.js', // app, infra, Grafana and the cloud Secrets
+      'src/lib/deploy/k8s/autoscaler-secret.js', // deploy and scale
+      'src/lib/deploy/k8s/ghcr-pull-secret.js',
+      'src/lib/deploy/k8s/flux-deploy-key.js',
+    ],
+    deepTests: [
+      'tests/unit/deploy/secret-manifest.test.ts',
+      'tests/unit/deploy/secret-writer-census.test.ts',
+      'tests/integration/docker/k8s-secret-last-applied.test.ts',
+    ],
+  },
+  {
     // What counts as a price: every catalog price parse, and priceFor's
     // backstop, read through it, so a provider answering 0 (Scaleway's
     // Instance API, 2026-12-01) never prices a server as free.

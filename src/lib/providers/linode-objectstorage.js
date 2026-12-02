@@ -40,7 +40,7 @@
 
 import { fetchWithRetry } from '../fetch-retry.js';
 import { appKeyLabel, appKeyMintError, readJson } from './app-key-api.js';
-import { deriveStateBucketName, S3CompatibleProvider, sanitizeBucketName } from './s3-base.js';
+import { S3CompatibleProvider } from './s3-base.js';
 
 const API_BASE = 'https://api.linode.com/v4';
 
@@ -321,5 +321,3 @@ function regionOfCluster(cluster) {
 
 /** The scope a Linode token needs to mint and revoke app keys. */
 const LINODE_SCOPE = 'the Object Storage read/write scope (object_storage:read_write)';
-
-export { deriveStateBucketName, sanitizeBucketName };

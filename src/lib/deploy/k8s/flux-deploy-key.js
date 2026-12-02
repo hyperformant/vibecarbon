@@ -20,7 +20,7 @@ import * as p from '@clack/prompts';
 import { runCommandAsync } from '../../command.js';
 import { environmentForStack } from '../../environment-name.js';
 import { replaceWholeSecret, SecretChangedError, secretVersion } from './flux-bootstrap.js';
-import { secretManifest } from './k3s.js';
+import { secretManifest } from './secret-apply.js';
 
 /** How long one gh call may take before it counts as hung. */
 const GH_TIMEOUT_MS = 60_000;

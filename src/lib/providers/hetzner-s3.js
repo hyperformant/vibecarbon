@@ -12,12 +12,7 @@
  */
 
 import { ListBucketsCommand } from '@aws-sdk/client-s3';
-import {
-  deriveStateBucketName,
-  resolveStateBucketName,
-  S3CompatibleProvider,
-  sanitizeBucketName,
-} from './s3-base.js';
+import { S3CompatibleProvider } from './s3-base.js';
 
 export class HetznerS3Provider extends S3CompatibleProvider {
   /**
@@ -88,9 +83,3 @@ export class HetznerS3Provider extends S3CompatibleProvider {
     return regionMap[deployRegion] || 'fsn1';
   }
 }
-
-// Re-exported so existing importers of these module-level helpers from
-// hetzner-s3.js keep working unchanged — they now live in s3-base.js
-// alongside the base provider they're conceptually tied to (bucket naming
-// is generic S3, not Hetzner-specific).
-export { deriveStateBucketName, resolveStateBucketName, sanitizeBucketName };

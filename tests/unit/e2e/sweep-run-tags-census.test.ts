@@ -21,11 +21,14 @@ const NO_TAG_OBJECTS: Record<string, string> = {
   scaleway: 'tags are strings on each resource; the instance API has no tags endpoint (404)',
 };
 
-const taggingProviders = readdirSync(PROVIDERS)
-  .filter((f) => f.endsWith('.js'))
-  .filter((f) => /export function encodeLabel\b/.test(readFileSync(join(PROVIDERS, f), 'utf8')))
-  .map((f) => f.replace(/\.js$/, ''))
-  .sort();
+// Asked of the loaded module, not its source: three of the four re-export
+// the shared encoder (tag-labels.js) rather than declare a function.
+const taggingProviders: string[] = [];
+for (const f of readdirSync(PROVIDERS).sort()) {
+  if (f.endsWith('.js') && 'encodeLabel' in (await import(join(PROVIDERS, f)))) {
+    taggingProviders.push(f.replace(/\.js$/, ''));
+  }
+}
 
 describe('empty run tag sweep census', () => {
   it('finds the tagging providers (guards against an empty walk)', () => {

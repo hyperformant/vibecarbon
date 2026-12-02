@@ -19,7 +19,9 @@
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { isBuiltin } from 'node:module';
+import { dirname, join, resolve } from 'node:path';
+import { parseAst } from 'vite';
 import { describe, expect, it } from 'vitest';
 import {
   CARBON_AUTOSCALER_IMAGE,
@@ -82,6 +84,36 @@ describe('Dockerfile runtime dep pins match root package.json', () => {
       expect(dockerfileRange).toBe(packageJsonRange);
     },
   );
+
+  // The image copies all of src/lib but installs only the packages on that
+  // line. A static import anywhere in what server.js loads (the provider
+  // classes included) of a module that needs another package would stop the
+  // pod at start with ERR_MODULE_NOT_FOUND, and nothing here would notice:
+  // the dev machine has every package. A dynamic import() loads only when
+  // its method runs, so it is not counted.
+  it('every package server.js loads at start is installed in the image', () => {
+    const packages = new Map<string, string>();
+    const seen = new Set<string>();
+    const queue = [join(REPO_ROOT, 'src', 'autoscaler', 'server.js')];
+    for (let file = queue.pop(); file; file = queue.pop()) {
+      if (seen.has(file)) continue;
+      seen.add(file);
+      for (const node of parseAst(readFileSync(file, 'utf8')).body) {
+        // import and export-from declarations: the only nodes with a source.
+        const source = (node as { source?: { value?: unknown } }).source?.value;
+        if (typeof source !== 'string' || isBuiltin(source)) continue;
+        if (source.startsWith('.')) queue.push(resolve(dirname(file), source));
+        else packages.set(source.split('/', source.startsWith('@') ? 2 : 1).join('/'), file);
+      }
+    }
+    // The walk reached the provider classes, not just the entry file.
+    expect([...seen].some((f) => f.endsWith(join('providers', 'base.js')))).toBe(true);
+    const names = installed.map(([n]) => n);
+    const missing = [...packages].filter(([name]) => !names.includes(name));
+    expect(
+      missing.map(([name, file]) => `${name} (imported by ${file.slice(REPO_ROOT.length + 1)})`),
+    ).toEqual([]);
+  });
 
   it('image runs as a NUMERIC user (kubelet cannot verify runAsNonRoot for a named USER)', () => {
     // Field-proven 2026-07-27: USER carbon → CreateContainerConfigError under

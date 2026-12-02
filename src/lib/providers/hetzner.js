@@ -16,25 +16,16 @@ import {
   deleteRefused,
   eventsOrWhyNot,
   listedInWhole,
+  OPERATOR_LOCKED_PORTS,
+  RETIRED_DB_PORTS,
   replaceWireguardPeerRules,
   SERVER_VIEW_EVENTS,
-  standbyPairOrNeighbour,
   sweepLabels,
+  WG_PORT,
   waitUntilServerUp,
 } from './base.js';
 import { deleteServerAt } from './delete-server.js';
 import { HETZNER_API_BASE, listHetznerPages } from './hetzner-pagination.js';
-
-// C9 — operator firewall access. Verbatim value-move of operator-ip.js's old
-// module-level SSH_PORT/K8S_API_PORT constants. The database has no public
-// port: operators reach it through `vibecarbon shell` / SSH.
-const SSH_PORT = '22';
-const K8S_API_PORT = '6443';
-const OPERATOR_LOCKED_PORTS = new Set([SSH_PORT, K8S_API_PORT]);
-// Inbound DB ports a retired external pooler once opened to the operator
-// CIDRs. Nothing listens on them any more; applyOperatorCidrs deletes any
-// such rule it finds, so an `access` change or a redeploy leaves none behind.
-const RETIRED_DB_PORTS = new Set(['5432', '6543']);
 
 export class HetznerProvider extends BaseProvider {
   /**
@@ -200,24 +191,13 @@ export class HetznerProvider extends BaseProvider {
     hil: 'na',
   };
 
-  /**
-   * The static HA standby pair for a given primary: a DIFFERENT region on the
-   * same continent, so failover stays intra-continent (a US primary fails over
-   * to the other US region, not across the Atlantic). getDefaultStandbyRegion
-   * keeps it offline and on a price tie.
-   * @param {string} primaryRegion
-   * @returns {string} the static pair, before prices
-   */
-  static conventionalStandbyRegion(primaryRegion) {
-    return (
-      // Keep the conventional nbg1 -> fsn1 EU pairing; every other region
-      // takes its first same-continent neighbour.
-      standbyPairOrNeighbour(HetznerProvider.REGION_CONTINENT, primaryRegion, { nbg1: 'fsn1' }) ??
-      // No same-continent partner (e.g. a future single-region continent) —
-      // fall back to the robust EU default, but never to the primary itself.
-      (primaryRegion === 'nbg1' ? 'fsn1' : 'nbg1')
-    );
-  }
+  // The conventional nbg1 -> fsn1 EU pairing; every other region takes its
+  // first same-continent neighbour, so failover stays on one continent (a US
+  // primary fails over to the other US region, not across the Atlantic).
+  static STANDBY_PAIRS = { nbg1: 'fsn1' };
+  // No same-continent partner (a future single-region continent): the EU
+  // default.
+  static STANDBY_LAST_RESORT = 'nbg1';
 
   // Offline fallback catalog — used when the API is unreachable or no token is available.
   // Specs only; availability is approximate and live data from fetchServerTypes() takes
@@ -409,11 +389,6 @@ export class HetznerProvider extends BaseProvider {
    * @type {string}
    */
   static COMPOSE_IMAGE = 'ubuntu-26.04';
-
-  // Cloud-init installs the latest Docker from Docker's apt repo at first
-  // boot, so Hetzner gets the same 600s ready budget as DigitalOcean, Linode,
-  // Vultr and Scaleway (BaseProvider's 180s assumed a preinstalled Docker).
-  static CLOUD_INIT_READY_TIMEOUT_MS = 600_000;
 
   /**
    * Returns the same user data hetzner-compose.js's Pulumi program hands its
@@ -1192,7 +1167,7 @@ export class HetznerProvider extends BaseProvider {
     // shared walk asks for the max page size (50) and follows every page. It
     // is best effort: a refused page ends it with what it has, and the create
     // below then says whether the key is new.
-    const ssh_keys = await this.#listAllPages('/ssh_keys', 'ssh_keys');
+    const { items: ssh_keys } = await this.#pages('/ssh_keys', 'ssh_keys');
 
     const newKeyPart = publicKey.split(' ').slice(0, 2).join(' ');
 
@@ -1257,14 +1232,7 @@ export class HetznerProvider extends BaseProvider {
         .join(',');
       query = `label_selector=${encodeURIComponent(selector)}`;
     }
-    return listHetznerPages({
-      path: '/servers',
-      key: 'servers',
-      query,
-      token: this.apiToken,
-      apiBase: HetznerProvider.API_BASE,
-      fetchImpl: fetchWithRetry,
-    });
+    return this.#pages('/servers', 'servers', query);
   }
 
   /**
@@ -1346,8 +1314,8 @@ export class HetznerProvider extends BaseProvider {
    * tcp/6543 rule (RETIRED_DB_PORTS: the database has no public port) (C9 — composes findFirewallByName + the
    * `{direction, port, source_ips}` rule-rewrite, moved verbatim from
    * operator-ip.js's old applyToFirewall body, + setFirewallRules). This
-   * rule-JSON shape never leaves the class. No `ports` option —
-   * SSH_PORT/K8S_API_PORT above are the sole consumer today.
+   * rule-JSON shape never leaves the class. No `ports` option:
+   * OPERATOR_LOCKED_PORTS (base.js) is the whole set.
    * @param {{firewallName: string, cidrs: string[]}} args
    * @returns {Promise<boolean>} true if the named firewall was found and
    *   updated; false if it doesn't exist yet (env not deployed) — skipped
@@ -1406,15 +1374,14 @@ export class HetznerProvider extends BaseProvider {
    * @returns {Array<object>|null} Updated rules, or null if already correct.
    */
   buildReplicationFirewallRules(firewall, peerIp) {
-    const wgPort = '51821';
     const staleTcpPorts = new Set(['5433', '30432']);
     return replaceWireguardPeerRules(firewall.rules || [], peerIp, {
-      isWireguardRule: (r) => r.protocol === 'udp' && r.port === wgPort,
+      isWireguardRule: (r) => r.protocol === 'udp' && r.port === WG_PORT,
       admitsOnlyPeer: (r, ip) => r.source_ips?.length === 1 && r.source_ips[0] === `${ip}/32`,
       buildPeerRule: (ip) => ({
         direction: 'in',
         protocol: 'udp',
-        port: wgPort,
+        port: WG_PORT,
         source_ips: [`${ip}/32`],
         destination_ips: [],
       }),
@@ -1566,14 +1533,11 @@ export class HetznerProvider extends BaseProvider {
   async deleteReservedIpsByLabels(labels, { except = [] } = {}) {
     const wanted = sweepLabels(labels);
     const selector = wanted.map(([k, v]) => `${k}=${v}`).join(',');
-    const { items, complete, status } = await listHetznerPages({
-      path: '/floating_ips',
-      key: 'floating_ips',
-      query: `label_selector=${encodeURIComponent(selector)}`,
-      token: this.apiToken,
-      apiBase: HetznerProvider.API_BASE,
-      fetchImpl: fetchWithRetry,
-    });
+    const { items, complete, status } = await this.#pages(
+      '/floating_ips',
+      'floating_ips',
+      `label_selector=${encodeURIComponent(selector)}`,
+    );
     if (!complete) {
       throw new Error(
         status === undefined
@@ -1620,33 +1584,26 @@ export class HetznerProvider extends BaseProvider {
    */
   async backstopResourceListed(kind, name, labels) {
     if (kind !== 'reserved-ip') return super.backstopResourceListed(kind, name, labels);
-    const listing = await listHetznerPages({
-      path: '/floating_ips',
-      key: 'floating_ips',
-      token: this.apiToken,
-      apiBase: HetznerProvider.API_BASE,
-      fetchImpl: fetchWithRetry,
-    });
+    const listing = await this.#pages('/floating_ips', 'floating_ips');
     return listedInWhole(listing, 'Floating IP', (ip) => ip.ip === name);
   }
 
   /**
-   * Walk a paginated Hetzner list endpoint and return every entry, via the
-   * shared walker in ./hetzner-pagination.js (the same one
-   * scripts/sweep-hetzner.js uses — see that module for why an un-paginated
+   * Walk a paginated Hetzner list endpoint with this provider's token, via
+   * the shared walker in ./hetzner-pagination.js (the same one
+   * scripts/sweep-hetzner.js uses; see that module for why an un-paginated
    * GET is a correctness bug, not a performance one).
    *
-   * Soft-fail contract, unchanged from the hand-rolled walk this replaces:
-   * `[]` on a non-ok first page, and a non-ok mid-walk yields the pages
-   * collected so far.
+   * Soft-fail, as the walker is: a non-ok page ends the walk with the pages
+   * collected so far, `complete: false` and its `status`.
    *
    * @param {string} path - Collection path, e.g. `/volumes`.
    * @param {string} key - Response body key holding the array, e.g. `volumes`.
    * @param {string} [query] - Extra query params (already encoded).
-   * @returns {Promise<object[]>}
+   * @returns {Promise<{items: object[], complete: boolean, status?: number}>}
    */
-  async #listAllPages(path, key, query = '') {
-    const { items } = await listHetznerPages({
+  #pages(path, key, query = '') {
+    return listHetznerPages({
       path,
       key,
       query,
@@ -1654,32 +1611,18 @@ export class HetznerProvider extends BaseProvider {
       apiBase: HetznerProvider.API_BASE,
       fetchImpl: fetchWithRetry,
     });
-    return items;
   }
 
   /**
-   * List ALL private networks, walking pagination — destroy's cluster-network
-   * lookup (which also seeds `clusterLocations`) filters this client-side.
-   * @returns {Promise<object[]>}
-   */
-  async listNetworks() {
-    return (await this.listNetworksDetailed()).items;
-  }
-
-  /**
-   * listNetworks with the walk's completeness signal, for a caller that must
-   * not read part of the list as the whole (destroy's autoscaler sweep).
+   * ALL private networks, walking pagination, with the walk's completeness
+   * signal (the base's listNetworks is its `items`): destroy's
+   * cluster-network lookup, which also seeds `clusterLocations`, filters
+   * them client-side, and its autoscaler sweep must not read part of the
+   * list as the whole.
    * @returns {Promise<{items: object[], complete: boolean, status?: number}>}
    */
   async listNetworksDetailed() {
-    return listHetznerPages({
-      path: '/networks',
-      key: 'networks',
-      query: '',
-      token: this.apiToken,
-      apiBase: HetznerProvider.API_BASE,
-      fetchImpl: fetchWithRetry,
-    });
+    return this.#pages('/networks', 'networks');
   }
 
   /**
@@ -1689,14 +1632,7 @@ export class HetznerProvider extends BaseProvider {
    * @returns {Promise<{ items: object[], complete: boolean, status?: number }>}
    */
   async listVolumesDetailed() {
-    return listHetznerPages({
-      path: '/volumes',
-      key: 'volumes',
-      query: '',
-      token: this.apiToken,
-      apiBase: HetznerProvider.API_BASE,
-      fetchImpl: fetchWithRetry,
-    });
+    return this.#pages('/volumes', 'volumes');
   }
 
   /**
@@ -1709,28 +1645,15 @@ export class HetznerProvider extends BaseProvider {
   }
 
   /**
-   * List ALL load balancers, walking pagination — the CCM-load-balancer
-   * cleanup filters these client-side by network membership.
-   * @returns {Promise<object[]>}
-   */
-  async listLoadBalancers() {
-    return this.#listAllPages('/load_balancers', 'load_balancers');
-  }
-
-  /**
-   * listLoadBalancers with the walk's completeness signal, for a caller that
-   * must not read a short listing as "no load balancers" (destroy).
+   * ALL load balancers, walking pagination, with the walk's completeness
+   * signal (the base's listLoadBalancers is its `items`): the
+   * CCM-load-balancer cleanup filters them client-side by network
+   * membership, and destroy must not read a short listing as "no load
+   * balancers".
    * @returns {Promise<{items: object[], complete: boolean, status?: number}>}
    */
   async listLoadBalancersDetailed() {
-    return listHetznerPages({
-      path: '/load_balancers',
-      key: 'load_balancers',
-      query: '',
-      token: this.apiToken,
-      apiBase: HetznerProvider.API_BASE,
-      fetchImpl: fetchWithRetry,
-    });
+    return this.#pages('/load_balancers', 'load_balancers');
   }
 
   /**

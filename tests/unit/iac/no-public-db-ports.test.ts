@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { OPERATOR_LOCKED_PORTS } from '../../../src/lib/providers/base.js';
 import { PROVIDERS as REGISTRY } from '../../../src/lib/providers/index.js';
 import { readRepoFile } from '../../_shared/source-files.js';
 
@@ -158,11 +159,18 @@ describe('compose firewalls publish no database port', () => {
 });
 
 describe('operator CIDR rewrites touch only SSH and the k8s API', () => {
-  it.each(PROVIDERS)('%s.js locks only SSH (22) and the k8s API (6443)', (provider) => {
+  // One set for every provider (base.js). What each provider does with it
+  // is pinned by the payload it sends: hetzner-operator-firewall.test.ts,
+  // digitalocean-methods.test.ts, operator-firewall-db-port-scrub.test.ts.
+  it('the shared set locks only SSH (22) and the k8s API (6443)', () => {
+    expect([...OPERATOR_LOCKED_PORTS]).toEqual(['22', '6443']);
+  });
+
+  it.each(PROVIDERS)('%s.js reads that set and lists no ports of its own', (provider) => {
     const src = readRepoFile(`src/lib/providers/${provider}.js`);
-    expect(src).toMatch(/const OPERATOR_LOCKED_PORTS = new Set\(\[SSH_PORT, K8S_API_PORT\]\);/);
-    expect(src).toMatch(/const SSH_PORT = '?22'?;/);
-    expect(src).toMatch(/const K8S_API_PORT = '?6443'?;/);
+    expect(src).toMatch(/\bOPERATOR_LOCKED_PORTS\b/);
+    // A set spread from the shared one (Scaleway's, as numbers) is not a list.
+    expect(src).not.toMatch(/OPERATOR_LOCKED_PORTS = new Set\(\[(?!\.\.\.)/);
     expect(src).not.toMatch(/POOLER_/);
   });
 });

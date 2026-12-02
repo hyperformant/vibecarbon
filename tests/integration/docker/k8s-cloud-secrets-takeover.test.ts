@@ -35,6 +35,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyCloudSecrets } from '../../../src/lib/deploy/k8s/k3s.js';
+import { secretManifest } from '../../../src/lib/deploy/k8s/secret-apply.js';
 import { k3sVersion } from '../../../src/lib/images.js';
 import {
   CLOUD_SECRET_READERS,
@@ -409,14 +410,11 @@ describe.skipIf(SKIPPED)(
           newMaster();
           // Someone else's server-side apply, say an operator's own tooling,
           // took the keys over with another value. Without --force-conflicts
-          // the deploy's apply would stop on the conflict.
+          // the deploy's apply would stop on the conflict. Its keys are
+          // under `data`, where the CLI's are (secretManifest): the same
+          // fields, so the conflict is a real one.
           const other = expected('vc-sentinel-token-other').map(({ namespace, name, stringData }) =>
-            [
-              'apiVersion: v1',
-              'kind: Secret',
-              `metadata: {name: ${name}, namespace: ${namespace}}`,
-              `stringData: ${JSON.stringify(stringData)}`,
-            ].join('\n'),
+            secretManifest(name, stringData, namespace),
           );
           kube(
             [
@@ -431,7 +429,10 @@ describe.skipIf(SKIPPED)(
           );
           await hand(BOOT_TOKEN);
           for (const { namespace, name, stringData } of expected(BOOT_TOKEN)) {
-            expect(read(namespace, name).data).toEqual(stringData);
+            const secret = read(namespace, name);
+            expect(secret.data).toEqual(stringData);
+            // Both applied every key; the values are the CLI's.
+            expect(secret.managers.sort()).toEqual(['vctest-other:Apply', 'vibecarbon-cli:Apply']);
           }
           // The other owner's value was the one in effect.
           expect(restarted()).toEqual(READERS[providerId]);

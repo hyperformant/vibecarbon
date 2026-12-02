@@ -469,19 +469,6 @@ async function addService(serviceName, options) {
       appendToEnv(serviceName, serviceEnvVars);
     }
 
-    // Patch k8s secrets manifest with service-specific env vars
-    const k8sSecretsPath = join(process.cwd(), 'k8s', 'base', 'secrets', 'secrets.yaml');
-    if (existsSync(k8sSecretsPath) && Object.keys(serviceEnvVars).length > 0) {
-      let secretsContent = readFileSync(k8sSecretsPath, 'utf-8');
-      for (const [key, value] of Object.entries(serviceEnvVars)) {
-        if (!secretsContent.includes(`  ${key}:`)) {
-          // Append under stringData section
-          secretsContent = `${secretsContent.trimEnd()}\n  ${key}: "${value}"\n`;
-        }
-      }
-      writeFileSync(k8sSecretsPath, secretsContent);
-    }
-
     // Switch the add-on on for the app server (see ADDON_ENABLED_KEYS)
     if (ADDON_ENABLED_KEYS[serviceName]) setEnvVar(ADDON_ENABLED_KEYS[serviceName], 'true');
 

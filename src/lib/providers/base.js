@@ -20,6 +20,40 @@ import {
   standbyStandIn,
 } from '../sizing.js';
 
+// The ports a firewall rule names, written once for every provider. They
+// are strings, as four of the five APIs carry a rule's port; Scaleway's rules
+// carry numbers, so scaleway.js builds its own sets from these with Number.
+
+/** The SSH port. */
+export const SSH_PORT = '22';
+
+/**
+ * The ports whose inbound rules applyOperatorCidrs rewrites to the
+ * operator's addresses: SSH and the Kubernetes API. The database has no
+ * public port: operators reach it through `vibecarbon shell` or SSH.
+ * @type {Set<string>}
+ */
+export const OPERATOR_LOCKED_PORTS = new Set([SSH_PORT, '6443']);
+
+/**
+ * Inbound database ports a retired external pooler once opened to the
+ * operator's addresses. Nothing listens on them any more; applyOperatorCidrs
+ * deletes any such rule it finds, so an `access` change or a redeploy leaves
+ * none behind.
+ * @type {Set<string>}
+ */
+export const RETIRED_DB_PORTS = new Set(['5432', '6543']);
+
+/**
+ * The WireGuard replication port, which buildReplicationFirewallRules opens
+ * to the peer and deploy/wireguard.js listens on. NOT 51820: in k3s that port
+ * is flannel-wg's. Declared here and read by wireguard.js, never the other
+ * way: the autoscaler image loads this module at start, and wireguard.js
+ * needs a package (`which`, through command.js) that image does not install.
+ * autoscaler/image-ref.test.ts refuses that import.
+ */
+export const WG_PORT = '51821';
+
 /**
  * Whether a DELETE's HTTP status is the provider refusing it (4xx). A 5xx,
  * which fetchWithRetry has already retried, proves nothing either way: the
@@ -228,10 +262,10 @@ function typeStockedIn(Provider, serverType, targetRegion, role) {
 }
 
 /**
- * The walk every provider's conventionalStandbyRegion takes: the provider's
- * conventional pair for `primaryRegion` if it names one, else the first
- * other region on the same continent, in REGION_CONTINENT order. undefined
- * when there is neither, for the provider's own last resort.
+ * The walk conventionalStandbyRegion takes: the provider's conventional pair
+ * for `primaryRegion` if it names one, else the first other region on the
+ * same continent, in REGION_CONTINENT order. undefined when there is
+ * neither, for the provider's STANDBY_LAST_RESORT.
  * @param {Record<string, string>} regionContinent - the provider's REGION_CONTINENT
  * @param {string} primaryRegion
  * @param {Record<string, string>} [pairs] - conventional pairs, both directions
@@ -462,6 +496,30 @@ export class BaseProvider {
   static HA_REGIONS = [];
 
   /**
+   * Each region's continent, in the provider's order of preference. A primary
+   * and its standby stay on one continent, so replication never pays an
+   * ocean crossing.
+   * @type {Record<string, string>}
+   */
+  static REGION_CONTINENT = {};
+
+  /**
+   * The conventional standby pairs, in both directions where they apply:
+   * what conventionalStandbyRegion answers before it looks for another
+   * region on the primary's continent.
+   * @type {Record<string, string>}
+   */
+  static STANDBY_PAIRS = {};
+
+  /**
+   * The standby for a primary with no pair and no other region on its
+   * continent. It has a pair of its own in STANDBY_PAIRS, so it is never the
+   * answer for itself (provider-contract.test.ts).
+   * @type {string}
+   */
+  static STANDBY_LAST_RESORT = '';
+
+  /**
    * Deploy tiers (see `src/lib/deploy/tier-registry.js` TIERS) this
    * provider supports. Enforced by `assertTierSupported()` (lib/providers/index.js)
    * at deploy-mode selection (prompts.js) and orchestrator entry — a
@@ -530,22 +588,15 @@ export class BaseProvider {
   }
 
   /**
-   * How long `setupServer` (lib/deploy/compose/index.js) polls a freshly
-   * provisioned VPS for the boot-time cloud-init `/var/lib/vibecarbon/ready`
-   * marker before giving up. This is a REAL, working default — unlike
-   * DEFAULT_COMPOSE_TYPE/DEFAULT_K8S_NODE_TYPE above, BaseProvider's value
-   * here is not an abstract placeholder every provider must override.
-   *
-   * The budget covers image-boot-to-ready-marker, and that varies by
-   * provider because of what each provider's base image already has
-   * installed. No compose provider's image has Docker preinstalled: all
-   * five install the latest docker-ce from Docker's apt repo INSIDE
-   * cloud-init (iac/docker-install.js), which takes 3-5 minutes, so every
-   * compose provider overrides this static with 600s. The 180s here is only
-   * the ceiling for a provider whose image would ship Docker already.
+   * How long `setupServer` (lib/deploy/compose/index.js) waits on a freshly
+   * provisioned server for cloud-init's `/var/lib/vibecarbon/ready` marker
+   * before giving up. No provider's image ships Docker: every compose server
+   * installs the latest docker-ce from Docker's apt repo inside cloud-init
+   * (iac/docker-install.js), which takes 3 to 5 minutes, so the budget is
+   * 600 s on all five. A provider overrides it only for a measured reason.
    * @type {number}
    */
-  static CLOUD_INIT_READY_TIMEOUT_MS = 180_000;
+  static CLOUD_INIT_READY_TIMEOUT_MS = 600_000;
 
   /**
    * waitForServer's create→ready budget. 300s is calibrated for providers
@@ -735,7 +786,9 @@ export class BaseProvider {
    * script installs read (their secretKeyRefs), no more: every key is
    * another copy of the token
    * (tests/unit/deploy/k8s-cloud-secrets.test.ts holds them to a record of
-   * those manifests). None on a provider without a k8s tier.
+   * those manifests). None on a provider without a k8s tier. `stringData`
+   * holds the plain values; the one renderer writes them base64 under
+   * `data` (secretManifest, deploy/k8s/secret-apply.js).
    * @param {{token: string, region?: string}} _values - the operator's
    *   provider API token, and the cluster's region as `REGIONS` keys it (a
    *   zone on Scaleway, whose CSI controller reads it; the rest ignore it)
@@ -1486,11 +1539,26 @@ export class BaseProvider {
   }
 
   /**
-   * List all private networks.
+   * List all private networks, as the bare array: the `items` of
+   * listNetworksDetailed, which each provider implements. After a walk that
+   * failed part way it answers the pages already read, like listVolumes.
+   * Vultr and Scaleway override it, and listLoadBalancers, to answer [] once
+   * any read came back with an HTTP error
+   * (list-networks-load-balancers.test.ts records both).
    * @returns {Promise<object[]>}
    */
   async listNetworks() {
-    throw new Error('listNetworks() must be implemented by subclass');
+    return (await this.listNetworksDetailed()).items;
+  }
+
+  /**
+   * listNetworks with the walk's completeness signal, for a caller that must
+   * not read part of the list as the whole (deleteVpcByName, destroy's
+   * autoscaler sweep).
+   * @returns {Promise<{ items: object[], complete: boolean, status?: number }>}
+   */
+  async listNetworksDetailed() {
+    throw new Error('listNetworksDetailed() must be implemented by subclass');
   }
 
   /**
@@ -1545,11 +1613,13 @@ export class BaseProvider {
   }
 
   /**
-   * List all load balancers.
+   * List all load balancers, as the bare array: the `items` of
+   * listLoadBalancersDetailed (see listNetworks for what a failed read
+   * leaves, and for the two providers that override it).
    * @returns {Promise<object[]>}
    */
   async listLoadBalancers() {
-    throw new Error('listLoadBalancers() must be implemented by subclass');
+    return (await this.listLoadBalancersDetailed()).items;
   }
 
   /**
@@ -1943,12 +2013,18 @@ export class BaseProvider {
    * The provider's static HA standby pair for a primary region: a different
    * region on the same continent, chosen without prices. getDefaultStandbyRegion
    * keeps it offline, on a price tie, and when no partner can place the
-   * standby.
+   * standby. It is the provider's STANDBY_PAIRS entry, else the first other
+   * region on the same continent in REGION_CONTINENT order, else its
+   * STANDBY_LAST_RESORT.
    * @param {string} primaryRegion
    * @returns {string}
    */
-  static conventionalStandbyRegion(_primaryRegion) {
-    throw new Error('conventionalStandbyRegion() must be implemented by subclass');
+  static conventionalStandbyRegion(primaryRegion) {
+    // biome-ignore lint/complexity/noThisInStatic: deliberately polymorphic
+    const { REGION_CONTINENT, STANDBY_PAIRS, STANDBY_LAST_RESORT } = this;
+    return (
+      standbyPairOrNeighbour(REGION_CONTINENT, primaryRegion, STANDBY_PAIRS) ?? STANDBY_LAST_RESORT
+    );
   }
 
   /**

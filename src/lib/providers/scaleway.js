@@ -71,19 +71,27 @@ import {
   listingWhole,
   normalizePublicKey,
   replaceWireguardPeerRules,
-  standbyPairOrNeighbour,
+  OPERATOR_LOCKED_PORTS as SHARED_OPERATOR_LOCKED_PORTS,
+  RETIRED_DB_PORTS as SHARED_RETIRED_DB_PORTS,
+  WG_PORT as SHARED_WG_PORT,
   sweepLabels,
   waitUntilServerUp,
 } from './base.js';
 import { transliterateWith } from './cloud-init-ascii.js';
-import { decodeLabels, withAllTags } from './tag-labels.js';
+import {
+  decodeLabels,
+  plainTag as encodeLabel,
+  encodeTags as encodeLabels,
+  withAllTags,
+} from './tag-labels.js';
 
-// Ports whose inbound rules applyOperatorCidrs rewrites — same set as the
-// sibling providers (SSH, k8s API for future parity).
-// Numeric: Scaleway rules carry dest_port_from/dest_port_to as numbers.
-const SSH_PORT = 22;
-const K8S_API_PORT = 6443;
-const OPERATOR_LOCKED_PORTS = new Set([SSH_PORT, K8S_API_PORT]);
+// The shared firewall ports (base.js) as numbers: Scaleway rules carry
+// dest_port_from and dest_port_to as numbers, and a set of strings would
+// never hold the 22 a listed rule reads back as, so applyOperatorCidrs would
+// stop recognising its own rules.
+const OPERATOR_LOCKED_PORTS = new Set([...SHARED_OPERATOR_LOCKED_PORTS].map(Number));
+const RETIRED_DB_PORTS = new Set([...SHARED_RETIRED_DB_PORTS].map(Number));
+const WG_PORT = Number(SHARED_WG_PORT);
 
 /**
  * A security group rule in one form, however it is spelled: what every
@@ -125,15 +133,6 @@ function isOperatorLockedRule(rule) {
     r.direction === 'inbound' && r.protocol === 'TCP' && OPERATOR_LOCKED_PORTS.has(r.dest_port_from)
   );
 }
-
-// Inbound DB ports a retired external pooler once opened to the operator
-// CIDRs; applyOperatorCidrs deletes any such rule (the database has no
-// public port).
-const RETIRED_DB_PORTS = new Set([5432, 6543]);
-
-// WireGuard replication port (wireguard.js WG_PORT) — only reachable via
-// compose-ha (declared since tier-parity wave 1). Numeric (see above).
-const WG_PORT = 51821;
 
 // GB on Scaleway's wire is 10^9 bytes (the live catalog reports
 // volumes_constraint.max_size = 40000000000 for DEV1-M's 40 GB).
@@ -345,36 +344,12 @@ function sameProject(a, b) {
   return typeof a === 'string' && typeof b === 'string' && a.toLowerCase() === b.toLowerCase();
 }
 
-/**
- * Encode a label key/value pair into a Scaleway tag string — same
- * `key:value` wire encoding as the DO/Linode/Vultr tag-based providers
- * (byte-compatible so the destroy-sweep/listing matchers behave
- * identically). Conservative charset for round-trip safety. NOTE: Scaleway
- * has a special `AUTHORIZED_KEY=…` instance-tag convention for
- * per-instance SSH keys — we deliberately never use it (see the class
- * header's dedicated-Project doctrine), so our `key:value` tags can never
- * collide with it (`=` is not in our charset).
- * Named export for the Pulumi IaC program (scaleway-compose.js).
- * @param {string} key
- * @param {string} value
- * @returns {string}
- */
-export function encodeLabel(key, value) {
-  return `${key}:${value}`.replace(/[^A-Za-z0-9:_-]/g, '-');
-}
-
-/**
- * Encode a labels object into an array of Scaleway tag strings.
- * @param {Object<string,string>} [labels]
- * @returns {string[]}
- */
-export function encodeLabels(labels = {}) {
-  return Object.entries(labels).map(([k, v]) => encodeLabel(k, v));
-}
-
-// decodeLabels, the inverse of encodeLabels, is the same for the four
-// tag-string providers (tag-labels.js); re-exported for the e2e sweeps.
-export { decodeLabels };
+// A label as a Scaleway tag, and back: the shared encoding (tag-labels.js).
+// Scaleway's `AUTHORIZED_KEY=...` instance-tag convention for per-instance
+// SSH keys is never used (the class header's dedicated-Project doctrine), and
+// no tag of ours can collide with it: `=` is not in the charset. Re-exported
+// for the IaC programs and the e2e sweeps.
+export { decodeLabels, encodeLabel, encodeLabels };
 
 // The shared cloud-init template carries typographic characters in its
 // comments (em-dashes, live as of 2026-08-09), and Scaleway user data
@@ -671,12 +646,6 @@ export class ScalewayProvider extends BaseProvider {
    * @type {number}
    */
   static COMPOSE_ROOT_VOLUME_GB = 40;
-
-  // No Docker-preinstalled Ubuntu image on Scaleway (the Docker InstantApp
-  // exists but its base OS version is unpinnable from any API surface —
-  // audit) — cloud-init installs docker-ce, same 3-5min budget class as
-  // DO/Linode/Vultr.
-  static CLOUD_INIT_READY_TIMEOUT_MS = 600_000;
 
   /**
    * Kubernetes cluster-addon asset identity. The CSI names come from
@@ -1157,27 +1126,17 @@ export class ScalewayProvider extends BaseProvider {
   // live-verified present in every REGIONS zone), with `architecture: 'x86'`
   // on every entry.
 
-  /**
-   * The static HA standby pair — cross-country pairs (fr-par ↔ nl-ams, same
-   * AZ ordinal so both sides carry the same catalog subset), then
-   * same-continent, mirroring the sibling providers' contract. DEV1-M is
-   * the documented type fallback if BASIC3 is ever absent from a chosen
-   * zone (audit: capacityPreferences zone set).
-   * @param {string} primaryRegion - zone
-   * @returns {string} the static pair, before prices
-   */
-  static conventionalStandbyRegion(primaryRegion) {
-    const PAIRS = {
-      'fr-par-1': 'nl-ams-1',
-      'fr-par-2': 'nl-ams-2',
-      'nl-ams-1': 'fr-par-1',
-      'nl-ams-2': 'fr-par-2',
-    };
-    return (
-      standbyPairOrNeighbour(ScalewayProvider.REGION_CONTINENT, primaryRegion, PAIRS) ??
-      (primaryRegion === 'fr-par-1' ? 'nl-ams-1' : 'fr-par-1')
-    );
-  }
+  // Cross-country pairs (fr-par and nl-ams, the same AZ ordinal so both
+  // sides carry the same catalog subset), before a same-continent
+  // neighbour. DEV1-M is the documented type fallback if BASIC3 is ever
+  // absent from a chosen zone (audit: capacityPreferences zone set).
+  static STANDBY_PAIRS = {
+    'fr-par-1': 'nl-ams-1',
+    'fr-par-2': 'nl-ams-2',
+    'nl-ams-1': 'fr-par-1',
+    'nl-ams-2': 'fr-par-2',
+  };
+  static STANDBY_LAST_RESORT = 'fr-par-1';
 
   /**
    * Public IPv4 of a server. Routed-IP era: `public_ips[]` entries carry a
@@ -2240,7 +2199,9 @@ export class ScalewayProvider extends BaseProvider {
   }
 
   /**
-   * List ALL Private Networks (soft-fail []). The k8s tiers make one per
+   * List ALL Private Networks. Its own, not the base's: [] once any read
+   * came back with an HTTP error, where the base answers what was already
+   * read (list-networks-load-balancers.test.ts). The k8s tiers make one per
    * stack, named `${clusterName}-network` (scaleway-k8s.js), in a VPC of the
    * same name; destroy and the autoscaler find it by that name, and destroy
    * reads cluster membership from servers' private_nics (serverNetworkIds).
@@ -2423,8 +2384,9 @@ export class ScalewayProvider extends BaseProvider {
   }
 
   /**
-   * List ALL load balancers (soft-fail []) — never provisioned by the
-   * compose tier; enumerated for leak-visibility parity.
+   * List ALL load balancers. Its own, like listNetworks: [] once any read
+   * came back with an HTTP error. Never provisioned by the compose tier;
+   * enumerated so a leak cannot hide.
    * @returns {Promise<object[]>}
    */
   async listLoadBalancers() {
