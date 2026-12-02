@@ -3218,7 +3218,7 @@ The generated project's `docker:up`, `docker:down` and `docker:logs` scripts (`c
 
 **Guard:** `tests/integration/template/compose-scripts-argv.test.ts`, `tests/integration/cli/console/console.test.ts`, `tests/unit/autoscaler/name-suffix-unbiased.test.ts`, `tests/unit/deploy/k8s-cloud-secrets.test.ts`, `tests/unit/e2e/cli-runner-hidden-password.test.ts` and `tests/unit/e2e/staging-ca-trust.test.ts`.
 
-#### 2026-12-01: No workflow pipes a downloaded script into a shell (#NNN)
+#### 2026-12-01: No workflow pipes a downloaded script into a shell (#646)
 
 The two Pulumi installs in `test.yml` use `pulumi/actions` in install-only mode, pinned by commit SHA, with the version read from the installed `@pulumi/pulumi` package by a step before it, so the CLI and the SDK still move together. `e2e-us-perf.yml` installs the latest Pulumi the same way, the latest stable kubectl with `azure/setup-kubectl`, and the latest Helm 3 by resolving the newest stable v3 release and checking the archive against the `.sha256sum` that release publishes. That closes Scorecard alerts #151, #204, #67 and #173.
 
