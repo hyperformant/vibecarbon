@@ -152,6 +152,7 @@ import { extractDeployFailureDetail } from '../utils/extract-failure-detail.js';
 import { collectHostDiagnostics, findClusterHosts } from '../utils/host-diagnostics.js';
 import { reapLocalBuildArtifacts } from '../utils/local-artifacts.js';
 import { sharedStateBucketName } from '../utils/namespace.js';
+import { readProjectConfig, writeProjectConfig } from '../utils/project-config.js';
 import { collectProviderView } from '../utils/provider-view.js';
 import {
   type CapacityProvider,
@@ -361,24 +362,18 @@ function readAdminCredentials(projectDir: string): AdminCredentials | null {
 }
 
 /**
- * `environments[env]` from `.vibecarbon.json`; `{}` when the file or the env
- * is missing (the caller then names the absent field).
+ * `environments[env]` from the project config; `{}` when the project or the
+ * env is missing (the caller then names the absent field).
  */
 type EnvRecord = DeployedEnv & Record<string, unknown>;
 
 function readEnvConfig(projectDir: string, env: string): EnvRecord {
-  try {
-    const config = JSON.parse(readFileSync(join(projectDir, '.vibecarbon.json'), 'utf-8')) as {
-      environments?: Record<string, EnvRecord>;
-    };
-    return config.environments?.[env] ?? {};
-  } catch {
-    return {};
-  }
+  const config = readProjectConfig<{ environments?: Record<string, EnvRecord> }>(projectDir);
+  return config?.environments?.[env] ?? {};
 }
 
 /**
- * Read `.vibecarbon.json`'s `environments[env].ha.primary.stack` — the
+ * Read the project config's `environments[env].ha.primary.stack` — the
  * Pulumi stack identity currently holding the PRIMARY role. Mirrors
  * resolveHaDbIps's (checks/replication.ts) read-and-fail-soft-null pattern;
  * kept local since it's a single field this file's reconverge-deploy step
@@ -388,16 +383,10 @@ function readHaPrimary(
   projectDir: string,
   env: string,
 ): { stack: string | null; region: string | null } {
-  try {
-    const configPath = join(projectDir, '.vibecarbon.json');
-    const config = JSON.parse(readFileSync(configPath, 'utf-8')) as {
-      environments?: Record<string, { ha?: { primary?: { stack?: string; region?: string } } }>;
-    };
-    const primary = config.environments?.[env]?.ha?.primary;
-    return { stack: primary?.stack ?? null, region: primary?.region ?? null };
-  } catch {
-    return { stack: null, region: null };
-  }
+  const primary = readEnvConfig(projectDir, env).ha?.primary as
+    | { stack?: string; region?: string }
+    | undefined;
+  return { stack: primary?.stack ?? null, region: primary?.region ?? null };
 }
 
 /**
@@ -406,16 +395,9 @@ function readHaPrimary(
  * named after the stack; only `ha.<role>.stack` moves on a failover.
  */
 function haRoleKubeconfig(projectDir: string, env: string, role: 'primary' | 'standby'): string {
-  let stack: string | undefined;
-  try {
-    const config = JSON.parse(readFileSync(join(projectDir, '.vibecarbon.json'), 'utf-8')) as {
-      environments?: Record<string, { ha?: Record<string, { stack?: string }> }>;
-    };
-    stack = config.environments?.[env]?.ha?.[role]?.stack;
-  } catch {
-    // Unreadable config: fall back to the birth name below.
-  }
-  return join(projectDir, '.vibecarbon', `kubeconfig-${stack ?? `${env}-${role}`}`);
+  // Unreadable config: fall back to the birth name.
+  const side = readEnvConfig(projectDir, env).ha?.[role] as { stack?: string } | undefined;
+  return join(projectDir, '.vibecarbon', `kubeconfig-${side?.stack ?? `${env}-${role}`}`);
 }
 
 /**
@@ -423,14 +405,8 @@ function haRoleKubeconfig(projectDir: string, env: string, role: 'primary' | 'st
  * (`environments[env].tls.state`, src/lib/deploy/tls-ready.js), or null.
  */
 function readRecordedTlsState(projectDir: string, env: string): string | null {
-  try {
-    const config = JSON.parse(readFileSync(join(projectDir, '.vibecarbon.json'), 'utf-8')) as {
-      environments?: Record<string, { tls?: { state?: string } }>;
-    };
-    return config.environments?.[env]?.tls?.state ?? null;
-  } catch {
-    return null;
-  }
+  const tls = readEnvConfig(projectDir, env).tls as { state?: string } | undefined;
+  return tls?.state ?? null;
 }
 
 /**
@@ -439,14 +415,7 @@ function readRecordedTlsState(projectDir: string, env: string): string | null {
  * declaration-driven list the failover itself fences).
  */
 function retiredNodeWriters(projectDir: string, env: string): string[] {
-  try {
-    const config = JSON.parse(readFileSync(join(projectDir, '.vibecarbon.json'), 'utf-8')) as {
-      environments?: Record<string, object>;
-    };
-    return failoverFenceServices(config.environments?.[env] ?? {});
-  } catch {
-    return failoverFenceServices({});
-  }
+  return failoverFenceServices(readEnvConfig(projectDir, env));
 }
 
 /**
@@ -1286,7 +1255,7 @@ export async function runLifecycle(
         );
       } else {
         console.warn(
-          `${tag} [${stepName}] no pin (no promoted address in .vibecarbon.json, or manual DNS) — ` +
+          `${tag} [${stepName}] no pin (no promoted address in .vibecarbon/state.json, or manual DNS) — ` +
             'HTTP checks fall back to the public resolvers and may hit the retired side mid-TTL',
         );
       }
@@ -2578,11 +2547,10 @@ EOF`;
    */
   function pinSharedStateBucket(projectDir: string): string | null {
     const stateBucket = sharedStateBucketName();
-    const configPath = join(projectDir, '.vibecarbon.json');
     try {
-      const config = JSON.parse(readFileSync(configPath, 'utf-8')) as Record<string, unknown>;
-      config.stateBucket = stateBucket;
-      writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
+      writeProjectConfig(projectDir, (config) => {
+        config.stateBucket = stateBucket;
+      });
       return stateBucket;
     } catch {
       // Non-fatal: without the pin the deploy derives a per-run bucket, which is
@@ -2798,7 +2766,7 @@ EOF`;
             // Fail if no server IPs were found (deploy succeeded but didn't create servers)
             if (serverIps.length === 0) {
               throw new Error(
-                'Deploy exited successfully but no server IPs found in .vibecarbon.json — deployment likely failed silently',
+                'Deploy exited successfully but no server IPs found in .vibecarbon/state.json — deployment likely failed silently',
               );
             }
 
@@ -3790,7 +3758,7 @@ EOF`;
           allowedExited: retiredNodeWriters(config.projectDir, config.envPrefix),
         };
       console.log(
-        `${tag} [${step}] no retired-node IP in .vibecarbon.json — the old ` +
+        `${tag} [${step}] no retired-node IP in .vibecarbon/state.json — the old ` +
           'primary is held to the full health bar',
       );
       return undefined;
@@ -4021,7 +3989,7 @@ EOF`;
             // A refusal only means something on an env that reads as failed over.
             if (readSwappedSinceLastDeploy(config.projectDir, config.envPrefix) !== true) {
               throw new Error(
-                'second-failover: .vibecarbon.json does not read as failed over and not ' +
+                'second-failover: .vibecarbon/state.json does not read as failed over and not ' +
                   'reconverged, so a refusal here would prove nothing',
               );
             }
@@ -4108,7 +4076,7 @@ EOF`;
             if (!preReconverge.primaryIp || !sshKeyPath) {
               throw new Error(
                 `reconverge-deploy: cannot write the survival marker (` +
-                  `${!preReconverge.primaryIp ? 'no acting primary IP in .vibecarbon.json' : 'no sshKeyPath'}), ` +
+                  `${!preReconverge.primaryIp ? 'no acting primary IP in .vibecarbon/state.json' : 'no sshKeyPath'}), ` +
                   'so the reconverge could not be proven to keep data',
               );
             }

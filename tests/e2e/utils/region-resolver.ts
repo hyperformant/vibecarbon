@@ -405,7 +405,7 @@ export async function deployedScaleTarget(
   const type = envConfig[field];
   if (!type) {
     throw new Error(
-      `the deploy recorded no ${field} in .vibecarbon.json, so the scale target is unknown`,
+      `the deploy recorded no ${field} in .vibecarbon/state.json, so the scale target is unknown`,
     );
   }
   const candidates = scaleCandidates(scaleTo[type]);
@@ -414,7 +414,7 @@ export async function deployedScaleTarget(
   const isHa = mode.endsWith('-ha');
   const primaryRegion = (isHa && envConfig.ha?.primary?.region) || envConfig.region;
   if (!primaryRegion) {
-    throw new Error('the deploy recorded no region in .vibecarbon.json');
+    throw new Error('the deploy recorded no region in .vibecarbon/state.json');
   }
   const standbyRegion = isHa ? (envConfig.ha?.standby?.region ?? envConfig.secondaryRegion) : null;
 

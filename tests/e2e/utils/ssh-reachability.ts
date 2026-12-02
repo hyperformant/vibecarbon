@@ -117,7 +117,7 @@ export function sshUnreachableDiagnosis(
       `or inbound :22 no longer matching the operator CIDRs captured at deploy time ` +
       `(a cloud firewall DROPs, which is why this times out instead of refusing). ` +
       `Check the node is running first, then compare \`curl -s https://api.ipify.org\` ` +
-      `against \`operatorCidrs\` in .vibecarbon.json and the run's "Runner address" line.`
+      `against \`operatorCidrs\` in .vibecarbon/state.json and the run's "Runner address" line.`
     );
   }
   return (
@@ -126,7 +126,7 @@ export function sshUnreachableDiagnosis(
     `CIDRs captured at deploy time (the runner's own address, in CI too), so the cause is ` +
     `almost certainly this machine's public IP changing mid-run (a cloud firewall DROPs, ` +
     `which is why this times out instead of refusing). Confirm with ` +
-    `\`curl -s https://api.ipify.org\` against \`operatorCidrs\` in .vibecarbon.json and the ` +
+    `\`curl -s https://api.ipify.org\` against \`operatorCidrs\` in .vibecarbon/state.json and the ` +
     `run's "Runner address" line, and repair with \`vibecarbon access add\`.`
   );
 }

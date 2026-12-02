@@ -1,7 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { matchClose, mutators, type Source } from '../../_shared/config-mutators.js';
+import {
+  CONFIG_FILE_LITERAL as LITERAL,
+  matchClose,
+  mutators,
+  type Source,
+} from '../../_shared/config-mutators.js';
 import { REPO_ROOT, sourceFiles } from '../../_shared/source-files.js';
 
 /**
@@ -40,12 +45,6 @@ const LITERAL_ALLOWLIST: Record<string, string> = {
   [join('lib', 'deploy', 'prompts.js')]:
     'a label: names where an object-storage credential came from in a log line',
 };
-
-/**
- * The file name as its own string token, or a path ending in it. (Inside
- * prose, as in a help line's `.vibecarbon.json`, it is a label.)
- */
-const LITERAL = /(['"])\.vibecarbon\.json\1|[/\\]\.vibecarbon\.json\b/;
 
 function literalOffenders({ rel, text }: Source): string[] {
   if (rel === CONFIG || rel in LITERAL_ALLOWLIST) return [];

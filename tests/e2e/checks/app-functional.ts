@@ -7,8 +7,7 @@
  */
 
 import crypto from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { DeployMode, StepName, VerificationResult } from '../scenarios/types.js';
 import {
@@ -16,6 +15,7 @@ import {
   createPresignedTransfer,
   type PresignedTransfer,
 } from '../utils/presigned-transfer.js';
+import { readProjectConfig } from '../utils/project-config.js';
 import { blockedByTls, dnsSafeFetch, type TlsGate } from './health.js';
 import { type PsqlResult, type ReplTarget, resolveHaDbIps, runPsql } from './replication.js';
 
@@ -968,7 +968,7 @@ export async function checkFileUploadRoundtrip(
     if (deps.expectedBucket && bucket !== deps.expectedBucket) {
       return fail(
         'bucket',
-        `the app presigned against bucket ${JSON.stringify(bucket)}, but the environment's bucket (.vibecarbon.json s3.bucket, the one deploy created and configured CORS on) is ${JSON.stringify(deps.expectedBucket)}`,
+        `the app presigned against bucket ${JSON.stringify(bucket)}, but the environment's bucket (.vibecarbon/state.json s3.bucket, the one deploy created and configured CORS on) is ${JSON.stringify(deps.expectedBucket)}`,
         { key, bucket, expectedBucket: deps.expectedBucket },
       );
     }
@@ -1064,9 +1064,7 @@ export async function checkFileUploadRoundtrip(
  */
 export function resolveAppStorage(projectDir: string, envPrefix: string): AppStorage | null {
   try {
-    const configPath = join(projectDir, '.vibecarbon.json');
-    if (!existsSync(configPath)) return null;
-    const config = JSON.parse(readFileSync(configPath, 'utf-8')) as {
+    const config = readProjectConfig<{
       environments?: Record<
         string,
         {
@@ -1079,8 +1077,8 @@ export function resolveAppStorage(projectDir: string, envPrefix: string): AppSto
           };
         }
       >;
-    };
-    const env = config.environments?.[envPrefix];
+    }>(projectDir);
+    const env = config?.environments?.[envPrefix];
     if (!env?.s3?.bucket) return null;
     return {
       providerId: (env.provider ?? 'hetzner').toLowerCase(),

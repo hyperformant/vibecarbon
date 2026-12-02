@@ -12,7 +12,7 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawn } from 'node:child_process';
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
@@ -20,6 +20,7 @@ import { isLeakReportLine } from '../../../src/lib/destroy/leak-ledger.js';
 import { logPerfBreakdown, parsePerfLines } from '../metrics/reporter.js';
 import type { CliResult } from '../scenarios/types.js';
 import { e2eCliEnv } from './e2e-env.js';
+import { writeProjectConfig } from './project-config.js';
 import { stripAnsi } from './strip-ansi.js';
 
 /**
@@ -381,14 +382,15 @@ export function runDeploy(
 }
 
 /**
- * Write deploy-time settings into the project's `.vibecarbon.json` so the
- * new interactive-default deploy CLI has every value it would otherwise
+ * Write deploy-time settings into the environment's record (the project's
+ * `.vibecarbon/state.json`, through the CLI's own writer) so the
+ * interactive-default deploy CLI has every value it would otherwise
  * prompt for. Idempotent — merges into any existing config rather than
  * overwriting (so the redeploy-after-restore step inherits the original
  * envConfig and additions made by the first deploy).
  *
- * Exported for tests/unit/e2e/seed-deploy-env-config.test.ts — pure
- * fs-in/fs-out, no CLI process involved.
+ * Exported for tests/unit/e2e/seed-deploy-env-config.test.ts: files in,
+ * files out, no CLI process involved.
  */
 export function seedDeployEnvConfig(
   projectDir: string,
@@ -402,32 +404,31 @@ export function seedDeployEnvConfig(
     provider?: string;
   },
 ): void {
-  const configPath = join(projectDir, '.vibecarbon.json');
   type ProjectConfig = {
     projectName?: string;
     environments?: Record<string, Record<string, unknown>>;
     [k: string]: unknown;
   };
-  const config: ProjectConfig = existsSync(configPath)
-    ? (JSON.parse(readFileSync(configPath, 'utf-8')) as ProjectConfig)
-    : { environments: {} };
-  config.environments = config.environments ?? {};
-  config.environments[envName] = config.environments[envName] ?? {};
-  const envCfg = config.environments[envName];
-  if (settings.region) envCfg.region = settings.region;
-  if (settings.secondaryRegion) envCfg.secondaryRegion = settings.secondaryRegion;
-  // Only a scenario that pins a type seeds one. The matrix pins none
-  // (region-resolver.ts hands serverType undefined), so the deploy picks the
-  // default sizes and records them, and a re-seed never overwrites that record.
-  if (settings.serverType) envCfg.serverType = settings.serverType;
-  // Only written when explicitly set (mirrors region/serverType above) — the
-  // 4 release scenarios never pass `provider`, so their seeded
-  // .vibecarbon.json never gains this key. resolveProvider/providerFor
-  // (src/lib/providers/index.js) both default a missing key to 'hetzner'.
-  if (settings.provider) envCfg.provider = settings.provider;
-  envCfg.domain = settings.domain;
-  envCfg.dnsProvider = settings.dnsProvider;
-  writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
+  // Through the CLI's own writer: the environment is state, and a deploy
+  // has saved it to .vibecarbon/state.json by the time a scenario re-seeds.
+  writeProjectConfig<ProjectConfig>(projectDir, (config) => {
+    config.environments = config.environments ?? {};
+    config.environments[envName] = config.environments[envName] ?? {};
+    const envCfg = config.environments[envName];
+    if (settings.region) envCfg.region = settings.region;
+    if (settings.secondaryRegion) envCfg.secondaryRegion = settings.secondaryRegion;
+    // Only a scenario that pins a type seeds one. The matrix pins none
+    // (region-resolver.ts hands serverType undefined), so the deploy picks the
+    // default sizes and records them, and a re-seed never overwrites that record.
+    if (settings.serverType) envCfg.serverType = settings.serverType;
+    // Only written when explicitly set (mirrors region/serverType above) — the
+    // 4 release scenarios never pass `provider`, so their seeded
+    // environment never gains this key. resolveProvider/providerFor
+    // (src/lib/providers/index.js) both default a missing key to 'hetzner'.
+    if (settings.provider) envCfg.provider = settings.provider;
+    envCfg.domain = settings.domain;
+    envCfg.dnsProvider = settings.dnsProvider;
+  });
 }
 
 /**

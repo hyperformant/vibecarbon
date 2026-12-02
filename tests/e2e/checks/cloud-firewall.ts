@@ -27,9 +27,8 @@
  * empirically-verified invariant here — existence is.
  */
 
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import type { VerificationResult } from '../scenarios/types.js';
+import { readProjectConfig } from '../utils/project-config.js';
 
 /** One deployed server to check a firewall for. */
 export interface FirewallCheckServer {
@@ -220,10 +219,8 @@ export function resolveComposeFirewallServers(
   env: string,
 ): FirewallCheckServer[] {
   try {
-    const configPath = join(projectDir, '.vibecarbon.json');
-    if (!existsSync(configPath)) return [];
-    const config = JSON.parse(readFileSync(configPath, 'utf-8')) as RawProjectConfig;
-    const envConfig = config.environments?.[env];
+    const config = readProjectConfig<RawProjectConfig>(projectDir);
+    const envConfig = config?.environments?.[env];
     const servers = envConfig?.servers ?? [];
 
     const out: FirewallCheckServer[] = [];

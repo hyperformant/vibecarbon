@@ -32,10 +32,9 @@
  * an SSH/exec error — the check reports fail with a diagnostic, it never throws.
  */
 
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { DB_CONTAINER, DB_POD } from '../../../src/lib/deploy/db-workload.js';
 import type { DeployMode, VerificationResult } from '../scenarios/types.js';
+import { readProjectConfig } from '../utils/project-config.js';
 import { sshExecOnce } from '../utils/ssh.js';
 import {
   isSshConnectTimeout,
@@ -221,12 +220,8 @@ export function resolveHaDbIps(
   env: string,
 ): { primaryIp: string | null; standbyIp: string | null } {
   try {
-    const configPath = join(projectDir, '.vibecarbon.json');
-    if (!existsSync(configPath)) return { primaryIp: null, standbyIp: null };
-    const config = JSON.parse(readFileSync(configPath, 'utf-8')) as {
-      environments?: Record<string, RawEnvConfig>;
-    };
-    const envConfig = config.environments?.[env];
+    const config = readProjectConfig<{ environments?: Record<string, RawEnvConfig> }>(projectDir);
+    const envConfig = config?.environments?.[env];
     if (!envConfig) return { primaryIp: null, standbyIp: null };
 
     if (envConfig.ha?.primary?.masterIp && envConfig.ha?.standby?.masterIp) {
@@ -273,12 +268,8 @@ export function resolveHaDbIps(
  */
 export function readSingleServerIp(projectDir: string, env: string): string | null {
   try {
-    const configPath = join(projectDir, '.vibecarbon.json');
-    if (!existsSync(configPath)) return null;
-    const config = JSON.parse(readFileSync(configPath, 'utf-8')) as {
-      environments?: Record<string, RawEnvConfig>;
-    };
-    return config.environments?.[env]?.servers?.[0]?.ip ?? null;
+    const config = readProjectConfig<{ environments?: Record<string, RawEnvConfig> }>(projectDir);
+    return config?.environments?.[env]?.servers?.[0]?.ip ?? null;
   } catch {
     return null;
   }
@@ -719,7 +710,7 @@ export function isContinuityTargetSameAsMarkerOrigin(
 export function continuityTargetSameAsOriginMessage(host: string): string {
   return (
     `Post-failover role resolution still names ${host} — the node the continuity marker was ` +
-    `WRITTEN to — as the primary. The failover's role swap did not reach .vibecarbon.json, so ` +
+    `WRITTEN to — as the primary. The failover's role swap did not reach .vibecarbon/state.json, so ` +
     `this check cannot prove the marker was replicated forward: reading it back from its own ` +
     `origin node would succeed no matter what replication did. Fix role persistence/resolution ` +
     `before trusting any verify-failover result.`
