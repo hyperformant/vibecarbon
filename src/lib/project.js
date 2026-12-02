@@ -200,39 +200,56 @@ export const COMPOSE_REQUIRED_ENV_FALLBACK = Object.freeze([
 const COMPOSE_ENV_SET_BY_DEPLOY = new Set(['DOCKER_SOCKET_PROXY_IMAGE', 'TRAEFIK_IMAGE']);
 
 /**
- * Keys that `docker compose up` will REFUSE to start without, and that are
- * empty or absent in `.env` — the file a deploy ships as the server's runtime
- * baseline.
+ * Keys a deploy needs from `.env` whatever its mode, beside compose's own
+ * `${KEY:?}` markers: the ones the shipped k8s manifests read from the app
+ * or the infra Secret by name with no `optional: true` (APP_DB_PASSWORD,
+ * DB_PASSWORD; pinned against carbon/k8s/base by
+ * tests/unit/deploy/env-required-preflight.test.ts), BETTER_AUTH_SECRET (the
+ * app does not run without it) and REPL_PASSWORD (HA replication; the HA
+ * deploy's own check runs after the primary cluster's apply). A k8s deploy
+ * applies its Secrets whole (deploy/k8s/secret-apply.js), so a `.env` that
+ * lacks one would take it off a live cluster. `create` writes every one of
+ * them for every project, so the list has no mode.
+ */
+export const DEPLOY_REQUIRED_ENV = Object.freeze([
+  'APP_DB_PASSWORD',
+  'BETTER_AUTH_SECRET',
+  'DB_PASSWORD',
+  'REPL_PASSWORD',
+]);
+
+/**
+ * The keys a deploy needs that are empty or absent in `.env`, the file every
+ * mode ships. One list for every mode: the `${KEY:?message}` markers of the
+ * project's `docker-compose.prod.yml` (the secrets `vibecarbon create`
+ * writes: BETTER_AUTH_SECRET, POSTGRES_PASSWORD, ...; `${KEY:-default}` and
+ * bare `${KEY}` are not required), read from the file so the preflight and
+ * compose agree by construction, plus DEPLOY_REQUIRED_ENV.
  *
- * Compose marks a hard-required variable as `${KEY:?message}`; the shipped
- * stack uses that for the secrets `vibecarbon create` writes
- * (BETTER_AUTH_SECRET, POSTGRES_PASSWORD, …). This reads exactly those markers out of the
- * project's `docker-compose.prod.yml`, so the preflight and the runtime agree
- * by construction. `${KEY:-default}` and bare `${KEY}` are not required and
- * are ignored.
+ * Two callers, the same answer: the deploy's preflight (deploy.js, before
+ * anything is provisioned) and the k8s deploy's load of the map it fills the
+ * Secrets from (loadShippedEnv, deploy/k8s/k3s.js), which no caller of the
+ * Secret apply can skip.
  *
- * Why a hard preflight and not the findEnvDrift warning: a missing `.env`
- * (fresh clone, second worktree — it is gitignored) used to be WARNED about
- * at step 0 and then fail at `start-compose-stack`, after the server was
- * provisioned, the image pushed and DNS repointed (vibecarbon-web prod move,
- * 2026-09-15: five minutes and a billed VM-hour into an outage). The compose
- * error was going to happen anyway; failing here just happens before
- * anything is created.
+ * Why a hard stop and not the findEnvDrift warning: a missing `.env` (fresh
+ * clone, second worktree: it is gitignored) used to be warned about at step 0
+ * and then fail at `start-compose-stack`, after the server was provisioned,
+ * the image pushed and DNS repointed (vibecarbon-web prod move, 2026-09-15:
+ * five minutes and a billed VM-hour into an outage).
  *
  * @param {string} [cwd] - Working directory (defaults to process.cwd())
- * @returns {string[]} - Sorted key names, empty when the stack can start
+ * @returns {string[]} - Sorted key names, empty when the deploy can go on
  */
 export function findMissingRequiredEnv(cwd = process.cwd()) {
   const composePath = join(cwd, 'docker-compose.prod.yml');
-  let required;
+  const required = new Set(DEPLOY_REQUIRED_ENV);
   if (existsSync(composePath)) {
     const compose = readFileSync(composePath, 'utf-8');
-    required = new Set();
     for (const m of compose.matchAll(/\$\{([A-Z][A-Z0-9_]*):\?/g)) {
       if (!COMPOSE_ENV_SET_BY_DEPLOY.has(m[1])) required.add(m[1]);
     }
   } else {
-    required = new Set(COMPOSE_REQUIRED_ENV_FALLBACK);
+    for (const key of COMPOSE_REQUIRED_ENV_FALLBACK) required.add(key);
   }
   const base = readShippedEnv(cwd) ?? {};
   return [...required]

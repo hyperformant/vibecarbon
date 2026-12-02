@@ -29,6 +29,17 @@ import { createTempDir } from '../../_shared/temp-dir.js';
 
 const STAGING = 'https://acme-staging-v02.api.letsencrypt.org/directory';
 
+/** Every key a deploy asks of a project (findMissingRequiredEnv), set. */
+const REQUIRED = {
+  ADMIN_EMAIL: 'admin@example.com',
+  ADMIN_PASSWORD: 'admin-pw',
+  APP_DB_PASSWORD: 'app-db',
+  BETTER_AUTH_SECRET: 'auth',
+  DB_PASSWORD: 'db',
+  POSTGRES_PASSWORD: 'pg',
+  REPL_PASSWORD: 'repl',
+};
+
 function project(files: { env?: Record<string, string>; local?: Record<string, string> }) {
   const dir = createTempDir('vc-shipped-env-');
   const write = (name: string, values: Record<string, string>) =>
@@ -64,7 +75,7 @@ afterEach(() => vi.unstubAllEnvs());
 describe('a k8s deploy ships .env, never .env.local', () => {
   it('an app key: the .env value, whatever .env.local says', () => {
     const dir = project({
-      env: { BETTER_AUTH_SECRET: 'shipped-auth', STRIPE_SECRET_KEY: 'shipped-stripe' },
+      env: { ...REQUIRED, BETTER_AUTH_SECRET: 'shipped-auth', STRIPE_SECRET_KEY: 'shipped-stripe' },
       local: { BETTER_AUTH_SECRET: 'local-auth', STRIPE_SECRET_KEY: 'local-stripe' },
     });
     const { app } = render(dir);
@@ -74,15 +85,20 @@ describe('a k8s deploy ships .env, never .env.local', () => {
 
   it('an app key set in .env.local only does not ship', () => {
     const dir = project({
-      env: { BETTER_AUTH_SECRET: 'shipped-auth' },
-      local: { BETTER_AUTH_SECRET: 'shipped-auth', SMTP_HOST: 'smtp.local.test' },
+      env: REQUIRED,
+      local: { ...REQUIRED, SMTP_HOST: 'smtp.local.test' },
     });
     expect(Object.keys(render(dir).app)).not.toContain('SMTP_HOST');
   });
 
   it('an infra password: the .env value', () => {
     const dir = project({
-      env: { DB_PASSWORD: 'shipped-db', REDIS_ENABLED: 'true', REDIS_PASSWORD: 'shipped-redis' },
+      env: {
+        ...REQUIRED,
+        DB_PASSWORD: 'shipped-db',
+        REDIS_ENABLED: 'true',
+        REDIS_PASSWORD: 'shipped-redis',
+      },
       local: { DB_PASSWORD: 'local-db', REDIS_ENABLED: 'true', REDIS_PASSWORD: 'local-redis' },
     });
     const { app, infra } = render(dir);
@@ -93,7 +109,7 @@ describe('a k8s deploy ships .env, never .env.local', () => {
 
   it('a project with no .env.local at all renders both Secrets', () => {
     const dir = project({
-      env: { BETTER_AUTH_SECRET: 'shipped-auth', APP_DB_PASSWORD: 'app-db', DB_PASSWORD: 'db' },
+      env: { ...REQUIRED, BETTER_AUTH_SECRET: 'shipped-auth' },
     });
     const { app, infra } = render(dir);
     expect(app).toMatchObject({
@@ -110,6 +126,30 @@ describe('a k8s deploy ships .env, never .env.local', () => {
   it('a missing .env stops the deploy, naming the file, even with a .env.local', () => {
     const dir = project({ local: { BETTER_AUTH_SECRET: 'local-auth' } });
     expect(() => loadShippedEnv(dir)).toThrow(`${join(dir, '.env')} is missing`);
+  });
+
+  // The same list the deploy's preflight reads, at the one door to the
+  // Secret apply: a `.env` that lacks a key the manifests require would take
+  // it off the live cluster.
+  it.each(['DB_PASSWORD', 'APP_DB_PASSWORD', 'BETTER_AUTH_SECRET', 'REPL_PASSWORD'])(
+    'a .env without %s stops the deploy, naming the key and no value',
+    (key) => {
+      const { [key as keyof typeof REQUIRED]: _gone, ...rest } = REQUIRED;
+      const dir = project({ env: rest, local: REQUIRED });
+      let message = '';
+      try {
+        loadShippedEnv(dir);
+      } catch (err) {
+        message = (err as Error).message;
+      }
+      expect(message).toContain(`${join(dir, '.env')} lacks ${key}`);
+      for (const value of Object.values(REQUIRED)) expect(message).not.toContain(value);
+    },
+  );
+
+  it('an empty value is a missing key', () => {
+    const dir = project({ env: { ...REQUIRED, DB_PASSWORD: '' } });
+    expect(() => loadShippedEnv(dir)).toThrow('lacks DB_PASSWORD');
   });
 });
 
@@ -213,5 +253,23 @@ describe('census: the k8s deploy names .env.local for no value it ships', () => 
     const body = src.slice(src.indexOf('export async function deployK3s('));
     expect(body).toContain('const envLocal = loadShippedEnv(projectDir);');
     expect(body.match(/\benvLocal = /g)).toHaveLength(1);
+  });
+
+  // loadShippedEnv is the door: it refuses a map that lacks a required key.
+  // So the Secret apply has one caller chain in src/, and it starts there.
+  it('the Secret apply is reached only through deployK3s', () => {
+    const calls = (name: string) =>
+      sources
+        .concat(['src/scale.js', 'src/failover.js', 'src/restore.js', 'src/deploy.js'])
+        .flatMap((file) =>
+          readFileSync(join(REPO_ROOT, file), 'utf-8')
+            .split('\n')
+            .filter((line) => new RegExp(`(?<!function )\\b${name}\\(`).test(line))
+            .filter((line) => !/^\s*(\*|\/\/)/.test(line))
+            .map(() => file),
+        );
+    expect(calls('applyVibecarbonSecrets')).toEqual(['src/lib/deploy/k8s/k3s.js']);
+    expect(calls('applyK3sManifests')).toEqual(['src/lib/deploy/k8s/k3s.js']);
+    expect(calls('loadShippedEnv')).toEqual(['src/lib/deploy/k8s/k3s.js']);
   });
 });

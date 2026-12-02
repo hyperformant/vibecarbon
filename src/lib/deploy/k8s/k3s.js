@@ -78,7 +78,7 @@ import { readOperatorVar } from '../../operator-env.js';
 import { writeOperatorRulesAfterUp } from '../../operator-ip.js';
 import { assertOperatorIpUnchanged } from '../../operator-ip-guard.js';
 import { perfAsync } from '../../perf.js';
-import { readShippedEnv } from '../../project.js';
+import { findMissingRequiredEnv, readShippedEnv } from '../../project.js';
 import { providerFor, providerIdFor } from '../../providers/index.js';
 import { hasSentinelLine } from '../../remote-sentinel.js';
 import { runWithRetry } from '../../retry.js';
@@ -1593,14 +1593,17 @@ export async function prePullImages({ nodeIps, sshKeyPath, khPath, extraImages =
 
 /**
  * The project's `.env`, the file every mode ships (project.js readShippedEnv),
- * as the map the deploy fills the cluster's Secrets from. The deploy's hard
- * precondition: a missing file throws. The Secrets are applied whole
- * (secret-apply.js), so an empty map would take every key off a live cluster.
- * `.env.local` is not read and need not exist.
+ * as the map the deploy fills the cluster's Secrets from, and the one door to
+ * the Secret apply (deployK3s is its only caller, and applyK3sManifests'
+ * only one). The Secrets are applied whole (secret-apply.js): a key the map
+ * lacks leaves the cluster. So a missing file throws, and so does a file
+ * that lacks a key the deploy needs (findMissingRequiredEnv, the list the
+ * deploy's preflight reads): without DB_PASSWORD the database does not come
+ * back from its next restart. `.env.local` is not read and need not exist.
  *
  * shortcut: the map is still passed around as `envLocal`, the name it had
- * while k8s read `.env.local` (22 test files spell it); rename it once the
- * Secret tests of #TBD have merged.
+ * while k8s read `.env.local` (22 test files spell it); rename it in a
+ * change of its own.
  *
  * @param {string} projectDir
  * @returns {Record<string, string>}
@@ -1610,6 +1613,12 @@ export function loadShippedEnv(projectDir) {
   if (!shipped) {
     throw new Error(
       `${projectDir}/.env is missing, and a deploy ships .env. Copy it from the checkout you last deployed from.`,
+    );
+  }
+  const missing = findMissingRequiredEnv(projectDir);
+  if (missing.length > 0) {
+    throw new Error(
+      `${projectDir}/.env lacks ${missing.join(', ')}. A deploy fills the cluster's Secrets from .env, so applying it would take those keys off the cluster. Nothing was applied. Copy .env from the checkout you last deployed from.`,
     );
   }
   return shipped;

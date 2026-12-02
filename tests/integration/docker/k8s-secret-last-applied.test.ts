@@ -61,11 +61,15 @@ const LAST_APPLIED = 'kubectl.kubernetes.io/last-applied-configuration';
 const NEW = 'vctest-new-value-5e8b2a6d4c1f';
 const DOMAIN = 'app.example.test';
 
+// Every key a deploy asks of a project's .env (findMissingRequiredEnv): the
+// deploy refuses a map without them before it gets here (loadShippedEnv).
 const ENV_LOCAL: Record<string, string> = {
   BETTER_AUTH_SECRET: NEW,
   ADMIN_EMAIL: 'admin@example.test',
   ADMIN_PASSWORD: NEW,
+  APP_DB_PASSWORD: NEW,
   DB_PASSWORD: NEW,
+  REPL_PASSWORD: NEW,
 };
 
 const APP = ['vibecarbon', 'vibecarbon-app-secrets'] as const;
