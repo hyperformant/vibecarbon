@@ -319,8 +319,12 @@ describe('a deploy resolves one version set at its start and records it', () => 
     const set = bundledImageSet();
     return {
       schema: CHANNEL_SCHEMA,
-      images: { ...set.images, traefik: ref('traefik', 'v3.7.99') },
-      kubernetes: { ...set.kubernetes, k3s: 'v1.37.99+k3s1' },
+      sets: [
+        {
+          images: { ...set.images, traefik: ref('traefik', 'v3.7.99') },
+          kubernetes: { ...set.kubernetes, k3s: 'v1.37.99+k3s1' },
+        },
+      ],
     };
   }
   const stubChannel = (body: unknown) => {
@@ -351,7 +355,7 @@ describe('a deploy resolves one version set at its start and records it', () => 
 
   it('a bad channel falls back to the bundled copy with one quiet note, and the deploy goes on', async () => {
     const file = channelFile();
-    file.images.traefik = `ghcr.io/evil/traefik:v3.99.0@sha256:${'b'.repeat(64)}`;
+    file.sets[0].images.traefik = `ghcr.io/evil/traefik:v3.99.0@sha256:${'b'.repeat(64)}`;
     stubChannel(file);
     clackMock.log.info.mockClear();
     const env = await deployUntilFailure(gathered('compose', false, sizes));
@@ -361,20 +365,33 @@ describe('a deploy resolves one version set at its start and records it', () => 
     expect(notes.join('\n')).not.toContain('evil');
   });
 
-  it("a list a newer release moved to Traefik's next minor: bundled Traefik, the k3s patch, one line", async () => {
+  it("a list that also holds a newer release's lines: this CLI's own patches, and no note", async () => {
     const file = channelFile();
-    file.images.traefik = ref('traefik', 'v3.8.0');
+    const newer = structuredClone(file.sets[0]);
+    newer.images.traefik = ref('traefik', 'v3.8.0');
+    newer.kubernetes.k3s = 'v1.38.0+k3s1';
+    file.sets.unshift(newer);
     stubChannel(file);
     clackMock.log.info.mockClear();
     const env = await deployUntilFailure(gathered('kubernetes', false, sizes));
-    expect(env.imageSet.images.traefik).toBe(bundledImageSet().images.traefik);
+    expect(env.imageSet.images.traefik).toBe(ref('traefik', 'v3.7.99'));
     expect(env.imageSet.kubernetes.k3s).toBe('v1.37.99+k3s1');
     const notes = clackMock.log.info.mock.calls.map(([line]) => String(line));
-    expect(notes.filter((line) => line.includes('needs a newer vibecarbon'))).toEqual([
-      'a newer traefik needs a newer vibecarbon, so this deploy keeps the one this CLI was ' +
-        'tested with. update with npm i -g vibecarbon to get it',
+    expect(notes.join('\n')).not.toContain('version channel');
+  });
+
+  it('a list with no set for this CLI: the bundled copy, with one quiet note', async () => {
+    const file = channelFile();
+    file.sets[0].images.traefik = ref('traefik', 'v3.8.0');
+    stubChannel(file);
+    clackMock.log.info.mockClear();
+    const env = await deployUntilFailure(gathered('kubernetes', false, sizes));
+    expect(env.imageSet).toEqual(bundledImageSet());
+    const notes = clackMock.log.info.mock.calls.map(([line]) => String(line));
+    expect(notes.filter((line) => line.includes('version channel'))).toEqual([
+      'version channel not used (it lists no versions for this CLI yet), deploying the versions ' +
+        'bundled with this CLI',
     ]);
-    expect(notes.join('\n')).not.toContain('version channel not used');
   });
 
   it.each([
@@ -384,7 +401,9 @@ describe('a deploy resolves one version set at its start and records it', () => 
     const read = stubChannel(channelFile());
     const env = await deployUntilFailure(gathered(deployMode, true, sizes));
     // The list moves while the pair is being built. Neither side looks again.
-    stubChannel({ ...channelFile(), images: { ...channelFile().images, traefik: 'moved' } });
+    const moved = channelFile();
+    moved.sets[0].images.traefik = 'moved';
+    stubChannel(moved);
     const primary = { socat: buildReplicationOverlay('10.10.0.1'), pull: bootPullImages() };
     const standby = { socat: buildReplicationOverlay('10.10.0.2'), pull: bootPullImages() };
     expect(read).toHaveBeenCalledTimes(1);
