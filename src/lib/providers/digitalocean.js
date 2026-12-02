@@ -25,7 +25,7 @@ import { readOperatorVar } from '../operator-env.js';
 import { catalogPrice } from '../sizing.js';
 import {
   BaseProvider,
-  deleteNetworkAt,
+  deleteFirewallFound,
   deleteVpcByName,
   eventsOrWhyNot,
   listedInWhole,
@@ -1313,16 +1313,11 @@ export class DigitalOceanProvider extends BaseProvider {
    * @returns {Promise<{deleted: boolean, everExisted: boolean, apiError: (Error|null)}>}
    */
   async deleteFirewallByName(name) {
-    let everExisted = false;
-    try {
-      const fw = await this.findFirewallByName(name);
-      if (!fw) return { deleted: false, everExisted: false, apiError: null };
-      everExisted = true;
-      const apiError = await deleteNetworkAt(this, `/firewalls/${fw.id}`);
-      return { deleted: apiError === null, everExisted, apiError };
-    } catch (err) {
-      return { deleted: false, everExisted, apiError: err };
-    }
+    return deleteFirewallFound(
+      this,
+      () => this.findFirewallByName(name),
+      (fw) => `/firewalls/${fw.id}`,
+    );
   }
 
   /**

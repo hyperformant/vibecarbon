@@ -152,6 +152,42 @@ export async function deleteVpcByName(provider, name) {
 }
 
 /**
+ * BaseProvider.k8sRegionProblem's refusal for `Provider`, or null.
+ * @param {{ NAME: string, REGIONS: Record<string, string>, K8S_UNSUPPORTED_REGIONS: string[], K8S_UNSUPPORTED_REASON: string }} Provider
+ * @param {string} region
+ * @returns {string|null}
+ */
+function k8sRegionRefusal(Provider, region) {
+  if (!Provider.K8S_UNSUPPORTED_REGIONS.includes(region)) return null;
+  const city = Provider.REGIONS[region]?.split(',')[0] ?? region;
+  return `Kubernetes on ${Provider.NAME} does not run in ${city} (${region}): ${Provider.K8S_UNSUPPORTED_REASON}`;
+}
+
+/**
+ * The body of `deleteFirewallByName` on DigitalOcean, Linode, Vultr and
+ * Scaleway. `find()` reads the firewall by its exact name (null: there is
+ * none); `endpointOf(fw)` is where it is deleted. A 2xx or 404 is deleted;
+ * any other answer is `apiError` (deleteNetworkAt). A lookup that throws is
+ * `apiError` too, with `everExisted` false: nothing proved it there.
+ * @template F
+ * @param {{bareRequest: (endpoint: string, init?: object) => Promise<Response>}} provider
+ * @param {() => Promise<F|null|undefined>} find
+ * @param {(fw: F) => string} endpointOf
+ * @returns {Promise<{deleted: boolean, everExisted: boolean, apiError: (Error|null)}>}
+ */
+export async function deleteFirewallFound(provider, find, endpointOf) {
+  let fw;
+  try {
+    fw = await find();
+  } catch (err) {
+    return { deleted: false, everExisted: false, apiError: err };
+  }
+  if (!fw) return { deleted: false, everExisted: false, apiError: null };
+  const apiError = await deleteNetworkAt(provider, endpointOf(fw));
+  return { deleted: apiError === null, everExisted: true, apiError };
+}
+
+/**
  * What a provider's `deleteReservedIpByAddress` says about the address.
  * `released`: it is off the account. Otherwise `held` is true when it is
  * still on the account (still listed, or the delete refused) and null when
@@ -280,33 +316,39 @@ export function standbyPairOrNeighbour(regionContinent, primaryRegion, pairs = {
 }
 
 /**
- * The loop behind waitForServer on the providers that share it: read the
- * server every 5 s until `isUp` says it is, for at most `timeout` ms. A read
- * that throws (a network error, a body without the server) is retried, and
- * rethrown as "Failed to check server status" only when it is the last
- * chance before the deadline.
+ * The loop behind waitForServer on every provider: read the server every 5 s
+ * until `isUp` says it is, for at most `timeout` ms. A read that throws (a
+ * network error, a body without the server) is retried, and rethrown as
+ * "Failed to check server status" only when it is the last chance before the
+ * deadline. `failure`, asked after each read that is not up, ends the wait
+ * at once with the Error it returns: a server that will not come up by
+ * itself (Linode's failed boot).
  * @template T
  * @param {number} timeout - ms
  * @param {() => Promise<T>} read - one read of the server
- * @param {(server: T) => boolean} isUp - is it ready to use?
+ * @param {(server: T) => unknown} isUp - is it ready to use?
+ * @param {(server: T) => Error|null} [failure]
  * @returns {Promise<T>} the server, as `read` last returned it
  */
-export async function waitUntilServerUp(timeout, read, isUp) {
+export async function waitUntilServerUp(timeout, read, isUp, failure = () => null) {
   const startTime = Date.now();
   const pollInterval = 5000;
 
   while (Date.now() - startTime < timeout) {
+    let failed = null;
     try {
       const server = await read();
       if (isUp(server)) {
         return server;
       }
+      failed = failure(server);
     } catch (error) {
       // Network errors - continue retrying
       if (Date.now() - startTime >= timeout - pollInterval) {
         throw new Error(`Failed to check server status: ${error.message}`);
       }
     }
+    if (failed) throw failed;
 
     await new Promise((r) => setTimeout(r, pollInterval));
   }
@@ -1500,16 +1542,14 @@ export class BaseProvider {
   }
 
   // ── Teardown primitives (C10a) ───────────────────────────────────────
-  // These seven exist today only on HetznerProvider (verbatim moves of
-  // destroy.js's old raw-API `hetzner*` teardown helpers — see hetzner.js's
-  // own "Teardown primitives (C10a)" section for the implementation). Declared
-  // here as abstract stubs so a future provider's contract is explicit; the
-  // load-bearing teardown semantics (delete-until-gone polling, exact-name
-  // filters, null-vs-throw/false error shapes) are provider wire knowledge and
-  // converge across providers in Phase B, not here. Consumers stay in
-  // destroy.js's policy functions (cleanupLoadBalancers /
-  // cleanupAutoscalerWorkers / cleanupOrphanedVolumes) and the
-  // compose-ha/k8s-ha teardown paths.
+  // The reads and deletes destroy's sweeps run. Every provider implements each
+  // one (provider-contract.test.ts holds them to it), so the stubs below only
+  // spell out the contract. The teardown semantics (delete-until-gone polling,
+  // exact-name filters, null-vs-throw/false error shapes) are provider wire
+  // knowledge and live in each provider, sharing a body where several match
+  // (deleteVpcByName, deleteFirewallFound above). The policy stays in
+  // destroy.js (cleanupLoadBalancers / cleanupAutoscalerWorkers /
+  // cleanupOrphanedVolumes) and the compose-ha/k8s-ha teardown paths.
 
   /**
    * Delete a firewall by its exact name, detaching it from any attached
@@ -1991,15 +2031,31 @@ export class BaseProvider {
   }
 
   /**
+   * Regions the k8s tiers refuse (k8sRegionProblem), and the region lists
+   * omit; compose tiers use them freely.
+   * @type {string[]}
+   */
+  static K8S_UNSUPPORTED_REGIONS = [];
+
+  /**
+   * The end of k8sRegionProblem's refusal: what the K8S_UNSUPPORTED_REGIONS
+   * lack, and where to go instead.
+   * @type {string}
+   */
+  static K8S_UNSUPPORTED_REASON = '';
+
+  /**
    * Why `region` cannot host a Kubernetes tier (k8s, k8s-ha), or null when it
    * can. Compose tiers never ask. The one rule every deploy entry point reads
    * (providers/index.js assertRegionSupportedForTier, the region lists, the
-   * standby default), so a provider with k8s-less regions declares them once.
-   * @param {string} _region - Region ID
+   * standby default), so a provider with k8s-less regions declares them once,
+   * in K8S_UNSUPPORTED_REGIONS and K8S_UNSUPPORTED_REASON.
+   * @param {string} region - Region ID
    * @returns {string|null} The refusal message, or null
    */
-  static k8sRegionProblem(_region) {
-    return null;
+  static k8sRegionProblem(region) {
+    // biome-ignore lint/complexity/noThisInStatic: deliberately polymorphic, the subclass's regions
+    return k8sRegionRefusal(this, region);
   }
 
   /**

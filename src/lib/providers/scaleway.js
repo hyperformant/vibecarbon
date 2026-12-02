@@ -65,6 +65,7 @@ import { catalogPrice } from '../sizing.js';
 import {
   BaseProvider,
   deleteFailure,
+  deleteFirewallFound,
   deleteNetworkAt,
   deleteRefused,
   listedInWhole,
@@ -2173,19 +2174,11 @@ export class ScalewayProvider extends BaseProvider {
    * @returns {Promise<{deleted: boolean, everExisted: boolean, apiError: (Error|null)}>}
    */
   async deleteFirewallByName(name) {
-    let everExisted = false;
-    try {
-      const fw = await this.findFirewallByName(name);
-      if (!fw) return { deleted: false, everExisted: false, apiError: null };
-      everExisted = true;
-      const apiError = await deleteNetworkAt(
-        this,
-        `/instance/v1/zones/${fw.zone}/security_groups/${fw.id}`,
-      );
-      return { deleted: apiError === null, everExisted, apiError };
-    } catch (err) {
-      return { deleted: false, everExisted, apiError: err };
-    }
+    return deleteFirewallFound(
+      this,
+      () => this.findFirewallByName(name),
+      (fw) => `/instance/v1/zones/${fw.zone}/security_groups/${fw.id}`,
+    );
   }
 
   /**

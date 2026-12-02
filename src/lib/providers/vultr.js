@@ -32,7 +32,7 @@ import { catalogPrice } from '../sizing.js';
 import { tcpAnswers } from '../tcp-answers.js';
 import {
   BaseProvider,
-  deleteNetworkAt,
+  deleteFirewallFound,
   deleteVpcByName,
   listedInWhole,
   listingWhole,
@@ -204,19 +204,8 @@ export class VultrProvider extends BaseProvider {
    * @type {string[]}
    */
   static K8S_UNSUPPORTED_REGIONS = ['sjc'];
-
-  /**
-   * @param {string} region
-   * @returns {string|null}
-   */
-  static k8sRegionProblem(region) {
-    if (!VultrProvider.K8S_UNSUPPORTED_REGIONS.includes(region)) return null;
-    const city = VultrProvider.REGIONS[region]?.split(',')[0] ?? region;
-    return (
-      `Kubernetes on Vultr does not run in ${city} (${region}): Vultr sells no NVMe block ` +
-      "storage there for the cluster's database volume. Use lax, ewr or another region."
-    );
-  }
+  static K8S_UNSUPPORTED_REASON =
+    "Vultr sells no NVMe block storage there for the cluster's database volume. Use lax, ewr or another region.";
 
   // Compute regions WITH a co-located Object Storage cluster (same
   // in-region-backup doctrine as the sibling providers; live cluster
@@ -1248,22 +1237,20 @@ export class VultrProvider extends BaseProvider {
   }
 
   /**
-   * Delete a firewall group by its exact description.
+   * Delete a firewall group by its exact description. The group is looked
+   * up without findFirewallByName, which also lists its rules.
    * @param {string} name
    * @returns {Promise<{deleted: boolean, everExisted: boolean, apiError: (Error|null)}>}
    */
   async deleteFirewallByName(name) {
-    let everExisted = false;
-    try {
-      const walk = await this._walkCursor('/firewalls', 'firewall_groups');
-      const group = listingWhole(walk, 'firewall').find((g) => g.description === name);
-      if (!group) return { deleted: false, everExisted: false, apiError: null };
-      everExisted = true;
-      const apiError = await deleteNetworkAt(this, `/firewalls/${group.id}`);
-      return { deleted: apiError === null, everExisted, apiError };
-    } catch (err) {
-      return { deleted: false, everExisted, apiError: err };
-    }
+    return deleteFirewallFound(
+      this,
+      async () =>
+        listingWhole(await this._walkCursor('/firewalls', 'firewall_groups'), 'firewall').find(
+          (g) => g.description === name,
+        ),
+      (group) => `/firewalls/${group.id}`,
+    );
   }
 
   /**
