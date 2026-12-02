@@ -176,6 +176,9 @@ describe('census: every _send call site', () => {
     // delete (listObjectKeys, getObjectBytes, deleteObjectKeys; lib/iac/
     // state-history.js). A 4xx there fails the cleanup at once, which warns
     // and leaves the seal marker unset, so the next deploy tries again.
-    expect(defaults.length).toBe(19);
+    // Reviewed 2026-12-02: putObjectBytes, which like getObjectBytes hands its
+    // caller's options to _send. Its one caller, the state copy
+    // (lib/state-copy.js), passes one attempt and an abort signal on both.
+    expect(defaults.length).toBe(20);
   });
 });

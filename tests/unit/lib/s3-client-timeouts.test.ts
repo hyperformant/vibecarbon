@@ -15,12 +15,14 @@
  * option that does not stop a call fails here whatever it is called.
  */
 import { readFileSync } from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
 import { join } from 'node:path';
 import { HeadBucketCommand, S3Client } from '@aws-sdk/client-s3';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DR_S3_CLIENT_OPTIONS } from '../../../src/lib/deploy/tls-snapshot.js';
-import { S3_HTTP_TIMEOUTS } from '../../../src/lib/s3-timeouts.js';
+import { HetznerS3Provider } from '../../../src/lib/providers/hetzner-s3.js';
+import { S3_HTTP_TIMEOUTS, STATE_COPY_TIMEOUT_MS } from '../../../src/lib/s3-timeouts.js';
 import { createS3Client } from '../../../src/lib/walg/restore-base.js';
 import { REPO_ROOT, sourceFiles } from '../../_shared/source-files.js';
 
@@ -92,6 +94,93 @@ describe('a server that accepts and then says nothing', () => {
 
   it('requestTimeout alone does not, which is why it is not used', async () => {
     expect(await outcome({ connectionTimeout: 300, requestTimeout: 300 })).toBe('still hanging');
+  });
+});
+
+/**
+ * The state copy (lib/state-copy.js) reads and writes one small object at the
+ * start of every remote command, so its calls carry their own bound: one
+ * attempt and an abort signal. These run the real provider class, its shared
+ * client (3 SDK attempts, 60 s of silence) included, against a server that
+ * never answers: without the signal each call would wait out those bounds.
+ */
+describe('the state copy calls end on their signal', () => {
+  type Bounded = { maxAttempts: number; abortSignal: AbortSignal };
+  type Store = {
+    endpoint: string;
+    getObjectBytes: (b: string, k: string, o: Bounded) => Promise<Buffer>;
+    putObjectBytes: (b: string, k: string, body: Buffer, o: Bounded) => Promise<void>;
+  };
+
+  /** The real provider class, its endpoint pointed at a local server. */
+  function storeAt(port: number): Store {
+    const store = new HetznerS3Provider('ak', 'sk', 'fsn1') as unknown as Store;
+    store.endpoint = `http://127.0.0.1:${port}`;
+    return store;
+  }
+
+  /** How the call ended, and after how long. */
+  async function timed(call: Promise<unknown>) {
+    const startedAt = Date.now();
+    const ended = await call.then(
+      () => 'answered',
+      (err: Error) => err.name,
+    );
+    return { ended, ms: Date.now() - startedAt };
+  }
+
+  const bounded = () => ({ maxAttempts: 1, abortSignal: AbortSignal.timeout(300) });
+
+  describe('against a server that accepts and then says nothing', () => {
+    let server: net.Server;
+    let port: number;
+    beforeAll(async () => {
+      server = net.createServer((socket) => socket.on('error', () => {}));
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      port = (server.address() as net.AddressInfo).port;
+    });
+    afterAll(() => server.close());
+
+    it('getObjectBytes rejects in under 3 s', async () => {
+      const { ended, ms } = await timed(storeAt(port).getObjectBytes('b', 'k', bounded()));
+      expect(ended).not.toBe('answered');
+      expect(ms).toBeLessThan(3_000);
+    });
+
+    it('putObjectBytes rejects in under 3 s', async () => {
+      const { ended, ms } = await timed(
+        storeAt(port).putObjectBytes('b', 'k', Buffer.from('{}'), bounded()),
+      );
+      expect(ended).not.toBe('answered');
+      expect(ms).toBeLessThan(3_000);
+    });
+  });
+
+  it('a store that sends half an object and stalls: the read rejects and its socket closes', async () => {
+    let closed: () => void = () => {};
+    const socketClosed = new Promise<void>((resolve) => {
+      closed = resolve;
+    });
+    const server = http.createServer((req, res) => {
+      req.socket.on('close', closed);
+      res.writeHead(200, { 'content-type': 'application/json', 'content-length': '1000' });
+      res.write('{"rev": 1,');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const { port } = server.address() as net.AddressInfo;
+      const { ended, ms } = await timed(storeAt(port).getObjectBytes('b', 'k', bounded()));
+      expect(ended).not.toBe('answered');
+      expect(ms).toBeLessThan(3_000);
+      await socketClosed;
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
+  });
+
+  it('the bound is 10 s', () => {
+    expect(STATE_COPY_TIMEOUT_MS).toBe(10_000);
   });
 });
 

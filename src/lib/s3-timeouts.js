@@ -21,3 +21,11 @@ export const S3_HTTP_TIMEOUTS = Object.freeze({
   connectionTimeout: 10_000,
   socketTimeout: 60_000,
 });
+
+/**
+ * The whole budget of one read or write of the project's state copy
+ * (lib/state-copy.js). It runs at the start of every command that works on a
+ * deployed environment, so it gets one attempt and an abort signal at this
+ * bound instead of the shared client's three attempts of 60 s of silence.
+ */
+export const STATE_COPY_TIMEOUT_MS = 10_000;

@@ -108,6 +108,17 @@ function isNoCorsRule(error) {
   return error?.$metadata?.httpStatusCode === 404 && name !== 'NoSuchBucket';
 }
 
+/**
+ * True when the store answered 404: NoSuchKey, NoSuchBucket, or the 404 with
+ * no message that the SDK names UnknownError. The status is the one field all
+ * three share.
+ * @param {{$metadata?: {httpStatusCode?: number}}} [error]
+ * @returns {boolean}
+ */
+export function isS3NotFound(error) {
+  return error?.$metadata?.httpStatusCode === 404;
+}
+
 /** True when an S3 error says the credentials themselves are the problem. */
 function isS3KeyProblem(error) {
   return Boolean(error && Object.hasOwn(S3_KEY_PROBLEMS, error.name));
@@ -274,14 +285,18 @@ export class S3CompatibleProvider {
    * @param {number} [opts.maxAttempts=3]
    * @param {number[]} [opts.backoffSeconds=[5,10]] - delays BETWEEN attempts; length should be maxAttempts-1 (last entry repeats if shorter)
    * @param {(error: Error) => boolean} [opts.terminal] - if returns true, throw immediately without retry
+   * @param {AbortSignal} [opts.abortSignal] - ends the call, the SDK's own inner attempts included, when it fires
    * @returns {Promise<*>} SDK response
    */
-  async _send(command, { maxAttempts = 3, backoffSeconds = [5, 10], terminal = null } = {}) {
+  async _send(
+    command,
+    { maxAttempts = 3, backoffSeconds = [5, 10], terminal = null, abortSignal } = {},
+  ) {
     const client = this.getClient();
     let lastError;
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       try {
-        return await client.send(command);
+        return await client.send(command, abortSignal ? { abortSignal } : undefined);
       } catch (error) {
         lastError = error;
         if (terminal?.(error)) throw error;
@@ -477,11 +492,45 @@ export class S3CompatibleProvider {
    * One object's bytes.
    * @param {string} bucketName
    * @param {string} key
+   * @param {Parameters<S3CompatibleProvider['_send']>[1]} [sendOptions] - `_send`'s
+   *   options. An `abortSignal` bounds the body too: a store that answers and
+   *   then stalls mid-object would otherwise hold the read, and its socket, open.
    * @returns {Promise<Buffer>}
    */
-  async getObjectBytes(bucketName, key) {
-    const res = await this._send(new GetObjectCommand({ Bucket: bucketName, Key: key }));
-    return Buffer.from(await res.Body.transformToByteArray());
+  async getObjectBytes(bucketName, key, sendOptions = undefined) {
+    const res = await this._send(
+      new GetObjectCommand({ Bucket: bucketName, Key: key }),
+      sendOptions,
+    );
+    const signal = sendOptions?.abortSignal;
+    const stop = () => res.Body.destroy?.(signal.reason);
+    if (signal?.aborted) stop();
+    signal?.addEventListener('abort', stop, { once: true });
+    try {
+      return Buffer.from(await res.Body.transformToByteArray());
+    } finally {
+      signal?.removeEventListener('abort', stop);
+    }
+  }
+
+  /**
+   * Write one small JSON object.
+   * @param {string} bucketName
+   * @param {string} key
+   * @param {Buffer} body
+   * @param {Parameters<S3CompatibleProvider['_send']>[1]} [sendOptions]
+   * @returns {Promise<void>}
+   */
+  async putObjectBytes(bucketName, key, body, sendOptions = undefined) {
+    await this._send(
+      new PutObjectCommand({
+        Bucket: bucketName,
+        Key: key,
+        Body: body,
+        ContentType: 'application/json',
+      }),
+      sendOptions,
+    );
   }
 
   /**
