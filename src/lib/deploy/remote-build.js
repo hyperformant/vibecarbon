@@ -4,7 +4,8 @@
  * Bypasses local QEMU and remote registries for maximum speed.
  */
 
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import * as p from '@clack/prompts';
 import { progressLog, spinner } from '../cli/progress.js';
@@ -123,6 +124,51 @@ export const TRANSPORT_DROP_RETRY_DELAYS_MS = [3000, 6000];
 export const DNS_NOT_SETTLED_RETRY_DELAYS_MS = [10000, 15000, 20000];
 
 /**
+ * The docker config a remote build runs with: the deploy's own registry login,
+ * plus the two non-credential keys the CLI needs to work at all. Moving
+ * DOCKER_CONFIG also moves where the CLI finds its plugins, and `docker build`
+ * with BuildKit needs buildx: Docker Desktop and Homebrew point at it through
+ * `cliPluginsExtraDirs` or symlinks in `<config dir>/cli-plugins`. So those
+ * directories carry over, and `proxies`. `auths`, `credsStore` and
+ * `credHelpers` never do: BuildKit hands whatever the client has to the
+ * server's daemon.
+ *
+ * @param {{ username: string, token: string, registry?: string } | null} registryCreds
+ * @param {NodeJS.ProcessEnv} [env]
+ * @param {string} [home]
+ * @returns {{ auths: Record<string, {auth: string}>, cliPluginsExtraDirs?: string[], proxies?: object }}
+ */
+export function buildDockerConfig(registryCreds, env = process.env, home = homedir()) {
+  const operatorDir = env.DOCKER_CONFIG || join(home, '.docker');
+  let operator = {};
+  try {
+    const parsed = JSON.parse(readFileSync(join(operatorDir, 'config.json'), 'utf-8'));
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) operator = parsed;
+  } catch {
+    // Missing or invalid: no plugin dirs or proxies to carry over.
+  }
+  const pluginDirs = [
+    ...(Array.isArray(operator.cliPluginsExtraDirs)
+      ? operator.cliPluginsExtraDirs.filter((d) => typeof d === 'string')
+      : []),
+    ...(existsSync(join(operatorDir, 'cli-plugins')) ? [join(operatorDir, 'cli-plugins')] : []),
+  ];
+  return {
+    auths: registryCreds?.token
+      ? {
+          [registryCreds.registry || 'https://index.docker.io/v1/']: {
+            auth: Buffer.from(`${registryCreds.username}:${registryCreds.token}`).toString(
+              'base64',
+            ),
+          },
+        }
+      : {},
+    ...(pluginDirs.length > 0 && { cliPluginsExtraDirs: pluginDirs }),
+    ...(operator.proxies && typeof operator.proxies === 'object' && { proxies: operator.proxies }),
+  };
+}
+
+/**
  * Execute a remote build using native Docker over SSH
  * @param {string} ip - Remote host IP
  * @param {string} sshKeyPath - Path to the SSH private key
@@ -176,13 +222,7 @@ exec /usr/bin/ssh -i "$VIBECARBON_SSH_KEY" -o StrictHostKeyChecking=accept-new -
   // (or its credential helpers), whose logins BuildKit would hand to the
   // server's daemon on its first registry challenge.
   const dockerConfigDir = join(tempBinDir, 'docker-config');
-  const auths = registryCreds?.token
-    ? {
-        [registryCreds.registry || 'https://index.docker.io/v1/']: {
-          auth: Buffer.from(`${registryCreds.username}:${registryCreds.token}`).toString('base64'),
-        },
-      }
-    : {};
+  const dockerConfig = buildDockerConfig(registryCreds);
 
   const env = {
     ...process.env,
@@ -207,7 +247,9 @@ exec /usr/bin/ssh -i "$VIBECARBON_SSH_KEY" -o StrictHostKeyChecking=accept-new -
     // Inside the try: a failed write still removes the dir (finally below).
     writeFileSync(sshWrapperPath, sshWrapper, { mode: 0o755 });
     mkdirSync(dockerConfigDir, { mode: 0o700 });
-    writeFileSync(join(dockerConfigDir, 'config.json'), JSON.stringify({ auths }), { mode: 0o600 });
+    writeFileSync(join(dockerConfigDir, 'config.json'), JSON.stringify(dockerConfig), {
+      mode: 0o600,
+    });
     // 1. Ensure the host is reachable and sshd is ready. Caller has usually
     // already gone through setupServer/waitForDockerReady, so SSH is live by
     // attempt 0; the fast leg [1, 1, 2, 2] catches that path quickly. Tail

@@ -3392,7 +3392,7 @@ The k3s-apply skip gate now keys on the provider's volume floor (`K8S_MIN_VOLUME
 
 **Why:** BuildKit answers a registry challenge from the daemon with the client's docker logins. Run against a local dind daemon with no logins of its own, a fake registry saw the operator's Basic credential on four of five requests with the operator's config and none with an empty one. The operator's personal logins reached the server's daemon. The overwrite fallback would have dropped every other registry's login, and cloud-init needs python3, so the branch was only reachable on a server that had already failed.
 
-**Do not undo:** pointing the remote build back at `~/.docker/config.json`. The deploy's own Docker Hub login is still given to the build, so the pull-limit protection stays.
+**Do not undo:** pointing the remote build back at `~/.docker/config.json`. The deploy's own Docker Hub login is still given to the build, so the pull-limit protection stays. The build's config also carries the operator's `cliPluginsExtraDirs`, their `cli-plugins` directory and `proxies`, never `auths`, `credsStore` or `credHelpers`: moving `DOCKER_CONFIG` moves where the CLI finds buildx, and Docker Desktop and Homebrew point at it from the operator's config.
 
 **Guard:** `tests/unit/deploy/remote-build.test.ts`, `tests/unit/deploy/compose-docker-login-no-python.test.ts`, `tests/unit/deploy/k3s-apply-gate-inputs.test.ts`, `tests/unit/lib/secret-read-census.test.ts`.
 
