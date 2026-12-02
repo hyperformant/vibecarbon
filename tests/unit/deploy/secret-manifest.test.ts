@@ -92,6 +92,30 @@ describe('secretManifest', () => {
   });
 });
 
+// The apiserver decodes standard base64 only: padded, never the url-safe
+// alphabet. Node's decoder takes both, so a renderer that drifted to either
+// would pass every test that reads a manifest back through secretValues.
+describe('secretValues reads a manifest as strictly as the apiserver', () => {
+  const manifest = (encoded: string) =>
+    ['apiVersion: v1', 'kind: Secret', 'data:', `  KEY: "${encoded}"`].join('\n');
+
+  it('reads standard, padded base64', () => {
+    expect(secretValues(manifest(b64('a?>')))).toEqual({ KEY: 'a?>' });
+    expect(secretValues(manifest(''))).toEqual({ KEY: '' });
+  });
+
+  it.each([
+    ['url-safe', Buffer.from('a?>', 'utf8').toString('base64url')],
+    ['unpadded', b64('ab').replace(/=+$/, '')],
+    ['with a space inside', `${b64('abc')} ${b64('def')}`],
+    ['not base64 at all', 'pl@in text'],
+  ])('refuses %s', (_what, encoded) => {
+    expect(() => secretValues(manifest(encoded))).toThrow(
+      'KEY is not standard padded base64, which is all the apiserver decodes',
+    );
+  });
+});
+
 describe('a key the app no longer has is absent from its manifest', () => {
   const s3Config = {
     accessKey: 'AK',

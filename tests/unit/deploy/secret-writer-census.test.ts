@@ -261,9 +261,12 @@ function secretsOutsideBuilders(files: Parsed[]): string[] {
 }
 
 const STRING_DATA_LINE = /(^|\n)\s*stringData:/;
+// `kubectl create secret generic --from-literal=KEY=value`: the value on argv,
+// where `ps` and the shell history show it, and a writer no other rule sees.
+const FROM_LITERAL = /--from-literal\b/;
 
-/** `path:line` of each manifest line `stringData:` in a string or a template. */
-function stringDataLines(files: Parsed[]): string[] {
+/** `path:line` of each string or template chunk in the files that matches. */
+function stringLines(files: Parsed[], pattern: RegExp): string[] {
   const out: string[] = [];
   for (const file of files) {
     for (const { n } of file.visits) {
@@ -273,11 +276,14 @@ function stringDataLines(files: Parsed[]): string[] {
           : n.type === 'TemplateElement'
             ? (n.value.cooked ?? '')
             : '';
-      if (STRING_DATA_LINE.test(text)) out.push(`${file.path}:${lineOf(file, n)}`);
+      if (pattern.test(text)) out.push(`${file.path}:${lineOf(file, n)}`);
     }
   }
   return out;
 }
+
+/** `path:line` of each manifest line `stringData:` in a string or a template. */
+const stringDataLines = (files: Parsed[]) => stringLines(files, STRING_DATA_LINE);
 
 /** The source of the named top-level function in a file. */
 function functionSource(file: Parsed, name: string): string {
@@ -433,5 +439,23 @@ describe('Secret writer census', () => {
     const manifest = secretManifest('s', { KEY: 'value' });
     expect(manifest).toContain('\ndata:\n');
     expect(manifest).not.toContain('stringData');
+  });
+
+  it('rule 6: no Secret value goes to kubectl on argv (--from-literal)', () => {
+    expect(stringLines(SRC, FROM_LITERAL)).toEqual([]);
+    const argvWriter = [
+      parse({
+        path: 'src/x.js',
+        text: "run(['create', 'secret', 'generic', 's', '--from-literal=KEY=' + value]);",
+      }),
+    ];
+    expect(stringLines(argvWriter, FROM_LITERAL)).toEqual(['src/x.js:1']);
+    const template = [
+      parse({
+        path: 'src/y.js',
+        text: 'run(`kubectl create secret generic s --from-literal=K=v`);',
+      }),
+    ];
+    expect(stringLines(template, FROM_LITERAL)).toEqual(['src/y.js:1']);
   });
 });
