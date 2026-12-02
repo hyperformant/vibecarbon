@@ -352,8 +352,8 @@ export function checkDeployPrerequisites(
 ) {
   const hints = {
     pulumi:
-      'pulumi — install with `curl -fsSL https://get.pulumi.com | sh` (no sudo; drops the binary in ~/.pulumi/bin), then reopen your shell',
-    ssh: 'ssh — install OpenSSH (bundled on macOS; `sudo apt install openssh-client` on Debian/Ubuntu)',
+      'pulumi: install with `curl -fsSL https://get.pulumi.com | sh` (no sudo; drops the binary in ~/.pulumi/bin), then reopen your shell',
+    ssh: 'ssh: install OpenSSH (bundled on macOS; `sudo apt install openssh-client` on Debian/Ubuntu)',
   };
   const required = ['pulumi', 'ssh'];
   const missing = required.filter((bin) => !has(bin));

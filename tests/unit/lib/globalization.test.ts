@@ -76,7 +76,7 @@ describe('addLocale', () => {
 
   it('refuses when there is no en.json to seed from', () => {
     const bare = createTempDir('vc-bare-');
-    expect(() => addLocale(bare, 'es')).toThrow(/nothing to seed from/);
+    expect(() => addLocale(bare, 'es')).toThrow(/Nothing to seed from/);
     rmSync(bare, { recursive: true, force: true });
   });
 

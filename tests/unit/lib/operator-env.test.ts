@@ -69,7 +69,7 @@ describe('validateOperatorValue', () => {
       const raw = '"abc"';
       const { value } = normalizeOperatorValue(raw, hetzner);
       expect(validateOperatorValue(value, hetzner, { raw })).toBe(
-        'HETZNER_API_TOKEN looks wrong: expected 64 alphanumeric characters, got 3 characters — surrounding quotes?',
+        'HETZNER_API_TOKEN looks wrong: expected 64 alphanumeric characters, got 3 characters (surrounding quotes?)',
       );
     });
     it('a trailing-newline INVALID token, validated normalized, carries the newline hint', () => {

@@ -1150,7 +1150,7 @@ export async function runK8sRestore({
   assertNoFailoverInFlight({ environment: envName, envConfig, action: 'restore' });
   if (chosenSource.kind === 'local') {
     throw new Error(
-      'k8s restore is wal-g-based and pulls from S3 — local backup files are not supported. Use `-source latest` (or a timestamp for PITR).',
+      'k8s restore is wal-g-based and pulls from S3. Local backup files are not supported. Use `-source latest` (or a timestamp for PITR).',
     );
   }
   const { target, recoveryConf } = restorePointOf(chosenSource, lineage);

@@ -1724,7 +1724,7 @@ async function retainStateBucket(
   if (projectConfig.stateBucket && projectConfig.stateBucket === stateBucket) {
     spinner.start('Pulumi state bucket');
     spinner.stop(
-      `Pulumi state bucket kept (pinned): ${stateBucket} — a pinned bucket may serve other ` +
+      `Pulumi state bucket kept (pinned): ${stateBucket}. A pinned bucket may serve other ` +
         'environments or projects; delete it manually if nothing uses it anymore.',
     );
     return;
@@ -1881,12 +1881,12 @@ export function destroyOutro(envName, timeStr, results) {
   const survivors = counts.leak + counts.unverified;
   if (survivors > 0) {
     p.log.error(
-      `Environment "${envName}" was NOT fully torn down — ${survivors} resource(s) survived or could not be verified:`,
+      `Environment "${envName}" was NOT fully torn down. ${survivors} resource(s) survived or could not be verified:`,
     );
   } else {
     // Only foreign/at-risk lines: our own teardown was clean, but there is
     // still something the operator needs to see.
-    p.log.warn(`Environment "${envName}" destroyed — with observations:`);
+    p.log.warn(`Environment "${envName}" destroyed, with observations:`);
   }
 
   printLeakReportLines(report);
@@ -2693,7 +2693,7 @@ async function updateProjectConfigEffect(ctx) {
       resourceClass: 'project-config',
       resource: `.vibecarbon/state.json → environments.${environment}`,
       reason:
-        "entry KEPT because this environment's Pulumi destroy could not be verified — retrying needs it",
+        "entry KEPT because this environment's Pulumi destroy could not be verified (retrying needs it)",
       hint: `Once you've verified/cleaned up any leftover resources, re-run \`${retryDestroyCommand(environment, args)}\`; it will target this environment normally instead of falling through to orphan-stack handling.`,
     });
     return;
@@ -5164,7 +5164,7 @@ async function destroyK8sTier({
         );
         if (capture.skippedDrivers.length > 0) {
           console.log(
-            `  Ignoring PersistentVolumes from unrecognised CSI driver(s)${dirLabel}: ${capture.skippedDrivers.join(', ')} — delete their storage manually`,
+            `  Ignoring PersistentVolumes from unrecognised CSI driver(s)${dirLabel}: ${capture.skippedDrivers.join(', ')}. Delete their storage manually`,
           );
         }
       } else {
@@ -5189,8 +5189,8 @@ async function destroyK8sTier({
         resource: `PersistentVolume capture: ${failed.map(({ stackEnv }) => stackEnv).join(', ')}`,
         reason: `CSI volume identity capture failed for ${failed.length} cluster(s): ${failed
           .map(({ stackEnv, capture }) => `${stackEnv} (${capture.reason})`)
-          .join('; ')} — ownership of any surviving pvc-* volume cannot be proven`,
-        hint: `Check the ${Provider.NAME} console (Volumes) for unattached pvc-* volumes in this environment's region(s) — they bill until deleted.`,
+          .join('; ')}. Ownership of any surviving pvc-* volume cannot be proven`,
+        hint: `Check the ${Provider.NAME} console (Volumes) for unattached pvc-* volumes in this environment's region(s). They bill until deleted.`,
       });
     }
 
@@ -5250,13 +5250,13 @@ async function destroyK8sTier({
       // heuristics, which are gated. Say which, and only claim the heuristic is
       // armed when the pre-scan actually seeded a region.
       s.stop(
-        `Volume pre-scan failed: ${error.message} — ${
+        `Volume pre-scan failed: ${error.message} (${
           neverHadCluster
             ? 'this environment never had a cluster'
             : identityComplete
               ? 'relying on the captured PersistentVolume identities'
               : 'no identity source left for this environment'
-        }`,
+        })`,
       );
       if (!identityComplete) {
         results.leaks.unverified({
@@ -5463,7 +5463,7 @@ async function destroyK8sTier({
           });
           console.log(
             !verified
-              ? `  Pulumi destroy for "${stackEnv}"${dirLabel} looks unverified — see the destroy summary's issues`
+              ? `  Pulumi destroy for "${stackEnv}"${dirLabel} looks unverified. See the destroy summary's issues`
               : destroyResult?.stateBucketMissing
                 ? `  No Pulumi stack for ${stackEnv}${dirLabel}: its state bucket doesn't exist, so there was nothing to destroy`
                 : `  Pulumi infrastructure destroyed${dirLabel}`,
@@ -6211,7 +6211,7 @@ async function main(argv = []) {
       const orphanApiToken = resolveProviderToken(orphanProviderId) || '';
       if (!orphanApiToken) {
         p.log.error(
-          `No ${orphanProvider.NAME} API token found. Set ${orphanProvider.TOKEN_ENV} in your shell or the project's .env.local — cannot destroy orphan stacks.`,
+          `No ${orphanProvider.NAME} API token found. Set ${orphanProvider.TOKEN_ENV} in your shell or the project's .env.local. Cannot destroy orphan stacks.`,
         );
         process.exit(1);
       }
@@ -6485,7 +6485,7 @@ async function main(argv = []) {
 
   if (plan.tier === 'unrecorded') {
     p.log.warn(
-      `No deployment is recorded for "${envName}" — its deploy never reached provisioning. ` +
+      `No deployment is recorded for "${envName}": its deploy never reached provisioning. ` +
         'Removing the local environment entry only. If a partial deploy may have created ' +
         'cloud resources, verify in the provider console (nothing env-scoped is created ' +
         'before the deploy record exists).',

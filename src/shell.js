@@ -171,7 +171,7 @@ export async function run(args) {
   const providerToken = resolveProviderToken(providerIdFor(envConfig)) ?? null;
   if (!providerToken) {
     console.error(
-      `${c.warning('!')} ${Provider.TOKEN_ENV} not set — hcloud CLI will be unauthenticated.`,
+      `${c.warning('!')} ${Provider.TOKEN_ENV} not set: hcloud CLI will be unauthenticated.`,
     );
   }
   const hcloudNetwork = loadHcloudNetwork(envName);

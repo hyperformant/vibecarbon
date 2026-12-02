@@ -1276,7 +1276,7 @@ export async function reseedStandbyFromPrimary(
     // A missing private IP signals a half-identified HA env (or a pre-M3
     // persisted config). Never assume an address: redeploy to persist it.
     throw new Error(
-      're-seed aborted: standbyDbPrivateIp is required — the standby database ' +
+      're-seed aborted: standbyDbPrivateIp is required. The standby database ' +
         "node's private IP is a deploy output persisted in the environment config; " +
         'redeploy to persist it before re-seeding',
     );
@@ -1788,7 +1788,7 @@ async function waitForStandbyRecovery({
       if (lastErr.includes('Hot standby mode is disabled')) {
         throw new Error(
           'standby re-seed: the standby is streaming but refusing read-only connections ' +
-            '("Hot standby mode is disabled") — hot_standby is OFF in its effective config ' +
+            '("Hot standby mode is disabled"). hot_standby is OFF in its effective config ' +
             '(the staged postgresql.auto.conf must pin hot_standby = on, and it did not take). ' +
             'Config error, not a timing issue.',
         );

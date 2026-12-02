@@ -706,7 +706,7 @@ export class LinodeProvider extends BaseProvider {
       );
     }
     throw new Error(
-      `Linode ssh key "${entry}" not found — cannot resolve to key material for instance create`,
+      `Linode ssh key "${entry}" not found. Cannot resolve to key material for instance create`,
     );
   }
 

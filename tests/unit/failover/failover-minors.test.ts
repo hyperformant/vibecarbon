@@ -94,7 +94,7 @@ describe('M3: k8s preflight refuses a config the swap could not persist', () => 
           { resolveCreds },
         ),
       ).rejects.toThrow('exit 1');
-      expect(error.mock.calls[0][0]).toMatch(/run `vibecarbon deploy` first/);
+      expect(error.mock.calls[0][0]).toMatch(/Run `vibecarbon deploy` first/);
       expect(resolveCreds).not.toHaveBeenCalled();
     } finally {
       exit.mockRestore();

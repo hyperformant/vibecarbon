@@ -82,7 +82,7 @@ export function resolveIncludes(name, dir = CLOUD_INIT_DIR, { omit = [] } = {}) 
     // future templating change can't turn this into an arbitrary file read.
     if (basename(target) !== target) {
       throw new Error(
-        `cloud-init: "${name}" has an invalid @include "${target}" — must be a basename inside ` +
+        `cloud-init: "${name}" has an invalid @include "${target}": must be a basename inside ` +
           'carbon/cloud-init/k3s/ (no path separators, no traversal)',
       );
     }

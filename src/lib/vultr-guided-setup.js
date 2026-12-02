@@ -137,7 +137,7 @@ export function displayS3CredentialsGuide(projectName) {
       '',
       `${c.bold('2.')} Open the new subscription → ${c.boldCyan('Overview')} → ${c.boldCyan('S3 Credentials')}`,
       '',
-      `${c.bold('3.')} Copy the ${c.boldCyan('access key')}, the ${c.boldCyan('secret key')} ${c.dim('(eye icon reveals it)')}, and the ${c.boldCyan('hostname')} — paste them below.`,
+      `${c.bold('3.')} Copy the ${c.boldCyan('access key')}, the ${c.boldCyan('secret key')} ${c.dim('(eye icon reveals it)')}, and the ${c.boldCyan('hostname')}. Paste them below.`,
       '',
       c.dim('Why Object Storage? Required for database backups and file uploads.'),
     ].join('\n'),
@@ -245,7 +245,7 @@ export async function getS3Credentials(projectName, options = {}) {
       if (
         !CLUSTER_FORMAT.test(normalizeOperatorValue(v, registryEntry('VULTR_STORAGE_REGION')).value)
       ) {
-        return 'Just the prefix of the S3 hostname — "ewr1", not "ewr1.vultrobjects.com"';
+        return 'Just the prefix of the S3 hostname: "ewr1", not "ewr1.vultrobjects.com"';
       }
       return dotenvPromptProblem('VULTR_STORAGE_REGION', v);
     },

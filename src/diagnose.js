@@ -321,7 +321,7 @@ function diagnoseNodes(report, env, kubeconfig, sshKey, controlplaneIp) {
     probe(report, 'host dmesg (tail)', 'ssh', sshArgs('dmesg | tail -30'), env);
   } else {
     report.warn(
-      `ssh skipped — sshKey=${sshKey} (${existsSync(sshKey) ? 'found' : 'MISSING'}) controlplaneIp=${controlplaneIp ?? '(none)'}`,
+      `ssh skipped: sshKey=${sshKey} (${existsSync(sshKey) ? 'found' : 'MISSING'}) controlplaneIp=${controlplaneIp ?? '(none)'}`,
     );
   }
 }
@@ -574,7 +574,7 @@ function diagnoseEgress(report, env, kubeconfig, sshKey, controlplaneIp, Provide
     probe(report, 'host /etc/resolv.conf', 'ssh', sshArgs('cat /etc/resolv.conf'), env);
   } else {
     report.warn(
-      `host node probes skipped — sshKey=${existsSync(sshKey) ? 'found' : 'MISSING'} controlplaneIp=${controlplaneIp ?? '(none)'}`,
+      `host node probes skipped: sshKey=${existsSync(sshKey) ? 'found' : 'MISSING'} controlplaneIp=${controlplaneIp ?? '(none)'}`,
     );
   }
 

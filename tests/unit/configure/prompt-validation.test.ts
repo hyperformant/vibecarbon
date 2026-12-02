@@ -64,7 +64,7 @@ describe('promptText — validates through the registry when options.entry is gi
 
     const { validate } = clackMock.text.mock.calls[0][0];
     expect(validate('"pk_test_x"')).toBe(
-      'STRIPE_SECRET_KEY looks wrong: expected sk_live_…, sk_test_… or a restricted rk_… key, got 9 characters — surrounding quotes?',
+      'STRIPE_SECRET_KEY looks wrong: expected sk_live_…, sk_test_… or a restricted rk_… key, got 9 characters (surrounding quotes?)',
     );
     expect(validate('"sk_test_abc"')).toBeUndefined();
   });
@@ -130,7 +130,7 @@ describe('promptSecret — validates through the registry when options.entry is 
 
     const { validate } = clackMock.password.mock.calls[0][0];
     expect(validate('"pk_test_x"\n')).toBe(
-      'STRIPE_SECRET_KEY looks wrong: expected sk_live_…, sk_test_… or a restricted rk_… key, got 9 characters — a trailing newline?',
+      'STRIPE_SECRET_KEY looks wrong: expected sk_live_…, sk_test_… or a restricted rk_… key, got 9 characters (a trailing newline?)',
     );
     expect(validate('"sk_test_abc"')).toBeUndefined();
   });

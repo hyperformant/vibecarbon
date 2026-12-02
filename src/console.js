@@ -146,7 +146,7 @@ export async function run(args) {
     process.exit(1);
   }
   if (matches.length > 1) {
-    console.error(c.warning(`Ambiguous match — ${matches.length} servers matched "${needle}":`));
+    console.error(c.warning(`Ambiguous match. ${matches.length} servers matched "${needle}":`));
     for (const s of matches) console.error(`  - ${s.name} (${s.id})`);
     console.error('Re-run with a more specific substring or the exact name.');
     process.exit(1);

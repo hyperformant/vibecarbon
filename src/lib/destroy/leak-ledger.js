@@ -262,7 +262,7 @@ export function formatLeakReport(ledger, { environment = '' } = {}) {
   const counts = ledger.counts();
   const exitCode = ledger.exitCode();
   const clean = ledger.isClean();
-  const envLabel = environment ? ` — environment "${environment}"` : '';
+  const envLabel = environment ? ` (environment "${environment}")` : '';
 
   if (clean) {
     return {
@@ -295,7 +295,7 @@ export function formatLeakReport(ledger, { environment = '' } = {}) {
   return {
     clean: false,
     header: `Destroy leak report${envLabel}`,
-    summary: `${parts.join(', ')} — exit ${exitCode}.`,
+    summary: `${parts.join(', ')} (exit ${exitCode}).`,
     exitCode,
     lines,
   };
