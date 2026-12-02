@@ -63,4 +63,25 @@ describe('operator IP guard', () => {
     });
     expect(run).toHaveBeenCalledTimes(1);
   });
+
+  it('reaches the caller of a kubectl call with its code and its message, not retried', async () => {
+    armOperatorIpGuard({ ip: '1.2.3.4' });
+    detect.mockResolvedValue({ ip: '9.9.9.9' });
+    const stderr = 'Unable to connect to the server: dial tcp 5.6.7.8:6443: i/o timeout';
+    run.mockRejectedValue(
+      Object.assign(new Error(`Command failed: kubectl\n${stderr}`), { stderr }),
+    );
+    const quiet = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    const { runKubectlWithRetry } = await import('../../../src/lib/deploy/k8s/k3s.js');
+    // Real timers, as above: a retry would sleep 2 s. The helper used to
+    // rebuild every failure as "<what> failed with exit ?: <stderr>", which
+    // for this one was an empty reason and no code.
+    const failed = await runKubectlWithRetry(['get', 'nodes'], { description: 'read nodes' }).catch(
+      (err) => err,
+    );
+    quiet.mockRestore();
+    expect(failed).toMatchObject({ code: 'OPERATOR_IP_CHANGED' });
+    expect(failed.message).toMatch(/^Your public IP changed.*1\.2\.3\.4.*9\.9\.9\.9/);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
 });

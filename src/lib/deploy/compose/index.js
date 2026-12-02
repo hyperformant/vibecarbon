@@ -285,16 +285,35 @@ export async function sshRunAsync(ip, sshKeyPath, command, options = {}) {
   }
 }
 
+/** One SSH probe's ceiling, and the pause after the i-th failed one. */
+const SSH_PROBE_TIMEOUT_MS = 10_000;
+const sshProbePauseMs = (i) => (i < 5 ? 1000 : i < 10 ? 2000 : 5000);
+
+/**
+ * The longest `attempts` probes could take: each one to its ceiling, and the
+ * pauses between them. 410 s for 30, 560 s for 40.
+ */
+function sshWaitBudgetMs(attempts) {
+  let ms = attempts * SSH_PROBE_TIMEOUT_MS;
+  for (let i = 0; i < attempts - 1; i++) ms += sshProbePauseMs(i);
+  return ms;
+}
+
 /**
  * Wait for SSH to become available on a newly provisioned server.
  *
  * Hetzner VPS typically accepts SSH ~20–35s after the create API returns.
- * Early attempts use a 2s interval so we catch the edge quickly; after
- * 10 tries (~20s) we fall back to 5s so we're not hammering the sshd
- * during slow boots.
+ * Early probes pause 1 s, then 2 s, so we catch the edge quickly; after ten
+ * the pause is 5 s so we're not hammering the sshd during slow boots.
+ *
+ * The wait ends at a deadline, never after a count of probes. `maxAttempts`
+ * sets the deadline (sshWaitBudgetMs): what that many probes took when every
+ * one timed out. Counting gave a port that refuses, where each probe is back
+ * in a moment, about 115 s of the 410 s a port that times out got.
  */
 export async function waitForSSH(host, sshKeyPath, maxAttempts = 30) {
-  for (let i = 0; i < maxAttempts; i++) {
+  const deadline = Date.now() + sshWaitBudgetMs(maxAttempts);
+  for (let i = 0; ; i++) {
     try {
       // silent:true makes runCommandAsync REJECT on a non-zero/connection
       // failure, so the catch below actually engages the retry loop. (The old
@@ -313,19 +332,17 @@ export async function waitForSSH(host, sshKeyPath, maxAttempts = 30) {
           'echo',
           'ok',
         ],
-        { silent: true, timeout: 10_000 },
+        { silent: true, timeout: SSH_PROBE_TIMEOUT_MS },
       );
       return true;
     } catch {
-      if (i === maxAttempts - 1) return false;
-      // Tighter than the previous [2s ×10, 5s ×20]: SSH is usually live by
-      // attempt 3-5, so the fast leg pays off most often. Tail keeps 5s
-      // pacing for the genuinely slow boots.
-      const interval = i < 5 ? 1000 : i < 10 ? 2000 : 5000;
-      await new Promise((r) => setTimeout(r, interval));
+      const left = deadline - Date.now();
+      if (left <= 0) return false;
+      // SSH is usually live by probe 3-5, so the fast leg pays off most
+      // often. The tail keeps 5s pacing for the genuinely slow boots.
+      await new Promise((r) => setTimeout(r, Math.min(sshProbePauseMs(i), left)));
     }
   }
-  return false;
 }
 
 /**

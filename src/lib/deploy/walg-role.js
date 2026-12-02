@@ -475,6 +475,7 @@ export async function writeComposeWalgRole({ ip, sshKeyPath, projectName, role, 
   try {
     out = await run(ip, sshKeyPath, ['sh', '-c', script], { timeout: 30_000 });
   } catch (error) {
+    if (error?.code === 'OPERATOR_IP_CHANGED') throw error;
     // The message carries the whole command; quote stderr's last line only.
     const stderr = String(error?.stderr ?? '').trim();
     const detail = outputLines(stderr).some((l) => l.startsWith(WALG_ROLE_WRITE_FAILED))
