@@ -1093,39 +1093,6 @@ export function k8sClusterNodes(cluster, { region, serverType }) {
 }
 
 /**
- * One k8s-ha side's node, from the fan-out's per-side result: the cluster's
- * master address, its stack identity (a redeploy reads it back as
- * `ha.<role>.stack`, standby-types.js haStacksFrom, so a post-failover
- * redeploy follows the role-stack mapping), the region and server types it
- * ACTUALLY deployed with (a failover or scale converge reads them back for the
- * stack's Pulumi `location` and current types, so they must be the deployed
- * reality, not the possibly swapped options-level flags), and the database
- * node's private IP (the WireGuard-relay endpoint the failover and restore
- * re-seed dial). Exported for tests.
- *
- * @param {'primary'|'standby'} role
- * @param {object} result - the side's fan-out result
- * @param {string} fallbackRegion - the options-level region, when the result has none
- * @returns {DeployNode}
- */
-export function k8sHaSideNode(role, result, fallbackRegion) {
-  return {
-    role,
-    name: role,
-    stack: result.stack,
-    ip: result.masterIp,
-    dbIp: result.dbIp,
-    region: result.region ?? fallbackRegion,
-    ingressIp: clusterIngressIp(result),
-    floatingIp: result.floatingIp,
-    dbPrivateIp: result.dbPrivateIp,
-    masterServerType: result.masterServerType,
-    dbServerType: result.dbServerType,
-    workerServerType: result.workerServerType,
-  };
-}
-
-/**
  * What the success save records of a deploy's nodes, every tier alike: its
  * servers[] (serverEntryOf) and the region its primary runs in; for an HA
  * pair the region its standby runs in and the pair's sides (haSidesRecord);
@@ -2390,8 +2357,8 @@ export async function executeDeployment(args, gatheredConfig) {
 
     // Single k8s's A record (k8s/dns-record.js): started from deployK3s's
     // onInfraReady, finished by the post-deploy block below. Single k8s only.
-    // A k8s-ha deploy's records have one writer, its plan's update-dns step
-    // (effects/k8s-ha.js, the provider's setupHA), and a second, single-cluster
+    // A k8s-ha deploy's records have one writer, writeHaRecords (dns-result.js,
+    // the provider's setupHA, compose-ha's too), and a second, single-cluster
     // write after it would replace the HA records with setupSimple's while the
     // first certificate may still be issuing. Compose never touches the k8s engine.
     k8sDns =
@@ -2579,10 +2546,8 @@ export async function executeDeployment(args, gatheredConfig) {
         recordBackupFence({ environment }, fence);
       }
       deployResult = {
-        nodes: [
-          k8sHaSideNode('primary', k8sHaCtx.primaryResult, region),
-          k8sHaSideNode('standby', k8sHaCtx.standbyResult, secondaryRegion),
-        ],
+        // The pair, as the fan-out recorded it (k8sHaSideNode).
+        nodes: k8sHaCtx.nodes,
         // Flux runs the pair's app when it runs the primary's (deployK3s read it).
         gitops: k8sHaCtx.primaryResult?.gitops,
         tlsRestoredAt: k8sHaCtx.primaryResult?.tlsRestoredAt,

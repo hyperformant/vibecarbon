@@ -39,12 +39,7 @@ import * as p from '@clack/prompts';
 import { spinner } from '../../cli/progress.js';
 import { c, link } from '../../colors.js';
 import { loadProjectConfig, updateProjectConfig } from '../../config.js';
-import {
-  DNS_PROVIDERS,
-  getDnsProvider,
-  haHealthCheckName,
-  hasAutomatedDns,
-} from '../../dns-provider.js';
+import { hasAutomatedDns } from '../../dns-provider.js';
 import { summarizePulumiError } from '../../iac/index.js';
 import { replicationPeerIpFor } from '../../iac/program-inputs.js';
 import { perfAsync } from '../../perf.js';
@@ -53,7 +48,12 @@ import { haClassMessage } from '../../sizing.js';
 import { sshKeyPathFor } from '../../ssh.js';
 import { createPrefixedTracker } from '../../tracker.js';
 import { requireDeployKey } from '../deploy-key.js';
-import { requireDnsSetup } from '../dns-result.js';
+import {
+  haRecordsSkipped,
+  haRecordTarget,
+  writeHaRecords,
+  writesHaRecords,
+} from '../dns-result.js';
 import { mixedGitOpsMessage } from '../k8s/gitops-cluster.js';
 import { copyAppImageToStandby } from '../k8s/ha/image-copy.js';
 import {
@@ -133,6 +133,41 @@ async function haK8sUploadSshKey(ctx) {
  */
 const stackServing = (options, role) =>
   options.haStacks?.[role]?.stack ?? `${options.environment}-${role}`;
+
+/**
+ * One k8s-ha side's node, from the fan-out's per-side result: the cluster's
+ * master address, its stack identity (a redeploy reads it back as
+ * `ha.<role>.stack`, standby-types.js haStacksFrom, so a post-failover
+ * redeploy follows the role-stack mapping), the region and server types it
+ * ACTUALLY deployed with (a failover or scale converge reads them back for the
+ * stack's Pulumi `location` and current types, so they must be the deployed
+ * reality, not the possibly swapped options-level flags), the address its
+ * records point at (`ingressIp`, clusterIngressIp) and the database node's
+ * private IP (the WireGuard-relay endpoint the failover and restore re-seed
+ * dial). The HA DNS writer reads the pair from these, and the orchestrator's
+ * final save records them (ctx.nodes).
+ *
+ * @param {'primary'|'standby'} role
+ * @param {object} result - the side's fan-out result, or its infra-ready signal
+ * @param {string} fallbackRegion - the options-level region, when the result has none
+ * @returns {import('../orchestrator.js').DeployNode}
+ */
+export function k8sHaSideNode(role, result, fallbackRegion) {
+  return {
+    role,
+    name: role,
+    stack: result.stack,
+    ip: result.masterIp,
+    dbIp: result.dbIp,
+    region: result.region ?? fallbackRegion,
+    ingressIp: clusterIngressIp(result),
+    floatingIp: result.floatingIp,
+    dbPrivateIp: result.dbPrivateIp,
+    masterServerType: result.masterServerType,
+    dbServerType: result.dbServerType,
+    workerServerType: result.workerServerType,
+  };
+}
 
 /**
  * Deploy the primary and standby clusters in parallel (deployK3s ×2 — the k8s
@@ -417,17 +452,21 @@ async function haK8sProvisionClusters(ctx) {
   // SERVING primary (the persisted role mapping, haStacks, which a failover's
   // swapHaRoles flips), and a failover in flight was refused at deploy entry
   // (assertNoFailoverInFlight), so this never points DNS anywhere else. Same
-  // records, same setupHA call; haK8sUpdateDns awaits it as the barrier.
-  ctx.dnsUpdatePromise = writesK8sHaDns(options)
+  // records, same writer (writeHaRecords); haK8sUpdateDns awaits it as the
+  // barrier. The nodes are built from the infra signals the way the fan-out
+  // builds ctx.nodes from the results (k8sHaSideNode).
+  ctx.dnsUpdatePromise = writesHaRecords(options)
     ? Promise.all([primaryInfra.promise, standbyInfra.promise]).then(([pInfra, sInfra]) =>
         clusterIngressIp(pInfra) && clusterIngressIp(sInfra)
-          ? writeK8sHaDnsRecords(options, {
-              primary: pInfra,
-              standby: sInfra,
-              warmup: ctx.dnsWarmupPromise,
+          ? writeK8sHaRecords(
+              ctx,
+              [
+                k8sHaSideNode('primary', { ...pInfra, stack: primaryEnv }, primaryRegion),
+                k8sHaSideNode('standby', { ...sInfra, stack: standbyEnv }, standbyRegion),
+              ],
               // Silent: the cluster spinners own the line.
-              onProgress: () => {},
-            })
+              { onProgress: () => {} },
+            )
           : null,
       )
     : Promise.resolve(null);
@@ -576,6 +615,11 @@ async function haK8sProvisionClusters(ctx) {
     dbServerType: standbyDbType || Provider.DEFAULT_K8S_NODE_TYPE,
     workerServerType: standbyWorkerType || Provider.DEFAULT_K8S_NODE_TYPE,
   };
+  // The deploy's nodes: what the DNS barrier writes and the final save records.
+  ctx.nodes = [
+    k8sHaSideNode('primary', ctx.primaryResult, primaryRegion),
+    k8sHaSideNode('standby', ctx.standbyResult, standbyRegion),
+  ];
   // Both clusters have settled, so every signal prep waits on has fired; on
   // the unhappy path the catch above resolves false. Await AFTER the
   // hard-fail check so a cluster failure surfaces immediately.
@@ -898,111 +942,74 @@ async function haK8sCopyStandbyImage(ctx) {
   }
 }
 
-/** Configure managed-DNS HA for failover — registry-driven over DNS_PROVIDERS. */
-/** Whether this deploy writes managed HA DNS records (a domain, a managed provider, its token and zone). */
-const writesK8sHaDns = (options) =>
-  Boolean(
-    options.domain && hasAutomatedDns(options.dnsProvider) && options.dnsToken && options.dnsZoneId,
-  );
-
 /**
  * A side's on-disk record of its DNS target: `ingressIp` always, and the
  * cluster's floating IP beside it where it has one (Hetzner, Linode). Never a
  * master's own address as `floatingIp`: destroy releases a recorded
  * floatingIp by address.
  */
-function ingressRecord(cluster) {
+function ingressRecord(node) {
   return {
-    ingressIp: clusterIngressIp(cluster),
-    ...(cluster?.floatingIp && { floatingIp: cluster.floatingIp }),
+    ingressIp: clusterIngressIp(node),
+    ...(node?.floatingIp && { floatingIp: node.floatingIp }),
   };
 }
 
 /**
- * Write the HA records: apex + wildcard at the role primary's ingress IP
- * (clusterIngressIp), each cluster's health check named by its stack
- * (haHealthCheckName, the names destroy deletes). The
- * targets go on disk first (ha.primary/standby.ingressIp, the role slots
- * destroy's ownedIps reads and failover swaps), so a deploy that fails after
- * this write leaves records destroy removes. A refused write throws.
+ * Write the pair's HA records (writeHaRecords, both HA tiers' writer): apex +
+ * wildcard at the role primary's ingress IP, each cluster's health check named
+ * by its stack. The targets go on disk first (ha.primary/standby.ingressIp,
+ * the role slots destroy's ownedIps reads and failover swaps), so a deploy
+ * that fails after this write leaves records destroy removes. A refused
+ * write throws: "configure DNS manually" over a half-written zone is how a
+ * deploy reports success with the site unreachable.
  *
- * @param {object} options the deploy options (ctx.options)
- * @param {{primary: object, standby: object, warmup?: Promise<unknown>, onProgress?: Function}} o
- *   `primary`/`standby`: each cluster's infra signal or deploy result
+ * @param {object} ctx the plan ctx (ctx.options: the deploy options)
+ * @param {Array<object>} nodes the pair (k8sHaSideNode), from the infra signals or the results
+ * @param {{ onProgress?: (msg: string) => void }} [opts]
  */
-async function writeK8sHaDnsRecords(options, { primary, standby, warmup, onProgress }) {
-  const primaryIp = clusterIngressIp(primary);
-  const standbyIp = clusterIngressIp(standby);
-  // The 0.0.0.0 warm-up write (deploy start) targets the same apex record.
-  await warmup;
+async function writeK8sHaRecords(ctx, nodes, { onProgress } = {}) {
+  const options = ctx.options;
   updateProjectConfig((onDisk) => {
     const env = onDisk.environments?.[options.environment];
     if (!env) return;
     env.ha = env.ha ?? {};
-    env.ha.primary = { ...(env.ha.primary ?? {}), ...ingressRecord(primary) };
-    env.ha.standby = { ...(env.ha.standby ?? {}), ...ingressRecord(standby) };
+    for (const node of nodes) {
+      const { role } = node;
+      env.ha[role] = { ...env.ha[role], ...ingressRecord(node) };
+    }
   });
-  const dnsName = DNS_PROVIDERS[options.dnsProvider].name;
-  const { setupHA } = await getDnsProvider(options.dnsProvider);
-  const haResult = await setupHA(
-    options.dnsToken,
-    options.dnsZoneId,
-    options.domain,
-    [
-      {
-        healthCheck: haHealthCheckName(options.projectName, stackServing(options, 'primary')),
-        ip: primaryIp,
-      },
-      {
-        healthCheck: haHealthCheckName(options.projectName, stackServing(options, 'standby')),
-        ip: standbyIp,
-      },
-    ],
-    { onProgress },
-  );
-  // A refused record write fails the deploy; "configure DNS manually" over a
-  // half-written zone is how a deploy reports success with the site unreachable.
-  requireDnsSetup(haResult, `${dnsName} HA DNS records for ${options.domain}`);
-  return { primaryIp, standbyIp };
+  return writeHaRecords(options, nodes, { warmup: ctx.dnsWarmupPromise, onProgress });
 }
 
 /**
  * The DNS barrier after the replication gate. haK8sProvisionClusters started
  * the write as soon as both clusters' ingress IPs were known
  * (ctx.dnsUpdatePromise): this awaits it (a refusal fails the deploy here)
- * and writes again only if the clusters' final IPs differ from what it wrote,
- * or when nothing started it.
+ * and writes again, from the deploy's nodes, only if the clusters' final IPs
+ * differ from what it wrote, or when nothing started it.
  *
  * This is the only writer of a k8s-ha deploy's records, on every kind of
- * deploy (first, warm, moved IPs, after a failover): the orchestrator's
- * post-deploy block writes single k8s's record only, and the 0.0.0.0 warm-up
+ * deploy (first, warm, moved IPs, after a failover): single k8s's record
+ * writer (k8s/dns-record.js) is never built for k8s-ha, and the 0.0.0.0 warm-up
  * at deploy start precedes the write above, which awaits it. Without a zone
  * id or token nothing writes the records, and the deploy says to set them by
  * hand.
  */
 async function haK8sUpdateDns(ctx) {
   const options = ctx.options;
-  const { primaryResult, standbyResult } = ctx;
   // Explicit provider-id gate (the pre-convergence arms keyed on which
   // token/zone HAPPENED to be present, which is how a mis-threaded cred
   // could route DNS to the wrong cloud silently).
   if (!options.domain || !hasAutomatedDns(options.dnsProvider)) return;
-  if (!writesK8sHaDns(options)) {
-    p.log.warn(
-      `${DNS_PROVIDERS[options.dnsProvider].name} HA DNS skipped (missing token or zone id): configure DNS manually`,
-    );
+  if (!writesHaRecords(options)) {
+    p.log.warn(haRecordsSkipped(options.dnsProvider));
     return;
   }
   const early = await ctx.dnsUpdatePromise;
-  if (
-    !early ||
-    early.primaryIp !== clusterIngressIp(primaryResult) ||
-    early.standbyIp !== clusterIngressIp(standbyResult)
-  ) {
-    await writeK8sHaDnsRecords(options, {
-      primary: primaryResult,
-      standby: standbyResult,
-    });
+  const target = (role) => haRecordTarget(ctx.nodes.find((n) => n.role === role));
+  if (!early || early.primaryIp !== target('primary') || early.standbyIp !== target('standby')) {
+    await writeK8sHaRecords(ctx, ctx.nodes);
   }
   p.log.info('DNS configured, use `vibecarbon failover` to switch regions');
 }

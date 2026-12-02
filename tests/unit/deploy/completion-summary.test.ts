@@ -1,10 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { completionSummaryLines, entryIpFor } from '../../../src/lib/deploy/completion-summary.js';
-import {
-  k8sClusterNodes,
-  k8sHaSideNode,
-  primaryNodeOf,
-} from '../../../src/lib/deploy/orchestrator.js';
+import { k8sHaSideNode } from '../../../src/lib/deploy/effects/k8s-ha.js';
+import { k8sClusterNodes, primaryNodeOf } from '../../../src/lib/deploy/orchestrator.js';
 
 /** The serving node's entry IP, from the nodes a deploy result lists. */
 const entryOf = (nodes: Array<Record<string, unknown>>) => entryIpFor(primaryNodeOf({ nodes }));

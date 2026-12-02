@@ -35,12 +35,7 @@ import { readFileSync } from 'node:fs';
 import * as p from '@clack/prompts';
 import { c, link } from '../../colors.js';
 import { loadProjectConfig, registerProject, updateProjectConfig } from '../../config.js';
-import {
-  DNS_PROVIDERS,
-  getDnsProvider,
-  haHealthCheckName,
-  hasAutomatedDns,
-} from '../../dns-provider.js';
+import { DNS_PROVIDERS, hasAutomatedDns } from '../../dns-provider.js';
 import { knownHostsPathForKey, seedKnownHosts } from '../../host-keys.js';
 import { infraStepSkips } from '../../iac/state-seal.js';
 import { writeOperatorRulesAfterUp } from '../../operator-ip.js';
@@ -81,7 +76,7 @@ import {
   waitForSSH,
 } from '../compose/index.js';
 import { requireDeployKey } from '../deploy-key.js';
-import { requireDnsSetup } from '../dns-result.js';
+import { haRecordsSkipped, writeHaRecords, writesHaRecords } from '../dns-result.js';
 import { preserveSafetyFields } from '../env-safety-fields.js';
 import { readReplicaState } from '../failover-guard.js';
 import { resolvePublicA } from '../public-dns-lookup.js';
@@ -960,74 +955,29 @@ async function haPullImages(ctx) {
   );
 }
 
-/** Whether this deploy writes managed HA DNS records (else: manual or none). */
-const writesHaDns = (ctx) =>
-  Boolean(ctx.domain && hasAutomatedDns(ctx.dnsProvider) && ctx.dnsToken && ctx.dnsZoneId);
-
 /**
- * Write the managed-DNS HA records (Cloudflare health-checks+LB or Hetzner)
- * for both servers. Throws when the provider refuses the write: it would
- * otherwise run on to a certificate and health probe that can never pass.
+ * Write the pair's HA records (writeHaRecords, both HA tiers' writer) from the
+ * nodes persist-pending-config recorded: each at its server's own IP, the
+ * targets already on disk for destroy.
  */
-async function writeHaDnsRecords(ctx, { onProgress } = {}) {
-  const projectName = ctx.projectConfig.projectName;
-  const {
-    primary,
-    standby,
-    environment,
-    domain,
-    dnsProvider,
-    dnsZoneId,
-    dnsToken,
-    region,
-    standbyRegion,
-  } = ctx;
-  // The 0.0.0.0 warm-up started at deploy start writes the same apex record;
-  // this write, started as soon as both servers exist, must not race it.
-  await ctx.dnsWarmupPromise;
-  const dnsName = DNS_PROVIDERS[dnsProvider].name;
-  const { setupHA } = await getDnsProvider(dnsProvider);
-  const haResult = await perfAsync('deploy.ha.compose.dns.setup', () =>
-    setupHA(
-      dnsToken,
-      dnsZoneId,
-      domain,
-      [
-        {
-          healthCheck: haHealthCheckName(
-            projectName,
-            `${environment}-${stackOf(primary, 'primary')}`,
-          ),
-          ip: primary.ip,
-          region: primary.region ?? region,
-        },
-        {
-          healthCheck: haHealthCheckName(
-            projectName,
-            `${environment}-${stackOf(standby, 'standby')}`,
-          ),
-          ip: standby.ip,
-          region: standby.region ?? standbyRegion,
-        },
-      ],
-      { onProgress },
-    ),
-  );
-  requireDnsSetup(haResult, `${dnsName} HA DNS records for ${domain}`);
-}
+const writeComposeHaRecords = (ctx, { onProgress } = {}) =>
+  writeHaRecords({ ...ctx, projectName: ctx.projectConfig.projectName }, ctx.nodes, {
+    warmup: ctx.dnsWarmupPromise,
+    onProgress,
+  });
 
 /**
- * Start the HA record write in the background as soon as provision-servers
- * has named the role primary and standby, so it overlaps both servers' boot
+ * Start the HA record write in the background as soon as persist-pending-config
+ * has recorded the role primary and standby, so it overlaps both servers' boot
  * instead of following the image pull (DO e2e 2026-10-31). The same records
  * from the same ctx; only the timing moves. haUpdateDns, at its old place
  * before either stack starts, awaits it. No-op without managed DNS.
  */
 async function haStartDnsUpdate(ctx) {
-  if (!writesHaDns(ctx)) return;
+  if (!writesHaRecords(ctx)) return;
   // Silent: the servers' boot owns the line, and setupHA's own spinner would
   // fight it.
-  ctx.dnsUpdatePromise = writeHaDnsRecords(ctx, { onProgress: () => {} });
+  ctx.dnsUpdatePromise = writeComposeHaRecords(ctx, { onProgress: () => {} });
   // Awaited (and thrown) by haUpdateDns; this only keeps a refusal that lands
   // while the servers boot from being an unhandledRejection.
   ctx.dnsUpdatePromise.catch(() => {});
@@ -1042,9 +992,13 @@ async function haStartDnsUpdate(ctx) {
  */
 async function haUpdateDns(ctx) {
   const { primary, standby, domain, dnsProvider } = ctx;
-  if (writesHaDns(ctx)) {
+  if (writesHaRecords(ctx)) {
     ctx.onProgress(`Setting up ${DNS_PROVIDERS[dnsProvider].name} for HA...`);
-    await (ctx.dnsUpdatePromise ?? writeHaDnsRecords(ctx));
+    await (ctx.dnsUpdatePromise ?? writeComposeHaRecords(ctx));
+  } else if (domain && hasAutomatedDns(dnsProvider)) {
+    // A managed provider with no token or zone id: k8s-ha's line, so the
+    // operator knows the records were not written.
+    p.log.warn(haRecordsSkipped(dnsProvider));
   } else if (domain && dnsProvider === 'manual') {
     p.log.info(c.bold('Manual DNS Configuration:'));
     p.log.message(`  Point ${c.bold(domain)} to ${c.bold(primary.ip)} (primary)`);

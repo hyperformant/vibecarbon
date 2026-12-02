@@ -82,11 +82,19 @@ describe('deploy DNS writes never run a second spinner concurrently', () => {
     expect(k8sDns).toMatch(/early = write\(infra, \{ onProgress: /);
   });
 
-  it('the compose-ha early HA write (under the boot spinner) suppresses setupHA’s spinner', () => {
+  it('the HA early writes (under the boot and cluster spinners) suppress setupHA’s spinner', () => {
     const composeHa = readRepoFile('src/lib/deploy/effects/compose-ha.js');
-    expect(composeHa).toMatch(/ctx\.dnsUpdatePromise = writeHaDnsRecords\(ctx, \{ onProgress: /);
     expect(composeHa).toMatch(
-      /setupHA\(\s*dnsToken,\s*dnsZoneId,\s*domain,\s*\[[\s\S]*?\],\s*\{ onProgress \}/,
+      /ctx\.dnsUpdatePromise = writeComposeHaRecords\(ctx, \{ onProgress: /,
+    );
+    expect(composeHa).toMatch(/writeHaRecords\([^)]*ctx\.nodes, \{[^}]*onProgress,/);
+    const k8sHa = readRepoFile('src/lib/deploy/effects/k8s-ha.js');
+    expect(k8sHa).toMatch(
+      /\/\/ Silent: the cluster spinners own the line\.\s*\{ onProgress: \(\) => \{\} \}/,
+    );
+    // The one writer hands it to setupHA.
+    expect(readRepoFile('src/lib/deploy/dns-result.js')).toMatch(
+      /setupHA\(\s*dns\.dnsToken,\s*dns\.dnsZoneId,\s*dns\.domain,[\s\S]*?\{ onProgress \},?\s*\)/,
     );
   });
 

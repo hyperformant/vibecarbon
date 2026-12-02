@@ -213,6 +213,12 @@ describe('compose-ha: the HA records are written while both servers boot', () =>
     onProgress: () => {},
     primary: { ip: '203.0.113.1', stack: 'primary' },
     standby: { ip: '203.0.113.2', stack: 'standby' },
+    // The pair as persist-pending-config records it (stubbed here): the
+    // writer reads it from the deploy's nodes.
+    nodes: [
+      { role: 'primary', stack: 'e2-primary', ip: '203.0.113.1', region: 'nyc3' },
+      { role: 'standby', stack: 'e2-standby', ip: '203.0.113.2', region: 'sfo3' },
+    ],
   });
   const REAL = ['haStartDnsUpdate', 'haUpdateDns'];
 
@@ -231,9 +237,10 @@ describe('compose-ha: the HA records are written while both servers boot', () =>
       'tok',
       'zone-1',
       'e2.example.com',
+      // No region: no backend reads one (writeHaRecords, both HA tiers' writer).
       [
-        { healthCheck: 'quorum-e2-primary-health', ip: '203.0.113.1', region: 'nyc3' },
-        { healthCheck: 'quorum-e2-standby-health', ip: '203.0.113.2', region: 'sfo3' },
+        { healthCheck: 'quorum-e2-primary-health', ip: '203.0.113.1' },
+        { healthCheck: 'quorum-e2-standby-health', ip: '203.0.113.2' },
       ],
       { onProgress: expect.any(Function) },
     );

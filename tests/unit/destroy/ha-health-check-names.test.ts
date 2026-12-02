@@ -30,7 +30,7 @@ vi.mock('../../../src/lib/dns-provider.js', async (orig) => ({
   resolveDnsToken: () => 'cf-token',
 }));
 
-// writeK8sHaDnsRecords records its targets on disk first; nothing to keep here.
+// k8s-ha records its targets on disk before the write; nothing to keep here.
 vi.mock('../../../src/lib/config.js', async (orig) => ({
   ...((await orig()) as Record<string, unknown>),
   updateProjectConfig: () => {},
@@ -63,6 +63,7 @@ vi.mock('@clack/prompts', () => {
 });
 
 const { EFFECTS } = await import('../../../src/lib/deploy/effects/index.js');
+const { k8sHaSideNode } = await import('../../../src/lib/deploy/effects/k8s-ha.js');
 const { cleanupDnsRecords, planDestroyTargets } = await import('../../../src/destroy.js');
 const { destroyComposeHA } = await import('../../../src/lib/deploy/compose/ha.js');
 
@@ -112,6 +113,11 @@ describe('compose-ha: destroy deletes the health checks deploy created', () => {
       dnsToken: 'tok',
       primary: { ip: '203.0.113.1', stack: primaryStack },
       standby: { ip: '203.0.113.2', stack: standbyStack },
+      // The pair as persist-pending-config records it: each by its stack.
+      nodes: [
+        { role: 'primary', stack: `e2-${primaryStack}`, ip: '203.0.113.1' },
+        { role: 'standby', stack: `e2-${standbyStack}`, ip: '203.0.113.2' },
+      ],
     };
     await EFFECTS.haStartDnsUpdate(ctx);
     await ctx.dnsUpdatePromise;
@@ -174,8 +180,11 @@ describe('k8s-ha: destroy deletes the health checks deploy created', () => {
         dnsToken: 'tok',
         haStacks: { primary: envConfig.ha.primary, standby: envConfig.ha.standby },
       },
-      primaryResult: cluster('203.0.113.11', primaryStack),
-      standbyResult: cluster('203.0.113.12', standbyStack),
+      // The pair as the fan-out records it.
+      nodes: [
+        k8sHaSideNode('primary', cluster('203.0.113.11', primaryStack), 'nbg1'),
+        k8sHaSideNode('standby', cluster('203.0.113.12', standbyStack), 'hel1'),
+      ],
       dnsUpdatePromise: Promise.resolve(null),
     });
 
