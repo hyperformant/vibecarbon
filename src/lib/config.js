@@ -63,24 +63,44 @@ export function projectConfigExists(cwd = process.cwd()) {
   return existsSync(join(cwd, CONFIG_FILE));
 }
 
+/** The one shape either project file may hold. Anything else read as empty would be replaced by the next write. */
+function assertJsonObject(value, path) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error(`${path} is not a JSON object; fix it and rerun`);
+  }
+}
+
 /**
  * The state file's keys and its revision counter, and `config` merged with
  * them. A missing state file is empty. A key in both files is refused: the
  * state file would shadow a hand edit of the other.
  */
 function mergeStateFile(config, cwd) {
+  assertJsonObject(config, join(cwd, CONFIG_FILE));
   const statePath = join(cwd, STATE_FILE);
   let rev = 0;
   let state = {};
   if (existsSync(statePath)) {
+    let parsed;
     try {
-      ({ rev = 0, ...state } = JSON.parse(readFileSync(statePath, 'utf-8')));
+      parsed = JSON.parse(readFileSync(statePath, 'utf-8'));
     } catch (err) {
       throw new Error(`${statePath} is not valid JSON (${err.message}); fix it and rerun`);
+    }
+    assertJsonObject(parsed, statePath);
+    ({ rev = 0, ...state } = parsed);
+    if (!Number.isSafeInteger(rev) || rev < 0) {
+      throw new Error(`${statePath} has a "rev" that is not a whole number; fix it and rerun`);
     }
   }
   for (const key of Object.keys(state)) {
     if (!Object.hasOwn(config, key)) continue;
+    if (!Object.hasOwn(PROJECT_KEY_OWNER, key)) {
+      throw new Error(
+        `"${key}" is in both ${CONFIG_FILE} and ${STATE_FILE}, and it is not a key vibecarbon ` +
+          'keeps. Remove it from both, then run this again.',
+      );
+    }
     const [keeper, other] =
       PROJECT_KEY_OWNER[key] === 'config' ? [CONFIG_FILE, STATE_FILE] : [STATE_FILE, CONFIG_FILE];
     throw new Error(
@@ -373,9 +393,10 @@ export function updateProjectConfig(
     for (const [key, value] of Object.entries(next)) {
       if (value === undefined) continue; // JSON drops it
       if (!Object.hasOwn(PROJECT_KEY_OWNER, key)) {
+        // `state` is the state file as read: the mutator changes `current`, never it.
         throw new Error(
           `"${key}" is not a key vibecarbon keeps, so the project config was not saved. ` +
-            `Remove it from ${CONFIG_FILE}, then run this again.`,
+            `Remove it from ${Object.hasOwn(state, key) ? STATE_FILE : CONFIG_FILE}, then run this again.`,
         );
       }
       split[PROJECT_KEY_OWNER[key]][key] = value;

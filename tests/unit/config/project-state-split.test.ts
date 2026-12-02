@@ -119,6 +119,21 @@ describe('the write splits by owner', () => {
     expect([text(configPath()), text(statePath())]).toEqual(before);
   });
 
+  it('names the state file when the unknown key was found there', () => {
+    seedConfig({ projectName: 'myapp' });
+    seedState({ rev: 1, environments: { prod: {} }, surprise: 1 });
+    const before = [text(configPath()), text(statePath())];
+    expect(() =>
+      updateProjectConfig((config) => {
+        config.environments.prod.region = 'fsn1';
+      }, dir),
+    ).toThrow(
+      '"surprise" is not a key vibecarbon keeps, so the project config was not saved. ' +
+        'Remove it from .vibecarbon/state.json, then run this again.',
+    );
+    expect([text(configPath()), text(statePath())]).toEqual(before);
+  });
+
   it('rev belongs to the writer: a mutator cannot set it', () => {
     seedConfig({ projectName: 'myapp' });
     expect(() =>
@@ -142,7 +157,7 @@ describe('the read merges both files', () => {
     expect(loadProjectConfig(dir)).toEqual(merged);
   });
 
-  it('a state key still in .vibecarbon.json is read, and moves at the next write', () => {
+  it('a state key typed into .vibecarbon.json is read, and the next write puts it in the state file', () => {
     seedConfig({ projectName: 'myapp', environments: { prod: { region: 'fsn1' } } });
     expect(readProjectConfigFile(dir).environments.prod.region).toBe('fsn1');
     expect(loadProjectConfig(dir).environments.prod.region).toBe('fsn1');
@@ -161,6 +176,68 @@ describe('the read merges both files', () => {
       'in .vibecarbon/state.json, so remove it from .vibecarbon.json, then run this again.';
     expect(() => readProjectConfigFile(dir)).toThrow(message);
     expect(() => updateProjectConfig(() => {}, dir)).toThrow(message);
+  });
+
+  it('an unknown key in both files is not said to belong to either', () => {
+    seedConfig({ projectName: 'myapp', surprise: 1 });
+    seedState({ rev: 1, surprise: 2 });
+    const message =
+      '"surprise" is in both .vibecarbon.json and .vibecarbon/state.json, and it is not a key ' +
+      'vibecarbon keeps. Remove it from both, then run this again.';
+    expect(() => readProjectConfigFile(dir)).toThrow(message);
+    expect(() => updateProjectConfig(() => {}, dir)).toThrow(message);
+  });
+
+  // The state file says which servers exist. Read as empty, the next write
+  // would replace it, so anything but an object is refused and left as it is.
+  it.each([
+    ['an array', '[]'],
+    ['a number', '3'],
+    ['a string', '"203.0.113.9"'],
+    ['null', 'null'],
+  ])('a state file that holds %s is refused, never replaced', (_what, body) => {
+    seedConfig({ projectName: 'myapp' });
+    mkdirSync(join(dir, '.vibecarbon'));
+    writeFileSync(statePath(), body);
+    const message = `${statePath()} is not a JSON object; fix it and rerun`;
+    const write = () =>
+      updateProjectConfig((config) => {
+        config.environments = { prod: {} };
+      }, dir);
+    for (const call of [() => readProjectConfigFile(dir), write]) {
+      expect(call).toThrow(new Error(message));
+    }
+    expect(text(statePath())).toBe(body);
+  });
+
+  it.each([
+    ['a string', '7'],
+    ['a fraction', 1.5],
+    ['negative', -1],
+    ['null', null],
+  ])('a rev that is %s is refused, and the message holds nothing from the file', (_what, rev) => {
+    seedConfig({ projectName: 'myapp' });
+    seedState({ rev, environments: { prod: { serverIp: '203.0.113.9' } } });
+    const before = text(statePath());
+    const message = `${statePath()} has a "rev" that is not a whole number; fix it and rerun`;
+    const write = () =>
+      updateProjectConfig((config) => {
+        config.environments.prod.region = 'fsn1';
+      }, dir);
+    for (const call of [() => readProjectConfigFile(dir), write]) {
+      expect(call).toThrow(new Error(message));
+    }
+    expect(text(statePath())).toBe(before);
+  });
+
+  it('a .vibecarbon.json that is not an object is refused the same way', () => {
+    writeFileSync(configPath(), '[]');
+    const message = `${configPath()} is not a JSON object; fix it and rerun`;
+    expect(() => readProjectConfigFile(dir)).toThrow(new Error(message));
+    expect(() => updateProjectConfig(() => ({ projectName: 'myapp' }), dir)).toThrow(
+      new Error(message),
+    );
+    expect(text(configPath())).toBe('[]');
   });
 
   it('a state file that is not JSON names the file, on read and on write', () => {
