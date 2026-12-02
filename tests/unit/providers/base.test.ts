@@ -199,12 +199,6 @@ describe('BaseProvider', () => {
       });
     });
 
-    it('getDefaultStandbyRegion reads through the abstract conventionalStandbyRegion', () => {
-      expect(() => BaseProvider.getDefaultStandbyRegion('region')).toThrow(
-        'conventionalStandbyRegion() must be implemented',
-      );
-    });
-
     it('getRegionDefaults and getDefaultStandbyRegion answer for the calling subclass', () => {
       class OneRegion extends BaseProvider {
         static ROLE_CANDIDATES = { compose: ['small'] };
@@ -220,8 +214,8 @@ describe('BaseProvider', () => {
       expect(OneRegion.getDefaultStandbyRegion('home')).toBe('pair');
     });
 
-    // The walk each provider's own conventionalStandbyRegion takes before its
-    // own last resort.
+    // The walk conventionalStandbyRegion takes before the provider's last
+    // resort.
     it('standbyPairOrNeighbour: the pair, else the first same-continent region, else nothing', () => {
       const continents = { a1: 'eu', a2: 'eu', a3: 'eu', b1: 'us', c1: 'sa' };
       expect(standbyPairOrNeighbour(continents, 'a1', { a1: 'a3' })).toBe('a3');
@@ -231,10 +225,16 @@ describe('BaseProvider', () => {
       expect(standbyPairOrNeighbour(continents, 'nowhere')).toBeUndefined();
     });
 
-    it('conventionalStandbyRegion throws not implemented', () => {
-      expect(() => BaseProvider.conventionalStandbyRegion('region')).toThrow(
-        'conventionalStandbyRegion() must be implemented by subclass',
-      );
+    it('conventionalStandbyRegion: the pair, else a same-continent region, else the last resort', () => {
+      class Three extends BaseProvider {
+        static REGION_CONTINENT = { a1: 'eu', a2: 'eu', b1: 'us', c1: 'sa' };
+        static STANDBY_PAIRS = { b1: 'a2' };
+        static STANDBY_LAST_RESORT = 'a1';
+      }
+      expect(Three.conventionalStandbyRegion('b1')).toBe('a2');
+      expect(Three.conventionalStandbyRegion('a2')).toBe('a1');
+      expect(Three.conventionalStandbyRegion('c1')).toBe('a1');
+      expect(Three.getDefaultStandbyRegion('c1')).toBe('a1');
     });
 
     it('getPublicIP throws not implemented', () => {

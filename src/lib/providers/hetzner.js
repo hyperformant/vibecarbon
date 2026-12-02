@@ -20,7 +20,6 @@ import {
   RETIRED_DB_PORTS,
   replaceWireguardPeerRules,
   SERVER_VIEW_EVENTS,
-  standbyPairOrNeighbour,
   sweepLabels,
   WG_PORT,
   waitUntilServerUp,
@@ -192,24 +191,13 @@ export class HetznerProvider extends BaseProvider {
     hil: 'na',
   };
 
-  /**
-   * The static HA standby pair for a given primary: a DIFFERENT region on the
-   * same continent, so failover stays intra-continent (a US primary fails over
-   * to the other US region, not across the Atlantic). getDefaultStandbyRegion
-   * keeps it offline and on a price tie.
-   * @param {string} primaryRegion
-   * @returns {string} the static pair, before prices
-   */
-  static conventionalStandbyRegion(primaryRegion) {
-    return (
-      // Keep the conventional nbg1 -> fsn1 EU pairing; every other region
-      // takes its first same-continent neighbour.
-      standbyPairOrNeighbour(HetznerProvider.REGION_CONTINENT, primaryRegion, { nbg1: 'fsn1' }) ??
-      // No same-continent partner (e.g. a future single-region continent) —
-      // fall back to the robust EU default, but never to the primary itself.
-      (primaryRegion === 'nbg1' ? 'fsn1' : 'nbg1')
-    );
-  }
+  // The conventional nbg1 -> fsn1 EU pairing; every other region takes its
+  // first same-continent neighbour, so failover stays on one continent (a US
+  // primary fails over to the other US region, not across the Atlantic).
+  static STANDBY_PAIRS = { nbg1: 'fsn1' };
+  // No same-continent partner (a future single-region continent): the EU
+  // default.
+  static STANDBY_LAST_RESORT = 'nbg1';
 
   // Offline fallback catalog — used when the API is unreachable or no token is available.
   // Specs only; availability is approximate and live data from fetchServerTypes() takes

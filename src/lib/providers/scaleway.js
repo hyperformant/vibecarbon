@@ -74,7 +74,6 @@ import {
   OPERATOR_LOCKED_PORTS as SHARED_OPERATOR_LOCKED_PORTS,
   RETIRED_DB_PORTS as SHARED_RETIRED_DB_PORTS,
   WG_PORT as SHARED_WG_PORT,
-  standbyPairOrNeighbour,
   sweepLabels,
   waitUntilServerUp,
 } from './base.js';
@@ -1127,27 +1126,17 @@ export class ScalewayProvider extends BaseProvider {
   // live-verified present in every REGIONS zone), with `architecture: 'x86'`
   // on every entry.
 
-  /**
-   * The static HA standby pair — cross-country pairs (fr-par ↔ nl-ams, same
-   * AZ ordinal so both sides carry the same catalog subset), then
-   * same-continent, mirroring the sibling providers' contract. DEV1-M is
-   * the documented type fallback if BASIC3 is ever absent from a chosen
-   * zone (audit: capacityPreferences zone set).
-   * @param {string} primaryRegion - zone
-   * @returns {string} the static pair, before prices
-   */
-  static conventionalStandbyRegion(primaryRegion) {
-    const PAIRS = {
-      'fr-par-1': 'nl-ams-1',
-      'fr-par-2': 'nl-ams-2',
-      'nl-ams-1': 'fr-par-1',
-      'nl-ams-2': 'fr-par-2',
-    };
-    return (
-      standbyPairOrNeighbour(ScalewayProvider.REGION_CONTINENT, primaryRegion, PAIRS) ??
-      (primaryRegion === 'fr-par-1' ? 'nl-ams-1' : 'fr-par-1')
-    );
-  }
+  // Cross-country pairs (fr-par and nl-ams, the same AZ ordinal so both
+  // sides carry the same catalog subset), before a same-continent
+  // neighbour. DEV1-M is the documented type fallback if BASIC3 is ever
+  // absent from a chosen zone (audit: capacityPreferences zone set).
+  static STANDBY_PAIRS = {
+    'fr-par-1': 'nl-ams-1',
+    'fr-par-2': 'nl-ams-2',
+    'nl-ams-1': 'fr-par-1',
+    'nl-ams-2': 'fr-par-2',
+  };
+  static STANDBY_LAST_RESORT = 'fr-par-1';
 
   /**
    * Public IPv4 of a server. Routed-IP era: `public_ips[]` entries carry a

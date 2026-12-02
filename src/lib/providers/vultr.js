@@ -41,7 +41,6 @@ import {
   RETIRED_DB_PORTS,
   replaceWireguardPeerRules,
   SSH_PORT,
-  standbyPairOrNeighbour,
   WG_PORT,
   waitUntilServerUp,
 } from './base.js';
@@ -555,30 +554,20 @@ export class VultrProvider extends BaseProvider {
   // `architecture: 'x86'` constant because Vultr's cloud-compute lines are
   // x86.
 
-  /**
-   * The static HA standby pair — conventional pairs, then same-continent,
-   * mirroring the sibling providers' contract (contract-tested for every
-   * region). lax pairs with sjc, which the k8s tiers cannot use:
-   * cheapestStandbyRegion gives that pair way to a partner that can.
-   * @param {string} primaryRegion
-   * @returns {string} the static pair, before prices
-   */
-  static conventionalStandbyRegion(primaryRegion) {
-    const PAIRS = {
-      ewr: 'ord',
-      ord: 'ewr',
-      lax: 'sjc',
-      sjc: 'lax',
-      ams: 'lhr',
-      lhr: 'ams',
-      sgp: 'syd',
-      syd: 'sgp',
-    };
-    return (
-      standbyPairOrNeighbour(VultrProvider.REGION_CONTINENT, primaryRegion, PAIRS) ??
-      (primaryRegion === 'ewr' ? 'ord' : 'ewr')
-    );
-  }
+  // Conventional pairings (bidirectional), before a same-continent
+  // neighbour. lax pairs with sjc, which the k8s tiers cannot use:
+  // cheapestStandbyRegion gives that pair way to a partner that can.
+  static STANDBY_PAIRS = {
+    ewr: 'ord',
+    ord: 'ewr',
+    lax: 'sjc',
+    sjc: 'lax',
+    ams: 'lhr',
+    lhr: 'ams',
+    sgp: 'syd',
+    syd: 'sgp',
+  };
+  static STANDBY_LAST_RESORT = 'ewr';
 
   /**
    * Public IPv4 of an instance. Vultr reports `main_ip` — with the

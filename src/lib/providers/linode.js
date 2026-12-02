@@ -30,7 +30,6 @@ import {
   RETIRED_DB_PORTS,
   replaceWireguardPeerRules,
   SERVER_VIEW_EVENTS,
-  standbyPairOrNeighbour,
   sweepLabels,
   WG_PORT,
 } from './base.js';
@@ -369,7 +368,7 @@ export class LinodeProvider extends BaseProvider {
   };
 
   // Continent grouping for standby selection — same purpose as the Hetzner/
-  // DO REGION_CONTINENT maps (getDefaultStandbyRegion below).
+  // DO REGION_CONTINENT maps (getDefaultStandbyRegion).
   static REGION_CONTINENT = {
     'us-iad': 'na',
     'us-iad-2': 'na',
@@ -630,34 +629,22 @@ export class LinodeProvider extends BaseProvider {
   // live when fetched, fallback otherwise, with `architecture: 'x86'`
   // constant because Linode sells no ARM instances (audit 2026-08-07).
 
-  /**
-   * The static HA standby pair: a DIFFERENT region on the same continent
-   * (conventional pairs first), mirroring the DO/Hetzner contract. Only
-   * reachable once compose-ha is declared, but contract-tested for every
-   * region regardless.
-   * @param {string} primaryRegion
-   * @returns {string} the static pair, before prices
-   */
-  static conventionalStandbyRegion(primaryRegion) {
-    const PAIRS = {
-      'us-iad': 'us-ord',
-      'us-ord': 'us-iad',
-      'us-east': 'us-southeast',
-      'us-southeast': 'us-east',
-      'us-sea': 'us-lax',
-      'us-lax': 'us-sea',
-      'fr-par': 'de-fra-2',
-      'de-fra-2': 'fr-par',
-      'sg-sin-2': 'jp-tyo-3',
-      'jp-tyo-3': 'sg-sin-2',
-    };
-    return (
-      standbyPairOrNeighbour(LinodeProvider.REGION_CONTINENT, primaryRegion, PAIRS) ??
-      // Single-region continent (br-gru is alone in `sa`) → nearest-hub
-      // fallback, never the primary.
-      (primaryRegion === 'us-iad' ? 'us-ord' : 'us-iad')
-    );
-  }
+  // Conventional pairings (bidirectional), before a same-continent neighbour.
+  static STANDBY_PAIRS = {
+    'us-iad': 'us-ord',
+    'us-ord': 'us-iad',
+    'us-east': 'us-southeast',
+    'us-southeast': 'us-east',
+    'us-sea': 'us-lax',
+    'us-lax': 'us-sea',
+    'fr-par': 'de-fra-2',
+    'de-fra-2': 'fr-par',
+    'sg-sin-2': 'jp-tyo-3',
+    'jp-tyo-3': 'sg-sin-2',
+  };
+  // A single-region continent (br-gru is alone in `sa`) takes the nearest
+  // hub.
+  static STANDBY_LAST_RESORT = 'us-iad';
 
   /**
    * Public IPv4 of an instance. Linode's instance shape carries a flat

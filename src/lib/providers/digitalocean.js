@@ -36,7 +36,6 @@ import {
   RETIRED_DB_PORTS,
   replaceWireguardPeerRules,
   SERVER_VIEW_EVENTS,
-  standbyPairOrNeighbour,
   WG_PORT,
   waitUntilServerUp,
 } from './base.js';
@@ -168,7 +167,7 @@ export class DigitalOceanProvider extends BaseProvider {
 
   // M3 Task 6 lifted k8s; d4 (2026-08-27) lifted k8s-ha — the pilot-light
   // standby is the SAME digitalocean-k8s.js program instantiated in the
-  // standby region (getDefaultStandbyRegion below picks it), with failover
+  // standby region (getDefaultStandbyRegion picks it), with failover
   // as a pure DNS flip between the two clusters' master addresses.
   static SUPPORTED_TIERS = ['compose', 'compose-ha', 'k8s', 'k8s-ha'];
 
@@ -214,7 +213,7 @@ export class DigitalOceanProvider extends BaseProvider {
   };
 
   // Continent grouping for HA standby selection — same purpose as
-  // HetznerProvider.REGION_CONTINENT (see getDefaultStandbyRegion below).
+  // HetznerProvider.REGION_CONTINENT (see getDefaultStandbyRegion).
   static REGION_CONTINENT = {
     nyc3: 'na',
     sfo3: 'na',
@@ -570,29 +569,17 @@ export class DigitalOceanProvider extends BaseProvider {
   // publish amd64-only images regardless); and offline, DO's uniform Basic
   // droplet line means a requested type is assumed stocked everywhere.
 
-  /**
-   * The static HA standby pair for a given primary: a DIFFERENT region on
-   * the same continent, so failover stays intra-continent. Mirrors
-   * HetznerProvider.getDefaultStandbyRegion's contract.
-   * @param {string} primaryRegion
-   * @returns {string} the static pair, before prices
-   */
-  static conventionalStandbyRegion(primaryRegion) {
-    // Conventional pairings, kept where they apply (bidirectional).
-    const PAIRS = {
-      nyc3: 'sfo3',
-      sfo3: 'nyc3',
-      fra1: 'ams3',
-      ams3: 'fra1',
-      sgp1: 'syd1',
-      syd1: 'sgp1',
-    };
-    return (
-      standbyPairOrNeighbour(DigitalOceanProvider.REGION_CONTINENT, primaryRegion, PAIRS) ??
-      // No same-continent partner (e.g. a future single-region continent).
-      'sfo3'
-    );
-  }
+  // Conventional pairings, kept where they apply (bidirectional).
+  static STANDBY_PAIRS = {
+    nyc3: 'sfo3',
+    sfo3: 'nyc3',
+    fra1: 'ams3',
+    ams3: 'fra1',
+    sgp1: 'syd1',
+    syd1: 'sgp1',
+  };
+  // No same-continent partner (a future single-region continent).
+  static STANDBY_LAST_RESORT = 'sfo3';
 
   /**
    * Get public IPv4 address of a droplet.

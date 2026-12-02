@@ -262,10 +262,10 @@ function typeStockedIn(Provider, serverType, targetRegion, role) {
 }
 
 /**
- * The walk every provider's conventionalStandbyRegion takes: the provider's
- * conventional pair for `primaryRegion` if it names one, else the first
- * other region on the same continent, in REGION_CONTINENT order. undefined
- * when there is neither, for the provider's own last resort.
+ * The walk conventionalStandbyRegion takes: the provider's conventional pair
+ * for `primaryRegion` if it names one, else the first other region on the
+ * same continent, in REGION_CONTINENT order. undefined when there is
+ * neither, for the provider's STANDBY_LAST_RESORT.
  * @param {Record<string, string>} regionContinent - the provider's REGION_CONTINENT
  * @param {string} primaryRegion
  * @param {Record<string, string>} [pairs] - conventional pairs, both directions
@@ -494,6 +494,30 @@ export class BaseProvider {
    * @type {string[]}
    */
   static HA_REGIONS = [];
+
+  /**
+   * Each region's continent, in the provider's order of preference. A primary
+   * and its standby stay on one continent, so replication never pays an
+   * ocean crossing.
+   * @type {Record<string, string>}
+   */
+  static REGION_CONTINENT = {};
+
+  /**
+   * The conventional standby pairs, in both directions where they apply:
+   * what conventionalStandbyRegion answers before it looks for another
+   * region on the primary's continent.
+   * @type {Record<string, string>}
+   */
+  static STANDBY_PAIRS = {};
+
+  /**
+   * The standby for a primary with no pair and no other region on its
+   * continent. It has a pair of its own in STANDBY_PAIRS, so it is never the
+   * answer for itself (provider-contract.test.ts).
+   * @type {string}
+   */
+  static STANDBY_LAST_RESORT = '';
 
   /**
    * Deploy tiers (see `src/lib/deploy/tier-registry.js` TIERS) this
@@ -1970,12 +1994,18 @@ export class BaseProvider {
    * The provider's static HA standby pair for a primary region: a different
    * region on the same continent, chosen without prices. getDefaultStandbyRegion
    * keeps it offline, on a price tie, and when no partner can place the
-   * standby.
+   * standby. It is the provider's STANDBY_PAIRS entry, else the first other
+   * region on the same continent in REGION_CONTINENT order, else its
+   * STANDBY_LAST_RESORT.
    * @param {string} primaryRegion
    * @returns {string}
    */
-  static conventionalStandbyRegion(_primaryRegion) {
-    throw new Error('conventionalStandbyRegion() must be implemented by subclass');
+  static conventionalStandbyRegion(primaryRegion) {
+    // biome-ignore lint/complexity/noThisInStatic: deliberately polymorphic
+    const { REGION_CONTINENT, STANDBY_PAIRS, STANDBY_LAST_RESORT } = this;
+    return (
+      standbyPairOrNeighbour(REGION_CONTINENT, primaryRegion, STANDBY_PAIRS) ?? STANDBY_LAST_RESORT
+    );
   }
 
   /**
