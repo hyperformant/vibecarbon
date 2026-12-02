@@ -1,34 +1,9 @@
 import * as vultr from '@ediri/vultr';
 import * as pulumi from '@pulumi/pulumi';
 import { cidrToVultrRuleFields, encodeLabels } from '../../providers/vultr.js';
-import { loadComposeCloudInit } from '../compose-cloud-init.js';
+import { loadComposeUserData } from '../compose-cloud-init.js';
 import { serverResourceOptions } from '../create-timeout.js';
-import { spliceDockerInstall } from '../docker-install.js';
 import { requireOperatorCidrs, sshKeyIdOutput, stackIdentity } from '../program-inputs.js';
-
-// The Docker install spliced into the user data is the one shared by every
-// compose provider: see ../docker-install.js.
-
-/**
- * Splice the Docker-CE install block into the shared compose cloud-init's
- * `runcmd:` list — same fail-loud anchor contract as the sibling renderers.
- * @param {string} sharedYaml
- * @returns {string}
- */
-export function renderVultrUserData(sharedYaml) {
-  return spliceDockerInstall(sharedYaml, 'renderVultrUserData');
-}
-
-/**
- * Load and render this provider's compose-tier boot user-data (RAW YAML —
- * see the module doc's encoding VERIFY note; the REST path in
- * VultrProvider.createServer base64s at its own wire boundary). Single
- * source of truth for both consumers.
- * @returns {string}
- */
-export function loadVultrComposeUserData() {
-  return renderVultrUserData(loadComposeCloudInit());
-}
 
 /**
  * @typedef {Object} ComposeStackConfig
@@ -53,7 +28,7 @@ export function buildVultrComposeProgram(config) {
   // a deploy with no list would make a server no operator can reach: refused
   // here, before any server exists.
   requireOperatorCidrs(config);
-  const userData = loadVultrComposeUserData();
+  const userData = loadComposeUserData();
 
   // One rule resource per (port × source) — Vultr's one-subnet-per-rule
   // shape. Only the rules nothing else writes: the world-open web ports, a

@@ -384,6 +384,38 @@ export async function eventsOrWhyNot(read) {
   }
 }
 
+/**
+ * The k3s boot user-data for one node role of `Provider`: its K8S_BOOT script
+ * loaded for the role, its comment-only and blank lines dropped
+ * (stripShellComments: a node is sent no comments), the vars filled, and its
+ * wire step applied. The one render behind getK8sMasterUserData,
+ * getK8sWorkerUserData and getK8sDbUserData.
+ *
+ * The lines are dropped from the template, before any var is filled, so which
+ * lines go depends on the repo's files alone, never on a deploy's values.
+ *
+ * The render helper is imported here, never at this file's top level, like
+ * the IAC PROGRAM DISPATCH statics below: every command loads this file at
+ * startup.
+ * @param {typeof BaseProvider} Provider
+ * @param {'master' | 'worker' | 'db'} role
+ * @param {Record<string, unknown>} vars
+ * @returns {Promise<string>}
+ */
+async function k8sUserData(Provider, role, vars) {
+  const { loadCloudInit, masterAddedVars, renderScript, stripShellComments } = await import(
+    '../iac/cloud-init.js'
+  );
+  const { id, master, worker } = Provider.K8S_BOOT;
+  const [template, added] =
+    role === 'master'
+      ? [loadCloudInit(master), masterAddedVars(id)]
+      : [loadCloudInit(worker, { role }), {}];
+  return Provider.k8sUserDataForWire(
+    renderScript(stripShellComments(template), { ...vars, ...added }),
+  );
+}
+
 export class BaseProvider {
   /**
    * Provider display name (e.g., "Hetzner Cloud")
@@ -880,55 +912,71 @@ export class BaseProvider {
   static K8S_IMAGE = '';
 
   /**
-   * Render this provider's k3s MASTER-node boot user-data (the cloud-init
-   * script baked into the master server's `userData`/`user_data` at
-   * Pulumi `up`, and the body carbon-autoscaler-spawned nodes never use —
-   * see getK8sWorkerUserData for the one CA actually reads). MUST
-   * dynamic-import its cloud-init render helper (`lib/iac/cloud-init.js`)
-   * inside the method body, never at this file's top level — mirrors the
-   * IAC PROGRAM DISPATCH statics' dynamic-import discipline above (M3
-   * Task 3).
+   * The k3s boot scripts this provider's nodes run, by basename inside
+   * carbon/cloud-init/k3s/, and the id its master's added vars are looked up
+   * by (masterAddedVars in lib/iac/cloud-init.js). The database node has no
+   * script of its own: it boots `worker` as the db role (AGENT_ROLES there).
+   * Every subclass declares it (provider-contract.test.ts).
+   * @type {{ id: string, master: string, worker: string }}
+   */
+  static K8S_BOOT = { id: '', master: '', worker: '' };
+
+  /**
+   * A rendered boot script as this provider's user-data path can carry it.
+   * Unchanged here; a provider whose path cannot be trusted with some bytes
+   * overrides it (DigitalOcean: ASCII only). Every k3s user-data static
+   * below returns through it, so the nodes the Pulumi program creates and
+   * the workers the autoscaler creates get the same treatment.
+   * @param {string} userData
+   * @returns {string}
+   */
+  static k8sUserDataForWire(userData) {
+    return userData;
+  }
+
+  /**
+   * Render this provider's k3s MASTER-node boot user-data: K8S_BOOT.master
+   * with the caller's vars and the ones only the provider knows (the CSI
+   * install's image rewrites and any embedded manifest, masterAddedVars).
+   * The provider's k8s Pulumi program bakes it into the master server.
    *
-   * The vars CONTRACT is provider-specific — each subclass's own JSDoc
-   * documents its template's exact `${...}` placeholder set (see
-   * HetznerProvider's override, which wraps
-   * `carbon/cloud-init/k3s/master-init.sh` verbatim with today's exact
-   * vars, and DigitalOceanProvider's, which renders the new
-   * `carbon/cloud-init/k3s/do-master-init.sh`). A caller must not assume
-   * one provider's vars shape works for another.
+   * The vars a caller passes are the provider's own (its program's master
+   * call is the list): a caller must not assume one provider's set fits
+   * another's script.
    * @param {Record<string, unknown>} vars - Template vars; provider-specific.
    * @returns {Promise<string>}
    */
-  static async getK8sMasterUserData(_vars) {
-    throw new Error('getK8sMasterUserData() must be implemented by subclass');
+  static async getK8sMasterUserData(vars) {
+    // biome-ignore lint/complexity/noThisInStatic: deliberately polymorphic, the subclass's K8S_BOOT
+    return k8sUserData(this, 'master', vars);
   }
 
   /**
-   * Render this provider's k3s WORKER-node boot user-data. This is the
-   * one carbon-autoscaler's `nodeGroups['worker-pool'].cloudInit` config
-   * (`renderCarbonAutoscalerConfig`) is ultimately built from — every
-   * CA-spawned node runs whatever this returns. See
-   * getK8sMasterUserData's doc for the dynamic-import + vars-contract
-   * note.
-   * @param {Record<string, unknown>} vars - Template vars; provider-specific.
+   * Render this provider's k3s WORKER-node boot user-data (K8S_BOOT.worker).
+   * The provider's Pulumi program boots its static workers from it, and
+   * carbon-autoscaler's `nodeGroups['worker-pool'].cloudInit`
+   * (renderCarbonAutoscalerConfig) is this same render, so every node the
+   * autoscaler creates runs it too.
+   * @param {Record<string, unknown>} vars - k3s_version, k3s_token and
+   *   master_ip (the master's private address).
    * @returns {Promise<string>}
    */
-  static async getK8sWorkerUserData(_vars) {
-    throw new Error('getK8sWorkerUserData() must be implemented by subclass');
+  static async getK8sWorkerUserData(vars) {
+    // biome-ignore lint/complexity/noThisInStatic: deliberately polymorphic, the subclass's K8S_BOOT
+    return k8sUserData(this, 'worker', vars);
   }
 
   /**
-   * Render this provider's k3s DATABASE-node boot user-data — the dedicated
-   * node (`node-pool: db-pool`, `dedicated=db` label + NoSchedule
-   * taint) the db StatefulSet's nodeSelector pins onto. Not part of
-   * carbon-autoscaler's node groups (the database node is Pulumi-static,
-   * never CA-spawned) — see getK8sMasterUserData's doc for the
-   * dynamic-import + vars-contract note, which applies identically here.
-   * @param {Record<string, unknown>} vars - Template vars; provider-specific.
+   * Render this provider's k3s DATABASE-node boot user-data: the worker
+   * script loaded as the db role, which adds the dedicated=db label and
+   * taint at join time (AGENT_ROLES in lib/iac/cloud-init.js). The node is
+   * Pulumi-static, never created by the autoscaler.
+   * @param {Record<string, unknown>} vars - Same set as getK8sWorkerUserData.
    * @returns {Promise<string>}
    */
-  static async getK8sDbUserData(_vars) {
-    throw new Error('getK8sDbUserData() must be implemented by subclass');
+  static async getK8sDbUserData(vars) {
+    // biome-ignore lint/complexity/noThisInStatic: deliberately polymorphic, the subclass's K8S_BOOT
+    return k8sUserData(this, 'db', vars);
   }
 
   /**

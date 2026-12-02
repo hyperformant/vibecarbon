@@ -14,7 +14,6 @@ import { runCommandAsync } from '../../command.js';
 import { writeLogDetail } from '../../deploy-logger.js';
 import { buildHostKeyOpts } from '../../host-keys.js';
 import { withHostReporter } from '../../host-reporter.js';
-import { loadComposeCloudInit } from '../../iac/compose-cloud-init.js';
 import { K8S_MIRROR_ORG, mirroredPackageNames } from '../../images.js';
 import { assertOperatorIpUnchanged } from '../../operator-ip-guard.js';
 import { perfAsync, perfTimer } from '../../perf.js';
@@ -77,21 +76,6 @@ import { VC_COMPOSE } from './command.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
-
-// Path to the cloud-init YAML shipped with the CLI package. Referenced from
-// carbon/cloud-init/ (one level up from src/ in the installed tree).
-
-/**
- * Read the cloud-init user-data YAML that runs at VPS boot to front-load
- * ufw + unattended-upgrades installation. Callers pass the returned string
- * as `userData` to HetznerProvider.createServer().
- *
- * Kept as a thin wrapper so tests can stub the read and so `vibecarbon
- * upgrade` has a single place to notice layout changes.
- */
-export function loadCloudInitScript() {
-  return loadComposeCloudInit();
-}
 
 /**
  * The compose deploy path's SSH `-o` option tokens. Thin alias for the shared

@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { loadCloudInit } from '../../../src/lib/iac/cloud-init.js';
 import {
   bootScriptFiles,
   k8sBootScripts,
@@ -17,7 +17,8 @@ const scriptsFor = (roles: Role[]) =>
 const SERVER_SCRIPTS = scriptsFor(['master']);
 const AGENT_SCRIPTS = scriptsFor(['worker', 'db']);
 
-const read = (file: string) => readFileSync(`carbon/cloud-init/k3s/${file}`, 'utf8');
+/** A boot script as a node runs it: includes spliced in, role slots filled. */
+const read = (file: string) => loadCloudInit(file);
 /** Every variable a script names, filled with its own name, so any line reads. */
 const named = (text: string) =>
   Object.fromEntries(
@@ -27,7 +28,7 @@ const named = (text: string) =>
     ]),
   );
 
-const script = readFileSync('carbon/cloud-init/k3s/master-init.sh', 'utf8');
+const script = read('master-init.sh');
 const VARS = {
   k3s_token: 'token',
   floating_ip: '10.0.1.1',

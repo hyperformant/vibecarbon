@@ -20,6 +20,7 @@
 import { readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { loadCloudInit } from '../../../src/lib/iac/cloud-init.js';
 import { REPO_ROOT, sourceFiles } from '../../_shared/source-files.js';
 
 const CLOUD_INIT_DIR = join(REPO_ROOT, 'carbon', 'cloud-init');
@@ -38,7 +39,11 @@ describe('sshd concurrency provisioning census', () => {
   it.each(entrypoints.map((f) => [f.slice(CLOUD_INIT_DIR.length + 1)]))(
     '%s raises sshd MaxStartups for the deploy’s connection fan-out',
     (rel) => {
-      const text = readFileSync(join(CLOUD_INIT_DIR, rel), 'utf-8');
+      // A k3s script as a node runs it, its includes spliced in: the drop-in
+      // lives in _boot-preamble.sh, not in the script's own file.
+      const text = rel.startsWith('k3s/')
+        ? loadCloudInit(basename(rel))
+        : readFileSync(join(CLOUD_INIT_DIR, rel), 'utf-8');
       expect(text, `${rel}: no MaxStartups provisioning`).toMatch(/MaxStartups\s+\d+:\d+:\d+/);
       // The drop-in is worthless unless sshd re-reads it.
       expect(text, `${rel}: sshd never reloaded`).toMatch(

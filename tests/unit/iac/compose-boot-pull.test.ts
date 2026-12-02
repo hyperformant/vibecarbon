@@ -3,17 +3,13 @@ import { chmodSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { BOOT_PULL_PLACEHOLDER, bootPullImages } from '../../../src/lib/iac/compose-cloud-init.js';
-import { loadDoComposeUserData } from '../../../src/lib/iac/programs/digitalocean-compose.js';
-import { loadHetznerComposeUserData } from '../../../src/lib/iac/programs/hetzner-compose.js';
-import { loadLinodeComposeUserData } from '../../../src/lib/iac/programs/linode-compose.js';
-import { loadScalewayComposeUserData } from '../../../src/lib/iac/programs/scaleway-compose.js';
-import { loadVultrComposeUserData } from '../../../src/lib/iac/programs/vultr-compose.js';
 import {
   dbImageRef,
   dockerSocketProxyImageRef,
   resolveDbImage,
   traefikImageRef,
 } from '../../../src/lib/images.js';
+import { PROVIDERS } from '../../../src/lib/providers/index.js';
 import { REPO_ROOT, readRepoFile, sourceFiles } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
@@ -25,13 +21,10 @@ import { createTempDir } from '../../_shared/temp-dir.js';
  * never hold the ready marker, and pull exactly the refs the compose files use.
  */
 
-const RENDERED: Record<string, string> = {
-  hetzner: loadHetznerComposeUserData(),
-  digitalocean: loadDoComposeUserData(),
-  linode: loadLinodeComposeUserData(),
-  vultr: loadVultrComposeUserData(),
-  scaleway: loadScalewayComposeUserData(),
-};
+const RENDERED: Record<string, string> = {};
+for (const [id, Provider] of Object.entries(PROVIDERS)) {
+  RENDERED[id] = await Provider.getComposeUserData();
+}
 
 describe('boot pull refs', () => {
   it('are the db image and the traefik and docker-socket-proxy mirrors the compose files run', () => {
