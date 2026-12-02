@@ -2452,7 +2452,7 @@ mutation-checked), and
 
 ### 2026-12: stalled resizes, GitOps rollouts, the deploy branch lock, Scaleway prices, add-on workloads, the k8s-ha handover
 
-#### 2026-12-02: The tier registry says what each tier is, and "is HA" has one definition (#TBD)
+#### 2026-12-02: The tier registry says what each tier is, and "is HA" has one definition (#687)
 
 `src/lib/deploy/tier-registry.js` holds one table of each tier's traits: its runtime (compose or k8s), whether it is an HA pair, and whether its role primary can be write-fenced. `TIERS`, `isHATier`, `isComposeTier`, `isK8sTier` and the new `runtimeOf` and `hasWriteFence` read it. Six reads that took "is HA" straight off the config, four different ways (restore twice, status, failover, scale twice), ask `isHATier` now. Thirteen comparisons that named one tier are gone: twelve that meant a trait ask the registry (the retired fence's six, status's container targets, failover's abort backend and production gate, the compose scale's stack name), and one in the k8s DNS writer could never be false. Deploy's two write-fence checks ask `hasWriteFence` instead of "HA or compose". No behavior changed for any tier.
 
