@@ -3753,6 +3753,54 @@ fix the stripper, never the test. The size tripwire in
 `tests/unit/deploy/private-net-guard.test.ts` moved from 31 KiB to 24 KiB, 8
 KiB under the cap.
 
+#### 2026-12-02: The e2e preflight fails on a 401 for every provider (#670)
+
+The e2e preflight's Hetzner API check and its Cloudflare token check fail on a
+401, as the DigitalOcean, Linode, Vultr and Scaleway checks already did. A run
+with a bad `HETZNER_API_TOKEN` stops at the `hetzner` line with
+`unauthorized (401)` before anything is provisioned.
+
+**Why:** the checks are each written out, and the option that makes a 401 fail
+came with DigitalOcean's and was copied to the three after it. Hetzner's and
+Cloudflare's never got it, so a bad token read as a healthy API and the run
+went on. Proven with a fake: one table of answers (200, 401, 403, 503, a
+network error) reads the same on all five providers and Cloudflare. Not proven
+against the real APIs: that each answers a bad token with a 401.
+
+**Do not undo:** a check that sends the run's token fails on a 401. Only the
+checks that send none (Docker Hub, the object-storage HEADs) read a 401 as
+"the endpoint is up". A 403 still reads as up on every provider: that is the
+same for all five, and nobody has decided what a 403 should mean.
+
+**Guard:** `tests/unit/e2e/preflight-api-health.test.ts`.
+
+#### 2026-12-02: The residue audit asks each Scaleway API for pages in that API's own dialect (#670)
+
+The residue audit's Scaleway walk sends `page_size` to Block Storage, Load
+Balancer, VPC, IAM and Domains, and `per_page` only to the Instance API. It
+sent `per_page` to all six. A `total_count` now counts only when it is a
+positive number, as in the product catalog walk.
+
+**Why:** the walk ends a list on its count, or without one on a page shorter
+than the 100 rows it asked for. An API sent the wrong parameter pages at its
+own default size, so a full default page read as the last one whenever the
+answer carried no usable count, and the audit called the listing complete.
+Against a fake that pages the way those APIs are documented to, the old walk
+read 20 of 101 volumes and reported a complete inventory; with a count in the
+answer it read all 101, in six requests. Not proven against the real APIs:
+whether they ignore `per_page`, and whether every answer carries a count. If
+both hold, the audit already read everything and now only asks for fewer
+pages.
+
+**Do not undo:** the short-page rule is true only for the page size the API
+was asked for in its own parameter. The sweeps and the preflight page these
+APIs through the `scaleway-page-size` dialect of `walkProviderPages`; the
+audit keeps its own walker, so it has to name the parameter per listing.
+
+**Guard:** `tests/unit/e2e/residue-audit.test.ts` (every Scaleway listing
+against a two-page fake that sends no count, and a count of 0 beside a full
+page).
+
 #### 2026-12-02: The operator SSH rules of a Vultr compose firewall have one writer (#TBD)
 
 The Vultr compose program declares only the web rules (80 and 443), each named
