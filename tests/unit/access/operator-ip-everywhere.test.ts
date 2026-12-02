@@ -44,6 +44,16 @@ vi.mock('../../../src/lib/providers/index.js', async (importOriginal) => {
       constructor(token: string) {
         this.token = token;
       }
+      // No other project's servers: the push reads them before it writes.
+      async listServersDetailed() {
+        return { items: [], complete: true };
+      }
+      serverLabels() {
+        return {};
+      }
+      labelValue(_key: string, value: string) {
+        return value;
+      }
       async applyOperatorCidrs({ firewallName, cidrs }: { firewallName: string; cidrs: string[] }) {
         if (m.failing.has(firewallName)) throw new Error('firewall API answered 503');
         if (m.absent.has(firewallName)) return false;

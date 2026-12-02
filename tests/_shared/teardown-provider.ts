@@ -40,6 +40,8 @@ export function teardownProvider({
         if (Object.hasOwn(methods, prop)) return methods[prop];
         if (serverIdsEmpty && /^(serverNetworkIds|serverVolumeIds)$/.test(prop)) return () => [];
         if (deleteVerbs.test(prop)) return async (...args: unknown[]) => deleted(prop, ...args);
+        // A listing with the completeness signal answers empty and whole.
+        if (/^list\w*Detailed$/.test(prop)) return async () => ({ items: [], complete: true });
         if (/^(list|find|get)/.test(prop)) return async () => [];
         return () => undefined;
       },

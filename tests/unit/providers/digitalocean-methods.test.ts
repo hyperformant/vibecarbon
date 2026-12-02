@@ -1012,9 +1012,11 @@ describe('DigitalOceanProvider instance methods — exact wire shapes (B3)', () 
       expect(out).toEqual({ id: 42, name: 'proj-e2-primary-firewall' });
     });
 
-    it('returns null on a non-ok response', async () => {
+    it('throws on a non-ok response: a failed read is never "no such firewall"', async () => {
       fetchWithRetryMock.mockResolvedValueOnce(resp({}, 500));
-      expect(await provider.findFirewallByName('x')).toBeNull();
+      await expect(provider.findFirewallByName('x')).rejects.toThrow(
+        'the firewall listing could not be read whole (HTTP 500)',
+      );
     });
 
     it('returns null when no firewall matches after walking to exhaustion', async () => {

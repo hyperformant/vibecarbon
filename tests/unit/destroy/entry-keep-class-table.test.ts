@@ -96,6 +96,7 @@ function FakeProvider() {
       },
       deleteFirewallByName: async () => ({ deleted: false, everExisted: false, apiError: null }),
       listServersDetailed: async () => ({ items: [], complete: true }),
+      listNetworksDetailed: async () => ({ items: [], complete: true }),
       listVolumesDetailed: async () => ({ items: [], complete: true }),
       deleteReservedIpsByLabels: async () => ({ deleted: [], failed: [] }),
     },

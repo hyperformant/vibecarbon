@@ -32,7 +32,7 @@ function lbProvider(projectName: string, envName: string, lbs: FakeLb[]) {
   const deleteLoadBalancer = vi.fn(async (_id: number) => true);
   const provider = {
     listNetworks: async () => [{ id: NETWORK_ID, name: `${projectName}-${envName}-network` }],
-    listLoadBalancers: async () => lbs,
+    listLoadBalancersDetailed: async () => ({ items: lbs, complete: true }),
     deleteLoadBalancer,
   };
   return { provider, deleteLoadBalancer };

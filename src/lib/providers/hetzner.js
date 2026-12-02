@@ -1369,13 +1369,14 @@ export class HetznerProvider extends BaseProvider {
    * `${HetznerProvider.API_BASE}` template, producing the identical string.
    * fetchWithRetry usage/retry semantics unchanged).
    * @param {string} name - Firewall name
-   * @returns {Promise<object|null>} The firewall, or null if not found
-   *   (also null on a non-2xx response, deliberately swallowed here — see
-   *   applyOperatorCidrs's "skip silently for a not-yet-deployed env" case).
+   * @returns {Promise<object|null>} The firewall, or null when the read
+   *   succeeded and none has that name
+   * @throws on a non-2xx response: a read that failed says nothing about
+   *   whether the firewall exists, so it never reads as "not found"
    */
   async findFirewallByName(name) {
     const res = await this.bareRequest(`/firewalls?name=${encodeURIComponent(name)}`);
-    if (!res.ok) return null;
+    if (!res.ok) throw new Error(`Hetzner firewall lookup failed (HTTP ${res.status})`);
     const { firewalls } = await res.json();
     return firewalls?.[0] ?? null;
   }
@@ -1537,6 +1538,11 @@ export class HetznerProvider extends BaseProvider {
     const outcome = await pollUntil(
       async () => {
         const listResp = await fetchWithRetry(lookupUrl, { headers });
+        // An unreadable lookup is not "no such firewall": throw, so the poll
+        // retries and ends as apiError, never as a clean not-found.
+        if (!listResp.ok) {
+          throw new Error(`firewall lookup: ${deleteFailure('Hetzner', listResp.status)}`);
+        }
         const { firewalls } = await listResp.json();
         const fw = firewalls?.[0];
         if (!fw) return { value: everExisted };
@@ -1566,7 +1572,8 @@ export class HetznerProvider extends BaseProvider {
         });
         if (delResp.ok || delResp.status === 404) return { value: true };
         // 409 = still attached; back off and re-look-up to refresh applied_to.
-        return null;
+        if (delResp.status === 409) return null;
+        throw new Error(`firewall ${name}: ${deleteFailure('Hetzner', delResp.status)}`);
       },
       {
         budgetMs: 30_000,
@@ -1586,20 +1593,25 @@ export class HetznerProvider extends BaseProvider {
    * `hetznerDeleteSSHKey`). Uses the `?name=<exact>` filter instead of listing
    * everything and filtering client-side — without it, once the project (or
    * test matrix) accumulates 50+ keys the target falls off page 1 of the
-   * unpaginated list and destroy silently no-ops. Never throws; returns false
-   * when no key matches.
+   * unpaginated list and destroy silently no-ops. False when no key matches;
+   * throws when the lookup fails or the provider refuses the delete, which
+   * callers record as a leak, never as "not found".
    * @param {string} name - SSH key name
    * @returns {Promise<boolean>} true if a key was found and deleted (or 404)
+   * @throws on a failed lookup or a refused delete
    */
   async deleteSSHKeyByName(name) {
     const listResponse = await this.bareRequest(`/ssh_keys?name=${encodeURIComponent(name)}`);
+    if (!listResponse.ok) {
+      throw new Error(`Hetzner SSH key lookup failed (HTTP ${listResponse.status})`);
+    }
 
     const { ssh_keys } = await listResponse.json();
     const sshKey = ssh_keys?.[0];
 
     if (!sshKey) return false;
 
-    return this.deleteGone(`/ssh_keys/${sshKey.id}`);
+    return this.deleteGoneOrThrow(`/ssh_keys/${sshKey.id}`, `SSH key ${name}`);
   }
 
   /**
@@ -1722,7 +1734,23 @@ export class HetznerProvider extends BaseProvider {
    * @returns {Promise<object[]>}
    */
   async listNetworks() {
-    return this.#listAllPages('/networks', 'networks');
+    return (await this.listNetworksDetailed()).items;
+  }
+
+  /**
+   * listNetworks with the walk's completeness signal, for a caller that must
+   * not read part of the list as the whole (destroy's autoscaler sweep).
+   * @returns {Promise<{items: object[], complete: boolean, status?: number}>}
+   */
+  async listNetworksDetailed() {
+    return listHetznerPages({
+      path: '/networks',
+      key: 'networks',
+      query: '',
+      token: this.apiToken,
+      apiBase: HetznerProvider.API_BASE,
+      fetchImpl: fetchWithRetry,
+    });
   }
 
   /**
@@ -1758,6 +1786,22 @@ export class HetznerProvider extends BaseProvider {
    */
   async listLoadBalancers() {
     return this.#listAllPages('/load_balancers', 'load_balancers');
+  }
+
+  /**
+   * listLoadBalancers with the walk's completeness signal, for a caller that
+   * must not read a short listing as "no load balancers" (destroy).
+   * @returns {Promise<{items: object[], complete: boolean, status?: number}>}
+   */
+  async listLoadBalancersDetailed() {
+    return listHetznerPages({
+      path: '/load_balancers',
+      key: 'load_balancers',
+      query: '',
+      token: this.apiToken,
+      apiBase: HetznerProvider.API_BASE,
+      fetchImpl: fetchWithRetry,
+    });
   }
 
   /**

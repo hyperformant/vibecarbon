@@ -9,7 +9,7 @@
  * in a unit test (it provisions a cluster), so the call site is pinned on
  * its source, as in k3s-build-overlaps-infra.test.ts.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchWithRetry = vi.hoisted(() => vi.fn());
 vi.mock('../../../src/lib/fetch-retry.js', async (orig) => ({
@@ -20,6 +20,7 @@ vi.mock('../../../src/lib/fetch-retry.js', async (orig) => ({
 import { writeOperatorRulesAfterUp } from '../../../src/lib/operator-ip.js';
 import { BaseProvider, PROVIDERS } from '../../../src/lib/providers/index.js';
 import { VultrProvider } from '../../../src/lib/providers/vultr.js';
+import { stubNoServers } from '../../_shared/no-servers.js';
 import { readRepoFile } from '../../_shared/source-files.js';
 import { vultrFirewallApi } from '../../_shared/vultr-firewall-api.js';
 
@@ -27,6 +28,8 @@ type ProviderClass = typeof BaseProvider & { K8S_OPERATOR_RULES_AFTER_UP: boolea
 const classes = Object.entries(PROVIDERS) as [string, ProviderClass][];
 const OPERATOR = [{ cidr: '203.0.113.5/32' }, { cidr: '2001:db8::1/128' }];
 
+// The push reads the servers before it writes (assertNoForeignNameClaim).
+beforeEach(stubNoServers);
 afterEach(() => {
   fetchWithRetry.mockReset();
   vi.restoreAllMocks();

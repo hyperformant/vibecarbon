@@ -54,6 +54,7 @@ import {
   tierOrNull,
 } from './lib/deploy/tier-registry.js';
 import { createLeakLedger, describeResource, formatLeakReport } from './lib/destroy/leak-ledger.js';
+import { assertNoForeignNameClaim, findOwnServerByName } from './lib/destroy/name-claims.js';
 import { destroyPreviewBody, readS3SetupCompleted } from './lib/destroy/preview.js';
 import { ORPHANS_DESTROY_COMMAND, retryDestroyCommand } from './lib/destroy/retry-command.js';
 import { checkS3CredentialMismatch } from './lib/destroy/s3-credential-check.js';
@@ -79,7 +80,7 @@ import { perfAsync } from './lib/perf.js';
 import { confirmProdOrExit, requiresProdTypeToConfirm } from './lib/prod-confirm.js';
 import { describeCredentialSource } from './lib/project.js';
 import { assertInProjectDir } from './lib/project-guard.js';
-import { listedInWhole } from './lib/providers/base.js';
+import { listedInWhole, listingWhole } from './lib/providers/base.js';
 import {
   getObjectStorageProvider,
   providerFor,
@@ -635,14 +636,18 @@ async function cleanupLoadBalancers(provider, projectName, envName) {
   // as the LB name by default (not the cluster name).
   let clusterNetworkId = null;
   try {
-    const networks = await provider.listNetworks();
-    const clusterNetwork = networks.find((n) => n.name === `${clusterName}-network`);
-    clusterNetworkId = clusterNetwork?.id ?? null;
+    const networks = (await provider.listNetworks()).filter(
+      (n) => n.name === `${clusterName}-network`,
+    );
+    // Two networks by one name (DigitalOcean and Vultr allow it) cannot be told
+    // apart by name: match by label and name only, never the wrong cluster's.
+    clusterNetworkId = networks.length === 1 ? networks[0].id : null;
   } catch {
     // Non-fatal; fall back to label/name matching only
   }
 
-  const loadBalancers = await provider.listLoadBalancers();
+  // Read whole: a refused page would read as "no load balancers" over ones that bill.
+  const loadBalancers = listingWhole(await provider.listLoadBalancersDetailed(), 'load balancer');
   const deleted = [];
   const failed = [];
 
@@ -688,13 +693,15 @@ async function cleanupLoadBalancers(provider, projectName, envName) {
  * provider's API directly (no SSH, no Pulumi state).
  *
  * Match strategy (in priority order):
- * 1. Server label `cluster-autoscaler/node: worker-pool` — attached at
+ * 1. Server label `cluster-autoscaler/node: worker-pool` AND this cluster's
+ *    `cluster` and `environment` labels — attached at
  *    server-create time by carbon-autoscaler (the in-repo externalgrpc
  *    backend), which reads it from the rendered carbon-autoscaler-config
  *    Secret's `nodeGroups.worker-pool.serverLabels` (Phase 4; M2 swapped the
  *    backend, the label contract is unchanged).
- * 2. Fallback: server in the cluster network whose labels lack BOTH
- *    `cluster-autoscaler/node` AND `role` (the old role-based heuristic).
+ * 2. Fallback: server in the cluster network (only when exactly one network
+ *    has that name) whose labels lack `cluster-autoscaler/node`, `role`,
+ *    `cluster`, `environment` and `project` (the old role-based heuristic).
  *    Handles the upgrade case where pre-Phase-4 CA workers were spawned
  *    without the explicit label.
  *
@@ -713,41 +720,65 @@ async function cleanupLoadBalancers(provider, projectName, envName) {
  * @param {import('./lib/providers/base.js').BaseProvider} provider - Provider
  *                               instance (write scope required).
  * @param {string} clusterName - The cluster's Pulumi-naming prefix
- *                               (`<projectName>-<environment>`). Used to
- *                               find the cluster's private network by name
- *                               `<clusterName>-network`.
+ *                               (`<projectName>-<environment>`), the value of
+ *                               its workers' `cluster` label.
+ * @param {{environment: string, onLeftover?: Function}} options -
+ *                               `environment` is the stack's, the value of
+ *                               its workers' `environment` label.
  * @returns {Promise<{deleted: string[], failed: Array<{name: string, id: string|number, reason: string}>, volumeIds: (string|number)[]}>}
  *   `failed` are matched CA workers whose delete threw. They used to be
  *   swallowed: a surviving CA worker is both a billing leak AND the reason
  *   `pulumi destroy` then fails the network delete with "still in use", so the
  *   silence cost two diagnoses at once.
  */
-async function cleanupAutoscalerWorkers(provider, clusterName, { onLeftover } = {}) {
-  // Find the cluster's private network by name (matches Pulumi resource name).
-  const networks = await provider.listNetworks();
-  const clusterNetwork = networks.find((n) => n.name === `${clusterName}-network`);
-  if (!clusterNetwork) {
-    return { deleted: [], failed: [], volumeIds: [] };
-  }
+async function cleanupAutoscalerWorkers(provider, clusterName, { environment, onLeftover } = {}) {
+  if (!environment) throw new Error('cleanupAutoscalerWorkers needs the stack environment');
+  // The listing is read whole: a short one would read as "no workers here"
+  // and let `pulumi destroy` run into the workers it cannot see.
+  const servers = listingWhole(await provider.listServersDetailed(), 'server');
 
-  const servers = await provider.listServers();
+  // Ownership is the labels carbon-autoscaler put on the worker at create time
+  // (`cluster` and `environment`, as separate fields), never the network's
+  // name: `a-b` env `c` and `a` env `b-c` both name a network `a-b-c-network`
+  // (same `cluster`, different `environment`), and DigitalOcean and Vultr
+  // keep both.
+  const clusterLabel = provider.labelValue('cluster', clusterName);
+  const environmentLabel = provider.labelValue('environment', environment);
 
-  // Match strategy: label-primary, in-network-without-role-label fallback.
   // Pulumi-managed roles for compatibility with pre-Phase-3 deploys.
   const PULUMI_ROLES = new Set(['master', 'db', 'worker']);
-  const caServers = servers.filter((server) => {
-    const inClusterNetwork = provider.serverNetworkIds(server).includes(clusterNetwork.id);
-    if (!inClusterNetwork) return false;
+  // FALLBACK (upgrade path / missing labels): a server claiming no cluster,
+  // environment or project, with no recognized role, in the cluster's network
+  // is treated as CA-spawned.
+  const isLegacyCandidate = (labels) =>
+    !labels['cluster-autoscaler/node'] &&
+    !labels.cluster &&
+    !labels.environment &&
+    !labels.project &&
+    !(labels.role && PULUMI_ROLES.has(labels.role));
+  let legacyNetwork = null;
+  if (servers.some((server) => isLegacyCandidate(provider.serverLabels(server)))) {
+    // Only when exactly one network has the name: a name two networks share
+    // cannot say whose it is.
+    const named = listingWhole(await provider.listNetworksDetailed(), 'network').filter(
+      (n) => n.name === `${clusterName}-network`,
+    );
+    legacyNetwork = named.length === 1 ? named[0] : null;
+  }
 
+  const caServers = servers.filter((server) => {
     const labels = provider.serverLabels(server);
-    // PRIMARY: explicit CA-spawned label (Phase 4).
-    if (labels['cluster-autoscaler/node'] === 'worker-pool') return true;
+    // PRIMARY: explicit CA-spawned label (Phase 4), and this cluster's.
+    if (labels['cluster-autoscaler/node'] === 'worker-pool') {
+      return labels.cluster === clusterLabel && labels.environment === environmentLabel;
+    }
     // EXCLUDE: explicit static-worker label (Phase 3).
     if (labels['cluster-autoscaler/node'] === 'static') return false;
-    // FALLBACK (upgrade path / missing labels): in-network without a
-    // recognized role label is treated as CA-spawned.
-    const role = labels.role;
-    return !role || !PULUMI_ROLES.has(role);
+    return (
+      legacyNetwork !== null &&
+      isLegacyCandidate(labels) &&
+      provider.serverNetworkIds(server).includes(legacyNetwork.id)
+    );
   });
 
   if (caServers.length === 0) {
@@ -3083,7 +3114,12 @@ async function destroyComposeTier({
     // filter (B0-3) — also immune to >50-server list truncation.
     s.start(`Looking up VPS by name: ${providerServerName}...`);
     try {
-      const [server] = await provider.findServersByName(providerServerName);
+      const server = await findOwnServerByName(
+        provider,
+        projectConfig.projectName,
+        environment,
+        providerServerName,
+      );
       if (server) {
         const deleted = await provider.deleteServer(server.id, {
           waitUntilGone: true,
@@ -3158,6 +3194,12 @@ async function destroyComposeTier({
   if (providerToken) {
     s.start(`Deleting firewall: ${fwName}`);
     try {
+      await assertNoForeignNameClaim(
+        provider,
+        projectConfig.projectName,
+        [environment],
+        `firewall ${fwName}`,
+      );
       const result = await provider.deleteFirewallByName(fwName);
       if (result.deleted) {
         results.firewalls.push(fwName);
@@ -3200,6 +3242,12 @@ async function destroyComposeTier({
   if (providerToken && hetznerSshKeyName) {
     s.start(`Deleting SSH key: ${hetznerSshKeyName}`);
     try {
+      await assertNoForeignNameClaim(
+        provider,
+        projectConfig.projectName,
+        [environment],
+        `SSH key ${hetznerSshKeyName}`,
+      );
       const deleted = await provider.deleteSSHKeyByName(hetznerSshKeyName);
       if (deleted) results.sshKeys.push(hetznerSshKeyName);
       s.stop(deleted ? 'SSH key deleted' : 'SSH key not found');
@@ -4615,6 +4663,12 @@ async function sweepByName({ provider, target, results, s, projectName, environm
   };
   s.start(`Verifying ${Provider.NAME} firewall is gone: ${firewallName}`);
   try {
+    await assertNoForeignNameClaim(
+      provider,
+      projectName,
+      [target.stackEnv],
+      `firewall ${firewallName}`,
+    );
     const result = await provider.deleteFirewallByName(firewallName);
     if (result.deleted) {
       results.firewalls.push(firewallName);
@@ -4659,6 +4713,12 @@ async function sweepByName({ provider, target, results, s, projectName, environm
   if (sshKeyName) {
     s.start(`Verifying ${Provider.NAME} SSH key is gone: ${sshKeyName}`);
     try {
+      await assertNoForeignNameClaim(
+        provider,
+        projectName,
+        [target.stackEnv],
+        `SSH key ${sshKeyName}`,
+      );
       const deleted = await provider.deleteSSHKeyByName(sshKeyName);
       if (deleted) {
         results.sshKeys.push(sshKeyName);
@@ -4741,6 +4801,7 @@ async function deleteBackstopNetwork({ provider, target, results, s, projectName
   };
   s.start(`Verifying ${Provider.NAME} VPC is gone: ${networkName}`);
   try {
+    await assertNoForeignNameClaim(provider, projectName, [target.stackEnv], `VPC ${networkName}`);
     const result = await provider.deleteNetworkByName(networkName, labels);
     if (result.foreign) {
       results.leaks.foreign({
@@ -5070,13 +5131,19 @@ async function destroyK8sTier({
     // removed from the API (PVC deleted with the CSI delete left unfinished).
     s.start('Scanning cluster servers for attached volumes');
     try {
-      const networks = await provider.listNetworks();
-      const clusterNetworks = networks.filter((n) =>
-        clusterNames.some((cn) => n.name === `${cn}-network`),
+      // Both listings are read whole: a refused page would read as "no
+      // cluster servers", and the volumes under them would never be captured.
+      const networks = listingWhole(await provider.listNetworksDetailed(), 'network');
+      // A name two networks share (DigitalOcean and Vultr allow it) may be
+      // another project's: only a name held once is ours.
+      const clusterNetworks = networks.filter(
+        (n) =>
+          clusterNames.some((cn) => n.name === `${cn}-network`) &&
+          networks.filter((o) => o.name === n.name).length === 1,
       );
       if (clusterNetworks.length > 0) {
         const clusterNetworkIds = new Set(clusterNetworks.map((n) => n.id));
-        const allServers = await provider.listServers();
+        const allServers = listingWhole(await provider.listServersDetailed(), 'server');
         for (const server of allServers) {
           const inCluster = provider
             .serverNetworkIds(server)
@@ -5233,6 +5300,7 @@ async function destroyK8sTier({
         const caClusterName = `${projectConfig.projectName}-${stackEnv}`;
         try {
           const caResult = await cleanupAutoscalerWorkers(provider, caClusterName, {
+            environment: stackEnv,
             onLeftover: (line) => results.leaks.leak(line),
           });
           if (caResult.deleted.length > 0) {
@@ -5416,6 +5484,12 @@ async function destroyK8sTier({
       const haSshKeyName = haSshKeyNameFor(projectConfig.projectName, environment);
       s.start(`Deleting shared HA SSH key: ${haSshKeyName}`);
       try {
+        await assertNoForeignNameClaim(
+          provider,
+          projectConfig.projectName,
+          stackEnvs,
+          `SSH key ${haSshKeyName}`,
+        );
         const deleted = await provider.deleteSSHKeyByName(haSshKeyName);
         if (deleted) results.sshKeys.push(haSshKeyName);
         s.stop(deleted ? 'HA SSH key deleted' : 'HA SSH key not found');

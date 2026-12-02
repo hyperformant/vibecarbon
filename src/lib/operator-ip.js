@@ -35,6 +35,7 @@
 import { cidrContainsIp } from './cidr.js';
 import { readProjectConfigFile, updateProjectConfig } from './config.js';
 import { isHATier, tierOrNull } from './deploy/tier-registry.js';
+import { assertNoForeignNameClaim } from './destroy/name-claims.js';
 import { fetchWithRetry } from './fetch-retry.js';
 import { readOperatorVar } from './operator-env.js';
 import { armOperatorIpGuard } from './operator-ip-guard.js';
@@ -251,6 +252,9 @@ export async function applyToFirewall({
   const updated = [];
   for (const env of environments) {
     const fwName = firewallName(projectName, env);
+    // The rules are written to whatever has this name, and `a-b` env `c` and
+    // `a` env `b-c` share one: never write into the other pair's firewall.
+    await assertNoForeignNameClaim(provider, projectName, [env], `firewall ${fwName}`);
     const wasUpdated = await provider.applyOperatorCidrs({ firewallName: fwName, cidrs });
     if (wasUpdated) updated.push(fwName);
   }
@@ -406,7 +410,9 @@ export async function writeOperatorRulesAfterUp({
     );
   }
   const name = firewallName(projectName, stackName);
-  const written = await new Provider(apiToken).applyOperatorCidrs({
+  const provider = new Provider(apiToken);
+  await assertNoForeignNameClaim(provider, projectName, [stackName], `firewall ${name}`);
+  const written = await provider.applyOperatorCidrs({
     firewallName: name,
     cidrs,
     ports: K8S_OPERATOR_PORTS,

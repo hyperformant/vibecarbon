@@ -713,11 +713,11 @@ describe('GroupManager — firewall resolution', () => {
   // internet on Hetzner and sits in the project's default security group on
   // Scaleway. So the create is refused, as a network-less one is, and a
   // failed lookup is not remembered: the next create asks again.
-  // "Could not be found or read": three providers' lookups return null for a
-  // failed read too, so no message says the firewall is missing.
+  // "Could not be found or read": a failed read throws, so a null is a whole
+  // read that found none; the wording stays neutral for the id-less case.
   const NONE =
     'firewall "acme-prod-firewall" could not be found or read: the provider returned none by ' +
-    'that name, which some providers also answer when the read fails';
+    'that name';
   it.each([
     ['returns null', () => vi.fn().mockResolvedValue(null), NONE],
     ['returns a firewall with no id', () => vi.fn().mockResolvedValue({ name: 'x' }), NONE],

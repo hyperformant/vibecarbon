@@ -377,10 +377,9 @@ export class GroupManager {
    * the create and records errorInfo, so the cluster-autoscaler sees a failed
    * create and backs off (constructor, `_firewallIdPromise`).
    *
-   * "Could not be found or read", never "not found": Hetzner's,
-   * DigitalOcean's and Vultr's findFirewallByName return null for a failed
-   * read (a 429 or a 5xx) as well as for a missing firewall, so a null here
-   * does not say which, and the message must not claim the firewall is gone.
+   * "Could not be found or read", never "not found": a failed read throws
+   * (findFirewallByName), and the message must not claim the firewall is
+   * gone when the read is all that failed.
    */
   async _lookupFirewallId() {
     const firewallName = this.config.firewallName;
@@ -393,7 +392,7 @@ export class GroupManager {
     if (!firewall?.id) {
       throw new Error(
         `firewall "${firewallName}" could not be found or read: the provider returned none by ` +
-          'that name, which some providers also answer when the read fails',
+          'that name',
       );
     }
     return firewall.id;

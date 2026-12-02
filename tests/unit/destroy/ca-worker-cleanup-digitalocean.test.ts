@@ -26,6 +26,7 @@ import { DigitalOceanProvider, encodeLabels } from '../../../src/lib/providers/d
 const TOKEN = 'test-do-token';
 const provider = new DigitalOceanProvider(TOKEN);
 const CLUSTER_NAME = 'proj-prod';
+const ENVIRONMENT = 'prod';
 const VPC_ID = 'vpc-abc-123';
 
 type DropletFixture = {
@@ -109,7 +110,11 @@ describe('cleanupAutoscalerWorkers — DigitalOcean fixtures (Task 7)', () => {
           id: 200,
           name: 'proj-prod-ca-worker-1',
           vpc_uuid: VPC_ID,
-          tags: encodeLabels({ 'cluster-autoscaler/node': 'worker-pool', cluster: CLUSTER_NAME }),
+          tags: encodeLabels({
+            'cluster-autoscaler/node': 'worker-pool',
+            cluster: CLUSTER_NAME,
+            environment: ENVIRONMENT,
+          }),
           volume_ids: ['vol-1', 'vol-2'],
         },
         {
@@ -125,7 +130,9 @@ describe('cleanupAutoscalerWorkers — DigitalOcean fixtures (Task 7)', () => {
       ],
     });
 
-    const result = await cleanupAutoscalerWorkers(provider, CLUSTER_NAME);
+    const result = await cleanupAutoscalerWorkers(provider, CLUSTER_NAME, {
+      environment: ENVIRONMENT,
+    });
 
     // The worker-pool droplet is swept; the static one is spared and never deleted.
     expect(result.deleted).toEqual(['proj-prod-ca-worker-1']);
@@ -138,11 +145,11 @@ describe('cleanupAutoscalerWorkers — DigitalOcean fixtures (Task 7)', () => {
       droplets: [],
     });
 
-    const result = await cleanupAutoscalerWorkers(provider, CLUSTER_NAME);
+    const result = await cleanupAutoscalerWorkers(provider, CLUSTER_NAME, {
+      environment: ENVIRONMENT,
+    });
 
     expect(result).toEqual({ deleted: [], failed: [], volumeIds: [] });
-    // Short-circuited on missing VPC — never listed droplets.
-    expect(fetchWithRetryMock).toHaveBeenCalledTimes(1);
   });
 
   it('returns empty when no droplets are attached to the cluster VPC', async () => {
@@ -154,7 +161,9 @@ describe('cleanupAutoscalerWorkers — DigitalOcean fixtures (Task 7)', () => {
       ],
     });
 
-    const result = await cleanupAutoscalerWorkers(provider, CLUSTER_NAME);
+    const result = await cleanupAutoscalerWorkers(provider, CLUSTER_NAME, {
+      environment: ENVIRONMENT,
+    });
 
     expect(result).toEqual({ deleted: [], failed: [], volumeIds: [] });
   });
@@ -174,7 +183,9 @@ describe('cleanupAutoscalerWorkers — DigitalOcean fixtures (Task 7)', () => {
       ],
     });
 
-    const result = await cleanupAutoscalerWorkers(provider, CLUSTER_NAME);
+    const result = await cleanupAutoscalerWorkers(provider, CLUSTER_NAME, {
+      environment: ENVIRONMENT,
+    });
 
     expect(result).toEqual({ deleted: [], failed: [], volumeIds: [] });
   });
@@ -193,7 +204,9 @@ describe('cleanupAutoscalerWorkers — DigitalOcean fixtures (Task 7)', () => {
       ],
     });
 
-    const result = await cleanupAutoscalerWorkers(provider, CLUSTER_NAME);
+    const result = await cleanupAutoscalerWorkers(provider, CLUSTER_NAME, {
+      environment: ENVIRONMENT,
+    });
 
     expect(result.deleted).toEqual(['legacy-ca-worker']);
     expect(result.volumeIds).toEqual(['vol-9']);
