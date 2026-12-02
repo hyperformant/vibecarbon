@@ -3346,6 +3346,16 @@ The two Pulumi installs in `test.yml` use `pulumi/actions` in install-only mode,
 
 **Guard:** `tests/unit/meta/workflows-no-pipe-to-shell.test.ts`.
 
+#### 2026-12-01: Traefik 3.8 is the bundled proxy (#649)
+
+The bundled Traefik moves from v3.7.19 to v3.8.0 (`TRAEFIK_MIRROR` in `src/lib/images.js` and the local pin in `carbon/docker-compose.yml`). The k8s CRDs follow on their own, since their URL carries the tag the deploy runs. No template config changed: nothing in v3.8.0's migration notes touches what we configure (no Gateway API, no `**` host rules, no ServersTransport, no BasicAuth, no plugins), the ten CRD kinds and their `v1alpha1` version are the same, upstream's CRD RBAC is unchanged and ours covers it, and ACME renewal reuses the key as before for our default RSA4096 key type. The tests that used `v3.7.99` and `v3.8.0` as "one patch up" and "the next minor" now derive both from `TRAEFIK_MIRROR.tag`.
+
+**Why:** issue #574. The version channel moves patches only, so a new minor reaches deploys only through a CLI release that bundles it. v3.8.0 fixes GHSA-3rh5-223h-cpwr, GHSA-42x2-976f-ph52 and GHSA-9657-c2gv-wjpj, which v3.7.19 carries. A local rehearsal ran both tiers on 3.8.0 and on 3.7.19 with the shipped config: compose prod behind the socket proxy issued the apex certificate and the default certificate over HTTP-01 from Pebble, k3s with `master-init.sh`'s flags served the IngressRoutes and a cert-manager-shaped solver Ingress, an existing 3.7.19 cluster moved to 3.8.0 in place, and both versions logged the same warnings, none of them a deprecation or an unknown key.
+
+**Do not undo:** do not write Traefik versions into tests as literals. Derive them from `TRAEFIK_MIRROR.tag`, so the next minor is the images.js edit and the compose pin, as a patch is.
+
+**Guard:** `tests/unit/lib/images.test.ts` (the bundled Traefik is v3.8.0 or newer), `tests/unit/template/traefik-crd-version.test.ts` and `tests/unit/deploy/core-images-from-mirror-census.test.ts` (the compose pin, the mirror and the CRDs on one tag).
+
 ## Added and later removed
 
 | What | Removed | Why |
