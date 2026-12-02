@@ -45,12 +45,12 @@ export const OPERATOR_LOCKED_PORTS = new Set([SSH_PORT, '6443']);
 export const RETIRED_DB_PORTS = new Set(['5432', '6543']);
 
 /**
- * The WireGuard replication port (deploy/wireguard.js WG_PORT; 51820 is
- * flannel-wg's in k3s), which buildReplicationFirewallRules opens to the
- * peer. Written here rather than imported: the autoscaler image loads this
- * module at start, and wireguard.js needs a package (`which`, through
- * command.js) that image does not install. provider-constants.test.ts holds
- * the two equal, and autoscaler/image-ref.test.ts refuses the import.
+ * The WireGuard replication port, which buildReplicationFirewallRules opens
+ * to the peer and deploy/wireguard.js listens on. NOT 51820: in k3s that port
+ * is flannel-wg's. Declared here and read by wireguard.js, never the other
+ * way: the autoscaler image loads this module at start, and wireguard.js
+ * needs a package (`which`, through command.js) that image does not install.
+ * autoscaler/image-ref.test.ts refuses that import.
  */
 export const WG_PORT = '51821';
 
