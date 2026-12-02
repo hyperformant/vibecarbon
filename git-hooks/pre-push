@@ -2,11 +2,11 @@
 
 # Pre-push hook to catch CI failures before pushing
 #
-# Runs lint + unit + integration tests (matches CI jobs that must pass).
-# E2E and smoke tests are excluded (require Docker, take 15-20 min).
+# Runs lint + unit tests (about 3.5 minutes). The integration tier (about
+# 5 minutes more) runs in CI, where "Integration Tests" is a required check;
+# run it here first with `pnpm test:prepush` when a change touches it.
 #
 # To skip: git push --no-verify
-# To run manually: pnpm test:prepush
 
 # CI IS NOT A DEVELOPER MACHINE — and this hook reaches it by accident.
 #
@@ -34,7 +34,6 @@ echo ""
 
 pnpm lint || exit 1
 pnpm test:unit || exit 1
-pnpm test:integration || exit 1
 
 echo ""
 echo "All pre-push checks passed."
