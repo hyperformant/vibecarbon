@@ -122,14 +122,13 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           # Vite inlines import.meta.env.VITE_* at build time, so the browser
           # bundle bakes whatever these resolve to. They come from repo-level
-          # Actions variables seeded by `vibecarbon deploy` (push mode) via
-          # seedBuildVars. Empty/unset vars resolve to "" — same as a fresh
-          # project before its first push-mode deploy.
+          # Actions variables that `vibecarbon deploy` and `configure cicd`
+          # seed (seedBuildVars), and they are the same in every environment:
+          # one image runs in all of them. What differs per environment (the
+          # public origin, analytics) the app fills in at request time from
+          # its own environment, so it is never a build arg.
           build-args: |
             VITE_PROJECT_NAME=${{ vars.VITE_PROJECT_NAME }}
-            VITE_PUBLIC_URL=${{ vars.VITE_PUBLIC_URL }}
-            VITE_PLAUSIBLE_DOMAIN=${{ vars.VITE_PLAUSIBLE_DOMAIN }}
-            VITE_PLAUSIBLE_SCRIPT_URL=${{ vars.VITE_PLAUSIBLE_SCRIPT_URL }}
             VITE_GITHUB_REPO_URL=${{ vars.VITE_GITHUB_REPO_URL }}
           # GHA cache keyed on Dockerfile + lockfile. `mode=max` caches every
           # layer including intermediate ones, so re-builds with an unchanged

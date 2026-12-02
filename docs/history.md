@@ -3445,7 +3445,7 @@ The version channel publishes two lists. `channel.json` keeps the one shape v0.5
 
 **Why:** each was parked from the CI/CD reviews (#590 to #592, #636 to #642). Already fixed on main and checked, not changed: the notes for the repo secrets `seedOrgSecrets` left (#640), the app image no longer flipping between the local registry and `:main` and a push to main rolling out (#636), Flux no longer owning replica counts so a k8s-ha standby stays at zero (#636), and a committed `{{IMAGE_TAG}}` being refused (#636).
 
-**Do not undo:** do not delete a root Kustomization before turning its pruning off. It prunes, and what it applied is what `vibecarbon-base` applies now, the database included. Do not put the renderers back under `carbon/`. Known limit, documented in `cli.mdx`: the `VITE_*` variables are repo-wide, so with several GitOps environments on different domains the last one to run `configure cicd` sets the link-preview address and Plausible domain for all. The unused `clusters/standby/vibecarbon.yaml` is deleted: `applyFluxRoot` puts the primary file on every cluster, a zeroed standby included, so a second copy was dead template content in every project.
+**Do not undo:** do not delete a root Kustomization before turning its pruning off. It prunes, and what it applied is what `vibecarbon-base` applies now, the database included. Do not put the renderers back under `carbon/`. Known limit, documented in `cli.mdx`: the `VITE_*` variables are repo-wide, so with several GitOps environments on different domains the last one to run `configure cicd` sets the link-preview address and Plausible domain for all. That limit ended 2026-12-02, when per-environment client settings became runtime values (below). The unused `clusters/standby/vibecarbon.yaml` is deleted: `applyFluxRoot` puts the primary file on every cluster, a zeroed standby included, so a second copy was dead template content in every project.
 
 **Guard:** `tests/unit/access/operator-ip-everywhere.test.ts`, `tests/unit/deploy/flux-deploy-key.test.ts`, `tests/unit/deploy/ghcr-pull-secret.test.ts`, `tests/unit/deploy/flux-bootstrap.test.ts`, `tests/unit/configure/cicd-operator-ip-gate.test.ts`, and the renderer census in `tests/unit/deploy/gitops-retired-copies.test.ts`.
 #### 2026-12-02: The commit hook lints only, the push hook stops at unit, and CI drops repeated work (#650)
@@ -3575,6 +3575,38 @@ Paddle's and Polar's `getSubscription` return null only when the provider answer
 **Do not undo:** do not loosen it to a range. To upgrade, re-review `src/server/auth/` against the new version, then move the version in `package.json`, the lockfile and `PINNED_VERSION` together.
 
 **Guard:** `carbon/tests/structural/auth-session-paths.test.ts` (the spec in `package.json` and the installed version) and `tests/unit/template/shipped-lockfile.test.ts` (the lockfile's root entry names the same spec).
+
+#### 2026-12-02: Per-environment client settings are runtime values (#667)
+
+The app server fills in the values that differ between a project's
+environments when it serves them, from its own environment: the public origin
+(`SITE_URL`) in index.html's link-preview tags, the canonical links and JSON-LD
+of the SEO shell, the sitemap, robots.txt, RSS and llms.txt, and the Plausible
+tag (`PLAUSIBLE_DOMAIN`, `PLAUSIBLE_SCRIPT_URL`) with its CSP origin. The
+build leaves a token for them (`carbon/src/server/lib/client-settings.ts`, one
+function for the server and for `vite` dev). `VITE_PUBLIC_URL` and the
+`VITE_PLAUSIBLE_*` pair are gone: nothing seeds them as GitHub variables or
+passes them as build args, and the k8s build gate no longer keys on the
+domain.
+
+**Why:** a GitOps build makes one app image per push, and every k8s
+environment of the project runs it. With the values baked in at build time
+from repo-wide variables, a project with staging and production on two domains
+showed the last-configured domain in both environments' link previews,
+sitemap and canonical links. A compose build baked the domain per deploy, so
+one image could not serve two environments either.
+
+**Do not undo:** do not add a build-time `VITE_*` value, or a build arg, that
+differs between environments: Vite bakes it into the one image every
+environment runs. Put it in `client-settings.ts` and the app's runtime env.
+
+**Guard:** `tests/unit/template/client-settings-runtime-census.test.ts` (the
+retired names appear nowhere in the template or the CLI, and every `VITE_*`
+value the client reads is listed as project-wide);
+`carbon/tests/unit/server/seo.test.ts` (one built index.html served under two
+environments differs); `tests/integration/template/lint-build.test.ts` (every
+built file that names the origin carries the token, and the server fills each
+one).
 
 ## Added and later removed
 

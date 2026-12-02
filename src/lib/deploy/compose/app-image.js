@@ -43,11 +43,11 @@ export function imageBuildRecord(tier, buildMode) {
  * time. Silent (it overlaps other spinners); a failure carries docker's last
  * lines and the amd64 hint.
  *
- * @param {{ tag: string, projectName: string, domain?: string | null, cwd?: string }} args
+ * @param {{ tag: string, projectName: string, cwd?: string }} args
  * @returns {Promise<unknown>}
  */
-export async function buildComposeAppImage({ tag, projectName, domain, cwd = process.cwd() }) {
-  const buildArgs = collectComposeBuildArgs(cwd, { projectName, domain });
+export async function buildComposeAppImage({ tag, projectName, cwd = process.cwd() }) {
+  const buildArgs = collectComposeBuildArgs(cwd, { projectName });
   try {
     return await runCommandAsync(
       ['docker', 'build', PLATFORM_BUILD_FLAG, ...buildArgFlags(buildArgs), '-t', tag, cwd],

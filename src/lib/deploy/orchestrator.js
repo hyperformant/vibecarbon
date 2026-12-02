@@ -2028,7 +2028,7 @@ export async function executeDeployment(args, gatheredConfig) {
     // compose delivers it to its server, compose-ha to both, by layer delta.
     const { buildComposeAppImage } = await import('./compose/app-image.js');
     composeLocalBuildPromise = perfAsync('deploy.image.localBuild', () =>
-      buildComposeAppImage({ tag: localImageTag, projectName: projectConfig.projectName, domain }),
+      buildComposeAppImage({ tag: localImageTag, projectName: projectConfig.projectName }),
     );
     // Awaited by the image transfer; this keeps a build that fails while
     // provisioning still runs from being an unhandled rejection first.
@@ -2056,12 +2056,11 @@ export async function executeDeployment(args, gatheredConfig) {
     // wait. On a cold push deploy this is the dominant cost (~10 min).
     // Pass the VITE_* build args so ensureCIImageReady can seed them as repo
     // variables — the CI image bakes them at build time (Vite inlines them).
-    // Without this the GHCR image ships empty client config (VITE_PUBLIC_URL,
+    // Without this the GHCR image ships empty client config (project name,
     // feature flags). Mirrors the compose-local build-args path above.
     const { collectComposeBuildArgs } = await import('./compose/build-args.js');
     const ciBuildArgs = collectComposeBuildArgs(process.cwd(), {
       projectName: projectConfig.projectName,
-      domain,
     });
     imageReadyPromise = perfAsync('deploy.image.ciWait', () =>
       ensureCIImageReady({

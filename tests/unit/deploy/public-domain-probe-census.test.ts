@@ -88,9 +88,6 @@ const NOT_A_PROBE: Record<string, string> = {
     'the OAuth callback URI shown to the operator to paste into a provider console',
   'lib/deploy/bundle.js:writeBundle':
     'SITE_URL written into the app env; the app serves it, the CLI never requests it',
-  'lib/deploy/compose/build-args.js:collectComposeBuildArgs':
-    'VITE_PUBLIC_URL baked into the client build',
-  'lib/deploy/k8s/k3s.js:buildK3sBuildInputs': 'siteUrl handed to the image build',
   'lib/deploy/k8s/k3s.js:applyObservabilitySecrets': 'SITE_URL in the grafana-config ConfigMap',
   'lib/deploy/k8s/k3s.js:buildAppSecretData':
     'SITE_URL written into the app Secret; the app serves it, the CLI never requests it',

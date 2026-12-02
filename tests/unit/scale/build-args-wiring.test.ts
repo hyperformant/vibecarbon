@@ -7,8 +7,8 @@ import { readRepoFile } from '../../_shared/source-files.js';
  *
  * Vite inlines import.meta.env.VITE_* at build time. The deploy (orchestrator.js)
  * and HA (compose/ha.js) paths pass collectComposeBuildArgs() to buildRemote so
- * the new server's frontend bundle gets the real VITE_* values (VITE_PUBLIC_URL
- * and the feature flags). scale.js originally rebuilt the app image with NO
+ * the new server's frontend bundle gets the real VITE_* values (the project
+ * name and the feature flags). scale.js originally rebuilt the app image with NO
  * build args, shipping empty values and breaking the site post-scale. This is a source-level
  * guard (scale's build step has no unit harness — it's exercised in e2e, which
  * did not verify the frontend after scaling).
@@ -20,10 +20,8 @@ describe('scale wires VITE build args into the remote app build', () => {
     expect(src).toMatch(/import\s*\{\s*collectComposeBuildArgs\s*\}/);
   });
 
-  it('collects build args with projectName + domain', () => {
-    expect(src).toMatch(
-      /collectComposeBuildArgs\(\s*process\.cwd\(\),\s*\{\s*projectName,\s*domain/,
-    );
+  it('collects build args with the projectName', () => {
+    expect(src).toMatch(/collectComposeBuildArgs\(\s*process\.cwd\(\),\s*\{\s*projectName\s*\}/);
   });
 
   it("passes the build args as buildRemote's 5th argument", () => {
