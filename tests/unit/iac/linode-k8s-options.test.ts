@@ -5,6 +5,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 const { created } = vi.hoisted(() => ({
+  // biome-ignore lint/suspicious/noExplicitAny: a test double or parsed fixture, typed loosely on purpose
   created: [] as Array<{ type: string; name: string; args: any; opts?: any }>,
 }));
 vi.mock('@pulumi/linode', async () =>

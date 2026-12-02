@@ -89,6 +89,7 @@ describe('pinned services are never run beside themselves', () => {
 
   it('the detector bites a planted offender and ignores an unpinned service', () => {
     expect(
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: a literal shell or compose placeholder, not a template
       offenders('x ${VC_COMPOSE} run --rm --no-deps -T --entrypoint sh traefik -c y', PINNED),
     ).toHaveLength(1);
     expect(offenders('sh vc-compose run --rm traefik sh', PINNED)).toHaveLength(1);

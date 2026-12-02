@@ -35,18 +35,19 @@ import { REPO_ROOT } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
 // biome-ignore lint/suspicious/noExplicitAny: parsed YAML
-const servicesOf = (path: string): Record<string, any> =>
-  // biome-ignore lint/suspicious/noExplicitAny: parsed YAML
-  // Compose's merge tags (!reset, !override) only change how a value merges,
-  // and {{PLACEHOLDERS}} are filled at create time; the service keys are what
-  // this reads.
-  ((
+type Yaml = Record<string, any>;
+
+// Compose's merge tags (!reset, !override) only change how a value merges,
+// and {{PLACEHOLDERS}} are filled at create time; the service keys are what
+// this reads.
+const servicesOf = (path: string): Yaml =>
+  (
     loadYaml(
       readFileSync(path, 'utf8')
         .replace(/!(reset|override)\b[ \t]*/g, '')
         .replace(/\{\{[A-Z_]+\}\}/g, 'x'),
-    ) as any
-  )?.services ?? {}) as Record<string, any>;
+    ) as Yaml
+  )?.services ?? {};
 
 const BASE_FILES = ['docker-compose.yml', 'docker-compose.prod.yml']
   .map((f) => join(REPO_ROOT, 'carbon', f))

@@ -1,4 +1,3 @@
-import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { knownHostsPath, knownHostsPathForKey } from '../../../src/lib/host-keys.js';
@@ -66,7 +65,6 @@ function transportError(stderr: string, status: number) {
   return err;
 }
 
-const mockExistsSync = existsSync as unknown as ReturnType<typeof vi.fn>;
 const mockRun = runCommandAsync as unknown as ReturnType<typeof vi.fn>;
 
 describe('sshKeyPathFor', () => {

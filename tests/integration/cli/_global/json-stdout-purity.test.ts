@@ -71,7 +71,9 @@ describe('-json keeps stdout to the JSON document', () => {
     const { loadAllSpecs } = await import('../../../../src/lib/cli/command-registry.js');
     const specs = await loadAllSpecs();
     const jsonCommands = specs
+      // biome-ignore lint/suspicious/noExplicitAny: a test double or parsed fixture, typed loosely on purpose
       .filter(({ spec }: any) => (spec.flags ?? []).some((f: any) => f.name === 'json'))
+      // biome-ignore lint/suspicious/noExplicitAny: a test double or parsed fixture, typed loosely on purpose
       .map(({ entry }: any) => entry.name)
       .sort();
     expect(jsonCommands.length).toBeGreaterThan(0);

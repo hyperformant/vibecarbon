@@ -544,6 +544,7 @@ describe("test.yml builds the app FROM this commit's node runtime base", () => {
     expect(job).toBeDefined();
     expect(runsOf(job)).toContain('image-const.mjs NODE_RUNTIME_IMAGE');
     // The digest is stripped so the job builds under the tag ref.
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a literal shell or compose placeholder, not a template
     expect(runsOf(job)).toContain('NODE_RUNTIME_TAG_REF=${REF%@*}');
   });
 
