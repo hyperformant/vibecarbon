@@ -58,7 +58,7 @@ vi.mock('../../../src/lib/deploy/k8s/retired-reserved-ip.js', () => ({
   recordRetiredReservedIps: (...a: unknown[]) => recordRetiredMock(...a),
 }));
 
-const { convergeClusterInfra, ConvergeBuildError } = await import(
+const { convergeClusterInfra, ConvergeBuildError, ServerResizeRefusedError } = await import(
   '../../../src/lib/iac/converge-cluster.js'
 );
 const { deriveK3sToken } = await import('../../../src/lib/iac/k3s-token.js');
@@ -229,6 +229,84 @@ describe('convergeClusterInfra', () => {
 
     await expect(convergeClusterInfra({ ...baseArgs(), Provider })).rejects.toThrow(/master/i);
     expect(upStackMock).not.toHaveBeenCalled();
+  });
+
+  // Failover's backstop (keepServerTypes): a planned size change of a server
+  // the stack holds stops the converge before the up. Rulings in
+  // lib/deploy/failover-sizes.js make it unreachable; this catches a
+  // regression that would resize a standby server mid-failover.
+  describe('(b2) keepServerTypes: a planned resize is refused before upStack', () => {
+    const TYPE = 'vultr:index/instance:Instance';
+    const event = (from: string, to: string, extra: Record<string, unknown> = {}) => ({
+      resourcePreEvent: {
+        metadata: {
+          op: 'update',
+          type: TYPE,
+          urn: `urn:pulumi:e4-standby::proj::${TYPE}::db`,
+          old: { inputs: { label: 'proj-e4-standby-db', tags: ['role:db'], plan: from, ...extra } },
+          new: { inputs: { label: 'proj-e4-standby-db', tags: ['role:db'], plan: to } },
+        },
+      },
+    });
+    const previewing = (...events: unknown[]) =>
+      getOrCreateStackMock.mockResolvedValue({
+        preview: vi.fn(async ({ onEvent }: { onEvent: (e: unknown) => void }) => {
+          for (const e of events) onEvent(e);
+        }),
+      });
+
+    it('refuses, naming the server and both sizes, and never reaches the up', async () => {
+      previewing(event('vc2-1c-2gb', 'vc2-4c-8gb'), event('vc2-1c-2gb', 'vc2-4c-8gb'));
+      const { Provider } = makeProvider();
+      const err = await convergeClusterInfra({
+        ...baseArgs({ clusterEnv: 'e4-standby', action: 'failover' }),
+        Provider,
+        keepServerTypes: true,
+      }).catch((e: unknown) => e);
+
+      expect(err).toBeInstanceOf(ServerResizeRefusedError);
+      expect((err as { resizes: unknown[] }).resizes).toEqual([
+        {
+          urn: `urn:pulumi:e4-standby::proj::${TYPE}::db`,
+          name: 'proj-e4-standby-db',
+          role: 'db',
+          from: 'vc2-1c-2gb',
+          to: 'vc2-4c-8gb',
+        },
+      ]);
+      expect((err as { logLines: string[] }).logLines).toEqual([
+        'Refusing to failover: the preview of e4-standby would resize a server, which this failover never does. Nothing was changed. Inspect with: pulumi preview --stack e4-standby',
+        '  proj-e4-standby-db (db): vc2-1c-2gb to vc2-4c-8gb',
+      ]);
+      expect(upStackMock).not.toHaveBeenCalled();
+    });
+
+    it('lets an update that keeps the size through', async () => {
+      previewing(event('vc2-1c-2gb', 'vc2-1c-2gb', { userData: 'old' }));
+      const { Provider } = makeProvider();
+      await convergeClusterInfra({ ...baseArgs(), Provider, keepServerTypes: true });
+      expect(upStackMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('is off for scale, whose job is the resize', async () => {
+      previewing(event('vc2-1c-2gb', 'vc2-4c-8gb'));
+      const { Provider } = makeProvider();
+      await convergeClusterInfra({ ...baseArgs(), Provider });
+      expect(upStackMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // Failover's up plans from the state its size read just refreshed
+  // (index.js prepareStackForUp `stateRefreshed`): passed to upStack only
+  // when the caller sets it, so scale, deploy and every other converge
+  // refresh first as before.
+  it('(b3) hands upStack stateRefreshed only when the caller sets it', async () => {
+    const { Provider } = makeProvider();
+    await convergeClusterInfra({ ...baseArgs(), Provider });
+    await convergeClusterInfra({ ...baseArgs(), Provider, stateRefreshed: true });
+    expect(upStackMock).toHaveBeenCalledTimes(2);
+    expect(upStackMock.mock.calls[0][2]).not.toHaveProperty('stateRefreshed');
+    expect(upStackMock.mock.calls[1][2]).toMatchObject({ stateRefreshed: true });
   });
 
   it('(c) flows overrides.minWorkers into buildProgramConfig', async () => {

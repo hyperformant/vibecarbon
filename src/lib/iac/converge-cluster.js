@@ -25,7 +25,9 @@
  *      records none gets the token derived from the state passphrase
  *      (k3s-token.js), never a random one.
  *   5. master-replace preview guard — runs a Pulumi preview and refuses to
- *      proceed if ANY role=master resource is scheduled for replacement.
+ *      proceed if ANY role=master resource is scheduled for replacement. With
+ *      `keepServerTypes` (failover), the same preview also refuses a plan that
+ *      changes any existing server's size (ServerResizeRefusedError).
  *   6. `upStack` — applies the change and returns its flattened outputs.
  *
  * LAZINESS (CD2): the Pulumi runtime (`./index.js`, which imports
@@ -95,6 +97,37 @@ export class ConvergeBuildError extends Error {
 }
 
 /**
+ * A converge run with `keepServerTypes` (failover) whose preview planned to
+ * change the size of a server the stack already holds, in place or by a
+ * replacement. The converge stops there, before the up: nothing of the
+ * cluster's has changed. `resizes` names each one (resize-stall.js
+ * serverTypeChangeOf), for the caller to word its refusal; `logLines` is a
+ * plain one for any other caller. Failover checks it by name and skips its
+ * revert, as for ConvergeBuildError: nothing was made to take back.
+ */
+export class ServerResizeRefusedError extends Error {
+  /**
+   * @param {string} stackName
+   * @param {string} action - the command, as the abort wording names it
+   * @param {Array<{ urn: string, name: string, role: string | null, from: string, to: string }>} resizes
+   */
+  constructor(stackName, action, resizes) {
+    const lines = resizes.map(
+      (r) => `${r.name}${r.role ? ` (${r.role})` : ''}: ${r.from} to ${r.to}`,
+    );
+    super(
+      `Refusing to ${action}: the preview of ${stackName} would resize ${resizes.length === 1 ? 'a server' : `${resizes.length} servers`}, which this ${action} never does. ` +
+        `Nothing was changed. Inspect with: pulumi preview --stack ${stackName}`,
+    );
+    this.name = 'ServerResizeRefusedError';
+    this.stackName = stackName;
+    this.resizes = resizes;
+    /** @type {string[]} */
+    this.logLines = [this.message, ...lines.map((l) => `  ${l}`)];
+  }
+}
+
+/**
  * The master as the prior state records it, for the program's db and workers
  * to be built from in place of the live master. Only a converge may do this:
  * its preview refuses any plan that replaces the master, so during the up the
@@ -147,6 +180,13 @@ function priorMasterFrom(outputs) {
  *   ends its hint with this line.
  * @param {'primary'|'standby'|null} [args.side]  The cluster's side, which the stall message reads:
  *   a standby node's stall leaves the app up on the primary.
+ * @param {boolean} [args.keepServerTypes]  Failover: refuse, at the preview and before the up, a
+ *   plan that changes the size of a server the stack already holds (ServerResizeRefusedError).
+ *   The caller passes each existing server's live size; this is the backstop when it does not.
+ * @param {boolean} [args.stateRefreshed]  Failover: the caller refreshed this stack's state a
+ *   moment ago (its size read) and only its own converges have changed it since, so the up
+ *   skips its own refresh (index.js prepareStackForUp) and plans from the state this
+ *   converge's preview saw. No other caller sets it.
  * @returns {Promise<{ outputs: Record<string, unknown> }>}  Flattened upStack outputs.
  */
 export async function convergeClusterInfra({
@@ -165,6 +205,8 @@ export async function convergeClusterInfra({
   action = 'scale',
   rerunCommand = null,
   side = null,
+  keepServerTypes = false,
+  stateRefreshed = false,
 }) {
   // `current*Type` (below) come from currentRoleTypes, the SAME formula
   // scaleK8s uses, so buildProgramConfig's fallback slot is byte-identical to
@@ -495,6 +537,14 @@ export async function convergeClusterInfra({
         recordRetiredReservedIps({ environment, stackName: clusterEnv, addresses }),
     });
     const masterReplacements = [];
+    // Failover never resizes a server: a planned size change
+    // of an existing server stops the converge here, before the up. Read
+    // dynamically: resize-stall.js reaches @pulumi/pulumi (CD2 above).
+    const typeChangeOf = keepServerTypes
+      ? (await import('./resize-stall.js')).serverTypeChangeOf
+      : null;
+    /** @type {Map<string, { urn: string, name: string, role: string | null, from: string, to: string }>} */
+    const resizes = new Map();
     await perfAsync(`scale.k8s.${clusterEnv}.preview`, () =>
       previewStack.preview({
         color: 'never',
@@ -514,6 +564,8 @@ export async function convergeClusterInfra({
                 masterReplacements.push({ op: meta.op, urn });
               }
             }
+            const resize = typeChangeOf?.(meta);
+            if (resize && !resizes.has(resize.urn)) resizes.set(resize.urn, resize);
           }
           // Additive passthrough so a caller (failover) can observe the raw
           // preview stream. The master-replace defense above always runs
@@ -530,6 +582,8 @@ export async function convergeClusterInfra({
         ...masterReplacements.map((r) => `  ${r.op}: ${r.urn}`),
       ]);
     }
+    if (resizes.size > 0)
+      throw new ServerResizeRefusedError(clusterEnv, action, [...resizes.values()]);
   } catch (err) {
     // Re-throw an already-shaped abort (master-replace) unchanged so its
     // logLines survive; a raw preview failure becomes a single-line abort
@@ -556,6 +610,7 @@ export async function convergeClusterInfra({
         requiredOutputs: ['masterIp'],
         // The stall watch words its stop for this command (resize-stall.js).
         resizeStall: { command: action, rerunCommand, side },
+        ...(stateRefreshed && { stateRefreshed: true }),
       }),
     );
     s.stop(`Infra updated (${label})`);

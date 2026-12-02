@@ -989,6 +989,13 @@ const SCALE_UP_LIST = [
   { name: 'cluster-autoscaler', namespace: 'kube-system', replicas: 1 },
 ];
 
+/** Hetzner's cx line, as its catalog gives each type's specs. */
+const CX = {
+  cx23: { vcpu: 2, ram: 4 },
+  cx33: { vcpu: 4, ram: 8 },
+  cx43: { vcpu: 8, ram: 16 },
+};
+
 interface RunOpts {
   primaryReachable: boolean;
   scaleUpList?: Array<{ name: string; namespace: string; replicas: number; addon?: true }>;
@@ -1012,6 +1019,17 @@ interface RunOpts {
   cicdEnabled?: boolean;
   /** `failover -server-type`. */
   serverType?: string;
+  /** What provisioning returns: the sizes the standby runs, as it read them. */
+  provisioned?: Record<string, unknown>;
+  /** The old primary's record (envConfig.ha.primary types). */
+  primaryTypes?: Record<string, string>;
+  /** The provider catalog the size report reads: each type's specs, and what each location sells. */
+  sizeCatalog?: {
+    specs: Record<string, { vcpu: number; ram: number }>;
+    sells: Record<string, Set<string>> | null;
+  } | null;
+  /** The DNS provider refuses the write, so the flip is not confirmed. */
+  dnsFails?: boolean;
 }
 
 /**
@@ -1074,7 +1092,11 @@ async function runFailoverHA(opts: RunOpts) {
       captured.provisionRerun = a?.rerunCommand;
       order.push('provision');
       if (provisionThrows) throw provisionThrows;
-      return { provisioned: true as const };
+      return { provisioned: true as const, ...(opts.provisioned ?? {}) };
+    },
+    loadSizeCatalog: async () => {
+      order.push('loadSizeCatalog');
+      return opts.sizeCatalog === undefined ? { specs: CX, sells: null } : opts.sizeCatalog;
     },
     isPrimaryReady: async () => primaryReachable,
     // A proven replica: the matrix in failover-state-matrix.test.ts covers the
@@ -1214,6 +1236,7 @@ async function runFailoverHA(opts: RunOpts) {
         getAuth: async () => ({ token: 't', zoneId: 'z' }),
         updateDns: async (_auth: unknown, domain: string, ip: string) => {
           order.push('dns');
+          if (opts.dnsFails) throw new Error('zone is locked');
           flippedTo = ip;
           return writtenFlip(domain, ip);
         },
@@ -1226,7 +1249,7 @@ async function runFailoverHA(opts: RunOpts) {
     secondaryRegion: 'ash',
     replication: 'streaming',
     ha: {
-      primary: { masterIp: '10.0.0.1' },
+      primary: { masterIp: '10.0.0.1', ...(opts.primaryTypes ?? {}) },
       standby: { masterIp: '10.0.0.9' },
       systemIdentifier: '7412345678901234567',
     },
@@ -1650,9 +1673,208 @@ describe('failoverHA step order', () => {
     expect(captured.swapOptions).toBeUndefined();
   });
 
-  it('-server-type: the swap records the type the workers were provisioned with', async () => {
-    const { captured } = await runFailoverHA({ primaryReachable: true, serverType: 'cpx31' });
-    expect(captured.swapOptions).toEqual({ workerServerType: 'cpx31' });
+  // The record tells the truth: the swap writes the sizes the promoted side
+  // runs, as provisioning read them from its state.
+  it('the swap records the sizes the promoted side runs, as provisioning read them', async () => {
+    const { captured } = await runFailoverHA({
+      primaryReachable: true,
+      provisioned: { sizes: { master: 'cx33', db: 'cx23', worker: 'cx23' } },
+    });
+    expect(captured.swapOptions).toEqual({
+      masterServerType: 'cx33',
+      dbServerType: 'cx23',
+      workerServerType: 'cx23',
+    });
+  });
+
+  it('-server-type: the workers came up on it, and the swap records it', async () => {
+    const { captured } = await runFailoverHA({
+      primaryReachable: true,
+      serverType: 'cpx31',
+      provisioned: { sizes: { master: 'cx23', db: 'cx23', worker: 'cpx31' } },
+    });
+    expect(captured.swapOptions).toEqual({
+      masterServerType: 'cx23',
+      dbServerType: 'cx23',
+      workerServerType: 'cpx31',
+    });
+  });
+});
+
+describe('failoverHA: the promoted sizes, said at the end', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  /** What the run printed through p.log, in order, as `<level> <text>`. */
+  function printed(run: () => Promise<unknown>) {
+    const lines: string[] = [];
+    for (const level of ['info', 'message', 'warn', 'error', 'success', 'step'] as const) {
+      vi.spyOn(p.log, level).mockImplementation((m: string) => {
+        lines.push(`${level} ${m}`);
+      });
+    }
+    return run().then(() => lines);
+  }
+
+  const HEADING =
+    'info the promoted side runs smaller servers than the old primary did. failover never ' +
+    'resizes a server, since a resize that stalls would hold it up, so size them up when it ' +
+    'suits you:';
+  const OLD_CX33 = { masterServerType: 'cx33', dbServerType: 'cx33', workerServerType: 'cx33' };
+
+  it('prints nothing about sizes, and reads no catalog, when the promoted side matches the old primary', async () => {
+    let order: string[] = [];
+    const lines = await printed(async () => {
+      ({ order } = await runFailoverHA({
+        primaryReachable: true,
+        primaryTypes: { masterServerType: 'cx23', dbServerType: 'cx23', workerServerType: 'cx23' },
+        provisioned: { sizes: { master: 'cx23', db: 'cx23', worker: 'cx23' } },
+      }));
+    });
+    expect(order).not.toContain('loadSizeCatalog');
+    expect(lines.join('\n')).not.toMatch(/vibecarbon scale/);
+  });
+
+  it('a smaller promoted side: each smaller role, then the one scale line that sizes it up, last, after the recovery lines', async () => {
+    let order: string[] = [];
+    const lines = await printed(async () => {
+      ({ order } = await runFailoverHA({
+        primaryReachable: true,
+        primaryTypes: OLD_CX33,
+        provisioned: { sizes: { master: 'cx33', db: 'cx23', worker: 'cx23' } },
+        sizeCatalog: { specs: CX, sells: { ash: new Set(['cx23', 'cx33']) } },
+      }));
+    });
+    expect(order).toContain('loadSizeCatalog');
+    const from = lines.indexOf(HEADING);
+    expect(from).toBeGreaterThan(lines.findIndex((l) => l.includes('Recovery instructions')));
+    expect(lines.slice(from)).toEqual([
+      HEADING,
+      'message   database server: cx23 (2 vCPU, 4 GB) now, the old primary ran cx33 (4 vCPU, 8 GB)',
+      'message   workers: cx23 (2 vCPU, 4 GB) now, the old primary ran cx33 (4 vCPU, 8 GB)',
+      'info run this once `vibecarbon deploy e4` has rebuilt the old primary as the standby, since scale waits for that. sizing the database server restarts it once, so pick a quiet time.',
+      'message   vibecarbon scale e4 -type cx33 -y',
+    ]);
+  });
+
+  it('never suggests a downsize: a promoted side that runs bigger than the old primary says nothing', async () => {
+    let order: string[] = [];
+    const lines = await printed(async () => {
+      ({ order } = await runFailoverHA({
+        primaryReachable: true,
+        primaryTypes: OLD_CX33,
+        provisioned: { sizes: { master: 'cx43', db: 'cx43', worker: 'cx33' } },
+      }));
+    });
+    expect(order).toContain('loadSizeCatalog');
+    expect(lines.join('\n')).not.toMatch(/vibecarbon scale|smaller servers/);
+  });
+
+  it('one role bigger, one smaller: only the smaller is a line, and the command asks rather than size the bigger one down', async () => {
+    const lines = await printed(async () => {
+      await runFailoverHA({
+        primaryReachable: true,
+        primaryTypes: OLD_CX33,
+        provisioned: { sizes: { master: 'cx33', db: 'cx43', worker: 'cx23' } },
+      });
+    });
+    const from = lines.indexOf(HEADING);
+    expect(lines.slice(from + 1)).toEqual([
+      'message   workers: cx23 (2 vCPU, 4 GB) now, the old primary ran cx33 (4 vCPU, 8 GB)',
+      "info run this once `vibecarbon deploy e4` has rebuilt the old primary as the standby, since scale waits for that. scale's one flag sizes every role, so it asks instead: pick workers cx33.",
+      'message   vibecarbon scale e4',
+    ]);
+  });
+
+  it('a size the promoted region does not sell: said plainly, and no command that scale would refuse', async () => {
+    const lines = await printed(async () => {
+      await runFailoverHA({
+        primaryReachable: true,
+        primaryTypes: OLD_CX33,
+        provisioned: { sizes: { master: 'cx33', db: 'cx33', worker: 'cx23' } },
+        sizeCatalog: { specs: CX, sells: { ash: new Set(['cx23']) } },
+      });
+    });
+    const from = lines.indexOf(HEADING);
+    expect(lines.slice(from + 1)).toEqual([
+      "message   workers: cx23 (2 vCPU, 4 GB) now, the old primary ran cx33 (4 vCPU, 8 GB); ash doesn't sell cx33, so scale can't put the workers on it there",
+    ]);
+  });
+
+  it('a catalog that could not be read: no guess, so no line', async () => {
+    const lines = await printed(async () => {
+      await runFailoverHA({
+        primaryReachable: true,
+        primaryTypes: OLD_CX33,
+        provisioned: { sizes: { master: 'cx23', db: 'cx23', worker: 'cx23' } },
+        sizeCatalog: null,
+      });
+    });
+    expect(lines.join('\n')).not.toMatch(/vibecarbon scale|smaller servers/);
+  });
+
+  it('workers -server-type chose are no gap to report, smaller or not', async () => {
+    const lines = await printed(async () => {
+      await runFailoverHA({
+        primaryReachable: true,
+        serverType: 'cx23',
+        primaryTypes: OLD_CX33,
+        provisioned: { sizes: { master: 'cx33', db: 'cx33', worker: 'cx23' } },
+      });
+    });
+    expect(lines.join('\n')).not.toMatch(/vibecarbon scale|smaller servers/);
+  });
+
+  it('a -server-type a resume kept out: the workers line, then the scale line for it, last', async () => {
+    const lines = await printed(async () => {
+      await runFailoverHA({
+        primaryReachable: true,
+        serverType: 'cx43',
+        primaryTypes: OLD_CX33,
+        provisioned: {
+          sizes: { master: 'cx33', db: 'cx33', worker: 'cx33' },
+          askedWorker: 'cx43',
+        },
+      });
+    });
+    const from = lines.findIndex((l) => l.includes("the promoted side's workers stayed on"));
+    expect(lines.slice(from)).toEqual([
+      "info the promoted side's workers stayed on cx33, not the cx43 you asked for with -server-type, since replacing them on a resume would have taken the app down. size them when it suits you:",
+      'message   workers: cx33 (4 vCPU, 8 GB) now, you asked for cx43 (8 vCPU, 16 GB)',
+      "info run this once `vibecarbon deploy e4` has rebuilt the old primary as the standby, since scale waits for that. scale's one flag sizes every role, so it asks instead: pick workers cx43.",
+      'message   vibecarbon scale e4',
+    ]);
+  });
+
+  it('a -server-type a resume kept out is carried even when DNS did not move, and nothing else is', async () => {
+    const lines = await printed(async () => {
+      await runFailoverHA({
+        primaryReachable: true,
+        serverType: 'cx43',
+        primaryTypes: OLD_CX33,
+        provisioned: {
+          sizes: { master: 'cx23', db: 'cx23', worker: 'cx33' },
+          askedWorker: 'cx43',
+        },
+        dnsFails: true,
+      });
+    });
+    const text = lines.join('\n');
+    expect(text).toContain('message   workers: cx33 (4 vCPU, 8 GB) now, you asked for cx43');
+    expect(text).toContain('message   vibecarbon scale e4');
+    // The smaller master and db wait for a failover whose DNS moved.
+    expect(text).not.toMatch(/smaller servers|database server: cx23/);
+  });
+
+  it('a failover whose DNS did not move says nothing about sizes', async () => {
+    const lines = await printed(async () => {
+      await runFailoverHA({
+        primaryReachable: true,
+        primaryTypes: OLD_CX33,
+        provisioned: { sizes: { master: 'cx23', db: 'cx23', worker: 'cx23' } },
+        dnsFails: true,
+      });
+    });
+    expect(lines.join('\n')).not.toMatch(/vibecarbon scale|smaller servers/);
   });
 });
 

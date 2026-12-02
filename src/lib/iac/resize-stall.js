@@ -185,6 +185,77 @@ export function serversInState(resources, role) {
 }
 
 /**
+ * @typedef {object} ServerSize
+ * @property {string} urn
+ * @property {string} name - the name the provider's console shows
+ * @property {string | null} role - `master`, `db`, `worker` or another label value
+ * @property {string | null} type - its size (type or plan), null when the state holds none
+ */
+
+/**
+ * Each server a stack's state holds, with its role and its size: the size
+ * input (SERVER_RESOURCE_TYPES `sizeInput`) from its outputs first (what the
+ * provider read back, and what a refresh brings up to date), then its inputs.
+ * A server marked for deletion is left out, as serversInState leaves it out.
+ * Failover keeps each standby server at the size this reads
+ * (src/lib/deploy/failover-sizes.js).
+ * @param {readonly any[] | null | undefined} resources - exportStack().deployment.resources
+ * @returns {ServerSize[]}
+ */
+export function serverSizesInState(resources) {
+  /** @type {ServerSize[]} */
+  const servers = [];
+  for (const resource of resources ?? []) {
+    const serverClass = SERVER_RESOURCE_TYPES[resource?.type];
+    if (!serverClass || resource.delete) continue;
+    /** @param {string} key */
+    const read = (key) => resource.outputs?.[key] ?? resource.inputs?.[key];
+    const name = read(serverClass.nameInput);
+    const type = read(serverClass.sizeInput);
+    servers.push({
+      urn: String(resource.urn ?? ''),
+      name: typeof name === 'string' && name !== '' ? name : logicalName(resource.urn),
+      role: roleOf(read(serverClass.labelsInput)),
+      type: typeof type === 'string' && type !== '' ? type : null,
+    });
+  }
+  return servers;
+}
+
+/** The preview steps that change what an existing server is: in place, or by a replacement. */
+const TYPE_CHANGE_OPS = new Set(['update', 'replace', 'create-replacement']);
+
+/**
+ * The size change a preview step plans for an existing server, or null: a
+ * server-class step that updates or replaces it with another size. Unlike
+ * resizeOf (the stall watch, one provider's plan input), it reads every
+ * server class, and it compares sizes without case, so a spelling the
+ * provider reads back differently is not a resize. Failover's converge
+ * refuses any plan with one (converge-cluster.js, keepServerTypes).
+ *
+ * @param {any} metadata - a resourcePreEvent's StepEventMetadata
+ * @returns {{ urn: string, name: string, role: string | null, from: string, to: string } | null}
+ */
+export function serverTypeChangeOf(metadata) {
+  const serverClass = SERVER_RESOURCE_TYPES[metadata?.type];
+  if (!serverClass || !TYPE_CHANGE_OPS.has(metadata.op)) return null;
+  const oldInputs = metadata.old?.inputs ?? {};
+  const oldOutputs = metadata.old?.outputs ?? {};
+  const from = oldOutputs[serverClass.sizeInput] ?? oldInputs[serverClass.sizeInput];
+  const to = metadata.new?.inputs?.[serverClass.sizeInput];
+  if (typeof from !== 'string' || typeof to !== 'string') return null;
+  if (from.toLowerCase() === to.toLowerCase()) return null;
+  const name = oldOutputs[serverClass.nameInput] ?? oldInputs[serverClass.nameInput];
+  return {
+    urn: String(metadata.urn ?? ''),
+    name: typeof name === 'string' && name !== '' ? name : logicalName(metadata.urn),
+    role: roleOf(oldOutputs[serverClass.labelsInput] ?? oldInputs[serverClass.labelsInput]),
+    from,
+    to,
+  };
+}
+
+/**
  * @typedef {object} Resize
  * @property {string} urn
  * @property {string} id - the provider's id for the server
@@ -280,7 +351,7 @@ const COMMANDS = Object.freeze({
   failover: {
     noun: 'failover',
     rerun:
-      'it asks for the resize again only if it was reverted, under the same watch, and stops again if that one stalls too; otherwise it goes on with the failover',
+      'it reads the size each server runs then and asks for no resize, so it goes on with the failover',
   },
 });
 
