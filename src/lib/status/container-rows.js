@@ -130,5 +130,7 @@ export function formatContainerRow(row, indent = '  ') {
       label = c.dim(row.label);
   }
   const tail = row.detail ? c.dim(row.detail) : row.latencyMs ? c.dim(`${row.latencyMs}ms`) : '';
-  return `${indent}${c.dim(row.name.padEnd(28))}${icon} ${label}  ${tail}`;
+  // A name past the column still gets a space before the icon (`ns/workload` runs long).
+  const name = row.name.length >= 28 ? `${row.name} ` : row.name.padEnd(28);
+  return `${indent}${c.dim(name)}${icon} ${label}  ${tail}`;
 }

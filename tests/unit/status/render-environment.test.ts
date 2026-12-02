@@ -101,6 +101,44 @@ describe('formatServerLines', () => {
     ]);
   });
 
+  it('a short platform namespace lists each unhealthy pod with its reason', () => {
+    const lines = formatServerLines([servers[0]], {
+      containers: {
+        'prod-primary': {
+          kind: 'k8s',
+          ip: '1.1.1.1',
+          rows: [row('app', 'healthy')],
+          platform: {
+            'kube-system': {
+              healthy: 5,
+              total: 7,
+              unhealthy: [
+                {
+                  name: 'cluster-autoscaler',
+                  reason: 'pending',
+                  detail: '0/2 nodes are available',
+                  health: 'starting',
+                },
+                {
+                  name: 'metrics-server',
+                  reason: 'CrashLoopBackOff',
+                  detail: 'restarts 4',
+                  health: 'unhealthy',
+                },
+              ],
+            },
+          },
+          nodes: { ready: 2, total: 2 },
+        },
+      },
+    }).map(strip);
+    expect(lines.slice(1)).toEqual([
+      '    pods ● 1/1 healthy · nodes 2/2 ready · kube-system 5/7',
+      '      kube-system/cluster-autoscaler ● pending  0/2 nodes are available',
+      '      kube-system/metrics-server  ● CrashLoopBackOff  restarts 4',
+    ]);
+  });
+
   // A read that failed is no verdict: yellow "unreadable" with its reason,
   // never red. The reason says what failed (a timeout, a refused connection).
   it('a failed read renders as unreadable in yellow, not as a red verdict', () => {

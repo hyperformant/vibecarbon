@@ -167,10 +167,12 @@ export function podDisplayName(pod) {
 
 /**
  * Split the cluster's pods (every namespace) into app rows (vibecarbon
- * namespace) and per-namespace rollups for everything else.
+ * namespace) and per-namespace rollups for everything else. A rollup keeps `healthy` and
+ * `total` and names each pod that is not healthy, by workload, with the reason
+ * classifyPod worked out (`unhealthy: [{name, reason, detail, health}]`).
  *
  * @param {{items?: object[]}} podsJson
- * @returns {{app: Array<{name: string, container: string, health: string, label: string, detail: string, latencyMs: number}>, platform: Record<string, {healthy: number, total: number}>}}
+ * @returns {{app: Array<{name: string, container: string, health: string, label: string, detail: string, latencyMs: number}>, platform: Record<string, {healthy: number, total: number, unhealthy: Array<{name: string, reason: string, detail: string, health: string}>}>}}
  */
 export function rowsFromPods(podsJson) {
   const app = [];
@@ -185,12 +187,23 @@ export function rowsFromPods(podsJson) {
     }
     if (verdict.health === 'done') continue;
     if (!platform[ns]) {
-      platform[ns] = { healthy: 0, total: 0 };
+      platform[ns] = { healthy: 0, total: 0, unhealthy: [] };
     }
     const bucket = platform[ns];
     bucket.total += 1;
     if (verdict.health === 'healthy') bucket.healthy += 1;
+    else {
+      // Name what is short, so "kube-system 6/7" says which pod and why.
+      bucket.unhealthy.push({
+        name: podDisplayName(pod),
+        reason: verdict.label,
+        detail: verdict.detail,
+        health: verdict.health,
+      });
+    }
   }
+  for (const bucket of Object.values(platform))
+    bucket.unhealthy.sort((a, b) => a.name.localeCompare(b.name));
   app.sort((a, b) => a.name.localeCompare(b.name));
   return { app, platform };
 }
