@@ -40,7 +40,7 @@ import {
 } from './lib/deploy/replication.js';
 import { REPLICATION_SLOT_HEALTH_SQL, SLOT_WAL_SETTINGS } from './lib/deploy/replication-slot.js';
 import { haTierOf, reconcileRetiredFence } from './lib/deploy/retired-fence.js';
-import { isComposeTier, tierOrNull } from './lib/deploy/tier-registry.js';
+import { isComposeTier, isHATier, tierOrNull } from './lib/deploy/tier-registry.js';
 import { operatorScopesForProviderAndDns } from './lib/dns-provider.js';
 import { parseDotenv } from './lib/dotenv.js';
 import { findOrphanStacks, listVibecarbonStacks } from './lib/local-stacks.js';
@@ -577,8 +577,7 @@ export async function checkReplication(envName, envConfig, projectName, deps = {
     timeoutMs = 10_000,
   } = deps;
 
-  const isHA = !!(envConfig.ha?.enabled || envConfig.ha === true || envConfig.secondaryRegion);
-  if (!isHA) return null;
+  if (!isHATier(tierOrNull(envConfig))) return null;
 
   const primary = resolvePrimary(envConfig, { env: envName });
   if (!primary?.ip) return null;

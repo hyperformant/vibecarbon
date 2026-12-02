@@ -73,7 +73,7 @@ import {
   VolumeAttachRefusedError,
   WRITE_FENCE_SETTING,
 } from './replication.js';
-import { isHATier, tierOrNull } from './tier-registry.js';
+import { isComposeTier, isHATier, isK8sTier, tierOrNull } from './tier-registry.js';
 import {
   COMPOSE_WALG_ROLE_HOST_DIR,
   DB_ROLE_CONFIGMAP,
@@ -144,17 +144,14 @@ export function haTierOf(envConfig) {
  * @returns {Array<{ ip: string, name?: string }>}
  */
 export function retiredSides({ envConfig, tier }) {
-  if (!swappedSinceLastDeploy(envConfig)) return [];
-  if (tier === 'compose-ha') {
+  if (!swappedSinceLastDeploy(envConfig) || !isHATier(tier)) return [];
+  if (isComposeTier(tier)) {
     return (envConfig.servers ?? [])
       .filter((sv) => sv?.role === 'standby' && sv.ip)
       .map((sv) => ({ ip: sv.ip, ...(sv.name && { name: sv.name }) }));
   }
-  if (tier === 'k8s-ha') {
-    const ip = envConfig.ha?.standby?.masterIp;
-    return ip ? [{ ip }] : [];
-  }
-  return [];
+  const ip = envConfig.ha?.standby?.masterIp;
+  return ip ? [{ ip }] : [];
 }
 
 /** True when `ip` is a side the persisted roles call retired, on either HA tier. */
@@ -688,7 +685,8 @@ function composeBackend({
 }
 
 async function backendFor(tier, { projectName, sshKeyPath, deps, envConfig }) {
-  if (tier === 'k8s-ha') {
+  if (!isHATier(tier)) throw new Error(`retired fence: unknown tier ${JSON.stringify(tier)}`);
+  if (isK8sTier(tier)) {
     return k8sBackend({
       kubectl: deps.kubectl ?? ((ip, argv, opts) => sshKubectl(ip, sshKeyPath, argv, opts)),
       psqlFor: deps.psql ?? ((ip) => k8sPsqlRunner(ip, sshKeyPath)),
@@ -700,24 +698,21 @@ async function backendFor(tier, { projectName, sshKeyPath, deps, envConfig }) {
       attachRefusals: attachRefusalsOf(providerFor(envConfig)),
     });
   }
-  if (tier === 'compose-ha') {
-    if (!envConfig) {
-      throw new Error(
-        'retired fence: the compose tier needs envConfig, whose enabled add-ons name the writers to fence',
-      );
-    }
-    const psqlFor = deps.psql || (await tierPsqlFor(tier, { sshKeyPath, projectName }));
-    return composeBackend({
-      run: deps.run ?? ((ip, command, opts) => composeSshRun(ip, sshKeyPath, command, opts)),
-      psqlFor,
-      projectName,
-      sshKeyPath,
-      zeroWorkloads: deps.zeroWorkloads,
-      demoteWalgRole: deps.demoteWalgRole,
-      writerServices: composeWriterServices(enabledAddonNames(envConfig)),
-    });
+  if (!envConfig) {
+    throw new Error(
+      'retired fence: the compose tier needs envConfig, whose enabled add-ons name the writers to fence',
+    );
   }
-  throw new Error(`retired fence: unknown tier ${JSON.stringify(tier)}`);
+  const psqlFor = deps.psql || (await tierPsqlFor(tier, { sshKeyPath, projectName }));
+  return composeBackend({
+    run: deps.run ?? ((ip, command, opts) => composeSshRun(ip, sshKeyPath, command, opts)),
+    psqlFor,
+    projectName,
+    sshKeyPath,
+    zeroWorkloads: deps.zeroWorkloads,
+    demoteWalgRole: deps.demoteWalgRole,
+    writerServices: composeWriterServices(enabledAddonNames(envConfig)),
+  });
 }
 
 /**
@@ -910,7 +905,8 @@ export async function clearRetiredFence({ tier, ip, projectName, environment, de
         'rerun vibecarbon deploy to finish',
     );
   const firstLine = (err) => String(err?.message ?? err).split('\n')[0];
-  if (tier === 'k8s-ha') {
+  if (!isHATier(tier)) throw new Error(`retired fence: unknown tier ${JSON.stringify(tier)}`);
+  if (isK8sTier(tier)) {
     const kubectl = deps.kubectl ?? ((h, argv, opts) => sshKubectl(h, sshKeyPath, argv, opts));
     try {
       // A merge-patch null removes the key, and is a no-op when it is absent.
@@ -950,23 +946,20 @@ export async function clearRetiredFence({ tier, ip, projectName, environment, de
     }
     return { cleared: true };
   }
-  if (tier === 'compose-ha') {
-    const run = deps.run ?? ((h, command, opts) => composeSshRun(h, sshKeyPath, command, opts));
-    const out = await run(
-      ip,
-      `rm -f /opt/${projectName}/${RETIRED_HOST_MARKER} && ` +
-        `docker exec -u postgres ${projectName}-db sh -c 'rm -f ${DB_MARKER_PATH}' && echo CLEARED`,
-      { timeout: 30_000 },
-    );
-    if (String(out === false ? '' : (out ?? '')).trim() !== 'CLEARED') {
-      throw fail('the node or its db did not answer');
-    }
-    try {
-      await clearDbReadOnly(exec);
-    } catch (err) {
-      throw fail(firstLine(err));
-    }
-    return { cleared: true };
+  const run = deps.run ?? ((h, command, opts) => composeSshRun(h, sshKeyPath, command, opts));
+  const out = await run(
+    ip,
+    `rm -f /opt/${projectName}/${RETIRED_HOST_MARKER} && ` +
+      `docker exec -u postgres ${projectName}-db sh -c 'rm -f ${DB_MARKER_PATH}' && echo CLEARED`,
+    { timeout: 30_000 },
+  );
+  if (String(out === false ? '' : (out ?? '')).trim() !== 'CLEARED') {
+    throw fail('the node or its db did not answer');
   }
-  throw new Error(`retired fence: unknown tier ${JSON.stringify(tier)}`);
+  try {
+    await clearDbReadOnly(exec);
+  } catch (err) {
+    throw fail(firstLine(err));
+  }
+  return { cleared: true };
 }
