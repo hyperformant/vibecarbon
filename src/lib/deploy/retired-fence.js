@@ -887,7 +887,7 @@ export async function clearRetiredFence({ tier, ip, projectName, environment, de
   const sshKeyPath = deps.sshKeyPath ?? sshKeyPathFor(environment);
   const { warn = (line) => p.log.warn(line) } = deps;
   let psqlFor = deps.psql;
-  if (!psqlFor && (tier === 'k8s-ha' || tier === 'compose-ha')) {
+  if (!psqlFor && isHATier(tier)) {
     psqlFor = await tierPsqlFor(tier, { sshKeyPath, projectName });
   }
   const exec = psqlFor ? psqlFor(ip) : null;

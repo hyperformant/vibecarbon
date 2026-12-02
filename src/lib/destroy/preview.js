@@ -36,7 +36,7 @@ import { join } from 'node:path';
 import { backupsTargetOf } from '../backups-bucket.js';
 import { c } from '../colors.js';
 import { haSshKeyName } from '../deploy/k8s/ha-ssh-key.js';
-import { tierOrNull } from '../deploy/tier-registry.js';
+import { isK8sTier, tierOrNull } from '../deploy/tier-registry.js';
 import { DNS_PROVIDERS, hasAutomatedDns } from '../dns-provider.js';
 import { providerFor } from '../providers/index.js';
 
@@ -103,7 +103,7 @@ export function destroyPreviewBody({
   // tier: a cluster's pulumi destroy and sweeps take its network, volumes
   // and the rest with it (destroyK8sTier). An unrecorded mode has no teardown.
   const tier = tierOrNull(envConfig);
-  const cluster = tier === 'k8s' || tier === 'k8s-ha';
+  const cluster = isK8sTier(tier);
   const theCluster = tier === 'k8s-ha' ? "each cluster's" : "the cluster's";
 
   const serverList =

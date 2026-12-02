@@ -53,22 +53,13 @@ const REGISTRY_ANSWERS: ReadonlyArray<{ name: string; answer: (tier: string) => 
 
 /**
  * Every hand-written tier predicate, as `file: the predicate = the registry
- * predicate it equals for every tier id`. One line per occurrence.
+ * predicate it equals for every tier id`. One line per occurrence, and one
+ * that stays says why above it.
  */
 const HAND_WRITTEN: readonly string[] = [
-  "src/deploy.js: mode === 'compose' || mode === 'compose-ha' = isComposeTier",
-  "src/deploy.js: mode === 'compose-ha' || mode === 'k8s-ha' = isHATier",
-  "src/deploy.js: mode === 'k8s' || mode === 'k8s-ha' = isK8sTier",
-  "src/lib/deploy/compose/app-image.js: tier !== 'compose' && tier !== 'compose-ha' = !isComposeTier",
-  "src/lib/deploy/failover-guard.js: tier !== 'compose-ha' && tier !== 'k8s-ha' = !isHATier",
-  "src/lib/deploy/orchestrator.js: tier === 'compose-ha' || tier === 'k8s-ha' = isHATier",
-  "src/lib/deploy/plan/destroy-plan.js: tier === 'k8s' || tier === 'k8s-ha' = isK8sTier",
-  "src/lib/deploy/plan/scale-plan.js: tier === 'compose' || tier === 'compose-ha' = isComposeTier",
-  "src/lib/deploy/plan/scale-plan.js: tier === 'k8s' || tier === 'k8s-ha' = isK8sTier",
-  "src/lib/deploy/preflight.js: tier !== 'k8s' && tier !== 'k8s-ha' = !isK8sTier",
-  "src/lib/deploy/preflight.js: tier === 'k8s' || tier === 'k8s-ha' = isK8sTier",
-  "src/lib/deploy/retired-fence.js: tier === 'k8s-ha' || tier === 'compose-ha' = isHATier",
-  "src/lib/destroy/preview.js: tier === 'k8s' || tier === 'k8s-ha' = isK8sTier",
+  // Stays: a check of an argument, not a class of tiers. The function takes
+  // 'compose' or 'k8s' and throws on anything else, a value that is no tier
+  // id included, where isHATier would answer false and let it through.
   "src/lib/walg/post-promote-backup.js: tier !== 'compose' && tier !== 'k8s' = isHATier, on tier ids only",
   "tests/e2e/checks/addons-ready.ts: opts.mode.startsWith('compose') = isComposeTier",
   "tests/e2e/checks/addons-ready.ts: opts.mode.startsWith('compose') = isComposeTier",
