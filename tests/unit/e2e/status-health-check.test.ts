@@ -71,6 +71,30 @@ describe('assessStatusJson', () => {
       problems: ['tls unknown'],
     });
   });
+  it('names the unhealthy platform pods and why, not just the count', () => {
+    const j = structuredClone(green);
+    j.environments.prod.checks.containers.p.platform = {
+      'kube-system': {
+        healthy: 5,
+        total: 7,
+        unhealthy: [
+          { name: 'cluster-autoscaler', reason: 'pending', detail: '0/2 nodes are available' },
+          { name: 'metrics-server', reason: 'CrashLoopBackOff' },
+        ],
+      },
+    } as never;
+    expect(assessStatusJson(j, 'prod')).toMatchObject({
+      ok: false,
+      problems: [
+        'p: kube-system 5/7 (cluster-autoscaler pending 0/2 nodes are available, metrics-server CrashLoopBackOff)',
+      ],
+    });
+  });
+  it('a status with no pod names still reports the count', () => {
+    const j = structuredClone(green);
+    j.environments.prod.checks.containers.p.platform['flux-system'].healthy = 3;
+    expect(assessStatusJson(j, 'prod')).toMatchObject({ problems: ['p: flux-system 3/4'] });
+  });
   it('is retryable on starting rows only', () => {
     const j = structuredClone(green);
     j.environments.prod.checks.containers.p.rows.push(

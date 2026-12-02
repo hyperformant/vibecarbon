@@ -36,6 +36,7 @@ describe('isClusterScopedStep', () => {
       'scale',
       'restore',
       'failover',
+      'verify-status',
     ] as StepName[]) {
       expect(isClusterScopedStep(step)).toBe(true);
     }
@@ -86,6 +87,23 @@ describe('buildClusterScopedDiagnostics', () => {
     }
     expect(CLUSTER_DIAG_NAMESPACES).toContain('kube-system');
     expect(CLUSTER_DIAG_NAMESPACES).toContain('vibecarbon');
+  });
+
+  it('covers every other namespace the status check counts, with describe and both logs', () => {
+    const other = cmds.filter((c) => c.label.includes('other namespaces'));
+    expect(other).toHaveLength(2);
+    const [describeCmd, logsCmd] = other.map((c) => c.argv.join(' '));
+    // One -A listing minus the two namespaces covered above, ns/name pairs.
+    for (const s of [describeCmd, logsCmd]) {
+      expect(s).toContain('get pods -A --no-headers');
+      expect(s).toContain('$1!="kube-system" && $1!="vibecarbon"');
+      expect(s).toContain(`head -${CLUSTER_DIAG_MAX_PODS}`);
+      expect(s).toContain('timeout ');
+    }
+    expect(describeCmd).toContain('-n "$ns" describe pod "$p"');
+    expect(logsCmd).toContain('-n "$ns" logs "$p" --previous --all-containers');
+    expect(logsCmd).toContain('-n "$ns" logs "$p" --all-containers');
+    expect(logsCmd).not.toMatch(/secret/i);
   });
 
   it('selects NOT-READY pods, not just not-Running ones', () => {

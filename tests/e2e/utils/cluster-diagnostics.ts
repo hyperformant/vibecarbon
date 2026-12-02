@@ -77,6 +77,10 @@ const CLUSTER_SCOPED_STEPS: ReadonlySet<StepName> = new Set<StepName>([
   'restore',
   'failover',
   'failback',
+  // The status check counts every platform namespace, so the bundle must
+  // cover them (Vultr k8s-ha run 46783862586 failed it on "kube-system 6/7"
+  // with nothing naming the pod).
+  'verify-status',
 ]);
 
 export function isClusterScopedStep(step: StepName): boolean {
@@ -200,6 +204,41 @@ export function buildClusterScopedDiagnostics(
       timeoutMs: 90_000,
     });
   }
+
+  // Every other namespace the status check counts (cert-manager, traefik,
+  // flux-system, ...): not-Ready pods across them, one capped fan-out, each
+  // described and logged like the two above. Namespaces are read from the pod
+  // listing, so a namespace added later is covered without an edit here.
+  const otherBad =
+    `kubectl --kubeconfig ${kubeconfig} get pods -A --no-headers 2>&1 | ` +
+    `awk '$1!="kube-system" && $1!="vibecarbon" {split($3,r,"/"); if ($4!="Completed" && ($4!="Running" || r[1]+0 < r[2]+0)) print $1"/"$2}' | ` +
+    `head -${CLUSTER_DIAG_MAX_PODS}`;
+  const perPod = (verb: string) =>
+    `set -o pipefail; bad=$(${otherBad}); if [ -z "$bad" ]; then echo '(all pods Ready)'; else ` +
+    `for np in $bad; do ns=\${np%%/*}; p=\${np#*/}; ${verb}; done; fi`;
+  cmds.push({
+    label: `${label}: describe not-Ready pods (other namespaces)`,
+    cmd: 'bash',
+    argv: [
+      '-c',
+      perPod(
+        `echo "=== $np ==="; timeout ${PER_POD_TIMEOUT_S} kubectl --kubeconfig ${kubeconfig} -n "$ns" describe pod "$p" 2>&1 | tail -${CLUSTER_DIAG_DESCRIBE_TAIL} || true`,
+      ),
+    ],
+    timeoutMs: 60_000,
+  });
+  cmds.push({
+    label: `${label}: logs from not-Ready pods (--previous + current, other namespaces)`,
+    cmd: 'bash',
+    argv: [
+      '-c',
+      perPod(
+        `echo "=== $np (--previous) ==="; timeout ${PER_POD_TIMEOUT_S} kubectl --kubeconfig ${kubeconfig} -n "$ns" logs "$p" --previous --all-containers --tail=${CLUSTER_DIAG_LOG_TAIL} 2>&1 | tail -${CLUSTER_DIAG_LOG_TAIL} || true; ` +
+          `echo "=== $np (current) ==="; timeout ${PER_POD_TIMEOUT_S} kubectl --kubeconfig ${kubeconfig} -n "$ns" logs "$p" --all-containers --tail=${CLUSTER_DIAG_LOG_TAIL} 2>&1 | tail -${CLUSTER_DIAG_LOG_TAIL} || true`,
+      ),
+    ],
+    timeoutMs: 90_000,
+  });
 
   return cmds;
 }

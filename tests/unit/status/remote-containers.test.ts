@@ -455,9 +455,69 @@ describe('rowsFromPods', () => {
   it('rolls other namespaces up as healthy/total, excluding done pods from both', () => {
     const { platform } = rowsFromPods(list);
     expect(platform).toEqual({
-      'flux-system': { healthy: 1, total: 2 },
-      'cert-manager': { healthy: 1, total: 1 },
-      'kube-system': { healthy: 1, total: 1 },
+      'flux-system': {
+        healthy: 1,
+        total: 2,
+        unhealthy: [
+          { name: 'kustomize-controller', reason: 'pending', detail: '', health: 'starting' },
+        ],
+      },
+      'cert-manager': { healthy: 1, total: 1, unhealthy: [] },
+      'kube-system': { healthy: 1, total: 1, unhealthy: [] },
+    });
+  });
+
+  it('names each unhealthy platform pod by workload with the reason classifyPod gives', () => {
+    const { platform } = rowsFromPods({
+      items: [
+        pod({
+          metadata: {
+            name: 'cluster-autoscaler-6d9f8b5c6-abcde',
+            namespace: 'kube-system',
+            labels: { 'pod-template-hash': '6d9f8b5c6' },
+            ownerReferences: [{ kind: 'ReplicaSet', name: 'cluster-autoscaler-6d9f8b5c6' }],
+          },
+          status: {
+            phase: 'Pending',
+            conditions: [
+              { type: 'PodScheduled', status: 'False', message: '0/2 nodes are available' },
+            ],
+          },
+        }),
+        pod({
+          metadata: {
+            name: 'metrics-server-7c8d9f5b4-zzzzz',
+            namespace: 'kube-system',
+            labels: { 'pod-template-hash': '7c8d9f5b4' },
+            ownerReferences: [{ kind: 'ReplicaSet', name: 'metrics-server-7c8d9f5b4' }],
+          },
+          status: {
+            phase: 'Running',
+            containerStatuses: [
+              { ready: false, restartCount: 4, state: { waiting: { reason: 'CrashLoopBackOff' } } },
+            ],
+          },
+        }),
+        pod({ metadata: { name: 'coredns-x', namespace: 'kube-system' } }),
+      ],
+    });
+    expect(platform['kube-system']).toEqual({
+      healthy: 1,
+      total: 3,
+      unhealthy: [
+        {
+          name: 'cluster-autoscaler',
+          reason: 'pending',
+          detail: '0/2 nodes are available',
+          health: 'starting',
+        },
+        {
+          name: 'metrics-server',
+          reason: 'CrashLoopBackOff',
+          detail: 'restarts 4',
+          health: 'unhealthy',
+        },
+      ],
     });
   });
 
@@ -793,7 +853,7 @@ describe('checkRemoteContainers', () => {
           latencyMs: 0,
         },
       ],
-      platform: { 'flux-system': { healthy: 1, total: 1 } },
+      platform: { 'flux-system': { healthy: 1, total: 1, unhealthy: [] } },
       nodes: { ready: 1, total: 1 },
     });
   });
