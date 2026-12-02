@@ -1,20 +1,22 @@
 /**
- * Census: after any REST write to a k8s-ha cluster's firewall, the next up
- * plans no rule change.
+ * Census: after any REST write to an HA side's firewall, k8s-ha cluster or
+ * compose-ha server, the next up plans no rule change.
  *
  * Every up refreshes first (src/lib/iac/index.js prepareStackForUp), so the
  * live rule list, REST-written rules included, lands in state, and the up
  * then resets the firewall to the rules its program declares. Hetzner,
- * DigitalOcean and Linode declare their inbound rules inline on one
- * resource. Two REST writers touch those rules: the operator push
- * (applyOperatorCidrs: `vibecarbon access`, the deploy) and the k8s-ha
- * replication opener (buildReplicationFirewallRules: UDP 51821 from the peer
- * cluster's database node). The operator rules survive because both program
- * builders declare them from the saved operatorCidrs. The replication rule
- * had no saved input, so every scale dropped it on both clusters and every
- * failover on the standby, and on Hetzner (`replaceOnChanges: ['*']`) each
- * of those ups replaced the whole firewall. Now the programs declare it from
- * the peer's recorded database address (replicationPeerIpFor).
+ * DigitalOcean, Linode and Scaleway declare their inbound rules inline on
+ * one resource, in both their k8s and compose programs. Two REST writers
+ * touch those rules: the operator push (applyOperatorCidrs: `vibecarbon
+ * access`, the deploy) and the HA replication opener
+ * (buildReplicationFirewallRules: UDP 51821 from the peer's database node,
+ * on compose-ha the peer server). The operator rules survive because every
+ * program builder declares them from the saved operatorCidrs. The
+ * replication rule had no saved input, so every k8s-ha scale dropped it on
+ * both clusters and every failover on the standby, every compose-ha up after
+ * the first dropped it on both servers, and on Hetzner (`replaceOnChanges:
+ * ['*']`) each of those ups replaced the whole firewall. Now the programs
+ * declare it from the peer's recorded address (replicationPeerIpFor).
  *
  * That only holds while the declared rule equals what REST writes, field for
  * field and in order: a rule differing in a description, a port string, a
@@ -23,17 +25,18 @@
  * provider's REST wire shape, and checked against the provider's own REST
  * writers.
  *
- * A provider whose k8s program leaves the operator rules to REST
+ * A provider whose programs leave the operator rules to REST
  * (OPERATOR_RULES_AFTER_UP: Vultr) keeps REST as the only writer of all
- * three ports (ruling RV5): its program must declare none of them.
+ * three ports (ruling RV5): its programs must declare none of them.
  *
- * Walks the k8s providers of the registry (k8sCensusProviders), not a hand
- * list: a provider that sells k8s, or lands its k8s code ahead of the tier,
- * must have a wire mapping below or be a REST-only writer.
+ * Walks the registry, not a hand list: the k8s providers
+ * (k8sCensusProviders) and every provider that sells compose-ha. Each must
+ * have a wire mapping below or be a REST-only writer.
  */
 import { join } from 'node:path';
 import * as pulumi from '@pulumi/pulumi';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { PROVIDERS } from '../../../src/lib/providers/index.js';
 import { canonicalScalewayRule } from '../../../src/lib/providers/scaleway.js';
 import { buildProgramConfig } from '../../../src/lib/scale-plan.js';
 import { k8sCensusProviders } from '../../_shared/k8s-built-ahead.js';
@@ -80,12 +83,15 @@ pulumi.runtime.setMocks(
 type Rule = Record<string, unknown>;
 type Registered = (typeof registered)[number];
 
+type Program = (config: object) => Promise<() => Promise<Record<string, unknown>>>;
 type K8sProvider = {
   NAME: string;
   REGIONS: Record<string, unknown>;
   DEFAULT_K8S_NODE_TYPE: string;
+  DEFAULT_COMPOSE_TYPE: string;
   OPERATOR_RULES_AFTER_UP: boolean;
-  getK8sProgram: (config: object) => Promise<() => Promise<Record<string, unknown>>>;
+  getK8sProgram: Program;
+  getComposeProgram: Program;
   new (
     token: string,
   ): {
@@ -204,32 +210,77 @@ const INLINE: Record<
   },
 };
 
-const k8sProviders = k8sCensusProviders('program') as unknown as [string, K8sProvider][];
-const inlineProviders = k8sProviders.filter(([, P]) => !P.OPERATOR_RULES_AFTER_UP);
-const restOnlyProviders = k8sProviders.filter(([, P]) => P.OPERATOR_RULES_AFTER_UP);
+type Tier = 'k8s' | 'compose';
 
-/** Run one k8s-ha side's program under the mocks; every resource it registered. */
-async function run(Provider: K8sProvider, extra: Record<string, unknown>): Promise<Registered[]> {
+/**
+ * Per tier: the providers walked, and the config one HA side's program is
+ * built from (the `prod-primary` stack), before the case's own fields.
+ */
+const TIERS: Record<
+  Tier,
+  {
+    providers: [string, K8sProvider][];
+    build: (P: K8sProvider, extra: object) => ReturnType<Program>;
+  }
+> = {
+  k8s: {
+    providers: k8sCensusProviders('program') as unknown as [string, K8sProvider][],
+    build: (P, extra) =>
+      P.getK8sProgram({
+        projectName: 'acme',
+        environment: 'prod-primary',
+        sshPublicKey: 'ssh-ed25519 AAAAtest test@example.com',
+        existingSshKeyId: '4242',
+        location: Object.keys(P.REGIONS)[0],
+        masterServerType: P.DEFAULT_K8S_NODE_TYPE,
+        dbServerType: P.DEFAULT_K8S_NODE_TYPE,
+        workerServerType: P.DEFAULT_K8S_NODE_TYPE,
+        minWorkers: 1,
+        maxWorkers: 2,
+        k3sVersion: 'v1.37.2+k3s1',
+        labels: { 'managed-by': 'vibecarbon', 'os-flavor': 'k3s' },
+        allowedSshIps: OPERATOR,
+        allowedK8sApiIps: OPERATOR,
+        k3sToken: 'SENTINEL-k3s-token',
+        ...extra,
+      }),
+  },
+  // As haProvisionServers builds each compose-ha side's program.
+  compose: {
+    providers: (Object.entries(PROVIDERS) as unknown as [string, K8sProvider][]).filter(([, P]) =>
+      (P as unknown as { SUPPORTED_TIERS: string[] }).SUPPORTED_TIERS.includes('compose-ha'),
+    ),
+    build: (P, extra) =>
+      P.getComposeProgram({
+        projectName: 'acme',
+        environment: 'prod-primary',
+        sshPublicKey: 'ssh-ed25519 AAAAtest test@example.com',
+        existingSshKeyId: '4242',
+        location: Object.keys(P.REGIONS)[0],
+        serverType: P.DEFAULT_COMPOSE_TYPE,
+        labels: { 'managed-by': 'vibecarbon', role: 'primary' },
+        allowedSshIps: OPERATOR,
+        ...extra,
+      }),
+  },
+};
+const TIER_IDS = Object.keys(TIERS) as Tier[];
+const inlineOf = (tier: Tier) =>
+  TIERS[tier].providers.filter(([, P]) => !P.OPERATOR_RULES_AFTER_UP);
+const restOnlyOf = (tier: Tier) =>
+  TIERS[tier].providers.filter(([, P]) => P.OPERATOR_RULES_AFTER_UP);
+/** `[tier, id, Provider]` for every provider of every tier `pick` returns. */
+const cases = (pick: (tier: Tier) => [string, K8sProvider][]) =>
+  TIER_IDS.flatMap((tier) => pick(tier).map(([id, P]) => [tier, id, P] as const));
+
+/** Run one HA side's program under the mocks; every resource it registered. */
+async function run(
+  tier: Tier,
+  Provider: K8sProvider,
+  extra: Record<string, unknown>,
+): Promise<Registered[]> {
   registered.length = 0;
-  const node = Provider.DEFAULT_K8S_NODE_TYPE;
-  const program = await Provider.getK8sProgram({
-    projectName: 'acme',
-    environment: 'prod-primary',
-    sshPublicKey: 'ssh-ed25519 AAAAtest test@example.com',
-    existingSshKeyId: '4242',
-    location: Object.keys(Provider.REGIONS)[0],
-    masterServerType: node,
-    dbServerType: node,
-    workerServerType: node,
-    minWorkers: 1,
-    maxWorkers: 2,
-    k3sVersion: 'v1.37.2+k3s1',
-    labels: { 'managed-by': 'vibecarbon', 'os-flavor': 'k3s' },
-    allowedSshIps: OPERATOR,
-    allowedK8sApiIps: OPERATOR,
-    k3sToken: 'SENTINEL-k3s-token',
-    ...extra,
-  });
+  const program = await TIERS[tier].build(Provider, extra);
   const outputs = await program();
   // Registration is asynchronous under the mocks: let every output resolve,
   // then wait until no more resources arrive.
@@ -246,10 +297,15 @@ const canon = (id: string, rules: Rule[] | null) =>
   rules === null ? null : (INLINE[id].canon ?? ((r: Rule[]) => r))(rules);
 
 /** The declared inbound rules in REST wire shape, in declared order. */
-async function declared(id: string, Provider: K8sProvider, extra: Record<string, unknown>) {
+async function declared(
+  tier: Tier,
+  id: string,
+  Provider: K8sProvider,
+  extra: Record<string, unknown>,
+) {
   const { type, toWire } = INLINE[id];
-  const firewalls = (await run(Provider, extra)).filter((r) => r.type === type);
-  expect(firewalls, `${Provider.NAME}: one ${type}`).toHaveLength(1);
+  const firewalls = (await run(tier, Provider, extra)).filter((r) => r.type === type);
+  expect(firewalls, `${Provider.NAME} ${tier}: one ${type}`).toHaveLength(1);
   return toWire(firewalls[0].inputs);
 }
 
@@ -257,10 +313,17 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('k8s firewall round trip census', () => {
-  it('every k8s provider either declares its rules inline here or leaves them to REST', () => {
-    expect(inlineProviders.map(([id]) => id).sort()).toEqual(Object.keys(INLINE).sort());
-  });
+describe('HA firewall round trip census', () => {
+  it.each(TIER_IDS)(
+    'every %s provider either declares its rules inline here or leaves them to REST',
+    (tier) => {
+      expect(
+        inlineOf(tier)
+          .map(([id]) => id)
+          .sort(),
+      ).toEqual(Object.keys(INLINE).sort());
+    },
+  );
 
   // Where a refresh does not read the rules back in place, the first up after
   // a REST insert rewrites the group to the declared list, and the e2e scale
@@ -269,7 +332,7 @@ describe('k8s firewall round trip census', () => {
   // finds at another index (ScalewayProvider.K8S_FIREWALL_RULES_READ_BACK_IN_PLACE).
   it('only Scaleway reads its inline rules back out of place', () => {
     expect(
-      inlineProviders
+      inlineOf('k8s')
         .filter(
           ([, P]) =>
             !(P as unknown as { K8S_FIREWALL_RULES_READ_BACK_IN_PLACE: boolean })
@@ -279,139 +342,171 @@ describe('k8s firewall round trip census', () => {
     ).toEqual(['scaleway']);
   });
 
-  describe.each(inlineProviders)('%s: the declared list is what REST leaves', (id, Provider) => {
-    const provider = () => new Provider('census-token');
+  describe.each(cases(inlineOf))(
+    '%s %s: the declared list is what REST leaves',
+    (tier, id, Provider) => {
+      const provider = () => new Provider('census-token');
 
-    it('a side with no recorded peer declares no replication rule', async () => {
-      const rules = await declared(id, Provider, {});
-      expect(JSON.stringify(rules)).not.toContain(REPLICATION_PORT);
-    });
+      it('a side with no recorded peer declares no replication rule', async () => {
+        const rules = await declared(tier, id, Provider, {});
+        expect(JSON.stringify(rules)).not.toContain(REPLICATION_PORT);
+      });
 
-    it('the first deploy: REST adds exactly the rule the next up declares, in the order the REST writers produce', async () => {
-      const without = await declared(id, Provider, {});
-      const withPeer = await declared(id, Provider, { replicationPeerIp: PEER });
-      // What the deploy's REST opener writes on the firewall the first up
-      // made (no peer recorded yet), compared whole and in order with what
-      // the next up declares once the peer is recorded.
-      const written = provider().buildReplicationFirewallRules(
-        INLINE[id].wrap(structuredClone(without)),
-        PEER,
-      );
-      expect(canon(id, written)).toEqual(canon(id, withPeer));
-    });
+      it('a side with a recorded peer declares the rule from that address, once', async () => {
+        const rules = await declared(tier, id, Provider, { replicationPeerIp: PEER });
+        const replication = rules.filter((r) => JSON.stringify(r).includes(REPLICATION_PORT));
+        expect(replication).toHaveLength(1);
+        expect(JSON.stringify(replication[0])).toContain(PEER);
+      });
 
-    it('once declared, the REST opener has nothing to write', async () => {
-      const withPeer = await declared(id, Provider, { replicationPeerIp: PEER });
-      expect(provider().buildReplicationFirewallRules(INLINE[id].wrap(withPeer), PEER)).toBeNull();
-    });
+      it('the first deploy: REST adds exactly the rule the next up declares, in the order the REST writers produce', async () => {
+        const without = await declared(tier, id, Provider, {});
+        const withPeer = await declared(tier, id, Provider, { replicationPeerIp: PEER });
+        // What the deploy's REST opener writes on the firewall the first up
+        // made (no peer recorded yet), compared whole and in order with what
+        // the next up declares once the peer is recorded.
+        const written = provider().buildReplicationFirewallRules(
+          INLINE[id].wrap(structuredClone(without)),
+          PEER,
+        );
+        expect(canon(id, written)).toEqual(canon(id, withPeer));
+      });
 
-    it('a replaced peer: REST moves the rule to the new address, which the next up declares', async () => {
-      const old = await declared(id, Provider, { replicationPeerIp: PEER });
-      const next = await declared(id, Provider, { replicationPeerIp: NEW_PEER });
-      expect(
-        canon(
-          id,
-          provider().buildReplicationFirewallRules(INLINE[id].wrap(structuredClone(old)), NEW_PEER),
-        ),
-      ).toEqual(canon(id, next));
-    });
+      it('once declared, the REST opener has nothing to write', async () => {
+        const withPeer = await declared(tier, id, Provider, { replicationPeerIp: PEER });
+        expect(
+          provider().buildReplicationFirewallRules(INLINE[id].wrap(withPeer), PEER),
+        ).toBeNull();
+      });
 
-    it('the operator push with the saved CIDRs PUTs the declared list back unchanged', async () => {
-      const withPeer = await declared(id, Provider, { replicationPeerIp: PEER });
-      const p = provider();
-      vi.spyOn(p, 'findFirewallByName').mockResolvedValue(
-        INLINE[id].wrap(structuredClone(withPeer)),
-      );
-      const set = vi.spyOn(p, 'setFirewallRules').mockResolvedValue(undefined);
-      expect(
-        await p.applyOperatorCidrs({ firewallName: 'acme-prod-primary-firewall', cidrs: OPERATOR }),
-      ).toBe(true);
-      expect(set).toHaveBeenCalledTimes(1);
-      expect(canon(id, set.mock.calls[0][1])).toEqual(canon(id, withPeer));
-    });
+      it('a replaced peer: REST moves the rule to the new address, which the next up declares', async () => {
+        const old = await declared(tier, id, Provider, { replicationPeerIp: PEER });
+        const next = await declared(tier, id, Provider, { replicationPeerIp: NEW_PEER });
+        expect(
+          canon(
+            id,
+            provider().buildReplicationFirewallRules(
+              INLINE[id].wrap(structuredClone(old)),
+              NEW_PEER,
+            ),
+          ),
+        ).toEqual(canon(id, next));
+      });
 
-    // `vibecarbon access` saves the new list, then pushes it (operator-ip.js):
-    // the next up builds the program from the saved list, and must declare
-    // exactly what the push left, the replication rule included.
-    it.each([
-      ['moved addresses', ['198.51.100.9/32', '2001:db8::9/128']],
-      ['an IPv4 address only', ['198.51.100.9/32']],
-    ])(
-      'the operator push with new CIDRs (%s) PUTs what the program declares from them',
-      async (_what, cidrs) => {
-        const before = await declared(id, Provider, { replicationPeerIp: PEER });
-        const after = await declared(id, Provider, {
-          replicationPeerIp: PEER,
-          allowedSshIps: cidrs,
-          allowedK8sApiIps: cidrs,
-        });
-        expect(after, 'the new CIDRs change the declared list').not.toEqual(before);
+      it('the operator push with the saved CIDRs PUTs the declared list back unchanged', async () => {
+        const withPeer = await declared(tier, id, Provider, { replicationPeerIp: PEER });
         const p = provider();
         vi.spyOn(p, 'findFirewallByName').mockResolvedValue(
-          INLINE[id].wrap(structuredClone(before)),
+          INLINE[id].wrap(structuredClone(withPeer)),
         );
         const set = vi.spyOn(p, 'setFirewallRules').mockResolvedValue(undefined);
         expect(
-          await p.applyOperatorCidrs({ firewallName: 'acme-prod-primary-firewall', cidrs }),
+          await p.applyOperatorCidrs({
+            firewallName: 'acme-prod-primary-firewall',
+            cidrs: OPERATOR,
+          }),
         ).toBe(true);
         expect(set).toHaveBeenCalledTimes(1);
-        expect(canon(id, set.mock.calls[0][1])).toEqual(canon(id, after));
-      },
-    );
-  });
+        expect(canon(id, set.mock.calls[0][1])).toEqual(canon(id, withPeer));
+      });
 
-  describe.each(restOnlyProviders)('%s: REST is the only writer (RV5)', (_id, Provider) => {
-    it('the program declares none of 22, 6443 or 51821, peer or no peer', async () => {
-      const resources = await run(Provider, { replicationPeerIp: PEER });
-      const firewallInputs = resources.filter((r) => /firewall/i.test(r.type)).map((r) => r.inputs);
-      expect(firewallInputs.length).toBeGreaterThan(0);
-      const ports = new Set<string>();
-      const walk = (v: unknown) => {
-        if (Array.isArray(v)) v.forEach(walk);
-        else if (v && typeof v === 'object') {
-          for (const [k, x] of Object.entries(v)) {
-            if (/^(port|ports|portRange|destPortFrom|destPortTo)$/.test(k)) ports.add(String(x));
-            walk(x);
+      // `vibecarbon access` saves the new list, then pushes it (operator-ip.js):
+      // the next up builds the program from the saved list, and must declare
+      // exactly what the push left, the replication rule included.
+      it.each([
+        ['moved addresses', ['198.51.100.9/32', '2001:db8::9/128']],
+        ['an IPv4 address only', ['198.51.100.9/32']],
+      ])(
+        'the operator push with new CIDRs (%s) PUTs what the program declares from them',
+        async (_what, cidrs) => {
+          const before = await declared(tier, id, Provider, { replicationPeerIp: PEER });
+          const after = await declared(tier, id, Provider, {
+            replicationPeerIp: PEER,
+            allowedSshIps: cidrs,
+            allowedK8sApiIps: cidrs,
+          });
+          expect(after, 'the new CIDRs change the declared list').not.toEqual(before);
+          const p = provider();
+          vi.spyOn(p, 'findFirewallByName').mockResolvedValue(
+            INLINE[id].wrap(structuredClone(before)),
+          );
+          const set = vi.spyOn(p, 'setFirewallRules').mockResolvedValue(undefined);
+          expect(
+            await p.applyOperatorCidrs({ firewallName: 'acme-prod-primary-firewall', cidrs }),
+          ).toBe(true);
+          expect(set).toHaveBeenCalledTimes(1);
+          expect(canon(id, set.mock.calls[0][1])).toEqual(canon(id, after));
+        },
+      );
+    },
+  );
+
+  describe.each(cases(restOnlyOf))(
+    '%s %s: REST is the only writer (RV5)',
+    (tier, _id, Provider) => {
+      it('the program declares none of 22, 6443 or 51821, peer or no peer', async () => {
+        const resources = await run(tier, Provider, { replicationPeerIp: PEER });
+        const firewallInputs = resources
+          .filter((r) => /firewall/i.test(r.type))
+          .map((r) => r.inputs);
+        expect(firewallInputs.length).toBeGreaterThan(0);
+        const ports = new Set<string>();
+        const walk = (v: unknown) => {
+          if (Array.isArray(v)) v.forEach(walk);
+          else if (v && typeof v === 'object') {
+            for (const [k, x] of Object.entries(v)) {
+              if (/^(port|ports|portRange|destPortFrom|destPortTo)$/.test(k)) ports.add(String(x));
+              walk(x);
+            }
           }
-        }
-      };
-      walk(firewallInputs);
-      expect(ports.size).toBeGreaterThan(0);
-      for (const port of [...OPERATOR_PORTS, REPLICATION_PORT])
-        expect([...ports]).not.toContain(port);
-      expect(JSON.stringify(firewallInputs)).not.toContain(PEER);
-    });
-  });
+        };
+        walk(firewallInputs);
+        expect(ports.size).toBeGreaterThan(0);
+        for (const port of [...OPERATOR_PORTS, REPLICATION_PORT])
+          expect([...ports]).not.toContain(port);
+        expect(JSON.stringify(firewallInputs)).not.toContain(PEER);
+      });
+    },
+  );
 });
 
 // ── Every program build site reads the peer through the one helper ─────────
 
-type Site = { file: string; line: number; args: string; fn: string; fnText: string };
+type Site = {
+  file: string;
+  line: number;
+  args: string;
+  fn: string;
+  fnText: string;
+  /** the call's offset in fnText */
+  at: number;
+};
 
-/** Every call of `getK8sProgram(` in a source text (a member call included), with its function. */
-function buildSitesIn(file: string, text: string): Site[] {
+/** Every call of `<method>(` in a source text (a member call included), with its function. */
+function buildSitesIn(file: string, text: string, method = 'getK8sProgram'): Site[] {
   const { mask, errors } = lex(text);
   if (errors.length > 0) throw new Error(`${file}: cannot scan soundly: ${errors[0]}`);
   const ranges = functionRanges(text, mask);
   const sites: Site[] = [];
-  for (const m of text.matchAll(/(?<![\w$])getK8sProgram\s*\(/g)) {
+  for (const m of text.matchAll(new RegExp(`(?<![\\w$])${method}\\s*\\(`, 'g'))) {
     const at = m.index ?? 0;
     if (mask[at] !== CODE) continue;
     const paren = at + m[0].length - 1;
     const close = matchBracket(text, mask, paren);
-    if (close === -1) throw new Error(`${file}: getK8sProgram( never closes`);
+    if (close === -1) throw new Error(`${file}: ${method}( never closes`);
     // `static async getK8sProgram(config) {`: a definition, not a call.
     if (/^\s*\{/.test(text.slice(close + 1))) continue;
     const fn = ranges
       .filter((r) => r.start <= at && at <= r.end)
       .sort((a, b) => b.start - a.start)[0];
-    if (!fn) throw new Error(`${file}: getK8sProgram( outside any function`);
+    if (!fn) throw new Error(`${file}: ${method}( outside any function`);
     sites.push({
       file,
       line: text.slice(0, at).split('\n').length,
       args: text.slice(paren + 1, close).trim(),
       fn: fn.name,
       fnText: text.slice(fn.start, fn.end + 1),
+      at: at - fn.start,
     });
   }
   return sites;
@@ -589,5 +684,95 @@ describe('every k8s program build site declares the peer from the one helper', (
         expect.stringContaining("programConfig's replicationPeerIp is not what"),
       );
     });
+  });
+});
+
+/**
+ * What is wrong with one compose-ha build site: its config must hand the
+ * program `replicationPeerIp: replicationPeerIpFor(<record>, S)`, where S is
+ * the stack the program is built for (its `environment`), and the up that
+ * runs the program must run S. A compose-ha deploy builds both sides' programs
+ * in one function, so each is read from its own call.
+ */
+function composePeerProblems(site: Site): string[] {
+  const where = `${site.file}:${site.line} (${site.fn})`;
+  const stack = /(?<![\w$.])environment:\s*([^,\n]+),/.exec(site.args)?.[1]?.trim();
+  if (!stack) return [`${where}: the program's environment (its stack) is not read`];
+  const problems: string[] = [];
+  const reads = findCalls(site.args, ['replicationPeerIpFor']);
+  if (reads.length !== 1) {
+    problems.push(`${where}: ${reads.length} replicationPeerIpFor( calls, want 1`);
+  } else if (reads[0].args[1] !== stack) {
+    problems.push(`${where}: the peer is read for ${reads[0].args[1]}, the program is ${stack}`);
+  }
+  if (!/(?<![\w$.])replicationPeerIp:\s*replicationPeerIpFor\(/.test(site.args)) {
+    problems.push(`${where}: replicationPeerIp is not what replicationPeerIpFor( returned`);
+  }
+  const program = /(?:const|let)\s+([\w$]+)\s*=\s*await\s+[\w$.]+$/.exec(
+    site.fnText.slice(0, site.at),
+  )?.[1];
+  const ups = findCalls(site.fnText, ['upStack']).filter((u) => u.args[1] === program);
+  if (ups.length !== 1) {
+    problems.push(`${where}: ${ups.length} upStack( calls run ${program ?? 'the program'}, want 1`);
+  } else if (ups[0].args[0] !== stack) {
+    problems.push(`${where}: the program is ${stack}, the up runs ${ups[0].args[0]}`);
+  }
+  return problems;
+}
+
+describe('every compose-ha program build site declares the peer from the one helper', () => {
+  const sites = sourceFiles(join(REPO_ROOT, 'src'), {
+    exts: ['.js', '.mjs'],
+    relativeTo: REPO_ROOT,
+  })
+    .filter((file) => readRepoFile(file).includes('getComposeProgram'))
+    .flatMap((file) => buildSitesIn(file, readRepoFile(file), 'getComposeProgram'));
+  const HA_FILE = 'src/lib/deploy/effects/compose-ha.js';
+  const haSites = sites.filter((s) => s.file === HA_FILE);
+
+  // Single compose's stack has no peer (replicationPeerIpFor is undefined
+  // for it), so its program declares no rule and reads none.
+  it("the build sites are single compose's one and compose-ha's two", () => {
+    expect(sites.map((s) => `${s.file} ${s.fn}`).sort()).toEqual([
+      `${HA_FILE} haProvisionServers`,
+      `${HA_FILE} haProvisionServers`,
+      'src/lib/deploy/effects/index.js provisionServer',
+    ]);
+  });
+
+  it.each(haSites.map((s) => [`${s.file}:${s.line}`, s] as const))(
+    '%s reads replicationPeerIpFor for the stack it builds and ups',
+    (_where, site) => {
+      expect(composePeerProblems(site)).toEqual([]);
+    },
+  );
+
+  // The pin bites: each site fails the moment its read goes or drifts.
+  describe('bite', () => {
+    const mutated = (site: Site, part: 'args' | 'fnText', from: RegExp, to: string) => {
+      const text = site[part].replace(from, to);
+      expect(text, `${site.file}:${site.line}: the mutation applies`).not.toBe(site[part]);
+      return composePeerProblems({ ...site, [part]: text });
+    };
+
+    it.each(haSites.map((s) => [`${s.file}:${s.line}`, s] as const))(
+      '%s: no read, a read for another stack, another field or another up all fail',
+      (_where, site) => {
+        expect(mutated(site, 'args', /replicationPeerIpFor\([^)]+\)/, 'undefined')).not.toEqual([]);
+        expect(
+          mutated(
+            site,
+            'args',
+            /replicationPeerIpFor\(([^,]+), [^)]+\)/,
+            'replicationPeerIpFor($1, x)',
+          ),
+        ).not.toEqual([]);
+        expect(mutated(site, 'args', /\breplicationPeerIp:/, 'peerIpUnused:')).not.toEqual([]);
+        // Each program handed to the other stack's up.
+        expect(
+          mutated(site, 'fnText', /(upStack\(`\$\{environment\}-)(primary|standby)(`)/g, '$1x$3'),
+        ).not.toEqual([]);
+      },
+    );
   });
 });

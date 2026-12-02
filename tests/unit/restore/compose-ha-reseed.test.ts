@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolvePrimary } from '../../../src/lib/cli/resolve-primary.js';
 import { readProjectConfigFile } from '../../../src/lib/config.js';
 import { assertFailoverPreconditions } from '../../../src/lib/deploy/failover-guard.js';
-import { runComposeRestore } from '../../../src/restore.js';
+import { RestoredDatabaseError, runComposeRestore } from '../../../src/restore.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
 // The real config writers (journal, proof, fence marker) run in these tests
@@ -184,30 +184,57 @@ describe('runComposeRestore — compose-ha standby re-seed', () => {
     expect(configureStandbyReplication).not.toHaveBeenCalled();
   });
 
-  it('does NOT fail the restore when the standby re-seed throws (primary is restored + serving)', async () => {
+  // As on k8s-ha: the primary is restored and serving, but the standby holds
+  // the old timeline, so the command fails. RestoredDatabaseError is what
+  // run() takes as "restored, a step after it failed": it records the
+  // lineage, names the cause and exits 1, never "Restore failed".
+  it('fails the restore with RestoredDatabaseError when the standby re-seed throws (primary restored and serving)', async () => {
     const restoreCompose = vi.fn().mockResolvedValue(undefined);
     const configureStandbyReplication = vi
       .fn()
       .mockRejectedValue(new Error('pg_basebackup connection refused'));
-    const s = makeSpinner();
+    const success = vi.spyOn(p.log, 'success');
 
-    // The re-seed failure is swallowed (warned, not rethrown) so the restore
-    // still resolves — only the standby is degraded, the restore goal is met.
-    await expect(
-      runComposeRestore({
-        ...baseArgs,
-        s,
-        envConfig: {
-          deployMode: 'compose-ha',
-          ...pairRecord(),
-        },
-        restoreCompose,
-        configureStandbyReplication,
-      }),
-    ).resolves.toBeUndefined();
+    const err = await runComposeRestore({
+      ...baseArgs,
+      s: makeSpinner(),
+      envConfig: {
+        deployMode: 'compose-ha',
+        ...pairRecord(),
+      },
+      restoreCompose,
+      configureStandbyReplication,
+    }).catch((e) => e);
 
+    expect(err).toBeInstanceOf(RestoredDatabaseError);
+    expect(err.causes).toHaveLength(1);
+    expect(err.causes[0].message).toMatch(
+      /^HA restore: the primary was restored and is serving, but re-seeding the standby FAILED: pg_basebackup connection refused\n/,
+    );
+    expect(err.causes[0].message).toContain('Run `vibecarbon deploy prod` to resync the standby.');
     expect(restoreCompose).toHaveBeenCalledOnce();
     expect(configureStandbyReplication).toHaveBeenCalledOnce();
+    expect(success).not.toHaveBeenCalledWith('Restore completed successfully');
+    success.mockRestore();
+  });
+
+  it('a failed push AND a failed re-seed: one error carries both, the push first', async () => {
+    const pushFail = new Error(
+      'promoted, but the first base backup on the new timeline failed: boom; run vibecarbon backup prod now',
+    );
+    const err = await runComposeRestore({
+      ...baseArgs,
+      s: makeSpinner(),
+      envConfig: { deployMode: 'compose-ha', ...pairRecord() },
+      restoreCompose: vi.fn().mockResolvedValue(undefined),
+      configureStandbyReplication: vi.fn().mockRejectedValue(new Error('pg_basebackup: no route')),
+      pushBaseBackup: vi.fn().mockRejectedValue(pushFail),
+    }).catch((e) => e);
+    expect(err).toBeInstanceOf(RestoredDatabaseError);
+    expect(err.causes).toHaveLength(2);
+    expect(err.causes[0]).toBe(pushFail);
+    expect(err.message).toContain('but 2 steps after it failed');
+    expect(err.message).toContain('pg_basebackup: no route');
   });
 
   it('rejects a local-file source before touching the server', async () => {
@@ -339,11 +366,13 @@ describe('runComposeRestore: a standby not re-seeded and verified is marked unpr
     deployMode: 'compose-ha',
     ...pairRecord(),
   };
+  // Every reseed that is not proven fails the restore (RestoredDatabaseError);
+  // `error` is what it threw, undefined when it resolved.
   const run = async (over: Record<string, unknown>) => {
     const markStandbyUnproven = vi.fn();
     const markStandbyProven = vi.fn();
     const warn = vi.spyOn(p.log, 'warn').mockImplementation(() => {});
-    await runComposeRestore({
+    const error = await runComposeRestore({
       ...baseArgs,
       s: makeSpinner(),
       envConfig: pair,
@@ -352,30 +381,36 @@ describe('runComposeRestore: a standby not re-seeded and verified is marked unpr
       markStandbyUnproven,
       markStandbyProven,
       ...over,
-    });
+    }).then(
+      () => undefined,
+      (e) => e,
+    );
     warn.mockRestore();
-    return { markStandbyUnproven, markStandbyProven };
+    return { markStandbyUnproven, markStandbyProven, error };
   };
 
   it('a verified reseed records the identifier and stays proven', async () => {
-    const { markStandbyUnproven, markStandbyProven } = await run({});
+    const { markStandbyUnproven, markStandbyProven, error } = await run({});
+    expect(error).toBeUndefined();
     expect(markStandbyUnproven).not.toHaveBeenCalled();
     expect(markStandbyProven).toHaveBeenCalledWith({ environment: 'prod' }, '7412345678901234567');
   });
 
-  it('a failed reseed marks it unproven', async () => {
-    const { markStandbyUnproven } = await run({
+  it('a failed reseed marks it unproven and fails the restore', async () => {
+    const { markStandbyUnproven, error } = await run({
       configureStandbyReplication: vi.fn().mockRejectedValue(new Error('basebackup failed')),
     });
     expect(markStandbyUnproven).toHaveBeenCalledWith({ environment: 'prod' });
+    expect(error).toBeInstanceOf(RestoredDatabaseError);
   });
 
-  it('a reseed that does not read back as a replica marks it unproven', async () => {
-    const { markStandbyUnproven, markStandbyProven } = await run({
+  it('a reseed that does not read back as a replica marks it unproven and fails the restore', async () => {
+    const { markStandbyUnproven, markStandbyProven, error } = await run({
       readStandbyState: async () => ({ inRecovery: false, systemIdentifier: '1' }),
     });
     expect(markStandbyUnproven).toHaveBeenCalledOnce();
     expect(markStandbyProven).not.toHaveBeenCalled();
+    expect(error).toBeInstanceOf(RestoredDatabaseError);
   });
 
   it('a standby in recovery but not streaming (startup, catchup) is not proven', async () => {
@@ -404,8 +439,10 @@ describe('runComposeRestore: a standby not re-seeded and verified is marked unpr
     expect(markStandbyUnproven).toHaveBeenCalledOnce();
   });
 
-  it('a skipped reseed (failed-over pair) marks it unproven', async () => {
-    const { markStandbyUnproven } = await run({
+  // Not a failure: a failed-over pair's standby is rebuilt by role, which is
+  // the deploy's reconverge, and the restore says so.
+  it('a skipped reseed (failed-over pair) marks it unproven, and the restore still succeeds', async () => {
+    const { markStandbyUnproven, error } = await run({
       envConfig: {
         ...pair,
         deployedAt: '2026-10-01T00:00:00.000Z',
@@ -413,6 +450,7 @@ describe('runComposeRestore: a standby not re-seeded and verified is marked unpr
       },
     });
     expect(markStandbyUnproven).toHaveBeenCalledOnce();
+    expect(error).toBeUndefined();
   });
 });
 
@@ -671,9 +709,9 @@ describe('runComposeRestore: a verified HA restore clears the degraded flag', ()
     expect(canFailOver()).toEqual({ mode: 'promote' });
   });
 
-  it('a restore whose verify fails stays degraded', async () => {
+  it('a restore whose verify fails stays degraded, and fails', async () => {
     const warn = vi.spyOn(p.log, 'warn').mockImplementation(() => {});
-    await runComposeRestore({
+    const restored = runComposeRestore({
       ...baseArgs,
       markStandbyProven: undefined,
       markStandbyUnproven: undefined,
@@ -691,6 +729,7 @@ describe('runComposeRestore: a verified HA restore clears the degraded flag', ()
         receiverStatus: ip !== '10.0.0.1' ? 'startup' : null,
       }),
     });
+    await expect(restored).rejects.toBeInstanceOf(RestoredDatabaseError);
     warn.mockRestore();
     const env = readEnv();
     expect(env.degraded).toBe(true);

@@ -7,6 +7,7 @@
 import { isIPv4 } from 'node:net';
 import { resolvePair } from '../cli/resolve-primary.js';
 import { haStacksFrom } from '../deploy/standby-types.js';
+import { isComposeTier, tierOrNull } from '../deploy/tier-registry.js';
 import { environmentForStack } from '../environment-name.js';
 import { SERVER_OWNER_LABELS } from './create-timeout.js';
 
@@ -73,13 +74,16 @@ export function requireK8sNodeNamesFit(clusterName, providerName) {
 }
 
 /**
- * The k8s-ha replication peer of one cluster stack: the OTHER side's recorded
- * database node public IPv4, which the stack's program declares as its UDP
- * 51821 allow rule (`config.replicationPeerIp`). The deploy writes that rule
- * over REST (openReplicationFirewallForPeers), and every up resets an inline
- * firewall to what its program declares, so a program that left it out
- * dropped it on every scale and failover. Declared from the record, it is
- * what REST wrote, and an up plans no firewall change.
+ * The HA replication peer of one stack: the OTHER side's recorded database
+ * node public IPv4, which the stack's program declares as its UDP 51821 allow
+ * rule (`config.replicationPeerIp`). On k8s-ha that is the peer cluster's
+ * database node (`ha.<role>.dbIp`); on compose-ha the peer server itself,
+ * whose database runs on it (its servers[] `ip`). The deploy writes that rule
+ * over REST (k8s-ha's openReplicationFirewallForPeers, compose-ha's
+ * openWireguardPortHetznerFirewall), and every up resets an inline firewall
+ * to what its program declares, so a program that left it out dropped it on
+ * every up after the first: a scale, a failover, a later deploy. Declared
+ * from the record, it is what REST wrote, and an up plans no firewall change.
  *
  * Keyed by stack, never by role: a failover swaps `ha.primary` and
  * `ha.standby`, and the stacks keep their names (haStacksFrom). A record
@@ -104,11 +108,14 @@ export function replicationPeerIpFor(envConfig, stackName) {
   const peerRole =
     stackName === primaryStack ? 'standby' : stackName === standbyStack ? 'primary' : null;
   if (!peerRole) return undefined;
-  const peerIp = resolvePair(envConfig)?.[peerRole]?.dbIp;
+  const peer = resolvePair(envConfig)?.[peerRole];
+  const compose = isComposeTier(tierOrNull(envConfig));
+  const peerIp = compose ? peer?.ip : peer?.dbIp;
   if (peerIp == null || peerIp === '') return undefined;
   if (typeof peerIp !== 'string' || !isIPv4(peerIp)) {
+    const where = compose ? `The servers[] ip of stack ${peer.stack}` : `ha.${peerRole}.dbIp`;
     throw new Error(
-      `ha.${peerRole}.dbIp ${JSON.stringify(peerIp)} in environment ${environment} ` +
+      `${where} ${JSON.stringify(peerIp)} in environment ${environment} ` +
         `is not an IPv4 address (the replication peer of stack ${stackName}; set it to that ` +
         "database node's public IPv4 in .vibecarbon/state.json, or delete it and vibecarbon deploy " +
         'records it again)',

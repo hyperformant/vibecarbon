@@ -8,6 +8,7 @@ import {
 import { loadComposeUserData } from '../compose-cloud-init.js';
 import { serverResourceOptions } from '../create-timeout.js';
 import { requireOperatorCidrs, sshKeyIdOutput, stackIdentity } from '../program-inputs.js';
+import { digitaloceanReplicationRules } from './digitalocean-k8s.js';
 
 // DO's user-data delivery pipeline double-encodes non-ASCII (RCA
 // 2026-07-25, droplet evidence: a rendered em-dash — UTF-8 `E2 80 94` —
@@ -57,6 +58,8 @@ export function loadDoComposeUserData() {
  * @property {string} serverType
  * @property {Record<string,string>} [labels]
  * @property {string[]} [allowedSshIps]
+ * @property {string} [replicationPeerIp] compose-ha: the peer server's public
+ *                                       IPv4, as recorded (replicationPeerIpFor)
  */
 
 /**
@@ -68,6 +71,8 @@ export function buildDigitalOceanComposeProgram(config) {
   requireOperatorCidrs(config);
   const allowedSshIps = config.allowedSshIps;
   const userData = loadDoComposeUserData();
+  // compose-ha: the replication rule from the peer server.
+  const replicationRules = digitaloceanReplicationRules(config.replicationPeerIp);
 
   return async () => {
     // SshKey has no tags/labels input in @pulumi/digitalocean (DO's SSH-key
@@ -121,6 +126,7 @@ export function buildDigitalOceanComposeProgram(config) {
         { protocol: 'tcp', portRange: '22', sourceAddresses: allowedSshIps },
         { protocol: 'tcp', portRange: '80', sourceAddresses: ['0.0.0.0/0', '::/0'] },
         { protocol: 'tcp', portRange: '443', sourceAddresses: ['0.0.0.0/0', '::/0'] },
+        ...replicationRules,
       ],
       outboundRules: [
         { protocol: 'tcp', portRange: '1-65535', destinationAddresses: ['0.0.0.0/0', '::/0'] },

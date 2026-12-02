@@ -126,6 +126,31 @@ function pulumiAddresses(cidrs) {
 }
 
 /**
+ * The HA replication rule (UDP 51821 from the peer), k8s and compose alike:
+ * declared from the peer's recorded address (replicationPeerIpFor), so an up
+ * keeps what the deploy's REST step wrote: the rules PUT replaces the whole
+ * ordered list. Field for field LinodeProvider.buildReplicationFirewallRules's
+ * rule, its label included, placed where the REST writers leave it
+ * (tests/unit/iac/k8s-firewall-round-trip-census.test.ts). None until the
+ * peer is on record: the deploy's REST step opens it then.
+ * @param {string} [peerIp] the peer's database node (k8s-ha) or server
+ *                          (compose-ha), as recorded
+ */
+export function linodeReplicationRules(peerIp) {
+  return peerIp
+    ? [
+        {
+          label: 'wg-replication',
+          action: 'ACCEPT',
+          protocol: 'UDP',
+          ports: '51821',
+          ipv4s: [`${peerIp}/32`],
+        },
+      ]
+    : [];
+}
+
+/**
  * @param {K8sStackConfig} config
  * @returns {() => Promise<Record<string, unknown>>}
  */
@@ -150,25 +175,8 @@ export function buildLinodeK8sProgram(config) {
   const minWorkers = config.minWorkers ?? 1;
   const world = { ipv4s: ['0.0.0.0/0'], ipv6s: ['::/0'] };
   const toB64 = (s) => Buffer.from(s, 'utf-8').toString('base64');
-  // k8s-ha: the WireGuard replication rule (UDP 51821 from the peer cluster's
-  // database node), declared from the peer's recorded address
-  // (replicationPeerIpFor) so an up keeps what the deploy's REST step wrote:
-  // the rules PUT replaces the whole ordered list. Field for field
-  // LinodeProvider.buildReplicationFirewallRules's rule, its label included,
-  // in the order the REST writers produce
-  // (tests/unit/iac/k8s-firewall-round-trip-census.test.ts). None until the
-  // peer is on record: the deploy's REST step opens it then.
-  const replicationRules = config.replicationPeerIp
-    ? [
-        {
-          label: 'wg-replication',
-          action: 'ACCEPT',
-          protocol: 'UDP',
-          ports: '51821',
-          ipv4s: [`${config.replicationPeerIp}/32`],
-        },
-      ]
-    : [];
+  // k8s-ha: the replication rule from the peer cluster's database node.
+  const replicationRules = linodeReplicationRules(config.replicationPeerIp);
 
   return async () => {
     let sshKeyId;
