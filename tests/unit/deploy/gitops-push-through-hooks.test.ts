@@ -46,9 +46,6 @@ vi.mock('../../../src/lib/deploy/k8s/ghcr-pull-secret.js', async (orig) =>
 vi.mock('../../../src/lib/deploy/k8s/deploy-branch-guard.js', async (orig) =>
   (await import('../../_shared/gitops-handover-fakes.js')).deployBranchGuardFake(orig),
 );
-vi.mock('../../../src/lib/deploy/k8s/retired-gitops-copies.js', async (orig) =>
-  (await import('../../_shared/gitops-handover-fakes.js')).retiredCopiesFake(orig),
-);
 
 const { handOverCluster } = await import('../../../src/lib/deploy/k8s/flux-handover.js');
 const { deployK8sGitOps } = await import('../../../src/lib/deploy/k8s/gitops-deploy.js');

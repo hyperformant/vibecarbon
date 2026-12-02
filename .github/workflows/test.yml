@@ -144,7 +144,7 @@ jobs:
         run: pnpm install
 
       # The real-engine Pulumi tests (tests/integration/iac/server-state-follows-scale.test.ts,
-      # retired-resources-surgery.test.ts) need the pulumi CLI, and fail rather than skip
+      # state-seal.test.ts) need the pulumi CLI, and fail rather than skip
       # under CI without it.
       # Pinned to the @pulumi/pulumi SDK version the lockfile installed, so the
       # CLI and SDK move together with no second version literal to keep in sync.

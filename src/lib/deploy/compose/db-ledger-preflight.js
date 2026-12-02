@@ -7,9 +7,7 @@
  * stack has every table already but no ledger, so the baseline migration
  * fails on its first CREATE and the app reports MIGRATIONS_FAILED, AFTER
  * `docker compose up --remove-orphans` has already dropped the old services.
- * That is production down past the point of no return. k8s refuses the same
- * case before applying anything (assertNoRetiredChartDb in k3s.js); this is
- * the compose counterpart.
+ * That is production down past the point of no return.
  *
  * It runs as its own plan step (check-db-ledger) right after setup-server,
  * before the bundle upload rewrites the old stack's compose files, before the

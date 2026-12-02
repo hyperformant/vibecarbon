@@ -184,13 +184,6 @@ vi.mock('../../../src/lib/deploy/k8s/deploy-branch-guard.js', async (orig) => {
     },
   };
 });
-vi.mock('../../../src/lib/deploy/k8s/retired-gitops-copies.js', async (orig) => ({
-  ...((await orig()) as Record<string, unknown>),
-  removeRetiredGitopsCopies: async () => {
-    h.events.push('write: remove retired copies');
-    return { removed: [], failed: [], kept: [] };
-  },
-}));
 vi.mock('../../../src/lib/project-git.js', async (orig) => {
   const real = (await orig()) as Record<string, (...a: unknown[]) => unknown>;
   return {
@@ -337,8 +330,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  // Nothing here goes through the GitHub environment helpers: the lock and
-  // the retired copies are their own fakes, and nothing else may write there.
+  // Nothing here goes through the GitHub environment helpers: the lock is
+  // its own fake, and nothing else may write there.
   for (const [name, fn] of Object.entries(github)) {
     if (vi.isMockFunction(fn)) expect(fn, name).not.toHaveBeenCalled();
   }
@@ -512,11 +505,7 @@ describe('a refused k8s-ha handover writes nothing to either cluster', () => {
     expect(reason).toMatch(/^the vibecarbon\/deploy branch was built from ccccccc/);
     // The branch can only be read once the push's build has run: this is
     // the one check after GitHub changed, and it is still before any cluster.
-    expect(writes()).toEqual([
-      'write: lock and write key',
-      'write: remove retired copies',
-      'write: push to main',
-    ]);
+    expect(writes()).toEqual(['write: lock and write key', 'write: push to main']);
     expect(originMain(origin)).toBe(git(project, 'rev-parse', 'HEAD'));
     // The pull credential is asked for only once the branch is there: this
     // run would ask for a token only to stop, and the next run ask again.
@@ -564,11 +553,7 @@ describe('a refused k8s-ha handover writes nothing to either cluster', () => {
     expect(String(err?.message).split('\n')[0]).toBe(
       'nothing on prod changed: prod is not handed to flux yet.',
     );
-    expect(writes()).toEqual([
-      'write: lock, the key kept',
-      'write: remove retired copies',
-      'write: push to main',
-    ]);
+    expect(writes()).toEqual(['write: lock, the key kept', 'write: push to main']);
     expect(h.events.filter((e) => e.includes(' on prod'))).toEqual([
       'read: address on prod',
       'read: flux on prod',
@@ -612,11 +597,7 @@ describe('a k8s-ha handover that passes', () => {
     const standby = (step: string) => h.events.indexOf(`write: ${step} on prod-standby`);
     // The lock and the push, the branch and image after them, then each side whole.
     // The build already has its key: the lock keeps it.
-    expect(writes().slice(0, 3)).toEqual([
-      'write: lock, the key kept',
-      'write: remove retired copies',
-      'write: push to main',
-    ]);
+    expect(writes().slice(0, 2)).toEqual(['write: lock, the key kept', 'write: push to main']);
     expect(h.github.lockKept).toEqual([{ store: 'environment', keyId: 5 }]);
     const imageAt = h.events.lastIndexOf('read: image');
     expect(imageAt).toBeGreaterThan(h.events.indexOf('write: push to main'));
@@ -658,11 +639,7 @@ describe("a look at origin's main that fails is no refusal", () => {
     git(project, 'remote', 'set-url', '--push', 'origin', `ssh://git.example.test${origin}`);
     expect(originRelation(project, 'main')).toBeNull();
     expect(await run(project)).toBeNull();
-    expect(writes().slice(0, 3)).toEqual([
-      'write: lock, the key kept',
-      'write: remove retired copies',
-      'write: push to main',
-    ]);
+    expect(writes().slice(0, 2)).toEqual(['write: lock, the key kept', 'write: push to main']);
     expect(originMain(origin)).toBe(git(project, 'rev-parse', 'HEAD'));
   });
 });

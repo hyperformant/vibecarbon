@@ -239,19 +239,12 @@ let kubeSystemWorkloadsOut = '{"items":[]}';
 // way the API server does. Default: none, so every unrelated test sees an
 // empty cluster and the reap stays a no-op.
 let clusterNodes: FakeNode[] = [];
-// `kubectl get statefulset <retired chart db>` answer. Default: absent, so
-// every test deploys onto a cluster with no chart-era database.
-let retiredChartStsOut = '';
-// The chart's Helm release record (a Secret), which outlives a deleted StatefulSet.
-let retiredChartReleaseOut = '';
 // Whether the cluster still carries the observability stack (its namespace)
 // from a life as primary — the demoted-standby reconverge case.
 // Default: absent, as on every freshly deployed cluster.
 let leftoverObservability = false;
 // Set by the observability `apply of`: the namespace exists from then on.
 let observabilityApplied = false;
-// What `get ingressroute -o json` answers in the observability namespace.
-let observabilityRoutesOut = '{"items":[]}';
 
 const APP_POD = 'app-6f7d9c-abcde';
 const APP_RS_JSON = JSON.stringify({
@@ -362,35 +355,6 @@ function installSpawnMock() {
         stdout: getNodesOutput(clusterNodes, argv),
         argv: full,
       }) as unknown as ReturnType<typeof spawn>;
-    }
-    if (
-      cmd === 'kubectl' &&
-      argv.includes('get') &&
-      argv.includes('statefulset') &&
-      argv.at(-1) === 'name'
-    ) {
-      return fakeChild({
-        exitCode: 0,
-        stdout: retiredChartStsOut,
-        argv: full,
-      }) as unknown as ReturnType<typeof spawn>;
-    }
-    if (cmd === 'kubectl' && argv.includes('secret') && argv.includes('owner=helm')) {
-      return fakeChild({
-        exitCode: 0,
-        stdout: retiredChartReleaseOut,
-        argv: full,
-      }) as unknown as ReturnType<typeof spawn>;
-    }
-    if (
-      cmd === 'kubectl' &&
-      argv.includes('get') &&
-      argv.includes('ingressroute') &&
-      argv.includes('vibecarbon-observability')
-    ) {
-      return fakeChild({ stdout: observabilityRoutesOut, argv: full }) as unknown as ReturnType<
-        typeof spawn
-      >;
     }
     if (
       (leftoverObservability || (observabilityApplied && argv.includes('namespace'))) &&
@@ -678,17 +642,6 @@ const isObservabilityApply = (a: string[]) =>
   a[0] === 'kubectl' &&
   a[1] === 'kustomize' &&
   a.some((s) => typeof s === 'string' && s.includes('observability'));
-const retiredGrafanaDelete = (kind: 'certificate' | 'secret') => [
-  'kubectl',
-  '-n',
-  'vibecarbon-observability',
-  'delete',
-  kind,
-  'grafana-tls',
-  '--ignore-not-found',
-];
-const indexOfCall = (want: string[]) =>
-  cmdCalls.findIndex((a) => a.length === want.length && a.every((x, i) => x === want[i]));
 const caCalls = (pred: (a: string[]) => boolean) =>
   cmdCalls.filter((a) => a[0] === 'kubectl' && a.includes('deploy/cluster-autoscaler') && pred(a));
 // `apply -f -` calls carry their payload over stdin, not argv — this finds
@@ -714,7 +667,6 @@ function findAppliedSecretConfigJson(secretName: string) {
 // so every describe gets it (an outer beforeEach runs before each inner one).
 beforeEach(() => {
   observabilityApplied = false;
-  observabilityRoutesOut = '{"items":[]}';
   nodesJoinedError = null;
   deliverImage.mockReset();
   deliverImage.mockImplementation(async (opts: { pushAfter?: Promise<unknown> }) => {
@@ -728,64 +680,6 @@ beforeEach(() => {
       cmdCalls.push(['registryPush']);
     }
     return { bytes: 1, layersSent: 1, layersReused: 0 };
-  });
-});
-
-describe('applyK3sManifests refuses a chart-era cluster', () => {
-  beforeEach(() => {
-    vi.mocked(spawn).mockReset();
-    cmdCalls = [];
-    stdinCalls = [];
-    deliverGate = null;
-    deliverError = null;
-    installSpawnMock();
-  });
-  afterEach(() => {
-    retiredChartStsOut = '';
-    retiredChartReleaseOut = '';
-  });
-
-  it('refuses before applying k8s/base when the old chart database still runs', async () => {
-    const { applyK3sManifests } = await k3sPromise;
-    retiredChartStsOut = 'statefulset.apps/oldchart-oldchart-db\n';
-    await expect(applyK3sManifests(baseArgs(makeProjectDir()))).rejects.toThrow(
-      /existing data does not carry over automatically/,
-    );
-    expect(
-      cmdCalls.some(
-        (a) =>
-          a[0] === 'kubectl' && a[1] === 'kustomize' && a.some((x) => /k8s-base/.test(String(x))),
-      ),
-    ).toBe(false);
-  });
-
-  // Task 12 deferral: the StatefulSet can be gone while the Helm release
-  // record survives (a half-done uninstall, or a chart scaled away). The
-  // release alone still means the chart owns this namespace: refuse.
-  it('refuses before applying k8s/base when only the Helm release record remains', async () => {
-    const { applyK3sManifests } = await k3sPromise;
-    retiredChartReleaseOut = 'secret/sh.helm.release.v1.oldchart.v3\n';
-    await expect(applyK3sManifests(baseArgs(makeProjectDir()))).rejects.toThrow(
-      /sh\.helm\.release\.v1\.oldchart\.v3/,
-    );
-    expect(
-      cmdCalls.some(
-        (a) =>
-          a[0] === 'kubectl' && a[1] === 'kustomize' && a.some((x) => /k8s-base/.test(String(x))),
-      ),
-    ).toBe(false);
-  });
-
-  it('proceeds to apply k8s/base when there is no trace of it', async () => {
-    const { applyK3sManifests } = await k3sPromise;
-    await applyK3sManifests(baseArgs(makeProjectDir()));
-    expect(cmdCalls.some((a) => a.includes('owner=helm'))).toBe(true);
-    expect(
-      cmdCalls.some(
-        (a) =>
-          a[0] === 'kubectl' && a[1] === 'kustomize' && a.some((x) => /k8s-base/.test(String(x))),
-      ),
-    ).toBe(true);
   });
 });
 
@@ -1794,7 +1688,7 @@ describe('applyK3sManifests pilot-standby role', () => {
   // Reverse of the post-failover reconverge: the old primary is redeployed as
   // the pilot standby and still runs the observability stack it got as
   // primary. A fresh standby has none, so the demoted one must end up with
-  // its pods at zero and no grafana-tls Certificate left.
+  // its pods at zero.
   it('a standby demoted from primary scales its leftover observability to zero', async () => {
     const { applyK3sManifests } = await k3sPromise;
     const projectDir = makeProjectDir({ withObservability: true });
@@ -1813,11 +1707,6 @@ describe('applyK3sManifests pilot-standby role', () => {
       ]);
     }
     expect(cmdCalls.some((a) => a.includes('scale') && a.includes('--all'))).toBe(false);
-    // One certificate per name: the grafana-tls Certificate its primary life
-    // left is deleted with its Secret, never re-pointed.
-    expect(cmdCalls).toContainEqual(retiredGrafanaDelete('certificate'));
-    expect(cmdCalls).toContainEqual(retiredGrafanaDelete('secret'));
-    expect(cmdCalls.some((a) => a.includes('patch') && a.includes('grafana-tls'))).toBe(false);
   });
 
   it('a leftover observability stack whose add-on left the project tree is zeroed too', async () => {
@@ -1883,13 +1772,10 @@ describe('applyK3sManifests pilot-standby role', () => {
     expect(cmdCalls.some(isObservabilityApply)).toBe(true);
   });
 
-  it('one certificate per name: a primary deploy deletes the retired grafana-tls after the observability apply', async () => {
-    // The observability add-on used to issue grafana-tls for the bare app
-    // domain. Traefik's store is global, so the domain was served whichever
-    // of the two certificates Traefik picked at start, and a restore of
-    // vibecarbon-tls could still serve the other serial. A redeploy of such
-    // an env removes the Certificate and its Secret (cert-manager keeps a
-    // Secret its Certificate no longer owns), and patches no Certificate.
+  it('one certificate per name: a primary deploy with observability issues only vibecarbon-tls, and deletes nothing there', async () => {
+    // Traefik's store is global, so a second certificate for the app domain
+    // would be served whenever Traefik picked it. The add-on issues none, and
+    // the deploy patches and deletes no Certificate in its namespace.
     const { applyK3sManifests } = await k3sPromise;
     const projectDir = makeProjectDir({ withObservability: true });
 
@@ -1898,46 +1784,25 @@ describe('applyK3sManifests pilot-standby role', () => {
       role: 'primary',
     });
 
-    const apply = cmdCalls.findIndex(isObservabilityApply);
-    const deleteCert = indexOfCall(retiredGrafanaDelete('certificate'));
-    const deleteSecret = indexOfCall(retiredGrafanaDelete('secret'));
-    expect(apply).toBeGreaterThan(-1);
-    expect(deleteCert).toBeGreaterThan(apply);
-    expect(deleteSecret).toBeGreaterThan(deleteCert);
-    expect(cmdCalls.some((a) => a.includes('patch') && a.includes('grafana-tls'))).toBe(false);
+    expect(cmdCalls.findIndex(isObservabilityApply)).toBeGreaterThan(-1);
+    expect(
+      cmdCalls.some((a) => a.includes('vibecarbon-observability') && a.includes('delete')),
+    ).toBe(false);
+    expect(cmdCalls.some((a) => a.includes('patch') && a.includes('certificate'))).toBe(false);
     expect(certificateAtBaseApply?.spec?.dnsNames).toEqual(['app.example.test']);
   });
 
-  it('one certificate per name: a primary whose project removed observability still clears grafana-tls and its old route', async () => {
-    // The add-on left the project tree, so nothing applies the stack, but
-    // the cluster still runs it, with the old IngressRoute naming
-    // grafana-tls. The cleanup is gated on the namespace, not the files.
+  it('the db preflight reads the StorageClass and nothing else in the app namespace', async () => {
     const { applyK3sManifests } = await k3sPromise;
-    const projectDir = makeProjectDir();
-    leftoverObservability = true;
-    observabilityRoutesOut = JSON.stringify({
-      items: [
-        { metadata: { name: 'vibecarbon-grafana' }, spec: { tls: { secretName: 'grafana-tls' } } },
-      ],
-    });
-    try {
-      await applyK3sManifests({ ...baseArgs(projectDir), role: 'primary' });
-    } finally {
-      leftoverObservability = false;
-    }
-    expect(cmdCalls.some(isObservabilityApply)).toBe(false);
-    const route = indexOfCall([
-      'kubectl',
-      '-n',
-      'vibecarbon-observability',
-      'delete',
-      'ingressroute',
-      'vibecarbon-grafana',
-      '--ignore-not-found',
-    ]);
-    expect(route).toBeGreaterThan(-1);
-    expect(indexOfCall(retiredGrafanaDelete('certificate'))).toBeGreaterThan(route);
-    expect(indexOfCall(retiredGrafanaDelete('secret'))).toBeGreaterThan(-1);
+    await applyK3sManifests(baseArgs(makeProjectDir()));
+    const baseApply = cmdCalls.findIndex(
+      (a) => a[0] === 'kubectl' && a[1] === 'kustomize' && a.some((x) => /k8s-base/.test(x)),
+    );
+    expect(baseApply).toBeGreaterThan(-1);
+    const before = cmdCalls.slice(0, baseApply);
+    expect(before.some((a) => a.includes('storageclass'))).toBe(true);
+    expect(before.some((a) => a.includes('owner=helm'))).toBe(false);
+    expect(before.some((a) => a.includes('get') && a.includes('statefulset'))).toBe(false);
   });
 
   it('a primary without the observability namespace deletes nothing there', async () => {
@@ -2388,27 +2253,6 @@ describe('applyK3sManifests — waits for the app to report its super admin', ()
     for (const key of ['BETTER_AUTH_SECRET', 'ADMIN_EMAIL', 'ADMIN_PASSWORD']) {
       expect(secret, key).toMatch(new RegExp(`\\b${key}:`));
     }
-  });
-
-  it('deletes the pre-split vibecarbon-secrets Secret only after the app rollout', async () => {
-    const { applyK3sManifests } = await k3sPromise;
-    await applyK3sManifests(baseArgs(makeProjectDir()));
-
-    const rolloutIdx = cmdCalls.findIndex(
-      (a) => a[0] === 'kubectl' && a.includes('rollout') && a.includes('deployment/app'),
-    );
-    const deleteIdx = cmdCalls.findIndex(
-      (a) =>
-        a[0] === 'kubectl' &&
-        a.includes('delete') &&
-        a.includes('secret') &&
-        a.includes('vibecarbon-secrets'),
-    );
-    expect(rolloutIdx, 'app rollout status missing').toBeGreaterThan(-1);
-    expect(deleteIdx, 'old Secret delete missing').toBeGreaterThan(rolloutIdx);
-    const del = cmdCalls[deleteIdx];
-    expect(del).toContain('--ignore-not-found');
-    expect(del.slice(del.indexOf('-n'), del.indexOf('-n') + 2)).toEqual(['-n', 'vibecarbon']);
   });
 });
 

@@ -12,7 +12,7 @@ import { REPO_ROOT, readRepoFile, sourceFiles } from '../../_shared/source-files
 
 // Finding 1: Pulumi state must live in a DEDICATED bucket, not the app storage
 // bucket. These tests pin the naming derivation + that resolveBackendUrl
-// targets the state bucket (with a safe fallback for un-migrated configs).
+// targets the state bucket (and the app bucket for a record with none yet).
 
 describe('deriveStateBucketName', () => {
   it('appends -pulumi-state to the project base name', () => {
@@ -55,7 +55,7 @@ describe('resolveBackendUrl', () => {
     expect(url).not.toContain('s3://myapp-storage?');
   });
 
-  it('falls back to the app bucket when stateBucket is absent (un-migrated config)', () => {
+  it('falls back to the app bucket when stateBucket is absent (the skeleton a deploy saves before s3-setup)', () => {
     delete process.env.PULUMI_BACKEND_URL;
     const url = resolveBackendUrl({
       bucket: 'myapp-storage',

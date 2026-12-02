@@ -53,7 +53,7 @@ describe.runIf(hasPulumi || process.env.CI)('a stack the passphrase cannot open'
   // every test, and without this the CLI falls back to ~/.vibecarbon/pulumi-state.
   beforeEach(() => {
     process.env.PULUMI_BACKEND_URL = `file://${backend}`;
-    // A new process each, so every open reads (and may migrate) afresh.
+    // A new process each, so every open reads afresh.
     __resetStatePassphraseForTests();
     __resetStateProbesForTests();
   });

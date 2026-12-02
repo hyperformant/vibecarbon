@@ -7,10 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // standby not, and the record not updated. Review Focus 5.
 
 const errors: string[] = [];
-vi.mock('../../../src/lib/deploy/preflight.js', async (orig) => ({
-  ...((await orig()) as Record<string, unknown>),
-  assertScaffoldSupportsRoleFile: () => {},
-}));
 vi.mock('@clack/prompts', async (orig) => {
   const actual = (await orig()) as Record<string, unknown>;
   return {
@@ -35,7 +31,6 @@ vi.mock('../../../src/lib/project-guard.js', () => ({
   assertInProjectDir: () => projectConfig,
 }));
 vi.mock('../../../src/lib/cli/intro.js', () => ({ introCommand: () => {} }));
-vi.mock('../../../src/lib/project.js', () => ({ repairLegacyEnvQuoting: () => {} }));
 vi.mock('../../../src/lib/iac/converge-cluster.js', () => ({
   convergeClusterInfra: vi.fn(async () => ({ outputs: {} })),
 }));

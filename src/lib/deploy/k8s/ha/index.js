@@ -276,17 +276,8 @@ function dbReplicationHostPort(stsJson) {
   }
 }
 
-/**
- * The repl-gateway apply, manifest on stdin. It first removes the bare
- * `repl-gateway` Pod a cluster deployed before the Deployment shipped: that
- * hostNetwork socat holds the gateway port, so the Deployment's pod would
- * crash-loop beside it, and nothing else ever deletes a bare Pod. Deployment
- * pods carry hashed names, so this only ever matches the legacy Pod, and
- * `--ignore-not-found` makes it a no-op everywhere else. The delete waits for
- * the pod to go, which frees the port before the apply.
- */
-export const REPL_GATEWAY_APPLY_SHELL =
-  'kubectl delete pod repl-gateway -n vibecarbon --ignore-not-found >/dev/null && kubectl apply -f -';
+/** The repl-gateway apply, manifest on stdin. */
+export const REPL_GATEWAY_APPLY_SHELL = 'kubectl apply -f -';
 
 /**
  * Apply the repl-gateway manifest to both clusters and bring up the WireGuard

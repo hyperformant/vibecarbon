@@ -15,16 +15,14 @@
  *     require (a record of their secretKeyRefs,
  *     tests/_shared/cloud-secret-readers.ts, held to the URLs the script
  *     applies), each holding the token, and every reference reads one of
- *     them; K8S_RETIRED_CLOUD_SECRETS is what the old boot scripts made
- *     (tests/_shared/legacy-master-init-secrets.ts) and the old GitOps
- *     deploy.yml wrote on every provider (tests/_shared/legacy-gitops-secrets.ts)
- *     less that, a Secret only deploy.yml wrote named as a copy of the
- *     Actions secret it came from, and nothing reads it; the cluster autoscaler reads only its own Secret; a provider
- *     without a k8s tier hands over nothing;
+ *     them; the boot script itself creates no Secret; the cluster autoscaler
+ *     reads only its own Secret; a provider without a k8s tier hands over
+ *     nothing;
  *   - applyCloudSecrets: one `kubectl apply --server-side --force-conflicts
  *     --field-manager=vibecarbon-cli -f -`, with every Secret on stdin; the
  *     token never on argv, never in a log line or the error; no token
- *     refuses before kubectl runs, saying what to do next;
+ *     refuses before kubectl runs, saying what to do next; a first deploy
+ *     is one read per Secret and that apply, nothing else;
  *   - the token check: a token the Secrets don't hold yet (a rotation, or a
  *     first deploy) is read against the cluster's master with each k8s
  *     provider's own getServer, once, before anything is listed or applied;
@@ -38,13 +36,6 @@
  *     and lists nothing (the kubelet starts a reader waiting for a new one,
  *     tests/integration/docker/k8s-secret-readers-restart.test.ts); a failed
  *     restart fails the deploy with the command to run;
- *   - the retired ones: a master an earlier vibecarbon booted ends with
- *     exactly the CLI's Secrets and keys, a whole Secret deleted alongside the
- *     reads, a key patched out after the apply, each said once, and a failure
- *     warns with the command and goes on;
- *   - the boot script's last-applied annotation: a Secret the read found it
- *     on has it removed after the apply, a deploy that finds none makes no
- *     call, and a failed removal warns with the command and goes on;
  *   - deployK3s: the call has its own perf span, runs after the control-plane
  *     gate and the restore-marker read, before the k3s-apply skip gate, in a
  *     block no condition guards, so a first deploy, a warm redeploy, `deploy
@@ -53,12 +44,10 @@
  *     Pulumi, ssh and a cluster to run. Biome's formatter is part of `pnpm
  *     lint`, so indentation is nesting here.
  *
- * That a server-side apply takes over Secrets an old boot script made with a
- * client-side `kubectl apply` without a conflict, and what the apply alone
- * leaves of the retired ones, needs a real apiserver:
+ * What the server-side apply does on a real apiserver:
  * tests/integration/docker/k8s-cloud-secrets-takeover.test.ts.
  */
-import { existsSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadAll } from 'js-yaml';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -73,13 +62,8 @@ import {
   stubOperatorCompanions,
 } from '../../_shared/cloud-secret-readers.js';
 import { k8sCensusProviders } from '../../_shared/k8s-built-ahead.js';
-import { legacyGitopsSecrets } from '../../_shared/legacy-gitops-secrets.js';
-import {
-  LEGACY_MASTER_INIT_SECRETS,
-  NO_LEGACY_BOOT_SECRETS,
-} from '../../_shared/legacy-master-init-secrets.js';
 import { masterInitSecrets } from '../../_shared/master-init-secrets.js';
-import { REPO_ROOT, readRepoFile } from '../../_shared/source-files.js';
+import { readRepoFile } from '../../_shared/source-files.js';
 import { cleanupTempDir, createTempDir } from '../../_shared/temp-dir.js';
 
 type Call = { argv: string[]; input?: string; env?: NodeJS.ProcessEnv };
@@ -104,41 +88,15 @@ type Workload = {
 let workloads: Record<string, Workload[]> = {};
 /** What `get secret -o json` prints instead of the Secret, when set. */
 let secretOutput: string | null = null;
-/**
- * The server-side apply as kubectl 1.26 and later run it: taking over a
- * Secret the boot script's client-side apply made (one with its
- * last-applied record) drops every key it does not send, and the record.
- * Off, it leaves them, as 1.24 and 1.25 do.
- */
-let applyTakesOver = false;
-/**
- * The Secrets that carry kubectl's last-applied annotation, `namespace/name`
- * to the values it records, as the boot script's client-side apply leaves
- * them. The server-side apply leaves it alone, as kubectl 1.24 and 1.25 do.
- */
-const lastApplied = new Map<string, Record<string, string>>();
-
-/** A Secret as `kubectl get -o json` prints it, with its last-applied annotation if it has one. */
+/** A Secret as `kubectl get -o json` prints it. */
 function secretJson(namespace: string, name: string, data: Record<string, string>) {
   const encoded = Object.fromEntries(
     Object.entries(data).map(([k, v]) => [k, Buffer.from(v).toString('base64')]),
   );
-  const recorded = lastApplied.get(`${namespace}/${name}`);
   return JSON.stringify({
     apiVersion: 'v1',
     kind: 'Secret',
-    metadata: {
-      name,
-      namespace,
-      resourceVersion: '4242',
-      ...(recorded && {
-        annotations: {
-          'kubectl.kubernetes.io/last-applied-configuration': JSON.stringify({
-            stringData: recorded,
-          }),
-        },
-      }),
-    },
+    metadata: { name, namespace, resourceVersion: '4242' },
     data: encoded,
     type: 'Opaque',
   });
@@ -150,9 +108,6 @@ function secretJson(namespace: string, name: string, data: Record<string, string
  */
 function fakeKubectl(args: string[], input?: string): string {
   if (failWhen?.test(args.join(' ')) && kubectlFails) throw kubectlFails;
-  if (args[0] === '-n' && args[2] === 'get' && args[3] === 'secret' && args[7] === 'name') {
-    return cluster.has(`${args[1]}/${args[4]}`) ? `secret/${args[4]}\n` : '';
-  }
   if (args[0] === '-n' && args[2] === 'get' && args[3] === 'secret') {
     const data = cluster.get(`${args[1]}/${args[4]}`);
     if (secretOutput !== null) return secretOutput;
@@ -164,12 +119,7 @@ function fakeKubectl(args: string[], input?: string): string {
       stringData: Record<string, string>;
     }[]) {
       const key = `${doc.metadata.namespace}/${doc.metadata.name}`;
-      const takeover = applyTakesOver && lastApplied.has(key);
-      cluster.set(
-        key,
-        takeover ? { ...doc.stringData } : { ...cluster.get(key), ...doc.stringData },
-      );
-      if (takeover) lastApplied.delete(key);
+      cluster.set(key, { ...cluster.get(key), ...doc.stringData });
     }
     return '';
   }
@@ -204,35 +154,6 @@ function fakeKubectl(args: string[], input?: string): string {
     item.spec.strategy = Object.fromEntries(Object.entries(strategy).filter(([, v]) => v !== null));
     return `${args[3].replace('deployment/', 'deployment.apps/')} patched\n`;
   }
-  if (args[0] === '-n' && args[2] === 'delete' && args[3] === 'secret') {
-    const key = `${args[1]}/${args[4]}`;
-    if (!cluster.has(key)) return '';
-    cluster.delete(key);
-    lastApplied.delete(key);
-    return `secret "${args[4]}" deleted\n`;
-  }
-  if (
-    args[0] === '-n' &&
-    args[2] === 'patch' &&
-    args[3] === 'secret' &&
-    args[5] === '--type=merge'
-  ) {
-    const key = `${args[1]}/${args[4]}`;
-    const data = cluster.get(key);
-    if (!data) throw new Error(`Error from server (NotFound): secrets "${args[4]}" not found`);
-    const { data: patch } = JSON.parse(args[7]) as { data: Record<string, null> };
-    for (const [k, v] of Object.entries(patch)) if (v === null) delete data[k];
-    return `secret/${args[4]} patched\n`;
-  }
-  if (
-    args[0] === '-n' &&
-    args[2] === 'annotate' &&
-    args[3] === 'secret' &&
-    args[5] === 'kubectl.kubernetes.io/last-applied-configuration-'
-  ) {
-    lastApplied.delete(`${args[1]}/${args[4]}`);
-    return `secret/${args[4]} annotated\n`;
-  }
   throw new Error(`the fake kubectl has no answer for: kubectl ${args.join(' ')}`);
 }
 
@@ -253,10 +174,8 @@ const {
   readSecretFingerprints,
   restartSecretReaders,
   secretDataChanged,
-  secretKeyReaders,
   secretReaders,
   takesHostPorts,
-  WORKLOAD_KINDS,
 } = await import('../../../src/lib/deploy/k8s/k3s.js');
 const { PROVIDERS } = await import('../../../src/lib/providers/index.js');
 const { runCommandAsync } = await import('../../../src/lib/command.js');
@@ -266,7 +185,6 @@ const { BaseProvider } = await import('../../../src/lib/providers/base.js');
 /** Marks every place the token could leak; the rest makes it YAML-hostile. */
 const MARK = 'vc-sentinel-token-7f3a';
 const TOKEN = `${MARK}: "dq" 'sq' #hash \\bs {x}`;
-const NETWORK = '4210337';
 const KUBECONFIG = '/tmp/vc-test-kubeconfig';
 /** The cluster's master server, as the provisioning recorded it. */
 const MASTER_ID = '4242';
@@ -311,8 +229,8 @@ async function fakeFetch(input: unknown, init?: RequestInit): Promise<Response> 
 
 // Scaleway's Secret carries the operator's access key and project id beside
 // the token, and its k8sCloudSecrets refuses without them. Stubbed here, as
-// the tests are collected (GITOPS_UNREAD calls it then), and again before each
-// test, since the token checks' afterEach unstubs every env.
+// the tests are collected, and again before each test, since the token
+// checks' afterEach unstubs every env.
 stubOperatorCompanions();
 beforeEach(() => {
   stubOperatorCompanions();
@@ -323,26 +241,8 @@ const OTHER_PROVIDERS = Object.entries(PROVIDERS).filter(
   ([id]) => !K8S_PROVIDERS.some(([k8sId]) => k8sId === id),
 );
 
-/**
- * The cloud Secrets this provider's old boot script made, as the record has
- * them: none for a provider whose boot scripts never wrote one.
- */
-const bootMade = (id: string) =>
-  NO_LEGACY_BOOT_SECRETS.includes(id) ? [] : masterInitSecrets(LEGACY_MASTER_INIT_SECRETS[id]);
-
-/** What an old boot script rendered for a template variable, by the naming they used. */
-function legacyValue(variable: string, token: string): string {
-  if (variable === 'network_id') return NETWORK;
-  if (variable.endsWith('_token') && variable !== 'k3s_token') return token;
-  throw new Error(
-    `an old master boot script filled a Secret from \${${variable}}, which this census does not know`,
-  );
-}
-
 /** A Secret key as one string, for set comparisons. */
 const keyAt = (namespace: string, secret: string, key: string) => `${namespace}/${secret}:${key}`;
-const byName = (a: { namespace: string; name: string }, b: { namespace: string; name: string }) =>
-  `${a.namespace}/${a.name}`.localeCompare(`${b.namespace}/${b.name}`);
 
 /**
  * The keys a provider's readers require, `namespace/secret:key`: each
@@ -471,12 +371,10 @@ describe('k8sCloudSecrets is exactly what the upstream manifests read', () => {
 
   it.each(OTHER_PROVIDERS)('%s has no k8s tier, so no cloud Secrets', (_id, Provider) => {
     expect(cloudSecretsOf(Provider, TOKEN)).toEqual([]);
-    expect(Provider.K8S_RETIRED_CLOUD_SECRETS).toEqual([]);
   });
 
   it('the base class has none', () => {
     expect(cloudSecretsOf(BaseProvider, TOKEN)).toEqual([]);
-    expect(BaseProvider.K8S_RETIRED_CLOUD_SECRETS).toEqual([]);
   });
 
   it('the cluster autoscaler reads only its own Secret, none of these', () => {
@@ -528,102 +426,9 @@ describe('docs/deploy-hetzner.md says where the token lives, in each mode', () =
   });
 });
 
-describe('K8S_RETIRED_CLOUD_SECRETS is what the old boot scripts and deploy.yml made and the CLI no longer writes', () => {
-  it('every k8s provider has a record, or is one whose boot scripts never wrote a Secret', () => {
-    const recorded = Object.keys(LEGACY_MASTER_INIT_SECRETS);
-    expect([...recorded, ...NO_LEGACY_BOOT_SECRETS].sort()).toEqual(
-      K8S_PROVIDERS.map(([id]) => id).sort(),
-    );
-    expect(recorded.filter((id) => NO_LEGACY_BOOT_SECRETS.includes(id))).toEqual([]);
-  });
-
-  it("the old deploy.yml's record is one Secret, holding a repo secret, and the template has no deploy.yml", () => {
-    const made = legacyGitopsSecrets();
-    expect(made.map(({ namespace, name }) => `${namespace}/${name}`)).toEqual([
-      'kube-system/hcloud',
-    ]);
-    expect(Object.values(made[0].keys)).toContain('secrets.HETZNER_API_TOKEN');
-    expect(existsSync(join(REPO_ROOT, 'carbon/.github/workflows/deploy.yml'))).toBe(false);
-  });
-
-  it.each(K8S_PROVIDERS)('%s: the old Secrets and keys less the current ones', (id, Provider) => {
-    const written = cloudSecretsOf(Provider, TOKEN);
-    // What an earlier vibecarbon made on this provider's clusters: its boot
-    // script's Secrets, and the old deploy.yml's, which ran on every provider.
-    const made = new Map<
-      string,
-      { namespace: string; name: string; keys: Set<string>; boot: boolean; repoSecret?: string }
-    >();
-    const add = (
-      namespace: string,
-      name: string,
-      keys: string[],
-      boot: boolean,
-      repoSecret?: string,
-    ) => {
-      const at = made.get(`${namespace}/${name}`);
-      if (at) {
-        for (const key of keys) at.keys.add(key);
-        at.boot ||= boot;
-      } else
-        made.set(`${namespace}/${name}`, {
-          namespace,
-          name,
-          keys: new Set(keys),
-          boot,
-          repoSecret,
-        });
-    };
-    for (const { namespace, name, keys } of bootMade(id)) {
-      add(namespace, name, Object.keys(keys), true);
-    }
-    for (const { namespace, name, keys } of legacyGitopsSecrets()) {
-      const from = Object.values(keys).find((e) => e.startsWith('secrets.'));
-      add(namespace, name, Object.keys(keys), false, from?.slice('secrets.'.length));
-    }
-    const expected: { namespace: string; name: string; keys?: string[]; copyOf?: string }[] = [];
-    for (const { namespace, name, keys, boot, repoSecret } of made.values()) {
-      const kept = written.find((w) => w.namespace === namespace && w.name === name);
-      if (!kept) {
-        // Only deploy.yml made it: a copy of the repo secret, not of this
-        // provider's token, and the lines that remove or keep it say so.
-        expected.push({
-          namespace,
-          name,
-          ...(!boot && { copyOf: `your repo's ${repoSecret} Actions secret` }),
-        });
-        continue;
-      }
-      const gone = [...keys].filter((key) => !(key in kept.stringData));
-      if (gone.length > 0) expected.push({ namespace, name, keys: gone });
-    }
-    expect([...Provider.K8S_RETIRED_CLOUD_SECRETS].sort(byName)).toEqual(expected.sort(byName));
-  });
-
-  it.each(K8S_PROVIDERS)('%s: nothing upstream reads a retired one', (id, Provider) => {
-    for (const { namespace, secret, key } of CLOUD_SECRET_READERS[id].refs) {
-      for (const retired of Provider.K8S_RETIRED_CLOUD_SECRETS) {
-        // An envFrom reader takes every key of its Secret, a retired one too.
-        const reads =
-          retired.namespace === namespace &&
-          retired.name === secret &&
-          (!retired.keys || key === '(envFrom)' || retired.keys.includes(key));
-        expect(reads, `${namespace}/${secret}:${key}`).toBe(false);
-      }
-    }
-  });
-
-  it.each(K8S_PROVIDERS.filter(([id]) => !NO_LEGACY_BOOT_SECRETS.includes(id)))(
-    '%s: the record holds the Secrets an old boot script made',
-    (id) => {
-      expect(masterInitSecrets(LEGACY_MASTER_INIT_SECRETS[id]).length).toBeGreaterThan(0);
-    },
-  );
-
-  // Every provider, the ones that never had a legacy boot Secret included:
-  // the token reaches the cluster only through applyCloudSecrets, so the
-  // boot script makes no Secret by any means, a command or a manifest.
-  it.each(K8S_PROVIDERS)('%s: the boot script creates no Secret now', async (_id, Provider) => {
+describe('the token reaches the cluster only through applyCloudSecrets', () => {
+  // The boot script makes no Secret by any means, a command or a manifest.
+  it.each(K8S_PROVIDERS)('%s: the boot script creates no Secret', async (_id, Provider) => {
     const script = await Provider.getK8sMasterUserData({});
     expect(masterInitSecrets(script)).toEqual([]);
     expect(script).not.toMatch(/^\s*kind:\s*["']?Secret["']?\s*$/m);
@@ -636,12 +441,10 @@ describe('applyCloudSecrets', () => {
   beforeEach(() => {
     calls.length = 0;
     cluster.clear();
-    lastApplied.clear();
     workloads = {};
     secretOutput = null;
     failWhen = null;
     kubectlFails = null;
-    applyTakesOver = false;
     apiStatus = 200;
     apiServerId = MASTER_ID;
     apiThrows = null;
@@ -690,15 +493,10 @@ describe('applyCloudSecrets', () => {
     calls
       .filter(({ argv }) => argv[3] === 'patch' && argv[4].startsWith('deployment/'))
       .map(({ argv }) => argv);
-  /**
-   * Every Secret this provider hands over, as the cluster holds them with
-   * `token`: after a deploy took them over, or (`boot`) as the master's boot
-   * script left them, with kubectl's last-applied record of `token`.
-   */
-  const holdAll = (Provider: typeof BaseProvider, token: string, { boot = false } = {}) => {
+  /** Every Secret this provider hands over, as the cluster holds them with `token`. */
+  const holdAll = (Provider: typeof BaseProvider, token: string) => {
     for (const { namespace, name, stringData } of cloudSecretsOf(Provider, token)) {
       cluster.set(`${namespace}/${name}`, { ...stringData });
-      if (boot) lastApplied.set(`${namespace}/${name}`, { ...stringData });
     }
   };
   /** A Deployment whose container reads `secret`'s `key` into its env, as the upstream CCM/CSI do. */
@@ -760,45 +558,6 @@ describe('applyCloudSecrets', () => {
     }
     for (const ns of Object.keys(workloads)) workloads[ns].push(...nonReaders);
   };
-  /**
-   * What a master an earlier vibecarbon booted holds: its boot script's
-   * Secrets with `token`, and their last-applied record.
-   */
-  const holdLegacy = (Provider: typeof BaseProvider, token: string) => {
-    const id = Object.entries(PROVIDERS).find(([, P]) => P === Provider)?.[0] ?? '';
-    for (const { namespace, name, keys } of bootMade(id)) {
-      const data = Object.fromEntries(
-        Object.entries(keys).map(([key, variable]) => [key, legacyValue(variable, token)]),
-      );
-      cluster.set(`${namespace}/${name}`, data);
-      lastApplied.set(`${namespace}/${name}`, { ...data });
-    }
-  };
-  /** The Hetzner token an operator had set when an earlier `configure cicd` seeded the repo. */
-  const GITOPS_HETZNER_TOKEN = 'vc-sentinel-token-gitops-hetzner';
-  /**
-   * What the old GitOps deploy.yml's step wrote into a cluster, on every
-   * provider: its Secret's keys, the repo secret's value and the network
-   * variable, merged into what is there, as a server-side apply does.
-   */
-  const holdLegacyGitops = () => {
-    for (const { namespace, name, keys } of legacyGitopsSecrets()) {
-      const data = Object.fromEntries(
-        Object.entries(keys).map(([key, from]) => [
-          key,
-          from.startsWith('secrets.') ? GITOPS_HETZNER_TOKEN : NETWORK,
-        ]),
-      );
-      cluster.set(`${namespace}/${name}`, { ...cluster.get(`${namespace}/${name}`), ...data });
-    }
-  };
-  /** The k8s providers whose cluster reads none of what the old deploy.yml wrote. */
-  const GITOPS_UNREAD = K8S_PROVIDERS.filter(([, P]) =>
-    legacyGitopsSecrets().every(
-      ({ namespace, name }) =>
-        !cloudSecretsOf(P, TOKEN).some((w) => w.namespace === namespace && w.name === name),
-    ),
-  );
   /** A provider whose token goes into two Secrets in one namespace. */
   class TwoSecrets extends BaseProvider {
     static NAME = 'Two Secrets Cloud';
@@ -844,6 +603,27 @@ describe('applyCloudSecrets', () => {
   );
 
   it.each(K8S_PROVIDERS)(
+    '%s: a first deploy is one read per Secret, then the apply, and no other kubectl call',
+    async (_id, Provider) => {
+      await apply(Provider);
+      expect(calls.map(({ argv }) => argv)).toEqual([
+        ...cloudSecretsOf(Provider, TOKEN).map(({ namespace, name }) => [
+          'kubectl',
+          '-n',
+          namespace,
+          'get',
+          'secret',
+          name,
+          '--ignore-not-found',
+          '-o',
+          'json',
+        ]),
+        ['kubectl', ...SECRET_APPLY_ARGV],
+      ]);
+    },
+  );
+
+  it.each(K8S_PROVIDERS)(
     "%s: applyCloudSecrets passes the cluster's region",
     async (_id, Provider) => {
       const spy = vi.spyOn(Provider, 'k8sCloudSecrets');
@@ -855,11 +635,9 @@ describe('applyCloudSecrets', () => {
 
   it.each(K8S_PROVIDERS)(
     '%s: the token rides stdin only, never argv or a log line',
-    async (id, Provider) => {
-      // An old master's Secrets, so the cleanup's calls are checked too. A
-      // provider whose boot scripts wrote none holds its own on the old token.
-      if (NO_LEGACY_BOOT_SECRETS.includes(id)) holdAll(Provider, 'vc-sentinel-token-old');
-      else holdLegacy(Provider, 'vc-sentinel-token-old');
+    async (_id, Provider) => {
+      // The Secrets on an old token, so the restart's calls are checked too.
+      holdAll(Provider, 'vc-sentinel-token-old');
       readerPerSecret(Provider);
       await apply(Provider);
       expect(restarts()).toHaveLength(1);
@@ -1830,624 +1608,21 @@ describe('applyCloudSecrets', () => {
     });
   });
 
-  describe('removes what an earlier vibecarbon wrote and nothing reads', () => {
-    it.each(K8S_PROVIDERS)(
-      '%s: an old master the old deploy.yml also wrote to ends with exactly the Secrets and keys the CLI writes',
-      async (id, Provider) => {
-        holdLegacy(Provider, 'vc-sentinel-token-old');
-        holdLegacyGitops();
-        readerPerSecret(Provider);
-        await apply(Provider);
-        const written = cloudSecretsOf(Provider, TOKEN);
-        const made = [...bootMade(id), ...legacyGitopsSecrets()];
-        for (const { namespace, name } of made) {
-          const kept = written.find((w) => w.namespace === namespace && w.name === name);
-          expect(cluster.get(`${namespace}/${name}`), `${namespace}/${name}`).toEqual(
-            kept?.stringData,
-          );
-        }
-        for (const { argv } of calls) expect(argv.join(' ')).not.toContain('vc-sentinel-token');
-        expect(logged.join('\n')).not.toContain('vc-sentinel-token');
-      },
-    );
-
-    it('the old deploy.yml wrote to a cluster that reads none of it on some providers', () => {
-      expect(GITOPS_UNREAD.map(([id]) => id).sort()).toEqual([
-        'digitalocean',
-        'linode',
-        'scaleway',
-        'vultr',
-      ]);
-    });
-
-    it.each(GITOPS_UNREAD)(
-      "%s: removes the old deploy.yml's hcloud Secret, naming the repo secret it copied, once",
-      async (_id, Provider) => {
-        holdLegacyGitops();
-        await apply(Provider);
-        expect(cluster.has('kube-system/hcloud')).toBe(false);
-        expect(logged).toEqual([
-          `Handing your ${Provider.NAME} API token to the cluster (${cloudSecretsOf(Provider, TOKEN)
-            .map(({ namespace, name }) => `${namespace}/${name}`)
-            .join(', ')}).`,
-          "Removed kube-system/hcloud, an extra copy of your repo's HETZNER_API_TOKEN Actions " +
-            'secret that nothing reads.',
-        ]);
-        expect(logged.join('\n')).not.toContain(GITOPS_HETZNER_TOKEN);
-        // The next deploy finds it gone: one quiet look by name, nothing else.
-        calls.length = 0;
-        logged = [];
-        await apply(Provider);
-        expect(logged).toHaveLength(1);
-        expect(kubectl('delete')).toEqual([]);
-        expect(kubectl('deployments,statefulsets,daemonsets,cronjobs')).toEqual([]);
-        expect(kubectl('name')).toEqual([
-          [
-            'kubectl',
-            '-n',
-            'kube-system',
-            'get',
-            'secret',
-            'hcloud',
-            '--ignore-not-found',
-            '-o',
-            'name',
-          ],
-        ]);
-      },
-    );
-
-    it.each(GITOPS_UNREAD)(
-      "%s: keeps the old deploy.yml's hcloud Secret while something reads it, and says what",
-      async (_id, Provider) => {
-        holdLegacyGitops();
-        workloads['kube-system'] = [envReader('my-hetzner-tool', 'hcloud'), ...nonReaders];
-        await apply(Provider);
-        expect(cluster.has('kube-system/hcloud')).toBe(true);
-        expect(kubectl('delete')).toEqual([]);
-        expect(logged).toContain(
-          "Kept kube-system/hcloud, an extra copy of your repo's HETZNER_API_TOKEN Actions " +
-            'secret, because deployment/my-hetzner-tool still reads it. The next deploy removes ' +
-            'it once nothing does.',
-        );
-        workloads['kube-system'] = [...nonReaders];
-        logged = [];
-        await apply(Provider);
-        expect(cluster.has('kube-system/hcloud')).toBe(false);
-      },
-    );
-
-    it.each(GITOPS_UNREAD)(
-      "%s: a failed look for the old deploy.yml's hcloud Secret names the repo secret and goes on",
-      async (_id, Provider) => {
-        holdLegacyGitops();
-        failWhen = /get secret hcloud --ignore-not-found -o name/;
-        kubectlFails = Object.assign(new Error('Command failed: kubectl get'), {
-          status: 1,
-          stderr: 'error: You must be logged in to the server (Unauthorized)\n',
-        });
-        await apply(Provider);
-        expect(cluster.has('kube-system/hcloud')).toBe(true);
-        expect(logged.join('\n')).toContain(
-          "Couldn't look for kube-system/hcloud, an extra copy of your repo's HETZNER_API_TOKEN " +
-            'Actions secret an earlier vibecarbon made; the next deploy looks again.',
-        );
-      },
-    );
-
-    it.each(K8S_PROVIDERS)(
-      '%s: an old master ends with exactly the Secrets and keys the CLI writes',
-      async (id, Provider) => {
-        holdLegacy(Provider, 'vc-sentinel-token-old');
-        readerPerSecret(Provider);
-        await apply(Provider);
-        const legacy = bootMade(id);
-        const written = cloudSecretsOf(Provider, TOKEN);
-        for (const { namespace, name } of legacy) {
-          const kept = written.find((w) => w.namespace === namespace && w.name === name);
-          expect(cluster.get(`${namespace}/${name}`), `${namespace}/${name}`).toEqual(
-            kept?.stringData,
-          );
-        }
-        for (const { argv } of calls) expect(argv.join(' ')).not.toContain('vc-sentinel-token');
-        expect(logged.join('\n')).not.toContain('vc-sentinel-token');
-      },
-    );
-
-    it('hetzner: says what it removed, once', async () => {
-      holdLegacy(PROVIDERS.hetzner, TOKEN);
-      await apply(PROVIDERS.hetzner);
-      expect(logged).toEqual([
-        'Handing your Hetzner Cloud API token to the cluster (kube-system/hcloud).',
-        'Removed kube-system/hcloud-csi, an extra copy of your Hetzner Cloud API token that ' +
-          'nothing reads.',
-        'Removed the network key from kube-system/hcloud: nothing reads it any more.',
-      ]);
-      expect(kubectl('patch')).toEqual([
-        [
-          'kubectl',
-          '-n',
-          'kube-system',
-          'patch',
-          'secret',
-          'hcloud',
-          '--type=merge',
-          '-p',
-          '{"data":{"network":null}}',
-        ],
-      ]);
-      // The next deploy finds nothing to remove: one quiet look, by name
-      // only, no list, no delete, no patch.
-      calls.length = 0;
-      logged = [];
-      await apply(PROVIDERS.hetzner);
-      expect(logged).toEqual([
-        'Handing your Hetzner Cloud API token to the cluster (kube-system/hcloud).',
-      ]);
-      expect(kubectl('patch')).toEqual([]);
-      expect(kubectl('delete')).toEqual([]);
-      expect(kubectl('deployments,statefulsets,daemonsets,cronjobs')).toEqual([]);
-      expect(kubectl('name')).toEqual([
-        [
-          'kubectl',
-          '-n',
-          'kube-system',
-          'get',
-          'secret',
-          'hcloud-csi',
-          '--ignore-not-found',
-          '-o',
-          'name',
-        ],
-      ]);
-    });
-
-    it('hetzner: the look goes alongside the reads; the delete and the key removal after the apply', async () => {
-      holdLegacy(PROVIDERS.hetzner, TOKEN);
-      await apply(PROVIDERS.hetzner);
-      const applyAt = calls.findIndex(({ argv }) => argv[1] === 'apply');
-      const lookAt = calls.findIndex(({ argv }) => argv.includes('name'));
-      const deleteAt = calls.findIndex(({ argv }) => argv[3] === 'delete');
-      const patchAt = calls.findIndex(({ argv }) => argv[3] === 'patch');
-      expect(lookAt).toBeGreaterThan(-1);
-      expect(lookAt).toBeLessThan(applyAt);
-      expect(deleteAt).toBeGreaterThan(applyAt);
-      expect(patchAt).toBeGreaterThan(applyAt);
-    });
-
-    it('hetzner: an apply that fails leaves hcloud-csi and the network key as they were', async () => {
-      holdLegacy(PROVIDERS.hetzner, 'vc-sentinel-token-old');
-      failWhen = /^apply /;
-      kubectlFails = Object.assign(new Error('Command failed: kubectl apply'), {
-        status: 1,
-        stderr: 'error: the server could not find the requested resource\n',
-      });
-      await expect(apply(PROVIDERS.hetzner)).rejects.toThrow();
-      // What the running controllers may still read stays until a deploy
-      // has handed the token over.
-      expect(cluster.has('kube-system/hcloud-csi')).toBe(true);
-      expect(cluster.get('kube-system/hcloud')).toHaveProperty('network');
-      expect(kubectl('delete')).toEqual([]);
-      expect(kubectl('patch')).toEqual([]);
-    });
-
-    it('hetzner: a Secret something still reads is kept, and the line says what reads it', async () => {
-      holdLegacy(PROVIDERS.hetzner, TOKEN);
-      workloads['kube-system'] = [
-        envReader('hcloud-csi-controller', 'hcloud-csi'),
-        {
-          kind: 'DaemonSet',
-          metadata: { name: 'mounts-it' },
-          spec: {
-            template: {
-              spec: {
-                containers: [{ name: 'c' }],
-                volumes: [{ name: 'v', secret: { secretName: 'hcloud-csi' } }],
-              },
-            },
-          },
-        },
-        ...nonReaders,
-      ];
-      await apply(PROVIDERS.hetzner);
-      expect(cluster.has('kube-system/hcloud-csi')).toBe(true);
-      expect(kubectl('delete')).toEqual([]);
-      expect(logged).toContain(
-        'Kept kube-system/hcloud-csi, an extra copy of your Hetzner Cloud API token, because ' +
-          'daemonset/mounts-it and deployment/hcloud-csi-controller still read it. The next ' +
-          'deploy removes it once nothing does.',
-      );
-      // The network key nothing reads still goes.
-      expect(cluster.get('kube-system/hcloud')).not.toHaveProperty('network');
-      // Once nothing reads it, the next deploy removes it.
-      workloads['kube-system'] = [...nonReaders];
-      logged = [];
-      await apply(PROVIDERS.hetzner);
-      expect(cluster.has('kube-system/hcloud-csi')).toBe(false);
-      expect(logged).toContain(
-        'Removed kube-system/hcloud-csi, an extra copy of your Hetzner Cloud API token that ' +
-          'nothing reads.',
-      );
-    });
-
-    it.each([
-      [
-        'an env var',
-        { env: [{ name: 'N', valueFrom: { secretKeyRef: { name: 'hcloud', key: 'network' } } }] },
-        {},
-      ],
-      ['an envFrom of the Secret', { envFrom: [{ secretRef: { name: 'hcloud' } }] }, {}],
-      ['a volume of every key', {}, { volumes: [{ name: 'v', secret: { secretName: 'hcloud' } }] }],
-      [
-        'a projected volume naming it',
-        {},
-        {
-          volumes: [
-            {
-              name: 'v',
-              projected: {
-                sources: [{ secret: { name: 'hcloud', items: [{ key: 'network', path: 'n' }] } }],
-              },
-            },
-          ],
-        },
-      ],
-    ])('hetzner: a key something still reads is kept: %s', async (_what, container, pod) => {
-      holdLegacy(PROVIDERS.hetzner, TOKEN);
-      workloads['kube-system'] = [
-        readerLike('reads-network', 'hcloud', { container, pod }),
-        ...nonReaders,
-      ];
-      await apply(PROVIDERS.hetzner);
-      expect(cluster.get('kube-system/hcloud')).toHaveProperty('network');
-      expect(kubectl('patch')).toEqual([]);
-      expect(logged).toContain(
-        'Kept the network key in kube-system/hcloud, because deployment/reads-network still ' +
-          'reads it. The next deploy removes it once nothing does.',
-      );
-      // hcloud-csi, which nothing reads, still goes.
-      expect(cluster.has('kube-system/hcloud-csi')).toBe(false);
-    });
-
-    describe('a key the apply took out is never called kept (kubectl 1.26 and later)', () => {
-      const TOOK_OUT =
-        "kubectl 1.26 and later drop a key an earlier vibecarbon's boot script set once a deploy " +
-        'takes its Secret over';
-      beforeEach(() => {
-        applyTakesOver = true;
-      });
-
-      it('hetzner: nothing reads it: removed, by the apply, with no patch', async () => {
-        holdLegacy(PROVIDERS.hetzner, TOKEN);
-        await apply(PROVIDERS.hetzner);
-        expect(cluster.get('kube-system/hcloud')).toEqual({ token: TOKEN });
-        expect(kubectl('patch')).toEqual([]);
-        expect(logged).toContain(
-          'Removed the network key from kube-system/hcloud: nothing reads it any more.',
-        );
-      });
-
-      it('hetzner: something still reads it: the line says it is gone and who reads it', async () => {
-        holdLegacy(PROVIDERS.hetzner, TOKEN);
-        workloads['kube-system'] = [
-          readerLike('reads-network', 'hcloud', {
-            container: {
-              env: [{ name: 'N', valueFrom: { secretKeyRef: { name: 'hcloud', key: 'network' } } }],
-            },
-          }),
-          ...nonReaders,
-        ];
-        await apply(PROVIDERS.hetzner);
-        expect(cluster.get('kube-system/hcloud')).not.toHaveProperty('network');
-        expect(logged.join('\n')).not.toMatch(/Kept the network key/);
-        expect(logged).toContain(
-          `The apply took the network key out of kube-system/hcloud (${TOOK_OUT}), and ` +
-            'deployment/reads-network still reads it: it gets no value for it when it starts ' +
-            `again. To give it one, run \`KUBECONFIG='${KUBECONFIG}' kubectl -n kube-system ` +
-            `patch secret hcloud --type=merge -p '{"stringData":{"network":"<value>"}}'\`.`,
-        );
-        expect(kubectl('patch')).toEqual([]);
-      });
-
-      it('hetzner: a list that fails names the key as taken out, and keeps only what is left', async () => {
-        holdLegacy(PROVIDERS.hetzner, TOKEN);
-        failWhen = /^-n kube-system get deployments,statefulsets,daemonsets,cronjobs/;
-        kubectlFails = Object.assign(new Error('Command failed: kubectl get'), {
-          status: 1,
-          stderr: 'error: deployments.apps is forbidden\n',
-        });
-        await apply(PROVIDERS.hetzner);
-        expect(logged).toContain(
-          `The apply took the network key out of kube-system/hcloud: ${TOOK_OUT}.`,
-        );
-        expect(logged).toContain(
-          "Couldn't check what reads kube-system/hcloud-csi, so this deploy kept it; the next " +
-            'deploy tries again.\nlist the workloads in kube-system failed with exit 1: ' +
-            'error: deployments.apps is forbidden',
-        );
-        expect(logged.join('\n')).not.toMatch(/network key in kube-system\/hcloud, so/);
-      });
-
-      it('hetzner: a read of what the apply left that fails says so, and does nothing more with it', async () => {
-        holdLegacy(PROVIDERS.hetzner, TOKEN);
-        // The read before the apply answers; the one after it fails.
-        let reads = 0;
-        const fake = vi.mocked(runCommandAsync).getMockImplementation();
-        vi.mocked(runCommandAsync).mockImplementation(async (argv, opts) => {
-          if (argv.slice(1, 6).join(' ') === '-n kube-system get secret hcloud' && ++reads === 2) {
-            calls.push({ argv });
-            throw Object.assign(new Error('Command failed: kubectl get'), {
-              status: 1,
-              stderr: 'error: secrets "hcloud" is forbidden\n',
-            });
-          }
-          return fake?.(argv, opts as never) as never;
-        });
-        await apply(PROVIDERS.hetzner);
-        expect(reads).toBe(2);
-        expect(logged).toContain(
-          "Couldn't check what the apply left of the network key in kube-system/hcloud, so this " +
-            'deploy did nothing more with it; the next deploy looks again.\n' +
-            'read Secret kube-system/hcloud failed with exit 1: error: secrets "hcloud" is forbidden',
-        );
-        expect(logged.join('\n')).not.toMatch(/Kept the network key|Removed the network key/);
-        expect(kubectl('patch')).toEqual([]);
-        // hcloud-csi, which nothing reads, still goes.
-        expect(cluster.has('kube-system/hcloud-csi')).toBe(false);
-      });
-    });
-
-    it('lists Deployments, StatefulSets, DaemonSets and CronJobs: a Job or a bare pod is not checked', async () => {
-      expect(WORKLOAD_KINDS).toBe('deployments,statefulsets,daemonsets,cronjobs');
-      holdLegacy(PROVIDERS.hetzner, TOKEN);
-      await apply(PROVIDERS.hetzner);
-      expect(kubectl(WORKLOAD_KINDS)).toEqual([
-        ['kubectl', '-n', 'kube-system', 'get', WORKLOAD_KINDS, '-o', 'json'],
-      ]);
-      // And the docs say so.
-      expect(readRepoFile('docs/security.md')).toContain(
-        'keeping one while a Deployment, StatefulSet, DaemonSet or CronJob still reads it; ' +
-          "Jobs and bare pods aren't checked",
-      );
-    });
-
-    it('hetzner: a CronJob that still reads a retired Secret or key keeps it', async () => {
-      holdLegacy(PROVIDERS.hetzner, TOKEN);
-      const cron = (name: string, pod: Record<string, unknown>): Workload => ({
-        kind: 'CronJob',
-        metadata: { name },
-        spec: { jobTemplate: { spec: { template: { spec: pod } } } },
-      });
-      workloads['kube-system'] = [
-        cron('mounts-csi', {
-          containers: [{ name: 'c' }],
-          volumes: [{ name: 'v', secret: { secretName: 'hcloud-csi' } }],
-        }),
-        cron('reads-network', {
-          containers: [
-            {
-              name: 'c',
-              env: [{ name: 'N', valueFrom: { secretKeyRef: { name: 'hcloud', key: 'network' } } }],
-            },
-          ],
-        }),
-        ...nonReaders,
-      ];
-      await apply(PROVIDERS.hetzner);
-      expect(cluster.has('kube-system/hcloud-csi')).toBe(true);
-      expect(cluster.get('kube-system/hcloud')).toHaveProperty('network');
-      expect(logged).toContain(
-        'Kept kube-system/hcloud-csi, an extra copy of your Hetzner Cloud API token, because ' +
-          'cronjob/mounts-csi still reads it. The next deploy removes it once nothing does.',
-      );
-      expect(logged).toContain(
-        'Kept the network key in kube-system/hcloud, because cronjob/reads-network still reads ' +
-          'it. The next deploy removes it once nothing does.',
-      );
-    });
-
-    it('hetzner: a volume that mounts other keys of the Secret keeps nothing', async () => {
-      holdLegacy(PROVIDERS.hetzner, TOKEN);
-      workloads['kube-system'] = [
-        readerLike('mounts-token', 'hcloud', {
-          pod: {
-            volumes: [
-              { name: 'v', secret: { secretName: 'hcloud', items: [{ key: 'token', path: 't' }] } },
-            ],
-          },
-        }),
-      ];
-      await apply(PROVIDERS.hetzner);
-      expect(cluster.get('kube-system/hcloud')).not.toHaveProperty('network');
-    });
-
-    it('hetzner: a list of what reads them that fails keeps both, says so, and the deploy goes on', async () => {
-      holdLegacy(PROVIDERS.hetzner, TOKEN);
-      failWhen = /^-n kube-system get deployments,statefulsets,daemonsets,cronjobs /;
-      kubectlFails = Object.assign(new Error('Command failed: kubectl get'), {
-        status: 1,
-        stderr: 'error: deployments.apps is forbidden\n',
-      });
-      await apply(PROVIDERS.hetzner);
-      expect(cluster.has('kube-system/hcloud-csi')).toBe(true);
-      expect(cluster.get('kube-system/hcloud')).toHaveProperty('network');
-      expect(logged).toContain(
-        "Couldn't check what reads kube-system/hcloud-csi and the network key in " +
-          'kube-system/hcloud, so this deploy kept them; the next deploy tries again.\n' +
-          'list the workloads in kube-system failed with exit 1: error: deployments.apps is forbidden',
-      );
-      expect(cluster.get('kube-system/hcloud')?.token).toBe(TOKEN);
-    });
-
-    it('hetzner: a look for hcloud-csi that fails warns, and the deploy goes on', async () => {
-      holdLegacy(PROVIDERS.hetzner, TOKEN);
-      failWhen = /^-n kube-system get secret hcloud-csi --ignore-not-found -o name$/;
-      kubectlFails = Object.assign(new Error('Command failed: kubectl get'), {
-        status: 1,
-        stderr: 'error: secrets "hcloud-csi" is forbidden\n',
-      });
-      await apply(PROVIDERS.hetzner);
-      expect(cluster.has('kube-system/hcloud-csi')).toBe(true);
-      expect(logged).toContain(
-        "Couldn't look for kube-system/hcloud-csi, an extra copy of your Hetzner Cloud API token " +
-          'an earlier vibecarbon made; the next deploy looks again.\n' +
-          'look for Secret kube-system/hcloud-csi failed with exit 1: ' +
-          'error: secrets "hcloud-csi" is forbidden',
-      );
-      expect(cluster.get('kube-system/hcloud')?.token).toBe(TOKEN);
-      // The key it did find still goes.
-      expect(cluster.get('kube-system/hcloud')).not.toHaveProperty('network');
-    });
-
-    it('a failed delete warns with the command to run, and the deploy goes on', async () => {
-      holdLegacy(PROVIDERS.hetzner, 'vc-sentinel-token-old');
-      readerPerSecret(PROVIDERS.hetzner);
-      failWhen = /^-n kube-system delete secret hcloud-csi /;
-      kubectlFails = Object.assign(new Error('Command failed: kubectl delete'), {
-        status: 1,
-        stderr: 'error: secrets "hcloud-csi" is forbidden\n',
-      });
-      await apply(PROVIDERS.hetzner);
-      expect(logged).toContain(
-        "Couldn't remove kube-system/hcloud-csi, an extra copy of your Hetzner Cloud API token " +
-          'that nothing reads; the next deploy tries again. To remove it now, run ' +
-          `\`KUBECONFIG='${KUBECONFIG}' kubectl -n kube-system delete secret hcloud-csi\`.\n` +
-          'delete Secret kube-system/hcloud-csi failed with exit 1: ' +
-          'error: secrets "hcloud-csi" is forbidden',
-      );
-      expect(cluster.get('kube-system/hcloud')).toEqual({ token: TOKEN });
-      expect(restarts()).toHaveLength(1);
-      expect(logged.join('\n')).not.toContain('vc-sentinel-token');
-    });
-
-    it('a failed key removal warns with the command to run, and the deploy goes on', async () => {
-      holdLegacy(PROVIDERS.hetzner, 'vc-sentinel-token-old');
-      readerPerSecret(PROVIDERS.hetzner);
-      failWhen = /^-n kube-system patch secret hcloud /;
-      kubectlFails = Object.assign(new Error('Command failed: kubectl patch'), {
-        status: 1,
-        stderr: 'error: secrets "hcloud" is forbidden\n',
-      });
-      await apply(PROVIDERS.hetzner);
-      expect(logged).toContain(
-        "Couldn't remove the network key from kube-system/hcloud, which nothing reads any more; " +
-          'the next deploy tries again. To remove it now, run ' +
-          `\`KUBECONFIG='${KUBECONFIG}' kubectl -n kube-system patch secret hcloud --type=merge ` +
-          `-p '{"data":{"network":null}}'\`.\n` +
-          'remove the network key from Secret kube-system/hcloud failed with exit 1: ' +
-          'error: secrets "hcloud" is forbidden',
-      );
-      expect(cluster.get('kube-system/hcloud')?.token).toBe(TOKEN);
-      expect(restarts()).toHaveLength(1);
-      expect(logged.join('\n')).not.toContain('vc-sentinel-token');
-    });
-  });
-
-  describe("drops the boot script's last-applied record, once", () => {
-    // kubectl 1.24 and 1.25 keep it through the server-side takeover (the
-    // Docker takeover test measures it), holding the token the boot script
-    // applied; this fake apiserver keeps it the same way.
-    const annotates = () => kubectl('annotate');
-    const verbs = () => calls.map(({ argv }) => (argv[1] === 'apply' ? 'apply' : argv[3]));
-
-    it.each(K8S_PROVIDERS)(
-      '%s: each Secret the read found it on, after the apply, output captured, no token',
-      async (_id, Provider) => {
-        holdAll(Provider, 'vc-sentinel-token-boot', { boot: true });
-        await apply(Provider);
-        expect(annotates()).toEqual(
-          cloudSecretsOf(Provider, TOKEN).map(({ namespace, name }) => [
-            'kubectl',
-            '-n',
-            namespace,
-            'annotate',
-            'secret',
-            name,
-            'kubectl.kubernetes.io/last-applied-configuration-',
-          ]),
-        );
-        const applyAt = calls.findIndex(({ argv }) => argv[1] === 'apply');
-        const firstAnnotate = calls.findIndex(({ argv }) => argv[3] === 'annotate');
-        expect(firstAnnotate).toBeGreaterThan(applyAt);
-        expect(lastApplied.size).toBe(0);
-        for (const argv of annotates()) {
-          expect(argv.join(' ')).not.toContain('vc-sentinel-token');
-          expect(argv.join(' ')).not.toContain(MARK);
-        }
-        expect(logged.join('\n')).not.toContain('annotated');
-      },
-    );
-
-    it.each(K8S_PROVIDERS)(
-      '%s: none found, no call: a steady-state deploy is the reads and the apply',
-      async (_id, Provider) => {
-        holdAll(Provider, TOKEN);
-        await apply(Provider);
-        const reads = cloudSecretsOf(Provider, TOKEN).map(() => 'get');
-        // A look for each retired Secret, by name, finds nothing and says nothing.
-        const looks = Provider.K8S_RETIRED_CLOUD_SECRETS.filter((r) => !r.keys).map(() => 'get');
-        expect(verbs()).toEqual([...reads, ...looks, 'apply']);
-        expect(logged).toHaveLength(1);
-      },
-    );
-
-    it('only the Secret that carries it', async () => {
-      holdAll(TwoSecrets, TOKEN);
-      lastApplied.set('kube-system/two', { token: TOKEN });
-      await apply(TwoSecrets);
-      expect(annotates().map((argv) => argv[5])).toEqual(['two']);
-    });
-
-    it('a Secret this deploy creates gets no call', async () => {
-      await apply(PROVIDERS.linode);
-      expect(annotates()).toEqual([]);
-    });
-
-    it('a failed removal warns with the command to run, and the deploy goes on', async () => {
-      holdAll(PROVIDERS.linode, 'vc-sentinel-token-old', { boot: true });
-      readerPerSecret(PROVIDERS.linode);
-      failWhen = /^-n kube-system annotate secret linode /;
-      kubectlFails = Object.assign(new Error('Command failed: kubectl annotate'), {
-        status: 1,
-        stderr: 'error: secrets "linode" is forbidden\n',
-      });
-      await apply(PROVIDERS.linode);
-      expect(logged).toContain(
-        "Couldn't remove kubectl's last-applied record from kube-system/linode, which may hold " +
-          'an earlier copy of your token; the next deploy tries again. To remove it now, run ' +
-          `\`KUBECONFIG='${KUBECONFIG}' kubectl -n kube-system annotate secret linode ` +
-          'kubectl.kubernetes.io/last-applied-configuration-`.\n' +
-          'drop the last-applied record from Secret kube-system/linode failed with exit 1: ' +
-          'error: secrets "linode" is forbidden',
-      );
-      // The token went over and its reader restarted all the same.
-      expect(cluster.get('kube-system/linode')).toEqual({ token: TOKEN });
-      expect(restarts()).toHaveLength(1);
-      expect(logged.join('\n')).not.toContain('vc-sentinel-token-old');
-      expect(logged.join('\n')).not.toContain(MARK);
-    });
-  });
-
   describe('the read before the apply never shows a value', () => {
     it.each(K8S_PROVIDERS)(
       '%s: nothing it read reaches stdout, stderr, a log line or an error',
       async (_id, Provider) => {
-        // The Secret the cluster holds carries the token in data (base64)
-        // and in the boot script's last-applied annotation (plain).
-        holdAll(Provider, TOKEN, { boot: true });
+        // The Secret the cluster holds carries the token in data (base64).
+        holdAll(Provider, TOKEN);
         readerPerSecret(Provider);
         await apply(Provider, 'vc-sentinel-token-new');
         const gets = kubectl('secret').filter((argv) => argv[3] === 'get');
-        const reads = gets.filter((argv) => argv.at(-1) === 'json');
-        expect(reads.length).toBe(cloudSecretsOf(Provider, TOKEN).length);
-        // A retired Secret is looked for by name only: no value comes back.
-        expect(gets.filter((argv) => argv.at(-1) !== 'json').map((argv) => argv.at(-1))).toEqual(
-          Provider.K8S_RETIRED_CLOUD_SECRETS.filter((r) => !r.keys).map(() => 'name'),
+        expect(gets.map((argv) => argv.at(-1))).toEqual(
+          cloudSecretsOf(Provider, TOKEN).map(() => 'json'),
         );
         const out = logged.join('\n');
         expect(out).not.toContain(MARK);
         expect(out).not.toContain(Buffer.from(TOKEN).toString('base64').slice(0, 16));
-        expect(out).not.toContain('last-applied-configuration');
       },
     );
 
@@ -2463,10 +1638,9 @@ describe('applyCloudSecrets', () => {
       expect(applies()).toHaveLength(0);
     });
 
-    it('keeps keyed digests and the annotation’s presence, never a value', async () => {
+    it('keeps keyed digests, never a value', async () => {
       const env = { ...process.env, KUBECONFIG };
       cluster.set('kube-system/hcloud', { token: TOKEN });
-      lastApplied.set('kube-system/hcloud', { token: TOKEN });
       const live = await readSecretFingerprints({
         env,
         namespace: 'kube-system',
@@ -2474,8 +1648,7 @@ describe('applyCloudSecrets', () => {
         keys: ['token', 'network'],
       });
       expect(live).not.toBeNull();
-      expect(Object.keys(live ?? {}).sort()).toEqual(['fingerprints', 'lastApplied']);
-      expect(live?.lastApplied).toBe(true);
+      expect(Object.keys(live ?? {})).toEqual(['fingerprints']);
       expect(JSON.stringify(live)).not.toContain(MARK);
       expect(JSON.stringify(live)).not.toContain(
         Buffer.from(TOKEN).toString('base64').slice(0, 16),
@@ -2483,15 +1656,7 @@ describe('applyCloudSecrets', () => {
       expect(live?.fingerprints.network).toBe('');
       expect(secretDataChanged(live, { token: TOKEN })).toBe(false);
       expect(secretDataChanged(live, { token: `${TOKEN}x` })).toBe(true);
-      expect(secretDataChanged(live, { token: TOKEN, network: NETWORK })).toBe(true);
-      lastApplied.clear();
-      const taken = await readSecretFingerprints({
-        env,
-        namespace: 'kube-system',
-        name: 'hcloud',
-        keys: ['token'],
-      });
-      expect(taken?.lastApplied).toBe(false);
+      expect(secretDataChanged(live, { token: TOKEN, network: '4210337' })).toBe(true);
       const absent = await readSecretFingerprints({
         env,
         namespace: 'kube-system',
@@ -2501,117 +1666,6 @@ describe('applyCloudSecrets', () => {
       expect(absent).toBeNull();
       expect(secretDataChanged(absent, { token: TOKEN })).toBe(false);
     });
-  });
-});
-
-describe('secretKeyReaders', () => {
-  const list = (...items: Workload[]) => ({ items });
-  const w = (kind: string, name: string, pod: Record<string, unknown>): Workload => ({
-    kind,
-    metadata: { name },
-    spec: { template: { spec: pod } },
-  });
-
-  it("a CronJob's reads are its Job template's", () => {
-    const cron: Workload = {
-      kind: 'CronJob',
-      metadata: { name: 'nightly' },
-      spec: {
-        jobTemplate: {
-          spec: {
-            template: {
-              spec: {
-                containers: [
-                  {
-                    name: 'c',
-                    env: [
-                      { name: 'N', valueFrom: { secretKeyRef: { name: 's', key: 'network' } } },
-                    ],
-                  },
-                ],
-              },
-            },
-          },
-        },
-      },
-    };
-    expect(secretKeyReaders(list(cron), 's', ['network', 'token'])).toEqual({
-      network: ['cronjob/nightly'],
-    });
-    expect(secretReaders(list(cron), ['s'])).toEqual(['cronjob/nightly']);
-  });
-
-  it('each way a pod reads a key, in every workload kind, each reader once', () => {
-    const found = secretKeyReaders(
-      list(
-        w('Deployment', 'env', {
-          containers: [
-            { env: [{ name: 'A', valueFrom: { secretKeyRef: { name: 's', key: 'a' } } }] },
-          ],
-        }),
-        w('StatefulSet', 'init-env', {
-          initContainers: [
-            { env: [{ name: 'B', valueFrom: { secretKeyRef: { name: 's', key: 'b' } } }] },
-          ],
-        }),
-        w('DaemonSet', 'env-from', { containers: [{ envFrom: [{ secretRef: { name: 's' } }] }] }),
-        w('Deployment', 'volume-items', {
-          containers: [{}],
-          volumes: [{ secret: { secretName: 's', items: [{ key: 'b', path: 'b' }] } }],
-        }),
-        w('Deployment', 'projected-all', {
-          containers: [{}],
-          volumes: [{ projected: { sources: [{ secret: { name: 's' } }] } }],
-        }),
-        w('Deployment', 'twice', {
-          containers: [
-            { env: [{ name: 'A', valueFrom: { secretKeyRef: { name: 's', key: 'a' } } }] },
-            { env: [{ name: 'A', valueFrom: { secretKeyRef: { name: 's', key: 'a' } } }] },
-          ],
-        }),
-      ),
-      's',
-      ['a', 'b', 'c'],
-    );
-    expect(found).toEqual({
-      a: ['daemonset/env-from', 'deployment/env', 'deployment/projected-all', 'deployment/twice'],
-      b: [
-        'daemonset/env-from',
-        'deployment/projected-all',
-        'deployment/volume-items',
-        'statefulset/init-env',
-      ],
-      c: ['daemonset/env-from', 'deployment/projected-all'],
-    });
-  });
-
-  it('only the keys asked about, of that Secret: another Secret, another key or nothing is none', () => {
-    expect(
-      secretKeyReaders(
-        list(
-          w('Deployment', 'other-secret', {
-            containers: [
-              { env: [{ name: 'A', valueFrom: { secretKeyRef: { name: 't', key: 'a' } } }] },
-              { envFrom: [{ secretRef: { name: 't' } }] },
-            ],
-            volumes: [{ secret: { secretName: 't' } }],
-          }),
-          w('Deployment', 'other-key', {
-            containers: [
-              { env: [{ name: 'Z', valueFrom: { secretKeyRef: { name: 's', key: 'z' } } }] },
-            ],
-            volumes: [{ secret: { secretName: 's', items: [{ key: 'z', path: 'z' }] } }],
-          }),
-          w('Deployment', 'config-map', {
-            containers: [{ envFrom: [{ configMapRef: { name: 's' } }] }],
-          }),
-        ),
-        's',
-        ['a'],
-      ),
-    ).toEqual({});
-    expect(secretKeyReaders({ items: [] }, 's', ['a'])).toEqual({});
-    expect(secretKeyReaders(undefined as never, 's', ['a'])).toEqual({});
   });
 });
 

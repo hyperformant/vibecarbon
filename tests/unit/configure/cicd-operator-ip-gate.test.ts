@@ -39,7 +39,6 @@ const m = vi.hoisted(() => ({
   projectConfig: {} as Record<string, unknown>,
   gate: vi.fn(),
   deploy: vi.fn(),
-  note: vi.fn(),
   seed: vi.fn(),
   log: {
     info: vi.fn(),
@@ -72,10 +71,6 @@ vi.mock('../../../src/lib/cli/intro.js', () => ({ introCommand: () => {} }));
 vi.mock('../../../src/lib/project-guard.js', () => ({
   assertInProjectDir: () => m.projectConfig,
 }));
-vi.mock('../../../src/lib/deploy/preflight.js', async (orig) => ({
-  ...((await orig()) as Record<string, unknown>),
-  assertScaffoldSupportsRoleFile: () => {},
-}));
 // Stage 1: gh is there and signed in, and the repo is acme/proj.
 vi.mock('../../../src/lib/command.js', async (orig) => ({
   ...((await orig()) as Record<string, unknown>),
@@ -106,7 +101,6 @@ vi.mock('../../../src/lib/operator-ip-gate.js', () => ({ requireEnvOperatorIpAcc
 vi.mock('../../../src/lib/deploy/k8s/gitops-deploy.js', async (orig) => ({
   ...((await orig()) as Record<string, unknown>),
   deployK8sGitOps: m.deploy,
-  noteUnreadTokenSecrets: m.note,
   resolveOwnerAndRepo: () => ({ owner: 'acme', name: 'proj' }),
 }));
 
@@ -185,10 +179,6 @@ beforeEach(() => {
     m.order.push('seed');
     return ['VITE_PROJECT_NAME'];
   });
-  m.note.mockImplementation(async () => {
-    m.order.push('note');
-    return [];
-  });
   m.deploy.mockImplementation(async ({ sides }: { sides: Array<{ envName: string }> }) => {
     m.order.push('deploy');
     return { committed: true, pushed: true, handed: sides.map((side) => side.envName) };
@@ -207,7 +197,7 @@ describe('configure cicd <k8s env> lets the operator in first', () => {
     setTTY(undefined);
     await run();
     // One handover for the environment, after the gate and the notes.
-    expect(m.order).toEqual(['gate', 'note', 'seed', 'deploy']);
+    expect(m.order).toEqual(['gate', 'seed', 'deploy']);
     expect(m.deploy).toHaveBeenCalledTimes(1);
     expect(m.deploy.mock.calls[0][0]).toEqual({
       projectDir: dir,
@@ -269,7 +259,6 @@ describe('configure cicd <k8s env> lets the operator in first', () => {
     // The real gate exits 1; a throw stands in for it.
     m.gate.mockRejectedValue(new Error('the firewall check failed'));
     await expect(run()).rejects.toThrow('the firewall check failed');
-    expect(m.note).not.toHaveBeenCalled();
     expect(m.deploy).not.toHaveBeenCalled();
   });
 
@@ -393,7 +382,7 @@ describe('configure cicd <k8s-ha env> hands over each side whose kubeconfig is h
     expect(haEnvConfig.ha.enabled).toBe(true);
     project(haEnvConfig, ['prod-primary', 'prod-standby']);
     await run();
-    expect(m.order).toEqual(['gate', 'note', 'seed', 'deploy']);
+    expect(m.order).toEqual(['gate', 'seed', 'deploy']);
     // One handover, both sides in it: every check covers both before either
     // is written, and both follow the one branch.
     expect(m.deploy).toHaveBeenCalledTimes(1);
@@ -506,7 +495,6 @@ describe('configure cicd refuses what is wrong in the project before it asks any
     expect(said(m.log.error)[0]).toContain('ssh://git@github.com/acme/proj');
     expect(m.prompt).not.toHaveBeenCalled();
     expect(m.gate).not.toHaveBeenCalled();
-    expect(m.note).not.toHaveBeenCalled();
     expect(m.deploy).not.toHaveBeenCalled();
   });
 });

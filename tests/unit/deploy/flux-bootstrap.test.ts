@@ -171,68 +171,10 @@ describe('installFluxIfAbsent', () => {
   });
 });
 
-describe('applyFluxRoot retires the root Kustomizations an earlier file left', () => {
-  const LIST = [
-    '-n',
-    'flux-system',
-    'get',
-    'kustomizations.kustomize.toolkit.fluxcd.io',
-    '-o',
-    'jsonpath={range .items[*]}{.metadata.name} {.spec.path}{"\\n"}{end}',
-  ];
-  const target = (name: string) => `kustomization.kustomize.toolkit.fluxcd.io/${name}`;
-
-  it('turns pruning off, then deletes each, and keeps the base and any other', async () => {
-    k.answer = (args) =>
-      args[2] === 'get'
-        ? [
-            'vibecarbon-base ./k8s/base',
-            'vibecarbon-production-nbg1 ./k8s/overlays/production-nbg1',
-            'vibecarbon-cert-manager-webhook-hetzner ./k8s/gitops/cert-manager-webhook-hetzner',
-            'my-own ./k8s/overlays/mine',
-            'vibecarbon-mine ./apps/mine',
-          ].join('\n')
-        : '';
-    await expect(applyFluxRoot({ env, projectDir: '/project' })).resolves.toEqual([
-      'vibecarbon-production-nbg1',
-      'vibecarbon-cert-manager-webhook-hetzner',
-    ]);
-    const patch = (name: string) => [
-      '-n',
-      'flux-system',
-      'patch',
-      target(name),
-      '--type=merge',
-      '-p',
-      '{"spec":{"prune":false}}',
-    ];
-    const del = (name: string) => [
-      '-n',
-      'flux-system',
-      'delete',
-      target(name),
-      '--ignore-not-found',
-    ];
-    expect(argsOf().slice(1)).toEqual([
-      LIST,
-      patch('vibecarbon-production-nbg1'),
-      del('vibecarbon-production-nbg1'),
-      patch('vibecarbon-cert-manager-webhook-hetzner'),
-      del('vibecarbon-cert-manager-webhook-hetzner'),
-    ]);
-  });
-
-  it('a cluster with only the base removes nothing', async () => {
-    k.answer = (args) => (args[2] === 'get' ? 'vibecarbon-base ./k8s/base' : '');
-    await expect(applyFluxRoot({ env, projectDir: '/project' })).resolves.toEqual([]);
-    expect(argsOf()).toHaveLength(2);
-  });
-});
-
 describe('applyFluxRoot', () => {
-  it('applies the one cluster file server-side as vibecarbon-cli', async () => {
+  it('applies the one cluster file server-side as vibecarbon-cli, and makes no other call', async () => {
     await applyFluxRoot({ env, projectDir: '/project' });
-    expect(argsOf()[0]).toEqual([...SERVER_SIDE, '-f', join('/project', FLUX_CLUSTER_FILE)]);
+    expect(argsOf()).toEqual([[...SERVER_SIDE, '-f', join('/project', FLUX_CLUSTER_FILE)]]);
     expect(k.calls[0].env).toBe(env);
   });
 });

@@ -14,9 +14,7 @@ import { join } from 'node:path';
 // would skip steps whose semantics have since changed).
 //
 // v2: introduced the `version` field itself + the dedicated-Pulumi-state
-// bucket. Pre-v2 files (no `version`) are auto-invalidated — their `s3-setup`
-// step predates the state bucket, so re-running it (to create + migrate the
-// state bucket) is exactly what we want.
+// bucket.
 export const STATE_VERSION = 2;
 
 /** The ledger step that records a compose-ha deploy's two stacks' outputs. */
@@ -164,18 +162,6 @@ export class StateTracker {
   getStepResult(stepId) {
     const stepState = this.state.steps[stepId];
     return stepState && stepState.status === 'completed' ? stepState.result : null;
-  }
-
-  /**
-   * When a completed step last completed, as epoch ms, or null.
-   * @param {string} stepId
-   * @returns {number|null}
-   */
-  getStepCompletedAt(stepId) {
-    const stepState = this.state.steps[stepId];
-    if (stepState?.status !== 'completed') return null;
-    const at = Date.parse(stepState.completedAt ?? '');
-    return Number.isFinite(at) ? at : null;
   }
 
   /**

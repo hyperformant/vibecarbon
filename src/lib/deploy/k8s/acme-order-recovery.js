@@ -242,7 +242,7 @@ export async function recoverTerminalAcmeFailure({ finding, runKubectl }) {
 
 /**
  * `<namespace>/<name>` of every Certificate this deploy creates and therefore
- * owns: one, since one certificate per name (./one-certificate.js). The
+ * owns: one, since one certificate per name. The
  * watchdog READS the whole cluster (a foreign Certificate racing ours for the
  * same ACME order is exactly the kind of thing we want in the log), but it
  * only ever WRITES to these.

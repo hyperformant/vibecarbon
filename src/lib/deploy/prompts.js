@@ -47,8 +47,7 @@ import { VERSION } from '../version.js';
 import { walgPrefixFor } from '../walg/restore-base.js';
 import { composeHaStackOf } from './compose/ha-role-swap.js';
 import { collectDeployDelta, formatDeployDeltaLines } from './delta.js';
-import { assertK8sBaseCurrent } from './k8s/site-url-readers.js';
-import { assertOperatorConfig, assertScaffoldSupportsRoleFile } from './preflight.js';
+import { assertOperatorConfig, projectUpgradeProblem } from './preflight.js';
 import {
   DEFAULT_BACKUP_RETENTION_DAYS,
   DEFAULT_BACKUP_SCHEDULE,
@@ -899,15 +898,11 @@ export async function gatherDeploymentConfig(args) {
     ha ? args.secondaryRegion || envConfig.secondaryRegion : null,
   );
 
-  // Template lockstep (wal-g role file), on the tier just resolved and before
-  // any region, DNS, server-type or credential prompt: this CLI moves the
-  // wal-g role through a file the project's scripts parse, and a scaffold from
-  // before that file reads a role env this CLI no longer sets.
-  try {
-    assertScaffoldSupportsRoleFile(process.cwd(), deployTier);
-    assertK8sBaseCurrent(process.cwd(), deployTier);
-  } catch (err) {
-    p.log.error(err instanceof Error ? err.message : String(err));
+  // The files this tier cannot deploy without, now that the tier is known and
+  // before any token, catalog or storage prompt.
+  const missingFile = projectUpgradeProblem(process.cwd(), { tier: deployTier });
+  if (missingFile) {
+    p.log.error(missingFile);
     process.exit(1);
   }
 

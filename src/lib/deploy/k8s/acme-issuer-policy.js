@@ -51,8 +51,8 @@ export const PROMOTE_ISSUER_ANNOTATION = 'vibecarbon.dev/promote-issuer';
  * The deploy-owned Certificates the promote half may touch, as
  * `{namespace, name}`: the same blast-radius doctrine as the ACME
  * watchdog's DEPLOY_OWNED_CERTIFICATES (a user's own cert-manager resources
- * are none of our business). One, since one certificate per name
- * (./one-certificate.js); the promote half still skips not-found quietly.
+ * are none of our business). One, since one certificate per name; the
+ * promote half still skips not-found quietly.
  */
 export const PROMOTABLE_CERTIFICATES = Object.freeze([
   { namespace: 'vibecarbon', name: 'vibecarbon-tls' },

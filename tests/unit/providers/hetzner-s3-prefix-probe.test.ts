@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { HetznerS3Provider } from '../../../src/lib/providers/hetzner-s3.js';
 
-// Finding 1 (migration): the deploy-time copy of legacy Pulumi state from the
-// app storage bucket into the dedicated state bucket. We mock the AWS SDK and
-// tag each command class so the fake `send` can dispatch on command type.
+// hasObjectsWithPrefix: one LIST that answers whether a bucket holds anything
+// under a prefix. We mock the AWS SDK and tag each command class so the fake
+// `send` can dispatch on command type.
 
 vi.mock('@aws-sdk/client-s3', () => {
   const cmd = (type: string) =>
@@ -19,7 +19,6 @@ vi.mock('@aws-sdk/client-s3', () => {
       send = vi.fn();
       middlewareStack = { add: vi.fn() };
     },
-    CopyObjectCommand: cmd('CopyObject'),
     CreateBucketCommand: cmd('CreateBucket'),
     DeleteBucketCommand: cmd('DeleteBucket'),
     DeleteObjectsCommand: cmd('DeleteObjects'),
@@ -68,47 +67,5 @@ describe('hasObjectsWithPrefix', () => {
       throw err;
     });
     expect(await provider.hasObjectsWithPrefix('missing', '.pulumi/')).toBe(false);
-  });
-});
-
-describe('copyPrefix', () => {
-  it('server-side copies every object under the prefix, preserving keys', async () => {
-    const keys = ['.pulumi/meta.yaml', '.pulumi/stacks/vibecarbon/prod.json'];
-    const copies: Array<{ Bucket: string; Key: string; CopySource: string }> = [];
-    const provider = providerWithSend((type, input) => {
-      if (type === 'ListObjectsV2') {
-        return { Contents: keys.map((Key) => ({ Key })), IsTruncated: false };
-      }
-      if (type === 'CopyObject') {
-        copies.push(input as { Bucket: string; Key: string; CopySource: string });
-        return {};
-      }
-      return {};
-    });
-
-    const { copied } = await provider.copyPrefix('app-bkt', 'state-bkt', '.pulumi/');
-    expect(copied).toBe(2);
-    expect(copies).toHaveLength(2);
-    // Destination is the state bucket; keys are preserved.
-    expect(copies.every((c) => c.Bucket === 'state-bkt')).toBe(true);
-    expect(copies.map((c) => c.Key)).toEqual(keys);
-    // CopySource is `<srcBucket>/<key>` URL-encoded (slashes preserved).
-    expect(copies[0].CopySource).toBe('app-bkt/.pulumi/meta.yaml');
-  });
-
-  it('paginates via the continuation token', async () => {
-    let listCall = 0;
-    const provider = providerWithSend((type) => {
-      if (type === 'ListObjectsV2') {
-        listCall += 1;
-        return listCall === 1
-          ? { Contents: [{ Key: '.pulumi/a' }], IsTruncated: true, NextContinuationToken: 'tok' }
-          : { Contents: [{ Key: '.pulumi/b' }], IsTruncated: false };
-      }
-      return {};
-    });
-    const { copied } = await provider.copyPrefix('src', 'dst', '.pulumi/');
-    expect(copied).toBe(2);
-    expect(listCall).toBe(2);
   });
 });

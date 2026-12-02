@@ -3,16 +3,21 @@
  * says its clusters have one (`K8S_FLOATING_IP`).
  *
  * The flag is what the rest of the CLI trusts: deployK3s requires the output
- * only where it is set, and a deploy releases a recorded reserved IP only
- * where it is not (k8s/retired-reserved-ip.js). A program that mints a
- * floating IP its provider says it lacks would have the deploy release the
- * cluster's live ingress address; a program that drops the output on a
- * provider that says it has one fails every deploy at "Pulumi outputs
- * missing floatingIp". So each program is RUN here (Pulumi's mock runtime,
- * no cloud) and its real output keys compared with the flag.
+ * only where it is set. A program that drops the output on a provider that
+ * says it has one fails every deploy at "Pulumi outputs missing floatingIp".
+ * So each program is RUN here (Pulumi's mock runtime, no cloud) and its real
+ * output keys compared with the flag.
+ *
+ * The same outputs are then taken where a deploy takes them: deployK3s reads
+ * the floating IP through infraFloatingIp, the DNS writers point the domain
+ * at clusterIngressIp, and the success save records each k8s-ha side with
+ * haSidesRecord. A DigitalOcean or Vultr cluster names no floating IP, points
+ * its domain at the master and records none; a Hetzner, Linode or Scaleway
+ * cluster points at its floating IP and records it.
  */
 import * as pulumi from '@pulumi/pulumi';
 import { describe, expect, it } from 'vitest';
+import { clusterIngressIp, infraFloatingIp } from '../../../src/lib/deploy/k8s/ingress-ip.js';
 import { k8sCensusProviders } from '../../_shared/k8s-built-ahead.js';
 import { scalewayPrivateIps } from '../../_shared/scaleway-private-ips.js';
 
@@ -58,9 +63,10 @@ type K8sProvider = {
   REGIONS: Record<string, unknown>;
   DEFAULT_K8S_NODE_TYPE: string;
   K8S_FLOATING_IP: boolean;
-  RETIRED_STACK_RESOURCES: readonly { type: string; name: string }[];
   getK8sProgram: (config: object) => Promise<() => Promise<Record<string, unknown>>>;
 };
+
+const { haSidesRecord } = await import('../../../src/lib/deploy/orchestrator.js');
 
 /** The k8s sellers, and the programs built ahead of their tier. */
 const k8sProviders = k8sCensusProviders('program') as unknown as [string, K8sProvider][];
@@ -97,20 +103,39 @@ describe('k8s program outputs match K8S_FLOATING_IP', () => {
       Object.keys(outputs).includes('floatingIp'),
       `${Provider.NAME}: floatingIp output vs K8S_FLOATING_IP`,
     ).toBe(Provider.K8S_FLOATING_IP);
-    // Every up takes RETIRED_STACK_RESOURCES out of the stack's state before
-    // it runs (lib/iac/retired-resources.js). A program that declared one
-    // again would have it dropped from state and created anew on every up.
-    // Registration is asynchronous under the mocks: let every output resolve,
-    // then wait until no more resources arrive.
-    await new Promise((resolve) => pulumi.all(Object.values(outputs)).apply(resolve));
-    for (let seen = -1; seen !== registered.length; ) {
-      seen = registered.length;
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
+    // Registration is asynchronous under the mocks: let every output resolve.
+    const infra = (await new Promise((resolve) => pulumi.all(outputs).apply(resolve))) as {
+      masterIp: string;
+      floatingIp?: string;
+    };
     expect(registered.length).toBeGreaterThan(0);
-    const declared = registered.filter((r) =>
-      Provider.RETIRED_STACK_RESOURCES.some((x) => x.type === r.type && x.name === r.name),
+
+    // What a deploy does with them.
+    const floatingIp = infraFloatingIp(infra);
+    const cluster = (stack: string) => ({ stack, masterIp: infra.masterIp, floatingIp });
+    const ingress = clusterIngressIp(cluster('prod'));
+    const record = JSON.parse(
+      JSON.stringify(
+        haSidesRecord(
+          { primary: cluster('prod-primary'), standby: cluster('prod-standby') },
+          { region: 'a', secondaryRegion: 'b' },
+        ),
+      ),
     );
-    expect(declared, `${Provider.NAME} declares a retired resource`).toEqual([]);
+    expect(infra.masterIp).toEqual(expect.any(String));
+    if (Provider.K8S_FLOATING_IP) {
+      expect(floatingIp).toEqual(expect.any(String));
+      expect(floatingIp).toBe(infra.floatingIp);
+      expect(ingress).toBe(floatingIp);
+      expect(record.primary).toMatchObject({ ingressIp: floatingIp, floatingIp });
+      expect(record.standby).toMatchObject({ ingressIp: floatingIp, floatingIp });
+    } else {
+      expect(floatingIp).toBeUndefined();
+      expect(ingress).toBe(infra.masterIp);
+      expect(record.primary.ingressIp).toBe(infra.masterIp);
+      expect(record.standby.ingressIp).toBe(infra.masterIp);
+      expect('floatingIp' in record.primary).toBe(false);
+      expect('floatingIp' in record.standby).toBe(false);
+    }
   });
 });

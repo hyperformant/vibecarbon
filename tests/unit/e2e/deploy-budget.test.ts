@@ -503,18 +503,17 @@ describe('checkDeployBudget: time budgets', () => {
     expect(r.message).toMatch(/slowest: deploy\.tls\.ready 90s, deploy\.iac\.upStack 70s/);
   });
 
-  it('leaves the CLI total, Pulumi breakdown and nested preamble markers out of the slowest list', () => {
+  it('leaves the CLI total and the Pulumi breakdown out of the slowest list', () => {
     const extra = [
       '[perf] cli.deploy.total 999000ms',
       '[perf] deploy.iac.upStack.prepare 800000ms',
       '[perf] deploy.iac.upStack.resource.Network.web 700000ms',
       '[perf] deploy.k3s.primary.iac.upStack.resource.Firewall.fw 600000ms',
-      '[perf] deploy.preamble.s3Setup.stateSeed 500000ms',
       '[perf] deploy.iac.upStack.seal 450000ms',
       '[perf] deploy.ha.compose.iac.upStack.primary.seal 440000ms',
     ].join('\n');
     const r = checkDeployBudget(`${fixture('compose', { total: 400_000 })}\n${extra}\n`, 'compose');
-    expect(r.message).not.toMatch(/cli\.deploy\.total|\.prepare|\.resource\.|stateSeed|\.seal/);
+    expect(r.message).not.toMatch(/cli\.deploy\.total|\.prepare|\.resource\.|\.seal/);
     expect(r.message).toMatch(/slowest: deploy\.tls\.ready 90s, deploy\.iac\.upStack 70s/);
   });
 

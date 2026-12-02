@@ -942,9 +942,7 @@ async function writeK8sHaDnsRecords(options, { primary, standby, warmup, onProgr
   // A refused record write fails the deploy; "configure DNS manually" over a
   // half-written zone is how a deploy reports success with the site unreachable.
   requireDnsSetup(haResult, `${dnsName} HA DNS records for ${options.domain}`);
-  // `at`: when the records took these addresses, which the deploy's release
-  // of a retired reserved IP waits the record's TTL from (ctx.dnsWrite).
-  return { primaryIp, standbyIp, at: Date.now() };
+  return { primaryIp, standbyIp };
 }
 
 /**
@@ -975,21 +973,16 @@ async function haK8sUpdateDns(ctx) {
     return;
   }
   const early = await ctx.dnsUpdatePromise;
-  let written = early;
   if (
     !early ||
     early.primaryIp !== clusterIngressIp(primaryResult) ||
     early.standbyIp !== clusterIngressIp(standbyResult)
   ) {
-    written = await writeK8sHaDnsRecords(options, {
+    await writeK8sHaDnsRecords(options, {
       primary: primaryResult,
       standby: standbyResult,
     });
   }
-  // Where the records point now and since when: the orchestrator releases a
-  // retired DigitalOcean reserved IP only once DNS has moved off it
-  // (k8s/retired-reserved-ip.js). Unset when nothing writes the records.
-  ctx.dnsWrite = { target: written.primaryIp, changedAt: written.at };
   p.log.info('DNS configured, use `vibecarbon failover` to switch regions');
 }
 

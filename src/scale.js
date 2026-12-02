@@ -79,11 +79,10 @@ import { preserveSafetyFields } from './lib/deploy/env-safety-fields.js';
 import { assertNoFailoverInFlight } from './lib/deploy/failover-guard.js';
 import { resolveGhcrPull } from './lib/deploy/ghcr-pull.js';
 import { carbonAutoscalerSecretYaml } from './lib/deploy/k8s/autoscaler-secret.js';
-import { dropLastAppliedArgv, SECRET_APPLY_ARGV } from './lib/deploy/k8s/secret-apply.js';
+import { SECRET_APPLY_ARGV } from './lib/deploy/k8s/secret-apply.js';
 import { sweepStaleDeltaDirs } from './lib/deploy/layer-delta.js';
 import { runPlan } from './lib/deploy/plan/runner.js';
 import { planScale } from './lib/deploy/plan/scale-plan.js';
-import { assertScaffoldSupportsRoleFile } from './lib/deploy/preflight.js';
 import { buildRemote } from './lib/deploy/remote-build.js';
 import { isRetiredSide } from './lib/deploy/retired-fence.js';
 import { haStacksFrom } from './lib/deploy/standby-types.js';
@@ -110,7 +109,6 @@ import { convergeClusterInfra } from './lib/iac/converge-cluster.js';
 import { localKubeconfigPath } from './lib/kubeconfig.js';
 import { requireOperatorIpAccess } from './lib/operator-ip-gate.js';
 import { perfAsync } from './lib/perf.js';
-import { repairLegacyEnvQuoting } from './lib/project.js';
 import { runProjectAssignment } from './lib/project-assignment.js';
 import { assertInProjectDir } from './lib/project-guard.js';
 import { providerFor, providerIdFor, resolveProviderToken } from './lib/providers/index.js';
@@ -609,37 +607,6 @@ export function dropUnportableEnv(env, { log = p.log } = {}) {
     kept[key] = value;
   }
   return kept;
-}
-
-/**
- * Env keys the retired DNS-01 deploys wrote to a server's .env: the provider
- * token lego read, the provider selector, and the lego tuning vars. Every
- * certificate now validates over HTTP-01, so no server keeps a DNS API token.
- * REMOVE AFTER 2027-02-06, with dropDnsTokenEnv: three months after 0.51.0,
- * the first release that wrote none of them (docs/history.md, Dated bridges).
- */
-const DNS01_ENV_KEYS = new Set([
-  'DO_AUTH_TOKEN',
-  'CF_DNS_API_TOKEN',
-  'HETZNER_API_TOKEN',
-  'LINODE_TOKEN',
-  'VULTR_API_KEY',
-  'SCW_SECRET_KEY',
-  'ACME_DNS_PROVIDER',
-  'ACME_DNS_DELAY_BEFORE_CHECKS',
-]);
-
-/**
- * The old server's .env without any DNS-01 variable, for the scale replay.
- * @param {Record<string, string>} env
- * @returns {Record<string, string>}
- */
-export function dropDnsTokenEnv(env) {
-  return Object.fromEntries(
-    Object.entries(env).filter(
-      ([key]) => !DNS01_ENV_KEYS.has(key) && !key.endsWith('_PROPAGATION_TIMEOUT'),
-    ),
-  );
 }
 
 /** What the old server prints instead of app.env when it has none. */
@@ -1387,7 +1354,7 @@ async function prepareReplacementServer(ctx, server, newServerId, s, { backupS3 
       // baseline, then re-applies the deploy-time overrides (DOMAIN,
       // SITE_URL, APP_IMAGE, etc.) on top — so the new bundle is a
       // superset of both sources.
-      envOverrides: dropDnsTokenEnv(oldEnv),
+      envOverrides: oldEnv,
       appEnvReplay: oldAppEnv,
     }),
   );
@@ -2263,12 +2230,6 @@ export async function run(args) {
 
   introCommand('scale');
 
-  // Heal pre-2026-09-20 POSIX-quoted lines in the local .env/.env.local
-  // before anything reads them: the compose strategy bundles the local .env
-  // as the new server's baseline (renderBundle), and the provider token is
-  // resolved from .env.local. A truncated read would ship as-is.
-  repairLegacyEnvQuoting(process.cwd());
-
   // A killed earlier deploy or scale leaves its host-side delta work dir (a
   // full image save) in the temp dir: clear those before this run sends one.
   sweepStaleDeltaDirs();
@@ -2357,10 +2318,6 @@ export async function run(args) {
   // flags plus the resolved `tier` so each strategy dispatches on tier /
   // isHATier(tier) instead of re-deriving deployMode+ha.
   const tier = resolveTier(envConfig);
-  // Template lockstep: this CLI moves the wal-g role through a file the
-  // project's scripts parse. A scaffold from before that reads a role env this
-  // CLI no longer sets, and scale ships those scripts to new servers.
-  refuseOrContinue(() => assertScaffoldSupportsRoleFile(process.cwd(), tier));
   if (isHATier(tier)) {
     // A failover in flight may be mid-swap: a resize would act on roles that
     // are about to change (or reboot the standby mid-promote).
@@ -2899,24 +2856,6 @@ async function repatchClusterAutoscaler({
     );
     const maxSize = Math.max(0, newMax - newMin);
     caSpinner.stop(`cluster-autoscaler re-patched (${label}): worker-pool 0:${maxSize}:${newType}`);
-    // The annotation an earlier CLI's client-side apply left holds the old
-    // token; deploy removes it too, so a miss here only warns.
-    try {
-      runCommand(
-        kubectlArgv(
-          kubeconfigPath,
-          dropLastAppliedArgv('kube-system', ['carbon-autoscaler-config']),
-        ),
-        { silent: true },
-      );
-    } catch (err) {
-      p.log.warn(
-        `Couldn't remove kubectl's last-applied record from kube-system/carbon-autoscaler-config (${label}), ` +
-          `which may hold an earlier copy of your token; the next deploy removes it. ${
-            err.message?.split('\n')[0] || err
-          }`,
-      );
-    }
     if (workerTypeChanged) {
       p.log.warn(
         `CA-spawned workers (if any) are still on the old type. ` +

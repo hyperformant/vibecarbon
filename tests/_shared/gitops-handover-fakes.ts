@@ -93,14 +93,3 @@ export async function deployBranchGuardFake(orig: () => Promise<unknown>) {
     }),
   };
 }
-
-/** retired-gitops-copies.js: nothing an earlier vibecarbon left at GitHub. */
-export async function retiredCopiesFake(orig: () => Promise<unknown>) {
-  return {
-    ...((await orig()) as Record<string, unknown>),
-    removeRetiredGitopsCopies: vi.fn(async () => {
-      handoverSteps.push('retired copies');
-      return { removed: [], failed: [], kept: [] };
-    }),
-  };
-}

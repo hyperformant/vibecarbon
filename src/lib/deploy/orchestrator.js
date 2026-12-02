@@ -80,11 +80,8 @@ import {
   liveK8sTlsSecretSerial,
   quietKubectl,
   snapshotK8sTlsSecret,
-  staleClusterIssuersProblem,
-  staleObservabilityTlsProblem,
 } from './k8s/index.js';
 import { clusterIngressIp } from './k8s/ingress-ip.js';
-import { createDeployDropRetired, releaseRetiredReservedIps } from './k8s/retired-reserved-ip.js';
 import { checkDeployPrerequisites, operatorCheckEnvs } from './preflight.js';
 import { fetchPublicDomain, publicCurlResolveArgs } from './public-domain-probe.js';
 import { tierPsqlFor } from './replication.js';
@@ -1019,27 +1016,6 @@ function pendingStandbyRecord(secondaryRegion, types) {
 }
 
 /**
- * The floating IP a k8s-ha side records: the cluster's own (Hetzner, Linode),
- * else a reserved IP the same stack still has on record (a DigitalOcean
- * cluster made before 2026-11 whose release failed,
- * k8s/retired-reserved-ip.js), so the next deploy or destroy can still
- * release it. Matched by stack, which a failover's role swap carries along,
- * else by role for a side recorded without one.
- */
-function sideFloatingIp(result, priorHa) {
-  if (result.floatingIp) return result.floatingIp;
-  const byStack = [priorHa?.primary, priorHa?.standby].find(
-    (side) => side?.stack && side.stack === result.stack,
-  );
-  if (byStack) return byStack.floatingIp;
-  // A record saved before sides carried `.stack` (never swapped, since a
-  // failover records it): matched by role, as destroy's backstop does.
-  const role = ['primary', 'standby'].find((r) => String(result.stack ?? '').endsWith(`-${r}`));
-  const byRole = role ? priorHa?.[role] : undefined;
-  return byRole && !byRole.stack ? byRole.floatingIp : undefined;
-}
-
-/**
  * The success save's per-side k8s-ha record: each cluster's IPs (`ingressIp`
  * is the address its records point at, clusterIngressIp), region, stack
  * identity and the server types it ACTUALLY deployed with, plus the pilot
@@ -1047,15 +1023,14 @@ function sideFloatingIp(result, priorHa) {
  *
  * @param {{primary: object, standby: object}} deployResult - the fan-out's per-side results
  * @param {{region: string, secondaryRegion: string, minWorkers?: number}} fallback
- * @param {object} [priorHa] - the `ha` record on disk before this save
  * @returns {{primary: object, standby: object, standbyWorkerSpec: object}}
  */
-export function haSidesRecord(deployResult, { region, secondaryRegion, minWorkers }, priorHa) {
+export function haSidesRecord(deployResult, { region, secondaryRegion, minWorkers }) {
   return {
     primary: {
       masterIp: deployResult.primary.masterIp,
       ingressIp: clusterIngressIp(deployResult.primary),
-      floatingIp: sideFloatingIp(deployResult.primary, priorHa),
+      floatingIp: deployResult.primary.floatingIp,
       dbIp: deployResult.primary.dbIp,
       // The database node's PRIVATE IP — the local WireGuard-relay
       // endpoint the failover/restore re-seed dials (deterministic
@@ -1084,7 +1059,7 @@ export function haSidesRecord(deployResult, { region, secondaryRegion, minWorker
     standby: {
       masterIp: deployResult.standby.masterIp,
       ingressIp: clusterIngressIp(deployResult.standby),
-      floatingIp: sideFloatingIp(deployResult.standby, priorHa),
+      floatingIp: deployResult.standby.floatingIp,
       dbIp: deployResult.standby.dbIp,
       dbPrivateIp: deployResult.standby.dbPrivateIp,
       region: deployResult.standby.region ?? secondaryRegion,
@@ -1228,18 +1203,6 @@ export async function executeDeployment(args, gatheredConfig) {
   });
   assertTierSupported(providerFor(config), tier);
   assertDeployRegion(providerFor(config), tier, config);
-  // One certificate per name: an observability add-on copied into the
-  // project before the change still issues grafana-tls for the app domain
-  // until `vibecarbon upgrade` refreshes it. Refused here, the last stop
-  // before anything is provisioned (k8s/one-certificate.js).
-  if (isK8sTier(tier)) {
-    const staleObservabilityTls = staleObservabilityTlsProblem(process.cwd());
-    if (staleObservabilityTls) throw new Error(staleObservabilityTls);
-    // The same refusal for the ClusterIssuers: a project copied before
-    // HTTP-01 certificates has no `letsencrypt-prod` for the Certificate.
-    const staleClusterIssuers = staleClusterIssuersProblem(process.cwd());
-    if (staleClusterIssuers) throw new Error(staleClusterIssuers);
-  }
 
   // Operator-IP access: detect + persist + (when env already deployed) patch
   // the live firewall through the environment's provider. On a fresh first deploy this just appends to
@@ -1386,10 +1349,8 @@ export async function executeDeployment(args, gatheredConfig) {
   });
 
   // --- STEP 1: S3 Setup (Idempotent) ---
-  // `stateBucket` is part of the inputs hash so an upgraded CLI (whose prior
-  // deploy-state predates the dedicated state bucket) re-runs this step once to
-  // create + migrate the state bucket. Combined with the StateTracker version
-  // bump, no stale hash can skip the migration.
+  // `stateBucket` is part of the inputs hash, so a deploy that names another
+  // state bucket re-runs this step and creates it.
   // `backupsBucket` (was `backupBucket`) is renamed on purpose: every env's
   // hash changes once, so each env re-runs this step once after upgrading and
   // its step result gains the settled backups target the apply below reads.
@@ -1649,100 +1610,6 @@ export async function executeDeployment(args, gatheredConfig) {
           ? `Pulumi state bucket created: ${stateBucket}`
           : `Pulumi state bucket exists: ${stateBucket}`,
       );
-
-      // SECURITY/SAFETY: migrate legacy Pulumi state out of the app storage
-      // bucket. If the state bucket has no `.pulumi/` objects but the OLD app
-      // bucket does, this is an env deployed before the dedicated state bucket
-      // existed — copy the state prefix over so we resolve to real state, not
-      // empty state. Re-initializing an EMPTY state backend against live infra
-      // would make Pulumi believe nothing exists and either duplicate or orphan
-      // the running servers. So if the copy fails, we DO NOT proceed silently:
-      // abort loudly and tell the operator to migrate manually or
-      // destroy+redeploy. Fresh deploys hit neither branch (both buckets empty).
-      // Scoped to THIS project's stack keys, not bare `.pulumi/`: in a shared
-      // or pinned state bucket, ANY other project's state used to satisfy the
-      // seeded check, silently skipping the legacy migration/abort guard for a
-      // pre-split env — the empty-checkpoint-over-live-infra outcome that
-      // guard exists to prevent (review finding, 2026-08-15). State keys are
-      // `.pulumi/stacks/<pulumi project>/<stack>.json` and the Pulumi project
-      // is this vibecarbon project's name.
-      const PULUMI_STATE_PREFIX = `.pulumi/stacks/${projectConfig.projectName}/`;
-      // Legacy state in the OLD app bucket predates project scoping and lives
-      // under the historical constant project name.
-      const LEGACY_STATE_PREFIX = '.pulumi/';
-      // Each bucket is read in its own region: a LIST of a bucket from another
-      // region answers NoSuchBucket, which reads as "no state" and would send
-      // a seeded state bucket down the migration below.
-      const stateStore = s3Provider.forRegion(stateBucketResult.region);
-      const appStore = s3Provider.forRegion(app.region);
-      // Determine whether there is GENUINE legacy state to migrate. The check
-      // lists the just-created state bucket, which can race S3 list-after-create
-      // consistency and throw — that is NOT the orphan-risk case (a fresh deploy
-      // has no legacy state), so a check failure must NOT hard-abort. Only a
-      // CONFIRMED legacy-state copy failure aborts (below). Retry the checks a
-      // few times so a transient blip doesn't misfire either way.
-      // Nested inside deploy.preamble.s3Setup (not a serial marker of its own).
-      const stateSeedTimer = perfTimer('deploy.preamble.s3Setup.stateSeed');
-      let legacyState = false;
-      let checkOk = false;
-      for (let attempt = 1; attempt <= 3; attempt++) {
-        try {
-          const stateSeeded = await stateStore.hasObjectsWithPrefix(
-            stateBucket,
-            PULUMI_STATE_PREFIX,
-          );
-          legacyState = stateSeeded
-            ? false
-            : await appStore.hasObjectsWithPrefix(s3Config.bucket, LEGACY_STATE_PREFIX);
-          checkOk = true;
-          break;
-        } catch (checkError) {
-          if (attempt === 3) {
-            // Couldn't determine migration need after retries (e.g. list-after-
-            // create consistency on the fresh state bucket). A fresh deploy — the
-            // overwhelming common case — has nothing to migrate, so proceed with
-            // a loud warning rather than blocking every deploy on a transient S3
-            // blip. (Pulumi then uses the dedicated state bucket normally.)
-            p.log.warn(
-              `Could not verify legacy Pulumi state after ${attempt} attempts, proceeding ` +
-                `(a fresh deploy has none to migrate): ${checkError.message}`,
-            );
-          } else {
-            await new Promise((r) => setTimeout(r, 1500 * attempt));
-          }
-        }
-      }
-      if (checkOk && legacyState) {
-        // CONFIRMED legacy state in the app bucket — migrate it. If THIS copy
-        // fails we DO NOT proceed silently: re-initializing an EMPTY state
-        // backend against live infra would orphan the running servers.
-        try {
-          s3Spinner.start(`Migrating Pulumi state ${s3Config.bucket} → ${stateBucket}`);
-          const { copied } = await stateStore.copyPrefix(
-            s3Config.bucket,
-            stateBucket,
-            PULUMI_STATE_PREFIX,
-          );
-          s3Spinner.stop(`Migrated ${copied} Pulumi state object(s) to ${stateBucket}`);
-        } catch (copyError) {
-          s3Spinner.stop(`Pulumi state migration FAILED: ${copyError.message}`);
-          p.log.error(
-            [
-              'Could not migrate existing Pulumi state from the app storage bucket to the',
-              `dedicated state bucket (${stateBucket}). Proceeding would re-initialize an`,
-              'EMPTY state backend against your live infrastructure, which would orphan the',
-              'running servers (Pulumi would no longer track them).',
-              '',
-              'Aborting to protect your infrastructure. To recover, either:',
-              `  • Copy the ".pulumi/" prefix from ${s3Config.bucket} to ${stateBucket} manually`,
-              '    (e.g. via `aws s3 sync ... --endpoint-url <endpoint>`), then re-run deploy; or',
-              '  • Destroy this environment and redeploy from scratch.',
-            ].join('\n'),
-          );
-          process.exit(1);
-        }
-      }
-      stateSeedTimer.end();
 
       const result = {
         // Where the app (uploads) bucket lives, from its own create.
@@ -2174,10 +2041,6 @@ export async function executeDeployment(args, gatheredConfig) {
   }
 
   let deployResult;
-  // Where this run's managed-DNS writer has the domain's records and since
-  // when ({target, changedAt}, k8s tiers): read by the release of a retired
-  // DigitalOcean reserved IP below. Null when the records are kept by hand.
-  let dnsWrite = null;
   // Single k8s's A record writer (set in the dispatch below, finished after it).
   let k8sDns = null;
   try {
@@ -2526,7 +2389,6 @@ export async function executeDeployment(args, gatheredConfig) {
       // not race the 0.0.0.0 warm-up write of the same apex record.
       const k8sHaCtx = { options: deploymentConfig, dnsWarmupPromise, stateBackend };
       await perfAsync('deploy.ha.k8s.full', () => runPlan(planDeploy('k8s-ha'), k8sHaCtx, EFFECTS));
-      dnsWrite = k8sHaCtx.dnsWrite ?? null;
       // The retired cluster is the standby this deploy just rebuilt and gated on
       // streaming (or finalized degraded under -allow-degraded): this deploy
       // stamps deployedAt, so the fence comes off here, before that save. A
@@ -2627,7 +2489,7 @@ export async function executeDeployment(args, gatheredConfig) {
       // DigitalOcean its master's own address, so a master this run replaced
       // has its record at the new address before the probe below (the early
       // write already set it, or this call does).
-      dnsWrite = await k8sDns.finish(deployResult);
+      await k8sDns.finish(deployResult);
     }
 
     // --- Verifiable success gate for k8s ---
@@ -2843,50 +2705,6 @@ export async function executeDeployment(args, gatheredConfig) {
         throw new Error(`Public health probe failed: ${reason}`);
       }
     }
-  }
-
-  // A DigitalOcean k8s cluster made before 2026-11 still has its reserved IP
-  // on record, assigned to the master (every up takes it out of the stack's
-  // state, lib/iac/retired-resources.js). Release it by address once the
-  // domain's own nameservers no longer answer with it, no A record in a
-  // managed zone has it, and the record's TTL has passed since DNS moved,
-  // else keep it for a later deploy; with DNS kept by hand, say where to
-  // point the records (k8s/retired-reserved-ip.js). After the public probe,
-  // which throws on failure; before the save below, which reads the record
-  // fresh and so keeps only an address that stayed. A no-op on Hetzner and
-  // Linode.
-  if (isK8sTier(tier)) {
-    const IngressProvider = providerFor(envConfig);
-    const ingressProviderId = providerIdFor(envConfig);
-    // A warm redeploy skips the up, so the stack can still list the address:
-    // the release takes it out first, as every up would, or destroy would
-    // fail on an address already gone. Every address the surgery takes out
-    // that the stack's record lacks is recorded (createDeployDropRetired).
-    const dropRetired = createDeployDropRetired({
-      environment,
-      providerId: ingressProviderId,
-      providerToken: apiToken,
-      s3Config,
-      projectName: projectConfig.projectName,
-    });
-    // Managed DNS: every A record in the zone at the address, through the
-    // same backend and token that wrote the records.
-    const zoneRecordsAt =
-      hasAutomatedDns(dnsProvider) && dnsToken && dnsZoneId
-        ? async (address) =>
-            (await getDnsProvider(dnsProvider)).findARecordsAt(dnsToken, dnsZoneId, address)
-        : null;
-    await releaseRetiredReservedIps({
-      environment,
-      Provider: IngressProvider,
-      provider: new IngressProvider(apiToken),
-      log: p.log,
-      domain,
-      dnsWrite,
-      newAddress: clusterIngressIp(deployResult.primary ?? deployResult),
-      dropRetired,
-      zoneRecordsAt,
-    });
   }
 
   // --- STEP 6: Finalize Config (Consolidated) ---
@@ -3152,11 +2970,7 @@ export async function executeDeployment(args, gatheredConfig) {
           // leaves it unset, so an unplanned failover refuses until one does.
           ...haSeedRecord(deployResult),
           ...(deployResult.primary && {
-            ...haSidesRecord(
-              deployResult,
-              { region, secondaryRegion, minWorkers },
-              persistedEnvConfig.ha,
-            ),
+            ...haSidesRecord(deployResult, { region, secondaryRegion, minWorkers }),
             scaleUpList: deriveScaleUpList({
               appManifestText: readFileSync(
                 join(process.cwd(), 'k8s/base/app/deployment.yaml'),
@@ -3218,10 +3032,7 @@ export async function executeDeployment(args, gatheredConfig) {
         // attribute the k8s DNS A record to this env (it points at the
         // floating IP, not any server's own IP) and, on Linode, can't
         // backstop-release the reserved IP by address either — both leaked
-        // silently. A DigitalOcean cluster has none: a reserved IP the env
-        // still records here is one the release above could not free, and
-        // the spread of persistedEnvConfig keeps it for the next deploy or
-        // destroy. HA persists its own per-cluster floatingIp under
+        // silently. A DigitalOcean or Vultr cluster has none. HA persists its own per-cluster floatingIp under
         // `ha.primary/standby` above instead; this key is absent there
         // since `deployResult.floatingIp` is undefined for an HA result
         // shape.

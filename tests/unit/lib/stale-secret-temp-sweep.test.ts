@@ -1,13 +1,11 @@
 /**
- * The stale secret sweep (src/lib/temp-dir.js): earlier versions left a
- * deploy bundle (the app's .env and app.env) in the OS temp dir on every
- * deploy, released versions made other secret-bearing temp dirs and files,
- * and a killed run can still leave one. Each deploy removes, in the
- * background, what is provably such a leftover: a real directory with one of
- * the CLI's own secret-bearing prefixes (current or legacy), or a regular
- * file with a legacy secret-bearing name, owned by this user, and older than
- * 24 h. Nothing else in the temp dir is touched, and errors cost nothing. Its
- * one line waits for a quiet point, never for a spinner.
+ * The stale secret sweep (src/lib/temp-dir.js): a killed run can leave a
+ * secret-bearing temp dir (the deploy bundle with the app's .env and app.env,
+ * say) in the OS temp dir. Each deploy removes, in the background, what is
+ * provably such a leftover: a real directory with one of the CLI's own
+ * secret-bearing prefixes, owned by this user, and older than 24 h. Nothing
+ * else in the temp dir is touched, and errors cost nothing. Its one line
+ * waits for a quiet point, never for a spinner.
  *
  * Runs against a fake temp dir with real files and real mtimes.
  */
@@ -26,7 +24,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
 const {
-  LEGACY_SECRET_TEMP,
   STALE_AFTER_MS,
   STALE_SECRET_PREFIXES,
   staleSweepLine,
@@ -48,20 +45,11 @@ function leftover(parent: string, name: string, ageMs: number) {
   return path;
 }
 
-/** A regular file in `parent`, last changed `ageMs` ago. */
-function leftoverFile(parent: string, name: string, ageMs: number) {
-  const path = join(parent, name);
-  writeFileSync(path, 'ADMIN_PASSWORD=not-a-real-secret\n');
-  const at = (Date.now() - ageMs) / 1000;
-  utimesSync(path, at, at);
-  return path;
-}
-
 /** The sweep, with how many it removed and the line it would print. */
 async function sweep(dir: string, opts: { uid?: number } = {}) {
   const counts = await sweepStaleSecretTempDirs({ dir, uid, ...opts });
   const line = staleSweepLine(counts);
-  return { removed: counts.dirs + counts.files, lines: line ? [line] : [], counts };
+  return { removed: counts.dirs, lines: line ? [line] : [], counts };
 }
 
 describe('the stale secret temp dir sweep', () => {
@@ -155,85 +143,8 @@ describe('the stale secret temp dir sweep', () => {
     const old = leftover(tmp, 'vc-deploy-bundle-old', 10 * DAY);
     // As on Windows, where process.getuid does not exist.
     const counts = await sweepStaleSecretTempDirs({ dir: tmp, uid: null });
-    expect(counts).toEqual({ dir: tmp, dirs: 0, files: 0 });
+    expect(counts).toEqual({ dir: tmp, dirs: 0 });
     expect(existsSync(old)).toBe(true);
-  });
-});
-
-// Released versions made these, and src/ no longer does: each entry names the
-// versions and the shape (LEGACY_SECRET_TEMP).
-describe('the legacy secret-bearing names', () => {
-  const OLD = 10 * DAY;
-  // The values file's real middle word is the retired stack's name, which the
-  // terminology census keeps out of the repo; its pattern takes any word there.
-  const shapes = {
-    repl: 'vibecarbon-repl-Ab12Cd',
-    values: 'vibecarbon-stack-values-48213-1762800000000.yaml',
-    tarball: 'vc-deploy-shop-203_0_113_7-48213-0123456789ab.tar.gz',
-  };
-
-  it('takes a legacy dir, and each legacy file shape when it is a regular file', async () => {
-    const tmp = createTempDir('vc-stale-sweep-');
-    const dir = leftover(tmp, shapes.repl, OLD);
-    const values = leftoverFile(tmp, shapes.values, OLD);
-    const tarball = leftoverFile(tmp, shapes.tarball, OLD);
-    const { counts, lines } = await sweep(tmp);
-    expect(counts).toEqual({ dir: tmp, dirs: 1, files: 2 });
-    for (const p of [dir, values, tarball]) expect(existsSync(p), p).toBe(false);
-    expect(lines).toEqual([
-      `removed 1 old vibecarbon temp dir and 2 files from ${tmp}: earlier runs left them, and they can hold deploy secrets`,
-    ]);
-  });
-
-  it('keeps a fresh one, a dir with a file name, a file with a dir name, a symlink, and near misses', async () => {
-    const tmp = createTempDir('vc-stale-sweep-');
-    const fresh = leftoverFile(tmp, shapes.values, 60_000);
-    // A file name pattern on a directory, and a dir prefix on a file.
-    const dirNamedLikeFile = leftover(tmp, shapes.tarball, OLD);
-    const fileNamedLikeDir = leftoverFile(tmp, `${shapes.repl}-file`, OLD);
-    // An old symlink with a legacy file name, pointing at a file outside.
-    const outside = createTempDir('vc-stale-sweep-target-');
-    const target = leftoverFile(outside, 'keep', OLD);
-    const link = join(tmp, 'vibecarbon-stack-values-1-2.yaml');
-    symlinkSync(target, link);
-    const at = (Date.now() - OLD) / 1000;
-    lutimesSync(link, at, at);
-    // Close to a legacy name, but not it.
-    const misses = [
-      'vibecarbon-stack-values-48213.yaml',
-      'vibecarbon-stack-values-48213-1762800000000.yaml.bak',
-      'vc-deploy-shop-203_0_113_7-48213-0123abc.tar.gz',
-      'vc-deploy-shop-203_0_113_7-48213-0123456789ab.tar',
-    ].map((name) => leftoverFile(tmp, name, OLD));
-
-    const { removed, lines } = await sweep(tmp);
-
-    expect(removed).toBe(0);
-    for (const kept of [fresh, dirNamedLikeFile, fileNamedLikeDir, link, target, ...misses]) {
-      expect(existsSync(kept), kept).toBe(true);
-    }
-    expect(lines).toEqual([]);
-  });
-
-  it('keeps a legacy file another user owns', async () => {
-    const tmp = createTempDir('vc-stale-sweep-');
-    const values = leftoverFile(tmp, shapes.values, OLD);
-    const { removed } = await sweep(tmp, { uid: uid + 1 });
-    expect(removed).toBe(0);
-    expect(existsSync(values)).toBe(true);
-  });
-
-  it('every legacy entry is covered by a case here', () => {
-    // A new entry gets its own shape above, or this fails.
-    const covered = LEGACY_SECRET_TEMP.filter(
-      (entry: { shape: string; prefix?: string; name?: RegExp }) =>
-        Object.values(shapes).some((name) =>
-          entry.shape === 'dir'
-            ? name.startsWith(entry.prefix as string)
-            : (entry.name as RegExp).test(name),
-        ),
-    );
-    expect(covered).toHaveLength(LEGACY_SECRET_TEMP.length);
   });
 });
 
@@ -241,27 +152,19 @@ describe('the sweep line', () => {
   const dir = '/tmp';
   it.each([
     [
-      { dirs: 1, files: 0 },
+      1,
       'removed 1 old vibecarbon temp dir from /tmp: an earlier run left it, and it can hold deploy secrets',
     ],
     [
-      { dirs: 3, files: 0 },
+      3,
       'removed 3 old vibecarbon temp dirs from /tmp: earlier runs left them, and they can hold deploy secrets',
     ],
-    [
-      { dirs: 0, files: 1 },
-      'removed 1 old vibecarbon temp file from /tmp: an earlier run left it, and it can hold deploy secrets',
-    ],
-    [
-      { dirs: 2, files: 1 },
-      'removed 2 old vibecarbon temp dirs and 1 file from /tmp: earlier runs left them, and they can hold deploy secrets',
-    ],
-  ])('%o', (counts, line) => {
-    expect(staleSweepLine({ dir, ...counts })).toBe(line);
+  ])('%i', (dirs, line) => {
+    expect(staleSweepLine({ dir, dirs })).toBe(line);
   });
 
   it('is null when nothing was removed', () => {
-    expect(staleSweepLine({ dir, dirs: 0, files: 0 })).toBeNull();
+    expect(staleSweepLine({ dir, dirs: 0 })).toBeNull();
   });
 });
 

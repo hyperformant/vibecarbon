@@ -158,7 +158,6 @@ const hel1Store = {
     endpoint: 'https://hel1.your-objectstorage.com',
   }),
   forRegion: () => hel1Store,
-  hasObjectsWithPrefix: async () => false,
   bucketExists: async () => true,
   setBucketCors: async () => {},
   getBucketCorsOrigins: async () => [],
@@ -186,9 +185,6 @@ vi.mock('../../../src/lib/deploy/state.js', async (orig) => ({
     startStep() {}
     completeStep() {}
     getStepResult() {
-      return null;
-    }
-    getStepCompletedAt() {
       return null;
     }
     invalidateStep() {}

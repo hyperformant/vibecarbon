@@ -44,9 +44,6 @@ vi.mock('../../../src/lib/deploy/k8s/ghcr-pull-secret.js', async (orig) =>
 vi.mock('../../../src/lib/deploy/k8s/deploy-branch-guard.js', async (orig) =>
   (await import('../../_shared/gitops-handover-fakes.js')).deployBranchGuardFake(orig),
 );
-vi.mock('../../../src/lib/deploy/k8s/retired-gitops-copies.js', async (orig) =>
-  (await import('../../_shared/gitops-handover-fakes.js')).retiredCopiesFake(orig),
-);
 
 const github = await import('../../../src/lib/github-environments.js');
 const { handOverCluster } = await import('../../../src/lib/deploy/k8s/flux-handover.js');
@@ -159,7 +156,6 @@ describe('deployK8sGitOps hands the cluster to Flux itself', () => {
     expect(handoverSteps).toEqual([
       'ready prod',
       'lock',
-      'retired copies',
       'branch',
       'pull',
       'image',
@@ -194,7 +190,6 @@ describe('deployK8sGitOps hands the cluster to Flux itself', () => {
       'ready prod-primary',
       'ready prod-standby',
       'lock',
-      'retired copies',
       'branch',
       'pull',
       'image',
@@ -255,7 +250,6 @@ describe('deployK8sGitOps hands the cluster to Flux itself', () => {
       'pull',
       'image',
       'lock',
-      'retired copies',
       'branch',
       'image',
       'handover prod',
@@ -455,23 +449,6 @@ describe('deployK8sGitOps needs a build workflow that moves vibecarbon/deploy', 
       `${BUILD_WORKFLOW} is missing, so a green build of main never moves vibecarbon/deploy and ` +
         'flux would have nothing to run. configure cicd installs it again and names what to ' +
         'commit and push to main: vibecarbon configure cicd prod',
-    );
-  });
-});
-
-describe('deployK8sGitOps refuses a k8s/base from before the address moved', () => {
-  it('one still reading SITE_URL from the config map is refused before anything is written', () => {
-    const { project } = gitopsProject();
-    const app = join(project, 'k8s', 'base', 'app', 'deployment.yaml');
-    const text = readFileSync(app, 'utf-8');
-    const old = text.replace(
-      /secretKeyRef:\n(\s+)name: vibecarbon-app-secrets\n(\s+)key: SITE_URL/,
-      'configMapKeyRef:\n$1name: vibecarbon-config\n$2key: SITE_URL',
-    );
-    expect(old).not.toBe(text);
-    writeFileSync(app, old);
-    expect(() => refuseUnreadyGitopsProject(project, { environment: 'prod' })).toThrow(
-      /^k8s\/base\/app\/deployment\.yaml reads SITE_URL from the vibecarbon-config config map.*: vibecarbon upgrade$/,
     );
   });
 });

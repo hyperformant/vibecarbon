@@ -16,9 +16,9 @@
  * records it as `ingressIp`, failover's DNS flip and the completion summary.
  * `ingressIp` is the record's own key, apart from `floatingIp`, which names
  * only a floating or reserved IP the environment holds: destroy releases
- * that one by address, and must never be handed a droplet's own IP. A record
- * saved before `ingressIp` existed falls back to its floating IP, then its
- * master.
+ * that one by address, and must never be handed a droplet's own IP. A deploy
+ * result or an infra-ready signal carries no `ingressIp`: there the floating
+ * IP is the address, then the master's.
  *
  * @param {{ingressIp?: string|null, floatingIp?: string|null, masterIp?: string|null}|null|undefined} cluster
  *   A deploy result, an infra-ready signal, or a persisted record.
@@ -29,22 +29,15 @@ export function clusterIngressIp(cluster) {
 }
 
 /**
- * The floating IP a cluster's `k3s-infra` result names, on a provider whose
- * clusters have one (`K8S_FLOATING_IP`), else none.
- *
- * A DigitalOcean cluster made before 2026-11 saved its reserved IP as
- * `floatingIp` in that result, and a deploy whose infra inputs did not change
- * skips the step and reads the saved result back. Taken as is, the reserved
- * IP would be the cluster's ingress again (clusterIngressIp prefers it), and
- * the domain would stay on an address the deploy is about to release. The
- * environment's record keeps naming that address (`floatingIp`) until the
- * release, which reads it from there (retired-reserved-ip.js).
+ * The floating IP a cluster's `k3s-infra` result names, or none. The result
+ * is the program's own outputs, and a program exports `floatingIp` exactly
+ * when its provider's clusters have one (`K8S_FLOATING_IP`;
+ * tests/unit/iac/k8s-floating-ip-output-census.test.ts runs each program and
+ * holds it to that).
  *
  * @param {{floatingIp?: string|null}|null|undefined} infra - the `k3s-infra` step result
- * @param {{K8S_FLOATING_IP?: boolean}} Provider
  * @returns {string|undefined}
  */
-export function infraFloatingIp(infra, Provider) {
-  if (Provider?.K8S_FLOATING_IP === false) return undefined;
+export function infraFloatingIp(infra) {
   return infra?.floatingIp || undefined;
 }

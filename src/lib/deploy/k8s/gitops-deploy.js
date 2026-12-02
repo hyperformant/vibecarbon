@@ -25,12 +25,6 @@
  * cloud provider token goes there: `vibecarbon deploy` hands it to the
  * cluster itself (applyCloudSecrets in ./k3s.js).
  *
- * What an earlier vibecarbon copied to GitHub for its push-model deploy.yml
- * (the secrets and variables it seeded into each cluster's GitHub
- * Environment, KUBECONFIG_B64 among them) is removed once the run's checks
- * pass (removeRetiredGitopsCopies in ./retired-gitops-copies.js); the
- * repo's provider token secret is named once per run (noteUnreadTokenSecrets),
- * and `vibecarbon upgrade` removes the workflow file itself.
  * Flux reconciles the rest from the vibecarbon/deploy branch: main's newest
  * green build, with the app image pinned to the digest it pushed (the build
  * workflow's deploy-branch job). A `vibecarbon deploy` on such a cluster
@@ -44,7 +38,6 @@ import * as p from '@clack/prompts';
 import { spinner } from '../../cli/progress.js';
 import { gitSafeEnv } from '../../command.js';
 import { environmentForStack } from '../../environment-name.js';
-import { listRepoSecretNames } from '../../github-environments.js';
 import {
   commitThroughHooks,
   GitStepError,
@@ -52,7 +45,6 @@ import {
   originRelation,
   pushThroughHooks,
 } from '../../project-git.js';
-import { isRetiredWorkflow } from '../../shipped-workflows.js';
 import { GITHUB_REF_FILES, originGitHubRepo, writeGitHubRefs } from '../../template-edits.js';
 import { resolveGhcrPull } from '../ghcr-pull.js';
 import { tierOrNull } from '../tier-registry.js';
@@ -72,8 +64,6 @@ import {
 } from './ghcr-pull-secret.js';
 import { readFollowedBranch, readGitOps } from './gitops-cluster.js';
 import { runKubectlWithRetry } from './k3s.js';
-import { readerOf, removeRetiredGitopsCopies, workflowFiles } from './retired-gitops-copies.js';
-import { staleSiteUrlReaders, staleSiteUrlRefusal } from './site-url-readers.js';
 import {
   describeFluxPlaceholders,
   FLUX_CLUSTER_FILE,
@@ -318,8 +308,7 @@ function refuseStaleBuildWorkflow(projectDir, environment) {
 /**
  * Refuse, before anything is written, committed or asked for, a project Flux
  * could not run as it is: a tree it would apply with a `{{TOKEN}}` still in
- * it (refuseFluxPlaceholders), one that still reads the app's address from
- * the shared ConfigMap (site-url-readers.js), a Deployment that declares a
+ * it (refuseFluxPlaceholders), a Deployment that declares a
  * pod count Flux would keep putting back, a cluster file that still clones over https
  * (refuseHttpsFluxSource), a build workflow that never moves
  * FLUX_DEPLOY_BRANCH (refuseStaleBuildWorkflow), or a cluster file that
@@ -334,11 +323,6 @@ function refuseStaleBuildWorkflow(projectDir, environment) {
  */
 export function refuseUnreadyGitopsProject(projectDir, { environment }) {
   refuseFluxPlaceholders(projectDir);
-  // Flux applies k8s/base from the branch as it is: one that still reads
-  // the app's address from the shared ConfigMap would start the app on the
-  // placeholder there.
-  const staleAddress = staleSiteUrlRefusal(staleSiteUrlReaders(join(projectDir, 'k8s', 'base')));
-  if (staleAddress) throw new Error(staleAddress);
   refuseFluxDeclaredReplicas(projectDir);
   refuseHttpsFluxSource(projectDir, environment);
   refuseStaleBuildWorkflow(projectDir, environment);
@@ -394,84 +378,6 @@ const PUSH_REFUSED = new Set(['behind', 'diverged', 'unknown']);
 /** The full sha of the project's HEAD. */
 const headOf = (cwd) =>
   execFileSync('git', ['rev-parse', 'HEAD'], { cwd, env: gitSafeEnv(), encoding: 'utf-8' }).trim();
-
-/**
- * The repo-level Actions secrets an earlier deployK8sGitOps wrote for its
- * push-model deploy workflow (seedOrgSecrets), v0.39.15 to v0.50.1: the
- * operator's HETZNER_API_TOKEN, each DNS_PROVIDERS row's token, and the
- * object-storage pair as S3_ACCESS_KEY and S3_SECRET_KEY, a key that reaches
- * the backups and state buckets. v0.51 and v0.52 wrote HETZNER_API_TOKEN
- * alone. FROZEN, read from those tags: the seeding is gone, so a provider
- * added later never widens it. They may also be names an operator set for a
- * workflow of their own, so they are only ever named, never deleted.
- */
-const RETIRED_REPO_SECRETS = Object.freeze([
-  'HETZNER_API_TOKEN',
-  'CLOUDFLARE_API_TOKEN',
-  'DIGITALOCEAN_API_TOKEN',
-  'LINODE_API_TOKEN',
-  'VULTR_API_TOKEN',
-  'SCALEWAY_SECRET_KEY',
-  'S3_ACCESS_KEY',
-  'S3_SECRET_KEY',
-]);
-
-/** Each gh call a note makes, at most this long: a stalled gh holds up no setup for advice. */
-const NOTE_GH_TIMEOUT_MS = 20_000;
-
-/**
- * Say once, without deleting anything, which token and key secrets the repo
- * still holds at GitHub that no workflow reads: RETIRED_REPO_SECRETS, which
- * an earlier vibecarbon wrote there, and the environment's own token
- * variable (ProviderClass.TOKEN_ENV), should one be there. A secret a
- * workflow still reads (workflowFiles, readerOf: by name, or every name at
- * once) is not named: that one is the operator's own. A copy of the retired
- * deploy.yml exactly as it shipped reads nothing, as for the removal of the
- * Environment copies: nothing dispatches it, and upgrade removes it, so the
- * secrets are named even before that removal is committed. Names only:
- * `gh secret list` returns no value. A list that fails says nothing, since
- * the note is only advice.
- *
- * @param {{
- *   projectDir: string,
- *   ProviderClass: typeof import('../../providers/base.js').BaseProvider,
- * }} args
- * @returns {Promise<string[]>} the secrets it named
- */
-export async function noteUnreadTokenSecrets({ projectDir, ProviderClass }) {
-  const candidates = [
-    ...new Set([...RETIRED_REPO_SECRETS, ProviderClass.TOKEN_ENV].filter(Boolean)),
-  ];
-  let listed;
-  try {
-    listed = await listRepoSecretNames({ timeout: NOTE_GH_TIMEOUT_MS });
-  } catch {
-    return [];
-  }
-  const readers = workflowFiles(projectDir).filter(
-    (file) => !isRetiredWorkflow(file.path, file.text),
-  );
-  const unread = candidates.filter(
-    (name) => listed.includes(name) && !readerOf(readers, { kind: 'secrets', name }),
-  );
-  if (unread.length === 0) return [];
-  const one = unread.length === 1;
-  const it = one ? 'it' : 'them';
-  p.log.info(
-    [
-      `your repo still has ${one ? `a ${unread[0]} actions secret` : `${andList(unread)} actions secrets`}, ` +
-        `and no workflow in .github/workflows reads ${it}. an earlier vibecarbon copied ` +
-        `${one ? 'one by that name' : 'ones by those names'} there for its old deploy workflow; ` +
-        '`vibecarbon deploy` hands your cloud API token to the cluster itself and puts no copy at ' +
-        `github any more, so ${one ? 'that copy is' : 'those copies are'} one more place a ` +
-        `token or key lives, and nothing keeps ${it} current. ${one ? 'it' : 'they'} may also ` +
-        `be ${one ? 'a name' : 'names'} you set yourself, so this command leaves ${it} alone. ` +
-        `delete ${it} when you like with:`,
-      ...unread.map((name) => `gh secret delete ${name}`),
-    ].join('\n'),
-  );
-  return unread;
-}
 
 /** `a`, `a and b`, `a, b and c`. */
 const andList = (items) =>
@@ -763,8 +669,8 @@ export async function deployK8sGitOps(args) {
   // A look that failed (null: it would have had to ask for a login, it
   // timed out, or no network) is not refused: the look never asks, and the
   // push does, as it always did (project-git.js noPromptVars). A push that
-  // then fails stops with its own line; the lock and the copies removed
-  // before it are what every later run wants anyway.
+  // then fails stops with its own line; the lock set up before it is what
+  // every later run wants anyway.
   // What origin's main will have: the branch Flux follows must be built from
   // it or a later commit, never from main's older k8s/.
   const pushed = headOf(projectDir);
@@ -871,18 +777,6 @@ export async function deployK8sGitOps(args) {
   } catch (err) {
     throw refused(err);
   }
-
-  // What an earlier vibecarbon copied to GitHub for its push-model deploy
-  // workflow, a cluster-admin kubeconfig among it: nothing reads it now.
-  // Here, with the other writes at GitHub, so a refused run leaves it too;
-  // a failure is said and stops nothing.
-  await removeRetiredGitopsCopies({
-    projectDir,
-    owner,
-    repo,
-    envNames: [environment, ...sides.map((side) => side.envName)],
-    rerun,
-  });
 
   if (needsPush) {
     s.start('Pushing the k8s/ tree (your pre-push hook runs first: your tests)');
@@ -1054,8 +948,7 @@ async function lockDeployBranch({ owner, repo, environment, keep }) {
  * The clusters of an environment, by stack name, each with its CURRENT role:
  * a k8s-ha env has `<env>-primary` and `<env>-standby`, and a failover swaps
  * which stack is primary (envConfig.ha.primary.stack); any other env has
- * one, the primary. The names are the GitHub Environments an earlier
- * vibecarbon seeded for its deploy.yml, too (noteLeftoverGitopsCopies).
+ * one, the primary.
  *
  * @param {string} envName
  * @param {object} envConfig

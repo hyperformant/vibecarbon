@@ -148,10 +148,9 @@ describe('planK8sBackstopTargets', () => {
     expect(ha.map((t) => t.reservedIps)).toEqual([[], []]);
   });
 
-  it('a reserved IP a DigitalOcean env still holds (not released yet) is released by destroy', () => {
-    // A deploy moved DNS to the master but kept the old reserved IP until DNS
-    // had moved off it (k8s/retired-reserved-ip.js): it stays on record as
-    // floatingIp beside the ingressIp, and destroy releases it by address.
+  it('a recorded floatingIp that is not the ingress is still released by destroy', () => {
+    // The backstop releases by the recorded floatingIp, whatever the record's
+    // ingressIp says.
     const [single] = planK8sBackstopTargets({
       plan: { tier: 'k8s', stackEnvs: ['e3'] },
       envConfig: { region: 'nyc3', ingressIp: '198.51.100.7', floatingIp: '203.0.113.9' },
@@ -175,12 +174,9 @@ describe('planK8sBackstopTargets', () => {
   });
 });
 
-// The deploy's release reads an environment-level `floatingIp` on k8s-ha too,
-// as either side's (retiredReservedIpStacks): a record can hold one there. The
-// backstop reads the same keys, so an address the release could not free is
-// never left for nobody to release. Each address is released once, by the
-// first stack that names it, and its owner check accepts every stack it may
-// belong to.
+// An environment-level `floatingIp` on k8s-ha is read too, as either side's.
+// Each address is released once, by the first stack that names it, and its
+// owner check accepts every stack it may belong to.
 describe('planK8sBackstopTargets on k8s-ha reads an environment-level address too', () => {
   const plan = { tier: 'k8s-ha', stackEnvs: ['e4-primary', 'e4-standby'] };
 

@@ -355,7 +355,6 @@ describe('Secret writer census', () => {
     const apply = functionSource(byPath('src/lib/deploy/k8s/k3s.js'), 'applySecrets');
     expect(apply).toContain('runKubectlWithRetry([...SECRET_APPLY_ARGV]');
     expect(apply).not.toMatch(/'apply'/);
-    expect(apply).toContain('dropLastAppliedArgv(namespace, names)');
     const replace = functionSource(
       byPath('src/lib/deploy/k8s/flux-bootstrap.js'),
       'replaceWholeSecret',

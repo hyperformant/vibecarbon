@@ -109,7 +109,6 @@ vi.mock('../../../src/lib/providers/index.js', async (orig) => ({
       region: 'hel1',
       endpoint: 'https://hel1.your-objectstorage.com',
     }),
-    hasObjectsWithPrefix: async () => false,
     bucketExists: async () => true,
     setBucketCors: async () => {},
     getBucketCorsOrigins: async () => [],
@@ -154,10 +153,6 @@ vi.mock('../../../src/lib/deploy/state.js', async (orig) => ({
     getStepResult(step: string) {
       const s = this.steps.get(step);
       return s?.status === 'completed' ? s.result : null;
-    }
-    getStepCompletedAt(step: string) {
-      const s = this.steps.get(step);
-      return s?.status === 'completed' ? (s.completedAt ?? null) : null;
     }
     invalidateStep(step: string) {
       this.steps.delete(step);

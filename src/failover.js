@@ -85,7 +85,6 @@ import {
   readRestorableK8sTlsSnapshot,
   restoreK8sTlsSecret,
 } from './lib/deploy/k8s/tls-restore.js';
-import { assertScaffoldSupportsRoleFile } from './lib/deploy/preflight.js';
 import { renderTlsCertificateManifest } from './lib/deploy/renderers/render-tls-certificate.mjs';
 import {
   assertLiveDbGuardSupportsReseed,
@@ -1438,9 +1437,8 @@ export async function preflightPilotFailover(_envName, envConfig, deps = {}) {
       );
       process.exit(1);
     }
-    // The backend answered here too: another run holds the stack, or the
-    // one-time legacy migration stopped. Its own message says what happened
-    // and that running this again is the way on.
+    // The backend answered here too: another run holds the stack. Its own
+    // message says what happened and that running this again is the way on.
     if (isStackOpenInterrupted(err)) {
       s.stop(`Standby stack state not read (${standbyStack})`);
       p.log.error(`${firstErrorLine(err)} Failover changed no servers.`);
@@ -1562,7 +1560,6 @@ async function _provisionStandbyCapacityImpl({
       deps.readStandbySizes ??
       (() =>
         readStandbyServerSizes({
-          envName,
           envConfig,
           standbyStack,
           creds,
@@ -2004,24 +2001,19 @@ async function countStandbyWorkers({ envConfig, standbyStack, creds, projectName
 /**
  * Each server the standby stack's state holds, with its role and size, after
  * the refresh an up runs first (lib/iac/index.js readStackServerSizes), or
- * null with no credentials to read it (a test that injects the converge). A
- * reserved IP the refresh takes out of the state goes onto the env's record,
- * as the converge's own surgery does (k8s/retired-reserved-ip.js).
+ * null with no credentials to read it (a test that injects the converge).
  * `refreshed` says whether that refresh finished (a failed one is logged).
- * @param {{ envName: string, envConfig: object, standbyStack: string, creds: any, projectName: string }} args
+ * @param {{ envConfig: object, standbyStack: string, creds: any, projectName: string }} args
  * @returns {Promise<{ servers: Array<{ name: string, role: string|null, type: string|null }>, refreshed: boolean }|null>}
  */
-async function readStandbyServerSizes({ envName, envConfig, standbyStack, creds, projectName }) {
+async function readStandbyServerSizes({ envConfig, standbyStack, creds, projectName }) {
   if (!creds) return null;
   const { readStackServerSizes } = await import('./lib/iac/index.js');
-  const { recordRetiredReservedIps } = await import('./lib/deploy/k8s/retired-reserved-ip.js');
   return readStackServerSizes(standbyStack, {
     provider: providerIdFor(envConfig),
     providerToken: creds.apiToken,
     s3Config: buildStateS3Config(envConfig, creds.s3Creds),
     projectName,
-    recordRetiredAddresses: (addresses) =>
-      recordRetiredReservedIps({ environment: envName, stackName: standbyStack, addresses }),
   });
 }
 
@@ -4022,23 +4014,6 @@ export async function run(args) {
   } catch (err) {
     p.log.error(err.message);
     process.exit(1);
-  }
-
-  // Template lockstep: this CLI moves the wal-g role through a file the
-  // project's scripts parse, and a failover arms it. A scaffold from before
-  // that file reads a role env this CLI no longer sets. Checked before the
-  // firewall refresh, the first remote change. A resumed failover already
-  // promoted, so it is let finish; non-HA environments have nothing to move.
-  {
-    const haTier = haTierOf(envConfig);
-    if (haTier && !envConfig?.ha?.failoverInFlight) {
-      try {
-        assertScaffoldSupportsRoleFile(process.cwd(), haTier);
-      } catch (err) {
-        p.log.error(err.message);
-        process.exit(1);
-      }
-    }
   }
 
   // Failover hits the active and standby clusters via SSH + kubectl, so the

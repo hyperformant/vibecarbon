@@ -2,9 +2,8 @@
  * Take resources out of an exported Pulumi deployment by URN, with every
  * reference to them, so `pulumi stack import` accepts what is left.
  *
- * The state surgery's one way to drop a resource: the retired-resource
- * surgery (./retired-resources.js) and the Vultr pre-refresh prune
- * (./vultr-gone-resources.js) both go through it.
+ * The state surgery's one way to drop a resource: the Vultr pre-refresh
+ * prune (./vultr-gone-resources.js) goes through it.
  */
 
 /**

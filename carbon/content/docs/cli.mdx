@@ -414,12 +414,9 @@ before that branch follows `main`): set its `ref` to
 `branch: vibecarbon/deploy`, or take the new file the same way. So is a build
 workflow with no `deploy-branch` job (one stage 1 installed before it
 existed, or one you changed): its green builds never move the branch, so take
-the new workflow with `vibecarbon upgrade` and push it to `main`. And so is a
-`k8s/base` that still reads the app's address (`SITE_URL`) from the shared
-`vibecarbon-config` ConfigMap: no deploy fills it in any more, so take the new
-manifests with `vibecarbon upgrade`. An add-on's volume (redis,
-for example) is not Flux's: the claim names your provider's storage class, so
-`vibecarbon deploy <env>` creates it, like the database's.
+the new workflow with `vibecarbon upgrade` and push it to `main`. An add-on's
+volume (redis, for example) is not Flux's: the claim names your provider's
+storage class, so `vibecarbon deploy <env>` creates it, like the database's.
 
 **Stage 2** runs only when the named environment is `k8s` or `k8s-ha`, and
 prints `Stage 2: install flux on the cluster and let it pull from your repo`.
@@ -633,72 +630,6 @@ flux now runs vibecarbon/deploy on prod. a push to main deploys once its build i
 On k8s-ha it names both sides (`prod-primary and prod-standby`), or only the
 side it handed over, and which it skipped.
 
-**What an earlier vibecarbon left at GitHub.** Versions up to v0.54.1
-installed a `deploy.yml` workflow and copied the app's secrets and settings,
-and the cluster's kubeconfig as `KUBECONFIG_B64`, into a GitHub Environment per
-cluster (`prod`, or `prod-primary` and `prod-standby`), for that workflow to
-apply from a runner. Nothing reads them now. Once its checks pass, with its
-other changes at GitHub (after the lock, before the push), each run removes
-those copies, and says what it removed in one line:
-
-- only in a GitHub Environment named for one of the environment's clusters
-  that holds `KUBECONFIG_B64`, which those versions always wrote with the
-  rest. One without it isn't known to be vibecarbon's, so nothing in it is
-  touched. The `vibecarbon-deploy` environment is never touched;
-- only the names those versions wrote: a secret or variable of your own stays;
-- never one a workflow still reads, in any case (GitHub matches
-  `secrets.db_password` to `DB_PASSWORD`). GitHub hands a job an
-  Environment's secrets and variables only when the job names that
-  Environment, so a read counts only in a job whose `environment:` names it
-  (or is an expression the run can't work out), in a reusable workflow in
-  this repo that such a job calls, or in one that names it itself. A read
-  anywhere else gets your repo's own secret of that name, never the copy, and
-  `secrets: inherit` passes on only repo and organization secrets, so neither
-  keeps anything. Where a job names it, one that reads every name at once
-  keeps every copy: `toJSON(secrets)` or `toJSON(vars)`, a lookup by an
-  expression such as `secrets[matrix.name]`, or the `secrets.*` filter. A
-  reusable workflow from another repo keeps every copy too, wherever a
-  workflow names one (`org/repo/.github/workflows/x.yml@v1`), since its jobs
-  may name the Environment and its reads can't be seen from here, and the run
-  says that is why. A workflow whose jobs the run can't tell apart (YAML
-  anchors, say) counts as a whole. It reads the workflows in your working
-  tree and in your last commit, not other branches. A `deploy.yml` exactly as a release installed it doesn't
-  count, since nothing dispatches it and `upgrade` removes it; one you
-  changed does (it reads every secret at once), so the run keeps every copy
-  and names the file;
-- `KUBECONFIG_B64` last, and only once every other copy in that Environment
-  is gone. While one stays (GitHub refused it, or a workflow reads it),
-  `KUBECONFIG_B64` stays with it, so the next run finds the rest;
-- the Environment itself only once it is empty: no secret, no variable, no
-  protection rule and no branch policy left. A workflow that names it gets it
-  back, as GitHub makes any environment a job names. One that still holds
-  names of no known copy stays, and the run names them.
-
-If GitHub refuses a removal (it needs admin rights on the repo), or a
-workflow still reads a copy, the run names each copy left and why, then says
-to run it again, with one `gh` command per copy to remove them by hand, and
-goes on: the handover doesn't need the copies gone. The repo-level Actions
-secrets versions v0.39.15 to v0.50.1 wrote (`HETZNER_API_TOKEN`, each DNS
-provider's token, and the object-storage pair as `S3_ACCESS_KEY` and
-`S3_SECRET_KEY`), and the environment's own provider token, are named when
-no workflow reads them, never removed: they may be names you set yourself.
-
-Removing `KUBECONFIG_B64` from GitHub doesn't revoke it: the credential still
-works on the cluster. The k8s API admits only your saved addresses (see
-[access](#access)), so a copy is no use from anywhere else, but anyone who
-could run a workflow in your repo could read that secret while it was there.
-If you think someone did, vibecarbon has no command that revokes a cluster's
-admin credential. Build the cluster again instead, since a new cluster issues
-its own, and seed its database from your backups. Take a fresh backup first,
-so the newest writes are in it, then hand the new cluster to Flux:
-
-```bash
-vibecarbon backup <env>
-vibecarbon destroy <env>
-vibecarbon deploy <env> -restore latest
-vibecarbon configure cicd <env>
-```
-
 Naming a Compose environment does stage 1 and stops there, successfully. Flux
 is a Kubernetes controller that reconciles from inside the cluster, so there is
 nothing for it to do on Compose; a Compose deploy can use the image the
@@ -770,9 +701,9 @@ The add-ons you installed with `vibecarbon add` are upgraded too: their compose,
 
 `upgrade` adds only files `create` puts in a new project, so the two always agree on what a project holds. The build workflow `configure cicd` installs is kept current once it is there, and never added to a project without it, since that would turn on GitHub builds you never set up. `cloud-init/` is left alone: the CLI boots servers from its own copy and nothing reads one in your project, so a copy an earlier upgrade added is yours to keep or delete.
 
-Some files the CLI edits after `create`: `vibecarbon configure cicd` points the image references and the Flux repository URL at your GitHub owner and repo, and `vibecarbon add` lists an add-on in `k8s/base/kustomization.yaml`. `upgrade` counts those edits as its own, so a file only the CLI changed is replaced like an untouched one, and every version it writes or offers keeps them. If you take one of those edits back out (an add-on entry you removed by hand, say), the file counts as yours and is offered for review. A CI workflow `configure cicd` installed before it was tracked is replaced when it is exactly a copy some release installed; one you changed is offered for review. The push-model `.github/workflows/deploy.yml` that versions up to v0.54.1 installed in every mode is removed when it is exactly a copy some release installed, since nothing dispatches it now; one you changed that still reads `KUBECONFIG_B64` stays, and `upgrade` says why it is dead and that while a workflow reads it, `configure cicd` keeps that credential at GitHub; remove it and commit that before you run `configure cicd` again, since it reads the workflows in your last commit too. Commit the removal with the rest of the upgrade. On a GitOps project, if a file you kept would make Flux apply a placeholder it can't fill, `upgrade` names the file, the placeholder and what to do before you push; and if the Flux cluster file you kept still has Flux clone over `https://`, it says so, since `configure cicd` refuses it, and names the `ssh://` url to change it to.
+Some files the CLI edits after `create`: `vibecarbon configure cicd` points the image references and the Flux repository URL at your GitHub owner and repo, and `vibecarbon add` lists an add-on in `k8s/base/kustomization.yaml`. `upgrade` counts those edits as its own, so a file only the CLI changed is replaced like an untouched one, and every version it writes or offers keeps them. If you take one of those edits back out (an add-on entry you removed by hand, say), the file counts as yours and is offered for review. A CI workflow `configure cicd` installed before it was tracked is replaced when it is exactly a copy some release installed; one you changed is offered for review. On a GitOps project, if a file you kept would make Flux apply a placeholder it can't fill, `upgrade` names the file, the placeholder and what to do before you push; and if the Flux cluster file you kept still has Flux clone over `https://`, it says so, since `configure cicd` refuses it, and names the `ssh://` url to change it to.
 
-A project created before sign-in moved into the app gets a `BETTER_AUTH_SECRET` in `.env.local` and `.env`, and `upgrade` warns you that a server you already deployed needs a fresh database: accounts are not carried over, and the old tables still point at the previous auth service. Run `vibecarbon backup` if you want a copy of the old data, then `vibecarbon destroy` and `vibecarbon deploy`.
+If `.env.local` or `.env` lacks `BETTER_AUTH_SECRET` or `APP_DB_PASSWORD`, `upgrade` copies it from the other file, and generates one when neither has it.
 
 A project created before the per-project state passphrase gets one too. It encrypts the secret values in your deploy state, so `VIBECARBON_STATE_PASSPHRASE` goes into `.env.local` only (never `.env`) and `.vibecarbon.json` records its fingerprint, which you commit. Keep a copy of the passphrase in your password manager.
 
@@ -874,19 +805,12 @@ All five providers run `compose`, `k8s` and `k8s-ha`. See
 [Deployment](/docs/deployment#choosing-a-provider) for the full matrix and
 the API token each provider reads.
 
-Deploy refuses two cases before it changes anything, so an environment
-built by an older vibecarbon is never swapped onto a stack that cannot run
-its data:
-
-- **The project was generated by an older CLI** (its `docker-compose.yml`
-  still builds the database on the server). Run `vibecarbon upgrade`, review
-  the changes, then deploy again.
-- **The server's database was created by the older stack** (it has tables
-  but no migration ledger, so the app cannot adopt it). The old stack keeps
-  running. Take a copy with `vibecarbon backup`, dump the rows you want to
-  keep, then `vibecarbon destroy` and `vibecarbon deploy` for a fresh
-  database and load the rows by hand. On k8s the same case is refused when
-  the cluster still runs the retired Helm chart database.
+Deploy refuses one case before it changes anything, so a compose server is
+never swapped onto a stack that cannot run its data: the server's database
+has tables but no migration ledger, so the app cannot adopt it. The stack
+on the server keeps running. Take a copy with `vibecarbon backup`, dump the
+rows you want to keep, then `vibecarbon destroy` and `vibecarbon deploy` for
+a fresh database and load the rows by hand.
 
 > Server types, worker bounds, domain, DNS provider, S3 credentials, and backup
 > schedules are configured interactively or via `.vibecarbon/state.json`, and they don't
@@ -920,9 +844,7 @@ vibecarbon destroy prod -y -confirm myapp-prod
 The following are deleted from the environment's cloud provider: servers and
 all data on them, volumes (orphaned PVCs), firewalls, and SSH keys (deployment
 keys only) — plus DNS records and health checks at whichever DNS provider the
-environment uses. GitHub is left alone: destroy changes nothing there, including
-a GitHub environment an earlier vibecarbon made (`configure cicd` removes what
-that one holds). A k8s environment that ran
+environment uses. GitHub is left alone: destroy changes nothing there. A k8s environment that ran
 `configure cicd` leaves each cluster's `vibecarbon flux <cluster>` deploy key on
 your repo, and the write side too: the `vibecarbon deploy branch` key, the
 `vibecarbon-deploy` environment and its secret, the ruleset on
