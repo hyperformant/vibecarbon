@@ -2,6 +2,7 @@ import * as linode from '@pulumi/linode';
 import * as pulumi from '@pulumi/pulumi';
 import {
   encodeLabels,
+  LinodeProvider,
   splitCidrsByFamily,
   squeezeLinodeInstanceLabel,
   squeezeLinodeLabel,
@@ -106,9 +107,7 @@ export function buildLinodeComposeProgram(config) {
         label: squeezeLinodeInstanceLabel(name),
         region: config.location,
         type: config.serverType,
-        // Plain Ubuntu LTS — see the module doc comment (no Docker image on
-        // Linode; cloud-init installs it).
-        image: 'linode/ubuntu26.04',
+        image: LinodeProvider.OS_IMAGE,
         // Raw OpenSSH key material — Linode's create contract (ids/names are
         // a REST-path resolution concern, see LinodeProvider._resolveSshKeyMaterial).
         authorizedKeys: [config.sshPublicKey.trim()],

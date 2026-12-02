@@ -239,10 +239,10 @@ describe('buildDigitalOceanK8sProgram — resource graph (via Pulumi mocks)', ()
     }
   });
 
-  it('uses DigitalOceanProvider.K8S_IMAGE as the default droplet image for every role', () => {
+  it('uses DigitalOceanProvider.OS_IMAGE as the default droplet image for every role', () => {
     const droplets = byType('digitalocean:index/droplet:Droplet');
     for (const d of droplets) {
-      expect(d.inputs.image).toBe(DigitalOceanProvider.K8S_IMAGE);
+      expect(d.inputs.image).toBe(DigitalOceanProvider.OS_IMAGE);
     }
   });
 

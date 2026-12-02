@@ -552,11 +552,11 @@ let serverReads: { id: string; token: string; at: number }[] = [];
 let serverAnswer: (id: string) => Promise<object> = async (id) => ({ id });
 
 // Stand-in for a provider class — applyK3sManifests reads the
-// PROVIDER_ID_PREFIX/K8S_IMAGE statics off whatever ProviderClass the deploy
+// PROVIDER_ID_PREFIX/OS_IMAGE statics off whatever ProviderClass the deploy
 // call site resolved (see providerFor() in lib/providers/index.js), and
 // (M3 Task 5b) dispatches getK8sWorkerUserData(vars) on it via
 // renderCarbonAutoscalerConfig to render the CA worker-pool cloud-init.
-// K8S_IMAGE (M3 Task 2) and getK8sWorkerUserData mirror HetznerProvider's
+// OS_IMAGE (M3 Task 2) and getK8sWorkerUserData mirror HetznerProvider's
 // real statics exactly (wraps worker-init.sh via loadCloudInit/renderScript).
 // It is instantiated with the token only for the check that the token sees
 // this cluster's master (getServer).
@@ -564,7 +564,7 @@ class FakeHetznerProvider {
   static NAME = 'Hetzner Cloud';
   static TOKEN_ENV = 'HETZNER_API_TOKEN';
   static PROVIDER_ID_PREFIX = 'hcloud://';
-  static K8S_IMAGE = 'ubuntu-26.04';
+  static OS_IMAGE = 'ubuntu-26.04';
   static K8S_STORAGE_CLASS = 'hcloud-volumes';
   static k8sAutoscalerEnv(): Record<string, string> {
     return {};

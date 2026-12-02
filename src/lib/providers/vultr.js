@@ -400,14 +400,6 @@ export class VultrProvider extends BaseProvider {
   static DEFAULT_VPC_CIDR = '';
 
   /**
-   * The k8s node image: os_id 2760, "Ubuntu 26.04 LTS x64" (public
-   * GET /v2/os), the compose image. A string for interface parity;
-   * vultr-k8s.js and the autoscaler's createServer convert with Number().
-   * @type {string}
-   */
-  static K8S_IMAGE = '2760';
-
-  /**
    * vultr-compose.js and vultr-k8s.js declare no operator rule (SSH 22, the
    * Kubernetes API 6443): those are REST's, as the replication rule is, so
    * each rule of the group has one writer (see BaseProvider). @type {boolean}
@@ -468,14 +460,13 @@ export class VultrProvider extends BaseProvider {
   // ── Compose-tier replacement-server identity ────────────────────────────
 
   /**
-   * Vultr images are numeric os_ids, not slugs — `2760` = "Ubuntu 26.04
+   * Vultr images are numeric os_ids, not slugs: `2760` = "Ubuntu 26.04
    * LTS x64" (live GET /v2/os, 2026-11-05). Stored as a STRING for
-   * interface parity; both wire boundaries (createServer's REST body and
-   * vultr-compose.js's `osId`) convert with Number(). MUST byte-match the
-   * program's literal.
+   * interface parity; every wire boundary (createServer's REST body, the
+   * programs' `osId`) converts with Number(). See BaseProvider.OS_IMAGE.
    * @type {string}
    */
-  static COMPOSE_IMAGE = '2760';
+  static OS_IMAGE = '2760';
 
   /**
    * Same rendered user-data vultr-compose.js's Pulumi program uses:

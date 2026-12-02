@@ -401,16 +401,6 @@ export class DigitalOceanProvider extends BaseProvider {
   }
 
   /**
-   * Base droplet image slug DO's k8s Pulumi program (`digitalocean-k8s.js`,
-   * M3 Task 5) provisions master/database/worker nodes with — matches
-   * `COMPOSE_IMAGE` below (same `ubuntu-26-04-x64` base image, no separate
-   * k8s-tier image on DO). `renderCarbonAutoscalerConfig` reads this for
-   * the CA-spawned worker node group's `image` field.
-   * @type {string}
-   */
-  static K8S_IMAGE = 'ubuntu-26-04-x64';
-
-  /**
    * The master's script takes k3s_version and k3s_token only: it reads its
    * own addresses and droplet id from DigitalOcean's metadata service at
    * boot (_do-metadata.sh), and no API token rides in it (deployK3s hands it
@@ -438,12 +428,10 @@ export class DigitalOceanProvider extends BaseProvider {
   // ── Compose-tier replacement-server identity — see base.js's doc block ──
 
   /**
-   * Matches digitalocean-compose.js's buildDigitalOceanComposeProgram
-   * `image: 'ubuntu-26-04-x64'` literal
-   * (lib/iac/programs/digitalocean-compose.js:204) exactly.
+   * Plain Ubuntu LTS droplet image slug. See BaseProvider.OS_IMAGE.
    * @type {string}
    */
-  static COMPOSE_IMAGE = 'ubuntu-26-04-x64';
+  static OS_IMAGE = 'ubuntu-26-04-x64';
 
   /**
    * Returns the SAME rendered user-data digitalocean-compose.js's Pulumi

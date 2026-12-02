@@ -490,13 +490,6 @@ export class LinodeProvider extends BaseProvider {
    */
   static DEFAULT_VPC_CIDR = '10.0.1.0/24';
 
-  /**
-   * The image every k8s node boots (byte-matched by the k8s program's image
-   * literal). Ubuntu 26.04: Linode ships it, and k3s needs no Docker.
-   * @type {string}
-   */
-  static K8S_IMAGE = 'linode/ubuntu26.04';
-
   // ── k8s boot user-data (carbon/cloud-init/k3s/linode-*-init.sh) ─────────
 
   /**
@@ -525,12 +518,11 @@ export class LinodeProvider extends BaseProvider {
   // ── Compose-tier replacement-server identity ────────────────────────────
 
   /**
-   * Matches linode-compose.js's buildLinodeComposeProgram
-   * `image: 'linode/ubuntu26.04'` literal exactly (the scale/replacement
-   * path bypasses Pulumi and must create byte-identical servers).
+   * Plain Ubuntu 26.04 (no Docker image on Linode; cloud-init installs it,
+   * and k3s needs none). See BaseProvider.OS_IMAGE.
    * @type {string}
    */
-  static COMPOSE_IMAGE = 'linode/ubuntu26.04';
+  static OS_IMAGE = 'linode/ubuntu26.04';
 
   /**
    * Returns the SAME rendered user-data linode-compose.js's Pulumi program

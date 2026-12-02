@@ -145,7 +145,7 @@ export function buildLinodeK8sProgram(config) {
   // Always the CLI's: the stack's recorded token or the one derived from the
   // state passphrase (lib/iac/k3s-token.js). Never made here.
   const k3sToken = requireK3sToken(config, 'buildLinodeK8sProgram');
-  const image = LinodeProvider.K8S_IMAGE;
+  const image = LinodeProvider.OS_IMAGE;
   const minWorkers = config.minWorkers ?? 1;
   const world = { ipv4s: ['0.0.0.0/0'], ipv6s: ['::/0'] };
   const toB64 = (s) => Buffer.from(s, 'utf-8').toString('base64');

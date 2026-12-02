@@ -24,29 +24,38 @@
  * volume is an output only: the deploy's refresh reads the new one.
  */
 
+import { PROVIDERS } from '../providers/index.js';
+import { SERVER_RESOURCE_TYPES } from './create-timeout.js';
+
 /** The program's logical name for the compose server, in every compose program. */
 const COMPOSE_SERVER_LOGICAL_NAME = 'server';
 
 /**
- * Per provider: the server resource's type token, its size input and its
- * public-IP output (programs/<provider>-compose.js). A provider whose IP is a
- * resource of its own names that resource instead, and zones its ids.
+ * Per provider: the compose server's public-IP output
+ * (programs/<provider>-compose.js). A provider whose IP is a resource of its
+ * own names that resource instead, and zones its ids.
  */
-export const COMPOSE_SERVER_STATE = Object.freeze({
-  hetzner: { type: 'hcloud:index/server:Server', sizeKey: 'serverType', ipKey: 'ipv4Address' },
-  digitalocean: {
-    type: 'digitalocean:index/droplet:Droplet',
-    sizeKey: 'size',
-    ipKey: 'ipv4Address',
-  },
-  vultr: { type: 'vultr:index/instance:Instance', sizeKey: 'plan', ipKey: 'mainIp' },
-  linode: { type: 'linode:index/instance:Instance', sizeKey: 'type', ipKey: 'ipAddress' },
-  scaleway: {
-    type: 'scaleway:instance/server:Server',
-    sizeKey: 'type',
-    ipResource: { type: 'scaleway:instance/ip:Ip', name: 'ip' },
-  },
-});
+const COMPOSE_SERVER_IP = {
+  hetzner: { ipKey: 'ipv4Address' },
+  digitalocean: { ipKey: 'ipv4Address' },
+  vultr: { ipKey: 'mainIp' },
+  linode: { ipKey: 'ipAddress' },
+  scaleway: { ipResource: { type: 'scaleway:instance/ip:Ip', name: 'ip' } },
+};
+
+/**
+ * Per provider: the server resource's type token (the provider's
+ * SERVER_RESOURCE_TYPE), its size input (SERVER_RESOURCE_TYPES' sizeInput)
+ * and where its public IP lives.
+ */
+export const COMPOSE_SERVER_STATE = Object.freeze(
+  Object.fromEntries(
+    Object.entries(COMPOSE_SERVER_IP).map(([id, ip]) => {
+      const type = PROVIDERS[id].SERVER_RESOURCE_TYPE;
+      return [id, { type, sizeKey: SERVER_RESOURCE_TYPES[type].sizeInput, ...ip }];
+    }),
+  ),
+);
 
 /**
  * @param {string} providerId

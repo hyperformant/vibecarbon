@@ -488,7 +488,7 @@ function args(restore: typeof RESTORE | null) {
       static NAME = 'Hetzner Cloud';
       static TOKEN_ENV = 'HETZNER_API_TOKEN';
       static PROVIDER_ID_PREFIX = 'hcloud://';
-      static K8S_IMAGE = 'ubuntu-26.04';
+      static OS_IMAGE = 'ubuntu-26.04';
       static K8S_STORAGE_CLASS = 'hcloud-volumes';
       static k8sAutoscalerEnv() {
         return {};

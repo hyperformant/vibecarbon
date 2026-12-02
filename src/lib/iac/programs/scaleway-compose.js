@@ -3,16 +3,16 @@ import * as scaleway from '@pulumiverse/scaleway';
 import {
   assertAsciiCloudInit,
   encodeLabels,
+  ScalewayProvider,
   transliterateCloudInitToAscii,
 } from '../../providers/scaleway.js';
 import { loadComposeUserData } from '../compose-cloud-init.js';
 import { serverResourceOptions } from '../create-timeout.js';
 import { requireOperatorCidrs, stackIdentity } from '../program-inputs.js';
 
-// SBS root-volume size — MUST byte-match
-// ScalewayProvider.COMPOSE_ROOT_VOLUME_GB (the REST replacement path
-// derives its volume template from that static; unit-pinned).
-const ROOT_VOLUME_GB = 40;
+// SBS root-volume size: the static the REST replacement path derives its
+// volume template from, so the two cannot differ.
+const ROOT_VOLUME_GB = ScalewayProvider.COMPOSE_ROOT_VOLUME_GB;
 
 /**
  * This provider's compose-tier boot user-data: the shared one
@@ -113,9 +113,8 @@ export function buildScalewayComposeProgram(config) {
         name,
         zone,
         type: config.serverType,
-        // Marketplace LABEL — MUST byte-match ScalewayProvider.COMPOSE_IMAGE
-        // ('ubuntu_resolute'; UUIDs are per-zone AND per-volume-type, audit).
-        image: 'ubuntu_resolute',
+        // A marketplace label, not a UUID (ScalewayProvider.OS_IMAGE says why).
+        image: ScalewayProvider.OS_IMAGE,
         securityGroupId: securityGroup.id,
         ipIds: [ip.id],
         // SBS root with EXPLICIT deleteOnTermination — never default-trusted

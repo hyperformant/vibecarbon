@@ -567,13 +567,15 @@ export class BaseProvider {
   // rejected the droplet create with "invalid image for Droplet creation").
 
   /**
-   * Base image slug/name for a compose-tier server (single VPS or
-   * compose-ha node). MUST match this provider's `getComposeProgram`
-   * literal EXACTLY — see each subclass override for the cited Pulumi
-   * program line.
+   * The OS image every server of this provider boots, in its own spelling:
+   * a compose server, each k8s node, a replacement server the scale path
+   * creates by REST, and a worker carbon-autoscaler creates
+   * (renderCarbonAutoscalerConfig, deploy/k8s/k3s.js). The Pulumi programs
+   * read it, so this is the one place a release moves
+   * (ubuntu-release-census.test.ts).
    * @type {string}
    */
-  static COMPOSE_IMAGE = '';
+  static OS_IMAGE = '';
 
   /**
    * Build this provider's compose-tier boot user-data (the cloud-init
@@ -920,16 +922,6 @@ export class BaseProvider {
   static getS3EgressExtraCidrs(_vpcCidr) {
     return [];
   }
-
-  /**
-   * Base image slug the provider's k8s Pulumi program provisions nodes
-   * with; MUST match that program's literal — carbon-autoscaler provisions
-   * CA workers from it. `renderCarbonAutoscalerConfig` (deploy/k8s/k3s.js)
-   * reads this off the `ProviderClass` it's given instead of hardcoding a
-   * single provider's slug.
-   * @type {string}
-   */
-  static K8S_IMAGE = '';
 
   /**
    * The k3s boot scripts this provider's nodes run, by basename inside

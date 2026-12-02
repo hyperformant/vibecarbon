@@ -4,7 +4,7 @@
  * The k8s pipeline's static-IP + image literals (`10.0.1.1`/`10.0.1.2`
  * registry refs, `ubuntu-26.04` node image) became data driven by
  * `infraOutputs.masterPrivateIp`/`dbPrivateIp` and the new
- * `ProviderClass.K8S_IMAGE` static — required because DigitalOcean's VPC
+ * `ProviderClass.OS_IMAGE` static — required because DigitalOcean's VPC
  * can't pin private IPs the way Hetzner's Pulumi program does. THE
  * NON-NEGOTIABLE this file proves: Hetzner's rendered artifacts stay
  * byte-identical, because Hetzner's program still exports the SAME static
@@ -149,7 +149,7 @@ describe('M3 Task 2 — Hetzner byte-identical pin', () => {
 
     // The image field specifically — the literal this task's refactor
     // touched most directly (was hardcoded 'ubuntu-26.04', now
-    // ProviderClass.K8S_IMAGE).
+    // ProviderClass.OS_IMAGE).
     expect(JSON.parse(expected).nodeGroups['worker-pool'].image).toBe('ubuntu-26.04');
   });
 

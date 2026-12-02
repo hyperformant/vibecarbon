@@ -788,13 +788,6 @@ export class ScalewayProvider extends BaseProvider {
    */
   static DEFAULT_VPC_CIDR = '';
 
-  /**
-   * The k8s nodes' marketplace label: the compose image (COMPOSE_IMAGE says
-   * why a label, not a UUID). scaleway-k8s.js reads it.
-   * @type {string}
-   */
-  static K8S_IMAGE = 'ubuntu_resolute';
-
   // ── ARM guard ───────────────────────────────────────────────────────────
   // Scaleway sells real arm64 lines. The catalog names them with an 'A'
   // core letter where the x86 twin has 'X' (BASIC2-A2C-4G vs BASIC3-X2C-4G,
@@ -885,11 +878,10 @@ export class ScalewayProvider extends BaseProvider {
    * resolves to six local-image UUIDs), and the Instance API + Pulumi
    * provider both accept the label and resolve the right variant for the
    * zone/volume-type (BASIC3 → the `instance_sbs` x86 variant). A UUID pin
-   * would break on the first zone change. MUST byte-match the program's
-   * literal (scaleway-compose.js).
+   * would break on the first zone change. See BaseProvider.OS_IMAGE.
    * @type {string}
    */
-  static COMPOSE_IMAGE = 'ubuntu_resolute';
+  static OS_IMAGE = 'ubuntu_resolute';
 
   /**
    * Same rendered user-data scaleway-compose.js's Pulumi program uses —

@@ -1,6 +1,6 @@
 import * as vultr from '@ediri/vultr';
 import * as pulumi from '@pulumi/pulumi';
-import { cidrToVultrRuleFields, encodeLabels } from '../../providers/vultr.js';
+import { cidrToVultrRuleFields, encodeLabels, VultrProvider } from '../../providers/vultr.js';
 import { loadComposeUserData } from '../compose-cloud-init.js';
 import { serverResourceOptions } from '../create-timeout.js';
 import { requireOperatorCidrs, sshKeyIdOutput, stackIdentity } from '../program-inputs.js';
@@ -103,9 +103,7 @@ export function buildVultrComposeProgram(config) {
         label: name,
         region: config.location,
         plan: config.serverType,
-        // MUST byte-match VultrProvider.COMPOSE_IMAGE ('2760' — Ubuntu 26.04
-        // LTS x64; Vultr images are numeric os_ids).
-        osId: 2760,
+        osId: Number(VultrProvider.OS_IMAGE),
         sshKeyIds: [sshKeyIdForInstance],
         // RAW — see the module doc's encoding VERIFY note.
         userData: pulumi.secret(userData),

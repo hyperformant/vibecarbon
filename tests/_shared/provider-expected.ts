@@ -39,7 +39,7 @@ export const EXPECTED: Record<
       networkEnvVar: string;
     };
     k8sStorageClass: string;
-    k8sImage: string;
+    osImage: string;
   }
 > = {
   hetzner: {
@@ -70,7 +70,7 @@ export const EXPECTED: Record<
     },
     k8sStorageClass: 'hcloud-volumes',
     // M3 Task 2 — matches hetzner-k8s.js's `image: 'ubuntu-26.04'` literal.
-    k8sImage: 'ubuntu-26.04',
+    osImage: 'ubuntu-26.04',
   },
   linode: {
     name: 'Linode',
@@ -96,7 +96,7 @@ export const EXPECTED: Record<
       networkEnvVar: '',
     },
     k8sStorageClass: 'linode-block-storage-vibecarbon',
-    k8sImage: 'linode/ubuntu26.04',
+    osImage: 'linode/ubuntu26.04',
   },
   vultr: {
     name: 'Vultr',
@@ -123,7 +123,7 @@ export const EXPECTED: Record<
     },
     k8sStorageClass: 'vultr-block-storage-vibecarbon',
     // Ubuntu 26.04 LTS x64, the compose image (vultr-k8s.js osId).
-    k8sImage: '2760',
+    osImage: '2760',
   },
   scaleway: {
     name: 'Scaleway',
@@ -163,8 +163,7 @@ export const EXPECTED: Record<
       networkEnvVar: '',
     },
     k8sStorageClass: 'scaleway-block-vibecarbon',
-    // The compose image (scaleway-k8s.js reads K8S_IMAGE).
-    k8sImage: 'ubuntu_resolute',
+    osImage: 'ubuntu_resolute',
   },
   digitalocean: {
     name: 'DigitalOcean',
@@ -186,7 +185,6 @@ export const EXPECTED: Record<
       networkEnvVar: '',
     },
     k8sStorageClass: 'do-block-storage',
-    // M3 Task 2 — matches COMPOSE_IMAGE (no separate k8s-tier image on DO).
-    k8sImage: 'ubuntu-26-04-x64',
+    osImage: 'ubuntu-26-04-x64',
   },
 };

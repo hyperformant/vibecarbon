@@ -156,8 +156,8 @@ describe.each(Object.entries(PROVIDERS))('Provider contract: %s', (id, Provider)
     // M3 Task 2 — the base image slug this provider's k8s Pulumi program
     // provisions nodes with (renderCarbonAutoscalerConfig reads it off
     // ProviderClass instead of hardcoding Hetzner's slug).
-    it('declares the K8S_IMAGE static as a string', () => {
-      expect(typeof Provider.K8S_IMAGE).toBe('string');
+    it('declares the OS_IMAGE static as a string', () => {
+      expect(typeof Provider.OS_IMAGE).toBe('string');
     });
 
     // The three k8s user-data statics are BaseProvider's, rendered from this.
@@ -182,7 +182,7 @@ describe.each(Object.entries(PROVIDERS))('Provider contract: %s', (id, Provider)
       expect(Provider.DEFAULT_K8S_NODE_TYPE).toBe(expected.defaultK8sNodeType);
       expect(Provider.K8S_ASSETS).toEqual(expected.k8sAssets);
       expect(Provider.K8S_STORAGE_CLASS).toBe(expected.k8sStorageClass);
-      expect(Provider.K8S_IMAGE).toBe(expected.k8sImage);
+      expect(Provider.OS_IMAGE).toBe(expected.osImage);
     });
   });
 

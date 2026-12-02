@@ -133,7 +133,7 @@ import { vpcCidrForCluster } from '../vpc-cidr.js';
  *                                  ANY second k8s environment on one DO
  *                                  account, could never provision.
  * @property {string} [image]      Base droplet image slug. Defaults to
- *                                  `DigitalOceanProvider.K8S_IMAGE` — kept as
+ *                                  `DigitalOceanProvider.OS_IMAGE`, kept as
  *                                  a config field (not a re-typed literal)
  *                                  so callers can override it, but the
  *                                  default is sourced from the SAME static
@@ -172,7 +172,7 @@ export function buildDigitalOceanK8sProgram(config) {
   // state passphrase (lib/iac/k3s-token.js). Never made here.
   const k3sToken = requireK3sToken(config, 'buildDigitalOceanK8sProgram');
   const vpcIpRange = config.vpcIpRange ?? vpcCidrForCluster(clusterName);
-  const image = config.image ?? DigitalOceanProvider.K8S_IMAGE;
+  const image = config.image ?? DigitalOceanProvider.OS_IMAGE;
   const minWorkers = config.minWorkers ?? 1;
   const clusterTag = `cluster:${clusterName}`;
   // k8s-ha: the WireGuard replication rule (UDP 51821 from the peer cluster's
