@@ -16,12 +16,16 @@ import { readProjectConfigFile, updateProjectConfig } from '../../../src/lib/con
 
 /**
  * The merged project config, or null when there is no project file or it
- * cannot be read. Callers name the field they found missing.
+ * cannot be read. Callers name the field they found missing; a read the CLI
+ * refuses is printed here first, so the scenario log holds the cause.
  */
 export function readProjectConfig<T = Record<string, unknown>>(projectDir: string): T | null {
   try {
     return readProjectConfigFile(projectDir) as T | null;
-  } catch {
+  } catch (err) {
+    console.warn(
+      `[e2e] could not read the project config in ${projectDir}: ${(err as Error).message}`,
+    );
     return null;
   }
 }

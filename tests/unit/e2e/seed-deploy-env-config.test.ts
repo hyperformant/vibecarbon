@@ -1,6 +1,6 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { updateProjectConfig } from '../../../src/lib/config.js';
 import { seedDeployEnvConfig } from '../../../tests/e2e/utils/cli-runner.js';
 import { readProjectConfig } from '../../../tests/e2e/utils/project-config.js';
@@ -126,5 +126,37 @@ describe('seedDeployEnvConfig', () => {
     expect(existsSync(join(projectDir, '.vibecarbon.json'))).toBe(true);
     expect(readEnvConfig('d1').provider).toBe('digitalocean');
     expect(readEnvConfig('e1')).not.toHaveProperty('provider');
+  });
+});
+
+describe('readProjectConfig', () => {
+  it('a project the CLI refuses to read is null, and the refusal is printed first', () => {
+    const projectDir = createTempDir('read-project-config-test-');
+    writeFileSync(join(projectDir, '.vibecarbon.json'), JSON.stringify({ environments: {} }));
+    mkdirSync(join(projectDir, '.vibecarbon'));
+    writeFileSync(
+      join(projectDir, '.vibecarbon', 'state.json'),
+      JSON.stringify({ rev: 1, environments: {} }),
+    );
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(readProjectConfig(projectDir)).toBeNull();
+      // Without the line a scenario fails later on "no server IPs found" and the cause is gone.
+      expect(warn.mock.calls.flat().join('\n')).toContain(
+        '"environments" is in both .vibecarbon.json and .vibecarbon/state.json',
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('no project file is null and says nothing', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(readProjectConfig(createTempDir('read-project-config-test-'))).toBeNull();
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
