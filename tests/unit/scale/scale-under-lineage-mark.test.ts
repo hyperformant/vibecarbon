@@ -107,7 +107,6 @@ vi.mock('../../../src/lib/deploy/compose/index.js', async (orig) => {
     dockerLoginOnServer: async () => {},
     isLocalOnlyImageTag: () => false,
     setupComposeBackupCron: async () => {},
-    loadCloudInitScript: () => '#!/bin/bash\n',
   };
 });
 

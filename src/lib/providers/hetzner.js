@@ -418,13 +418,13 @@ export class HetznerProvider extends BaseProvider {
   /**
    * Returns the same user data hetzner-compose.js's Pulumi program hands its
    * server: the shared compose cloud-init with the Docker install
-   * spliced in. Delegates to that module's `loadHetznerComposeUserData`
-   * (dynamic import, like the other providers).
+   * spliced in (`loadComposeUserData`, a dynamic import like the other
+   * providers).
    * @returns {Promise<string>}
    */
   static async getComposeUserData() {
-    const { loadHetznerComposeUserData } = await import('../iac/programs/hetzner-compose.js');
-    return loadHetznerComposeUserData();
+    const { loadComposeUserData } = await import('../iac/compose-cloud-init.js');
+    return loadComposeUserData();
   }
 
   // ── K8s asset identity — pure string data (C7c) ──────────────────────

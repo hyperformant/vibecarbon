@@ -5,9 +5,8 @@ import {
   encodeLabels,
   transliterateCloudInitToAscii,
 } from '../../providers/scaleway.js';
-import { loadComposeCloudInit } from '../compose-cloud-init.js';
+import { loadComposeUserData } from '../compose-cloud-init.js';
 import { serverResourceOptions } from '../create-timeout.js';
-import { spliceDockerInstall } from '../docker-install.js';
 import { requireOperatorCidrs, stackIdentity } from '../program-inputs.js';
 
 // SBS root-volume size — MUST byte-match
@@ -15,21 +14,9 @@ import { requireOperatorCidrs, stackIdentity } from '../program-inputs.js';
 // derives its volume template from that static; unit-pinned).
 const ROOT_VOLUME_GB = 40;
 
-// The Docker install spliced into the user data is the one shared by every
-// compose provider: see ../docker-install.js.
-
 /**
- * Splice the Docker-CE install block into the shared compose cloud-init's
- * `runcmd:` list — same fail-loud anchor contract as the sibling renderers.
- * @param {string} sharedYaml
- * @returns {string}
- */
-export function renderScalewayUserData(sharedYaml) {
-  return spliceDockerInstall(sharedYaml, 'renderScalewayUserData');
-}
-
-/**
- * Load and render this provider's compose-tier boot user-data. RAW plain
+ * This provider's compose-tier boot user-data: the shared one
+ * (loadComposeUserData) through Scaleway's ASCII step. RAW plain
  * text is also the WIRE encoding on Scaleway (no base64 leg anywhere), so
  * the transliterate-then-assert pipeline applies here at the single source
  * of truth for both consumers (this program and
@@ -39,9 +26,7 @@ export function renderScalewayUserData(sharedYaml) {
  * @returns {string}
  */
 export function loadScalewayComposeUserData() {
-  return assertAsciiCloudInit(
-    transliterateCloudInitToAscii(renderScalewayUserData(loadComposeCloudInit())),
-  );
+  return assertAsciiCloudInit(transliterateCloudInitToAscii(loadComposeUserData()));
 }
 
 /**

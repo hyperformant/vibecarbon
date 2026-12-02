@@ -1,10 +1,11 @@
 /**
- * The compose tiers' shared boot user-data (carbon/cloud-init/docker-ce-setup.yaml),
- * rendered: the boot image pull's list filled from src/lib/images.js. Every
- * provider's loader (hetzner-compose.js and the scale path through
- * compose/index.js loadCloudInitScript; the DigitalOcean, Linode, Vultr and
- * Scaleway renderers, which splice their Docker install on top) starts here,
- * so no server boots with the placeholder.
+ * The compose tiers' boot user-data: the shared cloud-init
+ * (carbon/cloud-init/docker-ce-setup.yaml) with the boot image pull's list
+ * filled from src/lib/images.js and the Docker install spliced in
+ * (./docker-install.js). loadComposeUserData() is what all five compose
+ * programs and the providers' getComposeUserData (the scale path) send, so no
+ * server boots with the placeholder or without Docker. DigitalOcean and
+ * Scaleway put their own ASCII step on top (providers/cloud-init-ascii.js).
  *
  * Changing this output never replaces an existing server: every server
  * resource ignores changes to its user data (serverResourceOptions).
@@ -13,6 +14,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { dockerSocketProxyImageRef, resolveDbImage, traefikImageRef } from '../images.js';
+import { spliceDockerInstall } from './docker-install.js';
 
 const CLOUD_INIT_PATH = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -47,7 +49,17 @@ function renderComposeCloudInit(sharedYaml) {
   return sharedYaml.replaceAll(BOOT_PULL_PLACEHOLDER, bootPullImages().join(' '));
 }
 
-/** The shared compose cloud-init, rendered (Hetzner's user data as is). */
+/** The shared compose cloud-init, rendered, before the Docker install. */
 export function loadComposeCloudInit() {
   return renderComposeCloudInit(readFileSync(CLOUD_INIT_PATH, 'utf-8'));
+}
+
+/**
+ * A compose server's boot user-data, raw (a provider's base64 leg is applied
+ * at its wire boundary): the one text behind each compose program and each
+ * provider's getComposeUserData.
+ * @returns {string}
+ */
+export function loadComposeUserData() {
+  return spliceDockerInstall(loadComposeCloudInit());
 }

@@ -529,15 +529,14 @@ export class VultrProvider extends BaseProvider {
   static COMPOSE_IMAGE = '2760';
 
   /**
-   * Same rendered user-data vultr-compose.js's Pulumi program uses —
-   * delegates to that module's loader (single source of truth for the
-   * Docker-install splice). Returned RAW; base64 applied at wire
-   * boundaries.
+   * Same rendered user-data vultr-compose.js's Pulumi program uses:
+   * `loadComposeUserData` (single source of truth for the Docker-install
+   * splice). Returned RAW; base64 applied at wire boundaries.
    * @returns {Promise<string>}
    */
   static async getComposeUserData() {
-    const { loadVultrComposeUserData } = await import('../iac/programs/vultr-compose.js');
-    return loadVultrComposeUserData();
+    const { loadComposeUserData } = await import('../iac/compose-cloud-init.js');
+    return loadComposeUserData();
   }
 
   /**

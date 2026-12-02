@@ -569,16 +569,16 @@ export class LinodeProvider extends BaseProvider {
 
   /**
    * Returns the SAME rendered user-data linode-compose.js's Pulumi program
-   * uses — delegates to that module's `loadLinodeComposeUserData` (dynamic
-   * import), the single source of truth for the file read + Docker-install
-   * splice. Returned RAW (not base64): base64 is a wire-encoding concern,
-   * applied at the two wire boundaries (createServer below, and the Pulumi
-   * program's `metadatas[].userData` input).
+   * uses: `loadComposeUserData` (dynamic import), the single source of truth
+   * for the file read + Docker-install splice. Returned RAW (not base64):
+   * base64 is a wire-encoding concern, applied at the two wire boundaries
+   * (createServer below, and the Pulumi program's `metadatas[].userData`
+   * input).
    * @returns {Promise<string>}
    */
   static async getComposeUserData() {
-    const { loadLinodeComposeUserData } = await import('../iac/programs/linode-compose.js');
-    return loadLinodeComposeUserData();
+    const { loadComposeUserData } = await import('../iac/compose-cloud-init.js');
+    return loadComposeUserData();
   }
 
   /**

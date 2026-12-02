@@ -532,7 +532,7 @@ export class DigitalOceanProvider extends BaseProvider {
    * Returns the SAME rendered user-data digitalocean-compose.js's Pulumi
    * program uses — delegates to that module's `loadDoComposeUserData`
    * (dynamic import), which is itself the single source of truth for the
-   * file read + renderDoUserData() splice/transliteration (never
+   * shared compose user data plus the ASCII transliteration (never
    * duplicated here).
    * @returns {Promise<string>}
    */

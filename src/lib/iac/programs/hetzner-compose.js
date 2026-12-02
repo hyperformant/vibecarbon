@@ -1,29 +1,8 @@
 import * as hcloud from '@pulumi/hcloud';
 import * as pulumi from '@pulumi/pulumi';
-import { loadComposeCloudInit } from '../compose-cloud-init.js';
+import { loadComposeUserData } from '../compose-cloud-init.js';
 import { serverResourceOptions } from '../create-timeout.js';
-import { spliceDockerInstall } from '../docker-install.js';
 import { requireOperatorCidrs, sshKeyIdOutput, stackIdentity } from '../program-inputs.js';
-
-/**
- * Splice the shared Docker install into the shared compose cloud-init, the
- * same way the other four providers' renderers do (see ../docker-install.js).
- * @param {string} sharedYaml
- * @returns {string}
- */
-export function renderHetznerUserData(sharedYaml) {
-  return spliceDockerInstall(sharedYaml, 'renderHetznerUserData');
-}
-
-/**
- * This provider's compose-tier boot user-data. Single source of truth for this
- * module's Pulumi program and HetznerProvider.getComposeUserData (the scale
- * and HA replacement path).
- * @returns {string}
- */
-export function loadHetznerComposeUserData() {
-  return renderHetznerUserData(loadComposeCloudInit());
-}
 
 /**
  * @typedef {Object} ComposeStackConfig
@@ -45,7 +24,7 @@ export function buildHetznerComposeProgram(config) {
   const { name, labels } = stackIdentity(config);
   requireOperatorCidrs(config);
   const allowedSshIps = config.allowedSshIps;
-  const userData = loadHetznerComposeUserData();
+  const userData = loadComposeUserData();
 
   return async () => {
     let sshKeyId;

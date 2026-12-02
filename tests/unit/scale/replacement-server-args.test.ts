@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 // d1 regression: the compose scale/replacement path's createServer() call
-// omitted `image` entirely and reused a raw loadCloudInitScript() userData
+// omitted `image` entirely and reused the bare shared cloud-init as userData
 // unconditionally, counting on HetznerProvider.createServer's own
 // `image` fallback. DigitalOceanProvider.createServer has no
 // such fallback, so a DO scale sent NO image field at all and DO rejected
@@ -50,7 +50,7 @@ vi.mock('../../../src/lib/fetch-retry.js', () => ({
 const { buildReplacementServerArgs } = await import('../../../src/scale.js');
 const { HetznerProvider } = await import('../../../src/lib/providers/hetzner.js');
 const { DigitalOceanProvider } = await import('../../../src/lib/providers/digitalocean.js');
-const { loadCloudInitScript } = await import('../../../src/lib/deploy/compose/index.js');
+const { loadComposeCloudInit } = await import('../../../src/lib/iac/compose-cloud-init.js');
 const { loadDoComposeUserData } = await import(
   '../../../src/lib/iac/programs/digitalocean-compose.js'
 );
@@ -78,7 +78,7 @@ describe('buildReplacementServerArgs — image + user-data are provider-owned', 
     expect(args.image).toBe('ubuntu-26-04-x64');
     expect(args.image).toBe(DigitalOceanProvider.COMPOSE_IMAGE);
     expect(args.userData).toBe(loadDoComposeUserData());
-    expect(args.userData).not.toBe(loadCloudInitScript());
+    expect(args.userData).not.toBe(loadComposeCloudInit());
   });
 
   it('passes through serverType/region/sshKeys/firewalls/labels unchanged regardless of provider', async () => {

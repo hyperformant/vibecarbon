@@ -2,9 +2,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { load as loadYaml } from 'js-yaml';
 import { describe, expect, it } from 'vitest';
+import { loadComposeCloudInit } from '../../../src/lib/iac/compose-cloud-init.js';
 import {
   buildDigitalOceanComposeProgram,
-  renderDoUserData,
+  loadDoComposeUserData,
 } from '../../../src/lib/iac/programs/digitalocean-compose.js';
 import { transliterateToAscii } from '../../../src/lib/providers/digitalocean.js';
 import { namesHost } from '../../_shared/hosts.js';
@@ -16,12 +17,12 @@ const sharedCloudInit = readFileSync(CLOUD_INIT_PATH, 'utf-8');
 // Step 1 (blocking) parity check: the shared cloud-init's `systemctl enable
 // --now docker` runcmd step assumes docker.service already exists, but
 // DigitalOcean's `ubuntu-26-04-x64` image does not ship Docker, so
-// renderDoUserData() must splice an official-Docker-apt-repo install block into `runcmd:`
+// loadDoComposeUserData() must carry an official-Docker-apt-repo install block in `runcmd:`
 // BEFORE that step, or the droplet would boot with no `docker` command and
 // the first `docker compose up` would fail.
-describe('renderDoUserData (cloud-init parity splice)', () => {
+describe('loadDoComposeUserData (cloud-init parity splice)', () => {
   it('produces syntactically valid cloud-config YAML', () => {
-    const rendered = renderDoUserData(sharedCloudInit);
+    const rendered = loadDoComposeUserData();
     expect(rendered.startsWith('#cloud-config')).toBe(true);
     // Throws if the splice broke YAML syntax (e.g. bad indentation/quoting).
     const parsed = loadYaml(rendered.replace(/^#cloud-config\n/, ''));
@@ -30,7 +31,7 @@ describe('renderDoUserData (cloud-init parity splice)', () => {
   });
 
   it('runs the Docker install steps BEFORE the shared files systemctl enable --now docker step', () => {
-    const rendered = renderDoUserData(sharedCloudInit);
+    const rendered = loadDoComposeUserData();
     const parsed = loadYaml(rendered.replace(/^#cloud-config\n/, ''));
     const runcmd = parsed.runcmd;
 
@@ -67,12 +68,12 @@ describe('renderDoUserData (cloud-init parity splice)', () => {
 
   it('the apt lock timeout survives the ASCII transliteration onto the wire', () => {
     // The census (apt-lock-timeout-census.test.ts) pins the SOURCE. This pins
-    // the rendered artifact DO actually receives: renderDoUserData runs the
+    // the rendered artifact DO actually receives: loadDoComposeUserData runs the
     // spliced YAML through transliterateToAscii, which replaces any unmapped
     // non-ASCII with '?'. The option is pure ASCII so it round-trips, but the
     // whole point of the DO path is that what we wrote is not always what
     // ships — so assert on the shipped bytes, not on the intent.
-    const rendered = renderDoUserData(sharedCloudInit);
+    const rendered = loadDoComposeUserData();
     const parsed = loadYaml(rendered.replace(/^#cloud-config\n/, ''));
     const aptSteps = parsed.runcmd.filter(
       (step) => Array.isArray(step) && typeof step[2] === 'string' && /\bapt-get\s/.test(step[2]),
@@ -84,7 +85,7 @@ describe('renderDoUserData (cloud-init parity splice)', () => {
   });
 
   it('preserves every step of the shared file untouched (ufw rules, marker file, final_message)', () => {
-    const rendered = renderDoUserData(sharedCloudInit);
+    const rendered = loadDoComposeUserData();
     expect(rendered).toMatch(/ufw, allow, '22\/tcp'/);
     expect(rendered).toMatch(/ufw, allow, '80\/tcp'/);
     expect(rendered).toMatch(/ufw, allow, '443\/tcp'/);
@@ -111,12 +112,12 @@ describe('renderDoUserData (cloud-init parity splice)', () => {
   // downstream mangler (the vendored @pulumi/digitalocean/terraform-bridge
   // marshaling layer, or DO's own user-data ingestion) isn't reachable or
   // fixable from this repo, the fix below is a sidestep that's correct
-  // regardless of which layer is responsible: renderDoUserData() now
+  // regardless of which layer is responsible: loadDoComposeUserData() now
   // transliterates its output to pure ASCII (see ASCII_TRANSLITERATION_MAP
   // in the source module), so there are no non-ASCII bytes left for any
   // downstream layer to double-encode.
   it('renders pure ASCII, with no C1 control characters and no Unicode replacement characters (YAML-legality pin)', () => {
-    const rendered = renderDoUserData(sharedCloudInit);
+    const rendered = loadDoComposeUserData();
     // Not a regex range check (biome's noControlCharactersInRegex disallows
     // \x00-\x7F literals) — same codePointAt approach transliterateToAscii
     // itself uses to decide what needs transliterating.
@@ -127,15 +128,17 @@ describe('renderDoUserData (cloud-init parity splice)', () => {
   });
 
   it('preserves the shared files non-splice content exactly, modulo the documented ASCII transliteration (round-trip fidelity pin)', () => {
-    const rendered = renderDoUserData(sharedCloudInit);
+    const rendered = loadDoComposeUserData();
+    // The shared file as every provider renders it, before the Docker install.
+    const shared = loadComposeCloudInit();
     const anchor = '\nruncmd:\n';
-    const idx = sharedCloudInit.indexOf(anchor);
+    const idx = shared.indexOf(anchor);
     const insertAt = idx + anchor.length;
-    // Transliterated the same way renderDoUserData transliterates its own
+    // Transliterated the same way loadDoComposeUserData transliterates its own
     // output — this pin is about the splice preserving content, not
     // about re-litigating the ASCII-only invariant covered above.
-    const before = transliterateToAscii(sharedCloudInit.slice(0, insertAt));
-    const after = transliterateToAscii(sharedCloudInit.slice(insertAt));
+    const before = transliterateToAscii(shared.slice(0, insertAt));
+    const after = transliterateToAscii(shared.slice(insertAt));
 
     // JS-string equality first (cheap, readable failure diff)...
     expect(rendered.startsWith(before)).toBe(true);
@@ -156,7 +159,7 @@ describe('renderDoUserData (cloud-init parity splice)', () => {
   });
 
   it('the "?" fallback never fires on the current shared template (transliterated output introduces no "?")', () => {
-    const rendered = renderDoUserData(sharedCloudInit);
+    const rendered = loadDoComposeUserData();
     // The shared template itself contains no literal '?' today, so any '?'
     // in the rendered output would mean ASCII_TRANSLITERATION_MAP is
     // missing an entry for typography actually in use — this should
@@ -167,17 +170,13 @@ describe('renderDoUserData (cloud-init parity splice)', () => {
     expect(rendered.replaceAll('rc=$?', '')).not.toContain('?');
   });
 
-  it('throws (fail loud) if the runcmd anchor is missing from the input', () => {
-    expect(() => renderDoUserData('#cloud-config\npackages:\n  - ufw\n')).toThrow(/runcmd/);
-  });
-
   it('stays comfortably under DigitalOceans 64KiB user_data cap', () => {
-    const rendered = renderDoUserData(sharedCloudInit);
+    const rendered = loadDoComposeUserData();
     expect(Buffer.byteLength(rendered, 'utf-8')).toBeLessThan(32 * 1024);
   });
 
   it('docker apt-repo runcmd contains unescaped VERSION_CODENAME quotes (no backslash-quotes)', () => {
-    const rendered = renderDoUserData(sharedCloudInit);
+    const rendered = loadDoComposeUserData();
     const parsed = loadYaml(rendered.replace(/^#cloud-config\n/, ''));
     const runcmd = parsed.runcmd;
 

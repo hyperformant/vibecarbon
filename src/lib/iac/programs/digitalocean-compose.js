@@ -1,14 +1,9 @@
 import * as digitalocean from '@pulumi/digitalocean';
 import * as pulumi from '@pulumi/pulumi';
 import { encodeLabels, transliterateToAscii } from '../../providers/digitalocean.js';
-import { loadComposeCloudInit } from '../compose-cloud-init.js';
+import { loadComposeUserData } from '../compose-cloud-init.js';
 import { serverResourceOptions } from '../create-timeout.js';
-import { spliceDockerInstall } from '../docker-install.js';
 import { requireOperatorCidrs, sshKeyIdOutput, stackIdentity } from '../program-inputs.js';
-
-// The Docker install spliced into the user data is the one shared by every
-// compose provider: see ../docker-install.js (why the latest Docker, why no
-// prebuilt Docker image).
 
 // DO's user-data delivery pipeline double-encodes non-ASCII (RCA
 // 2026-07-25, droplet evidence: a rendered em-dash — UTF-8 `E2 80 94` —
@@ -36,33 +31,16 @@ import { requireOperatorCidrs, sshKeyIdOutput, stackIdentity } from '../program-
 // with no observed mangling, so byte-identity there is preserved.
 
 /**
- * Splice the Docker-CE install block into the shared compose cloud-init's
- * `runcmd:` list, immediately after the `runcmd:` key — so the install
- * steps run BEFORE the shared file's own `systemctl enable --now docker`
- * step. Throws (fail loud, not silent) if the shared file's shape ever
- * changes such that the `runcmd:` anchor can't be found, since a silent
- * no-op splice would ship a droplet that fails at `docker compose up` with
- * no diagnostic pointing back here. The final render is transliterated to
- * pure ASCII — see the RCA above for why.
- * @param {string} sharedYaml - carbon/cloud-init/docker-ce-setup.yaml content
- * @returns {string}
- */
-export function renderDoUserData(sharedYaml) {
-  return transliterateToAscii(spliceDockerInstall(sharedYaml, 'renderDoUserData'));
-}
-
-/**
- * Load and render this provider's compose-tier boot user-data: read the
- * shared cloud-init file and run it through renderDoUserData(). Single
- * source of truth for BOTH this module's own Pulumi program
+ * This provider's compose-tier boot user-data: the shared one
+ * (loadComposeUserData) transliterated to pure ASCII, see the RCA above for
+ * why. Single source of truth for BOTH this module's own Pulumi program
  * (buildDigitalOceanComposeProgram, below) and
  * DigitalOceanProvider.getComposeUserData (the scale/replacement path's
- * direct createServer() call, providers/digitalocean.js) — neither
- * duplicates the file read or the splice/transliteration.
+ * direct createServer() call, providers/digitalocean.js).
  * @returns {string}
  */
 export function loadDoComposeUserData() {
-  return renderDoUserData(loadComposeCloudInit());
+  return transliterateToAscii(loadComposeUserData());
 }
 
 /**
