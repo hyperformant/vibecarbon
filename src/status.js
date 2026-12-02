@@ -1294,6 +1294,26 @@ function formatServerLines(servers, checks) {
     }
     for (const [ns, n] of Object.entries(sc.platform || {})) {
       if (n.healthy === n.total) continue;
+      // Name each short pod and why; a record from before pods were named
+      // (no list) keeps the count-only line.
+      if (n.unhealthy?.length) {
+        for (const p of n.unhealthy) {
+          lines.push(
+            formatContainerRow(
+              {
+                name: `${ns}/${p.name}`,
+                container: `${ns}/${p.name}`,
+                health: p.health || 'unhealthy',
+                label: p.reason,
+                detail: p.detail || '',
+                latencyMs: 0,
+              },
+              '      ',
+            ),
+          );
+        }
+        continue;
+      }
       lines.push(
         formatContainerRow(
           {

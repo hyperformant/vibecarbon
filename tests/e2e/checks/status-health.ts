@@ -28,7 +28,14 @@ type ServerContainers = {
   kind: string;
   ip?: string;
   rows: Row[];
-  platform?: Record<string, { healthy: number; total: number }>;
+  platform?: Record<
+    string,
+    {
+      healthy: number;
+      total: number;
+      unhealthy?: Array<{ name: string; reason: string; detail?: string }>;
+    }
+  >;
   nodes?: { ready: number; total: number };
   error?: string;
 };
@@ -128,7 +135,13 @@ export function assessStatusJson(
     }
     for (const [ns, n] of Object.entries(sc.platform || {})) {
       if (n.healthy !== n.total) {
-        problems.push(`${server}: ${ns} ${n.healthy}/${n.total}`);
+        // Name the pods that are short and why ("kube-system 6/7" alone sent
+        // run 46783862586 hunting); a status from before pods were named has
+        // only the count.
+        const named = (n.unhealthy || [])
+          .map((p) => `${p.name} ${p.reason}${p.detail ? ` ${p.detail}` : ''}`)
+          .join(', ');
+        problems.push(`${server}: ${ns} ${n.healthy}/${n.total}${named ? ` (${named})` : ''}`);
       }
     }
     if (sc.nodes && sc.nodes.ready !== sc.nodes.total) {
