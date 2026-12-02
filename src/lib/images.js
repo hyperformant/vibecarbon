@@ -855,16 +855,16 @@ export const K3S_SYSTEM_REGISTRY = 'vibecarbon-system.invalid';
  * server), so k3s names them `<alias>/rancher/<repo>:<tag>`, and the ONLY
  * containerd mirror pointing at ghcr is for that alias, with per-repo
  * rewrites onto ghcr.io/hyperformant/<basename>
- * (carbon/cloud-init/k3s/_k3s-system-image-mirror.yaml, spliced into every
- * role's /etc/rancher/k3s/registries.yaml). There is deliberately NO docker.io
+ * (the registries.yaml every role writes through
+ * carbon/cloud-init/k3s/_k3s-registries.sh). There is deliberately NO docker.io
  * mirror: one with a ghcr endpoint would try every docker.io pull as
  * ghcr.io/<same org>/<same name> first (namespace confusion). The cost: no
  * fallback, so a missing or private mirror fails the pull (release.yml's
  * mirrored-images gate covers every entry): every role also runs k3s with
  * --disable-default-registry-endpoint, so containerd never tries the alias's
- * own host. The snippet is spliced into an UNQUOTED heredoc by the
- * DigitalOcean scripts: no capture groups, backticks or dollar-variables in
- * it (a dollar sign followed by a quote stays literal).
+ * own host. The snippet writes it through an UNQUOTED heredoc (it expands
+ * $REGISTRY_IP): no capture groups, backticks or other dollar-variables in
+ * the alias block (a dollar sign followed by a quote stays literal).
  *
  * Tags are k3s-images.txt of K3S_VERSION (v1.37.2+k3s1). Unmirrored on
  * purpose: klipper-helm (`--disable traefik`, `--disable gateway-api-crd`: its

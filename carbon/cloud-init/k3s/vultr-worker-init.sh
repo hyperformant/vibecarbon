@@ -27,21 +27,11 @@ echo "Node name: $NODE_NAME"
 # @include _container-signals.sh
 # @include _stable-flowlabel.sh
 
-# Configure containerd to mirror pulls for the local registry running on
-# the master, at the master's private IP. Vultr assigns VPC addresses, so
-# this node is rendered with the master already created and its VPC address
-# read back; it is a template var (${master_ip}).
-#
-# Plain http://${master_ip}:5000 -- the registry runs HTTP on the private
-# network. Do NOT add `insecure_skip_verify: true` (see vultr-master-init.sh).
-mkdir -p /etc/rancher/k3s
-cat > /etc/rancher/k3s/registries.yaml << REGEOF
-mirrors:
-  "${master_ip}:5000":
-    endpoint:
-      - "http://${master_ip}:5000"
-# @include _k3s-system-image-mirror.yaml
-REGEOF
+# The node-local registry runs on the master, at its private IP. Vultr assigns
+# VPC addresses, so this node is rendered with the master already created and
+# its VPC address read back; it is a template var (${master_ip}).
+REGISTRY_IP="${master_ip}"
+# @include _k3s-registries.sh
 
 _m w
 # Wait for the master k3s API (private IP, over the VPC) before joining.
@@ -55,27 +45,16 @@ _m w
 # uninitialized taint. --flannel-iface pins pod-to-pod (VXLAN) traffic to the
 # VPC interface found above; flannel keeps its default backend, vxlan.
 # The database node runs this same install: loadCloudInit fills the role
-# slots on the lines below with its labels and taint and its name in the
-# log lines (AGENT_ROLES in src/lib/iac/cloud-init.js).
+# slot that ends the flags with its labels and taint (AGENT_ROLES in
+# src/lib/iac/cloud-init.js).
 _m k
-K3S_INSTALL_OK=false
-for attempt in 1 2 3 4 5; do
-  if curl -sfL --max-time 120 --retry 3 --retry-delay 10 https://get.k3s.io | INSTALL_K3S_VERSION="${k3s_version}" K3S_URL="https://${master_ip}:6443" K3S_TOKEN="${k3s_token}" sh -s - agent \
-      --disable-default-registry-endpoint \
-      --node-ip "$PRIVATE_IP" \
-      --node-external-ip "$PUBLIC_IP" \
-      --flannel-iface "$PRIVATE_IFACE" \
-      --kubelet-arg="provider-id=vultr://$NODE_ID"@{role_flags}; then
-    K3S_INSTALL_OK=true
-    break
-  fi
-  echo "k3s @{role_label} install attempt $attempt failed (likely transient GitHub/CDN issue), retrying in 20s..."
-  sleep 20
-done
-if [ "$K3S_INSTALL_OK" != "true" ]; then
-  echo "k3s @{role_label} install failed after 5 attempts -- check GitHub CDN status" >&2
-  exit 1
-fi
+# @include _k3s-install.sh
+K3S_URL="https://${master_ip}:6443" K3S_TOKEN="${k3s_token}" k3s_install agent \
+  --disable-default-registry-endpoint \
+  --node-ip "$PRIVATE_IP" \
+  --node-external-ip "$PUBLIC_IP" \
+  --flannel-iface "$PRIVATE_IFACE" \
+  --kubelet-arg="provider-id=vultr://$NODE_ID"@{role_flags}
 
 # The database node's user data leaves this include out: the deploy
 # installs the reporter there over SSH (AGENT_ROLES, cloud-init.js).

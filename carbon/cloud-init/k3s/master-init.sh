@@ -7,29 +7,10 @@ set -euo pipefail
 # @include _container-signals.sh
 # @include _stable-flowlabel.sh
 
-# IDENTICAL block in master-init.sh / worker-init.sh (which the database node
-# boots too) - keep in sync.
-# (Two-way duplication is acceptable here because the cloud-init scripts are
-# rendered independently per role; extracting a shared snippet would require
-# restructuring the renderScript() pipeline. Out of scope for Phase 1.)
-# Configure containerd to mirror pulls for 10.0.1.1:5000 to the local registry
-# we run on master. Cluster-autoscaler-spawned workers pull the app image from
-# here on-demand (sideload only reaches workers that exist at sideload time).
-# k3s only reads /etc/rancher/k3s/registries.yaml on agent start, so this MUST
-# land before the k3s install step below.
-#
-# Plain http://10.0.1.1:5000 - the registry runs HTTP on the private network.
-# Do NOT add `insecure_skip_verify: true` here: that flag only affects HTTPS
-# endpoints, and recent k3s versions place it incorrectly when present
-# (k3s-io/k3s#13215), which can break containerd config generation.
-mkdir -p /etc/rancher/k3s
-cat > /etc/rancher/k3s/registries.yaml << 'REGEOF'
-mirrors:
-  "10.0.1.1:5000":
-    endpoint:
-      - "http://10.0.1.1:5000"
-# @include _k3s-system-image-mirror.yaml
-REGEOF
+# The node-local registry runs on the master at 10.0.1.1, the private address
+# the Pulumi program pins for it.
+REGISTRY_IP=10.0.1.1
+# @include _k3s-registries.sh
 
 # Configure Floating IP on the OS so the kernel accepts packets destined for it.
 # Hetzner routes the Floating IP to this server at the network level, but without
@@ -67,71 +48,10 @@ systemctl daemon-reload
 # Same shape as _private-net-guard.sh, which enables THEN starts its watchdog.
 systemctl enable --now floating-ip.service || true
 
-# Get node IPs for k3s configuration.
-# Fetch the public IPv4 robustly: k3s installs with --node-ip "$PUBLIC_IP" below,
-# and the Hetzner CCM matches the node against the API by this IP to clear the
-# node.cloudprovider.kubernetes.io/uninitialized taint. The metadata service can
-# be slow/empty on first boot - a single curl that returns "" silently installs
-# k3s with `--node-ip ""`, leaving the node InternalIP=<none> and breaking
-# control-plane<->kubelet comms (RCA 2026-06-23, ash/US: cert-manager-webhook
-# never became Ready because its node was unreachable). Retry the metadata
-# endpoint, fall back to the default-route source address, and FAIL the provision
-# rather than install a node with an empty node-ip.
-PUBLIC_IP=""
-for i in $(seq 1 30); do
-  PUBLIC_IP=$(curl -sf --max-time 5 http://169.254.169.254/hetzner/v1/metadata/public-ipv4 || true)
-  if echo "$PUBLIC_IP" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$'; then break; fi
-  PUBLIC_IP=""
-  sleep 2
-done
-if [ -z "$PUBLIC_IP" ]; then
-  echo "Metadata public-ipv4 unavailable after retries - deriving from default route"
-  PUBLIC_IP=$(ip -4 route get 1.1.1.1 2>/dev/null | grep -oP 'src \K[\d.]+' || true)
-fi
-if ! echo "$PUBLIC_IP" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$'; then
-  echo "FATAL: could not determine public IPv4 for --node-ip; refusing to install k3s with an empty node-ip"
-  exit 1
-fi
-echo "Public IP: $PUBLIC_IP"
+# Node addresses: the public IP k3s installs with, and the private NIC.
+# @include _hetzner-node-ips.sh
 
-# Wait for the private network interface (10.0.x.x) to be assigned.
-# Hetzner attaches the private network after the server boots, so the interface
-# may not exist yet when cloud-init runs. grep exits 1 if no match, which kills
-# the script under set -euo pipefail - so we retry with || true.
-PRIVATE_IFACE=""
-RETRY_COUNT=0
-MAX_RETRIES=120
-echo "Waiting for private network interface..."
-while [ -z "$PRIVATE_IFACE" ] && [ $RETRY_COUNT -lt $MAX_RETRIES ]; do
-  PRIVATE_IFACE=$(ip -4 addr show | grep 'inet 10\.0\.' | awk '{print $NF}' || true)
-  if [ -z "$PRIVATE_IFACE" ]; then
-    PASS_SLEEP=5
-    # See worker-init.sh for the dhcpcd-race RCA and why it asks on every pass.
-    if [ $RETRY_COUNT -ge 1 ] && command -v dhcpcd >/dev/null 2>&1; then
-      CANDIDATE=$(ip -o link show 2>/dev/null | awk -F': ' '/^[0-9]+: en[a-z]+[0-9]+s[0-9]+/ {print $2}' | grep -v '^eth' | head -1 || true)
-      if [ -n "$CANDIDATE" ]; then
-        echo "Private NIC $CANDIDATE has no lease yet - asking dhcpcd (attempt $RETRY_COUNT)"
-        ip link set "$CANDIDATE" up 2>&1 || true
-        dhcpcd -1 -A -t 4 "$CANDIDATE" 2>&1 | sed 's/^/  dhcpcd: /' || true
-        PASS_SLEEP=1
-      fi
-    fi
-    if [ $((RETRY_COUNT % 12)) -eq 0 ]; then
-      echo "Private interface not ready yet... ($RETRY_COUNT/$MAX_RETRIES)"
-    fi
-    RETRY_COUNT=$((RETRY_COUNT + 1))
-    sleep "$PASS_SLEEP"
-  fi
-done
-if [ -z "$PRIVATE_IFACE" ]; then
-  echo "FATAL: Private network interface not found after $MAX_RETRIES retries"
-  echo "Hetzner private network may not be attached to this server."
-  exit 1
-fi
-echo "Private interface: $PRIVATE_IFACE"
-PRIVATE_IP=$(ip -4 addr show "$PRIVATE_IFACE" 2>/dev/null | grep -oP 'inet \K[\d.]+' || echo "")
-
-# The loop above only guards BOOT. Install the lifetime guard now that we have
+# The wait above only guards BOOT. Install the lifetime guard now that we have
 # a working private NIC to record. Shared with worker-init.sh (and so the
 # database node) via loadCloudInit's @include, so the copies cannot drift.
 # @include _private-net-guard.sh
@@ -160,48 +80,31 @@ PRIVATE_IP=$(ip -4 addr show "$PRIVATE_IFACE" 2>/dev/null | grep -oP 'inet \K[\d
 # (the Actions billing outage had suppressed e2e coverage of it).
 # Private-sourced 6443 is admitted by the firewall's private-range rule, and
 # CA-spawned workers get the tunnel for free (no public allowlisting).
-#
-# The k3s install script itself fetches https://github.com/k3s-io/k3s/releases/... and
-# GitHub routinely returns 504 for brief windows. The outer curl has --retry 3, but
-# GitHub failures happen inside the install script where we can't hand --retry through.
-# Wrap the whole pipeline in a bash retry loop - up to 5 attempts with 20s backoff -
-# so a transient CDN hiccup doesn't kill a fresh provision.
 # --system-default-registry: k3s system images come only from our ghcr mirror
 # (registries.yaml above; K3S_SYSTEM_IMAGE_MIRRORS). Agents inherit it.
 # --disable gateway-api-crd: nothing here uses the Gateway API, and its chart
 # needs klipper-helm, which the mirror does not carry.
 _m k
-K3S_INSTALL_OK=false
-for attempt in 1 2 3 4 5; do
-  if curl -sfL --max-time 120 --retry 3 --retry-delay 10 https://get.k3s.io | INSTALL_K3S_VERSION="${k3s_version}" sh -s - server \
-      --disable-default-registry-endpoint \
-      --cluster-init \
-      --agent-token "${k3s_token}" \
-      --tls-san "$PUBLIC_IP" \
-      --tls-san "${floating_ip}" \
-      --tls-san "10.0.1.1" \
-      --node-ip "$PUBLIC_IP" \
-      --node-external-ip "$PUBLIC_IP" \
-      --advertise-address "10.0.1.1" \
-      --flannel-iface "$PRIVATE_IFACE" \
-      --disable traefik \
-      --disable servicelb \
-      --disable gateway-api-crd \
-      --disable-cloud-controller \
-      --system-default-registry "vibecarbon-system.invalid" \
-      --flannel-backend=wireguard-native \
-      --kubelet-arg="cloud-provider=external" \
-      --write-kubeconfig-mode=600; then
-    K3S_INSTALL_OK=true
-    break
-  fi
-  echo "k3s install attempt $attempt failed (likely transient GitHub/CDN issue), retrying in 20s..."
-  sleep 20
-done
-if [ "$K3S_INSTALL_OK" != "true" ]; then
-  echo "k3s install failed after 5 attempts - check GitHub CDN status" >&2
-  exit 1
-fi
+# @include _k3s-install.sh
+k3s_install server \
+  --disable-default-registry-endpoint \
+  --cluster-init \
+  --agent-token "${k3s_token}" \
+  --tls-san "$PUBLIC_IP" \
+  --tls-san "${floating_ip}" \
+  --tls-san "10.0.1.1" \
+  --node-ip "$PUBLIC_IP" \
+  --node-external-ip "$PUBLIC_IP" \
+  --advertise-address "10.0.1.1" \
+  --flannel-iface "$PRIVATE_IFACE" \
+  --disable traefik \
+  --disable servicelb \
+  --disable gateway-api-crd \
+  --disable-cloud-controller \
+  --system-default-registry "vibecarbon-system.invalid" \
+  --flannel-backend=wireguard-native \
+  --kubelet-arg="cloud-provider=external" \
+  --write-kubeconfig-mode=600
 
 # Wait for k3s to be ready (max 3 minutes - if it hasn't started by then, something is wrong)
 # @include _k3s-ready-wait.sh

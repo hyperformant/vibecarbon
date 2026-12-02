@@ -9,27 +9,10 @@ set -euo pipefail
 # @include _container-signals.sh
 # @include _stable-flowlabel.sh
 
-# Configure containerd to mirror pulls for the local registry running on
-# THIS master, to this master's OWN private IP. Cluster-autoscaler-spawned
-# workers pull the app image from here on-demand (sideload only reaches
-# workers that exist at sideload time). k3s only reads
-# /etc/rancher/k3s/registries.yaml on agent start, so this MUST land
-# before the k3s install step below. The private IP comes from the
-# metadata fetch above, so it is a shell variable, not a template var.
-#
-# Plain http://$PRIVATE_IP:5000 -- the registry runs HTTP on the private
-# network. Do NOT add `insecure_skip_verify: true` here: that flag only
-# affects HTTPS endpoints, and recent k3s versions place it incorrectly
-# when present (k3s-io/k3s#13215), which can break containerd config
-# generation.
-mkdir -p /etc/rancher/k3s
-cat > /etc/rancher/k3s/registries.yaml << REGEOF
-mirrors:
-  "$PRIVATE_IP:5000":
-    endpoint:
-      - "http://$PRIVATE_IP:5000"
-# @include _k3s-system-image-mirror.yaml
-REGEOF
+# The node-local registry runs on THIS master, at its OWN private IP. It comes
+# from the metadata fetch above, so it is a shell variable, not a template var.
+REGISTRY_IP="$PRIVATE_IP"
+# @include _k3s-registries.sh
 
 # Install the k3s master.
 # The k3s token joins agents only: --agent-token, and no --token. It sits in
@@ -56,34 +39,23 @@ REGEOF
 # --system-default-registry: k3s system images come only from our ghcr mirror
 # (registries.yaml above; K3S_SYSTEM_IMAGE_MIRRORS). Agents inherit it.
 _m k
-K3S_INSTALL_OK=false
-for attempt in 1 2 3 4 5; do
-  if curl -sfL --max-time 120 --retry 3 --retry-delay 10 https://get.k3s.io | INSTALL_K3S_VERSION="${k3s_version}" sh -s - server \
-      --disable-default-registry-endpoint \
-      --cluster-init \
-      --agent-token "${k3s_token}" \
-      --tls-san "$PUBLIC_IP" \
-      --tls-san "$PRIVATE_IP" \
-      --node-ip "$PRIVATE_IP" \
-      --node-external-ip "$PUBLIC_IP" \
-      --advertise-address "$PRIVATE_IP" \
-      --flannel-iface "eth1" \
-      --disable traefik \
-      --disable=servicelb \
-      --disable gateway-api-crd \
-      --system-default-registry "vibecarbon-system.invalid" \
-      --kubelet-arg="provider-id=linode://$NODE_ID" \
-      --write-kubeconfig-mode=600; then
-    K3S_INSTALL_OK=true
-    break
-  fi
-  echo "k3s install attempt $attempt failed (likely transient GitHub/CDN issue), retrying in 20s..."
-  sleep 20
-done
-if [ "$K3S_INSTALL_OK" != "true" ]; then
-  echo "k3s install failed after 5 attempts -- check GitHub CDN status" >&2
-  exit 1
-fi
+# @include _k3s-install.sh
+k3s_install server \
+  --disable-default-registry-endpoint \
+  --cluster-init \
+  --agent-token "${k3s_token}" \
+  --tls-san "$PUBLIC_IP" \
+  --tls-san "$PRIVATE_IP" \
+  --node-ip "$PRIVATE_IP" \
+  --node-external-ip "$PUBLIC_IP" \
+  --advertise-address "$PRIVATE_IP" \
+  --flannel-iface "eth1" \
+  --disable traefik \
+  --disable=servicelb \
+  --disable gateway-api-crd \
+  --system-default-registry "vibecarbon-system.invalid" \
+  --kubelet-arg="provider-id=linode://$NODE_ID" \
+  --write-kubeconfig-mode=600
 
 # Wait for k3s to be ready (max 3 minutes -- if it hasn't started by then, something is wrong)
 # @include _k3s-ready-wait.sh

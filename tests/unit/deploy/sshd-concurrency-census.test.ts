@@ -32,7 +32,7 @@ describe('sshd concurrency provisioning census', () => {
     expect(files.length).toBeGreaterThanOrEqual(5);
   });
 
-  // `_`-prefixed files (_private-net-guard.sh, _k3s-system-image-mirror.yaml)
+  // `_`-prefixed files (_private-net-guard.sh, _k3s-registries.sh)
   // are fragments spliced in by loadCloudInit's include, not node entrypoints.
   const entrypoints = files.filter((f) => !basename(f).startsWith('_'));
 
