@@ -695,6 +695,9 @@ describe('k8s, Pulumi refused a passphrase this run made: the real one may exist
 
     await run('destroyK8sInfra', ctx);
     await run('retainStateBucket', ctx);
+    // A project-level field for the config step to write, as a purge left for
+    // you to finish by hand sets it: that write is what could drop the fingerprint.
+    Object.assign(ctx.results, { stateBucketAbandoned: true });
     await run('updateProjectConfig', ctx);
 
     expect(entryKept(ctx)).toMatchObject({ unverified: true });
@@ -704,7 +707,7 @@ describe('k8s, Pulumi refused a passphrase this run made: the real one may exist
     ).VIBECARBON_STATE_PASSPHRASE;
     expect(made).toBeTruthy();
     expect(saved.stateEncryption).toEqual({ fingerprint: statePassphraseFingerprint(made ?? '') });
-    expect(saved.retainedStateBucket).toBe(S3.stateBucket);
+    expect(saved.stateBucketGeneration).toMatch(/^[0-9a-f]{6}$/);
     expect(saved.environments.e1).toBeDefined();
   });
 });

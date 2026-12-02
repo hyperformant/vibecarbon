@@ -1381,30 +1381,18 @@ export function assertBucketPin(value, what, entry) {
  *      long-lived bucket rather than creating a brand-new one per run — a fresh
  *      bucket is the worst window for state-backend staleness and throttling,
  *      and a real customer's bucket is warm by the time it matters.
- *   3. `retained` — the bucket the last `destroy` KEPT (project-level
- *      `retainedStateBucket`). Destroy used to rotate the bucket name the
- *      derivation embeds, so without this handoff every destroy→deploy cycle
- *      derived a fresh name and orphaned the kept bucket (vibecarbon-web
- *      2026-09-15). The project base is stable now; the handoff still
- *      covers a bucket derived under an older name. Recorded by
- *      retainStateBucket, cleared by `-purge`.
- *   4. Derivation from the project base (projectStateBucketBase).
+ *   3. Derivation from the project base (projectStateBucketBase). The base
+ *      is stable, so this is also the bucket the last `destroy` kept: no
+ *      handoff field is needed for the redeploy to resume it.
  *
  * @param {object} args
  * @param {string} [args.envStateBucket]
  * @param {string} [args.projectPin]
- * @param {string} [args.retained]
  * @param {string} args.projectBase - projectStateBucketBase(projectConfig)
  * @param {string} [args.generation]
  * @returns {string}
  */
-export function resolveStateBucketName({
-  envStateBucket,
-  projectPin,
-  retained,
-  projectBase,
-  generation,
-}) {
+export function resolveStateBucketName({ envStateBucket, projectPin, projectBase, generation }) {
   if (envStateBucket) return envStateBucket;
   if (projectPin !== undefined && projectPin !== null) {
     // Validate the pin HERE, before the deploy creates the app and backup
@@ -1418,7 +1406,6 @@ export function resolveStateBucketName({
     // worse than telling them to fix it.
     return assertBucketPin(projectPin, 'stateBucket pin', 'stateBucket');
   }
-  if (retained) return retained;
   return deriveStateBucketName(projectBase, generation);
 }
 

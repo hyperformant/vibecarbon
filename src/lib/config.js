@@ -56,7 +56,6 @@ export const PROJECT_KEY_OWNER = Object.freeze({
   destroyedEnvironments: 'state',
   operatorCidrs: 'state',
   retiredAppKeys: 'state',
-  retainedStateBucket: 'state',
   provider: 'state',
 });
 

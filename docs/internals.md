@@ -26,11 +26,12 @@ only with `-purge`). Recreating a just-deleted same-name bucket is how acked
 state writes were lost on 2026-08-07, and a warm bucket is what a redeploy
 resumes against; a kept-by-design bucket is neither a leak, unverified,
 foreign, nor a predicted leak, so it takes none of those labels. The kept
-name is recorded as project-level `retainedStateBucket` in `.vibecarbon.json`
-(it also covers a state bucket derived under an older name, so the next
-deploy never derives a fresh bucket and orphans the kept one);
-`resolveStateBucketName` reads it after the operator pin and before
-derivation. The app uploads bucket is separate: one per environment
+name needs no record: the derived name embeds `stateBucketGeneration`, which
+rotates only when a `-purge` of the last environment deletes the bucket or
+leaves it for you to delete by hand, so the next deploy derives the same name
+(`resolveStateBucketName`, after the operator pin;
+`tests/unit/destroy/state-bucket-next-deploy.test.ts` walks each outcome).
+The app uploads bucket is separate: one per environment
 (`deriveEnvAppBucketName`, read only through `resolveEnvStorage`), kept on
 plain destroy and deleted by `-purge`. Backups are one bucket per project and
 storage region (`<project>-<salt>-backups` for the first region,

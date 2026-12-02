@@ -262,11 +262,8 @@ uploads, so a redeploy of the same environment finds them again. `-purge`
 deletes this environment's app bucket and its backup folder together. A bucket
 you pinned with `environments.<env>.s3.bucketPin`, or the one per-project
 bucket (`<project>-<salt>-storage`) that environments deployed by older CLIs
-share, is never deleted by destroy; delete it by hand once nothing uses it. The Pulumi state bucket is kept and recorded as
-`retainedStateBucket` in `.vibecarbon.json`, so the redeploy resumes the same
-warm state backend. (CLIs before that field existed derived a fresh
-`…-pulumi-state-…` name on redeploy and left the kept one behind; if you find
-one, delete it by hand.)
+share, is never deleted by destroy; delete it by hand once nothing uses it. The Pulumi state bucket is kept, and
+the redeploy derives the same name, so it resumes the same warm state backend.
 
 **2. (Older CLIs only) Re-seed the environment block.** `destroy` removes
 `environments.<env>` from `.vibecarbon.json` and records what the
