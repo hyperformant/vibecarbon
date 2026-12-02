@@ -235,7 +235,7 @@ describe('renderRtoRpoMd', () => {
     const result = collectRtoRpoFigures(db, runId, 'compose-ha');
     if (!result.ok) throw new Error(result.reason);
     const md = renderRtoRpoMd(result.figures);
-    expect(md).toContain('| — worker provisioning (IaC, 0→N) | — |');
+    expect(md).toContain('| - worker provisioning (IaC, 0→N) | - |');
     expect(md).not.toContain('gh-run=');
   });
 });

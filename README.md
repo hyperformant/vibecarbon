@@ -288,20 +288,20 @@ The rows are the deploy scenarios a default CI run covers on each provider. _pen
 <!-- BEGIN:perf-table -->
 | Provider | Scenario | Cold `deploy` | Warm `deploy` | `backup` | `restore` | `scale` | `destroy` | `failover` |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| Hetzner Cloud | `compose` | 1m 44s | 14.8s | 5.5s | 2m 28s | 3m 18s | 14.4s | — |
-| | `k8s` | 3m 25s | 12.1s | 25.5s | 1m 31s | 1m 58s | 1m 17s | — |
+| Hetzner Cloud | `compose` | 1m 44s | 14.8s | 5.5s | 2m 28s | 3m 18s | 14.4s | - |
+| | `k8s` | 3m 25s | 12.1s | 25.5s | 1m 31s | 1m 58s | 1m 17s | - |
 | | `k8s-ha` | 3m 35s | 28.6s | 23.1s | 2m 7s | 4m 4s | 1m 19s | 3m 16s |
-| DigitalOcean | `compose` | 1m 59s | 16.7s | 5.7s | 2m 20s | 2m 29s | 27.9s | — |
-| | `k8s` | 3m 2s | 18.2s | 33.3s | 1m 40s | 2m 11s | 1m 1s | — |
+| DigitalOcean | `compose` | 1m 59s | 16.7s | 5.7s | 2m 20s | 2m 29s | 27.9s | - |
+| | `k8s` | 3m 2s | 18.2s | 33.3s | 1m 40s | 2m 11s | 1m 1s | - |
 | | `k8s-ha` | 3m 47s | 27.0s | 33.9s | 2m 10s | 3m 54s | 1m 8s | 3m 10s |
-| Linode | `compose` | 2m 55s | 16.5s | 4.4s | 2m 45s | 3m 55s | 10.0s | — |
-| | `k8s` | 4m 22s | 4.9s | 22.1s | 1m 10s | 8m 42s | 1m 10s | — |
+| Linode | `compose` | 2m 55s | 16.5s | 4.4s | 2m 45s | 3m 55s | 10.0s | - |
+| | `k8s` | 4m 22s | 4.9s | 22.1s | 1m 10s | 8m 42s | 1m 10s | - |
 | | `k8s-ha` | 4m 23s | 21.0s | 37.2s | 1m 41s | 15m 48s | 1m 20s | 3m 0s |
-| Vultr | `compose` | 2m 46s | 16.4s | 6.7s | 2m 42s | 4m 11s | 20.6s | — |
+| Vultr | `compose` | 2m 46s | 16.4s | 6.7s | 2m 42s | 4m 11s | 20.6s | - |
 | | `k8s` | _pending_ | _pending_ | _pending_ | _pending_ | _pending_ | _pending_ | _pending_ |
 | | `k8s-ha` | _pending_ | _pending_ | _pending_ | _pending_ | _pending_ | _pending_ | _pending_ |
-| Scaleway | `compose` | 2m 23s | 19.8s | 3.1s | 2m 24s | 2m 11s | 32.5s | — |
-| | `k8s` | 5m 10s | 19.2s | 25.6s | 1m 48s | 2m 31s | 1m 47s | — |
+| Scaleway | `compose` | 2m 23s | 19.8s | 3.1s | 2m 24s | 2m 11s | 32.5s | - |
+| | `k8s` | 5m 10s | 19.2s | 25.6s | 1m 48s | 2m 31s | 1m 47s | - |
 | | `k8s-ha` | 5m 23s | 41.5s | 31.4s | 3m 18s | 5m 31s | 1m 50s | 5m 29s |
 
 _Latest green CI runs: Hetzner Cloud `20e286a` (2026-11-27) · DigitalOcean `aaa073b` (2026-11-27) · Linode `84ef6ef` (2026-11-27) · Vultr `cc553a2` (2026-11-25) · Scaleway `f0e86de` (2026-11-27) · GitHub-hosted runner · methodology: [docs/tests.md](./docs/tests.md)._
