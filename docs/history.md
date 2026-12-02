@@ -4122,6 +4122,12 @@ Secret's resourceVersion with no value changed.
   `REDIS_PASSWORD` gated on the flag, that pod lost a key it requires: its
   next start failed, and `scale` and `update`, which wait for every pod,
   failed with it. Only the app's `REDIS_URL` follows the flag.
+- Do not loosen the refusal of a plain deploy while the restore marker is
+  set (`assertRestoreMarkerState`). Ownership of a marker key follows the
+  last writer that changed its value, so after a `deploy -restore` that died
+  before its clear and a `vibecarbon restore` over it, a plain apply would
+  now take some marker keys and leave others, and the db's restore init
+  stops on a half marker.
 
 A Secret an older CLI wrote keeps the keys it had, since nobody owns them as
 `data`. Clusters are created again, never deployed over.
@@ -4170,9 +4176,15 @@ one.
 - Do not layer the two files (`.env.local` over `.env`) for what ships.
   That is the app's local dev order, and it sends every local override to
   production.
-- A missing `.env` stops a k8s deploy (`loadShippedEnv`). Do not turn that
-  into an empty map: the Secrets are applied whole, so an empty map takes
-  every key off a live cluster.
+- A missing `.env`, or one that lacks a key the deploy needs, stops the
+  deploy: in the preflight before anything is provisioned, and again in
+  `loadShippedEnv`, the one door to the Secret apply. One list for every mode
+  (`findMissingRequiredEnv`): compose's `${KEY:?}` markers plus
+  `DEPLOY_REQUIRED_ENV` (`APP_DB_PASSWORD`, `BETTER_AUTH_SECRET`,
+  `DB_PASSWORD`, `REPL_PASSWORD`), which `create` writes for every project.
+  Do not turn either into a warning or an empty map: the Secrets are applied
+  whole, so a key the file lacks leaves a live cluster, and without
+  `DB_PASSWORD` the database does not come back from its next restart.
 - `findEnvDrift` warns one way only and skips a key both files set
   differently. Under this rule that is right in every mode: the `.env.local`
   value is a local override.
@@ -4183,8 +4195,11 @@ one.
 A k8s project that hand-edited a deployed value in `.env.local` only copies
 that line to `.env`; the deploy's warning names the key.
 
-**Guard:** `tests/unit/deploy/k8s-reads-shipped-env.test.ts` (the two files
-held apart: an app key, an infra password, the issuer, the replication
+**Guard:** `tests/unit/deploy/env-required-preflight.test.ts` (one list for
+every mode, held to every required `secretKeyRef` of `carbon/k8s/base` that
+comes from `.env`, and `create` writes each one),
+`tests/unit/deploy/k8s-reads-shipped-env.test.ts` (`loadShippedEnv` refuses a
+`.env` that lacks one; the two files held apart: an app key, an infra password, the issuer, the replication
 password, the gate's digest; a project with no `.env.local`; a census that no
 file under `src/lib/deploy/k8s/` opens `.env.local`),
 `tests/unit/lib/shared-helper-consumers.test.ts` (one reader, both modes),
