@@ -3753,6 +3753,47 @@ fix the stripper, never the test. The size tripwire in
 `tests/unit/deploy/private-net-guard.test.ts` moved from 31 KiB to 24 KiB, 8
 KiB under the cap.
 
+#### 2026-12-02: The app server says which add-ons are on, and the image carries no add-on flag (#TBD)
+
+The admin pages learn which add-ons an environment runs from the app server,
+at request time. The services-status API answers `enabledAddons` from the
+app's own `<NAME>_ENABLED` values, and a link shows when the server names the
+add-on or its container runs, healthy or not. The four `VITE_*_ENABLED` build
+arguments are gone from the Dockerfile, from what `add`, `create` and
+`dev-init` write, and from `.env.example`. `vibecarbon remove` now writes
+`<NAME>_ENABLED=false`.
+
+**Why:** the same defect as the public origin and analytics (#667): one app
+image serves every environment of a project. A compose build passed every
+`VITE_*` line of `.env.local` as a build argument and the GitOps build passes
+two named ones, so a GitOps image never carried the flag a compose image of
+the same project did, and one GitOps image could not be right for two
+environments with different add-ons. `remove` never touched either flag, so
+the Grafana link stayed after the add-on was gone, in every mode.
+
+**Do not undo:**
+- Do not give the client a build-time add-on flag again. The server already
+  holds the answer in every mode: `add` writes the flag to `.env` and
+  `.env.local`, and both `app.env` (compose) and the app Secret (k8s, GitOps
+  included) are built from the one allowlist that carries it
+  (`src/lib/deploy/app-runtime-env.js`).
+- Do not make `remove` drop the line in place of writing `false`. A k8s Secret
+  applied with `stringData` keeps a key its manifest leaves out, so a dropped
+  line would leave `true` in the cluster and the link in the sidebar.
+- Enabled means shown. Do not hide the link of an enabled add-on that is
+  unhealthy or still starting: that is when its operator goes looking for it.
+
+**Guard:** `tests/unit/template/client-settings-runtime-census.test.ts` (no
+file but this one names a build-time add-on flag, and the client reads no
+`VITE_*` value by a computed name, the form that hid these from the #667
+census); `tests/unit/deploy/app-runtime-env-census.test.ts` (every add-on's
+flag reaches `app.env` and the app Secret, on or off);
+`carbon/tests/component/enabled-services.test.tsx` and
+`carbon/tests/integration/server/routes/services-status-core.test.ts` (an
+enabled add-on shows on compose and k8s, unhealthy included, and one that is
+not enabled does not); `tests/integration/cli/remove/remove.test.ts` (true
+after `add`, false after `remove`).
+
 ## Added and later removed
 
 | What | Removed | Why |
