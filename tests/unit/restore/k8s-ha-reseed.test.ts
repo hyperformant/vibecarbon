@@ -235,6 +235,22 @@ describe('runK8sRestore — k8s-HA standby re-seed', () => {
     expect(readReplicationState).not.toHaveBeenCalled();
   });
 
+  // The restore itself succeeded, so run() must record its lineage and exit
+  // 1 without "Restore failed": the error compose-ha's reseed throws too.
+  it('a re-seed failure alone is a RestoredDatabaseError carrying it', async () => {
+    const err = await runK8sRestore({
+      ...baseArgs,
+      s: makeSpinner(),
+      envConfig: haEnvConfig,
+      reseedStandbyFromPrimary: vi.fn().mockRejectedValue(new Error('pg_basebackup: no route')),
+      readReplicationState: vi.fn(),
+    }).catch((e) => e);
+    expect(err).toBeInstanceOf(RestoredDatabaseError);
+    expect(err.causes).toHaveLength(1);
+    expect(err.causes[0].message).toMatch(/re-seeding the standby FAILED: pg_basebackup: no route/);
+    expect(err.message).toContain('but a step after it failed');
+  });
+
   it('throws when the re-seed is skipped (primary unreachable from standby)', async () => {
     const reseedStandbyFromPrimary = vi.fn().mockResolvedValue('skipped');
     const readReplicationState = vi.fn();

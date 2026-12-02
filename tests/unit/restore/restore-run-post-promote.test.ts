@@ -167,6 +167,43 @@ describe('restore run(): the restore succeeded, its first base did not', () => {
   });
 });
 
+// Both HA runners throw this when the standby re-seed alone fails
+// (compose-ha-reseed.test.ts, k8s-ha-reseed.test.ts): the database is
+// restored, so the command records it and still exits 1.
+describe('restore run(): the restore succeeded, its standby re-seed did not', () => {
+  it('records the restored lineage, names the cause, exits 1, no "Restore failed"', async () => {
+    const { RestoredDatabaseError } = await import('../../../src/restore.js');
+    push.mockRejectedValue(
+      new RestoredDatabaseError([
+        new Error('HA restore: the primary was restored and is serving, but re-seeding FAILED'),
+      ]),
+    );
+    const errors: string[] = [];
+    vi.spyOn(p.log, 'error').mockImplementation((m: string) => {
+      errors.push(String(m));
+    });
+    const warns: string[] = [];
+    vi.spyOn(p.log, 'warn').mockImplementation((m: string) => {
+      warns.push(String(m));
+    });
+    stops.length = 0;
+    const exit = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
+      throw new Error(`process.exit(${code})`);
+    }) as never);
+    await expect(run(['prod', '-y', '-source', 'latest', '-confirm', 'prod'])).rejects.toThrow(
+      'process.exit(1)',
+    );
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(errors.join('\n')).toContain('re-seeding FAILED');
+    expect(warns.join('\n')).toContain(
+      'The restored database is serving on 10.0.0.1; the steps named above did not complete.',
+    );
+    expect(stops).not.toContain('Restore failed');
+    const saved = readProjectConfigFile(dir);
+    expect(saved.environments.prod.backup.lineage).toBe(LINEAGE);
+  });
+});
+
 describe('restore run(): -source <base name>', () => {
   it('hands the base name to the lineage resolution, with a latest target', async () => {
     vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
