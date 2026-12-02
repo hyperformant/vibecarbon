@@ -1802,7 +1802,7 @@ async function retainStateBucket(
   // Deliberately NOT a ledger entry. All four severities mean something this
   // is not: leak/unverified feed `survivors` and fail the exit code, `foreign`
   // asserts it is not ours, and `risk` predicts a leak. A bucket kept by
-  // design is none of those — AGENTS.md's destroy contract names this
+  // design is none of those — docs/internals.md's destroy contract names this
   // retention explicitly as the sanctioned fifth outcome.
 }
 

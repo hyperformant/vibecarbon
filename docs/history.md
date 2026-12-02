@@ -3499,6 +3499,33 @@ The four warnings both versions logged at every start are answered on every Trae
 
 **Guard:** `tests/unit/lib/images.test.ts` (the bundled Traefik is v3.8.0 or newer), `tests/unit/template/traefik-crd-version.test.ts` and `tests/unit/deploy/core-images-from-mirror-census.test.ts` (the compose pin, the mirror and the CRDs on one tag), `tests/unit/template/traefik-edge-options.test.ts` (every Traefik in carbon/ and services/ sets the edge flags), `tests/unit/template/forward-auth-trust-census.test.ts` (every ForwardAuth block, add-ons included, sets `trustForwardHeader` and `maxResponseBodySize`), and `tests/integration/docker/traefik-socket-proxy.test.ts` (on the bundled Traefik the prod flags drop an aliasing header, refuse the four characters and pass the rest and the query).
 
+#### 2026-12-02: AGENTS.md holds the rules and docs/internals.md the detail; the lint fails on a warning (#663)
+
+AGENTS.md went from 49 KB to 22 KB: the destroy contract, the Node version
+sites, the image, mirror and version-channel sections, the hook behavior and
+the dotenv grammar moved word for word to `docs/internals.md`, and a rule and
+a link stayed behind for each. `pnpm lint` now fails on a Biome warning and
+runs `pnpm node:check`. The add-on compose files quote a container name that
+begins with a placeholder.
+
+**Why:** AGENTS.md is read into every agent session and every subagent, and
+more than half of it was reference for one area at a time. The lint printed 43
+warnings (about 400 lines) on every commit, which hid a real error.
+`pnpm node:check` had exited 1 since #349 wrapped the `NODE_RUNTIME_IMAGE`
+line, and nothing ran it. Dependabot's compose update had failed on every run
+from 2026-10-31: `container_name: {{PROJECT_NAME}}-redis` is not YAML until
+the placeholder is filled, and one file that does not parse fails the whole
+update.
+
+**Do not undo:** do not move a section back into AGENTS.md because a rule
+there reads thin; add the missing rule as a line. Do not unquote a compose
+value that begins with `{{`.
+
+**Guard:** `tests/unit/services/compose-files-parse-census.test.ts`; the lint
+itself for warnings and Node pins; `tests/unit/docs/doc-fact-census.test.ts`
+and `terminology-census.test.ts` read `docs/internals.md` as they read
+AGENTS.md.
+
 ## Added and later removed
 
 | What | Removed | Why |
