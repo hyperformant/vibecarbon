@@ -38,6 +38,7 @@ import { loadProjectConfig, registerProject, updateProjectConfig } from '../../c
 import { DNS_PROVIDERS, getDnsProvider, hasAutomatedDns } from '../../dns-provider.js';
 import { knownHostsPathForKey, seedKnownHosts } from '../../host-keys.js';
 import { infraStepSkips } from '../../iac/state-seal.js';
+import { writeOperatorRulesAfterUp } from '../../operator-ip.js';
 import { perfAsync } from '../../perf.js';
 import { providerFor, providerIdFor } from '../../providers/index.js';
 import { haClassMessage, haStandbyType } from '../../sizing.js';
@@ -447,6 +448,20 @@ async function haProvisionServers(ctx) {
   }
   // Both arms passed the gate: only now is the run recorded as complete.
   if (!reusable) {
+    // A provider whose programs leave the operator rules to REST
+    // (OPERATOR_RULES_AFTER_UP) made each firewall with no SSH rule: write
+    // it now, before the first ssh (the wait-for-ssh step), as deployK3s
+    // does. Nothing on every other provider. Before the step completes, so
+    // a deploy stopped in between runs the ups and this again.
+    for (const side of ['primary', 'standby']) {
+      await writeOperatorRulesAfterUp({
+        Provider,
+        apiToken,
+        projectName,
+        stackName: `${environment}-${side}`,
+        operatorCidrs: ctx.projectConfig.operatorCidrs ?? [],
+      });
+    }
     state?.completeStep(COMPOSE_HA_INFRA_STEP, {
       primary: primaryResult.outputs,
       standby: standbyResult.outputs,

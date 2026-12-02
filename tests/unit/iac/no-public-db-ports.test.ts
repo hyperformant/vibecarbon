@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { PROVIDERS as REGISTRY } from '../../../src/lib/providers/index.js';
 import { readRepoFile } from '../../_shared/source-files.js';
 
 /**
@@ -136,8 +137,11 @@ describe('compose firewalls publish no database port', () => {
     async (provider) => {
       const rules = await builtRules(provider);
       // The recorder saw the real firewall: SSH, HTTP and HTTPS are there.
+      // SSH is not a rule of a program that leaves it to REST
+      // (OPERATOR_RULES_AFTER_UP: Vultr).
       const covered = rules.flatMap(coveredPorts);
-      for (const port of [22, 80, 443]) {
+      const sshIsRests = REGISTRY[provider].OPERATOR_RULES_AFTER_UP;
+      for (const port of sshIsRests ? [80, 443] : [22, 80, 443]) {
         expect(
           covered.some(([lo, hi]) => lo <= port && port <= hi),
           `${provider} opens ${port}`,
