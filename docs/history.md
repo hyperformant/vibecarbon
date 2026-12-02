@@ -3803,7 +3803,8 @@ create a new project with this CLI.
   A first deploy makes two fewer LISTs of buckets it has just created.
 - Env files: the repair of `.env` lines in the old shell quoting
   (`src/lib/dotenv-heal.js`). `setEnvVar` changes one line and leaves every
-  other byte as it found it.
+  other byte as it found it. `status` names a key whose value the parser cuts
+  short at a quote, in `.env` or `.env.local`, and changes nothing.
 - Clusters and servers: the DigitalOcean reserved IP migration (the state
   surgery in `iac/retired-resources.js`, the release in
   `k8s/retired-reserved-ip.js`, and `findARecordsAt` and
@@ -3838,9 +3839,13 @@ Scaleway record and use theirs.
 
 Kept, because a project created today reaches each: the state seal and its
 marker; the first read of a stack, where a refused passphrase is
-`StateUndecryptableError`; the refusal of a project with no
-`docker-compose.yml`; the upgrade of a Flux older than `FLUX_VERSION`, which
-is how a cluster handed over today follows the next bump;
+`StateUndecryptableError`; the refusal of a project that lacks a file it
+cannot deploy without (`docker-compose.yml`, and on k8s
+`k8s/base/db/statefulset.yaml`, asked once the tier is known and before
+anything is provisioned), worded as a missing file; the `stateBucket ?? bucket`
+fallback of the state backend, which serves the record a deploy saves before
+s3-setup settles the state bucket; the upgrade of a Flux older than
+`FLUX_VERSION`, which is how a cluster handed over today follows the next bump;
 `ensureBetterAuthSecret` and `ensureAppDbPassword`, which copy a key between
 `.env.local` and `.env` or generate one neither has; `SHIPPED_WORKFLOWS`; the
 flow-label sysctl over SSH; and every refusal that is one verdict of a read a
@@ -3878,7 +3883,11 @@ GitHub Environment), `tests/unit/lib/github-environments.test.ts`,
 listed), `tests/unit/security/better-auth-secret.test.ts` (the generated note
 is one line), and the two Docker Secret tests,
 `tests/integration/docker/k8s-cloud-secrets-takeover.test.ts` and
-`tests/integration/docker/k8s-secret-last-applied.test.ts`. The template is
+`tests/integration/docker/k8s-secret-last-applied.test.ts`. For what is
+kept: `tests/unit/deploy/gather-missing-k8s-file.test.ts` (the missing file
+refusal comes before any prompt), `tests/unit/status/configuration-line.test.ts`
+(the cut short line), `tests/unit/destroy/never-provisioned-k8s-destroy.test.ts`
+(the fallback) and `tests/unit/iac/state-drop.test.ts`. The template is
 still held to what the removed refusals read by `walg-archive-script-parity`,
 `compose-role-bind`, `in-place-restart`, `auth-config-wiring`,
 `one-certificate-per-name-census` and `k8s-http01-only-census`.
