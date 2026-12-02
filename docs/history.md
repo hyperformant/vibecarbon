@@ -3801,7 +3801,7 @@ audit keeps its own walker, so it has to name the parameter per listing.
 against a two-page fake that sends no count, and a count of 0 beside a full
 page).
 
-#### 2026-12-02: The operator SSH rules of a Vultr compose firewall have one writer (#TBD)
+#### 2026-12-02: The operator SSH rules of a Vultr compose firewall have one writer (#672)
 
 The Vultr compose program declares only the web rules (80 and 443), each named
 by what it admits, as the Vultr k8s program does. The compose and compose-ha
