@@ -8,7 +8,7 @@ import { Section } from '../ui/section';
 
 /*
  * Closing call-to-action. Adapted from Launch UI (MIT) for Vite: siteConfig
- * removed and links inlined. Retint is automatic — the Glow uses `brand`, which
+ * removed and links inlined. Retint is automatic: the Glow uses `brand`, which
  * maps to the template teal.
  */
 

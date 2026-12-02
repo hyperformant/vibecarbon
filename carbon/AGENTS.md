@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Guidance for AI coding agents working on this codebase. The **Security Rules** section below is mandatory — violations introduce real vulnerabilities.
+Guidance for AI coding agents working on this codebase. The **Security Rules** section below is mandatory: violations introduce real vulnerabilities.
 
 ## Tech Stack
 
@@ -8,10 +8,10 @@ Guidance for AI coding agents working on this codebase. The **Security Rules** s
 - **Backend**: Hono (lightweight Node.js framework), Pino logger, Zod validation, nodemailer (SMTP email)
 - **Auth/Database**: In-process auth (Better Auth, `src/server/auth/`) on your own PostgreSQL 17 (pg_cron, WAL-G backups); the API server queries Postgres directly with Drizzle ORM (node-postgres); file uploads go to S3 object storage via presigned URLs
 - **Edge**: Traefik (TLS, routing, ForwardAuth for admin tools); extras (observability, Redis) arrive through `vibecarbon add`
-- **Billing**: Multi-provider — Stripe, Paddle, Polar (subscriptions, checkout, webhooks, plan gating)
+- **Billing**: Multi-provider with Stripe, Paddle, Polar (subscriptions, checkout, webhooks, plan gating)
 - **Content**: MDX (blog, changelog, docs) with remark/rehype plugins
 - **Tooling**: Biome (lint/format), TypeScript, esbuild, Vitest
-- **Package manager**: npm (ships with Node — nothing extra to install)
+- **Package manager**: npm (ships with Node, nothing extra to install)
 
 ## Commands
 
@@ -147,12 +147,12 @@ await adminDb.insert(items).values({ ... });
 
 ### Adding an API Endpoint
 
-1. Create route in `src/server/routes/v1/` — follow existing routes for the `Variables` type, Zod validation, and auth check pattern
+1. Create route in `src/server/routes/v1/`. Follow existing routes for the `Variables` type, Zod validation, and auth check pattern
 2. Mount in `src/server/index.ts`: `app.route('/api/v1/items', myRoutes)`
 
 ### Adding a Page
 
-1. Create component in `src/client/pages/` — use `SidebarProvider` + `AppSidebar` + `SidebarInset` layout (see existing pages)
+1. Create component in `src/client/pages/`. Use `SidebarProvider` + `AppSidebar` + `SidebarInset` layout (see existing pages)
 2. Add route in `src/client/App.tsx` wrapped in `<ProtectedRoute>`
 3. Classify it for search: add the path to `PRIVATE_ROUTES` in `src/shared/routes.ts` (served `200` + `noindex`), or, for a public page, a manifest entry in `scripts/generate-seo.ts`. Unclassified routes return `404` on a hard load; `tests/structural/route-indexing.test.ts` enforces this.
 
@@ -160,10 +160,10 @@ await adminDb.insert(items).values({ ... });
 
 Logo artwork lives in `src/client/assets/` and renders via `src/client/components/Logo.tsx`. To rebrand, replace these SVGs in place (keep the filenames):
 
-- `logo-light.svg` / `logo-dark.svg` — the full logo lockup (`<Wordmark>`: nav, footers, auth pages). **Minimum to replace.**
-- `logo-icon.svg` — the standalone mark (`<Logo>`: collapsed sidebar, plus the marketing-section motif). **Minimum to replace.**
-- `logo-wordmark-light.svg` / `logo-wordmark-dark.svg` — the wordmark alone (`<WordmarkText>`); only needed if you keep the collapsible sidebar header.
-- `public/favicon.svg` — the browser-tab icon (separate square asset).
+- `logo-light.svg` / `logo-dark.svg`: the full logo lockup (`<Wordmark>`: nav, footers, auth pages). **Minimum to replace.**
+- `logo-icon.svg`: the standalone mark (`<Logo>`: collapsed sidebar, plus the marketing-section motif). **Minimum to replace.**
+- `logo-wordmark-light.svg` / `logo-wordmark-dark.svg`: the wordmark alone (`<WordmarkText>`); only needed if you keep the collapsible sidebar header.
+- `public/favicon.svg`: the browser-tab icon (separate square asset).
 
 Set `VITE_PROJECT_NAME` to your project name; it supplies the logo images' `alt` text and the page/SEO titles.
 
@@ -199,7 +199,7 @@ Migrations run against a live app, so three more rules keep a deploy from stalli
 
 ### Data Fetching (TanStack Query)
 
-**NEVER use raw `fetch` in `useEffect`** — always use `useQuery` for reads and `useMutation` for writes. Raw fetch in useEffect bypasses TanStack Query's deduplication, caching, and retry logic, and React StrictMode will double-fire it in development.
+**NEVER use raw `fetch` in `useEffect`**: always use `useQuery` for reads and `useMutation` for writes. Raw fetch in useEffect bypasses TanStack Query's deduplication, caching, and retry logic, and React StrictMode will double-fire it in development.
 
 ```typescript
 // CORRECT: useQuery with auth guard
@@ -218,7 +218,7 @@ useEffect(() => {
 Rules:
 - **Gate authenticated queries** with `enabled: !!user` to prevent 401s for logged-out users
 - **Call the API through `apiJson` / `apiFetch`** from `@/lib/api.ts`. The session is an HttpOnly cookie the browser sends same-origin; there is no token in page JS, so never add an `Authorization` header. When a route answers 403 `mfa_required`, `apiFetch` asks the user for a code (or sends them to enroll) and retries once; `reauth_required` sends them to sign in again
-- **Place reusable hooks** in `src/client/hooks/api/` — page-specific queries can live in the page file
+- **Place reusable hooks** in `src/client/hooks/api/`. Page-specific queries can live in the page file
 - **One query key, one fetcher.** When two components read the same endpoint, both call the same hook from `src/client/hooks/api/` (for example `useSubscription`, `useServicesStatus`, `useAdminStats`), which exports its key, fetcher and response type. Two `useQuery` calls with different keys fetch and cache the same data twice; the same key with two fetchers leaves the cache's failure behaviour to whichever component fetched first
 - **Invalidate related queries** after mutations: `queryClient.invalidateQueries({ queryKey: ['items'] })`
 - **Set `staleTime`** to control cache freshness (default is 5min via QueryClient config)
@@ -226,11 +226,11 @@ Rules:
 ## Localization
 
 **Check `src/client/locales/` before writing any user-facing string.** The
-files present there are the languages this project ships — `src/client/lib/
+files present there are the languages this project ships: `src/client/lib/
 locales.ts` globs the directory, so there is no list to consult and nothing
 that can disagree with what actually ships.
 
-- **One file (`en.json`) — the default.** The project is monolingual. Write
+- **One file (`en.json`), the default.** The project is monolingual. Write
   English only. Do **not** create other locale files, and do not translate.
 - **More than one file.** The project is multilingual. Every user-facing string
   must be added to *every* locale file present, translated, in the same change.
@@ -239,7 +239,7 @@ that can disagree with what actually ships.
 Never hardcode a user-facing string, in either mode. Even monolingual projects
 route through `t()`, so enabling a language later is a CLI command rather than
 a rewrite. `tests/structural/i18n-key-resolution.test.ts` enforces that every
-`t()` key resolves against `en.json` — a typo'd key path renders as the raw
+`t()` key resolves against `en.json`: a typo'd key path renders as the raw
 path to the user, in every language at once.
 
 **French register:** app UI uses *tu*; *vous* is reserved for `landing.*`
@@ -275,12 +275,12 @@ RLS helper functions: `get_user_org_ids()`, `get_user_admin_org_ids()`, `is_supe
 
 - `@/*` resolves to `./src/client/*`
 - `@shared/*` resolves to `./src/shared/*`
-- `@server/*` resolves to `./src/server/*` (test-only — server code uses relative imports)
-- **Never use `@/shared/*`** — it won't resolve
+- `@server/*` resolves to `./src/server/*` (test-only: server code uses relative imports)
+- **Never use `@/shared/*`**: it won't resolve
 
 ## Testing
 
-Three tiers — pick the narrowest one that exercises the regression you're worried about.
+Three tiers. Pick the narrowest one that exercises the regression you're worried about.
 
 | Tier | Env | What it covers | Where it lives |
 |---|---|---|---|
@@ -291,11 +291,11 @@ Three tiers — pick the narrowest one that exercises the regression you're worr
 
 Helpers live in `tests/_helpers/`:
 
-- `app.ts` — `mountRoute(prefix, routes)` to build a tiny Hono app for one route; `jsonPost(body)` for request boilerplate.
-- `factories.ts` — `makeUser`, `makeOrg`, `makeContactSubmission` for plausible domain fixtures.
-- `env.ts` — `mockEnv({...})` returning a restore closure (no globals).
-- `setup-rtl.ts` — vitest setup for the component project (jest-dom matchers + RTL cleanup).
-- `setup-integration.ts` — seeds plausible env values so server modules load without zod-validation errors.
+- `app.ts`: `mountRoute(prefix, routes)` to build a tiny Hono app for one route; `jsonPost(body)` for request boilerplate.
+- `factories.ts`: `makeUser`, `makeOrg`, `makeContactSubmission` for plausible domain fixtures.
+- `env.ts`: `mockEnv({...})` returning a restore closure (no globals).
+- `setup-rtl.ts`: vitest setup for the component project (jest-dom matchers + RTL cleanup).
+- `setup-integration.ts`: seeds plausible env values so server modules load without zod-validation errors.
 
 **Mocking conventions:**
 - Database: `vi.mock('@server/db/client', () => ({ adminDb: { select: () => queryChain(() => rows) }, withUserDb: ... }))`. `queryChain` (`tests/_helpers/drizzle-mock.ts`) stands in for any Drizzle chain. Prove RLS itself in the `db` tier, never with mocks.
@@ -303,8 +303,8 @@ Helpers live in `tests/_helpers/`:
 - Client auth: `vi.mock('@/lib/auth-client', () => ({ authClient: { signIn: { email: vi.fn() }, getSession: vi.fn(), ... } }))`. Each call resolves `{ data, error }` and never throws. See `tests/component/auth-provider.test.tsx`.
 - Stripe: `vi.mock('@server/lib/stripe', () => ({ stripe: { ... } }))`.
 - fetch (client side): `vi.stubGlobal('fetch', vi.fn(...))` + `vi.unstubAllGlobals()` in afterEach.
-- TanStack Query: wrap with a fresh `QueryClient` per render (`retry: false`) — see `tests/component/use-auth-settings.test.tsx`.
-- Rate limiter: `vi.mock('@server/lib/rate-limiter', () => ({ createRateLimiter: () => async (_c, next) => { await next(); } }))` — the real module starts a 60s setInterval at module load.
+- TanStack Query: wrap with a fresh `QueryClient` per render (`retry: false`). See `tests/component/use-auth-settings.test.tsx`.
+- Rate limiter: `vi.mock('@server/lib/rate-limiter', () => ({ createRateLimiter: () => async (_c, next) => { await next(); } }))`: the real module starts a 60s setInterval at module load.
 
 See `TESTING.md` for the full guide. The `test-maintainer` agent reads the tier directories to learn project conventions and will follow them automatically.
 
@@ -314,19 +314,19 @@ This project uses Claude Code's agent teams with a **lead-coordinator** that orc
 
 | Agent | Role | Quality Gate |
 |-------|------|-------------|
-| `lead-coordinator` | Decomposes tasks, delegates, synthesizes results | — |
+| `lead-coordinator` | Decomposes tasks, delegates, synthesizes results | - |
 | `backend-engineer` | Backend APIs, database, Docker/K8s, server logic | `npm run lint` + `npm run typecheck` + `npm run test:security` on idle |
 | `frontend-engineer` | Frontend pages, components, layouts, styling | `npm run lint` + `npm run typecheck` + `npm run test:security` on idle |
-| `security-reviewer` | Security audit after backend/infra changes | — |
+| `security-reviewer` | Security audit after backend/infra changes | - |
 | `test-maintainer` | Test writing after any meaningful code change | `npm test` on task complete |
 
 **Typical workflow**: Use the lead-coordinator for complex multi-step tasks. It decomposes the work, spawns specialists in dependency order (migrations -> API -> security review -> frontend -> tests), and synthesizes results. For simple single-domain tasks, invoke the specialist directly.
 
 **Quality gates** are enforced via hooks in `.claude/hooks/`:
-- `teammate-idle-gate.sh` — lint + typecheck + security invariants before backend/frontend engineers go idle
-- `task-completed-gate.sh` — the full test suite must pass before QA marks a task complete
+- `teammate-idle-gate.sh`: lint + typecheck + security invariants before backend/frontend engineers go idle
+- `task-completed-gate.sh`: the full test suite must pass before QA marks a task complete
 
-**Configuration**: the agent definitions live in `.claude/agents/`, one `.md` per agent — edit them to teach the team about your project. `.claude/settings.json` registers the hooks and the `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` env var required for agent teams, and each agent keeps notes under `.claude/agent-memory/<agent>/`.
+**Configuration**: the agent definitions live in `.claude/agents/`, one `.md` per agent. Edit them to teach the team about your project. `.claude/settings.json` registers the hooks and the `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` env var required for agent teams, and each agent keeps notes under `.claude/agent-memory/<agent>/`.
 
 ## Claude Code hooks
 
@@ -366,24 +366,24 @@ Files go from the browser straight to the S3 bucket. They never touch the server
 
 ## Important Notes
 
-- **Prefer existing patterns** — follow the established code style in existing routes/components
+- **Prefer existing patterns**: follow the established code style in existing routes/components
 - **Auth is the in-process auth API** (`src/server/auth/`, `/api/auth/*`). On the client use `useAuth()` (`src/client/components/auth/AuthProvider.tsx`), which wraps `authClient` (`src/client/lib/auth-client.ts`); don't hand-roll sign-in, session or two-factor calls
-- **Two UI libraries** — build UI from **Shadcn UI** primitives (`src/client/components/ui/`) for interface elements (buttons, inputs, dialogs, dropdowns, tabs, tooltips, badges) and **Launch UI** blocks (MIT, vendored copy/paste; retinted to the OKLCH palette) for marketing/landing sections (hero, feature grids, pricing, FAQ, CTA). Write a custom component only when neither covers the need, and note what was missing in a short comment.
+- **Two UI libraries**: build UI from **Shadcn UI** primitives (`src/client/components/ui/`) for interface elements (buttons, inputs, dialogs, dropdowns, tabs, tooltips, badges) and **Launch UI** blocks (MIT, vendored copy/paste; retinted to the OKLCH palette) for marketing/landing sections (hero, feature grids, pricing, FAQ, CTA). Write a custom component only when neither covers the need, and note what was missing in a short comment.
 - **Add Shadcn components** with `npx shadcn@latest add [component-name]`
 
 ---
 
 # Security Rules (Mandatory)
 
-The rules below are mandatory — violations introduce real vulnerabilities. The three most critical:
+The rules below are mandatory: violations introduce real vulnerabilities. The three most critical:
 
-1. **Always check auth** — every endpoint must verify `c.get('user')` and return 401 if null
-2. **Always validate input** — use Zod schemas for all API request bodies before processing
-3. **Use `withUserDb(user.id, ...)` for user data** — never use `adminDb` for queries shown to end users; it bypasses RLS
+1. **Always check auth**: every endpoint must verify `c.get('user')` and return 401 if null
+2. **Always validate input**: use Zod schemas for all API request bodies before processing
+3. **Use `withUserDb(user.id, ...)` for user data**: never use `adminDb` for queries shown to end users; it bypasses RLS
 
 ## Role Model & Authorization
 
-There are **two independent role axes** — do not conflate them:
+There are **two independent role axes**. Do not conflate them:
 
 - **Platform role** lives in the server-controlled `user.role` column. The only elevated value is **`super_admin`**. There is **no platform `admin` role.** Check it with `isSuperAdmin(user)` (server) or `is_super_admin()` (SQL). Every platform-admin surface (the `/admin/*` API, Grafana and any other admin add-on, the Traefik dashboard) requires `super_admin`.
 - **Org role** lives in the `memberships` table as `OWNER` / `ADMIN` / `MEMBER`. This is a per-organization membership tier enforced by RLS (`get_user_admin_org_ids()` etc.) and `requireOrgRole(...)`. An org `ADMIN` has authority **only within its own org** and **never** any platform capability.
@@ -392,14 +392,14 @@ Rules:
 
 - **MUST** read the role only through `isSuperAdmin(user)` (exact match on `user.role`) or `is_super_admin()` in SQL. **NEVER** gate anything on a field the user can write (`name`, `image`, `onboardingCompleted`, anything set through `/api/auth/update-user`): that is a self-service privilege escalation.
 - **MUST** gate a super-admin API route with `requireSuperAdmin` (middleware) or `checkSuperAdmin(c)` (inline), both in `src/server/middleware/requireSuperAdmin.ts`. They check the role, then the aal2 rule of `requireAal2`: while MFA is globally on, the session must have verified a second factor, so an aal1 admin session can't turn MFA off. A bare `if (!isSuperAdmin(user))` in a route fails `tests/structural/security-invariants.test.ts`.
-- **MUST** keep every admin-gated surface accepting `super_admin`. If you ever introduce a user-defined tier below super_admin, the ForwardAuth gate must be `?roles=<tier>,super_admin` (any-of) and the code check `isSuperAdmin(user) || is<Tier>(user)` — a bare `role === 'admin'` / `?role=admin` **locks super admins out** and is a bug.
+- **MUST** keep every admin-gated surface accepting `super_admin`. If you ever introduce a user-defined tier below super_admin, the ForwardAuth gate must be `?roles=<tier>,super_admin` (any-of) and the code check `isSuperAdmin(user) || is<Tier>(user)`. A bare `role === 'admin'` / `?role=admin` **locks super admins out** and is a bug.
 - **MUST NOT** trust the `X-User-Id` / `X-User-Email` / `X-User-Role` / `X-Authenticated-User` request headers as auth input. Traefik sets them for downstream services (e.g. Grafana) and strips client-supplied copies; app code derives identity **only** from the cookie session the session middleware verified: `c.get('user')` / `c.get('session')`.
-- **MUST NOT** add a public route or client flow against `/api/_internal/verify-role` — it is the ForwardAuth trust anchor, denied on the public edge and called by Traefik internally only.
+- **MUST NOT** add a public route or client flow against `/api/_internal/verify-role`: it is the ForwardAuth trust anchor, denied on the public edge and called by Traefik internally only.
 - **NEVER** add an API path that writes `user.role`. Role assignment is operator-bootstrap only: the app makes `ADMIN_EMAIL` a super admin at startup (`src/server/auth/bootstrap-admin.ts`), the admin plugin's set-role path is disabled, and the `super_admin` access-control role has no `set-role` permission.
 
 ## Session Cookies & ForwardAuth (split-cookie contract)
 
-Two cookies, two jobs — never merge them (invariants pinned in `tests/structural/security-invariants.test.ts`):
+Two cookies, two jobs. Never merge them (invariants pinned in `tests/structural/security-invariants.test.ts`):
 
 - **The session cookie** is set by the auth API (`/api/auth/*`): **HttpOnly** and **host-only** (apex). Page JS never sees it or any session token, and the SPA keeps no session store of its own. It **MUST NOT** get a `domain=` attribute: a parent-domain scope would send every user's session to every admin subdomain, where XSS in any bundled tool (Grafana or another admin add-on) could ride it. It is **NOT** a ForwardAuth credential.
 - **`vc-admin-token`** is the only credential `/api/_internal/verify-role` accepts (no session cookie, no `Authorization` / `X-Forwarded-Access-Token` header): **HttpOnly**, 1h, parent-domain scoped, minted by `POST /api/v1/admin/forwardauth-cookie` for super admins only (aal2 while MFA is globally on, never from an impersonation session). It carries a dedicated ForwardAuth token, **never the session token** (the parent-domain cookie reaches Grafana and every other admin subdomain): 32 random bytes, stored only as a SHA-256 hash in the `verification` table (`forwardauth:<hash>`, bound to the minting session, expires in 1 h; minting again keeps the session's two newest tokens, DELETE forgets all of them). verify-role looks the hash up, then the bound session, from the database every time, so an expired or forgotten token, signing out, a revoked or banned session, a role change, or MFA turned on with an aal1 session ends it at once. The token is useless against the app's own API. Never log it. Regular users carry no domain-wide cookie at all. **NEVER** let verify-role read the app's session cookie.
@@ -407,18 +407,18 @@ Two cookies, two jobs — never merge them (invariants pinned in `tests/structur
 
 ## Database Security (RLS)
 
-**Why this is load-bearing:** every user request's queries run through `withUserDb` as role `app_user`. RLS is what stands between one tenant's rows and another's — a missing or under-scoped policy is a live data breach, not a theoretical one. Enable RLS + write policies in the **same migration** that creates the table, before it ships.
+**Why this is load-bearing:** every user request's queries run through `withUserDb` as role `app_user`. RLS is what stands between one tenant's rows and another's: a missing or under-scoped policy is a live data breach, not a theoretical one. Enable RLS + write policies in the **same migration** that creates the table, before it ships.
 
 - **MUST** enable RLS on every new table: give it `pgPolicy(...)` entries in `schema.ts` (which enables RLS), or `.enableRLS()` for a server-only table with no policies. RLS on with no policies is what makes a table server-only: after every migration run the runner calls `app.revoke_server_only_tables()` (`src/server/db/migrate.ts`), which takes every privilege on such a table from every role but superusers, its owner and the app's own role `app_service`, `app_user` and any RLS-bypass add-on role included. Nothing to write in the migration. The flip side: a table that later gains its first policy does not get the add-on grants back; rerun the add-on init script (`vibecarbon up` locally) or grant them by hand
-- **MUST** give every `UPDATE`/`INSERT` policy a `WITH CHECK` that mirrors the full scope of its `USING`. Postgres evaluates `USING` (which rows you may target) and `WITH CHECK` (what the row may become) **independently** — a `WITH CHECK` that drops the org/owner scope lets a user rewrite a row they can see into a tenant they cannot, a cross-tenant takeover. Never rely on the implicit `WITH CHECK = USING` default for a boundary column.
-- **MUST** use `(SELECT app.user_id())` in RLS policies, not bare `app.user_id()` — the subquery form prevents the query planner from re-evaluating per row. User requests run as role `app_user` with `app.user_id` set for the transaction (`NULL` when anonymous); `auth.uid()` is never set on that path, so a policy reading it silently matches nothing
+- **MUST** give every `UPDATE`/`INSERT` policy a `WITH CHECK` that mirrors the full scope of its `USING`. Postgres evaluates `USING` (which rows you may target) and `WITH CHECK` (what the row may become) **independently**. A `WITH CHECK` that drops the org/owner scope lets a user rewrite a row they can see into a tenant they cannot, a cross-tenant takeover. Never rely on the implicit `WITH CHECK = USING` default for a boundary column.
+- **MUST** use `(SELECT app.user_id())` in RLS policies, not bare `app.user_id()`: the subquery form prevents the query planner from re-evaluating per row. User requests run as role `app_user` with `app.user_id` set for the transaction (`NULL` when anonymous); `auth.uid()` is never set on that path, so a policy reading it silently matches nothing
 - **MUST** read roles in policies via `is_super_admin()`, which reads the caller's server-controlled `"user".role` (SECURITY DEFINER, since `app_user` cannot read the auth tables)
 - **NEVER** add a policy or grant for `app_user` on the auth tables (`user`, `session`, `account`, `verification`, `two_factor`): they hold password hashes, session tokens and TOTP secrets. Expose what a user may see through a server route
 - **MUST** `REVOKE EXECUTE ... FROM PUBLIC, app_user` on any `SECURITY DEFINER` function meant only for the server (functions get `app_user` EXECUTE by default privileges, and SECURITY DEFINER bypasses RLS), so only `adminDb` can call it
 - **MUST** use `SECURITY DEFINER` + `SET search_path = ''` on all helper functions used in RLS policies
 - **NEVER** disable RLS on existing tables
-- **NEVER** use `USING (true)` as a policy for user data — every table needs real ownership checks
-- **NEVER** add an `app_user` `INSERT`/`UPDATE` policy on a table written only by the server (e.g. billing `customers`/`subscriptions`) — leave it server-only (`adminDb`) rather than opening needless write surface
+- **NEVER** use `USING (true)` as a policy for user data: every table needs real ownership checks
+- **NEVER** add an `app_user` `INSERT`/`UPDATE` policy on a table written only by the server (e.g. billing `customers`/`subscriptions`). Leave it server-only (`adminDb`) rather than opening needless write surface
 - **NEVER** grant direct table access to `app_user` beyond what RLS policies allow
 
 ### RLS Helper Functions
@@ -430,7 +430,7 @@ Use these existing functions in policies instead of writing inline queries:
 | `get_user_org_ids()` | `SETOF UUID` | User needs access to any org they belong to |
 | `get_user_admin_org_ids()` | `SETOF UUID` | Only OWNER or ADMIN roles should have access |
 | `get_user_owner_org_ids()` | `SETOF UUID` | Only OWNER role should have access |
-| `get_user_customer_ids()` | `SETOF UUID` | Billing data — includes personal + org customers |
+| `get_user_customer_ids()` | `SETOF UUID` | Billing data (includes personal + org customers) |
 | `is_super_admin()` | `BOOLEAN` | Platform-wide admin operations |
 
 ### RLS Policy Pattern
@@ -446,7 +446,7 @@ CREATE POLICY "Users can view org data"
   ON my_table FOR SELECT
   USING (organization_id IN (SELECT get_user_org_ids()));
 
--- Correct: UPDATE — WITH CHECK mirrors the full scope of USING
+-- Correct: UPDATE (WITH CHECK mirrors the full scope of USING)
 CREATE POLICY "Org admins can update org rows"
   ON my_table FOR UPDATE
   USING (organization_id IN (SELECT get_user_admin_org_ids()))
@@ -469,16 +469,16 @@ CREATE POLICY "dangerous_update"
 
 - **MUST** check authentication on every endpoint: `const user = c.get('user'); if (!user) return c.json({ error: 'Unauthorized' }, 401);`
 - **MUST** validate all input with Zod schemas before processing
-- **MUST** use `withUserDb(user.id, ...)` for user-facing database queries — RLS applies inside it
-- **MUST** validate redirect URLs against an allowlist — never redirect to arbitrary user-supplied URLs
+- **MUST** use `withUserDb(user.id, ...)` for user-facing database queries: RLS applies inside it
+- **MUST** validate redirect URLs against an allowlist, never redirect to arbitrary user-supplied URLs
 - **MUST** verify webhook signatures before processing webhook payloads (Stripe uses `stripe.webhooks.constructEvent()`)
-- **MUST** perform your own authorization check (super_admin, or org membership via `requireOrgRole`) **before** any `adminDb` query that touches user-supplied IDs — `adminDb` bypasses ALL RLS, so a missing check is a direct IDOR
+- **MUST** perform your own authorization check (super_admin, or org membership via `requireOrgRole`) **before** any `adminDb` query that touches user-supplied IDs: `adminDb` bypasses ALL RLS, so a missing check is a direct IDOR
 - **MUST** make the guard and the handler agree. Parse the selector a guard reads (`type`, role, target, which id) once, against an exact allowlist, and reject anything else with 400 before any data access. The handler then branches on that same parsed value, with an explicit match for the privileged branch (`type === 'organization'`), never by elimination (`type !== 'user'`). A guard that is inert for values it doesn't recognise, while the handler treats them as privileged, lets `?type=foo` straight past it
 - **MUST** test every guard with values it should refuse (unknown, wrong case, empty), and assert the privileged query never ran. Valid values alone prove nothing about a guard
 - **MUST** filter a response to what the endpoint promises, even under RLS: RLS lets a member read every membership in their org, so "my memberships" needs `user_id = caller` too
-- **NEVER** use `adminDb` for data shown to end users — it bypasses RLS
-- **NEVER** build SQL text from input — query builder or the `sql` template only (values become bound parameters)
-- **NEVER** return raw database errors to clients (`sanitizeError(err, 'Failed to ...')`), and log them as `{ err: dbErrorForLog(err) }` — a Drizzle error message carries the query's bound values
+- **NEVER** use `adminDb` for data shown to end users: it bypasses RLS
+- **NEVER** build SQL text from input: query builder or the `sql` template only (values become bound parameters)
+- **NEVER** return raw database errors to clients (`sanitizeError(err, 'Failed to ...')`), and log them as `{ err: dbErrorForLog(err) }`: a Drizzle error message carries the query's bound values
 
 ### Data and Auth Client Selection
 
@@ -520,7 +520,7 @@ myRoutes.post('/', async (c) => {
 ## Privileged Services
 
 - **MUST** protect the Traefik dashboard, Grafana and every other admin add-on with `super-admin-auth` (compose) / `admin-auth` (k8s) in production
-- **MUST** use Docker socket proxy in production — never mount `/var/run/docker.sock` directly into Traefik
+- **MUST** use Docker socket proxy in production, never mount `/var/run/docker.sock` directly into Traefik
 - **NEVER** publish the database port: reach Postgres through `vibecarbon shell` (SSH), never a public port
 - **NEVER** remove ForwardAuth middleware from production compose files or Kubernetes manifests
 
@@ -548,7 +548,7 @@ The app has **one public origin** (the apex). Traefik sends every path there: th
 
 ### ForwardAuth Middleware Reference
 
-Both gates require `super_admin` (the only elevated platform role). `super-admin-auth` is what every privileged compose router uses; `admin-auth` is its k8s-side equivalent and a seam for future user-defined tiers — it too gates `super_admin` today (see Role Model & Authorization). Never point either at `?role=admin`.
+Both gates require `super_admin` (the only elevated platform role). `super-admin-auth` is what every privileged compose router uses; `admin-auth` is its k8s-side equivalent and a seam for future user-defined tiers. It too gates `super_admin` today (see Role Model & Authorization). Never point either at `?role=admin`.
 
 | Middleware | Required Role | Used By |
 |-----------|--------------|---------|
@@ -588,7 +588,7 @@ When adding new route groups, assign an appropriate rate limit tier.
 
 ## Infrastructure (Kubernetes)
 
-- **MUST** use deny-all NetworkPolicy as the default — explicitly allowlist each communication path
+- **MUST** use deny-all NetworkPolicy as the default: explicitly allowlist each communication path
 - **MUST** set pod security context on all new deployments:
   ```yaml
   securityContext:
@@ -603,4 +603,4 @@ When adding new route groups, assign an appropriate rate limit tier.
   ```
 - **MUST** use `emptyDir` volumes for any writable paths (e.g., `/tmp`)
 - **NEVER** run application containers as root (init containers are the only exception)
-- **NEVER** add capabilities — drop ALL and don't add any back
+- **NEVER** add capabilities: drop ALL and don't add any back

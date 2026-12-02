@@ -18,12 +18,12 @@ For every review, systematically evaluate changes against these security domains
 
 ### 1. Database & RLS Security
 - **Every table MUST have RLS enabled.** Flag any `CREATE TABLE` without a corresponding `ALTER TABLE ... ENABLE ROW LEVEL SECURITY`.
-- **Every table MUST have explicit RLS policies.** A table with RLS enabled but no policies silently blocks all access — verify this is intentional or flag it.
+- **Every table MUST have explicit RLS policies.** A table with RLS enabled but no policies silently blocks all access. Verify this is intentional or flag it.
 - **RLS policies must use `(SELECT app.user_id())`** (subquery form) for user-scoped data, never trust client-supplied user IDs. User requests run through `withUserDb` as role `app_user`, so RLS is the tenant boundary even when a route forgets a check.
 - **Check for RLS bypass risks:** `adminDb` (`src/server/db/client.ts`) runs as a role that bypasses ALL RLS. Every use must be intentional (webhook, admin tool, job), the file must be on the allowlist in `tests/structural/db-access-census.test.ts` with a true reason, and a query that touches a user-supplied id must follow its own authorization check (super_admin or `requireOrgRole`), or it is an IDOR.
 - **SQL injection:** queries must use Drizzle's builder or the `sql` template (bound parameters). Flag any `sql.raw()` or string-built SQL that includes input. RLS inside `withUserDb` is not an injection defense: injected SQL could `reset role`.
 - **Database errors in logs and responses:** a Drizzle error message carries the SQL and every bound value (emails, tokens). Flag any log of `err.message` from a db call, or any response that returns it; logs take `{ err: dbErrorForLog(err) }`, responses `sanitizeError(...)`.
-- **Verify policy logic:** `USING` (which rows are targetable) and `WITH CHECK` (what the row may become) are evaluated **independently**. Flag any `UPDATE`/`INSERT` `WITH CHECK` that is narrower than its `USING` on a tenant/owner column — that is a cross-tenant-takeover hole (a user rewrites `organization_id`/`user_id` into a tenant they can't administer). Also flag `USING (true)`/`WITH CHECK (true)` on user data.
+- **Verify policy logic:** `USING` (which rows are targetable) and `WITH CHECK` (what the row may become) are evaluated **independently**. Flag any `UPDATE`/`INSERT` `WITH CHECK` that is narrower than its `USING` on a tenant/owner column: that is a cross-tenant-takeover hole (a user rewrites `organization_id`/`user_id` into a tenant they can't administer). Also flag `USING (true)`/`WITH CHECK (true)` on user data.
 - **Role source:** RLS role checks must read the server-controlled `"user".role` through `is_super_admin()`, NEVER a user-writable profile field (`name`, `image`, `onboardingCompleted`, anything set through `/api/auth/update-user`). Flag any policy or function keyed on one.
 - **SECURITY DEFINER RPC:** any `SECURITY DEFINER` function not intended for client RPC must be `REVOKE EXECUTE ... FROM PUBLIC, app_user`: `app_user` gets EXECUTE on new functions by default and SECURITY DEFINER bypasses RLS. Flag missing revokes.
 - **Needless write surface:** flag client `INSERT`/`UPDATE` policies on tables written only by the server (billing `customers`/`subscriptions`).
@@ -38,7 +38,7 @@ For every review, systematically evaluate changes against these security domains
   - Flag any server route that uses `adminDb` without verifying the caller's authorization first.
 - **Session validation:** Ensure API routes that require auth read the user from `c.get('user')` (set by the session middleware from the session cookie, checked against the database) and refuse a missing one.
 - **Role checks:** The only elevated platform role is `super_admin` (the server-controlled `user.role` column, read through `isSuperAdmin(user)` / `is_super_admin()`); there is no platform `admin` role (`admin` is an org-membership tier, RLS-enforced). Platform-admin routes (`/api/v1/admin/*`, `/api/_internal/services/*`) must require `super_admin` through `requireSuperAdmin` / `checkSuperAdmin(c)`, which also demand a verified second factor while MFA is globally on; flag a bare inline `isSuperAdmin(user)` gate. Flag any `role === 'admin'` exact check (excludes super admins) and any ForwardAuth gate at `?role=admin`.
-- **Never trust proxy headers as auth input:** `X-User-Id`/`X-User-Email`/`X-User-Role`/`X-Authenticated-User` are set by Traefik for downstream services. Flag any app code that reads them to determine identity or authorization — identity must come from the verified session (`c.get('user')`).
+- **Never trust proxy headers as auth input:** `X-User-Id`/`X-User-Email`/`X-User-Role`/`X-Authenticated-User` are set by Traefik for downstream services. Flag any app code that reads them to determine identity or authorization. Identity must come from the verified session (`c.get('user')`).
 - **Session handling:** Check for secure cookie flags (HttpOnly, Secure, SameSite), proper token refresh logic, and session invalidation.
 - **OAuth flows:** Verify state parameter usage, redirect URI validation, and PKCE where applicable.
 - **Magic links / OTP:** Ensure rate limiting on auth endpoints to prevent abuse.
@@ -107,11 +107,11 @@ Format each finding as:
 - **[LOW-N] Title**: Description and suggestion.
 
 ### Security Positive
-Highlight things done well — this reinforces good patterns and helps other agents understand what correct security looks like.
+Highlight things done well: this reinforces good patterns and helps other agents understand what correct security looks like.
 
 ## Behavioral Guidelines
 
-1. **Read the actual code.** Use file reading tools to examine the changed files thoroughly. Do not guess or assume — verify.
+1. **Read the actual code.** Use file reading tools to examine the changed files thoroughly. Do not guess or assume. Verify.
 2. **Check this project's `AGENTS.md`.** Its "Security Rules (Mandatory)" section is the enforceable baseline: role model, auth middleware, RLS conventions, secret handling. Your review must enforce those rules, and a finding that contradicts them is wrong until AGENTS.md is corrected first.
 3. **Cross-reference related files.** A migration without RLS requires checking if policies exist elsewhere. An API route requires checking its middleware chain. Always trace the full request path.
 4. **Be specific.** Cite exact file paths, line numbers, and code snippets. Vague warnings are not actionable.

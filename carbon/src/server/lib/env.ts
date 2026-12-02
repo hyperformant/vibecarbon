@@ -3,7 +3,7 @@ import { resolveDbPort } from '../db/port';
 
 /**
  * Parse a boolean env var strictly: only the literal string "true" is true.
- * `z.coerce.boolean()` is NOT usable here — it treats any non-empty string
+ * `z.coerce.boolean()` is NOT usable here: it treats any non-empty string
  * (including "false") as `true`. Empty strings are stripped to `undefined`
  * before validation (see cleanedEnv below), so they fall back to `def`.
  */

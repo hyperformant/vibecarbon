@@ -8,7 +8,7 @@ export type PackageManager = 'npm' | 'pnpm' | 'bun';
  * Mirrors `SHOW_PACKAGE_MANAGER_PROMPT` in the CLI's src/create.js, which is
  * `false` for the same launch decision: `create` defaults to npm and does not
  * ask. Offering the choice here while the generator does not ask contradicts
- * it, and in a generated project it is worse than inconsistent — that project
+ * it, and in a generated project it is worse than inconsistent: that project
  * already has one package manager baked into its lockfile and Dockerfile, so
  * two of the three options produce commands that do not match the repo the
  * reader is looking at.
@@ -80,7 +80,7 @@ export function replacePackageManager(text: string, pm: PackageManager): string 
   text = text.replace(/\bnpm install\b/g, `${pm} install`);
 
   // Remaining lifecycle shorthands ("npm test", "npm start", …). bun needs an
-  // explicit `run` — bare `bun test` is bun's own test runner, not the script.
+  // explicit `run`: bare `bun test` is bun's own test runner, not the script.
   text = text.replace(/\bnpm (test|start|stop|restart)\b/g, (_match, script: string) =>
     pm === 'pnpm' ? `pnpm ${script}` : `bun run ${script}`
   );

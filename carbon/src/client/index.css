@@ -18,7 +18,7 @@ html {
   scrollbar-gutter: stable;
   /* Guard against horizontal overflow from full-bleed decorative glows/orbs.
      `clip` (not `hidden`) avoids creating a scroll container, so sticky/fixed
-     positioning and 100vh keep working. Body uses `clip` too — `hidden` there
+     positioning and 100vh keep working. Body uses `clip` too: `hidden` there
      forces overflow-y to `auto`, adding a second vertical scrollbar. */
   overflow-x: clip;
 }
@@ -34,7 +34,7 @@ body {
 @custom-variant dark (&:is(.dark *));
 
 /* Theme: Refined Depth (dark) / Light Glass (light) */
-/* Primary: Teal, Secondary Accent: Magenta — single interactive accent,
+/* Primary: Teal, Secondary Accent: Magenta. Single interactive accent,
    semantic colors reserved for status, glass applied selectively (.glass) */
 /* Typography: Noto Sans (body + display), JetBrains Mono (code/data) */
 
@@ -284,7 +284,7 @@ body {
     @apply font-sans bg-background text-foreground antialiased cursor-default;
   }
   /* Canvas: gradient + faint ambient wash (the "light" glass surfaces catch).
-     Both modes — --background is transparent so this shows through. */
+     Both modes: --background is transparent so this shows through. */
   body {
     background:
       radial-gradient(120% 80% at 75% -20%, var(--canvas-wash), transparent 55%),
@@ -325,7 +325,7 @@ body {
    EFFECTS SYSTEM
    ============================================ */
 
-/* Glass surface — the ONLY glass treatment; applied selectively
+/* Glass surface: the ONLY glass treatment; applied selectively
    (KPI strip, sidebar rail, marketing hero panels). Alpha gradient
    mimics a top-left light source; border-top catches the light. */
 .glass {
@@ -336,13 +336,13 @@ body {
   box-shadow: var(--shadow-card);
 }
 
-/* Active nav — teal icon, the sidebar's single focal accent */
+/* Active nav: teal icon, the sidebar's single focal accent */
 [data-sidebar="menu-button"][data-active] svg {
   color: var(--primary);
   filter: drop-shadow(0 0 6px var(--glow-primary));
 }
 
-/* Glow utilities — restrained radii; reserved for focal points
+/* Glow utilities: restrained radii; reserved for focal points
    (active nav, primary CTA, brand marks). Do not add new consumers. */
 .glow-teal {
   box-shadow: 0 0 12px var(--glow-primary), 0 0 28px var(--glow-primary);
@@ -414,7 +414,7 @@ body {
 .hero-orb { animation: orb-pulse 6s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .hero-orb { animation: none; } }
 
-/* Spotlight particle dots for glass containers (dark mode only — white dots
+/* Spotlight particle dots for glass containers (dark mode only: white dots
    read as noise on light surfaces) */
 .dark .spotlight-particles {
   background-image: radial-gradient(circle, oklch(1 0 0 / 0.5) 1px, transparent 1px);
@@ -423,7 +423,7 @@ body {
 }
 
 /* ============================================
-   PROSE OVERRIDES — dark glassmorphic theme
+   PROSE OVERRIDES: dark glassmorphic theme
    ============================================ */
 
 .dark :where(.prose) {

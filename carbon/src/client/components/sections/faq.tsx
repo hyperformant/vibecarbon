@@ -12,7 +12,7 @@ import { Section } from '../ui/section';
 
 /*
  * FAQ section. Adapted from Launch UI (MIT) for Vite: points at the template's
- * own Base UI accordion (single-open by default — no Radix `type`/`collapsible`
+ * own Base UI accordion (single-open by default, no Radix `type`/`collapsible`
  * props), next/link and siteConfig removed, and the copy genericized as a
  * starting point for the generated app.
  */
@@ -23,7 +23,7 @@ interface FAQItemProps {
   value?: string;
   /**
    * Hide this entry when user documentation is turned off. For answers whose
-   * subject is the docs themselves — an href filter cannot reach a link
+   * subject is the docs themselves: an href filter cannot reach a link
    * embedded in prose, and an answer that only makes sense alongside a docs
    * site should go away with it rather than lose its link.
    */

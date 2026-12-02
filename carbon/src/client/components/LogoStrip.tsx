@@ -44,7 +44,7 @@ export function LogoStrip() {
             {[...LOGO_ITEMS, ...LOGO_ITEMS].map((item, i) => (
               <a
                 // Marquee duplicates LOGO_ITEMS for the scroll loop, so the
-                // stable key is `${item.name}-${copyIndex}` — `i` divided by
+                // stable key is `${item.name}-${copyIndex}`. `i` divided by
                 // the original length tells us which copy we're on.
                 key={`${item.name}-${i < LOGO_ITEMS.length ? 'a' : 'b'}`}
                 href={item.href}

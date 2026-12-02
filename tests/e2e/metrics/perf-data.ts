@@ -215,7 +215,7 @@ const CLI_COLUMN_HEADERS: Record<string, string> = {
   restore: '`restore`',
   scale: '`scale`',
   destroy: '`destroy`',
-  // One-command role flip (HA modes only; other rows render an em-dash).
+  // One-command role flip (HA modes only; other rows render a `-`).
   failover: '`failover`',
 };
 
@@ -231,7 +231,7 @@ function tableRow(cells: string[]): string {
  * scenarios walk in the provider's own registry order. A default scenario
  * with no measurement in `data` renders as `_pending_` cells, so "not
  * measured yet" is never disguised as a missing row. A measured scenario
- * missing one step renders that cell as an em-dash. Modes outside the default
+ * missing one step renders that cell as `-`. Modes outside the default
  * selection have no row: the footer names each provider's latest default run,
  * which did not measure them.
  *
@@ -254,7 +254,7 @@ export function renderUnifiedPerfTableMd(data: PerfData): string {
       const cells = PERF_TABLE_ROWS.map((r) => {
         if (measured == null) return '_pending_';
         const ms = measured[r.step];
-        return ms != null ? formatDuration(ms) : '—';
+        return ms != null ? formatDuration(ms) : '-';
       });
       lines.push(
         tableRow([

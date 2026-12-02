@@ -39,10 +39,10 @@ const colorSchemaFields = {
 
 // NOTE: schema is non-strict (unknown keys are stripped, not rejected). The
 // admin UI also sends gradientStart/gradientEnd/card, which are NOT part of the
-// stored/served theme — they've always been stripped here, so the client falls
+// stored/served theme. They've always been stripped here, so the client falls
 // back to its built-in defaults for them. That means they are not a stored-XSS
 // vector (they never persist). Validating them would require intentionally
-// persisting them, which is a product decision, not a security fix — left as-is.
+// persisting them, which is a product decision, not a security fix. Left as-is.
 const themeSchema = z.object({
   light: z.object(colorSchemaFields).optional(),
   dark: z
@@ -60,7 +60,7 @@ const themeSchema = z.object({
 });
 
 // ============================================================================
-// GET / — Public. Returns the current app theme.
+// GET / (public). Returns the current app theme.
 // ============================================================================
 
 themeRoutes.get('/', async (c): Promise<Response> => {
@@ -84,7 +84,7 @@ themeRoutes.get('/', async (c): Promise<Response> => {
 });
 
 // ============================================================================
-// PATCH / — Super admin only. Upserts the app theme.
+// PATCH / (super admin only). Upserts the app theme.
 // ============================================================================
 
 themeRoutes.patch('/', async (c) => {

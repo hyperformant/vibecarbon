@@ -63,7 +63,7 @@ project's last environment for the state bucket (`keptAppBucketNext`,
 `keptStateBucketNext`). The census fails on that spelling too. A line a re-run cannot act on
 (a DNS record, a health check, a bucket) keeps neither, and its hint names the
 by-hand step. destroy also records the environment's
-identity (provider, domain, DNS, backup bucket, region, server types — see
+identity (provider, domain, DNS, backup bucket, region, server types. See
 `lib/env-identity.js`) under `destroyedEnvironments.<env>`; `deploy` seeds a
 same-named environment from it (without its backups record after a `-purge`,
 which left it no backups to keep) and clears it once the env is live. A sibling

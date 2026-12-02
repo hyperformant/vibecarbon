@@ -9,7 +9,7 @@ import { checkSuperAdmin } from '../../../middleware/requireSuperAdmin';
 import type { HonoVariables } from '../../../types';
 
 /**
- * AI Visibility — per-crawler analytics for the admin dashboard.
+ * AI Visibility: per-crawler analytics for the admin dashboard.
  *
  * Reads the recent part of the window from the raw `crawler_hits` table and
  * anything older from the `crawler_hits_daily` rollup, then unions them. The
@@ -39,7 +39,7 @@ const MAX_RAW_ROWS = 50_000;
 /**
  * Same ceiling for the rollup branch. `crawler_hits_daily` is keyed by
  * (day, crawler, path), so a wide window is bounded by
- * days x registry-size x distinct-paths — small in practice, but the path
+ * days x registry-size x distinct-paths. Small in practice, but the path
  * dimension is fed by traffic, so this query needs a limit exactly like the raw
  * one. Rows are ordered by `hits` descending so a truncated read keeps the
  * meaningful traffic rather than an arbitrary slice.
@@ -103,7 +103,7 @@ crawlerRoutes.get('/', async (c) => {
   ): void {
     const crawler = findCrawlerByName(crawlerName);
     // Rows whose crawler is no longer in the registry (renamed/removed entry)
-    // are skipped rather than reported without an operator/category — the
+    // are skipped rather than reported without an operator/category: the
     // response contract has no shape for an unclassified crawler.
     if (!crawler || hits <= 0) return;
 

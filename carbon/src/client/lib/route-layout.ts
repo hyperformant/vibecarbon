@@ -5,7 +5,7 @@ import type { LayoutVariant } from '@/components/ContentPanel';
  *
  * The lazy-route Suspense fallback (ContentSkeleton) renders *before* the page
  * chunk loads, so it can't read the page's own `<ContentPanel variant>`. It can,
- * however, derive the width from the URL — this map is that lookup, keeping the
+ * however, derive the width from the URL. This map is that lookup, keeping the
  * loading skeleton the same width as the page it stands in for.
  *
  * KEEP IN SYNC with each page's `<ContentPanel variant>`. The census test
@@ -13,7 +13,7 @@ import type { LayoutVariant } from '@/components/ContentPanel';
  * App.tsx has no explicit entry here.
  *
  * Matching is longest-prefix by list order: an entry matches when the pathname
- * equals it or begins with `${entry}/`. List more specific prefixes anywhere —
+ * equals it or begins with `${entry}/`. List more specific prefixes anywhere:
  * `/admin/settings` and `/settings` never collide because neither is a prefix
  * of the other.
  */

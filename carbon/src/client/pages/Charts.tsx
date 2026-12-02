@@ -210,7 +210,7 @@ export default function Charts() {
         </div>
 
         <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-          {/* 1. Revenue — BarChart */}
+          {/* 1. Revenue (BarChart) */}
           <Card>
             <CardHeader>
               <CardTitle>{t('charts.revenue')}</CardTitle>
@@ -233,7 +233,7 @@ export default function Charts() {
             </CardContent>
           </Card>
 
-          {/* 2. Active Users — LineChart */}
+          {/* 2. Active Users (LineChart) */}
           <Card>
             <CardHeader>
               <CardTitle>{t('charts.activeUsers')}</CardTitle>
@@ -259,7 +259,7 @@ export default function Charts() {
             </CardContent>
           </Card>
 
-          {/* 3. MRR Growth — AreaChart */}
+          {/* 3. MRR Growth (AreaChart) */}
           <Card>
             <CardHeader>
               <CardTitle>{t('charts.mrrGrowth')}</CardTitle>
@@ -288,7 +288,7 @@ export default function Charts() {
             </CardContent>
           </Card>
 
-          {/* 4. Plan Distribution — PieChart */}
+          {/* 4. Plan Distribution (PieChart) */}
           <Card>
             <CardHeader>
               <CardTitle>{t('charts.planDistribution')}</CardTitle>
@@ -316,7 +316,7 @@ export default function Charts() {
             </CardContent>
           </Card>
 
-          {/* 5. Feature Usage — RadarChart */}
+          {/* 5. Feature Usage (RadarChart) */}
           <Card>
             <CardHeader>
               <CardTitle>{t('charts.featureUsage')}</CardTitle>
@@ -340,7 +340,7 @@ export default function Charts() {
             </CardContent>
           </Card>
 
-          {/* 6. Revenue & Margin — ComposedChart */}
+          {/* 6. Revenue & Margin (ComposedChart) */}
           <Card>
             <CardHeader>
               <CardTitle>{t('charts.revenueAndMargin')}</CardTitle>
