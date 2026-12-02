@@ -26,8 +26,6 @@ const h = vi.hoisted(() => ({
   notStreaming: new Set<string>(),
   outro: [] as string[],
   failRestore: { value: false },
-  // The server replacement record is refused (its send to the state bucket failed).
-  refuseRecord: { value: false },
   recorded: [] as string[],
   degraded: { value: 0 },
 }));
@@ -136,14 +134,9 @@ vi.mock('../../../src/lib/deploy/write-fence.js', async (orig) => {
 });
 
 vi.mock('../../../src/lib/deploy/compose/server-state-sync.js', async (orig) =>
-  (await import('../helpers/scale-cutover-stub.js')).stubServerStateSync(await orig(), (e) => {
-    if (h.refuseRecord.value && e.startsWith('state:record:')) {
-      throw new Error(
-        "could not record the server replacement record, so the old server's removal did not start.",
-      );
-    }
-    h.events.push(e);
-  }),
+  (await import('../helpers/scale-cutover-stub.js')).stubServerStateSync(await orig(), (e) =>
+    h.events.push(e),
+  ),
 );
 
 vi.mock('../../../src/lib/deploy/wireguard.js', async (orig) => {
@@ -289,7 +282,6 @@ function reset() {
   h.notStreaming.clear();
   h.outro.length = 0;
   h.failRestore.value = false;
-  h.refuseRecord.value = false;
 }
 
 describe('compose-ha scale: the standby arm reseeds, never restores', () => {
@@ -491,25 +483,6 @@ describe('compose-ha scale: an old standby whose delete fails', () => {
     // The new standby is the record, in Pulumi state too; the delete never landed.
     expect(h.events).toContain('state:sync:prod-standby:s-new');
     expect(h.events).not.toContain('state:old-deleted:prod-standby');
-  });
-});
-
-// The record is sent to the project's state bucket before the delete, and its
-// writer rejects when it did not get there (guard-journal-push.test.ts). By
-// then the new standby streams and the old one no longer does, so stopping
-// there would leave a serving server nothing names.
-describe('compose-ha scale: a standby whose replacement record is refused', () => {
-  it('keeps the old standby, points config and state at the new one, then fails naming the old one for cleanup', async () => {
-    reset();
-    h.refuseRecord.value = true;
-    const { provider, ctx } = makeCtx('standby');
-    await expect(SCALE_EFFECTS.scaleServers(ctx)).rejects.toThrow(
-      'the new standby 9.9.9.2 serves, but deleting the old server 2.2.2.2 (id s-old, myapp-prod-standby) ' +
-        "failed: could not record the server replacement record, so the old server's removal did not start. " +
-        'It keeps billing and nothing tracks it any more: delete it in the Hetzner Cloud console.',
-    );
-    expect(provider.deleteServer).not.toHaveBeenCalledWith('s-old');
-    expect(h.events).toContain('state:sync:prod-standby:s-new');
   });
 });
 

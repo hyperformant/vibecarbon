@@ -150,7 +150,7 @@ export async function fenceComposePrimary({
   const writers = composeWriterServices(services ?? []);
   // Recorded BEFORE anything is stopped or fenced: a kill from here on leaves
   // the record deploy's stranded-fence lift acts on.
-  await writeMarker({ environment }, { ip, source: 'scale' });
+  writeMarker({ environment }, { ip, source: 'scale' });
   const stop = await stopWriters(ip, sshKeyPath, projectName, writers);
   const stopped = stop?.stopped ?? [];
   try {

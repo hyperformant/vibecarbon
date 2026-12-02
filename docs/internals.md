@@ -198,7 +198,7 @@ state bucket.
 | anything else | | `conflict` |
 
 Neither side ever replaces the other when both changed. `syncProjectState`
-runs at four points:
+runs at three points:
 
 - **Start** (`src/cli.js`, before a command whose registry entry says
   `syncsState: true`, and not for `-h` or `-v`). `adopt` replaces the file
@@ -214,18 +214,6 @@ runs at four points:
 - **Once a deploy's bucket exists** (`orchestrator.js`, after the second
   skeleton save): writes the pointer when there is none, then sends, through
   the storage client the deploy just verified.
-- **Guard** (the four journal setters: `writeFailoverJournal`,
-  `writeWriteFenceMarker`, `writeScaleCutoverJournal`,
-  `recordPendingServerState`). Each writes its journal to the file, then sends
-  it, before the step it guards: the promotion, the fence, the cutover, the
-  old server's removal. When the journal did not reach the bucket, or the
-  bucket holds changes this machine has not seen, the setter rejects, the step
-  does not start, and the file is put back as it was. That keeps an earlier
-  run's journal (its promote may still land) and the record a newer one
-  replaced. Every call of a setter, and of the `writeMarker` and
-  `writeJournal` seams the flows call them through, is awaited. So a failover
-  or a compose scale needs the state bucket to answer. A project with no
-  `stateStore` is not held to this.
 - **End** (the `finally` of `src/cli.js`): sends this run's changes, with no
   network call when the file is the marked document. A send that fails, or a
   bucket that changed meanwhile, is a warning: the next command's start
@@ -252,9 +240,7 @@ bucket for stacks left behind.
 syncs), `tests/unit/deploy/state-copy-first-deploy.test.ts`,
 `tests/unit/deploy/deploy-key-on-a-clone.test.ts`,
 `tests/unit/destroy/state-copy-removal.test.ts`,
-`tests/unit/deploy/guard-journal-push.test.ts`,
-`tests/unit/deploy/guard-journal-push-census.test.ts` (every setter call is
-awaited), `tests/integration/cli/_global/state-copy.test.ts` and the e2e check
+`tests/integration/cli/_global/state-copy.test.ts` and the e2e check
 `checkStateCopy` (`tests/e2e/checks/state-copy.ts`).
 
 ## Images and deploy-time values

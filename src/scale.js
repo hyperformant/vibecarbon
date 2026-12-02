@@ -839,7 +839,7 @@ async function finishComposeCutover(ctx, { server, newIp, label, done, pushBase,
   //     deploy repairs from (server-state-sync.js).
   const stateEntry = scaledServerStateEntry(ctx, server);
   await step('destroy', async () => {
-    await recordPendingServerState(environment, stateEntry);
+    recordPendingServerState(environment, stateEntry);
     s.start(`Destroying old server ${server.ip}...`);
     await perfAsync('scale.destroyOldServer', () => provider.deleteServer(server.id));
     markPendingServerOldDeleted(environment, stateEntry.stack);
@@ -1750,7 +1750,7 @@ async function scaleServers(ctx) {
       //     database may serve from the new server: a run killed here leaves
       //     a record no deploy lifts, and `vibecarbon scale` resumes it.
       server._replacement = replacementEntry(ctx, server, { newServerId, newIp });
-      await writeScaleCutoverJournal(
+      writeScaleCutoverJournal(
         { environment },
         {
           oldId: server.id,
@@ -1968,12 +1968,10 @@ async function scaleServers(ctx) {
     }
     if (replication !== 'streaming') ctx.replicationDegraded = true;
     const stateEntry = scaledServerStateEntry(ctx, server);
+    recordPendingServerState(environment, stateEntry);
     s.start(`Destroying old standby ${server.ip}...`);
     let deleteErr = null;
     try {
-      // Inside the try: a record the state bucket did not take rejects, and
-      // the new standby already streams, so config and state must still name it.
-      await recordPendingServerState(environment, stateEntry);
       await perfAsync('scale.destroyOldServer', () => provider.deleteServer(server.id));
       markPendingServerOldDeleted(environment, stateEntry.stack);
       s.stop(`Old standby destroyed: ${server.ip}`);
@@ -1987,7 +1985,7 @@ async function scaleServers(ctx) {
     if (deleteErr) {
       throw new Error(
         `the new standby ${newIp} serves, but deleting ${describeOldServer(stateEntry.old)} failed: ` +
-          `${errorFirstLine(deleteErr).replace(/\.$/, '')}. It keeps billing and nothing tracks it any more: ` +
+          `${errorFirstLine(deleteErr)}. It keeps billing and nothing tracks it any more: ` +
           `delete it in the ${ctx.Provider?.NAME ?? 'provider'} console.`,
       );
     }
