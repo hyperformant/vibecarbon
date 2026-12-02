@@ -14,10 +14,8 @@ import {
   chmodSync,
   copyFileSync,
   existsSync,
-  lstatSync,
   mkdirSync,
   readFileSync,
-  unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -46,7 +44,6 @@ import {
   fluxHttpsSource,
   fluxPlaceholders,
 } from './lib/deploy/k8s/unrendered-placeholders.js';
-import { isK8sTier, tierOrNull } from './lib/deploy/tier-registry.js';
 import { resolveDisplayName } from './lib/display-name.js';
 import { parseDotenv } from './lib/dotenv.js';
 import {
@@ -68,7 +65,7 @@ import { detectPackageManager, loadEnvVariables, loadManifest, setEnvVar } from 
 import { assertInProjectDir } from './lib/project-guard.js';
 import { sidecarBlocked, symlinkedComponent, writeSidecar } from './lib/project-write-guard.js';
 import { generatePassword } from './lib/secrets.js';
-import { isRetiredWorkflow, isShippedWorkflow } from './lib/shipped-workflows.js';
+import { isShippedWorkflow } from './lib/shipped-workflows.js';
 import {
   ensureStatePassphrase,
   findStatePassphraseProblem,
@@ -156,21 +153,18 @@ const SPEC = {
 // ============================================================================
 
 /**
- * Give a project created before auth moved into the app the session signing
- * key it now needs. The app refuses to start in production without
- * BETTER_AUTH_SECRET (docker-compose.prod.yml `:?`, env.ts min 32), so an
- * upgraded project that lacks one could not deploy. Checks BOTH .env.local
+ * Give a project whose env files lack a usable session signing key one. The
+ * app refuses to start in production without BETTER_AUTH_SECRET
+ * (docker-compose.prod.yml `:?`, env.ts min 32). Checks BOTH .env.local
  * (local dev) and .env (the file a deploy ships): a valid key in either is
  * copied to the other, never rotated (that would sign everyone out);
- * otherwise a new one is generated. Generating is safe: no session exists
- * that was signed with anything else.
+ * otherwise a new one is generated.
  *
  * @param {string} cwd
  * @param {{dryRun?: boolean}} [opts]
  * @returns {'generated' | 'copied' | null} what was (or, under -dry, would
- *   be) written: a new key ('generated', the sign the project predates
- *   in-app auth), a valid key copied to the file that lacked it ('copied'),
- *   or nothing (null)
+ *   be) written: a new key ('generated'), a valid key copied to the file
+ *   that lacked it ('copied'), or nothing (null)
  */
 export function ensureBetterAuthSecret(cwd, { dryRun = false } = {}) {
   const valid = (v) => typeof v === 'string' && v.length >= 32;
@@ -238,8 +232,8 @@ export async function ensureStatePassphraseForUpgrade(cwd, { dryRun = false } = 
 }
 
 /**
- * Give a project created before the app had its own database role the
- * password for it, APP_DB_PASSWORD. The app now connects as `app_service`
+ * Give a project whose env files lack the app's own database password,
+ * APP_DB_PASSWORD, one. The app connects as `app_service`
  * (never as the owner), and compose refuses to start without the password
  * (`:?`). Checks BOTH .env.local and .env, like ensureBetterAuthSecret: a
  * value in either is copied to the other, never rotated; otherwise a new one
@@ -386,37 +380,22 @@ function ensureEnvValues(want, cwd, dryRun) {
 }
 
 /**
- * What `upgrade` tells the user about BETTER_AUTH_SECRET. A generated key
- * means the project predates in-app auth, and a database a server already
- * runs for it can't carry over: sign-in accounts lived in the old auth
- * service and are not migrated, and the old tables' user foreign keys still
- * point at its schema. So that case also warns, with the commands that get
- * a fresh database.
+ * What `upgrade` tells the user about BETTER_AUTH_SECRET.
  *
  * @param {'generated' | 'copied' | null} status from ensureBetterAuthSecret
  * @param {{dryRun?: boolean}} [opts]
- * @returns {{info?: string, warn?: string}}
+ * @returns {string | null}
  */
-export function betterAuthUpgradeNotes(status, { dryRun = false } = {}) {
-  if (!status) return {};
+export function betterAuthUpgradeNote(status, { dryRun = false } = {}) {
+  if (!status) return null;
   if (status === 'copied') {
-    return {
-      info: dryRun
-        ? 'Would copy BETTER_AUTH_SECRET into the .env file that lacks it'
-        : 'Copied BETTER_AUTH_SECRET into the .env file that lacked it, so local dev and deploys sign sessions with the same key',
-    };
+    return dryRun
+      ? 'Would copy BETTER_AUTH_SECRET into the .env file that lacks it'
+      : 'Copied BETTER_AUTH_SECRET into the .env file that lacked it, so local dev and deploys sign sessions with the same key';
   }
-  return {
-    info: dryRun
-      ? 'Would add BETTER_AUTH_SECRET (the app now signs its own sessions)'
-      : 'Added BETTER_AUTH_SECRET to .env.local and .env (the app now signs its own sessions)',
-    warn:
-      'Sign-in now runs inside your app, so a server you already deployed needs a fresh database. ' +
-      'Accounts are not carried over, and the old tables still point at the previous auth service. ' +
-      'To keep a copy of the old data, run `vibecarbon backup` first. ' +
-      'Then `vibecarbon destroy` and `vibecarbon deploy` give you a fresh one. ' +
-      'Locally, `vibecarbon down` and say yes to deleting the data volumes, then start again.',
-  };
+  return dryRun
+    ? 'Would add BETTER_AUTH_SECRET to .env.local and .env'
+    : 'Added BETTER_AUTH_SECRET to .env.local and .env';
 }
 
 /**
@@ -427,15 +406,14 @@ export function betterAuthUpgradeNotes(status, { dryRun = false } = {}) {
  * @returns {object} - Variables keyed by placeholder name (without braces)
  */
 function reconstructVariables(cwd, { dryRun = false } = {}) {
-  const authNotes = betterAuthUpgradeNotes(ensureBetterAuthSecret(cwd, { dryRun }), { dryRun });
-  if (authNotes.info) p.log.info(authNotes.info);
-  if (authNotes.warn) p.log.warn(authNotes.warn);
+  const authNote = betterAuthUpgradeNote(ensureBetterAuthSecret(cwd, { dryRun }), { dryRun });
+  if (authNote) p.log.info(authNote);
   const appDb = ensureAppDbPassword(cwd, { dryRun });
   if (appDb) {
     p.log.info(
       `${dryRun ? 'Would set' : appDb === 'generated' ? 'Generated' : 'Copied'} APP_DB_PASSWORD in .env and .env.local` +
         (appDb === 'generated'
-          ? ': the app now connects as its own database role, app_service. Run `npm run db:migrate` (or `vibecarbon up`) so the role gets it; a server gets it on the next deploy'
+          ? ': the app connects as its own database role, app_service. Run `npm run db:migrate` (or `vibecarbon up`) so the role gets it; a server gets it on the next deploy'
           : ''),
     );
   }
@@ -463,7 +441,7 @@ function reconstructVariables(cwd, { dryRun = false } = {}) {
   const env = loadEnvVariables(cwd);
 
   const variables = {
-    PROJECT_NAME: env.PROJECT_NAME || env.VITE_PROJECT_NAME || '',
+    PROJECT_NAME: env.PROJECT_NAME || '',
     // Projects created before PROJECT_DISPLAY_NAME existed have no record of
     // it; resolveDisplayName falls back to titleizing the slug.
     PROJECT_DISPLAY_NAME: resolveDisplayName(env),
@@ -471,7 +449,7 @@ function reconstructVariables(cwd, { dryRun = false } = {}) {
     // the CLI's own edit on top (templateEdits), made again on every file
     // upgrade writes and undone before every comparison.
     GITHUB_OWNER: env.PROJECT_NAME || '',
-    DB_PASSWORD: env.DB_PASSWORD || env.POSTGRES_PASSWORD || '',
+    DB_PASSWORD: env.DB_PASSWORD || '',
     SITE_URL: env.SITE_URL || 'http://localhost:5173',
     ADMIN_EMAIL: env.ADMIN_EMAIL || '',
     ADMIN_PASSWORD: env.ADMIN_PASSWORD || '',
@@ -553,74 +531,6 @@ function simpleDiff(oldContent, newContent) {
   }
 
   return output.join('\n');
-}
-
-/** The push-model deploy workflow an earlier `configure cicd` installed. */
-const RETIRED_DEPLOY_WORKFLOW = '.github/workflows/deploy.yml';
-
-/**
- * The deploy workflow an earlier `configure cicd` installed, which nothing
- * dispatches now: it reached the cluster from GitHub with a cluster-admin
- * kubeconfig copied there (KUBECONFIG_B64), and Flux now pulls from inside
- * the cluster. Upgrade owns the template files' lifecycle by checksum, so it
- * is the one to take it out:
- *
- * - byte for byte a version some release installed (RETIRED_WORKFLOWS, CRLF
- *   line endings too): the CLI's own copy, removed, as upgrade replaces any
- *   other file of its own;
- * - otherwise, one that still reads KUBECONFIG_B64: changed since, so it
- *   stays, and upgrade warns why it is dead and what keeping it costs (the
- *   copy at GitHub stays while it reads it). Whether configure recorded
- *   installing it (`recorded`) only words the warning: a recorded copy that
- *   no longer reads KUBECONFIG_B64 is the user's own now;
- * - anything else is the user's own workflow, and upgrade says nothing.
- *
- * configure cicd reads the workflows of the last commit too, so a removal
- * counts once it is committed. Flux is named only where an environment runs
- * k8s (`k8s`).
- *
- * A path through a symlink is never read or removed.
- *
- * @param {string} cwd
- * @param {{ dryRun: boolean, recorded: boolean, k8s: boolean }} opts
- * @returns {'removed' | 'kept' | null}
- */
-function retireDeployWorkflow(cwd, { dryRun, recorded, k8s }) {
-  const rel = RETIRED_DEPLOY_WORKFLOW;
-  const path = join(cwd, rel);
-  let content;
-  try {
-    if (symlinkedComponent(cwd, rel) || !lstatSync(path).isFile()) return null;
-    content = readFileSync(path, 'utf-8');
-  } catch {
-    return null;
-  }
-  const dead = k8s
-    ? 'nothing dispatches it now: flux pulls your k8s/ from inside the cluster, and vibecarbon ' +
-      'deploy applies your secrets from .env.local.'
-    : 'nothing dispatches it now: vibecarbon deploy applies your secrets from .env.local.';
-  if (isRetiredWorkflow(rel, content)) {
-    if (!dryRun) unlinkSync(path);
-    p.log.info(
-      `${dryRun ? 'would remove' : 'removed'} ${rel}, the deploy workflow an earlier vibecarbon ` +
-        `installed, as it shipped. ${dead} commit the removal with the rest of this upgrade.`,
-    );
-    return 'removed';
-  }
-  if (!/\bKUBECONFIG_B64\b/i.test(content)) return null;
-  const what = recorded
-    ? `${rel} is the deploy workflow an earlier vibecarbon installed, changed since, so ` +
-      `upgrade leaves it to you. ${dead}`
-    : `${rel} reads KUBECONFIG_B64 like the deploy workflow an earlier vibecarbon installed, ` +
-      `so upgrade leaves it to you. if it is that workflow, ${dead}`;
-  p.log.warn(
-    k8s
-      ? `${what} while a workflow reads KUBECONFIG_B64, configure cicd keeps that cluster-admin ` +
-          'credential at github, and it reads the workflows in your last commit too, so remove ' +
-          `the workflow and commit that before you run configure cicd again:\ngit rm ${rel}`
-      : `${what} remove it with:\ngit rm ${rel}`,
-  );
-  return 'kept';
 }
 
 // ============================================================================
@@ -1342,14 +1252,6 @@ async function main(cliArgs) {
       config.fileChecksums = newChecksums;
     }, cwd);
   }
-
-  // The push-model deploy.yml an earlier configure cicd installed, in any
-  // mode: it installed one whatever the environment's mode.
-  retireDeployWorkflow(cwd, {
-    dryRun: args.dryRun,
-    recorded: Object.hasOwn(storedChecksums, RETIRED_DEPLOY_WORKFLOW),
-    k8s: Object.values(manifest.environments ?? {}).some((env) => isK8sTier(tierOrNull(env))),
-  });
 
   // A GitOps project whose Flux cluster files were left as they were while
   // k8s/base moved: Flux applies the tree as it is and cannot fill a token,

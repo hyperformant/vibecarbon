@@ -3,14 +3,14 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { oauthCallbackUrl } from '../../../src/configure.js';
 import { parseDotenv } from '../../../src/lib/dotenv.js';
-import { betterAuthUpgradeNotes, ensureBetterAuthSecret } from '../../../src/upgrade.js';
+import { betterAuthUpgradeNote, ensureBetterAuthSecret } from '../../../src/upgrade.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
 /**
  * BETTER_AUTH_SECRET signs the app's sessions (auth runs inside the app).
  * The app refuses to start in production without it (docker-compose.prod.yml
  * `:?`, env.ts min 32), so `create` writes one and `upgrade` gives one to a
- * project created before auth moved into the app.
+ * project whose env files lack a usable one.
  */
 describe('BETTER_AUTH_SECRET reaches every project', () => {
   const project = (line: string | null) => {
@@ -73,36 +73,24 @@ describe('BETTER_AUTH_SECRET reaches every project', () => {
   });
 });
 
-describe('upgrade tells a pre-in-app-auth project its deployed database must start fresh', () => {
-  it('a newly generated secret (the project predates in-app sign-in) warns about the database', () => {
-    const notes = betterAuthUpgradeNotes('generated', { dryRun: false });
-    expect(notes.info).toContain('Added BETTER_AUTH_SECRET');
-    expect(notes.warn).toBeDefined();
-    const warn = notes.warn as string;
-    // Names what happened, why it matters, and the commands that fix it.
-    expect(warn).toMatch(/fresh database/);
-    expect(warn).toMatch(/accounts are not carried over/i);
-    expect(warn).toContain('vibecarbon backup');
-    expect(warn).toContain('vibecarbon destroy');
-    expect(warn).toContain('vibecarbon deploy');
-    expect(warn).toContain('vibecarbon down');
-    expect(warn).not.toContain('\u2014');
+describe('upgrade says what it did with the key, and nothing about the database', () => {
+  it('a generated key: one line, with no advice to rebuild anything', () => {
+    expect(betterAuthUpgradeNote('generated', { dryRun: false })).toBe(
+      'Added BETTER_AUTH_SECRET to .env.local and .env',
+    );
+    expect(betterAuthUpgradeNote('generated', { dryRun: true })).toBe(
+      'Would add BETTER_AUTH_SECRET to .env.local and .env',
+    );
   });
 
-  it('under -dry it says what it would do and still warns', () => {
-    const notes = betterAuthUpgradeNotes('generated', { dryRun: true });
-    expect(notes.info).toContain('Would add BETTER_AUTH_SECRET');
-    expect(notes.warn).toMatch(/fresh database/);
-  });
-
-  it('copying an existing key between .env files is not the pre-in-app-auth signal', () => {
-    const notes = betterAuthUpgradeNotes('copied', { dryRun: false });
-    expect(notes.info).toContain('BETTER_AUTH_SECRET');
-    expect(notes.warn).toBeUndefined();
+  it('a copied key says which way it went', () => {
+    expect(betterAuthUpgradeNote('copied', { dryRun: false })).toContain(
+      'Copied BETTER_AUTH_SECRET into the .env file that lacked it',
+    );
   });
 
   it('nothing to say when the key was already in place', () => {
-    expect(betterAuthUpgradeNotes(null, { dryRun: false })).toEqual({});
+    expect(betterAuthUpgradeNote(null, { dryRun: false })).toBeNull();
   });
 });
 

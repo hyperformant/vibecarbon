@@ -297,12 +297,10 @@ describe('vibecarbon upgrade', () => {
     expect(existsSync(`${ingress}.upgrade-new`)).toBe(false);
   });
 
-  // A project from before upgrade shipped the k8s security test: the test as
-  // create copied it then (the 37bce2b8 template's, no checksum recorded), no
-  // helper, and the observability add-on without its workload declaration.
-  // That test fails on the add-on's workloads; the new one passes only beside
-  // the declaration. So one `upgrade -y` brings all three, or, where the user
-  // changed a file, leaves it and parks the new version beside it.
+  // A k8s security test and helper with no recorded checksum that differ
+  // from the template's are the user's: `upgrade -y` leaves them and parks
+  // the new version beside each. The add-on's workload declaration, which
+  // the new test reads, arrives either way.
   const SECURITY_TEST = 'tests/structural/security-invariants.test.ts';
   const K8S_HELPER = 'tests/_helpers/k8s-workloads.ts';
   const DECLARATION = 'k8s/base/observability/addon-workloads.json';
@@ -311,51 +309,19 @@ describe('vibecarbon upgrade', () => {
     'utf-8',
   );
 
-  function projectBeforeTheLockstep(dir: string, { userEdits }: { userEdits: boolean }) {
+  function projectWithOwnSecurityTest(dir: string) {
     assertSuccess(runCli('add', ['observability', '-y'], { cwd: dir, timeoutMs: 60_000 }));
     rmSync(join(dir, DECLARATION));
-    writeFileSync(
-      join(dir, SECURITY_TEST),
-      userEdits ? `${OLD_SECURITY_TEST}// my own check\n` : OLD_SECURITY_TEST,
-    );
-    if (userEdits) writeFileSync(join(dir, K8S_HELPER), '// my own helper\n');
-    else rmSync(join(dir, K8S_HELPER));
+    writeFileSync(join(dir, SECURITY_TEST), `${OLD_SECURITY_TEST}// my own check\n`);
+    writeFileSync(join(dir, K8S_HELPER), '// my own helper\n');
     const configPath = join(dir, '.vibecarbon.json');
     const config = JSON.parse(readFileSync(configPath, 'utf-8'));
     for (const rel of [SECURITY_TEST, K8S_HELPER, DECLARATION]) delete config.fileChecksums?.[rel];
     writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
   }
 
-  it('brings the k8s security test, its helper and the add-on declaration to a project from before them', () => {
-    projectBeforeTheLockstep(project, { userEdits: false });
-
-    const r = runCli('upgrade', ['-y'], { cwd: project, timeoutMs: 120_000 });
-    if (r.exitCode === null) throw new Error(`upgrade timed out:\n${r.stderr}`);
-    assertSuccess(r);
-
-    expect(readFileSync(join(project, SECURITY_TEST), 'utf-8')).toBe(
-      readRepoFile('carbon', SECURITY_TEST),
-    );
-    expect(readFileSync(join(project, K8S_HELPER), 'utf-8')).toBe(
-      readRepoFile('carbon', K8S_HELPER),
-    );
-    expect(readFileSync(join(project, DECLARATION), 'utf-8')).toBe(
-      readRepoFile('services', 'observability', 'k8s', 'addon-workloads.json'),
-    );
-    // The old copy was the CLI's own, so nothing of it is kept or offered.
-    for (const sidecar of ['.upgrade-new', '.upgrade-backup']) {
-      expect(existsSync(join(project, `${SECURITY_TEST}${sidecar}`)), sidecar).toBe(false);
-    }
-    // Recorded, so the next upgrade tells an unmodified copy from the user's.
-    const after = JSON.parse(readFileSync(join(project, '.vibecarbon.json'), 'utf-8'));
-    expect(after.fileChecksums[SECURITY_TEST]).toBe(
-      hashContent(readRepoFile('carbon', SECURITY_TEST)),
-    );
-    expect(after.fileChecksums[K8S_HELPER]).toBe(hashContent(readRepoFile('carbon', K8S_HELPER)));
-  });
-
   it('parks the new security test and helper as .upgrade-new beside the ones the user changed', () => {
-    projectBeforeTheLockstep(project, { userEdits: true });
+    projectWithOwnSecurityTest(project);
     const before = [SECURITY_TEST, K8S_HELPER].map((rel) =>
       readFileSync(join(project, rel), 'utf-8'),
     );
