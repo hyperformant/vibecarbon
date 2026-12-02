@@ -1955,8 +1955,8 @@ export class ScalewayProvider extends BaseProvider {
    * Register an SSH key — Project-level IAM resource (global API), scoped
    * to the operator's DEDICATED Scaleway Project (class header). Reuse-or-
    * create by key MATERIAL (the Linode lifecycle lesson): same material →
-   * return the existing key's id without POSTing; a failed listing
-   * degrades to create-anyway.
+   * return the existing key's id without POSTing. A listing that failed or
+   * stopped early throws: part of the list is not "no such key".
    * @param {string} name
    * @param {string} publicKey
    * @returns {Promise<string>} SSH key UUID
@@ -1964,9 +1964,10 @@ export class ScalewayProvider extends BaseProvider {
   async createSSHKey(name, publicKey) {
     const targetMaterial = normalizePublicKey(publicKey);
 
-    const { items: existingKeys } = await this._walkPageSize('/iam/v1alpha1/ssh-keys', 'ssh_keys');
-    const match = existingKeys.find((k) => normalizePublicKey(k.public_key) === targetMaterial);
+    const walk = await this._walkPageSize('/iam/v1alpha1/ssh-keys', 'ssh_keys');
+    const match = walk.items.find((k) => normalizePublicKey(k.public_key) === targetMaterial);
     if (match) return match.id;
+    listingWhole(walk, 'Scaleway SSH key');
 
     const body = { name, public_key: publicKey.trim(), project_id: configuredProjectId() };
     const response = await this.apiRequest('/iam/v1alpha1/ssh-keys', {

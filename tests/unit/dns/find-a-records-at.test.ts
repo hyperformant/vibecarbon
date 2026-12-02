@@ -288,8 +288,8 @@ describe('zone walks past the page guard, per registered DNS backend', () => {
     },
     hetzner: {
       zoneId: 'z1',
-      // getRrsets has no guard: it reads to the last page.
-      guardPages: null,
+      // getRrsets reads through listHetznerPages, at most 100 pages.
+      guardPages: 100,
       page: (n, last) => ({
         rrsets: rows(n, last, (name, value) => ({ name, type: 'A', records: [{ value }] })),
         meta: { pagination: { next_page: n < last ? n + 1 : null } },

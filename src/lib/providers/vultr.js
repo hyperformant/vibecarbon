@@ -1061,9 +1061,9 @@ export class VultrProvider extends BaseProvider {
    * first full Linode lifecycle taught (a scale-path re-registration under
    * a different name leaked past destroy). Same proactive dedupe: walk
    * /v2/ssh-keys, same material (type + base64 body, comment/whitespace
-   * ignored) → return the existing key's id without POSTing; a failed
-   * listing degrades to create-anyway (worst case = a swept duplicate,
-   * never a missing key).
+   * ignored) → return the existing key's id without POSTing. A listing
+   * that failed or stopped early throws: part of the list is not "no such
+   * key", and a create off it would leave the duplicate.
    * @param {string} name
    * @param {string} publicKey
    * @returns {Promise<string>} SSH key UUID
@@ -1071,9 +1071,10 @@ export class VultrProvider extends BaseProvider {
   async createSSHKey(name, publicKey) {
     const targetMaterial = normalizePublicKey(publicKey);
 
-    const { items } = await this._walkCursor('/ssh-keys', 'ssh_keys');
-    const match = items.find((k) => normalizePublicKey(k.ssh_key) === targetMaterial);
+    const walk = await this._walkCursor('/ssh-keys', 'ssh_keys');
+    const match = walk.items.find((k) => normalizePublicKey(k.ssh_key) === targetMaterial);
     if (match) return match.id;
+    listingWhole(walk, 'Vultr SSH key');
 
     const response = await this.apiRequest('/ssh-keys', {
       method: 'POST',
