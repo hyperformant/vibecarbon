@@ -196,18 +196,20 @@ describe('fluxPlaceholders', () => {
   // whitespace and newlines, exponential on these inputs. It reads line by
   // line now, so a cluster file built to stall it is read at once.
   for (const prefix of ['$patch:delete\n', '$patch:delete\n\tkind:!\n']) {
-    it(`reads a hostile cluster file in linear time: ${JSON.stringify(prefix)} then 50,000 tab lines`, () => {
+    it(`reads a hostile cluster file in linear time: ${JSON.stringify(prefix)} then 200,000 tab lines`, () => {
       const dir = createdProject();
       const kustomization = (body: string) =>
         '---\napiVersion: kustomize.toolkit.fluxcd.io/v1\nkind: Kustomization\n' +
         `metadata:\n  name: hostile\nspec:\n  path: ./k8s/base\n${body}`;
-      const pad = '\t\t\n'.repeat(50_000);
+      // Sized so a quadratic read takes minutes (4e10 steps), not seconds.
+      const pad = '\t\t\n'.repeat(200_000);
       // Loose in the document as reported, and inside a patch item.
       const inItem = `  patches:\n    - patch: |\n        ${prefix.replaceAll('\n', '\n        ')}${pad}`;
       edit(dir, PRIMARY, (t) => `${t}${kustomization(prefix + pad)}${kustomization(inItem)}`);
       const started = performance.now();
       fluxPlaceholders(dir);
-      expect(performance.now() - started).toBeLessThan(500);
+      // A linear read takes well under a second; a loaded machine still clears 5 s.
+      expect(performance.now() - started).toBeLessThan(5000);
     });
   }
 
