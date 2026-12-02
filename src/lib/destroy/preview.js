@@ -40,7 +40,7 @@ import { tierOrNull } from '../deploy/tier-registry.js';
 import { DNS_PROVIDERS, hasAutomatedDns } from '../dns-provider.js';
 import { providerFor } from '../providers/index.js';
 
-const MAY_NOT_EXIST = 'recorded in .vibecarbon.json, may not exist';
+const MAY_NOT_EXIST = 'recorded in .vibecarbon/state.json, may not exist';
 
 /**
  * Did the deploy's S3 step finish for this environment? Read from the

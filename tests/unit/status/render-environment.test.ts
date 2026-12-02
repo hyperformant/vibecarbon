@@ -468,6 +468,32 @@ describe('isHaConfigured', () => {
   });
 });
 
+describe('renderEnvironment: the HA row names the standby region', () => {
+  // Every HA deploy records `secondaryRegion` (and repeats it as
+  // `ha.failoverRegion`). Nothing writes a top-level `failoverRegion`.
+  const pair = {
+    deployMode: 'compose-ha',
+    provider: 'hetzner',
+    ha: { enabled: true, failoverRegion: 'hel1' },
+    servers: [
+      { name: 'q-primary', ip: '1.1.1.1', role: 'primary' },
+      { name: 'q-standby', ip: '2.2.2.2', role: 'standby' },
+    ],
+  };
+
+  it('from secondaryRegion', () => {
+    notes.length = 0;
+    renderEnvironment('production', { ...pair, secondaryRegion: 'hel1' }, {});
+    expect(strip(notes.join('\n'))).toContain('HA             Enabled (failover: hel1)');
+  });
+
+  it('and says only Enabled for a record without one', () => {
+    notes.length = 0;
+    renderEnvironment('production', pair, {});
+    expect(strip(notes.join('\n'))).toMatch(/^HA {13}Enabled$/m);
+  });
+});
+
 describe('renderEnvironment: restart rows', () => {
   it('prints the Restart due row when checks.hostState holds a due server', () => {
     notes.length = 0;

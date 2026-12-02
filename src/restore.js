@@ -674,7 +674,7 @@ function recordRestoredLineage(envName, lineage) {
     });
   } catch (err) {
     p.log.warn(
-      `could not record backup lineage ${lineage} in .vibecarbon.json ` +
+      `could not record backup lineage ${lineage} in .vibecarbon/state.json ` +
         `(${String(err?.message ?? err).split('\n')[0]}); the next vibecarbon deploy records it`,
     );
   }

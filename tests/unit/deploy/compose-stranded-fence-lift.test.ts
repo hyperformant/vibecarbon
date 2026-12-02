@@ -4,9 +4,10 @@
  * (written before the writers stop, scale-cutover.js) is what deploy's entry
  * lift reads, so single-server compose recovers the way the HA tiers do.
  */
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readProjectConfigFile } from '../../../src/lib/config.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
 const { liftStrandedFenceAtEntry } = await import('../../../src/lib/deploy/orchestrator.js');
@@ -34,8 +35,7 @@ function seed(env: Record<string, unknown>) {
   );
   vi.spyOn(process, 'cwd').mockReturnValue(dir as string);
 }
-const readEnv = () =>
-  JSON.parse(readFileSync(join(dir as string, '.vibecarbon.json'), 'utf-8')).environments.prod;
+const readEnv = () => readProjectConfigFile(dir as string).environments.prod;
 
 /** psql on the fenced server: reads `on` until the reset lands. */
 function fencedDb() {

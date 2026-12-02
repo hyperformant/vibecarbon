@@ -17,10 +17,11 @@
  * The guard reads, reseed, journal, promote, fence and swap are injected seams;
  * the post-promote steps run against the mocked compose ssh layer.
  */
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as p from '@clack/prompts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readProjectConfigFile } from '../../../src/lib/config.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
 // The first base backup on the new timeline has its own tests
@@ -122,8 +123,13 @@ vi.mock('../../../src/lib/deploy/utils.js', async (orig) => {
 });
 
 vi.mock('node:fs', async (orig) => {
-  const actual = (await orig()) as Record<string, unknown>;
-  return { ...actual, existsSync: () => true };
+  const actual = (await orig()) as typeof import('node:fs');
+  // Every path exists (keys, known_hosts), except the project's state file,
+  // which answers for itself: the config writer asks before it replaces it.
+  return {
+    ...actual,
+    existsSync: (path: string) => !String(path).endsWith('state.json') || actual.existsSync(path),
+  };
 });
 
 // What the trusted-TLS gate and the certificate restore answer (per row).
@@ -1386,8 +1392,7 @@ describe('swapComposeHaRoles (the terminal save)', () => {
 
     swapComposeHaRoles('prod', { override: 'force-unproven' });
 
-    const saved = JSON.parse(readFileSync(join(dir, '.vibecarbon.json'), 'utf-8')).environments
-      .prod;
+    const saved = readProjectConfigFile(dir).environments.prod;
     expect(saved.servers.map((sv: { name: string; role: string }) => [sv.name, sv.role])).toEqual([
       ['myapp-prod-primary', 'standby'],
       ['myapp-prod-standby', 'primary'],

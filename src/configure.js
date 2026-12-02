@@ -1070,8 +1070,8 @@ const CICD_COMMIT_MESSAGE = 'chore: set up ci/cd';
  * Every file configure cicd may write, read before it writes any, so its end
  * can name the ones it changed (uncommitted-changes.js): the GitHub refs, the
  * build workflow and its .nvmrc, and .vibecarbon.json (cicdEnabled, the
- * GitHub pair, the workflow's checksum and, once Flux has the cluster, the
- * cicd record).
+ * GitHub pair and the workflow's checksum). The cicd record it saves once
+ * Flux has the cluster is in the git-ignored state file, so it is not one.
  * @param {string} cwd
  */
 async function snapshotCicdFiles(cwd) {
@@ -1608,7 +1608,7 @@ export async function runConfigureCicd(envName) {
   const envConfig = projectConfig.environments?.[envName];
   if (!envConfig) {
     p.log.error(
-      `Environment "${envName}" not found in .vibecarbon.json. Deploy it first with \`vibecarbon deploy ${envName}\`.`,
+      `Environment "${envName}" not found in .vibecarbon/state.json. Deploy it first with \`vibecarbon deploy ${envName}\`.`,
     );
     process.exit(1);
   }
@@ -1773,7 +1773,7 @@ export async function runConfigureCicd(envName) {
       );
     } catch (err) {
       p.log.warn(
-        `flux has ${primary}, but vibecarbon could not note in .vibecarbon.json that ci/cd ` +
+        `flux has ${primary}, but vibecarbon could not note in .vibecarbon/state.json that ci/cd ` +
           `ships the code there (${err?.message ?? err}), so status may still name the last ` +
           'deployed commit. the next deploy reads the cluster and notes it: ' +
           `vibecarbon deploy ${environmentForStack(envName)}`,

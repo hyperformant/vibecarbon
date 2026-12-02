@@ -70,7 +70,7 @@ globalThis.fetch = ((input: Parameters<typeof fetch>[0], init?: RequestInit) =>
     : realFetch(input, init)) as typeof fetch;
 
 // A test that reaches the real updateProjectConfig without its own cwd writes
-// the repo's own .vibecarbon.json (and its lock or temp file). One that
+// the repo's own .vibecarbon.json or state file (and a lock or temp file). One that
 // reaches the real ensureStatePassphrase (any getOrCreateStack caller) also
 // writes a generated VIBECARBON_STATE_PASSPHRASE into the repo's .env.local.
 // Record what is there now; a file that appears during this test file's run
@@ -82,6 +82,8 @@ const CONFIG_RESIDUE = [
   '.vibecarbon.json.lock',
   '.vibecarbon.json.lock.break',
   '.vibecarbon.json.tmp',
+  join('.vibecarbon', 'state.json'),
+  join('.vibecarbon', 'state.json.tmp'),
   '.env.local',
   '.env',
 ];

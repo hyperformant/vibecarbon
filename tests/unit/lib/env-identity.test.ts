@@ -14,7 +14,6 @@ describe('envIdentityOf', () => {
   // A k8s-ha pair as its deploy records it.
   const live = recordedEnv('k8s-ha', {
     provider: 'hetzner',
-    envName: 'prod',
     domain: 'app.example.com',
     dnsProvider: 'cloudflare',
     dns: { provider: 'cloudflare', zoneId: 'z1' },
@@ -39,7 +38,6 @@ describe('envIdentityOf', () => {
     },
     deployedAt: '2026-08-30T15:30:41Z',
     deployedCommit: 'edd67e5',
-    lastAttempt: '2026-08-30T15:29:56Z',
     deployedDirty: false,
     ha: { enabled: true, failoverRegion: 'hil', primary: { masterIp: '1.1.1.1' } },
     networkId: '123',
@@ -49,7 +47,6 @@ describe('envIdentityOf', () => {
     const id = envIdentityOf(live);
     expect(id).toEqual({
       provider: 'hetzner',
-      envName: 'prod',
       deployMode: 'kubernetes',
       // The tier's bit, no topology: a destroyed pair comes back as a pair.
       ha: { enabled: true },
@@ -75,7 +72,6 @@ describe('envIdentityOf', () => {
       'servers',
       'deployedAt',
       'deployedCommit',
-      'lastAttempt',
       'deployedDirty',
       'networkId',
     ]) {
@@ -107,6 +103,8 @@ describe('envIdentityOf', () => {
     expect(ENV_IDENTITY_FIELDS).toContain('backupS3');
     expect(ENV_IDENTITY_FIELDS).toContain('s3');
     expect(ENV_IDENTITY_FIELDS).not.toContain('servers');
+    // The environment's name is its key in the map; no record repeats it.
+    expect(ENV_IDENTITY_FIELDS).not.toContain('envName');
   });
 });
 

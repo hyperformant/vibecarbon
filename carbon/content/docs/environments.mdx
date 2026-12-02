@@ -35,7 +35,7 @@ If the CLI cannot reach the provider API it falls back to a built-in list,
 which is a best-effort snapshot rather than a guarantee; run the deploy prompt
 with a valid API token to select from live availability.
 
-All settings can be overridden interactively during the deploy prompt. After the first deploy, choices are saved to `.vibecarbon.json` and reused automatically on subsequent deploys.
+All settings can be overridden interactively during the deploy prompt. After the first deploy, choices are saved to `.vibecarbon/state.json` and reused automatically on subsequent deploys.
 
 ## Managing Multiple Environments
 
@@ -51,7 +51,7 @@ Each environment gets its own cluster, domain, and database. They share nothing 
 
 ## Node Scaling
 
-Worker nodes are bounds-controlled at deploy time. The default is `min=1, max=3` (cluster-autoscaler scales 0..(max-min) workers on top of the static floor). Worker bounds are set during the `vibecarbon deploy` interactive prompt or in `.vibecarbon.json`.
+Worker nodes are bounds-controlled at deploy time. The default is `min=1, max=3` (cluster-autoscaler scales 0..(max-min) workers on top of the static floor). Worker bounds are set during the `vibecarbon deploy` interactive prompt or in `.vibecarbon/state.json`.
 
 ```bash
 # Pick mode interactively, including k8s/k8s-ha and worker bounds

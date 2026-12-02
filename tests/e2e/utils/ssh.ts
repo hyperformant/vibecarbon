@@ -7,11 +7,11 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync } from 'node:fs';
 import { sshKeyPathFor } from '../../../src/lib/ssh.js';
 import type { ResourceMetrics } from '../scenarios/types.js';
 import { redactHostDiagnostics } from './host-diagnostics.js';
+import { readProjectConfig } from './project-config.js';
 import { sshUnreachableSince } from './ssh-reachability.js';
 
 /**
@@ -385,11 +385,8 @@ interface ProjectConfig {
  */
 export function getServerIps(projectDir: string, env: string): string[] {
   try {
-    const configPath = join(projectDir, '.vibecarbon.json');
-    if (!existsSync(configPath)) return [];
-
-    const config: ProjectConfig = JSON.parse(readFileSync(configPath, 'utf-8'));
-    const envConfig = config.environments?.[env];
+    const config = readProjectConfig<ProjectConfig>(projectDir);
+    const envConfig = config?.environments?.[env];
     if (!envConfig) return [];
 
     const out: string[] = [];

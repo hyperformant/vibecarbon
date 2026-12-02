@@ -133,7 +133,6 @@ describe('derived state bucket under -purge', () => {
     expect(s3.emptyAndDeleteBucket).toHaveBeenCalledWith(STATE);
     expect(saved.stateBucketGeneration).toMatch(/^[0-9a-f]{6}$/);
     expect(saved.stateBucketGeneration).not.toBe('aaaaaa');
-    expect(saved.retainedStateBucket).toBeUndefined();
   });
 
   it('no credentials on the last environment: the console steps, never a rerun, and the generation rotates', async () => {
@@ -149,7 +148,6 @@ describe('derived state bucket under -purge', () => {
     expect(entry.hint).not.toMatch(/re-?run|again|\u2014/i);
     expect(saved.stateBucketGeneration).toMatch(/^[0-9a-f]{6}$/);
     expect(saved.stateBucketGeneration).not.toBe('aaaaaa');
-    expect(saved.retainedStateBucket).toBeUndefined();
   });
 
   it('a purge that fails gives the same console steps and rotates the generation', async () => {
@@ -191,14 +189,12 @@ describe('the last environment under -purge, when its entry is kept', () => {
   ];
 
   it.each(kept)('%s: keeps the bucket, rotates nothing, and says why', async (_, outcome, why) => {
-    const before = { ...project(['prod']), retainedStateBucket: STATE };
-    const { messages, saved } = await destroy(before, 'prod', outcome);
+    const { messages, saved } = await destroy(project(['prod']), 'prod', outcome);
     expect(s3.emptyAndDeleteBucket).not.toHaveBeenCalled();
     expect(promptCreds).not.toHaveBeenCalled();
     // The entry and everything the next destroy resolves the bucket from stay.
     expect((saved.environments as Record<string, unknown>).prod).toBeDefined();
     expect(saved.stateBucketGeneration).toBe('aaaaaa');
-    expect(saved.retainedStateBucket).toBe(STATE);
     const line = messages.find((m) => m.startsWith('stop:Pulumi state bucket kept'));
     expect(line).toContain(STATE);
     expect(line).toMatch(why);

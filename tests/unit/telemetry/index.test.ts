@@ -33,7 +33,8 @@ const opts = () => ({ env: {} as NodeJS.ProcessEnv, cwd, stateDir, fetchImpl });
 
 describe('recordCommandStart', () => {
   it('POSTs the exact event payload — and nothing more', async () => {
-    writeFileSync(join(cwd, '.vibecarbon.json'), JSON.stringify(manifest));
+    const projectId = '3f0c1b9e-5d2a-4c7e-9b1f-0a6d8e4c2b17';
+    writeFileSync(join(cwd, '.vibecarbon.json'), JSON.stringify({ ...manifest, projectId }));
     recordCommandStart('deploy', opts());
     await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
     const [url, init] = fetchImpl.mock.calls[0];
@@ -51,6 +52,8 @@ describe('recordCommandStart', () => {
       'provider',
     ]);
     expect(body.command).toBe('deploy');
+    // The id create wrote, read from the project config.
+    expect(body.project_id).toBe(projectId);
     expect(body.provider).toBe('hetzner');
     // The tier, as the endpoint takes it: the record says `kubernetes` with
     // ha.enabled, which it would refuse.
@@ -59,13 +62,16 @@ describe('recordCommandStart', () => {
     expect(init.body).not.toContain('secret-name'); // project name never leaves
   });
 
-  it('lazily writes a projectId into .vibecarbon.json and reuses it', async () => {
-    writeFileSync(join(cwd, '.vibecarbon.json'), JSON.stringify(manifest));
+  it('a project with no id sends a null project_id and writes nothing', async () => {
+    // create writes the id; telemetry only reads it.
+    const written = JSON.stringify(manifest);
+    writeFileSync(join(cwd, '.vibecarbon.json'), written);
     recordCommandStart('status', opts());
     await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
-    const saved = JSON.parse(readFileSync(join(cwd, '.vibecarbon.json'), 'utf-8'));
-    expect(saved.projectId).toMatch(/^[0-9a-f-]{36}$/);
-    expect(JSON.parse(fetchImpl.mock.calls[0][1].body).project_id).toBe(saved.projectId);
+    expect(readFileSync(join(cwd, '.vibecarbon.json'), 'utf-8')).toBe(written);
+    const body = JSON.parse(fetchImpl.mock.calls[0][1].body);
+    expect(body.project_id).toBeNull();
+    expect(body.provider).toBe('hetzner');
   });
 
   it('sends null project fields outside a project', async () => {

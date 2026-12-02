@@ -110,7 +110,7 @@ export function keptStandbySizes({
     if (!live) return recorded;
     if (recorded && !sameType(recorded, live)) {
       lines.push(
-        `the standby's ${NOUN[role]} runs ${live}, not ${recorded} as .vibecarbon.json records, ` +
+        `the standby's ${NOUN[role]} runs ${live}, not ${recorded} as .vibecarbon/state.json records, ` +
           `so it stays on ${live}: ${NEVER_RESIZES_WHY}.`,
       );
     }

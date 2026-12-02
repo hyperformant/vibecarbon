@@ -64,7 +64,7 @@ function haEnv(primary: Record<string, unknown>, standby: Record<string, unknown
 const message = (role: string, bad: string, stack: string) =>
   `ha.${role}.dbIp ${JSON.stringify(bad)} in environment prod is not an IPv4 address ` +
   `(the replication peer of stack ${stack}; set it to that database node's public IPv4 in ` +
-  '.vibecarbon.json, or delete it and vibecarbon deploy records it again)';
+  '.vibecarbon/state.json, or delete it and vibecarbon deploy records it again)';
 
 beforeEach(() => {
   errors.length = 0;

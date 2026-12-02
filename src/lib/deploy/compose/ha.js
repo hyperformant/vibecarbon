@@ -1790,7 +1790,9 @@ export function swapComposeHaRoles(envName, { override, attemptId } = {}) {
   updateProjectConfig((config) => {
     const envConfig = config.environments?.[envName];
     if (!envConfig) {
-      throw new Error(`could not persist the role swap: ${envName} is not in .vibecarbon.json`);
+      throw new Error(
+        `could not persist the role swap: ${envName} is not in .vibecarbon/state.json`,
+      );
     }
     const servers = envConfig.servers || [];
     const oldPrimary = servers.find((sv) => sv.role === 'primary');
@@ -1916,7 +1918,7 @@ export function composeFailoverAbortBackend({
   if (!primaryServer?.ip || !standbyServer?.ip) {
     throw new FailoverRefusedError(
       `Abort refused: the primary and standby of ${envName} could not be read from ` +
-        '.vibecarbon.json (servers[] with role primary and standby)',
+        '.vibecarbon/state.json (servers[] with role primary and standby)',
     );
   }
   const remoteDir = `/opt/${projectName}`;

@@ -19,6 +19,7 @@ import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:
 import { join } from 'node:path';
 import { load as loadYaml } from 'js-yaml';
 import { describe, expect, it, vi } from 'vitest';
+import { readProjectConfigFile } from '../../../src/lib/config.js';
 import {
   BACKUP_FENCE_OBJECT,
   BACKUP_FENCE_REFUSAL,
@@ -576,8 +577,7 @@ describe('the fence write outcome is persisted and shown', () => {
       }),
     );
     const cwd = vi.spyOn(process, 'cwd').mockReturnValue(dir);
-    const read = () =>
-      JSON.parse(readFileSync(join(dir, '.vibecarbon.json'), 'utf-8')).environments.prod;
+    const read = () => readProjectConfigFile(dir).environments.prod;
     return { dir, cwd, read };
   };
 

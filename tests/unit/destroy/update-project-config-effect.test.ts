@@ -255,12 +255,9 @@ describe('updateProjectConfigEffect (DESTROY_EFFECTS.updateProjectConfig)', () =
     it(`a purge that deleted the state bucket still rotates the generation when ${keptBy} keeps the entry`, async () => {
       const ctx = makeCtx({ pulumiDestroyFailed: keptBy === 'an unverified Pulumi destroy' });
       ctx.projectConfig.stateBucketGeneration = 'aaaaaa';
-      ctx.projectConfig.retainedStateBucket = 'proj-state-old';
       store.reset(ctx.projectConfig);
       Object.assign(ctx.results, {
         stateBucketPurged: true,
-        // retainStateBucket's purge drops the retained name.
-        retainedStateBucket: { value: undefined },
         ...(keptBy === 'an unreleased reserved IP' && {
           unreleasedReservedIps: ['203.0.113.7'],
         }),
@@ -274,23 +271,8 @@ describe('updateProjectConfigEffect (DESTROY_EFFECTS.updateProjectConfig)', () =
       expect(saved).not.toHaveProperty('destroyedEnvironments');
       expect(saved.stateBucketGeneration).toMatch(/^\w+$/);
       expect(saved.stateBucketGeneration).not.toBe('aaaaaa');
-      expect(saved).not.toHaveProperty('retainedStateBucket');
     });
   }
-
-  it('a kept entry still records the retained state-bucket name', async () => {
-    const ctx = makeCtx({ pulumiDestroyFailed: false });
-    Object.assign(ctx.results, {
-      retainedStateBucket: { value: 'proj-state' },
-      unreleasedReservedIps: ['203.0.113.7'],
-    });
-
-    await DESTROY_EFFECTS.updateProjectConfig(ctx);
-
-    const saved = store.lastWrite();
-    expect(saved?.retainedStateBucket).toBe('proj-state');
-    expect(saved?.environments).toHaveProperty('prod');
-  });
 
   it('removes the entry as before once every reserved IP is released', async () => {
     const ctx = makeCtx({ pulumiDestroyFailed: false });

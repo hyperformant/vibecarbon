@@ -9,10 +9,11 @@
  * run() is driven end to end: the listing, the restore and the push are
  * stubs; the lineage record is the real one, written to a scratch project.
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as p from '@clack/prompts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { readProjectConfigFile, updateProjectConfig } from '../../../src/lib/config.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
 const LINEAGE = '7699032860122738725';
@@ -108,10 +109,8 @@ beforeEach(() => {
   walGap.mockResolvedValue(null);
   roleBind.mockReset();
   roleBind.mockResolvedValue(true);
-  writeFileSync(
-    join(dir, '.vibecarbon.json'),
-    JSON.stringify({ projectName: 'myapp', environments: { prod: envConfig } }),
-  );
+  // Through the writer: the tests share one directory, and each run saves state.
+  updateProjectConfig(() => ({ projectName: 'myapp', environments: { prod: envConfig } }), dir);
   vi.spyOn(process, 'cwd').mockReturnValue(dir);
 });
 
@@ -135,7 +134,7 @@ describe('restore run(): the restore succeeded, its first base did not', () => {
     );
     expect(stops).toContain('Database restored');
     expect(stops).not.toContain('Restore failed');
-    const saved = JSON.parse(readFileSync(join(dir, '.vibecarbon.json'), 'utf-8'));
+    const saved = readProjectConfigFile(dir);
     expect(saved.environments.prod.backup.lineage).toBe(LINEAGE);
   });
 
@@ -163,7 +162,7 @@ describe('restore run(): the restore succeeded, its first base did not', () => {
     expect(errors.join('\n')).toContain('wal-g: i/o timeout');
     expect(errors.join('\n')).toContain('re-seeding the standby FAILED');
     expect(stops).not.toContain('Restore failed');
-    const saved = JSON.parse(readFileSync(join(dir, '.vibecarbon.json'), 'utf-8'));
+    const saved = readProjectConfigFile(dir);
     expect(saved.environments.prod.backup.lineage).toBe(LINEAGE);
   });
 });

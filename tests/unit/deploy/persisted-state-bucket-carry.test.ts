@@ -29,7 +29,8 @@ const MAIN_APP_BUCKET = 'genapp-abc123-storage-0f1e2d';
 const PERSISTED_STATE = 'genapp-abc123-storage-0f1e2d-pulumi-state-9a8b7c';
 
 const project = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
-vi.mock('../../../src/lib/config.js', () => ({
+vi.mock('../../../src/lib/config.js', async (orig) => ({
+  ...(await orig<typeof import('../../../src/lib/config.js')>()),
   loadProjectConfig: () => project.current,
 }));
 vi.mock('../../../src/lib/telemetry/update-check.js', () => ({ printUpdateNotice: vi.fn() }));

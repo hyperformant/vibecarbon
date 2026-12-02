@@ -804,7 +804,7 @@ could fail. A released address a record still names is a takeover risk.
 **Do not undo:** do not add the reserved IP back, and never let the
 infrastructure tool delete an address on its own schedule.
 
-Removed on 2026-12-02 (#TBD): the migration is gone with the other bridges.
+Removed on 2026-12-02 (#677): the migration is gone with the other bridges.
 A DigitalOcean k8s cluster last deployed by 0.52.0 or earlier still lists the
 address in its state, and the next up deletes it, so that project is created
 again.
@@ -1851,7 +1851,7 @@ possibly the operator's own.
 `tests/unit/deploy/flux-deploy-key.test.ts` and
 `tests/unit/deploy/ghcr-pull-secret.test.ts`.
 
-Renamed on 2026-12-02 (#TBD): `gitops-retired-copies.test.ts` is
+Renamed on 2026-12-02 (#677): `gitops-retired-copies.test.ts` is
 `tests/unit/deploy/gitops-pull-only.test.ts`.
 
 #### 2026-11-26: A compose server holds only a read:packages token (#592)
@@ -2662,7 +2662,7 @@ them, per role, after Flux's first apply; the fake is
 side is handed over), and the workflow, branch and `replicas:` refusals in
 `tests/unit/deploy/gitops-handover.test.ts`.
 
-Removed on 2026-12-02 (#TBD): the stale `SITE_URL` refusal, with
+Removed on 2026-12-02 (#677): the stale `SITE_URL` refusal, with
 `site-url-readers.js`, its test and its case in
 `k8s-addon-pvc-storage-class.test.ts`. `auth-config-wiring.test.ts` still
 holds the template to reading `SITE_URL` from the app Secret.
@@ -2890,7 +2890,7 @@ versions are exactly those git history holds up to 37bce2b8), and the
 upgrade suite's two runs of a project from before this
 (`tests/integration/cli/upgrade/upgrade.test.ts`), untouched and edited.
 
-Removed on 2026-12-02 (#TBD): `SHIPPED_UNRECORDED_TESTS`. `create` records
+Removed on 2026-12-02 (#677): `SHIPPED_UNRECORDED_TESTS`. `create` records
 the test's checksum, so a copy with no record is the user's and keeps its
 place with the new version beside it as `.upgrade-new`.
 `shipped-workflows.test.ts` holds the 37bce2b8 copy to not listed, and the
@@ -3023,7 +3023,7 @@ and `tests/unit/deploy/flux-ships-code.test.ts`, the status and delta
 render tests, and the Flux probe in
 `tests/unit/deploy/gitops-deploy-guard.test.ts`.
 
-Removed on 2026-12-02 (#TBD): `configure cicd` no longer looks for or
+Removed on 2026-12-02 (#677): `configure cicd` no longer looks for or
 removes the old push model's copies at GitHub, and `upgrade` no longer
 removes a `deploy.yml`, so the rules above about those removals bind nothing.
 Gone with them: `gitops-provider-token.test.ts`, `retired-workflows.test.ts`,
@@ -3122,7 +3122,7 @@ stop), `tests/unit/deploy/ghcr-pull-secret.test.ts`,
 self-tests (a helper's parameter a call hands a deployMode to, a k8s-ha
 record's regions matching its sides).
 
-Removed on 2026-12-02 (#TBD): the cleanup of old GitHub copies, with
+Removed on 2026-12-02 (#677): the cleanup of old GitHub copies, with
 `gitops-provider-token.test.ts` and the reader cases of
 `gitops-retired-copies.test.ts` (its live cases are
 `tests/unit/deploy/gitops-pull-only.test.ts`).
@@ -3430,7 +3430,7 @@ The template's magic-link sign-in clears an expired cleanup lock before the clea
 
 **Guard:** `carbon/tests/db/auth-mfa.test.ts`, `carbon/tests/db/auth-account-linking.test.ts`, `tests/unit/e2e/tls-gate.test.ts`, `tests/unit/deploy/secret-writer-census.test.ts`, `tests/integration/docker/k8s-secret-last-applied.test.ts`, `tests/unit/security/env-e2e-leak.test.ts` and `tests/integration/hooks/env-e2e-leak.test.ts`.
 
-Removed on 2026-12-02 (#TBD): a deploy no longer removes the last-applied annotation from a Secret an earlier version applied client-side. The rule against client-side applies stands, and the two guards still hold it.
+Removed on 2026-12-02 (#677): a deploy no longer removes the last-applied annotation from a Secret an earlier version applied client-side. The rule against client-side applies stands, and the two guards still hold it.
 
 #### 2026-12-02: Every kube-system workload fits a cluster with one schedulable node (#651)
 
@@ -3486,7 +3486,7 @@ The version channel publishes two lists. `channel.json` keeps the one shape v0.5
 
 **Guard:** `tests/unit/access/operator-ip-everywhere.test.ts`, `tests/unit/deploy/flux-deploy-key.test.ts`, `tests/unit/deploy/ghcr-pull-secret.test.ts`, `tests/unit/deploy/flux-bootstrap.test.ts`, `tests/unit/configure/cicd-operator-ip-gate.test.ts`, and the renderer census in `tests/unit/deploy/gitops-retired-copies.test.ts`.
 
-Changed on 2026-12-02 (#TBD): the cleanup of retired root Kustomizations is removed, so nothing deletes one now, and the renderer census is in `tests/unit/deploy/gitops-pull-only.test.ts`.
+Changed on 2026-12-02 (#677): the cleanup of retired root Kustomizations is removed, so nothing deletes one now, and the renderer census is in `tests/unit/deploy/gitops-pull-only.test.ts`.
 
 #### 2026-12-02: The commit hook lints only, the push hook stops at unit, and CI drops repeated work (#650)
 
@@ -3964,7 +3964,17 @@ answer the subdomains compose routes, and no link shows before the answer);
 `tests/integration/cli/remove/remove.test.ts` (true after `add`, false after
 `remove`).
 
-#### 2026-12-02: The compatibility bridges for what an older CLI made are removed (#TBD)
+#### 2026-12-02: State moved out of `.vibecarbon.json` into `.vibecarbon/state.json` (#675)
+
+`.vibecarbon.json` now holds only project config and stays in git. Environments, destroyed environments, operator addresses and retired key ids live in the git-ignored `.vibecarbon/state.json`. One table in `src/lib/config.js` says which file owns each top-level key, and a key it does not list cannot be saved. The fields `version`, `lastAttempt`, `envName` and `retainedStateBucket` are gone. A project created before this change does not work with this CLI: its `.vibecarbon.json` still holds `version`, so the first save is refused. There is no migration; create a new project.
+
+**Why:** every deploy rewrote the committed file, so it always showed as modified, and its history was a log of the operator's addresses and of each deploy. Safety journals were shared only if someone committed mid-incident, and a `git pull` or `git checkout` could replace them.
+
+**Do not undo:** do not write a state key back into `.vibecarbon.json` or read either file by hand. `readProjectConfigFile` and `updateProjectConfig` return and take the merged object, and the config file is written before the state file so that a crash between the two leaves a state `destroy` can finish.
+
+**Guard:** `tests/unit/config/project-key-census.test.ts`, `tests/unit/config/project-state-split.test.ts`, `tests/unit/lib/project-config-access-census.test.ts`.
+
+#### 2026-12-02: The compatibility bridges for what an older CLI made are removed (#677)
 
 Code that only a project, cluster, server, bucket or state made by an older
 CLI could reach is gone, with its tests, fixtures and docs. Nothing migrates,
@@ -4092,7 +4102,7 @@ still held to what the removed refusals read by `walg-archive-script-parity`,
 | `carbon/src/shared/types.ts` | 2026-11-18 | Unused hand copy of the schema that had drifted |
 | Per-provider k3s `*db-init.sh` scripts | 2026-11-18 | The worker script with three flags; now rendered from it |
 | The GitOps deploy workflow (`deploy.yml`) and its GitHub Environment copies | 2026-11-26 | Its runner could not reach the cluster; Flux pulls instead. The cleanups #640 added for old copies went with the bridges on 2026-12-02 |
-| Compatibility bridges: migrations, cleanups, repairs and refusals for what an older CLI made | 2026-12-02 (#TBD) | No known users. An older project is created again |
+| Compatibility bridges: migrations, cleanups, repairs and refusals for what an older CLI made | 2026-12-02 (#677) | No known users. An older project is created again |
 
 ## Problems that keep coming back
 

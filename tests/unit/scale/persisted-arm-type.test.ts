@@ -86,7 +86,7 @@ describe('scale refuses ARM server types', () => {
     });
     await expect(run(['prod', '-y'])).rejects.toThrow(ExitError);
     expect(errors.join('\n')).toContain(
-      ".vibecarbon.json workerServerType: 'cax21' is an ARM (aarch64) Hetzner Cloud server type.",
+      ".vibecarbon/state.json workerServerType: 'cax21' is an ARM (aarch64) Hetzner Cloud server type.",
     );
     expect(convergeClusterInfra).not.toHaveBeenCalled();
   });
@@ -99,7 +99,7 @@ describe('scale refuses ARM server types', () => {
       serverType: 'cax11',
     });
     await expect(run(['prod', '-y'])).rejects.toThrow(ExitError);
-    expect(errors.join('\n')).toContain(".vibecarbon.json serverType: 'cax11' is an ARM");
+    expect(errors.join('\n')).toContain(".vibecarbon/state.json serverType: 'cax11' is an ARM");
   });
 
   it('the persisted refusal reads the same as the -type refusal', async () => {
@@ -152,7 +152,7 @@ describe('scale refuses ARM server types', () => {
     // subset, so every persisted role is checked up front.
     await expect(run(['prod', '-type', 'cpx32'])).rejects.toThrow(ExitError);
     expect(errors.join('\n')).toContain(
-      ".vibecarbon.json dbServerType: 'cax21' is an ARM (aarch64) Hetzner Cloud server type.",
+      ".vibecarbon/state.json dbServerType: 'cax21' is an ARM (aarch64) Hetzner Cloud server type.",
     );
     expect(prompted.calls).toEqual([]);
     expect(convergeClusterInfra).not.toHaveBeenCalled();

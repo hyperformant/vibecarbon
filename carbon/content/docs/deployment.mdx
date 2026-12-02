@@ -117,7 +117,7 @@ k8s/
 
 ### Node Scaling
 
-Worker nodes are bounds-controlled at deploy time. The default is `min=1, max=3` (cluster-autoscaler scales 0..(max-min) workers on top of the static floor). Worker bounds and server types are configured interactively during `vibecarbon deploy` or in `.vibecarbon.json`; they don't have CLI flags (the design principle is "things you set once and forget belong in the config file").
+Worker nodes are bounds-controlled at deploy time. The default is `min=1, max=3` (cluster-autoscaler scales 0..(max-min) workers on top of the static floor). Worker bounds and server types are configured interactively during `vibecarbon deploy` or in `.vibecarbon/state.json`; they don't have CLI flags (the design principle is "things you set once and forget belong in the config file").
 
 To re-tune bounds or worker server types on an existing cluster, run `vibecarbon scale`, and the wizard walks you through what's changeable for your topology. Power users can seed a server-type change with `-type`, using a type id from their own provider's catalog (e.g. `vibecarbon scale prod -type cx33 -y` on Hetzner). Pod-level autoscaling (HPA) is configured for the app and rest services and scales pods within the existing worker pool based on CPU.
 
@@ -181,7 +181,7 @@ Production requires these environment variables in your project's `.env` file â€
 
 ### Your state passphrase
 
-`VIBECARBON_STATE_PASSPHRASE` in `.env.local` encrypts the secrets in your Pulumi state, the record vibecarbon keeps of your servers so it can scale, fail over and destroy them. `vibecarbon create` makes it (an older project gets one on its first deploy), and `.vibecarbon.json` records only its fingerprint. Keep a copy in your password manager: without it, vibecarbon can't read that state. Teammates who deploy this project pull `.vibecarbon.json` and copy the same value into their own `.env.local`. If the passphrase is ever lost, run `vibecarbon backup <env>` for each environment before you destroy anything, so you keep a copy of its database.
+`VIBECARBON_STATE_PASSPHRASE` in `.env.local` encrypts the secrets in your Pulumi state, the record vibecarbon keeps of your servers so it can scale, fail over and destroy them. `vibecarbon create` makes it (an older project gets one on its first deploy), and `.vibecarbon.json` records only its fingerprint. Keep a copy in your password manager: without it, vibecarbon can't read that state. Teammates who deploy this project pull `.vibecarbon.json` and copy the same value into their own `.env.local`. They also copy the project's `.vibecarbon/` folder from the machine that deployed: git ignores it, and it holds each environment's record and deploy key. If the passphrase is ever lost, run `vibecarbon backup <env>` for each environment before you destroy anything, so you keep a copy of its database.
 
 ## SMTP Configuration
 

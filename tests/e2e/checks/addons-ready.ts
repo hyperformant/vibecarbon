@@ -14,8 +14,6 @@
  * FAILS (hollow-pass-census.test.ts).
  */
 
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import {
   ADDON_STATE_DIR,
   ADDON_STATUS_READ_CMD,
@@ -26,6 +24,7 @@ import {
 import { enabledAddonNames } from '../../../src/lib/services/standby-policy.js';
 import { classifyContainer, rowsFromDockerPs } from '../../../src/lib/status/container-rows.js';
 import type { DeployMode, VerificationResult } from '../scenarios/types.js';
+import { readProjectConfig } from '../utils/project-config.js';
 import { defaultRun, fail, missingHandle, type RemoteRun } from './ha-integrity.js';
 
 /** The one bound the harness gives the add-ons after the deploy returns. */
@@ -52,15 +51,10 @@ export interface AddonsReadyOptions {
   attemptId?: string | null;
 }
 
-/** The env's last attempt id (deploy, scale or failover), from the project's .vibecarbon.json. */
+/** The env's last attempt id (deploy, scale or failover), from the project's config. */
 export function addonAttemptId(projectDir: string, env: string): string | null {
-  try {
-    const path = join(projectDir, '.vibecarbon.json');
-    if (!existsSync(path)) return null;
-    return JSON.parse(readFileSync(path, 'utf8'))?.environments?.[env]?.lastAttemptId ?? null;
-  } catch {
-    return null;
-  }
+  type Recorded = { environments?: Record<string, { lastAttemptId?: string }> };
+  return readProjectConfig<Recorded>(projectDir)?.environments?.[env]?.lastAttemptId ?? null;
 }
 
 /** The add-ons the deploy left to the background job, by name. */

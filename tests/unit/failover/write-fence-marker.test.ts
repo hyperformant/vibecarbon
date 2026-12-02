@@ -10,9 +10,10 @@
  *     primary and names vibecarbon failover;
  *   - status shows a "database write-fenced" row.
  */
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readProjectConfigFile } from '../../../src/lib/config.js';
 import { dbPodSnapshots } from '../../_shared/cluster-snapshot.js';
 import { readRepoFile } from '../../_shared/source-files.js';
 import { withSshContract } from '../../_shared/ssh-contract.js';
@@ -69,8 +70,7 @@ describe('marker persistence', () => {
     );
     vi.spyOn(process, 'cwd').mockReturnValue(dir);
   };
-  const readEnv = () =>
-    JSON.parse(readFileSync(join(dir, '.vibecarbon.json'), 'utf-8')).environments.prod;
+  const readEnv = () => readProjectConfigFile(dir).environments.prod;
 
   it('writes { node, ip, at } through the config save, keeping the rest of ha; clear removes only it', () => {
     seed({ ha: { enabled: true, systemIdentifier: 'x' } });

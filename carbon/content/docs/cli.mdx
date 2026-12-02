@@ -617,7 +617,7 @@ version wrote there.
 cluster or holds a secret stays with `vibecarbon deploy <env>`: your secrets,
 the database StatefulSet, the TLS certificate, the backup CronJob and its
 settings, the Traefik and registry Deployments, and volumes. The deploy applies
-those from `.env.local` and `.vibecarbon.json`, on a GitOps cluster as on any
+those from `.env.local` and `.vibecarbon/state.json`, on a GitOps cluster as on any
 other.
 Nothing is copied to GitHub for them, and no cloud provider token goes there.
 So after you change a secret or the infrastructure, deploy again. The run ends
@@ -773,9 +773,10 @@ vibecarbon deploy prod -full
 ```
 
 Most settings (server type, S3, DNS, backup schedule, worker bounds) come from
-the interactive prompt or `.vibecarbon.json`. Power users who want one-shot
-scripted deploys configure `.vibecarbon.json` once and re-run with `-y` to skip
-confirmations.
+the interactive prompt or the environment's entry in `.vibecarbon/state.json`.
+Power users who want one-shot scripted deploys set that entry once and re-run
+with `-y` to skip confirmations. The file is git-ignored, so an entry you set
+by hand stays on this machine.
 
 A running environment keeps its mode: `-mode` naming the one it runs deploys
 it as always, and naming another stops before anything is asked or touched,
@@ -793,7 +794,7 @@ pair, unless `-mode` names another, which the deploy says in one line.
 | `-region <id>` | Primary region (provider-specific, e.g. hel1 on Hetzner, nyc3 on DigitalOcean) |
 | `-standby-region <id>` | HA standby/failover region (defaults to a same-continent partner of -region) |
 | `-mode <mode>` | Deploy mode for a new environment, or one you destroyed: compose, k8s, or k8s-ha. A running environment keeps the mode it runs |
-| `-server-type <id>` | Server type (provider-specific, e.g. cpx22). Compose: the whole box; k8s: blanket for master/database/worker unless .vibecarbon.json sets them per role. Without it a scripted deploy takes the region default. |
+| `-server-type <id>` | Server type (provider-specific, e.g. cpx22). Compose: the whole box; k8s: blanket for master/database/worker unless .vibecarbon/state.json sets them per role. Without it a scripted deploy takes the region default. |
 | `-full` | Clear resume state and redo every step from scratch |
 | `-restore <latest\|base\|timestamp>` | Disaster recovery: seed a new database from your wal-g backups in S3. Pass latest for the newest backup and all WAL, a base backup name (e.g. base_000000010000000000000004) for that backup and all WAL, or an ISO-8601 timestamp for point-in-time recovery. The restored database keeps its migration history, so the app applies only newer migrations. k8s and k8s-ha only, onto a fresh or destroyed environment. |
 | `-lineage <system-identifier>` | With -restore: the database lineage to restore from. Each database archives in its own folder, so a destroyed and redeployed environment leaves its old backups beside the new database's. Needed only when more than one lineage holds backups; the refusal and restore -l name them. |
@@ -812,7 +813,7 @@ rows you want to keep, then `vibecarbon destroy` and `vibecarbon deploy` for
 a fresh database and load the rows by hand.
 
 > Server types, worker bounds, domain, DNS provider, S3 credentials, and backup
-> schedules are configured interactively or via `.vibecarbon.json`, and they don't
+> schedules are configured interactively or via `.vibecarbon/state.json`, and they don't
 > have CLI flags. The "does this deserve a flag?" question is the forcing
 > function for elegance: anything you'd set once and forget belongs in the
 > config file.
@@ -867,10 +868,9 @@ backups in a bucket, even one in another region, stays with it, so its backups
 are never split. `-purge` deletes this environment's folder in its bucket, and
 the bucket when no other environment keeps backups in it.
 
-The Pulumi state bucket is kept and recorded as `retainedStateBucket` in
-`.vibecarbon.json` so a redeploy resumes the same warm state backend; `-purge`
-deletes it with the project's last live environment, since every environment's
-stack lives in it.
+The Pulumi state bucket is kept, so a redeploy resumes the same warm state
+backend; `-purge` deletes it with the project's last live environment, since
+every environment's stack lives in it.
 
 {/* BEGIN GENERATED: flags destroy */}
 | Flag | Description |
@@ -1244,21 +1244,21 @@ Every command that needs SSH or k8s-API access (`deploy`, `shell`, `diagnose`,
 `scale`, `failover`, `backup`, `restore`, `destroy`, `update`,
 `configure cicd <env>`) auto-detects the
 operator's public IP and persists it under `operatorCidrs` in
-`.vibecarbon.json`. When the environment's firewall was last pushed a list
+`.vibecarbon/state.json`. When the environment's firewall was last pushed a list
 without it (its `operatorCidrsPushed` record), the command pushes the saved list
 through the environment's provider API. Once the record holds your address,
 later commands from it push nothing, and refresh its `lastUsedAt` at most once
-a day. A push sends the whole saved list, so run commands from an up-to-date
-checkout: a list that is behind would re-open an entry someone removed.
+a day. A push sends the whole saved list. The file is git-ignored, so the
+list is this machine's own.
 
 **A run that won't prompt does *not* auto-detect under CI** (CI sets
 `CI=true`), since CI runners have ephemeral IPs that would pollute the list.
 That is `-y` on the commands that take it, and any `configure cicd <env>` run
 with no terminal on stdin. Outside CI such a run still detects, and `shell` and
 `diagnose` always do when they have the environment's provider token (without
-one they skip the check). In CI, either commit a populated `operatorCidrs` to
-`.vibecarbon.json` or set `ALLOWED_SSH_IPS="1.2.3.4/32,5.6.7.8/32"` once on the
-first deploy.
+one they skip the check). In CI, set
+`ALLOWED_SSH_IPS="1.2.3.4/32,5.6.7.8/32"`: a fresh checkout has no
+`.vibecarbon/state.json`, so it has no saved list.
 
 If you somehow lock yourself out (no API token for the environment's provider,
 or its API unreachable), edit the firewall in your provider's web console. On

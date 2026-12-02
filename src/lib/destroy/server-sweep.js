@@ -67,7 +67,7 @@ export async function sweepEnvironmentServers({
   // destroy.js), so the re-run this offers can run, and it runs this sweep.
   const consoleHint =
     `Run \`${retryDestroyCommand(environment, args)}\` again to retry: the environment stays in ` +
-    `.vibecarbon.json, and the re-run looks for servers named ${scope}* again. Or delete it ` +
+    `.vibecarbon/state.json, and the re-run looks for servers named ${scope}* again. Or delete it ` +
     `in the ${providerName} console: a server left by a killed \`vibecarbon scale\` is ` +
     'outside Pulumi state, and its name blocks the next deploy with "name is already used".';
 

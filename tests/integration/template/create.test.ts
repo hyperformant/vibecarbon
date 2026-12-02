@@ -237,6 +237,26 @@ describe('create-vibecarbon E2E', () => {
       expect(config).not.toContain(value as string);
     });
 
+    it('writes config only: the keys create owns, and no state file', () => {
+      // The committed file holds what is the same on every machine. State (an
+      // environment, an operator address) first appears at a deploy, in
+      // .vibecarbon/state.json, so the first commit never carries any.
+      const config = JSON.parse(readFileSync(join(projectDir(), '.vibecarbon.json'), 'utf-8'));
+      expect(Object.keys(config).sort()).toEqual(
+        [
+          'projectName',
+          'projectId',
+          'bucketSalt',
+          'stateBucketGeneration',
+          'templateVersion',
+          'fileChecksums',
+          'services',
+          'stateEncryption',
+        ].sort(),
+      );
+      expect(existsSync(join(projectDir(), '.vibecarbon', 'state.json'))).toBe(false);
+    });
+
     it('generates .env.local with secrets', () => {
       const envContent = readFileSync(join(projectDir(), '.env.local'), 'utf-8');
       expect(envContent).toContain('BETTER_AUTH_SECRET=');

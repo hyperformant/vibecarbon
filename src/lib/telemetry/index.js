@@ -6,8 +6,9 @@
  */
 
 import { c, link } from '../colors.js';
+import { projectConfigExists } from '../config.js';
 import { tierOrNull } from '../deploy/tier-registry.js';
-import { ensureProjectId, loadManifest, manifestExists } from '../project.js';
+import { loadManifest } from '../project.js';
 import { VERSION } from '../version.js';
 import { sanitizeError } from './sanitize.js';
 import { getTelemetryState, isAnalyticsDisabled, markNoticeShown } from './state.js';
@@ -22,21 +23,19 @@ function apiBase(env) {
 const pendingPosts = new Set();
 
 /**
- * Project context from .vibecarbon.json: id (lazily created), provider,
+ * Project context from the project config: the id `create` wrote, provider,
  * deploy target. All null outside a project.
  */
 function projectContext(cwd) {
   try {
-    if (!manifestExists(cwd)) {
+    if (!projectConfigExists(cwd)) {
       return { project_id: null, provider: null, deploy_target: null };
     }
     const manifest = loadManifest(cwd);
-    // Lazy backfill — see ensureProjectId().
-    const projectId = ensureProjectId(manifest, cwd);
     const envs = manifest.environments || {};
     const envCfg = envs.prod || envs[Object.keys(envs)[0]] || {};
     return {
-      project_id: projectId,
+      project_id: manifest.projectId || null,
       provider: envCfg.provider || null,
       // The tier, which is what the endpoint accepts: the record says
       // `kubernetes` for both k8s tiers (k8s-ha adds ha.enabled).

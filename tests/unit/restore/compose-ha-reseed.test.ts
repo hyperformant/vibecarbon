@@ -1,7 +1,8 @@
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as p from '@clack/prompts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readProjectConfigFile } from '../../../src/lib/config.js';
 import { assertFailoverPreconditions } from '../../../src/lib/deploy/failover-guard.js';
 import { runComposeRestore } from '../../../src/restore.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
@@ -638,8 +639,7 @@ describe('runComposeRestore: a db that predates the live wal-g role is refused b
 // then allows the promote. A restore whose verify fails stays degraded.
 describe('runComposeRestore: a verified HA restore clears the degraded flag', () => {
   let dir: string;
-  const readEnv = () =>
-    JSON.parse(readFileSync(join(dir, '.vibecarbon.json'), 'utf-8')).environments.prod;
+  const readEnv = () => readProjectConfigFile(dir).environments.prod;
   beforeEach(() => {
     dir = createTempDir('vc-proven-');
     writeFileSync(

@@ -1654,7 +1654,7 @@ async function _provisionStandbyCapacityImpl({
       source: serverTypeOverride
         ? '-server-type'
         : serverType === workerSpec.serverType
-          ? '.vibecarbon.json ha.standbyWorkerSpec.serverType'
+          ? '.vibecarbon/state.json ha.standbyWorkerSpec.serverType'
           : fromState,
       // The worker type is the one `-server-type` overrides, so a re-run with
       // an x86 value unblocks this path whichever source it came from.
@@ -1663,13 +1663,13 @@ async function _provisionStandbyCapacityImpl({
     {
       type: standbyMasterType,
       role: 'standby master',
-      source: liveRole('master') ? fromState : '.vibecarbon.json ha.standby.masterServerType',
+      source: liveRole('master') ? fromState : '.vibecarbon/state.json ha.standby.masterServerType',
       flagFixable: false,
     },
     {
       type: standbyDbType,
       role: 'standby database',
-      source: liveRole('db') ? fromState : '.vibecarbon.json ha.standby.dbServerType',
+      source: liveRole('db') ? fromState : '.vibecarbon/state.json ha.standby.dbServerType',
       flagFixable: false,
     },
   ];
@@ -2556,7 +2556,7 @@ export function k8sFailoverAbortBackend({ envName, envConfig, strategy, deps = {
   if (!servers?.primary?.ip || !servers?.standby?.ip) {
     throw new FailoverRefusedError(
       `Abort refused: the primary and standby clusters of ${envName} could not be read from ` +
-        '.vibecarbon.json (ha.primary and ha.standby)',
+        '.vibecarbon/state.json (ha.primary and ha.standby)',
     );
   }
   const scaleUpList = Array.isArray(envConfig.ha?.scaleUpList) ? envConfig.ha.scaleUpList : [];

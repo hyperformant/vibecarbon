@@ -184,8 +184,8 @@ describe('a plain destroy names what deletes each bucket it keeps', () => {
 
     const line = stateLine(stops);
     expect(line).toBe(
-      `Pulumi state bucket kept for reuse: ${STATE} (recorded as retainedStateBucket; the next ` +
-        'deploy resumes this warm state backend). No environment is left to destroy, so it ' +
+      `Pulumi state bucket kept for reuse: ${STATE} (the next deploy resumes this warm state ` +
+        'backend). No environment is left to destroy, so it ' +
         "waits for your next deploy; a -purge destroy of the project's last environment " +
         'deletes it then.',
     );

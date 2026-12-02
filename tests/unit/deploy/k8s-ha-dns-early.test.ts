@@ -1,6 +1,7 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readProjectConfigFile } from '../../../src/lib/config.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
 /**
@@ -69,7 +70,7 @@ const { swapHaRoles } = await import('../../../src/failover.js');
 const { planDestroyTargets, planK8sBackstopTargets } = await import('../../../src/destroy.js');
 
 let dir: string;
-const config = () => JSON.parse(readFileSync(join(dir, '.vibecarbon.json'), 'utf8'));
+const config = () => readProjectConfigFile(dir);
 const options = (extra: Record<string, unknown> = {}) => ({
   projectName: 'q',
   environment: 'e4',

@@ -224,7 +224,7 @@ export function recordBackupFence(ctx, result) {
     });
   } catch (err) {
     p.log.warn(
-      `could not record the backup-prefix fence outcome in .vibecarbon.json ` +
+      `could not record the backup-prefix fence outcome in .vibecarbon/state.json ` +
         `(${String(err?.message ?? err).split('\n')[0]})`,
     );
   }
