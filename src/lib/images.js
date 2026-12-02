@@ -776,9 +776,9 @@ export const PAUSE_IMAGE = {
 export const TRAEFIK_MIRROR = {
   upstream: DOCKERHUB_UPSTREAM_REGISTRY,
   repo: 'library/traefik',
-  tag: 'v3.7.19',
-  digest: 'sha256:44b61e76a251fe586d17d881fc900452d0a7b4a4b08c97ce6eac86d45b4c8b9d',
-  index: 'sha256:aa942a00bce033c909bf1f7e861d93761be4b31a035f10d2410d33e38a8f41cf',
+  tag: 'v3.8.0',
+  digest: 'sha256:2e288bd466b23d4c62a76c89ddddb2965798b7a3f925aaa4400982b5028e7f92',
+  index: 'sha256:00c9734983e74ae35a1fc18eaee9e9da13f3dde95c4e45b3b8c3b60e0dbd2d17',
 };
 /** @type {MirroredImage} compose prod's two socket proxies (traefik's and the app's) */
 export const DOCKER_SOCKET_PROXY_MIRROR = {
@@ -1312,7 +1312,7 @@ export function k3sVersion() {
  * The tag a Traefik ref carries. The CRDs come from the same Traefik tag
  * (k8s/infra/traefik-crds): a field newer than the CRD schema is pruned
  * silently, so the two move together.
- * @returns {string} e.g. "v3.7.19"
+ * @returns {string} e.g. "v3.8.0"
  */
 export function traefikVersion() {
   const ref = traefikImageRef();

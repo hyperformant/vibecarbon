@@ -66,9 +66,8 @@ vi.mock('../../../src/lib/deploy/state.js', () => ({
 const { executeDeployment } = await import('../../../src/lib/deploy/orchestrator.js');
 const { buildReplicationOverlay } = await import('../../../src/lib/deploy/compose/ha.js');
 const { bootPullImages } = await import('../../../src/lib/iac/compose-cloud-init.js');
-const { activateImageSet, bundledImageSet, k3sVersion, traefikImageRef } = await import(
-  '../../../src/lib/images.js'
-);
+const { activateImageSet, bundledImageSet, k3sVersion, TRAEFIK_MIRROR, traefikImageRef } =
+  await import('../../../src/lib/images.js');
 const { CHANNEL_SCHEMA } = await import('../../../src/lib/version-channel.js');
 const { gatherDeploymentConfig } = await import('../../../src/lib/deploy/prompts.js');
 const { loadProjectConfig } = await import('../../../src/lib/config.js');
@@ -314,6 +313,12 @@ describe('a deploy resolves one version set at its start and records it', () => 
   const sizes = { serverType: 'cpx22', masterServerType: 'cpx22', dbServerType: 'cpx22' };
   const ref = (name: string, version: string) =>
     `ghcr.io/hyperformant/${name}:${version}@sha256:${'b'.repeat(64)}`;
+  // From the bundled tag, so a Traefik minor bump moves these with it.
+  const [major, minor] = TRAEFIK_MIRROR.tag.slice(1).split('.').map(Number);
+  /** Traefik one patch line ahead of the bundled copy, on its minor. */
+  const TRAEFIK_PATCH = `v${major}.${minor}.99`;
+  /** Traefik's next minor, which only a newer CLI release bundles. */
+  const TRAEFIK_NEXT_MINOR = `v${major}.${minor + 1}.0`;
   /** A channel list one patch ahead of the bundled copy on Traefik and k3s. */
   function channelFile() {
     const set = bundledImageSet();
@@ -321,7 +326,7 @@ describe('a deploy resolves one version set at its start and records it', () => 
       schema: CHANNEL_SCHEMA,
       sets: [
         {
-          images: { ...set.images, traefik: ref('traefik', 'v3.7.99') },
+          images: { ...set.images, traefik: ref('traefik', TRAEFIK_PATCH) },
           kubernetes: { ...set.kubernetes, k3s: 'v1.37.99+k3s1' },
         },
       ],
@@ -349,8 +354,8 @@ describe('a deploy resolves one version set at its start and records it', () => 
     const read = stubChannel(channelFile());
     const env = await deployUntilFailure(gathered('compose', false, sizes));
     expect(read).toHaveBeenCalledTimes(1);
-    expect(env.imageSet.images.traefik).toBe(ref('traefik', 'v3.7.99'));
-    expect(traefikImageRef()).toBe(ref('traefik', 'v3.7.99'));
+    expect(env.imageSet.images.traefik).toBe(ref('traefik', TRAEFIK_PATCH));
+    expect(traefikImageRef()).toBe(ref('traefik', TRAEFIK_PATCH));
   });
 
   it('a bad channel falls back to the bundled copy with one quiet note, and the deploy goes on', async () => {
@@ -368,13 +373,13 @@ describe('a deploy resolves one version set at its start and records it', () => 
   it("a list that also holds a newer release's lines: this CLI's own patches, and no note", async () => {
     const file = channelFile();
     const newer = structuredClone(file.sets[0]);
-    newer.images.traefik = ref('traefik', 'v3.8.0');
+    newer.images.traefik = ref('traefik', TRAEFIK_NEXT_MINOR);
     newer.kubernetes.k3s = 'v1.38.0+k3s1';
     file.sets.unshift(newer);
     stubChannel(file);
     clackMock.log.info.mockClear();
     const env = await deployUntilFailure(gathered('kubernetes', false, sizes));
-    expect(env.imageSet.images.traefik).toBe(ref('traefik', 'v3.7.99'));
+    expect(env.imageSet.images.traefik).toBe(ref('traefik', TRAEFIK_PATCH));
     expect(env.imageSet.kubernetes.k3s).toBe('v1.37.99+k3s1');
     const notes = clackMock.log.info.mock.calls.map(([line]) => String(line));
     expect(notes.join('\n')).not.toContain('version channel');
@@ -382,7 +387,7 @@ describe('a deploy resolves one version set at its start and records it', () => 
 
   it('a list with no set for this CLI: the bundled copy, with one quiet note', async () => {
     const file = channelFile();
-    file.sets[0].images.traefik = ref('traefik', 'v3.8.0');
+    file.sets[0].images.traefik = ref('traefik', TRAEFIK_NEXT_MINOR);
     stubChannel(file);
     clackMock.log.info.mockClear();
     const env = await deployUntilFailure(gathered('kubernetes', false, sizes));
@@ -424,7 +429,7 @@ describe('a deploy resolves one version set at its start and records it', () => 
       envConfig: { deployMode: 'kubernetes', deployedAt: '2026-11-01', imageSet: old },
     });
     expect(env.imageSet.kubernetes).toEqual(old.kubernetes);
-    expect(env.imageSet.images.traefik).toBe(ref('traefik', 'v3.7.99'));
+    expect(env.imageSet.images.traefik).toBe(ref('traefik', TRAEFIK_PATCH));
     expect(k3sVersion()).toBe(old.kubernetes.k3s);
   });
 

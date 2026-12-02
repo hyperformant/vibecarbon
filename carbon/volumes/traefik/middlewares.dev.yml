@@ -30,6 +30,9 @@ http:
           - "X-User-Email"
           - "X-User-Role"
         trustForwardHeader: true
+        # verify-role answers with a few bytes; a bound keeps a bad answer
+        # from filling memory (forward-auth-trust-census.test.ts says why 4 KiB).
+        maxResponseBodySize: 4096
 
     # Chain: strip spoofed headers → verify admin role
     admin-auth:
@@ -55,6 +58,9 @@ http:
           # Traefik overwrites any client-supplied copy with this verified value.
           - "X-Authenticated-User"
         trustForwardHeader: true
+        # verify-role answers with a few bytes; a bound keeps a bad answer
+        # from filling memory (forward-auth-trust-census.test.ts says why 4 KiB).
+        maxResponseBodySize: 4096
 
     # Chain: strip spoofed headers → verify super_admin role
     super-admin-auth:

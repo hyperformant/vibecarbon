@@ -121,3 +121,6 @@ spec:
       - X-Authenticated-User
     # The auth request gets X-Forwarded-* from the real request, never the client's.
     trustForwardHeader: false
+    # verify-role answers with a few bytes; a bound keeps a bad answer
+    # from filling memory (forward-auth-trust-census.test.ts says why 4 KiB).
+    maxResponseBodySize: 4096
