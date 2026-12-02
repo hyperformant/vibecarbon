@@ -292,14 +292,16 @@ describe('planChannel', () => {
   });
 
   it('a patch moves that one ref and mirrors it, and the result passes the CLI validator', async () => {
-    const out = await plan({ tags: tagsFor('library/traefik', 'v3.7.99') });
+    const out = await plan({ tags: tagsFor('library/traefik', TRAEFIK_PATCH) });
     expect(out.changed).toBe(true);
-    expect(out.file.images.traefik).toBe(`ghcr.io/hyperformant/traefik:v3.7.99@${digest('a')}`);
+    expect(out.file.images.traefik).toBe(
+      `ghcr.io/hyperformant/traefik:${TRAEFIK_PATCH}@${digest('a')}`,
+    );
     expect(out.file.images.socat).toBe(bundled.images.socat);
     expect(out.include).toEqual([
       {
-        src: 'docker.io/library/traefik:v3.7.99',
-        dst: 'ghcr.io/hyperformant/traefik:v3.7.99',
+        src: `docker.io/library/traefik:${TRAEFIK_PATCH}`,
+        dst: `ghcr.io/hyperformant/traefik:${TRAEFIK_PATCH}`,
         digest: digest('a'),
         index: expect.stringMatching(/^sha256:/),
       },
@@ -509,19 +511,19 @@ describe('planChannel', () => {
     ['text in the digest', { digest: `sha256:${'a'.repeat(63)}\nx`, index: digest('b') }],
   ])('%s from upstream fails the validator before it can reach a list', async (_what, answer) => {
     await expect(
-      plan({ tags: tagsFor('library/traefik', 'v3.7.99'), manifest: async () => answer }),
+      plan({ tags: tagsFor('library/traefik', TRAEFIK_PATCH), manifest: async () => answer }),
     ).rejects.toThrow(/images\.traefik/);
   });
 
   it('an upstream that answers with no amd64 stops the job, naming the image', async () => {
     await expect(
       plan({
-        tags: tagsFor('library/traefik', 'v3.7.99'),
+        tags: tagsFor('library/traefik', TRAEFIK_PATCH),
         manifest: async () => {
-          throw new Error('no linux/amd64 in library/traefik:v3.7.99');
+          throw new Error(`no linux/amd64 in library/traefik:${TRAEFIK_PATCH}`);
         },
       }),
-    ).rejects.toThrow(/library\/traefik:v3\.7\.99/);
+    ).rejects.toThrow(`library/traefik:${TRAEFIK_PATCH}`);
   });
 });
 

@@ -6,7 +6,9 @@ import {
   dbImageRef,
   NODE_RUNTIME_IMAGE,
   resolveDbImage,
+  TRAEFIK_MIRROR,
 } from '../../../src/lib/images.js';
+import { compareVersions } from '../../../src/lib/version-channel.js';
 
 describe('node runtime base image ref', () => {
   it('is the pre-published revision tag the app image builds FROM', () => {
@@ -89,5 +91,15 @@ describe('resolveDbImage (VIBECARBON_DB_IMAGE override)', () => {
       if (saved === undefined) delete process.env.VIBECARBON_DB_IMAGE;
       else process.env.VIBECARBON_DB_IMAGE = saved;
     }
+  });
+});
+
+describe('bundled Traefik', () => {
+  // A floor, not a pin: a later bump needs no edit here. v3.8.0 fixes
+  // GHSA-3rh5-223h-cpwr, GHSA-42x2-976f-ph52 and GHSA-9657-c2gv-wjpj, which
+  // v3.7.19 (the copy before it) carries. The bundled copy is what a deploy
+  // runs when the channel cannot be read, so it never goes back below that.
+  it('is v3.8.0 or newer, so a deploy without the channel runs the fixed proxy', () => {
+    expect(compareVersions(TRAEFIK_MIRROR.tag, 'v3.8.0')).toBeGreaterThanOrEqual(0);
   });
 });

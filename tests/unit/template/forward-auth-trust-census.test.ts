@@ -1,11 +1,11 @@
 /**
  * Every ForwardAuth middleware says what it does with X-Forwarded headers.
  *
- * Why. Traefik v3.7 treats `trustForwardHeader` as three states. Left unset it
- * keeps a legacy path that removes some X-Forwarded headers from the auth
- * request and passes others through as the client sent them, and it logs a
- * warning at every start (pkg/middlewares/auth/forward.go). ForwardAuth is the
- * gate on the admin tools, so its headers are never left to that path.
+ * Why. Since v3.7 Traefik treats `trustForwardHeader` as three states. Left
+ * unset it keeps a legacy path that removes some X-Forwarded headers from the
+ * auth request and passes others through as the client sent them, and it logs
+ * a warning at every start (pkg/middlewares/auth/forward.go). ForwardAuth is
+ * the gate on the admin tools, so its headers are never left to that path.
  *
  * How. A census over the template's dynamic config and k8s manifests: each
  * `forwardAuth:` block must set `trustForwardHeader` itself.
