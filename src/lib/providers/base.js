@@ -1537,11 +1537,26 @@ export class BaseProvider {
   }
 
   /**
-   * List all private networks.
+   * List all private networks, as the bare array: the `items` of
+   * listNetworksDetailed, which each provider implements. After a walk that
+   * failed part way it answers the pages already read, like listVolumes.
+   * Vultr and Scaleway override it, and listLoadBalancers, to answer [] once
+   * any read came back with an HTTP error
+   * (list-networks-load-balancers.test.ts records both).
    * @returns {Promise<object[]>}
    */
   async listNetworks() {
-    throw new Error('listNetworks() must be implemented by subclass');
+    return (await this.listNetworksDetailed()).items;
+  }
+
+  /**
+   * listNetworks with the walk's completeness signal, for a caller that must
+   * not read part of the list as the whole (deleteVpcByName, destroy's
+   * autoscaler sweep).
+   * @returns {Promise<{ items: object[], complete: boolean, status?: number }>}
+   */
+  async listNetworksDetailed() {
+    throw new Error('listNetworksDetailed() must be implemented by subclass');
   }
 
   /**
@@ -1596,11 +1611,13 @@ export class BaseProvider {
   }
 
   /**
-   * List all load balancers.
+   * List all load balancers, as the bare array: the `items` of
+   * listLoadBalancersDetailed (see listNetworks for what a failed read
+   * leaves, and for the two providers that override it).
    * @returns {Promise<object[]>}
    */
   async listLoadBalancers() {
-    throw new Error('listLoadBalancers() must be implemented by subclass');
+    return (await this.listLoadBalancersDetailed()).items;
   }
 
   /**

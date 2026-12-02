@@ -1632,17 +1632,11 @@ export class HetznerProvider extends BaseProvider {
   }
 
   /**
-   * List ALL private networks, walking pagination — destroy's cluster-network
-   * lookup (which also seeds `clusterLocations`) filters this client-side.
-   * @returns {Promise<object[]>}
-   */
-  async listNetworks() {
-    return (await this.listNetworksDetailed()).items;
-  }
-
-  /**
-   * listNetworks with the walk's completeness signal, for a caller that must
-   * not read part of the list as the whole (destroy's autoscaler sweep).
+   * ALL private networks, walking pagination, with the walk's completeness
+   * signal (the base's listNetworks is its `items`): destroy's
+   * cluster-network lookup, which also seeds `clusterLocations`, filters
+   * them client-side, and its autoscaler sweep must not read part of the
+   * list as the whole.
    * @returns {Promise<{items: object[], complete: boolean, status?: number}>}
    */
   async listNetworksDetailed() {
@@ -1683,17 +1677,11 @@ export class HetznerProvider extends BaseProvider {
   }
 
   /**
-   * List ALL load balancers, walking pagination — the CCM-load-balancer
-   * cleanup filters these client-side by network membership.
-   * @returns {Promise<object[]>}
-   */
-  async listLoadBalancers() {
-    return this.#listAllPages('/load_balancers', 'load_balancers');
-  }
-
-  /**
-   * listLoadBalancers with the walk's completeness signal, for a caller that
-   * must not read a short listing as "no load balancers" (destroy).
+   * ALL load balancers, walking pagination, with the walk's completeness
+   * signal (the base's listLoadBalancers is its `items`): the
+   * CCM-load-balancer cleanup filters them client-side by network
+   * membership, and destroy must not read a short listing as "no load
+   * balancers".
    * @returns {Promise<{items: object[], complete: boolean, status?: number}>}
    */
   async listLoadBalancersDetailed() {

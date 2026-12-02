@@ -1284,7 +1284,9 @@ export class VultrProvider extends BaseProvider {
   }
 
   /**
-   * List ALL VPCs (soft-fail []). The k8s tiers make one per stack,
+   * List ALL VPCs. Its own, not the base's: [] once any read came back with
+   * an HTTP error, where the base answers the pages already read
+   * (list-networks-load-balancers.test.ts). The k8s tiers make one per stack,
    * described `${clusterName}-network` (vultr-k8s.js); `name` is the
    * provider-neutral identity callers match on (autoscaler groups.js,
    * destroy.js), and Vultr calls it `description`. The compose tier makes
@@ -1386,7 +1388,8 @@ export class VultrProvider extends BaseProvider {
   }
 
   /**
-   * List ALL load balancers (soft-fail []).
+   * List ALL load balancers. Its own, like listNetworks: [] once any read
+   * came back with an HTTP error.
    * @returns {Promise<object[]>}
    */
   async listLoadBalancers() {

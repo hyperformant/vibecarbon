@@ -1399,23 +1399,14 @@ export class DigitalOceanProvider extends BaseProvider {
   }
 
   /**
-   * List ALL VPCs (DO's private-network equivalent), walking pagination
-   * (M3 Task 5b — same per_page=50 + guarded links.pages.next walk as
-   * listServers). A DO account starts with ~10 default VPCs; a single-page
-   * fetch could silently truncate before the cluster's own VPC, causing
-   * carbon-autoscaler's `_lookupNetworkId` (groups.js) to refuse worker
-   * creation. Soft-fail contract: [] on a non-ok first-page response
-   * (mid-walk failure keeps whatever was already collected), matching
-   * listServers.
-   * @returns {Promise<object[]>}
-   */
-  async listNetworks() {
-    return (await this.listNetworksDetailed()).items;
-  }
-
-  /**
-   * listNetworks with the walk's completeness signal, for a caller that must
-   * not read part of the list as the whole (deleteVpcByName).
+   * ALL VPCs (DO's private-network equivalent), walking pagination (the
+   * same per_page=50 + guarded links.pages.next walk as listServers), with
+   * the walk's completeness signal for a caller that must not read part of
+   * the list as the whole (deleteVpcByName). The base's listNetworks is its
+   * `items`. A DO account starts with about 10 default VPCs; a single-page
+   * fetch could truncate before the cluster's own VPC, and
+   * carbon-autoscaler's `_lookupNetworkId` (groups.js) would refuse to
+   * create workers.
    * @returns {Promise<{items: object[], complete: boolean, status?: number}>}
    */
   async listNetworksDetailed() {
@@ -1570,20 +1561,11 @@ export class DigitalOceanProvider extends BaseProvider {
   }
 
   /**
-   * List ALL load balancers, walking pagination (M3 Task 5b — same
-   * per_page=50 + guarded links.pages.next walk as listServers). A
-   * single-page fetch could silently miss load balancers past the first
-   * page, causing the destroy sweep to leak them. Soft-fail contract: []
-   * on a non-ok first-page response, matching listServers.
-   * @returns {Promise<object[]>}
-   */
-  async listLoadBalancers() {
-    return (await this.listLoadBalancersDetailed()).items;
-  }
-
-  /**
-   * listLoadBalancers with the walk's completeness signal, for a caller that
-   * must not read a short listing as "no load balancers" (destroy).
+   * ALL load balancers, walking pagination (the same walk as listServers: a
+   * single-page fetch could miss load balancers past the first page, and the
+   * destroy sweep would leak them), with the walk's completeness signal for
+   * a caller that must not read a short listing as "no load balancers"
+   * (destroy). The base's listLoadBalancers is its `items`.
    * @returns {Promise<{items: object[], complete: boolean, status?: number}>}
    */
   async listLoadBalancersDetailed() {

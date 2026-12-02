@@ -1361,18 +1361,11 @@ export class LinodeProvider extends BaseProvider {
   }
 
   /**
-   * List ALL VPCs (paginated walk, soft-fail [] on non-ok). The k8s tiers
+   * ALL VPCs (paginated walk), with the walk's completeness signal for a
+   * caller that must not read part of the list as the whole
+   * (deleteVpcByName). The base's listNetworks is its `items`. The k8s tiers
    * create one VPC per stack, labelled `${clusterName}-network`; destroy
-   * finds it here by that exact label.
-   * @returns {Promise<object[]>}
-   */
-  async listNetworks() {
-    return (await this.listNetworksDetailed()).items;
-  }
-
-  /**
-   * listNetworks with the walk's completeness signal, for a caller that must
-   * not read part of the list as the whole (deleteVpcByName).
+   * finds it by that exact label.
    * @returns {Promise<{items: object[], complete: boolean, status?: number}>}
    */
   async listNetworksDetailed() {
@@ -1564,18 +1557,11 @@ export class LinodeProvider extends BaseProvider {
   }
 
   /**
-   * List ALL NodeBalancers — Linode's load-balancer product (paginated
-   * walk, soft-fail [] on non-ok). Compose deploys create none; enumerated
-   * for the same leak-can't-hide reason as listNetworks.
-   * @returns {Promise<object[]>}
-   */
-  async listLoadBalancers() {
-    return (await this.listLoadBalancersDetailed()).items;
-  }
-
-  /**
-   * listLoadBalancers with the walk's completeness signal, for a caller that
-   * must not read a short listing as "no load balancers" (destroy).
+   * ALL NodeBalancers, Linode's load-balancer product (paginated walk), with
+   * the walk's completeness signal for a caller that must not read a short
+   * listing as "no load balancers" (destroy). The base's listLoadBalancers
+   * is its `items`. Compose deploys create none; enumerated so a leak cannot
+   * hide, like the VPCs.
    * @returns {Promise<{items: object[], complete: boolean, status?: number}>}
    */
   async listLoadBalancersDetailed() {

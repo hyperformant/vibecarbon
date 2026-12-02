@@ -2199,7 +2199,9 @@ export class ScalewayProvider extends BaseProvider {
   }
 
   /**
-   * List ALL Private Networks (soft-fail []). The k8s tiers make one per
+   * List ALL Private Networks. Its own, not the base's: [] once any read
+   * came back with an HTTP error, where the base answers what was already
+   * read (list-networks-load-balancers.test.ts). The k8s tiers make one per
    * stack, named `${clusterName}-network` (scaleway-k8s.js), in a VPC of the
    * same name; destroy and the autoscaler find it by that name, and destroy
    * reads cluster membership from servers' private_nics (serverNetworkIds).
@@ -2382,8 +2384,9 @@ export class ScalewayProvider extends BaseProvider {
   }
 
   /**
-   * List ALL load balancers (soft-fail []) — never provisioned by the
-   * compose tier; enumerated for leak-visibility parity.
+   * List ALL load balancers. Its own, like listNetworks: [] once any read
+   * came back with an HTTP error. Never provisioned by the compose tier;
+   * enumerated so a leak cannot hide.
    * @returns {Promise<object[]>}
    */
   async listLoadBalancers() {
