@@ -76,7 +76,7 @@ One escaper per sink: `src/lib/shell.js` for shell, SQL and YAML; `src/lib/doten
 *.key
 ```
 
-`.vibecarbon/` holds the deploy SSH key, kubeconfigs, per-env `known_hosts`, and deployment-state metadata: anything with `.vibecarbon/` in its path is assumed sensitive. (Pulumi stack state lives in the project's Hetzner S3 bucket, not here.)
+`.vibecarbon/` holds the deploy SSH key, kubeconfigs, per-env `known_hosts`, the project's state file (`state.json`: each environment's record and the operator addresses), and deployment-state metadata: anything with `.vibecarbon/` in its path is assumed sensitive. (Pulumi stack state lives in the project's Hetzner S3 bucket, not here.)
 
 Enforcement:
 - `src/create.js` asserts at startup that the bundled `.gitignore` contains these patterns; a missing pattern fails the CLI before it touches the filesystem.
@@ -182,14 +182,14 @@ The same steps rotate `DIGITALOCEAN_API_TOKEN`, `LINODE_API_TOKEN`, `VULTR_API_T
 ### Access control
 
 - **Database**: every table is RLS-protected by default. The server's `adminDb` handle bypasses RLS; only census-listed files may use it, and the database has no public port.
-- **SSH / k8s API**: both ports are locked to a project-level operator-CIDR allowlist persisted in `.vibecarbon.json` under `operatorCidrs`. There is no default: a deploy with no CIDRs configured fails loudly rather than silently provisioning an open firewall. See [Operator-IP firewall lock](#operator-ip-firewall-lock-h-2) below.
+- **SSH / k8s API**: both ports are locked to a project-level operator-CIDR allowlist persisted in `.vibecarbon/state.json` under `operatorCidrs`. There is no default: a deploy with no CIDRs configured fails loudly rather than silently provisioning an open firewall. See [Operator-IP firewall lock](#operator-ip-firewall-lock-h-2) below.
 - **Admin role**: the server-controlled `"user".role` column set to `super_admin`. Audit assignments quarterly.
 
 #### Operator-IP firewall lock (H-2)
 
-Every vibecarbon command that needs SSH or k8s API access (`deploy`, `shell`, `diagnose`, `scale`, `failover`, `backup`, `restore`, `update`, `configure cicd <env>`, `destroy`) detects the operator's public IP and saves it under `operatorCidrs`. Under CI (`CI=true`), a run that won't prompt trusts the saved list instead, since a CI runner's address changes every run: `-y` on the commands that take it, and any `configure cicd <env>` run with no terminal on stdin. `shell` and `diagnose` always detect when they have the environment's provider token, and skip the check without one. Each environment records the list its firewall was last given (`operatorCidrsPushed`). When that record lacks your address, the command pushes the saved list to the environment's firewall through its own provider's API, so an address saved by a command on another environment still gets in. Once the record holds your address, later commands from it leave the firewall alone, and they refresh its `lastUsedAt` at most once a day, so a routine command leaves the committed `.vibecarbon.json` as it was. `status` does the same for every deployed environment at once, but only when run in a terminal outside CI, so a status from cron, a CI job or a pipe stays a pure read. A push always sends the whole saved list, which replaces the SSH and k8s API sources on that firewall. From a checkout whose list is behind, a push can re-open an entry someone removed or drop a teammate's newer one, so run commands from an up-to-date checkout. A command never pushes just because the lists differ, only when the record lacks your own address.
+Every vibecarbon command that needs SSH or k8s API access (`deploy`, `shell`, `diagnose`, `scale`, `failover`, `backup`, `restore`, `update`, `configure cicd <env>`, `destroy`) detects the operator's public IP and saves it under `operatorCidrs`. Under CI (`CI=true`), a run that won't prompt trusts the saved list instead, since a CI runner's address changes every run: `-y` on the commands that take it, and any `configure cicd <env>` run with no terminal on stdin. `shell` and `diagnose` always detect when they have the environment's provider token, and skip the check without one. Each environment records the list its firewall was last given (`operatorCidrsPushed`). When that record lacks your address, the command pushes the saved list to the environment's firewall through its own provider's API, so an address saved by a command on another environment still gets in. Once the record holds your address, later commands from it leave the firewall alone, and they refresh its `lastUsedAt` at most once a day, so a routine command writes neither project file. `status` does the same for every deployed environment at once, but only when run in a terminal outside CI, so a status from cron, a CI job or a pipe stays a pure read. A push always sends the whole saved list, which replaces the SSH and k8s API sources on that firewall. The list is this machine's own, since git ignores `.vibecarbon/state.json`. A command never pushes just because the lists differ, only when the record lacks your own address.
 
-The list lives in `.vibecarbon.json`:
+The list lives in `.vibecarbon/state.json`, which git ignores, so your addresses and each deploy's record stay out of the repository's history:
 
 ```json
 {
@@ -205,7 +205,7 @@ Manage the list with `vibecarbon access`:
 - `vibecarbon access remove <cidr>`: remove and push to the firewall
 - `vibecarbon access prune`: drop entries with `lastUsedAt > 90d`
 
-**CI (`CI=true`, with `-y` or a `configure cicd <env>` run with no terminal)**: auto-detect is suppressed, since CI runners have ephemeral IPs that would pollute the list. Outside CI such a run still detects your address. In CI, either bootstrap with `ALLOWED_SSH_IPS="1.2.3.4/32,5.6.7.8/32"` once, or commit a populated `operatorCidrs` to `.vibecarbon.json`.
+**CI (`CI=true`, with `-y` or a `configure cicd <env>` run with no terminal)**: auto-detect is suppressed, since CI runners have ephemeral IPs that would pollute the list. Outside CI such a run still detects your address. In CI, set `ALLOWED_SSH_IPS="1.2.3.4/32,5.6.7.8/32"`: a fresh checkout has no `.vibecarbon/state.json`, so it has no saved list.
 
 **Lockout escape**: if you can't add your IP through the normal flow (no API token for the environment's provider, or its API unreachable), edit the firewall rules in your provider's web console. On Hetzner, `vibecarbon console <node>` opens its web VNC, which bypasses the firewall entirely.
 

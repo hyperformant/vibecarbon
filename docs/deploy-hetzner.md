@@ -62,7 +62,7 @@ migration = `destroy` + fresh deploy with `-restore`).
 
 Server types are picked automatically per region based on live availability
 (small shared-vCPU types for masters/workers, a larger type for the database
-node). You can override them in the deploy prompt or `.vibecarbon.json`.
+node). You can override them in the deploy prompt or `.vibecarbon/state.json`.
 
 ## x86-64 only
 
@@ -75,7 +75,7 @@ server type can still arrive as raw text:
 
 | Path | Behaviour on an ARM type |
 |------|--------------------------|
-| `deploy` (including types read from `.vibecarbon.json`) | exits 1 before provisioning |
+| `deploy` (including types read from `.vibecarbon/state.json`) | exits 1 before provisioning |
 | `scale -type cax…` | exits 1 |
 | `failover -server-type cax…` | exits 1 |
 | `failover` on a persisted ARM `ha.standbyWorkerSpec.serverType` | aborts before adding any capacity; the primary is untouched |
@@ -83,7 +83,7 @@ server type can still arrive as raw text:
 
 ### Migrating an environment created before this
 
-**An environment whose `.vibecarbon.json` carries a `cax*` type can no longer
+**An environment whose `.vibecarbon/state.json` carries a `cax*` type can no longer
 be redeployed.** This is deliberate: the amd64 app image cannot exec on arm64
 nodes, so those deploys were already broken. The guard just makes the failure
 immediate and legible instead of surfacing as `exec format error` after the
@@ -96,7 +96,7 @@ fix. The migration is a **replace + restore**:
 vibecarbon backup <env>     # capture a fresh base backup
 vibecarbon destroy <env>
 vibecarbon deploy <env>     # choose x86 types at the server-type prompt, or
-                            # edit the cax* values in .vibecarbon.json first
+                            # edit the cax* values in .vibecarbon/state.json first
 vibecarbon restore <env>
 ```
 
@@ -125,7 +125,7 @@ depends on the rest of the standby's topology:
   across architectures, so the only route is the replace + restore above.
 
 Check `ha.standby.masterServerType` and `ha.standby.dbServerType` in
-`.vibecarbon.json` to tell which case you are in before you rely on the flag.
+`.vibecarbon/state.json` to tell which case you are in before you rely on the flag.
 Either way, complete the replace + restore afterwards so the persisted config
 stops carrying an ARM type.
 
@@ -138,7 +138,7 @@ vibecarbon deploy
 # Seeded — env and mode given, prompts for the rest
 vibecarbon deploy prod -mode k8s-ha -region hel1
 
-# Scripted — settings from .vibecarbon.json, no confirmations
+# Scripted — settings from .vibecarbon/state.json, no confirmations
 vibecarbon deploy prod -y
 ```
 
@@ -266,7 +266,7 @@ share, is never deleted by destroy; delete it by hand once nothing uses it. The 
 the redeploy derives the same name, so it resumes the same warm state backend.
 
 **2. (Older CLIs only) Re-seed the environment block.** `destroy` removes
-`environments.<env>` from `.vibecarbon.json` and records what the
+`environments.<env>` from `.vibecarbon/state.json` and records what the
 environment *was* — provider, domain, DNS zone, backup bucket and schedule,
 region, server types, and its mode (a k8s-ha pair comes back as a pair) —
 under `destroyedEnvironments.<env>`. A later
@@ -335,7 +335,8 @@ vibecarbon backup <env>          # proves wal-g archives from the new server
 vibecarbon backup <env> -l       # the new backup is on a new timeline (base_00000002…)
 ```
 
-Commit the updated `.vibecarbon.json`.
+Nothing is left to commit: the environment's new record is in the git-ignored
+`.vibecarbon/state.json`.
 
 ## High availability
 

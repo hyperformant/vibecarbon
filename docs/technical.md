@@ -422,7 +422,7 @@ When accessing an admin dashboard without a valid session:
 
 ### Operator Access & Firewall Management (`vibecarbon access`)
 
-Interactive operations (`deploy`, `shell`, `diagnose`, `scale`, `failover`, `backup`, `restore`) automatically detect the operator's public IPv4 address and append it to `.vibecarbon.json` (`operatorCidrs`), patching the live cloud firewall via the provider API.
+Interactive operations (`deploy`, `shell`, `diagnose`, `scale`, `failover`, `backup`, `restore`) automatically detect the operator's public IPv4 address and append it to `.vibecarbon/state.json` (`operatorCidrs`), patching the live cloud firewall via the provider API.
 
 #### CIDR Allowlist Management
 
@@ -664,7 +664,7 @@ The command:
 - Accepts `-server-type <id>` to retry provisioning on different hardware during capacity events
 - Fails gracefully: provisioning failures abort cleanly with the primary untouched (convergent re-run is safe)
 
-**One archive folder per database lineage.** The environment's backup prefix (`WALG_S3_PREFIX_BASE`, `backups/<project>/<env>/walg`) holds one folder per database, named by its system identifier. Every wal-g caller in the db container sources `walg-env.sh` (`carbon/volumes/db/walg-env.sh`, copied into the `vibecarbon-wal-archive` ConfigMap on k8s), which exports `WALG_S3_PREFIX=<base>/<system identifier>`, or `<base>/$RESTORE_LINEAGE` during a restore's fetch. A destroyed and redeployed environment is a new database, so it archives beside the old one and never takes over its newest base; `WALG_PREVENT_WAL_OVERWRITE=true` refuses a segment name already archived with other bytes. Each deploy records the database's system identifier as `backup.lineage` in `.vibecarbon.json` (a changed one moves the old value to `backup.priorLineages`), and the record survives a destroy. `vibecarbon restore` reads one lineage: `-lineage <id>`, or the recorded one when it covers the restore point and no other lineage holds a newer base. A `-source base_...` name that only one lineage holds picks that lineage, since you named the backup. Otherwise it refuses and lists each lineage with its newest base.
+**One archive folder per database lineage.** The environment's backup prefix (`WALG_S3_PREFIX_BASE`, `backups/<project>/<env>/walg`) holds one folder per database, named by its system identifier. Every wal-g caller in the db container sources `walg-env.sh` (`carbon/volumes/db/walg-env.sh`, copied into the `vibecarbon-wal-archive` ConfigMap on k8s), which exports `WALG_S3_PREFIX=<base>/<system identifier>`, or `<base>/$RESTORE_LINEAGE` during a restore's fetch. A destroyed and redeployed environment is a new database, so it archives beside the old one and never takes over its newest base; `WALG_PREVENT_WAL_OVERWRITE=true` refuses a segment name already archived with other bytes. Each deploy records the database's system identifier as `backup.lineage` in `.vibecarbon/state.json` (a changed one moves the old value to `backup.priorLineages`), and the record survives a destroy. `vibecarbon restore` reads one lineage: `-lineage <id>`, or the recorded one when it covers the restore point and no other lineage holds a newer base. A `-source base_...` name that only one lineage holds picks that lineage, since you named the backup. Otherwise it refuses and lists each lineage with its newest base.
 
 **The wal-g write-guard moves with the role (both HA modes).** The wal-g role
 is the backup write-guard: `standby` makes WAL archiving and base backups no-op
@@ -726,7 +726,7 @@ primary never saw. The abort resolves that for its own standby:
 
 - Before it stops the standby, the abort reads the standby's lineage (recovery
   state, system identifier, timeline). If the standby is out of recovery, the
-  abort records that exact copy as discardable in `.vibecarbon.json`
+  abort records that exact copy as discardable in `.vibecarbon/state.json`
   (`ha.discardableStandby`: address, system identifier, timeline). The
   operator chose the old primary, so that copy's writes are given up,
   including any writes it takes after the abort.

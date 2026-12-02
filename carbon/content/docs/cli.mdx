@@ -612,7 +612,7 @@ version wrote there.
 cluster or holds a secret stays with `vibecarbon deploy <env>`: your secrets,
 the database StatefulSet, the TLS certificate, the backup CronJob and its
 settings, the Traefik and registry Deployments, and volumes. The deploy applies
-those from `.env.local` and `.vibecarbon.json`, on a GitOps cluster as on any
+those from `.env.local` and `.vibecarbon/state.json`, on a GitOps cluster as on any
 other.
 Nothing is copied to GitHub for them, and no cloud provider token goes there.
 So after you change a secret or the infrastructure, deploy again. The run ends
@@ -881,7 +881,7 @@ its data:
   the cluster still runs the retired Helm chart database.
 
 > Server types, worker bounds, domain, DNS provider, S3 credentials, and backup
-> schedules are configured interactively or via `.vibecarbon.json`, and they don't
+> schedules are configured interactively or via `.vibecarbon/state.json`, and they don't
 > have CLI flags. The "does this deserve a flag?" question is the forcing
 > function for elegance: anything you'd set once and forget belongs in the
 > config file.
@@ -1314,21 +1314,21 @@ Every command that needs SSH or k8s-API access (`deploy`, `shell`, `diagnose`,
 `scale`, `failover`, `backup`, `restore`, `destroy`, `update`,
 `configure cicd <env>`) auto-detects the
 operator's public IP and persists it under `operatorCidrs` in
-`.vibecarbon.json`. When the environment's firewall was last pushed a list
+`.vibecarbon/state.json`. When the environment's firewall was last pushed a list
 without it (its `operatorCidrsPushed` record), the command pushes the saved list
 through the environment's provider API. Once the record holds your address,
 later commands from it push nothing, and refresh its `lastUsedAt` at most once
-a day. A push sends the whole saved list, so run commands from an up-to-date
-checkout: a list that is behind would re-open an entry someone removed.
+a day. A push sends the whole saved list. The file is git-ignored, so the
+list is this machine's own.
 
 **A run that won't prompt does *not* auto-detect under CI** (CI sets
 `CI=true`), since CI runners have ephemeral IPs that would pollute the list.
 That is `-y` on the commands that take it, and any `configure cicd <env>` run
 with no terminal on stdin. Outside CI such a run still detects, and `shell` and
 `diagnose` always do when they have the environment's provider token (without
-one they skip the check). In CI, either commit a populated `operatorCidrs` to
-`.vibecarbon.json` or set `ALLOWED_SSH_IPS="1.2.3.4/32,5.6.7.8/32"` once on the
-first deploy.
+one they skip the check). In CI, set
+`ALLOWED_SSH_IPS="1.2.3.4/32,5.6.7.8/32"`: a fresh checkout has no
+`.vibecarbon/state.json`, so it has no saved list.
 
 If you somehow lock yourself out (no API token for the environment's provider,
 or its API unreachable), edit the firewall in your provider's web console. On
