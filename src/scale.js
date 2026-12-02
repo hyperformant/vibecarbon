@@ -110,7 +110,6 @@ import { convergeClusterInfra } from './lib/iac/converge-cluster.js';
 import { localKubeconfigPath } from './lib/kubeconfig.js';
 import { requireOperatorIpAccess } from './lib/operator-ip-gate.js';
 import { perfAsync } from './lib/perf.js';
-import { repairLegacyEnvQuoting } from './lib/project.js';
 import { runProjectAssignment } from './lib/project-assignment.js';
 import { assertInProjectDir } from './lib/project-guard.js';
 import { providerFor, providerIdFor, resolveProviderToken } from './lib/providers/index.js';
@@ -2260,12 +2259,6 @@ export async function run(args) {
   const projectConfig = assertInProjectDir();
 
   introCommand('scale');
-
-  // Heal pre-2026-09-20 POSIX-quoted lines in the local .env/.env.local
-  // before anything reads them: the compose strategy bundles the local .env
-  // as the new server's baseline (renderBundle), and the provider token is
-  // resolved from .env.local. A truncated read would ship as-is.
-  repairLegacyEnvQuoting(process.cwd());
 
   // A killed earlier deploy or scale leaves its host-side delta work dir (a
   // full image save) in the temp dir: clear those before this run sends one.

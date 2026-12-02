@@ -64,13 +64,7 @@ import {
   seedLockfileFromTemplate,
   writePnpmWorkspaceSettings,
 } from './lib/package-manager.js';
-import {
-  detectPackageManager,
-  loadEnvVariables,
-  loadManifest,
-  repairLegacyEnvQuoting,
-  setEnvVar,
-} from './lib/project.js';
+import { detectPackageManager, loadEnvVariables, loadManifest, setEnvVar } from './lib/project.js';
 import { assertInProjectDir } from './lib/project-guard.js';
 import { sidecarBlocked, symlinkedComponent, writeSidecar } from './lib/project-write-guard.js';
 import { generatePassword } from './lib/secrets.js';
@@ -433,11 +427,6 @@ export function betterAuthUpgradeNotes(status, { dryRun = false } = {}) {
  * @returns {object} - Variables keyed by placeholder name (without braces)
  */
 function reconstructVariables(cwd, { dryRun = false } = {}) {
-  // Runs BEFORE the env is read below, so the reconstructed variables (and any
-  // template rendered from them) see the repaired values. Same hook
-  // configure/deploy/scale run at entry (project.js); under `-dry` it reports
-  // what it would re-encode and writes nothing.
-  repairLegacyEnvQuoting(cwd, { dryRun });
   const authNotes = betterAuthUpgradeNotes(ensureBetterAuthSecret(cwd, { dryRun }), { dryRun });
   if (authNotes.info) p.log.info(authNotes.info);
   if (authNotes.warn) p.log.warn(authNotes.warn);

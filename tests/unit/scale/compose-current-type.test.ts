@@ -37,7 +37,6 @@ vi.mock('../../../src/lib/project-guard.js', () => ({
   assertInProjectDir: () => projectConfig,
 }));
 vi.mock('../../../src/lib/cli/intro.js', () => ({ introCommand: () => {} }));
-vi.mock('../../../src/lib/project.js', () => ({ repairLegacyEnvQuoting: () => {} }));
 vi.mock('../../../src/lib/operator-ip.js', () => ({
   ensureOperatorIpAccess: async () => ({ added: false }),
 }));

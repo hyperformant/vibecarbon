@@ -31,8 +31,8 @@
  * A further false negative: a file that imports the module and STILL
  * hand-parses env text is forgiven by the reader test on the strength of the
  * import. The KEY-locator, value-capture and split('=') checks below stay
- * strict regardless of the import (they exempt only the modules, the healer
- * and the rewriters); what remains forgiven is a parser built from
+ * strict regardless of the import (they exempt only the modules and the
+ * rewriters); what remains forgiven is a parser built from
  * `indexOf('=')` + `slice` or from a bare line split (`indexOf('=')` is kept
  * out of the strict check because k3s.js applies it to kubectl output while
  * also reading `.env.local` through the module).
@@ -46,10 +46,6 @@ const ROOTS = ['src', 'carbon/scripts', 'carbon/vite.config.ts', 'scripts', 'tes
 const PRODUCTION_ROOTS = ['src/', 'carbon/scripts/'];
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'results', 'fixtures']);
 const MODULES = new Set(['src/lib/dotenv.js', 'carbon/scripts/lib/dotenv.js']);
-// The heal module re-encodes pre-2026-09-20 single-quoted lines: it is the
-// one place outside the module that may capture a value out of env text,
-// and it hands every capture to formatDotenvLine.
-const HEALER = 'src/lib/dotenv-heal.js';
 const SELF = 'tests/unit/lib/dotenv-dialect-census.test.ts';
 // The oracle test imports `dotenv` and `dotenv-expand` on purpose: it proves
 // the writer's output reads back identically through them.
@@ -108,7 +104,7 @@ const KEY_LOCATOR = new RegExp(
 );
 /**
  * A regex that captures what follows `=`: the hand-rolled value read. Never
- * legitimate over env text outside the module and the healer. In biome-
+ * legitimate over env text outside the module. In biome-
  * formatted source `=(` and `=\s*(` only occur inside regex literals or
  * strings (assignments get spaces), so the plain-source false-positive rate
  * is: URL-query regexes like `/[?&]name=([^&]+)/` in a file that also reads
@@ -117,7 +113,7 @@ const KEY_LOCATOR = new RegExp(
 const VALUE_CAPTURE = /=\\s\*\(|=\(|=\["']\?\(|=\\s\*\["']\?\(|=['"]\(/;
 const PARSES_ENV_TEXT = (src: string) =>
   SPLITS_AT_EQUALS.test(src) || KEY_LOCATOR.test(src) || VALUE_CAPTURE.test(src);
-const importsModule = (src: string) => /from '(?:[^'\n]*\/)?dotenv(?:-heal)?\.js'/.test(src);
+const importsModule = (src: string) => /from '(?:[^'\n]*\/)?dotenv\.js'/.test(src);
 const readsEnvFile = (src: string) => ENV_PATH_ARG.test(src) && READS_A_FILE.test(src);
 
 /** Identifiers assigned a `.env*` path (`const envPath = join(cwd, '.env.local')`). */
@@ -199,7 +195,7 @@ describe('dotenv dialect census', () => {
     expect(files).toContain('carbon/scripts/lib/dotenv.js');
     expect(files).toContain('carbon/vite.config.ts');
     expect(files).toContain(SELF);
-    for (const f of [...REWRITERS, HEALER, ORACLE]) expect(files).toContain(f);
+    for (const f of [...REWRITERS, ORACLE]) expect(files).toContain(f);
     expect(files.some((f) => f.startsWith('tests/fixtures/'))).toBe(false);
   });
 
@@ -216,7 +212,7 @@ describe('dotenv dialect census', () => {
     ).toBe(false);
     expect(ENV_PATH_ARG.test("// `where: '.env'` keys ship in the bundle")).toBe(false);
     expect(ENV_PATH_ARG.test("if (basename === '.env') return true;")).toBe(false);
-    // Value captures, including the healer's legacy form and the sitemap mirror's old regex.
+    // Value captures, including a single-quoted form and the sitemap mirror's old regex.
     expect(VALUE_CAPTURE.test("/^([A-Za-z_][A-Za-z0-9_]*)='(.*)'\\s*$/")).toBe(true);
     expect(VALUE_CAPTURE.test('/^SITE_URL=["\']?(.+?)["\']?\\s*$/m')).toBe(true);
     expect(VALUE_CAPTURE.test('const x = (a + b);\nconst y = f(z);')).toBe(false);
@@ -317,7 +313,7 @@ describe('dotenv dialect census', () => {
 
   it('no file that reads a .env* path captures a value out of the text, even alongside the module', () => {
     const offenders = files.filter((f) => {
-      if (MODULES.has(f) || f === SELF || f === HEALER) return false;
+      if (MODULES.has(f) || f === SELF) return false;
       const src = readRepoFile(f);
       return readsEnvFile(src) && VALUE_CAPTURE.test(src);
     });
@@ -333,9 +329,9 @@ describe('dotenv dialect census', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('no file matches KEY= against env text except the modules, the healer and the rewriters', () => {
+  it('no file matches KEY= against env text except the modules and the rewriters', () => {
     const offenders = files.filter((f) => {
-      if (MODULES.has(f) || f === SELF || f === HEALER || REWRITERS.has(f)) return false;
+      if (MODULES.has(f) || f === SELF || REWRITERS.has(f)) return false;
       const src = readRepoFile(f);
       return HAND_ROLLED_QUOTING.test(src) || (readsEnvFile(src) && KEY_LOCATOR.test(src));
     });

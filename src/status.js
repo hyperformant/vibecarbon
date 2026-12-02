@@ -44,7 +44,6 @@ import { haTierOf, reconcileRetiredFence } from './lib/deploy/retired-fence.js';
 import { isComposeTier, tierOrNull } from './lib/deploy/tier-registry.js';
 import { operatorScopesForProviderAndDns } from './lib/dns-provider.js';
 import { parseDotenv } from './lib/dotenv.js';
-import { hasLegacyDotenvQuoting } from './lib/dotenv-heal.js';
 import { findOrphanStacks, listVibecarbonStacks } from './lib/local-stacks.js';
 import { checkOperatorConfig, readOperatorVar } from './lib/operator-env.js';
 import {
@@ -987,41 +986,10 @@ function computeConfigurationCheck(projectConfig, environments, { env, cwd } = {
     problemByKey.set(problem.split(' ')[0], problem);
   }
 
-  // Pre-2026-09-20 POSIX-quoted lines (`'pa'\''ss'`): every reader above
-  // truncates them, so their shape problems would describe the truncated
-  // read, not the stored value. `status` is read-only (every other command
-  // heals at entry — project.js repairLegacyEnvQuoting), so name the keys
-  // once and point at the explicit repair instead of validating them.
-  const legacyKeys = legacyQuotedKeys(cwd ?? process.cwd());
-  for (const key of legacyKeys) problemByKey.delete(key);
-  if (legacyKeys.length > 0) {
-    problemByKey.set(
-      legacyKeys.join(', '),
-      `${legacyKeys.join(', ')} use legacy quoting — run \`vibecarbon upgrade\``,
-    );
-  }
-
   return {
     problems: [...problemByKey.values()],
     checked: [...new Set([...shapeOnly.checked, ...deployed.checked, ...configureFamily.checked])],
   };
-}
-
-/**
- * Keys of every `.env` / `.env.local` line still carrying the old `'\''`
- * quoting, deduped, `.env` first. A raw text read on purpose: the parsed
- * view is exactly what cannot show the problem.
- * @param {string} cwd
- * @returns {string[]}
- */
-function legacyQuotedKeys(cwd) {
-  const keys = new Set();
-  for (const name of ['.env', '.env.local']) {
-    const path = join(cwd, name);
-    if (!existsSync(path)) continue;
-    for (const key of hasLegacyDotenvQuoting(readFileSync(path, 'utf-8'))) keys.add(key);
-  }
-  return [...keys];
 }
 
 /**

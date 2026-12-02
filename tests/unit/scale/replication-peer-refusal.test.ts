@@ -35,7 +35,6 @@ vi.mock('../../../src/lib/project-guard.js', () => ({
   assertInProjectDir: () => projectConfig,
 }));
 vi.mock('../../../src/lib/cli/intro.js', () => ({ introCommand: () => {} }));
-vi.mock('../../../src/lib/project.js', () => ({ repairLegacyEnvQuoting: () => {} }));
 vi.mock('../../../src/lib/iac/converge-cluster.js', () => ({
   convergeClusterInfra: vi.fn(async () => ({ outputs: {} })),
 }));

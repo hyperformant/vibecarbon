@@ -563,7 +563,6 @@ const REGISTRY = [
     definition: 'tests/_shared/clack-fake.ts',
     consumers: [
       'tests/unit/configure/feature-subcommands.test.ts',
-      'tests/unit/configure/keep-current-heals.test.ts',
       'tests/unit/configure/providers-menu.test.ts',
       'tests/unit/deploy/backups-bucket-regions.test.ts',
       'tests/unit/deploy/compose-default-size.test.ts',
