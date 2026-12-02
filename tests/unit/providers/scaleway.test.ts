@@ -88,14 +88,14 @@ describe('ScalewayProvider statics', () => {
   });
 
   it('pins the compose image as the marketplace LABEL, never a UUID (per-zone/per-volume-type UUIDs)', () => {
-    expect(ScalewayProvider.COMPOSE_IMAGE).toBe('ubuntu_resolute');
-    expect(ScalewayProvider.COMPOSE_IMAGE).not.toMatch(/^[0-9a-f-]{36}$/);
+    expect(ScalewayProvider.OS_IMAGE).toBe('ubuntu_resolute');
+    expect(ScalewayProvider.OS_IMAGE).not.toMatch(/^[0-9a-f-]{36}$/);
   });
 
-  it('COMPOSE_ROOT_VOLUME_GB stays in lockstep with the Pulumi program', async () => {
+  it('the Pulumi program reads COMPOSE_ROOT_VOLUME_GB, so the REST path cannot drift from it', async () => {
     const { readFileSync } = await import('node:fs');
     const program = readFileSync('src/lib/iac/programs/scaleway-compose.js', 'utf-8');
-    expect(program).toContain(`const ROOT_VOLUME_GB = ${ScalewayProvider.COMPOSE_ROOT_VOLUME_GB};`);
+    expect(program).toContain('const ROOT_VOLUME_GB = ScalewayProvider.COMPOSE_ROOT_VOLUME_GB;');
   });
 
   it('getDefaultStandbyRegion pairs cross-country with matching AZ ordinals', () => {

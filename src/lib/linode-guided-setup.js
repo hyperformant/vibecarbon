@@ -21,6 +21,7 @@ import {
   resolveApiToken,
   resolveS3KeyPair,
 } from './guided-setup-shared.js';
+import { LinodeProvider } from './providers/linode.js';
 
 const API_BASE = 'https://api.linode.com/v4';
 
@@ -57,7 +58,7 @@ const API_TOKEN = {
  * Pinned to 3 numbered steps: open the page → click the button → paste the
  * token below (see the Providers plan's B2a guide standard).
  */
-export function displayApiTokenGuide(projectName) {
+function displayApiTokenGuide(projectName) {
   p.note(
     [
       `${c.bold('1.')} Open: ${c.boldCyanUnderline(link('https://cloud.linode.com/profile/tokens'))}`,
@@ -82,7 +83,7 @@ export function displayApiTokenGuide(projectName) {
  * first access key activates Object Storage on the account (flat monthly
  * base fee).
  */
-export function displayS3CredentialsGuide(projectName) {
+function displayS3CredentialsGuide(projectName) {
   p.note(
     [
       `${c.bold('1.')} Open: ${c.boldCyanUnderline(link('https://cloud.linode.com/object-storage/access-keys'))}`,
@@ -139,7 +140,7 @@ export async function getS3Credentials(projectName, options = {}) {
       provider: 'Linode',
       accessEnvKey: 'LINODE_ACCESS_KEY',
       secretEnvKey: 'LINODE_SECRET_KEY',
-      label: 'Object Storage',
+      label: LinodeProvider.OBJECT_STORAGE_LABEL,
     },
     { displayKeysGuide: displayS3CredentialsGuide, saveIfWanted },
     projectName,

@@ -3,23 +3,23 @@
  * found before it so they can be dropped first.
  *
  * terraform-provider-vultr v2.27.1 (bridged by @ediri/vultr) reads a resource
- * as gone only when the API's error contains one exact phrase. For four types
- * that phrase is not what the API says. Measured 2026-11-27, one GET of a
+ * as gone only when the API's error contains one exact phrase. For three
+ * types that phrase is not what the API says. Measured 2026-11-27, one GET of a
  * missing id each:
  *
  *   type          the provider's Read looks for     Vultr answers 404 with
  *   Instance      invalid instance ID               {"error":"instance not found","status":404}
  *   Vpc           Invalid VPC ID                    {"is_external_error":false,"error":"VPC not found.","status":404}
- *   ReservedIp    Invalid reserved-ip ID            {"error":"reserved ip not found","status":404}
  *   FirewallRule  Firewall rule ID not found        {"is_external_error":false,"error":"Firewall Rule Not Found","status":404}
  *
  * So the Read returns the 404 as an error, and the refresh fails on a
  * resource that is already gone (`error: update failed`) instead of dropping
  * it. A destroy then deletes it by id and gets the same 404. E2e run
- * 45922250720 (vultr k8s): the first destroy failed on the reserved IP, the
- * backstop released it, and the destroy that ran once more failed its refresh
- * and then its delete ("Invalid reserved-ip ID."), so the environment was
- * kept and reported UNVERIFIED.
+ * 45922250720 (vultr k8s): the first destroy failed on a reserved IP (the
+ * k8s program made one until 2026-11-27), the backstop released it, and the
+ * destroy that ran once more failed its refresh and then its delete
+ * ("Invalid reserved-ip ID."), so the environment was kept and reported
+ * UNVERIFIED. No program declares a ReservedIp any more, so it is not probed.
  *
  * FirewallGroup (`"status":404`) and SSHKey (`Invalid ssh key`, measured
  * `{"error":"Invalid ssh key.","status":404}`) match, so the refresh drops
@@ -38,7 +38,6 @@
 /** Pulumi type tokens (`vultr.<Class>.__pulumiType`). */
 const INSTANCE = 'vultr:index/instance:Instance';
 const VPC = 'vultr:index/vpc:Vpc';
-const RESERVED_IP = 'vultr:index/reservedIp:ReservedIp';
 const FIREWALL_RULE = 'vultr:index/firewallRule:FirewallRule';
 
 /** A Vultr API id: a uuid, or a firewall rule's number. Anything else is never put in a path. */
@@ -96,11 +95,6 @@ export const VULTR_GONE_PROBES = Object.freeze({
     readLooksFor: 'Invalid VPC ID',
     notFound: /^VPC not found\.?$/i,
   },
-  [RESERVED_IP]: {
-    path: byId('/reserved-ips'),
-    readLooksFor: 'Invalid reserved-ip ID',
-    notFound: /^reserved ip not found\.?$/i,
-  },
   [FIREWALL_RULE]: {
     path: firewallRulePath,
     readLooksFor: 'Firewall rule ID not found',
@@ -116,15 +110,6 @@ export const VULTR_GONE_PROBES = Object.freeze({
 export const VULTR_READ_PRUNES = Object.freeze({
   'vultr:index/firewallGroup:FirewallGroup': '"status":404',
   'vultr:index/sSHKey:SSHKey': 'Invalid ssh key',
-});
-
-/**
- * Probed types no program declares any more, each with why it stays probed.
- * @type {Readonly<Record<string, string>>}
- */
-export const VULTR_PROBED_UNDECLARED = Object.freeze({
-  [RESERVED_IP]:
-    'vultr-k8s.js made one until 2026-11-27 (never released); a stack it ran on can still list one',
 });
 
 /**

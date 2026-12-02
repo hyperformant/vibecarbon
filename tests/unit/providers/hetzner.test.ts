@@ -95,8 +95,8 @@ describe('HetznerProvider', () => {
       expect(HetznerProvider.S3_REGION_ENV).toBe('HETZNER_STORAGE_REGION');
     });
 
-    it("pins COMPOSE_IMAGE to hetzner-compose.js's buildHetznerComposeProgram `image: 'ubuntu-26.04'` literal exactly", () => {
-      expect(HetznerProvider.COMPOSE_IMAGE).toBe('ubuntu-26.04');
+    it('pins OS_IMAGE to plain Ubuntu 26.04', () => {
+      expect(HetznerProvider.OS_IMAGE).toBe('ubuntu-26.04');
     });
   });
 

@@ -245,7 +245,7 @@ export function buildScalewayK8sProgram(config) {
       name,
       zone,
       type,
-      image: ScalewayProvider.K8S_IMAGE,
+      image: ScalewayProvider.OS_IMAGE,
       securityGroupId: firewall.id,
       ipIds: [ip.id],
       privateNetworks: [{ pnId: network.id }],

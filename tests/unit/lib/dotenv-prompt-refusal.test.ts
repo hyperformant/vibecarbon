@@ -182,16 +182,12 @@ describe('census: every provider prompt that reaches an env file calls dotenvPro
     'Domain to add to Scaleway (the registrable name, not a subdomain)',
   ]);
 
-  // configure-providers.js holds genericGetApiToken, the prompt a compute
-  // provider without a COMPUTE_GUIDED_MODULES entry falls back to; its value
-  // reaches setEnvVar through configure.js exactly like a guided token.
-  //
   // guided-setup-shared.js holds the token and key-pair prompts the provider
   // modules used to carry one copy each of; it names the key by parameter
   // (`envKey`, `accessEnvKey`, `secretEnvKey`), not by literal.
   const files = readdirSync(join(REPO_ROOT, 'src/lib'))
     .filter((f) => f.endsWith('-guided-setup.js'))
-    .concat(['configure-providers.js', 'guided-setup-shared.js']);
+    .concat(['guided-setup-shared.js']);
 
   // Modules with no text/password prompt of their own: every value they
   // collect comes through the shared prompts. Listed, so a module that
@@ -203,10 +199,9 @@ describe('census: every provider prompt that reaches an env file calls dotenvPro
     'linode-guided-setup.js',
   ]);
 
-  it('finds the six provider modules, the shared prompts and the generic fallback', () => {
+  it('finds the six provider modules and the shared prompts', () => {
     expect(files.sort()).toEqual([
       'cloudflare-guided-setup.js',
-      'configure-providers.js',
       'digitalocean-guided-setup.js',
       'guided-setup-shared.js',
       'hetzner-guided-setup.js',
@@ -240,7 +235,7 @@ describe('census: every provider prompt that reaches an env file calls dotenvPro
     (src.match(/validate: (?:async )?\(\w+(?::\s*\w+)?\) =>/g) ?? []).length;
   const callsHelper = ({ param, body }: Prompt) =>
     new RegExp(
-      String.raw`dotenvPromptProblem\((?:'[A-Z_]+'|Provider\.TOKEN_ENV|envKey|accessEnvKey|secretEnvKey), ${param}\)`,
+      String.raw`dotenvPromptProblem\((?:'[A-Z_]+'|envKey|accessEnvKey|secretEnvKey), ${param}\)`,
     ).test(body);
 
   it('judges a prompt by its own validate parameter, not by the name `v`', () => {

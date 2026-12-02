@@ -1,5 +1,6 @@
 import * as hcloud from '@pulumi/hcloud';
 import * as pulumi from '@pulumi/pulumi';
+import { HetznerProvider } from '../../providers/hetzner.js';
 import { loadComposeUserData } from '../compose-cloud-init.js';
 import { serverResourceOptions } from '../create-timeout.js';
 import { requireOperatorCidrs, sshKeyIdOutput, stackIdentity } from '../program-inputs.js';
@@ -86,11 +87,7 @@ export function buildHetznerComposeProgram(config) {
       {
         name,
         serverType: config.serverType,
-        // Plain Ubuntu 26.04, like every other provider: the latest Docker
-        // is installed by the cloud-init user data (../docker-install.js), not
-        // by Hetzner's prebuilt `docker-ce` app image, which ships an older
-        // Docker (27.5.1) than the deploy's `docker save --platform` needs.
-        image: 'ubuntu-26.04',
+        image: HetznerProvider.OS_IMAGE,
         location: config.location,
         sshKeys: [sshKeyId],
         firewallIds: [firewall.id.apply((id) => Number.parseInt(id, 10))],

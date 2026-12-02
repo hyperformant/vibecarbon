@@ -32,7 +32,7 @@ import { catalogPrice } from '../sizing.js';
 import { tcpAnswers } from '../tcp-answers.js';
 import {
   BaseProvider,
-  deleteNetworkAt,
+  deleteFirewallFound,
   deleteVpcByName,
   listedInWhole,
   listingWhole,
@@ -204,19 +204,8 @@ export class VultrProvider extends BaseProvider {
    * @type {string[]}
    */
   static K8S_UNSUPPORTED_REGIONS = ['sjc'];
-
-  /**
-   * @param {string} region
-   * @returns {string|null}
-   */
-  static k8sRegionProblem(region) {
-    if (!VultrProvider.K8S_UNSUPPORTED_REGIONS.includes(region)) return null;
-    const city = VultrProvider.REGIONS[region]?.split(',')[0] ?? region;
-    return (
-      `Kubernetes on Vultr does not run in ${city} (${region}): Vultr sells no NVMe block ` +
-      "storage there for the cluster's database volume. Use lax, ewr or another region."
-    );
-  }
+  static K8S_UNSUPPORTED_REASON =
+    "Vultr sells no NVMe block storage there for the cluster's database volume. Use lax, ewr or another region.";
 
   // Compute regions WITH a co-located Object Storage cluster (same
   // in-region-backup doctrine as the sibling providers; live cluster
@@ -356,6 +345,13 @@ export class VultrProvider extends BaseProvider {
    * @type {string}
    */
   static K8S_STORAGE_CLASS = 'vultr-block-storage-vibecarbon';
+  static CSI_DRIVER = {
+    name: 'block.csi.vultr.com',
+    regionKeys: ['region', 'topology.kubernetes.io/region'],
+    // The handle is the block storage id, a UUID (vultr-csi v0.19.1
+    // driver/controller.go). Anything else is not one we can delete by.
+    volumeId: (handle) => (VULTR_BLOCK_ID.test(handle) ? handle : null),
+  };
 
   /**
    * Vultr's refusal to attach NVMe block storage to a server, which never
@@ -398,14 +394,6 @@ export class VultrProvider extends BaseProvider {
    * reads. @type {string}
    */
   static DEFAULT_VPC_CIDR = '';
-
-  /**
-   * The k8s node image: os_id 2760, "Ubuntu 26.04 LTS x64" (public
-   * GET /v2/os), the compose image. A string for interface parity;
-   * vultr-k8s.js and the autoscaler's createServer convert with Number().
-   * @type {string}
-   */
-  static K8S_IMAGE = '2760';
 
   /**
    * vultr-compose.js and vultr-k8s.js declare no operator rule (SSH 22, the
@@ -468,14 +456,13 @@ export class VultrProvider extends BaseProvider {
   // ── Compose-tier replacement-server identity ────────────────────────────
 
   /**
-   * Vultr images are numeric os_ids, not slugs — `2760` = "Ubuntu 26.04
+   * Vultr images are numeric os_ids, not slugs: `2760` = "Ubuntu 26.04
    * LTS x64" (live GET /v2/os, 2026-11-05). Stored as a STRING for
-   * interface parity; both wire boundaries (createServer's REST body and
-   * vultr-compose.js's `osId`) convert with Number(). MUST byte-match the
-   * program's literal.
+   * interface parity; every wire boundary (createServer's REST body, the
+   * programs' `osId`) converts with Number(). See BaseProvider.OS_IMAGE.
    * @type {string}
    */
-  static COMPOSE_IMAGE = '2760';
+  static OS_IMAGE = '2760';
 
   /**
    * Same rendered user-data vultr-compose.js's Pulumi program uses:
@@ -1250,22 +1237,20 @@ export class VultrProvider extends BaseProvider {
   }
 
   /**
-   * Delete a firewall group by its exact description.
+   * Delete a firewall group by its exact description. The group is looked
+   * up without findFirewallByName, which also lists its rules.
    * @param {string} name
    * @returns {Promise<{deleted: boolean, everExisted: boolean, apiError: (Error|null)}>}
    */
   async deleteFirewallByName(name) {
-    let everExisted = false;
-    try {
-      const walk = await this._walkCursor('/firewalls', 'firewall_groups');
-      const group = listingWhole(walk, 'firewall').find((g) => g.description === name);
-      if (!group) return { deleted: false, everExisted: false, apiError: null };
-      everExisted = true;
-      const apiError = await deleteNetworkAt(this, `/firewalls/${group.id}`);
-      return { deleted: apiError === null, everExisted, apiError };
-    } catch (err) {
-      return { deleted: false, everExisted, apiError: err };
-    }
+    return deleteFirewallFound(
+      this,
+      async () =>
+        listingWhole(await this._walkCursor('/firewalls', 'firewall_groups'), 'firewall').find(
+          (g) => g.description === name,
+        ),
+      (group) => `/firewalls/${group.id}`,
+    );
   }
 
   /**

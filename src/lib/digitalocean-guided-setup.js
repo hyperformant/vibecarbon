@@ -20,6 +20,7 @@ import {
   resolveApiToken,
   resolveS3KeyPair,
 } from './guided-setup-shared.js';
+import { DigitalOceanProvider } from './providers/digitalocean.js';
 
 const API_BASE = 'https://api.digitalocean.com/v2';
 
@@ -155,7 +156,7 @@ export async function getS3Credentials(projectName, options = {}) {
       provider: 'DigitalOcean',
       accessEnvKey: 'DIGITALOCEAN_ACCESS_KEY',
       secretEnvKey: 'DIGITALOCEAN_SECRET_KEY',
-      label: 'Spaces',
+      label: DigitalOceanProvider.OBJECT_STORAGE_LABEL,
     },
     { displayKeysGuide: displayS3CredentialsGuide, saveIfWanted },
     projectName,

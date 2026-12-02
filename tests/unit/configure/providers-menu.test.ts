@@ -39,13 +39,9 @@ const vultrGuided = vi.hoisted(() => ({
 }));
 vi.mock('../../../src/lib/vultr-guided-setup.js', () => vultrGuided);
 
-// EXTRA_ENV_KEYS is read at configure-providers import time (the
-// multi-var credential seam) — the mock must carry the real module's
-// value or the scaleway entry silently loses its companions.
 const scalewayGuided = vi.hoisted(() => ({
   getApiToken: vi.fn(),
   getS3Credentials: vi.fn(),
-  EXTRA_ENV_KEYS: ['SCALEWAY_ACCESS_KEY', 'SCALEWAY_DEFAULT_PROJECT_ID'],
 }));
 vi.mock('../../../src/lib/scaleway-guided-setup.js', () => scalewayGuided);
 
@@ -111,6 +107,14 @@ describe('PROVIDER_MENU structure', () => {
     expect(entry('docker-hub').hint).toMatch(/^Registry/);
   });
 
+  it("each compute hint names the provider's own word for its object storage", () => {
+    expect(entry('hetzner').hint).toBe('Compute · API token + S3 credentials');
+    expect(entry('digitalocean').hint).toBe('Compute · API token + Spaces credentials');
+    expect(entry('linode').hint).toBe('Compute · API token + Object Storage credentials');
+    expect(entry('vultr').hint).toBe('Compute · API token + Object Storage credentials');
+    expect(entry('scaleway').hint).toBe('Compute · API key set (S3 reuses the same keys)');
+  });
+
   it('envKeys match the config-registry operator-secret keys per provider', () => {
     expect(entry('hetzner').envKeys).toEqual([
       'HETZNER_API_TOKEN',
@@ -133,7 +137,7 @@ describe('PROVIDER_MENU structure', () => {
       'VULTR_SECRET_KEY',
     ]);
     // Scaleway is a credential TRIPLE with NO separate storage pair (the
-    // same IAM keys sign S3) — token + EXTRA_ENV_KEYS companions.
+    // same IAM keys sign S3): token + TOKEN_COMPANION_ENV.
     expect(entry('scaleway').envKeys).toEqual([
       'SCALEWAY_SECRET_KEY',
       'SCALEWAY_ACCESS_KEY',
@@ -145,7 +149,7 @@ describe('PROVIDER_MENU structure', () => {
   it('vultr envKeys exclude the cluster key — it rides run(), not the storage pair', () => {
     // VULTR_STORAGE_REGION is a registered operator key (the
     // per-subscription key model makes the cluster required config), but
-    // STORAGE_KEYS_BY_PROVIDER must stay a PAIR — runComputeEntry gates the
+    // the storage keys (OBJECT_STORAGE_ENV) stay a PAIR: runComputeEntry gates the
     // storage prompt on `length === 2` and indexes [0]/[1]. The cluster
     // reaches the write loop through the guided module's return value
     // instead (see the vultr full-accept flow test below).
@@ -461,7 +465,7 @@ describe('promptProviders', () => {
   });
 
   describe('scaleway full-accept flow (triple credential, no storage pair)', () => {
-    it('folds the EXTRA_ENV_KEYS companions from process.env into the write set', async () => {
+    it('folds the TOKEN_COMPANION_ENV companions from process.env into the write set', async () => {
       // getApiToken's contract: it prompts the triple and sets all three
       // on process.env (in-process coherence); run() folds the companions
       // from there since only the token rides the return value.

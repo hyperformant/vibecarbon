@@ -65,6 +65,7 @@ import { catalogPrice } from '../sizing.js';
 import {
   BaseProvider,
   deleteFailure,
+  deleteFirewallFound,
   deleteNetworkAt,
   deleteRefused,
   listedInWhole,
@@ -145,6 +146,12 @@ const TERMINATE_WAIT_MS = 120_000;
 
 /** How long deleteServer keeps trying to delete a detached SBS volume. */
 const SBS_DELETE_WAIT_MS = 60_000;
+
+/** A Scaleway zone, as scaleway-csi writes it in a volumeHandle (`fr-par-1`). */
+const CSI_ZONE_RE = /^[a-z]{2}-[a-z]{3,7}-\d{1,2}$/;
+
+/** A Block volume id, as scaleway-csi writes it in a volumeHandle (lowercase hex). */
+const CSI_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
  * Servers this process asked Scaleway to terminate that were still there
@@ -438,6 +445,9 @@ export class ScalewayProvider extends BaseProvider {
   // The SAME IAM key pair signs both the Instance API and S3
   // (audit-verified) — no separate object-storage credential exists.
   static OBJECT_STORAGE_ENV = ['SCALEWAY_ACCESS_KEY', 'SCALEWAY_SECRET_KEY'];
+  // Scaleway takes the access key, secret key and project id together
+  // (scalewayOperatorIds), so getApiToken collects all three.
+  static TOKEN_COMPANION_ENV = ['SCALEWAY_ACCESS_KEY', 'SCALEWAY_DEFAULT_PROJECT_ID'];
   // Scaleway Object Storage REJECTS the `x-amz-checksum-sha256:
   // UNSIGNED-PAYLOAD` sentinel that Pulumi 3.256.0 + its vendored gocloud.dev
   // send for `request_checksum_calculation=when_required` — the mode Pulumi
@@ -679,6 +689,19 @@ export class ScalewayProvider extends BaseProvider {
    * @type {string}
    */
   static K8S_STORAGE_CLASS = 'scaleway-block-vibecarbon';
+  static CSI_DRIVER = {
+    name: 'csi.scaleway.com',
+    regionKeys: ['topology.csi.scaleway.com/zone'],
+    // The handle is `<zone>/<volume uuid>` (scaleway-csi v0.3.6
+    // pkg/driver/helpers.go): the Block volume id is the uuid, deleted in
+    // whichever zone holds it (deleteVolume).
+    volumeId: (handle) => {
+      const [zone, uuid, ...rest] = handle.split('/');
+      return rest.length === 0 && CSI_ZONE_RE.test(zone) && CSI_UUID_RE.test(uuid ?? '')
+        ? uuid
+        : null;
+    },
+  };
 
   /**
    * A refresh does not read the security group's rules back in place.
@@ -788,13 +811,6 @@ export class ScalewayProvider extends BaseProvider {
    */
   static DEFAULT_VPC_CIDR = '';
 
-  /**
-   * The k8s nodes' marketplace label: the compose image (COMPOSE_IMAGE says
-   * why a label, not a UUID). scaleway-k8s.js reads it.
-   * @type {string}
-   */
-  static K8S_IMAGE = 'ubuntu_resolute';
-
   // ── ARM guard ───────────────────────────────────────────────────────────
   // Scaleway sells real arm64 lines. The catalog names them with an 'A'
   // core letter where the x86 twin has 'X' (BASIC2-A2C-4G vs BASIC3-X2C-4G,
@@ -885,11 +901,10 @@ export class ScalewayProvider extends BaseProvider {
    * resolves to six local-image UUIDs), and the Instance API + Pulumi
    * provider both accept the label and resolve the right variant for the
    * zone/volume-type (BASIC3 → the `instance_sbs` x86 variant). A UUID pin
-   * would break on the first zone change. MUST byte-match the program's
-   * literal (scaleway-compose.js).
+   * would break on the first zone change. See BaseProvider.OS_IMAGE.
    * @type {string}
    */
-  static COMPOSE_IMAGE = 'ubuntu_resolute';
+  static OS_IMAGE = 'ubuntu_resolute';
 
   /**
    * Same rendered user-data scaleway-compose.js's Pulumi program uses —
@@ -2159,19 +2174,11 @@ export class ScalewayProvider extends BaseProvider {
    * @returns {Promise<{deleted: boolean, everExisted: boolean, apiError: (Error|null)}>}
    */
   async deleteFirewallByName(name) {
-    let everExisted = false;
-    try {
-      const fw = await this.findFirewallByName(name);
-      if (!fw) return { deleted: false, everExisted: false, apiError: null };
-      everExisted = true;
-      const apiError = await deleteNetworkAt(
-        this,
-        `/instance/v1/zones/${fw.zone}/security_groups/${fw.id}`,
-      );
-      return { deleted: apiError === null, everExisted, apiError };
-    } catch (err) {
-      return { deleted: false, everExisted, apiError: err };
-    }
+    return deleteFirewallFound(
+      this,
+      () => this.findFirewallByName(name),
+      (fw) => `/instance/v1/zones/${fw.zone}/security_groups/${fw.id}`,
+    );
   }
 
   /**
