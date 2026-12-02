@@ -247,6 +247,7 @@ async function runK8s(
     /** An earlier run's failover journal, present at entry. */
     journal?: boolean;
     writeJournal?: () => Promise<unknown>;
+    writeMarker?: () => unknown;
   } = {},
 ) {
   const servers = {
@@ -292,9 +293,11 @@ async function runK8s(
       }
     },
     reseed: async () => {},
-    writeMarker: () => {
-      order.push('marker');
-    },
+    writeMarker:
+      over.writeMarker ??
+      (() => {
+        order.push('marker');
+      }),
     clearMarker: () => {},
     writeJournal: over.writeJournal ?? (async () => 'journal-id'),
     clearJournal: async () => {},
@@ -402,6 +405,7 @@ async function runCompose(
     /** An earlier run's failover journal, present at entry. */
     journal?: boolean;
     writeJournal?: () => Promise<unknown>;
+    writeMarker?: () => unknown;
     /** The db containers' role-directory bind, per ip (default: bound). */
     probeRoleBind?: (a: { ip: string }) => Promise<boolean | null>;
   } = {},
@@ -446,9 +450,11 @@ async function runCompose(
       order.push('reseed');
     },
     recordSeeded: () => {},
-    writeMarker: () => {
-      order.push('marker');
-    },
+    writeMarker:
+      over.writeMarker ??
+      (() => {
+        order.push('marker');
+      }),
     clearMarker: () => {},
     writeJournal: over.writeJournal ?? (async () => 'journal-id'),
     clearJournal: async () => {},
@@ -836,6 +842,35 @@ describe('compose-ha: the wal-g role moves before the promote, with no db recrea
     // drop its .history and .partial files.
     expect(roles).toEqual(['primary']);
   });
+});
+
+// The fence marker is sent to the project's state bucket before the fence is
+// applied, and its writer rejects when the marker did not get there
+// (lib/state-copy.js, tests/unit/deploy/guard-journal-push.test.ts). A flow
+// that does not wait for it fences and promotes anyway.
+describe('a fence marker the state bucket did not take', () => {
+  const refused = async () => {
+    throw new Error(
+      'could not record the write fence in the state bucket b (no answer), so the fence did not start.',
+    );
+  };
+
+  it.each([
+    ['k8s', runK8s],
+    ['compose', runCompose],
+  ] as const)(
+    '%s: the failover stops before the database is fenced, and nothing is promoted',
+    async (_tier, run) => {
+      const promote = vi.fn();
+      const err = await run(true, { writeMarker: refused, promote }).catch((e) => e);
+      expect(err).toBeInstanceOf(Error);
+      expect(err.message).toMatch(/so the fence did not start/);
+      expect(err.message).toMatch(/Nothing was promoted/);
+      expect(order).toContain('stopWriters');
+      expect(order).not.toContain('fence');
+      expect(promote).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('failover step order: k8s-ha (failoverHA)', () => {

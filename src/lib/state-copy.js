@@ -126,7 +126,7 @@ function readMarker(cwd, bucket) {
  * meanwhile for a later revision stays: replacing it with an older one would
  * make that command's push look like someone else's change.
  */
-function writeMarker(cwd, bucket, { rev, sha }) {
+function markSynced(cwd, bucket, { rev, sha }) {
   if (readMarker(cwd, bucket)?.rev > rev) return;
   const path = markerPath(cwd);
   writeFileSync(`${path}.tmp`, `${JSON.stringify({ bucket, rev, sha })}\n`);
@@ -162,6 +162,27 @@ export async function deleteStateCopy(store, bucket, projectName) {
   } catch (err) {
     if (isS3NotFound(err)) return;
     throw new Error(describeS3Error(err, { endpoint: store.endpoint }));
+  }
+}
+
+/**
+ * Send a journal its setter just wrote, before the step it guards starts.
+ * When it did not reach the bucket, `undo` puts the local file back as it was
+ * and the refusal is rethrown: the step must not start, and no journal may
+ * say it did.
+ * @param {{ what: string, step: string }} guard
+ * @param {() => void} undo
+ */
+export async function sendGuardJournal(guard, undo) {
+  try {
+    await syncProjectState(process.cwd(), { when: 'guard', guard });
+  } catch (err) {
+    try {
+      undo();
+    } catch {
+      // The refusal is the cause. A journal left behind errs on the safe side.
+    }
+    throw err;
   }
 }
 
@@ -362,11 +383,11 @@ export async function syncProjectState(
       ].join('\n'),
     );
   }
-  if (outcome === 'in-sync') return writeMarker(cwd, bucket, local);
+  if (outcome === 'in-sync') return markSynced(cwd, bucket, local);
   if (outcome === 'adopt') {
     // False when a command wrote the file since it was read: the next sync decides again.
     if (!adoptStateFile(remote.bytes, local?.bytes ?? null, cwd)) return;
-    writeMarker(cwd, bucket, remote);
+    markSynced(cwd, bucket, remote);
     return log.info(
       `took this project's newer state from the bucket ${bucket}, revision ${remote.rev}.`,
     );
@@ -386,5 +407,5 @@ export async function syncProjectState(
   } catch (err) {
     return failed(describe(err));
   }
-  writeMarker(cwd, bucket, local);
+  markSynced(cwd, bucket, local);
 }

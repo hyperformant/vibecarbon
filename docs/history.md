@@ -4081,8 +4081,11 @@ Once a deploy has created the state bucket, `.vibecarbon/state.json` is also
 kept there as `vibecarbon/<project>/state.json`, and `.vibecarbon.json`
 records where under `stateStore`. Commands that work on deployed environments
 read the copy when they start and send their changes when they end
-(`syncsState` in the command registry). On a machine with no state file, a
-command stops when the copy cannot be read or the bucket holds none.
+(`syncsState` in the command registry). The failover journal, the write
+fence, the scale cutover journal and the server replacement record are sent
+before the step they guard begins, and the step does not start when its
+journal did not get there. On a machine with no state file, a command stops
+when the copy cannot be read or the bucket holds none.
 `destroy -purge` of the last environment deletes the copy and the pointer, and
 `destroy` with no environments left looks for leftover stacks in the pointer's
 bucket (it read `projectConfig.s3Config`, which nothing writes).
@@ -4101,12 +4104,18 @@ bucket is never created or probed for this; the first write happens only
 after the deploy's own bucket check returned. Do not let a command go on when
 `stateStore` is set, this machine has no state file and the copy could not be
 had: that is the clone above. Deploy keys and kubeconfigs are never copied.
+Do not call a journal setter without `await`: the step would start before its
+journal is in the bucket. A setter whose journal was refused puts back what
+the file held, it does not clear it: an earlier run's failover journal must
+survive, because its promote may still land.
 
 **Guard:** `tests/unit/lib/state-copy.test.ts`,
 `tests/unit/cli/command-registry.test.ts`,
 `tests/unit/deploy/deploy-key-on-a-clone.test.ts`,
 `tests/unit/deploy/state-copy-first-deploy.test.ts`,
 `tests/unit/destroy/state-copy-removal.test.ts`,
+`tests/unit/deploy/guard-journal-push.test.ts`,
+`tests/unit/deploy/guard-journal-push-census.test.ts`,
 `tests/integration/cli/_global/state-copy.test.ts`, the e2e check
 `checkStateCopy`.
 

@@ -19,6 +19,7 @@ import * as p from '@clack/prompts';
 import { updateProjectConfig } from '../../config.js';
 import { syncServerState } from '../../iac/server-state.js';
 import { providerIdFor } from '../../providers/index.js';
+import { sendGuardJournal } from '../../state-copy.js';
 import { stateS3Fields } from '../s3-record.js';
 import { COMPOSE_HA_INFRA_STEP, StateTracker } from '../state.js';
 import { composeHaStackOf } from './ha-role-swap.js';
@@ -67,18 +68,23 @@ export async function resolveServerStateOptions({ envConfig, projectName, Provid
  * Record a pending state sync (one per stack; a newer one replaces it). A
  * replaced record whose old server's delete never landed hands that server
  * on in `orphans`, so the deploy's repair still names it for cleanup.
+ *
+ * The record is then sent to the project's state bucket, and this rejects when
+ * it did not get there: the old server must not be deleted, and the file holds
+ * the record this one replaced, if any.
  */
-export function recordPendingServerState(environment, entry) {
+export async function recordPendingServerState(environment, entry) {
   // The scale replaces a server and its id and IP without changing any input
   // of the compose-ha infra step, so the outputs that step recorded now name
   // a server that is about to be deleted. The next deploy runs Pulumi once.
   new StateTracker(undefined, environment).invalidateStep(COMPOSE_HA_INFRA_STEP);
+  let prior;
   updateProjectConfig((config) => {
     const envConfig = config.environments?.[environment];
     if (!envConfig) {
       throw new Error(`server state: environment ${environment} is not in .vibecarbon/state.json`);
     }
-    const prior = (envConfig.pendingServerState ?? []).find((e) => e.stack === entry.stack);
+    prior = (envConfig.pendingServerState ?? []).find((e) => e.stack === entry.stack);
     const orphans = [
       ...(prior?.orphans ?? []),
       ...(prior && !prior.oldDeleted && prior.old ? [prior.old] : []),
@@ -88,6 +94,18 @@ export function recordPendingServerState(environment, entry) {
       { ...entry, ...(orphans.length > 0 ? { orphans } : {}), at: new Date().toISOString() },
     ];
   });
+  await sendGuardJournal(
+    { what: 'the server replacement record', step: "the old server's removal" },
+    () =>
+      updateProjectConfig((config) => {
+        const envConfig = config.environments?.[environment];
+        if (!envConfig) return;
+        const rest = (envConfig.pendingServerState ?? []).filter((e) => e.stack !== entry.stack);
+        const back = prior ? [...rest, prior] : rest;
+        if (back.length > 0) envConfig.pendingServerState = back;
+        else delete envConfig.pendingServerState;
+      }),
+  );
 }
 
 /** Drop the pending sync for `stack`. A no-op when none is set. */

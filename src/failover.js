@@ -3422,7 +3422,10 @@ export async function failoverHA(
       }
       // Recorded BEFORE it is applied: an interrupted run then leaves a marker
       // the next failover or deploy lifts (write-fence.js).
-      writeMarker({ environment: envName }, { node: servers.primary.ip, ip: servers.primary.ip });
+      await writeMarker(
+        { environment: envName },
+        { node: servers.primary.ip, ip: servers.primary.ip },
+      );
       dbFenceAttempted = true;
       await fenceWrites(primaryPsql);
       s.stop('Primary fenced: app tier gone, database read-only');

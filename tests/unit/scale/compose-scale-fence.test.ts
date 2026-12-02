@@ -423,6 +423,36 @@ describe('fenceComposePrimary', () => {
     expect(out.stopped).toEqual(['myapp-app']);
   });
 
+  it('a marker the state bucket did not take: nothing is stopped and nothing is fenced', async () => {
+    const calls: string[] = [];
+    await expect(
+      fenceComposePrimary({
+        environment: 'prod',
+        ip: '1.1.1.1',
+        sshKeyPath: '/key',
+        projectName: 'myapp',
+        services: [],
+        deps: {
+          // The real writer rejects when the marker did not reach the bucket
+          // (tests/unit/deploy/guard-journal-push.test.ts).
+          writeMarker: async () => {
+            throw new Error('so the fence did not start');
+          },
+          stopWriters: async () => {
+            calls.push('stop');
+            return { ok: true, reached: true, stopped: [] };
+          },
+          fence: async () => {
+            calls.push('fence');
+          },
+          psql: () => async () => '',
+          sleep: async () => {},
+        },
+      }),
+    ).rejects.toThrow('so the fence did not start');
+    expect(calls).toEqual([]);
+  });
+
   it('an archive wait past its 120 s deadline fails naming the file, then unfences and starts the writers', async () => {
     const calls: string[] = [];
     let t = 0;

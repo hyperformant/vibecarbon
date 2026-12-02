@@ -22,19 +22,23 @@
  */
 
 import { updateProjectConfig } from '../config.js';
-import { failoverInFlightNextStep } from './failover-guard.js';
+import { sendGuardJournal } from '../state-copy.js';
+import { failoverInFlightNextStep, restoreHaKey } from './failover-guard.js';
 import { UNFENCE_SQL_HINT, unfenceDatabaseWrites, WRITE_FENCE_SETTING } from './replication.js';
 import { isRetiredSide } from './retired-fence.js';
 
 /**
- * Record the fence BEFORE applying it.
+ * Record the fence BEFORE applying it, on this machine and then in the
+ * project's state bucket. Rejects when the marker did not get there: the
+ * fence must not start, and the file holds the marker it held before, if any.
  *
  * @param {{ environment: string }} ctx
  * @param {{ node?: string, ip: string, source?: 'scale' }} target - the old
  *   primary. Scale passes no node: its replacement keeps the servers[] name,
  *   so a name would also match the new server; scale markers match by IP.
  */
-export function writeWriteFenceMarker(ctx, { node, ip, source }) {
+export async function writeWriteFenceMarker(ctx, { node, ip, source }) {
+  let prior;
   updateProjectConfig((config) => {
     const envConfig = config.environments?.[ctx.environment];
     if (!envConfig) {
@@ -42,6 +46,7 @@ export function writeWriteFenceMarker(ctx, { node, ip, source }) {
         `write fence: environment ${ctx.environment} is not in .vibecarbon/state.json`,
       );
     }
+    prior = envConfig.ha?.writeFence;
     envConfig.ha = {
       ...(envConfig.ha ?? {}),
       writeFence: {
@@ -52,6 +57,9 @@ export function writeWriteFenceMarker(ctx, { node, ip, source }) {
       },
     };
   });
+  await sendGuardJournal({ what: 'the write fence', step: 'the fence' }, () =>
+    restoreHaKey(ctx.environment, 'writeFence', prior),
+  );
 }
 
 /** Clear the marker once the fence is lifted. A no-op when none is set. */
@@ -86,20 +94,32 @@ export function scaleCutoverNextStep(environment) {
  * flip starts: from here the database may serve from the new server, so the
  * old one must never be lifted by a deploy (two writable primaries in one
  * lineage). `vibecarbon scale` resumes from it; `done` lists the post-flip
- * steps already run.
+ * steps already run. The journal is then sent to the project's state bucket,
+ * and this rejects when it did not get there: the cutover must not start, and
+ * the marker is left as it was.
  *
  * @param {{ environment: string }} ctx
  * @param {{ oldId: string|number, oldIp: string, newServerId: string|number, newIp: string,
  *   stopped: string[], cronRemoved: boolean }} cutover
  */
-export function writeScaleCutoverJournal(ctx, cutover) {
+export async function writeScaleCutoverJournal(ctx, cutover) {
+  let prior;
   updateProjectConfig((config) => {
     const fence = config.environments?.[ctx.environment]?.ha?.writeFence;
     if (!fence) {
       throw new Error(`scale cutover: no write-fence marker for ${ctx.environment} to journal on`);
     }
+    prior = fence.cutover;
     fence.cutover = { ...cutover, done: [], startedAt: new Date().toISOString() };
   });
+  await sendGuardJournal({ what: 'the scale cutover journal', step: 'the cutover' }, () =>
+    updateProjectConfig((config) => {
+      const fence = config.environments?.[ctx.environment]?.ha?.writeFence;
+      if (!fence) return;
+      if (prior) fence.cutover = prior;
+      else delete fence.cutover;
+    }),
+  );
 }
 
 /** Record a post-flip step of the journaled cutover as done. */

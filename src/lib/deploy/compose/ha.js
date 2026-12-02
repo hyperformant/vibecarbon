@@ -2382,7 +2382,7 @@ export async function failoverComposeHA(
       }
       // Recorded BEFORE it is applied: an interrupted run then leaves a marker
       // the next failover or deploy lifts (write-fence.js).
-      writeMarker(
+      await writeMarker(
         { environment: envName },
         { node: primaryServer.name ?? primaryServer.ip, ip: primaryServer.ip },
       );

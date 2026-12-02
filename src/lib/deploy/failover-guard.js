@@ -23,6 +23,7 @@ import * as p from '@clack/prompts';
 import { exitCancelled, exitDeclined } from '../cli/exit-guard.js';
 import { updateProjectConfig } from '../config.js';
 import { otherARecords } from '../dns-backend-helpers.js';
+import { sendGuardJournal } from '../state-copy.js';
 import { DEGRADED_CAUSE } from './env-safety-fields.js';
 
 /** Refusal raised before any write. The message names the reason and `vibecarbon deploy`. */
@@ -414,9 +415,33 @@ export function liveStandbyImageGap(err) {
 }
 
 /**
+ * Put `ha[key]` of an environment back as it was before a journal that did
+ * not reach the state bucket, leaving no empty `ha` behind (status reads one
+ * as HA).
+ *
+ * @param {string} environment
+ * @param {string} key
+ * @param {unknown} prior - the value the journal replaced, or undefined
+ */
+export function restoreHaKey(environment, key, prior) {
+  updateProjectConfig((config) => {
+    const envConfig = config.environments?.[environment];
+    if (!envConfig?.ha) return;
+    if (prior === undefined) delete envConfig.ha[key];
+    else envConfig.ha[key] = prior;
+    if (Object.keys(envConfig.ha).length === 0) delete envConfig.ha;
+  });
+}
+
+/**
  * Write the failover journal (R2) through the project config save, right before
  * the promote call. A rerun that finds the standby out of recovery resumes only
  * when this names it.
+ *
+ * The journal is then sent to the project's state bucket, so a machine other
+ * than this one finds it. When it does not get there this rejects, the promote
+ * must not start, and the file holds what it held before (an earlier run's
+ * journal included: its promote may still land).
  *
  * @param {{ environment: string }} ctx
  * @param {{ target: 'primary'|'standby', primaryLsn: string|null, systemIdentifier: string, override?: 'force-unproven' }} journal
@@ -427,6 +452,7 @@ export async function writeFailoverJournal(
   { target, primaryLsn, systemIdentifier, override },
 ) {
   const id = randomUUID();
+  let prior;
   updateProjectConfig((config) => {
     const envConfig = config.environments?.[ctx.environment];
     if (!envConfig) {
@@ -434,6 +460,7 @@ export async function writeFailoverJournal(
         `failover journal: environment ${ctx.environment} is not in .vibecarbon/state.json`,
       );
     }
+    prior = envConfig.ha?.failoverInFlight;
     envConfig.ha = {
       ...(envConfig.ha ?? {}),
       failoverInFlight: {
@@ -446,6 +473,9 @@ export async function writeFailoverJournal(
       },
     };
   });
+  await sendGuardJournal({ what: 'the failover journal', step: 'the promotion' }, () =>
+    restoreHaKey(ctx.environment, 'failoverInFlight', prior),
+  );
   return id;
 }
 
