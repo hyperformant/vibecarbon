@@ -535,56 +535,18 @@ export class LinodeProvider extends BaseProvider {
   // ── k8s boot user-data (carbon/cloud-init/k3s/linode-*-init.sh) ─────────
 
   /**
-   * Render the k3s master boot script. project_tag is the project tag on
-   * every volume the CSI driver creates, `encodeLabel('project',
-   * projectName)`. No API token: deployK3s hands the CSI driver's
-   * credential to the cluster itself (applyCloudSecrets).
-   * @param {{
-   *   k3s_version: string,
-   *   k3s_token: string,
-   *   project_tag: string,
-   * }} vars - The caller's whole share of the template's var set. The
-   *   rest, the CSI install's image rewrites (`csi_image_rewrites`), is
-   *   added here, from src/lib/images.js.
-   * @returns {Promise<string>}
+   * The master's script takes k3s_version, k3s_token and project_tag (the
+   * project tag on every volume the CSI driver creates,
+   * `encodeLabel('project', projectName)`), and no API token: deployK3s
+   * hands the CSI driver's credential to the cluster itself
+   * (applyCloudSecrets). The worker's takes k3s_version, k3s_token and
+   * master_ip, the master's private (VPC) address. See BaseProvider.K8S_BOOT.
    */
-  static async getK8sMasterUserData(vars) {
-    const { loadCloudInit, masterAddedVars, renderScript } = await import('../iac/cloud-init.js');
-    return renderScript(loadCloudInit('linode-master-init.sh'), {
-      ...vars,
-      ...masterAddedVars('linode'),
-    });
-  }
-
-  /**
-   * Render the k3s worker boot script.
-   * @param {{
-   *   k3s_version: string,
-   *   k3s_token: string,
-   *   master_ip: string,
-   * }} vars - master_ip is the master's private (VPC) IP.
-   * @returns {Promise<string>}
-   */
-  static async getK8sWorkerUserData(vars) {
-    const { loadCloudInit, renderScript } = await import('../iac/cloud-init.js');
-    return renderScript(loadCloudInit('linode-worker-init.sh'), vars);
-  }
-
-  /**
-   * Render the k3s database-node boot script: the worker script loaded as
-   * the db role, which adds the dedicated=db label and taint at join time
-   * (AGENT_ROLES in cloud-init.js).
-   * @param {{
-   *   k3s_version: string,
-   *   k3s_token: string,
-   *   master_ip: string,
-   * }} vars - Same set as getK8sWorkerUserData.
-   * @returns {Promise<string>}
-   */
-  static async getK8sDbUserData(vars) {
-    const { loadCloudInit, renderScript } = await import('../iac/cloud-init.js');
-    return renderScript(loadCloudInit('linode-worker-init.sh', { role: 'db' }), vars);
-  }
+  static K8S_BOOT = {
+    id: 'linode',
+    master: 'linode-master-init.sh',
+    worker: 'linode-worker-init.sh',
+  };
 
   /**
    * @param {object} config - see linode-k8s.js's K8sStackConfig
@@ -607,16 +569,16 @@ export class LinodeProvider extends BaseProvider {
 
   /**
    * Returns the SAME rendered user-data linode-compose.js's Pulumi program
-   * uses — delegates to that module's `loadLinodeComposeUserData` (dynamic
-   * import), the single source of truth for the file read + Docker-install
-   * splice. Returned RAW (not base64): base64 is a wire-encoding concern,
-   * applied at the two wire boundaries (createServer below, and the Pulumi
-   * program's `metadatas[].userData` input).
+   * uses: `loadComposeUserData` (dynamic import), the single source of truth
+   * for the file read + Docker-install splice. Returned RAW (not base64):
+   * base64 is a wire-encoding concern, applied at the two wire boundaries
+   * (createServer below, and the Pulumi program's `metadatas[].userData`
+   * input).
    * @returns {Promise<string>}
    */
   static async getComposeUserData() {
-    const { loadLinodeComposeUserData } = await import('../iac/programs/linode-compose.js');
-    return loadLinodeComposeUserData();
+    const { loadComposeUserData } = await import('../iac/compose-cloud-init.js');
+    return loadComposeUserData();
   }
 
   /**

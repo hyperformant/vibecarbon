@@ -25,6 +25,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { loadCloudInit } from '../../../src/lib/iac/cloud-init.js';
 import { K3S_SYSTEM_REGISTRY, k3sVersion, traefikImageRef } from '../../../src/lib/images.js';
 import { dockerRunner, waitFor } from '../../_shared/docker-sync.js';
 import { k3sServerFlags } from '../../_shared/k3s-server-flags.js';
@@ -72,7 +73,7 @@ describeDocker(`k3s ${VERSION} with the flags in master-init.sh`, () => {
       '10.0.1.254',
       NET,
     ]);
-    const flags = k3sServerFlags(readRepoFile('carbon/cloud-init/k3s/master-init.sh'), {
+    const flags = k3sServerFlags(loadCloudInit('master-init.sh'), {
       k3s_token: 'vctest',
       floating_ip: NODE_IP,
       PUBLIC_IP: NODE_IP,

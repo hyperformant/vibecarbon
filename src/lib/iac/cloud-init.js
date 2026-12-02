@@ -196,6 +196,85 @@ export function loadCloudInit(name, { role = 'worker' } = {}) {
   return fillRoleSlots(template, role, name);
 }
 
+/** `<<WORD`, `<<-WORD`, `<< 'WORD'`, `<<"WORD"`, `<<\WORD` at the start of the text. */
+const HEREDOC_START = /^<<(-?)[ \t]*(?:'([^']*)'|"([^"]*)"|\\?([^\s;&|<>()'"\\]+))/;
+
+/**
+ * A bash script without the lines that are only a comment or only whitespace:
+ * what a node is sent, so comments cost no user data (Hetzner refuses more
+ * than 32 KiB at server create, and half of every script is comments).
+ *
+ * Bash must parse the result to the same program, so a line goes only where
+ * bash itself would skip it. A line stays when it is the shebang, inside a
+ * heredoc (a `#` line there is the file being written), inside a quoted string
+ * still open from an earlier line, or right after a line that ends in a
+ * backslash. Anything this small lexer does not understand makes it keep
+ * lines, never drop them. cloud-init-strip.test.ts holds the proof for every
+ * provider and role: `declare -f` of the stripped and the unstripped script
+ * is the same text.
+ *
+ * Not for the compose cloud-config (docker-ce-setup.yaml): a `#` line inside
+ * a YAML block scalar is content.
+ *
+ * @param {string} script
+ * @returns {string}
+ */
+export function stripShellComments(script) {
+  const lines = script.split('\n');
+  const kept = [];
+  /** The quote left open by the lines so far: `'`, `"` or none. */
+  let quote = '';
+  /** The line before ended in a backslash, so this one continues it. */
+  let continued = false;
+  /** Heredocs opened on a command line whose bodies have not started yet. */
+  const pending = [];
+  /** The heredoc whose body is being read. */
+  let heredoc = null;
+
+  for (const [n, line] of lines.entries()) {
+    if (heredoc) {
+      kept.push(line);
+      const end = heredoc.tabs ? line.replace(/^\t+/, '') : line;
+      if (end === heredoc.word) heredoc = pending.shift() ?? null;
+      continue;
+    }
+    const skippable = !quote && !continued && /^\s*(#|$)/.test(line);
+    const shebang = n === 0 && line.startsWith('#!');
+    // The last element is the text after the final newline: kept, so the
+    // script ends as it did.
+    if (skippable && !shebang && n < lines.length - 1) continue;
+    kept.push(line);
+
+    continued = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (quote === "'") {
+        if (ch === "'") quote = '';
+      } else if (ch === '\\') {
+        if (i === line.length - 1) continued = true;
+        i++;
+      } else if (quote === '"') {
+        if (ch === '"') quote = '';
+      } else if (ch === "'" || ch === '"') {
+        quote = ch;
+      } else if (ch === '#' && (i === 0 || /\s/.test(line[i - 1]))) {
+        // A comment runs to the end of the line; a quote in it opens nothing.
+        break;
+      } else if (line.startsWith('<<<', i)) {
+        i += 2;
+      } else if (ch === '<') {
+        const start = HEREDOC_START.exec(line.slice(i));
+        if (start) {
+          pending.push({ tabs: start[1] === '-', word: start[2] ?? start[3] ?? start[4] });
+          i += start[0].length - 1;
+        }
+      }
+    }
+    if (pending.length > 0 && !quote && !continued) heredoc = pending.shift();
+  }
+  return kept.join('\n');
+}
+
 /**
  * The `${csi_image_rewrites}` value a k3s master template's CSI install reads
  * (_csi-image-mirror.sh): one "<upstream ref> <mirror ref>" pair per line,

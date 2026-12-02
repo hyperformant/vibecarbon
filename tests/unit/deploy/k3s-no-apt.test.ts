@@ -17,6 +17,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { loadCloudInit } from '../../../src/lib/iac/cloud-init.js';
 import { REPO_ROOT } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
@@ -24,7 +25,10 @@ const DIR = join(REPO_ROOT, 'carbon/cloud-init/k3s');
 const scripts = readdirSync(DIR)
   .filter((f) => f.endsWith('.sh'))
   .map((f) => ({ name: f, lines: readFileSync(join(DIR, f), 'utf8').split('\n') }));
-const inits = scripts.filter((s) => s.name.endsWith('-init.sh'));
+// The init scripts as a node runs them, their includes spliced in.
+const inits = scripts
+  .filter((s) => s.name.endsWith('-init.sh'))
+  .map((s) => ({ name: s.name, lines: loadCloudInit(s.name).split('\n') }));
 
 /** Lines that execute: comments dropped. */
 const code = (lines: string[]) => lines.filter((l) => !l.trim().startsWith('#'));
@@ -94,7 +98,7 @@ describe('Hetzner private-NIC wait loop (executed)', () => {
   });
 
   function run(file: string, opts: { failFirst: number; leased: boolean; maxRetries: number }) {
-    const text = readFileSync(join(DIR, file), 'utf8');
+    const text = loadCloudInit(file);
     const from = text.indexOf(START);
     const to = text.indexOf(END);
     expect(from, `${file}: loop start marker`).toBeGreaterThan(-1);

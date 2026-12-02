@@ -15,8 +15,8 @@ like. The suite tells you what is missing. The guard-decision table in
 ## 1. Implement the classes
 
 - `src/lib/providers/<id>.js`: `class <Name>Provider extends BaseProvider`.
-  Implement **every** abstract member: ~23 data statics, 12 abstract static
-  methods (catalog, user-data renderers, Pulumi program loaders,
+  Implement **every** abstract member: ~23 data statics, 9 abstract static
+  methods (catalog, the compose user data, Pulumi program loaders,
   guided-setup prompts, `getObjectStorageProviderClass`), and 29 abstract
   instance methods (server CRUD, firewall ops, listings with completeness
   signals, the destroy-sweep field accessors). The abstract-surface
@@ -63,9 +63,10 @@ like. The suite tells you what is missing. The guard-decision table in
   you must ship a CSI sidecar mirror spec, capture your manifest's images in
   `UPSTREAM_CSI_MANIFESTS` (`tests/_shared/csi-install-rewrite.ts`), and
   install the manifest from your master script with `csi_fetch_mirrored`
-  (`# @include _csi-image-mirror.sh`), rendering `csiImageRewriteVars('<id>')`
-  in your `getK8sMasterUserData`. The census runs that rewrite and requires
-  the re-pin plan's refs on the plan's containers.
+  (`# @include _csi-image-mirror.sh`). Name your two boot scripts and your id
+  in `K8S_BOOT`: BaseProvider's `getK8sMasterUserData` renders
+  `csiImageRewriteVars('<id>')` from it. The census runs that rewrite and
+  requires the re-pin plan's refs on the plan's containers.
 - `transient-classifier-census.test.ts`: any new retry classifier you add
   must be registered with a domain and meet its floor. Prefer reusing
   fetch-retry / s3-base over writing a new one.
