@@ -1511,8 +1511,8 @@ async function haVerifyStreaming(ctx) {
       'DEGRADED HA (-allow-degraded): streaming replication NOT detected ' +
         `(last pg_stat_replication.state=${
           replLastState ? JSON.stringify(replLastState) : 'no replica connected'
-        }). The standby is a warm/cold spare and may be missing recent writes — ` +
-        'disaster recovery is NOT guaranteed. Resync with `vibecarbon deploy` (no ' +
+        }). The standby is a warm/cold spare and may be missing recent writes. ` +
+        'Disaster recovery is NOT guaranteed. Resync with `vibecarbon deploy` (no ' +
         '-allow-degraded) once the replication issue is resolved.',
     );
   }

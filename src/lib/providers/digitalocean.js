@@ -645,7 +645,7 @@ export class DigitalOceanProvider extends BaseProvider {
       );
     }
     throw new Error(
-      `DigitalOcean ssh key "${entry}" not found — cannot resolve to an ID for droplet create`,
+      `DigitalOcean ssh key "${entry}" not found. Cannot resolve to an ID for droplet create`,
     );
   }
 
@@ -1030,7 +1030,7 @@ export class DigitalOceanProvider extends BaseProvider {
 
       if (nameMatchDifferentMaterial) {
         throw new Error(
-          `Failed to create SSH key: a key named "${name}" already exists on this account with different key material (DigitalOcean dedupes by fingerprint, not name) — refusing to reuse it`,
+          `Failed to create SSH key: a key named "${name}" already exists on this account with different key material (DigitalOcean dedupes by fingerprint, not name). Refusing to reuse it`,
         );
       }
       throw new Error(
@@ -1184,7 +1184,7 @@ export class DigitalOceanProvider extends BaseProvider {
     const { items, complete, status } = await this.listServersDetailed();
     if (!complete) {
       throw new Error(
-        `DigitalOcean droplet listing incomplete (status ${status ?? 'unknown'}) — refusing project assignment off a partial sweep`,
+        `DigitalOcean droplet listing incomplete (status ${status ?? 'unknown'}). Refusing project assignment off a partial sweep`,
       );
     }
 

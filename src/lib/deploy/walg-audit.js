@@ -480,7 +480,7 @@ export function evaluateWalgAudit(raw) {
       code: 'storage-unreachable',
       detail:
         `\`wal-g backup-list\` exited ${parsed.listStatus} against ` +
-        `${parsed.prefix || '(no prefix reported)'} — wal-g cannot read the backup ` +
+        `${parsed.prefix || '(no prefix reported)'}. wal-g cannot read the backup ` +
         `storage it is configured to write to. wal-g said: ${tail(parsed.listOutput) || '(no output)'}`,
     });
   }
@@ -592,7 +592,7 @@ function successLine(result) {
   const count =
     result.backupCount === null ? 'unknown' : `${result.backupCount} base backup(s) visible`;
   const notes = result.notes.length ? ` (${result.notes.join('; ')})` : '';
-  return `[walg-audit] wal-g reached ${result.prefix || 'the configured prefix'} — ${count}${notes}.`;
+  return `[walg-audit] wal-g reached ${result.prefix || 'the configured prefix'}, ${count}${notes}.`;
 }
 
 /**

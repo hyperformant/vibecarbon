@@ -72,7 +72,7 @@ export function displayApiTokenGuide(projectName) {
   p.note(
     [
       `${c.bold('1.')} Create a dedicated project for this app: ${c.boldCyanUnderline(link('https://cloud.digitalocean.com/projects/new'))}`,
-      `${c.dim('   └─')} Name it ${c.info(`"${projectName || 'vibecarbon'}"`)} ${c.dim('— deploy files this app’s resources into it automatically (and creates it if missing, so this step is optional).')}`,
+      `${c.dim('   └─')} Name it ${c.info(`"${projectName || 'vibecarbon'}"`)}. ${c.dim('Deploy files this app’s resources into it automatically (and creates it if missing, so this step is optional).')}`,
       '',
       `${c.bold('2.')} Generate a token: ${c.boldCyanUnderline(link('https://cloud.digitalocean.com/account/api/tokens'))} → ${c.boldCyan('Generate New Token')}`,
       `${c.dim('   ├─')} Name: ${c.info(`"${projectName || 'vibecarbon'}-deploy"`)}`,
@@ -81,7 +81,7 @@ export function displayApiTokenGuide(projectName) {
       `${c.bold('3.')} ${c.boldYellow('⚠️  Copy the token immediately')} ${c.dim('; it will only be shown once!')} Paste it below.`,
       '',
       c.dim(
-        'One dedicated project + one token per vibecarbon project — every environment (prod, staging, …) deploys with the same token.',
+        'One dedicated project + one token per vibecarbon project. Every environment (prod, staging, …) deploys with the same token.',
       ),
     ].join('\n'),
     c.boldCyan('🔑 DigitalOcean API Token Setup'),

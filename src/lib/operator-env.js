@@ -168,9 +168,9 @@ export function validateOperatorValue(value, entry, { raw: rawInput } = {}) {
 
   let problem = `${entry.key} looks wrong: expected ${describe}, got ${raw.length} characters`;
   if (pasted.endsWith('\n')) {
-    problem += ' — a trailing newline?';
+    problem += ' (a trailing newline?)';
   } else if (isQuoteWrapped(pasted.trim())) {
-    problem += ' — surrounding quotes?';
+    problem += ' (surrounding quotes?)';
   }
   return problem;
 }

@@ -206,14 +206,14 @@ describe('destroy.js console-hint + orphan-token strings — Provider.NAME/.TOKE
   it('the orphan-token error interpolates Provider.NAME and Provider.TOKEN_ENV', () => {
     expect(DESTROY_SRC).toContain(
       // biome-ignore lint/suspicious/noTemplateCurlyInString: asserting the literal source-code ${orphanProvider.NAME}/${orphanProvider.TOKEN_ENV} placeholders, not a JS template
-      "`No ${orphanProvider.NAME} API token found. Set ${orphanProvider.TOKEN_ENV} in your shell or the project's .env.local — cannot destroy orphan stacks.`,",
+      "`No ${orphanProvider.NAME} API token found. Set ${orphanProvider.TOKEN_ENV} in your shell or the project's .env.local. Cannot destroy orphan stacks.`,",
     );
   });
 
   it('renders "No Hetzner Cloud API token found. Set HETZNER_API_TOKEN..." for Hetzner — not the old "No Hetzner API token found..."', () => {
-    const rendered = `No ${HetznerProvider.NAME} API token found. Set ${HetznerProvider.TOKEN_ENV} in your shell or the project's .env.local — cannot destroy orphan stacks.`;
+    const rendered = `No ${HetznerProvider.NAME} API token found. Set ${HetznerProvider.TOKEN_ENV} in your shell or the project's .env.local. Cannot destroy orphan stacks.`;
     expect(rendered).toBe(
-      "No Hetzner Cloud API token found. Set HETZNER_API_TOKEN in your shell or the project's .env.local — cannot destroy orphan stacks.",
+      "No Hetzner Cloud API token found. Set HETZNER_API_TOKEN in your shell or the project's .env.local. Cannot destroy orphan stacks.",
     );
   });
 });

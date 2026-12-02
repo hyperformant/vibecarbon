@@ -237,7 +237,7 @@ async function ghcrTagExists(owner, repo, tag) {
     const stderr = (err?.stderr ?? '').toString();
     if (/You need at least read:packages scope/.test(stderr)) {
       throw new Error(
-        'gh token missing `read:packages` scope — run `gh auth refresh -h github.com -s read:packages` and retry.',
+        'gh token missing `read:packages` scope. Run `gh auth refresh -h github.com -s read:packages` and retry.',
       );
     }
     if (/HTTP 401|HTTP 403/.test(stderr)) {

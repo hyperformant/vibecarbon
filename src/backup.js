@@ -143,7 +143,7 @@ const JOB_DEADLINE_GRACE_S = 60;
 function jobPodDiagnostics(jobName, { describeTail, logTail, gone, exitCodes }) {
   return `PODS=$(kubectl get pods -n vibecarbon -o name 2>/dev/null | grep "${jobName}" || true)
 if [ -z "\${PODS}" ]; then
-  echo "=== No pod matching ${jobName} found — ${gone} ==="
+  echo "=== No pod matching ${jobName} found (${gone}) ==="
 else
   for pod in \${PODS}; do
     echo "=== \${pod}: container statuses (${exitCodes}) ==="

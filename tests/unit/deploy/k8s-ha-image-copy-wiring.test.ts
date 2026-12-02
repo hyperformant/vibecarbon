@@ -118,7 +118,7 @@ describe('a stalled resize on one cluster keeps its next step through the fan-ou
     });
     const err = await K8S_HA_EFFECTS.haK8sProvisionClusters(newCtx()).catch((e: Error) => e);
     expect((err as Error).message).toMatch(
-      /^HA deploy failed — standby: Vultr has kept the database server standby-db/,
+      /^HA deploy failed: standby: Vultr has kept the database server standby-db/,
     );
     expect((err as Error & { hint?: string }).hint).toBe(
       'check the Vultr console first ...\n  vibecarbon deploy e4 -mode k8s-ha -y',
@@ -163,7 +163,7 @@ describe('the primary image ref flows to the standby', () => {
     });
     const ctx = newCtx();
     await expect(K8S_HA_EFFECTS.haK8sProvisionClusters(ctx)).rejects.toThrow(
-      /^HA deploy failed — primary: pulumi up failed/,
+      /^HA deploy failed: primary: pulumi up failed/,
     );
     const standby = deployK3s.mock.calls
       .map(([o]) => o as Record<string, unknown>)

@@ -1204,7 +1204,7 @@ async function bootstrap(cliArgs) {
         p.log.error(
           `Gave up after ${MAX_LOCKFILE_PASSES} passes.\n\n` +
             `Shipping this lockfile would fail your first Docker build and your\n` +
-            `first CI run, both install with a strict \`npm ci\` — so stopping here.\n\n` +
+            `first CI run, both install with a strict \`npm ci\`, so stopping here.\n\n` +
             `To see why npm is rejecting it:\n` +
             `  cd ${projectDir}\n` +
             `  npm ci --dry-run\n\n` +
@@ -1260,7 +1260,7 @@ async function bootstrap(cliArgs) {
     await tick();
   } else {
     p.log.info(
-      "git not found on PATH — skipping repo init. Install git and run 'git init' in this directory to enable version control + pre-commit/pre-push hooks.",
+      "git not found on PATH, skipping repo init. Install git and run 'git init' in this directory to enable version control + pre-commit/pre-push hooks.",
     );
   }
 
@@ -1385,7 +1385,7 @@ async function bootstrap(cliArgs) {
 
     if (!committed) {
       p.log.warn(
-        "Couldn't create the initial commit — run `git add -A && git commit` in the project to capture the baseline.",
+        "Couldn't create the initial commit. Run `git add -A && git commit` in the project to capture the baseline.",
       );
     }
     await tick();

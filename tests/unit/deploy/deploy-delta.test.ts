@@ -129,7 +129,7 @@ describe('formatDeployDeltaLines', () => {
       commitsAhead: 0,
       subjects: [],
     });
-    expect(lines).toEqual(['No changes — redeploying the version already live (aaaaaaa)']);
+    expect(lines).toEqual(['No changes: redeploying the version already live (aaaaaaa)']);
   });
 
   it('warns when uncommitted files ride along', () => {

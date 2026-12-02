@@ -92,7 +92,7 @@ function leafAt(obj, path) {
  */
 export function addLocale(cwd, code) {
   if (!existsSync(localePath(cwd, BASE_LOCALE))) {
-    throw new Error(`No ${BASE_LOCALE}.json in ${LOCALES_SUBDIR} — nothing to seed from.`);
+    throw new Error(`No ${BASE_LOCALE}.json in ${LOCALES_SUBDIR}. Nothing to seed from.`);
   }
   const base = readJson(localePath(cwd, BASE_LOCALE));
   mkdirSync(localesDir(cwd), { recursive: true });

@@ -34,7 +34,7 @@ services:
       POSTGRES_PASSWORD: \${POSTGRES_PASSWORD:?POSTGRES_PASSWORD missing}
   app:
     environment:
-      - BETTER_AUTH_SECRET=\${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET missing — vibecarbon create writes it to .env.local}
+      - BETTER_AUTH_SECRET=\${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET missing, run vibecarbon upgrade to write it to .env}
       - SITE_URL=\${SITE_URL:-http://localhost}
       - ADMIN_EMAIL=\${ADMIN_EMAIL:?ADMIN_EMAIL missing}
 `;

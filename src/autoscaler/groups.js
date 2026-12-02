@@ -252,7 +252,7 @@ export class GroupManager {
           name,
           'group-removed',
           `node group "${groupId}" was removed from config before its create could run`,
-          `skipped — group "${groupId}" is no longer in config (dropped by reload)`,
+          `skipped: group "${groupId}" is no longer in config (dropped by reload)`,
         );
         return;
       }
@@ -266,7 +266,7 @@ export class GroupManager {
           name,
           'network-not-found',
           errMessage(err),
-          `REFUSED, ${errMessage(err)} — a worker not attached to the cluster network can ` +
+          `REFUSED, ${errMessage(err)}. A worker not attached to the cluster network can ` +
             'never join k3s; not creating',
         );
         return;
@@ -580,8 +580,8 @@ export class GroupManager {
           return { groupId, ok: true };
         } catch (err) {
           this.log(
-            `[carbon-autoscaler] refresh() failed for group "${groupId}": ${errMessage(err)} — ` +
-              'keeping its last-known state this cycle',
+            `[carbon-autoscaler] refresh() failed for group "${groupId}": ${errMessage(err)}. ` +
+              'Keeping its last-known state this cycle',
           );
           return { groupId, ok: false, error: errMessage(err) };
         }

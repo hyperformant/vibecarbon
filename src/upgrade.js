@@ -1141,7 +1141,7 @@ async function main(cliArgs) {
         p.log.warn(
           `pnpm ${hostPnpm} reads dependency settings from package.json, not pnpm-workspace.yaml, ` +
             `so the \`pnpm\` block was left in place. Upgrade to pnpm ${MIN_PNPM_MAJOR}+ ` +
-            '(`npm install -g pnpm@latest`) — pnpm 11 ignores that block entirely and would ' +
+            '(`npm install -g pnpm@latest`). pnpm 11 ignores that block entirely and would ' +
             "resolve without this project's dependency-security floors.",
         );
       } else {

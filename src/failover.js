@@ -1402,7 +1402,7 @@ export async function preflightPilotFailover(_envName, envConfig, deps = {}) {
   // without both, a promote would end with nothing to persist and the journal
   // left set, so refuse here, before anything is written.
   if (!workerSpec || !Array.isArray(scaleUpList) || !standbyStack || !ha.primary || !ha.standby) {
-    p.log.error('Pilot-light failover config missing — run `vibecarbon deploy` first');
+    p.log.error('Pilot-light failover config missing. Run `vibecarbon deploy` first');
     process.exit(1);
   }
 

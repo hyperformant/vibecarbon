@@ -2638,7 +2638,7 @@ export async function executeDeployment(args, gatheredConfig) {
               '-o',
               'wide',
             ],
-            `(kubeconfig not present at ${kubeconfig} — checked ${kubeconfigCandidates.join(', ')})`,
+            `(kubeconfig not present at ${kubeconfig}, checked ${kubeconfigCandidates.join(', ')})`,
           );
           const events = await kube([
             'get',

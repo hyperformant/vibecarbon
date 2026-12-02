@@ -369,13 +369,13 @@ export async function prepareReplicationTransport({
   // exists on no node.
   if (!primaryDbPrivateIp) {
     throw new Error(
-      'prepareReplicationTransport: primaryDbPrivateIp is required — the IaC program ' +
+      'prepareReplicationTransport: primaryDbPrivateIp is required. The IaC program ' +
         'outputs it; a missing value means the infra step result is incomplete',
     );
   }
   if (!standbyDbPrivateIp) {
     throw new Error(
-      'prepareReplicationTransport: standbyDbPrivateIp is required — the IaC program ' +
+      'prepareReplicationTransport: standbyDbPrivateIp is required. The IaC program ' +
         'outputs it; a missing value means the infra step result is incomplete',
     );
   }
@@ -439,7 +439,7 @@ export async function reestablishReplicationTransport(options) {
   if (!primaryDbPrivateIp || !standbyDbPrivateIp) {
     throw new Error(
       'reestablishReplicationTransport: primaryDbPrivateIp and standbyDbPrivateIp ' +
-        'are required — the IaC program outputs them; redeploy to persist them if absent',
+        'are required. The IaC program outputs them; redeploy to persist them if absent',
     );
   }
 
@@ -796,8 +796,8 @@ export async function setupReplication(options) {
   const _standbyDbPrivateIp = options.standbyDbPrivateIp;
   if (!_primaryDbPrivateIp || !_standbyDbPrivateIp) {
     throw new Error(
-      'setupReplication: primaryDbPrivateIp and standbyDbPrivateIp are required — ' +
-        'the IaC program outputs them; a missing value means the infra step result is incomplete',
+      'setupReplication: primaryDbPrivateIp and standbyDbPrivateIp are required. ' +
+        'The IaC program outputs them; a missing value means the infra step result is incomplete',
     );
   }
 

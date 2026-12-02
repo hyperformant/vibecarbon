@@ -618,7 +618,7 @@ export class VultrProvider extends BaseProvider {
       throw new Error(`Vultr ssh key listing incomplete while resolving "${entry}" to an id`);
     }
     throw new Error(
-      `Vultr ssh key "${entry}" not found — cannot resolve to an id for instance create`,
+      `Vultr ssh key "${entry}" not found. Cannot resolve to an id for instance create`,
     );
   }
 

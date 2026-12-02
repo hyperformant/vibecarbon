@@ -75,14 +75,14 @@ describe('checkDeployPrerequisites — operator config gate', () => {
     } catch (err) {
       message = (err as Error).message;
     }
-    // The `— surrounding quotes?` hint is keyed off the RAW paste (`'"abc"'`
+    // The `(surrounding quotes?)` hint is keyed off the RAW paste (`'"abc"'`
     // here), which readOperatorVar threads through separately from the
     // normalized value it validates (M10, review 2026-09-19) — before that the
     // hint was unreachable from every real call site.
     expect(message).toBe(
       [
         'Configuration problems (nothing was provisioned):',
-        '  - HETZNER_API_TOKEN looks wrong: expected 64 alphanumeric characters, got 3 characters — surrounding quotes?',
+        '  - HETZNER_API_TOKEN looks wrong: expected 64 alphanumeric characters, got 3 characters (surrounding quotes?)',
         '  - ACME_CA_SERVER looks wrong: expected an https:// ACME directory URL, got 9 characters',
         "Set them in .env.local (never committed; see .env.local.example for each variable's format).",
         'Set VIBECARBON_SKIP_CONFIG_SHAPES=1 to downgrade shape problems to warnings if a provider changed its token format.',

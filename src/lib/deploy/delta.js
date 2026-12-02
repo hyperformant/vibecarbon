@@ -154,7 +154,7 @@ export function formatDeployDeltaLines(delta, style = {}) {
     if (dirtyCount === 0) {
       lines.push(
         st.warn(
-          `No changes — redeploying the version already live (${short(deployed.sha)}${delta.deployedDirty ? ', which included uncommitted edits' : ''})`,
+          `No changes: redeploying the version already live (${short(deployed.sha)}${delta.deployedDirty ? ', which included uncommitted edits' : ''})`,
         ),
       );
       return lines;
