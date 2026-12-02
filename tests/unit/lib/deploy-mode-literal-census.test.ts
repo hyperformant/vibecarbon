@@ -108,8 +108,18 @@ const MODE_STRING_ALLOWED: ReadonlyArray<{ file: string; value: string; why: str
   },
 ];
 
-const parse = (path: string, text: string): AstNode =>
-  parseAst(text, { lang: path.endsWith('.ts') ? 'ts' : 'js' } as never);
+// One parse per file text: the rules each read the same ~2,000 files.
+const parsed = new Map<string, AstNode>();
+const parse = (path: string, text: string): AstNode => {
+  const lang = path.endsWith('.ts') ? 'ts' : 'js';
+  const key = `${lang}:${text}`;
+  let ast = parsed.get(key);
+  if (!ast) {
+    ast = parseAst(text, { lang } as never);
+    parsed.set(key, ast);
+  }
+  return ast;
+};
 
 /** Strip the wrappers that leave a value as it is: `a?.b`, `x!`, `(x as T)`. */
 function bare(n: AstNode): AstNode {
@@ -274,6 +284,8 @@ const LOOKUPS = new Set([
  * what is not a string).
  */
 function modeDecisions(path: string, text: string, field: string): string[] {
+  // Every rule reads the field by name: a file without it holds no hit, so is not parsed.
+  if (!text.includes(field)) return [];
   const ast = parse(path, text);
   const aliases = aliasesOf(ast, field);
   const lineOf = (pos: number) => text.slice(0, pos).split('\n').length;
@@ -321,6 +333,7 @@ const STRING_TESTS = new Set(['startsWith', 'endsWith', 'includes', 'match', 'lo
 
 /** Each string `field` is compared with in `text`, as `line: 'value'`. */
 function comparedStrings(path: string, text: string, field: string): string[] {
+  if (!text.includes(field)) return [];
   const ast = parse(path, text);
   const aliases = aliasesOf(ast, field);
   const lineOf = (pos: number) => text.slice(0, pos).split('\n').length;
@@ -373,6 +386,7 @@ function comparedStrings(path: string, text: string, field: string): string[] {
  * `new Set([...])`), as `line: 'value'`.
  */
 function modeStringUses(path: string, text: string, modes: readonly string[]): string[] {
+  if (!modes.some((m) => text.includes(m))) return [];
   const ast = parse(path, text);
   const lineOf = (pos: number) => text.slice(0, pos).split('\n').length;
   const hits: string[] = [];
@@ -417,6 +431,7 @@ function modeStringUses(path: string, text: string, modes: readonly string[]): s
 
 /** Each `deployMode: '<string>'` written in `text`, as `line: 'value'`. */
 function writtenModes(path: string, text: string): string[] {
+  if (!text.includes('deployMode')) return [];
   const ast = parse(path, text);
   const lineOf = (pos: number) => text.slice(0, pos).split('\n').length;
   const hits: string[] = [];
@@ -435,6 +450,7 @@ function writtenModes(path: string, text: string): string[] {
  * in that shape, as `line: why`.
  */
 function wrongShapes(path: string, text: string): string[] {
+  if (!text.includes('deployMode')) return [];
   const ast = parse(path, text);
   const lineOf = (pos: number) => text.slice(0, pos).split('\n').length;
   const hits: string[] = [];
