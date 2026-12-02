@@ -46,8 +46,8 @@ import {
   reportSweep,
   sweepBuckets,
   sweepClass,
-  sweepOwnsServer,
-  sweepOwnsVolume,
+  sweepServers,
+  sweepVolumes,
 } from './sweep-core.js';
 
 /**
@@ -188,44 +188,11 @@ export async function sweepOrphanedVultrResources(
 
   // 1. Instances. deleteServer(waitUntilGone) polls until 404 so dependent
   // sweeps below never race Vultr's async teardown.
-  await sweepClass(sweep, {
-    listing: 'instance list',
-    cleanupFailed: 'Instance cleanup failed',
-    count: 'servers',
-    list: () => provider.listServersDetailed(),
-    owned: (instance) => sweepOwnsServer(instance, projectName),
-    announce: (instance) => `Deleting orphaned instance ${instance.id} (${instance.label})`,
-    remove: async (instance) => {
-      await provider.deleteServer(instance.id, { waitUntilGone: true });
-      return true;
-    },
-    thrown: (instance) => `Instance ${instance.id} delete failed`,
-  });
+  await sweepServers(sweep, provider, { noun: 'instance', nameOf: (instance) => instance.label });
 
   // 2. Block storage. Project-labeled volumes delete on prefix; pvc-* CSI
   // volumes delete ONLY with a matching project tag (see header).
-  await sweepClass(sweep, {
-    listing: 'volume list',
-    cleanupFailed: 'Volume cleanup failed',
-    count: 'volumes',
-    list: () => provider.listVolumesDetailed(),
-    owned: (volume) =>
-      sweepOwnsVolume(
-        sweep,
-        {
-          name: volume.label,
-          attached: provider.volumeAttachedServerIds(volume).length > 0,
-          projectTag: () => provider.volumeLabels(volume).project,
-        },
-        { pvcPrefix: 'pvc' },
-      ),
-    announce: (volume) => `Deleting orphaned volume ${volume.id} (${volume.label})`,
-    remove: async (volume) => {
-      await provider.deleteVolume(volume.id);
-      return true;
-    },
-    thrown: (volume) => `Volume ${volume.id} delete failed`,
-  });
+  await sweepVolumes(sweep, provider, { nameOf: (volume) => volume.label, pvcPrefix: 'pvc' });
 
   // 3. Firewall groups / account SSH keys. The provider exposes only
   // exact-name lookups for these, so enumeration walks the API directly;
