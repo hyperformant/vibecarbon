@@ -1249,7 +1249,7 @@ bug that existed in one copy and not in its siblings.
   receives.
 - The compose and k8s failover flows, the two SSH runners (one returns false,
   one throws) and each DNS backend's `HA_TTL` and `deleteApexAndWildcard` stay
-  separate on purpose. (Replaced 2026-12-02, #TBD: one `RECORD_TTL`, and
+  separate on purpose. (Replaced 2026-12-02, #689: one `RECORD_TTL`, and
   `dnsBackend` builds every backend's `deleteApexAndWildcard` but Scaleway's
   sequential one.)
 - A k3s database node boots from the worker script with the `db` role
@@ -2454,7 +2454,7 @@ mutation-checked), and
 
 ### 2026-12: stalled resizes, GitOps rollouts, the deploy branch lock, Scaleway prices, add-on workloads, the k8s-ha handover
 
-#### 2026-12-02: Destroy deletes an HA deploy's health checks, and every DNS backend has one shape (#TBD)
+#### 2026-12-02: Destroy deletes an HA deploy's health checks, and every DNS backend has one shape (#689)
 
 Destroy now deletes the Cloudflare health checks an HA deploy creates. One
 function names a node's check, `haHealthCheckName`
