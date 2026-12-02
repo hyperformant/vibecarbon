@@ -2417,7 +2417,7 @@ export const ENTRY_KEEP_BY_CLASS = Object.freeze({
       },
       'update-project-config': {
         byHand: (env, args) =>
-          `If .vibecarbon.json still lists ${env}, run \`${retryDestroyCommand(env, args)}\` ` +
+          `If .vibecarbon/state.json still lists ${env}, run \`${retryDestroyCommand(env, args)}\` ` +
           'again to remove it.',
       },
       'cleanup-local-files': {
@@ -2607,7 +2607,7 @@ async function updateProjectConfigEffect(ctx) {
     spinner.stop('Configuration kept (Pulumi destroy was not verified; see the leak report)');
     results.leaks.unverified({
       resourceClass: 'project-config',
-      resource: `.vibecarbon.json → environments.${environment}`,
+      resource: `.vibecarbon/state.json → environments.${environment}`,
       reason:
         "entry KEPT because this environment's Pulumi destroy could not be verified — retrying needs it",
       hint: `Once you've verified/cleaned up any leftover resources, re-run \`${retryDestroyCommand(environment, args)}\`; it will target this environment normally instead of falling through to orphan-stack handling.`,
@@ -4296,7 +4296,7 @@ function reservedIpRetryHint(environment, args, Provider) {
   const noun = Provider.RESERVED_IP_NAME ?? 'reserved IP';
   return (
     `Run \`${retryDestroyCommand(environment, args)}\` again to retry it: the environment ` +
-    'stays in .vibecarbon.json until it is released. Or release it in the ' +
+    'stays in .vibecarbon/state.json until it is released. Or release it in the ' +
     `${Provider.NAME} console, where it is listed with your ${noun}s.`
   );
 }
@@ -4486,7 +4486,7 @@ export async function sweepTaggedReservedIps({
         resource: failure.address,
         hint: failure.serverTerminating
           ? `Run \`${retryDestroyCommand(environment, args)}\` again once the server is gone: the ` +
-            'environment stays in .vibecarbon.json, and that destroy releases it. Or release it ' +
+            'environment stays in .vibecarbon/state.json, and that destroy releases it. Or release it ' +
             `in the ${Provider.NAME} console after the server is deleted.`
           : reservedIpRetryHint(environment, args, Provider),
       };
@@ -4530,7 +4530,7 @@ export async function sweepTaggedReservedIps({
         reason: `the listing failed: ${error.message}, so vibecarbon could not confirm none is left`,
         hint:
           `Run \`${retryDestroyCommand(environment, args)}\` again to retry the check: the environment ` +
-          `stays in .vibecarbon.json until it runs clean. Or look in the ${Provider.NAME} console ` +
+          `stays in .vibecarbon/state.json until it runs clean. Or look in the ${Provider.NAME} console ` +
           `for a ${noun} labelled ${scope}; it keeps billing until it is released.`,
       },
       {
@@ -4938,7 +4938,7 @@ async function sweepOrphanedServers({
                 region: provider.serverRegion(sv),
               }),
               reason: `orphaned server delete failed: ${error.message}`,
-              hint: `Run \`${retryDestroyCommand(environment, args)}\` again to retry: the environment stays in .vibecarbon.json, and the re-run's orphaned-server sweep finds it by its labels. Or delete it via the ${Provider.NAME} console; it is outside Pulumi state.`,
+              hint: `Run \`${retryDestroyCommand(environment, args)}\` again to retry: the environment stays in .vibecarbon/state.json, and the re-run's orphaned-server sweep finds it by its labels. Or delete it via the ${Provider.NAME} console; it is outside Pulumi state.`,
             },
             {
               stacks: ownerStack ? [ownerStack] : stackEnvs,
@@ -5802,7 +5802,7 @@ async function removePulumiStackStateEffect(ctx) {
           'so the stack still describes the deleted resources',
         hint:
           `Set ${keys}, then run \`${retryDestroyCommand(environment, args)}\` again to remove it: the ` +
-          'environment stays in .vibecarbon.json until its stack state is removed.',
+          'environment stays in .vibecarbon/state.json until its stack state is removed.',
       });
     }
     return;
@@ -5849,7 +5849,7 @@ async function removePulumiStackStateEffect(ctx) {
         reason: `stack-state removal failed: ${error.message}`,
         hint:
           `Run \`${retryDestroyCommand(environment, args)}\` again to remove it: the environment stays ` +
-          'in .vibecarbon.json until its stack state is removed. The kept stack still describes ' +
+          'in .vibecarbon/state.json until its stack state is removed. The kept stack still describes ' +
           'deleted resources, and a deploy of this environment that selects it may fail ' +
           'deleting them (provider 404s).',
       });
@@ -5926,7 +5926,7 @@ function finishThenReport(stepLabel, effect) {
         hint:
           verdict === true
             ? `Run \`${retryDestroyCommand(ctx.environment, ctx.args)}\` again once the cause is addressed: ` +
-              'the environment stays in .vibecarbon.json, and the re-run runs this step again ' +
+              'the environment stays in .vibecarbon/state.json, and the re-run runs this step again ' +
               'to finish what it left. The remaining steps still ran.'
             : ['The remaining steps still ran.', verdict?.byHand?.(ctx.environment, ctx.args)]
                 .filter(Boolean)
@@ -6032,7 +6032,7 @@ async function main(argv = []) {
     );
 
     if (orphans.length > 0) {
-      p.log.warn('No environments found in .vibecarbon.json');
+      p.log.warn('No environments found in .vibecarbon/state.json');
       p.log.info(
         `Found ${orphans.length} orphan Pulumi stack(s), likely from interrupted deployments:`,
       );
@@ -6150,7 +6150,7 @@ async function main(argv = []) {
       process.exit(report.exitCode);
     }
 
-    p.log.error('No environments found in .vibecarbon.json');
+    p.log.error('No environments found in .vibecarbon/state.json');
     p.log.info('Nothing to destroy.');
     process.exit(1);
   }

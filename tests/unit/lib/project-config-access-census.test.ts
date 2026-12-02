@@ -32,11 +32,12 @@ const HAND_ROLLED = /join\([^)]*['"]\.?vibecarbon\.json['"]\s*\)/;
 
 /**
  * A path to the state file: its two parts joined, the whole path as one
- * string, or a longer path ending in it. (Inside a sentence, as in a message
- * that names `.vibecarbon/state.json`, it is a label.)
+ * quoted string, or a longer path ending in it. (Inside a sentence, as in a
+ * message that names `.vibecarbon/state.json`, with or without the backticks
+ * help text puts around a file name, it is a label.)
  */
 const STATE_HAND_ROLLED =
-  /['"]\.vibecarbon['"]\s*,\s*['"]state\.json['"]|(['"`])\.vibecarbon[/\\]state\.json\1|[/\\}]\.vibecarbon[/\\]state\.json/;
+  /['"]\.vibecarbon['"]\s*,\s*['"]state\.json['"]|(['"])\.vibecarbon[/\\]state\.json\1|[/\\}]\.vibecarbon[/\\]state\.json/;
 
 const handRolled = (line: string) => HAND_ROLLED.test(line) || STATE_HAND_ROLLED.test(line);
 
@@ -151,6 +152,9 @@ describe('project config is read through one accessor', () => {
     expect(handRolled(`readFileSync('.vibecarbon/state.json')`)).toBe(true);
     expect(handRolled(['const p = `$', '{dir}/.vibecarbon/state.json`;'].join(''))).toBe(true);
     expect(handRolled(`p.log.info('the sizes are recorded in .vibecarbon/state.json');`)).toBe(
+      false,
+    );
+    expect(handRolled("'`.vibecarbon/state.json`. Power users who want scripted deploys',")).toBe(
       false,
     );
   });

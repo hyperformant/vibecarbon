@@ -112,7 +112,7 @@ export const SPEC = {
     '  KUBECONFIG       <cwd>/.vibecarbon/kubeconfig-<env>',
     '  VC_SSH_KEY       <cwd>/.vibecarbon/deploy_key_<env>',
     `  ${shellSpecProvider.CLI_TOKEN_ENV}     From ${shellSpecProvider.TOKEN_ENV} (env or .env.local)`,
-    `  ${shellSpecProvider.K8S_ASSETS.networkEnvVar}   From .vibecarbon.json (if present)`,
+    `  ${shellSpecProvider.K8S_ASSETS.networkEnvVar}   From .vibecarbon/state.json (if present)`,
     '  VC_ENV           Environment name (so PS1 can reference it)',
     '',
     "On a k8s-ha pair, KUBECONFIG is the role primary's cluster. The banner",

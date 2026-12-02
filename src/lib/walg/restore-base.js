@@ -181,7 +181,7 @@ async function endpointOfRecord(Provider, record, { envName, what }) {
     : 'with no region';
   throw new Error(
     `${envName}'s ${what} ${record.bucket} is on record ${where} and no endpoint, so the CLI cannot tell which host holds it. ` +
-      `Deploy ${envName} again to record it, or add its endpoint to the ${envName} entry in .vibecarbon.json.`,
+      `Deploy ${envName} again to record it, or add its endpoint to the ${envName} entry in .vibecarbon/state.json.`,
   );
 }
 

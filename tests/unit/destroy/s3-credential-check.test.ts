@@ -272,7 +272,7 @@ describe('the stack state every destroy opens', () => {
         reason:
           'this environment keeps its Pulumi stack state in object storage but HETZNER_ACCESS_KEY ' +
           "and HETZNER_SECRET_KEY are not set: destroy cannot open it, so the stack state and the environment's " +
-          'entry in .vibecarbon.json are kept for a rerun',
+          'entry in .vibecarbon/state.json are kept for a rerun',
         hint:
           "Set HETZNER_ACCESS_KEY and HETZNER_SECRET_KEY (shell or the project's .env.local) before " +
           'the destroy, so it can open the stack state. If this one runs without them, set them and ' +
@@ -344,7 +344,7 @@ describe('the stack state every destroy opens', () => {
       'myapp-cd9ecc-backups (fsn1)',
     ]);
     expect(risks[0].reason).toContain(
-      "declining the prompt keeps the stack state and the environment's entry in .vibecarbon.json for a rerun",
+      "declining the prompt keeps the stack state and the environment's entry in .vibecarbon/state.json for a rerun",
     );
     expect(risks[0].reason).not.toContain('-purge keeps its buckets');
   });

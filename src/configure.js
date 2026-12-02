@@ -1618,7 +1618,7 @@ export async function runConfigureCicd(envName) {
   const envConfig = projectConfig.environments?.[envName];
   if (!envConfig) {
     p.log.error(
-      `Environment "${envName}" not found in .vibecarbon.json. Deploy it first with \`vibecarbon deploy ${envName}\`.`,
+      `Environment "${envName}" not found in .vibecarbon/state.json. Deploy it first with \`vibecarbon deploy ${envName}\`.`,
     );
     process.exit(1);
   }
@@ -1806,7 +1806,7 @@ export async function runConfigureCicd(envName) {
       );
     } catch (err) {
       p.log.warn(
-        `flux has ${primary}, but vibecarbon could not note in .vibecarbon.json that ci/cd ` +
+        `flux has ${primary}, but vibecarbon could not note in .vibecarbon/state.json that ci/cd ` +
           `ships the code there (${err?.message ?? err}), so status may still name the last ` +
           'deployed commit. the next deploy reads the cluster and notes it: ' +
           `vibecarbon deploy ${environmentForStack(envName)}`,

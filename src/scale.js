@@ -220,9 +220,9 @@ export function assertScaleNotRetired({ environment, envConfig, targetIps }) {
 export function assertRecordedRegion({ environment, envConfig }) {
   if (envConfig.region) return;
   throw new Error(
-    `Refusing to scale "${environment}": its entry in .vibecarbon.json records no region, and a ` +
+    `Refusing to scale "${environment}": its entry in .vibecarbon/state.json records no region, and a ` +
       'guessed one would build servers where the environment is not. add "region" (the region it ' +
-      `was deployed in) to environments.${environment} in .vibecarbon.json, then scale again`,
+      `was deployed in) to environments.${environment} in .vibecarbon/state.json, then scale again`,
   );
 }
 
@@ -261,7 +261,7 @@ async function scaleCompose(environment, envConfig, projectConfig, options = {})
   // the shape (it's pre-release; re-deploys are cheap).
   const resizableServers = servers.filter((s) => s.id);
   if (resizableServers.length === 0) {
-    p.log.info('No servers with a provider id found in .vibecarbon.json.');
+    p.log.info('No servers with a provider id found in .vibecarbon/state.json.');
     p.log.info(
       'If this server was not provisioned by vibecarbon: resize it through your provider console.',
     );
@@ -2329,7 +2329,7 @@ export async function run(args) {
 
   const envConfig = envs[environment];
   if (!envConfig) {
-    p.log.error(`Environment "${environment}" not found in .vibecarbon.json`);
+    p.log.error(`Environment "${environment}" not found in .vibecarbon/state.json`);
     process.exit(1);
   }
   // Both strategies work in the recorded region; there is no default to guess.
@@ -3653,7 +3653,7 @@ async function scaleFinishK8sOutro(ctx) {
     projectName: ctx.projectConfig.projectName,
     environment: ctx.environment,
   });
-  p.outro(`${c.success('Scale complete!')} Configuration updated in .vibecarbon.json`);
+  p.outro(`${c.success('Scale complete!')} The new sizes are recorded in .vibecarbon/state.json`);
 }
 
 // ============================================================================

@@ -833,7 +833,7 @@ describe('DigitalOcean: the backstop reads the reserved IP back before it report
     expect(entry.reason).toContain('DigitalOcean still lists it after the delete');
     expect(entry.reason).toContain('keeps billing on your DigitalOcean account');
     expect(entry.hint).toContain('Run `vibecarbon destroy prod` again');
-    expect(entry.hint).toContain('stays in .vibecarbon.json');
+    expect(entry.hint).toContain('stays in .vibecarbon/state.json');
     expect(`${entry.reason} ${entry.hint}`).not.toContain('—');
     expect(results.unreleasedReservedIps).toEqual([IP]);
   });

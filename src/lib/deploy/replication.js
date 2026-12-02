@@ -1431,7 +1431,7 @@ function assertReseedTarget({ envName, standbyIp, primaryIp, envConfig }) {
   };
   if (!configured.standby || !configured.primary) {
     throw new Error(
-      `reseed refused: .vibecarbon.json names no k8s-ha primary and standby for ${envName}; nothing was touched`,
+      `reseed refused: .vibecarbon/state.json names no k8s-ha primary and standby for ${envName}; nothing was touched`,
     );
   }
   if (standbyIp !== configured.standby || primaryIp !== configured.primary) {

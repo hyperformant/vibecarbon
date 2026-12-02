@@ -370,7 +370,7 @@ export async function pushOperatorCidrs({
       // lock another command holds) must not read as a failed push. Without
       // it the next command pushes the same list again, which changes nothing.
       console.error(
-        `The firewall of ${environment} is updated, but .vibecarbon.json could not record it (${err.message}). The next command pushes again.`,
+        `The firewall of ${environment} is updated, but .vibecarbon/state.json could not record it (${err.message}). The next command pushes again.`,
       );
     }
   }

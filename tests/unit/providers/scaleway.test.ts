@@ -404,10 +404,10 @@ describe('ARM guard', () => {
   // themselves are pinned in tests/unit/deploy/amd64-only.test.ts.
   it.each([
     '-server-type',
-    '.vibecarbon.json serverType',
-    '.vibecarbon.json workerServerType',
+    '.vibecarbon/state.json serverType',
+    '.vibecarbon/state.json workerServerType',
     '-type',
-    '.vibecarbon.json ha.standbyWorkerSpec.serverType',
+    '.vibecarbon/state.json ha.standbyWorkerSpec.serverType',
   ])('rejects STANDARD2-A2C-8G through %s', (source) => {
     expect(() => ScalewayProvider.assertAmd64ServerType('STANDARD2-A2C-8G', source)).toThrow(
       `${source}: 'STANDARD2-A2C-8G' is an ARM (aarch64) Scaleway server type.`,
@@ -1151,8 +1151,8 @@ describe('a server still terminating when deleteServer stops waiting', () => {
     );
     expect(slow.hint).toBe(
       'Run `vibecarbon destroy prod` again once the server is gone: the environment stays in ' +
-        '.vibecarbon.json, and that destroy releases it. Or release it in the Scaleway console ' +
-        'after the server is deleted.',
+        '.vibecarbon/state.json, and that destroy releases it. Or release it in the Scaleway ' +
+        'console after the server is deleted.',
     );
     // A server nobody asked to terminate keeps the old wording.
     const left = byAddress['203.0.113.21'];

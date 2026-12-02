@@ -439,7 +439,7 @@ describe('convergeClusterInfra', () => {
       envConfig: { minWorkers: 2, maxWorkers: 5, serverType: 'cpx22', workerServerType: 'cax21' },
     });
     await expect(convergeClusterInfra({ ...args, Provider })).rejects.toThrow(
-      ".vibecarbon.json workerServerType: 'cax21' is an ARM (aarch64) Hetzner Cloud server type.",
+      ".vibecarbon/state.json workerServerType: 'cax21' is an ARM (aarch64) Hetzner Cloud server type.",
     );
     expect(programCalls).toHaveLength(0);
     expect(getOrCreateStackMock).not.toHaveBeenCalled();
@@ -450,7 +450,7 @@ describe('convergeClusterInfra', () => {
     const { Provider } = makeProvider();
     const args = baseArgs({ envConfig: { minWorkers: 2, maxWorkers: 5, serverType: 'cax11' } });
     await expect(convergeClusterInfra({ ...args, Provider })).rejects.toThrow(
-      ".vibecarbon.json serverType: 'cax11' is an ARM",
+      ".vibecarbon/state.json serverType: 'cax11' is an ARM",
     );
   });
 
@@ -593,7 +593,7 @@ describe('convergeClusterInfra', () => {
   // build the same program again and report leftover workers never made.
   it('(j) a program that refuses to build: a ConvergeBuildError naming the refusal, before the stack opens', async () => {
     const refusal = new Error(
-      'allowedSshIps required (no default; pass operatorCidrs from .vibecarbon.json or set ALLOWED_SSH_IPS=...)',
+      'allowedSshIps required (no default; pass operatorCidrs from .vibecarbon/state.json or set ALLOWED_SSH_IPS=...)',
     );
     const { Provider } = makeProvider();
     Provider.getK8sProgram.mockRejectedValueOnce(refusal);
@@ -605,7 +605,7 @@ describe('convergeClusterInfra', () => {
     expect((err as Error).cause).toBe(refusal);
     expect((err as Error).message).toBe(
       "Couldn't build the Pulumi program for unit-cluster-xyz from your project's config: " +
-        'allowedSshIps required (no default; pass operatorCidrs from .vibecarbon.json or set ALLOWED_SSH_IPS=...). ' +
+        'allowedSshIps required (no default; pass operatorCidrs from .vibecarbon/state.json or set ALLOWED_SSH_IPS=...). ' +
         "vibecarbon stopped before it previewed or changed any of the cluster's servers, so you can fix what it names and run this again.",
     );
     expect((err as Error & { logLines: string[] }).logLines).toEqual([(err as Error).message]);

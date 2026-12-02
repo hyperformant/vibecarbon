@@ -834,9 +834,10 @@ vibecarbon deploy prod -full
 ```
 
 Most settings (server type, S3, DNS, backup schedule, worker bounds) come from
-the interactive prompt or `.vibecarbon.json`. Power users who want one-shot
-scripted deploys configure `.vibecarbon.json` once and re-run with `-y` to skip
-confirmations.
+the interactive prompt or the environment's entry in `.vibecarbon/state.json`.
+Power users who want one-shot scripted deploys set that entry once and re-run
+with `-y` to skip confirmations. The file is git-ignored, so an entry you set
+by hand stays on this machine.
 
 A running environment keeps its mode: `-mode` naming the one it runs deploys
 it as always, and naming another stops before anything is asked or touched,
@@ -854,7 +855,7 @@ pair, unless `-mode` names another, which the deploy says in one line.
 | `-region <id>` | Primary region (provider-specific, e.g. hel1 on Hetzner, nyc3 on DigitalOcean) |
 | `-standby-region <id>` | HA standby/failover region (defaults to a same-continent partner of -region) |
 | `-mode <mode>` | Deploy mode for a new environment, or one you destroyed: compose, k8s, or k8s-ha. A running environment keeps the mode it runs |
-| `-server-type <id>` | Server type (provider-specific, e.g. cpx22). Compose: the whole box; k8s: blanket for master/database/worker unless .vibecarbon.json sets them per role. Without it a scripted deploy takes the region default. |
+| `-server-type <id>` | Server type (provider-specific, e.g. cpx22). Compose: the whole box; k8s: blanket for master/database/worker unless .vibecarbon/state.json sets them per role. Without it a scripted deploy takes the region default. |
 | `-full` | Clear resume state and redo every step from scratch |
 | `-restore <latest\|base\|timestamp>` | Disaster recovery: seed a new database from your wal-g backups in S3. Pass latest for the newest backup and all WAL, a base backup name (e.g. base_000000010000000000000004) for that backup and all WAL, or an ISO-8601 timestamp for point-in-time recovery. The restored database keeps its migration history, so the app applies only newer migrations. k8s and k8s-ha only, onto a fresh or destroyed environment. |
 | `-lineage <system-identifier>` | With -restore: the database lineage to restore from. Each database archives in its own folder, so a destroyed and redeployed environment leaves its old backups beside the new database's. Needed only when more than one lineage holds backups; the refusal and restore -l name them. |

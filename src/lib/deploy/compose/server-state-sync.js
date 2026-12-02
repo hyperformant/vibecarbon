@@ -76,7 +76,7 @@ export function recordPendingServerState(environment, entry) {
   updateProjectConfig((config) => {
     const envConfig = config.environments?.[environment];
     if (!envConfig) {
-      throw new Error(`server state: environment ${environment} is not in .vibecarbon.json`);
+      throw new Error(`server state: environment ${environment} is not in .vibecarbon/state.json`);
     }
     const prior = (envConfig.pendingServerState ?? []).find((e) => e.stack === entry.stack);
     const orphans = [

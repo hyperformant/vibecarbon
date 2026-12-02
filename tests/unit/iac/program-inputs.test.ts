@@ -42,7 +42,7 @@ describe('requireOperatorCidrs', () => {
   it('refuses no SSH allowlist with the message the programs always threw', () => {
     expect(() => requireOperatorCidrs({ allowedSshIps: [] })).toThrow(
       new Error(
-        'allowedSshIps required (no default; pass operatorCidrs from .vibecarbon.json or set ALLOWED_SSH_IPS=...)',
+        'allowedSshIps required (no default; pass operatorCidrs from .vibecarbon/state.json or set ALLOWED_SSH_IPS=...)',
       ),
     );
   });
@@ -51,7 +51,7 @@ describe('requireOperatorCidrs', () => {
     expect(() => requireOperatorCidrs({ allowedSshIps: ssh })).not.toThrow();
     expect(() => requireOperatorCidrs({ allowedSshIps: ssh }, { k8sApi: true })).toThrow(
       new Error(
-        'allowedK8sApiIps required (no default; pass operatorCidrs from .vibecarbon.json or set ALLOWED_SSH_IPS=...)',
+        'allowedK8sApiIps required (no default; pass operatorCidrs from .vibecarbon/state.json or set ALLOWED_SSH_IPS=...)',
       ),
     );
     expect(() => requireOperatorCidrs({}, { k8sApi: true })).toThrow(/^allowedSshIps required/);

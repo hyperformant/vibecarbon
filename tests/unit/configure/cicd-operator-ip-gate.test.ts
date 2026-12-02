@@ -320,7 +320,7 @@ describe('configure cicd <k8s env> lets the operator in first', () => {
   });
 
   it('a record that cannot be written after a finished handover is said, and the run still succeeds', async () => {
-    // Flux has every side: a failed note in .vibecarbon.json is no handover stop.
+    // Flux has every side: a failed note in the project's record is no handover stop.
     m.deploy.mockImplementationOnce(async () => {
       writeFileSync(join(dir, '.vibecarbon.json'), '{ not json\n');
       return { committed: true, pushed: true, handed: ['prod'] };
@@ -329,7 +329,7 @@ describe('configure cicd <k8s env> lets the operator in first', () => {
     expect(m.log.error).not.toHaveBeenCalled();
     expect(said(m.log.warn)).toEqual([
       expect.stringMatching(
-        /^flux has prod, but vibecarbon could not note in \.vibecarbon\.json that ci\/cd ships the code there \(.*is not valid JSON.*\), so status may still name the last deployed commit\. the next deploy reads the cluster and notes it: vibecarbon deploy prod$/,
+        /^flux has prod, but vibecarbon could not note in \.vibecarbon\/state\.json that ci\/cd ships the code there \(.*is not valid JSON.*\), so status may still name the last deployed commit\. the next deploy reads the cluster and notes it: vibecarbon deploy prod$/,
       ),
     ]);
     expect(said(m.outro)).toEqual([

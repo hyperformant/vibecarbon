@@ -1521,7 +1521,7 @@ function renderEnvironment(envName, envConfig, checks) {
   // marker, which is no HA config.
   const haConfigured = isHaConfigured(envConfig);
   if (haConfigured) {
-    const failoverRegion = envConfig.secondaryRegion || envConfig.failoverRegion;
+    const failoverRegion = envConfig.secondaryRegion;
     const haDisplay = failoverRegion
       ? `${c.success('Enabled')} ${c.dim(`(failover: ${failoverRegion})`)}`
       : c.success('Enabled');

@@ -38,7 +38,9 @@ export function writeWriteFenceMarker(ctx, { node, ip, source }) {
   updateProjectConfig((config) => {
     const envConfig = config.environments?.[ctx.environment];
     if (!envConfig) {
-      throw new Error(`write fence: environment ${ctx.environment} is not in .vibecarbon.json`);
+      throw new Error(
+        `write fence: environment ${ctx.environment} is not in .vibecarbon/state.json`,
+      );
     }
     envConfig.ha = {
       ...(envConfig.ha ?? {}),

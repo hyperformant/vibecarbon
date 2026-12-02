@@ -36,9 +36,10 @@ const SPEC = {
   summary: 'Deploy an environment (interactive picker for mode and region)',
   description: [
     'Most settings (server type, S3, DNS, backup schedule, worker bounds)',
-    'come from the interactive prompt or `.vibecarbon.json`. Power users',
-    'who want one-shot scripted deploys configure `.vibecarbon.json` once',
-    'and re-run with `-y` to skip confirmations.',
+    "come from the interactive prompt or the environment's entry in",
+    '`.vibecarbon/state.json`. Power users who want one-shot scripted deploys',
+    'set that entry once and re-run with `-y` to skip confirmations. The file',
+    'is git-ignored, so an entry you set by hand stays on this machine.',
   ].join('\n'),
   positional: [
     {
@@ -81,7 +82,7 @@ const SPEC = {
       name: 'server-type',
       value: '<id>',
       description:
-        'Server type (provider-specific, e.g. cpx22). Compose: the whole box; k8s: blanket for master/database/worker unless .vibecarbon.json sets them per role. Without it a scripted deploy takes the region default.',
+        'Server type (provider-specific, e.g. cpx22). Compose: the whole box; k8s: blanket for master/database/worker unless .vibecarbon/state.json sets them per role. Without it a scripted deploy takes the region default.',
     },
     {
       name: 'full',

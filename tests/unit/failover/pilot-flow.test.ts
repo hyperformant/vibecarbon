@@ -633,7 +633,9 @@ describe('provisionStandbyCapacity', () => {
     const kubectl = vi.fn();
     const stopped = new ConvergeBuildError(
       'e4-standby',
-      new Error('allowedSshIps required (no default; pass operatorCidrs from .vibecarbon.json)'),
+      new Error(
+        'allowedSshIps required (no default; pass operatorCidrs from .vibecarbon/state.json)',
+      ),
     );
     const converge = vi.fn().mockRejectedValue(stopped);
     const warn = vi.spyOn(p.log, 'warn').mockImplementation(() => {});

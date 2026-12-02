@@ -95,7 +95,7 @@ describe('deploy refuses a persisted ARM server type', () => {
     await expect(gatherDeploymentConfig({ env: 'prod', yes: true })).rejects.toThrow(ExitError);
     expect(exitSpy).toHaveBeenCalledWith(1);
     expect(errors.join('\n')).toContain(
-      ".vibecarbon.json serverType: 'STANDARD2-A2C-8G' is an ARM (aarch64) Scaleway server type.",
+      ".vibecarbon/state.json serverType: 'STANDARD2-A2C-8G' is an ARM (aarch64) Scaleway server type.",
     );
   });
 

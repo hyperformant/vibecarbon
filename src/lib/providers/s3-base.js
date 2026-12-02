@@ -44,6 +44,7 @@ import {
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
+import { CONFIG_FILE } from '../config.js';
 import { S3_HTTP_TIMEOUTS } from '../s3-timeouts.js';
 
 // Transient S3 error classifier. Matches AWS SDK error names ("TimeoutError",
@@ -1352,14 +1353,16 @@ export function sanitizeBucketName(projectName, suffix = 'storage') {
  *
  * @param {unknown} value
  * @param {string} what - e.g. `stateBucket pin`, shown after "Invalid"
- * @param {string} entry - the .vibecarbon.json entry to fix
+ * @param {string} entry - the entry to fix
+ * @param {string} file - the project file that holds it (CONFIG_FILE for the
+ *   project pin, STATE_FILE for an environment's)
  * @returns {string}
  */
-export function assertBucketPin(value, what, entry) {
+export function assertBucketPin(value, what, entry, file) {
   const pin = String(value);
   if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(pin)) {
     throw new Error(
-      `Invalid ${what} ${JSON.stringify(value)} in .vibecarbon.json: bucket ` +
+      `Invalid ${what} ${JSON.stringify(value)} in ${file}: bucket ` +
         'names must be 3-63 chars of lowercase letters, digits and hyphens, starting and ' +
         `ending alphanumeric. Fix or remove the "${entry}" entry.`,
     );
@@ -1404,7 +1407,7 @@ export function resolveStateBucketName({ envStateBucket, projectPin, projectBase
     // but a pin is REJECTED rather than silently rewritten: the operator chose
     // this exact name, and deploying under a different one than they wrote is
     // worse than telling them to fix it.
-    return assertBucketPin(projectPin, 'stateBucket pin', 'stateBucket');
+    return assertBucketPin(projectPin, 'stateBucket pin', 'stateBucket', CONFIG_FILE);
   }
   return deriveStateBucketName(projectBase, generation);
 }

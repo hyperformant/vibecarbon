@@ -487,7 +487,7 @@ async function haProvisionServers(ctx) {
     throw new Error(
       `provision-ha-servers: the ${primaryStack} stack's server is ${ctx.primary.ip}, but the ` +
         `config records the promoted primary at ${promotedIp}. refusing to reconverge onto a ` +
-        'server that does not hold the primary database; check .vibecarbon.json servers[]',
+        'server that does not hold the primary database; check .vibecarbon/state.json servers[]',
     );
   }
 

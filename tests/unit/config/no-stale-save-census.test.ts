@@ -42,8 +42,6 @@ const codeLines = (text: string) =>
 const LITERAL_ALLOWLIST: Record<string, string> = {
   [join('lib', 'deploy', 'delta.js')]:
     'read-only: classifies a changed repo path as the config file, never opens it',
-  [join('lib', 'deploy', 'prompts.js')]:
-    'a label: names where an object-storage credential came from in a log line',
 };
 
 function literalOffenders({ rel, text }: Source): string[] {
