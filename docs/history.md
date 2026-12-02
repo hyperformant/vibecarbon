@@ -3711,7 +3711,7 @@ what a dead address already took.
 
 **Guard:** `tests/unit/deploy/wait-for-ssh-deadline.test.ts`.
 
-#### 2026-12-02: The e2e preflight fails on a 401 for every provider (#TBD)
+#### 2026-12-02: The e2e preflight fails on a 401 for every provider (#670)
 
 The e2e preflight's Hetzner API check and its Cloudflare token check fail on a
 401, as the DigitalOcean, Linode, Vultr and Scaleway checks already did. A run
@@ -3732,7 +3732,7 @@ same for all five, and nobody has decided what a 403 should mean.
 
 **Guard:** `tests/unit/e2e/preflight-api-health.test.ts`.
 
-#### 2026-12-02: The residue audit asks each Scaleway API for pages in that API's own dialect (#TBD)
+#### 2026-12-02: The residue audit asks each Scaleway API for pages in that API's own dialect (#670)
 
 The residue audit's Scaleway walk sends `page_size` to Block Storage, Load
 Balancer, VPC, IAM and Domains, and `per_page` only to the Instance API. It
