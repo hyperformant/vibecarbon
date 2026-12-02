@@ -16,25 +16,17 @@ import {
   deleteRefused,
   eventsOrWhyNot,
   listedInWhole,
+  OPERATOR_LOCKED_PORTS,
+  RETIRED_DB_PORTS,
   replaceWireguardPeerRules,
   SERVER_VIEW_EVENTS,
   standbyPairOrNeighbour,
   sweepLabels,
+  WG_PORT,
   waitUntilServerUp,
 } from './base.js';
 import { deleteServerAt } from './delete-server.js';
 import { HETZNER_API_BASE, listHetznerPages } from './hetzner-pagination.js';
-
-// C9 — operator firewall access. Verbatim value-move of operator-ip.js's old
-// module-level SSH_PORT/K8S_API_PORT constants. The database has no public
-// port: operators reach it through `vibecarbon shell` / SSH.
-const SSH_PORT = '22';
-const K8S_API_PORT = '6443';
-const OPERATOR_LOCKED_PORTS = new Set([SSH_PORT, K8S_API_PORT]);
-// Inbound DB ports a retired external pooler once opened to the operator
-// CIDRs. Nothing listens on them any more; applyOperatorCidrs deletes any
-// such rule it finds, so an `access` change or a redeploy leaves none behind.
-const RETIRED_DB_PORTS = new Set(['5432', '6543']);
 
 export class HetznerProvider extends BaseProvider {
   /**
@@ -409,11 +401,6 @@ export class HetznerProvider extends BaseProvider {
    * @type {string}
    */
   static COMPOSE_IMAGE = 'ubuntu-26.04';
-
-  // Cloud-init installs the latest Docker from Docker's apt repo at first
-  // boot, so Hetzner gets the same 600s ready budget as DigitalOcean, Linode,
-  // Vultr and Scaleway (BaseProvider's 180s assumed a preinstalled Docker).
-  static CLOUD_INIT_READY_TIMEOUT_MS = 600_000;
 
   /**
    * Returns the same user data hetzner-compose.js's Pulumi program hands its
@@ -1346,8 +1333,8 @@ export class HetznerProvider extends BaseProvider {
    * tcp/6543 rule (RETIRED_DB_PORTS: the database has no public port) (C9 — composes findFirewallByName + the
    * `{direction, port, source_ips}` rule-rewrite, moved verbatim from
    * operator-ip.js's old applyToFirewall body, + setFirewallRules). This
-   * rule-JSON shape never leaves the class. No `ports` option —
-   * SSH_PORT/K8S_API_PORT above are the sole consumer today.
+   * rule-JSON shape never leaves the class. No `ports` option:
+   * OPERATOR_LOCKED_PORTS (base.js) is the whole set.
    * @param {{firewallName: string, cidrs: string[]}} args
    * @returns {Promise<boolean>} true if the named firewall was found and
    *   updated; false if it doesn't exist yet (env not deployed) — skipped
@@ -1406,15 +1393,14 @@ export class HetznerProvider extends BaseProvider {
    * @returns {Array<object>|null} Updated rules, or null if already correct.
    */
   buildReplicationFirewallRules(firewall, peerIp) {
-    const wgPort = '51821';
     const staleTcpPorts = new Set(['5433', '30432']);
     return replaceWireguardPeerRules(firewall.rules || [], peerIp, {
-      isWireguardRule: (r) => r.protocol === 'udp' && r.port === wgPort,
+      isWireguardRule: (r) => r.protocol === 'udp' && r.port === WG_PORT,
       admitsOnlyPeer: (r, ip) => r.source_ips?.length === 1 && r.source_ips[0] === `${ip}/32`,
       buildPeerRule: (ip) => ({
         direction: 'in',
         protocol: 'udp',
-        port: wgPort,
+        port: WG_PORT,
         source_ips: [`${ip}/32`],
         destination_ips: [],
       }),

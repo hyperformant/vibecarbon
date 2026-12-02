@@ -95,10 +95,6 @@ describe('HetznerProvider', () => {
       expect(HetznerProvider.S3_REGION_ENV).toBe('HETZNER_STORAGE_REGION');
     });
 
-    it('overrides CLOUD_INIT_READY_TIMEOUT_MS to 600s — like every compose provider, cloud-init installs the latest docker-ce itself', () => {
-      expect(HetznerProvider.CLOUD_INIT_READY_TIMEOUT_MS).toBe(600_000);
-    });
-
     it("pins COMPOSE_IMAGE to hetzner-compose.js's buildHetznerComposeProgram `image: 'ubuntu-26.04'` literal exactly", () => {
       expect(HetznerProvider.COMPOSE_IMAGE).toBe('ubuntu-26.04');
     });

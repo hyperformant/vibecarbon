@@ -71,6 +71,9 @@ import {
   listingWhole,
   normalizePublicKey,
   replaceWireguardPeerRules,
+  OPERATOR_LOCKED_PORTS as SHARED_OPERATOR_LOCKED_PORTS,
+  RETIRED_DB_PORTS as SHARED_RETIRED_DB_PORTS,
+  WG_PORT as SHARED_WG_PORT,
   standbyPairOrNeighbour,
   sweepLabels,
   waitUntilServerUp,
@@ -83,12 +86,13 @@ import {
   withAllTags,
 } from './tag-labels.js';
 
-// Ports whose inbound rules applyOperatorCidrs rewrites — same set as the
-// sibling providers (SSH, k8s API for future parity).
-// Numeric: Scaleway rules carry dest_port_from/dest_port_to as numbers.
-const SSH_PORT = 22;
-const K8S_API_PORT = 6443;
-const OPERATOR_LOCKED_PORTS = new Set([SSH_PORT, K8S_API_PORT]);
+// The shared firewall ports (base.js) as numbers: Scaleway rules carry
+// dest_port_from and dest_port_to as numbers, and a set of strings would
+// never hold the 22 a listed rule reads back as, so applyOperatorCidrs would
+// stop recognising its own rules.
+const OPERATOR_LOCKED_PORTS = new Set([...SHARED_OPERATOR_LOCKED_PORTS].map(Number));
+const RETIRED_DB_PORTS = new Set([...SHARED_RETIRED_DB_PORTS].map(Number));
+const WG_PORT = Number(SHARED_WG_PORT);
 
 /**
  * A security group rule in one form, however it is spelled: what every
@@ -130,15 +134,6 @@ function isOperatorLockedRule(rule) {
     r.direction === 'inbound' && r.protocol === 'TCP' && OPERATOR_LOCKED_PORTS.has(r.dest_port_from)
   );
 }
-
-// Inbound DB ports a retired external pooler once opened to the operator
-// CIDRs; applyOperatorCidrs deletes any such rule (the database has no
-// public port).
-const RETIRED_DB_PORTS = new Set([5432, 6543]);
-
-// WireGuard replication port (wireguard.js WG_PORT) — only reachable via
-// compose-ha (declared since tier-parity wave 1). Numeric (see above).
-const WG_PORT = 51821;
 
 // GB on Scaleway's wire is 10^9 bytes (the live catalog reports
 // volumes_constraint.max_size = 40000000000 for DEV1-M's 40 GB).
@@ -652,12 +647,6 @@ export class ScalewayProvider extends BaseProvider {
    * @type {number}
    */
   static COMPOSE_ROOT_VOLUME_GB = 40;
-
-  // No Docker-preinstalled Ubuntu image on Scaleway (the Docker InstantApp
-  // exists but its base OS version is unpinnable from any API surface —
-  // audit) — cloud-init installs docker-ce, same 3-5min budget class as
-  // DO/Linode/Vultr.
-  static CLOUD_INIT_READY_TIMEOUT_MS = 600_000;
 
   /**
    * Kubernetes cluster-addon asset identity. The CSI names come from

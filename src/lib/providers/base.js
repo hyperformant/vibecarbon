@@ -20,6 +20,40 @@ import {
   standbyStandIn,
 } from '../sizing.js';
 
+// The ports a firewall rule names, written once for every provider. They
+// are strings, as four of the five APIs carry a rule's port; Scaleway's rules
+// carry numbers, so scaleway.js builds its own sets from these with Number.
+
+/** The SSH port. */
+export const SSH_PORT = '22';
+
+/**
+ * The ports whose inbound rules applyOperatorCidrs rewrites to the
+ * operator's addresses: SSH and the Kubernetes API. The database has no
+ * public port: operators reach it through `vibecarbon shell` or SSH.
+ * @type {Set<string>}
+ */
+export const OPERATOR_LOCKED_PORTS = new Set([SSH_PORT, '6443']);
+
+/**
+ * Inbound database ports a retired external pooler once opened to the
+ * operator's addresses. Nothing listens on them any more; applyOperatorCidrs
+ * deletes any such rule it finds, so an `access` change or a redeploy leaves
+ * none behind.
+ * @type {Set<string>}
+ */
+export const RETIRED_DB_PORTS = new Set(['5432', '6543']);
+
+/**
+ * The WireGuard replication port (deploy/wireguard.js WG_PORT; 51820 is
+ * flannel-wg's in k3s), which buildReplicationFirewallRules opens to the
+ * peer. Written here rather than imported: the autoscaler image loads this
+ * module at start, and wireguard.js needs a package (`which`, through
+ * command.js) that image does not install. provider-constants.test.ts holds
+ * the two equal, and autoscaler/image-ref.test.ts refuses the import.
+ */
+export const WG_PORT = '51821';
+
 /**
  * Whether a DELETE's HTTP status is the provider refusing it (4xx). A 5xx,
  * which fetchWithRetry has already retried, proves nothing either way: the
@@ -530,22 +564,15 @@ export class BaseProvider {
   }
 
   /**
-   * How long `setupServer` (lib/deploy/compose/index.js) polls a freshly
-   * provisioned VPS for the boot-time cloud-init `/var/lib/vibecarbon/ready`
-   * marker before giving up. This is a REAL, working default — unlike
-   * DEFAULT_COMPOSE_TYPE/DEFAULT_K8S_NODE_TYPE above, BaseProvider's value
-   * here is not an abstract placeholder every provider must override.
-   *
-   * The budget covers image-boot-to-ready-marker, and that varies by
-   * provider because of what each provider's base image already has
-   * installed. No compose provider's image has Docker preinstalled: all
-   * five install the latest docker-ce from Docker's apt repo INSIDE
-   * cloud-init (iac/docker-install.js), which takes 3-5 minutes, so every
-   * compose provider overrides this static with 600s. The 180s here is only
-   * the ceiling for a provider whose image would ship Docker already.
+   * How long `setupServer` (lib/deploy/compose/index.js) waits on a freshly
+   * provisioned server for cloud-init's `/var/lib/vibecarbon/ready` marker
+   * before giving up. No provider's image ships Docker: every compose server
+   * installs the latest docker-ce from Docker's apt repo inside cloud-init
+   * (iac/docker-install.js), which takes 3 to 5 minutes, so the budget is
+   * 600 s on all five. A provider overrides it only for a measured reason.
    * @type {number}
    */
-  static CLOUD_INIT_READY_TIMEOUT_MS = 180_000;
+  static CLOUD_INIT_READY_TIMEOUT_MS = 600_000;
 
   /**
    * waitForServer's create→ready budget. 300s is calibrated for providers

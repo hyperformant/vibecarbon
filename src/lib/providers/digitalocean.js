@@ -32,9 +32,12 @@ import {
   listedInWhole,
   listingWhole,
   normalizePublicKey,
+  OPERATOR_LOCKED_PORTS,
+  RETIRED_DB_PORTS,
   replaceWireguardPeerRules,
   SERVER_VIEW_EVENTS,
   standbyPairOrNeighbour,
+  WG_PORT,
   waitUntilServerUp,
 } from './base.js';
 import { transliterateWith } from './cloud-init-ascii.js';
@@ -45,20 +48,6 @@ import {
   encodeTags as encodeLabels,
   withAllTags,
 } from './tag-labels.js';
-
-// C9-equivalent — the ingress ports applyOperatorCidrs's rule-rewrite
-// touches, mirroring Hetzner's set: SSH and the k8s API.
-const SSH_PORT = '22';
-const K8S_API_PORT = '6443';
-const OPERATOR_LOCKED_PORTS = new Set([SSH_PORT, K8S_API_PORT]);
-// Inbound DB ports a retired external pooler once opened to the operator
-// CIDRs; applyOperatorCidrs deletes any such rule (the database has no
-// public port).
-const RETIRED_DB_PORTS = new Set(['5432', '6543']);
-
-// The single replication port for the WireGuard tunnel (see wireguard.js —
-// WG_PORT=51821; 51820 is flannel-wg's). Shared by buildReplicationFirewallRules.
-const WG_PORT = '51821';
 
 /**
  * Transliterate user data to pure ASCII: known typography by the shared map
@@ -331,14 +320,6 @@ export class DigitalOceanProvider extends BaseProvider {
   // M3 Task 1 — real k8s node-type default (DO's Basic droplet line has no
   // separate k8s-sized tier, so this matches DEFAULT_COMPOSE_TYPE).
   static DEFAULT_K8S_NODE_TYPE = 's-2vcpu-4gb';
-
-  // Overrides BaseProvider's 180s default: `ubuntu-26-04-x64` has no
-  // preinstalled Docker, so cloud-init installs the latest docker-ce from
-  // Docker's apt repo INSIDE the boot script (iac/docker-install.js, the same
-  // install every compose provider runs) — realistically 3-5 minutes on
-  // small droplets. RCA'd from a real d1 e2e failure: cloud-init never
-  // reached the ready marker within the 180s Hetzner-calibrated budget.
-  static CLOUD_INIT_READY_TIMEOUT_MS = 600_000;
 
   // Overrides BaseProvider's 300s waitForServer budget. RCA 2026-09-01 (d2
   // compose-ha scale, PG17 cert run): a routine nyc3 droplet was still not
@@ -1335,7 +1316,7 @@ export class DigitalOceanProvider extends BaseProvider {
    * cluster traffic, WireGuard replication) unchanged, and deleting any
    * inbound tcp/5432 or tcp/6543 rule (RETIRED_DB_PORTS). Composes findFirewallByName + a
    * `{protocol, ports, sources}` rule-rewrite + setFirewallRules — mirrors
-   * HetznerProvider.applyOperatorCidrs's SSH_PORT/K8S_API_PORT pair (Task 7
+   * HetznerProvider.applyOperatorCidrs's OPERATOR_LOCKED_PORTS pair (Task 7
    * controller-added requirement: post-Task-6 tier lift, an operator-IP
    * change left the 6443 rule pointing at stale sources, locking kubectl
    * out of DO k8s clusters).

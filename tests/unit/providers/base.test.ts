@@ -363,8 +363,8 @@ describe('BaseProvider', () => {
   });
 
   describe('CLOUD_INIT_READY_TIMEOUT_MS', () => {
-    it('defaults to 180s — a REAL (non-abstract) budget, since most providers boot images with Docker preinstalled', () => {
-      expect(BaseProvider.CLOUD_INIT_READY_TIMEOUT_MS).toBe(180_000);
+    it('is 600 s, a real budget and not a placeholder: no provider image ships Docker', () => {
+      expect(BaseProvider.CLOUD_INIT_READY_TIMEOUT_MS).toBe(600_000);
     });
   });
 

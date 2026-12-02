@@ -26,29 +26,16 @@ import {
   listedInWhole,
   listingWhole,
   normalizePublicKey,
+  OPERATOR_LOCKED_PORTS,
+  RETIRED_DB_PORTS,
   replaceWireguardPeerRules,
   SERVER_VIEW_EVENTS,
   standbyPairOrNeighbour,
   sweepLabels,
+  WG_PORT,
 } from './base.js';
 import { deleteServerAt } from './delete-server.js';
 import { decodeLabels, encodeTags, plainTag, withAllTags } from './tag-labels.js';
-
-// Ports whose inbound rules applyOperatorCidrs rewrites — same set as
-// HetznerProvider/DigitalOceanProvider (SSH, k8s API for future parity).
-const SSH_PORT = '22';
-const K8S_API_PORT = '6443';
-const OPERATOR_LOCKED_PORTS = new Set([SSH_PORT, K8S_API_PORT]);
-// Inbound DB ports a retired external pooler once opened to the operator
-// CIDRs; applyOperatorCidrs deletes any such rule (the database has no
-// public port).
-const RETIRED_DB_PORTS = new Set(['5432', '6543']);
-
-// The single replication port for the WireGuard tunnel (wireguard.js,
-// WG_PORT=51821). buildReplicationFirewallRules opens it to the peer site's
-// server for compose-ha (compose/ha.js) and to the peer cluster's db for
-// k8s-ha (deploy/effects/k8s-ha.js); the rule shape is pinned by unit tests.
-const WG_PORT = '51821';
 
 /**
  * Linode caps every tag at 3-50 characters (live 2026-11-07: POST /v4/tags
@@ -454,11 +441,6 @@ export class LinodeProvider extends BaseProvider {
   static DEFAULT_COMPOSE_TYPE = 'g6-standard-2';
   // Pinned to the compose default for EXPECTED-table completeness.
   static DEFAULT_K8S_NODE_TYPE = 'g6-standard-2';
-
-  // `linode/ubuntu26.04` ships no Docker (Linode's Marketplace Docker is a
-  // StackScript, not an image — audit doc), so cloud-init installs docker-ce
-  // inside the boot script, same as DigitalOcean: 3-5 min realistic budget.
-  static CLOUD_INIT_READY_TIMEOUT_MS = 600_000;
 
   /**
    * Kubernetes cluster-addon asset identity. The CSI names come from

@@ -54,7 +54,7 @@ describe('setupServer failure message (SSH connectivity vs cloud-init stall)', (
     // everConnected=false: every probe failed to establish SSH, so cloud-init
     // readiness was never observed. Blaming cloud-init sends the operator to the
     // wrong place (this is the exact cell-modem / port-22-block case).
-    const err = buildSetupServerError('5.78.41.67', false, '');
+    const err = buildSetupServerError('5.78.41.67', false, '', 600_000);
     expect(err).toBeInstanceOf(Error);
     expect(err.message).toMatch(/ssh|connect|unreachable|network|port 22/i);
     expect(err.message).not.toMatch(/cloud-init never reached/i);
@@ -64,17 +64,12 @@ describe('setupServer failure message (SSH connectivity vs cloud-init stall)', (
 
   it('blames cloud-init and includes the log tail when SSH connected but the marker never appeared', () => {
     const tail = 'Cloud-init v. 24.1 running... some failure detail';
-    const err = buildSetupServerError('5.78.41.67', true, tail);
+    const err = buildSetupServerError('5.78.41.67', true, tail, 600_000);
     expect(err.message).toMatch(/cloud-init never reached the ready marker/i);
     expect(err.message).toContain(tail);
   });
 
-  it('defaults to 180s in both messages when no timeoutMs is passed (Hetzner-compatible default)', () => {
-    expect(buildSetupServerError('5.78.41.67', false, '').message).toContain('within 180s');
-    expect(buildSetupServerError('5.78.41.67', true, '').message).toContain('within 180s');
-  });
-
-  it("renders the actual budget used — a provider-specific timeoutMs (e.g. DigitalOcean's 600s), not a hardcoded 180s", () => {
+  it('renders the budget it was given in both messages, never a number of its own', () => {
     const sshMsg = buildSetupServerError('203.0.113.9', false, '', 600_000);
     expect(sshMsg.message).toContain('within 600s');
     expect(sshMsg.message).not.toContain('180s');

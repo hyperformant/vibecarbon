@@ -37,8 +37,12 @@ import {
   listedInWhole,
   listingWhole,
   normalizePublicKey,
+  OPERATOR_LOCKED_PORTS,
+  RETIRED_DB_PORTS,
   replaceWireguardPeerRules,
+  SSH_PORT,
   standbyPairOrNeighbour,
+  WG_PORT,
   waitUntilServerUp,
 } from './base.js';
 import { deleteServerAt } from './delete-server.js';
@@ -48,22 +52,6 @@ import {
   encodeTags as encodeLabels,
   withAllTags,
 } from './tag-labels.js';
-
-// Ports whose inbound rules applyOperatorCidrs rewrites, the same set as the
-// sibling providers': SSH, and a k8s cluster's Kubernetes API. A group gets
-// them from the deploy after its up (OPERATOR_RULES_AFTER_UP).
-const SSH_PORT = '22';
-const K8S_API_PORT = '6443';
-const OPERATOR_LOCKED_PORTS = new Set([SSH_PORT, K8S_API_PORT]);
-// Inbound DB ports a retired external pooler once opened to the operator
-// CIDRs; applyOperatorCidrs deletes any such rule (the database has no
-// public port).
-const RETIRED_DB_PORTS = new Set(['5432', '6543']);
-
-// WireGuard replication port (wireguard.js WG_PORT): the k8s-ha replication
-// rule, written over REST (buildReplicationFirewallRules); the member is
-// contract-required and unit-pinned.
-const WG_PORT = '51821';
 
 /**
  * What Vultr treats as one firewall rule: it refuses a second with the same
@@ -329,11 +317,6 @@ export class VultrProvider extends BaseProvider {
   // The k8s node type a k8s-ha standby falls back to when no type was given
   // (effects/k8s-ha.js); the master and worker candidates' first.
   static DEFAULT_K8S_NODE_TYPE = 'vc2-2c-4gb';
-
-  // No Docker-preinstalled OS on Vultr (Marketplace Docker is an app, not
-  // an os_id) — cloud-init installs docker-ce, same 3-5min budget class as
-  // DO/Linode.
-  static CLOUD_INIT_READY_TIMEOUT_MS = 600_000;
 
   // Vultr reports OS readiness (`server_status`) separately from subscription
   // state, and the OS leg is the slow one: CI run 31663154544 took ~295s from
