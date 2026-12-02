@@ -21,8 +21,8 @@ import { PROVIDERS } from '../../../src/lib/providers/index.js';
 // noExportsInTest rule forbids exporting straight from a *.test.ts file).
 // Each row pins the literal values a provider's identity/credentials
 // statics must hold. This is the "customer-visible contract" surface —
-// TOKEN_ENV in particular is pinned externally as a CI secret name (see
-// gitops-provider-token.test.ts) and must never be silently renamed.
+// TOKEN_ENV in particular is the variable a project's .env.local holds and
+// must never be silently renamed.
 import { EXPECTED } from '../../_shared/provider-expected.js';
 
 describe('Provider registry vs EXPECTED table', () => {

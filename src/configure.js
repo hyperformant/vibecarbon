@@ -1655,7 +1655,6 @@ export async function runConfigureCicd(envName) {
     gitopsBug,
     gitopsTargets,
     isGitopsStop,
-    noteUnreadTokenSecrets,
     refuseUnreadyGitopsProject,
     resolveOwnerAndRepo,
   } = await import('./lib/deploy/k8s/gitops-deploy.js');
@@ -1723,14 +1722,6 @@ export async function runConfigureCicd(envName) {
   // that orchestrator.js used to run inline when --gitops was passed
   // (deleted in PR 5).
   p.log.step('Stage 2: install flux on the cluster and let it pull from your repo');
-  const { getProviderClass } = await import('./lib/providers/index.js');
-  const ProviderClass = getProviderClass((envConfig.provider || 'hetzner').toLowerCase());
-
-  // Once per run, not per cluster: a provider token secret an earlier
-  // vibecarbon left at GitHub that no workflow reads, named. What it seeded
-  // into each cluster's GitHub Environment for its old deploy workflow is
-  // deployK8sGitOps's to remove, once its checks pass.
-  await noteUnreadTokenSecrets({ projectDir: cwd, ProviderClass });
 
   const recorded = projectConfig.github;
   const repoRef =
