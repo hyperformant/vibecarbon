@@ -24,13 +24,12 @@ FROM ${BASE_IMAGE} AS builder
 # Build args for Vite (baked into client bundle at build time). Every value
 # ships in the JS bundle to every browser, so never pass a secret here.
 ARG VITE_PROJECT_NAME
-# Routing mode: 'subdomain' (compose) or 'path' (k8s)
-ARG VITE_ROUTING_MODE
 ARG VITE_GITHUB_REPO_URL
-# Nothing that differs between environments goes here: one image serves every
-# environment. The public origin and analytics reach the page at request time
-# from the app's own environment (src/server/lib/client-settings.ts), and the
-# admin pages ask the server which add-ons are on
+# Nothing that differs between environments or between compose and k8s goes
+# here: one image serves all of them. The public origin and analytics reach the
+# page at request time from the app's own environment
+# (src/server/lib/client-settings.ts), and the admin pages ask the server which
+# add-ons are on, how it routes their panels and what the environment is called
 # (src/server/routes/_internal/services-status.ts).
 
 WORKDIR /app
@@ -69,7 +68,6 @@ COPY src/ ./src/
 # from cache when only the other side moved.
 # VITE_ env vars are available from ARGs during build
 ENV VITE_PROJECT_NAME=$VITE_PROJECT_NAME
-ENV VITE_ROUTING_MODE=$VITE_ROUTING_MODE
 ENV VITE_GITHUB_REPO_URL=$VITE_GITHUB_REPO_URL
 RUN npm run build:client
 RUN npm run build:server

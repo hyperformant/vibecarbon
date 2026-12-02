@@ -12,13 +12,10 @@ export interface AdminService {
   description: string;
   subtitle: string;
   icon: IconComponent;
+  /** Where compose and local dev route the panel: `<subdomain>.<domain>`. */
   subdomain: string;
-  /**
-   * Path-based URL for production k8s routing (e.g., '/admin/grafana').
-   * null = service is internal only (no external URL, requires kubectl port-forward).
-   * undefined = fall back to subdomain routing.
-   */
-  adminPath?: string | null;
+  /** Where k8s routes the panel: this path under the app's own origin. */
+  adminPath: string;
   /**
    * The add-on this panel belongs to, by the name `vibecarbon add` knows it by.
    * It shows when the server says the add-on is on (useEnabledServices).
@@ -79,17 +76,18 @@ const adminServices: AdminService[] = [
 ];
 
 /**
- * Get the full URL for an admin service, or null if the service has no external URL.
+ * The URL of an admin panel, or null while the server has not said how this
+ * environment routes them (`adminRouting` of the services-status API, which
+ * useEnabledServices asks). One app image serves compose and k8s, so the build
+ * cannot know.
  *
- * Routing mode is determined by VITE_ROUTING_MODE:
- * - 'subdomain' (default, compose): subdomain routing (e.g., grafana.example.com)
- * - 'path' (k8s): path-based routing via adminPath (e.g., /project/default)
- *
- * Localhost always uses subdomain routing regardless of VITE_ROUTING_MODE.
+ * Localhost needs no answer: local dev always routes by subdomain.
  */
-export function getServiceUrl(service: AdminService): string | null {
-  const { protocol, hostname } = window.location;
-  const routingMode = import.meta.env.VITE_ROUTING_MODE || 'subdomain';
+export function getServiceUrl(
+  service: AdminService,
+  routing: 'path' | 'subdomain' | undefined
+): string | null {
+  const { protocol, hostname, origin } = window.location;
 
   if (hostname.includes('localhost')) {
     // Dev: subdomain routing via docker-compose (e.g., grafana.localhost).
@@ -104,18 +102,14 @@ export function getServiceUrl(service: AdminService): string | null {
     return `${protocol}//${service.subdomain}.localhost${portSuffix}`;
   }
 
-  // K8s: use path-based routing via adminPath
-  if (routingMode === 'path') {
-    if (service.adminPath !== undefined) {
-      if (service.adminPath === null) return null; // Internal only
-      return `${window.location.origin}${service.adminPath}`;
-    }
-  }
+  if (routing === 'path') return `${origin}${service.adminPath}`;
 
-  // Compose / fallback: subdomain routing. The app is served at Host(${DOMAIN})
-  // and the panels at <subdomain>.${DOMAIN}, so the current hostname IS the
-  // base domain — stripping a label would break apex domains (example.com).
-  return `${protocol}//${service.subdomain}.${hostname}`;
+  // Compose: the app is served at Host(${DOMAIN}) and the panels at
+  // <subdomain>.${DOMAIN}, so the current hostname IS the base domain.
+  // Stripping a label would break apex domains (example.com).
+  if (routing === 'subdomain') return `${protocol}//${service.subdomain}.${hostname}`;
+
+  return null;
 }
 
 export { adminServices };

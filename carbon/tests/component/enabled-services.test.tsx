@@ -9,8 +9,27 @@ import { useEnabledServices } from '@/hooks/useRunningServices';
 // serves every environment of a project, so nothing about them is in the
 // build. Enabled means shown, whatever the add-on's health; a container that
 // runs with no flag set (started by hand in dev) shows too.
+//
+// The same answer says where each link goes: k8s routes a panel by path,
+// compose by subdomain. Until it arrives there is no link to show, except on
+// localhost, where local dev always routes by subdomain.
 
 type Status = 'healthy' | 'unhealthy' | 'unknown';
+type Routing = 'path' | 'subdomain';
+
+const jsdomLocation = window.location;
+
+function setLocation(href: string) {
+  Object.defineProperty(window, 'location', {
+    value: new URL(href),
+    writable: true,
+    configurable: true,
+  });
+}
+
+function mount() {
+  return renderHook(() => useEnabledServices(), { wrapper: makeWrapper() });
+}
 
 function makeWrapper() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -25,13 +44,17 @@ async function shown(response: Response): Promise<string[]> {
     'fetch',
     vi.fn(async () => response),
   );
-  const { result } = renderHook(() => useEnabledServices(), { wrapper: makeWrapper() });
+  const { result } = mount();
   await waitFor(() => expect(result.current.isLoading).toBe(false));
   expect(fetch).toHaveBeenCalledWith('/api/_internal/services/status', expect.anything());
   return result.current.services.map((s) => s.id);
 }
 
-function status(enabledAddons: string[], rows: Record<string, Status> = {}): Response {
+function status(
+  enabledAddons: string[],
+  rows: Record<string, Status> = {},
+  adminRouting: Routing = 'subdomain',
+): Response {
   const services = Object.entries(rows).map(([container, state]) => ({
     name: container,
     container,
@@ -41,12 +64,27 @@ function status(enabledAddons: string[], rows: Record<string, Status> = {}): Res
     summary: { healthy: 0, unhealthy: 0, total: services.length },
     services,
     enabledAddons,
+    adminRouting,
+    environment: 'production',
     timestamp: '2026-12-02T00:00:00Z',
   });
 }
 
+/** Each link shown at https://example.com once the server has answered `response`. */
+async function links(response: Response): Promise<Array<[string, string]>> {
+  setLocation('https://example.com/admin');
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => response),
+  );
+  const { result } = mount();
+  await waitFor(() => expect(result.current.isLoading).toBe(false));
+  return result.current.services.map((s) => [s.id, s.url]);
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
+  Object.defineProperty(window, 'location', { value: jsdomLocation, configurable: true });
 });
 
 describe('useEnabledServices', () => {
@@ -76,5 +114,47 @@ describe('useEnabledServices', () => {
 
   it('shows only the always-on services when the status request is refused', async () => {
     expect(await shown(Response.json({ error: 'Forbidden' }, { status: 403 }))).toEqual(['gateway']);
+  });
+});
+
+describe('useEnabledServices: where each link goes', () => {
+  it('links to the paths k8s routes when the server says path', async () => {
+    expect(await links(status(['observability'], {}, 'path'))).toEqual([
+      ['gateway', 'https://example.com/admin/traefik/dashboard/'],
+      ['monitoring', 'https://example.com/admin/grafana'],
+    ]);
+  });
+
+  it('links to the subdomains compose routes when the server says subdomain', async () => {
+    expect(await links(status(['observability'], {}, 'subdomain'))).toEqual([
+      ['gateway', 'https://traefik.example.com'],
+      ['monitoring', 'https://grafana.example.com'],
+    ]);
+  });
+
+  it('shows no link before the answer arrives', () => {
+    setLocation('https://example.com/admin');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise<Response>(() => {})),
+    );
+    const { result } = mount();
+    expect(result.current.isLoading).toBe(true);
+    expect(result.current.services).toEqual([]);
+  });
+
+  it('shows no link when the status request is refused', async () => {
+    expect(await links(Response.json({ error: 'Forbidden' }, { status: 403 }))).toEqual([]);
+  });
+
+  it('links the always-on panel on localhost before the answer arrives', () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise<Response>(() => {})),
+    );
+    const { result } = mount();
+    expect(result.current.services.map((s) => [s.id, s.url])).toEqual([
+      ['gateway', 'http://traefik.localhost'],
+    ]);
   });
 });

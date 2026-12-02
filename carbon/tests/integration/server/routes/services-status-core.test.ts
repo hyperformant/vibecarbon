@@ -252,6 +252,39 @@ describe('services status: enabled add-ons', () => {
   });
 });
 
+// The same answer says how this environment routes its admin panels and what
+// the operator calls it. Both differ between the environments of one image:
+// k8s routes a panel by path (services/observability/k8s/ingressroute.yaml),
+// compose by subdomain (services/observability/compose/docker-compose.prod.yml).
+describe('services status: the environment this app runs in', () => {
+  async function answer(env: Record<string, string>) {
+    const app = await appWith(env);
+    const res = await app.request('/status');
+    expect(res.status).toBe(200);
+    return (await res.json()) as { adminRouting: string; environment: string };
+  }
+
+  it('routes the admin panels by subdomain on compose and in local dev', async () => {
+    expect((await answer({})).adminRouting).toBe('subdomain');
+  });
+
+  it('routes the admin panels by path on k8s', async () => {
+    expect((await answer({ KUBERNETES_SERVICE_HOST: '10.43.0.1' })).adminRouting).toBe('path');
+  });
+
+  it('names the environment the deploy gave it', async () => {
+    expect((await answer({ VIBECARBON_ENV: 'staging' })).environment).toBe('staging');
+    const k8s = { KUBERNETES_SERVICE_HOST: '10.43.0.1', VIBECARBON_ENV: 'qa' };
+    expect((await answer(k8s)).environment).toBe('qa');
+  });
+
+  it('falls back to development on a dev host and production in a cluster', async () => {
+    expect((await answer({ VIBECARBON_ENV: '' })).environment).toBe('development');
+    const k8s = { KUBERNETES_SERVICE_HOST: '10.43.0.1', VIBECARBON_ENV: '' };
+    expect((await answer(k8s)).environment).toBe('production');
+  });
+});
+
 describe('services restart', () => {
   it('restarts every restartable service except app, the process answering', async () => {
     listProjectContainers.mockResolvedValue(DEV_STACK);

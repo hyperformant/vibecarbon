@@ -120,7 +120,6 @@ const envLines = [
   '# Environment',
   formatDotenvLine('NODE_ENV', 'development'),
   formatDotenvLine('PORT', '3000'),
-  formatDotenvLine('VITE_ENVIRONMENT', 'development'),
   formatDotenvLine('VITE_APP_VERSION', '0.1.0'),
 ];
 
