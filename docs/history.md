@@ -3812,12 +3812,13 @@ arguments are gone from the Dockerfile, from what `add`, `create` and
 `<NAME>_ENABLED=false`.
 
 **Why:** the same defect as the public origin and analytics (#667): one app
-image serves every environment of a project. A compose build passed every
-`VITE_*` line of `.env.local` as a build argument and the GitOps build passes
-two named ones, so a GitOps image never carried the flag a compose image of
-the same project did, and one GitOps image could not be right for two
-environments with different add-ons. `remove` never touched either flag, so
-the Grafana link stayed after the add-on was gone, in every mode.
+image serves every environment of a project. A build by the CLI (compose or
+k8s) passed every `VITE_*` line of `.env.local` as a build argument and the
+GitOps build passes two named ones, so a GitOps image never carried the flag a
+CLI-built image of the same project did, and one GitOps image could not be
+right for two environments with different add-ons. `remove` never touched
+either flag, so the Grafana link stayed after the add-on was gone, in every
+mode.
 
 **Do not undo:**
 - Do not give the client a build-time add-on flag again. The server already
