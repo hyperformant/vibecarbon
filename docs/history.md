@@ -804,6 +804,11 @@ could fail. A released address a record still names is a takeover risk.
 **Do not undo:** do not add the reserved IP back, and never let the
 infrastructure tool delete an address on its own schedule.
 
+Removed on 2026-12-02 (#TBD): the migration is gone with the other bridges.
+A DigitalOcean k8s cluster last deployed by 0.52.0 or earlier still lists the
+address in its state, and the next up deletes it, so that project is created
+again.
+
 #### 2026-11-12: State is encrypted per project, and tokens leave user data (#420, #422, #423)
 
 Each project has its own state passphrase. Server user data and the cluster
@@ -1846,6 +1851,9 @@ possibly the operator's own.
 `tests/unit/deploy/flux-deploy-key.test.ts` and
 `tests/unit/deploy/ghcr-pull-secret.test.ts`.
 
+Renamed on 2026-12-02 (#TBD): `gitops-retired-copies.test.ts` is
+`tests/unit/deploy/gitops-pull-only.test.ts`.
+
 #### 2026-11-26: A compose server holds only a read:packages token (#592)
 
 Compose deploys, compose-ha deploys and compose scale resolve the ghcr pull
@@ -2652,6 +2660,11 @@ them, per role, after Flux's first apply; the fake is
 side is handed over), and the workflow, branch and `replicas:` refusals in
 `tests/unit/deploy/gitops-handover.test.ts`.
 
+Removed on 2026-12-02 (#TBD): the stale `SITE_URL` refusal, with
+`site-url-readers.js`, its test and its case in
+`k8s-addon-pvc-storage-class.test.ts`. `auth-config-wiring.test.ts` still
+holds the template to reading `SITE_URL` from the app Secret.
+
 #### 2026-12-01: Only a build of main can move vibecarbon/deploy (#637)
 
 `configure cicd <env>` now locks `vibecarbon/deploy`, the branch Flux
@@ -2875,6 +2888,12 @@ versions are exactly those git history holds up to 37bce2b8), and the
 upgrade suite's two runs of a project from before this
 (`tests/integration/cli/upgrade/upgrade.test.ts`), untouched and edited.
 
+Removed on 2026-12-02 (#TBD): `SHIPPED_UNRECORDED_TESTS`. `create` records
+the test's checksum, so a copy with no record is the user's and keeps its
+place with the new version beside it as `.upgrade-new`.
+`shipped-workflows.test.ts` holds the 37bce2b8 copy to not listed, and the
+upgrade suite keeps the edited run.
+
 #### 2026-12-01: Configure cicd hands over a real k8s-ha pair, checks before it writes, and clears the old push model's copies (#640)
 
 Four fixes from the second real-infrastructure proof of the GitOps mode,
@@ -3002,6 +3021,14 @@ and `tests/unit/deploy/flux-ships-code.test.ts`, the status and delta
 render tests, and the Flux probe in
 `tests/unit/deploy/gitops-deploy-guard.test.ts`.
 
+Removed on 2026-12-02 (#TBD): `configure cicd` no longer looks for or
+removes the old push model's copies at GitHub, and `upgrade` no longer
+removes a `deploy.yml`, so the rules above about those removals bind nothing.
+Gone with them: `gitops-provider-token.test.ts`, `retired-workflows.test.ts`,
+`retired-deploy-workflow.test.ts` and the removal cases of
+`gitops-retired-copies.test.ts`, whose live cases are
+`tests/unit/deploy/gitops-pull-only.test.ts`.
+
 #### 2026-12-01: An old GitHub copy stays only where a job naming its Environment can read it, and #640's review notes close (#641)
 
 The non-blocking notes from #640's three re-reviews, in one follow-up.
@@ -3092,6 +3119,11 @@ stop), `tests/unit/deploy/ghcr-pull-secret.test.ts`,
 `tests/unit/deploy/resolve-deploy-mode.test.ts` and the census's
 self-tests (a helper's parameter a call hands a deployMode to, a k8s-ha
 record's regions matching its sides).
+
+Removed on 2026-12-02 (#TBD): the cleanup of old GitHub copies, with
+`gitops-provider-token.test.ts` and the reader cases of
+`gitops-retired-copies.test.ts` (its live cases are
+`tests/unit/deploy/gitops-pull-only.test.ts`).
 
 #### 2026-12-01: What CI/CD proof run 3 found: true previews, quiet kubectl, both clusters of a pair, and commit lines that name what is left (#642)
 
@@ -3397,6 +3429,8 @@ The template's magic-link sign-in clears an expired cleanup lock before the clea
 **Guard:** `carbon/tests/db/auth-mfa.test.ts`, `carbon/tests/db/auth-account-linking.test.ts`, `tests/unit/e2e/tls-gate.test.ts`, `tests/unit/deploy/secret-writer-census.test.ts`, `tests/integration/docker/k8s-secret-last-applied.test.ts`, `tests/unit/security/env-e2e-leak.test.ts` and `tests/integration/hooks/env-e2e-leak.test.ts`.
 #### 2026-12-02: Every kube-system workload fits a cluster with one schedulable node (#651)
 
+Removed on 2026-12-02 (#TBD): a deploy no longer removes the last-applied annotation from a Secret an earlier version applied client-side. The rule against client-side applies stands, and the two guards still hold it.
+
 Vultr's CSI controller ships 2 replicas with required hostname anti-affinity, so on a pilot-light standby (the master plus a db node tainted `dedicated=db:NoSchedule`, no workers) the second replica waited Pending for good and `verify-status` read "standby: kube-system 6/7" (run 46783862586). The Vultr master now patches that term from required to preferred, same selector and topology key, right after the install. Two replicas still spread across nodes when there is room. The pod count held: a standby runs coredns, metrics-server, local-path-provisioner, 2 CSI controllers and 2 CSI nodes (7), and a primary adds the worker's CSI node and the cluster autoscaler (9). Vultr has no CCM. Every other provider's workloads were read at the release its master installs and already fit: one replica each, on the master, with node plugins tolerating the db taint.
 
 The same change moves the images those installs pull from Docker Hub onto our ghcr mirrors, as the sidecars already were: the driver container of all five providers (vultr/vultr-csi, hcloud-csi-driver, do-csi-plugin, linode-blockstorage-csi-driver, scaleway-csi) and the cloud controller managers of Hetzner and DigitalOcean. A fresh server inherits an address that has often spent Docker Hub's anonymous pull quota. Linode, Vultr and Scaleway install no CCM manifest. The three single-manifest images (DigitalOcean's two and Linode's) have no upstream index, so the mirror job reads their digest from the tag.
@@ -3449,6 +3483,8 @@ The version channel publishes two lists. `channel.json` keeps the one shape v0.5
 
 **Guard:** `tests/unit/access/operator-ip-everywhere.test.ts`, `tests/unit/deploy/flux-deploy-key.test.ts`, `tests/unit/deploy/ghcr-pull-secret.test.ts`, `tests/unit/deploy/flux-bootstrap.test.ts`, `tests/unit/configure/cicd-operator-ip-gate.test.ts`, and the renderer census in `tests/unit/deploy/gitops-retired-copies.test.ts`.
 #### 2026-12-02: The commit hook lints only, the push hook stops at unit, and CI drops repeated work (#650)
+
+Changed on 2026-12-02 (#TBD): the cleanup of retired root Kustomizations is removed, so nothing deletes one now, and the renderer census is in `tests/unit/deploy/gitops-pull-only.test.ts`.
 
 The pre-commit hook runs `pnpm lint` and nothing else; the pre-push hook runs
 lint and the unit tier, and the integration tier is left to CI's required
@@ -3556,6 +3592,98 @@ behavior: the deploy applies the project's copy and does not rewrite it.
 Deployment in `carbon/k8s` and the add-ons' k8s folders that binds a host port
 recreates).
 
+#### 2026-12-02: The compatibility bridges for what an older CLI made are removed (#TBD)
+
+Code that only a project, cluster, server, bucket or state made by an older
+CLI could reach is gone, with its tests, fixtures and docs. Nothing migrates,
+cleans up, repairs, recognizes or refuses one now. An older project must
+create a new project with this CLI.
+
+- State: the migration from the empty state passphrase
+  (`StateMigrationError`) and the copy of Pulumi state out of the app bucket.
+  A first deploy makes two fewer LISTs of buckets it has just created.
+- Env files: the repair of `.env` lines in the old shell quoting
+  (`src/lib/dotenv-heal.js`). `setEnvVar` changes one line and leaves every
+  other byte as it found it.
+- Clusters and servers: the DigitalOcean reserved IP migration (the state
+  surgery in `iac/retired-resources.js`, the release in
+  `k8s/retired-reserved-ip.js`, and `findARecordsAt` and
+  `dns-authoritative.js`, which only they called), the removal of provider
+  token copies from clusters (`K8S_RETIRED_CLOUD_SECRETS`) and of kubectl's
+  last-applied annotation from Secrets, the DNS token filter on a compose
+  scale's env replay, the deletes of the bare repl-gateway Pod, the
+  `vibecarbon-secrets` Secret and the `grafana-tls` certificate, and the sweep
+  of temp file names only v0.52.0 and earlier made.
+- Old project layouts, each a refusal that named `vibecarbon upgrade`: the
+  retired database stack in `docker-compose.yml`, the scaffold from before
+  the wal-g role file (`assertScaffoldSupportsRoleFile`), the k8s base from
+  before the db StatefulSet, a cluster still running the retired Helm
+  chart's database (`assertNoRetiredChartDb`), the stale `SITE_URL` readers
+  (`k8s/site-url-readers.js`), and the stale observability certificate and
+  issuers (`k8s/one-certificate.js`).
+- CI/CD: the removal of the old push model's copies at GitHub
+  (`k8s/retired-gitops-copies.js`, with the list and delete helpers of
+  `github-environments.js`), the note naming old repository secrets, and the
+  cleanup of retired root Kustomizations in `applyFluxRoot`, which is now one
+  `kubectl apply`.
+- Upgrade: the removal of the old `deploy.yml` (`RETIRED_WORKFLOWS`), the list
+  of old security test copies (`SHIPPED_UNRECORDED_TESTS`), the
+  `VITE_PROJECT_NAME` and `POSTGRES_PASSWORD` fallbacks, and the "fresh
+  database" warning printed beside a generated `BETTER_AUTH_SECRET`.
+
+What a new deploy sends is the same, less the calls that found nothing:
+`applyCloudSecrets` is one read per Secret and the apply, `applySecrets` is the
+apply, each with the argv and stdin it had before. DigitalOcean and Vultr k8s
+still record no floating IP and point DNS at the master; Hetzner, Linode and
+Scaleway record and use theirs.
+
+Kept, because a project created today reaches each: the state seal and its
+marker; the first read of a stack, where a refused passphrase is
+`StateUndecryptableError`; the refusal of a project with no
+`docker-compose.yml`; the upgrade of a Flux older than `FLUX_VERSION`, which
+is how a cluster handed over today follows the next bump;
+`ensureBetterAuthSecret` and `ensureAppDbPassword`, which copy a key between
+`.env.local` and `.env` or generate one neither has; `SHIPPED_WORKFLOWS`; the
+flow-label sysctl over SSH; and every refusal that is one verdict of a read a
+restore, failover or destroy needs anyway. n8n and Metabase stay parked: a
+hidden feature, not a bridge.
+
+**Why:** Brandon, 2026-12-02: "We have no known users, backwards compatibility
+isn't a priority", and "The existing backwards compatibility bridges can go
+too, this is a significant overhaul and we are prioritizing clean
+implementations, and as much similarity and reuse as possible across our
+providers and scenarios." Each bridge cost a new project something on every
+run (a kubectl read that finds nothing, a `gh` list, a LIST of a bucket made
+seconds earlier) or a branch per provider that only one provider's old
+clusters took.
+
+**Do not undo:** do not add a migration, a detector of an older project, a
+repair of what an older CLI wrote, or a message about an old layout while
+there are no known users: build the one shape. Do not read the kept items
+above as bridges and remove them. Two things an older project loses for good:
+a stack last written with the empty passphrase no longer opens, and a
+DigitalOcean k8s cluster last deployed by 0.52.0 or earlier has its reserved
+IP deleted by the next up while DNS may still point at it. Both are created
+again, never deployed over.
+
+**Guard:** `tests/unit/deploy/backups-bucket-regions.test.ts` (a first
+deploy adds no bucket read of its own), `tests/unit/iac/state-passphrase-probe.test.ts`,
+`tests/unit/iac/k8s-floating-ip-output-census.test.ts` (each provider's
+program outputs against what the deploy records and points DNS at),
+`tests/unit/deploy/k3s-apply-manifests-ordering.test.ts` (the db preflight
+reads the StorageClass and nothing else in the app namespace),
+`tests/unit/deploy/flux-bootstrap.test.ts` (the root apply makes no other
+call), `tests/unit/deploy/gitops-pull-only.test.ts` (nothing deletes at a
+GitHub Environment), `tests/unit/lib/github-environments.test.ts`,
+`tests/unit/lib/shipped-workflows.test.ts` (an old security test copy is not
+listed), `tests/unit/security/better-auth-secret.test.ts` (the generated note
+is one line), and the two Docker Secret tests,
+`tests/integration/docker/k8s-cloud-secrets-takeover.test.ts` and
+`tests/integration/docker/k8s-secret-last-applied.test.ts`. The template is
+still held to what the removed refusals read by `walg-archive-script-parity`,
+`compose-role-bind`, `in-place-restart`, `auth-config-wiring`,
+`one-certificate-per-name-census` and `k8s-http01-only-census`.
+
 ## Added and later removed
 
 | What | Removed | Why |
@@ -3582,7 +3710,8 @@ recreates).
 | Template `k8s:apply` and `k8s:delete` scripts | 2026-11-18 | Defaulted to an overlay the template does not ship |
 | `carbon/src/shared/types.ts` | 2026-11-18 | Unused hand copy of the schema that had drifted |
 | Per-provider k3s `*db-init.sh` scripts | 2026-11-18 | The worker script with three flags; now rendered from it |
-| The GitOps deploy workflow (`deploy.yml`) and its GitHub Environment copies | 2026-11-26 | Its runner could not reach the cluster; Flux pulls instead. Since #640 `configure cicd` removes the copies and `upgrade` the workflow |
+| The GitOps deploy workflow (`deploy.yml`) and its GitHub Environment copies | 2026-11-26 | Its runner could not reach the cluster; Flux pulls instead. The cleanups #640 added for old copies went with the bridges on 2026-12-02 |
+| Compatibility bridges: migrations, cleanups, repairs and refusals for what an older CLI made | 2026-12-02 (#TBD) | No known users. An older project is created again |
 
 ## Problems that keep coming back
 
