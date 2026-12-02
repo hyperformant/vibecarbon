@@ -21,11 +21,7 @@ import { resolvePair } from './lib/cli/resolve-primary.js';
 import { assertInteractiveStdin } from './lib/cli/tty-guard.js';
 import { c } from './lib/colors.js';
 import { loadProjectConfig } from './lib/config.js';
-import {
-  backupFenceWarning,
-  recordBackupFence,
-  writeK8sBackupFence,
-} from './lib/deploy/backup-fence.js';
+import { writeK8sBackupFence } from './lib/deploy/backup-fence.js';
 import {
   DB_POD,
   DB_POD_SELECTOR,
@@ -34,26 +30,17 @@ import {
   POD_EXEC_PROBE_MS,
 } from './lib/deploy/db-workload.js';
 import { abortFailover } from './lib/deploy/failover-abort.js';
+import { runFailover, waitForPromotedApiServing } from './lib/deploy/failover-flow.js';
 import {
-  assertFailoverClassified,
-  assertFailoverPreconditions,
   assertStandbyImageRule,
-  classifyFailover,
-  clearFailoverJournal,
   confirmUnprovenFailover,
-  dnsDidNotMessage,
-  FailoverDnsError,
   FailoverRefusedError,
-  failoverInFlightNextStep,
   flipAndVerifyDns,
   liveStandbyImageGap,
-  promotionNotIssuedMessage,
   promotionUnknownMessage,
   readReplicaState,
   recordSystemIdentifier,
-  swapHaRoles,
   UNPROVEN_RISK_LINE,
-  writeFailoverJournal,
 } from './lib/deploy/failover-guard.js';
 import {
   keptStandbySizes,
@@ -89,10 +76,8 @@ import {
 import { renderTlsCertificateManifest } from './lib/deploy/renderers/render-tls-certificate.mjs';
 import {
   assertLiveDbGuardSupportsReseed,
-  assertStandbyNotWriteFenced,
   attachRefusalsOf,
   DbGuardMissingError,
-  fenceDatabaseWrites,
   getReplPasswordFromSecret,
   isStandbyStreaming,
   k8sPsqlRunner,
@@ -128,11 +113,6 @@ import {
   walgRoleReadShell,
 } from './lib/deploy/walg-role.js';
 import {
-  clearWriteFenceMarker,
-  liftStrandedWriteFence,
-  writeWriteFenceMarker,
-} from './lib/deploy/write-fence.js';
-import {
   DNS_PROVIDERS,
   getDnsProvider,
   hasAutomatedDns,
@@ -149,7 +129,6 @@ import { perfTimer } from './lib/perf.js';
 import { confirmProdOrExit } from './lib/prod-confirm.js';
 import { assertInProjectDir } from './lib/project-guard.js';
 import { providerFor, providerIdFor, resolveProviderToken } from './lib/providers/index.js';
-import { pollUntil } from './lib/retry.js';
 import { declaredAddonNames, k8sPrimaryOnlyWorkloads } from './lib/services/standby-policy.js';
 import { shEscape } from './lib/shell.js';
 import { getPostgresPod, sshKeyPathFor, sshKubectl, sshRun } from './lib/ssh.js';
@@ -984,93 +963,6 @@ export async function scaleDeployments(ip, sshKeyPath, deployments, replicas, la
 // ============================================================================
 // POST-PROMOTION READINESS GATE (product-side)
 // ============================================================================
-
-/**
- * Build the argv for a public-ingress probe against the promoted master. Uses
- * `--resolve <domain>:443:127.0.0.1` so the probe traverses the REAL public path
- * (traefik hostPort → app) on the promoted node without waiting on DNS
- * propagation — the DNS A record was flipped moments ago and the test runner's
- * resolver may still be cached. Mirrors compose/ha.js newPrimaryApiProbeCmd.
- */
-export function promotedProbeArgv(domain, path) {
-  return [
-    'curl',
-    '-sk',
-    '-o',
-    '/dev/null',
-    '-w',
-    '%{http_code}',
-    '--max-time',
-    '5',
-    '--resolve',
-    `${domain}:443:127.0.0.1`,
-    `https://${domain}${path}`,
-  ];
-}
-
-/**
- * Poll the promoted cluster's public API until it actually SERVES — the app's
- * liveness (/api/health) AND its readiness (/api/health/ready: the app answers
- * against the promoted database) both return 200 within a budget. Auth runs
- * inside the app on that database, so readiness is also "sign-in works".
- *
- * This is the k8s mirror of compose/ha.js waitForNewPrimaryApi: `vibecarbon
- * failover` returns via the skip-if-streaming fast path in ~44s (promotion ~9s),
- * but the promoted cluster's pods then spend a window starting/reconnecting.
- * failover used to report "complete" straight into that window and
- * verify-failover (which does not retry) caught it.
- *
- * Best-effort, matching compose: returns false + a LOUD warning on timeout
- * rather than throwing — a not-yet-confirmed promoted API is still better than
- * failing a promotion + DNS flip that already succeeded.
- */
-export async function waitForPromotedApiServing(domain, ip, sshKeyPath, opts = {}) {
-  const {
-    budgetMs = 300_000,
-    runner = sshRun,
-    poll = pollUntil,
-    healthPath = '/api/health',
-    readyPath = '/api/health/ready',
-    initialDelayMs = 3000,
-    maxDelayMs = 15_000,
-  } = opts;
-  let last = '';
-  const codeOf = async (path) => {
-    const out = await runner(ip, sshKeyPath, promotedProbeArgv(domain, path), {
-      silent: true,
-      timeout: 12_000,
-    });
-    return typeof out === 'string' ? out.trim() : '';
-  };
-  const probe = async () => {
-    const health = await codeOf(healthPath);
-    if (health !== '200') {
-      last = `health=${health || 'none'}`;
-      return false;
-    }
-    const ready = await codeOf(readyPath);
-    if (ready !== '200') {
-      last = `ready=${ready || 'none'}`;
-      return false;
-    }
-    return true;
-  };
-  try {
-    await poll(probe, {
-      budgetMs,
-      initialDelayMs,
-      maxDelayMs,
-      description: `promoted API to serve ${domain} (health + ready)`,
-    });
-    return true;
-  } catch {
-    p.log.warn(
-      `Promoted API not confirmed serving (last ${last || 'none'}) within ` +
-        `${Math.round(budgetMs / 1000)}s, proceeding, but verify-failover may race API readiness`,
-    );
-    return false;
-  }
-}
 
 /**
  * `kubectl rollout status` for one scale-up entry on the promoted cluster.
@@ -2677,25 +2569,13 @@ export function walgVerdictsDetail(health) {
 }
 
 /**
- * Pilot-light HA failover core (shared across DNS-provider strategies). Order:
- *   1. preflight (verify persisted config + probe standby state backend)
- *  1a. live standby app image check                    (refuse = nothing touched; skipped on resume)
- *  1b. replica proof (failover-guard)                  (refuse = nothing touched)
- *   2. provision standby worker capacity 0→N          (abort = clean exit)
- *   3. quiesce + write-fence the primary               (planned only; unproven = abort)
- *   4. catch-up, re-seed, journal, promote standby     (skipped on resume;
- *                                                       unconfirmed = kept fenced)
- *   5. scale up promoted app tier
- *  5b. restore the saved TLS certificate               (best-effort)
- *   6. readiness gate (rollout-status each + public API probe)
- *  6b. scale down old primary                          (unplanned only, best-effort)
- *   7. DNS flip
- *  7b. promote the ACME issuer                         (after the flip, confirmed or not)
- *   8. TERMINAL persist of the role swap
+ * `vibecarbon failover <env>` on k8s-ha (pilot-light): the shared flow
+ * (failover-flow.js runFailover) through k8sFailoverBackend. The DNS token is
+ * resolved here, before the plan and the confirmation, so the prompt never
+ * lands mid-outage.
  *
  * All step seams default to the real implementations and are overridable via
- * `deps` for unit tests (the closure-injection pattern) so no ssh / iac / config
- * write runs under test.
+ * `deps` for unit tests, so no ssh / iac / config write runs under test.
  */
 export async function failoverHA(
   envName,
@@ -2706,10 +2586,76 @@ export async function failoverHA(
   strategy,
   deps = {},
 ) {
+  const { identify = identifyServers, getKeyPath = sshKeyPathFor, keyExists = existsSync } = deps;
+  const servers = identify(envName, envConfig, projectConfig);
+  if (!servers) {
+    p.log.error('Could not identify primary and standby servers');
+    p.log.info('Ensure HA deployment was set up with vibecarbon deploy');
+    process.exit(1);
+  }
+  const sshKeyPath = getKeyPath(envName);
+  if (!keyExists(sshKeyPath)) {
+    p.log.error(`SSH key not found: ${sshKeyPath}`);
+    process.exit(1);
+  }
+  const auth = strategy.getAuth ? await strategy.getAuth(envConfig) : null;
+  await runFailover({
+    environment: envName,
+    envConfig,
+    projectConfig,
+    parsed,
+    tracker,
+    deps,
+    backend: k8sFailoverBackend({
+      envName,
+      envConfig,
+      projectConfig,
+      parsed,
+      servers,
+      sshKeyPath,
+      strategy,
+      auth,
+      deps,
+    }),
+  });
+}
+
+/**
+ * The k8s-ha backend of the one failover flow (failover-flow.js
+ * FailoverBackend). The standby cluster is cold (worker floor 0, app tier at
+ * zero until the promote), so what is k8s's own: the preflight and the
+ * pilot-light worker provisioning, the db pod's role-mount and reseed guards,
+ * the live standby image check, the writers as the persisted scale-up list
+ * (proven gone, not only scaled), the in-place reseed, the wal-g role intent
+ * and live file over kubectl (the old primary's demote rides on the check),
+ * the scale up with the saved TLS certificate, the rollout gate, the
+ * primary-only add-ons, the ACME issuer promote, the add-on rollouts after the
+ * swap and the size report.
+ *
+ * @param {object} args
+ * @param {string} args.envName
+ * @param {object} args.envConfig
+ * @param {object} args.projectConfig
+ * @param {{ serverType?: string|null }} args.parsed
+ * @param {{ primary: object, standby: object }} args.servers - identifyServers
+ * @param {string} args.sshKeyPath
+ * @param {object} args.strategy - dnsStrategyFor(...) or MANUAL_DNS_STRATEGY
+ * @param {object|null} args.auth - the strategy's auth, resolved up front
+ * @param {object} [args.deps] test seams
+ * @returns {import('./lib/deploy/failover-flow.js').FailoverBackend}
+ */
+export function k8sFailoverBackend({
+  envName,
+  envConfig,
+  projectConfig,
+  parsed,
+  servers,
+  sshKeyPath,
+  strategy,
+  auth,
+  deps = {},
+}) {
   const {
-    identify = identifyServers,
-    getKeyPath = sshKeyPathFor,
-    keyExists = existsSync,
     preflight = preflightPilotFailover,
     // Dynamic: failover.js imports no k8s deploy module statically (R6a).
     assertStandbyImage = async (srv, key) =>
@@ -2725,12 +2671,6 @@ export async function failoverHA(
     psql = k8sPsqlRunner,
     isStreaming = isStandbyStreaming,
     confirmQuiesced = waitForAppTierGone,
-    fenceWrites = (exec) => fenceDatabaseWrites({ exec }),
-    unfenceWrites = (exec) => unfenceDatabaseWrites({ exec }),
-    assertUnfenced = (exec) => assertStandbyNotWriteFenced({ exec }),
-    writeMarker = writeWriteFenceMarker,
-    clearMarker = clearWriteFenceMarker,
-    liftStranded = liftStrandedWriteFence,
     catchUp = (srv, key) =>
       waitForStandbyCaughtUp({
         primaryExec: psql(srv.primary.ip, key),
@@ -2738,190 +2678,165 @@ export async function failoverHA(
         isStreaming: () => isStreaming(srv.standby.ip, key),
       }),
     reseed = reseedStandbyOrAbort,
-    // STEP 1's D1 check: the live-pod guard on the standby db.
-    assertReseedCapable: assertReseedCapableDep,
-    writeJournal = writeFailoverJournal,
-    clearJournal = clearFailoverJournal,
+    // The D1 check: the live-pod guard on the standby db.
+    assertReseedCapable = (srv, env) =>
+      assertLiveDbGuardSupportsReseed((argv, opts) => kubectl(srv.standby.ip, argv, opts), {
+        envName: env,
+      }),
     promote = (srv, key) => promoteStandbyDatabase(srv.standby.ip, key),
-    confirmUnproven = confirmUnprovenFailover,
     // kubectl on a cluster's master, sshKubectl-shaped: the wal-g role seams.
-    kubectl: kubectlDep,
+    kubectl = (ip, argv, opts) => sshKubectl(ip, sshKeyPath, argv, opts),
     armWalgRole = armPromotedWalgRole,
     restoreWalgRole = restorePromotedWalgRole,
     gate = gatePromotedApiReadiness,
-    swapRoles = swapHaRoles,
     restoreTls = restorePromotedTls,
     promoteIssuer = promoteAcmeIssuer,
     tlsSnapshotInputs = k8sTlsSnapshotInputs,
     addonRollouts = checkPromotedAddonRollouts,
     writeFence = (srv, key) =>
       writeK8sBackupFence({ ip: srv.standby.ip, sshKeyPath: key, primaryNode: srv.standby.ip }),
-    recordFence = recordBackupFence,
-    reconcileRetired = () =>
-      reconcileRetiredFence({
-        environment: envName,
-        envConfig: loadProjectConfig()?.environments?.[envName],
-        projectConfig,
-        tier: 'k8s-ha',
-      }),
     pushBaseBackup = pushBaseBackupAfterPromote,
     // The provider's catalog, for the size report's specs and its "does it
     // sell it" check.
     loadSizeCatalog = loadProviderCatalog,
   } = deps;
-
-  const servers = identify(envName, envConfig, projectConfig);
-  if (!servers) {
-    p.log.error('Could not identify primary and standby servers');
-    p.log.info('Ensure HA deployment was set up with vibecarbon deploy');
-    process.exit(1);
-  }
-
-  const sshKeyPath = getKeyPath(envName);
-  if (!keyExists(sshKeyPath)) {
-    p.log.error(`SSH key not found: ${sshKeyPath}`);
-    process.exit(1);
-  }
-  const kubectl = kubectlDep ?? ((ip, argv, opts) => sshKubectl(ip, sshKeyPath, argv, opts));
-  const assertReseedCapable =
-    assertReseedCapableDep ??
-    ((srv, env) =>
-      assertLiveDbGuardSupportsReseed((argv, opts) => kubectl(srv.standby.ip, argv, opts), {
-        envName: env,
-      }));
-
-  const auth = strategy.getAuth ? await strategy.getAuth(envConfig) : null;
   const domain = envConfig.domain || envConfig.dns?.domain;
-  const standbyFloatingIp = servers.standby.floatingIp || servers.standby.ip;
-
-  // Display current state
-  p.log.info(c.bold('Current HA state:'));
-  p.log.message(
-    `  ${c.dim(`Primary (${servers.primary.region})`.padEnd(22))} ${servers.primary.floatingIp || servers.primary.ip}`,
+  const standbyAddress = servers.standby.floatingIp || servers.standby.ip;
+  /** The preflight's answer: the worker spec, the scale-up list, the converge creds. */
+  let pre;
+  /** @type {{ sizes?: { master?: string, db?: string, worker?: string }, askedWorker?: string } | undefined} */
+  let provisioned;
+  // The primary-only add-ons (n8n, metabase) run cron and webhooks against the
+  // database, so they start only once the old primary's copies are down.
+  // Add-ons that follow the app tier (redis) come up with it.
+  const primaryOnlyKeys = new Set(
+    k8sPrimaryOnlyWorkloads(declaredAddonNames()).map((w) => `${w.namespace}/${w.name}`),
   );
-  p.log.message(
-    `  ${c.dim(`Standby (${servers.standby.region})`.padEnd(22))} ${standbyFloatingIp}`,
-  );
+  const isPrimaryOnly = (dep) =>
+    dep.addon === true && primaryOnlyKeys.has(`${dep.namespace || 'vibecarbon'}/${dep.name}`);
+  const replicasCommands = (list, replicas) =>
+    list
+      .map((d) =>
+        replicasCommand({
+          namespace: d.namespace || 'vibecarbon',
+          name: d.name,
+          replicas: replicas ?? d.replicas ?? 1,
+        }),
+      )
+      .join(' && ');
 
-  // Pilot-light failover plan (the standby cluster is cold: worker floor 0, app
-  // tier scaled to 0 until we promote).
-  p.log.info(c.bold('This will (pilot-light failover):'));
-  p.log.message('  1. Provision standby worker capacity (0 → N nodes)');
-  p.log.message('  2. Quiesce the primary app tier (planned failover: brief write outage)');
-  p.log.message('  3. Re-seed + promote the standby database');
-  p.log.message('  4. Scale up the promoted app tier');
-  p.log.message('  5. Wait for the promoted API to serve (rollout + health/auth)');
-  p.log.message(
-    strategy.updateDns
-      ? `  6. Update DNS A record → ${standbyFloatingIp}`
-      : '  6. Print DNS update instructions for you to complete',
-  );
-  p.log.message('  7. Persist the role swap (standby becomes primary)');
+  return {
+    tier: 'k8s-ha',
+    sshKeyPath,
+    domain,
+    primary: {
+      ip: servers.primary.ip,
+      region: servers.primary.region,
+      address: servers.primary.floatingIp || servers.primary.ip,
+    },
+    standby: { ip: servers.standby.ip, region: servers.standby.region, address: standbyAddress },
+    planLines: [
+      'Provision standby worker capacity (0 → N nodes)',
+      'Quiesce the primary app tier (planned failover: brief write outage)',
+      'Re-seed + promote the standby database',
+      'Scale up the promoted app tier',
+      'Wait for the promoted API to serve (rollout + health/auth)',
+      strategy.updateDns
+        ? `Update DNS A record → ${standbyAddress}`
+        : 'Print DNS update instructions for you to complete',
+      'Persist the role swap (standby becomes primary)',
+    ],
 
-  // Dry run stops here
-  if (parsed.dryRun) {
-    p.log.info(c.dim('Dry run: no changes made'));
-    return;
-  }
-
-  // Confirmation
-  if (!parsed.yes) {
-    await confirmOrExit({
-      message: `Execute failover for ${c.bold(envName)}?`,
-    });
-  }
-
-  const s = tracker.spinner();
-
-  // STEP 1 — Preflight: verify the persisted pilot-light config + probe the
-  // standby state backend BEFORE mutating anything. Resolves the converge creds
-  // ONCE and returns them (threaded into provisioning below so an operator
-  // without a creds file is prompted at most once). Exits 1 on either blocker.
-  const { workerSpec, scaleUpList, creds, standbyOutputs } = await preflight(envName, envConfig);
-
-  // The promote arms the standby's wal-g role in its live role file (D2), which
-  // only a db pod that mounts the role directory can take: an exec write into
-  // one from before the mount lands in its container overlay and reads back
-  // as a false success. Refuse that cluster here, before anything changes
-  // (C18). A pod that cannot be read is left to the replica proof below. A
-  // resumed failover already promoted, so it is let finish: its audit reports
-  // the role.
-  if (!envConfig?.ha?.failoverInFlight) {
-    let pod = null;
-    try {
-      pod = await kubectl(
-        servers.standby.ip,
-        ['-n', 'vibecarbon', 'get', 'pod', DB_POD, '-o', 'json'],
-        { timeout: 30_000 },
-      );
-    } catch {
-      // unreadable: the replica proof names the standby's state
-    }
-    if (pod != null && !podMountsWalgRoleDir(pod)) {
-      throw new FailoverRefusedError(
-        `Failover refused: the standby cluster's db predates the live wal-g role (no ` +
-          `${WALG_ROLE_DIR} mount on ${DB_POD}); run \`vibecarbon deploy ${envName}\` once ` +
-          `(one db restart), then retry. ${FAILOVER_NOT_STARTED}`,
-      );
-    }
-    // D1: a reseed here is in place, behind db-guard.sh in the RUNNING
-    // standby db pod. A pod from before it refuses now, before the replica
-    // proof, provisioning or quiesce, even when the standby streams (the
-    // reseed would be skipped, but D2's arm needs the same template). Only
-    // the pre-release refusal stops here: an unreadable pod or a guard that
-    // fails for another reason is left to the replica proof and to the
-    // reseed's own guard.
-    try {
-      await assertReseedCapable(servers, envName);
-    } catch (err) {
-      if (err instanceof DbGuardMissingError) {
-        throw new FailoverRefusedError(`Failover refused: ${err.message}. ${FAILOVER_NOT_STARTED}`);
+    /**
+     * Verify the persisted pilot-light config and probe the standby state
+     * backend before anything changes (exits 1 on either blocker); the converge
+     * creds it resolves are threaded into provisioning, so an operator without
+     * a creds file is prompted at most once.
+     */
+    async prepare({ journalAtEntry }) {
+      pre = await preflight(envName, envConfig);
+      // The promote arms the standby's wal-g role in its live role file (D2),
+      // which only a db pod that mounts the role directory can take: an exec
+      // write into one from before the mount lands in its container overlay
+      // and reads back as a false success. Refuse that cluster here (C18). A
+      // pod that cannot be read is left to the replica proof. A resumed
+      // failover already promoted, so it is let finish: its audit reports the
+      // role.
+      if (!journalAtEntry) {
+        let pod = null;
+        try {
+          pod = await kubectl(
+            servers.standby.ip,
+            ['-n', 'vibecarbon', 'get', 'pod', DB_POD, '-o', 'json'],
+            { timeout: 30_000 },
+          );
+        } catch {
+          // unreadable: the replica proof names the standby's state
+        }
+        if (pod != null && !podMountsWalgRoleDir(pod)) {
+          throw new FailoverRefusedError(
+            `Failover refused: the standby cluster's db predates the live wal-g role (no ` +
+              `${WALG_ROLE_DIR} mount on ${DB_POD}); run \`vibecarbon deploy ${envName}\` once ` +
+              `(one db restart), then retry. ${FAILOVER_NOT_STARTED}`,
+          );
+        }
+        // D1: a reseed here is in place, behind db-guard.sh in the RUNNING
+        // standby db pod. A pod from before it refuses now, before the replica
+        // proof, provisioning or quiesce, even when the standby streams (the
+        // reseed would be skipped, but D2's arm needs the same template). Only
+        // the pre-release refusal stops here: an unreadable pod or a guard
+        // that fails for another reason is left to the replica proof and to
+        // the reseed's own guard.
+        try {
+          await assertReseedCapable(servers, envName);
+        } catch (err) {
+          if (err instanceof DbGuardMissingError) {
+            throw new FailoverRefusedError(
+              `Failover refused: ${err.message}. ${FAILOVER_NOT_STARTED}`,
+            );
+          }
+          p.log.warn(
+            `Could not confirm the standby takes an in-place reseed (${err instanceof Error ? err.message : String(err)}); ` +
+              'the replica proof decides next, and a reseed checks again before it acts.',
+          );
+        }
       }
-      p.log.warn(
-        `Could not confirm the standby takes an in-place reseed (${err instanceof Error ? err.message : String(err)}); ` +
-          'the replica proof decides next, and a reseed checks again before it acts.',
-      );
-    }
-  }
+      // Prefer the LIVE stack output over the deploy-time snapshot for the
+      // standby database node's private IP: the reseed dials it, and on DO it
+      // is DHCP-assigned (a droplet replacement hands out a new one). Hetzner
+      // pins it statically, so this is a no-op there.
+      const freshDbPrivateIp = pre.standbyOutputs?.dbPrivateIp;
+      if (freshDbPrivateIp) {
+        if (servers.standby.dbPrivateIp && servers.standby.dbPrivateIp !== freshDbPrivateIp) {
+          p.log.warn(
+            `Standby database private IP moved since deploy ` +
+              `(${servers.standby.dbPrivateIp} → ${freshDbPrivateIp}); ` +
+              `using the live stack output.`,
+          );
+        }
+        servers.standby.dbPrivateIp = freshDbPrivateIp;
+      }
+    },
 
-  // Freshness refresh: prefer the LIVE stack output over the persisted
-  // deploy-time snapshot for the standby database node's private IP — the
-  // re-seed dials it, and on DO it is DHCP-assigned (a droplet replacement
-  // hands out a new one, silently rotting the persisted value). Hetzner pins
-  // it statically, so fresh === persisted there and this is a no-op.
-  const freshDbPrivateIp = standbyOutputs?.dbPrivateIp;
-  if (freshDbPrivateIp) {
-    if (servers.standby.dbPrivateIp && servers.standby.dbPrivateIp !== freshDbPrivateIp) {
-      p.log.warn(
-        `Standby database private IP moved since deploy ` +
-          `(${servers.standby.dbPrivateIp} → ${freshDbPrivateIp}); ` +
-          `using the live stack output.`,
-      );
-    }
-    servers.standby.dbPrivateIp = freshDbPrivateIp;
-  }
+    primaryReachable: () => isPrimaryReady(servers.primary.ip, sshKeyPath),
 
-  // Whether the old primary answers: planned (a switchover) or unplanned.
-  const planned = await isPrimaryReady(servers.primary.ip, sshKeyPath);
-
-  // STEP 1a — the standby's registry must hold the image its app Deployment
-  // names, or the promoted standby serves nothing. Read live, before the first
-  // write (liftStranded), and ruled like the recorded standby-image-missing
-  // cause: planned refuses (a deploy copies it), unplanned needs
-  // -force-unproven. A resumed failover already promoted, so it is let finish
-  // (R6); its readiness gate reports a missing image.
-  // `present` (an external image included) overrides a recorded
-  // standby-image-missing; `ruled` means the rule below already spoke.
-  let standbyImageLive;
-  if (!envConfig?.ha?.failoverInFlight) {
-    let gap = null;
-    try {
-      await assertStandbyImage(servers, sshKeyPath);
-      standbyImageLive = 'present';
-    } catch (err) {
-      gap = liveStandbyImageGap(err);
-    }
-    if (gap) {
+    /**
+     * The standby's registry must hold the image its app Deployment names, or
+     * the promoted standby serves nothing. Read live, before the first write,
+     * and ruled like the recorded standby-image-missing cause: planned refuses
+     * (a deploy copies it), unplanned needs -force-unproven. `present` (an
+     * external image included) overrides a recorded standby-image-missing;
+     * `ruled` means the rule already spoke.
+     */
+    async assertStandbyFit({ planned }) {
+      let gap = null;
+      try {
+        await assertStandbyImage(servers, sshKeyPath);
+        return 'present';
+      } catch (err) {
+        gap = liveStandbyImageGap(err);
+      }
+      if (!gap) return undefined;
       try {
         assertStandbyImageRule({
           ...gap,
@@ -2933,186 +2848,85 @@ export async function failoverHA(
         p.log.error(err.message);
         process.exit(1);
       }
-      standbyImageLive = 'ruled';
-    }
-  }
+      return 'ruled';
+    },
 
-  // STEP 1b — Positive replica proof (R1), before any cloud change, quiesce or
-  // kubectl write. Reads the standby's recovery flag, system identifier and
-  // walreceiver, plus the primary's identifier when it answers (planned mode).
-  // A refusal throws FailoverRefusedError naming the reason and the deploy that
-  // fixes it; `resume` means a previous run of THIS failover (its journal) already
-  // promoted the standby, so reseed and promote are skipped.
-  const primaryPsql = psql(servers.primary.ip, sshKeyPath);
-  // A planned run that died between its database fence and its journal left
-  // the primary read-only with nothing promoted: lift it first (a journal
-  // means the promote may have started, and the journal flow owns it).
-  if (planned) {
-    await liftStranded({
-      environment: envName,
-      envConfig,
-      rolePrimary: { ip: servers.primary.ip },
-      exec: primaryPsql,
-      log: (line) => p.log.info(line),
-    });
-  } else if (envConfig?.ha?.writeFence && !envConfig?.ha?.failoverInFlight) {
-    p.log.warn(
-      'an interrupted failover left a write fence on the primary, which does not answer; ' +
-        'the next deploy or failover that reaches it lifts it',
-    );
-  }
-  const standbyState = await readStandbyState(servers, sshKeyPath);
-  // R8: "unreachable from here" is not "dead". A standby still streaming fresh
-  // WAL from the primary proves it alive behind a partition; refuse unless the
-  // operator passed -force-unplanned.
-  assertFailoverClassified(classifyFailover({ primaryReachable: planned, standbyState }), parsed);
-  const primaryState = planned ? await readPrimaryState(servers, sshKeyPath) : null;
-  // Whether an earlier run left a journal: only without one can a promote this
-  // run never sent prove that nothing will promote the standby.
-  const journalAtEntry = !!envConfig?.ha?.failoverInFlight;
-  const { mode, unproven } = assertFailoverPreconditions({
-    envConfig,
-    environment: envName,
-    standbyState,
-    tier: 'k8s-ha',
-    planned,
-    primaryState,
-    forceUnproven: !!parsed.forceUnproven,
-    allowDegraded: !!parsed.allowDegraded,
-    standbyImageLive,
-  });
-  if (unproven) {
-    // The operator asked to skip the identifier proof on a dead primary. Say the
-    // risk once, and make them type the env name (or pass -y) before anything moves.
-    p.log.warn(UNPROVEN_RISK_LINE);
-    await confirmUnproven(envName, parsed);
-  }
-  if (mode === 'resume') {
-    p.log.info(
-      'Standby already promoted by an unfinished run of this failover (journal set), ' +
-        'resuming after the promote',
-    );
-  }
+    psql: (ip) => psql(ip, sshKeyPath),
+    readStandby: () => readStandbyState(servers, sshKeyPath),
+    readPrimary: () => readPrimaryState(servers, sshKeyPath),
 
-  // STEP 2 — Provision standby worker capacity (0→N). The ONLY step that adds
-  // cloud capacity, and it runs FIRST: on ANY failure here (an
-  // AbortProvisioningError OR a pre-converge cred-resolution throw) the
-  // primary is untouched by this run. Clean abort — replay the abort's
-  // logLines, say what state the primary is in for this mode
-  // (provisionAbortCopy), exit 1.
-  /** @type {{ sizes?: { master?: string, db?: string, worker?: string }, askedWorker?: string } | undefined} */
-  let provisioned;
-  try {
-    provisioned = await provision({
-      envName,
-      envConfig,
-      projectConfig,
-      servers,
-      workerSpec,
-      serverTypeOverride: parsed.serverType,
-      rerunCommand: failoverRerunCommand(envName, parsed),
-      // Already promoted: the workers an unfinished run brought up may carry
-      // the app, so they keep their size unless -server-type says otherwise.
-      resuming: mode === 'resume',
-      deps: { creds },
-    });
-  } catch (err) {
-    const lines = Array.isArray(err?.logLines) ? err.logLines : [firstErrorLine(err)];
-    const copy = provisionAbortCopy({ envName, mode, planned, journalAtEntry });
-    p.log.error(copy.head);
-    for (const line of lines) p.log.message(`  ${line}`);
-    // A failure that names its own next step (a stalled resize) says it;
-    // the rest get the generic one.
-    p.log.info(typeof err?.hint === 'string' ? err.hint : copy.hint);
-    process.exit(1);
-  }
-
-  /**
-   * STEP 4: final catch-up gate, re-seed, journal, promote. Until the journal is
-   * written nothing is promoted, so any throw un-quiesces the primary (planned)
-   * and aborts. From the journal write on only two verdicts are answers (R3): a
-   * proven 'promoted', and a 'not-issued' (this run sent nothing) on a run that
-   * started with no journal, which clears the journal and un-quiesces. Anything
-   * else keeps the old primary fenced, leaves the journal set and exits
-   * non-zero, and the rerun resumes from the journal. With a journal from an
-   * earlier run, 'not-issued' proves nothing: that run's promote may be landing.
-   */
-  /**
-   * Put the standby's wal-g role back to standby after an abort that armed it
-   * and promoted nothing (best-effort; the intent is what a restart applies).
-   * Returns the sentence that says how far it got.
-   */
-  async function disarmStandby() {
-    try {
-      const r = await setK8sWalgRole({ ip: servers.standby.ip, kubectl, role: 'standby' });
-      return r.live
-        ? 'The standby was disarmed (wal-g role standby).'
-        : `The standby's wal-g intent was set back to standby; its live role file was not ` +
-            `(${r.reason}).`;
-    } catch (disarmErr) {
-      return (
-        `The standby could NOT be disarmed (${firstErrorLine(disarmErr)}): run ` +
-        `\`vibecarbon deploy ${envName}\` before it can push a backup.`
-      );
-    }
-  }
-
-  /**
-   * With a journal from an earlier run, that run's promote may still be
-   * landing on the standby: it is never disarmed then. `primary` is inert
-   * while it is in recovery (archive_command never runs, and the backup
-   * CronJob checks pg_is_in_recovery), and `standby` on a node that is
-   * promoting would drop its .history and .partial files.
-   */
-  const keptArmedLine = () =>
-    'An earlier run of this failover journaled a promote that may still land, so the ' +
-    `standby keeps the primary wal-g role; ${failoverInFlightNextStep(envName)}.`;
-
-  async function armBeforePromote() {
-    try {
-      await armWalgRole({ standbyIp: servers.standby.ip, kubectl, envName });
-    } catch (err) {
-      const cause = `the wal-g role could not be armed on the standby (${firstErrorLine(err)})`;
-      if (journalAtEntry) {
-        throw new Error(`Failover aborted before this run's promote: ${cause}. ${keptArmedLine()}`);
+    /**
+     * Provision standby worker capacity (0→N). On ANY failure here (an
+     * AbortProvisioningError or a pre-converge cred-resolution throw) the
+     * primary is untouched by this run: replay the abort's lines, say what
+     * state the primary is in for this mode (provisionAbortCopy), exit 1.
+     */
+    async provision({ mode, planned, journalAtEntry }) {
+      try {
+        provisioned = await provision({
+          envName,
+          envConfig,
+          projectConfig,
+          servers,
+          workerSpec: pre.workerSpec,
+          serverTypeOverride: parsed.serverType,
+          rerunCommand: failoverRerunCommand(envName, parsed),
+          // Already promoted: the workers an unfinished run brought up may
+          // carry the app, so they keep their size unless -server-type says
+          // otherwise.
+          resuming: mode === 'resume',
+          deps: { creds: pre.creds },
+        });
+      } catch (err) {
+        const lines = Array.isArray(err?.logLines) ? err.logLines : [firstErrorLine(err)];
+        const copy = provisionAbortCopy({ envName, mode, planned, journalAtEntry });
+        p.log.error(copy.head);
+        for (const line of lines) p.log.message(`  ${line}`);
+        // A failure that names its own next step (a stalled resize) says it;
+        // the rest get the generic one.
+        p.log.info(typeof err?.hint === 'string' ? err.hint : copy.hint);
+        process.exit(1);
       }
-      // Never leave a half-armed standby.
-      throw new Error(
-        `Failover aborted before promotion: ${cause}. ${await disarmStandby()} Nothing was ` +
-          `promoted; fix it and rerun vibecarbon failover ${envName}`,
-      );
-    }
-  }
+    },
 
-  async function catchUpReseedAndPromote() {
-    try {
-      // STEP 3b (PLANNED only): zero-data-loss gate. The primary is quiesced, so
-      // wait for the STREAMING standby to replay the primary's WAL up to its
-      // quiesce-time position (R1d); its captured LSN goes into the journal. A
-      // standby that is not streaming cannot catch up: the reseed below copies
-      // it in full from the quiesced primary.
-      let primaryLsn = null;
-      let caughtUp = null;
-      if (planned) {
-        s.start("Verifying the standby replayed the primary's final WAL (zero-data-loss)");
-        try {
-          const caught = await catchUp(servers, sshKeyPath);
-          primaryLsn = caught.primaryLsn;
-          caughtUp = caught.caughtUp;
-          s.stop(
-            caught.caughtUp
-              ? 'Standby caught up to the primary: safe to promote'
-              : 'Standby not streaming, it is re-seeded from the quiesced primary',
-          );
-        } catch (cuErr) {
-          s.stop('Standby did not catch up, aborting failover');
-          throw cuErr;
-        }
-      }
-      // A reseed rewrites the standby's identity: the journal must name what
-      // was just seeded, not the pre-reseed reading.
-      let seededSysid = null;
-      let reseeded = false;
+    /**
+     * Scaling the scale-up list to 0 stops every writer while postgres (a
+     * StatefulSet, not in the list) stays up for the catch-up. The scale is
+     * only the outward signal (it returns before pods terminate and swallows
+     * failures): the quiesce counts once every quiesced Deployment's pods are
+     * gone.
+     */
+    async stopPrimaryWriters() {
+      await scale(servers.primary.ip, sshKeyPath, pre.scaleUpList, 0, 'quiesce primary app tier');
+      const gone = await confirmQuiesced(servers.primary.ip, sshKeyPath, pre.scaleUpList);
+      return {
+        ok: gone.ok,
+        restart: pre.scaleUpList,
+        reason:
+          `the quiesced app tier on the primary did not stop (still running: ` +
+          `${gone.remaining?.join(', ') || 'unknown'})`,
+      };
+    },
+
+    async restartPrimaryWriters(list) {
+      await scale(
+        servers.primary.ip,
+        sshKeyPath,
+        list,
+        'up',
+        'un-quiesce primary (failover aborted)',
+      );
+      return null;
+    },
+
+    unfenceHint: `ssh root@${servers.primary.ip} 'kubectl -n vibecarbon exec ${DB_POD} -- ${UNFENCE_SQL_HINT}'`,
+    stopWritersHint: () =>
+      `ssh root@${servers.primary.ip} ${shEscape(replicasCommands(pre.scaleUpList, 0))}`,
+
+    catchUp: () => catchUp(servers, sshKeyPath),
+
+    async reseed(s, { planned, caughtUp }) {
+      let seeded = null;
       await reseed(servers, sshKeyPath, s, {
         envName,
         // A volume attach the provider refuses for good stops the standby
@@ -3121,517 +2935,242 @@ export async function failoverHA(
         // A standby the gate found not streaming has no catch-up proof, so a
         // later streaming read must not skip its reseed.
         mustReseed: planned && caughtUp === false,
-        onSeeded: (sysid) => {
-          reseeded = true;
-          seededSysid = sysid;
-          recordSystemIdentifier({ environment: envName }, sysid);
+        onSeeded: (systemIdentifier) => {
+          seeded = { systemIdentifier };
+          recordSystemIdentifier({ environment: envName }, systemIdentifier);
         },
       });
-      // The basebackup copied the fenced primary's postgresql.auto.conf; the
-      // staged script strips the fence from it. Prove that before the promote,
-      // or the promoted primary would come up read-only.
-      if (reseeded && planned) {
-        try {
-          await assertUnfenced(psql(servers.standby.ip, sshKeyPath));
-        } catch (err) {
-          throw new Error(`Failover aborted before promotion: ${err.message}`);
-        }
-      }
-      // D2: the promoted side's wal-g role is armed before the promote, while
-      // the standby is still in recovery (archive_command never runs there),
-      // so the promotion's own .history and .partial files are archived. A
-      // failed arm aborts here, before promotion, and disarms the standby.
-      await armBeforePromote();
-      // R2: the journal goes down immediately before the promote call.
+      return seeded;
+    },
+
+    armStandby: () => armWalgRole({ standbyIp: servers.standby.ip, kubectl, envName }),
+
+    /** The intent is what a restart applies, so it counts even when the live file did not land. */
+    async disarmStandby() {
       try {
-        await writeJournal(
-          { environment: envName },
-          {
-            target: 'standby',
-            primaryLsn: primaryLsn ?? null,
-            systemIdentifier: seededSysid ?? standbyState.systemIdentifier,
-            ...(unproven && { override: 'force-unproven' }),
-          },
-        );
-      } catch (err) {
-        // The arm landed and nothing will promote: disarm it, unless an
-        // earlier run's journaled promote may still land.
-        throw new Error(
-          `${firstErrorLine(err)}. ${journalAtEntry ? keptArmedLine() : await disarmStandby()}`,
+        const r = await setK8sWalgRole({ ip: servers.standby.ip, kubectl, role: 'standby' });
+        return r.live
+          ? 'The standby was disarmed (wal-g role standby).'
+          : `The standby's wal-g intent was set back to standby; its live role file was not ` +
+              `(${r.reason}).`;
+      } catch (disarmErr) {
+        return (
+          `The standby could NOT be disarmed (${firstErrorLine(disarmErr)}): run ` +
+          `\`vibecarbon deploy ${envName}\` before it can push a backup.`
         );
       }
-    } catch (err) {
-      // An aborted failover must not leave the site down. The error already
-      // states the world (standby NOT promoted, DNS NOT flipped) and the retry
-      // guidance, so rethrow it for the top-level handler.
-      await unquiesce();
-      throw err;
-    }
+    },
 
-    // STEP 4a: promote. The deadline bounds RTO only; the verdict decides.
-    s.start('Promoting standby database');
-    let verdict;
-    try {
-      verdict = await promote(servers, sshKeyPath);
-    } catch {
-      verdict = 'unknown';
-    }
-    if (verdict === 'promoted') {
-      s.stop('Standby database promoted to primary');
-      return;
-    }
-    // 'not-issued' un-fences only when this run started with no journal: then
-    // nothing anywhere asked the standby to promote. With a journal from an
-    // earlier run, its promote may still be landing, so it reads as 'unknown'.
-    if (verdict === 'not-issued' && !journalAtEntry) {
-      s.stop('Promote never sent, aborting failover');
-      // Un-fence first, and independently: a failed journal clear must not
-      // leave the serving primary read-only (unquiesce never throws).
-      await unquiesce();
-      await clearJournal({ environment: envName }).catch((err) =>
-        p.log.warn(`Could not clear the failover journal: ${firstErrorLine(err)}`),
-      );
-      throw new Error(promotionNotIssuedMessage(envName, servers.standby.ip));
-    }
-    s.stop('Promotion could not be confirmed, old primary kept fenced');
-    throw new Error(promotionUnknownMessage(envName));
-  }
+    promote: () => promote(servers, sshKeyPath),
 
-  // STEP 3 — Quiesce the primary app tier (PLANNED failover only). Scaling the
-  // scale-up list to 0 stops every writer while leaving postgres (a StatefulSet,
-  // not in the list) up for the final catch-up re-seed. THE WRITE OUTAGE OPENS
-  // HERE: quiesce-BEFORE-promote is what makes this a true zero-data-loss
-  // upgrade (no writer can commit past the final catch-up). Unplanned (primary
-  // unreachable) skips quiesce; the old primary's app tier is scaled down after
-  // the gate instead (step 6b). On resume the scale to 0 re-applies the fence.
-  //
-  // The scale is only the outward signal (scaleDeployments returns before pods
-  // terminate and swallows failures). The fence is proven: every quiesced
-  // Deployment's pods are gone, then the database itself is fenced (read-only
-  // default, client sessions terminated). Only then is the primary's WAL
-  // position final. A fence that cannot be proven aborts a promote-mode run.
-  let dbFenceAttempted = false;
-
-  /**
-   * Lift the fence after an abort that promoted nothing: only when this run
-   * started with no journal (R3). With an earlier run's journal its promote may
-   * still land, so the old primary stays quiesced. Never throws, so it cannot
-   * mask the abort it runs for.
-   */
-  const unquiesce = async () => {
-    if (!planned) return;
-    if (journalAtEntry) {
-      p.log.warn(
-        'The old primary stays quiesced: an earlier run of this failover journaled a promote ' +
-          'that may still land.',
-      );
-      return;
-    }
-    p.log.warn('Failover aborted after quiesce, lifting the fence on the primary.');
-    try {
-      if (dbFenceAttempted) {
-        if (await unfenceWrites(primaryPsql)) {
-          clearMarker({ environment: envName });
-        } else {
-          const pod = await getPostgresPod(servers.primary.ip, sshKeyPath).catch(() => '');
-          p.log.warn(
-            `Could not lift the database write fence on the primary (${servers.primary.ip}). ` +
-              `Lift it by hand: ssh root@${servers.primary.ip} 'kubectl -n vibecarbon exec ` +
-              `${String(pod || '').trim() || '<db pod>'} -- ${UNFENCE_SQL_HINT}'`,
-          );
-        }
-      }
-      await scale(
+    async stopOldPrimary() {
+      const down = await scale(
         servers.primary.ip,
         sshKeyPath,
-        scaleUpList,
-        'up',
-        'un-quiesce primary (failover aborted)',
+        pre.scaleUpList,
+        0,
+        'scale-down old primary (best-effort)',
       );
-      p.log.info('Primary app tier restored; the original primary is serving again.');
-    } catch (err) {
-      p.log.warn(`Could not lift the fence on the primary: ${firstErrorLine(err)}`);
-    }
-  };
+      return { ok: !(down?.failed?.length > 0), reached: Boolean(down?.reached) };
+    },
 
-  if (planned) {
-    s.start('Quiescing primary app tier (write outage begins)');
-    try {
-      await scale(servers.primary.ip, sshKeyPath, scaleUpList, 0, 'quiesce primary app tier');
-      const gone = await confirmQuiesced(servers.primary.ip, sshKeyPath, scaleUpList);
-      if (!gone.ok) {
-        throw new Error(
-          `the quiesced app tier on the primary did not stop (still running: ` +
-            `${gone.remaining.join(', ') || 'unknown'})`,
-        );
-      }
-      // Recorded BEFORE it is applied: an interrupted run then leaves a marker
-      // the next failover or deploy lifts (write-fence.js).
-      writeMarker({ environment: envName }, { node: servers.primary.ip, ip: servers.primary.ip });
-      dbFenceAttempted = true;
-      await fenceWrites(primaryPsql);
-      s.stop('Primary fenced: app tier gone, database read-only');
-    } catch (err) {
-      s.stop('Primary NOT fenced');
-      if (mode === 'promote') {
-        await unquiesce();
-        throw new Error(
-          `Failover aborted: ${firstErrorLine(err)}. Nothing was promoted; fix it and rerun ` +
-            `vibecarbon failover ${envName}`,
-        );
-      }
-      p.log.warn(`Could not prove the primary fenced: ${firstErrorLine(err)}`);
-    }
-  }
+    writeBackupFence: () => writeFence(servers, sshKeyPath),
 
-  if (mode === 'promote') {
-    await catchUpReseedAndPromote();
-  }
-
-  // STEP 4a2 — The backup-prefix fence (backup-fence.js), before the DNS flip
-  // and the swap save: an old primary that reboots unreached refuses its own
-  // pushes once it reads this. On resume it is written again (idempotent).
-  const fenceWrite = await writeFence(servers, sshKeyPath);
-  if (!fenceWrite.ok) p.log.warn(backupFenceWarning(servers.standby.ip, fenceWrite.reason));
-  recordFence({ environment: envName }, fenceWrite);
-
-  // STEP 4b — Prove the wal-g WRITE-GUARD on the promoted cluster (armed before
-  // the promote, D2) with the requirePrimary audit, and demote the old primary.
-  // A promoted cluster still reading standby would skip every base backup and
-  // WAL segment on the cluster that from here on holds the only live copy of
-  // the data. Nothing restarts. Never throws: see restorePromotedWalgRole.
-  s.start('Checking the wal-g write-guard on the promoted cluster');
-  const backupHealth = await restoreWalgRole({
-    promotedIp: servers.standby.ip,
-    oldPrimaryIp: servers.primary.ip,
-    sshKeyPath,
-  });
-  // Each verdict on its own: the old primary is disarmed whatever the promoted
-  // side's outcome, and a failed disarm is named even when the arm is clean.
-  s.stop(
-    `${
-      backupHealth.promoted.ok
-        ? 'wal-g write-guard moved, promoted cluster is archiving'
-        : 'wal-g write-guard NOT confirmed on the promoted cluster'
-    }; ${backupHealth.demoted.ok ? 'old primary disarmed' : 'old primary NOT disarmed'}`,
-  );
-  if (!backupHealth.promoted.ok) {
-    p.log.error(
-      walgRoleDegradedMessage({
-        path: 'k8s',
-        envName,
+    /**
+     * The requirePrimary audit on the promoted cluster, and the old primary's
+     * demote, each verdict on its own (restorePromotedWalgRole never throws).
+     */
+    async checkWalgRole(s) {
+      s.start('Checking the wal-g write-guard on the promoted cluster');
+      const health = await restoreWalgRole({
         promotedIp: servers.standby.ip,
-        detail: walgVerdictsDetail(backupHealth),
-      }),
-    );
-  }
-
-  // STEP 5 — Scale up the promoted app tier from the persisted list ('up' = each
-  // entry's own deploy-rendered replica count), on the promoted cluster. The
-  // primary-only add-ons (n8n, metabase) are held back to STEP 6c: they run
-  // cron and webhooks against the database, so they start only once the old
-  // primary's copies are scaled down. Add-ons that follow the app tier (redis)
-  // come up with it.
-  const primaryOnlyKeys = new Set(
-    k8sPrimaryOnlyWorkloads(declaredAddonNames()).map((w) => `${w.namespace}/${w.name}`),
-  );
-  const isPrimaryOnly = (dep) =>
-    dep.addon === true && primaryOnlyKeys.has(`${dep.namespace || 'vibecarbon'}/${dep.name}`);
-  const primaryOnlyAddons = scaleUpList.filter(isPrimaryOnly);
-  s.start('Scaling up the promoted app tier');
-  await scale(
-    servers.standby.ip,
-    sshKeyPath,
-    scaleUpList.filter((dep) => !isPrimaryOnly(dep)),
-    'up',
-    'scale up promoted app tier',
-  );
-  s.stop('Promoted app tier scaled up');
-
-  // STEP 5b — TLS certificate reuse, before the DNS flip: the env's saved
-  // certificate goes into the promoted cluster's vibecarbon-tls Secret and
-  // its Certificate is re-created on the ACME issuer, finding a Secret that
-  // matches it, so the promoted site serves a trusted certificate the moment
-  // DNS moves (restorePromotedTls). Bounded per piece and best-effort. With
-  // no restorable snapshot nothing changes here: the Certificate stays on the
-  // standby self-signed issuer until the promote after the flip (STEP 7b).
-  s.start('Restoring the saved TLS certificate on the promoted cluster');
-  const restored = await restoreTls({
-    promotedIp: servers.standby.ip,
-    sshKeyPath,
-    snapshot: await tlsSnapshotInputs({
-      envName,
-      envConfig,
-      projectName: projectConfig?.projectName,
-    }),
-  });
-  s.stop(
-    restored.restored.length > 0
-      ? `Saved TLS certificate restored (${restored.restored.join(', ')})`
-      : 'No saved TLS certificate restored',
-  );
-  if (restored.tls) p.log.info(k8sTlsRestoreLine(restored.tls));
-
-  // STEP 6 — Readiness gate: rollout-status each scaled deployment on the
-  // promoted cluster, then gate on the public API actually serving. Best-effort;
-  // for manual DNS the probe still works via `--resolve …:127.0.0.1`.
-  await gate(domain, servers.standby.ip, sshKeyPath, s, { scaleUpList });
-
-  // STEP 6b — Split-brain prevention (UNPLANNED only, best-effort). In planned
-  // mode the primary is already quiesced; when it was unreachable we could not
-  // quiesce pre-promotion, so scale its app tier down NOW — after the gate,
-  // BEFORE the DNS flip. If the old primary is still unreachable this no-ops.
-  // An old cluster that answered but did not scale everything down may still
-  // run its primary-only add-ons: starting ours too would fire the same cron
-  // and webhooks twice, so STEP 6c holds them back. One that never answered
-  // keeps today's behaviour (it is fenced when it comes back).
-  let oldPrimaryStillWriting = false;
-  if (!planned) {
-    s.start('Scaling down the old primary app tier (best-effort split-brain prevention)');
-    const down = await scale(
-      servers.primary.ip,
-      sshKeyPath,
-      scaleUpList,
-      0,
-      'scale-down old primary (best-effort)',
-    );
-    oldPrimaryStillWriting = Boolean(down?.reached && down.failed?.length > 0);
-    s.stop(
-      oldPrimaryStillWriting
-        ? `Old primary app tier NOT fully scaled down (${down.failed.join(', ')})`
-        : 'Old primary app tier scaled down (best-effort)',
-    );
-  }
-
-  // STEP 6c — Start the primary-only add-ons on the promoted cluster, now that
-  // the old primary's are scaled down (unplanned, STEP 6b, a no-op when it is
-  // unreachable) or quiesced (planned, STEP 2). Starting them earlier would
-  // leave two n8n instances firing the same cron and webhooks while the old
-  // primary still answers. Not awaited here: checkPromotedAddonRollouts names
-  // a slow one after the DNS flip.
-  if (primaryOnlyAddons.length > 0 && oldPrimaryStillWriting) {
-    const startCmd = primaryOnlyAddons
-      .map((d) =>
-        replicasCommand({
-          namespace: d.namespace || 'vibecarbon',
-          name: d.name,
-          replicas: d.replicas ?? 1,
-        }),
-      )
-      .join(' && ');
-    p.log.warn(
-      `Not starting the primary-only add-ons (${primaryOnlyAddons.map((d) => d.name).join(', ')}) ` +
-        `on the promoted cluster: the old primary (${servers.primary.ip}) answered but did not ` +
-        'scale everything down, so both would run them. Once its app tier and add-ons are at ' +
-        `zero, start them: ssh root@${servers.standby.ip} ${shEscape(startCmd)}`,
-    );
-  } else if (primaryOnlyAddons.length > 0) {
-    s.start('Starting the primary-only add-ons on the promoted cluster');
-    await scale(
-      servers.standby.ip,
-      sshKeyPath,
-      primaryOnlyAddons,
-      'up',
-      'start primary-only add-ons on the promoted cluster',
-    );
-    s.stop(`Primary-only add-ons scaled up: ${primaryOnlyAddons.map((d) => d.name).join(', ')}`);
-  }
-
-  // STEP 7 — Switch apex + wildcard A records to the standby floating IP.
-  // Manual DNS skips this — instructions are printed in the epilogue.
-  let dnsFlip = { ok: true };
-  if (strategy.updateDns) {
-    s.start('Updating DNS A record');
-    dnsFlip = await flipAndVerifyDns({
-      update: () => strategy.updateDns(auth, domain, standbyFloatingIp),
-      read: (name) => strategy.readDns(auth, name),
-      domain,
-      ip: standbyFloatingIp,
-    });
-    if (dnsFlip.ok) {
-      s.stop(`DNS updated and verified: ${domain} → ${standbyFloatingIp}`);
-    } else {
-      s.stop('DNS update not confirmed');
-      p.log.error(dnsFlip.reason);
-    }
-  }
-
-  // STEP 7b — Single-ACME-issuer policy, promote half (d4 2026-08-28): the
-  // pilot-standby deploy pointed this cluster's Certificate at the local
-  // self-signed issuer, since a cluster DNS does not point at can never pass
-  // HTTP-01. Patch issuerRef back to the ACME issuer stamped in the promote
-  // annotation only now that the failover has reached its DNS step: Let's
-  // Encrypt fetches the challenge from the address the domain resolves to, so
-  // an order placed before the flip would race it. Confirmed or not, and on
-  // manual DNS too: cert-manager self-checks the challenge before it asks
-  // Let's Encrypt to validate, so while DNS still points elsewhere the order
-  // waits for propagation and spends no failed validation. Never promoting
-  // would be worse: the cluster would never get a trusted certificate until a
-  // deploy. Before the swap save, so a run that dies here keeps its journal
-  // and the rerun promotes. Best-effort inside (a promoted site serving on the
-  // self-signed cert is strictly better than an aborted failover, and the
-  // reconverge redeploy repairs issuer ownership).
-  s.start('Promoting ACME issuer on the promoted cluster');
-  const promoted = await promoteIssuer({ promotedIp: servers.standby.ip, sshKeyPath });
-  s.stop(
-    promoted.patched.length > 0
-      ? `ACME issuer promoted (${promoted.patched.join(', ')})`
-      : 'ACME issuer already in place',
-  );
-
-  // TERMINAL WRITE: persist the role swap LAST, after the DNS flip. A rerun
-  // BEFORE this point keeps the ORIGINAL direction (identifyServers reads the
-  // unswapped config), so a mid-flow crash re-runs the SAME failover, and the
-  // journal written before the promote lets that rerun resume instead of
-  // promoting again. The same save clears the journal. One write, here.
-  // On resume the override was recorded by the run that skipped the proof.
-  const override = unproven
-    ? 'force-unproven'
-    : mode === 'resume'
-      ? envConfig?.ha?.failoverInFlight?.override
-      : undefined;
-  // The promoted side's sizes as it runs them (provisionStandbyCapacity read
-  // them from its state, and its workers came up on the size it names), so
-  // the record tells the truth to the next deploy or scale.
-  const promotedSizes = provisioned?.sizes;
-  const swapOptions = {
-    ...(override && { override }),
-    ...(promotedSizes?.master && { masterServerType: promotedSizes.master }),
-    ...(promotedSizes?.db && { dbServerType: promotedSizes.db }),
-    ...(promotedSizes?.worker && { workerServerType: promotedSizes.worker }),
-  };
-  swapRoles(envName, Object.keys(swapOptions).length > 0 ? swapOptions : undefined);
-  // The old primary is now the retired side: fence it (marker, app at zero,
-  // the standby wal-g role) if it answers. One that does not is fenced by the next
-  // status, failover or deploy that reaches it, before it can push a backup.
-  // Never fails the failover: it has completed, and the terminal checks below
-  // must still report.
-  try {
-    await reconcileRetired();
-  } catch (err) {
-    p.log.warn(
-      `could not fence the retired node (${String(err?.message ?? err).split('\n')[0]}); the ` +
-        'next status, failover or deploy that reaches it fences it',
-    );
-  }
-
-  // Every add-on's rollout, now that it no longer holds the outage open.
-  // Warn-only: a not-ready add-on never fails a completed failover.
-  if (scaleUpList.some((dep) => dep.addon === true)) {
-    s.start('Checking the add-on rollouts on the promoted cluster');
-    try {
-      const { notReady } = await addonRollouts(servers.standby.ip, sshKeyPath, scaleUpList);
-      s.stop(
-        notReady.length === 0
-          ? 'Add-ons rolled out on the promoted cluster'
-          : `Add-ons not ready yet: ${notReady.join(', ')}`,
-      );
-    } catch (err) {
-      s.stop('Add-on rollouts not checked');
-      p.log.warn(`could not check the add-on rollouts: ${firstErrorLine(err)}`);
-    }
-  }
-
-  // The first base backup on the new timeline (post-promote-backup.js): after
-  // the DNS flip, the add-ons, the wal-g role check and the swap save, so it never
-  // holds the outage open. Not attempted while the promoted cluster still reads
-  // standby (it would skip), nor after a DNS flip that was not confirmed (the
-  // site is down, and minutes of upload would only delay the error that says
-  // so): the degraded and DNS errors below name the missing base.
-  let basePush = { ok: true };
-  if (backupHealth.promoted.ok && dnsFlip.ok) {
-    s.start('Pushing the first base backup on the new timeline');
-    try {
-      const { name } = await pushBaseBackup({
-        tier: 'k8s',
-        ip: servers.standby.ip,
+        oldPrimaryIp: servers.primary.ip,
         sshKeyPath,
-        envName,
       });
-      s.stop(`Base backup ${name} pushed on the new timeline`);
-    } catch (err) {
-      s.stop('First base backup on the new timeline NOT pushed');
-      p.log.error(err.message);
-      basePush = { ok: false, error: err };
-    }
-  }
+      s.stop(
+        `${
+          health.promoted.ok
+            ? 'wal-g write-guard moved, promoted cluster is archiving'
+            : 'wal-g write-guard NOT confirmed on the promoted cluster'
+        }; ${health.demoted.ok ? 'old primary disarmed' : 'old primary NOT disarmed'}`,
+      );
+      return {
+        ok: health.promoted.ok,
+        degradedMessage: health.promoted.ok
+          ? null
+          : walgRoleDegradedMessage({
+              path: 'k8s',
+              envName,
+              promotedIp: servers.standby.ip,
+              detail: walgVerdictsDetail(health),
+            }),
+      };
+    },
 
-  if (!dnsFlip.ok) {
-    p.log.warn(
-      'The standby is promoted and the roles are saved, but DNS still points at the old primary.',
-    );
-  } else if (strategy.updateDns) {
-    p.log.success('Failover complete');
-    p.log.info(c.bold('Recovery instructions:'));
-    p.log.message(
-      `  Re-run \`vibecarbon deploy ${envName}\`; it converges the recovered ex-primary ` +
-        `(${servers.primary.ip}) to pilot-light and re-establishes streaming.`,
-    );
-    p.log.message(
-      `  If ${servers.primary.ip} was down, run \`vibecarbon status ${envName}\` as soon as it ` +
-        'answers: that fences it (backups and writes refused) before it can push a backup.',
-    );
-  } else {
-    const displayDomain = domain || '<your-domain>';
-    p.log.success('Standby region activated');
-    p.log.info(c.bold('Update DNS to complete failover:'));
-    p.log.message(`  ${c.dim('Domain'.padEnd(14))} ${c.bold(displayDomain)}`);
-    p.log.message(`  ${c.dim('New IP'.padEnd(14))} ${c.bold(standbyFloatingIp)} (promoted master)`);
-    p.log.info(c.bold('Steps:'));
-    p.log.message('  1. Log into your DNS provider');
-    p.log.message(`  2. Update the A record for ${displayDomain} to ${c.bold(standbyFloatingIp)}`);
-    p.log.message(`  3. Wait for DNS propagation (check: ${c.dim(`dig ${displayDomain}`)})`);
-    p.log.info(
-      `  Then re-run \`vibecarbon deploy ${envName}\` to converge the ex-primary to ` +
-        `pilot-light and re-establish streaming.`,
-    );
-  }
-
-  // The promoted side kept the sizes it ran as the standby: where it runs
-  // smaller servers than the old primary did, say so, with the scale line
-  // that sizes them up, and so for a -server-type a resume kept out. After a
-  // DNS flip that was not confirmed only that -server-type is carried: the
-  // error that says so comes next, and the site comes first.
-  const askedWorker = provisioned?.askedWorker ?? null;
-  if (promotedSizes && (dnsFlip.ok || askedWorker)) {
-    await printPromotedSizeReport({
-      envName,
-      envConfig,
-      promotedRegion: servers.standby.region,
-      promoted: promotedSizes,
-      serverTypeOverride: parsed.serverType ?? null,
-      askedWorker,
-      askedOnly: !dnsFlip.ok,
-      loadCatalog: () => loadSizeCatalog({ envConfig, creds }),
-    });
-  }
-
-  // TERMINAL: the failover itself succeeded (promoted, scaled, DNS flipped, role
-  // swap persisted, recovery steps printed above) but its backups did not. Throw
-  // LAST so the command exits non-zero — a failover that leaves the new primary
-  // archiving nothing must never be reported as a clean success, and an
-  // automated caller has to be able to see that.
-  if (!dnsFlip.ok) {
-    throw new FailoverDnsError(
-      dnsDidNotMessage({
-        domain,
-        ip: standbyFloatingIp,
-        reason: dnsFlip.reason,
-        noBaseFor: envName,
-      }),
-    );
-  }
-  if (!backupHealth.promoted.ok) {
-    throw new Error(
-      walgRoleDegradedMessage({
-        path: 'k8s',
-        envName,
+    /**
+     * Scale up the promoted app tier from the persisted list ('up' = each
+     * entry's own deploy-rendered replica count), the primary-only add-ons held
+     * back. Then the saved certificate into the promoted cluster's
+     * vibecarbon-tls Secret, its Certificate re-created on the ACME issuer, so
+     * the site serves a trusted certificate the moment DNS moves (best-effort;
+     * with no snapshot the Certificate stays on the self-signed issuer until
+     * armAcme).
+     */
+    async startPromotedApp(s) {
+      s.start('Scaling up the promoted app tier');
+      await scale(
+        servers.standby.ip,
+        sshKeyPath,
+        pre.scaleUpList.filter((dep) => !isPrimaryOnly(dep)),
+        'up',
+        'scale up promoted app tier',
+      );
+      s.stop('Promoted app tier scaled up');
+      s.start('Restoring the saved TLS certificate on the promoted cluster');
+      const restored = await restoreTls({
         promotedIp: servers.standby.ip,
-        detail: walgVerdictsDetail(backupHealth),
-      }),
-    );
-  }
-  if (!basePush.ok) throw basePush.error;
+        sshKeyPath,
+        snapshot: await tlsSnapshotInputs({
+          envName,
+          envConfig,
+          projectName: projectConfig?.projectName,
+        }),
+      });
+      s.stop(
+        restored.restored.length > 0
+          ? `Saved TLS certificate restored (${restored.restored.join(', ')})`
+          : 'No saved TLS certificate restored',
+      );
+      if (restored.tls) p.log.info(k8sTlsRestoreLine(restored.tls));
+    },
+
+    /** Rollout-status each scaled deployment, then the public API probe. */
+    awaitServing: (s) =>
+      gate(domain, servers.standby.ip, sshKeyPath, s, { scaleUpList: pre.scaleUpList }),
+
+    /**
+     * Not awaited: checkPromotedAddonRollouts names a slow one after the swap.
+     */
+    async startAddons(s, { oldPrimaryStillWriting }) {
+      const primaryOnlyAddons = pre.scaleUpList.filter(isPrimaryOnly);
+      if (primaryOnlyAddons.length === 0) return;
+      if (oldPrimaryStillWriting) {
+        p.log.warn(
+          `Not starting the primary-only add-ons (${primaryOnlyAddons.map((d) => d.name).join(', ')}) ` +
+            `on the promoted cluster: the old primary (${servers.primary.ip}) answered but did not ` +
+            'scale everything down, so both would run them. Once its app tier and add-ons are at ' +
+            `zero, start them: ssh root@${servers.standby.ip} ${shEscape(replicasCommands(primaryOnlyAddons))}`,
+        );
+        return;
+      }
+      s.start('Starting the primary-only add-ons on the promoted cluster');
+      await scale(
+        servers.standby.ip,
+        sshKeyPath,
+        primaryOnlyAddons,
+        'up',
+        'start primary-only add-ons on the promoted cluster',
+      );
+      s.stop(`Primary-only add-ons scaled up: ${primaryOnlyAddons.map((d) => d.name).join(', ')}`);
+    },
+
+    // The old primary's wal-g demote rides on checkWalgRole; its app tier is
+    // at zero, and the retired-side fence after the swap does the rest.
+    async retireOldPrimary() {},
+
+    flipDns: strategy.updateDns
+      ? () =>
+          flipAndVerifyDns({
+            update: () => strategy.updateDns(auth, domain, standbyAddress),
+            read: (name) => strategy.readDns(auth, name),
+            domain,
+            ip: standbyAddress,
+          })
+      : null,
+
+    /**
+     * Single-ACME-issuer policy, promote half (d4 2026-08-28): the standby's
+     * Certificate points at the local self-signed issuer, since a cluster DNS
+     * does not point at can never pass HTTP-01. Patch it back to the ACME
+     * issuer only now: an order placed before the flip would race it.
+     * Confirmed or not, manual DNS too: cert-manager self-checks the challenge
+     * first, so it spends no failed validation while DNS points elsewhere.
+     * Best-effort inside; the reconverge redeploy repairs issuer ownership.
+     */
+    async armAcme(s) {
+      s.start('Promoting ACME issuer on the promoted cluster');
+      const promoted = await promoteIssuer({ promotedIp: servers.standby.ip, sshKeyPath });
+      s.stop(
+        promoted.patched.length > 0
+          ? `ACME issuer promoted (${promoted.patched.join(', ')})`
+          : 'ACME issuer already in place',
+      );
+    },
+
+    /**
+     * The promoted side's sizes as it runs them (provisionStandbyCapacity read
+     * them from its state, and its workers came up on the size it names), so
+     * the record tells the truth to the next deploy or scale.
+     */
+    swapRecord() {
+      const sizes = provisioned?.sizes;
+      return {
+        ...(sizes?.master && { masterServerType: sizes.master }),
+        ...(sizes?.db && { dbServerType: sizes.db }),
+        ...(sizes?.worker && { workerServerType: sizes.worker }),
+      };
+    },
+
+    /** Every add-on's rollout, now that it no longer holds the outage open. Warn-only. */
+    async afterSwap(s) {
+      if (!pre.scaleUpList.some((dep) => dep.addon === true)) return;
+      s.start('Checking the add-on rollouts on the promoted cluster');
+      try {
+        const { notReady } = await addonRollouts(servers.standby.ip, sshKeyPath, pre.scaleUpList);
+        s.stop(
+          notReady.length === 0
+            ? 'Add-ons rolled out on the promoted cluster'
+            : `Add-ons not ready yet: ${notReady.join(', ')}`,
+        );
+      } catch (err) {
+        s.stop('Add-on rollouts not checked');
+        p.log.warn(`could not check the add-on rollouts: ${firstErrorLine(err)}`);
+      }
+    },
+
+    pushBaseBackup: () =>
+      pushBaseBackup({ tier: 'k8s', ip: servers.standby.ip, sshKeyPath, envName }),
+
+    recoveryLines: () => [
+      `Re-run \`vibecarbon deploy ${envName}\`; it converges the recovered ex-primary ` +
+        `(${servers.primary.ip}) to pilot-light and re-establishes streaming.`,
+      `If ${servers.primary.ip} was down, run \`vibecarbon status ${envName}\` as soon as it ` +
+        'answers: that fences it (backups and writes refused) before it can push a backup.',
+    ],
+
+    /**
+     * The promoted side kept the sizes it ran as the standby: where it runs
+     * smaller servers than the old primary did, say so, with the scale line
+     * that sizes them up, and so for a -server-type a resume kept out. After a
+     * DNS flip that was not confirmed only that -server-type is carried: the
+     * error that says so comes next, and the site comes first.
+     */
+    async reportSizes({ dnsFlip }) {
+      const promotedSizes = provisioned?.sizes;
+      const askedWorker = provisioned?.askedWorker ?? null;
+      if (!promotedSizes || !(dnsFlip.ok || askedWorker)) return;
+      await printPromotedSizeReport({
+        envName,
+        envConfig,
+        promotedRegion: servers.standby.region,
+        promoted: promotedSizes,
+        serverTypeOverride: parsed.serverType ?? null,
+        askedWorker,
+        askedOnly: !dnsFlip.ok,
+        loadCatalog: () => loadSizeCatalog({ envConfig, creds: pre.creds }),
+      });
+    },
+  };
 }
 
 // ============================================================================
@@ -3966,8 +3505,7 @@ export async function run(args) {
   p.outro(c.success('Done'));
 }
 
-// Exported for tests. (failoverHA, gatePromotedApiReadiness,
-// waitForPromotedApiServing, promotedProbeArgv,
+// Exported for tests. (failoverHA, k8sFailoverBackend, gatePromotedApiReadiness,
 // preflightPilotFailover, provisionStandbyCapacity, and AbortProvisioningError
 // are exported inline at their definitions above.)
 export { getReplPasswordFromSecret, reseedStandbyFromPrimary, reseedStandbyOrAbort, SPEC };

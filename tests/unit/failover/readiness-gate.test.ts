@@ -23,10 +23,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   checkPromotedAddonRollouts,
   gatePromotedApiReadiness,
-  promotedProbeArgv,
   scaleDeployments,
-  waitForPromotedApiServing,
 } from '../../../src/failover.js';
+import {
+  promotedProbeArgv,
+  waitForPromotedApiServing,
+} from '../../../src/lib/deploy/failover-flow.js';
 import { withSshContract } from '../../_shared/ssh-contract.js';
 
 /**

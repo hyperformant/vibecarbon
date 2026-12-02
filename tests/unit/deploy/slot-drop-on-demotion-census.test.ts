@@ -407,15 +407,11 @@ const STANDBY_WRITES: Record<string, StandbyWrite> = {
       'standby is still in recovery and was never promoted, so it holds no slot a failover ' +
       'leaves behind',
   },
-  'src/lib/deploy/compose/ha.js:disarmComposeStandby': {
-    calls: 1,
-    why:
-      "failover's disarm after a failed arm or journal write (no journal at entry): the " +
-      'standby is still in recovery and was never promoted',
-  },
   'src/lib/deploy/compose/ha.js:disarmStandby': {
-    calls: 1,
+    calls: 2,
     why:
+      "composeFailoverBackend's disarm (failover), after a failed arm or journal write with no " +
+      'journal at entry: the standby is still in recovery and was never promoted. And ' +
       'composeFailoverAbortBackend (failover -abort): the standby it writes was never ' +
       'promoted (the abort runs only before a proven promote), its writers are stopped and ' +
       'its db is proven down; the next start is a deploy that reseeds it (PGDATA and slots)',

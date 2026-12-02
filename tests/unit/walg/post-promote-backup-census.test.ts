@@ -11,7 +11,9 @@
  * The census walks src/ for the promote primitives and every function that
  * reaches one, and asserts that the command function that holds the
  * promotion also holds the push (a deps default counts: the failovers inject
- * it). A function that only wraps a promotion for its callers is followed to
+ * it). For a failover that is its tier backend (composeFailoverBackend,
+ * k8sFailoverBackend): it holds the promote and the push, and the one flow
+ * (failover-flow.js runFailover) calls them in order. A function that only wraps a promotion for its callers is followed to
  * those callers; the allowlist names the one function that promotes nothing
  * new, with its reason.
  */
@@ -90,10 +92,12 @@ const PRIMITIVES = [
  * census follows each to its callers.
  */
 const WRAPPERS: Record<string, string> = {
-  'src/lib/deploy/replication.js#promoteStandby': 'the k8s promote primitive; failoverHA pushes',
+  'src/lib/deploy/replication.js#promoteStandby':
+    'the k8s promote primitive; k8sFailoverBackend pushes',
   'src/lib/deploy/compose/ha.js#promoteComposeStandby':
-    'the compose promote primitive; failoverComposeHA pushes',
-  'src/failover.js#promoteStandbyDatabase': "failoverHA's promote seam; failoverHA pushes",
+    'the compose promote primitive; composeFailoverBackend pushes',
+  'src/failover.js#promoteStandbyDatabase':
+    "k8sFailoverBackend's promote seam; k8sFailoverBackend pushes",
   'src/lib/deploy/compose/index.js#restoreCompose':
     'the compose restore; restore and scale push after it returns',
   'src/lib/deploy/k8s/k3s.js#finishDeployRestore':
@@ -205,8 +209,8 @@ describe('every promotion ends with a base backup on the new timeline (census)',
   it('finds the promote sites: both failovers, both restores, scale, deploy -restore', () => {
     expect(result.sites).toEqual(
       expect.arrayContaining([
-        'src/failover.js#failoverHA',
-        'src/lib/deploy/compose/ha.js#failoverComposeHA',
+        'src/failover.js#k8sFailoverBackend',
+        'src/lib/deploy/compose/ha.js#composeFailoverBackend',
         'src/restore.js#runComposeRestore',
         'src/restore.js#runK8sRestore',
         'src/scale.js#scaleServers',

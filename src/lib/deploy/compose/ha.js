@@ -11,10 +11,7 @@ import { existsSync, rmSync } from 'node:fs';
 import { isIP } from 'node:net';
 import * as p from '@clack/prompts';
 import { errorFirstLine } from '../../cli/error-line.js';
-import { confirmOrExit } from '../../cli/exit-guard.js';
 import { resolvePair } from '../../cli/resolve-primary.js';
-import { c } from '../../colors.js';
-import { loadProjectConfig } from '../../config.js';
 import { environmentServerNames } from '../../destroy/server-naming.js';
 import { waitForDNSPropagation } from '../../dns-propagation.js';
 import {
@@ -35,37 +32,23 @@ import {
   composeWriterServices,
   enabledAddonNames,
 } from '../../services/standby-policy.js';
-import { shEscape } from '../../shell.js';
+import { shEscape, shJoin } from '../../shell.js';
 import { sshKeyPathFor } from '../../ssh.js';
 import { pushBaseBackupAfterPromote } from '../../walg/post-promote-backup.js';
 import { armComposeAcme, disarmComposeAcme } from '../acme-role.js';
-import { backupFenceWarning, recordBackupFence, writeComposeBackupFence } from '../backup-fence.js';
+import { writeComposeBackupFence } from '../backup-fence.js';
+import { runFailover, waitForPromotedApiServing } from '../failover-flow.js';
 import {
-  assertFailoverClassified,
-  assertFailoverPreconditions,
-  classifyFailover,
-  clearFailoverJournal,
-  confirmUnprovenFailover,
-  dnsDidNotMessage,
-  FailoverDnsError,
   FailoverRefusedError,
-  failoverInFlightNextStep,
   flipAndVerifyDns,
-  promotionNotIssuedMessage,
-  promotionUnknownMessage,
   readReplicaState,
   recordSystemIdentifier,
-  swapHaRoles,
-  UNPROVEN_RISK_LINE,
-  writeFailoverJournal,
 } from '../failover-guard.js';
 import {
-  assertStandbyNotWriteFenced,
   buildNodePgdataSwapScript,
   buildPrimaryConninfo,
   buildReplicationHbaLines,
   buildStagedBasebackupScript,
-  fenceDatabaseWrites,
   promoteWithProof,
   READ_WRITE_PGOPTIONS,
   REPL_PORT,
@@ -80,7 +63,6 @@ import {
   slotDropSkippedNote,
   slotDropWarning,
 } from '../replication-slot.js';
-import { reconcileRetiredFence } from '../retired-fence.js';
 import { DB_LINEAGE_SQL, parseDbLineage, standbyLineageVerdict } from '../standby-lineage.js';
 import { TLS_FIRST_LOOK_BUDGET_MS, waitForTrustedTls } from '../tls-ready.js';
 import { readReplPassword } from '../utils.js';
@@ -105,12 +87,7 @@ import {
   WG_SUBNET_CIDR,
   wgIpOf,
 } from '../wireguard.js';
-import {
-  assertNoScaleCutoverInFlight,
-  clearWriteFenceMarker,
-  liftStrandedWriteFence,
-  writeWriteFenceMarker,
-} from '../write-fence.js';
+import { assertNoScaleCutoverInFlight } from '../write-fence.js';
 import { VC_COMPOSE } from './command.js';
 import {
   assertNoComposeHaRoleSwap,
@@ -1292,117 +1269,14 @@ export async function destroyComposeHA(options) {
 // ============================================================================
 
 /**
- * The app-tier services failover Step 1b restarts on the new primary, and Step
- * 2 stops on the old one (container names are `${projectName}-<svc>`). The
- * app is the only service in the tier that holds database connections: db and
- * traefik are not app-tier, and docker-socket-proxy never touches the
- * database. Exported so the serve-gate coverage census can assert every
- * member is either probed by newPrimaryApiProbeCmd or carries an explicit
- * exemption — the invariant that made the 2026-08-19 gap (the gate proved one
- * service while a since-removed one was still booting; verify 502'd)
- * unrepresentable.
+ * The app-tier services a compose failover restarts on the new primary
+ * (container names are `${projectName}-<svc>`). The app is the only service in
+ * the tier that holds database connections: db and traefik are not app-tier,
+ * and docker-socket-proxy never touches the database. The serve gate after the
+ * restart (failover-flow.js waitForPromotedApiServing) proves the app through
+ * its health and ready endpoints; the e2e health check reads this list too.
  */
 export const APP_TIER_RESTART_SERVICES = ['app'];
-
-/**
- * Restarted services the serve gate deliberately does NOT probe, with the
- * reason. The census requires every non-probed member to appear here. Empty
- * today: the one restarted service, the app, is probed.
- *
- * @type {Record<string, string>}
- */
-export const NEW_PRIMARY_PROBE_EXEMPT = {};
-
-/**
- * Build the curl used to probe the new primary's app tier locally — one
- * labeled status code per service the failover restarted.
- *
- * `--resolve <domain>:443:127.0.0.1` pins the hostname to loopback, so the
- * probe hits Traefik on the new-primary host itself and is independent of DNS
- * propagation (the DNS flip happens later in failover, and the operator host's
- * resolver may still be cached). `-k` skips the LE-staging cert.
- *
- * The probe, and why this path:
- *  - app: /api/v1/notifications — the exact endpoint verify-failover
- *    checks; 200 means the app is serving against the promoted database.
- *    Sign-in needs nothing more: auth runs inside the app, on that database.
- *
- * @param {string} domain
- * @returns {string}
- */
-export function newPrimaryApiProbeCmd(domain) {
-  const curlTo = (path) =>
-    `curl -sk -o /dev/null -w '%{http_code}' --max-time 5 --resolve ${domain}:443:127.0.0.1 https://${domain}${path}`;
-  return `r=$(${curlTo('/api/v1/notifications')}); echo "app=$r"`;
-}
-
-/**
- * Parse one probe output line into a verdict. Exported-shape deliberate: the
- * old single-code output ('200') parses to not-ready — there is no silent
- * fallback to the one-service premise this sweep replaced.
- *
- * @param {string} out
- * @returns {{ready: boolean, detail: string}}
- */
-function parseNewPrimaryProbe(out) {
-  const detail = out.trim();
-  const m = /app=(\S+)/.exec(detail);
-  if (!m) return { ready: false, detail: detail || 'none' };
-  return { ready: m[1] === '200', detail };
-}
-
-/**
- * Poll the new primary until its restarted app tier actually SERVES.
- *
- * Root-cause fix for the compose-ha failover-readiness race: Step 1b runs
- * `docker restart <project>-app` to force a clean reconnect against the
- * now-read-write DB, but restart returns when the container *starts*, not when
- * it is *ready* (RCA 2026-05-30; RCA 2026-08-19, DO run 32309395314, where the
- * gate proved one service while a since-removed one was still booting).
- * Gating on every restarted service closes the race for the e2e *and* real
- * operators (a failover that reports success before the app serves is itself
- * a bug).
- *
- * Best-effort: returns false (and logs the last labeled statuses) on timeout
- * rather than throwing — a not-yet-confirmed new primary is still better than
- * aborting a promotion that already happened.
- *
- * @param {string} ip - new primary IP
- * @param {string} sshKeyPath
- * @param {string} domain
- * @param {object} [opts]
- * @param {number} [opts.attempts=40]
- * @param {number} [opts.intervalMs=3000]
- * @param {(ip: string, key: string, cmd: string, o: object) => string|false} [opts.runner=sshRun]
- * @param {(ms: number) => Promise<void>} [opts.sleep]
- * @returns {Promise<boolean>}
- */
-export async function waitForNewPrimaryApi(ip, sshKeyPath, domain, opts = {}) {
-  const {
-    attempts = 40,
-    intervalMs = 3000,
-    runner = sshRun,
-    sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
-  } = opts;
-  const cmd = newPrimaryApiProbeCmd(domain);
-  let last = '';
-  for (let i = 0; i < attempts; i++) {
-    try {
-      const out = await runner(ip, sshKeyPath, cmd, { silent: true, timeout: 20_000 });
-      const { ready, detail } = parseNewPrimaryProbe(typeof out === 'string' ? out : '');
-      last = detail;
-      if (ready) return true;
-    } catch {
-      last = 'error';
-    }
-    if (i < attempts - 1) await sleep(intervalMs);
-  }
-  console.error(
-    `[ha] new primary app tier not fully serving (last ${last || 'none'}) ` +
-      `after ${attempts} probes, proceeding, but verify-failover may race readiness`,
-  );
-  return false;
-}
 
 /**
  * Arm the wal-g write-guard on the standby this failover is about to promote:
@@ -2004,27 +1878,8 @@ export function composeFailoverAbortBackend({
 }
 
 /**
- * Perform failover for a Compose HA environment: prove the standby (the shared
- * failover guard); when the primary answers (planned), stop its writers and
- * fence its database read-only so no write can land after the promote,
- * capture its WAL position and wait for the standby to replay it (or reseed a
- * standby that is not streaming, proven free of the fence); arm the promoted
- * side's wal-g role (D2), journal, promote, then prove the write-guard,
- * restore the saved TLS certificate, restart the app, disarm the old
- * primary's ACME issuer, flip DNS, arm the promoted node's issuer and persist
- * the swap. The order is fence < terminate < capture LSN < catch-up < arm <
- * promote < DNS, as on k8s (failover-step-order-census.test.ts), and ACME
- * disarm < DNS < ACME arm (HTTP-01 validates where DNS points).
- *
- * Refuses a role-swapped environment before any ssh call (R4), and decides
- * promote, resume or refuse from the guard before any write (R1). Once the
- * journal is written, a promote that cannot be proven stops the old primary's
- * app and exits non-zero, and the rerun resumes (R3). The one exception is a
- * promote this run never sent on a run that started with no journal: then the
- * journal is cleared and the old primary's fence is lifted. An abort before
- * the journal (catch-up deadline, failed reseed) un-fences on the same terms.
- * `app-migrate` is never re-run here: the promoted standby replicated an
- * already-migrated primary.
+ * `vibecarbon failover <env>` on compose-ha: the shared flow
+ * (failover-flow.js runFailover) through composeFailoverBackend.
  *
  * @param {object} [deps] test seams; production passes none
  */
@@ -2036,43 +1891,80 @@ export async function failoverComposeHA(
   tracker,
   deps = {},
 ) {
+  await runFailover({
+    environment: envName,
+    envConfig,
+    projectConfig,
+    parsed,
+    tracker,
+    deps,
+    backend: composeFailoverBackend({ envName, envConfig, projectConfig, deps }),
+  });
+}
+
+/**
+ * The compose-ha backend of the one failover flow (failover-flow.js
+ * FailoverBackend). Refuses a role-swapped environment and a scale stopped
+ * mid-cutover before any ssh call, a dry run included (R4), and exits 1 when
+ * the pair or the ssh key is missing.
+ *
+ * By container name throughout (`container_name: ${PROJECT_NAME}-<svc>`), so
+ * no compose file resolution is involved. What is compose's own: the db
+ * role-bind refusal, the writers as containers, the reseed over the role
+ * primary's tunnel, the wal-g role file on the host, the TLS restore and app
+ * restart on the promoted node, the add-on job, the old primary's demote and
+ * ACME disarm before the flip, the DNS wait and ACME arm after it, and the
+ * trusted-TLS gate after the swap. `app-migrate` is never re-run: the promoted
+ * standby replicated an already-migrated primary.
+ *
+ * @param {object} args
+ * @param {string} args.envName
+ * @param {object} args.envConfig
+ * @param {{ projectName: string }} args.projectConfig
+ * @param {object} [args.deps] test seams
+ * @returns {import('../failover-flow.js').FailoverBackend}
+ */
+export function composeFailoverBackend({ envName, envConfig, projectConfig, deps = {} }) {
   const projectName = projectConfig.projectName;
   // C2/R4: until a deploy reconverges a swapped env, the node with role standby
   // is the retired node, frozen at the last failover. Refuse before any ssh
-  // call, a dry run included. A reconverged pair passes: the reseed below dials
-  // the role primary's own tunnel address.
+  // call, a dry run included. A reconverged pair passes: the reseed dials the
+  // role primary's own tunnel address.
   assertNoComposeHaRoleSwap({ projectName, environment: envName, envConfig });
   // A compose scale stopped mid-cutover may have moved the primary already.
   assertNoScaleCutoverInFlight({ environment: envName, envConfig, action: 'fail over' });
   // This failover's attempt id: its add-on job on the promoted node writes it,
   // and the swap save records it (services/addon-start.js).
   const attemptId = mintAttemptId();
-
+  // A pair not on record keeps the "could not identify" exit; one naming a
+  // stack twice throws from the resolver.
+  const pair = resolvePair(envConfig, { env: envName });
+  const primary = pair?.primary?.entry;
+  const standby = pair?.standby?.entry;
+  if (!primary || !standby) {
+    p.log.error('Could not identify primary and standby servers from config');
+    p.log.info('Ensure Compose HA deployment was set up with vibecarbon deploy -mode compose-ha');
+    process.exit(1);
+  }
+  const sshKeyPath = sshKeyPathFor(envName);
+  const { keyExists = existsSync } = deps ?? {};
+  if (!keyExists(sshKeyPath)) {
+    p.log.error(`SSH key not found: ${sshKeyPath}`);
+    process.exit(1);
+  }
   const {
-    keyExists = existsSync,
     isPrimaryReachable: primaryReachable = isPrimaryReachable,
     readState = (ip, key, dir) => readReplicaState({ exec: composePsqlRunner(ip, key, dir) }),
     reseed = configureStandbyReplication,
     recordSeeded = recordSystemIdentifier,
-    writeJournal = writeFailoverJournal,
-    clearJournal = clearFailoverJournal,
     promote = promoteComposeStandby,
     psql = composePsqlRunner,
     catchUp = waitForStandbyCaughtUp,
     stopWriters = stopOldPrimaryWriters,
     startWriters = startOldPrimaryWriters,
-    fenceWrites = (exec) => fenceDatabaseWrites({ exec }),
-    unfenceWrites = (exec) => unfenceDatabaseWrites({ exec }),
-    assertUnfenced = (exec) => assertStandbyNotWriteFenced({ exec }),
-    writeMarker = writeWriteFenceMarker,
-    clearMarker = clearWriteFenceMarker,
-    liftStranded = liftStrandedWriteFence,
     fenceOldPrimary = stopOldPrimaryApp,
-    confirmUnproven = confirmUnprovenFailover,
-    swapRoles = swapHaRoles,
     flipDns = flipComposeDns,
     writeFence = writeComposeBackupFence,
-    recordFence = recordBackupFence,
     armWalgRole = armComposeWalgRole,
     // ssh.js's argv sshRun, for the role-file writes (writeComposeWalgRole).
     roleRun,
@@ -2080,874 +1972,429 @@ export async function failoverComposeHA(
     restoreWalgRole = auditComposeWalgRole,
     pushBaseBackup = pushBaseBackupAfterPromote,
     waitForDns = waitForDNSPropagation,
-    reconcileRetired = () =>
-      reconcileRetiredFence({
-        environment: envName,
-        envConfig: loadProjectConfig()?.environments?.[envName],
-        projectConfig,
-        tier: 'compose-ha',
-        deps: { sshKeyPath },
-      }),
   } = deps ?? {};
-
-  // A pair not on record keeps the "could not identify" exit below; one
-  // naming a stack twice throws from the resolver.
-  const pair = resolvePair(envConfig, { env: envName });
-  const primaryServer = pair?.primary?.entry;
-  const standbyServer = pair?.standby?.entry;
+  const remoteDir = `/opt/${projectName}`;
+  const domain = envConfig.domain;
   const writerServices = failoverFenceServices(envConfig);
   const promotionServices = composePromotionServices(enabledAddonNames(envConfig));
+  const writerContainers = writerServices.map((svc) => `${projectName}-${svc}`).join(' ');
+  const dnsAutomated = hasAutomatedDns(envConfig.dns?.provider) && envConfig.dns?.zoneId;
+  const readStandby = () => readState(standby.ip, sshKeyPath, remoteDir);
+  /** Set by startPromotedApp, read by the ACME arm's wording. */
+  let tlsRestored = false;
+  /** Set by armAcme, read by the trusted-TLS gate's wording. */
+  let acmeArmed = false;
 
-  if (!primaryServer || !standbyServer) {
-    p.log.error('Could not identify primary and standby servers from config');
-    p.log.info('Ensure Compose HA deployment was set up with vibecarbon deploy -mode compose-ha');
-    process.exit(1);
-  }
-
-  const sshKeyPath = sshKeyPathFor(envName);
-  if (!keyExists(sshKeyPath)) {
-    p.log.error(`SSH key not found: ${sshKeyPath}`);
-    process.exit(1);
-  }
-
-  const remoteDir = `/opt/${projectName}`;
-
-  p.log.info(c.bold('Current Compose HA state:'));
-  p.log.message(`  ${c.dim(`Primary (${primaryServer.region})`.padEnd(22))} ${primaryServer.ip}`);
-  p.log.message(`  ${c.dim(`Standby (${standbyServer.region})`.padEnd(22))} ${standbyServer.ip}`);
-
-  p.log.info(c.bold('This will:'));
-  p.log.message('  1. Fence writes on the old primary if it answers (planned: brief write outage)');
-  p.log.message("  2. Wait for the standby to replay the old primary's final writes");
-  p.log.message('  3. Promote the standby database to primary (pg_promote in its db container)');
-  p.log.message('  4. Update DNS, or print the record to change by hand');
-
-  if (parsed.dryRun) {
-    p.log.info(c.dim('Dry run: no changes made'));
-    return;
-  }
-
-  if (!parsed.yes) {
-    await confirmOrExit({
-      message: `Execute failover for ${c.bold(envName)}?`,
-    });
-  }
-
-  const s = tracker.spinner();
-  const readStandby = () => readState(standbyServer.ip, sshKeyPath, remoteDir);
-
-  // Step 0: positive replica proof (R1), before any write. The primary
-  // answering makes this a planned failover, and then its identifier is read
-  // too. A refusal throws FailoverRefusedError naming the reason and the deploy
-  // that fixes it; `resume` means a previous run of THIS failover (its journal)
-  // already promoted the standby.
-  const planned = await primaryReachable(primaryServer.ip, sshKeyPath, remoteDir);
-
-  // The arm writes the promoted node's wal-g role into the host directory its
-  // db container binds at WALG_ROLE_DIR (D2), and the demote writes the old
-  // primary's. A db container from before that bind keeps reading the old role
-  // env, so the write never reaches it. Refuse such a node here, before
-  // anything changes (the compose twin of the k8s role-mount refusal, C18).
-  // A container that cannot be inspected is left to the replica proof below;
-  // an unreachable primary is not probed. A resumed failover already promoted,
-  // so it is let finish: its audit reports the role.
-  if (!envConfig?.ha?.failoverInFlight) {
-    const nodes = [['standby', standbyServer.ip]];
-    if (planned) nodes.push(['primary', primaryServer.ip]);
-    for (const [side, ip] of nodes) {
-      const bound = await probeRoleBind({ ip, sshKeyPath, projectName });
-      if (bound === false) {
-        throw new FailoverRefusedError(
-          `Failover refused: the ${side}'s db predates the live wal-g role (no ` +
-            `${WALG_ROLE_DIR} bind on ${projectName}-db at ${ip}); run ` +
-            `\`vibecarbon deploy ${envName}\` once (one db restart), then retry. ${FAILOVER_NOT_STARTED}`,
-        );
-      }
-    }
-  }
-
-  const primaryPsql = psql(primaryServer.ip, sshKeyPath, remoteDir);
-  const standbyPsql = psql(standbyServer.ip, sshKeyPath, remoteDir);
-  // A planned run that died between its database fence and its journal left
-  // the primary read-only with nothing promoted: lift it first (a journal
-  // means the promote may have started, and the journal flow owns it).
-  if (planned) {
-    await liftStranded({
-      environment: envName,
-      envConfig,
-      rolePrimary: { name: primaryServer.name, ip: primaryServer.ip },
-      exec: primaryPsql,
-      log: (line) => p.log.info(line),
-    });
-  } else if (envConfig?.ha?.writeFence && !envConfig?.ha?.failoverInFlight) {
-    p.log.warn(
-      'an interrupted failover left a write fence on the primary, which does not answer; ' +
-        'the next deploy or failover that reaches it lifts it',
-    );
-  }
-  const standbyState = await readStandby();
-  // R8: "unreachable from here" is not "dead". A standby still streaming fresh
-  // WAL from the primary proves it alive behind a partition; refuse unless the
-  // operator passed -force-unplanned.
-  assertFailoverClassified(classifyFailover({ primaryReachable: planned, standbyState }), parsed);
-  const primaryState = planned ? await readState(primaryServer.ip, sshKeyPath, remoteDir) : null;
-  // Whether an earlier run left a journal: only without one can a promote this
-  // run never sent prove that nothing will promote the standby.
-  const journalAtEntry = !!envConfig?.ha?.failoverInFlight;
-  const { mode, unproven } = assertFailoverPreconditions({
-    envConfig,
-    environment: envName,
-    standbyState,
+  return {
     tier: 'compose-ha',
-    planned,
-    primaryState,
-    forceUnproven: !!parsed.forceUnproven,
-    allowDegraded: !!parsed.allowDegraded,
-  });
-  if (unproven) {
-    p.log.warn(UNPROVEN_RISK_LINE);
-    await confirmUnproven(envName, parsed);
-  }
+    sshKeyPath,
+    domain,
+    primary: { name: primary.name, ip: primary.ip, region: primary.region, address: primary.ip },
+    standby: { name: standby.name, ip: standby.ip, region: standby.region, address: standby.ip },
+    planLines: [
+      'Fence writes on the old primary if it answers (planned: brief write outage)',
+      "Wait for the standby to replay the old primary's final writes",
+      'Promote the standby database to primary (pg_promote in its db container)',
+      'Update DNS, or print the record to change by hand',
+    ],
 
-  // Step 0a (PLANNED only): fence the old primary BEFORE the promote, so no
-  // write can land on it once the standby takes over; the write outage opens
-  // here. Stop its writer containers (the outward signal), then fence the
-  // database itself (read-only default, client sessions terminated): that is
-  // the guarantee, and only after it is the primary's WAL position final.
-  // Until 2026-10 compose promoted first and stopped the old primary minutes
-  // later, and every write in between was lost. On resume this re-applies the
-  // fence an earlier run may have left.
-  let stoppedWriters = [];
-  let dbFenceAttempted = false;
-  let fenced = false;
+    async prepare() {},
 
-  /**
-   * Lift the fence after an abort that promoted nothing: only when this run
-   * started with no journal. With an earlier run's journal its promote may
-   * still land, so the old primary stays fenced. Never throws, so it cannot
-   * mask the abort it runs for.
-   */
-  const unfence = async () => {
-    if (stoppedWriters.length === 0 && !dbFenceAttempted) return;
-    if (journalAtEntry) {
-      p.log.warn(
-        'The old primary stays fenced: an earlier run of this failover journaled a promote ' +
-          'that may still land.',
-      );
-      return;
-    }
-    p.log.warn('Failover aborted after the fence, lifting it on the old primary.');
-    try {
-      if (dbFenceAttempted) {
-        if (await unfenceWrites(primaryPsql)) clearMarker({ environment: envName });
-        else
-          p.log.warn(
-            `Could not lift the database write fence on the old primary (${primaryServer.ip}). ` +
-              `Lift it by hand: ssh root@${primaryServer.ip} 'cd ${remoteDir} && ${VC_COMPOSE} ` +
-              `exec -T db ${UNFENCE_SQL_HINT}'`,
+    primaryReachable: () => primaryReachable(primary.ip, sshKeyPath, remoteDir),
+
+    /**
+     * The arm writes the promoted node's wal-g role into the host directory
+     * its db container binds at WALG_ROLE_DIR (D2), and the demote writes the
+     * old primary's. A db container from before that bind keeps reading the
+     * old role env, so the write never reaches it: refuse such a node before
+     * anything changes (the compose twin of the k8s role-mount refusal, C18).
+     * A container that cannot be inspected is left to the replica proof; an
+     * unreachable primary is not probed.
+     */
+    async assertStandbyFit({ planned }) {
+      const nodes = [['standby', standby.ip]];
+      if (planned) nodes.push(['primary', primary.ip]);
+      for (const [side, ip] of nodes) {
+        const bound = await probeRoleBind({ ip, sshKeyPath, projectName });
+        if (bound === false) {
+          throw new FailoverRefusedError(
+            `Failover refused: the ${side}'s db predates the live wal-g role (no ` +
+              `${WALG_ROLE_DIR} bind on ${projectName}-db at ${ip}); run ` +
+              `\`vibecarbon deploy ${envName}\` once (one db restart), then retry. ${FAILOVER_NOT_STARTED}`,
           );
+        }
       }
-      if (!(await startWriters(primaryServer.ip, sshKeyPath, stoppedWriters))) {
-        p.log.warn(
-          `Could not start ${stoppedWriters.join(', ')} on the old primary ` +
-            `(${primaryServer.ip}). Start them by hand: ssh root@${primaryServer.ip} ` +
-            `'docker start ${stoppedWriters.join(' ')}'`,
-        );
-      } else {
-        p.log.info('Fence lifted; the original primary is serving again.');
-      }
-    } catch (err) {
-      p.log.warn(`Could not lift the fence on the old primary: ${errorFirstLine(err)}`);
-    }
-  };
+      return undefined;
+    },
 
-  /**
-   * Put the standby's wal-g role back to standby after an abort that armed it
-   * and promoted nothing (best-effort). Returns the sentence that says how far
-   * it got.
-   */
-  async function disarmComposeStandby() {
-    const ip = standbyServer.ip;
-    try {
-      await writeComposeWalgRole({ ip, sshKeyPath, projectName, role: 'standby', run: roleRun });
-      return 'The standby was disarmed (wal-g role standby).';
-    } catch (err) {
+    psql: (ip) => psql(ip, sshKeyPath, remoteDir),
+    readStandby,
+    readPrimary: () => readState(primary.ip, sshKeyPath, remoteDir),
+
+    async provision() {},
+
+    async stopPrimaryWriters() {
+      const stop = await stopWriters(primary.ip, sshKeyPath, projectName, writerServices);
+      return {
+        ok: stop.ok,
+        restart: stop.stopped.length > 0 ? stop.stopped : null,
+        reason: `could not stop the app containers on the old primary (${primary.ip})`,
+      };
+    },
+
+    async restartPrimaryWriters(stopped) {
+      if (await startWriters(primary.ip, sshKeyPath, stopped)) return null;
       return (
-        `The standby could NOT be disarmed (${errorFirstLine(err)}): run ` +
-        `\`vibecarbon deploy ${envName}\` before it can push a backup.`
+        `Could not start ${stopped.join(', ')} on the old primary (${primary.ip}). Start them ` +
+        `by hand: ssh root@${primary.ip} 'docker start ${stopped.join(' ')}'`
       );
-    }
-  }
+    },
 
-  /**
-   * With a journal from an earlier run, that run's promote may still be
-   * landing on the standby: it is never disarmed then. `primary` is inert
-   * while it is in recovery (archive_command never runs), and `standby` on a
-   * node that is promoting would drop its .history and .partial files.
-   */
-  const keptArmedLine = () =>
-    'An earlier run of this failover journaled a promote that may still land, so the ' +
-    `standby keeps the primary wal-g role; ${failoverInFlightNextStep(envName)}.`;
+    unfenceHint: `ssh root@${primary.ip} 'cd ${remoteDir} && ${VC_COMPOSE} exec -T db ${UNFENCE_SQL_HINT}'`,
+    stopWritersHint: () => `ssh root@${primary.ip} 'docker stop ${writerContainers}'`,
 
-  /**
-   * D2: arm the promoted side's wal-g role before the promote, while the
-   * standby is still in recovery, so the promotion's own .history and .partial
-   * files are archived. A failed arm aborts before promotion and disarms the
-   * standby (never a half-armed node), unless an earlier run's journal says
-   * its promote may still land.
-   */
-  async function armBeforePromote() {
-    try {
-      await armWalgRole({
-        promotedIp: standbyServer.ip,
+    catchUp: () =>
+      catchUp({
+        primaryExec: psql(primary.ip, sshKeyPath, remoteDir),
+        standbyExec: psql(standby.ip, sshKeyPath, remoteDir),
+        isStreaming: async () => (await readStandby()).receiverStatus === 'streaming',
+      }),
+
+    /**
+     * Re-seed a standby that is not streaming, from the fenced primary (a full
+     * copy, so caught up by construction). A streaming standby's walreceiver
+     * holds the replication slot a basebackup would need (compose-ha
+     * 2026-07-07: "slot is active for PID"). The reseed stages first and swaps
+     * PGDATA atomically, so on failure the standby keeps its previous data.
+     * WAL-G archiving on the promoted node needs nothing here: archive_mode is
+     * in the db command line and the promoted node is the same database
+     * lineage, so the timeline continues in S3.
+     */
+    async reseed(s, { planned, caughtUp, standbyState }) {
+      const needsReseed = planned ? !caughtUp : standbyState.receiverStatus !== 'streaming';
+      if (!needsReseed) {
+        p.log.info('Standby streaming, skipping re-seed');
+        return null;
+      }
+      if (!planned) {
+        p.log.warn(
+          'Primary unreachable, skipping re-seed. Standby will promote with current state.',
+        );
+        return null;
+      }
+      s.start('Re-seeding standby from primary (pg_basebackup)');
+      try {
+        await reseed(standby.ip, primary.ip, sshKeyPath, projectName, {
+          primaryHost: wgIpOf({ stackIdentity: composeHaStackOf(primary, projectName, envName) }),
+        });
+        // A reseed rewrites the standby's identity: the journal names what was
+        // just seeded, and that is recorded for the next failover's proof.
+        const seeded = await readStandby();
+        if (seeded.inRecovery !== true || !seeded.systemIdentifier) {
+          throw new Error(
+            'the re-seeded standby did not read back as a replica with a system identifier',
+          );
+        }
+        recordSeeded({ environment: envName }, seeded.systemIdentifier);
+        s.stop('Standby re-seeded with primary state');
+        return { systemIdentifier: seeded.systemIdentifier };
+      } catch (err) {
+        s.stop('Re-seed failed, aborting failover');
+        throw new Error(
+          'Failover aborted: re-seed failed; the standby keeps its previous data ' +
+            'directory (the staged swap is atomic), but its parity with the primary is ' +
+            `not guaranteed. Fix the re-seed issue and retry.\nUnderlying error: ${err.message}`,
+        );
+      }
+    },
+
+    armStandby: () =>
+      armWalgRole({ promotedIp: standby.ip, sshKeyPath, projectName, deps: { roleRun } }),
+
+    async disarmStandby() {
+      try {
+        await writeComposeWalgRole({
+          ip: standby.ip,
+          sshKeyPath,
+          projectName,
+          role: 'standby',
+          run: roleRun,
+        });
+        return 'The standby was disarmed (wal-g role standby).';
+      } catch (err) {
+        return (
+          `The standby could NOT be disarmed (${errorFirstLine(err)}): run ` +
+          `\`vibecarbon deploy ${envName}\` before it can push a backup.`
+        );
+      }
+    },
+
+    promote: () => promote(standby.ip, sshKeyPath, remoteDir, { readState: readStandby }),
+
+    stopOldPrimary: () => fenceOldPrimary(primary.ip, sshKeyPath, projectName, writerServices),
+
+    writeBackupFence: () =>
+      writeFence({
+        ip: standby.ip,
+        sshKeyPath,
+        projectName,
+        primaryNode: standby.name ?? standby.ip,
+      }),
+
+    /**
+     * Reads the role file and runs the requirePrimary audit; nothing is
+     * written or restarted (see auditComposeWalgRole).
+     */
+    async checkWalgRole(s) {
+      s.start('Checking the wal-g write-guard on the new primary');
+      const health = await restoreWalgRole({ promotedIp: standby.ip, sshKeyPath, projectName });
+      s.stop(
+        health.ok
+          ? 'wal-g write-guard moved, new primary is archiving'
+          : 'wal-g write-guard NOT confirmed on the new primary',
+      );
+      return {
+        ok: health.ok,
+        degradedMessage: health.ok
+          ? null
+          : walgRoleDegradedMessage({
+              path: 'compose',
+              envName,
+              promotedIp: standby.ip,
+              detail: health.error?.message ?? 'unknown failure',
+              heldAtZero: health.rolePrimary === false ? promotionServices : [],
+            }),
+      };
+    },
+
+    /**
+     * Put the saved certificate on the promoted node (restoreFailoverTls) and
+     * restart its Traefik onto it, so the node serves it the moment DNS moves;
+     * its ACME issuer stays disarmed until armAcme. Never throws: a restore that
+     * fails degrades to issuance. Then restart the app on the now read-write
+     * database: it was started while the local db was in recovery, and its
+     * handles can hold stale connections that 500 right after the promote.
+     * CONTAINER names, not compose service names: a bare `docker compose
+     * restart <svc>` with no -f chain restarted NOTHING on every failover
+     * (2026-08-09 round-A d2 verify-failover RCA).
+     */
+    async startPromotedApp(s) {
+      s.start('Restoring the saved TLS certificate on the promoted node');
+      const tlsRestore = await restoreFailoverTls({
+        envName,
+        envConfig,
+        projectName,
+        ip: standby.ip,
+        sshKeyPath,
+      });
+      tlsRestored = tlsRestore.restored;
+      s.stop(
+        tlsRestored
+          ? 'Saved TLS certificate restored on the promoted node'
+          : 'No saved TLS certificate restored on the promoted node',
+      );
+      p.log.info(tlsRestore.line);
+      s.start('Restarting new-primary app-tier');
+      const appTierContainers = APP_TIER_RESTART_SERVICES.map((svc) => `${projectName}-${svc}`);
+      // sshRun answers `false`; it never throws.
+      const restarted = await sshRun(
+        standby.ip,
+        sshKeyPath,
+        `docker restart ${appTierContainers.join(' ')}`,
+        { timeout: 180_000 },
+      );
+      if (restarted === false) {
+        p.log.warn('Restart of the new primary app-tier FAILED; it may not serve traffic.');
+      }
+      s.stop(
+        restarted === false
+          ? 'New-primary app-tier restart FAILED (continuing: see warning)'
+          : 'New-primary app-tier restarted',
+      );
+    },
+
+    /** Probed on the node itself (curl --resolve), so DNS-independent. */
+    async awaitServing(s) {
+      if (!domain) return;
+      s.start('Waiting for the new primary to serve API traffic (health + ready)');
+      const ready = await waitForPromotedApiServing(domain, standby.ip, sshKeyPath, {
+        // This tier's ssh contract (a command string, `false` on failure).
+        runner: (ip, key, argv, o) => sshRun(ip, key, shJoin(argv), o),
+      });
+      s.stop(
+        ready
+          ? 'New primary serving API traffic (health + ready 200)'
+          : 'New primary API not confirmed, proceeding (see warning)',
+      );
+    },
+
+    /**
+     * The primary-only add-ons (declared in their manifests) on the promoted
+     * node, only once the old primary's writers are stopped (a planned run
+     * stopped them before the promote; an unreachable one was tried). Started
+     * earlier, both nodes would run n8n and fire the same cron and webhooks.
+     * `--no-deps` never touches db; the one-shot setup jobs and app-migrate
+     * never run. Best-effort and loud: a failed start names the command.
+     * Then the add-on job, so it records every background add-on's state for
+     * `vibecarbon status`; not while the old primary still writes, since it
+     * would start the add-ons held back.
+     */
+    async startAddons(s, { oldPrimaryStillWriting }) {
+      const addonStart = composeStartPrimaryOnlyCmd(projectName, promotionServices);
+      if (addonStart && oldPrimaryStillWriting) {
+        p.log.warn(
+          `Not starting the primary-only add-ons on the new primary: the old primary ` +
+            `(${primary.ip}) answered but its writers did not stop, so both would run them. ` +
+            `Once its writers are stopped, start them: ssh root@${standby.ip} '${addonStart}'`,
+        );
+        return;
+      }
+      if (addonStart) {
+        s.start('Starting primary-only add-ons on the new primary');
+        const started = await sshRun(standby.ip, sshKeyPath, addonStart, { timeout: 180_000 });
+        if (started === false) {
+          p.log.warn(
+            `Could not start the primary-only add-ons on the new primary (${standby.ip}). ` +
+              `Start them by hand: ssh root@${standby.ip} '${addonStart}'`,
+          );
+        }
+        s.stop(
+          started === false
+            ? 'Primary-only add-ons NOT started (continuing: see warning)'
+            : 'Primary-only add-ons started',
+        );
+      }
+      const jobStarted = await sshRun(
+        standby.ip,
+        sshKeyPath,
+        composeStartAddonJobCmd(projectName, attemptId),
+        { timeout: 30_000 },
+      );
+      if (jobStarted === false) {
+        p.log.warn(
+          `Could not start the add-on job on the new primary (${standby.ip}); ` +
+            'vibecarbon status reads its add-ons from their containers until the next deploy',
+        );
+      }
+    },
+
+    /**
+     * Demote the old primary's wal-g write-guard, so it stops pushing WAL into
+     * the prefix the new primary owns: one host write, no db restart, after
+     * its writers stopped (a node reading standby drops every WAL segment it
+     * completes). Then disarm its ACME issuer, before the DNS flip: once DNS
+     * moves, every HTTP-01 challenge it starts would reach the promoted node
+     * and fail, spending the hostname's failed validations. Both best-effort.
+     */
+    async retireOldPrimary(s) {
+      s.start("Demoting the old primary's wal-g write-guard");
+      const demoted = await demoteComposeWalgRole({
+        oldPrimaryIp: primary.ip,
         sshKeyPath,
         projectName,
         deps: { roleRun },
       });
-    } catch (err) {
-      const cause = `the wal-g role could not be armed on the standby (${errorFirstLine(err)})`;
-      if (journalAtEntry) {
-        throw new Error(`Failover aborted before this run's promote: ${cause}. ${keptArmedLine()}`);
-      }
-      throw new Error(
-        `Failover aborted before promotion: ${cause}. ${await disarmComposeStandby()} Nothing ` +
-          `was promoted; fix it and rerun vibecarbon failover ${envName}`,
+      await disarmComposeAcme({ oldPrimaryIp: primary.ip, sshKeyPath, projectName });
+      s.stop(
+        demoted
+          ? 'Old primary demoted to the standby write-guard'
+          : 'Old primary write-guard NOT demoted (best-effort); see the warning above',
       );
-    }
-  }
+    },
 
-  if (planned) {
-    s.start('Fencing writes on the old primary (write outage begins)');
-    try {
-      const stop = await stopWriters(primaryServer.ip, sshKeyPath, projectName, writerServices);
-      stoppedWriters = stop.stopped;
-      if (!stop.ok) {
-        throw new Error(
-          `could not stop the app containers on the old primary (${primaryServer.ip})`,
+    flipDns: dnsAutomated ? () => flipDns(envConfig, standby.ip) : null,
+
+    /**
+     * Let's Encrypt fetches an HTTP-01 challenge from the address the domain
+     * resolves to: armed before the flip, the first attempt reaches the old
+     * primary and fails, Traefik does not retry it until a restart, and each
+     * failure counts against the hostname's 5 failed validations per hour. A
+     * confirmed flip is read back through the provider's API only, so public
+     * resolvers are waited for first (a timeout is a note, not a stop). Manual
+     * DNS and an unconfirmed flip arm without the wait: an early attempt costs
+     * at most one failed validation, and the tls-retry cron restarts Traefik
+     * once the apex resolves here. Never arming would be worse: a disarmed
+     * primary never renews. Best-effort (armComposeAcme warns with the fix);
+     * the arm is a Traefik recreate, so its few seconds of refused connections
+     * land right after the flip.
+     */
+    async armAcme(s, { dnsFlip }) {
+      if (dnsAutomated && dnsFlip.ok && domain) {
+        s.start(`Waiting for ${domain} to resolve to ${standby.ip}`);
+        const propagated = await waitForDns(domain, standby.ip, 120_000);
+        s.stop(
+          propagated
+            ? `DNS resolves: ${domain} → ${standby.ip}`
+            : 'Public resolvers do not show the promoted node yet; arming anyway (tls-retry retries issuance)',
         );
       }
-      // Recorded BEFORE it is applied: an interrupted run then leaves a marker
-      // the next failover or deploy lifts (write-fence.js).
-      writeMarker(
-        { environment: envName },
-        { node: primaryServer.name ?? primaryServer.ip, ip: primaryServer.ip },
+      s.start("Arming the promoted node's ACME issuer");
+      acmeArmed = await armComposeAcme({ promotedIp: standby.ip, sshKeyPath, projectName });
+      s.stop(
+        acmeArmed
+          ? tlsRestored
+            ? 'Promoted node ACME issuer armed (serving the restored certificate)'
+            : 'Promoted node ACME issuer armed (certificate issuance underway)'
+          : tlsRestored
+            ? 'Promoted node ACME issuer NOT armed, the domain serves the restored certificate until renewal is armed (see warning)'
+            : 'Promoted node ACME issuer NOT armed, the domain serves an untrusted certificate (see warning)',
       );
-      dbFenceAttempted = true;
-      await fenceWrites(primaryPsql);
-      fenced = true;
-      s.stop('Old primary fenced: app stopped, database read-only');
-    } catch (err) {
-      s.stop('Old primary NOT fenced');
-      if (mode === 'promote') {
-        await unfence();
-        throw new Error(
-          `Failover aborted: ${errorFirstLine(err)}. Nothing was promoted; fix it and rerun ` +
-            `vibecarbon failover ${envName}`,
-        );
+    },
+
+    swapRecord: () => ({ attemptId }),
+
+    /**
+     * The deploy rule, applied to failover: it is not done until the domain
+     * serves a trusted certificate. With no restored certificate, issuance
+     * only began at the arm, and that can outlive downstream checks that
+     * assume the cert exists (run 33279912405). After the swap save, so the
+     * journal never stays set through minutes of issuance. Warn-don't-abort:
+     * a pending cert is degraded TLS, not a failed failover; past the deploy's
+     * first-look budget the tls-retry cron retries. Managed DNS only.
+     */
+    async afterSwap(s, { dnsFlip }) {
+      if (!(dnsFlip.ok && dnsAutomated && domain)) return;
+      s.start(`Waiting for ${domain} to serve a trusted TLS certificate`);
+      const tls = await waitForTrustedTls(domain, {
+        budgetMs: TLS_FIRST_LOOK_BUDGET_MS,
+        onProgress: (msg) => s.message(msg),
+      });
+      if (tls.trusted) {
+        s.stop(`TLS certificate trusted (issued within ${Math.round(tls.elapsedMs / 1000)}s)`);
+        return;
       }
-      p.log.warn(
-        `Could not fence the old primary (${primaryServer.ip}): ${errorFirstLine(err)}. Stop its ` +
-          `writers by hand: ssh root@${primaryServer.ip} 'docker stop ${writerServices.map((svc) => `${projectName}-${svc}`).join(' ')}'`,
-      );
-    }
-  }
-
-  if (mode === 'resume') {
-    p.log.info(
-      'Standby already promoted by an unfinished run of this failover (journal set), ' +
-        'resuming after the promote',
-    );
-  } else {
-    let systemIdentifier = standbyState.systemIdentifier;
-    let primaryLsn = null;
-    try {
-      // Step 0b (PLANNED only): zero-data-loss gate (R1d). Capture the fenced
-      // primary's WAL position and wait for the streaming standby to replay
-      // it; the deadline throws. A standby that is not streaming cannot catch
-      // up, so it is reseeded below. Unplanned: the primary is gone, the
-      // standby promotes with what it has.
-      let needsReseed = standbyState.receiverStatus !== 'streaming';
-      if (planned) {
-        s.start("Waiting for the standby to replay the old primary's final WAL");
-        try {
-          const caught = await catchUp({
-            primaryExec: primaryPsql,
-            standbyExec: standbyPsql,
-            isStreaming: async () => (await readStandby()).receiverStatus === 'streaming',
-          });
-          primaryLsn = caught.primaryLsn;
-          needsReseed = !caught.caughtUp;
-          s.stop(
-            caught.caughtUp
-              ? 'Standby caught up to the old primary: safe to promote'
-              : 'Standby not streaming, re-seeding it from the fenced primary',
-          );
-        } catch (err) {
-          s.stop('Standby did not catch up, aborting failover');
-          throw new Error(`Failover aborted: ${err.message}`);
-        }
-      }
-
-      // Step 0c: re-seed a standby that is not streaming, from the fenced
-      // primary (a full copy, so caught up by construction). A streaming
-      // standby's walreceiver holds the replication slot a basebackup would
-      // need (compose-ha 2026-07-07: "slot is active for PID"). The reseed
-      // stages first and swaps PGDATA atomically, so on failure the standby
-      // keeps its previous data. WAL-G archiving on the promoted node needs
-      // nothing here: archive_mode is in the db command line and the promoted
-      // node is the same database lineage (walg-env.sh resolves the same
-      // folder), so the timeline continues in S3.
-      if (!needsReseed) {
-        p.log.info('Standby streaming, skipping re-seed');
-      } else if (planned) {
-        s.start('Re-seeding standby from primary (pg_basebackup)');
-        try {
-          await reseed(standbyServer.ip, primaryServer.ip, sshKeyPath, projectName, {
-            primaryHost: wgIpOf({
-              stackIdentity: composeHaStackOf(primaryServer, projectName, envName),
-            }),
-          });
-          // A reseed rewrites the standby's identity: the journal names what
-          // was just seeded, and that is recorded for the next failover's proof.
-          const seeded = await readStandby();
-          if (seeded.inRecovery !== true || !seeded.systemIdentifier) {
-            throw new Error(
-              'the re-seeded standby did not read back as a replica with a system identifier',
-            );
-          }
-          systemIdentifier = seeded.systemIdentifier;
-          recordSeeded({ environment: envName }, systemIdentifier);
-          s.stop('Standby re-seeded with primary state');
-        } catch (err) {
-          s.stop('Re-seed failed, aborting failover');
-          throw new Error(
-            `Failover aborted: re-seed failed; the standby keeps its previous data ` +
-              `directory (the staged swap is atomic), but its parity with the primary is ` +
-              `not guaranteed. Fix the re-seed issue and retry.\nUnderlying error: ${err.message}`,
-          );
-        }
-        // The basebackup copied the fenced primary's postgresql.auto.conf; the
-        // staged script strips the fence from it. Prove that before the
-        // promote, or the new primary would come up read-only.
-        try {
-          await assertUnfenced(standbyPsql);
-        } catch (err) {
-          throw new Error(`Failover aborted: ${err.message}. Nothing was promoted`);
-        }
-      } else {
-        p.log.warn(
-          'Primary unreachable, skipping re-seed. Standby will promote with current state.',
-        );
-      }
-
-      // Step 0d (D2): arm the promoted side's wal-g role (one host write, no
-      // db restart) while the standby is still in recovery. A failed arm
-      // aborts here, before promotion.
-      await armBeforePromote();
-
-      // Step 1: journal, then promote (R2, R3). The journal goes down right
-      // before the promote; from here on only a never-sent promote on a run
-      // that started without a journal leaves the old primary untouched.
-      try {
-        await writeJournal(
-          { environment: envName },
-          {
-            target: 'standby',
-            primaryLsn,
-            systemIdentifier,
-            ...(unproven && { override: 'force-unproven' }),
-          },
-        );
-      } catch (err) {
-        // The arm landed and nothing will promote: disarm it, unless an
-        // earlier run's journaled promote may still land.
-        throw new Error(
-          `${errorFirstLine(err)}. ${journalAtEntry ? keptArmedLine() : await disarmComposeStandby()}`,
-        );
-      }
-    } catch (err) {
-      // Nothing is promoted before the journal: un-fence (on a first run) and
-      // rethrow; the error names the cause and that nothing was promoted.
-      await unfence();
-      throw err;
-    }
-
-    s.start('Promoting standby database');
-    let verdict;
-    try {
-      verdict = await promote(standbyServer.ip, sshKeyPath, remoteDir, { readState: readStandby });
-    } catch {
-      verdict = 'unknown';
-    }
-    if (verdict === 'not-issued' && !journalAtEntry) {
-      // Nothing was sent and no earlier run journaled a promote: the standby is
-      // not promoting, so the old primary serves again (un-fenced if planned).
-      s.stop('Promote never sent, aborting failover');
-      // Un-fence first, and independently: a failed journal clear must not
-      // leave the serving primary read-only (unfence never throws).
-      await unfence();
-      await clearJournal({ environment: envName }).catch((err) =>
-        p.log.warn(`Could not clear the failover journal: ${errorFirstLine(err)}`),
-      );
-      throw new Error(promotionNotIssuedMessage(envName, standbyServer.ip));
-    }
-    if (verdict !== 'promoted') {
-      // 'unknown', or 'not-issued' with an earlier run's journal (its promote
-      // may still be landing).
-      s.stop('Promotion could not be confirmed, fencing the old primary');
-      // The standby may yet promote: the old primary's writers stay stopped (a
-      // planned run fenced them already) so the two sides never both serve.
-      // DNS is not flipped and the journal stays set.
-      const appStopped =
-        fenced ||
-        (await fenceOldPrimary(primaryServer.ip, sshKeyPath, projectName, writerServices)).ok;
-      if (!appStopped) {
-        p.log.warn(
-          `Could not stop the writers on the old primary (${primaryServer.ip}). If any is up, stop ` +
-            `it before anything else: ssh root@${primaryServer.ip} 'docker stop ${writerServices.map((svc) => `${projectName}-${svc}`).join(' ')}'`,
-        );
-      }
-      throw new Error(promotionUnknownMessage(envName));
-    }
-    s.stop('Standby database promoted to primary');
-  }
-
-  // Step 1a1: the backup-prefix fence (backup-fence.js), before the DNS flip
-  // and the swap save: an old primary that reboots unreached refuses its own
-  // pushes once it reads this. On resume it is written again (idempotent).
-  const fenceWrite = await writeFence({
-    ip: standbyServer.ip,
-    sshKeyPath,
-    projectName,
-    primaryNode: standbyServer.name ?? standbyServer.ip,
-  });
-  if (!fenceWrite.ok) {
-    p.log.warn(backupFenceWarning(standbyServer.name ?? standbyServer.ip, fenceWrite.reason));
-  }
-  recordFence({ environment: envName }, fenceWrite);
-
-  // Step 1a2: PROVE the wal-g WRITE-GUARD on the promoted node (armed before
-  // the promote, D2): a node still reading standby would skip every WAL
-  // segment and base backup on the node that now holds the only live copy of
-  // the data. Reads the role file and runs the requirePrimary audit; nothing
-  // is written or restarted. Never throws: the verdict is carried to the end
-  // of the failover (see auditComposeWalgRole).
-  s.start('Checking the wal-g write-guard on the new primary');
-  const backupHealth = await restoreWalgRole({
-    promotedIp: standbyServer.ip,
-    sshKeyPath,
-    projectName,
-  });
-  // Step 1a3: Put the saved certificate on the promoted node
-  // (restoreFailoverTls) and restart its Traefik onto it, so the node serves
-  // it the moment DNS moves. Its ACME issuer stays disarmed (it was deployed
-  // as the standby) until DNS points at it, step 3a. With no usable snapshot
-  // nothing changes here, and Traefik issues once it is armed. Never throws:
-  // a restore that fails degrades to issuance.
-  s.start('Restoring the saved TLS certificate on the promoted node');
-  const tlsRestore = await restoreFailoverTls({
-    envName,
-    envConfig,
-    projectName,
-    ip: standbyServer.ip,
-    sshKeyPath,
-  });
-  s.stop(
-    tlsRestore.restored
-      ? 'Saved TLS certificate restored on the promoted node'
-      : 'No saved TLS certificate restored on the promoted node',
-  );
-  p.log.info(tlsRestore.line);
-  s.stop(
-    backupHealth.ok
-      ? 'wal-g write-guard moved, new primary is archiving'
-      : 'wal-g write-guard NOT confirmed on the new primary',
-  );
-  if (!backupHealth.ok) {
-    p.log.error(
-      walgRoleDegradedMessage({
-        path: 'compose',
-        envName,
-        promotedIp: standbyServer.ip,
-        detail: backupHealth.error?.message ?? 'unknown failure',
-        heldAtZero: backupHealth.rolePrimary === false ? promotionServices : [],
-      }),
-    );
-  }
-
-  // Step 1b: Restart the app tier on the new primary so it re-pools against
-  // the now-read-write DB. The app was started during deploy while the local
-  // DB was in recovery, and its DB handles can hold stale connections that
-  // surface as 500s right after promotion. Restart is cheap (~10s) and
-  // forces a clean reconnect.
-  s.start('Restarting new-primary app-tier');
-  // sshRun answers `false`; it never throws, so the try/catch this replaces
-  // could not fire and the spinner asserted success unconditionally.
-  //
-  // CONTAINER names, not compose service names: this used to run bare
-  // `docker compose restart <svc> ...`, and a service defined only in
-  // docker-compose.prod.yml failed service-name resolution (no -f chain in
-  // this remote invocation), so it exited in ~2s having restarted NOTHING, on
-  // every failover (2026-08-09 round-A d2 verify-failover RCA). Every
-  // app-tier service stamps `container_name: ${PROJECT_NAME}-<svc>`, so
-  // `docker restart` by container name needs no compose file resolution.
-  const appTierContainers = APP_TIER_RESTART_SERVICES.map((svc) => `${projectName}-${svc}`).join(
-    ' ',
-  );
-  const restarted = await sshRun(
-    standbyServer.ip,
-    sshKeyPath,
-    `docker restart ${appTierContainers}`,
-    { timeout: 180_000 },
-  );
-  if (restarted === false) {
-    p.log.warn('Restart of the new primary app-tier FAILED; it may not serve traffic.');
-  }
-  s.stop(
-    restarted === false
-      ? 'New-primary app-tier restart FAILED (continuing: see warning)'
-      : 'New-primary app-tier restarted',
-  );
-
-  // Step 1c: Gate on the new primary actually SERVING a DB-backed request
-  // before we stop the old primary and flip DNS. The Step 1b restart only
-  // *starts* the app tier; until it has reconnected to the promoted database,
-  // /api/v1/notifications 500s. Without this wait, failover returned into
-  // that window and verify-failover (no retry on 500) failed.
-  // Probed locally via curl --resolve so readiness is independent of the DNS
-  // flip below. Best-effort — see waitForNewPrimaryApi.
-  if (envConfig.domain) {
-    s.start('Waiting for new primary to serve API traffic');
-    const apiReady = await waitForNewPrimaryApi(standbyServer.ip, sshKeyPath, envConfig.domain);
-    s.stop(
-      apiReady
-        ? 'New primary serving API traffic'
-        : 'New primary API not confirmed, proceeding (verify may race readiness)',
-    );
-  }
-
-  // Step 2: Stop old primary services to prevent split-brain.
-  //
-  // Stays BEST-EFFORT — the old primary being unreachable is often the very
-  // reason we are failing over, and aborting here would leave the failover
-  // half-done with DNS not yet flipped. What changes is that it now tells the
-  // truth. The previous `try/catch` could never fire (sshRun answers `false`,
-  // it does not throw), so the warn was dead code and the spinner printed
-  // "Old primary services stopped" unconditionally — including in the exact
-  // case this step exists to prevent, where the old primary is still up and
-  // still accepting writes.
-  s.start('Stopping old primary services');
-  // By container name, see stopOldPrimaryApp.
-  const oldPrimaryContainers = writerServices.map((svc) => `${projectName}-${svc}`).join(' ');
-  // A planned run fenced it before the promote; stopping again is a no-op.
-  const stop = fenced
-    ? { ok: true, reached: true }
-    : await fenceOldPrimary(primaryServer.ip, sshKeyPath, projectName, writerServices);
-  const stopped = stop.ok;
-  // It answered (the stop loop ran) yet a writer would not stop: it may still
-  // run its primary-only add-ons, so step 2a must not start ours.
-  const oldPrimaryStillWriting = !stop.ok && stop.reached;
-  if (!stopped) {
-    p.log.warn(
-      `Could not stop services on the old primary (${primaryServer.ip}). SPLIT-BRAIN RISK: ` +
-        'it may still be serving writes. Stop it by hand before pointing clients at the ' +
-        `new primary:\n  ssh root@${primaryServer.ip} 'docker stop ${oldPrimaryContainers}'`,
-    );
-  }
-  s.stop(
-    !stopped
-      ? 'Old primary NOT stopped, split-brain risk (see warning)'
-      : 'Old primary services stopped',
-  );
-
-  // Step 2a: Start the primary-only add-ons (declared in their manifests) on
-  // the promoted node, only now that the old primary's writers are stopped
-  // (step 2; a planned run stopped them before the promote, and an
-  // unreachable old primary was tried and skipped). Started earlier, a
-  // reachable old primary and the promoted node would both run n8n and fire
-  // the same cron and webhooks. The database is read-write and its role file
-  // says primary, so later reconciles keep them up. `--no-deps` never touches db;
-  // the one-shot setup jobs and app-migrate never run (the replicated
-  // database already holds their work). Best-effort and loud: a failed start
-  // must not abort a DR flip, it names the exact command to run by hand.
-  // Idempotent on a resumed run (`up -d` of a running service is a no-op).
-  const addonStart = composeStartPrimaryOnlyCmd(projectName, promotionServices);
-  if (addonStart && oldPrimaryStillWriting) {
-    p.log.warn(
-      `Not starting the primary-only add-ons on the new primary: the old primary ` +
-        `(${primaryServer.ip}) answered but its writers did not stop, so both would run them. ` +
-        `Once its writers are stopped, start them: ssh root@${standbyServer.ip} '${addonStart}'`,
-    );
-  } else if (addonStart) {
-    s.start('Starting primary-only add-ons on the new primary');
-    const started = await sshRun(standbyServer.ip, sshKeyPath, addonStart, { timeout: 180_000 });
-    if (started === false) {
-      p.log.warn(
-        `Could not start the primary-only add-ons on the new primary (${standbyServer.ip}). ` +
-          `Start them by hand: ssh root@${standbyServer.ip} '${addonStart}'`,
-      );
-    }
-    s.stop(
-      started === false
-        ? 'Primary-only add-ons NOT started (continuing: see warning)'
-        : 'Primary-only add-ons started',
-    );
-  }
-  // Step 2a': the add-on job on the promoted node, so it records every
-  // background add-on's state for `vibecarbon status` (and brings up any not
-  // running). Not while the old primary's writers still run: the job would
-  // start the primary-only add-ons the step above held back. Best-effort.
-  if (!(addonStart && oldPrimaryStillWriting)) {
-    const jobStarted = await sshRun(
-      standbyServer.ip,
-      sshKeyPath,
-      composeStartAddonJobCmd(projectName, attemptId),
-      { timeout: 30_000 },
-    );
-    if (jobStarted === false) {
-      p.log.warn(
-        `Could not start the add-on job on the new primary (${standbyServer.ip}); ` +
-          'vibecarbon status reads its add-ons from their containers until the next deploy',
-      );
-    }
-  }
-
-  // Step 2b: Demote the old primary's wal-g write-guard, so it stops pushing
-  // WAL into the prefix the new primary now owns: one host write of its role
-  // file, no db restart. Deliberately AFTER step 2: until the step above the
-  // old primary was still serving traffic (DNS has not flipped yet either),
-  // and a node reading standby drops every WAL segment it completes.
-  // Best-effort.
-  s.start("Demoting the old primary's wal-g write-guard");
-  const demoted = await demoteComposeWalgRole({
-    oldPrimaryIp: primaryServer.ip,
-    sshKeyPath,
-    projectName,
-    deps: { roleRun },
-  });
-  // Step 2c: Disarm the retired node's ACME issuer, before the DNS flip. Once
-  // DNS moves, every HTTP-01 challenge it starts would reach the promoted node
-  // and fail, spending the hostname's failed validations; until the arm in
-  // step 3a neither node can issue (acme-role.js). Best-effort for the same
-  // reason the demote is.
-  await disarmComposeAcme({
-    oldPrimaryIp: primaryServer.ip,
-    sshKeyPath,
-    projectName,
-  });
-  s.stop(
-    demoted
-      ? 'Old primary demoted to the standby write-guard'
-      : 'Old primary write-guard NOT demoted (best-effort); see the warning above',
-  );
-
-  // Step 3: DNS flip — registry-driven. Every backend's upsertApexAndWildcard
-  // repoints apex + wildcard at the promoted standby (Cloudflare keeps its
-  // proxied:false RCA inside its module; Hetzner its ttl:60 — the per-provider
-  // wire details live with the backends, not here). No compute token in scope
-  // (failover is DNS-only), so resolveDnsToken resolves env-first.
-  // A flip counts only after the provider's own API reads the record back at
-  // the promoted node (R5); a missing token is the same "not flipped".
-  let dnsFlip = { ok: true };
-  const dnsAutomated = hasAutomatedDns(envConfig.dns?.provider) && envConfig.dns?.zoneId;
-  if (dnsAutomated) {
-    s.start('Updating DNS A record');
-    dnsFlip = await flipDns(envConfig, standbyServer.ip);
-    if (dnsFlip.ok) {
-      s.stop(`DNS updated and verified: ${envConfig.domain} → ${standbyServer.ip}`);
-    } else {
-      s.stop('DNS update not confirmed');
-      p.log.error(dnsFlip.reason);
-    }
-  } else {
-    // Manual DNS instructions
-    const domain = envConfig.domain || '<your-domain>';
-    p.log.info(c.bold('Update DNS to complete failover:'));
-    p.log.message(`  ${c.dim('Domain'.padEnd(14))} ${c.bold(domain)}`);
-    p.log.message(`  ${c.dim('New IP'.padEnd(14))} ${c.bold(standbyServer.ip)} (promoted standby)`);
-  }
-
-  // Step 3a: Arm the promoted node's ACME issuer, only now that the failover
-  // has reached its DNS step. Let's Encrypt fetches an HTTP-01 challenge from
-  // the address the domain resolves to: armed before the flip, the first
-  // attempt reaches the old primary and fails, Traefik does not retry it until
-  // a restart, and each failure counts against the hostname's 5 failed
-  // validations per hour. A confirmed managed flip is read back through the
-  // provider's API only, so public resolvers may still answer the old address:
-  // wait for them first, as the deploy does before compose-up (a timeout is a
-  // note, not a stop). Manual DNS and a flip that was not confirmed arm
-  // without the wait: an early attempt costs at most one failed validation
-  // per hostname, and the tls-retry cron restarts Traefik once the apex
-  // resolves to this node. Never arming would be worse: a disarmed primary
-  // never renews, even a restored certificate. Before the swap save, so a run
-  // that dies here keeps its journal and the rerun arms. Best-effort: a failed
-  // arm degrades TLS and never aborts a DR flip (armComposeAcme warns with the
-  // manual fix). A restored certificate is served as is; with none, issuance
-  // starts here. The arm is a Traefik recreate (its caserver is a static flag),
-  // and it now runs on the node DNS points at, so the few seconds of refused
-  // connections it causes land right after the flip. That is inherent to
-  // arming after the flip, which is what keeps the first HTTP-01 challenge
-  // from reaching the old primary.
-  if (dnsAutomated && dnsFlip.ok && envConfig.domain) {
-    s.start(`Waiting for ${envConfig.domain} to resolve to ${standbyServer.ip}`);
-    const propagated = await waitForDns(envConfig.domain, standbyServer.ip, 120_000);
-    s.stop(
-      propagated
-        ? `DNS resolves: ${envConfig.domain} → ${standbyServer.ip}`
-        : 'Public resolvers do not show the promoted node yet; arming anyway (tls-retry retries issuance)',
-    );
-  }
-  s.start("Arming the promoted node's ACME issuer");
-  const acmeArmed = await armComposeAcme({
-    promotedIp: standbyServer.ip,
-    sshKeyPath,
-    projectName,
-  });
-  s.stop(
-    acmeArmed
-      ? tlsRestore.restored
-        ? 'Promoted node ACME issuer armed (serving the restored certificate)'
-        : 'Promoted node ACME issuer armed (certificate issuance underway)'
-      : tlsRestore.restored
-        ? 'Promoted node ACME issuer NOT armed, the domain serves the restored certificate until renewal is armed (see warning)'
-        : 'Promoted node ACME issuer NOT armed, the domain serves an untrusted certificate (see warning)',
-  );
-
-  // Persist the swap; the same save clears the failover journal (R2). Right
-  // after the DNS verdict and the arm (its DNS wait is bounded at 2 minutes),
-  // before the TLS wait: the journal must not stay set through minutes of
-  // certificate issuance (a crash there would leave a finished failover
-  // looking mid-flight).
-  // On resume the override was recorded by the run that skipped the proof.
-  swapRoles(envName, {
-    override: unproven
-      ? 'force-unproven'
-      : mode === 'resume'
-        ? envConfig?.ha?.failoverInFlight?.override
-        : undefined,
-    attemptId,
-  });
-  // The old primary is now the retired side: fence it if it answers (marker,
-  // every writer stopped, not just the app, the standby wal-g role). One that does
-  // not is fenced by the next status, failover or deploy that reaches it,
-  // before it can push a backup.
-  // Never fails the failover: it has completed, and the terminal checks below
-  // must still report.
-  try {
-    await reconcileRetired();
-  } catch (err) {
-    p.log.warn(
-      `could not fence the retired node (${String(err?.message ?? err).split('\n')[0]}); the ` +
-        'next status, failover or deploy that reaches it fences it',
-    );
-  }
-
-  // Step 3b: TLS gate — the deploy rule, applied to failover: it is not done
-  // until the domain serves a trusted certificate. The promoted node was
-  // deployed with a DISARMED issuer (single-active-issuer policy), so with no
-  // restored certificate its ACME issuance only began at the arm in step 3a,
-  // and that can outlive downstream checks that assume the cert exists (run
-  // 33279912405's verify-failover expired mid-issuance).
-  // Warn-don't-abort: the DR flip is complete and the site serves; a pending
-  // cert is degraded TLS, not a failed failover. The same first-look budget
-  // as deploy: past it, the promoted node's tls-retry cron (installed on both
-  // nodes, a no-op while a node is disarmed) restarts Traefik to retry, since
-  // Traefik never retries a failed first issuance itself. Managed DNS only:
-  // on manual DNS the operator hasn't repointed the domain yet.
-  if (dnsFlip.ok && hasAutomatedDns(envConfig.dns?.provider) && envConfig.domain) {
-    s.start(`Waiting for ${envConfig.domain} to serve a trusted TLS certificate`);
-    const tls = await waitForTrustedTls(envConfig.domain, {
-      budgetMs: TLS_FIRST_LOOK_BUDGET_MS,
-      onProgress: (msg) => s.message(msg),
-    });
-    if (tls.trusted) {
-      s.stop(`TLS certificate trusted (issued within ${Math.round(tls.elapsedMs / 1000)}s)`);
-    } else {
       s.stop('Domain not yet serving a trusted TLS certificate', 1);
       p.log.warn(
         acmeArmed
-          ? `The failover is complete and the site is serving, but ${envConfig.domain} still ` +
+          ? `The failover is complete and the site is serving, but ${domain} still ` +
               `presents an untrusted certificate (${tls.reason}). The tls-retry cron on the ` +
               `promoted node restarts Traefik to retry issuance every 30 minutes. If this ` +
               `persists, check the ACME error in \`${VC_COMPOSE} logs traefik\` on that node.`
           : `The failover is complete, but the promoted node's ACME issuer is not armed and ` +
-              `${envConfig.domain} does not present a trusted certificate (${tls.reason}). ` +
+              `${domain} does not present a trusted certificate (${tls.reason}). ` +
               `Traefik may be stopped on that node, so the site may not be serving. Check it ` +
               `with the command in the warning above, then run \`vibecarbon deploy ${envName}\`.`,
       );
-    }
-  }
+    },
 
-  // The first base backup on the new timeline (post-promote-backup.js): after
-  // the DNS flip, the add-ons, the wal-g role check and the swap save, so it never
-  // holds the outage open. Not attempted while the promoted node still reads
-  // standby (it would skip), nor after a DNS flip that was not confirmed (the
-  // site is down, and minutes of upload would only delay the error that says
-  // so): the degraded and DNS errors below name the missing base.
-  let basePush = { ok: true };
-  if (backupHealth.ok && dnsFlip.ok) {
-    s.start('Pushing the first base backup on the new timeline');
-    try {
-      const { name } = await pushBaseBackup({
+    pushBaseBackup: () =>
+      pushBaseBackup({
         tier: 'compose',
-        ip: standbyServer.ip,
+        ip: standby.ip,
         sshKeyPath,
         projectName,
         envName,
         retain: envConfig.backup?.retentionDays,
-      });
-      s.stop(`Base backup ${name} pushed on the new timeline`);
-    } catch (err) {
-      s.stop('First base backup on the new timeline NOT pushed');
-      p.log.error(err.message);
-      basePush = { ok: false, error: err };
-    }
-  }
-
-  if (dnsFlip.ok) p.log.success('Failover complete');
-  else p.log.warn('The standby is promoted and the roles are saved, but DNS was not flipped.');
-  // The roles persisted above are now inverted relative to the Pulumi stacks.
-  // `vibecarbon deploy` reconverges by role (ha-role-swap.js): it keeps the
-  // promoted node serving and rebuilds the retired one as the standby. These
-  // instructions come from the same module as the refusal, so the two cannot
-  // drift.
-  p.log.info(c.bold('Recovery instructions:'));
-  for (const line of composeHaFailoverRecoveryInstructions({
-    envName,
-    promotedIp: standbyServer.ip,
-    retiredIp: primaryServer.ip,
-  })) {
-    p.log.message(`  ${line}`);
-  }
-
-  // TERMINAL: an unproven DNS flip is the more urgent failure (the site is
-  // unreachable), so it throws first; the roles are already saved.
-  if (!dnsFlip.ok) {
-    throw new FailoverDnsError(
-      dnsDidNotMessage({
-        domain: envConfig.domain,
-        ip: standbyServer.ip,
-        reason: dnsFlip.reason,
-        noBaseFor: envName,
       }),
-    );
-  }
 
-  // TERMINAL: the failover itself succeeded (promoted, DNS flipped, roles
-  // persisted, recovery steps printed above) but its backups did not. Throw
-  // LAST so the command exits non-zero — a failover that leaves the new primary
-  // archiving nothing must never be reported as a clean success, and an
-  // automated caller has to be able to see that.
-  if (!backupHealth.ok) {
-    throw new Error(
-      walgRoleDegradedMessage({
-        path: 'compose',
+    // From the same module as the role-swap refusal, so the two cannot drift.
+    recoveryLines: () =>
+      composeHaFailoverRecoveryInstructions({
         envName,
-        promotedIp: standbyServer.ip,
-        detail: backupHealth.error?.message ?? 'unknown failure',
-        heldAtZero: backupHealth.rolePrimary === false ? promotionServices : [],
+        promotedIp: standby.ip,
+        retiredIp: primary.ip,
       }),
-    );
-  }
-  if (!basePush.ok) throw basePush.error;
+
+    async reportSizes() {},
+  };
 }
