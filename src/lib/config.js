@@ -419,9 +419,10 @@ export function updateProjectConfig(
   }
 }
 
-// The three calls below are for lib/state-copy.js alone, which keeps a copy of
-// the state file in the project's state bucket. They work on the file's bytes:
-// the copy is compared and sent byte for byte.
+// The three calls below are for lib/state-copy.js, which keeps a copy of the
+// state file in the project's state bucket (and for the e2e check that reads
+// the copy back). They work on the file's bytes: the copy is compared and sent
+// byte for byte.
 
 /** Run `fn` under the project's config lock, the one updateProjectConfig takes. */
 function withConfigLock(cwd, fn) {

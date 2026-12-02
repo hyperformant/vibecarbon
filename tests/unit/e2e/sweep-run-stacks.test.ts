@@ -333,3 +333,56 @@ describe('sweepRunStacks', () => {
     expect(f.calls[0]).toBe('list .pulumi/stacks/p/');
   });
 });
+
+// A project's state file has a copy in the same bucket
+// (vibecarbon/<project>/state.json, src/lib/state-copy.js). A clean final
+// destroy deletes it; a run that died before then leaves it.
+describe('the state copy goes with the project last stack', () => {
+  const COPY = 'vibecarbon/p/state.json';
+  const LIVE_COPY = 'vibecarbon/live/state.json';
+  const ownsBoth = (p: string) => p === 'p' || p === 'live';
+
+  it("a stale project's copy is removed with its stacks, and a live project's is left", async () => {
+    const f = fake({
+      [STACK]: stackFile([srv('1')]),
+      '.pulumi/stacks/live/s.json': stackFile([srv('2')]),
+      [COPY]: { rev: 3 },
+      [LIVE_COPY]: { rev: 9 },
+    });
+    const probe = async (r: RecordedResource): Promise<ProbeResult> =>
+      r.id === '1' ? 'gone' : 'present';
+
+    const { deleted, kept } = await sweepRunStacks('[t]', ownsBoth, f.store, probe);
+
+    expect(deleted).toEqual(['p/s']);
+    expect(kept).toEqual(['live/s']);
+    expect(f.removed).toContain(COPY);
+    expect(f.removed).not.toContain(LIVE_COPY);
+  });
+
+  it('a copy with no stack at all goes too: a deploy that died before its first stack sent one', async () => {
+    const f = fake({ [COPY]: { rev: 1 } });
+    await sweepRunStacks('[t]', owns, f.store, allGone);
+    expect(f.removed).toEqual([COPY]);
+  });
+
+  it("another project's copy is never touched", async () => {
+    const f = fake({ [STACK]: stackFile([]), 'vibecarbon/other/state.json': { rev: 1 } });
+    await sweepRunStacks('[t]', owns, f.store, allGone);
+    expect(f.removed).not.toContain('vibecarbon/other/state.json');
+  });
+
+  it("a sweep of one project lists only that project's copy", async () => {
+    const f = fake({ [STACK]: stackFile([]), [COPY]: { rev: 1 } });
+    await sweepRunStacks('[t]', owns, f.store, allGone, '.pulumi/stacks/p/');
+    expect(f.calls).toContain('list vibecarbon/p/');
+    expect(f.removed).toContain(COPY);
+  });
+
+  it('an incomplete stack listing removes no copy', async () => {
+    const f = fake({ [COPY]: { rev: 1 } });
+    f.store.list = async () => ({ keys: [COPY], complete: false });
+    await sweepRunStacks('[t]', owns, f.store, allGone);
+    expect(f.removed).toEqual([]);
+  });
+});
