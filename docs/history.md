@@ -2013,6 +2013,8 @@ probe, every provider view carries both addresses from its real response
 shape) and `tests/unit/deploy/node-join-probe.test.ts` (the script, run only
 under stub `ping`, `ip` and `timeout`).
 
+**Later (#TBD, 2026-12-02):** every provider's k8s node now turns UFW off at boot (`_host-firewall-off.sh`, which only Vultr and Scaleway ran), so the cloud firewall is a node's one filter on all five, as the sentence above assumes; where the image has no ufw the snippet does nothing.
+
 #### 2026-11-27: `update`'s check waits for Ubuntu's daily apt job
 
 `update` reads each server's pending updates only after Ubuntu's daily apt

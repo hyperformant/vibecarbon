@@ -3,6 +3,7 @@ set -euo pipefail
 
 # @include _boot-preamble.sh
 
+# @include _host-firewall-off.sh
 # @include _container-signals.sh
 # @include _stable-flowlabel.sh
 

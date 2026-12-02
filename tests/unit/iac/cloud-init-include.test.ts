@@ -119,6 +119,9 @@ describe('loadCloudInit include directive', () => {
 describe('shared snippets census', async () => {
   const EVERY_SCRIPT = [
     '_boot-preamble.sh',
+    // The cloud firewall is a node's one filter on every provider; where the
+    // image has no ufw the snippet does nothing.
+    '_host-firewall-off.sh',
     '_container-signals.sh',
     '_stable-flowlabel.sh',
     '_k3s-system-image-mirror.yaml',
@@ -136,9 +139,8 @@ describe('shared snippets census', async () => {
     hetzner: ['_private-net-guard.sh'],
     digitalocean: ['_do-metadata.sh'],
     linode: ['_linode-metadata.sh'],
-    // Vultr's and Scaleway's Ubuntu images ship UFW active (_host-firewall-off.sh).
-    vultr: ['_vultr-metadata.sh', '_host-firewall-off.sh'],
-    scaleway: ['_scaleway-metadata.sh', '_host-firewall-off.sh'],
+    vultr: ['_vultr-metadata.sh'],
+    scaleway: ['_scaleway-metadata.sh'],
   };
   const boot = await k8sBootScripts();
   const rows = bootScriptFiles().map((file) => {

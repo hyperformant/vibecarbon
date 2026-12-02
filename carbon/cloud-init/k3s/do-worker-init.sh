@@ -9,6 +9,7 @@ set -euo pipefail
 # FATAL on empty metadata: never install k3s with an empty --node-ip.
 # @include _do-metadata.sh
 
+# @include _host-firewall-off.sh
 # @include _container-signals.sh
 # @include _stable-flowlabel.sh
 

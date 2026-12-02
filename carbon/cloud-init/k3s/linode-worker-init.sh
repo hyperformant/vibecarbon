@@ -5,6 +5,7 @@ set -euo pipefail
 
 # @include _linode-metadata.sh
 
+# @include _host-firewall-off.sh
 # @include _container-signals.sh
 # @include _stable-flowlabel.sh
 
