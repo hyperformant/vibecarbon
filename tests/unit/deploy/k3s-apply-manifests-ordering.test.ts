@@ -2378,13 +2378,15 @@ describe('applyK3sManifests — waits for the app to report its super admin', ()
     const { applyK3sManifests } = await k3sPromise;
     await applyK3sManifests(baseArgs(makeProjectDir()));
 
-    const secret = stdinCalls.find((c) => c.data.includes('name: vibecarbon-app-secrets'));
+    // Both go in one server-side apply: one document each.
+    const docs = stdinCalls.flatMap((c) => c.data.split('\n---\n'));
+    const secret = docs.find((d) => d.includes('name: vibecarbon-app-secrets'));
     expect(secret, 'vibecarbon-app-secrets apply missing').toBeDefined();
-    const infra = stdinCalls.find((c) => c.data.includes('name: vibecarbon-infra-secrets'));
+    const infra = docs.find((d) => d.includes('name: vibecarbon-infra-secrets'));
     expect(infra, 'vibecarbon-infra-secrets apply missing').toBeDefined();
-    expect(infra?.data).not.toMatch(/\bBETTER_AUTH_SECRET:/);
+    expect(infra).not.toMatch(/\bBETTER_AUTH_SECRET:/);
     for (const key of ['BETTER_AUTH_SECRET', 'ADMIN_EMAIL', 'ADMIN_PASSWORD']) {
-      expect(secret?.data, key).toMatch(new RegExp(`\\b${key}:`));
+      expect(secret, key).toMatch(new RegExp(`\\b${key}:`));
     }
   });
 
