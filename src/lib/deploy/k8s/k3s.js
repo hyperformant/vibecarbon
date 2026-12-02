@@ -53,7 +53,6 @@ import * as p from '@clack/prompts';
 import { backupStorageConfig } from '../../backups-bucket.js';
 import { progressLog, spinner } from '../../cli/progress.js';
 import { checkDependency, runCommandAsync } from '../../command.js';
-import { featureKeys } from '../../config-registry.js';
 import { writeLogDetail } from '../../deploy-logger.js';
 import { parseDotenv } from '../../dotenv.js';
 import { environmentForStack } from '../../environment-name.js';
@@ -209,7 +208,7 @@ import {
   raiseReplicasTo,
   replicasPatchArgv,
 } from './replicas.js';
-import { SECRET_APPLY_ARGV } from './secret-apply.js';
+import { SECRET_APPLY_ARGV, secretManifest } from './secret-apply.js';
 import { tlsApplyTimingLines, tlsRestoreTimingLine } from './tls-reissue-watch.js';
 import { k8sTlsRestoreLine, quietKubectl, restoreK8sTlsSecret } from './tls-restore.js';
 import { assertTokenSeesCluster, newTokenChecks } from './token-sees-cluster.js';
@@ -1851,7 +1850,7 @@ function redisPassword(envLocal) {
 }
 
 /**
- * The `stringData` of Secret `vibecarbon-app-secrets`, which the app
+ * The values of Secret `vibecarbon-app-secrets`, which the app
  * Deployment reads whole through envFrom: the app's runtime keys
  * (buildAppRuntimeEnv), its object-storage keys from the appStorageCredential
  * hand-off, and the Redis add-on's REDIS_URL (`redis` is the add-on's
@@ -1884,18 +1883,12 @@ export function buildAppSecretData({ envLocal, s3Config, environment, domain }) 
   // `vibecarbon update <env>` hint (k8s-ha stack names lose their role suffix).
   if (environment) serverEnv.VIBECARBON_ENV = environmentForStack(environment);
   if (domain) serverEnv.SITE_URL = `https://${domain}`;
-  const data = buildAppRuntimeEnv(serverEnv, extras);
-  // A server-side apply of stringData never removes a key the manifest leaves
-  // out (secret-apply.js), so a cleared analytics key would keep its old value
-  // and the tag would stay on. '' overwrites it; the app reads '' as off.
-  // shortcut: the analytics keys only; every optional runtime key has the
-  // same gap, fix it for all of them where the Secret is applied.
-  for (const key of featureKeys('analytics')) data[key] ??= '';
-  return data;
+  // A key left out here leaves the Secret on the next apply (secret-apply.js).
+  return buildAppRuntimeEnv(serverEnv, extras);
 }
 
 /**
- * The `stringData` of Secret `vibecarbon-infra-secrets`: the infra passwords
+ * The values of Secret `vibecarbon-infra-secrets`: the infra passwords
  * (INFRA_SECRET_KEYS), the Redis add-on's REDIS_PASSWORD (the redis
  * Deployment's required secretKeyRef), WAL-G's credentials file and the
  * backup bucket name. Every consumer reads it by key, never whole, and the
@@ -1905,32 +1898,33 @@ export function buildAppSecretData({ envLocal, s3Config, environment, domain }) 
  * `vibecarbon restore` patches it in, and `deploy -restore` passes its
  * resolved `restore` point so the marker lands with the rest, before the db
  * StatefulSet applies. Without one no marker key is written, so an apply
- * leaves a restore's patched keys alone. Clearing is the restore's own patch
- * once the restored database is proven, never this. Pure.
+ * leaves a restore's patched keys alone: they are the patch's fields, not
+ * this apply's (secret-apply.js). Clearing is the restore's own patch once
+ * the restored database is proven, never this. Pure.
  *
  * @param {{envLocal: Record<string,string>, s3Config?: {accessKey: string, secretKey: string, bucket: string, endpoint: string, region: string}, backupTarget?: import('../../backups-bucket.js').BackupsTarget|null, restore?: {backup: string, target: string, recoveryConf: string}|null}} args
  * @returns {Record<string,string>}
  */
 export function buildInfraSecretData({ envLocal, s3Config, backupTarget, restore }) {
   /** @type {Record<string,string>} */
-  const stringData = {};
+  const values = {};
   for (const key of INFRA_SECRET_KEYS) {
-    if (envLocal[key]) stringData[key] = envLocal[key];
+    if (envLocal[key]) values[key] = envLocal[key];
   }
   const redis = redisPassword(envLocal);
-  if (redis) stringData.REDIS_PASSWORD = redis;
+  if (redis) values.REDIS_PASSWORD = redis;
   if (s3Config) {
     // AWS-SDK-format credentials file for wal-g in the db pod, mounted as a
     // file (AWS_SHARED_CREDENTIALS_FILE) rather than env so a rotated key
     // reaches wal-g without a pod-template change. See the walg-s3-creds
     // volume in k8s/base/db/statefulset.yaml.
-    stringData.S3_CREDENTIALS_INI = `[default]\naws_access_key_id=${s3Config.accessKey}\naws_secret_access_key=${s3Config.secretKey}\n`;
+    values.S3_CREDENTIALS_INI = `[default]\naws_access_key_id=${s3Config.accessKey}\naws_secret_access_key=${s3Config.secretKey}\n`;
   }
   if (backupTarget?.bucket) {
-    stringData.S3_BACKUP_BUCKET = backupTarget.bucket;
+    values.S3_BACKUP_BUCKET = backupTarget.bucket;
   }
-  if (restore) Object.assign(stringData, restoreMarkerStringData({ ...restore, origin: 'deploy' }));
-  return stringData;
+  if (restore) Object.assign(values, restoreMarkerStringData({ ...restore, origin: 'deploy' }));
+  return values;
 }
 
 /** The app pod-template annotation that records the Secrets' resourceVersions. */
@@ -1976,30 +1970,6 @@ export async function readAppSecretVersions({ env }) {
     versions.push(`${label}:${rv}`);
   }
   return versions.join(',');
-}
-
-/**
- * A Secret manifest for kubectl to read on stdin (`-f -`), values
- * JSON-quoted, never on argv.
- *
- * @param {string} name
- * @param {Record<string, string>} stringData
- * @param {string} [namespace]
- * @param {string} [type] - Opaque, or a type whose keys Kubernetes checks
- *   (kubernetes.io/dockerconfigjson)
- * @returns {string}
- */
-export function secretManifest(name, stringData, namespace = 'vibecarbon', type = 'Opaque') {
-  return [
-    'apiVersion: v1',
-    'kind: Secret',
-    'metadata:',
-    `  name: ${name}`,
-    `  namespace: ${namespace}`,
-    `type: ${type}`,
-    'stringData:',
-    ...Object.entries(stringData).map(([k, v]) => `  ${k}: ${JSON.stringify(v)}`),
-  ].join('\n');
 }
 
 /** kubectl's JSON output, parsed; a parse error never quotes what it read. */
@@ -2054,12 +2024,14 @@ export async function readSecretFingerprints({ env, namespace, name, keys }) {
 }
 
 /**
- * Whether a Secret that existed held other values than `stringData`, from
- * its readSecretFingerprints; false for one that did not exist.
+ * Whether a Secret that existed held other values than `values`, from its
+ * readSecretFingerprints; false for one that did not exist. Only the keys
+ * being written are compared: each of these Secrets has the same keys on
+ * every deploy, so a key that only leaves is not a case it has.
  */
-export function secretDataChanged(live, stringData) {
+export function secretDataChanged(live, values) {
   if (!live) return false;
-  return Object.entries(stringData).some(
+  return Object.entries(values).some(
     ([key, value]) => live.fingerprints[key] !== fingerprintSecret(value),
   );
 }
@@ -2597,8 +2569,9 @@ export async function applyCloudSecrets({
 /**
  * Apply the two in-cluster Secrets, `vibecarbon-app-secrets` and
  * `vibecarbon-infra-secrets`, from the project's `.env.local`. Idempotent:
- * each is rendered as a Secret manifest and piped to `kubectl apply -f -`
- * so re-runs upsert cleanly.
+ * each is rendered as a Secret manifest (secretManifest) and applied
+ * server-side on stdin (applySecrets), so a re-run changes nothing, and a
+ * key this deploy no longer writes leaves the Secret (secret-apply.js).
  *
  * Must run BEFORE the base/ kustomization apply, because the app Deployment
  * (envFrom) and the db StatefulSet (secretKeyRef) reference them.
@@ -2656,10 +2629,10 @@ export async function applyVibecarbonSecrets({
   };
   await applySecrets({
     env,
-    secrets: Object.entries(secrets).map(([name, stringData]) => ({
+    secrets: Object.entries(secrets).map(([name, values]) => ({
       namespace: 'vibecarbon',
       name,
-      manifest: secretManifest(name, stringData),
+      manifest: secretManifest(name, values),
     })),
     description: 'applyVibecarbonSecrets',
   });

@@ -116,10 +116,15 @@ function fakeKubectl(args: string[], input?: string): string {
   if (args[0] === 'apply') {
     for (const doc of loadAll(String(input)) as {
       metadata: { namespace: string; name: string };
-      stringData: Record<string, string>;
+      data: Record<string, string>;
     }[]) {
       const key = `${doc.metadata.namespace}/${doc.metadata.name}`;
-      cluster.set(key, { ...cluster.get(key), ...doc.stringData });
+      cluster.set(key, {
+        ...cluster.get(key),
+        ...Object.fromEntries(
+          Object.entries(doc.data).map(([k, v]) => [k, Buffer.from(v, 'base64').toString('utf8')]),
+        ),
+      });
     }
     return '';
   }
@@ -596,7 +601,9 @@ describe('applyCloudSecrets', () => {
           kind: 'Secret',
           metadata: { name, namespace },
           type: 'Opaque',
-          stringData,
+          data: Object.fromEntries(
+            Object.entries(stringData).map(([k, v]) => [k, Buffer.from(v).toString('base64')]),
+          ),
         })),
       );
     },
@@ -641,9 +648,13 @@ describe('applyCloudSecrets', () => {
       readerPerSecret(Provider);
       await apply(Provider);
       expect(restarts()).toHaveLength(1);
-      expect(String(applies()[0].input)).toContain(MARK);
-      for (const { argv } of calls) expect(argv.join(' ')).not.toContain(MARK);
-      expect(logged.join('\n')).not.toContain(MARK);
+      // Plain, or as the manifest carries it.
+      const encoded = Buffer.from(TOKEN).toString('base64');
+      expect(String(applies()[0].input)).toContain(encoded);
+      for (const mark of [MARK, encoded]) {
+        for (const { argv } of calls) expect(argv.join(' ')).not.toContain(mark);
+        expect(logged.join('\n')).not.toContain(mark);
+      }
     },
   );
 

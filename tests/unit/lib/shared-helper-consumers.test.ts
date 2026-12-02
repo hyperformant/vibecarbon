@@ -41,6 +41,25 @@ import { REPO_ROOT, readRepoFile } from '../../_shared/source-files.js';
 
 const REGISTRY = [
   {
+    // The one manifest of every Secret the CLI renders: values base64 under
+    // `data`, so a key a writer stops sending leaves the Secret. A second
+    // renderer that wrote `stringData` (the autoscaler's did, until
+    // 2026-12-02) keeps every key it ever sent.
+    helper: 'secretManifest',
+    definition: 'src/lib/deploy/k8s/secret-apply.js',
+    consumers: [
+      'src/lib/deploy/k8s/k3s.js', // app, infra, Grafana and the cloud Secrets
+      'src/lib/deploy/k8s/autoscaler-secret.js', // deploy and scale
+      'src/lib/deploy/k8s/ghcr-pull-secret.js',
+      'src/lib/deploy/k8s/flux-deploy-key.js',
+    ],
+    deepTests: [
+      'tests/unit/deploy/secret-manifest.test.ts',
+      'tests/unit/deploy/secret-writer-census.test.ts',
+      'tests/integration/docker/k8s-secret-last-applied.test.ts',
+    ],
+  },
+  {
     // What counts as a price: every catalog price parse, and priceFor's
     // backstop, read through it, so a provider answering 0 (Scaleway's
     // Instance API, 2026-12-01) never prices a server as free.

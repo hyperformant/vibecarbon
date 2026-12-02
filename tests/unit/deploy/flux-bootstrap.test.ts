@@ -197,8 +197,8 @@ describe('replaceWholeSecret', () => {
     '  name: flux-system',
     '  namespace: flux-system',
     'type: Opaque',
-    'stringData:',
-    '  identity: "-----BEGIN PRIVATE KEY-----\\nMC4CAQ\\n-----END PRIVATE KEY-----\\n"',
+    'data:',
+    '  identity: "LS0tLS1CRUdJTiBQUklWQVRFIEtFWS0tLS0tCk1DNENBUQotLS0tLUVORCBQUklWQVRFIEtFWS0tLS0tCg=="',
   ].join('\n');
   const write = () =>
     replaceWholeSecret({ env, namespace: 'flux-system', name: 'flux-system', manifest });

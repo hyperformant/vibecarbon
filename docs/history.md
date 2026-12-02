@@ -3938,6 +3938,10 @@ an argument at all, so every deployed environment called itself `production`.
 - Do not make `remove` drop the line in place of writing `false`. A k8s Secret
   applied with `stringData` keeps a key its manifest leaves out, so a dropped
   line would leave `true` in the cluster and the link in the sidebar.
+  (Replaced on 2026-12-02, "A Secret the CLI applies holds the keys of the
+  last apply, no more": a key left out now leaves the Secret. The explicit
+  `false` stays, as the one answer `.env`, `.env.local`, compose and k8s all
+  give.)
 - Enabled means shown. Do not hide the link of an enabled add-on that is
   unhealthy or still starting: that is when its operator goes looking for it.
 - Do not derive the routing from the build or from the hostname. The two
@@ -4074,6 +4078,61 @@ refusal comes before any prompt), `tests/unit/status/configuration-line.test.ts`
 still held to what the removed refusals read by `walg-archive-script-parity`,
 `compose-role-bind`, `in-place-restart`, `auth-config-wiring`,
 `one-certificate-per-name-census` and `k8s-http01-only-census`.
+
+#### 2026-12-02: A Secret the CLI applies holds the keys of the last apply, no more (#TBD)
+
+Every Secret the CLI renders has one manifest (`secretManifest`,
+`src/lib/deploy/k8s/secret-apply.js`), with its values base64 under `data`
+where they were plain text under `stringData`: the app and infra Secrets,
+Grafana's, the cluster autoscaler's, each provider's cloud Secrets, the GHCR
+pull Secret and Flux's deploy key. A key a deploy stops sending now leaves the
+Secret, as compose's `app.env`, rewritten whole, always dropped it. The `''`
+written over unset analytics keys (#667) is gone with the reason for it.
+
+**Why:** the CLI applies its Secrets server-side under the field manager
+`vibecarbon-cli`, and a server-side apply removes only fields its manager
+owns. `stringData` is write-only: the apiserver folds it into `data` and
+stores nothing under it, so the CLI owned `stringData.<KEY>` and nobody owned
+the key it became. Every key ever sent stayed. After `vibecarbon remove redis`
+the app Secret kept `REDIS_URL` and the app kept dialing a Redis that was
+gone, a cleared OAuth or SMTP key stayed set, and k8s and compose gave two
+answers for one project. Measured on k3s v1.37.2: `data` A and B, then A
+alone, leaves A; the same two applies as `stringData` leave A and B. It also
+cost one needless app roll after every `deploy -restore`: the next deploy
+dropped the marker from the CLI's `stringData` fields, which moved the infra
+Secret's resourceVersion with no value changed.
+
+**Do not undo:**
+- Do not write a Secret as `stringData` again, in the renderer or in a new
+  one beside it. Nothing fails when you do. Keys just stop leaving.
+- Do not switch to delete and create, or to `kubectl replace`, to get the
+  same effect. A Secret that is gone for a moment fails every pod that starts
+  in that moment, and a replace takes the restore marker with it:
+  `vibecarbon restore` patches the marker into the infra Secret, and it
+  survives a deploy only because its keys are the patch's fields and not the
+  apply's.
+- Every writer of one Secret sends every key each time (the cluster
+  autoscaler's has two writers, deploy and `scale`). A writer that leaves a
+  key out now removes it.
+- A deploy the CLI applies itself does not delete a removed add-on's
+  workloads (Flux prunes them). Its Secret keys now leave, so such a leftover
+  pod does not start again. Delete the workload; do not put the key back.
+
+A Secret an older CLI wrote keeps the keys it had, since nobody owns them as
+`data`. Clusters are created again, never deployed over.
+
+**Guard:** `tests/integration/docker/k8s-secret-last-applied.test.ts` (on
+the k3s the CLI installs: a `data` key the CLI stops applying leaves and a
+`stringData` one never does; `REDIS_URL`, `REDIS_PASSWORD` and an autoscaler
+env key leave when a deploy stops sending them; the app Secret's
+resourceVersion moves when a key only leaves and stays on an unchanged
+deploy; the restore marker survives a deploy when a patch set it, when the
+patch cleared it, and when `deploy -restore` applied it and the patch then
+cleared it), `tests/unit/deploy/secret-writer-census.test.ts` (one renderer,
+and no `stringData:` manifest line in `src/`),
+`tests/unit/deploy/secret-manifest.test.ts` (the bytes),
+`tests/integration/cli/remove/remove.test.ts` (`remove redis`, then the
+render has no `REDIS_URL`).
 
 ## Added and later removed
 

@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { load } from 'js-yaml';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { handoverKubectl, readyHandoverCluster } from '../../_shared/flux-handover-cluster.js';
+import { secretValues } from '../../_shared/secret-manifest.js';
 import { REPO_ROOT } from '../../_shared/source-files.js';
 
 type Call = { tool: 'gh' | 'kubectl'; argv: string[]; input?: string; env?: NodeJS.ProcessEnv };
@@ -304,10 +305,10 @@ describe('fluxSystemSecretManifest', () => {
       kind: 'Secret',
       metadata: { name: 'flux-system', namespace: 'flux-system' },
       type: 'Opaque',
-      stringData: {
-        identity: privateKeyPem,
-        'identity.pub': publicKey,
-        known_hosts: KNOWN_HOSTS,
+      data: {
+        identity: Buffer.from(privateKeyPem).toString('base64'),
+        'identity.pub': Buffer.from(publicKey).toString('base64'),
+        known_hosts: Buffer.from(KNOWN_HOSTS).toString('base64'),
       },
     });
   });
@@ -358,15 +359,11 @@ describe('rotateFluxDeployKey', () => {
     expect(h.calls.filter((c) => c.tool === 'kubectl').every((c) => c.env === env)).toBe(true);
     // What went in is the Secret, whole, with the key GitHub just took.
     const write = h.calls.find((c) => c.argv[0] === 'replace');
-    const secret = load(write?.input ?? '') as { stringData: Record<string, string> };
-    expect(Object.keys(secret.stringData).sort()).toEqual([
-      'identity',
-      'identity.pub',
-      'known_hosts',
-    ]);
-    expect(secret.stringData.known_hosts).toBe(KNOWN_HOSTS);
+    const secret = secretValues(write?.input ?? '');
+    expect(Object.keys(secret).sort()).toEqual(['identity', 'identity.pub', 'known_hosts']);
+    expect(secret.known_hosts).toBe(KNOWN_HOSTS);
     const posted = h.calls.find((c) => c.argv.includes('POST'))?.argv ?? [];
-    expect(posted).toContain(`key=${secret.stringData['identity.pub']}`);
+    expect(posted).toContain(`key=${secret['identity.pub']}`);
   });
 
   it("a title that only starts like this cluster's is never removed", async () => {
@@ -535,7 +532,13 @@ describe('rotateFluxDeployKey', () => {
       for (const { argv } of h.calls) {
         expect(argv.join(' ')).not.toContain('PRIVATE KEY');
       }
-      const withKey = h.calls.filter((c) => c.input?.includes('-----BEGIN PRIVATE KEY-----'));
+      // The Secret's manifest carries it, base64, and nothing else does.
+      for (const { input } of h.calls) expect(input ?? '').not.toContain('PRIVATE KEY');
+      const withKey = h.calls.filter((c) =>
+        (c.input?.includes('kind: Secret') ? secretValues(c.input).identity : '')?.includes(
+          '-----BEGIN PRIVATE KEY-----',
+        ),
+      );
       expect(withKey.map((c) => `${c.tool} ${c.argv.join(' ')}`)).toEqual([
         `kubectl ${secret ? 'replace' : 'create'} -f -`,
       ]);

@@ -22,6 +22,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { secretValues } from '../../_shared/secret-manifest.js';
 import { readRepoFile } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 import { certManagerLeaderStdout } from '../helpers/cert-manager-leader-fixture.js';
@@ -518,6 +519,13 @@ function args(restore: typeof RESTORE | null) {
 
 const idx = (pred: (a: string[]) => boolean) => calls.findIndex(pred);
 const infraSecretApply = () => stdin.find((s) => s.data.includes('name: vibecarbon-infra-secrets'));
+/** The infra Secret's values in the deploy's one Secret apply (app and infra on one stdin). */
+const infraSecretValues = () =>
+  secretValues(
+    infraSecretApply()
+      ?.data.split('\n---\n')
+      .find((doc) => doc.includes('name: vibecarbon-infra-secrets')) ?? '',
+  );
 const isBaseApply = (a: string[]) =>
   a[0] === 'kubectl' && a[1] === 'kustomize' && a.some((x) => /k8s-base/.test(x));
 const isDbWait = (a: string[]) =>
@@ -556,9 +564,10 @@ describe('applyK3sManifests with a restore point', () => {
     await applyK3sManifests(args(RESTORE));
 
     const secret = infraSecretApply();
-    expect(secret?.data).toContain(`RESTORE_BACKUP: "${BACKUP}"`);
-    expect(secret?.data).toContain('RESTORE_TARGET: "latest"');
-    expect(secret?.data).toContain('RESTORE_RECOVERY_CONF:');
+    const written = infraSecretValues();
+    expect(written.RESTORE_BACKUP).toBe(BACKUP);
+    expect(written.RESTORE_TARGET).toBe('latest');
+    expect(written.RESTORE_RECOVERY_CONF).toBeTruthy();
 
     const order = [
       secret?.seq ?? -1,
@@ -586,7 +595,7 @@ describe('applyK3sManifests with a restore point', () => {
   it('a db that does not come back leaves the marker set and rolls nothing', async () => {
     dbRolloutExit = 1;
     await expect(applyK3sManifests(args(RESTORE))).rejects.toThrow(/statefulset\/db/);
-    expect(infraSecretApply()?.data).toContain(`RESTORE_BACKUP: "${BACKUP}"`);
+    expect(infraSecretValues().RESTORE_BACKUP).toBe(BACKUP);
     expect(calls.some(isMarkerClear)).toBe(false);
     expect(calls.some(isAppPatch)).toBe(false);
   });

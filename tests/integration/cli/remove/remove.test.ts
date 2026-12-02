@@ -4,7 +4,10 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { buildAppSecretData, buildInfraSecretData } from '../../../../src/lib/deploy/k8s/k3s.js';
+import { secretManifest } from '../../../../src/lib/deploy/k8s/secret-apply.js';
 import { parseDotenv } from '../../../../src/lib/dotenv.js';
+import { secretValues } from '../../../_shared/secret-manifest.js';
 import { REPO_ROOT } from '../../../_shared/source-files.js';
 import { createTempDir } from '../../../_shared/temp-dir.js';
 import {
@@ -80,6 +83,39 @@ describe('vibecarbon remove', () => {
       for (const file of ['.env', '.env.local']) {
         expect(flags(file), file).toEqual([[key, 'false']]);
       }
+    });
+  });
+
+  // The k8s deploy renders the app and infra Secrets from .env.local
+  // (loadEnvLocal, k3s.js) and applies them as `data`, so a key the manifest
+  // leaves out leaves the cluster's Secret too
+  // (tests/integration/docker/k8s-secret-last-applied.test.ts). `remove
+  // redis` must therefore leave REDIS_URL out, or the app keeps dialing a
+  // Redis that is gone.
+  describe("remove takes the add-on's keys out of the next k8s deploy's Secrets", () => {
+    it('redis: REDIS_URL and REDIS_PASSWORD are rendered after add, absent after remove', () => {
+      const render = () => {
+        const envLocal = parseDotenv(readFileSync(join(project, '.env.local'), 'utf-8'));
+        return {
+          app: secretValues(
+            secretManifest('vibecarbon-app-secrets', buildAppSecretData({ envLocal })),
+          ),
+          infra: secretValues(
+            secretManifest('vibecarbon-infra-secrets', buildInfraSecretData({ envLocal })),
+          ),
+        };
+      };
+      assertSuccess(runCli('add', ['redis', '-y'], { cwd: project, timeoutMs: 30_000 }));
+      const on = render();
+      expect(on.app.REDIS_URL).toBe(`redis://:${on.infra.REDIS_PASSWORD}@redis:6379`);
+      expect(on.infra.REDIS_PASSWORD).toMatch(/\S{16,}/);
+
+      assertSuccess(runCli('remove', ['redis', '-y'], { cwd: project, timeoutMs: 30_000 }));
+      const off = render();
+      expect(Object.keys(off.app)).not.toContain('REDIS_URL');
+      expect(Object.keys(off.infra)).not.toContain('REDIS_PASSWORD');
+      // The flag stays, as the explicit false the app server reads.
+      expect(off.app.REDIS_ENABLED).toBe('false');
     });
   });
 

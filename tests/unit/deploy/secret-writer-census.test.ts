@@ -1,6 +1,7 @@
 /**
  * Census: every Secret the CLI renders reaches the cluster without a
- * last-applied annotation.
+ * last-applied annotation, and as `data`, so a key the CLI stops sending
+ * leaves it.
  *
  * Why. A client-side `kubectl apply` stores everything it applied, values
  * included, in plain text in the object's
@@ -14,9 +15,10 @@
  * Rules, over every `.js` file under src/, read with vite's parseAst so a
  * comment never counts:
  *   1. A Secret manifest (`kind: Secret` in a string or template, or
- *      `kind: 'Secret'` in an object literal) is built only inside the three
- *      builders: secretManifest (k3s.js), carbonAutoscalerSecretYaml
- *      (autoscaler-secret.js) and buildRestoredTlsSecret (tls-snapshot.js).
+ *      `kind: 'Secret'` in an object literal) is built only inside the two
+ *      builders: secretManifest (secret-apply.js), the one renderer of every
+ *      Secret the CLI makes up, and buildRestoredTlsSecret (tls-snapshot.js),
+ *      which passes on a Secret a cluster already held.
  *   2. Every builder call's value, through `.map`, `.join`, JSON.stringify, a
  *      local constant, or a function that returns it (a wrapper, whose calls
  *      are then held to the same rule), ends in one of: applySecrets or
@@ -28,12 +30,19 @@
  *   4. No `--save-config` anywhere in src/ (it writes the annotation on a
  *      create), and no Secret in the template's own manifests (carbon/k8s is
  *      applied client-side, as a kustomization).
+ *   5. No manifest line `stringData:` anywhere in src/. A server-side apply
+ *      removes a `data` key its manager leaves out and never a `stringData`
+ *      one (secret-apply.js says why; proven on k3s in
+ *      tests/integration/docker/k8s-secret-last-applied.test.ts), so a
+ *      Secret written that way would keep every key it ever had. A `kubectl
+ *      patch` body's `stringData` property is another writer's own key and
+ *      is not a manifest line.
  */
 import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { parseAst } from 'vite';
 import { describe, expect, it } from 'vitest';
-import { SECRET_APPLY_ARGV } from '../../../src/lib/deploy/k8s/secret-apply.js';
+import { SECRET_APPLY_ARGV, secretManifest } from '../../../src/lib/deploy/k8s/secret-apply.js';
 import {
   calleeName,
   isFunctionNode,
@@ -46,8 +55,7 @@ type Src = { path: string; text: string };
 
 /** Where each primitive builder lives: the only functions that spell out a Secret. */
 const PRIMITIVES: Record<string, string> = {
-  secretManifest: 'src/lib/deploy/k8s/k3s.js',
-  carbonAutoscalerSecretYaml: 'src/lib/deploy/k8s/autoscaler-secret.js',
+  secretManifest: 'src/lib/deploy/k8s/secret-apply.js',
   buildRestoredTlsSecret: 'src/lib/deploy/tls-snapshot.js',
 };
 
@@ -229,7 +237,7 @@ function unsafeSecretWrites(files: Parsed[]): string[] {
 
 const KIND_SECRET_LINE = /(^|\n)\s*kind:\s*['"]?Secret['"]?\s*($|\n)/;
 
-/** `path:line` of each Secret spelled out outside the three primitive builders. */
+/** `path:line` of each Secret spelled out outside the primitive builders. */
 function secretsOutsideBuilders(files: Parsed[]): string[] {
   const out: string[] = [];
   for (const file of files) {
@@ -247,6 +255,25 @@ function secretsOutsideBuilders(files: Parsed[]): string[] {
       const name = outer && functionName(outer.fn, outer.anc);
       if (name && PRIMITIVES[name] === file.path) continue;
       out.push(`${file.path}:${lineOf(file, n)}`);
+    }
+  }
+  return out;
+}
+
+const STRING_DATA_LINE = /(^|\n)\s*stringData:/;
+
+/** `path:line` of each manifest line `stringData:` in a string or a template. */
+function stringDataLines(files: Parsed[]): string[] {
+  const out: string[] = [];
+  for (const file of files) {
+    for (const { n } of file.visits) {
+      const text =
+        n.type === 'Literal' && typeof n.value === 'string'
+          ? n.value
+          : n.type === 'TemplateElement'
+            ? (n.value.cooked ?? '')
+            : '';
+      if (STRING_DATA_LINE.test(text)) out.push(`${file.path}:${lineOf(file, n)}`);
     }
   }
   return out;
@@ -274,7 +301,7 @@ describe('the census matchers', () => {
         await runKubectlWithRetry([...SECRET_APPLY_ARGV], {
           input: list.map((x) => secretManifest(x.name, x.data)).join('\\n---\\n'),
         });
-        const yaml = carbonAutoscalerSecretYaml({ token: 't', configJson: '{}' });
+        const yaml = secretManifest('ca', { token: 't' }, 'kube-system');
         runCommand(kubectlArgv(path, [...SECRET_APPLY_ARGV]), { input: yaml });
         const manifest = buildRestoredTlsSecret(text, {});
         manifest.metadata.resourceVersion = live;
@@ -296,10 +323,26 @@ describe('the census matchers', () => {
       ),
     ]);
     const local = `function a() {
-      const yaml = carbonAutoscalerSecretYaml({});
+      const yaml = secretManifest('ca', {});
       runCommand(kubectlArgv(path, ['apply', '-f', '-']), { input: yaml });
     }`;
     expect(unsafeSecretWrites(fixture(local))).toHaveLength(1);
+    // A wrapper in one file, its client-side apply in another (the
+    // autoscaler's Secret: built in autoscaler-secret.js, written by k3s.js
+    // and scale.js).
+    const across = [
+      parse({
+        path: 'src/a.js',
+        text: `export function caYaml(v) { return secretManifest('ca', v, 'kube-system'); }`,
+      }),
+      parse({
+        path: 'src/b.js',
+        text: `function b() { runCommand(kubectlArgv(p, ['apply', '-f', '-']), { input: caYaml({}) }); }`,
+      }),
+    ];
+    expect(unsafeSecretWrites(across)).toEqual([
+      expect.stringMatching(/^src\/b\.js:1 caYaml\(\): its Secret goes to runCommand\(\)/),
+    ]);
     const wrapper = `export const w = (t) => secretManifest('w', { t });
       async function b() { await runKubectl(['apply', '-f', '-'], { input: w('x') }); }`;
     expect(unsafeSecretWrites(fixture(wrapper))).toEqual([
@@ -320,10 +363,21 @@ describe('the census matchers', () => {
     const tpl = 'function f(n) { return `kind: Secret\\nmetadata:\\n  name: ${n}`; }';
     expect(secretsOutsideBuilders(fixture(tpl))).toEqual(['src/x.js:1']);
     const builder = `export function secretManifest() { return ['kind: Secret'].join('\\n'); }`;
-    expect(secretsOutsideBuilders(fixture(builder, 'src/lib/deploy/k8s/k3s.js'))).toEqual([]);
+    expect(secretsOutsideBuilders(fixture(builder, 'src/lib/deploy/k8s/secret-apply.js'))).toEqual(
+      [],
+    );
     expect(secretsOutsideBuilders(fixture(builder, 'src/other.js'))).toEqual(['src/other.js:1']);
     const notSecret = `const a = 'kind: SecretStore'; const b = { kind: 'ConfigMap' };`;
     expect(secretsOutsideBuilders(fixture(notSecret))).toEqual([]);
+  });
+
+  it('bite: a stringData manifest line is caught, a patch body is not', () => {
+    const line = `function f() { return ['kind: Thing', 'stringData:', '  A: "a"'].join('\\n'); }`;
+    expect(stringDataLines(fixture(line))).toEqual(['src/x.js:1']);
+    const tpl = 'function f() { return `type: Opaque\\nstringData:\\n  A: "a"`; }';
+    expect(stringDataLines(fixture(tpl))).toEqual(['src/x.js:1']);
+    const patch = `const body = JSON.stringify({ stringData: { RESTORE_BACKUP: '' } });`;
+    expect(stringDataLines(fixture(patch))).toEqual([]);
   });
 });
 
@@ -335,7 +389,7 @@ describe('Secret writer census', () => {
     }
   });
 
-  it('rule 1: a Secret is spelled out only in the three builders', () => {
+  it('rule 1: a Secret is spelled out only in the two builders', () => {
     expect(secretsOutsideBuilders(SRC)).toEqual([]);
   });
 
@@ -372,5 +426,12 @@ describe('Secret writer census', () => {
       /(^|\n)\s*(kind:\s*Secret\s*$|secretGenerator:)/m.test(readFileSync(full, 'utf8')),
     );
     expect(manifests.map((full) => relative(REPO_ROOT, full))).toEqual([]);
+  });
+
+  it('rule 5: no Secret is written as stringData, which no apply removes a key from', () => {
+    expect(stringDataLines(SRC)).toEqual([]);
+    const manifest = secretManifest('s', { KEY: 'value' });
+    expect(manifest).toContain('\ndata:\n');
+    expect(manifest).not.toContain('stringData');
   });
 });
