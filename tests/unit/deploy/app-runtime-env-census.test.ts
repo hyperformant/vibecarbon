@@ -14,9 +14,10 @@
  *
  * Every value here is a SENTINEL_<NAME> stand-in, never a real secret.
  */
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { ADDON_ENABLED_KEYS, AVAILABLE_FEATURES, PARKED_FEATURES } from '../../../src/add.js';
 import { featureConfigKeys, featureSecretKeys } from '../../../src/lib/config-registry.js';
 import {
   APP_RUNTIME_EXTRA_KEYS,
@@ -182,6 +183,29 @@ describe('buildAppRuntimeEnv', () => {
   it('refuses an extra that is not an app runtime extra', () => {
     expect(() => buildAppRuntimeEnv({}, { HETZNER_API_TOKEN: 'SENTINEL_X' })).toThrow(
       /HETZNER_API_TOKEN/,
+    );
+  });
+});
+
+// The app server tells the admin pages which add-ons this environment runs
+// from these, at request time: one image serves every environment, so they are
+// never build args. `vibecarbon remove` writes an explicit false, and it has to
+// arrive too: a k8s Secret keeps a key its manifest drops, so only a written
+// false overwrites the true an environment already holds.
+describe('the add-on flags reach the app on k8s, on or off', () => {
+  it('every add-on `add` knows has a flag', () => {
+    const known = [...AVAILABLE_FEATURES.map((f) => f.name), ...PARKED_FEATURES].sort();
+    expect(Object.keys(ADDON_ENABLED_KEYS).sort()).toEqual(known);
+  });
+
+  it.each(Object.entries(ADDON_ENABLED_KEYS))('%s: %s', (addon, key) => {
+    for (const value of ['true', 'false']) {
+      expect(buildAppRuntimeEnv({ [key]: value })).toEqual({ [key]: value });
+      expect(buildAppSecretData({ envLocal: { [key]: value } })[key]).toBe(value);
+    }
+    // The server answers with the name `add` knows the add-on by.
+    expect(readRepoFile('carbon/src/server/routes/_internal/services-status.ts')).toContain(
+      `${addon}: process.env.${key},`,
     );
   });
 });
@@ -373,6 +397,20 @@ describe('compose bundle: app.env', () => {
       expect(appEnv, k).not.toHaveProperty(k);
     }
     expect(appEnvText).not.toContain('SENTINEL_HETZNER_API_TOKEN');
+  });
+
+  it('holds every add-on flag of the server .env, on or off', () => {
+    const flags = Object.fromEntries(
+      Object.values(ADDON_ENABLED_KEYS).map((key, i) => [key, i % 2 ? 'true' : 'false']),
+    );
+    appendFileSync(
+      join(projectDir, '.env'),
+      `${Object.entries(flags)
+        .map(([key, value]) => `${key}=${value}`)
+        .join('\n')}\n`,
+    );
+    stage = renderBundle('myproj', { environment: 'prod' });
+    expect(parseDotenv(readFileSync(join(stage, 'app.env'), 'utf-8'))).toMatchObject(flags);
   });
 
   it('holds the base environment name as VIBECARBON_ENV, and keeps it out of .env', () => {

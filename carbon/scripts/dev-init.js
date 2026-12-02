@@ -109,9 +109,6 @@ const envLines = [
   formatDotenvLine('S3_ACCESS_KEY', DEV.S3_ACCESS_KEY),
   formatDotenvLine('S3_SECRET_KEY', DEV.S3_SECRET_KEY),
   '',
-  '# Optional services',
-  formatDotenvLine('VITE_OBSERVABILITY_ENABLED', 'false'),
-  '',
   '# Analytics (Plausible - leave empty to disable)',
   formatDotenvLine('PLAUSIBLE_DOMAIN', ''),
   formatDotenvLine('PLAUSIBLE_SCRIPT_URL', ''),
@@ -123,7 +120,6 @@ const envLines = [
   '# Environment',
   formatDotenvLine('NODE_ENV', 'development'),
   formatDotenvLine('PORT', '3000'),
-  formatDotenvLine('VITE_ENVIRONMENT', 'development'),
   formatDotenvLine('VITE_APP_VERSION', '0.1.0'),
 ];
 

@@ -82,7 +82,7 @@ describe('parked add-on surface census', () => {
     const text = [
       'Run docker-compose.demo.yml',
       'the Demo add-on',
-      'VITE_DEMO_ENABLED="false"',
+      'DEMO_ENABLED="false"',
       'demos and demolish',
       'ademo and demo2',
     ].join('\n');

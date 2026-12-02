@@ -343,26 +343,29 @@ async function getEnabledServices(): Promise<{
   if (running) return { services, running };
 
   // Env flags as the fallback where Docker cannot be asked.
-  if (process.env.REDIS_ENABLED === 'true' && !services.some((s) => s.container === 'redis')) {
-    services.push(...OPTIONAL_SERVICES.redis);
-  }
-  if (process.env.N8N_ENABLED === 'true' && !services.some((s) => s.container === 'n8n')) {
-    services.push(...OPTIONAL_SERVICES.n8n);
-  }
-  if (
-    process.env.METABASE_ENABLED === 'true' &&
-    !services.some((s) => s.container === 'metabase')
-  ) {
-    services.push(...OPTIONAL_SERVICES.metabase);
-  }
-  if (
-    process.env.OBSERVABILITY_ENABLED === 'true' &&
-    !services.some((s) => s.container === 'prometheus')
-  ) {
-    services.push(...OPTIONAL_SERVICES.observability);
+  for (const addon of enabledAddons()) {
+    const configs = OPTIONAL_SERVICES[addon];
+    if (!services.some((s) => s.container === configs[0].container)) services.push(...configs);
   }
 
   return { services, running };
+}
+
+/**
+ * The add-ons this environment has switched on, by the name `vibecarbon add`
+ * knows each by (the keys of OPTIONAL_SERVICES). `add` writes <NAME>_ENABLED
+ * and every deploy delivers it in the app's runtime env. The admin pages show
+ * an add-on's link from this answer, healthy or not: one app image serves
+ * every environment, so the build cannot know which add-ons one of them runs.
+ */
+function enabledAddons(): string[] {
+  const flags: Record<string, string | undefined> = {
+    redis: process.env.REDIS_ENABLED,
+    n8n: process.env.N8N_ENABLED,
+    metabase: process.env.METABASE_ENABLED,
+    observability: process.env.OBSERVABILITY_ENABLED,
+  };
+  return Object.keys(flags).filter((addon) => flags[addon] === 'true');
 }
 
 // List of optional service containers that should use Docker health check when not in Docker
@@ -543,6 +546,13 @@ servicesStatusRoutes.get('/', async (c) => {
       total,
     },
     services: results,
+    enabledAddons: enabledAddons(),
+    // k8s routes each admin panel by path (/admin/grafana), compose and local
+    // dev by subdomain (grafana.<domain>). The client builds its links from this.
+    adminRouting: isKubernetes ? 'path' : 'subdomain',
+    // The operator's name for this environment, set by every deploy.
+    environment:
+      process.env.VIBECARBON_ENV || (isKubernetes || isDocker ? 'production' : 'development'),
     timestamp: new Date().toISOString(),
   });
 });

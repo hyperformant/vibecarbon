@@ -14,7 +14,12 @@ import { existsSync, readdirSync, rmdirSync, rmSync, unlinkSync } from 'node:fs'
 import { dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as p from '@clack/prompts';
-import { fetchServiceManifest, loadManifest, removeFromBaseKustomization } from './add.js';
+import {
+  ADDON_ENABLED_KEYS,
+  fetchServiceManifest,
+  loadManifest,
+  removeFromBaseKustomization,
+} from './add.js';
 import { addonUpgradeEntries, isContainedRelPath } from './lib/addon-upgrade-files.js';
 import { exitCancelled } from './lib/cli/exit-guard.js';
 import { formatCommandNote } from './lib/cli/help.js';
@@ -25,6 +30,7 @@ import { requireTTYOrFlags } from './lib/cli/tty-guard.js';
 import { c } from './lib/colors.js';
 import { runCommand } from './lib/command.js';
 import { updateProjectConfig } from './lib/config.js';
+import { setEnvVar } from './lib/project.js';
 import { assertInProjectDir } from './lib/project-guard.js';
 import { symlinkedComponent } from './lib/project-write-guard.js';
 import { templatePathFor } from './lib/template-paths.js';
@@ -230,6 +236,11 @@ async function removeService(serviceName, options) {
   if (serviceManifest.kustomization?.entry) {
     removeFromBaseKustomization(serviceManifest.kustomization.entry);
   }
+
+  // Switch the add-on off for the app server. An explicit false, never a
+  // dropped line: the next deploy then overwrites the true the environment
+  // holds, so the admin pages stop linking to a panel that is gone.
+  if (ADDON_ENABLED_KEYS[serviceName]) setEnvVar(ADDON_ENABLED_KEYS[serviceName], 'false');
 
   // Update project manifest
   delete projectManifest.services[serviceName];

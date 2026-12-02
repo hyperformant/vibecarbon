@@ -199,6 +199,92 @@ describe('services status: discovered containers', () => {
   });
 });
 
+// The admin pages learn which add-ons are on from `enabledAddons`, at request
+// time: one app image serves every environment, so the build knows none of
+// them. Enabled is the environment's own setting (<NAME>_ENABLED, written by
+// `vibecarbon add`), whatever the add-on's health and wherever Docker can or
+// cannot be asked.
+describe('services status: enabled add-ons', () => {
+  async function status(env: Record<string, string>, fetchImpl?: typeof fetch) {
+    const app = await appWith(env);
+    if (fetchImpl) vi.stubGlobal('fetch', fetchImpl);
+    const res = await app.request('/status');
+    expect(res.status).toBe(200);
+    return (await res.json()) as { enabledAddons: string[]; services: Row[] };
+  }
+
+  it('names none while no add-on is on', async () => {
+    expect((await status({})).enabledAddons).toEqual([]);
+    const off = { OBSERVABILITY_ENABLED: 'false', REDIS_ENABLED: '', N8N_ENABLED: 'TRUE' };
+    expect((await status(off)).enabledAddons).toEqual([]);
+  });
+
+  it('names an enabled add-on on compose though none of its containers runs', async () => {
+    listProjectContainers.mockResolvedValue(DEV_STACK);
+    const body = await status({ PROJECT_NAME: 'litetest', OBSERVABILITY_ENABLED: 'true' });
+    expect(body.enabledAddons).toEqual(['observability']);
+    expect(body.services.map((r) => r.container)).not.toContain('grafana');
+  });
+
+  it('names an enabled add-on on k8s while it is unhealthy', async () => {
+    const down = vi.fn(async () => {
+      throw new Error('fetch failed');
+    }) as unknown as typeof fetch;
+    const env = { KUBERNETES_SERVICE_HOST: '10.43.0.1', OBSERVABILITY_ENABLED: 'true' };
+    const body = await status(env, down);
+    expect(body.enabledAddons).toEqual(['observability']);
+    expect(body.services.find((r) => r.container === 'grafana')?.status).toBe('unhealthy');
+  });
+
+  it('names each add-on by the name `vibecarbon add` knows it by', async () => {
+    const all = {
+      REDIS_ENABLED: 'true',
+      N8N_ENABLED: 'true',
+      METABASE_ENABLED: 'true',
+      OBSERVABILITY_ENABLED: 'true',
+    };
+    expect((await status(all)).enabledAddons.sort()).toEqual([
+      'metabase',
+      'n8n',
+      'observability',
+      'redis',
+    ]);
+  });
+});
+
+// The same answer says how this environment routes its admin panels and what
+// the operator calls it. Both differ between the environments of one image:
+// k8s routes a panel by path (services/observability/k8s/ingressroute.yaml),
+// compose by subdomain (services/observability/compose/docker-compose.prod.yml).
+describe('services status: the environment this app runs in', () => {
+  async function answer(env: Record<string, string>) {
+    const app = await appWith(env);
+    const res = await app.request('/status');
+    expect(res.status).toBe(200);
+    return (await res.json()) as { adminRouting: string; environment: string };
+  }
+
+  it('routes the admin panels by subdomain on compose and in local dev', async () => {
+    expect((await answer({})).adminRouting).toBe('subdomain');
+  });
+
+  it('routes the admin panels by path on k8s', async () => {
+    expect((await answer({ KUBERNETES_SERVICE_HOST: '10.43.0.1' })).adminRouting).toBe('path');
+  });
+
+  it('names the environment the deploy gave it', async () => {
+    expect((await answer({ VIBECARBON_ENV: 'staging' })).environment).toBe('staging');
+    const k8s = { KUBERNETES_SERVICE_HOST: '10.43.0.1', VIBECARBON_ENV: 'qa' };
+    expect((await answer(k8s)).environment).toBe('qa');
+  });
+
+  it('falls back to development on a dev host and production in a cluster', async () => {
+    expect((await answer({ VIBECARBON_ENV: '' })).environment).toBe('development');
+    const k8s = { KUBERNETES_SERVICE_HOST: '10.43.0.1', VIBECARBON_ENV: '' };
+    expect((await answer(k8s)).environment).toBe('production');
+  });
+});
+
 describe('services restart', () => {
   it('restarts every restartable service except app, the process answering', async () => {
     listProjectContainers.mockResolvedValue(DEV_STACK);

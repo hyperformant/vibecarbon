@@ -25,12 +25,12 @@ describe('getServiceUrl on localhost', () => {
 
   it('omits the port on an unshifted stack (offset 0 / unset)', () => {
     stubLocation('app.localhost');
-    expect(getServiceUrl(grafana)).toBe('http://grafana.localhost');
+    expect(getServiceUrl(grafana, undefined)).toBe('http://grafana.localhost');
   });
 
   it('appends the shifted traefik port when VITE_DEV_PORT_OFFSET is set', () => {
     stubLocation('app.localhost');
     vi.stubEnv('VITE_DEV_PORT_OFFSET', '100');
-    expect(getServiceUrl(grafana)).toBe('http://grafana.localhost:180');
+    expect(getServiceUrl(grafana, undefined)).toBe('http://grafana.localhost:180');
   });
 });

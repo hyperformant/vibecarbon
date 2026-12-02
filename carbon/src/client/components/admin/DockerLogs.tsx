@@ -15,7 +15,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { adminServices, getServiceUrl } from '@/lib/admin-services';
 import { apiFetch } from '@/lib/api';
 import { cn } from '@/lib/utils';
 
@@ -98,17 +97,12 @@ function parseLogLine(line: string): { container?: string; content: string } {
 
 const projectName = import.meta.env.VITE_PROJECT_NAME ?? '{{PROJECT_NAME}}';
 
-function getGrafanaLogsUrl(): string | null {
-  const monitoring = adminServices.find((s) => s.id === 'monitoring');
-  const base = monitoring ? getServiceUrl(monitoring) : null;
-  return base && `${base}/d/${projectName}-logs/logs`;
-}
-
 interface DockerLogsProps {
-  showGrafanaLink?: boolean;
+  /** Where this environment serves Grafana; no link without it. */
+  grafanaUrl?: string;
 }
 
-export function DockerLogs({ showGrafanaLink = false }: DockerLogsProps) {
+export function DockerLogs({ grafanaUrl }: DockerLogsProps) {
   const [selectedContainer, setSelectedContainer] = useState('all');
   const [since, setSince] = useState('10m');
   const [tail, setTail] = useState(200);
@@ -150,8 +144,7 @@ export function DockerLogs({ showGrafanaLink = false }: DockerLogsProps) {
       : containers.find((c) => c.container === selectedContainer)?.name || selectedContainer;
 
   const handleOpenGrafana = () => {
-    const url = getGrafanaLogsUrl();
-    if (url) window.open(url, '_blank', 'noopener,noreferrer');
+    window.open(`${grafanaUrl}/d/${projectName}-logs/logs`, '_blank', 'noopener,noreferrer');
   };
 
   return (
@@ -227,7 +220,7 @@ export function DockerLogs({ showGrafanaLink = false }: DockerLogsProps) {
         </div>
 
         {/* Grafana link */}
-        {showGrafanaLink && (
+        {grafanaUrl && (
           <Button onClick={handleOpenGrafana} size="sm">
             <ExternalLink className="mr-2 size-4" />
             Open Grafana Logs
