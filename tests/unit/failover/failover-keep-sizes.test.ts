@@ -1,8 +1,8 @@
 /**
  * Failover never resizes a server (lib/deploy/failover-sizes.js), on every
  * converge it runs: the drain of workers on another size, the up, the
- * 0-worker revert, and a rerun or resumed failover that finds workers an
- * earlier run made.
+ * revert (to 0 workers, or on a resume to the ones it found), and a rerun or
+ * resumed failover that finds workers an earlier run made.
  *
  * Behavioral, end to end below the cloud: provisionStandbyCapacity runs the
  * REAL convergeClusterInfra (as makeDefaultConverge binds it), the real
@@ -82,8 +82,14 @@ let upOptions: Array<Record<string, unknown>> = [];
 let afterUp: (() => void) | null = null;
 /** The same, after the next up that fails only. */
 let afterFailedUp: (() => void) | null = null;
+/** The next up rejects once it has applied its whole plan. */
+let upFailsAfterApply = false;
 /** The worker Nodes registered with the cluster: a deleted machine's Node stays until kubectl deletes it. */
 let workerNodes: string[] = [];
+/** Workers whose machine comes up and never registers a Node: the provider calls it running. */
+let neverJoins: string[] = [];
+/** Date.now while clockOnSleeps holds it: each sleep the step takes moves it on. */
+let clock = 0;
 /** Every `kubectl delete node` the step ran, by the names it deleted. */
 let nodeDeletes: string[][] = [];
 
@@ -165,7 +171,7 @@ const upStackMock = vi.fn(async (...a: unknown[]) => {
       creates += 1;
       applied.push({ op: 'create', name, to });
       standby.push({ name, role: 'worker', size: String(to) });
-      if (!workerNodes.includes(name)) workerNodes.push(name);
+      if (!workerNodes.includes(name) && !neverJoins.includes(name)) workerNodes.push(name);
     } else if (e.op === 'delete') {
       applied.push({ op: 'delete', name });
       standby = standby.filter((x) => x.name !== name);
@@ -173,6 +179,12 @@ const upStackMock = vi.fn(async (...a: unknown[]) => {
   }
   afterUp?.();
   afterUp = null;
+  if (upFailsAfterApply) {
+    upFailsAfterApply = false;
+    afterFailedUp?.();
+    afterFailedUp = null;
+    throw new Error('error: resource_unavailable');
+  }
   return {
     outputs: { masterIp: '10.0.0.9', k3sToken: 'SENTINEL-k3s-token' },
     summary: {},
@@ -305,7 +317,9 @@ function provision(
     deps: {
       converge,
       kubectl: kubectl(),
-      sleep: async () => {},
+      sleep: async (ms: number) => {
+        clock += ms ?? 0;
+      },
       // As readStackServerSizes reads it: after a refresh that finished.
       readStandbySizes:
         over.readStandbySizes ??
@@ -347,6 +361,8 @@ beforeEach(() => {
   applied = [];
   convergeCalls = [];
   upFailsAfterCreates = null;
+  upFailsAfterApply = false;
+  neverJoins = [];
   upOptions = [];
   afterUp = null;
   afterFailedUp = null;
@@ -370,6 +386,12 @@ function addWorker(n: number, size: string) {
 
 const WHY =
   'failover never resizes a server, since a resize that stalls would hold up the failover.';
+
+/** Date.now on a clock only the step's sleeps move: a join wait reaches its deadline at once. */
+function clockOnSleeps() {
+  clock = Date.now();
+  vi.spyOn(Date, 'now').mockImplementation(() => clock);
+}
 
 describe('failover never resizes a standby server', () => {
   it('(1) no ha.standby types recorded: master and db keep what they run, not the primary types', async () => {
@@ -547,9 +569,80 @@ describe('failover never resizes a standby server', () => {
     );
   });
 
-  it('a resumed failover whose up fails keeps the workers it found: no converge to 0 takes the app away', async () => {
+  // Vultr, 2026-12-01, and four before it: a fresh server the provider calls
+  // running that never answers. Kept, every rerun would wait on it again.
+  it('a resume that adds a worker which never joins goes back to the workers it found, never to 0 and never keeping the new one', async () => {
+    addWorker(1, 'cpx31');
+    neverJoins = ['proj-e4-standby-worker-2'];
+    clockOnSleeps();
+    const err = (await provision({ resuming: true }).catch((e: unknown) => e)) as InstanceType<
+      typeof AbortProvisioningError
+    >;
+
+    expect(err).toBeInstanceOf(AbortProvisioningError);
+    expect(err.cause).toMatchObject({ name: 'NodesNeverJoinedError' });
+    // The up, then back to the 1 worker the standby had before this run.
+    expect(minWorkersRun()).toEqual([2, 1]);
+    expect(applied).toEqual([
+      { op: 'create', name: 'proj-e4-standby-worker-2', to: 'cpx31' },
+      { op: 'delete', name: 'proj-e4-standby-worker-2' },
+    ]);
+    expect(standby.filter((s) => s.role === 'worker').map((s) => s.name)).toEqual([
+      'proj-e4-standby-worker-1',
+    ]);
+    // The kept worker's Node stays: the promoted app may run on it.
+    expect(nodeDeletes).toEqual([]);
+    expectNoResize();
+    expect(err.logLines).toEqual([
+      expect.stringMatching(
+        /^Provisioning failed \(a worker never joined the cluster: .*\)\. Converging the standby back to the 1 worker it had before this run\.$/,
+      ),
+      'Standby back to its 1 worker: the converge removed only workers this run added, since one ' +
+        'that never joins would hold up every rerun, and kept the ones the promoted app may run ' +
+        'on. The rerun that finishes this failover uses them.',
+    ]);
+  });
+
+  it('that converge back carries the pins and keepServerTypes, and refreshes for itself', async () => {
+    addWorker(1, 'cpx31');
+    neverJoins = ['proj-e4-standby-worker-2'];
+    clockOnSleeps();
+    await provision({ resuming: true }).catch(() => {});
+
+    expect(minWorkersRun()).toEqual([2, 1]);
+    const back = convergeCalls[1];
+    expect(back.keepServerTypes).toBe(true);
+    expect(back.overrides).toEqual({
+      masterServerType: 'cx23',
+      dbServerType: 'cx23',
+      workerServerType: 'cpx31',
+      minWorkers: 1,
+    });
+    // Its up follows one that went wrong, so it plans from a fresh refresh.
+    expect(back).not.toHaveProperty('stateRefreshed');
+    expect(upOptions.map((o) => o.stateRefreshed)).toEqual([true, undefined]);
+  });
+
+  it('a resume whose up fails before adding any still goes back to the workers it found', async () => {
     addWorker(1, 'cpx31');
     upFailsAfterCreates = 0;
+    const err = (await provision({ resuming: true }).catch((e: unknown) => e)) as InstanceType<
+      typeof AbortProvisioningError
+    >;
+
+    expect(err).toBeInstanceOf(AbortProvisioningError);
+    expect(minWorkersRun()).toEqual([2, 1]);
+    expect(applied).toEqual([]);
+    expect(standby.filter((s) => s.role === 'worker').map((s) => s.name)).toEqual([
+      'proj-e4-standby-worker-1',
+    ]);
+    expect(nodeDeletes).toEqual([]);
+  });
+
+  it('a resume that adds no workers and fails keeps the ones it found, with no converge at all', async () => {
+    addWorker(1, 'cpx31');
+    addWorker(2, 'cpx31');
+    upFailsAfterApply = true;
     const err = (await provision({ resuming: true }).catch((e: unknown) => e)) as InstanceType<
       typeof AbortProvisioningError
     >;
@@ -558,14 +651,37 @@ describe('failover never resizes a standby server', () => {
     // The up only: no revert.
     expect(minWorkersRun()).toEqual([2]);
     expect(applied).toEqual([]);
-    expect(standby.filter((s) => s.role === 'worker').map((s) => s.name)).toEqual([
-      'proj-e4-standby-worker-1',
-    ]);
+    expect(standby.filter((s) => s.role === 'worker')).toHaveLength(2);
     expect(nodeDeletes).toEqual([]);
     expect(err.logLines).toEqual([
       'Provisioning failed (error: resource_unavailable). The standby keeps its workers rather ' +
         'than going back to 0, since the promoted app may run on them, and the rerun that ' +
         'finishes this failover uses them.',
+    ]);
+  });
+
+  it('a resume whose converge back fails says to finish the failover, never -server-type or destroy', async () => {
+    addWorker(1, 'cpx31');
+    neverJoins = ['proj-e4-standby-worker-2'];
+    clockOnSleeps();
+    // The provider finishes a db resize behind the stack after the up.
+    afterUp = () => {
+      standby[1].size = 'cx33';
+    };
+    const err = (await provision({ resuming: true }).catch((e: unknown) => e)) as InstanceType<
+      typeof AbortProvisioningError
+    >;
+
+    expect(minWorkersRun()).toEqual([2, 1]);
+    // Its preview refused; its up never ran, so the new worker is still there.
+    expect(upStackMock).toHaveBeenCalledTimes(1);
+    expect(standby.filter((s) => s.role === 'worker')).toHaveLength(2);
+    expect(err.logLines?.slice(1)).toEqual([
+      `Revert to 1 worker FAILED (its preview would have resized a server, and ${WHY.slice(0, -1)}; ` +
+        'this is a bug in vibecarbon, please report it with this log).',
+      'proj-e4-standby-db (db) would have gone from cx33 to cx23',
+      'Leftover workers may exist in stack e4-standby; re-run `vibecarbon failover e4` to ' +
+        'finish the failover.',
     ]);
   });
 

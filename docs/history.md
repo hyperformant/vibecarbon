@@ -3218,12 +3218,14 @@ that changes them later, and a `-server-type` naming another size is said
 not to apply and carried into the end report (even when DNS did not move).
 Workers on more than one size are drained on a resume too, and the line
 says the app is down until the new ones are Ready. A resume whose up fails
-keeps the workers it found rather than converging to 0. The drain and the up plan from
+goes back to the workers it found, never to 0: a converge to that count
+deletes only the workers this run added (they are `worker-1..N` in every k8s
+program), and one that added none converges nothing. The drain and the up plan from
 the state the size read refreshed (`stateRefreshed`, passed only by
 failover, never by its revert): the up skips its own refresh, which saves
 10 to 37 s and closes the window in which a resize the provider finished
 after the read reached the up's plan unseen by its preview. Every failover
-converge (the drain, the up and the 0-worker revert) passes
+converge (the drain, the up and the revert) passes
 `keepServerTypes`, whose preview refuses a plan that changes an existing
 server's size before the up (`ServerResizeRefusedError` in
 `converge-cluster.js`). That refusal should never fire, so it calls itself
@@ -3268,7 +3270,11 @@ failover, and that the end report could suggest a downsize.
 **Do not undo:** do not read the standby's sizes from the record, or from
 the state without the refresh. Do not size workers by resizing them: drain
 to 0, then up. Do not drain or revert to 0 in a resumed failover over
-workers that all run one size, `-server-type` or not.
+workers that all run one size, `-server-type` or not, and do not keep the
+workers its failed up added: a fresh server the provider calls running can
+never answer (five hits, the latest a Vultr master on 2026-12-01), every
+rerun would keep it and wait on it again, and `-server-type` does not apply
+on a resume, so nothing would get past it.
 Do not pass `stateRefreshed` from any other caller, from the revert, or
 after a read whose refresh failed. Do not drop `keepServerTypes` from a
 failover converge, the revert included. Do not give the size report a flag
@@ -3280,8 +3286,9 @@ the line only when it resizes nothing but the roles it names.
 built program against the state, and whose cluster keeps a deleted
 machine's Node: the up, the revert, the drain on a rerun, with
 `-server-type`, and with workers on two sizes, the resume that keeps its
-workers with or without `-server-type`, drains mixed ones, and keeps them
-when its up fails, a record behind the
+workers with or without `-server-type`, drains mixed ones, goes back to
+them when its up fails or a worker it added never joins, the pins and no
+`stateRefreshed` on that converge, a record behind the
 servers, a failed read, which converges skip the refresh, and the backstop
 refusing before the up, after a drain, and in the revert),
 `tests/unit/iac/up-stack-state-refreshed.test.ts` (an up refreshes unless

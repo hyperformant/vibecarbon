@@ -1487,14 +1487,15 @@ export async function preflightPilotFailover(_envName, envConfig, deps = {}) {
  * removed first by a converge to 0 workers, which deletes and never resizes,
  * so `-server-type` applies. Not on a resume: the promoted app may run on
  * the workers, so ones that all run one size stay, `-server-type` or not,
- * and a failed up keeps them rather than reverting to 0. Every converge it
- * runs (that drain, the up and the 0-worker revert, on a first run, a rerun
- * or a resumed failover alike) passes those sizes and `keepServerTypes`,
- * whose preview refuses any
- * plan that would still resize a server, before the up: a guard that should
- * never fire. The drain and the up plan from the state the size read just
- * refreshed (`stateRefreshed`), so a resize the provider finishes after that
- * read cannot reach their plan unseen by the preview.
+ * and a failed up goes back to the workers it found, never to 0: only the
+ * ones it added are deleted, since one that never joins would hold up every
+ * rerun. Every converge it runs (that drain, the up and the revert, on a
+ * first run, a rerun or a resumed failover alike) passes those sizes and
+ * `keepServerTypes`, whose preview refuses any plan that would still resize
+ * a server, before the up: a guard that should never fire. The drain and the
+ * up plan from the state the size read just refreshed (`stateRefreshed`), so
+ * a resize the provider finishes after that read cannot reach their plan
+ * unseen by the preview.
  *
  * @param {object} args
  * @param {string} args.envName
@@ -1598,7 +1599,7 @@ async function _provisionStandbyCapacityImpl({
   const serverType = kept.worker;
   // Workers the standby's state holds now, before any converge.
   const keptWorkers = (standbyServers ?? []).filter((s) => s.role === 'worker').length;
-  // Pinned on EVERY converge (the up AND the 0-worker revert), so
+  // Pinned on EVERY converge (the up AND the revert), so
   // buildProgramConfig's current-type slots hold what the standby runs and the
   // converge never plans an in-place resize (reboot) of its master or db node
   // mid-failover. Undefined only when neither the state nor the record names
@@ -1874,17 +1875,20 @@ async function _provisionStandbyCapacityImpl({
       });
     }
     // Generic abort: a provisioning failure converges the standby back to 0
-    // workers (this run never touched the primary), then aborts; a resume
-    // over the workers it kept is the one exception, below.
+    // workers (this run never touched the primary), then aborts. A resume
+    // over the workers it kept goes back to those instead, below.
     const cause = firstErrorLine(err);
     // A worker that never joined: each further one is a line of its own.
     if (err?.name === 'NodesNeverJoinedError') {
       for (const line of err.message.split('\n').slice(1)) p.log.error(line);
     }
+    const workers = (n) => `${n} worker${n === 1 ? '' : 's'}`;
     // A resume that kept the workers it found: the promoted app may run on
-    // them, so no converge to 0 takes them away. The rerun that finishes
-    // the failover keeps them again (keptStandbySizes).
-    if (resuming && kept.drain.length === 0 && keptWorkers > 0) {
+    // them, so no converge to 0 takes them away, and the rerun that finishes
+    // the failover keeps them again (keptStandbySizes). One that added none
+    // changes nothing here.
+    const keepFound = resuming && kept.drain.length === 0 && keptWorkers > 0;
+    if (keepFound && count <= keptWorkers) {
       const kept0 =
         `Provisioning failed (${cause}). The standby keeps its workers rather than going back ` +
         'to 0, since the promoted app may run on them, and the rerun that finishes this ' +
@@ -1895,18 +1899,38 @@ async function _provisionStandbyCapacityImpl({
         { cause: err, logLines: [kept0] },
       );
     }
-    const revertNotice =
-      `Provisioning failed (${cause}). Converging the standby back to 0 workers, ` +
-      `the primary is untouched.`;
+    // One that added workers goes back to the ones it found, never below.
+    // An added worker may be a fresh server the provider calls running that
+    // never answers: kept, every rerun would keep it and wait on it again,
+    // with no way past it, since -server-type does not apply over workers
+    // that all run one size. Workers are worker-1..N in every k8s program,
+    // so this converge deletes only the ones this run added. A Node one of
+    // them registered goes NotReady with its machine, and the rerun's reap
+    // (onlyNotReady, above) removes it; the kept ones' Nodes stay.
+    const revertTo = keepFound ? keptWorkers : 0;
+    const revertNotice = keepFound
+      ? `Provisioning failed (${cause}). Converging the standby back to the ` +
+        `${workers(keptWorkers)} it had before this run.`
+      : `Provisioning failed (${cause}). Converging the standby back to 0 workers, ` +
+        `the primary is untouched.`;
     p.log.warn(revertNotice);
     const logLines = [revertNotice];
 
     try {
-      await converge(convergeArgs({ minWorkers: 0 }));
-      // Pulumi just deleted every worker machine, so every worker Node left
-      // is stale: remove them, or a re-run's workers could not join.
-      await reapStaleStandbyWorkers(servers.standby.ip, sshKeyPathFor(envName), { deps });
-      p.log.info('Standby converged back to 0 workers; no leftover capacity.');
+      await converge(convergeArgs({ minWorkers: revertTo }));
+      if (keepFound) {
+        const back =
+          `Standby back to its ${workers(keptWorkers)}: the converge removed only workers this ` +
+          'run added, since one that never joins would hold up every rerun, and kept the ones ' +
+          'the promoted app may run on. The rerun that finishes this failover uses them.';
+        p.log.info(back);
+        logLines.push(back);
+      } else {
+        // Pulumi just deleted every worker machine, so every worker Node left
+        // is stale: remove them, or a re-run's workers could not join.
+        await reapStaleStandbyWorkers(servers.standby.ip, sshKeyPathFor(envName), { deps });
+        p.log.info('Standby converged back to 0 workers; no leftover capacity.');
+      }
     } catch (revertErr) {
       // Revert ALSO failed — capacity may be stranded. Report the stack + the
       // exact commands to finish the cleanup. Best-effort state summary (real
@@ -1929,7 +1953,7 @@ async function _provisionStandbyCapacityImpl({
       // failover, -server-type does not apply over workers that all run one
       // size (keptStandbySizes), and destroy would take the promoted side.
       const leftover = [
-        `Revert to 0 workers FAILED (${revCause}).`,
+        `Revert to ${workers(revertTo)} FAILED (${revCause}).`,
         ...(refused ? resizeRefusalLines(revertErr.resizes ?? []).slice(1) : []),
         ...summary,
         resuming
