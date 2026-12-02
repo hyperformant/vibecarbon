@@ -14,7 +14,7 @@
  * (it used one provider's token for all of them), and carries on past a
  * failing environment.
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -103,7 +103,12 @@ vi.mock('../../../src/lib/colors.js', async (importOriginal) => ({
 vi.mock('../../../src/lib/telemetry/update-check.js', () => ({ printUpdateNotice: () => {} }));
 
 import { run as accessRun } from '../../../src/access.js';
-import { loadProjectConfig } from '../../../src/lib/config.js';
+import {
+  loadProjectConfig,
+  readProjectConfigFile,
+  STATE_FILE,
+  updateProjectConfig,
+} from '../../../src/lib/config.js';
 import {
   ensureOperatorIpAccess,
   ensureOperatorIpAccessWarn,
@@ -150,15 +155,22 @@ const sorted = (...cidrs: string[]) => [...cidrs].sort();
 let dir: string;
 let errors: string[];
 
+/** Replace the whole project config, as a command in another terminal would save it. */
+const saveProject = (config: object) => {
+  updateProjectConfig(() => config, dir);
+};
+
 function writeProject(environments: Record<string, object>, cidrs: string[] = [TEAMMATE]) {
-  writeFileSync(
-    join(dir, '.vibecarbon.json'),
-    JSON.stringify({ projectName: 'demo', operatorCidrs: cidrs.map(entry), environments }),
-  );
+  saveProject({ projectName: 'demo', operatorCidrs: cidrs.map(entry), environments });
   return loadProjectConfig(dir);
 }
 
-const onDisk = () => JSON.parse(readFileSync(join(dir, '.vibecarbon.json'), 'utf-8'));
+const onDisk = () => readProjectConfigFile(dir);
+/** Both project files as they are on disk (no state file until something saves state). */
+const projectBytes = () =>
+  ['.vibecarbon.json', STATE_FILE].map((file) =>
+    existsSync(join(dir, file)) ? readFileSync(join(dir, file), 'utf-8') : null,
+  );
 const pushedTo = () => m.pushes.map((p) => p.firewallName);
 
 class Exit extends Error {}
@@ -342,7 +354,7 @@ describe('ensureOperatorIpAccessWarnAll', () => {
   it('in CI it trusts the saved list: no detect, nothing saved, nothing pushed, even to an environment whose record lacks the address', async () => {
     vi.stubEnv('CI', 'true');
     const projectConfig = writeProject({ prod: prod(), staging: staging() });
-    const before = readFileSync(join(dir, '.vibecarbon.json'), 'utf-8');
+    const before = projectBytes();
     await ensureOperatorIpAccessWarnAll({
       projectConfig,
       environments: ['prod', 'staging'],
@@ -350,21 +362,21 @@ describe('ensureOperatorIpAccessWarnAll', () => {
       cwd: dir,
     });
     expect(m.fetch).not.toHaveBeenCalled();
-    expect(readFileSync(join(dir, '.vibecarbon.json'), 'utf-8')).toBe(before);
+    expect(projectBytes()).toEqual(before);
     expect(m.pushes).toEqual([]);
   });
 
   it('diagnose and shell under CI never detect, save or push the runner address', async () => {
     vi.stubEnv('CI', 'true');
     const projectConfig = writeProject({ prod: prod() });
-    const before = readFileSync(join(dir, '.vibecarbon.json'), 'utf-8');
+    const before = projectBytes();
     await ensureOperatorIpAccessWarn({
       projectConfig,
       environment: 'prod',
       apiToken: 'token-hetzner',
     });
     expect(m.fetch).not.toHaveBeenCalled();
-    expect(readFileSync(join(dir, '.vibecarbon.json'), 'utf-8')).toBe(before);
+    expect(projectBytes()).toEqual(before);
     expect(m.pushes).toEqual([]);
   });
 
@@ -410,8 +422,8 @@ describe('ensureOperatorIpAccessWarnAll', () => {
     expect(errors.join('\n')).not.toMatch(/staging|DIGITALOCEAN_API_TOKEN/);
   });
 
-  it('a second run within a day leaves .vibecarbon.json byte-identical', async () => {
-    // Projects commit the file: an interactive status must not dirty it.
+  it('a second run within a day leaves both project files byte-identical', async () => {
+    // An interactive status saves nothing it does not have to: no new revision of the state file.
     writeProject({ prod: prod(), staging: staging() });
     const once = () =>
       ensureOperatorIpAccessWarnAll({
@@ -420,11 +432,11 @@ describe('ensureOperatorIpAccessWarnAll', () => {
         cwd: dir,
       });
     await once(); // adds ME, pushes and records both
-    const after = readFileSync(join(dir, '.vibecarbon.json'), 'utf-8');
+    const after = projectBytes();
     m.pushes.length = 0;
     await once();
     expect(m.pushes).toEqual([]);
-    expect(readFileSync(join(dir, '.vibecarbon.json'), 'utf-8')).toBe(after);
+    expect(projectBytes()).toEqual(after);
   });
 
   it("refreshes an entry's lastUsedAt once it is a day old, and re-adds one removed meanwhile", async () => {
@@ -440,7 +452,7 @@ describe('ensureOperatorIpAccessWarnAll', () => {
     // Another terminal removed it from the file this command loaded.
     const cfg = onDisk();
     cfg.operatorCidrs = cfg.operatorCidrs.filter((e: { cidr: string }) => e.cidr !== ME);
-    writeFileSync(join(dir, '.vibecarbon.json'), JSON.stringify(cfg));
+    saveProject(cfg);
     await ensureOperatorIpAccessWarnAll({ projectConfig, environments: ['prod'], cwd: dir });
     expect(mine()).toBeDefined();
   });
@@ -466,7 +478,7 @@ describe('ensureOperatorIpAccessWarnAll', () => {
           ]);
           cfg.operatorCidrs = cfg.operatorCidrs.filter((e: { cidr: string }) => e.cidr !== REMOVED);
           cfg.environments.staging.operatorCidrsPushed = sorted(TEAMMATE, ME);
-          writeFileSync(join(dir, '.vibecarbon.json'), JSON.stringify(cfg));
+          saveProject(cfg);
         }
         return `token-${envConfig.provider}`;
       },
@@ -486,7 +498,7 @@ describe('ensureOperatorIpAccessWarnAll', () => {
       tokenFor: () => {
         const cfg = onDisk();
         cfg.operatorCidrs = cfg.operatorCidrs.filter((e: { cidr: string }) => e.cidr !== ME);
-        writeFileSync(join(dir, '.vibecarbon.json'), JSON.stringify(cfg));
+        saveProject(cfg);
         return 'token-hetzner';
       },
     });
@@ -559,7 +571,7 @@ describe('the command gates push their own environment on the same rule', () => 
     expect(m.pushes).toEqual([]);
   });
 
-  it('a second gated command within a day leaves .vibecarbon.json byte-identical', async () => {
+  it('a second gated command within a day leaves both project files byte-identical', async () => {
     // The same path serves deploy, the gates and, through WarnAll, shell and diagnose.
     writeProject({ prod: prod() });
     const gate = () =>
@@ -571,10 +583,10 @@ describe('the command gates push their own environment on the same rule', () => 
         cwd: dir,
       });
     await gate();
-    const after = readFileSync(join(dir, '.vibecarbon.json'), 'utf-8');
+    const after = projectBytes();
     const again = await gate();
     expect(again).toMatchObject({ added: false, pushed: false, updated: [], missed: [] });
-    expect(readFileSync(join(dir, '.vibecarbon.json'), 'utf-8')).toBe(after);
+    expect(projectBytes()).toEqual(after);
   });
 
   it('a push that finds one HA side of two reports itself as partial, not pushed', async () => {
@@ -704,17 +716,14 @@ describe('vibecarbon access', () => {
   it('prune that fails on an environment exits 1 naming the pruned CIDRs and how to finish', async () => {
     const fresh = new Date().toISOString();
     const old = '2026-01-01T00:00:00.000Z';
-    writeFileSync(
-      join(dir, '.vibecarbon.json'),
-      JSON.stringify({
-        projectName: 'demo',
-        operatorCidrs: [
-          { cidr: ME, addedAt: fresh, lastUsedAt: fresh },
-          { cidr: REMOVED, addedAt: old, lastUsedAt: old },
-        ],
-        environments: { prod: prod(), staging: staging() },
-      }),
-    );
+    saveProject({
+      projectName: 'demo',
+      operatorCidrs: [
+        { cidr: ME, addedAt: fresh, lastUsedAt: fresh },
+        { cidr: REMOVED, addedAt: old, lastUsedAt: old },
+      ],
+      environments: { prod: prod(), staging: staging() },
+    });
     m.failing.add('demo-staging-firewall');
     expect(await access(['prune'])).toBe(1);
     const error = logged(m.log.error);

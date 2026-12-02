@@ -15,6 +15,7 @@ import * as p from '@clack/prompts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CICD_WORKFLOW_FILES } from '../../../src/lib/ci-setup.js';
 import { gitSafeEnv } from '../../../src/lib/command.js';
+import { readProjectConfigFile } from '../../../src/lib/config.js';
 import { createdK8sProject, withGitOrigin } from '../../_shared/gitops-project.js';
 import { recordedEnv } from '../../_shared/recorded-env.js';
 
@@ -310,9 +311,7 @@ describe('deployK8sGitOps hands the cluster to Flux itself', () => {
     );
     // Nothing written, pushed or handed over.
     expect(readFileSync(clusterFile, 'utf-8')).toBe(https);
-    expect(JSON.parse(readFileSync(join(project, '.vibecarbon.json'), 'utf-8'))).toEqual({
-      projectName: 'proj',
-    });
+    expect(readProjectConfigFile(project)).toEqual({ projectName: 'proj' });
     expect(hasMain(origin)).toBe(false);
     expect(githubCalls()).toEqual([]);
     expect(handOverCluster).not.toHaveBeenCalled();

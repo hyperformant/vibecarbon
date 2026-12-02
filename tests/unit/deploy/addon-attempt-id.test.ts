@@ -1,6 +1,7 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readProjectConfigFile } from '../../../src/lib/config.js';
 import { composeStartAddonJobCmd, swapComposeHaRoles } from '../../../src/lib/deploy/compose/ha.js';
 import { reconcileCommand } from '../../../src/lib/deploy/compose/index.js';
 import { attemptEnv, mintAttemptId } from '../../../src/lib/services/addon-start.js';
@@ -66,7 +67,7 @@ describe('a failover passes its own id to the job and saves the same id', () => 
       }),
     );
     swapComposeHaRoles('e2', { attemptId: 'a1b2c3d4e5f6' });
-    const env = JSON.parse(readFileSync(join(dir, '.vibecarbon.json'), 'utf8')).environments.e2;
+    const env = readProjectConfigFile(dir).environments.e2;
     expect(env.lastAttemptId).toBe('a1b2c3d4e5f6');
   });
 });

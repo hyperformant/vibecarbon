@@ -7,6 +7,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { S3Client } from '@aws-sdk/client-s3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readProjectConfigFile } from '../../../src/lib/config.js';
 import {
   appStorageSecretKeys,
   describeAppStorageAccess,
@@ -385,7 +386,7 @@ describe('revoke on destroy', () => {
         spinner: { start: vi.fn(), stop: vi.fn() },
       });
       expect(projectConfig).toMatchObject({ retiredAppKeys: ['AK_S'] });
-      const saved = JSON.parse(readFileSync(join(dir, '.vibecarbon.json'), 'utf-8'));
+      const saved = readProjectConfigFile(dir);
       expect(saved.retiredAppKeys).toEqual(['AK_S']);
       expect(warn).toHaveBeenCalledWith(expect.stringMatching(/configure storage -forget AK_S/));
       expect(leaks.entries).toEqual([]);
@@ -452,7 +453,7 @@ describe('revoke on destroy', () => {
       // The destroy's own config write marks it not found, so the line is
       // not repeated. Never purged: the fence keeps looking for it.
       await DESTROY_EFFECTS.updateProjectConfig(ctx);
-      const saved = JSON.parse(readFileSync(join(dir, '.vibecarbon.json'), 'utf-8'));
+      const saved = readProjectConfigFile(dir);
       expect(saved.destroyedEnvironments.old.appBucketNotFound).toEqual(
         expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
       );
@@ -522,7 +523,7 @@ describe('revoke on destroy', () => {
         'app key fence: proj-abc-old is back in fsn1, though an earlier run found it in no region; fenced it there',
       );
       await DESTROY_EFFECTS.updateProjectConfig(ctx);
-      const saved = JSON.parse(readFileSync(join(dir, '.vibecarbon.json'), 'utf-8'));
+      const saved = readProjectConfigFile(dir);
       expect(saved.destroyedEnvironments.old).not.toHaveProperty('appBucketNotFound');
       expect(saved.destroyedEnvironments.old).not.toHaveProperty('appBucketPurged');
     } finally {
@@ -598,7 +599,7 @@ describe('revoke on destroy', () => {
         },
       ]);
       await DESTROY_EFFECTS.updateProjectConfig(ctx);
-      const saved = JSON.parse(readFileSync(join(dir, '.vibecarbon.json'), 'utf-8'));
+      const saved = readProjectConfigFile(dir);
       expect(saved.destroyedEnvironments.old.s3).toEqual({
         bucket: 'proj-abc-old',
         region: 'nbg1',

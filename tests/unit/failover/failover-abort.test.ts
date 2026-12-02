@@ -11,9 +11,10 @@
  * Also the message census: every refusal that fires while a journal is set
  * names `vibecarbon failover <env> -abort`, never a command that refuses.
  */
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readProjectConfigFile } from '../../../src/lib/config.js';
 import { readRepoFile } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 import { argvOver, composeRoleReply, composeRoleWriteOf } from '../helpers/compose-role-ssh.js';
@@ -257,8 +258,7 @@ describe('recordFailoverAbort: the one save', () => {
     );
     vi.spyOn(process, 'cwd').mockReturnValue(dir);
   };
-  const readEnv = () =>
-    JSON.parse(readFileSync(join(dir, '.vibecarbon.json'), 'utf-8')).environments.prod;
+  const readEnv = () => readProjectConfigFile(dir).environments.prod;
 
   it('clears the journal, drops the identifier, marks degraded, and clears the marker on a proven lift', () => {
     seed(journalEnv({ ha: undefined }) as Record<string, unknown>);

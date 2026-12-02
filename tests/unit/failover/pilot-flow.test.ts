@@ -15,7 +15,7 @@
  * These tests drive the exported building blocks directly with injected deps
  * (`converge`, `kubectl`, `sleep`) so no Pulumi/SSH ever runs.
  */
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as p from '@clack/prompts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -38,6 +38,7 @@ import {
   swapHaRoles,
   waitForWorkersReady,
 } from '../../../src/failover.js';
+import { readProjectConfigFile } from '../../../src/lib/config.js';
 import { assertNoFailoverInFlight } from '../../../src/lib/deploy/failover-guard.js';
 import { waitForStandbyCaughtUp } from '../../../src/lib/deploy/replication.js';
 import { StateTracker } from '../../../src/lib/deploy/state.js';
@@ -2099,7 +2100,7 @@ describe('swapHaRoles', () => {
 
     swapHaRoles('e4');
 
-    const out = JSON.parse(readFileSync(join(dir, '.vibecarbon.json'), 'utf-8'));
+    const out = readProjectConfigFile(dir);
     const env = out.environments.e4;
     // Primary/standby objects swapped wholesale (stack fields ride along).
     expect(env.ha.primary.stack).toBe('e4-standby');

@@ -2,9 +2,10 @@
  * One primary resolver (backup/restore integrity H4). After a failover the
  * persisted roles say which node is live; array order does not.
  */
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readProjectConfigFile } from '../../../src/lib/config.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
 vi.mock('../../../src/lib/ssh.js', async (importOriginal) => ({
@@ -121,8 +122,7 @@ describe('after a failover swap', () => {
     );
     vi.spyOn(process, 'cwd').mockReturnValue(dir);
   };
-  const saved = () =>
-    JSON.parse(readFileSync(join(dir, '.vibecarbon.json'), 'utf-8')).environments.prod;
+  const saved = () => readProjectConfigFile(dir).environments.prod;
 
   const ctx = (envConfig: object) =>
     resolveEnvContext({

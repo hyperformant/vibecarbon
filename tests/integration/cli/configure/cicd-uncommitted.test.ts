@@ -11,9 +11,10 @@
  * uncommitted to the end.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { updateProjectConfig } from '../../../../src/lib/config.js';
 import { gitScrubbedEnv } from '../../../_shared/git-env.js';
 import {
   assertSuccess,
@@ -122,12 +123,12 @@ describe('configure cicd: what this run left to commit', () => {
    */
   describe('every end after Stage 1 says it exactly once', () => {
     const SERVER = { name: 'test-app-e1-master', ip: '203.0.113.7', role: 'primary' };
+    // Through the writer: the record is state, which git ignores, so `reset`
+    // leaves the one an earlier run saved, and a hand write would add a second.
     const withEnv = (name: string, record: Record<string, unknown>) => {
-      const configPath = join(project, '.vibecarbon.json');
-      const config = JSON.parse(readFileSync(configPath, 'utf-8'));
-      config.environments = { ...config.environments, [name]: record };
-      writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
-      commitAll(`record ${name}`);
+      updateProjectConfig((config: { environments?: Record<string, unknown> }) => {
+        config.environments = { ...config.environments, [name]: record };
+      }, project);
     };
     const reset = () => {
       git('checkout', '--', '.');

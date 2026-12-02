@@ -22,6 +22,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readProjectConfigFile } from '../../../src/lib/config.js';
 import { parseDotenv } from '../../../src/lib/dotenv.js';
 import { fakePulumi } from '../../_shared/fake-pulumi-workspace.js';
 import { fakeHetznerStateStore } from '../../_shared/fake-state-store.js';
@@ -341,7 +342,7 @@ describe('compose: provider API plus `stack rm --force`, whatever the passphrase
 
       // Destroy never makes a passphrase of its own.
       expect(existsSync(join(dir, '.env.local'))).toBe(false);
-      expect(JSON.parse(readFileSync(join(dir, '.vibecarbon.json'), 'utf8'))).toEqual({
+      expect(readProjectConfigFile(dir)).toEqual({
         stateEncryption: { fingerprint: statePassphraseFingerprint(PASSPHRASE) },
       });
     },
@@ -697,7 +698,7 @@ describe('k8s, Pulumi refused a passphrase this run made: the real one may exist
     await run('updateProjectConfig', ctx);
 
     expect(entryKept(ctx)).toMatchObject({ unverified: true });
-    const saved = JSON.parse(readFileSync(path, 'utf8'));
+    const saved = readProjectConfigFile(dir);
     const made = parseDotenv(
       readFileSync(join(dir, '.env.local'), 'utf8'),
     ).VIBECARBON_STATE_PASSPHRASE;

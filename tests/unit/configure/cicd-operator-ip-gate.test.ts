@@ -25,10 +25,11 @@
  * the gate, the notes and the handover are fakes; gitopsTargets and
  * refuseUnreadyGitopsProject are real.
  */
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readProjectConfigFile, updateProjectConfig } from '../../../src/lib/config.js';
 import { BUILD_WORKFLOW } from '../../../src/lib/deploy/k8s/gitops-deploy.js';
 import { readRepoFile } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
@@ -150,7 +151,8 @@ const setTTY = (value: boolean | undefined) =>
 /** The project's record for prod, and the kubeconfigs this machine has (by stack). */
 function project(prod: Record<string, unknown>, kubeconfigs: string[]) {
   m.projectConfig = { projectName: 'proj', environments: { prod } };
-  writeFileSync(join(dir, '.vibecarbon.json'), `${JSON.stringify(m.projectConfig)}\n`);
+  // Through the writer: a test may record a project twice, and the first run saved state.
+  updateProjectConfig(() => structuredClone(m.projectConfig), dir);
   // The build workflow stage 1 installed (mocked here), as this version ships it.
   mkdirSync(join(dir, '.github', 'workflows'), { recursive: true });
   writeFileSync(join(dir, BUILD_WORKFLOW), readRepoFile(`carbon/${BUILD_WORKFLOW}`));
@@ -315,9 +317,7 @@ describe('configure cicd <k8s env> lets the operator in first', () => {
     );
     m.deploy.mockRejectedValue(stop);
     await expect(run()).rejects.toBeInstanceOf(TypeError);
-    expect(
-      JSON.parse(readFileSync(join(dir, '.vibecarbon.json'), 'utf-8')).environments.prod,
-    ).toMatchObject({ cicd: true });
+    expect(readProjectConfigFile(dir).environments.prod).toMatchObject({ cicd: true });
   });
 
   it('a record that cannot be written after a finished handover is said, and the run still succeeds', async () => {
@@ -341,8 +341,7 @@ describe('configure cicd <k8s env> lets the operator in first', () => {
 
 describe('configure cicd records that ci/cd ships the code once flux has the side that serves', () => {
   /** prod as .vibecarbon.json now holds it. */
-  const recorded = () =>
-    JSON.parse(readFileSync(join(dir, '.vibecarbon.json'), 'utf-8')).environments.prod;
+  const recorded = () => readProjectConfigFile(dir).environments.prod;
 
   it('a handover that finishes: cicd set, and the commit an earlier deploy recorded dropped', async () => {
     project({ ...envConfig, deployedCommit: 'a'.repeat(40), deployedDirty: false }, ['prod']);

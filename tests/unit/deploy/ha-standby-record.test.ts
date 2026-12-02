@@ -6,9 +6,10 @@
  * stack). After a failover the record follows the role: the new standby is
  * the old primary, with the old primary's types.
  */
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readProjectConfigFile } from '../../../src/lib/config.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
 vi.mock('../../../src/lib/ssh.js', async (importOriginal) => ({
@@ -124,7 +125,7 @@ describe('after swapHaRoles the record follows the role', () => {
     );
     vi.spyOn(process, 'cwd').mockReturnValue(dir);
     swapHaRoles('prod');
-    const env = JSON.parse(readFileSync(join(dir, '.vibecarbon.json'), 'utf-8')).environments.prod;
+    const env = readProjectConfigFile(dir).environments.prod;
     const stacks = haStacksFrom(env);
     expect(stacks?.standby).toEqual({
       stack: 'prod-primary',
