@@ -3386,7 +3386,7 @@ child that is stopped at the bound it was given).
 
 **Guard:** `tests/unit/status/remote-containers.test.ts`, `tests/unit/status/render-environment.test.ts`, `tests/unit/e2e/status-health-check.test.ts`, `tests/unit/e2e/cluster-scoped-diagnostics.test.ts`.
 
-#### 2026-12-01: Four security cleanups: the magic-link cleanup lock, verified e2e HTTPS behind ssl_valid, Secrets with no plain-text copy, and a pre-commit check for e2e credentials (#TBD)
+#### 2026-12-01: Four security cleanups: the magic-link cleanup lock, verified e2e HTTPS behind ssl_valid, Secrets with no plain-text copy, and a pre-commit check for e2e credentials (#651)
 
 The template's magic-link sign-in clears an expired cleanup lock before the cleanup that removes a password and second factor nobody proved, and a magic-link session on an address that is still unverified (a live lock held the cleanup off) is deleted and refused with "request a new sign-in link". The e2e harness's HTTPS transports, `dnsSafeFetch` and `waitForHealthy`, verify the certificate against the trust store `ssl_valid` uses, and `ssl_valid` runs first in the verify step as the TLS gate: until it passes, each check that needs a trusted certificate is reported as a skip blocked by `ssl_valid`, and the checks over SSH, a provider's API or DNS still run. Every Secret the CLI renders is written by a server-side apply under `vibecarbon-cli` or replaced whole, and each deploy removes kubectl's last-applied annotation from Secrets an earlier version applied client-side, so the first deploy after the upgrade rolls the app pods once. The pre-commit hook stops a commit when a file git tracks or is about to commit holds a credential from `tests/.env.e2e`: a value of 12 characters or more under a key naming a token, secret, key, password, passphrase, private key, credential, auth or PAT. It reads the main checkout's copy as well as the current checkout's, so a commit from a linked worktree is checked too, and it names the key and the file, never the value.
 
@@ -3395,7 +3395,7 @@ The template's magic-link sign-in clears an expired cleanup lock before the clea
 **Do not undo:** do not let a magic-link session stand on an unverified address. Do not turn certificate verification off in an e2e transport to get past a certificate that is still being issued: that is `ssl_valid` failing, and the gate reports it that way. Do not write a Secret with a client-side `kubectl apply` or `--save-config`. Do not make the leak check read only the current checkout's env file: it would be silent in every worktree.
 
 **Guard:** `carbon/tests/db/auth-mfa.test.ts`, `carbon/tests/db/auth-account-linking.test.ts`, `tests/unit/e2e/tls-gate.test.ts`, `tests/unit/deploy/secret-writer-census.test.ts`, `tests/integration/docker/k8s-secret-last-applied.test.ts`, `tests/unit/security/env-e2e-leak.test.ts` and `tests/integration/hooks/env-e2e-leak.test.ts`.
-#### 2026-12-02: Every kube-system workload fits a cluster with one schedulable node (#TBD)
+#### 2026-12-02: Every kube-system workload fits a cluster with one schedulable node (#651)
 
 Vultr's CSI controller ships 2 replicas with required hostname anti-affinity, so on a pilot-light standby (the master plus a db node tainted `dedicated=db:NoSchedule`, no workers) the second replica waited Pending for good and `verify-status` read "standby: kube-system 6/7" (run 46783862586). The Vultr master now patches that term from required to preferred, same selector and topology key, right after the install. Two replicas still spread across nodes when there is room. The pod count held: a standby runs coredns, metrics-server, local-path-provisioner, 2 CSI controllers and 2 CSI nodes (7), and a primary adds the worker's CSI node and the cluster autoscaler (9). Vultr has no CCM. Every other provider's workloads were read at the release its master installs and already fit: one replica each, on the master, with node plugins tolerating the db taint.
 
@@ -3408,7 +3408,7 @@ The same change moves the images those installs pull from Docker Hub onto our gh
 **Do not undo:** do not drop the controller to 1 replica or tolerate the db taint to make a standby read green. A new workload with 2 or more replicas and required hostname anti-affinity must be relaxed by its master.
 
 **Guard:** `tests/unit/deploy/kube-system-placement-census.test.ts` (the upstream releases are kept in `tests/fixtures/kube-system-manifests/`), `tests/unit/providers/vultr-k8s-user-data.test.ts` and `tests/integration/docker/kube-system-placement.test.ts`, which asks a real k3s scheduler.
-#### 2026-12-02: A project sweep never waits on a silent API, and one provider's failure does not stop the rest (#TBD)
+#### 2026-12-02: A project sweep never waits on a silent API, and one provider's failure does not stop the rest (#651)
 
 Every network call the e2e sweeps make now has a bound that fails. The REST calls go through `boundedFetch` (`tests/e2e/utils/bounded-fetch.js`, 30 s, no retry), the DigitalOcean Spaces ListBuckets client has a 10 s connect and 15 s silence bound with one try, and `fetchWithRetry` gives each attempt 60 s. `tests/e2e/sweep-project.ts` loads the network defaults, prints `<project> (<provider>): sweeping...` before each provider, carries on past a provider that throws, and exits 1 listing every provider that threw or could not read a listing.
 
@@ -3419,7 +3419,7 @@ Every network call the e2e sweeps make now has a bound that fails. The REST call
 **Do not undo:** do not add a retry around a sweep call; an unreadable listing marks the sweep incomplete and says so. Do not lift the bound to the CLI's 60 s for Spaces: ten silent regions at 60 s is the 600 s hang again.
 
 **Guard:** `tests/unit/e2e/sweep-network-bounds.test.ts` (a real silent server under the DigitalOcean sweep, and a census over every sweep file for a bare `fetch(` or an unbounded `S3Client`), `tests/unit/lib/fetch-retry-timeout.test.ts`, `tests/unit/e2e/sweep-project-cli.test.ts` (`sweepAll`, the loop under `sweep-project.ts`, with fakes: a throw, an unreadable listing, a hang that ends at its own bound).
-#### 2026-12-02: Destroy, sweeps and lookups never read an error as "gone" or "not found", and never take another project's resource by name (#TBD)
+#### 2026-12-02: Destroy, sweeps and lookups never read an error as "gone" or "not found", and never take another project's resource by name (#651)
 
 `findFirewallByName` throws on every provider when it could not read the listing whole (an error status, a failed later page, a walk past its guard), where Hetzner, DigitalOcean, Linode and Vultr answered null. `deleteFirewallByName` reports a refused DELETE (403, 409, 500) as `apiError` on all five, where DigitalOcean, Linode, Vultr and Scaleway answered "Firewall not found". `deleteSSHKeyByName` throws on an unreadable listing and on a refused DELETE, where it answered false ("SSH key not found") on Hetzner, Linode, Vultr and Scaleway and read DigitalOcean's short walk as "no key". Destroy also reads the load balancers, the servers and the networks it acts on whole (`listLoadBalancersDetailed`, and Hetzner's new `listNetworksDetailed`), so a refused page is reported unverified instead of "No load balancers found" or "No CA-spawned workers found". A server found by name is deleted only when its labels name this project and environment, and the lookup is strict.
 
@@ -3430,7 +3430,7 @@ Names are `<project>-<env>-...`, so project `a-b` env `c` and project `a` env `b
 **Do not undo:** do not turn a failed read back into null, false or an empty list in a lookup a destroy or a push acts on. Do not delete a firewall, VPC or SSH key by name without `assertNoForeignNameClaim`.
 
 **Guard:** `tests/unit/providers/lookup-and-delete-errors.test.ts` (per provider, with a census over every find and delete by name), `tests/unit/destroy/hyphen-name-collisions.test.ts` (the claim check, the autoscaler sweep, a source census over destroy.js).
-#### 2026-12-02: Every released CLI keeps its own minor's patches after main moves a minor (#TBD)
+#### 2026-12-02: Every released CLI keeps its own minor's patches after main moves a minor (#651)
 
 The version channel publishes two lists. `channel.json` keeps the one shape v0.51.0 to v0.55.2 read and stays on the lines v0.55.2 bundles, so only patches move in it. `lines.json` holds one set per line set a release bundles, and every CLI from the next release on reads only the set on its own minors. The job finds the lines from the release tags, reading each tag's `src/lib/images.js` as text without running it, and never drops one.
 
@@ -3439,7 +3439,7 @@ The version channel publishes two lists. `channel.json` keeps the one shape v0.5
 **Do not undo:** do not fold the lists back into one, or plan only main's set. Do not let the job drop a line upstream stopped patching: its CLIs would go back to their bundled copy, which is never newer. Do not change `channel.json`'s shape: v0.55.2 rejects anything else.
 
 **Guard:** `tests/unit/lib/version-channel-lines.test.ts` runs the planner on a Traefik and a k3s minor move and reads the result with v0.55.2's and v0.54.1's own parsers, imported from the tags into `tests/fixtures/` and checked by blob hash. `tests/unit/lib/version-channel.test.ts` and `tests/unit/lib/version-channel-plan.test.ts` cover the reader and the job.
-#### 2026-12-02: The parked GitOps and configure cicd leftovers close (#TBD)
+#### 2026-12-02: The parked GitOps and configure cicd leftovers close (#651)
 
 `diagnose` and `shell` under `CI=true` no longer detect, save or push the runner's address, as `status` already did not: the wrapper they share passed `yes: false`, which is what let CI through. A lock timeout while recording a push that worked is said and no longer read as a failed push. `configure cicd` writes flux's Secret only if it is still the version read before the new deploy key was added, so a run that loses to another removes its own key and never the winner's. A stored pull token is no longer called stale for a rate limit (a 403 carrying `x-ratelimit-remaining: 0` or `retry-after`, from GitHub or ghcr), and one stored under another username is kept and written again under its owner's login. `configure cicd <k8s env>` seeds the repo's `VITE_*` build variables from the environment, which a k8s-only project never did. Flux older than the pinned release is upgraded with the same server-side apply, and the retired root Kustomizations an earlier cluster file left (`vibecarbon-production-*`, the cert-manager webhook's) are switched to `prune: false` and then deleted. The three renderers moved from `carbon/scripts/` to `src/lib/deploy/renderers/`: only the CLI runs them, and a new project got three files nothing there ran.
 
