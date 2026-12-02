@@ -21,7 +21,7 @@
  * its settings, the vibecarbon-app-secrets / vibecarbon-infra-secrets
  * Secrets, cert-manager, the Traefik CRDs, the TLS Certificate) are applied by
  * every `vibecarbon deploy <env>`, as on a cluster without GitOps, from the
- * operator's own .env.local. Nothing is copied to GitHub for them, and no
+ * project's .env. Nothing is copied to GitHub for them, and no
  * cloud provider token goes there: `vibecarbon deploy` hands it to the
  * cluster itself (applyCloudSecrets in ./k3s.js).
  *

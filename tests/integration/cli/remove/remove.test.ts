@@ -4,7 +4,11 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { buildAppSecretData, buildInfraSecretData } from '../../../../src/lib/deploy/k8s/k3s.js';
+import {
+  buildAppSecretData,
+  buildInfraSecretData,
+  loadShippedEnv,
+} from '../../../../src/lib/deploy/k8s/k3s.js';
 import { secretManifest } from '../../../../src/lib/deploy/k8s/secret-apply.js';
 import { parseDotenv } from '../../../../src/lib/dotenv.js';
 import { secretValues } from '../../../_shared/secret-manifest.js';
@@ -86,8 +90,8 @@ describe('vibecarbon remove', () => {
     });
   });
 
-  // The k8s deploy renders the app and infra Secrets from .env.local
-  // (loadEnvLocal, k3s.js) and applies them as `data`, so a key the manifest
+  // The k8s deploy renders the app and infra Secrets from .env
+  // (loadShippedEnv, k3s.js) and applies them as `data`, so a key the manifest
   // leaves out leaves the cluster's Secret too
   // (tests/integration/docker/k8s-secret-last-applied.test.ts). `remove
   // redis` must therefore leave REDIS_URL out, or the app keeps dialing a
@@ -95,7 +99,7 @@ describe('vibecarbon remove', () => {
   describe("remove takes the add-on's keys out of the next k8s deploy's Secrets", () => {
     it('redis: REDIS_URL and REDIS_PASSWORD are rendered after add, absent after remove', () => {
       const render = () => {
-        const envLocal = parseDotenv(readFileSync(join(project, '.env.local'), 'utf-8'));
+        const envLocal = loadShippedEnv(project);
         return {
           app: secretValues(
             secretManifest('vibecarbon-app-secrets', buildAppSecretData({ envLocal })),
@@ -116,6 +120,11 @@ describe('vibecarbon remove', () => {
       expect(Object.keys(off.infra)).not.toContain('REDIS_PASSWORD');
       // The flag stays, as the explicit false the app server reads.
       expect(off.app.REDIS_ENABLED).toBe('false');
+
+      // A deploy ships .env: the same project with no .env.local at all
+      // renders the same Secrets.
+      rmSync(join(project, '.env.local'));
+      expect(render()).toEqual(off);
     });
   });
 

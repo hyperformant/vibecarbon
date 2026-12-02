@@ -79,6 +79,35 @@ export function loadEnvVariables(cwd = process.cwd()) {
 }
 
 /**
+ * The project's `.env` as text, or null when there is none. `.env` is what
+ * ships, in every mode: compose's bundle sends it as the server's baseline
+ * (deploy/bundle.js) and a k8s deploy fills the cluster's Secrets from it
+ * (readShippedEnv). `.env.local` is this machine, local dev and the
+ * operator's own credentials, and no deploy takes an app key or an infra
+ * password from it. One read for both modes, so they cannot drift apart
+ * again: until 2026-12-02 k8s read `.env.local`.
+ *
+ * @param {string} [cwd] - project directory (defaults to process.cwd())
+ * @returns {string | null}
+ */
+export function readShippedEnvText(cwd = process.cwd()) {
+  const envPath = join(cwd, '.env');
+  return existsSync(envPath) ? readFileSync(envPath, 'utf-8') : null;
+}
+
+/**
+ * readShippedEnvText, parsed: the values a deploy ships, or null when the
+ * project has no `.env`.
+ *
+ * @param {string} [cwd] - project directory (defaults to process.cwd())
+ * @returns {Record<string, string> | null}
+ */
+export function readShippedEnv(cwd = process.cwd()) {
+  const text = readShippedEnvText(cwd);
+  return text === null ? null : parseDotenv(text);
+}
+
+/**
  * The project's `.env` with `.env.local` layered over it — the same
  * precedence the running app sees — as a plain key/value bag. This is
  * `readEnvFiles` from dotenv.js (the one dotenv reader) over the SAME files
@@ -134,8 +163,7 @@ export function findEnvDrift(cwd = process.cwd()) {
   const localPath = join(cwd, '.env.local');
   if (!existsSync(localPath)) return [];
   const local = parseDotenv(readFileSync(localPath, 'utf-8'));
-  const envPath = join(cwd, '.env');
-  const base = existsSync(envPath) ? parseDotenv(readFileSync(envPath, 'utf-8')) : {};
+  const base = readShippedEnv(cwd) ?? {};
   const operator = new Set(operatorSecretKeys());
   return Object.keys(local)
     .filter((key) => {
@@ -206,8 +234,7 @@ export function findMissingRequiredEnv(cwd = process.cwd()) {
   } else {
     required = new Set(COMPOSE_REQUIRED_ENV_FALLBACK);
   }
-  const envPath = join(cwd, '.env');
-  const base = existsSync(envPath) ? parseDotenv(readFileSync(envPath, 'utf-8')) : {};
+  const base = readShippedEnv(cwd) ?? {};
   return [...required]
     .filter((key) => {
       const val = base[key];

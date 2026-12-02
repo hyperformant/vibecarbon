@@ -4134,6 +4134,57 @@ and no `stringData:` manifest line in `src/`),
 `tests/integration/cli/remove/remove.test.ts` (`remove redis`, then the
 render has no `REDIS_URL`).
 
+#### 2026-12-02: `.env` is what ships, in every mode (#TBD)
+
+A k8s deploy takes the app's keys and the infra passwords from the project's
+`.env`, the file compose's bundle always shipped, through one read both modes
+share (`readShippedEnv` / `readShippedEnvText`, `src/lib/project.js`). The
+app and infra Secrets, Grafana's admin Secret, the issuer pick
+(`ACME_CA_SERVER`), the k3s-apply gate's digest and the replication password
+(both HA tiers) all moved from `.env.local`. `.env.local` is this machine:
+local dev reads it and the operator's own credentials live there. A k8s
+deploy no longer needs one, and `create` writes a header into each file that
+says which is which.
+
+**Why:** compose built the app's env from `.env` and k8s built it from
+`.env.local`. Every command writes an app key to both, so the two agreed
+until someone edited one by hand, and then one project deployed two values:
+a test Stripe key pasted into `.env.local` for local dev went to a k8s
+production and not to a compose one, and an edit to `.env` alone reached
+compose and never k8s. The deploy's warning ("the deployed app will NOT see
+them") described compose only and was false on k8s. compose-ha gave the
+replication user the `.env.local` password and the db container the `.env`
+one.
+
+**Do not undo:**
+- Do not read `.env.local` in a deploy for anything a server or a cluster
+  receives. It holds provider tokens, the state passphrase and every other
+  environment's storage key, and the rule that none of them ships rests on
+  the file never being a deploy's source.
+- Do not layer the two files (`.env.local` over `.env`) for what ships.
+  That is the app's local dev order, and it sends every local override to
+  production.
+- A missing `.env` stops a k8s deploy (`loadShippedEnv`). Do not turn that
+  into an empty map: the Secrets are applied whole, so an empty map takes
+  every key off a live cluster.
+- `findEnvDrift` warns one way only and skips a key both files set
+  differently. Under this rule that is right in every mode: the `.env.local`
+  value is a local override.
+- Operator credentials still come from the shell or `.env.local`
+  (`readOperatorVar`, `bootstrapOperatorEnv`). None was ever read out of the
+  map this change moved.
+
+A k8s project that hand-edited a deployed value in `.env.local` only copies
+that line to `.env`; the deploy's warning names the key.
+
+**Guard:** `tests/unit/deploy/k8s-reads-shipped-env.test.ts` (the two files
+held apart: an app key, an infra password, the issuer, the replication
+password, the gate's digest; a project with no `.env.local`; a census that no
+file under `src/lib/deploy/k8s/` opens `.env.local`),
+`tests/unit/lib/shared-helper-consumers.test.ts` (one reader, both modes),
+`tests/integration/cli/remove/remove.test.ts` (a created project renders the
+same Secrets with `.env.local` deleted).
+
 ## Added and later removed
 
 | What | Removed | Why |

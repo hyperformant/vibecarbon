@@ -7,13 +7,14 @@
  * dispatch settles (orchestrator), and scale goes through withBundle.
  */
 
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { stripOperatorSecretLines } from '../config-registry.js';
 import { dotenvLineKey, formatDotenvLine, parseDotenv } from '../dotenv.js';
 import { environmentForStack } from '../environment-name.js';
 import { dockerSocketProxyImageRef, resolveDbImage, traefikImageRef } from '../images.js';
 import { perfTimer } from '../perf.js';
+import { readShippedEnvText } from '../project.js';
 import {
   ADDON_JOB_SCRIPT,
   ADDON_SERVICES_SCRIPT,
@@ -394,11 +395,7 @@ function writeBundle(stageDir, projectName, options) {
   }
 
   // Render .env locally with overrides
-  const localEnvPath = join(cwd, '.env');
-  let envContent = '';
-  if (existsSync(localEnvPath)) {
-    envContent = readFileSync(localEnvPath, 'utf-8');
-  }
+  let envContent = readShippedEnvText(cwd) ?? '';
   // Defense-in-depth: this baseline is echoed into the bundle line-for-line
   // below for any key without an explicit override, so an operator-secret
   // key must never survive the read — see stripOperatorSecretLines' doc for

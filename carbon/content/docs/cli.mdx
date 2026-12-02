@@ -329,6 +329,10 @@ Walks you through enabling features and entering API keys, then writes
 everything to `.env.local` and `.env`. Configured credentials are deployed
 automatically when you run `vibecarbon deploy`.
 
+A deploy ships `.env`, in every mode. `.env.local` is this machine: local dev
+reads it, and your provider credentials live there. If you edit a value by
+hand, edit `.env` to change what is deployed.
+
 **Configurable features:** CI/CD (GitHub Actions), Billing (Stripe / Paddle /
 Polar), Google OAuth, Microsoft OAuth, SMTP / Email, Plausible Analytics,
 Globalization (which languages the app ships).
@@ -617,7 +621,7 @@ version wrote there.
 cluster or holds a secret stays with `vibecarbon deploy <env>`: your secrets,
 the database StatefulSet, the TLS certificate, the backup CronJob and its
 settings, the Traefik and registry Deployments, and volumes. The deploy applies
-those from `.env.local` and `.vibecarbon/state.json`, on a GitOps cluster as on any
+those from `.env` and `.vibecarbon/state.json`, on a GitOps cluster as on any
 other.
 Nothing is copied to GitHub for them, and no cloud provider token goes there.
 So after you change a secret or the infrastructure, deploy again. The run ends
