@@ -29,6 +29,10 @@ spec:
       # Traefik. Direct-to-grafana:3000 forgery is bounded by the grafana
       # NetworkPolicy (only {traefik, app} reach :3000) + GF_AUTH_PROXY_WHITELIST.
       - X-Authenticated-User
+    # As the base copy: the auth request gets X-Forwarded-* from the real
+    # request, never the client's, and Traefik reads at most 4 KiB of the answer.
+    trustForwardHeader: false
+    maxResponseBodySize: 4096
 ---
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
