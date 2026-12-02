@@ -485,7 +485,14 @@ function wrongShapes(path: string, text: string): string[] {
     }
     // A k8s-ha record's top-level regions are its sides' (a failover swaps
     // both together, failover.js): the standby's region is secondaryRegion.
-    if (mode === 'kubernetes' && haOn && ha?.type === 'ObjectExpression') {
+    // Not a `status: 'deploying'` one: a redeploy after a failover that passes
+    // the ORIGINAL region flags saves a skeleton with those flags beside the
+    // promoted sides, and a deploy that stops early leaves it on disk. The
+    // final save puts them right (orchestrator.js), so only a finished record
+    // is held to this.
+    const deploying =
+      props.has('status') && stringOf(props.get('status') as AstNode) === 'deploying';
+    if (mode === 'kubernetes' && haOn && ha?.type === 'ObjectExpression' && !deploying) {
       const side = (name: string) => {
         const prop = ha.properties.find((p: AstNode) => keyOf(p) === name);
         const value = prop ? bare(prop.value) : null;
@@ -676,6 +683,10 @@ describe('the census reads the shapes it is for', () => {
       "const n = { deployMode: 'kubernetes', secondaryRegion: 'hel1', ha: { enabled: true, standby: { region: 'fsn1' } } };",
       "const o = { deployMode: 'kubernetes', region: 'hel1', secondaryRegion: 'nbg1', ha: { enabled: true, primary: { region: 'nbg1' }, standby: { region: 'nbg1' } } };",
       "const p = { deployMode: 'kubernetes', region: 'nbg1', secondaryRegion: 'fsn1', ha: { enabled: true, primary: { region: 'nbg1' }, standby: { region: 'fsn1' } } };",
+      // A skeleton a redeploy saves after a failover, with the original flags: not held to it.
+      "const q = { deployMode: 'kubernetes', status: 'deploying', region: 'hel1', secondaryRegion: 'nbg1', ha: { enabled: true, primary: { region: 'nbg1' }, standby: { region: 'hel1' } } };",
+      // The same record once it says it is deployed is.
+      "const r = { deployMode: 'kubernetes', status: 'deployed', region: 'hel1', secondaryRegion: 'nbg1', ha: { enabled: true, primary: { region: 'nbg1' }, standby: { region: 'hel1' } } };",
     ].join('\n');
     expect(wrongShapes('x.ts', text)).toEqual([
       '1: kubernetes with a standby region and no ha.enabled',
@@ -686,6 +697,8 @@ describe('the census reads the shapes it is for', () => {
       '13: a record with a boolean ha',
       "14: k8s-ha whose secondaryRegion is not ha.standby's region",
       "15: k8s-ha whose region is not ha.primary's region",
+      "18: k8s-ha whose secondaryRegion is not ha.standby's region",
+      "18: k8s-ha whose region is not ha.primary's region",
     ]);
   });
 

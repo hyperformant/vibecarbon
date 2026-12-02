@@ -875,7 +875,6 @@ export async function runLifecycle(
   // Set by the teardown sweep when it finds orphans or cannot fully
   // enumerate — gates the scenario verdict (see the sweep block).
   let sweepRegression = false;
-  let failed = false;
   let scenarioError: string | undefined;
 
   // Parent directory for `create` (create writes into parentDir/projectName)
@@ -4427,7 +4426,6 @@ EOF`;
       log: (line) => console.log(`${tag} ${line}`),
     });
     steps.push(...outcome.steps);
-    failed = outcome.aborted;
     scenarioError = outcome.scenarioError;
   } finally {
     // VC_KEEP_ON_FAILURE=1 — operator escape hatch for debugging. Keeps
