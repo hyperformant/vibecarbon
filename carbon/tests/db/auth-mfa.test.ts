@@ -519,6 +519,81 @@ describe.skipIf(!dbTestsEnabled)('two-factor and session assurance (real databas
       });
     });
   });
+
+  describe("a stale magic-link cleanup lock never leaves the attacker's password behind", () => {
+    // Better Auth 1.7.28's magic-link verify takes a lock before its
+    // unproven-account cleanup (dist/db/revoke-unproven-account-access.mjs).
+    // A process killed mid-cleanup leaves the lock row, which expires after
+    // 5 s, and expired rows are swept at most once a minute. A verify that
+    // finds the lock waits up to 2 s, then signs in WITHOUT the cleanup.
+    const lockOf = (userId: string) => `revoke-unproven-account-access:${userId}`;
+
+    const plantLock = async (userId: string, expiresAt: Date) => {
+      const ctx = await auth.$context;
+      // Run Better Auth's once-a-minute sweep now, so for the next minute a
+      // lookup deletes only the expired row it found, never this lock.
+      await ctx.internalAdapter.findVerificationValue(`vctest-sweep-${randomUUID()}`);
+      // Better Auth's own write, as the killed process made it.
+      const reserved = await ctx.internalAdapter.reserveVerificationValue({
+        identifier: lockOf(userId),
+        value: userId,
+        expiresAt,
+      });
+      expect(reserved).toBe(true);
+    };
+
+    const accountState = async (userId: string) =>
+      (
+        await db.query(
+          `select u.email_verified,
+                  (select count(*)::int from public.account a where a.user_id = u.id) as accounts,
+                  (select count(*)::int from public.verification v where v.identifier = $2) as locks
+             from public."user" u where u.id = $1`,
+          [userId, lockOf(userId)],
+        )
+      ).rows[0];
+
+    it("an expired lock is cleared before the link is used, so the owner's cleanup runs", async () => {
+      const { email } = await passwordUser({ verified: false });
+      const userId = await userIdOf(email);
+      await plantLock(userId, new Date(Date.now() - 1_000));
+
+      const victim = await magicLinkSignIn(email);
+      expect(await whoami(victim)).not.toBeNull();
+      expect(await accountState(userId)).toEqual({ email_verified: true, accounts: 0, locks: 0 });
+    });
+
+    it('a live lock refuses the link (no session beside the password); the next link finishes', async () => {
+      const { email } = await passwordUser({ verified: false });
+      const userId = await userIdOf(email);
+      await plantLock(userId, new Date(Date.now() + 60_000));
+
+      sentEmails.length = 0;
+      expect((await post('/api/auth/sign-in/magic-link', { email })).status).toBe(200);
+      const link = new URL(sentEmails.at(-1)?.url as string);
+      const refused = new CookieJar();
+      const res = await get(`${link.pathname}${link.search}`, refused);
+      expect(res.status).toBe(401);
+      expect(await res.json()).toMatchObject({ code: 'MAGIC_LINK_RETRY' });
+      expect(await whoami(refused)).toBeNull();
+      expect(await accountState(userId)).toEqual({ email_verified: false, accounts: 1, locks: 1 });
+      // Only the attacker's own sign-up session: the refused one is gone.
+      const { rows } = await db.query(
+        'select count(*)::int as n from public.session where user_id = $1',
+        [userId],
+      );
+      expect(rows[0].n).toBe(1);
+
+      // The lock runs out; the owner asks for a new link.
+      await db.query(
+        `update public.verification set expires_at = now() - interval '1 second' where identifier = $1`,
+        [lockOf(userId)],
+      );
+      const owner = await magicLinkSignIn(email);
+      expect(await whoami(owner)).not.toBeNull();
+      expect(await accountState(userId)).toEqual({ email_verified: true, accounts: 0, locks: 0 });
+    }, 20_000);
+  });
   describe('fix round 1', () => {
     it('an unconfirmed enrollment cannot reach aal2 with a backup code', async () => {
       const { email, jar } = await passwordUser();

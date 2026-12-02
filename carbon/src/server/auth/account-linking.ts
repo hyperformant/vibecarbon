@@ -1,5 +1,5 @@
 import { APIError } from 'better-auth/api';
-import { and, eq, like } from 'drizzle-orm';
+import { and, eq, like, lte } from 'drizzle-orm';
 import { adminDb } from '../db/client';
 import { dbErrorForLog } from '../db/errors';
 import { account, session, twoFactor, user, verification } from '../db/schema';
@@ -135,6 +135,21 @@ export const SECOND_FACTOR_SESSION_PATHS: ReadonlySet<string> = new Set([
   '/two-factor/disable',
 ]);
 
+/**
+ * Sessions a mailed link issues because it proved the address. Before it
+ * creates one, Better Auth's magic-link verify runs its unproven-account
+ * cleanup (dist/db/revoke-unproven-account-access.mjs): every account link
+ * and session of a never-verified account goes, then the email is marked
+ * verified. So by the time this session exists the account must be
+ * verified. One that is not means the cleanup was skipped, which Better
+ * Auth does when another request holds its cleanup lock for more than 2 s
+ * (a process killed mid-cleanup leaves the lock behind; see
+ * clearExpiredCleanupLock). The attacker's password would then survive
+ * beside the owner's new session, so the session goes and the owner is
+ * asked for a new link, which runs the cleanup.
+ */
+export const EMAIL_PROOF_SESSION_PATHS: ReadonlySet<string> = new Set(['/magic-link/verify']);
+
 async function hasPassword(userId: string): Promise<boolean> {
   const [credential] = await adminDb
     .select({ id: account.id })
@@ -151,12 +166,34 @@ async function sessionExists(sessionId: string, userId: string): Promise<boolean
   return Boolean(row);
 }
 
+async function emailVerified(userId: string): Promise<boolean> {
+  const [row] = await adminDb
+    .select({ emailVerified: user.emailVerified })
+    .from(user)
+    .where(eq(user.id, userId));
+  return row?.emailVerified === true;
+}
+
 export async function rejectOrphanedPasswordSession(
   created: { id: string; userId: string },
   path: string | undefined,
   sourceSessionId?: string | null
 ): Promise<void> {
   if (!path) return;
+  if (EMAIL_PROOF_SESSION_PATHS.has(path)) {
+    if (await emailVerified(created.userId)) return;
+    await adminDb.delete(session).where(eq(session.id, created.id));
+    logger.warn(
+      { userId: created.userId, path },
+      'Magic-link session on an address still unverified (the unproven-account cleanup was skipped): session deleted'
+    );
+    // Only the mailbox's owner holds the link, so the answer can say what
+    // to do: a new link runs the cleanup.
+    throw new APIError('UNAUTHORIZED', {
+      code: 'MAGIC_LINK_RETRY',
+      message: 'Sign-in could not be completed. Please request a new sign-in link.',
+    });
+  }
   let stands: boolean;
   if (PASSWORD_SESSION_PATHS.has(path)) {
     stands = await hasPassword(created.userId);
@@ -215,7 +252,9 @@ export function refuseCredentialUnlinkRow(
  * pre-registered the address and enrolled their own authenticator would
  * leave it behind: the owner could not remove it (that needs aal2, which
  * needs the attacker's codes). This finishes the job: it removes the
- * factor and its trusted-device records, and turns 2FA off.
+ * factor and its trusted-device records, and turns 2FA off. First it
+ * clears an expired cleanup lock (clearExpiredCleanupLock), so Better
+ * Auth's own cleanup is never skipped for one a dead process left.
  *
  * Fail closed and retryable: it runs from a before hook on
  * /magic-link/verify (auth/assurance.ts), BEFORE the link is used up and
@@ -236,7 +275,47 @@ export async function dropUnprovenSecondFactor(email: string): Promise<void> {
     .from(user)
     .where(eq(user.email, email.toLowerCase()));
   if (!owner || owner.emailVerified) return;
+  await clearExpiredCleanupLock(owner.id);
   await removeSecondFactor(owner.id, 'Magic link for an unverified address');
+}
+
+/**
+ * The verification row Better Auth's magic-link cleanup locks an account
+ * with (dist/db/revoke-unproven-account-access.mjs, cleanupLockIdentifier;
+ * tests/structural/auth-session-paths.test.ts holds the installed copy to
+ * this name).
+ */
+function cleanupLockIdentifier(userId: string): string {
+  return `revoke-unproven-account-access:${userId}`;
+}
+
+/**
+ * Delete the cleanup lock of an unverified account when it has expired, as
+ * the magic link is about to be used.
+ *
+ * Better Auth takes the lock for 5 s before its unproven-account cleanup and
+ * removes it when done. A process killed in between leaves it, and from
+ * 1.7.28 expired rows are swept at most once a minute, so for up to a
+ * minute the next magic link finds the lock taken, waits 2 s and signs the
+ * owner in WITHOUT the cleanup: the attacker's password stays. With the
+ * expired lock gone first, that link takes the lock and cleans up. A lock
+ * still inside its 5 s is left alone (a cleanup may be running); if it was
+ * a dead process's, rejectOrphanedPasswordSession refuses the session that
+ * skipped the cleanup and the owner's next link runs it.
+ */
+async function clearExpiredCleanupLock(userId: string): Promise<void> {
+  const removed = await adminDb
+    .delete(verification)
+    .where(
+      and(
+        eq(verification.identifier, cleanupLockIdentifier(userId)),
+        lte(verification.expiresAt, new Date())
+      )
+    )
+    .returning({ id: verification.id });
+  if (removed.length) {
+    logger.warn({ userId }, 'Magic link found an expired cleanup lock: removed it');
+  }
 }
 
 /** The after-update sweep (see dropUnprovenSecondFactor). */

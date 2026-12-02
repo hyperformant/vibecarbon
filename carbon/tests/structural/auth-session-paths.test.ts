@@ -141,6 +141,24 @@ describe('Better Auth session-creating calls are all classified', () => {
     ).toEqual(expected);
   });
 
+  it("the magic-link cleanup lock is the one account-linking.ts clears, and its sessions are checked", () => {
+    // auth/account-linking.ts deletes Better Auth's expired cleanup lock by
+    // name before a magic link is used, and refuses a magic-link session on
+    // an account still unverified. Both lean on revoke-unproven-account-access.
+    const LOCK_NAME = /`revoke-unproven-account-access:\$\{userId\}`/;
+    const revoke = readFileSync(join(DIST, 'db', 'revoke-unproven-account-access.mjs'), 'utf8');
+    expect(revoke, 'Better Auth renamed its cleanup lock: update clearExpiredCleanupLock').toMatch(
+      LOCK_NAME,
+    );
+    expect(revoke, 'Better Auth no longer marks the address verified in its cleanup').toContain(
+      'emailVerified: true',
+    );
+    const src = readFileSync(join(ROOT, 'src/server/auth/account-linking.ts'), 'utf8');
+    expect(src).toMatch(LOCK_NAME);
+    const proofPaths = src.match(/EMAIL_PROOF_SESSION_PATHS[^=]*= new Set\(\[([\s\S]*?)\]\)/)?.[1];
+    expect(proofPaths).toContain("'/magic-link/verify'");
+  });
+
   it('every password-backed path is in PASSWORD_SESSION_PATHS or SECOND_FACTOR_SESSION_PATHS', () => {
     const src = readFileSync(join(ROOT, 'src/server/auth/account-linking.ts'), 'utf8');
     const listed = new Set<string>();
