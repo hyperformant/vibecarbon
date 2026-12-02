@@ -10,6 +10,7 @@ import {
 import { loadComposeUserData } from '../compose-cloud-init.js';
 import { serverResourceOptions } from '../create-timeout.js';
 import { requireOperatorCidrs, sshKeyIdOutput, stackIdentity } from '../program-inputs.js';
+import { linodeReplicationRules } from './linode-k8s.js';
 
 /**
  * @typedef {Object} ComposeStackConfig
@@ -21,6 +22,8 @@ import { requireOperatorCidrs, sshKeyIdOutput, stackIdentity } from '../program-
  * @property {string} serverType
  * @property {Record<string,string>} [labels]
  * @property {string[]} [allowedSshIps]
+ * @property {string} [replicationPeerIp] compose-ha: the peer server's public
+ *                                       IPv4, as recorded (replicationPeerIpFor)
  */
 
 /**
@@ -44,6 +47,8 @@ export function buildLinodeComposeProgram(config) {
   const worldAddresses = { ipv4: ['0.0.0.0/0'], ipv6: ['::/0'] };
   const userData = loadComposeUserData();
   const userDataB64 = Buffer.from(userData, 'utf-8').toString('base64');
+  // compose-ha: the replication rule from the peer server.
+  const replicationRules = linodeReplicationRules(config.replicationPeerIp);
 
   return async () => {
     // Profile-level SSH key resource: Linode instances take raw key
@@ -93,6 +98,7 @@ export function buildLinodeComposeProgram(config) {
           ipv4s: worldAddresses.ipv4,
           ipv6s: worldAddresses.ipv6,
         },
+        ...replicationRules,
       ],
       tags: encodeLabels(labels),
     });

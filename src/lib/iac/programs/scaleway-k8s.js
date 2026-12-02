@@ -24,12 +24,13 @@
  *     every stop, and the db's public address is its WireGuard endpoint. One
  *     IP holds one server, so every node is replaced delete-first.
  *   - The firewall is an `instance.SecurityGroup` with its rules inline, as
- *     on compose, and it declares every rule REST writes too: 22 and 6443
- *     from the saved operator CIDRs (deployK3s and converge-cluster pass
- *     them), and, on a k8s-ha side with a peer on record, UDP 51821 from the
- *     peer's database node (replicationPeerIpFor). Every up refreshes first,
- *     then resets the group to these rules, and the provider compares the
- *     list in order. So they are declared in the one order the REST writers
+ *     on compose (both from scalewayInboundRules), and it declares every rule
+ *     REST writes too: 22 and 6443 from the saved operator CIDRs (deployK3s
+ *     and converge-cluster pass them), and, on an HA side with a peer on
+ *     record, UDP 51821 from the peer's database node
+ *     (replicationPeerIpFor). Every up refreshes first, then resets the
+ *     group to these rules, and the provider compares the list in order. So
+ *     they are declared in the one order the REST writers
  *     (ScalewayProvider.applyOperatorCidrs, buildReplicationFirewallRules)
  *     produce: the web, the replication rule, then 22, then 6443
  *     (tests/unit/iac/k8s-firewall-round-trip-census.test.ts). The next up
@@ -65,8 +66,41 @@ import { vpcCidrForCluster } from '../vpc-cidr.js';
 
 const SERVER = ScalewayProvider.SERVER_RESOURCE_TYPE;
 
-/** The replication rule's port: WireGuard between the k8s-ha database nodes. */
+/** The replication rule's port: WireGuard between the HA pair's database nodes. */
 const REPLICATION_PORT = 51821;
+
+/**
+ * A Scaleway program's inbound security-group rules, k8s and compose alike,
+ * in the one order the REST writers leave the group (the header): the web
+ * (80, 443), the replication rule, then 22, then 6443 (k8s only). One rule
+ * per (port, source): a Scaleway rule carries one ipRange. Ports are numbers
+ * here (dest_port_from and dest_port_to on the wire).
+ * @param {{allowedSshIps: string[], allowedK8sApiIps?: string[], replicationPeerIp?: string}} config
+ * @returns {object[]}
+ */
+export function scalewayInboundRules(config) {
+  const WORLD = ['0.0.0.0/0', '::/0'];
+  const tcp = (port, ipRange) => ({ action: 'accept', protocol: 'TCP', port, ipRange });
+  return [
+    ...WORLD.map((cidr) => tcp(80, cidr)),
+    ...WORLD.map((cidr) => tcp(443, cidr)),
+    // Field for field ScalewayProvider.buildReplicationFirewallRules's rule,
+    // which has no description. None until the peer is on record: the
+    // deploy's REST step opens it then.
+    ...(config.replicationPeerIp
+      ? [
+          {
+            action: 'accept',
+            protocol: 'UDP',
+            port: REPLICATION_PORT,
+            ipRange: `${config.replicationPeerIp}/32`,
+          },
+        ]
+      : []),
+    ...config.allowedSshIps.map((cidr) => tcp(22, cidr)),
+    ...(config.allowedK8sApiIps ?? []).map((cidr) => tcp(6443, cidr)),
+  ];
+}
 
 const IPAM_HINT =
   "If your API key's policy lacks IPAMReadOnly, Scaleway hides that address; add it and deploy again.";
@@ -147,31 +181,8 @@ export function buildScalewayK8sProgram(config) {
   const region = zone.replace(/-\d+$/, '');
   const vpcCidr = vpcCidrForCluster(clusterName, 24);
   const minWorkers = config.minWorkers ?? 1;
-
-  // One rule per (port, source): a Scaleway rule carries one ipRange. Ports
-  // are numbers here (dest_port_from and dest_port_to on the wire). No
-  // private-network rule: the group never sees that traffic (the header).
-  const WORLD = ['0.0.0.0/0', '::/0'];
-  const tcp = (port, ipRange) => ({ action: 'accept', protocol: 'TCP', port, ipRange });
-  const inboundRules = [
-    ...WORLD.map((cidr) => tcp(80, cidr)),
-    ...WORLD.map((cidr) => tcp(443, cidr)),
-    // Field for field ScalewayProvider.buildReplicationFirewallRules's rule,
-    // which has no description. None until the peer is on record: the
-    // deploy's REST step opens it then.
-    ...(config.replicationPeerIp
-      ? [
-          {
-            action: 'accept',
-            protocol: 'UDP',
-            port: REPLICATION_PORT,
-            ipRange: `${config.replicationPeerIp}/32`,
-          },
-        ]
-      : []),
-    ...config.allowedSshIps.map((cidr) => tcp(22, cidr)),
-    ...config.allowedK8sApiIps.map((cidr) => tcp(6443, cidr)),
-  ];
+  // No private-network rule: the group never sees that traffic (the header).
+  const inboundRules = scalewayInboundRules(config);
 
   /** A node's private address, or the program fails, saying why. */
   const requireAddress = (what, consequence) => (privateIps) => {

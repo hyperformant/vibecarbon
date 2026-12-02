@@ -36,8 +36,10 @@ export function buildVultrComposeProgram(config) {
   // (vultr-k8s.js says why): the deploy writes it right after the up, before
   // its first ssh (writeOperatorRulesAfterUp,
   // VultrProvider.OPERATOR_RULES_AFTER_UP), and `vibecarbon access` rewrites
-  // it. A rule both wrote was created again by the next up, which Vultr
-  // refuses ("This rule is already defined").
+  // it. So is compose-ha's replication rule (UDP 51821 from the peer server):
+  // the deploy and the scale write it over REST, and no up touches it. A rule
+  // both wrote was created again by the next up, which Vultr refuses ("This
+  // rule is already defined").
   const WORLD = ['0.0.0.0/0', '::/0'];
   const ruleSpecs = [
     ...WORLD.map((cidr) => ({ port: '80', cidr, notes: 'http' })),

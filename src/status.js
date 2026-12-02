@@ -557,12 +557,12 @@ export function attachBackups(checks, settled) {
  *
  * Task 12 (pilot-light standby spec): ALONGSIDE that pre-existing byte-lag
  * query, also runs a time-based lag query (buildPrimaryLagQuery) on the same
- * primary connection, and — k8s-HA only, compose-ha stays out of scope — a
- * standby-side self-view query (buildStandbyReplayQuery) against
- * `envConfig.ha.standby.masterIp`, both inside the SAME Promise.race timeout
- * envelope as the existing probe. Both rows are threaded to the renderer via
- * the returned `lagLine` (pre-formatted) plus the raw `primaryRow`/
- * `standbyRow` (for JSON consumers). A failure in either new query degrades
+ * primary connection, and, on both HA tiers, a standby-side self-view query
+ * (buildStandbyReplayQuery) against the standby resolvePair names (its
+ * server on compose-ha, its cluster on k8s-ha), both inside the SAME
+ * Promise.race timeout envelope as the existing probe. Both rows are threaded
+ * to the renderer via the returned `lagLine` (pre-formatted) plus the raw
+ * `primaryRow`/`standbyRow` (for JSON consumers). A failure in either new query degrades
  * to a null row — it never fails the whole probe, so the pre-existing
  * streaming/DR-not-guaranteed path above is unaffected.
  *
@@ -638,13 +638,14 @@ export async function checkReplication(envName, envConfig, projectName, deps = {
   }
 
   const probe = (async () => {
-    // Run one psql -tAc query against the PRIMARY over whichever transport
-    // this env uses, shared by the byte-lag query and the time-based
-    // buildPrimaryLagQuery().
-    const runPrimaryPsql = (targetSql) =>
+    // Run one psql -tAc query against one node's database over whichever
+    // transport this env uses: the compose db container on the server, or
+    // the cluster's db pod. Shared by the primary's queries and the
+    // standby's self-view.
+    const runPsql = (ip, pod, targetSql) =>
       isCompose
         ? _sshRun(
-            primary.ip,
+            ip,
             sshKeyPath,
             [
               'bash',
@@ -654,13 +655,25 @@ export async function checkReplication(envName, envConfig, projectName, deps = {
             { timeout: timeoutMs },
           )
         : _sshKubectl(
-            primary.ip,
+            ip,
             sshKeyPath,
-            dbExecArgv(['psql', '-U', 'postgres', '-d', 'postgres', '-tAc', targetSql], {
-              pod: primaryPod,
-            }),
+            dbExecArgv(['psql', '-U', 'postgres', '-d', 'postgres', '-tAc', targetSql], { pod }),
             { timeout: timeoutMs },
           );
+    const runPrimaryPsql = (targetSql) => runPsql(primary.ip, primaryPod, targetSql);
+
+    // The standby's own self-view, both HA tiers. Matters precisely when
+    // primaryRow below is null: a disconnected standby is invisible to
+    // pg_stat_replication, but can still report its own recovery state and
+    // last-replay age. Started now, beside the primary's queries, so a
+    // standby that never answers costs its own timeout once, inside the
+    // envelope, and never the primary's rows. Unreadable is a null row.
+    const standbyRead = standbyIp
+      ? (async () =>
+          parseStandbyReplayRow(
+            await runPsql(standbyIp, await standbyPod, buildStandbyReplayQuery()),
+          ))().catch(() => null)
+      : Promise.resolve(null);
 
     const out = await runPrimaryPsql(sql);
     const line = (typeof out === 'string' ? out : '')
@@ -689,28 +702,6 @@ export async function checkReplication(envName, envConfig, projectName, deps = {
       primaryRow = parsePrimaryLagRow(await runPrimaryPsql(buildPrimaryLagQuery()));
     } catch {
       primaryRow = null;
-    }
-
-    // Standby's own self-view — k8s-HA only (compose-ha stays out of
-    // scope). Matters precisely when primaryRow above is null: a
-    // disconnected standby is invisible to pg_stat_replication, but can
-    // still report its own recovery state + last-replay age.
-    let standbyRow = null;
-    if (standbyPod) {
-      try {
-        const standbyOut = await _sshKubectl(
-          standbyIp,
-          sshKeyPath,
-          dbExecArgv(
-            ['psql', '-U', 'postgres', '-d', 'postgres', '-tAc', buildStandbyReplayQuery()],
-            { pod: await standbyPod },
-          ),
-          { timeout: timeoutMs },
-        );
-        standbyRow = parseStandbyReplayRow(standbyOut);
-      } catch {
-        standbyRow = null;
-      }
     }
 
     // The replication slot (replication-slot.js): its WAL is capped, so a
@@ -747,6 +738,7 @@ export async function checkReplication(envName, envConfig, projectName, deps = {
       writeFenced = null;
     }
 
+    const standbyRow = await standbyRead;
     return {
       ...replication,
       primaryRow,

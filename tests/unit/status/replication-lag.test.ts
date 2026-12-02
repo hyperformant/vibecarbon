@@ -24,6 +24,7 @@
 
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
+import { VC_COMPOSE } from '../../../src/lib/deploy/compose/command.js';
 import {
   buildPrimaryLagQuery,
   buildStandbyReplayQuery,
@@ -214,36 +215,132 @@ describe('checkReplication — standby-side threading (k8s-HA)', () => {
     });
     expect(deps.sshKubectl).not.toHaveBeenCalled();
   });
+});
 
-  it('compose-ha stays out of scope: never attempts a standby-side query', async () => {
-    const envConfig = {
-      deployMode: 'compose-ha',
-      secondaryRegion: 'fsn1',
-      ha: {
-        enabled: true,
-        primary: { stack: 'prod-primary' },
-        standby: { stack: 'prod-standby' },
-      },
-      servers: [
-        { name: 'myproj-prod-primary', stack: 'prod-primary', ip: PRIMARY_IP },
-        { name: 'myproj-prod-standby', stack: 'prod-standby', ip: STANDBY_IP },
-      ],
-    };
-    const sshRun = vi.fn(async (_ip, _key, argv) => {
+// compose-ha runs the same standby self-view, over SSH into the standby
+// server's db container, the transport its primary queries use.
+describe('checkReplication: the standby self-view on compose-ha', () => {
+  const FAKE_KEY_PATH = fileURLToPath(import.meta.url);
+  const PRIMARY_IP = '10.1.2.2';
+  const STANDBY_IP = '10.1.2.3';
+
+  /** The pair after a failover: the standby role is the stack born primary. */
+  const composeHaEnvConfig = ({ swapped = false } = {}) => ({
+    deployMode: 'compose-ha',
+    secondaryRegion: 'fsn1',
+    ha: {
+      enabled: true,
+      primary: { stack: swapped ? 'prod-standby' : 'prod-primary' },
+      standby: { stack: swapped ? 'prod-primary' : 'prod-standby' },
+    },
+    servers: [
+      { name: 'myproj-prod-primary', stack: 'prod-primary', ip: swapped ? STANDBY_IP : PRIMARY_IP },
+      { name: 'myproj-prod-standby', stack: 'prod-standby', ip: swapped ? PRIMARY_IP : STANDBY_IP },
+    ],
+  });
+
+  function makeDeps({
+    primaryLagOut = 'streaming|0.7',
+    standby = async () => 't|0/3000060|0',
+  }: {
+    primaryLagOut?: string;
+    standby?: () => Promise<string>;
+  }) {
+    const sshRun = vi.fn(async (ip: string, _key: string, argv: string[]) => {
       const cmd = argv[argv.length - 1];
-      if (cmd.includes(buildPrimaryLagQuery())) return 'streaming|0.7';
+      if (ip === STANDBY_IP) {
+        if (!cmd.includes(buildStandbyReplayQuery())) throw new Error(`unexpected: ${cmd}`);
+        return standby();
+      }
+      if (cmd.includes(buildPrimaryLagQuery())) return primaryLagOut;
       return 'streaming|2048';
     });
-    const sshKubectl = vi.fn();
-    const deps = {
-      sshRun: withSshContract(sshRun),
-      sshKubectl,
-      snapshots: { get: vi.fn() },
-      sshKeyPathFor: vi.fn(() => FAKE_KEY_PATH),
-      timeoutMs: 5000,
+    return {
+      sshRun,
+      deps: {
+        sshRun: withSshContract(sshRun),
+        sshKubectl: vi.fn(),
+        snapshots: { get: vi.fn() },
+        sshKeyPathFor: vi.fn(() => FAKE_KEY_PATH),
+        timeoutMs: 5000,
+      },
     };
-    const result = await checkReplication('prod', envConfig, 'myproj', deps);
+  }
+
+  it("queries the standby server's db container over SSH and threads its row", async () => {
+    const { sshRun, deps } = makeDeps({ standby: async () => 't|0/3000060|0' });
+    const result = await checkReplication('prod', composeHaEnvConfig(), 'myproj', deps);
+    expect(result.standbyRow).toEqual({
+      inRecovery: true,
+      lastWalReplayLsn: '0/3000060',
+      secondsSinceReplay: 0,
+    });
     expect(result.lagLine).toBe('Replication lag: 0.7s (streaming)');
-    expect(sshKubectl).not.toHaveBeenCalled();
+    const standbyCalls = sshRun.mock.calls.filter(([ip]) => ip === STANDBY_IP);
+    expect(standbyCalls).toHaveLength(1);
+    expect(standbyCalls[0][2][2]).toBe(
+      `cd /opt/myproj && ${VC_COMPOSE} exec -T db psql -U postgres -d postgres -tAc "${buildStandbyReplayQuery()}"`,
+    );
+    expect(deps.sshKubectl).not.toHaveBeenCalled();
+  });
+
+  it('a standby that left recovery shows the DR warning, even with the primary streaming', async () => {
+    const { deps } = makeDeps({ standby: async () => 'f|0/3000060|999' });
+    const result = await checkReplication('prod', composeHaEnvConfig(), 'myproj', deps);
+    expect(result.lagLine).toBe('Replication: standby not in recovery; DR NOT GUARANTEED');
+  });
+
+  it('a disconnected standby (no primary view) still reports its last replay', async () => {
+    const { deps } = makeDeps({ primaryLagOut: '', standby: async () => 't|0/3000060|12' });
+    const result = await checkReplication('prod', composeHaEnvConfig(), 'myproj', deps);
+    expect(result.lagLine).toBe(
+      'Replication lag: unknown (primary view unavailable; standby last replay 12s ago)',
+    );
+  });
+
+  it('after a failover, the self-view reads the server serving the standby role', async () => {
+    const { sshRun, deps } = makeDeps({});
+    await checkReplication('prod', composeHaEnvConfig({ swapped: true }), 'myproj', deps);
+    // resolvePair: the standby role is stack prod-primary, whose server is STANDBY_IP.
+    expect(
+      sshRun.mock.calls.filter(([, , argv]) => argv[2].includes(buildStandbyReplayQuery())),
+    ).toEqual([[STANDBY_IP, FAKE_KEY_PATH, expect.anything(), expect.anything()]]);
+  });
+
+  it("an unreachable standby is a null row and never costs the primary's rows", async () => {
+    const { deps } = makeDeps({
+      standby: async () => {
+        throw new Error('ssh: connect to host 10.1.2.3 port 22: Connection timed out');
+      },
+    });
+    const result = await checkReplication('prod', composeHaEnvConfig(), 'myproj', deps);
+    expect(result.standbyRow).toBeNull();
+    expect(result.streaming).toBe(true);
+    expect(result.lagLine).toBe('Replication lag: 0.7s (streaming)');
+  });
+
+  // Started beside the primary's queries, not after them: the primary's
+  // first answer waits until the standby was asked, which a read queued
+  // behind the primary's would never be.
+  it("asks the standby before the primary's first query answers", async () => {
+    let asked: () => void = () => {};
+    const standbyAsked = new Promise<void>((resolve) => {
+      asked = resolve;
+    });
+    const sshRun = vi.fn(async (ip: string, _key: string, argv: string[]) => {
+      if (ip === STANDBY_IP) {
+        asked();
+        return 't|0/3000060|0';
+      }
+      await standbyAsked;
+      return argv[2].includes(buildPrimaryLagQuery()) ? 'streaming|0.7' : 'streaming|2048';
+    });
+    const result = await checkReplication('prod', composeHaEnvConfig(), 'myproj', {
+      ...makeDeps({}).deps,
+      sshRun: withSshContract(sshRun),
+      timeoutMs: 1000,
+    });
+    expect(result.standbyRow).not.toBeNull();
+    expect(result.lagLine).toBe('Replication lag: 0.7s (streaming)');
   });
 });
