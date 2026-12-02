@@ -2452,7 +2452,7 @@ mutation-checked), and
 
 ### 2026-12: stalled resizes, GitOps rollouts, the deploy branch lock, Scaleway prices, add-on workloads, the k8s-ha handover
 
-#### 2026-12-02: A provider is configured only with its storage keys (#TBD)
+#### 2026-12-02: A provider is configured only with its storage keys (#690)
 
 `vibecarbon configure` counted Hetzner, Linode and Vultr as configured with
 the API token alone, and called their storage keys "needed for backups &
