@@ -60,6 +60,7 @@ import {
   checkAuthSignin,
   checkAuthSignup,
 } from '../../e2e/checks/app-functional.js';
+import { checkClientSettings } from '../../e2e/checks/client-settings.js';
 import * as deployBudget from '../../e2e/checks/deploy-budget.js';
 import {
   FORWARDAUTH_COOKIE,
@@ -203,7 +204,29 @@ async function observability(fetcher: Fetcher, checkName: string) {
   return r;
 }
 
+/** A deploy serving its pages with its own origin filled in. */
+const clientSettingsDeploy: Fetcher = async (url) => {
+  const o = `https://${D}`;
+  if (url === `${o}/`) {
+    return new Response(`<meta property="og:url" content="${o}" />${APP_SHELL_MARKER}`, {
+      headers: { 'content-type': 'text/html' },
+    });
+  }
+  if (url === `${o}/sitemap.xml`) return new Response(`<url><loc>${o}</loc></url>`);
+  if (url === `${o}/robots.txt`) return new Response(`Sitemap: ${o}/sitemap.xml\n`);
+  return HOLLOW['SPA 404 (the app answering an unknown path)']();
+};
+
 const MATRIX: Entry[] = [
+  ...['/', '/sitemap.xml', '/robots.txt'].map(
+    (path): Entry => ({
+      label: `client_settings_origin (${path})`,
+      covers: ['client-settings.ts:checkClientSettings'],
+      isTarget: (u) => u === `https://${D}${path}`,
+      real: clientSettingsDeploy,
+      run: (f) => checkClientSettings(D, { fetcher: f, sleep: noSleep }),
+    }),
+  ),
   {
     label: 'api_health',
     covers: ['health.ts:checkApiHealth'],
