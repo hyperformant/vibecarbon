@@ -1088,6 +1088,13 @@ describe('a server still terminating when deleteServer stops waiting', () => {
       if (url.endsWith(`/servers/${serverId}/action`) && method === 'POST') {
         return jsonResp({ task: { id: 't1' } });
       }
+      if (url.endsWith('/zones/fr-par-1/servers/srv-other') && method === 'GET') {
+        // The stack's own server, which nobody deleted. This fake used to
+        // answer 404 for it, and the line under test still said "still there".
+        return jsonResp({
+          server: { id: 'srv-other', project: SCALEWAY_TEST_PROJECT, tags: PROJECT_TAGS },
+        });
+      }
       if (url.includes('/zones/fr-par-1/ips?') && method === 'GET') {
         return jsonResp({
           ips: inTestProject([

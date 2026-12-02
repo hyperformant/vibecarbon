@@ -311,6 +311,7 @@ export async function snapshotComposeTlsNow({ ip, sshKeyPath, projectName, deps 
       },
     );
   } catch (err) {
+    if (err?.code === 'OPERATOR_IP_CHANGED') throw err;
     throw new Error(`tls-snapshot.sh exited ${err?.status ?? 'abnormally'}`);
   }
 }

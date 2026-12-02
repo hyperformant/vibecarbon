@@ -65,6 +65,34 @@ describe('resolveBackendUrl', () => {
     expect(url).toContain('s3://myapp-storage?');
   });
 
+  it('a record with no region is an error naming the fix, never a Hetzner region for every provider', () => {
+    delete process.env.PULUMI_BACKEND_URL;
+    // It used to sign with `nbg1` here: a DigitalOcean bucket at a Hetzner location.
+    expect(() =>
+      resolveBackendUrl(
+        {
+          bucket: 'myapp-storage',
+          stateBucket: 'myapp-pulumi-state',
+          endpoint: 'https://nyc3.digitaloceanspaces.com',
+        },
+        'digitalocean',
+      ),
+    ).toThrow(
+      'the Pulumi state bucket myapp-pulumi-state has no region on record for this environment, and a guessed one would look for it in the wrong store. every deploy records the region: deploy this environment again, then rerun this command',
+    );
+  });
+
+  it("the state bucket's own region is enough when the app region is missing", () => {
+    delete process.env.PULUMI_BACKEND_URL;
+    const url = resolveBackendUrl({
+      bucket: 'myapp-storage',
+      stateBucket: 'myapp-pulumi-state',
+      endpoint: 'https://nyc3.digitaloceanspaces.com',
+      stateBucketRegion: 'nyc3',
+    });
+    expect(url).toContain('region=nyc3');
+  });
+
   it('honors an explicit PULUMI_BACKEND_URL override', () => {
     process.env.PULUMI_BACKEND_URL = 'file:///tmp/custom-state';
     expect(
