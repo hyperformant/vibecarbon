@@ -28,8 +28,8 @@ const EXPECTED_COMPOSE_SEQUENCE = [
 
 const EXPECTED_K8S_SEQUENCE = [
   'apply-scale-changes',
-  'verify-ready',
   'update-project-config',
+  'verify-ready',
   'finish-outro',
 ];
 
@@ -40,9 +40,9 @@ const EXPECTED_K8S_HA_SEQUENCE = [
   'verify-standby-ready',
   'verify-standby-streaming',
   'resize-primary',
+  'update-project-config',
   're-establish-ha-tunnel',
   'verify-ready',
-  'update-project-config',
   'verify-streaming',
   'finish-outro',
 ];
@@ -133,6 +133,26 @@ describe('planScale(k8s-ha)', () => {
     // After the record, so a degraded verdict never loses the primary's new types.
     expect(at('verify-streaming')).toBeGreaterThan(at('update-project-config'));
     expect(at('verify-streaming')).toBeLessThan(at('finish-outro'));
+  });
+});
+
+describe('planScale(k8s, k8s-ha): each resize is recorded before any wait', () => {
+  // A redeploy builds each cluster from its record: a resize a failed or
+  // killed readiness wait left unrecorded would be resized back.
+  it.each([
+    ['k8s', [['apply-scale-changes', 'update-project-config']]],
+    [
+      'k8s-ha',
+      [
+        ['resize-standby', 'record-standby'],
+        ['resize-primary', 'update-project-config'],
+      ],
+    ],
+  ] as const)('%s', (tier, pairs) => {
+    const names = planStepNames(planScale(tier));
+    for (const [resize, record] of pairs) {
+      expect(names[names.indexOf(resize) + 1], resize).toBe(record);
+    }
   });
 });
 

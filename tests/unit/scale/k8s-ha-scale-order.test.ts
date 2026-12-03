@@ -8,7 +8,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // on its record, so a redeploy does not resize it back. Once the primary's
 // resize is recorded the standby is read streaming again; not streaming then
 // records the pair degraded (the deploy's -allow-degraded verdict) and the
-// scale completes, saying how to resync.
+// scale completes, saying how to resync. Both k8s tiers record each resize
+// before its readiness wait.
 
 const said = vi.hoisted(() => ({ warn: [] as string[], outro: [] as string[] }));
 vi.mock('@clack/prompts', async (orig) => {
@@ -149,9 +150,9 @@ describe('k8s-ha scale: the standby first, the primary once it streams', () => {
       'read:streaming',
       'resize:primary',
     ]);
-    // The primary's resize gets its own tunnel rebuild, then the final save,
-    // then the standby is read streaming from the resized primary.
-    expect(events.slice(8)).toEqual(['tunnel', 'record', 'read:streaming']);
+    // The primary's resize is recorded at once, then gets its own tunnel
+    // rebuild, then the standby is read streaming from the resized primary.
+    expect(events.slice(8)).toEqual(['record', 'tunnel', 'read:streaming']);
     expect(readK8sReplicationState).toHaveBeenCalledWith(
       '1.1.1.1',
       expect.stringContaining('deploy_key_prod'),
@@ -237,5 +238,54 @@ describe('k8s-ha scale: the standby first, the primary once it streams', () => {
     await SCALE_EFFECTS.scaleVerifyStandbyStreaming({ ...ctx(), changes: [], infraChanges: [] });
     await SCALE_EFFECTS.scaleVerifyStandbyStreaming({ ...ctx(), isHA: false });
     expect(readK8sReplicationState).not.toHaveBeenCalled();
+  });
+});
+
+describe('k8s and k8s-ha scale: the new sizes are on record before the readiness wait', () => {
+  // A redeploy builds each cluster from its record: a resize whose readiness
+  // wait fails (or is killed) must not stay recorded at the old types, or the
+  // next deploy resizes it back.
+  const readinessFails = {
+    ...SCALE_EFFECTS,
+    scaleVerifyK8sReady: async (_ctx: unknown, { side }: { side?: string } = {}) => {
+      if (side === 'standby') return;
+      events.push('ready:fail');
+      throw new Error('pods did not all become Ready within 10 min');
+    },
+  };
+
+  it('k8s-ha: the primary is resized, recorded, then its readiness wait fails', async () => {
+    vi.mocked(readK8sReplicationState).mockResolvedValue('streaming');
+    await expect(runPlan(planScale('k8s-ha'), ctx(), readinessFails)).rejects.toThrow(
+      '[step:verify-ready] pods did not all become Ready within 10 min',
+    );
+    const after = events.slice(events.indexOf('resize:primary'));
+    expect(after).toEqual(['resize:primary', 'record', 'tunnel', 'ready:fail']);
+    expect(saved().ha.primary.dbServerType).toBe('cx33');
+    expect(saved().ha.standby.dbServerType).toBe('cpx32');
+    expect(saved().dbServerType).toBe('cx33');
+  });
+
+  it('k8s: the cluster is resized, recorded, then its readiness wait fails', async () => {
+    const single = {
+      region: 'nbg1',
+      masterServerType: 'cx22',
+      dbServerType: 'cx22',
+      workerServerType: 'cx22',
+    };
+    store.config = { projectName: 'proj', environments: { prod: structuredClone(single) } };
+    const k8sCtx = {
+      ...ctx(),
+      envConfig: structuredClone(single),
+      secondaryRegion: undefined,
+      isHA: false,
+      standbyValues: undefined,
+    };
+    await expect(runPlan(planScale('k8s'), k8sCtx, readinessFails)).rejects.toThrow(
+      '[step:verify-ready] pods did not all become Ready within 10 min',
+    );
+    expect(events).toEqual(['resize:primary', 'record', 'ready:fail']);
+    expect(saved().dbServerType).toBe('cx33');
+    expect(saved().masterServerType).toBe('cx22');
   });
 });

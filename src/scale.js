@@ -3681,7 +3681,10 @@ async function scaleVerifyStandbyStreaming(ctx, { after = 'standby' } = {}) {
  * IP survives the type bump, so the persisted `servers[]` block still points
  * at the right hosts after scale; only the sizing inputs need updating. On
  * k8s-ha, a database node the up did replace (no provider does today) has its
- * new addresses saved on its side's `ha` record in the same write.
+ * new addresses saved on its side's `ha` record in the same write. The plans
+ * run it straight after the last resize, before any readiness wait: a wait
+ * that fails or is killed must not leave a resized cluster recorded at its
+ * old types, which the next deploy would resize it back to.
  *
  * With `side` (k8s-ha's record-standby step) only that side's `ha` record is
  * saved: the standby's, as soon as its up returns. The scale may stop before
