@@ -963,7 +963,7 @@ const REGISTRY = [
   })),
 ] as const;
 
-describe.each(REGISTRY)('convergence: $helper', ({ helper, definition, consumers, deepTests }) => {
+describe.each(REGISTRY)('convergence: $helper', ({ helper, definition, consumers }) => {
   it(`is exported from ${definition}`, () => {
     // A function, or a name destructured from a factory (dnsBackend's entry points).
     expect(readRepoFile(definition)).toMatch(
@@ -982,8 +982,12 @@ describe.each(REGISTRY)('convergence: $helper', ({ helper, definition, consumers
         'may now diverge.',
     ).toContain(helper);
   });
+});
 
-  it.each([...deepTests])('deep test %s still exists', (deepTest) => {
+// Several rows share a deep test, so each path is checked once.
+describe('every deep test the registry points at still exists', () => {
+  const DEEP_TESTS = [...new Set(REGISTRY.flatMap((row) => [...row.deepTests]))];
+  it.each(DEEP_TESTS)('%s', (deepTest) => {
     expect(existsSync(join(REPO_ROOT, deepTest))).toBe(true);
   });
 });
