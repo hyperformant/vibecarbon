@@ -2454,6 +2454,58 @@ mutation-checked), and
 
 ### 2026-12: stalled resizes, GitOps rollouts, the deploy branch lock, Scaleway prices, add-on workloads, the k8s-ha handover
 
+#### 2026-12-02: k8s-ha scale proves streaming after the primary too; a standby takes a bigger type from the whole catalog (#TBD)
+
+Two fixes to #700.
+
+k8s-ha `scale` reads the standby streaming again once the primary's resize is
+recorded (`verify-streaming` in `k8sHaScaleSteps`, the same
+`scaleVerifyStandbyStreaming` and 24-read budget as the check before the
+primary). That resize reboots the other end of the stream, and nothing read
+it afterwards. A standby that does not stream then gets the verdict a deploy
+gives under `-allow-degraded`: `markStandbyUnproven` records replication
+degraded and drops `ha.systemIdentifier` (failover refuses the standby), a
+warning and the outro say to resync with `vibecarbon deploy`, and the scale
+exits 0. compose-ha already proved it: its standby is reseeded from the new
+primary only after the primary's last restart (`rejoinComposeStandby`, after
+the cutover's recreate), with the same degraded verdict, so it is unchanged.
+
+`haStandbyType` (`src/lib/sizing.js`) took the standby's type only from each
+role's `ROLE_CANDIDATES`, so a type bigger than every candidate that the
+standby's location does not sell got null, and deploy and scale refused (on
+DigitalOcean, sfo3 to tor1 at `s-4vcpu-8gb-amd`). When no candidate has even
+its RAM there and the type is bigger than every candidate, it now takes the
+cheapest type of the whole catalog there with at least its vCPUs and RAM, own
+CPU class first, then the provider's class order, smallest first where prices
+are unknown (`catalogBySize`): tor1 gets `s-4vcpu-8gb-intel`. Only declared
+classes count, so never an ARM, GPU or other classless type. Every type that
+resolved before resolves the same, a stock-out of candidate-sized types still
+refuses, and a provider with one class (Linode) or no live catalog is
+unchanged.
+
+**Why:** the primary is serving when the second read runs, and failing the
+scale then would report a finished resize as a failure while saying nothing
+the record does not: the degraded record is what failover, status and the
+next deploy read. compose-ha scale gives the same verdict for a reseed it
+cannot prove. The candidates are the small default sizes, so every scale up
+past them on a pair whose locations differ in stock was refused.
+
+**Do not undo:** do not drop the second streaming read, move it before
+`update-project-config` (a degraded verdict must not cost the primary's
+record), or make it fail the scale. Do not let the whole-catalog pick replace
+a candidate pick, or reach a type the candidates cover: that would change
+default deploy sizes and turn stock-out refusals into larger servers.
+
+**Guard:** `tests/unit/scale/k8s-ha-scale-order.test.ts` (streaming after the
+primary; not streaming records degraded and completes),
+`tests/unit/deploy/plan/scale-plan.test.ts`,
+`tests/unit/lib/ha-cpu-class.test.ts` (a type bigger than every candidate on
+DigitalOcean, Hetzner, Vultr and Scaleway; unknown prices; never ARM; a
+stock-out still null; offline unchanged),
+`tests/unit/scale/compose-ha-settle-types.test.ts`,
+`tests/unit/scale/k8s-ha-standby-sells-type.test.ts`,
+`tests/unit/deploy/standby-default-prompts.test.ts`.
+
 #### 2026-12-02: A deploy never resizes a running HA pair (#698)
 
 A fix. `vibecarbon deploy -server-type` on a compose-ha or k8s-ha pair that
