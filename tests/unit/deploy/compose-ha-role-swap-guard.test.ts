@@ -201,10 +201,6 @@ describe('compose-HA role-swap detector', () => {
     expect(detail.lastFailover).toBe('2026-08-10T22:15:00.000Z');
   });
 
-  it('does not fire on a symmetric compose-HA config', () => {
-    expect(detect(healthyComposeHa())).toBeNull();
-  });
-
   // Identity is the recorded `stack`, never a name: a renamed project, or
   // scale's blue-green replacement (it spreads the original entry and stamps
   // `providerServerName` with the provider name of the server's CURRENT

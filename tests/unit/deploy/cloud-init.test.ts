@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buildSetupServerError } from '../../../src/lib/deploy/compose/index.js';
@@ -7,11 +7,6 @@ import { REPO_ROOT } from '../../_shared/source-files.js';
 
 describe('compose cloud-init user_data', () => {
   const cloudInitPath = join(REPO_ROOT, 'carbon', 'cloud-init', 'docker-ce-setup.yaml');
-
-  it('ships the cloud-init YAML in carbon/cloud-init/', () => {
-    // Must be packaged with the CLI so every `vibecarbon deploy` has it.
-    expect(existsSync(cloudInitPath)).toBe(true);
-  });
 
   it('loadComposeUserData returns a valid cloud-config YAML', () => {
     const contents = loadComposeUserData();
@@ -70,12 +65,11 @@ describe('setupServer failure message (SSH connectivity vs cloud-init stall)', (
   });
 
   it('renders the budget it was given in both messages, never a number of its own', () => {
-    const sshMsg = buildSetupServerError('203.0.113.9', false, '', 600_000);
-    expect(sshMsg.message).toContain('within 600s');
-    expect(sshMsg.message).not.toContain('180s');
+    // A budget no caller uses, so a message with a number of its own fails.
+    const sshMsg = buildSetupServerError('203.0.113.9', false, '', 123_000);
+    expect(sshMsg.message).toContain('within 123s');
 
-    const cloudInitMsg = buildSetupServerError('203.0.113.9', true, 'tail', 600_000);
-    expect(cloudInitMsg.message).toContain('within 600s');
-    expect(cloudInitMsg.message).not.toContain('180s');
+    const cloudInitMsg = buildSetupServerError('203.0.113.9', true, 'tail', 123_000);
+    expect(cloudInitMsg.message).toContain('within 123s');
   });
 });

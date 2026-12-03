@@ -33,11 +33,9 @@ import { DB_ROLLOUT_TIMEOUT_S } from '../../../src/lib/deploy/k8s/k3s.js';
 import { DB_STS_BOOT_TIMEOUT_S } from '../../../src/lib/deploy/replication.js';
 import { sourceFiles } from '../../_shared/source-files.js';
 
-const FILES = ['src/lib/deploy/k8s/ha/index.js', 'src/lib/deploy/replication.js'];
-
 // Every src file that touches the db StatefulSet: by its constant, its literal
 // name, or the shared rollout-status argv builder (failover.js reaches the sts
-// only through that builder, which is how it escaped the hand-kept list above).
+// only through that builder, which is how it escaped the old hand-kept list).
 const TOUCHES_DB_STS = /DB_STATEFULSET|statefulset\/db|k8sDbRolloutStatusArgv/;
 const DB_STS_FILES = sourceFiles('src', { exts: ['.js'] }).filter((f) =>
   TOUCHES_DB_STS.test(readFileSync(f, 'utf8')),
@@ -89,21 +87,6 @@ describe('db StatefulSet boot/rollout budgets (the CSI-settle class)', () => {
     expect(DB_ROLLOUT_TIMEOUT_S).toBeGreaterThanOrEqual(DB_STS_BOOT_TIMEOUT_S);
   });
 
-  for (const file of FILES) {
-    it(`${file}: no db-sts rollout wait carries a literal budget below the shared constant`, () => {
-      const source = readFileSync(file, 'utf8');
-      // The db-sts waits should interpolate DB_STS_BOOT_TIMEOUT_S; a literal
-      // is tolerated only at or above it (so a deliberate longer wait can
-      // exist without weakening the floor).
-      for (const hit of dbStsTimeoutLiterals(source)) {
-        expect(
-          hit.seconds,
-          `${file}:${hit.line} — db StatefulSet rollout wait budget below DB_STS_BOOT_TIMEOUT_S`,
-        ).toBeGreaterThanOrEqual(DB_STS_BOOT_TIMEOUT_S);
-      }
-    });
-  }
-
   it('finds the walk target set (guards the census against walking nothing)', () => {
     expect(DB_STS_FILES).toEqual(
       expect.arrayContaining([
@@ -118,6 +101,9 @@ describe('db StatefulSet boot/rollout budgets (the CSI-settle class)', () => {
   for (const file of DB_STS_FILES) {
     it(`${file}: no db-sts wait literal, builder default or builder call argument below the shared budget`, () => {
       const source = readFileSync(file, 'utf8');
+      // The waits should interpolate DB_STS_BOOT_TIMEOUT_S; a literal is
+      // tolerated only at or above it, so a deliberate longer wait can exist
+      // without weakening the floor.
       const all = [
         ...dbStsTimeoutLiterals(source),
         ...builderCallLiterals(source),

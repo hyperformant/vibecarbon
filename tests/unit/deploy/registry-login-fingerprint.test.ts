@@ -1,6 +1,17 @@
-import { createHash } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { readRepoFile } from '../../_shared/source-files.js';
+
+// The logins themselves never run: the gate is what is under test.
+vi.mock('../../../src/lib/deploy/compose/index.js', async (orig) => ({
+  ...((await orig()) as Record<string, unknown>),
+  dockerLoginOnServer: vi.fn(async () => {}),
+}));
+vi.mock('../../../src/lib/deploy/compose/ghcr-login.js', async (orig) => ({
+  ...((await orig()) as Record<string, unknown>),
+  ensureGhcrLoginOn: vi.fn(async () => {}),
+}));
+
+const { EFFECTS } = await import('../../../src/lib/deploy/effects/index.js');
 
 // The registry-login skip gates fingerprinted their token with
 // `token.slice(0, 8)`. For the formats we actually see that is a CONSTANT:
@@ -19,9 +30,21 @@ import { readRepoFile } from '../../_shared/source-files.js';
 //     token itself").
 const effectsSrc = readRepoFile('src/lib/deploy/effects/index.js');
 
-// Re-implements the shipped fingerprint so the PROPERTY (not the source text)
-// is what gets asserted below.
-const sha = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 16);
+/** The gate inputs a login effect records in the deploy state for one server. */
+async function recordedInputs(
+  effect: 'dockerhubLogin' | 'ghcrLogin',
+  creds: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const started: Array<Record<string, unknown>> = [];
+  const state = {
+    shouldSkip: () => false,
+    startStep: (_step: string, inputs: Record<string, unknown>) => started.push(inputs),
+    completeStep: () => {},
+  };
+  await EFFECTS[effect]({ state, sshKeyPath: '/k', serverIp: '192.0.2.1', ...creds } as never);
+  expect(started).toHaveLength(1);
+  return started[0];
+}
 
 describe('registry-login gate fingerprints tokens with a digest, not a prefix', () => {
   it('no login gate slices a raw token', () => {
@@ -44,18 +67,30 @@ describe('registry-login gate fingerprints tokens with a digest, not a prefix', 
     );
   });
 
-  it('two Docker Hub PATs sharing the 8-char prefix produce DIFFERENT fingerprints', () => {
+  it('two Docker Hub PATs sharing the 8-char prefix produce DIFFERENT fingerprints', async () => {
     // The exact case the old gate could not distinguish: revoke and reissue.
     const before = 'dckr_pat_AAAAAAAAAAAAAAAAAAAAAAAAAAA';
     const after = 'dckr_pat_BBBBBBBBBBBBBBBBBBBBBBBBBBB';
     expect(before.slice(0, 8)).toBe(after.slice(0, 8)); // the old bug, pinned
-    expect(sha(before)).not.toBe(sha(after));
+    const fp = async (token: string) =>
+      (await recordedInputs('dockerhubLogin', { dockerHubCreds: { username: 'u', token } }))
+        .tokenFp;
+    expect(await fp(before)).not.toBe(await fp(after));
   });
 
-  it('the fingerprint leaks no token substring', () => {
+  it('the fingerprint leaks no token substring', async () => {
     const token = 'dckr_pat_SUPERSECRETVALUE';
-    const fp = sha(token);
-    expect(token).not.toContain(fp);
-    expect(fp).not.toContain('SUPERSECRET');
+    const recorded = [
+      await recordedInputs('dockerhubLogin', { dockerHubCreds: { username: 'u', token } }),
+      await recordedInputs('ghcrLogin', { ghcrPull: { mode: 'token', token } }),
+    ];
+    for (const inputs of recorded) {
+      const fp = String(inputs.tokenFp);
+      expect(fp).toMatch(/^[0-9a-f]{16}$/);
+      // No 4-character run of the token survives into what the state records.
+      for (let i = 0; i + 4 <= token.length; i++) {
+        expect(JSON.stringify(inputs)).not.toContain(token.slice(i, i + 4));
+      }
+    }
   });
 });

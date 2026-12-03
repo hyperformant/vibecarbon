@@ -757,25 +757,6 @@ describe('the dev channel cleanup (cleanup-db-image-dev.yml)', () => {
   });
 });
 
-describe('arm64 build support survives in the db image delivery chain', () => {
-  // arm64 local dev works because the db image (and the wal-g image it copies
-  // from) publish linux/arm64. The publish-platform half is pinned by the
-  // PUBLISHED_IMAGES entries above; these pin the Dockerfile half. (Deeper
-  // build-shape guards live in tests/unit/deploy/walg-dockerfile-arch.test.ts.)
-  it('docker/wal-g/Dockerfile cross-compiles from TARGETARCH', () => {
-    const dockerfile = readRepoFile('docker/wal-g/Dockerfile');
-    expect(dockerfile).toMatch(/ARG TARGETARCH/);
-    expect(dockerfile).toMatch(/GOARCH=\$\{?TARGETARCH\}?/);
-  });
-
-  it('docker/postgres-walg/Dockerfile executes wal-g --version at build time', () => {
-    // Executing the binary during the build (natively on each arch) is the only
-    // place a wrong-arch wal-g fails loudly instead of shipping a database
-    // with silently dead backups behind green health checks.
-    expect(readRepoFile('docker/postgres-walg/Dockerfile')).toMatch(/wal-g --version/);
-  });
-});
-
 describe('compose pulls the published db image rather than building one', () => {
   // This is the fact that makes arm64 publishing necessary for the db image:
   // local dev on Apple Silicon pulls it.

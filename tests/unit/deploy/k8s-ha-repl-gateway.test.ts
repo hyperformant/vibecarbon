@@ -622,6 +622,7 @@ describe('setupReplication — WireGuard repl-gateway transport', () => {
     const res = await runWithFakeTimers(() => setupReplication(opts));
     expect(res.streaming).toBe(true);
     const flatCalls = vi.mocked(runCommandAsync).mock.calls.map(([a]) => flat(a as string[]));
+    expect(flatCalls.filter((c) => c.includes('kill -QUIT 1'))).toHaveLength(1);
     const stop = flatCalls.find((c) => c.includes('kill -QUIT 1')) ?? '';
     expect(stop).toContain('vc-reseed-protocol');
     expect(stop).not.toContain('pg_is_in_recovery');
@@ -682,14 +683,6 @@ describe('setupReplication — WireGuard repl-gateway transport', () => {
     const sourceRead = flatCalls.find((c) => c.includes('pg_database_size')) ?? '';
     expect(sourceRead).toContain('root@1.1.1.1');
     expect(sourceRead).toContain('pg_walfile_name(pg_current_wal_lsn())');
-    expect(flatCalls.filter((c) => c.includes('kill -QUIT 1'))).toHaveLength(1);
-  }, 20000);
-
-  it('the lineage check: a retired old primary (same database, older timeline) is reseeded', async () => {
-    vi.mocked(runCommandAsync).mockClear();
-    vi.mocked(runCommandAsync).mockImplementation(inPlaceExec({ markerGrep: RETIRED }));
-    expect((await runWithFakeTimers(() => setupReplication(opts))).streaming).toBe(true);
-    const flatCalls = vi.mocked(runCommandAsync).mock.calls.map(([a]) => flat(a as string[]));
     expect(flatCalls.filter((c) => c.includes('kill -QUIT 1'))).toHaveLength(1);
   }, 20000);
 

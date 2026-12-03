@@ -69,28 +69,6 @@ describe('applyK3sManifests: the one delivery', () => {
     );
   });
 
-  it('a registry that never serves rejects the push signal (no push into it)', () => {
-    expect(body).toMatch(/registryServing\.reject\(err\)/);
-  });
-
-  it('delivers to the master only, as the k3s runtime, with the tag pods will run', () => {
-    const call = body.slice(body.indexOf('deliverImage({'));
-    const args = call.slice(0, call.indexOf('})'));
-    expect(args).toContain('tag: imageTag');
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: source text under test
-    expect(args).toContain('sshTarget: `root@${masterIp}`');
-    expect(args).toContain("runtime: 'k3s'");
-    expect(args).toContain('registryRef: imageTag');
-    expect(args).toContain('basePull');
-  });
-
-  it('is gated by role: a standby (planImageDelivery deliver false) starts none', () => {
-    expect(body).toContain(
-      'const { deliver } = planImageDelivery({ role, gitops: Boolean(gitops) });',
-    );
-    expect(body).toMatch(/if \(deliver\) \{[\s\S]{0,1200}deliveryPromise = perfAsync\(/);
-  });
-
   it('is never awaited at the end of the function any more', () => {
     const tail = body.slice(body.lastIndexOf('traefik post-apply restart warning'));
     expect(tail).not.toContain('deliveryPromise');

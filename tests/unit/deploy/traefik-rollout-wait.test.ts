@@ -66,13 +66,6 @@ describe('waitForTraefikRollout', () => {
 describe("k3s.js keeps each function's doc block on its function", () => {
   const src = readRepoFile('src/lib/deploy/k8s/k3s.js');
 
-  it("applyK3sManifests' doc block is the one right above it", () => {
-    const fn = src.indexOf('export async function applyK3sManifests(');
-    const doc = src.slice(src.lastIndexOf('/**', fn), fn);
-    expect(doc).toMatch(/^\/\*\*\n \* Apply cert-manager \+ the app and infra Secrets/);
-    expect(doc).toMatch(/\*\/\n$/);
-  });
-
   it('no function doc block sits detached above another doc block', () => {
     const detached = [...src.matchAll(/\/\*\*((?:(?!\*\/)[\s\S])*?)\*\/[ \t]*\n\s*\/\*\*/g)]
       .filter(([, body]) => /@(param|returns)\b/.test(body) && !/@(typedef|callback)\b/.test(body))

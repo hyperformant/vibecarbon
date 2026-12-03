@@ -23,7 +23,7 @@ import {
   PLATFORM_BUILD_FLAG,
   TARGET_PLATFORM,
 } from '../../../src/lib/deploy/platform.js';
-import { REPO_ROOT, sourceFiles } from '../../_shared/source-files.js';
+import { REPO_ROOT, sourceFiles, stripComments } from '../../_shared/source-files.js';
 
 const SRC_ROOT = join(REPO_ROOT, 'src');
 
@@ -198,21 +198,24 @@ describe('every operator-supplied server type is guarded', () => {
   // *presents*. These are the paths where a type arrives as raw text instead —
   // a flag, or a hand-edited .vibecarbon.json — so they must call the guard.
   const GUARDED_ENTRY_POINTS = [
-    ['scale.js', 'assertAmd64ServerType', '-type'],
-    ['failover.js', 'assertAmd64ServerType', '-server-type'],
-    ['lib/deploy/prompts.js', 'assertAmd64ServerType', '.vibecarbon.json'],
+    ['scale.js', 'assertAmd64ServerType(', '-type'],
+    ['failover.js', 'assertAmd64ServerType(', '-server-type'],
+    ['lib/deploy/prompts.js', 'assertAmd64ServerType(', '.vibecarbon/state.json'],
     // Persisted per-role types reused with no flag (scale's converge re-feed
     // and CA re-patch; failover's partially overridden converge) go through
     // the one shared helper, which itself calls the guard.
-    ['lib/scale-plan.js', 'assertAmd64ServerType', '.vibecarbon.json'],
+    ['lib/scale-plan.js', 'assertAmd64ServerType(', '.vibecarbon/state.json'],
     ['scale.js', 'assertPersistedRoleTypes(', 'plan?.newValues'],
     ['lib/iac/converge-cluster.js', 'assertPersistedRoleTypes(', 'normalizedOverrides'],
   ] as const;
 
   it.each(GUARDED_ENTRY_POINTS)('%s calls %s (%s)', (rel, guard, label) => {
-    const src = sourceOf(rel);
-    expect(src).toContain(guard);
-    expect(src).toContain(label);
+    // The label inside the call itself: a file with two guard calls must not
+    // pass on the other call and the label found anywhere else.
+    const literal = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    expect(stripComments(sourceOf(rel))).toMatch(
+      new RegExp(`${literal(guard)}[^;]*${literal(label)}`),
+    );
   });
 });
 

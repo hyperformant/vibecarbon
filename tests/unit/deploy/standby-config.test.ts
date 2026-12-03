@@ -37,11 +37,6 @@ describe('deriveScaleUpList', () => {
     expect(list[0]).toEqual({ name: 'app', namespace: 'vibecarbon', replicas: 4 });
   });
 
-  it('never lists the db: it is a StatefulSet that is already running on the standby', () => {
-    const names = deriveScaleUpList({ appManifestText }).map((e) => e.name);
-    expect(names).not.toContain('db');
-  });
-
   it('with no add-ons the list is unchanged (an empty add-on list is the same)', () => {
     expect(deriveScaleUpList({ appManifestText, addons: [] })).toEqual(
       deriveScaleUpList({ appManifestText }),

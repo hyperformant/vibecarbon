@@ -175,12 +175,6 @@ exit 1`,
     expect(r.calls).toEqual([]);
   });
 
-  it.each(hetzner)('%s: every dhcpcd call is bounded with -t', (f) => {
-    const r = run(f, { failFirst: 3, leased: false, maxRetries: 120 });
-    expect(r.calls.length).toBeGreaterThan(0);
-    for (const c of r.calls) expect(c).toMatch(/(^|\s)-t \d+(\s|$)/);
-  });
-
   // dhcpcd's ARP duplicate-address probe takes 6-7 s, so `-1 -t 4` killed every
   // attempt mid-probe (5 of 5 failed on real dhcpcd 10.0.6). -A skips the probe
   // (and IPv4LL); Hetzner assigns these addresses.

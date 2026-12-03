@@ -11,7 +11,7 @@
  * from the serving cluster (snapshot-tls, snapshotK8sTls, here).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readRepoFile } from '../../_shared/source-files.js';
+import { readRepoFile, stripComments } from '../../_shared/source-files.js';
 import { loadSourceTree, maskSource } from '../helpers/runtime-reach-walk.js';
 import { expectNoKeyLeak } from './_no-key-leak.ts';
 import { k8sSecretJson } from './_tls-fixtures.ts';
@@ -361,9 +361,11 @@ describe('deploy timing records (k3s.js)', () => {
     );
   });
 
-  it('the restore time travels out of applyK3sManifests and deployK3s', () => {
-    expect(K3S).toMatch(/return \{ tlsRestoredAt \};\n\}/);
-    expect(K3S).toMatch(/tlsRestoredAt = applied\?\.tlsRestoredAt \?\? null;/);
-    expect(K3S).toMatch(/gitops: Boolean\(gitops\),\n {4}tlsRestoredAt,\n {2}\};/);
+  it('deployK3s returns the restore time its apply resolved to', () => {
+    // applyK3sManifests' own value is run in k3s-apply-manifests-ordering.test.ts;
+    // deployK3s cannot be driven, so its pass-through is read from its code.
+    const code = stripComments(K3S.slice(K3S.indexOf('async function deployK3sSteps(')));
+    expect(code).toMatch(/\btlsRestoredAt = applied\?\.tlsRestoredAt\b/);
+    expect(code.slice(code.lastIndexOf('return {'))).toMatch(/[{,]\s*tlsRestoredAt\s*[,:}]/);
   });
 });

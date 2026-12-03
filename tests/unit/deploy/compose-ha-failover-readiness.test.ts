@@ -22,6 +22,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { readRepoFile } from '../../_shared/source-files.js';
+import { composeRoleReply, composeRoleWriteOf } from '../helpers/compose-role-ssh.js';
 
 const sshCalls: Array<{ ip: string; command: string }> = [];
 vi.mock('../../../src/lib/deploy/compose/index.js', async (orig) => ({
@@ -30,6 +31,28 @@ vi.mock('../../../src/lib/deploy/compose/index.js', async (orig) => ({
     sshCalls.push({ ip, command });
     return command.includes('%{http_code}') ? '200' : '';
   }),
+  sshRunAsync: vi.fn(async (ip: string, _k: string, command: string) => {
+    sshCalls.push({ ip, command });
+    return '';
+  }),
+}));
+
+// The hooks' own steps, recorded: the TLS restore and the ACME disarm and arm.
+const tls = vi.hoisted(() => ({
+  restore: vi.fn(async () => ({ restored: true, line: 'restored' })),
+}));
+vi.mock('../../../src/lib/deploy/compose/tls-restore.js', async (orig) => ({
+  ...((await orig()) as Record<string, unknown>),
+  restoreFailoverTls: tls.restore,
+}));
+const acme = vi.hoisted(() => ({
+  arm: vi.fn(async () => true),
+  disarm: vi.fn(async () => true),
+}));
+vi.mock('../../../src/lib/deploy/acme-role.js', async (orig) => ({
+  ...((await orig()) as Record<string, unknown>),
+  armComposeAcme: acme.arm,
+  disarmComposeAcme: acme.disarm,
 }));
 
 const {
@@ -60,12 +83,20 @@ const envConfig = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+/** Each wal-g role-file write the backend makes, by server. */
+const roleWrites: Array<{ ip: string; role: string | null }> = [];
+const roleRun = vi.fn(async (ip: string, _k: string, argv: string[]) => {
+  const command = argv.join(' ');
+  roleWrites.push({ ip, role: composeRoleWriteOf(command) });
+  return composeRoleReply(command) ?? '';
+});
+
 const backendFor = (env: Record<string, unknown>) =>
   composeFailoverBackend({
     envName: 'prod',
     envConfig: env,
     projectConfig: { projectName: 'myapp' },
-    deps: { keyExists: () => true },
+    deps: { keyExists: () => true, roleRun },
   });
 
 const spinner = () => ({ start: vi.fn(), stop: vi.fn(), message: vi.fn() });
@@ -136,39 +167,31 @@ describe('primary-only add-ons on the promoted node', () => {
     expect(failoverFenceServices({})).toEqual(['app']);
   });
 
-  it('the one flow starts them after the serve gate and the old primary writer stop, before the DNS flip', () => {
-    // Started before the stop, a reachable old primary and the promoted node
-    // would both run the add-ons (two n8n instances firing the same cron).
-    const src = readRepoFile('src/lib/deploy/failover-flow.js');
-    const body = src.slice(src.indexOf('export async function runFailover('));
-    const pos = (needle: string, from = 0) => {
-      const at = body.indexOf(needle, from);
-      expect(at, needle).toBeGreaterThan(-1);
-      return at;
-    };
-    const walg = pos('await backend.checkWalgRole(');
-    const app = pos('await backend.startPromotedApp(');
-    const serving = pos('await backend.awaitServing(');
-    const stop = pos('await backend.stopOldPrimary()', serving);
-    const addons = pos('await backend.startAddons(');
-    const retire = pos('await backend.retireOldPrimary(');
-    const flip = pos('dnsFlip = await backend.flipDns(');
-    const acme = pos('await backend.armAcme(');
-    expect([walg, app, serving, stop, addons, retire, flip, acme]).toEqual(
-      [walg, app, serving, stop, addons, retire, flip, acme].sort((a, b) => a - b),
-    );
-    // compose's hooks hold its own steps: the add-on start, the TLS restore
-    // inside the app start, the ACME disarm before the flip, the arm after it.
-    const ha = readRepoFile('src/lib/deploy/compose/ha.js');
-    const hook = (name: string) => {
-      const at = ha.indexOf(`async ${name}(`);
-      expect(at, name).toBeGreaterThan(-1);
-      return ha.slice(at, ha.indexOf('\n    },\n', at));
-    };
-    expect(hook('startAddons')).toContain('composeStartPrimaryOnlyCmd(');
-    expect(hook('startPromotedApp')).toContain('restoreFailoverTls(');
-    expect(hook('retireOldPrimary')).toContain('await disarmComposeAcme(');
-    expect(hook('retireOldPrimary')).toContain('demoteComposeWalgRole(');
-    expect(hook('armAcme')).toContain('await armComposeAcme(');
+  // The phase order (the old primary's writers stopped before the add-ons
+  // start, the ACME arm after the flip) is run in
+  // tests/unit/failover/one-flow-phases.test.ts. Here: what compose's hooks do.
+  it("compose's hooks: the TLS restore with the app, the add-ons through vc-compose, disarm and demote on retire, the arm last", async () => {
+    acme.arm.mockClear();
+    acme.disarm.mockClear();
+    const backend = backendFor(envConfig({ n8n: true }));
+    sshCalls.length = 0;
+    roleWrites.length = 0;
+
+    await backend.startPromotedApp(spinner());
+    expect(tls.restore).toHaveBeenCalledWith(expect.objectContaining({ ip: STANDBY_IP }));
+
+    await backend.startAddons(spinner(), { oldPrimaryStillWriting: false });
+    expect(sshCalls).toContainEqual({
+      ip: STANDBY_IP,
+      command: expect.stringMatching(/^cd \/opt\/myapp && sh vc-compose up -d --no-deps .*\bn8n\b/),
+    });
+
+    await backend.retireOldPrimary(spinner());
+    expect(roleWrites).toEqual([{ ip: PRIMARY_IP, role: 'standby' }]);
+    expect(acme.disarm).toHaveBeenCalledWith(expect.objectContaining({ oldPrimaryIp: PRIMARY_IP }));
+    expect(acme.arm).not.toHaveBeenCalled();
+
+    await backend.armAcme(spinner(), { dnsFlip: { ok: false } });
+    expect(acme.arm).toHaveBeenCalledWith(expect.objectContaining({ promotedIp: STANDBY_IP }));
   });
 });

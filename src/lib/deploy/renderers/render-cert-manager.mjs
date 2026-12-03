@@ -47,7 +47,7 @@ export const CERT_MANAGER_MIN_BACKOFF = '5m';
  * a cluster that carries them from that patch sees an identical spec and
  * does not roll.
  */
-export const CERT_MANAGER_CONTROLLER_FLAGS = Object.freeze([
+const CERT_MANAGER_CONTROLLER_FLAGS = Object.freeze([
   `--certificate-request-minimum-backoff-duration=${CERT_MANAGER_MIN_BACKOFF}`,
 ]);
 

@@ -443,6 +443,8 @@ describe('every ssh call that runs apt outlasts its waits', () => {
     expect(files).toEqual(Object.keys(SENT).sort());
   });
 
+  // sshRun's 120 s default once killed the wireguard-tools install at ~197 s of
+  // lawful lock-wait (vultr restore re-deploys, 2026-09-01/02).
   it.each(Object.keys(SENT))('%s: each call passes a timeout past its waits', async (rel) => {
     const sent = await SENT[rel]();
     const apt = sent.filter((c) => carriesApt(c.script));

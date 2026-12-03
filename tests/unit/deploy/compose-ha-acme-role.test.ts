@@ -39,7 +39,7 @@ import {
 } from '../../../src/lib/deploy/compose/tls-restore.js';
 import { REPO_ROOT } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
-import { writeVcCompose } from '../../_shared/vc-compose-stub.js';
+import { DROP_COMPOSE_FILES_SH, writeVcCompose } from '../../_shared/vc-compose-stub.js';
 import { acmeJson } from './_tls-fixtures.ts';
 
 describe('policy constants', () => {
@@ -114,13 +114,51 @@ describe('composeTraefikRecreateShell', () => {
     );
   });
 
+  /**
+   * Run the recreate against a stub docker: `running` is whether `ps -q
+   * traefik` names a container, and `after` what docker inspect reports as
+   * published once the `up` ran (before it, 80 and 443).
+   */
+  const recreate = (running: boolean, after = '80/tcp->80 443/tcp->443 ') => {
+    const dir = createTempDir('vc-acme-recreate-');
+    writeVcCompose(dir);
+    writeFileSync(
+      join(dir, 'docker'),
+      [
+        '#!/bin/sh',
+        DROP_COMPOSE_FILES_SH.trimEnd(),
+        `echo "$*" >> "${dir}/calls"`,
+        'case "$*" in',
+        `  "compose ps -q traefik") ${running ? 'echo cid' : ':'} ;;`,
+        `  "compose up -d --no-deps traefik") touch "${dir}/up" ;;`,
+        `  inspect*) if [ -f "${dir}/up" ]; then echo "${after}"; else echo "80/tcp->80 443/tcp->443 "; fi ;;`,
+        'esac',
+        'exit 0',
+        '',
+      ].join('\n'),
+    );
+    chmodSync(join(dir, 'docker'), 0o755);
+    const r = spawnSync('bash', ['-c', composeTraefikRecreateShell(dir)], {
+      encoding: 'utf-8',
+      env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
+    });
+    return { ...r, calls: readFileSync(join(dir, 'calls'), 'utf-8') };
+  };
+
   it('refuses to recreate blind when no traefik container is running', () => {
-    expect(shell).toContain('refusing to recreate blind');
+    const r = recreate(false);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('refusing to recreate blind');
+    expect(r.calls).not.toContain(' up ');
   });
 
   it('fails loudly if the recreate dropped a published port (80/443 are the site)', () => {
-    expect(shell).toContain('PORTS_BEFORE');
-    expect(shell).toContain('DROPPED published port');
+    const dropped = recreate(true, '80/tcp->80 ');
+    expect(dropped.status).toBe(1);
+    expect(dropped.stderr).toContain('DROPPED published port(s): 443/tcp->443.');
+    const kept = recreate(true);
+    expect(kept.status, kept.stderr).toBe(0);
+    expect(kept.stderr).not.toContain('DROPPED');
   });
 });
 

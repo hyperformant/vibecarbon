@@ -23,7 +23,7 @@ import {
 } from '../../../src/lib/deploy/k8s/k3s.js';
 import { shippedCodeRecord } from '../../../src/lib/deploy/orchestrator.js';
 import { StateTracker } from '../../../src/lib/deploy/state.js';
-import { readRepoFile } from '../../_shared/source-files.js';
+import { readRepoFile, stripComments } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
 const K3S = readRepoFile('src/lib/deploy/k8s/k3s.js');
@@ -83,16 +83,30 @@ describe('deployK3s reads the cluster before the image, and threads what it read
   });
 
   it('hands it to the apply gate, the apply and the result', () => {
-    expect(deployBody).toMatch(/shouldSkipK3sApply\(\{[^}]*gitops: Boolean\(gitops\)/);
-    const apply = deployBody.slice(deployBody.indexOf('applyK3sManifests({'));
-    expect(apply.slice(0, apply.indexOf('})'))).toMatch(/\n\s+gitops,\n/);
-    expect(deployBody).toMatch(/gitops: Boolean\(gitops\),\n\s+tlsRestoredAt,/);
+    const code = stripComments(deployBody);
+    /** The argument text of the first call to `name`, parens balanced. */
+    const argsOf = (name: string) => {
+      const start = code.indexOf(`${name}(`);
+      expect(start, name).toBeGreaterThan(-1);
+      let depth = 0;
+      for (let i = start + name.length; i < code.length; i++) {
+        if (code[i] === '(') depth++;
+        else if (code[i] === ')' && --depth === 0) return code.slice(start, i);
+      }
+      throw new Error(`${name}( never closes`);
+    };
+    // A `gitops` key in any form (shorthand or `gitops: ...`), in any position.
+    const gitopsKey = /[{,]\s*gitops\s*[,:}]/;
+    expect(argsOf('shouldSkipK3sApply')).toMatch(gitopsKey);
+    expect(argsOf('applyK3sManifests')).toMatch(gitopsKey);
+    expect(code.slice(code.lastIndexOf('return {'))).toMatch(gitopsKey);
   });
 
   it('infra runs whatever the cluster says: the read comes after provisioning', () => {
-    const up = deployBody.search(/k3s-infra|runPulumi|pulumiUp/);
-    expect(up).toBeGreaterThan(-1);
-    expect(deployBody.indexOf('readGitOps({')).toBeGreaterThan(up);
+    const code = stripComments(deployBody);
+    const provisioned = code.indexOf("state.completeStep('k3s-infra'");
+    expect(provisioned).toBeGreaterThan(-1);
+    expect(code.indexOf('readGitOps(')).toBeGreaterThan(provisioned);
   });
 });
 

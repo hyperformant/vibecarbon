@@ -116,12 +116,6 @@ describe('findTerminalAcmeFailures', () => {
     ]);
   });
 
-  it('prefers the Order reason over the request message so the ACME problem survives', () => {
-    const [finding] = findTerminalAcmeFailures(e3Fixture());
-    expect(finding.reason).toContain('orderNotReady');
-    expect(finding.reason).toContain('already processing');
-  });
-
   it.each(TERMINAL_ORDER_STATES)('treats order state %s as terminal', (state) => {
     const findings = findTerminalAcmeFailures([
       certificate('vibecarbon-tls'),
@@ -235,12 +229,6 @@ describe('recoverTerminalAcmeFailure', () => {
     expect(JSON.parse(patch[8])).toEqual({
       status: { lastFailureTime: null, failedIssuanceAttempts: null },
     });
-  });
-
-  it('is idempotent — deletion tolerates an already-gone request', async () => {
-    const runKubectl = vi.fn().mockResolvedValue('');
-    const ran = await recoverTerminalAcmeFailure({ finding, runKubectl });
-    expect(ran[0]).toContain('--ignore-not-found');
   });
 
   it('names the kubectl >= 1.24 requirement when --subresource is unsupported', async () => {

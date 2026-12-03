@@ -366,7 +366,7 @@ describe('assertLiveDbGuardSupportsReseed', () => {
 });
 
 describe('restartDbContainerInPlace', () => {
-  it('sends SIGINT to PID 1 only, then waits for the same pod restarted and Ready', async () => {
+  it('sends the one stop (SIGQUIT) to PID 1 only, then waits for the same pod restarted and Ready', async () => {
     const seq = [
       pod(),
       pod({ rc: 1, cid: 'c2', ready: false }),

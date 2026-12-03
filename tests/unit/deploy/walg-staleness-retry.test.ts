@@ -32,11 +32,9 @@
  *    only `runCommandAsync` mocked — the same reliable src-module mock
  *    compose-admin-user-retry.test.ts uses (node: builtins are NOT mocked;
  *    sshRunScript writes to a real temp dir);
- *  - the k8s walg-restore init container's bash mirror, including a real
- *    `bash -n` syntax check (that script has no unit-testable JS seam — it is
- *    executed by the kubelet — so syntax is pinned here or nowhere).
+ *  - the k8s walg-restore init container's bash mirror (its `bash -n` syntax
+ *    check is the statefulset.yaml row of tests/unit/template/embedded-shell-syntax.test.ts).
  */
-import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -559,11 +557,5 @@ describe('k8s walg-restore init container — bash mirror of the same retry', ()
     expect(script).toMatch(/not found in storage/);
     // Same loud line the compose path logs.
     expect(script).toMatch(/\[walg\] backup-fetch hit a stale storage frontend/);
-  });
-
-  it('is syntactically valid bash (no e2e can catch a typo here before a customer does)', () => {
-    const res = spawnSync('bash', ['-n'], { input: walgRestoreScript(), encoding: 'utf-8' });
-    expect(res.stderr).toBe('');
-    expect(res.status).toBe(0);
   });
 });

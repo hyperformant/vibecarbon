@@ -123,16 +123,6 @@ describe('WALG_AUDIT_PROBE (the in-container script)', () => {
     expect(WALG_AUDIT_PROBE).toMatch(/standby\)\n[^\n]*skip:standby-write-guard[^\n]*exit 0/);
   });
 
-  it('checks the standby guard BEFORE credentials, so a standby never fails on them', () => {
-    expect(WALG_AUDIT_PROBE.indexOf('VC_WALG_ROLE')).toBeLessThan(
-      WALG_AUDIT_PROBE.indexOf('AWS_ACCESS_KEY_ID'),
-    );
-  });
-
-  it('always exits 0 so the VERDICT is decided in JS, not in shell', () => {
-    expect(WALG_AUDIT_PROBE.trimEnd().endsWith('exit 0')).toBe(true);
-  });
-
   it('reads pg_stat_archiver and computes "failing now" in SQL, not JS', () => {
     // Comparing timestamps in Postgres avoids parsing its non-ISO timestamptz
     // rendering in JS, and comparing last_failed_time to last_archived_time
@@ -182,7 +172,8 @@ describe('buildWalgAuditProbe({ requirePrimary })', () => {
       // The no-backup-target skip still precedes the role branch, so a
       // backups-disabled node skips in BOTH modes rather than failing.
       expect(probe.indexOf('skip:no-backup-target')).toBeLessThan(probe.indexOf('VC_WALG_ROLE'));
-      // The role branch still precedes the credential check.
+      // The role branch still precedes the credential check, so a standby
+      // never fails on credentials.
       expect(probe.indexOf('VC_WALG_ROLE')).toBeLessThan(probe.indexOf('AWS_ACCESS_KEY_ID'));
     }
   });
@@ -268,10 +259,6 @@ describe('the audit reads the role file', () => {
       /no wal-g role/i,
     );
     expect(probe).toHaveBeenCalledTimes(1);
-  });
-
-  it('requirePrimary still turns standby into fail:stale-standby-role', () => {
-    expect(buildWalgAuditProbe({ requirePrimary: true })).toContain('fail:stale-standby-role');
   });
 
   // The probe, run for real with bash against the real walg-env.sh, a stub

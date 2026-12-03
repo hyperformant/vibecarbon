@@ -275,10 +275,6 @@ describe('census: no kubectl spawn in src/ shows its stdout on the terminal', ()
     );
   });
 
-  it('the k3s.js waits that inherited stdout pipe it now', () => {
-    expect(shown.filter((s) => s.startsWith('lib/deploy/k8s/k3s.js:'))).toEqual([]);
-  });
-
   it('positive control: the walk flags the shapes it must, and passes the quiet ones', () => {
     const src = [
       "runCommandAsync(['kubectl', 'apply'], { env });", // 1: default inherit

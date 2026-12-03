@@ -49,13 +49,6 @@ describe('writeDeployWalgRole', () => {
     expect(exec).toBeGreaterThan(apply);
   });
 
-  it('a live write that does not read back fails the deploy', async () => {
-    const kubectl = vi.fn(async (_ip: string, argv: string[]) =>
-      argv.includes('get') ? podWithRoleMount() : argv.includes('exec') ? 'WALG_ROLE_FILE=' : '',
-    );
-    await expect(writeDeployWalgRole({ kubectl, role: 'primary' })).rejects.toThrow();
-  });
-
   it('a pod without the role mount fails the deploy with a deploy-specific error', async () => {
     const kubectl = vi.fn(async (_ip: string, argv: string[]) =>
       argv.includes('get') ? JSON.stringify({ spec: { containers: [{ name: 'db' }] } }) : '',

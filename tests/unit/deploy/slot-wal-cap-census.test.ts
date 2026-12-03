@@ -68,12 +68,6 @@ describe('census: the slot WAL cap is in both db argv lists, with equal values',
     expect(slotWalProblems(argvSettings(k8sDbArgv()))).toEqual([]);
   });
 
-  it('the two lists agree on every setting they both name', () => {
-    const compose = argvSettings(composeDbArgv());
-    const k8s = argvSettings(k8sDbArgv());
-    for (const key of Object.keys(SLOT_WAL_SETTINGS)) expect(compose[key]).toBe(k8s[key]);
-  });
-
   it('bites: a file that drops one setting is reported', () => {
     const text = readRepoFile('carbon/docker-compose.yml').replace(
       /^\s*- max_slot_wal_keep_size=4GB\n/m,

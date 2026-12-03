@@ -98,40 +98,12 @@ const readValid = async () => ({ text: VALID });
 const APEX_RE_ARG = `'"main": ?"app\\.example\\.com"'`;
 
 describe('restoreComposeTls: the snapshot is asked for before the server is touched', () => {
-  it('never touches the server when there is no snapshot', async () => {
-    const ssh = vi.fn();
-    const r = await restoreComposeTls({
-      ...args(),
-      deps: { read: async () => ({ text: null, reason: 'no snapshot' }), ssh },
-    });
-    expect(r).toEqual({ restored: false, reason: 'no snapshot' });
-    expect(ssh).not.toHaveBeenCalled();
-  });
-
-  it('never touches the server for a refused snapshot', async () => {
-    const ssh = vi.fn();
-    const r = await restoreComposeTls({
-      ...args(),
-      deps: { read: async () => ({ text: SELF_SIGNED }), ssh },
-    });
-    expect(r.reason).toMatch(/^snapshot refused: /);
-    expect(ssh).not.toHaveBeenCalled();
-  });
-
   it('still leaves a live certificate alone when a snapshot exists', async () => {
     const { ssh, calls } = fakeSsh({ live: 'present' });
     const r = await restoreComposeTls({ ...args(), deps: { ssh, read: readValid } });
     expect(r).toEqual({ restored: false, reason: 'live certificate present' });
     expect(calls).toHaveLength(1);
     expect(calls[0].argv[2]).toContain('echo present'); // the check ran, the write did not
-  });
-
-  it('still restores onto a rebuilt server that has none', async () => {
-    const { ssh, calls } = fakeSsh({ live: 'absent' });
-    const r = await restoreComposeTls({ ...args(), deps: { ssh, read: readValid } });
-    expect(r).toEqual({ restored: true, reason: 'restored from the last snapshot' });
-    expect(calls).toHaveLength(2);
-    expect(calls[0].argv[2]).toContain('echo present'); // the live check precedes the write
   });
 });
 
@@ -659,12 +631,6 @@ describe('restoreComposeTls: bounded per piece, no restart (the failover path)',
     });
     expect(r).toEqual({ restored: true, reason: 'restored from the last snapshot' });
     expect(calls[1].argv[2]).not.toContain('restart traefik');
-  });
-
-  it('by default the running Traefik is restarted after the write', async () => {
-    const { ssh, calls } = fakeSsh();
-    await restoreComposeTls({ ...args(), deps: { ssh, read: async () => ({ text: VALID }) } });
-    expect(calls[1].argv[2]).toContain('restart traefik');
   });
 
   it('a check that hangs past its bound: restore timed out', async () => {

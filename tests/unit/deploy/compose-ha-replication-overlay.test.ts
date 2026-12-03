@@ -52,12 +52,6 @@ exit 0
 const WITH_OVERLAY = `compose ${SERVER_BASE_FLAGS} -f ${COMPOSE_REPLICATION_OVERLAY} `;
 
 describe('reconcile.sh keeps the replication overlay on a compose-ha node', () => {
-  it('the up carries the overlay, after the static flags', () => {
-    const calls = reconcile({ overlay: true, isFast: true });
-    const up = calls.find((c) => c.includes(' up -d '));
-    expect(up?.startsWith(WITH_OVERLAY), up).toBe(true);
-  });
-
   it('the pull (non-fast mode), the config read and the up all carry it', () => {
     const calls = reconcile({ overlay: true, isFast: false });
     expect(calls.some((c) => c.includes(' pull '))).toBe(true);

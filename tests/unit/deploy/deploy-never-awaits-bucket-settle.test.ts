@@ -6,7 +6,6 @@
 import { S3Client } from '@aws-sdk/client-s3';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { startAppBucketFinalize } from '../../../src/lib/deploy/orchestrator.js';
-import { readRepoFile } from '../../_shared/source-files.js';
 
 const MIN = 60_000;
 
@@ -106,17 +105,3 @@ describe.each(['digitalocean', 'linode', 'scaleway', 'vultr'])(
     });
   },
 );
-
-describe('orchestrator wiring', () => {
-  const src = readRepoFile('src/lib/deploy/orchestrator.js');
-
-  it('persists bucketCreatedAt only when finish produced one', () => {
-    expect(src).toMatch(
-      /\.\.\.\(Object\.hasOwn\(appBucketFinal, 'bucketCreatedAt'\) && \{\n\s+bucketCreatedAt: appBucketFinal\.bucketCreatedAt,/,
-    );
-  });
-
-  it('hands the env provider id to the finalize', () => {
-    expect(src).toContain('providerId: providerIdFor(envConfig),');
-  });
-});

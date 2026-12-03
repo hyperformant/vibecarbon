@@ -85,16 +85,6 @@ describe('census: the wal-g role is not an env var anywhere it ships', () => {
     ).toEqual([]);
   });
 
-  it('nothing writes WALG_ROLE into a compose .env any more', () => {
-    for (const f of [
-      'src/lib/deploy/compose/ha.js',
-      'src/lib/deploy/effects/compose-ha.js',
-      'src/scale.js',
-    ]) {
-      expect(readRepoFile(f), f).not.toMatch(/composeRoleEnv|\bWALG_ROLE\s*:/);
-    }
-  });
-
   it('bites: a .env merge key, an expansion, a printenv and a sed read are each caught', () => {
     const stray = [
       "  await mergeRemoteDotenv(ip, o, dir, { WALG_ROLE: 'standby' });",

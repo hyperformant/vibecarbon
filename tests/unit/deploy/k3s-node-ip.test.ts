@@ -19,6 +19,7 @@ describe.each(SCRIPTS)('k3s init script %s — node-ip robustness', (name) => {
   const src = loadCloudInit(name);
 
   it('installs k3s with --node-ip "$PUBLIC_IP"', () => {
+    // Public on purpose: Hetzner CCM node matching depends on it.
     expect(src).toMatch(/--node-ip\s+"\$PUBLIC_IP"/);
   });
 
@@ -57,10 +58,6 @@ describe('master-init.sh — private advertise-address', () => {
     expect(src).toMatch(/--advertise-address\s+"10\.0\.1\.1"/);
     expect(src).not.toMatch(/--advertise-address\s+"\$PUBLIC_IP"/);
     expect(src).toMatch(/--tls-san\s+"10\.0\.1\.1"/);
-  });
-
-  it('keeps --node-ip PUBLIC (Hetzner CCM node matching depends on it)', () => {
-    expect(src).toMatch(/--node-ip\s+"\$PUBLIC_IP"/);
   });
 });
 

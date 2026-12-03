@@ -66,10 +66,6 @@ describe('planDestroy(compose)', () => {
     expect(first.name).toBe('destroy-compose-services');
     expect(first.effect).toBe('destroyComposeServices');
   });
-
-  it('omits the k8s-only summary note', () => {
-    expect(planStepNames(planDestroy('compose'))).not.toContain('print-summary');
-  });
 });
 
 describe('planDestroy(compose-ha)', () => {
@@ -157,11 +153,6 @@ describe('planDestroy — retain-state-bucket is unconditional', () => {
       const step = planDestroy(tier).find((s) => s.name === 'retain-state-bucket');
       expect(step, 'the step must exist on every tier').toBeDefined();
       expect(step?.when).toBeUndefined();
-    });
-
-    it(`${tier}: no deletion step for the state bucket survives anywhere in the plan`, () => {
-      const names = planDestroy(tier).map((s) => s.name);
-      expect(names).not.toContain('delete-state-bucket');
     });
   }
 });

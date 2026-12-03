@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { sshRunChecked } from '../../../src/lib/deploy/compose/index.js';
-import { readRepoFile } from '../../_shared/source-files.js';
+import { readRepoFile, stripComments } from '../../_shared/source-files.js';
 
 // `sshRun` NEVER throws — it answers `false`. That contract is deliberate and
 // load-bearing for the poll loops in ha.js, which read `false` as "not ready
@@ -30,10 +30,10 @@ const haSrc = readRepoFile('src/lib/deploy/compose/ha.js');
 
 /** Commands that must abort the deploy when they fail. */
 const MUST_SUCCEED = [
-  { what: 'replicator role', match: /replicator role \+ replication slot creation/ },
-  { what: 'slot re-create', match: /replication-slot re-create on the primary/ },
-  { what: 'primary repl-gateway', match: /primary's repl-gateway start/ },
-  { what: 'standby repl-gateway', match: /standby's repl-gateway start/ },
+  { what: 'replicator role', label: 'replicator role \\+ replication slot creation' },
+  { what: 'slot re-create', label: 'replication-slot re-create on the primary' },
+  { what: 'primary repl-gateway', label: "primary's repl-gateway start" },
+  { what: 'standby repl-gateway', label: "standby's repl-gateway start" },
 ];
 
 describe('compose-ha: commands that must succeed use sshRunChecked', () => {
@@ -44,8 +44,10 @@ describe('compose-ha: commands that must succeed use sshRunChecked', () => {
     ).rejects.toThrow(/demo step failed on 10\.0\.0\.1/);
   });
 
-  it.each(MUST_SUCCEED)('$what is issued through sshRunChecked', ({ match }) => {
-    expect(haSrc).toMatch(match);
+  it.each(MUST_SUCCEED)('$what is issued through sshRunChecked', ({ label }) => {
+    // The label inside the sshRunChecked( call's own statement: the same
+    // options on a plain sshRun( would never throw.
+    expect(stripComments(haSrc)).toMatch(new RegExp(`sshRunChecked\\([^;]*what: ['"]${label}['"]`));
   });
 
   it('no `try { await sshRun(...) } catch` remains — sshRun cannot throw', () => {

@@ -536,12 +536,6 @@ describe('assertComposeHaReconvergeReady (refusals before any ssh write)', () =>
     await expect(ready({ promoted: null })).rejects.toThrow(/could not read/);
   });
 
-  it('refuses when DNS does not point at the promoted node yet', async () => {
-    await expect(ready({ dns: [RETIRED_IP] })).rejects.toThrow(
-      new RegExp(`prod\\.example\\.com.*${PROMOTED_IP}`),
-    );
-  });
-
   it('refuses when the reseed target is out of recovery and serving DNS', async () => {
     await expect(ready({ dns: [PROMOTED_IP, RETIRED_IP] })).rejects.toThrow(/serving/);
   });

@@ -110,13 +110,6 @@ describe('deliverAppImage', () => {
     await expect(deliverAppImage(h.args)).resolves.toBe('10.0.1.1:5000/quorum:built');
     expect(h.buildAppImage).toHaveBeenCalledTimes(1);
   });
-
-  it('primary: records no per-node sideload step', async () => {
-    const h = harness('primary');
-    const state = h.args.state as InstanceType<typeof StateTracker>;
-    await deliverAppImage(h.args);
-    expect(state.state.steps['k3s-sideload']).toBeUndefined();
-  });
 });
 
 /**

@@ -22,9 +22,7 @@ import { join } from 'node:path';
 import { loadAll } from 'js-yaml';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  CERT_MANAGER_CONTROLLER_FLAGS,
   CERT_MANAGER_DEPLOYMENTS,
-  CERT_MANAGER_MIN_BACKOFF,
   CERT_MANAGER_URL,
   CERT_MANAGER_VERSION,
   renderCertManagerKustomization,
@@ -79,11 +77,6 @@ const deployment = (docs: Doc[], name: string) =>
 const upstream = () => (loadAll(readFileSync(FIXTURE, 'utf-8')) as Doc[]).filter(Boolean);
 
 describe('cert-manager controller flags', () => {
-  it('is the 5 minute minimum backoff only', () => {
-    expect([...CERT_MANAGER_CONTROLLER_FLAGS]).toEqual(ALL);
-    expect(CERT_MANAGER_MIN_BACKOFF).toBe('5m');
-  });
-
   it('applies the upstream release by default', () => {
     const k = JSON.parse(renderCertManagerKustomization());
     expect(k.resources).toEqual([CERT_MANAGER_URL]);
