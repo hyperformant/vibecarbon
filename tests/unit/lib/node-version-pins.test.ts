@@ -305,6 +305,8 @@ describe('workflows read .nvmrc instead of repeating a literal', () => {
     const workflow = read('carbon', '.github', 'workflows', 'vibecarbon-build.yml');
     expect(workflow).toMatch(/node-version-file:\s*\.nvmrc/);
     expect(workflow).not.toMatch(/node-version-file:\s*carbon\//);
+    // create.js ships the file the workflow reads; no other unit test covers it.
+    expect(read('src', 'create.js')).toMatch(/copyTemplate\('\.nvmrc'/);
   });
 });
 
