@@ -2454,7 +2454,7 @@ mutation-checked), and
 
 ### 2026-12: stalled resizes, GitOps rollouts, the deploy branch lock, Scaleway prices, add-on workloads, the k8s-ha handover
 
-#### 2026-12-02: Destroy's compose sweep takes a server by its labels, never by its name (#TBD)
+#### 2026-12-02: Destroy's compose sweep takes a server by its labels, never by its name (#699)
 
 The compose tiers' surviving-server sweep (`sweepEnvironmentServers` in
 `src/lib/destroy/server-sweep.js`) deletes a server only when it carries
