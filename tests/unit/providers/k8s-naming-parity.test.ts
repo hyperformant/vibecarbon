@@ -61,11 +61,20 @@ function extractBetween(source: string, startMarker: string, endMarker: string):
   return source.slice(start, end);
 }
 
+// A template quoted in a comment must not stand in for the real resource name,
+// so every source is matched with its block and line comments removed. Block
+// comments go first, so a `//` inside one cannot cut the strip short.
+function stripComments(source: string): string {
+  return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+}
+
 const k3sSource = readFileSync(K3S_PATH, 'utf-8');
-const renderCarbonAutoscalerConfigSource = extractBetween(
-  k3sSource,
-  'export async function renderCarbonAutoscalerConfig(',
-  'return JSON.stringify(config, null, 2);\n}',
+const renderCarbonAutoscalerConfigSource = stripComments(
+  extractBetween(
+    k3sSource,
+    'export async function renderCarbonAutoscalerConfig(',
+    'return JSON.stringify(config, null, 2);\n}',
+  ),
 );
 
 // Whitespace-tolerant (`\s*` around the interpolated names) — reformatting
@@ -95,7 +104,7 @@ describe.each([
   ['renderCarbonAutoscalerConfig (k3s.js)', () => renderCarbonAutoscalerConfigSource],
   ...K8S_PROGRAM_PATHS.map((path): [string, () => string] => [
     path,
-    () => readFileSync(path, 'utf-8'),
+    () => stripComments(readFileSync(path, 'utf-8')),
   ]),
 ])('%s', (_label, getSource) => {
   it('names its network resource <clusterName>-network', () => {
@@ -155,6 +164,13 @@ describe('regex sanity (not vacuously permissive)', () => {
 
   it('SSH_KEY_NAME_RE rejects near-miss shapes (missing segment, reversed order, wrong variable)', () => {
     for (const s of SSH_KEY_NEAR_MISSES) expect(s).not.toMatch(SSH_KEY_NAME_RE);
+  });
+
+  it('a template that appears only in a comment does not count', () => {
+    const name = `${ph('clusterName')}-network`;
+    expect(stripComments(`// owns ${name}\nconst x = 1;`)).not.toMatch(NETWORK_NAME_RE);
+    expect(stripComments(`/* owns\n * ${name} */ const x = 1;`)).not.toMatch(NETWORK_NAME_RE);
+    expect(stripComments(`const n = \`${name}\`; // the network`)).toMatch(NETWORK_NAME_RE);
   });
 
   it('SSH_KEY_NAME_RE accepts both the bare `region` and `config.location` spellings', () => {

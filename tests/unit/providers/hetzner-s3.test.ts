@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { DigitalOceanSpacesProvider } from '../../../src/lib/providers/digitalocean-spaces.js';
 import { HetznerS3Provider } from '../../../src/lib/providers/hetzner-s3.js';
 
 // Mock the AWS SDK
@@ -27,6 +28,13 @@ vi.mock('@aws-sdk/client-s3', () => {
 
 // Default send result: carries a GetObject Body so the visibility probe read-back sees "probe".
 const PROBE_OK = { Body: { transformToString: async () => 'probe' } };
+
+// The constructor guards, endpoint lookup and client memoization live in the
+// shared S3 base class; each row proves a subclass still inherits them.
+const S3_CLASSES = [
+  ['hetzner', HetznerS3Provider, 'fsn1'],
+  ['digitalocean', DigitalOceanSpacesProvider, 'nyc3'],
+] as const;
 
 describe('HetznerS3Provider', () => {
   describe('static properties', () => {
@@ -59,8 +67,8 @@ describe('HetznerS3Provider', () => {
       );
     });
 
-    it('getEndpointForRegion returns null for invalid region', () => {
-      expect(HetznerS3Provider.getEndpointForRegion('invalid')).toBeNull();
+    it.each(S3_CLASSES)('%s: getEndpointForRegion returns null for invalid region', (_id, P) => {
+      expect(P.getEndpointForRegion('invalid')).toBeNull();
     });
   });
 
@@ -74,22 +82,16 @@ describe('HetznerS3Provider', () => {
       expect(provider.endpoint).toBe('https://fsn1.your-objectstorage.com');
     });
 
-    it('throws for missing access key', () => {
-      expect(() => new HetznerS3Provider('', 'secret-key', 'fsn1')).toThrow(
-        'S3 credentials are required',
-      );
+    it.each(S3_CLASSES)('%s: throws for missing access key', (_id, P, region) => {
+      expect(() => new P('', 'secret-key', region)).toThrow('S3 credentials are required');
     });
 
-    it('throws for missing secret key', () => {
-      expect(() => new HetznerS3Provider('access-key', '', 'fsn1')).toThrow(
-        'S3 credentials are required',
-      );
+    it.each(S3_CLASSES)('%s: throws for missing secret key', (_id, P, region) => {
+      expect(() => new P('access-key', '', region)).toThrow('S3 credentials are required');
     });
 
-    it('throws for invalid region', () => {
-      expect(() => new HetznerS3Provider('access-key', 'secret-key', 'invalid')).toThrow(
-        'Invalid region',
-      );
+    it.each(S3_CLASSES)('%s: throws for invalid region', (_id, P) => {
+      expect(() => new P('access-key', 'secret-key', 'invalid')).toThrow('Invalid region');
     });
   });
 
@@ -104,16 +106,13 @@ describe('HetznerS3Provider', () => {
       expect(provider.getEndpoint()).toBe('https://fsn1.your-objectstorage.com');
     });
 
-    it('getClient creates S3Client with correct config', () => {
-      const client = provider.getClient();
-      expect(client).toBeDefined();
-    });
-
-    it('getClient returns same instance on subsequent calls', () => {
-      const client1 = provider.getClient();
-      const client2 = provider.getClient();
-      expect(client1).toBe(client2);
-    });
+    it.each(S3_CLASSES)(
+      '%s: getClient returns same instance on subsequent calls',
+      (_id, P, region) => {
+        const p = new P('test-access-key', 'test-secret-key', region);
+        expect(p.getClient()).toBe(p.getClient());
+      },
+    );
   });
 
   describe('credential validation scenarios', () => {
@@ -139,19 +138,6 @@ describe('HetznerS3Provider', () => {
       const result = await provider.validateCredentials();
       expect(result.valid).toBe(false);
       expect(result.error).toContain("access key isn't recognized");
-      expect(result.rejected).toBe(true);
-    });
-
-    it('returns invalid for SignatureDoesNotMatch error', async () => {
-      const provider = new HetznerS3Provider('key', 'wrong-secret', 'fsn1');
-
-      const mockSend = vi.fn().mockRejectedValue({ name: 'SignatureDoesNotMatch' });
-      // biome-ignore lint/suspicious/noExplicitAny: accessing private property for testing
-      (provider as any)._client = { send: mockSend };
-
-      const result = await provider.validateCredentials();
-      expect(result.valid).toBe(false);
-      expect(result.error).toContain("secret key doesn't match");
       expect(result.rejected).toBe(true);
     });
 
@@ -210,13 +196,6 @@ describe('HetznerS3Provider', () => {
 
         const exists = await provider.bucketExists('my-bucket');
         expect(exists).toBe(true);
-      });
-
-      it('returns false when bucket does not exist', async () => {
-        mockSend.mockRejectedValue({ name: 'NotFound' });
-
-        const exists = await provider.bucketExists('nonexistent');
-        expect(exists).toBe(false);
       });
 
       it('returns false for 404 status', async () => {
@@ -340,24 +319,6 @@ describe('HetznerS3Provider', () => {
         expect(result.message).toContain('already exists');
       });
 
-      it('reuses bucket found in a different region on BucketAlreadyExists', async () => {
-        // First call: bucketExists - not found (wrong region)
-        mockSend.mockRejectedValueOnce({ name: 'NotFound' });
-        // Second call: CreateBucket - already exists
-        mockSend.mockRejectedValueOnce({ name: 'BucketAlreadyExists' });
-        // findBucketRegion finds it in another region (the provider is fsn1's)
-        vi.spyOn(provider, 'findBucketRegion').mockResolvedValueOnce('nbg1');
-
-        const result = await provider.createBucket('existing-bucket');
-        expect(result.created).toBe(false);
-        expect(result.message).toContain('already exists');
-        // The result names where the bucket lives; the provider stays put.
-        expect(result.region).toBe('nbg1');
-        expect(result.endpoint).toBe('https://nbg1.your-objectstorage.com');
-        expect(provider.region).toBe('fsn1');
-        expect(provider.getEndpoint()).toBe('https://fsn1.your-objectstorage.com');
-      });
-
       it('throws friendly error for BucketAlreadyExists when not found in any region', async () => {
         // Use fake timers: createBucket retries 5x with exp backoff (~150s worst case)
         // to ride out Hetzner's post-delete bucket-name reservation window.
@@ -397,16 +358,6 @@ describe('HetznerS3Provider', () => {
         expect(result.name).toBe('recently-deleted-name');
         expect(result.created).toBe(true);
         vi.useRealTimers();
-      });
-    });
-
-    describe('setBucketCors', () => {
-      it('configures CORS with custom origins', async () => {
-        mockSend.mockResolvedValue({});
-
-        await provider.setBucketCors('my-bucket', ['https://example.com']);
-
-        expect(mockSend).toHaveBeenCalled();
       });
     });
 

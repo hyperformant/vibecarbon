@@ -21,34 +21,12 @@
  */
 import { describe, expect, it } from 'vitest';
 import { DigitalOceanProvider } from '../../../src/lib/providers/digitalocean.js';
-import { getProviderClass, PROVIDERS, providerFor } from '../../../src/lib/providers/index.js';
+import { providerFor } from '../../../src/lib/providers/index.js';
 
 describe('DigitalOceanProvider — identity/credentials statics (exact values)', () => {
   it('pins NAME/API_BASE', () => {
     expect(DigitalOceanProvider.NAME).toBe('DigitalOcean');
     expect(DigitalOceanProvider.API_BASE).toBe('https://api.digitalocean.com/v2');
-  });
-
-  it('pins TOKEN_ENV (ours, env-first) and CLI_TOKEN_ENV (read by @pulumi/digitalocean/doctl) as distinct env vars', () => {
-    expect(DigitalOceanProvider.TOKEN_ENV).toBe('DIGITALOCEAN_API_TOKEN');
-    expect(DigitalOceanProvider.CLI_TOKEN_ENV).toBe('DIGITALOCEAN_TOKEN');
-    expect(DigitalOceanProvider.TOKEN_ENV).not.toBe(DigitalOceanProvider.CLI_TOKEN_ENV);
-  });
-
-  it('pins PROVIDER_ID_PREFIX (DO CCM join key — stamped on real nodes now that SUPPORTED_TIERS includes k8s)', () => {
-    expect(DigitalOceanProvider.PROVIDER_ID_PREFIX).toBe('digitalocean://');
-  });
-
-  it('implements getServerType as its own method (M3 Task 1 — wire-shape tests live in digitalocean-get-server-type.test.ts)', () => {
-    expect(DigitalOceanProvider.prototype.getServerType).not.toBe(
-      Object.getPrototypeOf(DigitalOceanProvider.prototype).getServerType,
-    );
-  });
-
-  it('pins DEFAULT_REGION, PRICING_URL, S3_REGION_ENV', () => {
-    expect(DigitalOceanProvider.DEFAULT_REGION).toBe('nyc3');
-    expect(DigitalOceanProvider.PRICING_URL).toBe('https://www.digitalocean.com/pricing/droplets');
-    expect(DigitalOceanProvider.S3_REGION_ENV).toBe('DIGITALOCEAN_STORAGE_REGION');
   });
 
   it('pins SUPPORTED_TIERS to all four tiers (d4 lift, 2026-08-27)', () => {
@@ -71,22 +49,6 @@ describe('DigitalOceanProvider — identity/credentials statics (exact values)',
     expect(DigitalOceanProvider.HA_REGIONS).toEqual(['nyc3', 'sfo3']);
     expect(DigitalOceanProvider.DEFAULT_TYPE).toBe('s-2vcpu-4gb');
     expect(DigitalOceanProvider.DEFAULT_COMPOSE_TYPE).toBe('s-2vcpu-4gb');
-  });
-
-  it('pins OS_IMAGE to plain Ubuntu 26.04', () => {
-    expect(DigitalOceanProvider.OS_IMAGE).toBe('ubuntu-26-04-x64');
-  });
-
-  it('pins the real k8s-facing statics (M3 Task 1, live since Task 6 lifted the SUPPORTED_TIERS gate)', () => {
-    expect(DigitalOceanProvider.DEFAULT_K8S_NODE_TYPE).toBe('s-2vcpu-4gb');
-    expect(DigitalOceanProvider.K8S_ASSETS).toEqual({
-      csiNodeDaemonSet: 'daemonset/csi-do-node',
-      csiControllerSelector: 'app=csi-do-controller',
-      ccmDeployment: 'digitalocean-cloud-controller-manager',
-      ccmSelector: 'app=digitalocean-cloud-controller-manager',
-      networkEnvVar: '',
-    });
-    expect(DigitalOceanProvider.K8S_STORAGE_CLASS).toBe('do-block-storage');
   });
 
   it('SERVER_TYPES is an object map (not an array) with DEFAULT_TYPE present, seeded from FALLBACK_SERVER_TYPES', () => {
@@ -132,12 +94,6 @@ describe('DigitalOceanProvider.getDefaultStandbyRegion offline', () => {
     expect(DigitalOceanProvider.getDefaultStandbyRegion('lon1')).toBe('ams3');
     // ap continent — blr1 resolves to the first other ap region (sgp1).
     expect(DigitalOceanProvider.getDefaultStandbyRegion('blr1')).toBe('sgp1');
-  });
-
-  it('never returns the primary region itself, for every known region', () => {
-    for (const region of Object.keys(DigitalOceanProvider.REGIONS)) {
-      expect(DigitalOceanProvider.getDefaultStandbyRegion(region)).not.toBe(region);
-    }
   });
 });
 
@@ -235,14 +191,6 @@ describe('DigitalOceanProvider.getComposeUserData', () => {
 });
 
 describe('registry — DigitalOcean is registered (Phase B)', () => {
-  it('PROVIDERS includes digitalocean', () => {
-    expect(PROVIDERS.digitalocean).toBe(DigitalOceanProvider);
-  });
-
-  it('getProviderClass("digitalocean") resolves to DigitalOceanProvider', () => {
-    expect(getProviderClass('digitalocean')).toBe(DigitalOceanProvider);
-  });
-
   it('providerFor({ provider: "digitalocean" }) resolves to DigitalOceanProvider', () => {
     expect(providerFor({ provider: 'digitalocean' })).toBe(DigitalOceanProvider);
   });

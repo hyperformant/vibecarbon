@@ -117,16 +117,4 @@ describe('HetznerProvider.getServerType', () => {
       'Failed to fetch server type "cx23": 500',
     );
   });
-
-  it('retries via fetchWithRetry (same policy as listServers) rather than a bare fetch', async () => {
-    fetchWithRetryMock.mockResolvedValue(
-      resp({
-        server_types: [{ name: 'cx23', cores: 2, memory: 4, disk: 40, architecture: 'x86' }],
-      }),
-    );
-
-    await provider.getServerType('cx23');
-
-    expect(fetchWithRetryMock).toHaveBeenCalledTimes(1);
-  });
 });

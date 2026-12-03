@@ -44,7 +44,7 @@ describe('BaseProvider', () => {
       await expect(provider.waitForServer('123')).rejects.toThrow('must be implemented');
     });
 
-    it('getServerType throws a "not implemented for <class>" error naming the concrete subclass', async () => {
+    it('getServerType throws not implemented', async () => {
       await expect(provider.getServerType('cx23')).rejects.toThrow(
         'getServerType() must be implemented by subclass',
       );

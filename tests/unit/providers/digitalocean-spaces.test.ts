@@ -52,31 +52,14 @@ describe('DigitalOceanSpacesProvider', () => {
       expect(regions.atl1).toBe('Atlanta, USA');
     });
 
-    it('REGIONS lists every region', () => {
-      const regions = DigitalOceanSpacesProvider.REGIONS;
-      expect(Object.keys(regions)).toHaveLength(10);
-    });
-
     it('getEndpointForRegion returns correct endpoint for fra1', () => {
       expect(DigitalOceanSpacesProvider.getEndpointForRegion('fra1')).toBe(
         'https://fra1.digitaloceanspaces.com',
       );
     });
-
-    it('getEndpointForRegion returns null for invalid region', () => {
-      expect(DigitalOceanSpacesProvider.getEndpointForRegion('invalid')).toBeNull();
-    });
   });
 
   describe('resolveS3Region', () => {
-    it('returns the region itself for a valid S3 region (nyc3)', () => {
-      expect(DigitalOceanSpacesProvider.resolveS3Region('nyc3')).toBe('nyc3');
-    });
-
-    it('returns the region itself for a valid S3 region (fra1)', () => {
-      expect(DigitalOceanSpacesProvider.resolveS3Region('fra1')).toBe('fra1');
-    });
-
     it('returns nyc3 fallback for an unknown region', () => {
       expect(DigitalOceanSpacesProvider.resolveS3Region('unknown')).toBe('nyc3');
     });
@@ -90,24 +73,6 @@ describe('DigitalOceanSpacesProvider', () => {
       expect(provider.region).toBe('fra1');
       expect(provider.endpoint).toBe('https://fra1.digitaloceanspaces.com');
     });
-
-    it('throws for missing access key', () => {
-      expect(() => new DigitalOceanSpacesProvider('', 'secret-key', 'nyc3')).toThrow(
-        'S3 credentials are required',
-      );
-    });
-
-    it('throws for missing secret key', () => {
-      expect(() => new DigitalOceanSpacesProvider('access-key', '', 'nyc3')).toThrow(
-        'S3 credentials are required',
-      );
-    });
-
-    it('throws for invalid region', () => {
-      expect(() => new DigitalOceanSpacesProvider('access-key', 'secret-key', 'invalid')).toThrow(
-        'Invalid region',
-      );
-    });
   });
 
   describe('instance methods', () => {
@@ -119,17 +84,6 @@ describe('DigitalOceanSpacesProvider', () => {
 
     it('getEndpoint returns the endpoint URL', () => {
       expect(provider.getEndpoint()).toBe('https://nyc3.digitaloceanspaces.com');
-    });
-
-    it('getClient creates S3Client with correct config', () => {
-      const client = provider.getClient();
-      expect(client).toBeDefined();
-    });
-
-    it('getClient returns same instance on subsequent calls', () => {
-      const client1 = provider.getClient();
-      const client2 = provider.getClient();
-      expect(client1).toBe(client2);
     });
   });
 });

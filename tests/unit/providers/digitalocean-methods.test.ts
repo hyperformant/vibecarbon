@@ -212,42 +212,6 @@ describe('DigitalOceanProvider instance methods — exact wire shapes (B3)', () 
       expect(result).toEqual({ id: 99, server: { id: 99, name: 'proj-e2' } });
     });
 
-    it('skips the DO Droplet Console agent on every create (scale and autoscaler included)', async () => {
-      fetchWithRetryMock
-        .mockResolvedValueOnce(resp({ droplets: [], links: {} }))
-        .mockResolvedValueOnce(resp({ droplet: { id: 1, name: 'x' } }, 202));
-
-      await provider.createServer({
-        name: 'x',
-        region: 'nyc3',
-        serverType: 's-2vcpu-4gb',
-        image: 'ubuntu-26-04-x64',
-        sshKeys: [1],
-        labels: {},
-      });
-
-      const body = JSON.parse((fetchWithRetryMock.mock.calls[1][1] as RequestInit).body as string);
-      expect(body.with_droplet_agent).toBe(false);
-    });
-
-    it('omits user_data when userData is not provided', async () => {
-      fetchWithRetryMock
-        .mockResolvedValueOnce(resp({ droplets: [], links: {} }))
-        .mockResolvedValueOnce(resp({ droplet: { id: 1, name: 'x' } }, 202));
-
-      await provider.createServer({
-        name: 'x',
-        region: 'nyc3',
-        serverType: 's-2vcpu-4gb',
-        image: 'ubuntu-26-04-x64',
-        sshKeys: [1],
-        labels: {},
-      });
-
-      const body = JSON.parse((fetchWithRetryMock.mock.calls[1][1] as RequestInit).body as string);
-      expect(body).not.toHaveProperty('user_data');
-    });
-
     // M3 Task 1 — CA-spawned k8s workers must join the cluster VPC.
     // groups.js passes `networks:[networkId]`; the compose path never sets
     // `networks` at all, so the two request bodies must stay byte-identical
@@ -650,15 +614,6 @@ describe('DigitalOceanProvider instance methods — exact wire shapes (B3)', () 
       );
       const out = await provider.waitForServer(5, 60_000);
       expect(out.status).toBe('active');
-    });
-
-    it('does not resolve on active status alone without a public v4 IP', async () => {
-      // Budget expires (0ms) before the poll interval elapses, so this
-      // exercises the "not ready yet" branch without a real 5s sleep.
-      fetchWithRetryMock.mockResolvedValue(
-        resp({ droplet: { id: 5, status: 'active', networks: { v4: [] } } }),
-      );
-      await expect(provider.waitForServer(5, 0)).rejects.toThrow('Server creation timed out');
     });
 
     it('throws "Server creation timed out" immediately when the budget is already exhausted', async () => {

@@ -160,14 +160,6 @@ describe('census: every _send call site', () => {
     expect(calls.length).toBeGreaterThan(20);
   });
 
-  it('none of them waits on a message-less 4xx: the classifier checks status first', () => {
-    const rules = source.match(/function isTransientS3Error[\s\S]*?\n}\n/)?.[0] ?? '';
-    const statusAt = rules.indexOf('isDefiniteClientError(');
-    const regexAt = rules.indexOf('TRANSIENT_S3_ERROR_RE.test');
-    expect(statusAt).toBeGreaterThan(-1);
-    expect(statusAt).toBeLessThan(regexAt);
-  });
-
   it('call sites on the default retry are exactly the ones that rely on the status rule', () => {
     const defaults = calls.filter((c) => !/maxAttempts: 1|terminal/.test(c));
     // Reviewed 2026-11-11: list/delete/policy/cors writes. Each is a

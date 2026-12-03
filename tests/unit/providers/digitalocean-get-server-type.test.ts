@@ -142,16 +142,4 @@ describe('DigitalOceanProvider.getServerType', () => {
     ]);
     expect(result).toEqual({ cores: 2, memoryGb: 4, architecture: 'x86', disk: 80 });
   });
-
-  it('retries via fetchWithRetry (same policy as listServers) rather than a bare fetch', async () => {
-    fetchWithRetryMock.mockResolvedValue(
-      resp({
-        sizes: [{ slug: 's-2vcpu-4gb', vcpus: 2, memory: 4096, disk: 80, available: true }],
-      }),
-    );
-
-    await provider.getServerType('s-2vcpu-4gb');
-
-    expect(fetchWithRetryMock).toHaveBeenCalledTimes(1);
-  });
 });

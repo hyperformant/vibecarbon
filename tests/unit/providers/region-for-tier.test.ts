@@ -40,7 +40,7 @@ describe('Linode k8s region rule', () => {
     expect(() => assertRegionSupportedForTier(LinodeProvider, 'k8s', undefined)).not.toThrow();
   });
 
-  it('other providers have no k8s-less regions', () => {
+  it('a provider without K8S_UNSUPPORTED_REGIONS (Hetzner) accepts any region for k8s-ha', () => {
     expect(() =>
       assertRegionSupportedForTier(HetznerProvider, 'k8s-ha', 'nbg1', 'fsn1'),
     ).not.toThrow();

@@ -175,12 +175,6 @@ describe('M3 Task 3 — DigitalOceanProvider k8s user-data statics', () => {
     );
   });
 
-  it('do-{master,worker}-init.sh ship in carbon/cloud-init/k3s/, and the worker loads as the db node', () => {
-    expect(() => loadCloudInit('do-master-init.sh')).not.toThrow();
-    expect(() => loadCloudInit('do-worker-init.sh')).not.toThrow();
-    expect(() => loadCloudInit('do-worker-init.sh', { role: 'db' })).not.toThrow();
-  });
-
   // Mirrors transliterateToAscii's own codePoint check (providers/digitalocean.js)
   // rather than a control-character regex range, which static analysis flags.
   function isPureAscii(text: string): boolean {

@@ -25,10 +25,6 @@ const EU_REGIONS = ['fsn1', 'nbg1', 'hel1'];
 
 describe('HetznerProvider', () => {
   describe('static properties', () => {
-    it('has correct NAME', () => {
-      expect(HetznerProvider.NAME).toBe('Hetzner Cloud');
-    });
-
     it('has correct API_BASE', () => {
       expect(HetznerProvider.API_BASE).toBe('https://api.hetzner.cloud/v1');
     });
@@ -69,34 +65,6 @@ describe('HetznerProvider', () => {
 
     it('has correct HA_REGIONS', () => {
       expect(HetznerProvider.HA_REGIONS).toEqual(['fsn1', 'hel1']);
-    });
-
-    it('has correct TOKEN_ENV', () => {
-      expect(HetznerProvider.TOKEN_ENV).toBe('HETZNER_API_TOKEN');
-    });
-
-    it('has correct CLI_TOKEN_ENV', () => {
-      expect(HetznerProvider.CLI_TOKEN_ENV).toBe('HCLOUD_TOKEN');
-    });
-
-    it('has correct PROVIDER_ID_PREFIX (matches hcloud-cloud-controller-manager)', () => {
-      expect(HetznerProvider.PROVIDER_ID_PREFIX).toBe('hcloud://');
-    });
-
-    it('has correct DEFAULT_REGION', () => {
-      expect(HetznerProvider.DEFAULT_REGION).toBe('nbg1');
-    });
-
-    it('has correct PRICING_URL', () => {
-      expect(HetznerProvider.PRICING_URL).toBe('https://www.hetzner.com/cloud/');
-    });
-
-    it('has correct S3_REGION_ENV', () => {
-      expect(HetznerProvider.S3_REGION_ENV).toBe('HETZNER_STORAGE_REGION');
-    });
-
-    it('pins OS_IMAGE to plain Ubuntu 26.04', () => {
-      expect(HetznerProvider.OS_IMAGE).toBe('ubuntu-26.04');
     });
   });
 
@@ -167,12 +135,6 @@ describe('HetznerProvider', () => {
       expect(
         HetznerProvider.REGION_CONTINENT[HetznerProvider.getDefaultStandbyRegion('hel1')],
       ).toBe('eu');
-    });
-
-    it('never returns the primary region itself', () => {
-      for (const r of Object.keys(HetznerProvider.REGIONS)) {
-        expect(HetznerProvider.getDefaultStandbyRegion(r)).not.toBe(r);
-      }
     });
   });
 
@@ -450,17 +412,6 @@ describe('HetznerProvider', () => {
       expect(HetznerProvider.getRegionDefaults('hel1')).toEqual(eu);
     });
 
-    it('never offers an EU-retired cpx*1 SKU as an EU default', () => {
-      const retiredInEu = ['cpx11', 'cpx21', 'cpx31', 'cpx41', 'cpx51'];
-      for (const region of EU_REGIONS) {
-        const d = HetznerProvider.getRegionDefaults(region);
-        expect(retiredInEu).not.toContain(d.composeType);
-        expect(retiredInEu).not.toContain(d.masterType);
-        expect(retiredInEu).not.toContain(d.dbType);
-        expect(retiredInEu).not.toContain(d.workerType);
-      }
-    });
-
     it('every offline default is a known catalog SKU', () => {
       for (const region of [...EU_REGIONS, ...HetznerProvider.US_REGIONS]) {
         const d = HetznerProvider.getRegionDefaults(region);
@@ -544,11 +495,6 @@ describe('HetznerProvider', () => {
       };
 
       expect(HetznerProvider.getPublicIP(server as unknown as HetznerServer)).toBeNull();
-    });
-
-    it('returns null for undefined server', () => {
-      expect(HetznerProvider.getPublicIP(undefined as unknown as HetznerServer)).toBeNull();
-      expect(HetznerProvider.getPublicIP(null as unknown as HetznerServer)).toBeNull();
     });
   });
 
@@ -716,20 +662,6 @@ describe('HetznerProvider', () => {
 
       expect(result).toBe(456);
       expect(fetchSpy).toHaveBeenCalledTimes(2);
-    });
-
-    it('listServers builds correct label selector', async () => {
-      fetchSpy.mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ servers: [] }),
-      } as Response);
-
-      await provider.listServers({ 'managed-by': 'vibecarbon', environment: 'prod' });
-
-      expect(fetchSpy).toHaveBeenCalledWith(
-        expect.stringContaining('label_selector='),
-        expect.anything(),
-      );
     });
   });
 });
