@@ -114,47 +114,53 @@ describe('a stalled resize stops the scale with the error, then the way back', (
     expect(writes.count).toBe(0);
   });
 
-  it('on k8s-ha each cluster is converged with its side, and a standby stall leaves the app up', async () => {
+  it('on k8s-ha the standby is converged first, and its stall stops the scale before the primary is touched', async () => {
+    const { runPlan } = await import('../../../src/lib/deploy/plan/runner.js');
+    const { planScale } = await import('../../../src/lib/deploy/plan/scale-plan.js');
     const standbyStall = new ResizeStallError({ ...stall().resizeStall, side: 'standby' });
-    vi.mocked(convergeClusterInfra)
-      .mockResolvedValueOnce({ outputs: {} })
-      .mockRejectedValueOnce(standbyStall);
+    vi.mocked(convergeClusterInfra).mockRejectedValueOnce(standbyStall);
     const exit = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
       throw new Error(`process.exit(${code})`);
     }) as never);
     try {
       await expect(
-        SCALE_EFFECTS.scaleApplyK8sChanges({
-          environment: 'prod',
-          projectConfig: { projectName: 'proj' },
-          envConfig: {
-            minWorkers: 1,
-            maxWorkers: 2,
-            ha: {
-              primary: { stack: 'prod-primary', region: 'ewr' },
-              standby: { stack: 'prod-standby', region: 'ord' },
+        runPlan(
+          planScale('k8s-ha'),
+          {
+            environment: 'prod',
+            projectConfig: { projectName: 'proj' },
+            envConfig: {
+              minWorkers: 1,
+              maxWorkers: 2,
+              ha: {
+                primary: { stack: 'prod-primary', region: 'ewr' },
+                standby: { stack: 'prod-standby', region: 'ord' },
+              },
             },
+            region: 'ewr',
+            secondaryRegion: 'ord',
+            isHA: true,
+            apiToken: 'tok',
+            Provider: { K8S_ASSETS: {}, k8sAutoscalerEnv: () => ({}) },
+            infraChanges: ['dbType'],
+            changes: ['dbType'],
+            newValues: { dbType: 'vc2-4c-8gb' },
+            standbyValues: { dbType: 'vc2-4c-8gb' },
+            currentWorkerType: 'vc2-1c-2gb',
+            rerunCommand: RERUN,
           },
-          region: 'ewr',
-          secondaryRegion: 'ord',
-          isHA: true,
-          apiToken: 'tok',
-          Provider: { K8S_ASSETS: {}, k8sAutoscalerEnv: () => ({}) },
-          infraChanges: ['dbType'],
-          changes: ['dbType'],
-          newValues: { dbType: 'vc2-4c-8gb' },
-          currentWorkerType: 'vc2-1c-2gb',
-          rerunCommand: RERUN,
-        }),
-      ).rejects.toThrow('process.exit(1)');
+          SCALE_EFFECTS,
+        ),
+      ).rejects.toThrow('[step:resize-standby] process.exit(1)');
     } finally {
       exit.mockRestore();
     }
     const sides = vi
       .mocked(convergeClusterInfra)
       .mock.calls.map((c) => (c[0] as { side: string }).side);
-    expect(sides).toEqual(['primary', 'standby']);
+    expect(sides).toEqual(['standby']);
     expect(clackMock.log.error).toHaveBeenCalledWith(standbyStall.message);
     expect(standbyStall.message).toContain('your app stays up on the primary');
+    expect(writes.count).toBe(0);
   });
 });

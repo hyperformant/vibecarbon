@@ -111,8 +111,26 @@ const baseApplyCtx = {
   infraChanges: ['workerType'],
   changes: ['workerType'],
   newValues: { workerType: 'cx33' },
+  // The standby's types, settled for its location by scaleK8s
+  // (settleStandbyScaleTypes); plain k8s never reads them.
+  standbyValues: { workerType: 'cx33' },
   currentWorkerType: 'cx22',
 };
+
+/** k8s-ha: the plan resizes the standby, then the primary (scale-plan.js). */
+async function applyBothSides(ctx: Record<string, unknown>) {
+  await SCALE_EFFECTS.scaleApplyK8sChanges(ctx, { side: 'standby' });
+  await SCALE_EFFECTS.scaleApplyK8sChanges(ctx, { side: 'primary' });
+}
+
+/** Each converge call's input, by the side it was made for. */
+const convergedBySide = () =>
+  Object.fromEntries(
+    vi
+      .mocked(convergeClusterInfra)
+      .mock.calls.map((c) => c[0] as Record<string, unknown>)
+      .map((call) => [call.side as string, call]),
+  );
 
 describe('scaleApplyK8sChanges — role-aware HA stack/region resolution', () => {
   beforeEach(() => {
@@ -131,7 +149,7 @@ describe('scaleApplyK8sChanges — role-aware HA stack/region resolution', () =>
         standby: { stack: 'prod-primary', region: 'nbg1' },
       },
     };
-    await SCALE_EFFECTS.scaleApplyK8sChanges({
+    await applyBothSides({
       ...baseApplyCtx,
       envConfig,
       region: 'nbg1',
@@ -140,9 +158,7 @@ describe('scaleApplyK8sChanges — role-aware HA stack/region resolution', () =>
     });
 
     expect(convergeClusterInfra).toHaveBeenCalledTimes(2);
-    const [primaryCall, standbyCall] = vi
-      .mocked(convergeClusterInfra)
-      .mock.calls.map((c) => c[0] as Record<string, unknown>);
+    const { primary: primaryCall, standby: standbyCall } = convergedBySide();
 
     expect(primaryCall.clusterEnv).toBe('prod-standby');
     expect(primaryCall.clusterRegion).toBe('ash');
@@ -159,7 +175,7 @@ describe('scaleApplyK8sChanges — role-aware HA stack/region resolution', () =>
 
   it('falls back to stack-birth defaults when no ha mapping is persisted yet', async () => {
     const envConfig = { minWorkers: 2, maxWorkers: 4 };
-    await SCALE_EFFECTS.scaleApplyK8sChanges({
+    await applyBothSides({
       ...baseApplyCtx,
       envConfig,
       region: 'nbg1',
@@ -167,9 +183,7 @@ describe('scaleApplyK8sChanges — role-aware HA stack/region resolution', () =>
       isHA: true,
     });
 
-    const [primaryCall, standbyCall] = vi
-      .mocked(convergeClusterInfra)
-      .mock.calls.map((c) => c[0] as Record<string, unknown>);
+    const { primary: primaryCall, standby: standbyCall } = convergedBySide();
     expect(primaryCall.clusterEnv).toBe('prod-primary');
     expect(primaryCall.clusterRegion).toBe('nbg1');
     expect(standbyCall.clusterEnv).toBe('prod-standby');
@@ -188,16 +202,14 @@ describe('scaleApplyK8sChanges — role-aware HA stack/region resolution', () =>
         standby: { stack: 'prod-standby', region: 'ash' },
       },
     };
-    await SCALE_EFFECTS.scaleApplyK8sChanges({
+    await applyBothSides({
       ...baseApplyCtx,
       envConfig,
       region: 'nbg1',
       secondaryRegion: 'ash',
       isHA: true,
     });
-    const [primaryCall] = vi
-      .mocked(convergeClusterInfra)
-      .mock.calls.map((c) => c[0] as Record<string, unknown>);
+    const { primary: primaryCall } = convergedBySide();
     expect((primaryCall.overrides as Record<string, unknown>).minWorkers).toBeUndefined();
     expect((primaryCall.overrides as Record<string, unknown>).maxWorkers).toBeUndefined();
   });
@@ -228,7 +240,7 @@ describe('scaleApplyK8sChanges — role-aware HA stack/region resolution', () =>
         standby: { stack: 'prod-standby', region: 'ash' },
       },
     };
-    await SCALE_EFFECTS.scaleApplyK8sChanges({
+    await applyBothSides({
       ...baseApplyCtx,
       envConfig,
       region: 'nbg1',
@@ -404,10 +416,19 @@ describe('scaleApplyK8sChanges: each cluster keeps its own recorded types for th
   };
   const types = (t: typeof AMD) => ({ masterType: t.master, dbType: t.db, workerType: t.worker });
 
-  async function scale(envConfig: object, changes: string[], newValues: Record<string, unknown>) {
+  async function scale(
+    envConfig: object,
+    changes: string[],
+    newValues: Record<string, unknown>,
+    // The types settled for the standby's location: the new types themselves
+    // unless a test names their equivalents there.
+    standbyValues: Record<string, unknown> = Object.fromEntries(
+      Object.entries(newValues).filter(([key]) => key.endsWith('Type')),
+    ),
+  ) {
     vi.mocked(convergeClusterInfra).mockClear();
     vi.mocked(runCommand).mockClear();
-    await SCALE_EFFECTS.scaleApplyK8sChanges({
+    await applyBothSides({
       ...baseApplyCtx,
       envConfig,
       region: 'sfo3',
@@ -416,6 +437,7 @@ describe('scaleApplyK8sChanges: each cluster keeps its own recorded types for th
       changes,
       infraChanges: changes.filter((c) => c !== 'workerBounds'),
       newValues,
+      standbyValues,
       currentWorkerType: AMD.worker,
     });
     const calls = vi.mocked(convergeClusterInfra).mock.calls.map((c) => c[0] as ConfigJson);
@@ -475,6 +497,30 @@ describe('scaleApplyK8sChanges: each cluster keeps its own recorded types for th
     });
   }
 
+  it("a type the standby's location lacks: each side converges and re-patches on its own type", async () => {
+    // sfo3 primary on -amd; tor1 sells no -amd, so the standby took -intel.
+    const { byStack, caType } = await scale(
+      mixed(false),
+      ['workerType', 'dbType'],
+      { workerType: 's-4vcpu-8gb-amd', dbType: 's-2vcpu-4gb-amd' },
+      { workerType: 's-4vcpu-8gb-intel', dbType: 's-2vcpu-4gb-intel' },
+    );
+    expect(byStack['prod-primary']).toEqual({
+      masterType: AMD.master,
+      dbType: 's-2vcpu-4gb-amd',
+      workerType: 's-4vcpu-8gb-amd',
+    });
+    expect(byStack['prod-standby']).toEqual({
+      masterType: PLAIN.master,
+      dbType: 's-2vcpu-4gb-intel',
+      workerType: 's-4vcpu-8gb-intel',
+      minWorkers: 0,
+      maxWorkers: 0,
+    });
+    expect(caType('prod-primary')).toBe('s-4vcpu-8gb-amd');
+    expect(caType('prod-standby')).toBe('s-4vcpu-8gb-intel');
+  });
+
   it('plain k8s is unchanged: the overrides are the new values alone', async () => {
     vi.mocked(convergeClusterInfra).mockClear();
     await SCALE_EFFECTS.scaleApplyK8sChanges({
@@ -529,6 +575,7 @@ describe('scaleUpdateK8sConfig — persists a worker-type scale into ha.standbyW
       envConfig,
       projectConfig,
       newValues: { workerType: 'cx33', masterType: 'cx33', dbType: 'cx33' },
+      standbyValues: { workerType: 'cx33', masterType: 'cx33', dbType: 'cx33' },
       isHA: true,
     });
 
@@ -566,6 +613,8 @@ describe('scaleUpdateK8sConfig — persists a worker-type scale into ha.standbyW
       envConfig,
       projectConfig,
       newValues: { masterType: 'cx33', dbType: 'cx43' },
+      // The standby's location sells no cx33: its master took the equivalent.
+      standbyValues: { masterType: 'cpx32', dbType: 'cx43' },
       isHA: true,
     });
     const ha = (store.state.writes[0] as { environments: ConfigJson }).environments.prod.ha;
@@ -575,10 +624,10 @@ describe('scaleUpdateK8sConfig — persists a worker-type scale into ha.standbyW
       dbServerType: 'cx43',
       workerServerType: 'cx22',
     });
-    // scaleApplyK8sChanges resized the standby's master and db too.
+    // scaleApplyK8sChanges resized the standby's master and db to its own.
     expect(ha.standby).toEqual({
       stack: 'prod-standby',
-      masterServerType: 'cx33',
+      masterServerType: 'cpx32',
       dbServerType: 'cx43',
     });
     expect(ha.standbyWorkerSpec).toEqual({ count: 1, serverType: 'cx22' });
@@ -602,6 +651,7 @@ describe('scaleUpdateK8sConfig — persists a worker-type scale into ha.standbyW
       envConfig,
       projectConfig,
       newValues: { dbType: 'cx33' },
+      standbyValues: { dbType: 'cx33' },
       isHA: true,
       convergedDb: {
         primary: { dbIp: '203.0.113.10', dbPrivateIp: '10.0.1.3' },
@@ -622,6 +672,45 @@ describe('scaleUpdateK8sConfig — persists a worker-type scale into ha.standbyW
       dbPrivateIp: '10.1.1.9',
       dbServerType: 'cx33',
     });
+  });
+
+  it("record-standby saves the standby's record alone, as soon as its up returns", async () => {
+    const envConfig = {
+      masterServerType: 'cx22',
+      dbServerType: 'cx22',
+      minWorkers: 1,
+      ha: {
+        primary: { stack: 'prod-primary', masterServerType: 'cx22', dbServerType: 'cx22' },
+        standby: { stack: 'prod-standby', dbIp: '203.0.113.20', dbPrivateIp: '10.1.1.3' },
+        standbyWorkerSpec: { count: 1, serverType: 'cx22' },
+      },
+    };
+    const projectConfig = { projectName: 'proj', environments: { prod: envConfig } };
+    store.reset(projectConfig);
+    await SCALE_EFFECTS.scaleUpdateK8sConfig(
+      {
+        environment: 'prod',
+        envConfig,
+        projectConfig,
+        newValues: { masterType: 'cx33', dbType: 'cx33', workerType: 'cx33', minWorkers: 2 },
+        standbyValues: { masterType: 'cpx32', dbType: 'cpx32', workerType: 'cpx32' },
+        isHA: true,
+        convergedDb: { standby: { dbIp: '198.51.100.21', dbPrivateIp: '10.1.1.3' } },
+      },
+      { side: 'standby' },
+    );
+    const prod = (store.state.writes[0] as { environments: ConfigJson }).environments.prod;
+    expect(prod.ha.standby).toEqual({
+      stack: 'prod-standby',
+      masterServerType: 'cpx32',
+      dbServerType: 'cpx32',
+      dbIp: '198.51.100.21',
+      dbPrivateIp: '10.1.1.3',
+    });
+    expect(prod.ha.standbyWorkerSpec).toEqual({ count: 1, serverType: 'cpx32' });
+    // The primary is not resized yet: its record and the env's fields wait.
+    expect(prod.ha.primary).toEqual(envConfig.ha.primary);
+    expect(prod).toMatchObject({ masterServerType: 'cx22', dbServerType: 'cx22', minWorkers: 1 });
   });
 
   it('a moved address is saved on a scale that changed no type, and a missing output never clears the record', async () => {
@@ -785,6 +874,7 @@ describe('scaleUpdateK8sConfig — persists a worker-type scale into ha.standbyW
       envConfig,
       projectConfig,
       newValues: { workerType: 'cx33' },
+      standbyValues: { workerType: 'cx33' },
       isHA: true,
     });
     const saved = store.state.writes[0] as SavedProjectConfig & {

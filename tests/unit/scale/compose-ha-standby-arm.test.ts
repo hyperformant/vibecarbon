@@ -10,6 +10,7 @@
  * replication degraded.
  */
 import { describe, expect, it, vi } from 'vitest';
+import { resolvePair } from '../../../src/lib/cli/resolve-primary.js';
 import { HetznerProvider } from '../../../src/lib/providers/hetzner.js';
 
 const LINEAGE = '7699032860122738725';
@@ -240,7 +241,7 @@ function makeCtx(target: 'both' | 'primary' | 'standby') {
   };
   let n = 0;
   const provider = {
-    createServer: vi.fn(async (args: { name: string }) => {
+    createServer: vi.fn(async (args: { name: string; serverType?: string }) => {
       n += 1;
       return { id: args.name.includes('standby') ? 's-new' : 'p-new', n };
     }),
@@ -261,6 +262,9 @@ function makeCtx(target: 'both' | 'primary' | 'standby') {
       provider,
       Provider: HetznerProvider,
       newType: 'cpx31',
+      // The standby's type for its location, settled by scaleCompose
+      // (settleStandbyScaleTypes) before any server is built.
+      standbyType: 'cpx32',
       region: 'fsn1',
       sshKeyId: 42,
       envConfig: {
@@ -340,6 +344,22 @@ describe('compose-ha scale: the standby arm reseeds, never restores', () => {
       expect(marked).toBeGreaterThan(del);
       expect(sync).toBeGreaterThan(marked);
     }
+  });
+
+  it("each arm builds its replacement on its side's settled type, and each side reads it back", async () => {
+    reset();
+    const { provider, ctx } = makeCtx('both');
+    await SCALE_EFFECTS.scaleServers(ctx);
+    const built = Object.fromEntries(
+      provider.createServer.mock.calls.map(([args]) => [args.name, args.serverType]),
+    );
+    expect(built).toEqual({ 'myapp-prod-primary-new': 'cpx31', 'myapp-prod-standby-new': 'cpx32' });
+    // saveScaledServers puts each _replacement in its old entry's place.
+    const servers = ctx.servers as Array<{ _replacement?: object }>;
+    const env = ctx.envConfig as Record<string, unknown>;
+    const pair = resolvePair({ ...env, servers: servers.map((sv) => sv._replacement ?? sv) });
+    expect(pair?.primary?.serverType).toBe('cpx31');
+    expect(pair?.standby?.serverType).toBe('cpx32');
   });
 
   it('standby only: reseeds from the live primary; nothing is fenced, backed up or restored', async () => {

@@ -1,12 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { seedCatalog } from '../helpers/catalog-fixtures.js';
 
-// k8s `scale -type X` resizes the cluster, and on k8s-ha the standby
-// cluster too. With the live catalog loaded, a type the primary's (or the
-// standby's) location does not sell is refused before any Pulumi run, naming
-// the location and the type. With no catalog loaded, scale behaves as before.
+// k8s `scale -type X` resizes the cluster. On k8s-ha the primary takes X and
+// the standby X or its own location's equivalent (haStandbyType, the pick a
+// first deploy makes), both settled from the live catalog before anything
+// changes: a type the primary's location does not sell, nothing fitting at
+// the standby's, or no catalog at all is refused before any Pulumi run. Plain
+// k8s refuses a type its location does not sell when the catalog is loaded,
+// and with no catalog behaves as before.
 //
-// DigitalOcean 2026-10-22: sfo3 sells the -amd Basic droplets, tor1 does not.
+// DigitalOcean 2026-10-22: sfo3 sells the -amd and -intel Basic droplets,
+// tor1 the plain and -intel ones, not -amd.
 
 const errors: string[] = [];
 const infos: string[] = [];
@@ -37,14 +41,19 @@ vi.mock('../../../src/lib/cli/intro.js', () => ({ introCommand: () => {} }));
 vi.mock('../../../src/lib/iac/converge-cluster.js', () => ({
   convergeClusterInfra: vi.fn(async () => ({ outputs: {} })),
 }));
+vi.mock('../../../src/lib/operator-ip-gate.js', () => ({ requireOperatorIpAccess: vi.fn() }));
+// The plan's effects are tested on their own: here the scale stops at the
+// plan, which receives the settled types.
+vi.mock('../../../src/lib/deploy/plan/runner.js', () => ({ runPlan: vi.fn() }));
 vi.mock('../../../src/lib/providers/index.js', async (orig) => {
   const actual = (await orig()) as Record<string, unknown>;
-  // No saved token: the catalog is whatever the test seeds.
+  // No saved token: the catalog is whatever the test seeds or fetches.
   return { ...actual, resolveProviderToken: () => null };
 });
 
 const { run } = await import('../../../src/scale.js');
 const { convergeClusterInfra } = await import('../../../src/lib/iac/converge-cluster.js');
+const { runPlan } = await import('../../../src/lib/deploy/plan/runner.js');
 const { DigitalOceanProvider } = await import('../../../src/lib/providers/digitalocean.js');
 
 const env = {
@@ -62,18 +71,24 @@ const env = {
     standby: { stack: 'prod-standby', region: 'tor1' },
   },
 };
+const { ha: _ha, secondaryRegion: _s, ...single } = env;
+
+/** The ctx the scale handed its plan. */
+const planCtx = () => vi.mocked(runPlan).mock.calls[0]?.[1] as Record<string, unknown>;
 
 let restore: (() => void) | undefined;
 beforeEach(() => {
   errors.length = 0;
   infos.length = 0;
   vi.mocked(convergeClusterInfra).mockClear();
+  vi.mocked(runPlan).mockClear();
   projectConfig = { projectName: 'proj', environments: { prod: env } };
   vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
     throw new Error(`exit ${code}`);
   }) as never);
-  // Stop right after the checks under test, at the token prompt.
-  vi.spyOn(DigitalOceanProvider, 'promptApiToken').mockResolvedValue(null as never);
+  vi.spyOn(DigitalOceanProvider, 'promptApiToken').mockResolvedValue('tok' as never);
+  // Never a real catalog read: a test that needs one seeds it here.
+  vi.spyOn(DigitalOceanProvider, 'fetchServerTypes').mockResolvedValue(false as never);
 });
 afterEach(() => {
   restore?.();
@@ -81,58 +96,114 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('k8s-ha scale -type the standby location does not sell', () => {
-  it('refuses before any Pulumi run, naming the location and type', async () => {
+describe('k8s-ha scale -type: each side settled before anything changes', () => {
+  it("a type the standby's location lacks: the standby takes its equivalent there", async () => {
     restore = seedCatalog(DigitalOceanProvider, '2026-10-22/digitalocean');
-    await expect(run(['prod', '-y', '-type', 's-4vcpu-8gb-amd'])).rejects.toThrow('exit 1');
-    expect(errors).toEqual([
-      "the standby's location tor1 does not sell s-4vcpu-8gb-amd, so the standby cannot be scaled to it",
-    ]);
-    expect(infos.at(-1)).toMatch(/both sfo3 and tor1 sell/);
-    expect([...errors, ...infos].join('\n')).not.toContain('—');
-    expect(DigitalOceanProvider.promptApiToken).not.toHaveBeenCalled();
+    await run(['prod', '-y', '-type', 's-2vcpu-4gb-amd']);
+    expect(errors).toEqual([]);
+    const ctx = planCtx();
+    expect(ctx.newValues).toEqual({
+      masterType: 's-2vcpu-4gb-amd',
+      dbType: 's-2vcpu-4gb-amd',
+      workerType: 's-2vcpu-4gb-amd',
+    });
+    // tor1 sells no -amd: each role's pick there, as a first deploy makes it.
+    expect(ctx.standbyValues).toEqual({
+      masterType: 's-2vcpu-4gb-intel',
+      dbType: 's-2vcpu-4gb',
+      workerType: 's-2vcpu-4gb-intel',
+    });
+    expect(infos).toContain(
+      'Standby server types adjusted for tor1: master=s-2vcpu-4gb-intel, db=s-2vcpu-4gb, worker=s-2vcpu-4gb-intel',
+    );
     expect(convergeClusterInfra).not.toHaveBeenCalled();
   });
 
-  it('a type both locations sell passes the check', async () => {
+  it('a type both locations sell: both sides take it', async () => {
     restore = seedCatalog(DigitalOceanProvider, '2026-10-22/digitalocean');
-    await expect(run(['prod', '-y', '-type', 's-4vcpu-8gb-intel'])).rejects.toThrow('exit 1');
-    expect(errors).toEqual(['API token required for server type changes']);
+    await run(['prod', '-y', '-type', 's-4vcpu-8gb-intel']);
+    expect(errors).toEqual([]);
+    expect(planCtx().standbyValues).toEqual(planCtx().newValues);
+    expect(infos.join('\n')).not.toContain('Standby server types adjusted');
   });
 
-  it("refuses a type the primary's own location does not sell", async () => {
+  it("refuses a type the primary's own location does not sell, before the plan", async () => {
     restore = seedCatalog(DigitalOceanProvider, '2026-10-22/digitalocean');
     // tor1 sells the plain type, sfo3 (the primary) does not.
     await expect(run(['prod', '-y', '-type', 's-4vcpu-8gb'])).rejects.toThrow('exit 1');
     expect(errors).toEqual([
       "the primary's location sfo3 does not sell s-4vcpu-8gb, so the primary cannot be scaled to it",
     ]);
-    expect(infos.at(-1)).toMatch(/both sfo3 and tor1 sell/);
+    expect(infos.at(-1)).toBe('pick a type sfo3 sells:\n  vibecarbon scale prod -type <type>');
+    expect([...errors, ...infos].join('\n')).not.toContain('—');
+    expect(runPlan).not.toHaveBeenCalled();
     expect(convergeClusterInfra).not.toHaveBeenCalled();
   });
 
-  it('plain k8s: refuses a type its location does not sell', async () => {
+  it('refuses when nothing like the type is orderable at the standby, before the plan', async () => {
     restore = seedCatalog(DigitalOceanProvider, '2026-10-22/digitalocean');
-    const { ha: _ha, secondaryRegion: _s, ...single } = env;
+    // tor1 sells no -amd, and the equivalent is picked from each role's
+    // candidates (haStandbyType), none of which is that big.
+    await expect(run(['prod', '-y', '-type', 's-4vcpu-8gb-amd'])).rejects.toThrow('exit 1');
+    expect(errors).toEqual([
+      "no server like s-4vcpu-8gb-amd is orderable in the standby's location tor1 right now, so the standby cannot be scaled to it",
+    ]);
+    expect(infos.at(-1)).toBe('pick another type:\n  vibecarbon scale prod -type <type>');
+    expect(runPlan).not.toHaveBeenCalled();
+    expect(convergeClusterInfra).not.toHaveBeenCalled();
+  });
+
+  it('with no catalog, reads it with the token, then settles', async () => {
+    vi.mocked(DigitalOceanProvider.fetchServerTypes).mockImplementation((async () => {
+      restore = seedCatalog(DigitalOceanProvider, '2026-10-22/digitalocean');
+      return true;
+    }) as never);
+    await run(['prod', '-y', '-type', 's-2vcpu-4gb-amd']);
+    expect(DigitalOceanProvider.fetchServerTypes).toHaveBeenCalledWith('tok');
+    expect(errors).toEqual([]);
+    expect(planCtx().standbyValues).toMatchObject({ workerType: 's-2vcpu-4gb-intel' });
+  });
+
+  it('with no catalog to read, refuses before the plan and says how to get it', async () => {
+    await expect(run(['prod', '-y', '-type', 's-4vcpu-8gb-amd'])).rejects.toThrow('exit 1');
+    expect(errors).toEqual([
+      "scale picks the standby's type for tor1 from DigitalOcean's live server catalog and could not read it, so nothing was changed",
+    ]);
+    expect(infos.at(-1)).toBe(
+      "the catalog is read with your DigitalOcean API token: check it with vibecarbon configure and that DigitalOcean's API answers, then scale again",
+    );
+    expect(runPlan).not.toHaveBeenCalled();
+    expect(convergeClusterInfra).not.toHaveBeenCalled();
+  });
+});
+
+describe('plain k8s scale -type is unchanged', () => {
+  beforeEach(() => {
     projectConfig = { projectName: 'proj', environments: { prod: single } };
+  });
+
+  it('refuses a type its location does not sell', async () => {
+    restore = seedCatalog(DigitalOceanProvider, '2026-10-22/digitalocean');
     await expect(run(['prod', '-y', '-type', 's-4vcpu-8gb'])).rejects.toThrow('exit 1');
     expect(errors).toEqual([
       "the cluster's location sfo3 does not sell s-4vcpu-8gb, so the cluster cannot be scaled to it",
     ]);
     expect(infos.at(-1)).toMatch(/a type sfo3 sells/);
-    expect([...errors, ...infos].join('\n')).not.toContain('\u2014');
+    expect([...errors, ...infos].join('\n')).not.toContain('—');
     expect(DigitalOceanProvider.promptApiToken).not.toHaveBeenCalled();
   });
 
-  it('plain k8s with no catalog loaded behaves as before', async () => {
-    const { ha: _ha, secondaryRegion: _s, ...single } = env;
-    projectConfig = { projectName: 'proj', environments: { prod: single } };
-    await expect(run(['prod', '-y', '-type', 's-4vcpu-8gb'])).rejects.toThrow('exit 1');
-    expect(errors).toEqual(['API token required for server type changes']);
+  it('with no catalog loaded, scales as before: no catalog read, no standby types', async () => {
+    await run(['prod', '-y', '-type', 's-4vcpu-8gb']);
+    expect(errors).toEqual([]);
+    expect(DigitalOceanProvider.fetchServerTypes).not.toHaveBeenCalled();
+    expect(planCtx().newValues).toMatchObject({ workerType: 's-4vcpu-8gb' });
+    expect(planCtx().standbyValues).toEqual({});
   });
 
-  it('with no catalog loaded, scale behaves as before', async () => {
-    await expect(run(['prod', '-y', '-type', 's-4vcpu-8gb-amd'])).rejects.toThrow('exit 1');
+  it('still needs the token for a type change', async () => {
+    vi.mocked(DigitalOceanProvider.promptApiToken).mockResolvedValue(null as never);
+    await expect(run(['prod', '-y', '-type', 's-4vcpu-8gb'])).rejects.toThrow('exit 1');
     expect(errors).toEqual(['API token required for server type changes']);
   });
 });

@@ -275,6 +275,8 @@ describe('k8s-ha failover with mixed standby types (DigitalOcean sfo3 + tor1)', 
       environment: 'prod',
       envConfig: store.current?.state.disk.environments.prod,
       newValues: { masterType: X, dbType: X, workerType: X },
+      // Sold in both locations, so the standby took X too (settleStandbyScaleTypes).
+      standbyValues: { masterType: X, dbType: X, workerType: X },
       isHA: true,
     });
 

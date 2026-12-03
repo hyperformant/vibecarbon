@@ -1,6 +1,6 @@
 /**
  * After a resize, scale touches a cluster's API only once it answers: the
- * autoscaler re-patch (after every cluster is resized) and the k8s-ha
+ * autoscaler re-patch (after that cluster's resize) and the k8s-ha
  * replication tunnel's gateway restart (kubectl on each master).
  *
  * 2026-11-13 matrix: a type change reboots the master, and the re-patch read
@@ -138,21 +138,30 @@ describe('scale re-patches the cluster autoscaler only once the API server answe
     expect(Math.max(...convergedAt)).toBeLessThan(Math.min(...healthz));
   });
 
-  it('k8s-ha: both clusters are resized before either re-patch, each after its own /healthz', async () => {
-    await SCALE_EFFECTS.scaleApplyK8sChanges({
+  it("k8s-ha: each side's re-patch follows its own resize and /healthz, the standby's before the primary's resize", async () => {
+    const haCtx = {
       ...ctx,
       isHA: true,
       secondaryRegion: 'hel1',
       envConfig: { ...ctx.envConfig, ha: {} },
-    });
+      standbyValues: { workerType: 'cx33' },
+    };
+    await SCALE_EFFECTS.scaleApplyK8sChanges(haCtx, { side: 'standby' });
+    await SCALE_EFFECTS.scaleApplyK8sChanges(haCtx, { side: 'primary' });
     const convergedAt = vi.mocked(convergeClusterInfra).mock.invocationCallOrder;
-    expect(convergedAt).toHaveLength(2);
-    for (const stack of ['prod-primary', 'prod-standby']) {
-      const { healthz, secretRead } = order(stack);
+    const sides = vi.mocked(convergeClusterInfra).mock.calls.map((c) => c[0].clusterEnv);
+    expect(sides).toEqual(['prod-standby', 'prod-primary']);
+    const standby = order('prod-standby');
+    const primary = order('prod-primary');
+    for (const [stack, { healthz, secretRead }, resizedAt] of [
+      ['prod-standby', standby, convergedAt[0]],
+      ['prod-primary', primary, convergedAt[1]],
+    ] as const) {
       expect(secretRead.length, stack).toBeGreaterThan(0);
-      expect(Math.max(...convergedAt), stack).toBeLessThan(Math.min(...secretRead));
+      expect(resizedAt, stack).toBeLessThan(Math.min(...healthz));
       expect(Math.max(...healthz), stack).toBeLessThan(Math.min(...secretRead));
     }
+    expect(Math.max(...standby.secretRead)).toBeLessThan(convergedAt[1]);
   });
 
   it('waits while the API server is down, then re-patches', async () => {
