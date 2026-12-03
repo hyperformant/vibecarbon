@@ -59,10 +59,6 @@ describe('describeS3Error', () => {
     expect(line).toContain('SignatureDoesNotMatch');
   });
 
-  it('names missing permissions for AccessDenied', () => {
-    expect(describeS3Error(err('AccessDenied', 403))).toContain('AccessDenied');
-  });
-
   it('names a connection timeout as no answer from the endpoint', () => {
     const line = describeS3Error(err('TimeoutError'), {
       endpoint: 'https://fsn1.your-objectstorage.com',

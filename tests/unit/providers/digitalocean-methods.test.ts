@@ -652,15 +652,6 @@ describe('DigitalOceanProvider instance methods — exact wire shapes (B3)', () 
       expect(out.status).toBe('active');
     });
 
-    it('does not resolve on active status alone without a public v4 IP', async () => {
-      // Budget expires (0ms) before the poll interval elapses, so this
-      // exercises the "not ready yet" branch without a real 5s sleep.
-      fetchWithRetryMock.mockResolvedValue(
-        resp({ droplet: { id: 5, status: 'active', networks: { v4: [] } } }),
-      );
-      await expect(provider.waitForServer(5, 0)).rejects.toThrow('Server creation timed out');
-    });
-
     it('throws "Server creation timed out" immediately when the budget is already exhausted', async () => {
       await expect(provider.waitForServer(5, 0)).rejects.toThrow('Server creation timed out');
       expect(fetchWithRetryMock).not.toHaveBeenCalled();

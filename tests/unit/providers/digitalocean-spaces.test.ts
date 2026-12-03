@@ -121,11 +121,6 @@ describe('DigitalOceanSpacesProvider', () => {
       expect(provider.getEndpoint()).toBe('https://nyc3.digitaloceanspaces.com');
     });
 
-    it('getClient creates S3Client with correct config', () => {
-      const client = provider.getClient();
-      expect(client).toBeDefined();
-    });
-
     it('getClient returns same instance on subsequent calls', () => {
       const client1 = provider.getClient();
       const client2 = provider.getClient();

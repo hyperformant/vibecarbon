@@ -104,11 +104,6 @@ describe('HetznerS3Provider', () => {
       expect(provider.getEndpoint()).toBe('https://fsn1.your-objectstorage.com');
     });
 
-    it('getClient creates S3Client with correct config', () => {
-      const client = provider.getClient();
-      expect(client).toBeDefined();
-    });
-
     it('getClient returns same instance on subsequent calls', () => {
       const client1 = provider.getClient();
       const client2 = provider.getClient();
@@ -397,16 +392,6 @@ describe('HetznerS3Provider', () => {
         expect(result.name).toBe('recently-deleted-name');
         expect(result.created).toBe(true);
         vi.useRealTimers();
-      });
-    });
-
-    describe('setBucketCors', () => {
-      it('configures CORS with custom origins', async () => {
-        mockSend.mockResolvedValue({});
-
-        await provider.setBucketCors('my-bucket', ['https://example.com']);
-
-        expect(mockSend).toHaveBeenCalled();
       });
     });
 

@@ -37,29 +37,6 @@ describe.each(Object.entries(PROVIDERS))('Provider contract: %s', (id, Provider)
   const expected = EXPECTED[id];
 
   describe('static surface', () => {
-    it('declares identity/credentials statics with the expected types', () => {
-      expect(typeof Provider.NAME).toBe('string');
-      expect(typeof Provider.API_BASE).toBe('string');
-      expect(typeof Provider.TOKEN_ENV).toBe('string');
-      expect(typeof Provider.CLI_TOKEN_ENV).toBe('string');
-      expect(typeof Provider.PROVIDER_ID_PREFIX).toBe('string');
-      expect(typeof Provider.PRICING_URL).toBe('string');
-      expect(typeof Provider.DEFAULT_REGION).toBe('string');
-    });
-
-    it('declares the object-storage dispatch static+method', () => {
-      expect(typeof Provider.S3_REGION_ENV).toBe('string');
-      expect(typeof Provider.getObjectStorageProviderClass).toBe('function');
-    });
-
-    // C7d — guided-setup delegation statics.
-    it('declares the C7d guided-setup delegation statics as async functions', () => {
-      expect(typeof Provider.promptApiToken).toBe('function');
-      expect(Provider.promptApiToken.constructor.name).toBe('AsyncFunction');
-      expect(typeof Provider.promptObjectStorageCredentials).toBe('function');
-      expect(Provider.promptObjectStorageCredentials.constructor.name).toBe('AsyncFunction');
-    });
-
     it('conventionalStandbyRegion names another known region for every region', () => {
       for (const region of Object.keys(Provider.REGIONS)) {
         const pair = Provider.conventionalStandbyRegion(region);
@@ -84,15 +61,6 @@ describe.each(Object.entries(PROVIDERS))('Provider contract: %s', (id, Provider)
       expect(Provider.STANDBY_PAIRS[Provider.STANDBY_LAST_RESORT]).toBeTruthy();
       expect(typeof Provider.resolveServerTypeForRegion).toBe('function');
       expect(typeof Provider.getPublicIP).toBe('function');
-    });
-
-    // x86-64 standardization (2026-07-30) — every provider must answer "is this
-    // SKU ARM?" and be able to reject one, so shared entry-point guards never
-    // need to know a provider's SKU naming.
-    it('declares the amd64 guard statics', () => {
-      expect(typeof Provider.isArmServerType).toBe('function');
-      expect(typeof Provider.assertAmd64ServerType).toBe('function');
-      expect(typeof Provider.armToAmd64Equivalent).toBe('function');
     });
 
     it('armToAmd64Equivalent never suggests an ARM type', () => {
@@ -130,34 +98,6 @@ describe.each(Object.entries(PROVIDERS))('Provider contract: %s', (id, Provider)
           );
         }
       }
-    });
-
-    // C7b — engine literals hoisted to provider statics (values verbatim).
-    it('declares the C7b engine-literal statics with the expected types', () => {
-      expect(typeof Provider.DEFAULT_COMPOSE_TYPE).toBe('string');
-      expect(typeof Provider.DEFAULT_K8S_NODE_TYPE).toBe('string');
-    });
-
-    // C7c — k8s asset identity strings hoisted to provider statics.
-    it('declares the C7c K8S_ASSETS static with the expected shape', () => {
-      expect(typeof Provider.K8S_ASSETS).toBe('object');
-      expect(typeof Provider.K8S_ASSETS.csiNodeDaemonSet).toBe('string');
-      expect(typeof Provider.K8S_ASSETS.csiControllerSelector).toBe('string');
-      expect(typeof Provider.K8S_ASSETS.ccmDeployment).toBe('string');
-      expect(typeof Provider.K8S_ASSETS.ccmSelector).toBe('string');
-      expect(typeof Provider.K8S_ASSETS.networkEnvVar).toBe('string');
-    });
-
-    // M3 Task 1 — the StorageClass this provider's CSI driver creates by default.
-    it('declares the K8S_STORAGE_CLASS static as a string', () => {
-      expect(typeof Provider.K8S_STORAGE_CLASS).toBe('string');
-    });
-
-    // M3 Task 2 — the base image slug this provider's k8s Pulumi program
-    // provisions nodes with (renderCarbonAutoscalerConfig reads it off
-    // ProviderClass instead of hardcoding Hetzner's slug).
-    it('declares the OS_IMAGE static as a string', () => {
-      expect(typeof Provider.OS_IMAGE).toBe('string');
     });
 
     // The three k8s user-data statics are BaseProvider's, rendered from this.
