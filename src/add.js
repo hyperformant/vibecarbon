@@ -679,6 +679,13 @@ async function main(cliArgs) {
       formatCommandNote([
         '# Restart services to apply changes:',
         'vibecarbon down && vibecarbon up',
+        // A compose server sized for a plain project has 2 GB; observability needs 4 GB.
+        ...(services.includes('observability')
+          ? [
+              '# observability needs 4 GB on a compose server; grow a 2 GB one with:',
+              'vibecarbon scale <env>',
+            ]
+          : []),
       ]),
       'Next steps',
     );
