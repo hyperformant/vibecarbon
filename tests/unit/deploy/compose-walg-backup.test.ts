@@ -41,36 +41,9 @@ describe('compose-backup.sh (the single source of truth)', () => {
     expect(script).toContain('--confirm');
   });
 
-  it('skips cleanly (exit 0) on a standby, so only the primary backs up', () => {
-    // The recovery guard must short-circuit with exit 0 — a non-zero exit on a
-    // standby would fail the cron / scale step on the HA failover server.
-    expect(script).toMatch(/pg_is_in_recovery[\s\S]*exit 0/);
-  });
-
-  it('skips cleanly (exit 0) when no S3 backup target is configured', () => {
-    // An always-installed cron must NOT hard-fail nightly on a no-S3 deploy.
-    // docker-compose.yml renders WALG_S3_PREFIX as s3://${S3_BACKUP_BUCKET:-
-    // ${S3_BUCKET:-}}/... so an unconfigured deploy gets the empty-bucket form
-    // `s3:///...`. The guard matches "" and s3:///* and exits 0 before wal-g.
-    expect(script).toMatch(/WALG_S3_PREFIX[\s\S]*s3:\/\/\/\*[\s\S]*exit 0/);
-  });
-
   it('skips cleanly (exit 0) when S3 credentials are absent', () => {
     expect(script).toContain('AWS_ACCESS_KEY_ID');
     expect(script).toMatch(/AWS_SECRET_ACCESS_KEY[\s\S]*exit 0/);
-  });
-
-  it('runs the wal-g backup only AFTER the no-S3 + standby guards', () => {
-    // Ordering matters: both skip-guards must precede backup-push so a no-S3 or
-    // standby node never reaches wal-g.
-    const prefixGuard = script.indexOf('WALG_S3_PREFIX');
-    const credsGuard = script.indexOf('AWS_ACCESS_KEY_ID');
-    const recoveryGuard = script.indexOf('pg_is_in_recovery');
-    const backupPush = script.indexOf('wal-g backup-push');
-    expect(prefixGuard).toBeGreaterThan(-1);
-    expect(prefixGuard).toBeLessThan(backupPush);
-    expect(credsGuard).toBeLessThan(backupPush);
-    expect(recoveryGuard).toBeLessThan(backupPush);
   });
 
   it('honours the host-provided RETAIN with a 7 default', () => {

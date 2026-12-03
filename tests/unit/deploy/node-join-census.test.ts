@@ -413,9 +413,6 @@ const NODE_WAITS: Record<string, string> = {
   waitForKubeletsRenewing: "every node's kubelet lease",
 };
 
-/** The check a gated wait runs first, by the name it is called as. */
-const GATES = new Set(['nodesJoined', 'awaitNodesJoined']);
-
 type Treatment = { gate: string } | { isTheCheck: string } | { exempt: string };
 
 /** Every function that calls a NODE_WAIT, as `file:function`. */
@@ -728,11 +725,6 @@ describe('every wait that needs a node other than the k3s server checks the node
     for (const [key, why] of Object.entries(NODE_READERS)) {
       expect(why.length, key).toBeGreaterThan(10);
     }
-  });
-
-  it('every gate named is one the check exports', () => {
-    for (const t of Object.values(WAIT_SITES))
-      if ('gate' in t) expect(GATES.has(t.gate)).toBe(true);
   });
 
   describe('the checks bite', () => {

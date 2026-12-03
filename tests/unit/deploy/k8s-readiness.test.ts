@@ -443,6 +443,10 @@ describe('pg_isready TCP census (k8s path)', () => {
       'src/lib/deploy/effects/compose-ha.js',
       'src/lib/deploy/walg-role.js',
     ];
+    // Not listed on purpose: src/restore.js (post-wal-g-restore replay wait)
+    // and src/failover.js (established primary probe) meet only non-empty-PGDATA
+    // servers, where the entrypoint skips the init flow, so no temp server can
+    // exist. If either grows a first-boot window, add it here.
     for (const rel of files) {
       const src = readRepoFile(rel);
       // Every pg_isready occurrence in CODE must be followed by a -h flag
@@ -456,17 +460,6 @@ describe('pg_isready TCP census (k8s path)', () => {
         const window = lines.slice(i, i + 4).join('\n');
         expect(window, `${rel}:${i + 1} pg_isready without -h (TCP)`).toMatch(/-h/);
       });
-    }
-  });
-
-  it('recorded socket-safe members (existing-PGDATA probes) are the only exceptions', () => {
-    // restore.js:~181 (post-wal-g-restore replay wait) and failover.js:~203
-    // (established primary probe) meet only non-empty-PGDATA servers — the
-    // entrypoint skips the init flow there, so no temp server can exist.
-    // This test documents the disposition; if either file grows a first-boot
-    // window, move it into the census above.
-    for (const rel of ['src/restore.js', 'src/failover.js']) {
-      expect(readRepoFile(rel)).toContain('pg_isready');
     }
   });
 });

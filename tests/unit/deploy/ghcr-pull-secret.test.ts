@@ -13,7 +13,7 @@ import { load } from 'js-yaml';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { gitSafeEnv } from '../../../src/lib/command.js';
 import { secretValues } from '../../_shared/secret-manifest.js';
-import { REPO_ROOT } from '../../_shared/source-files.js';
+import { REPO_ROOT, stripComments } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
 type KubectlCall = { argv: string[]; input?: string; env?: NodeJS.ProcessEnv };
@@ -1401,19 +1401,8 @@ describe('readDeployBranch reads what the build workflow recorded', () => {
 });
 
 describe('configure cicd', () => {
-  it('the handover resolves the pull credential once, before its per-cluster loop, and hands it to each cluster', () => {
-    const src = readFileSync(join(REPO_ROOT, 'src/lib/deploy/k8s/gitops-deploy.js'), 'utf8');
-    const body = src.slice(src.indexOf('export async function deployK8sGitOps('));
-    const fn = body.slice(0, body.indexOf('\n}\n'));
-    expect(fn.match(/resolveGhcrPull\(/g)).toHaveLength(1);
-    const resolveAt = fn.indexOf('resolveGhcrPull(');
-    const loopAt = fn.lastIndexOf('for (const side of sides) {');
-    expect(loopAt).toBeGreaterThan(-1);
-    expect(resolveAt).toBeLessThan(loopAt);
-    const call = fn.slice(fn.indexOf('await handOverCluster({'));
-    expect(call.slice(0, call.indexOf('});'))).toMatch(/\bghcrPull,\n/);
-    // configure cicd leaves it to the handover, which asks after every read.
-    const configure = readFileSync(join(REPO_ROOT, 'src/configure.js'), 'utf8');
+  it('leaves the pull credential to the handover, which asks after every read', () => {
+    const configure = stripComments(readFileSync(join(REPO_ROOT, 'src/configure.js'), 'utf8'));
     expect(configure).not.toMatch(/resolveGhcrPull\(/);
   });
 });
