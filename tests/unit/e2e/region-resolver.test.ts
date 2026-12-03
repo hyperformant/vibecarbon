@@ -16,6 +16,8 @@ import { seedCatalog } from '../helpers/catalog-fixtures.js';
 // the customer's price picker over it. Here the class is seeded from a dated
 // fixture and `loadCatalog` is injected, so nothing touches the network.
 const seeded = async () => true;
+// A run with `--features observability`: compose at 4 GB, as the deploy sizes it.
+const OBS = { compose: 4 };
 
 const HETZNER: CapacityPreferences = {
   regions: ['nbg1', 'hel1', 'fsn1'],
@@ -39,10 +41,21 @@ describe('resolveCapacity', () => {
     expect(r).toEqual({
       region: 'nbg1',
       serverType: undefined,
-      types: { compose: 'cpx22' },
+      types: { compose: 'cpx12' },
       datacenter: 'nbg1',
-      scaleTarget: 'cpx32',
+      scaleTarget: 'cpx22',
     });
+  });
+
+  it('a run with observability resolves the 4 GB compose default, as the deploy picks it', async () => {
+    seedHetzner();
+    const r = await resolveCapacity(HETZNER, 't', {
+      mode: 'compose',
+      loadCatalog: seeded,
+      minRamGb: OBS,
+    });
+    expect(r.types).toEqual({ compose: 'cpx22' });
+    expect(r.scaleTarget).toBe('cpx32');
   });
 
   it('resolves every k8s role, the db on its own 2 GB pick', async () => {
@@ -60,7 +73,11 @@ describe('resolveCapacity', () => {
 
   it("skips a region that does not sell the default's scale target", async () => {
     seedHetzner('2026-10-22/hetzner', { drop: { nbg1: ['cpx32'] } });
-    const r = await resolveCapacity(HETZNER, 't', { mode: 'compose', loadCatalog: seeded });
+    const r = await resolveCapacity(HETZNER, 't', {
+      mode: 'compose',
+      loadCatalog: seeded,
+      minRamGb: OBS,
+    });
     expect(r.region).toBe('hel1');
   });
 
@@ -81,7 +98,7 @@ describe('resolveCapacity', () => {
         mode: 'compose',
         loadCatalog: seeded,
       }),
-    ).rejects.toThrow('no scale target for cpx22 in tests/config.ts scaleTo');
+    ).rejects.toThrow('no scale target for cpx12 in tests/config.ts scaleTo');
   });
 
   it('fails naming the provider when no catalog can be read, and never guesses a type', async () => {
@@ -134,11 +151,11 @@ describe('resolveCapacityPair', () => {
     expect(primary).toMatchObject({ region: 'nbg1', serverType: undefined });
     expect(standby.serverType).toBeUndefined();
     expect(standby.region).toBe(
-      HetznerProvider.getDefaultStandbyRegion('nbg1', ['compose'], { compose: 'cpx22' }),
+      HetznerProvider.getDefaultStandbyRegion('nbg1', ['compose'], { compose: 'cpx12' }),
     );
     expect(standby.region).not.toBe('nbg1');
     expect(standby.types).toEqual({
-      compose: HetznerProvider.resolveServerTypeForRegion('cpx22', standby.region, 'compose'),
+      compose: HetznerProvider.resolveServerTypeForRegion('cpx12', standby.region, 'compose'),
     });
   });
 
@@ -174,7 +191,7 @@ describe('resolveCapacityPair', () => {
     // A ladder whose target is the type itself: nothing would grow.
     const flat: CapacityPreferences = { regions: ['nbg1'], scaleTo: { cpx22: 'cpx22' } };
     await expect(
-      resolveCapacityPair(flat, 't', { mode: 'compose-ha', loadCatalog: seeded }),
+      resolveCapacityPair(flat, 't', { mode: 'compose-ha', loadCatalog: seeded, minRamGb: OBS }),
     ).rejects.toThrow(/no Hetzner Cloud region can place the default compose-ha sizes/);
   });
 
@@ -186,7 +203,11 @@ describe('resolveCapacityPair', () => {
     restore?.();
     seedHetzner('2026-10-22/hetzner', { drop: { [standbyRegion]: ['cpx32'] } });
     await expect(
-      resolveCapacityPair(HETZNER, 't', { mode: 'compose-ha', loadCatalog: seeded }),
+      resolveCapacityPair(HETZNER, 't', {
+        mode: 'compose-ha',
+        loadCatalog: seeded,
+        minRamGb: OBS,
+      }),
     ).rejects.toThrow(
       `default standby location ${standbyRegion} does not sell the scale target cpx32`,
     );
@@ -264,7 +285,12 @@ describe('scale target candidates', () => {
       ...['s-1vcpu-2gb-amd', 's-2vcpu-4gb-amd', 's-4vcpu-8gb-amd'],
     ],
   };
-  const doOpts = { provider: 'digitalocean', mode: 'compose-ha', loadCatalog: seeded } as const;
+  const doOpts = {
+    provider: 'digitalocean',
+    mode: 'compose-ha',
+    loadCatalog: seeded,
+    minRamGb: OBS,
+  } as const;
 
   it('puts an sfo3 + tor1 pair on -intel on both sides, as the deploy wizard does', async () => {
     // nyc3 listed no sizes on 2026-11-02, which leaves tor1 as sfo3's partner.
@@ -302,7 +328,11 @@ describe('scale target candidates', () => {
       regions: ['nbg1'],
       scaleTo: { cpx22: ['cpx22', 'cpx32'] },
     };
-    const r = await resolveCapacity(ladder, 't', { mode: 'compose', loadCatalog: seeded });
+    const r = await resolveCapacity(ladder, 't', {
+      mode: 'compose',
+      loadCatalog: seeded,
+      minRamGb: OBS,
+    });
     expect(r.scaleTarget).toBe('cpx32');
   });
 

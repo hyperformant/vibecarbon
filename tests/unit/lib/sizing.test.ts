@@ -17,6 +17,7 @@ import { ScalewayProvider } from '../../../src/lib/providers/scaleway.js';
 import { VultrProvider } from '../../../src/lib/providers/vultr.js';
 import {
   cheapestRoleSet,
+  composeFloor,
   formatMonthly,
   ipv4MonthlyAt,
   pickRoleType,
@@ -41,9 +42,27 @@ const base = {
 };
 
 describe('ROLE_MIN_RAM_GB', () => {
-  it('is the P1 table: 2x measured peak, compose never under 4 GB', () => {
-    expect(ROLE_MIN_RAM_GB).toEqual({ compose: 4, master: 4, db: 2, worker: 4 });
+  it('is the P1 table: 2x measured peak, compose 2 GB without add-ons', () => {
+    expect(ROLE_MIN_RAM_GB).toEqual({ compose: 2, master: 4, db: 2, worker: 4 });
     expect(Object.isFrozen(ROLE_MIN_RAM_GB)).toBe(true);
+  });
+});
+
+describe('composeFloor', () => {
+  let restore: () => void;
+  afterEach(() => restore?.());
+
+  it('observability raises the compose floor to 4 GB; a plain project gets 2 GB', () => {
+    expect(composeFloor({ observability: true })).toEqual({ compose: 4 });
+    expect(composeFloor({ redis: true })).toEqual({});
+    expect(composeFloor(undefined)).toEqual({});
+
+    const P = HetznerProvider;
+    restore = seedCatalog(P, '2026-10-22/hetzner');
+    const plain = P.getRegionDefaults('nbg1', composeFloor({})).composeType;
+    const observed = P.getRegionDefaults('nbg1', composeFloor({ observability: true })).composeType;
+    expect(P.SERVER_TYPES[plain].ram).toBe(2);
+    expect(P.SERVER_TYPES[observed].ram).toBe(4);
   });
 });
 
@@ -226,12 +245,19 @@ describe('rankLocationsByPrice', () => {
   });
 
   describe('2026-10-22 fixture', () => {
+    // The observability floor (4 GB), so cpx22 / cpx21 are the picks.
+    const obs = { compose: 4 };
     beforeEach(() => {
       restore = seedCatalog(HetznerProvider, '2026-10-22/hetzner');
     });
 
     it('the EU ties at $23.59 and keeps the given order', () => {
-      const ranked = rankLocationsByPrice(HetznerProvider, ['nbg1', 'fsn1', 'hel1'], ['compose']);
+      const ranked = rankLocationsByPrice(
+        HetznerProvider,
+        ['nbg1', 'fsn1', 'hel1'],
+        ['compose'],
+        obs,
+      );
       expect(ranked.map((r) => [r.location, r.monthly])).toEqual([
         ['nbg1', 23.59],
         ['fsn1', 23.59],
@@ -242,12 +268,22 @@ describe('rankLocationsByPrice', () => {
     it('omits a location where a role is unorderable', () => {
       restore();
       restore = seedCatalog(HetznerProvider, '2026-10-22/hetzner', { drop: { fsn1: ['cpx22'] } });
-      const ranked = rankLocationsByPrice(HetznerProvider, ['nbg1', 'fsn1', 'hel1'], ['compose']);
+      const ranked = rankLocationsByPrice(
+        HetznerProvider,
+        ['nbg1', 'fsn1', 'hel1'],
+        ['compose'],
+        obs,
+      );
       expect(ranked.map((r) => r.location)).toEqual(['nbg1', 'hel1']);
     });
 
     it('sorts by price across geographies (sin and ash cost more)', () => {
-      const ranked = rankLocationsByPrice(HetznerProvider, ['ash', 'sin', 'nbg1'], ['compose']);
+      const ranked = rankLocationsByPrice(
+        HetznerProvider,
+        ['ash', 'sin', 'nbg1'],
+        ['compose'],
+        obs,
+      );
       expect(ranked).toEqual([
         { location: 'nbg1', monthly: 23.59, types: { compose: 'cpx22' } },
         { location: 'sin', monthly: 31.59, types: { compose: 'cpx22' } },
@@ -307,7 +343,7 @@ describe('cheapestRoleSet', () => {
     restore = seedCatalog(P, '2026-10-22/hetzner');
     // biome-ignore lint/suspicious/noExplicitAny: poke one seeded price
     (P as any)._prices.cpx22 = { nbg1: null };
-    expect(cheapestRoleSet(P, 'nbg1', ['compose'])).toEqual({
+    expect(cheapestRoleSet(P, 'nbg1', ['compose'], { compose: 4 })).toEqual({
       types: { compose: 'cpx22' },
       monthly: null,
     });

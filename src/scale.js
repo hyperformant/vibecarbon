@@ -128,7 +128,7 @@ import {
   mintAttemptId,
 } from './lib/services/addon-start.js';
 import { enabledAddonNames } from './lib/services/standby-policy.js';
-import { haStandbyType, notInCatalog } from './lib/sizing.js';
+import { composeFloor, haStandbyType, notInCatalog } from './lib/sizing.js';
 import { sshKeyPathFor, sshRun, sshRunScript } from './lib/ssh.js';
 import { useRecordedImageSet } from './lib/version-channel.js';
 import { pushBaseBackupAfterPromote } from './lib/walg/post-promote-backup.js';
@@ -452,7 +452,7 @@ async function scaleCompose(environment, envConfig, projectConfig, options = {})
   const currentType =
     envConfig.serverType ||
     primaryEntryServerType(envConfig) ||
-    Provider.getRegionDefaults(region).composeType;
+    Provider.getRegionDefaults(region, composeFloor(projectConfig.services)).composeType;
 
   // Display current configuration
   const pad = 18;
@@ -514,7 +514,11 @@ async function scaleCompose(environment, envConfig, projectConfig, options = {})
 
   // Select new server type
   const regionTypes = Provider.getServerTypesForRegion(region);
-  const typeOptions = buildComposeTypeOptions(regionTypes, currentType);
+  const typeOptions = buildComposeTypeOptions(
+    regionTypes,
+    currentType,
+    composeFloor(projectConfig.services).compose,
+  );
 
   let newType;
   if (options.type) {

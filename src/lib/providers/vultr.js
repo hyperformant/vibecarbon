@@ -359,9 +359,10 @@ export class VultrProvider extends BaseProvider {
 
   // Role candidates (see BaseProvider.ROLE_CANDIDATES): the regular vc2 plan
   // at each role's RAM floor, then the high-frequency one as its stock-out
-  // fallback. The k8s master and worker take 4 GB, the db 2 GB.
+  // fallback. The k8s master and worker take 4 GB, the db 2 GB; compose 2 GB,
+  // or 4 GB with the observability add-on (sizing.js).
   static ROLE_CANDIDATES = {
-    compose: ['vc2-2c-4gb', 'vhf-2c-4gb'],
+    compose: ['vc2-1c-2gb', 'vhf-1c-2gb', 'vc2-2c-4gb', 'vhf-2c-4gb'],
     master: ['vc2-2c-4gb', 'vhf-2c-4gb'],
     worker: ['vc2-2c-4gb', 'vhf-2c-4gb'],
     db: ['vc2-1c-2gb', 'vhf-1c-2gb'],

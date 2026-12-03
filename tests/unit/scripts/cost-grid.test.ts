@@ -98,7 +98,10 @@ describe('renderCostGrid', () => {
   });
 
   it('dates the static peak-RAM figures', () => {
-    expect(renderCostGrid(fixture)).toMatch(/Peak RAM was measured 20 October 2026 on Hetzner/);
+    expect(renderCostGrid(fixture)).toMatch(
+      /compose without add-ons on 17 November 2026, k8s on 20 October 2026/,
+    );
+    expect(renderCostGrid(fixture)).toMatch(/compose servers start at 2 GB, or 4 GB with/);
   });
 
   it('keeps ARM out of customer copy (ruling B5)', () => {
@@ -138,42 +141,42 @@ describe('on the 2026-10-22 catalogs', () => {
     [
       HetznerProvider,
       'hetzner',
-      '| Hetzner (USD account) | $23.59 (nbg1) | $65.61 (nbg1) | $107.64 (nbg1 + fsn1) |',
+      '| Hetzner (USD account) | $14.09 (nbg1) | $65.61 (nbg1) | $107.64 (nbg1 + fsn1) |',
     ],
     [
       DigitalOceanProvider,
       'digitalocean',
-      '| DigitalOcean | $24 (nyc3) | $61 (nyc3) | $98 (nyc3 + tor1) |',
+      '| DigitalOcean | $12 (nyc3) | $61 (nyc3) | $98 (nyc3 + tor1) |',
     ],
-    [VultrProvider, 'vultr', '| Vultr | $20 (ewr) | $51 (ewr) | $82 (ewr + ord) |'],
+    [VultrProvider, 'vultr', '| Vultr | $10 (ewr) | $51 (ewr) | $82 (ewr + ord) |'],
     [
       LinodeProvider,
       'linode',
-      '| Linode | $24 (us-iad) | $65.96 (us-iad) | $107.93 (us-iad + us-ord) |',
+      '| Linode | $12 (us-iad) | $65.96 (us-iad) | $107.93 (us-iad + us-ord) |',
     ],
     [
       ScalewayProvider,
       'scaleway',
-      '| Scaleway | €22.19 (fr-par-1) | €59.42 (fr-par-1) | €96.65 (fr-par-1 + nl-ams-1) |',
+      '| Scaleway | €14 (fr-par-1) | €59.42 (fr-par-1) | €96.65 (fr-par-1 + nl-ams-1) |',
     ],
   ] as const;
 
   it('an HA cell prices the pair the wizard creates, one CPU class on both sides', () => {
     // nyc3 listed no sizes on 2026-11-02. Alone, tor1 is the cheapest
-    // location ($24 regular), and its sfo3 standby could only be -amd or
-    // -intel: priced side by side that was $24 + $28 = $52 with mixed
+    // location ($12 regular), and its sfo3 standby could only be -amd or
+    // -intel: priced side by side that was $12 + $14 = $26 with mixed
     // classes. The deploy puts both sides on -intel, the best class sfo3 and
-    // tor1 share, so the cell is $56, from sfo3 (first on the tie).
+    // tor1 share, so the cell is $28, from sfo3 (first on the tie).
     const nyc3 = readCatalogFixture('2026-10-22/digitalocean')
       .sizes.filter((size: { regions: string[] }) => size.regions.includes('nyc3'))
       .map((size: { slug: string }) => size.slug);
     restores.push(seedCatalog(DigitalOceanProvider, '2026-10-22/digitalocean', { drop: { nyc3 } }));
     expect(computeEnvMonthly(DigitalOceanProvider, 'compose')).toEqual({
-      monthly: 24,
+      monthly: 12,
       locations: ['tor1'],
     });
     expect(computeEnvMonthly(DigitalOceanProvider, 'compose-ha')).toEqual({
-      monthly: 56,
+      monthly: 28,
       locations: ['sfo3', 'tor1'],
     });
   });
@@ -181,11 +184,11 @@ describe('on the 2026-10-22 catalogs', () => {
   it('computeEnvMonthly gives the brief grid for every provider and supported mode', () => {
     for (const [Provider, id] of EXPECTED) restores.push(seedCatalog(Provider, `2026-10-22/${id}`));
     expect(computeEnvMonthly(HetznerProvider, 'compose')).toEqual({
-      monthly: 23.59,
+      monthly: 14.09,
       locations: ['nbg1'],
     });
     expect(computeEnvMonthly(HetznerProvider, 'compose-ha')).toEqual({
-      monthly: 47.18,
+      monthly: 28.18,
       locations: ['nbg1', 'fsn1'],
     });
     expect(computeEnvMonthly(HetznerProvider, 'k8s')).toEqual({
@@ -197,11 +200,11 @@ describe('on the 2026-10-22 catalogs', () => {
       locations: ['nbg1', 'fsn1'],
     });
     expect(computeEnvMonthly(DigitalOceanProvider, 'compose')).toEqual({
-      monthly: 24,
+      monthly: 12,
       locations: ['nyc3'],
     });
     expect(computeEnvMonthly(DigitalOceanProvider, 'compose-ha')).toEqual({
-      monthly: 48,
+      monthly: 24,
       locations: ['nyc3', 'tor1'],
     });
     expect(computeEnvMonthly(DigitalOceanProvider, 'k8s')).toEqual({
@@ -213,11 +216,11 @@ describe('on the 2026-10-22 catalogs', () => {
       locations: ['nyc3', 'tor1'],
     });
     expect(computeEnvMonthly(VultrProvider, 'compose')).toEqual({
-      monthly: 20,
+      monthly: 10,
       locations: ['ewr'],
     });
     expect(computeEnvMonthly(VultrProvider, 'compose-ha')).toEqual({
-      monthly: 40,
+      monthly: 20,
       locations: ['ewr', 'ord'],
     });
     // Servers 20 + 10 + 20, plus per cluster the 10 GB NVMe db volume at
@@ -232,11 +235,11 @@ describe('on the 2026-10-22 catalogs', () => {
       locations: ['ewr', 'ord'],
     });
     expect(computeEnvMonthly(LinodeProvider, 'compose')).toEqual({
-      monthly: 24,
+      monthly: 12,
       locations: ['us-iad'],
     });
     expect(computeEnvMonthly(LinodeProvider, 'compose-ha')).toEqual({
-      monthly: 48,
+      monthly: 24,
       locations: ['us-iad', 'us-ord'],
     });
     // Servers 24 + 12 + 24, plus per cluster the reserved IP (0.0068 an hour,
@@ -251,11 +254,11 @@ describe('on the 2026-10-22 catalogs', () => {
       locations: ['us-iad', 'us-ord'],
     });
     expect(computeEnvMonthly(ScalewayProvider, 'compose')).toEqual({
-      monthly: 22.19,
+      monthly: 14,
       locations: ['fr-par-1'],
     });
     expect(computeEnvMonthly(ScalewayProvider, 'compose-ha')).toEqual({
-      monthly: 44.38,
+      monthly: 28,
       locations: ['fr-par-1', 'nl-ams-1'],
     });
     // DEV1-M twice and DEV1-S, each with a billed IPv4 and a 40 GB root
@@ -296,10 +299,10 @@ describe('on the 2026-10-22 catalogs', () => {
   });
 
   it('the primary is the location the wizard pre-selects, the standby its default partner', () => {
-    // nbg1 loses cpx22: the wizard moves a new compose project to fsn1 and
+    // nbg1 loses cpx12: the wizard moves a new compose project to fsn1 and
     // pairs it with nbg1's next partner, and the grid follows.
     restores.push(
-      seedCatalog(HetznerProvider, '2026-10-22/hetzner', { drop: { nbg1: ['cpx22'] } }),
+      seedCatalog(HetznerProvider, '2026-10-22/hetzner', { drop: { nbg1: ['cpx12'] } }),
     );
     expect(computeEnvMonthly(HetznerProvider, 'compose').locations).toEqual(['fsn1']);
     expect(computeEnvMonthly(HetznerProvider, 'compose-ha').locations[0]).toBe('fsn1');

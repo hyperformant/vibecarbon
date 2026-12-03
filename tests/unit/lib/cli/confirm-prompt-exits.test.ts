@@ -233,7 +233,7 @@ const SITES: Site[] = [
   },
   {
     name: 'scale: compose',
-    message: 'Scale 1 server from cpx22 to cpx32?',
+    message: 'Scale 1 server from cpx12 to cpx32?',
     run: async (yes) => {
       h.projectConfig = {
         projectName: 'myapp',

@@ -184,13 +184,13 @@ describe('DigitalOceanProvider.fetchServerTypes', () => {
 });
 
 describe('DigitalOceanProvider.getRegionDefaults', () => {
-  it('offline: 4 GB compose, master and worker, 2 GB db, in every known region', () => {
+  it('offline: 2 GB compose and db, 4 GB master and worker, in every known region', () => {
     // No live catalog: declared candidate order over the whole fallback
     // catalog. Live picks are pinned in price-for.test.ts.
     for (const region of Object.keys(DigitalOceanProvider.REGIONS)) {
       const defaults = DigitalOceanProvider.getRegionDefaults(region);
       expect(defaults).toEqual({
-        composeType: 's-2vcpu-4gb',
+        composeType: 's-1vcpu-2gb',
         masterType: 's-2vcpu-4gb',
         dbType: 's-1vcpu-2gb',
         workerType: 's-2vcpu-4gb',

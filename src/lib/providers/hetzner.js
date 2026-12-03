@@ -270,19 +270,21 @@ export class HetznerProvider extends BaseProvider {
   // Per-role candidates, x86 only (see BaseProvider.ROLE_CANDIDATES).
   // Declared order is the offline order, most reliably stocked first: `cpx22`
   // is live in every EU location, `cx23` is the cheapest 4 GB shape when
-  // Hetzner stocks it (it flips), `cpx21` is the US line. `cpx11` is 2 GB,
-  // so it is a db-only candidate; `cpx21` closes the db list as the US 4 GB
-  // last resort, so an ash/hil cpx11 stock-out still has a db default. Live,
+  // Hetzner stocks it (it flips), `cpx21` is the US line. The 2 GB roles
+  // (compose, db) lead with `cpx12` (EU) and `cpx11` (ash/hil); `cpx21`
+  // closes their list as the US 4 GB last resort, so an ash/hil cpx11
+  // stock-out still has a default, and the 4 GB types serve the
+  // observability floor. Live,
   // the cheapest orderable one wins (BaseProvider.getRegionDefaults reads
   // `_locationTypes` and `_prices`). Offline it reads
   // getServerTypesForRegion's offline offer in this order, which gives
-  // `cpx22` / `cpx12` (db) in the EU and `cpx21` / `cpx11` in ash/hil:
+  // `cpx22` / `cpx12` (compose, db) in the EU and `cpx21` / `cpx11` in ash/hil:
   // Hetzner's catalog is split by geography AND generation (the `cpx*1` line
   // was deprecated in the EU on 2026-01-01, the `cpx*2` line never reached
   // ash/hil, and `cx*3` flips `available`), so no single shared x86 SKU is
   // orderable in every location.
   static ROLE_CANDIDATES = {
-    compose: ['cpx22', 'cx23', 'cpx21'],
+    compose: ['cpx12', 'cx23', 'cpx22', 'cpx11', 'cpx21'],
     master: ['cpx22', 'cx23', 'cpx21'],
     db: ['cpx12', 'cx23', 'cpx22', 'cpx11', 'cpx21'],
     worker: ['cpx22', 'cx23', 'cpx21'],
@@ -694,7 +696,7 @@ export class HetznerProvider extends BaseProvider {
    * The mapping is by SPEC, not by numeric suffix. Hetzner's ARM line runs one
    * family digit "richer" than the AMD shared line at the same suffix, so
    * `cax<N>1 → cpx<N>1` would silently halve a node's RAM — and for cax11 it
-   * would land on 2 GB, BELOW `COMPOSE_MIN_RAM_GB`.
+   * would land on 2 GB, half the node it replaces.
    *
    * Targets the CURRENT `cpx*2` generation, not the legacy `cpx*1` one. This is
    * an orderability requirement, not a preference: `cax*` only ever existed in
@@ -720,7 +722,7 @@ export class HetznerProvider extends BaseProvider {
    * `cax` type can only arrive from an environment provisioned before the
    * x86-64 standardization, or from a hand-edited `.vibecarbon.json`). An
    * unmapped `cax*` therefore means a SKU we have never seen; it falls back to
-   * DEFAULT_COMPOSE_TYPE (4 GB) so the floor is never below COMPOSE_MIN_RAM_GB.
+   * DEFAULT_COMPOSE_TYPE (4 GB), which fits even the observability floor.
    */
   static ARM_TO_AMD64 = {
     cax11: 'cpx22',

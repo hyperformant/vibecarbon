@@ -14,6 +14,7 @@ import {
   detectCurrentProfile,
   filterAmd64Types,
   K8S_PROFILES,
+  OBSERVABILITY_COMPOSE_MIN_RAM_GB,
 } from '../../../src/lib/server-types.js';
 
 // Shapes mirror HetznerProvider.getServerTypesForRegion() output — including
@@ -43,15 +44,31 @@ describe('buildComposeTypeOptions', () => {
     expect(options.map((o) => o.value)).not.toContain('ccx13');
   });
 
-  it('disables types below the Compose RAM floor with an explanatory hint', () => {
+  it('offers 2 GB types at the plain floor, the smallest marked minimum', () => {
     const options = buildComposeTypeOptions(REGION_TYPES, 'cpx21');
     const small = options.find((o) => o.value === 'cpx11');
+    expect(COMPOSE_MIN_RAM_GB).toBe(2);
+    expect(small.disabled).toBe(false);
+    expect(small.hint).toBe('minimum');
+  });
+
+  it('disables types below the observability floor with an explanatory hint', () => {
+    const options = buildComposeTypeOptions(
+      REGION_TYPES,
+      'cpx21',
+      OBSERVABILITY_COMPOSE_MIN_RAM_GB,
+    );
+    const small = options.find((o) => o.value === 'cpx11');
     expect(small.disabled).toBe(true);
-    expect(small.hint).toContain(`${COMPOSE_MIN_RAM_GB}GB+`);
+    expect(small.hint).toContain(`${OBSERVABILITY_COMPOSE_MIN_RAM_GB}GB+`);
   });
 
   it('marks the smallest viable type as minimum and the default as recommended', () => {
-    const options = buildComposeTypeOptions(REGION_TYPES, 'cpx21');
+    const options = buildComposeTypeOptions(
+      REGION_TYPES,
+      'cpx21',
+      OBSERVABILITY_COMPOSE_MIN_RAM_GB,
+    );
     // cx23: exactly 4GB RAM and <=40GB disk → minimum
     expect(options.find((o) => o.value === 'cx23').hint).toBe('minimum');
     expect(options.find((o) => o.value === 'cpx21').hint).toBe('recommended');

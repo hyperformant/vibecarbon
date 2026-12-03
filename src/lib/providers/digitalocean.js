@@ -296,9 +296,17 @@ export class DigitalOceanProvider extends BaseProvider {
   // Per-role candidates (see BaseProvider.ROLE_CANDIDATES). The plain basic
   // sizes lead; their `-amd` / `-intel` twins ($4 / $2 more) are the
   // stock-out fallbacks, and the only ones some regions sell (sfo3 on
-  // 2026-10-22). The 4 GB size is the db's last resort.
+  // 2026-10-22). Compose and the db take 2 GB; the 4 GB size is the db's
+  // last resort and compose's observability floor (sizing.js).
   static ROLE_CANDIDATES = {
-    compose: ['s-2vcpu-4gb', 's-2vcpu-4gb-amd', 's-2vcpu-4gb-intel'],
+    compose: [
+      's-1vcpu-2gb',
+      's-1vcpu-2gb-amd',
+      's-1vcpu-2gb-intel',
+      's-2vcpu-4gb',
+      's-2vcpu-4gb-amd',
+      's-2vcpu-4gb-intel',
+    ],
     master: ['s-2vcpu-4gb', 's-2vcpu-4gb-amd', 's-2vcpu-4gb-intel'],
     db: ['s-1vcpu-2gb', 's-1vcpu-2gb-amd', 's-1vcpu-2gb-intel', 's-2vcpu-4gb'],
     worker: ['s-2vcpu-4gb', 's-2vcpu-4gb-amd', 's-2vcpu-4gb-intel'],

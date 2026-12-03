@@ -90,6 +90,12 @@ interface ResolveOptions {
   /** Which roles to place. Defaults to 'compose'. */
   mode?: CapacityMode;
   /**
+   * The run's higher role floors, as the deploy applies them (composeFloor:
+   * `--features observability` keeps compose at 4 GB). Defaults to none, the
+   * stock run.
+   */
+  minRamGb?: Record<string, number>;
+  /**
    * Loads the live catalog into the provider class; resolves false when it
    * could not. Defaults to `Provider.fetchServerTypes(token)`. Unit tests seed
    * the class from a fixture and inject `async () => true`.
@@ -202,8 +208,9 @@ function placeableSet(
   region: string,
   roles: string[],
   keyRole: string,
+  minRamGb: Record<string, number>,
 ): { types: Record<string, string>; scaleTarget: string } | null {
-  const set = cheapestRoleSet(Provider, region, roles);
+  const set = cheapestRoleSet(Provider, region, roles, minRamGb);
   if (!set) return null;
   const key = set.types[keyRole];
   const candidates = scaleCandidates(prefs.scaleTo[key]);
@@ -245,10 +252,11 @@ export async function resolveCapacity(
   const Provider = await loadProvider(provider, token, options.loadCatalog);
   const excluded = new Set(options.excludeRegions ?? []);
   const roles = primaryRoles(mode);
+  const minRamGb = options.minRamGb ?? {};
 
   for (const region of prefs.regions) {
     if (excluded.has(region) || !regionFits(Provider, region, roles)) continue;
-    const placed = placeableSet(Provider, prefs, region, roles, scaleKeyRole(mode));
+    const placed = placeableSet(Provider, prefs, region, roles, scaleKeyRole(mode), minRamGb);
     if (placed) return resolved(region, placed.types, placed.scaleTarget);
   }
 
@@ -267,12 +275,13 @@ function pinRefusal(
   pin: string,
   primaryRegion: string,
   roles: string[],
+  minRamGb: Record<string, number>,
 ): string | null {
   if (pin === primaryRegion) return 'is the primary region';
   if (!regionFits(Provider, pin, roles)) {
     return `is a region ${Provider.NAME ?? 'the provider'} runs no Kubernetes in`;
   }
-  if (!cheapestRoleSet(Provider, pin, roles)) return 'cannot place the standby roles';
+  if (!cheapestRoleSet(Provider, pin, roles, minRamGb)) return 'cannot place the standby roles';
   return null;
 }
 
@@ -303,15 +312,16 @@ export async function resolveCapacityPair(
   const name = Provider.NAME ?? provider;
 
   const roles = standbyRoles(mode);
+  const minRamGb = options.minRamGb ?? {};
   const primaryTypes = Object.fromEntries(roles.map((role) => [role, primary.types[role]]));
   // As the wizard ranks it for a deploy with no sizes given: every role open
   // to the class rule (the k8s-ha worker too), a location where both sides
   // match first.
   const pin = prefs.standbyRegion;
   const region: string =
-    pin ?? Provider.getDefaultStandbyRegion(primary.region, primaryRoles(mode), {});
+    pin ?? Provider.getDefaultStandbyRegion(primary.region, primaryRoles(mode), {}, minRamGb);
   if (pin) {
-    const refusal = pinRefusal(Provider, pin, primary.region, roles);
+    const refusal = pinRefusal(Provider, pin, primary.region, roles, minRamGb);
     if (refusal) {
       throw new Error(
         `region-resolver: ${name} pinned standby location ${pin} (capacityPreferences.${provider}.standbyRegion) ${refusal} for a ${mode} primary in ${primary.region}.`,
@@ -327,7 +337,7 @@ export async function resolveCapacityPair(
   // CPU class for both, the best both locations sell (haRoleSets), never
   // below the default sizes. The primary's own pick above chose the location
   // only.
-  const pair = haRoleSets(Provider, primary.region, region, primaryRoles(mode));
+  const pair = haRoleSets(Provider, primary.region, region, primaryRoles(mode), minRamGb);
   const types: Record<string, string> = {};
   for (const role of roles) {
     const type = pair.standby[role];

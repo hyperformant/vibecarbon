@@ -32,6 +32,9 @@ vi.mock('../../../src/lib/config.js', () => ({
   loadProjectConfig: () => ({
     projectName: 'standbyapp',
     bucketSalt: 'abc123',
+    // The observability add-on keeps compose at 4 GB, the size these
+    // prices and pairs were written for (sizing.js composeFloor).
+    services: { observability: true },
     environments: { prod: disk.envConfig },
   }),
 }));

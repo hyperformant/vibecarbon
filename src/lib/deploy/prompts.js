@@ -34,6 +34,7 @@ import { assertBucketPin, deriveEnvAppBucketName } from '../providers/s3-base.js
 import {
   cheapestDefaultRegion,
   cheapestRoleSet,
+  composeFloor,
   formatMonthly,
   haDefaultPair,
   haRoleSets,
@@ -735,7 +736,7 @@ function unorderableDefaultRefusal(
   const nearby = (
     standby
       ? rankStandbyLocations(Provider, neighbours, roles, primaryTypes)
-      : rankLocationsByPrice(Provider, neighbours, roles)
+      : rankLocationsByPrice(Provider, neighbours, roles, minRamGb)
   ).slice(0, 3);
   if (nearby.length === 0) {
     return standby
@@ -777,15 +778,18 @@ function unorderableDefaultRefusal(
  * @param {object} Provider - the provider class
  * @param {Record<string, string>} regions - id to display name
  * @param {string[]} roles - the roles this deploy places
- * @param {{ha?: boolean}} [options]
+ * @param {{ha?: boolean, minRamGb?: Record<string, number>}} [options] - minRamGb:
+ *   the project's higher role floors (composeFloor)
  * @returns {{options: Array<{value: string, label: string}>, initialValue: string}}
  */
-function regionPromptChoices(Provider, regions, roles, { ha = false } = {}) {
+function regionPromptChoices(Provider, regions, roles, { ha = false, minRamGb = {} } = {}) {
   const live = Boolean(Provider._locationTypes);
   const options = Object.entries(regions).map(([id, name]) => {
     const plain = `${id} - ${name}`;
     if (!live) return { value: id, label: plain };
-    const set = ha ? haDefaultPair(Provider, id, roles) : cheapestRoleSet(Provider, id, roles);
+    const set = ha
+      ? haDefaultPair(Provider, id, roles, minRamGb)
+      : cheapestRoleSet(Provider, id, roles, minRamGb);
     if (!set) return { value: id, label: `${plain} · not orderable right now` };
     if (set.monthly === null) return { value: id, label: plain };
     const standby = ha ? ` with a standby in ${set.standbyRegion}` : '';
@@ -794,7 +798,7 @@ function regionPromptChoices(Provider, regions, roles, { ha = false } = {}) {
       label: `${plain} · from ${formatMonthly(Provider, set.monthly)}/mo${standby}`,
     };
   });
-  return { options, initialValue: cheapestDefaultRegion(Provider, roles, { ha }) };
+  return { options, initialValue: cheapestDefaultRegion(Provider, roles, { ha, minRamGb }) };
 }
 
 /**
@@ -831,6 +835,8 @@ export async function gatherDeploymentConfig(args) {
   }
 
   const services = projectConfig.services || {};
+  // The observability add-on raises the compose floor from 2 GB to 4 GB.
+  const minRamGb = composeFloor(services);
   const environment = normalizeEnvName(args.env || 'prod');
   // A name that was destroyed seeds from the identity destroy recorded
   // (placement, domain, DNS, backup bucket, sizing) — a rebuild or a region
@@ -1024,7 +1030,7 @@ export async function gatherDeploymentConfig(args) {
       Provider,
       regionsForTier(Provider, deployTier, providerConfig.regions),
       regionRoles,
-      { ha },
+      { ha, minRamGb },
     );
     region = initialValue;
     if (!args.yes) {
@@ -1034,7 +1040,7 @@ export async function gatherDeploymentConfig(args) {
       }
     }
   }
-  const regionDefaults = Provider.getRegionDefaults(region);
+  const regionDefaults = Provider.getRegionDefaults(region, minRamGb);
 
   // Server Type Selection (Streamlined)
   let serverType, masterServerType, workerServerType, dbServerType;
@@ -1046,7 +1052,8 @@ export async function gatherDeploymentConfig(args) {
 
   if (isComposeDeploy) {
     // Compose = the whole stack on one host: the compose role's default (the
-    // cheapest orderable 4 GB+ type in the region, src/lib/sizing.js). Never
+    // cheapest orderable type in the region with 2 GB+, or 4 GB+ with the
+    // observability add-on, src/lib/sizing.js composeFloor). Never
     // the k8s db default, which is a 2 GB role. An env deployed before the
     // top-level record keeps its size on the server entry.
     const chosen = args.serverType || envConfig.serverType || primaryEntryServerType(envConfig);
@@ -1093,10 +1100,21 @@ export async function gatherDeploymentConfig(args) {
       unorderable[0],
       roleTypes.map(([role]) => role),
       environment,
+      { minRamGb },
     );
     p.log.error(line);
     p.log.info(hint);
     process.exit(1);
+  }
+
+  // A recorded or flagged compose type is kept even under the observability
+  // floor (an env deployed at 2 GB before the add-on was added): say so.
+  const composeRam = isComposeDeploy ? Provider.SERVER_TYPES?.[serverType]?.ram : undefined;
+  if (minRamGb.compose && typeof composeRam === 'number' && composeRam < minRamGb.compose) {
+    p.log.warn(
+      `${serverType} has ${composeRam} GB of RAM, and the observability add-on needs ` +
+        `${minRamGb.compose} GB. To move to a bigger server:\n  vibecarbon scale ${environment}`,
+    );
   }
 
   // Guard every resolved type. The region defaults and any option list are
@@ -1173,7 +1191,12 @@ export async function gatherDeploymentConfig(args) {
     const fixedPrimaryTypes = Object.fromEntries(
       Object.entries(rankTypes).filter(([role]) => !defaultedRoles.includes(role)),
     );
-    const standbyDefault = Provider.getDefaultStandbyRegion(region, rankRoles, fixedPrimaryTypes);
+    const standbyDefault = Provider.getDefaultStandbyRegion(
+      region,
+      rankRoles,
+      fixedPrimaryTypes,
+      minRamGb,
+    );
     secondaryRegion = args.secondaryRegion || envConfig.secondaryRegion || standbyDefault;
     if (!args.secondaryRegion && !envConfig.secondaryRegion && !args.yes) {
       const standbyOptions = Object.entries(
@@ -1203,7 +1226,7 @@ export async function gatherDeploymentConfig(args) {
     // recorded types stay as they are. The deploy prints which class the two
     // sides run, once, when it sizes the standby (haClassMessage).
     if (defaultedRoles.length > 0) {
-      const sets = haRoleSets(Provider, region, secondaryRegion, defaultedRoles);
+      const sets = haRoleSets(Provider, region, secondaryRegion, defaultedRoles, minRamGb);
       const picked = Object.fromEntries(
         defaultedRoles
           .filter((role) => sets.primary[role])
@@ -1270,7 +1293,7 @@ export async function gatherDeploymentConfig(args) {
     }
     const unplaceable = standbyRoles.find((role) => resolved[role] === null);
     if (unplaceable) {
-      const minRamGb = Object.fromEntries(
+      const standbyMinRamGb = Object.fromEntries(
         standbyRoles.map((role) => [
           role,
           Math.max(ROLE_MIN_RAM_GB[role], Provider.SERVER_TYPES?.[primaryTypes[role]]?.ram ?? 0),
@@ -1282,7 +1305,7 @@ export async function gatherDeploymentConfig(args) {
         unplaceable,
         standbyRoles,
         environment,
-        { standby: true, exclude: [region], minRamGb, primaryTypes },
+        { standby: true, exclude: [region], minRamGb: standbyMinRamGb, primaryTypes },
       );
       p.log.error(line);
       p.log.info(hint);

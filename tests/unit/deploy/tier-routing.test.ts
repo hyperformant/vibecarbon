@@ -6,6 +6,7 @@ import {
   COMPOSE_MIN_RAM_GB,
   detectCurrentProfile,
   K8S_PROFILES,
+  OBSERVABILITY_COMPOSE_MIN_RAM_GB,
 } from '../../../src/lib/server-types.js';
 
 // NOTE: parseArgs-driven tests for deploy were retired in PR 4 of the CLI
@@ -27,12 +28,13 @@ describe('Compose server type options', () => {
     { name: 'ccx13', vcpu: 2, ram: 8, disk: 80, cpuType: 'dedicated', architecture: 'x86' },
   ];
 
-  it('COMPOSE_MIN_RAM_GB is 4', () => {
-    expect(COMPOSE_MIN_RAM_GB).toBe(4);
+  it('COMPOSE_MIN_RAM_GB is 2, and 4 with the observability add-on', () => {
+    expect(COMPOSE_MIN_RAM_GB).toBe(2);
+    expect(OBSERVABILITY_COMPOSE_MIN_RAM_GB).toBe(4);
   });
 
   it('disables types with RAM below minimum', () => {
-    const options = buildComposeTypeOptions(mockRegionTypes, 'cpx21');
+    const options = buildComposeTypeOptions(mockRegionTypes, 'cpx21', 4);
     const cpx11 = options.find((o) => o.value === 'cpx11');
 
     expect(cpx11).toBeDefined();
@@ -41,7 +43,7 @@ describe('Compose server type options', () => {
   });
 
   it('marks borderline types as minimum', () => {
-    const options = buildComposeTypeOptions(mockRegionTypes, 'cpx21');
+    const options = buildComposeTypeOptions(mockRegionTypes, 'cpx21', 4);
     const cx22 = options.find((o) => o.value === 'cx22');
 
     expect(cx22?.disabled).toBeFalsy();

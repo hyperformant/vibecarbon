@@ -2146,13 +2146,15 @@ export class BaseProvider {
    * The same for every provider: what differs is the data it reads
    * (`ROLE_CANDIDATES`, the catalog, prices), which each provider declares.
    * @param {string} region - Region ID
+   * @param {Record<string, number>} [minRamGb] - a higher floor for some
+   *   roles (src/lib/sizing.js composeFloor)
    * @returns {{composeType: string|null, masterType: string|null, dbType: string|null, workerType: string|null}}
    */
-  static getRegionDefaults(region) {
+  static getRegionDefaults(region, minRamGb = {}) {
     // Polymorphic on purpose: picks from the CALLING subclass's candidates
     // and catalog (see assertAmd64ServerType below for why `this` must stay).
     // biome-ignore lint/complexity/noThisInStatic: deliberately polymorphic
-    return regionRoleDefaults(this, region);
+    return regionRoleDefaults(this, region, minRamGb);
   }
 
   /**
@@ -2195,9 +2197,16 @@ export class BaseProvider {
    *   (the worker weighed in the class match only, never placed or priced)
    * @param {Record<string, string|undefined>} [primaryTypes] - the primary's
    *   type by role, which the standby must fit without shrinking
+   * @param {Record<string, number>} [minRamGb] - a higher floor for some
+   *   roles (src/lib/sizing.js composeFloor)
    * @returns {string}
    */
-  static getDefaultStandbyRegion(primaryRegion, roles = ['compose'], primaryTypes = {}) {
+  static getDefaultStandbyRegion(
+    primaryRegion,
+    roles = ['compose'],
+    primaryTypes = {},
+    minRamGb = {},
+  ) {
     // Polymorphic on purpose: ranks the CALLING subclass's regions and falls
     // back to its own static pair (see assertAmd64ServerType below for why
     // `this` must stay).
@@ -2209,6 +2218,7 @@ export class BaseProvider {
       // biome-ignore lint/complexity/noThisInStatic: deliberately polymorphic
       this.conventionalStandbyRegion(primaryRegion),
       primaryTypes,
+      minRamGb,
     );
   }
 
@@ -2280,8 +2290,8 @@ export class BaseProvider {
    *
    * Providers with an ARM line MUST override this with a **size-preserving**
    * map. A same-numeric-suffix guess is not good enough: Hetzner's `cax<N>`
-   * carries roughly twice the RAM of `cpx<N>` (cax11 is 4 GB, cpx11 is 2 GB —
-   * below `COMPOSE_MIN_RAM_GB`), so the obvious mapping silently downsizes a
+   * carries roughly twice the RAM of `cpx<N>` (cax11 is 4 GB, cpx11 is 2 GB),
+   * so the obvious mapping silently downsizes a
    * node, potentially below the supported minimum.
    *
    * Default returns `DEFAULT_TYPE`: a provider that sells no ARM at all never

@@ -375,6 +375,9 @@ describe('an unpriced catalog takes the unknown-price path, not a free one', () 
       prices: { 'BASIC3-X2C-4G': { 'fr-par-1': 0 } },
     });
     expect(ScalewayProvider.priceFor('BASIC3-X2C-4G', 'fr-par-1')).toBeNull();
-    expect(ScalewayProvider.getRegionDefaults('fr-par-1').composeType).toBe('DEV1-M');
+    // At the 4 GB observability floor, where BASIC3-X2C-4G competes.
+    expect(ScalewayProvider.getRegionDefaults('fr-par-1', { compose: 4 }).composeType).toBe(
+      'DEV1-M',
+    );
   });
 });
