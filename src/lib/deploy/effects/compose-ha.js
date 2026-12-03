@@ -1,13 +1,12 @@
 /**
- * compose-ha deploy effect registry.
- *
- * Each effect is a thin, faithful relocation of the corresponding block from
- * the (now removed) inlined `deployComposeHA` — same operations, same order,
- * same args, same fan-out parallelism, same perf labels (`deploy.ha.compose.*`
- * / `deploy.ha.replication.setup`), same warn/throw/exit semantics. Effects
- * read from and mutate a shared multi-node `ctx`; the replication/WireGuard
- * transport itself is unchanged — these effects call the SAME exported helpers
- * (`configurePrimaryReplication`, `configureStandbyReplication`,
+ * compose-ha's own deploy effects: what only a pair has. Its two regions and
+ * stacks (provision-servers), the pair's record (persist-pending-config,
+ * finalize-config), its DNS records, the replication port, tunnel, overlay,
+ * setup and streaming check, each server's ACME issuer, and the standby's own
+ * stack on a reconverge. Every other step is a compose effect
+ * (effects/index.js) run on both servers (compose-nodes.js), so each concept is
+ * written once. The replication/WireGuard transport calls the SAME exported
+ * helpers (`configurePrimaryReplication`, `configureStandbyReplication`,
  * `buildReplicationOverlay`, `openWireguardPort*`) that scale/failover/restore
  * reuse.
  *
@@ -24,7 +23,7 @@
  *       failover swapped, else null)
  *   Filled in by the effects:
  *     standbyRegion, sharedSshKeyId,
- *     primary{ip, serverId, stack, region, serverType}, standby{...same},
+ *     primary{ip, serverId, stack, region, serverType, fresh}, standby{...same},
  *       resolved by ROLE: `stack` is the Pulumi stack the node was born as
  *       ('primary'|'standby'), which keeps its location, firewall name and
  *       WireGuard address whatever its role (R11),
@@ -36,7 +35,6 @@ import * as p from '@clack/prompts';
 import { c, link } from '../../colors.js';
 import { loadProjectConfig, registerProject, updateProjectConfig } from '../../config.js';
 import { DNS_PROVIDERS, hasAutomatedDns } from '../../dns-provider.js';
-import { knownHostsPathForKey, seedKnownHosts } from '../../host-keys.js';
 import { replicationPeerIpFor } from '../../iac/program-inputs.js';
 import { infraStepSkips } from '../../iac/state-seal.js';
 import { writeOperatorRulesAfterUp } from '../../operator-ip.js';
@@ -46,10 +44,7 @@ import { haClassMessage, haStandbyType } from '../../sizing.js';
 import { VERSION } from '../../version.js';
 import { ACME_DISARM_ENV, ACME_DISARMED_CA_SERVER } from '../acme-role.js';
 import { backupFenceRecord, backupFenceWarning, writeComposeBackupFence } from '../backup-fence.js';
-import { queueBootTiming } from '../boot-timing.js';
 import { VC_COMPOSE } from '../compose/command.js';
-import { assertDbMadeByThisStack } from '../compose/db-ledger-preflight.js';
-import { ensureGhcrLoginOn } from '../compose/ghcr-login.js';
 import {
   assertComposeStandbyNotPromotedOutside,
   buildReplicationOverlay,
@@ -62,20 +57,7 @@ import {
   readComposeDbLineage,
 } from '../compose/ha.js';
 import { assertReseedTargetNotServing, composeHaStackOf } from '../compose/ha-role-swap.js';
-import {
-  dockerLoginOnServer,
-  pullComposeImages,
-  runDatabaseAudits,
-  setupComposeBackupCron,
-  setupServer,
-  setupServerFiles,
-  sshRun,
-  sshRunAsync,
-  startComposeStack,
-  waitForAdminReady,
-  waitForDockerReady,
-  waitForSSH,
-} from '../compose/index.js';
+import { sshRun, sshRunAsync } from '../compose/index.js';
 import { requireDeployKey } from '../deploy-key.js';
 import { haRecordsSkipped, writeHaRecords, writesHaRecords } from '../dns-result.js';
 import { preserveSafetyFields } from '../env-safety-fields.js';
@@ -96,24 +78,13 @@ import {
 } from '../standby-lineage.js';
 import { COMPOSE_HA_INFRA_STEP } from '../state.js';
 import { generateSSHKeyPair, mergeRemoteDotenv, pinnedSshOptsString } from '../utils.js';
-import { writeComposeWalgRole } from '../walg-role.js';
 import { exchangeAndBringUpTunnel, wgIpOf } from '../wireguard.js';
-
-/** Shared service-opts object rebuilt from ctx (identical to the inline const). */
-const haServiceOpts = (ctx) => {
-  const services = ctx.services ?? {};
-  return {
-    domain: ctx.domain,
-    image: ctx.imageRef,
-    observability: services.observability,
-    n8n: services.n8n,
-    metabase: services.metabase,
-    redis: services.redis,
-    bundlePath: ctx.bundlePath,
-    // The add-on job's attempt id, for reconcile.sh's environment.
-    attemptId: ctx.attemptId,
-  };
-};
+import {
+  awaitServerImages,
+  forgetEarlierServer,
+  reachServer,
+  startNodeStack,
+} from './compose-nodes.js';
 
 /** A node's Pulumi stack (birth identity); a node without one is its role's. */
 const stackOf = (node, role) => node?.stack ?? role;
@@ -330,7 +301,7 @@ async function haProvisionServers(ctx) {
   //
   // Each program declares the replication rule (UDP 51821) from its peer's
   // recorded address, keyed by stack (replicationPeerIpFor), as k8s-ha's do:
-  // haSetupServerFiles writes it over REST, and an up that did not declare it
+  // haOpenReplicationPorts writes it over REST, and an up that did not declare it
   // reset the firewall without it (Hetzner replaced the whole firewall). None
   // on a first deploy, when no peer is on record yet.
   const primaryProgram = await Provider.getComposeProgram({
@@ -500,6 +471,18 @@ async function haProvisionServers(ctx) {
       serverType: standbyServerType,
     },
   };
+  // A server the record does not name (a first deploy, or one an up made
+  // anew) is a new machine: what the ledger and known_hosts hold for its IP
+  // belongs to an earlier one, and wait-for-ssh pins its key. Here, before
+  // persist-pending-config records it, so a deploy stopped in between still
+  // finds it new.
+  for (const node of Object.values(byStack)) {
+    const recordedId = (envConfig?.servers ?? []).find(
+      (sv) => composeHaStackOf(sv, projectName, environment) === node.stack,
+    )?.id;
+    node.fresh = recordedId == null || String(recordedId) !== String(node.serverId);
+    if (node.fresh) forgetEarlierServer(ctx, node);
+  }
   // Resolve the pair by ROLE (R12). On a reconverge the promoted node (born as
   // the standby stack) is the primary; otherwise the stacks are the roles.
   const primaryStack = ctx.reconverge?.promoted?.stack ?? 'primary';
@@ -641,7 +624,7 @@ async function haPersistPendingConfig(ctx) {
     ...(backupS3Config && { backupS3: backupS3Config }),
     ...(backupConfig && { backup: backupConfig }),
     services,
-    // The id this deploy's add-on job runs with (haServiceOpts): readers
+    // The id this deploy's add-on job runs with (startNodeStack): readers
     // trust the job's status file only when it names this.
     lastAttemptId: ctx.attemptId ?? onDiskEnv.lastAttemptId,
   };
@@ -669,231 +652,50 @@ function persistComposeHaEnv(environment, envConfig, envEntry, { owns = [] } = {
   });
 }
 
-/** Wait for SSH on both servers; hard-fail if either times out. */
+/**
+ * Wait for SSH on both servers every deploy (an up may have resized one, which
+ * reboots it), and pin a new server's host key (reachServer). Fails at the
+ * wait's deadline, naming the server.
+ */
 async function haWaitForSsh(ctx) {
-  const { primary, standby, sshKeyPath } = ctx;
   ctx.onProgress('Waiting for servers to become available...');
-  const [primaryReady, standbyReady] = await perfAsync('deploy.ha.compose.waitForSSH.both', () =>
-    Promise.all([waitForSSH(primary.ip, sshKeyPath, 30), waitForSSH(standby.ip, sshKeyPath, 30)]),
-  );
-  if (!primaryReady || !standbyReady) {
-    throw new Error('Timed out waiting for SSH on one or both servers');
-  }
-}
-
-/** Seed the per-env known_hosts pin with BOTH servers' real host keys. */
-async function haSeedKnownHosts(ctx) {
-  const { primary, standby, sshKeyPath } = ctx;
-  const haKnownHostsPath = knownHostsPathForKey(sshKeyPath);
-  await Promise.all([primary.ip, standby.ip].map((ip) => seedKnownHosts(haKnownHostsPath, ip)));
-}
-
-/** cloud-init + firewall + auto-updates on both servers (parallel). */
-async function haSetupServers(ctx) {
-  const { primary, standby, sshKeyPath, envConfig } = ctx;
-  ctx.onProgress('Configuring servers...');
-  // Provider-owned readiness budget (BaseProvider.CLOUD_INIT_READY_TIMEOUT_MS),
-  // resolved the same way the single-server path does. Omitting it fell back to
-  // setupServer's Hetzner-calibrated 180s default, which aborted a DO standby
-  // whose cloud-init (docker-ce install) legitimately finished at 313s — the
-  // compose-HA sibling of the d1 RCA that added DO's 600s override.
-  const timeoutMs = providerFor(envConfig).CLOUD_INIT_READY_TIMEOUT_MS;
-  await perfAsync('deploy.ha.compose.cloudInitReady.both', () =>
-    Promise.all([
-      setupServer(primary.ip, sshKeyPath, timeoutMs),
-      setupServer(standby.ip, sshKeyPath, timeoutMs),
-    ]),
-  );
-  // First-boot timing (`[perf] deploy.ha.compose.<role>.boot.*`, VIBECARBON_PERF only):
-  // queued now, read once the command is over (lib/deploy/boot-timing.js).
-  queueBootTiming(
-    [
-      { ip: primary.ip, prefix: 'deploy.ha.compose.primary' },
-      { ip: standby.ip, prefix: 'deploy.ha.compose.standby' },
-    ],
-    sshKeyPath,
+  await perfAsync('deploy.ha.compose.waitForSSH.both', () =>
+    Promise.all([ctx.primary, ctx.standby].map((node) => reachServer(ctx, node))),
   );
 }
 
 /**
- * Wait for the Docker daemon on both servers before any login/pull/build.
- * dockerLoginOnServer can fire before dockerd is listening, silently "succeed",
- * then reconcile.sh hits `unauthorized` — this race bit standby historically.
+ * Open the replication port between the pair (UFW and the cloud firewall,
+ * both directions for post-failover symmetry), then start the WireGuard
+ * tunnel in the background. After setup-server-files, which ran with every
+ * server's own setup. The cloud-firewall openers are non-fatal (B0-1): they
+ * warn and resolve.
  */
-async function haWaitDockerReady(ctx) {
-  const { primary, standby, sshKeyPath } = ctx;
-  await perfAsync('deploy.ha.compose.dockerReady.both', () =>
-    Promise.all([
-      waitForDockerReady(primary.ip, sshKeyPath),
-      waitForDockerReady(standby.ip, sshKeyPath),
-    ]),
-  );
-}
-
-/**
- * Put the app image on BOTH servers, WITHOUT awaiting: it
- * overlaps setupServerFiles, mergeWalgRole, pullImages, DNS and restore-tls,
- * and haStartComposeStack is the barrier (ctx.imageTransferPromise).
- *
- * Local mode: the ONE local build the orchestrator started beside provisioning
- * (amd64, compose/app-image.js) goes to each server by layer delta, the same
- * path single compose uses. Each server pulls the runtime base itself, so only
- * the app's own layers leave this machine, and both nodes get the identical
- * image under the tag their compose resolves (ctx.imageRef, the APP_IMAGE
- * haServiceOpts stamps). compose-ha used to build natively on each server as
- * well, after the local build had already made the image (DO e2e 2026-11-02:
- * a 117 s two-server build fan, 51 s of it blocking compose up). That build
- * dated from before the delta, when a cross-region whole-image `docker save`
- * pipe hung past the deploy timeout, and from ARM servers building for their
- * own architecture; vibecarbon is amd64 only since 2026-07-30 (platform.js).
- *
- * Direct mode (no local docker, or -direct): there is no local image, so each
- * server builds it over DOCKER_HOST=ssh://. Push mode never reaches this step
- * (its when-gate): the servers pull from GHCR.
- */
-async function haTransferImage(ctx) {
+async function haOpenReplicationPorts(ctx) {
   const projectName = ctx.projectConfig.projectName;
-  const { primary, standby, sshKeyPath, imageRef, isComposeLocal, isDirectDeploy } = ctx;
-  const nodes = [
-    ['primary', primary],
-    ['standby', standby],
-  ];
-  // A server-side failure names the node it happened on; each one is loud at
-  // the barrier.
-  const onNode = (role, ip, promise) =>
-    promise.catch((err) => {
-      throw new Error(`${role} ${ip}: ${err?.message ?? err}`, { cause: err });
-    });
-  if (isComposeLocal) {
-    const { deliverComposeAppImage } = await import('../compose/app-image.js');
-    ctx.onProgress('Sending the app image to primary + standby (layer delta)...');
-    ctx.imageTransferMarker = 'deploy.ha.compose.imageTransfer';
-    ctx.imageTransferPromise = perfAsync(`${ctx.imageTransferMarker}.fan`, () =>
-      Promise.all(
-        // The one local build is awaited inside each arm; its failure is
-        // this machine's and stays unprefixed. A node's base pull or delta
-        // failure names the node (label).
-        nodes.map(([role, node]) =>
-          deliverComposeAppImage({
-            ip: node.ip,
-            sshKeyPath,
-            tag: imageRef,
-            built: ctx.composeLocalBuildPromise,
-            label: `${role} ${node.ip}`,
-          }),
-        ),
-      ),
-    );
-  } else if (isDirectDeploy) {
-    const { buildRemote } = await import('../remote-build.js');
-    const { collectComposeBuildArgs } = await import('../compose/build-args.js');
-    const haBuildArgs = collectComposeBuildArgs(process.cwd(), { projectName });
-    ctx.onProgress('Building the app image on primary + standby (no local docker)...');
-    // Direct mode keeps the remoteBuild markers, for the fan and the await.
-    ctx.imageTransferMarker = 'deploy.ha.compose.remoteBuild';
-    ctx.imageTransferPromise = perfAsync(`${ctx.imageTransferMarker}.fan`, () =>
-      Promise.all(
-        nodes.map(([role, node]) =>
-          onNode(
-            role,
-            node.ip,
-            buildRemote(
-              node.ip,
-              sshKeyPath,
-              imageRef,
-              process.cwd(),
-              haBuildArgs,
-              ctx.dockerHubCreds,
-            ).then((ok) => {
-              if (!ok) throw new Error('remote build failed');
-            }),
-          ),
-        ),
-      ),
-    );
-  }
-  // No-op rejection handler so an in-flight failure doesn't surface as an
-  // unhandledRejection before haStartComposeStack attaches its await; the real
-  // throw still happens at the barrier (awaiting a rejected promise rethrows).
-  ctx.imageTransferPromise?.catch(() => {});
-}
-
-/**
- * Fan-out setup: bundle upload + WireGuard firewall opening (UFW + cloud
- * firewall, both directions for post-failover symmetry) + registry logins on
- * each side: Docker Hub when creds are present, then ghcr.io made to match
- * the one pull credential the deploy resolved (ctx.ghcrPull; null removes a
- * login, compose/ghcr-login.js). A side's two logins edit the same docker
- * login file, so they run one after the other; everything else is
- * independent → one Promise.all under `deploy.ha.compose.setupFan`. The
- * cloud-firewall openers are non-fatal (B0-1): they warn and resolve, so the
- * bare Promise.all is safe.
- */
-async function haSetupServerFiles(ctx) {
-  const projectName = ctx.projectConfig.projectName;
-  const { primary, standby, sshKeyPath, apiToken, dockerHubCreds, environment } = ctx;
-  const ghcrPull = ctx.ghcrPull ?? null;
+  const { primary, standby, sshKeyPath, apiToken, environment } = ctx;
   // Conditional on purpose: BaseProvider throws on a falsy token, and the
   // opener's contract is to no-op without credentials.
   const provider = apiToken ? new (providerFor(ctx.envConfig))(apiToken) : null;
-  ctx.onProgress('Copying project files...');
-  const serviceOpts = haServiceOpts(ctx);
-  // Both read the one rendered bundle, which the deploy removes once its
-  // dispatch settles (orchestrator): awaited below even when another task
-  // fails first, so no upload is still packing it then.
-  const bundleUploads = [
-    perfAsync('deploy.ha.compose.setupFiles.primary', () =>
-      setupServerFiles(primary.ip, sshKeyPath, projectName, serviceOpts),
-    ),
-    perfAsync('deploy.ha.compose.setupFiles.standby', () =>
-      setupServerFiles(standby.ip, sshKeyPath, projectName, serviceOpts),
-    ),
-  ];
-  const setupTasks = [
-    ...bundleUploads,
-    perfAsync('deploy.ha.compose.openWgPortUfw.primary', () =>
-      openWireguardPortUfw(primary.ip, standby.ip, sshKeyPath),
-    ),
-    perfAsync('deploy.ha.compose.openWgPortUfw.standby', () =>
-      openWireguardPortUfw(standby.ip, primary.ip, sshKeyPath),
-    ),
-    perfAsync('deploy.ha.compose.cloudFirewallWg.primary', () =>
-      openWireguardPortHetznerFirewall(
-        `${projectName}-${environment}-${stackOf(primary, 'primary')}`,
-        standby.ip,
-        provider,
+  ctx.onProgress('Opening the replication port between the servers...');
+  await Promise.all(
+    [
+      [primary, standby, 'primary'],
+      [standby, primary, 'standby'],
+    ].flatMap(([node, peer, role]) => [
+      perfAsync(`deploy.ha.compose.openWgPortUfw.${role}`, () =>
+        openWireguardPortUfw(node.ip, peer.ip, sshKeyPath),
       ),
-    ),
-    perfAsync('deploy.ha.compose.cloudFirewallWg.standby', () =>
-      openWireguardPortHetznerFirewall(
-        `${projectName}-${environment}-${stackOf(standby, 'standby')}`,
-        primary.ip,
-        provider,
+      // Each server's firewall is named by its stack (birth identity).
+      perfAsync(`deploy.ha.compose.cloudFirewallWg.${role}`, () =>
+        openWireguardPortHetznerFirewall(
+          `${projectName}-${environment}-${stackOf(node, role)}`,
+          peer.ip,
+          provider,
+        ),
       ),
-    ),
-  ];
-  for (const [side, node] of [
-    ['primary', primary],
-    ['standby', standby],
-  ]) {
-    setupTasks.push(
-      (async () => {
-        if (dockerHubCreds) {
-          await perfAsync(`deploy.ha.compose.dockerLogin.${side}`, () =>
-            dockerLoginOnServer(node.ip, sshKeyPath, dockerHubCreds),
-          );
-        }
-        await perfAsync(`deploy.ha.compose.ghcrLogin.${side}`, () =>
-          ensureGhcrLoginOn(node.ip, sshKeyPath, ghcrPull),
-        );
-      })(),
-    );
-  }
-  try {
-    await perfAsync('deploy.ha.compose.setupFan', () => Promise.all(setupTasks));
-  } finally {
-    await Promise.allSettled(bundleUploads);
-  }
+    ]),
+  );
 
   // The WireGuard ports are open on both nodes, so the tunnel can come up now,
   // in the background, while the pulls and the stack start run. It is apt work
@@ -915,56 +717,24 @@ async function haSetupServerFiles(ctx) {
 }
 
 /**
- * wal-g WRITE-GUARD: write the role FILE on each node (walg-role.js), then
- * the per-node ACME issuer merge into .env. Same canonical S3 prefix on both
- * nodes (so the standby can READ the primary's base backups); `standby` makes
- * wal-archive.sh + compose-backup.sh no-op on the standby so it never WRITES
- * into the shared prefix (split-brain guard). Both land before
- * start-compose-stack, so each db's first start reads its role. The role is
- * never in .env (compose-role-not-in-dotenv-census.test.ts).
+ * Each server's ACME issuer, merged into its .env (single-active-issuer
+ * policy, acme-role.js): the standby's Traefik caserver dials the
+ * reserved-.invalid sentinel (zero ACME traffic, zero challenge writes), so
+ * only the primary ever solves the domain's challenges. Explicitly EMPTY on
+ * the primary (falls through to the real CA), so a redeploy over a server
+ * that once held the standby role converges it. Before start-compose-stack,
+ * so the first `up` already interpolates the right caserver: no recreate
+ * needed at deploy time.
  */
-async function haWriteNodeRoles(ctx) {
-  const projectName = ctx.projectConfig.projectName;
-  const { primary, standby, sshKeyPath } = ctx;
-  await perfAsync('deploy.ha.compose.writeNodeRoles', () =>
-    Promise.all([
-      writeComposeWalgRole({ ip: primary.ip, sshKeyPath, projectName, role: 'primary' }),
-      writeComposeWalgRole({ ip: standby.ip, sshKeyPath, projectName, role: 'standby' }),
-    ]),
-  );
-  const haSshOpts = pinnedSshOptsString(sshKeyPath);
-  const haRemoteDir = `/opt/${projectName}`;
-  // ACME_DISARM_ENV rides the same per-node merge (single-active-issuer
-  // policy, acme-role.js): the standby's Traefik caserver dials the
-  // reserved-.invalid sentinel — zero ACME traffic, zero
-  // challenge writes — so only the primary ever solves the domain's challenges.
-  // Explicitly EMPTY on the primary (falls through to the real CA) so a
-  // re-deploy over a node that once held the standby role converges it.
-  // This runs before start-compose-stack, so the first `up` already
-  // interpolates the right caserver — no recreate needed at deploy time.
+async function haWriteAcmeRoles(ctx) {
+  const sshOpts = pinnedSshOptsString(ctx.sshKeyPath);
+  const remoteDir = `/opt/${ctx.projectConfig.projectName}`;
   await Promise.all([
-    mergeRemoteDotenv(primary.ip, haSshOpts, haRemoteDir, { [ACME_DISARM_ENV]: '' }),
-    mergeRemoteDotenv(standby.ip, haSshOpts, haRemoteDir, {
+    mergeRemoteDotenv(ctx.primary.ip, sshOpts, remoteDir, { [ACME_DISARM_ENV]: '' }),
+    mergeRemoteDotenv(ctx.standby.ip, sshOpts, remoteDir, {
       [ACME_DISARM_ENV]: ACME_DISARMED_CA_SERVER,
     }),
   ]);
-}
-
-/** Pull app + base images on both servers in parallel (no remote build). */
-async function haPullImages(ctx) {
-  const projectName = ctx.projectConfig.projectName;
-  const { primary, standby, sshKeyPath } = ctx;
-  ctx.onProgress('Pulling images on both servers...');
-  await perfAsync('deploy.ha.compose.pullFan', () =>
-    Promise.all([
-      perfAsync('deploy.ha.compose.pullImages.primary', () =>
-        pullComposeImages(primary.ip, sshKeyPath, projectName),
-      ),
-      perfAsync('deploy.ha.compose.pullImages.standby', () =>
-        pullComposeImages(standby.ip, sshKeyPath, projectName),
-      ),
-    ]),
-  );
 }
 
 /**
@@ -1030,43 +800,17 @@ async function haUpdateDns(ctx) {
 }
 
 /**
- * Refuse, on either server, a database the retired stack made (tables, no
- * migration ledger), before either server gets a file, a build or a swap.
- * One read per server (compose/db-ledger-preflight.js).
+ * Start the stacks on both servers in parallel, once the app image and the
+ * stack pulls are there (awaitServerImages, LOAD-BEARING). The standby on a
+ * reconverge gets its own start (reconvergeStandbyStack).
  */
-async function haCheckDbLedger(ctx) {
-  const { primary, standby, sshKeyPath } = ctx;
-  ctx.onProgress('Checking both databases were made by this stack...');
-  await perfAsync('deploy.ha.compose.checkDbLedger', () =>
-    assertDbMadeByThisStack([primary.ip, standby.ip], sshKeyPath, ctx.projectConfig.projectName, {
-      perfName: 'deploy.ha.compose.serverFloors',
-    }),
-  );
-}
-
-/** Start compose stacks on both servers in parallel. */
 async function haStartComposeStack(ctx) {
-  const projectName = ctx.projectConfig.projectName;
-  const { primary, standby, sshKeyPath } = ctx;
-  const serviceOpts = haServiceOpts(ctx);
-  // F1 barrier: await the (non-blocking) image fan started in haTransferImage
-  // so the app image exists on BOTH nodes before `docker compose up`.
-  // LOAD-BEARING — never remove. (undefined when the image is a registry ref:
-  // transfer-image's when-gate skipped it and the stack pull fetches it.)
-  if (ctx.imageTransferPromise) {
-    ctx.onProgress('Waiting for the app image on both servers...');
-    await perfAsync(
-      `${ctx.imageTransferMarker ?? 'deploy.ha.compose.imageTransfer'}.await`,
-      () => ctx.imageTransferPromise,
-    );
-  }
+  await awaitServerImages(ctx);
   ctx.onProgress('Starting services on both servers...');
   await perfAsync('deploy.ha.compose.composeUp.both', () =>
     Promise.all([
-      startComposeStack(primary.ip, sshKeyPath, projectName, serviceOpts),
-      ctx.reconverge
-        ? reconvergeStandbyStack(ctx, serviceOpts)
-        : startComposeStack(standby.ip, sshKeyPath, projectName, serviceOpts),
+      startNodeStack(ctx, ctx.primary),
+      ctx.reconverge ? reconvergeStandbyStack(ctx) : startNodeStack(ctx, ctx.standby),
     ]),
   );
 }
@@ -1085,12 +829,12 @@ async function haStartComposeStack(ctx) {
  * haFinalizeConfig, after verified streaming, takes the fence off (one deploy
  * restores HA).
  */
-async function reconvergeStandbyStack(ctx, serviceOpts) {
+async function reconvergeStandbyStack(ctx) {
   const projectName = ctx.projectConfig.projectName;
   const { standby, sshKeyPath } = ctx;
   const state = await readNodeState(ctx, standby.ip);
   if (state.inRecovery === true) {
-    await startComposeStack(standby.ip, sshKeyPath, projectName, serviceOpts);
+    await startNodeStack(ctx, standby);
     ctx.standbyReconciled = true;
     return;
   }
@@ -1113,72 +857,6 @@ async function reconvergeStandbyStack(ctx, serviceOpts) {
       fence.wrote.length ? ` (${fence.wrote.join(', ')})` : ''
     }: it is rebuilt as the standby below`,
   );
-}
-
-/**
- * Wait for the PRIMARY's app to report its super admin ready (it creates the
- * admin at startup from ADMIN_EMAIL / ADMIN_PASSWORD in the bundled .env).
- * FATAL on failure — shares waitForAdminReady (compose/index.js) with the
- * single-compose effect. The standby's app needs no separate wait: its
- * database is a replica, so the admin row arrives with replication.
- */
-async function haWaitAdminReady(ctx) {
-  const projectName = ctx.projectConfig.projectName;
-  const { primary, sshKeyPath } = ctx;
-  ctx.onProgress('Waiting for the app to report its super admin ready...');
-  const result = await perfAsync('deploy.ha.compose.waitAdminReady', () =>
-    waitForAdminReady(primary.ip, sshKeyPath, projectName),
-  );
-  p.log.success(result.message);
-}
-
-/**
- * The RLS + wal-g backup audits on the PRIMARY, once its app has migrated
- * the database (haWaitAdminReady waits for that). The standby is a replica
- * of the same catalog and its wal-g probe skips itself.
- */
-async function haAuditDatabase(ctx) {
-  const projectName = ctx.projectConfig.projectName;
-  const { primary, sshKeyPath } = ctx;
-  ctx.onProgress('Auditing the primary database (RLS, backups)...');
-  await perfAsync('deploy.ha.compose.databaseAudits', () =>
-    runDatabaseAudits(primary.ip, sshKeyPath, projectName),
-  );
-}
-
-/**
- * Wait for primary Postgres to accept connections before configuring
- * replication (pg_basebackup needs the socket).
- * ~6min budget; proceeds optimistically on timeout with a breadcrumb.
- */
-async function haWaitPrimaryPostgres(ctx) {
-  const projectName = ctx.projectConfig.projectName;
-  const { primary, sshKeyPath } = ctx;
-  ctx.onProgress('Waiting for primary Postgres to accept connections...');
-  const healthConfirmed = await perfAsync('deploy.ha.compose.primaryHealthProbe', async () => {
-    for (let i = 0; i < 30; i++) {
-      try {
-        const health = await sshRun(
-          primary.ip,
-          sshKeyPath,
-          `cd /opt/${projectName} && ${VC_COMPOSE} exec -T db pg_isready -h localhost -p 5432 -U postgres 2>/dev/null`,
-          { timeout: 10_000 },
-        );
-        if (health?.includes('accepting connections')) return true;
-      } catch {
-        // Retry — non-zero exit from pg_isready bubbles up as a thrown error.
-      }
-      if (i === 29) break;
-      const ms = i < 5 ? 1000 : 3000;
-      await new Promise((r) => setTimeout(r, ms));
-    }
-    return false;
-  });
-  if (!healthConfirmed) {
-    console.error(
-      `[ha] primary Postgres did not accept connections within ~6min; proceeding optimistically, configurePrimaryReplication is the next failure surface if PG is truly dead`,
-    );
-  }
 }
 
 /**
@@ -1422,8 +1100,7 @@ async function reconvergeReplication(ctx) {
  */
 async function reconcileRebuiltStandby(ctx) {
   if (ctx.standbyReconciled) return;
-  const projectName = ctx.projectConfig.projectName;
-  const { standby, sshKeyPath } = ctx;
+  const { standby } = ctx;
   const state = await readNodeState(ctx, standby.ip);
   if (state.inRecovery !== true) {
     p.log.warn(
@@ -1434,7 +1111,7 @@ async function reconcileRebuiltStandby(ctx) {
   }
   ctx.onProgress(`Starting services on the rebuilt standby ${standby.ip}...`);
   try {
-    await startComposeStack(standby.ip, sshKeyPath, projectName, haServiceOpts(ctx));
+    await startNodeStack(ctx, standby);
     ctx.standbyReconciled = true;
   } catch (err) {
     p.log.warn(
@@ -1506,40 +1183,6 @@ async function haVerifyStreaming(ctx) {
         'Disaster recovery is NOT guaranteed. Resync with `vibecarbon deploy` (no ' +
         '-allow-degraded) once the replication issue is resolved.',
     );
-  }
-}
-
-/**
- * Install the scheduled wal-g backup cron on BOTH nodes. The standby's cron is
- * a guarded no-op until promoted; installing on both means the survivor keeps
- * backing up after a failover. allSettled + per-node warn — a cron hiccup must
- * not fail an already-serving HA deploy.
- */
-async function haSetupBackupCron(ctx) {
-  const projectName = ctx.projectConfig.projectName;
-  const { primary, standby, sshKeyPath, backupConfig } = ctx;
-  ctx.onProgress('Installing backup cron on both servers...');
-  const cronResults = await perfAsync('deploy.ha.compose.backupCron.both', () =>
-    Promise.allSettled([
-      perfAsync('deploy.ha.compose.backupCron.primary', async () =>
-        setupComposeBackupCron(primary.ip, sshKeyPath, projectName, backupConfig, {
-          domain: ctx.domain,
-        }),
-      ),
-      perfAsync('deploy.ha.compose.backupCron.standby', async () =>
-        setupComposeBackupCron(standby.ip, sshKeyPath, projectName, backupConfig, {
-          domain: ctx.domain,
-        }),
-      ),
-    ]),
-  );
-  for (const [i, result] of cronResults.entries()) {
-    if (result.status === 'rejected') {
-      const node = i === 0 ? `primary (${primary.ip})` : `standby (${standby.ip})`;
-      p.log.warn(
-        `Scheduled backup cron install failed on ${node} (deploy still succeeded): ${result.reason?.message ?? result.reason}`,
-      );
-    }
   }
 }
 
@@ -1648,23 +1291,13 @@ export const COMPOSE_HA_EFFECTS = {
   haProvisionServers,
   haPersistPendingConfig,
   haWaitForSsh,
-  haSeedKnownHosts,
-  haSetupServers,
-  haWaitDockerReady,
-  haCheckDbLedger,
-  haTransferImage,
-  haSetupServerFiles,
-  haWriteNodeRoles,
-  haPullImages,
+  haOpenReplicationPorts,
+  haWriteAcmeRoles,
   haStartDnsUpdate,
   haUpdateDns,
   haStartComposeStack,
-  haWaitAdminReady,
-  haAuditDatabase,
-  haWaitPrimaryPostgres,
   haWriteReplicationOverlay,
   haConfigureReplication,
   haVerifyStreaming,
-  haSetupBackupCron,
   haFinalizeConfig,
 };

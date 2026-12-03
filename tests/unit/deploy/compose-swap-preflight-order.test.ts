@@ -18,7 +18,6 @@ vi.mock('../../../src/lib/deploy/compose/db-ledger-preflight.js', () => ({
 }));
 
 const { EFFECTS } = await import('../../../src/lib/deploy/effects/index.js');
-const { COMPOSE_HA_EFFECTS } = await import('../../../src/lib/deploy/effects/compose-ha.js');
 
 beforeEach(() => {
   H.calls.length = 0;
@@ -61,11 +60,11 @@ describe('compose-ha: both servers are read before either is touched', () => {
   const plan = names('compose-ha');
 
   it('after docker is ready on both, before the build, the bundle upload and the swap', () => {
-    runsBefore(plan, 'wait-docker-ready', 'check-db-ledger');
+    runsBefore(plan, 'setup-server', 'check-db-ledger');
     for (const later of [
       'transfer-image',
       'setup-server-files',
-      'pull-images',
+      'open-replication-ports',
       'start-compose-stack',
     ]) {
       runsBefore(plan, 'check-db-ledger', later);
@@ -80,13 +79,11 @@ describe('compose-ha: both servers are read before either is touched', () => {
       projectConfig: { projectName: 'acme' },
       onProgress: () => {},
     };
-    await COMPOSE_HA_EFFECTS.haCheckDbLedger(ctx as never);
+    await EFFECTS.checkDbLedger(ctx as never);
     expect(H.calls).toEqual([
-      [['1.1.1.1', '2.2.2.2'], '/k', 'acme', { perfName: 'deploy.ha.compose.serverFloors' }],
+      [['1.1.1.1', '2.2.2.2'], '/k', 'acme', { perfName: 'deploy.compose.serverFloors' }],
     ]);
     H.refuse = true;
-    await expect(COMPOSE_HA_EFFECTS.haCheckDbLedger(ctx as never)).rejects.toThrow(
-      /older vibecarbon/,
-    );
+    await expect(EFFECTS.checkDbLedger(ctx as never)).rejects.toThrow(/older vibecarbon/);
   });
 });

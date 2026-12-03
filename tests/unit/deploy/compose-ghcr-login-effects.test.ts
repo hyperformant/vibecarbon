@@ -1,9 +1,8 @@
 /**
  * The deploy effects that log compose servers in to ghcr.io hand the one
  * resolved credential (ctx.ghcrPull) to ensureGhcrLoginOn
- * (compose/ghcr-login.js), and nothing else: single compose through the
- * state-gated ghcrLogin effect, compose-ha through its setup fan, on both
- * sides.
+ * (compose/ghcr-login.js), and nothing else: the state-gated ghcrLogin
+ * effect, on compose's one server and on both of compose-ha's.
  *
  * The gate's inputs are the credential's mode and a keyed fingerprint of its
  * token, never the token. Their shape is new, so the gate an earlier
@@ -129,25 +128,22 @@ describe('the ghcrLogin effect (single compose)', () => {
   });
 });
 
-describe('the compose-ha setup fan', () => {
-  const ctx = (ghcrPull: unknown) =>
+describe('the same effects on a compose-ha pair', () => {
+  const ctx = (ghcrPull: unknown, state = new StateTracker('shop', 'prod')) =>
     ({
-      projectConfig: { projectName: 'shop' },
-      environment: 'prod',
-      envConfig: {},
+      state,
       primary: { ip: IP, stack: 'primary' },
       standby: { ip: '203.0.113.6', stack: 'standby' },
       sshKeyPath: KEY,
-      bundlePath: '/never/read/here',
       dockerHubCreds: { username: 'hubuser', token: 'dckr_pat_x' },
       ghcrPull,
-      // No early tunnel: it is not under test.
-      reconverge: { promoted: {}, retired: {} },
-      onProgress: () => {},
     }) as Record<string, unknown>;
 
   it('logs both sides in with the one credential, each after its Docker Hub login', async () => {
-    await E.haSetupServerFiles(ctx(PULL));
+    const pairCtx = ctx(PULL);
+    // The plan's order: dockerhub-login, then ghcr-login.
+    await E.dockerhubLogin(pairCtx);
+    await E.ghcrLogin(pairCtx);
     expect(h.ensured).toEqual([
       { ip: IP, key: KEY, pull: PULL },
       { ip: '203.0.113.6', key: KEY, pull: PULL },
@@ -161,11 +157,28 @@ describe('the compose-ha setup fan', () => {
   it('runs for a public image and for none, so a gh token left on either side goes', async () => {
     for (const ghcrPull of [{ mode: 'public' }, null]) {
       h.ensured.length = 0;
-      await E.haSetupServerFiles(ctx(ghcrPull));
+      await E.ghcrLogin(ctx(ghcrPull));
       expect(h.ensured.map((e) => [e.ip, e.pull])).toEqual([
         [IP, ghcrPull],
         ['203.0.113.6', ghcrPull],
       ]);
     }
+  });
+
+  it('gates each side on its own ledger step, keyed by its stack', async () => {
+    const state = new StateTracker('shop', 'prod');
+    await E.ghcrLogin(ctx(PULL, state));
+    // Unchanged on both: both skip.
+    await E.ghcrLogin(ctx(PULL, state));
+    expect(h.ensured).toHaveLength(2);
+    expect(state.getStepResult('compose-ghcr-login:primary')).toEqual({ serverIp: IP });
+    expect(state.getStepResult('compose-ghcr-login:standby')).toEqual({ serverIp: '203.0.113.6' });
+    // A new standby server (another IP): only that side runs again.
+    h.ensured.length = 0;
+    const moved = ctx(PULL, state);
+    moved.standby = { ip: '203.0.113.7', stack: 'standby' };
+    await E.ghcrLogin(moved);
+    expect(h.ensured.map((e) => e.ip)).toEqual(['203.0.113.7']);
+    expect(stateFile()).not.toContain(TOKEN);
   });
 });

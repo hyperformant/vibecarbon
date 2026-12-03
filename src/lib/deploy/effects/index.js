@@ -1,22 +1,20 @@
 /**
  * Effect registry for the step-plan runner. Effects are the ONLY place I/O
- * happens; planners stay pure and reference effects by name. Each effect is a
- * thin, verbatim relocation of the corresponding block from the (now removed)
- * inlined compose-single deploy path — same operations, same order, same args,
- * same state-tracker gating and perf instrumentation. Effects read from and
- * mutate the shared `ctx` (e.g. provision-server sets ctx.serverIp, which the
- * downstream effects read).
+ * happens; planners stay pure and reference effects by name. Effects read from
+ * and mutate the shared `ctx` (e.g. provision-server sets ctx.serverIp, which
+ * the downstream effects read).
  *
- * The compose-ha effects live in ./compose-ha.js (a big fan-out set); the k8s
- * (single-cluster) effect lives in ./k8s.js and the k8s-ha effects in
- * ./k8s-ha.js — all spread into EFFECTS below.
+ * The compose effects here run on every server of the deploy (composeNodes,
+ * ./compose-nodes.js): compose's one, or compose-ha's pair. compose-ha's own
+ * effects (both regions, replication, the standby's stack, the pair's record)
+ * live in ./compose-ha.js; the k8s (single-cluster) effect lives in ./k8s.js
+ * and the k8s-ha effects in ./k8s-ha.js, all spread into EFFECTS below.
  */
 
 import { readFileSync } from 'node:fs';
 import * as p from '@clack/prompts';
 import { backupStorageConfig } from '../../backups-bucket.js';
 import { spinner } from '../../cli/progress.js';
-import { forgetHostKey, knownHostsPathForKey, seedKnownHosts } from '../../host-keys.js';
 import { readOperatorVar } from '../../operator-env.js';
 import { writeOperatorRulesAfterUp } from '../../operator-ip.js';
 import { perfAsync } from '../../perf.js';
@@ -28,22 +26,18 @@ import { buildRemote } from '../remote-build.js';
 import { fingerprintSecret } from '../secret-fingerprint.js';
 import { generateSSHKeyPair } from '../utils.js';
 import { COMPOSE_HA_EFFECTS } from './compose-ha.js';
+import {
+  awaitServerImages,
+  composeNodes,
+  forgetEarlierServer,
+  ledgerStep,
+  onEveryNode,
+  reachServer,
+  startNodeStack,
+} from './compose-nodes.js';
 import { GATE_EFFECTS } from './gates.js';
 import { K8S_EFFECTS } from './k8s.js';
 import { K8S_HA_EFFECTS } from './k8s-ha.js';
-
-/**
- * The ledger steps that set up the server itself. Keyed by its IP, so a new
- * server at an IP an earlier one had (a recycled address, in a ledger that
- * outlived its env record) would skip them: a provision forgets them, and
- * they run on the server it made.
- */
-const SERVER_SETUP_STEPS = Object.freeze([
-  'compose-setup-server',
-  'compose-dockerhub-login',
-  'compose-ghcr-login',
-  'compose-setup-files',
-]);
 
 /**
  * Provision one VPS via Pulumi, wait for SSH, and seed the trusted host key.
@@ -95,7 +89,6 @@ async function provisionServer(ctx) {
   // the line cleanly instead of corrupting it.
   const s = spinner();
   s.start(`Provisioning VPS in ${region}...`);
-  const khPath = knownHostsPathForKey(sshKeyPath);
   try {
     const result = await perfAsync('deploy.iac.upStack', () =>
       upStack(environment, program, {
@@ -130,7 +123,9 @@ async function provisionServer(ctx) {
     // This deploy created the server: persist-provisioned-server records it
     // before anything points DNS at it.
     ctx.serverProvisioned = true;
-    for (const step of SERVER_SETUP_STEPS) ctx.state.invalidateStep(step);
+    // A new machine: what the ledger and known_hosts hold for its IP belongs
+    // to an earlier one.
+    forgetEarlierServer(ctx, composeNodes(ctx)[0]);
     ctx.providerServerId = result.outputs.serverId || null;
     ctx.providerServerName = `${projectConfig.projectName}-${environment}`;
     // Both compose programs export firewallId; nothing used to read it, so
@@ -151,22 +146,18 @@ async function provisionServer(ctx) {
       stackName: environment,
       operatorCidrs: projectConfig.operatorCidrs ?? [],
     });
-    // A new machine: a key known_hosts pins for its IP belongs to an earlier one.
-    forgetHostKey(khPath, ctx.serverIp);
-    const { waitForSSH } = await import('../compose/index.js');
+    // Then the new machine's host key is pinned (ssh-keyscan into the per-env
+    // known_hosts), so a Hetzner-recycled IP (destroy → redeploy) is pinned to
+    // it. The seed is best-effort: accept-new pins on the first connect.
     s.message(`Waiting for SSH on ${ctx.serverIp}...`);
-    await perfAsync('deploy.iac.waitForSSH', () => waitForSSH(ctx.serverIp, sshKeyPath, 30));
+    await perfAsync('deploy.iac.waitForSSH', () =>
+      reachServer(ctx, { ...composeNodes(ctx)[0], fresh: true }),
+    );
   } catch (err) {
     s.stop('Provisioning failed', 1);
     throw err;
   }
   s.stop(`VPS provisioned: ${ctx.serverIp} (${region})`);
-  // Trusted host-key seed on fresh provision — captures the new VPS's host
-  // key via ssh-keyscan into the per-env known_hosts so the pinned SSH opts
-  // (accept-new) become a strict pin. With the stale key dropped above, a
-  // Hetzner-recycled IP (destroy → redeploy) is pinned to the new machine.
-  // Best-effort: falls back to accept-new.
-  await seedKnownHosts(khPath, ctx.serverIp);
 }
 
 /**
@@ -212,10 +203,11 @@ async function persistProvisionedServer(ctx) {
 }
 
 /**
- * Wait for cloud-init to finish (ufw + unattended-upgrades). For local /
- * direct build modes also wait for dockerd — those modes need the daemon up
- * before they can deliver / build; push mode pulls from GHCR after compose-up.
- * State-gated: a warm redeploy against an unchanged server skips it.
+ * Wait for cloud-init to finish (ufw + unattended-upgrades), then for dockerd:
+ * the image delivery, the registry logins and the stack pull that follow all
+ * talk to it. State-gated per server: a warm redeploy against an unchanged
+ * server skips it. A pair's server is keyed by its type too, so one an `up`
+ * just resized (a reboot) is waited for again.
  *
  * The readiness budget is provider-owned (see
  * BaseProvider.CLOUD_INIT_READY_TIMEOUT_MS) — resolved the same way
@@ -225,85 +217,100 @@ async function persistProvisionedServer(ctx) {
  * (src/lib/iac/docker-install.js), so they all get the same long budget.
  */
 async function setupServer(ctx) {
-  const { state, serverIp, sshKeyPath, isDirectDeploy, isComposeLocal, envConfig } = ctx;
+  const { state, sshKeyPath, envConfig } = ctx;
   const { setupServer: setupServerRemote, waitForDockerReady } = await import(
     '../compose/index.js'
   );
   const Provider = providerFor(envConfig);
   const timeoutMs = Provider.CLOUD_INIT_READY_TIMEOUT_MS;
-  const setupInputs = { serverIp };
-  if (!state.shouldSkip('compose-setup-server', setupInputs)) {
-    state.startStep('compose-setup-server', setupInputs);
-    await perfAsync('deploy.compose.cloudInitReady', async () => {
-      if (isDirectDeploy || isComposeLocal) {
-        await setupServerRemote(serverIp, sshKeyPath, timeoutMs);
-        await waitForDockerReady(serverIp, sshKeyPath);
-      } else {
-        await setupServerRemote(serverIp, sshKeyPath, timeoutMs);
-      }
+  ctx.onProgress?.('Configuring servers...');
+  await onEveryNode(ctx, async (node) => {
+    const step = ledgerStep('compose-setup-server', node);
+    const setupInputs = {
+      serverIp: node.ip,
+      ...(node.serverType && { serverType: node.serverType }),
+    };
+    if (state.shouldSkip(step, setupInputs)) return;
+    state.startStep(step, setupInputs);
+    await perfAsync(`${node.perf}.cloudInitReady`, async () => {
+      await setupServerRemote(node.ip, sshKeyPath, timeoutMs);
+      await waitForDockerReady(node.ip, sshKeyPath);
     });
-    // First-boot timing (`[perf] deploy.compose.boot.*`, VIBECARBON_PERF only):
+    // First-boot timing (`[perf] <prefix>.boot.*`, VIBECARBON_PERF only):
     // queued now, read once the command is over (lib/deploy/boot-timing.js).
-    queueBootTiming([{ ip: serverIp, prefix: 'deploy.compose' }], sshKeyPath);
-    state.completeStep('compose-setup-server', { serverIp });
-  }
+    queueBootTiming([{ ip: node.ip, prefix: node.perf }], sshKeyPath);
+    state.completeStep(step, { serverIp: node.ip });
+  });
 }
 
 /**
- * Get the app image onto the server. Local: start the server's pull of the
- * runtime base the project's Dockerfile names, await the parallel build kicked
+ * Get the app image onto every server. Local: start each server's pull of the
+ * runtime base the project's Dockerfile names, await the one local build kicked
  * off during provisioning, then send the image by layer delta (deliverImage,
  * layer-delta.js): only the layers the server does not already hold, which on
  * a cold server is the app's own layers on top of the pulled base. Direct:
- * build on the server via DOCKER_HOST=ssh://. Gated by `when` to local/direct
- * modes; push mode is a no-op (server pulls from GHCR at compose-up).
+ * each server builds it via DOCKER_HOST=ssh://. Gated by `when` to local/direct
+ * modes; push mode is a no-op (the servers pull from GHCR at compose-up).
+ *
+ * A pair's servers get the identical image under the tag their compose
+ * resolves. compose-ha used to build natively on each server as well, after
+ * the local build had already made the image (DO e2e 2026-11-02: a 117 s
+ * two-server build fan, 51 s of it blocking compose up); vibecarbon is amd64
+ * only since 2026-07-30 (platform.js).
  */
 async function transferImage(ctx) {
-  const {
-    serverIp,
-    sshKeyPath,
-    isComposeLocal,
-    isDirectDeploy,
-    localImageTag,
-    composeLocalBuildPromise,
-    projectConfig,
-  } = ctx;
+  const { sshKeyPath, isComposeLocal, isDirectDeploy, localImageTag, projectConfig } = ctx;
   // F2: kick the image transfer off WITHOUT awaiting so it streams concurrently
   // with the two registry logins + the bundle upload (setupServerFiles) + DNS.
-  // The barrier lives in startComposeStack, which awaits ctx.transferImagePromise
-  // before `docker compose up` — compose references the app image, so it MUST be
+  // The barrier is awaitServerImages, which start-compose-stack awaits before
+  // `docker compose up`: compose references the app image, so it MUST be
   // present by reconcile time (LOAD-BEARING barrier; do not remove).
   if (isComposeLocal) {
     // The base pull starts inside, before the build is awaited, so a cold
     // server holds the base by the time the delta asks what it has (ruling
     // R3). The local build was kicked off in the orchestrator in parallel with
     // provisioning; it is usually already done by now. Completion is announced
-    // by the barrier spinner in startComposeStack, not here: this promise
-    // resolves mid-flight (concurrent with the bundle upload).
+    // by the barrier spinner, not here: this promise resolves mid-flight
+    // (concurrent with the bundle upload). The one local build's failure is
+    // this machine's and stays unprefixed; a server's base pull or delta
+    // failure names a pair's server (label).
     const { deliverComposeAppImage } = await import('../compose/app-image.js');
-    ctx.transferImagePromise = deliverComposeAppImage({
-      ip: serverIp,
-      sshKeyPath,
-      tag: localImageTag,
-      built: composeLocalBuildPromise,
-    });
+    ctx.transferImagePromise = Promise.all(
+      composeNodes(ctx).map((node) =>
+        deliverComposeAppImage({
+          ip: node.ip,
+          sshKeyPath,
+          tag: localImageTag,
+          built: ctx.composeLocalBuildPromise,
+          label: node.label,
+        }),
+      ),
+    );
   } else if (isDirectDeploy) {
     ctx.transferImagePromise = (async () => {
       const { collectComposeBuildArgs } = await import('../compose/build-args.js');
       const directBuildArgs = collectComposeBuildArgs(process.cwd(), {
         projectName: projectConfig.projectName,
       });
-      const success = await perfAsync('deploy.image.directBuild', () =>
-        buildRemote(
-          serverIp,
-          sshKeyPath,
-          localImageTag,
-          process.cwd(),
-          directBuildArgs,
-          ctx.dockerHubCreds,
-        ),
+      await Promise.all(
+        composeNodes(ctx).map(async (node) => {
+          // A failure on a pair's server names it (label), loud at the barrier.
+          const success = await perfAsync('deploy.image.directBuild', () =>
+            buildRemote(
+              node.ip,
+              sshKeyPath,
+              localImageTag,
+              process.cwd(),
+              directBuildArgs,
+              ctx.dockerHubCreds,
+            ),
+          ).catch((err) => {
+            if (!node.label) throw err;
+            throw new Error(`${node.label}: ${err?.message ?? err}`, { cause: err });
+          });
+          if (!success) throw new Error(`${node.label ?? node.ip}: remote build failed`);
+        }),
       );
-      if (!success) process.exit(1);
     })();
   }
   // Attach a no-op rejection handler so an in-flight failure doesn't surface as
@@ -342,19 +349,21 @@ function tokenFingerprint(token) {
 }
 
 async function dockerhubLogin(ctx) {
-  const { state, serverIp, sshKeyPath, dockerHubCreds } = ctx;
+  const { state, sshKeyPath, dockerHubCreds } = ctx;
   const { dockerLoginOnServer } = await import('../compose/index.js');
-  const dhLoginInputs = {
-    serverIp,
-    registry: 'docker.io',
-    user: dockerHubCreds.username,
-    tokenFp: tokenFingerprint(dockerHubCreds.token),
-  };
-  if (!state.shouldSkip('compose-dockerhub-login', dhLoginInputs)) {
-    state.startStep('compose-dockerhub-login', dhLoginInputs);
-    await dockerLoginOnServer(serverIp, sshKeyPath, dockerHubCreds);
-    state.completeStep('compose-dockerhub-login', { serverIp });
-  }
+  await onEveryNode(ctx, async (node) => {
+    const step = ledgerStep('compose-dockerhub-login', node);
+    const dhLoginInputs = {
+      serverIp: node.ip,
+      registry: 'docker.io',
+      user: dockerHubCreds.username,
+      tokenFp: tokenFingerprint(dockerHubCreds.token),
+    };
+    if (state.shouldSkip(step, dhLoginInputs)) return;
+    state.startStep(step, dhLoginInputs);
+    await dockerLoginOnServer(node.ip, sshKeyPath, dockerHubCreds);
+    state.completeStep(step, { serverIp: node.ip });
+  });
 }
 
 /**
@@ -367,66 +376,78 @@ async function dockerhubLogin(ctx) {
  * deploy after an upgrade runs this and replaces or removes that token.
  */
 async function ghcrLogin(ctx) {
-  const { state, serverIp, sshKeyPath, ghcrPull = null } = ctx;
+  const { state, sshKeyPath, ghcrPull = null } = ctx;
   const { ensureGhcrLoginOn } = await import('../compose/ghcr-login.js');
-  const loginInputs = {
-    serverIp,
-    registry: 'ghcr.io',
-    mode: ghcrPull?.mode ?? 'none',
-    tokenFp: ghcrPull?.mode === 'token' ? tokenFingerprint(ghcrPull.token) : 'none',
-  };
-  if (!state.shouldSkip('compose-ghcr-login', loginInputs)) {
-    state.startStep('compose-ghcr-login', loginInputs);
-    await ensureGhcrLoginOn(serverIp, sshKeyPath, ghcrPull);
-    state.completeStep('compose-ghcr-login', { serverIp });
-  }
+  await onEveryNode(ctx, async (node) => {
+    const step = ledgerStep('compose-ghcr-login', node);
+    const loginInputs = {
+      serverIp: node.ip,
+      registry: 'ghcr.io',
+      mode: ghcrPull?.mode ?? 'none',
+      tokenFp: ghcrPull?.mode === 'token' ? tokenFingerprint(ghcrPull.token) : 'none',
+    };
+    if (state.shouldSkip(step, loginInputs)) return;
+    state.startStep(step, loginInputs);
+    await ensureGhcrLoginOn(node.ip, sshKeyPath, ghcrPull);
+    state.completeStep(step, { serverIp: node.ip });
+  });
 }
 
 /**
- * Tar the rendered bundle locally, stream over SSH, extract on the server.
- * Then start the stack's image pull (every service but `app`) in the
+ * Tar the rendered bundle locally, stream over SSH, extract on every server.
+ * Then start each server's stack image pull (every service but `app`) in the
  * background: it needs the compose files this step just wrote, and both
- * registry logins ran before it. startComposeStack awaits ctx.stackPullPromise
- * before reconcile, so the pulls overlap the image transfer, DNS and
- * restore-tls instead of running inside `compose up`. A warm redeploy whose
- * bundle is unchanged still starts it: the files are already there, and
- * `--policy missing` makes it a no-op when the images are present.
+ * registry logins ran before it. start-compose-stack awaits ctx.stackPullPromise
+ * before reconcile (awaitServerImages), so the pulls overlap the image
+ * transfer, DNS and restore-tls instead of running inside `compose up`. A warm
+ * redeploy whose bundle is unchanged still starts it: the files are already
+ * there, and `--policy missing` makes it a no-op when the images are present.
+ *
+ * Every upload settles before a failure is thrown (onEveryNode): they all read
+ * the one rendered bundle, which the deploy removes once its dispatch settles.
  */
 async function setupServerFiles(ctx) {
-  const { state, serverIp, sshKeyPath, projectConfig, imageRef, domain, services, bundlePath } =
-    ctx;
+  const { state, sshKeyPath, projectConfig, imageRef, domain, services, bundlePath } = ctx;
   const { setupServerFiles: setupServerFilesRemote, pullComposeImages } = await import(
     '../compose/index.js'
   );
   const { digestDir } = await import('../digest.js');
-  const bundleInputs = {
-    serverIp,
-    projectName: projectConfig.projectName,
-    imageRef,
-    domain,
-    services,
-    // Content digest of the rendered bundle. Without it the gate is blind to
-    // file-content-only changes (e.g. editing docker-compose.observability.yml
-    // with imageRef/domain/services unchanged): the stale bundle would never
-    // re-upload and reconcile would run `docker compose up` against old server
-    // files. Bug confirmed in prod 2026-07-11.
-    bundleDigest: digestDir(bundlePath),
-  };
-  if (!state.shouldSkip('compose-setup-files', bundleInputs)) {
-    state.startStep('compose-setup-files', bundleInputs);
+  // Content digest of the rendered bundle. Without it the gate is blind to
+  // file-content-only changes (e.g. editing docker-compose.observability.yml
+  // with imageRef/domain/services unchanged): the stale bundle would never
+  // re-upload and reconcile would run `docker compose up` against old server
+  // files. Bug confirmed in prod 2026-07-11.
+  const bundleDigest = digestDir(bundlePath);
+  ctx.onProgress?.('Copying project files...');
+  await onEveryNode(ctx, async (node) => {
+    const step = ledgerStep('compose-setup-files', node);
+    const bundleInputs = {
+      serverIp: node.ip,
+      projectName: projectConfig.projectName,
+      imageRef,
+      domain,
+      services,
+      bundleDigest,
+    };
+    if (state.shouldSkip(step, bundleInputs)) return;
+    state.startStep(step, bundleInputs);
     await perfAsync('deploy.bundle.upload', () =>
-      setupServerFilesRemote(serverIp, sshKeyPath, projectConfig.projectName, {
+      setupServerFilesRemote(node.ip, sshKeyPath, projectConfig.projectName, {
         ...services,
         domain,
         image: imageRef,
         bundlePath,
       }),
     );
-    state.completeStep('compose-setup-files', { serverIp });
-  }
-  ctx.stackPullPromise = pullComposeImages(serverIp, sshKeyPath, projectConfig.projectName);
+    state.completeStep(step, { serverIp: node.ip });
+  });
+  ctx.stackPullPromise = Promise.all(
+    composeNodes(ctx).map((node) =>
+      pullComposeImages(node.ip, sshKeyPath, projectConfig.projectName),
+    ),
+  );
   // Same contract as transferImagePromise: the real throw happens at the
-  // barrier in startComposeStack; this only keeps an early failure from being
+  // barrier (awaitServerImages); this only keeps an early failure from being
   // an unhandledRejection before that await attaches.
   ctx.stackPullPromise.catch(() => {});
 }
@@ -519,90 +540,70 @@ async function updateDns(ctx) {
  * Refuse a server whose database the retired stack made (tables, no
  * migration ledger): the app's baseline would fail on it after the old
  * services are gone. Runs before the bundle upload and the image transfer,
- * so a refusal leaves the server exactly as it was. One read per server.
+ * so a refusal leaves every server exactly as it was. One read per server.
  */
 async function checkDbLedger(ctx) {
-  const { serverIp, sshKeyPath, projectConfig } = ctx;
+  const { sshKeyPath, projectConfig } = ctx;
   const { assertDbMadeByThisStack } = await import('../compose/db-ledger-preflight.js');
+  ctx.onProgress?.('Checking the databases were made by this stack...');
   await perfAsync('deploy.compose.checkDbLedger', () =>
-    assertDbMadeByThisStack([serverIp], sshKeyPath, projectConfig.projectName, {
-      perfName: 'deploy.compose.serverFloors',
-    }),
+    assertDbMadeByThisStack(
+      composeNodes(ctx).map((node) => node.ip),
+      sshKeyPath,
+      projectConfig.projectName,
+      { perfName: 'deploy.compose.serverFloors' },
+    ),
   );
 }
 
 /**
- * The wal-g role file on the one server: `primary` (walg-role.js). Before
- * start-compose-stack, so the db's first start reads it; after
- * setup-server-files, which made /opt/<project>.
+ * wal-g WRITE-GUARD: the wal-g role file on each server, its role
+ * (walg-role.js). A pair's servers share one S3 prefix (so the standby can
+ * READ the primary's base backups); `standby` makes wal-archive.sh and
+ * compose-backup.sh no-op there, so it never WRITES into it (split-brain
+ * guard). Before start-compose-stack, so each db's first start reads it;
+ * after setup-server-files, which made /opt/<project>. The role is never in
+ * .env (compose-role-not-in-dotenv-census.test.ts).
  */
 async function writeNodeRoles(ctx) {
-  const { serverIp, sshKeyPath, projectConfig } = ctx;
+  const { sshKeyPath, projectConfig } = ctx;
   const { writeComposeWalgRole } = await import('../walg-role.js');
-  await perfAsync('deploy.compose.writeNodeRoles', () =>
-    writeComposeWalgRole({
-      ip: serverIp,
-      sshKeyPath,
-      projectName: projectConfig.projectName,
-      role: 'primary',
-    }),
+  await onEveryNode(ctx, (node) =>
+    perfAsync(`${node.perf}.writeNodeRoles`, () =>
+      writeComposeWalgRole({
+        ip: node.ip,
+        sshKeyPath,
+        projectName: projectConfig.projectName,
+        role: node.role,
+      }),
+    ),
   );
 }
 
 /** Reconcile the Compose stack (`docker compose pull` + `up -d`) on the VPS. */
 async function startComposeStack(ctx) {
-  const { serverIp, sshKeyPath, projectConfig, services } = ctx;
-  // F2 barrier: the app image transfer was kicked off (non-blocking) in
-  // transferImage so it overlapped the logins + bundle upload + DNS.
-  // `docker compose up` references the app image, so it MUST be on the server
-  // first — await the transfer here. LOAD-BEARING: never remove this barrier.
-  if (ctx.transferImagePromise) {
-    // The transfer/build was kicked off in transferImage and streamed
-    // concurrently with the bundle upload + DNS. For compose-local the layer
-    // delta runs SILENTLY, and a large delta (a custom Dockerfile with no
-    // pulled base) over a slow uplink can take minutes — so show a spinner at
-    // the barrier instead of sitting on a dead cursor. Direct deploy's
-    // buildRemote drives its own spinner, so don't double up there.
-    const s = ctx.isComposeLocal ? spinner() : null;
-    s?.start(`Transferring app image to ${serverIp}...`);
-    try {
-      await perfAsync('deploy.image.transfer.await', () => ctx.transferImagePromise);
-      s?.stop('App image transferred to the server');
-    } catch (err) {
-      s?.stop('App image transfer failed', 1);
-      throw err;
-    }
-  }
-  // The stack's image pull, started in background by setupServerFiles once the
-  // compose files were on the server. Awaited here so a failed pull fails at
-  // this step, quoting docker's own pull output (pullComposeImages), never as
-  // `No such image` from `up`.
-  if (ctx.stackPullPromise) {
-    await perfAsync('deploy.compose.stackPull.await', () => ctx.stackPullPromise);
-  }
-  const { startComposeStack: startComposeStackRemote } = await import('../compose/index.js');
-  await perfAsync('deploy.reconcile.run', () =>
-    startComposeStackRemote(serverIp, sshKeyPath, projectConfig.projectName, {
-      ...services,
-      attemptId: ctx.attemptId,
-    }),
-  );
+  await awaitServerImages(ctx);
+  await startNodeStack(ctx, composeNodes(ctx)[0]);
 }
 
 /**
  * Wait for the app to report its migrations applied and its super admin
- * ready (one /api/health probe). The app applies db/migrations at startup,
- * then creates the admin from ADMIN_EMAIL / ADMIN_PASSWORD in the bundled
- * .env. Shipped-bug
- * guard: a deploy once reported success with no admin, shipping a prod app
- * the operator couldn't log into. FATAL on failure (waitForAdminReady throws
- * with the app's log tail; mirrors k3s.js's awaitAppAdminReady).
+ * ready (one /api/health probe), on the primary. The app applies
+ * db/migrations at startup, then creates the admin from ADMIN_EMAIL /
+ * ADMIN_PASSWORD in the bundled .env. Shipped-bug guard: a deploy once
+ * reported success with no admin, shipping a prod app the operator couldn't
+ * log into. FATAL on failure (waitForAdminReady throws with the app's log
+ * tail; mirrors k3s.js's awaitAppAdminReady). A standby's app needs no wait
+ * of its own: its database is a replica, so the admin row arrives with
+ * replication.
  */
 async function waitAdminReady(ctx) {
-  const { serverIp, sshKeyPath, projectConfig } = ctx;
+  const { sshKeyPath, projectConfig } = ctx;
+  const [primary] = composeNodes(ctx);
   const { waitForAdminReady } = await import('../compose/index.js');
-  const result = await perfAsync('deploy.compose.waitAdminReady', () =>
-    waitForAdminReady(serverIp, sshKeyPath, projectConfig.projectName),
+  ctx.onProgress?.('Waiting for the app to report its super admin ready...');
+  const result = await perfAsync(`${primary.perf}.waitAdminReady`, () =>
+    waitForAdminReady(primary.ip, sshKeyPath, projectConfig.projectName),
   );
   p.log.success(result.message);
 }
@@ -610,23 +611,25 @@ async function waitAdminReady(ctx) {
 /**
  * The two ground-truth audits against the live database once the app has
  * migrated it: RLS (rls-audit.js) and wal-g backups (walg-audit.js), each of
- * which FAILS the deploy. Shipped-bug guard: they used to ride inside the
- * deploy's own migration runner, which the app's startup migrations
- * replaced; they must not be lost with it.
+ * which FAILS the deploy. On the primary: a standby is a replica of the same
+ * catalog, and its wal-g probe skips itself (walg-audit.js). Shipped-bug
+ * guard: they used to ride inside the deploy's own migration runner, which the
+ * app's startup migrations replaced; they must not be lost with it.
  */
 async function auditDatabase(ctx) {
-  const { serverIp, sshKeyPath, projectConfig } = ctx;
+  const { sshKeyPath, projectConfig } = ctx;
+  const [primary] = composeNodes(ctx);
   const { runDatabaseAudits } = await import('../compose/index.js');
-  await perfAsync('deploy.compose.databaseAudits', () =>
-    runDatabaseAudits(serverIp, sshKeyPath, projectConfig.projectName),
+  ctx.onProgress?.('Auditing the primary database (RLS, backups)...');
+  await perfAsync(`${primary.perf}.databaseAudits`, () =>
+    runDatabaseAudits(primary.ip, sshKeyPath, projectConfig.projectName),
   );
 }
 
 /**
- * restore-tls (shared by compose and compose-ha; it reads the primary's
- * identity from either ctx shape): put the last validated snapshot from the
- * backups bucket into Traefik's acme.json when the server has no apex
- * certificate (compose/tls-restore.js holds the rule). The CA is the one the
+ * restore-tls: put the last validated snapshot from the backups bucket into
+ * the primary's Traefik acme.json when it has no apex certificate
+ * (compose/tls-restore.js holds the rule). The CA is the one the
  * bundle wrote into the server .env (ACME_CA_SERVER), the same value
  * verify-tls records. Prints one info line and never fails the deploy.
  */
@@ -640,7 +643,7 @@ async function restoreTlsSnapshot(ctx) {
     const { caSlug } = await import('../tls-snapshot.js');
     result = await perfAsync('deploy.tls.restore', () =>
       restoreComposeTls({
-        ip: ctx.serverIp ?? ctx.primary?.ip ?? null,
+        ip: composeNodes(ctx)[0].ip ?? null,
         sshKeyPath,
         projectName: projectConfig.projectName,
         domain,
@@ -659,23 +662,33 @@ async function restoreTlsSnapshot(ctx) {
 }
 
 /**
- * Install the scheduled wal-g backup cron on the VPS. Shipped-bug guard: a
- * fresh compose deploy used to collect backupConfig but never schedule a
- * backup. A cron-install failure must NOT fail an already-healthy deploy —
- * downgrade to a warning.
+ * Install the scheduled wal-g backup cron on every server. A standby's cron is
+ * a guarded no-op until promoted; installing it there means the survivor keeps
+ * backing up after a failover. Shipped-bug guard: a fresh compose deploy used
+ * to collect backupConfig but never schedule a backup. A cron-install failure
+ * must NOT fail an already-healthy deploy: each server's is a warning naming
+ * it.
  */
 async function setupBackupCron(ctx) {
-  const { serverIp, sshKeyPath, projectConfig, backupConfig } = ctx;
+  const { sshKeyPath, projectConfig, backupConfig } = ctx;
   const { setupComposeBackupCron } = await import('../compose/index.js');
-  try {
-    await perfAsync('deploy.compose.backupCron', async () =>
-      setupComposeBackupCron(serverIp, sshKeyPath, projectConfig.projectName, backupConfig, {
-        domain: ctx.domain,
-      }),
-    );
-  } catch (err) {
-    p.log.warn(`Scheduled backup cron install failed (deploy still succeeded): ${err.message}`);
-  }
+  ctx.onProgress?.('Installing the backup cron...');
+  await Promise.all(
+    composeNodes(ctx).map(async (node) => {
+      try {
+        await perfAsync(`${node.perf}.backupCron`, async () =>
+          setupComposeBackupCron(node.ip, sshKeyPath, projectConfig.projectName, backupConfig, {
+            domain: ctx.domain,
+          }),
+        );
+      } catch (err) {
+        p.log.warn(
+          `Scheduled backup cron install failed${node.label ? ` on ${node.label}` : ''} ` +
+            `(deploy still succeeded): ${err?.message ?? err}`,
+        );
+      }
+    }),
+  );
 }
 
 /**
@@ -691,7 +704,7 @@ export const EFFECTS = {
   noop: async () => {},
   // both HA deploy tiers, before their fan-out
   openStateBackend: openHaStateBackend,
-  // compose deploy tier
+  // compose deploy tiers: each runs on every server (compose's one, compose-ha's pair)
   provisionServer,
   setupServer,
   transferImage,
@@ -710,7 +723,7 @@ export const EFFECTS = {
   setupBackupCron,
   // every tier's last gates: verify-health, verify-tls, snapshot-tls
   ...GATE_EFFECTS,
-  // compose-ha deploy tier (fan-out over primary + standby)
+  // compose-ha's own: both regions, replication, the standby's stack, the pair's record
   ...COMPOSE_HA_EFFECTS,
   // k8s deploy tier (single k3s cluster — wraps deployK3s)
   ...K8S_EFFECTS,

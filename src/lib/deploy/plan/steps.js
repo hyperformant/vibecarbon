@@ -24,7 +24,7 @@ import { defineStep } from './step.js';
 export const provisionServerStep = () =>
   defineStep({ name: 'provision-server', effect: 'provisionServer', when: (ctx) => !ctx.serverIp });
 
-/** Wait for cloud-init (and, for local/direct modes, dockerd) to be ready. */
+/** Wait for cloud-init and dockerd on every server (state-gated per server). */
 export const setupServerStep = () => defineStep({ name: 'setup-server', effect: 'setupServer' });
 
 /**
@@ -35,7 +35,7 @@ export const setupServerStep = () => defineStep({ name: 'setup-server', effect: 
 export const checkDbLedgerStep = () =>
   defineStep({ name: 'check-db-ledger', effect: 'checkDbLedger' });
 
-/** Ship the app image to the server (local layer delta or direct remote build). */
+/** Ship the app image to every server (local layer delta or direct remote build). */
 export const transferImageStep = () =>
   defineStep({
     name: 'transfer-image',
@@ -59,7 +59,7 @@ export const dockerhubLoginStep = () =>
  */
 export const ghcrLoginStep = () => defineStep({ name: 'ghcr-login', effect: 'ghcrLogin' });
 
-/** Tar + stream the rendered bundle to the server and install the unit file. */
+/** Tar + stream the rendered bundle to every server, then start each one's stack pull. */
 export const setupServerFilesStep = () =>
   defineStep({ name: 'setup-server-files', effect: 'setupServerFiles' });
 
@@ -99,7 +99,7 @@ export const updateDnsStep = () =>
     when: (ctx) => !!(ctx.domain && hasAutomatedDns(ctx.dnsProvider)),
   });
 
-/** The wal-g role file (`primary`) on the one server, before its stack starts. */
+/** The wal-g role file on every server (its role), before its stack starts. */
 export const writeNodeRolesStep = () =>
   defineStep({ name: 'write-node-roles', effect: 'writeNodeRoles' });
 
@@ -165,7 +165,7 @@ export const snapshotTlsStep = () =>
     when: (ctx) => ctx.tlsState?.state === 'trusted',
   });
 
-/** Install the scheduled wal-g backup cron on the VPS (shipped-bug guard). */
+/** Install the scheduled wal-g backup cron on every server (shipped-bug guard). */
 export const setupBackupCronStep = () =>
   defineStep({ name: 'setup-backup-cron', effect: 'setupBackupCron' });
 
@@ -186,26 +186,19 @@ export const openStateBackendStep = () =>
 // ============================================================================
 // compose-ha step factories
 //
-// These mirror, block-for-block, the operations the (now removed) inlined
-// `deployComposeHA` ran over the primary+standby pair, in order. Step NAMES
-// reuse the single-compose names where the operation is conceptually shared
-// (setup-server-files, start-compose-stack, wait-admin-ready, audit-database,
-// update-dns, setup-backup-cron) so the read symmetry with the single plan is
-// visible; the EFFECTS are HA-specific (`ha*` registry keys) because they
-// fan out across two nodes and carry `deploy.ha.compose.*` perf labels — a
-// behavior-identity requirement that rules out reusing the single-node
-// effects verbatim.
+// What only a pair has: both regions and stacks, the pair's record, its DNS
+// records, replication, each server's ACME issuer and the standby's own stack.
+// Every other compose-ha step is the compose step above, whose effect runs on
+// both servers (effects/compose-nodes.js).
 //
-// The ctx contract these effects share (documented once here, reused by the
-// k8s-ha planner in a later task):
-//   ctx.primary  = { ip, serverId }   // filled by ha-provision-servers
-//   ctx.standby  = { ip, serverId }
+// The ctx contract these effects share:
+//   ctx.primary  = { ip, serverId, stack, region, serverType, fresh }  // provision-servers
+//   ctx.standby  = { ...same }
 //   ctx.standbyRegion                 // resolved secondary region
-//   ctx.sharedSshKeyId                // one Hetzner SSH key shared by both stacks
+//   ctx.sharedSshKeyId                // one SSH key shared by both stacks
 //   ctx.loadedProjectConfig           // on-disk config loaded once, reused by finalize
 //   ctx.pendingEnvConfig              // mid-flight env entry (status:'deploying')
 //   ctx.replActive / ctx.degraded     // replication verdict (verify-streaming)
-//   ctx.isComposeLocal / isDirectDeploy  // image delivery gate (pure)
 // ============================================================================
 
 /** Provision BOTH VPS (primary + standby) via two parallel Pulumi stacks. */
@@ -227,79 +220,29 @@ export const haPersistPendingConfigStep = () =>
     required: true,
   });
 
-/** Wait for SSH on both servers; hard-fail if either times out. */
+/**
+ * Wait for SSH on both servers, every deploy (an up may have resized one), and
+ * pin a new server's host key; hard-fail if either times out.
+ */
 export const haWaitForSshStep = () => defineStep({ name: 'wait-for-ssh', effect: 'haWaitForSsh' });
 
-/** Seed the per-env known_hosts pin with both servers' real host keys. */
-export const haSeedKnownHostsStep = () =>
-  defineStep({ name: 'seed-known-hosts', effect: 'haSeedKnownHosts' });
-
-/** cloud-init + firewall + auto-updates on both servers (parallel). */
-export const haSetupServersStep = () =>
-  defineStep({ name: 'setup-servers', effect: 'haSetupServers' });
-
-/** Wait for dockerd on both servers before any login/pull/build. */
-export const haWaitDockerReadyStep = () =>
-  defineStep({ name: 'wait-docker-ready', effect: 'haWaitDockerReady' });
-
 /**
- * compose-ha counterpart of checkDbLedgerStep: both servers are read before
- * either gets a file or a build (compose/db-ledger-preflight.js).
+ * Open the replication port between the pair (UFW + the cloud firewall, both
+ * directions), then start the WireGuard tunnel in the background.
  */
-export const haCheckDbLedgerStep = () =>
-  defineStep({ name: 'check-db-ledger', effect: 'haCheckDbLedger' });
+export const haOpenReplicationPortsStep = () =>
+  defineStep({ name: 'open-replication-ports', effect: 'haOpenReplicationPorts' });
 
-/**
- * The app image on both servers: the one local build by layer delta, or (no
- * local docker) a build on each server. Same gate as single compose's
- * transfer-image: push mode pulls from GHCR instead.
- */
-export const haTransferImageStep = () =>
-  defineStep({
-    name: 'transfer-image',
-    effect: 'haTransferImage',
-    when: (ctx) => !!(ctx.isComposeLocal || ctx.isDirectDeploy),
-  });
-
-/** Fan-out setup: bundle upload + WG firewall (UFW + Cloud) + registry logins. */
-export const haSetupServerFilesStep = () =>
-  defineStep({ name: 'setup-server-files', effect: 'haSetupServerFiles' });
-
-/**
- * The wal-g role FILE on each node (primary / standby, walg-role.js) before
- * either stack starts, plus the per-node .env merge of ACME_DISARM_ENV. The
- * wal-g role is never in .env.
- */
-export const haWriteNodeRolesStep = () =>
-  defineStep({ name: 'write-node-roles', effect: 'haWriteNodeRoles' });
-
-/** Pull app + base images on both servers (parallel). */
-export const haPullImagesStep = () => defineStep({ name: 'pull-images', effect: 'haPullImages' });
+/** Each server's ACME issuer in its .env: the real CA on the primary, disarmed on the standby. */
+export const haWriteAcmeRolesStep = () =>
+  defineStep({ name: 'write-acme-roles', effect: 'haWriteAcmeRoles' });
 
 /** Managed-DNS HA (Cloudflare/Hetzner) or manual instructions + HTTP-01 wait. */
 export const haUpdateDnsStep = () => defineStep({ name: 'update-dns', effect: 'haUpdateDns' });
 
-/** Reconcile the Compose stack on both servers (parallel). */
+/** Reconcile the Compose stack on both servers (parallel); the standby's own on a reconverge. */
 export const haStartComposeStackStep = () =>
   defineStep({ name: 'start-compose-stack', effect: 'haStartComposeStack' });
-
-/**
- * Wait for the PRIMARY's app to report its migrations applied and its super
- * admin ready (shipped-bug guard).
- */
-export const haWaitAdminReadyStep = () =>
-  defineStep({ name: 'wait-admin-ready', effect: 'haWaitAdminReady' });
-
-/**
- * The RLS + wal-g backup audits on the PRIMARY (shipped-bug guard). The
- * standby is deliberately not audited — see src/lib/deploy/walg-audit.js.
- */
-export const haAuditDatabaseStep = () =>
-  defineStep({ name: 'audit-database', effect: 'haAuditDatabase' });
-
-/** Poll the primary's Postgres until it accepts connections (pre-replication). */
-export const haWaitPrimaryPostgresStep = () =>
-  defineStep({ name: 'wait-primary-postgres', effect: 'haWaitPrimaryPostgres' });
 
 /** Write docker-compose.replication.yml to both nodes + recreate the db service. */
 export const haWriteReplicationOverlayStep = () =>
@@ -316,10 +259,6 @@ export const haConfigureReplicationStep = () =>
 /** Verify streaming on the primary; hard-gate unless -allow-degraded. */
 export const haVerifyStreamingStep = () =>
   defineStep({ name: 'verify-streaming', effect: 'haVerifyStreaming', required: true });
-
-/** Install the scheduled wal-g backup cron on BOTH nodes (allSettled + warn). */
-export const haSetupBackupCronStep = () =>
-  defineStep({ name: 'setup-backup-cron', effect: 'haSetupBackupCron' });
 
 /** Promote pending → deployed, register the project, print the summary. */
 export const haFinalizeConfigStep = () =>

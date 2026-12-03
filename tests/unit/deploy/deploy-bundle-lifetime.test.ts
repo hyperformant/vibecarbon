@@ -5,8 +5,8 @@
  * never remove it, so every deploy left one behind: thousands of them, each
  * readable later by anything that can read the operator's /tmp.
  *
- * Its one reader is the compose plan's setup-server-files step (each arm of
- * compose-ha's setup fan); k8s never reads it. It is rendered before the DNS
+ * Its one reader is the compose plan's setup-server-files step (on each
+ * compose-ha server); k8s never reads it. It is rendered before the DNS
  * warm-up and the pending-server repair, so a render that fails stops the
  * deploy before anything outside the operator's machine changes (the warm-up
  * points the domain at 0.0.0.0), and it is removed once the dispatch settles,
@@ -284,7 +284,7 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 /** The setup-server-files effect of each compose tier. */
-const SETUP_FILES = { compose: 'setupServerFiles', 'compose-ha': 'haSetupServerFiles' } as const;
+const SETUP_FILES = { compose: 'setupServerFiles', 'compose-ha': 'setupServerFiles' } as const;
 /** The provisioning effect of each compose tier, which names the servers. */
 const PROVISION = {
   compose: (ctx: Record<string, unknown>) => {

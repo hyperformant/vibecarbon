@@ -416,9 +416,9 @@ const STANDBY_WRITES: Record<string, StandbyWrite> = {
       'promoted (the abort runs only before a proven promote), its writers are stopped and ' +
       'its db is proven down; the next start is a deploy that reseeds it (PGDATA and slots)',
   },
-  'src/lib/deploy/effects/compose-ha.js:haWriteNodeRoles': {
+  'src/lib/deploy/effects/index.js:writeNodeRoles': {
     calls: 1,
-    why: `compose-ha deploy role write: ${DEPLOY_GUARANTEE}`,
+    why: `compose deploy role write, each server's role (compose-ha's standby): ${DEPLOY_GUARANTEE}`,
   },
   'src/lib/deploy/k8s/k3s.js:applyVibecarbonSecrets': {
     calls: 1,

@@ -65,7 +65,6 @@ vi.mock('../../../src/lib/deploy/compose/index.js', async (orig) => {
 
 const p = await import('@clack/prompts');
 const { EFFECTS } = await import('../../../src/lib/deploy/effects/index.js');
-const { COMPOSE_HA_EFFECTS } = await import('../../../src/lib/deploy/effects/compose-ha.js');
 const { TLS_FIRST_LOOK_BUDGET_MS, TLS_READY_MANUAL_BUDGET_MS } = await import(
   '../../../src/lib/deploy/tls-ready.js'
 );
@@ -323,7 +322,7 @@ describe('the retry cron gets the apex', () => {
   });
 
   it('compose-ha: both nodes get it', async () => {
-    await COMPOSE_HA_EFFECTS.haSetupBackupCron(
+    await EFFECTS.setupBackupCron(
       ctx({
         primary: { ip: '1.1.1.1' },
         standby: { ip: '2.2.2.2' },
@@ -333,6 +332,29 @@ describe('the retry cron gets the apex', () => {
     expect(H.cron.mock.calls.map((c) => [c[0], c[4]])).toEqual([
       ['1.1.1.1', { domain: 'app.example.com' }],
       ['2.2.2.2', { domain: 'app.example.com' }],
+    ]);
+  });
+
+  it('a failed install is a warning naming the server, and the other server still gets its cron', async () => {
+    H.cron.mockImplementationOnce(async () => {
+      throw new Error('crontab: permission denied');
+    });
+    await EFFECTS.setupBackupCron(
+      ctx({ primary: { ip: '1.1.1.1' }, standby: { ip: '2.2.2.2' }, onProgress: () => {} }),
+    );
+    expect(H.cron.mock.calls.map((c) => c[0])).toEqual(['1.1.1.1', '2.2.2.2']);
+    expect(warn.mock.calls.map((c) => c[0])).toEqual([
+      'Scheduled backup cron install failed on primary 1.1.1.1 (deploy still succeeded): crontab: permission denied',
+    ]);
+  });
+
+  it('compose: a failed install is the same warning, naming no role', async () => {
+    H.cron.mockImplementationOnce(async () => {
+      throw new Error('crontab: permission denied');
+    });
+    await EFFECTS.setupBackupCron(ctx());
+    expect(warn.mock.calls.map((c) => c[0])).toEqual([
+      'Scheduled backup cron install failed (deploy still succeeded): crontab: permission denied',
     ]);
   });
 });

@@ -16,7 +16,7 @@
  * THE POLICY: only the node DNS points at, the one in the PRIMARY role,
  * holds an armed ACME issuer.
  *
- *   - Deploy half: haWriteNodeRoles writes `ACME_DISARMED_CA_SERVER` into
+ *   - Deploy half: haWriteAcmeRoles writes `ACME_DISARMED_CA_SERVER` into
  *     the standby's `.env` (and explicitly empty into the primary's)
  *     BEFORE the stacks start. The Traefik `caserver` flag interpolates
  *     `${ACME_DISARMED_CA_SERVER:-${ACME_CA_SERVER:-<prod LE>}}`, so the

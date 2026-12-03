@@ -2085,10 +2085,9 @@ export async function executeDeployment(args, gatheredConfig) {
       };
     } else if (tier === 'compose-ha') {
       // Compose-HA runs through the same pure step-plan + effect registry as
-      // single compose (planDeploy → runPlan → EFFECTS), REPLACING the former
-      // deployComposeHA orchestration. The plan's steps carry the exact
-      // operations, order, args, fan-out, perf labels and warn/throw semantics
-      // deployComposeHA ran over the primary+standby pair; ctx threads the
+      // single compose (planDeploy → runPlan → EFFECTS): the compose effects
+      // run on both servers (effects/compose-nodes.js), and its own effects
+      // add both regions, replication and the pair's record. ctx threads the
       // mutable two-node identity the effects fill in (primary/standby/degraded)
       // and the orchestrator reads back into the HA deployResult shape below.
       const sshKeyPath = sshKeyPathFor(environment);
@@ -2111,8 +2110,8 @@ export async function executeDeployment(args, gatheredConfig) {
         // it each keeps its server's recorded type (a scale may have changed one).
         serverTypeRequested: !!args.serverType,
         secondaryRegion: secondaryRegion || undefined,
-        // Docker Hub creds gate the HA fan-out's Docker Hub logins; loaded here
-        // so the effects stay pure of credential I/O (mirrors the single-compose
+        // Docker Hub creds gate the dockerhub-login step on both sides; loaded
+        // here so the effects stay pure of credential I/O (as the single-compose
         // ctx). Both sides log in to ghcr.io with deployCtx.ghcrPull.
         dockerHubCreds: resolveDockerHubCreds(),
         // Finding #1: hard-gate replication unless the operator opts into a
@@ -2125,9 +2124,9 @@ export async function executeDeployment(args, gatheredConfig) {
       };
       // Wrap the entire pipeline so the perf trace shows the headline cost
       // (which contains the deploy.ha.compose.* sub-stages from the effects).
-      // The bundle is removed after the dispatch (the finally below): the setup
-      // fan uploads it to both nodes and settles only after both uploads have
-      // (haSetupServerFiles), so no upload still reads it then.
+      // The bundle is removed after the dispatch (the finally below):
+      // setup-server-files uploads it to both nodes and settles only after both
+      // uploads have (onEveryNode), so no upload still reads it then.
       await perfAsync('deploy.ha.compose.full', () =>
         runPlan(planDeploy('compose-ha'), composeHaCtx, EFFECTS),
       );

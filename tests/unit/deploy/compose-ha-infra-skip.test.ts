@@ -149,8 +149,11 @@ describe('compose-ha infra skip', () => {
     const second = warmCtx(first);
     await provision(second);
     expect(ups()).toBe(2);
-    expect(second.primary).toEqual(first.primary);
-    expect(second.standby).toEqual(first.standby);
+    // The same servers; the first run made them, the second finds them on record.
+    const { fresh: firstNew, ...firstPrimary } = first.primary;
+    expect(second.primary).toEqual({ ...firstPrimary, fresh: false });
+    expect(second.standby).toEqual({ ...first.standby, fresh: false });
+    expect([firstNew, first.standby.fresh]).toEqual([true, true]);
     expect(summaries).toHaveBeenCalledTimes(2);
     expect(summaries.mock.calls.map((c) => c[0]).sort()).toEqual(
       [first.primary.serverId, first.standby.serverId].sort(),
@@ -512,5 +515,74 @@ describe('the replication peer each program declares', () => {
       /^The servers\[\] ip of stack prod-standby "not-an-ip" in environment prod/,
     );
     expect(ups()).toBe(2);
+  });
+});
+
+/**
+ * A server the record does not name is a new machine: before
+ * persist-pending-config records it, provision-servers forgets the setup the
+ * ledger holds for its stack and the host key known_hosts pins for its IP
+ * (forgetEarlierServer), as provision-server does for compose's one server. A
+ * server on record keeps both: a warm deploy never re-pins.
+ */
+describe('a new server forgets what an earlier one at its address left', () => {
+  const khPath = () => join(dir, 'known_hosts_key');
+  const pin = (ip: string) =>
+    `${ip} ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOLD${ip.replaceAll('.', '')}`;
+  const OTHER = '198.51.100.7 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOTHERHOST';
+  // biome-ignore lint/suspicious/noExplicitAny: a real StateTracker, typed loosely on purpose
+  const setUpBoth = (state: any) => {
+    for (const stack of ['primary', 'standby']) {
+      for (const step of ['compose-setup-server', 'compose-setup-files']) {
+        state.startStep(`${step}:${stack}`, { stack });
+        state.completeStep(`${step}:${stack}`, { stack });
+      }
+    }
+  };
+  // biome-ignore lint/suspicious/noExplicitAny: a real StateTracker, typed loosely on purpose
+  const setUp = (state: any, stack: string) => state.getStepResult(`compose-setup-server:${stack}`);
+
+  it('a first deploy: both servers are new', async () => {
+    writeFileSync(khPath(), `${pin('10.0.0.1')}\n${pin('10.0.0.2')}\n${OTHER}\n`);
+    const ctx = makeCtx();
+    setUpBoth(ctx.state);
+    await provision(ctx);
+    expect([ctx.primary.fresh, ctx.standby.fresh]).toEqual([true, true]);
+    expect(readFileSync(khPath(), 'utf8').trim()).toBe(OTHER);
+    expect([setUp(ctx.state, 'primary'), setUp(ctx.state, 'standby')]).toEqual([null, null]);
+  });
+
+  it('a warm deploy: the recorded servers keep their pins and their setup', async () => {
+    const first = makeCtx();
+    await provision(first);
+    writeFileSync(khPath(), `${pin('10.0.0.1')}\n${pin('10.0.0.2')}\n`);
+    const next = warmCtx(first);
+    setUpBoth(next.state);
+    await provision(next);
+    expect([next.primary.fresh, next.standby.fresh]).toEqual([false, false]);
+    expect(readFileSync(khPath(), 'utf8')).toBe(`${pin('10.0.0.1')}\n${pin('10.0.0.2')}\n`);
+    expect(setUp(next.state, 'standby')).toEqual({ stack: 'standby' });
+  });
+
+  it('an up that made one side anew (another server id): only that side forgets', async () => {
+    const first = makeCtx();
+    await provision(first);
+    writeFileSync(khPath(), `${pin('10.0.0.1')}\n${pin('10.0.0.2')}\n`);
+    const next = warmCtx(first);
+    // The standby was deleted out of band: the up runs and makes a new one at
+    // the same address; the primary's server is the one on record.
+    next.envConfig.servers[1].id = 'deleted-1';
+    fake.upStack.mockImplementation(async (stack: string) => ({
+      outputs: {
+        serverIp: stack.endsWith('primary') ? '10.0.0.1' : '10.0.0.2',
+        serverId: stack.endsWith('primary') ? first.primary.serverId : 'made-again',
+      },
+    }));
+    setUpBoth(next.state);
+    await provision(next);
+    expect([next.primary.fresh, next.standby.fresh]).toEqual([false, true]);
+    expect(readFileSync(khPath(), 'utf8')).toBe(`${pin('10.0.0.1')}\n`);
+    expect(setUp(next.state, 'primary')).toEqual({ stack: 'primary' });
+    expect(setUp(next.state, 'standby')).toBeNull();
   });
 });

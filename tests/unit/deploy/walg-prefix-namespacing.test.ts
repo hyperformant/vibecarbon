@@ -50,13 +50,20 @@ describe('the write-guard signal is the role file, never a WALG_ROLE env', () =>
     expect(k3s).not.toMatch(/environment\?\.endsWith\('-standby'\)/);
   });
 
-  it('compose-HA writes the role FILE onto each node (writeComposeWalgRole), never a .env key', () => {
+  it('compose-HA writes the role FILE onto each node (writeComposeWalgRole), never a .env key', async () => {
     // The .env WALG_ROLE is retired (D4): the role lives in
     // /opt/<project>/.vibecarbon-role/walg-role, bound read-only into db.
     // compose-role-not-in-dotenv-census.test.ts keeps it out of .env.
-    const eff = readRepoFile('src/lib/deploy/effects/compose-ha.js');
-    expect(eff).toMatch(/writeComposeWalgRole\(\{[^)]*role: 'primary'/);
-    expect(eff).toMatch(/writeComposeWalgRole\(\{[^)]*role: 'standby'/);
+    // write-node-roles (effects/index.js) writes each server's role; a pair's
+    // servers are primary and standby (composeNodes).
+    const eff = readRepoFile('src/lib/deploy/effects/index.js');
+    expect(eff).toMatch(/writeComposeWalgRole\(\{[^)]*role: node\.role/);
+    const { composeNodes } = await import('../../../src/lib/deploy/effects/compose-nodes.js');
+    const pair = { primary: { ip: '192.0.2.1' }, standby: { ip: '192.0.2.2' } };
+    expect(composeNodes(pair).map((n: { role: string }) => n.role)).toEqual(['primary', 'standby']);
+    expect(composeNodes({ serverIp: '192.0.2.1' }).map((n: { role: string }) => n.role)).toEqual([
+      'primary',
+    ]);
   });
 });
 

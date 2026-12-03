@@ -120,10 +120,8 @@ const CARRIERS: Record<Tier, { carrier: string; before: Record<string, string> }
       'provision-servers': 'a new server boots with the setting; a recorded one gets no up',
       'persist-pending-config': 'writes .vibecarbon.json',
       'start-dns-update': 'the DNS provider API',
-      'wait-for-ssh': 'an ssh connect',
-      'seed-known-hosts': 'ssh-keyscan',
-      'setup-servers': 'waits for the ready marker, reads the boot pull status',
-      'wait-docker-ready': 'docker info',
+      'wait-for-ssh': 'an ssh connect, and ssh-keyscan for a new server',
+      'setup-server': 'waits for the ready marker and dockerd, reads the boot pull status',
     },
   },
   // deployK3s: the base pull and the pre-pull carry it themselves.
@@ -194,7 +192,7 @@ describe('compose and compose-ha: check-db-ledger sets it first on every server'
   });
 
   it('compose-ha: the primary and the standby', async () => {
-    await EFFECTS.haCheckDbLedger({
+    await EFFECTS.checkDbLedger({
       primary: { ip: '192.0.2.10' },
       standby: { ip: '192.0.2.20' },
       sshKeyPath: '/k',
@@ -336,7 +334,7 @@ const PULL_SITES: Record<string, { self: true } | { steps: Partial<Record<Tier, 
   },
   // The stack's images (scale's new server boots with it).
   'src/lib/deploy/compose/index.js stackPullCommand': {
-    steps: { compose: 'setup-server-files', 'compose-ha': 'pull-images' },
+    steps: { compose: 'setup-server-files', 'compose-ha': 'setup-server-files' },
   },
   // reconcile.sh's pull, and the add-on job reconcile.sh starts.
   'src/lib/deploy/bundle.js renderReconcileScript': {

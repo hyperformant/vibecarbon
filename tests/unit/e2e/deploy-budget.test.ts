@@ -107,15 +107,14 @@ function fixture(mode: DeployMode, o: LogOpts = {}): string {
           ]),
       perf('deploy.ha.compose.iac.upStack.standby', 100_000),
       perf('deploy.ha.compose.iac.upStack.fan', o.fan ?? 101_000),
-      // One local build, one delta per server, overlapping the setup fan.
+      // One local build, one delta per server, overlapping the bundle uploads.
       perf('deploy.image.basePull', 15_000),
       perf('deploy.image.basePull', 17_000),
       ...delta(o.deltaBytes),
       ...delta(o.deltaBytes),
       perf('deploy.image.transfer', 22_000),
       perf('deploy.image.transfer', 25_000),
-      perf('deploy.ha.compose.imageTransfer.fan', 25_000),
-      perf('deploy.ha.compose.imageTransfer.await', 1_000),
+      perf('deploy.image.transfer.await', 1_000),
       perf('deploy.tls.ready', o.tlsReady ?? 50_000),
       perf('deploy.ha.compose.full', 280_000),
       perf('deploy.total', o.total ?? 370_000),
@@ -517,14 +516,14 @@ describe('checkDeployBudget: time budgets', () => {
     expect(r.message).toMatch(/slowest: deploy\.tls\.ready 90s, deploy\.iac\.upStack 70s/);
   });
 
-  it('names serial preamble and pullFan markers among the slowest', () => {
+  it('names serial preamble and stack pull await markers among the slowest', () => {
     const extra = [
-      '[perf] deploy.ha.compose.pullFan 900000ms',
+      '[perf] deploy.compose.stackPull.await 900000ms',
       '[perf] deploy.preamble.s3Setup 800000ms',
     ].join('\n');
     const r = checkDeployBudget(`${fixture('compose', { total: 400_000 })}\n${extra}\n`, 'compose');
     expect(r.message).toMatch(
-      /slowest: deploy\.ha\.compose\.pullFan 900s, deploy\.preamble\.s3Setup 800s/,
+      /slowest: deploy\.compose\.stackPull\.await 900s, deploy\.preamble\.s3Setup 800s/,
     );
   });
 

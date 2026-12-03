@@ -294,39 +294,33 @@ describe('planDeploy(k8s-ha)', () => {
   });
 });
 
-// The compose-ha deploy plan is a pure, faithful decomposition of the (now
-// removed) inlined `deployComposeHA` block — every operation it performed,
-// in order, over the primary+standby pair. It is the compose primary sequence
-// generalized to a two-node fan-out PLUS the HA-only replication additions
-// (write-replication-overlay, configure-replication, verify-streaming) and the
-// two-node config persistence (persist-pending-config / finalize-config that
-// deployComposeHA owned inline). Step NAMES mirror the single-compose plan
-// where the operation is conceptually shared (setup-server-files,
-// start-compose-stack, wait-admin-ready, audit-database, setup-backup-cron,
-// update-dns) so the read symmetry is visible; the EFFECTS differ (multi-node
-// fan-out + `deploy.ha.compose.*` perf labels), so they are distinct registry
-// entries — reusing the single-server effects verbatim would change the perf
-// instrumentation and the ctx shape, breaking behavior-identity.
+// The compose-ha deploy plan is the compose plan over the pair: every step
+// whose effect is a compose one runs it on both servers
+// (effects/compose-nodes.js), plus what only a pair has: both regions and the
+// pair's record (provision-servers, persist-pending-config, finalize-config),
+// the SSH wait every deploy, the replication port and tunnel, each server's
+// ACME issuer, and replication (write-replication-overlay,
+// configure-replication, verify-streaming).
 const EXPECTED_COMPOSE_HA_SEQUENCE = [
   'open-state-backend',
   'provision-servers',
   'persist-pending-config',
   'start-dns-update',
   'wait-for-ssh',
-  'seed-known-hosts',
-  'setup-servers',
-  'wait-docker-ready',
+  'setup-server',
   'check-db-ledger',
   'transfer-image',
+  'dockerhub-login',
+  'ghcr-login',
   'setup-server-files',
+  'open-replication-ports',
   'write-node-roles',
-  'pull-images',
+  'write-acme-roles',
   'update-dns',
   'restore-tls',
   'start-compose-stack',
   'wait-admin-ready',
   'audit-database',
-  'wait-primary-postgres',
   'write-replication-overlay',
   'configure-replication',
   'verify-streaming',
@@ -353,11 +347,11 @@ describe('the wal-g role file is written before any compose stack starts', () =>
     expect(names.indexOf('write-node-roles')).toBeGreaterThan(names.indexOf('setup-server-files'));
   });
 
-  it('each tier runs its own effect', () => {
+  it('both tiers run the one effect, on every server', () => {
     const effectOf = (tier: 'compose' | 'compose-ha') =>
       planDeploy(tier).find((s) => s.name === 'write-node-roles')?.effect;
     expect(effectOf('compose')).toBe('writeNodeRoles');
-    expect(effectOf('compose-ha')).toBe('haWriteNodeRoles');
+    expect(effectOf('compose-ha')).toBe('writeNodeRoles');
   });
 });
 
@@ -367,17 +361,32 @@ describe('planDeploy(compose-ha)', () => {
     expect(planStepNames(steps)).toEqual(EXPECTED_COMPOSE_HA_SEQUENCE);
   });
 
+  it('a step both compose tiers run is one compose effect, except the pair DNS records and stack start', () => {
+    const effects = (tier: 'compose' | 'compose-ha') =>
+      Object.fromEntries(planDeploy(tier).map((s) => [s.name, s.effect]));
+    const single = effects('compose');
+    const ha = effects('compose-ha');
+    const shared = Object.keys(single).filter((name) => name in ha);
+    expect(shared.length).toBeGreaterThan(10);
+    expect(shared.filter((name) => single[name] !== ha[name]).sort()).toEqual([
+      'start-compose-stack',
+      'start-dns-update',
+      'update-dns',
+    ]);
+  });
+
   it('places the replication additions after the primary app is up, in order', () => {
     const names = planStepNames(planDeploy('compose-ha'));
     const idx = (n: string) => names.indexOf(n);
-    // The app must be serving (migrations + admin + primary PG ready) before
-    // the standby is seeded; the audits read the migrated catalog.
+    // The app must be serving (migrations + admin, so the primary's postgres
+    // accepts connections) before the standby is seeded; the audits read the
+    // migrated catalog. No step polls postgres on its own: these two prove it.
     expect(idx('wait-admin-ready')).toBeGreaterThan(idx('start-compose-stack'));
     expect(idx('audit-database')).toBeGreaterThan(idx('wait-admin-ready'));
-    expect(idx('wait-primary-postgres')).toBeGreaterThan(idx('wait-admin-ready'));
+    expect(names).not.toContain('wait-primary-postgres');
     // Overlay is written before replication is configured; streaming is
     // verified only after the standby is configured.
-    expect(idx('write-replication-overlay')).toBeGreaterThan(idx('wait-primary-postgres'));
+    expect(idx('write-replication-overlay')).toBeGreaterThan(idx('audit-database'));
     expect(idx('configure-replication')).toBeGreaterThan(idx('write-replication-overlay'));
     expect(idx('verify-streaming')).toBeGreaterThan(idx('configure-replication'));
     // Backup cron + finalize come last (mirrors deployComposeHA's tail).

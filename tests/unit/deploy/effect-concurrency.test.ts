@@ -17,12 +17,12 @@
  * instead of running inside `compose up`. The pull never moves into
  * cloud-init (cloud-init-no-image-pull.test.ts).
  *
- * F1 (compose-ha): `haTransferImage` ships the ONE local build to both servers
- * by layer delta, in parallel, WITHOUT awaiting (so it overlaps
- * setupServerFiles → mergeWalgRole → pullImages, as the per-server remote
- * build it replaced did), and `haStartComposeStack` must AWAIT both deliveries
- * before `docker compose up`. A local-mode compose-ha deploy never builds on a
- * server; only direct mode (no local docker) still does.
+ * F1 (compose-ha): the same `transferImage` ships the ONE local build to both
+ * servers by layer delta, in parallel, WITHOUT awaiting (so it overlaps the
+ * logins, the bundle uploads and the stack pulls), and `haStartComposeStack`
+ * must AWAIT both deliveries (awaitServerImages) before `docker compose up`. A
+ * local-mode compose-ha deploy never builds on a server; only direct mode (no
+ * local docker) still does.
  *
  * We drive real effects with controllable deferred promises for the underlying
  * side-effecting calls (deliverImage / the base pull / pullComposeImages /
@@ -131,7 +131,6 @@ vi.mock('../../../src/lib/deploy/compose/index.js', async (orig) => {
 });
 
 const { EFFECTS } = await import('../../../src/lib/deploy/effects/index.js');
-const { COMPOSE_HA_EFFECTS } = await import('../../../src/lib/deploy/effects/compose-ha.js');
 const { planDeploy } = await import('../../../src/lib/deploy/plan/deploy-plan.js');
 const { runPlan } = await import('../../../src/lib/deploy/plan/runner.js');
 
@@ -241,6 +240,24 @@ describe('F2 — compose single: transferImage is non-blocking, startComposeStac
     expect(args.baseRef).toBe('');
   });
 
+  it('direct mode: a failed build fails at the barrier naming the server, and never exits the process', async () => {
+    const exit = vi.spyOn(process, 'exit').mockImplementation((() => {
+      throw new Error('process.exit called');
+    }) as never);
+    try {
+      const ctx = { ...composeSingleCtx(), isComposeLocal: false, isDirectDeploy: true };
+      await EFFECTS.transferImage(ctx);
+      H.state.build?.resolve(false);
+      await expect(EFFECTS.startComposeStack(ctx)).rejects.toThrow(
+        /^1\.1\.1\.1: remote build failed$/,
+      );
+      expect(exit).not.toHaveBeenCalled();
+      expect(H.state.order).not.toContain('reconcile.run');
+    } finally {
+      exit.mockRestore();
+    }
+  });
+
   it('a failed base pull with the build still running is no unhandled rejection', async () => {
     const build = deferred();
     const ctx = { ...composeSingleCtx(), composeLocalBuildPromise: build.promise };
@@ -304,8 +321,8 @@ describe('stack pulls overlap the transfer (cold-deploy-speed Task 4)', () => {
 function composeHaCtx(over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     projectConfig: { projectName: 'p' },
-    primary: { ip: '1.1.1.1' },
-    standby: { ip: '2.2.2.2' },
+    primary: { ip: '1.1.1.1', stack: 'primary' },
+    standby: { ip: '2.2.2.2', stack: 'standby' },
     sshKeyPath: '/k',
     imageRef: 'p-app:local',
     localImageTag: 'p-app:local',
@@ -314,6 +331,8 @@ function composeHaCtx(over: Record<string, unknown> = {}): Record<string, unknow
     composeLocalBuildPromise: Promise.resolve(),
     domain: null,
     services: {},
+    state: fakeState(),
+    bundlePath: '/bundle',
     onProgress: () => {},
     ...over,
   };
@@ -322,16 +341,15 @@ function composeHaCtx(over: Record<string, unknown> = {}): Record<string, unknow
 describe('F1 — compose-ha: one local build, a layer delta to both servers, haStartComposeStack is the barrier', () => {
   it('delivers to both servers in parallel without awaiting, and never builds on a server', async () => {
     const ctx = composeHaCtx();
-    await COMPOSE_HA_EFFECTS.haTransferImage(ctx);
-    expect(ctx.imageTransferPromise).toBeDefined();
+    await EFFECTS.transferImage(ctx);
+    expect(ctx.transferImagePromise).toBeDefined();
     // Both deltas are in flight at once: neither waited for the other.
     await vi.waitFor(() =>
       expect(H.state.order.filter((x) => x === 'deliver-start')).toHaveLength(2),
     );
     expect(H.state.order).not.toContain('build-start');
     expect(H.state.order).not.toContain('reconcile.run');
-    // The same tag on both nodes, and it is the APP_IMAGE each node's compose
-    // resolves (haServiceOpts stamps ctx.imageRef).
+    // The same tag on both nodes, the APP_IMAGE each node's compose resolves.
     expect(H.state.deliverArgs.map((a) => a.sshTarget).sort()).toEqual([
       'root@1.1.1.1',
       'root@2.2.2.2',
@@ -349,7 +367,7 @@ describe('F1 — compose-ha: one local build, a layer delta to both servers, haS
       H.state.sshCommands.filter((c) => c.includes("docker pull 'ghcr.io/o/node-runtime:1'")),
     ).toHaveLength(2);
 
-    const barrier = COMPOSE_HA_EFFECTS.haStartComposeStack(ctx);
+    const barrier = EFFECTS.haStartComposeStack(ctx);
     await tick();
     expect(H.state.order).not.toContain('reconcile.run');
     H.state.deliver?.resolve({ bytes: 1, layersSent: 1, layersReused: 9 });
@@ -357,13 +375,14 @@ describe('F1 — compose-ha: one local build, a layer delta to both servers, haS
     expect(H.state.order.indexOf('reconcile.run')).toBeGreaterThan(
       H.state.order.lastIndexOf('deliver-start'),
     );
+    expect(H.state.order.filter((x) => x === 'reconcile.run')).toHaveLength(2);
     expect(H.state.order).not.toContain('build-start');
   });
 
   it('waits for the one local build before either delta reads the image', async () => {
     const build = deferred();
     const ctx = composeHaCtx({ composeLocalBuildPromise: build.promise });
-    await COMPOSE_HA_EFFECTS.haTransferImage(ctx);
+    await EFFECTS.transferImage(ctx);
     await tick();
     expect(H.state.order).not.toContain('deliver-start');
     // The base pulls do not wait for the build: they overlap it.
@@ -373,13 +392,13 @@ describe('F1 — compose-ha: one local build, a layer delta to both servers, haS
       expect(H.state.order.filter((x) => x === 'deliver-start')).toHaveLength(2),
     );
     H.state.deliver?.resolve({});
-    await ctx.imageTransferPromise;
+    await ctx.transferImagePromise;
   });
 
   it('a failed delta to one server fails the deploy at the barrier, naming that server, before reconcile', async () => {
     H.state.deliverByTarget['root@2.2.2.2'] = deferred();
     const ctx = composeHaCtx();
-    await COMPOSE_HA_EFFECTS.haTransferImage(ctx);
+    await EFFECTS.transferImage(ctx);
     await vi.waitFor(() =>
       expect(H.state.order.filter((x) => x === 'deliver-start')).toHaveLength(2),
     );
@@ -387,7 +406,7 @@ describe('F1 — compose-ha: one local build, a layer delta to both servers, haS
     H.state.deliverByTarget['root@2.2.2.2'].reject(
       new Error('image delivery failed: the target exited 1'),
     );
-    await expect(COMPOSE_HA_EFFECTS.haStartComposeStack(ctx)).rejects.toThrow(
+    await expect(EFFECTS.haStartComposeStack(ctx)).rejects.toThrow(
       /standby 2\.2\.2\.2.*image delivery failed: the target exited 1/,
     );
     expect(H.state.order).not.toContain('reconcile.run');
@@ -396,28 +415,30 @@ describe('F1 — compose-ha: one local build, a layer delta to both servers, haS
   it('a failed local build fails the deploy at the barrier with its own error', async () => {
     const build = deferred();
     const ctx = composeHaCtx({ composeLocalBuildPromise: build.promise });
-    await COMPOSE_HA_EFFECTS.haTransferImage(ctx);
+    await EFFECTS.transferImage(ctx);
     build.reject(new Error('docker build failed for p-app:local'));
     // The build is this machine's, not a node's: no node prefix on it.
-    await expect(COMPOSE_HA_EFFECTS.haStartComposeStack(ctx)).rejects.toThrow(
+    await expect(EFFECTS.haStartComposeStack(ctx)).rejects.toThrow(
       /^docker build failed for p-app:local$/,
     );
     expect(H.state.order).not.toContain('deliver-start');
     expect(H.state.order).not.toContain('reconcile.run');
   });
 
-  it('the deltas overlap the stack pull fan in the plan, and reconcile waits for both', async () => {
-    const wanted = new Set(['haTransferImage', 'haPullImages', 'haStartComposeStack']);
+  it('the deltas overlap both stack pulls in the plan, and reconcile waits for all of them', async () => {
+    const wanted = new Set(['transferImage', 'setupServerFiles', 'haStartComposeStack']);
     const steps = planDeploy('compose-ha').filter((s: { effect: string }) => wanted.has(s.effect));
     expect(steps.map((s: { effect: string }) => s.effect)).toEqual([
-      'haTransferImage',
-      'haPullImages',
+      'transferImage',
+      'setupServerFiles',
       'haStartComposeStack',
     ]);
     const ctx = composeHaCtx();
-    const run = runPlan(steps, ctx, COMPOSE_HA_EFFECTS);
-    // The pull fan starts while both deltas are still in flight.
-    await vi.waitFor(() => expect(H.state.order).toContain('stackPull:start'));
+    const run = runPlan(steps, ctx, EFFECTS);
+    // Both servers' pulls start while both deltas are still in flight.
+    await vi.waitFor(() =>
+      expect(H.state.order.filter((x) => x === 'stackPull:start')).toHaveLength(2),
+    );
     expect(H.state.order.filter((x) => x === 'deliver-start')).toHaveLength(2);
     H.state.stackPull?.resolve();
     await tick();
@@ -430,30 +451,47 @@ describe('F1 — compose-ha: one local build, a layer delta to both servers, haS
 
   it('direct mode (no local docker) still builds on both servers, and reconcile waits for it', async () => {
     const ctx = composeHaCtx({ isComposeLocal: false, isDirectDeploy: true });
-    await COMPOSE_HA_EFFECTS.haTransferImage(ctx);
+    await EFFECTS.transferImage(ctx);
     await vi.waitFor(() =>
       expect(H.state.order.filter((x) => x === 'build-start')).toHaveLength(2),
     );
     expect(H.state.order).not.toContain('deliver-start');
-    const barrier = COMPOSE_HA_EFFECTS.haStartComposeStack(ctx);
+    const barrier = EFFECTS.haStartComposeStack(ctx);
     await tick();
     expect(H.state.order).not.toContain('reconcile.run');
     H.state.build?.resolve(true);
     await barrier;
     expect(H.state.order).toContain('reconcile.run');
-    // Direct mode's markers are remoteBuild's, for the fan and the await alike.
-    expect(H.state.perf).toContain('deploy.ha.compose.remoteBuild.fan');
-    expect(H.state.perf).toContain('deploy.ha.compose.remoteBuild.await');
-    expect(H.state.perf.some((n) => n.includes('imageTransfer'))).toBe(false);
+    // compose's markers: one build per server, and the one barrier.
+    expect(H.state.perf.filter((n) => n === 'deploy.image.directBuild')).toHaveLength(2);
+    expect(H.state.perf).toContain('deploy.image.transfer.await');
   });
 
-  it('local mode marks the fan and the await as imageTransfer', async () => {
+  it('direct mode: a failed build on a server fails at the barrier, naming that server', async () => {
+    const ctx = composeHaCtx({ isComposeLocal: false, isDirectDeploy: true });
+    await EFFECTS.transferImage(ctx);
+    H.state.build?.resolve(false);
+    await expect(EFFECTS.haStartComposeStack(ctx)).rejects.toThrow(
+      /^primary 1\.1\.1\.1: remote build failed$/,
+    );
+    expect(H.state.order).not.toContain('reconcile.run');
+  });
+
+  it("direct mode: buildRemote's own error is prefixed with the server", async () => {
+    const ctx = composeHaCtx({ isComposeLocal: false, isDirectDeploy: true });
+    await EFFECTS.transferImage(ctx);
+    H.state.build?.reject(new Error('docker build failed on 1.1.1.1 for tag p-app:local'));
+    await expect(EFFECTS.haStartComposeStack(ctx)).rejects.toThrow(
+      /^primary 1\.1\.1\.1: docker build failed on 1\.1\.1\.1/,
+    );
+  });
+
+  it('local mode marks the await as the transfer barrier, as compose does', async () => {
     const ctx = composeHaCtx();
-    await COMPOSE_HA_EFFECTS.haTransferImage(ctx);
+    await EFFECTS.transferImage(ctx);
     H.state.deliver?.resolve({});
-    await COMPOSE_HA_EFFECTS.haStartComposeStack(ctx);
-    expect(H.state.perf).toContain('deploy.ha.compose.imageTransfer.fan');
-    expect(H.state.perf).toContain('deploy.ha.compose.imageTransfer.await');
-    expect(H.state.perf.some((n) => n.includes('remoteBuild'))).toBe(false);
+    await EFFECTS.haStartComposeStack(ctx);
+    expect(H.state.perf).toContain('deploy.image.transfer.await');
+    expect(H.state.perf.some((n) => n.includes('directBuild'))).toBe(false);
   });
 });

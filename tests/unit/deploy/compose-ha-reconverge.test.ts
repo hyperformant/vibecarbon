@@ -266,7 +266,7 @@ vi.mock('../../../src/lib/iac/index.js', () => ({
 
 const roleSwap = await import('../../../src/lib/deploy/compose/ha-role-swap.js');
 const { planComposeHaReconverge, assertComposeHaReconvergeReady } = roleSwap;
-const { COMPOSE_HA_EFFECTS } = await import('../../../src/lib/deploy/effects/compose-ha.js');
+const { EFFECTS } = await import('../../../src/lib/deploy/effects/index.js');
 const composeHa = await import('../../../src/lib/deploy/compose/ha.js');
 const wireguard = await import('../../../src/lib/deploy/wireguard.js');
 const composeIndex = await import('../../../src/lib/deploy/compose/index.js');
@@ -360,9 +360,10 @@ function baseCtx(extra: Record<string, unknown> = {}) {
 
 /** The reconverge-relevant effects, in deploy-plan order. */
 async function runReconverge(ctx: Record<string, unknown>) {
-  const E = COMPOSE_HA_EFFECTS as Record<string, (c: Record<string, unknown>) => Promise<void>>;
+  const E = EFFECTS as Record<string, (c: Record<string, unknown>) => Promise<void>>;
   await E.haPersistPendingConfig(ctx);
-  await E.haWriteNodeRoles(ctx);
+  await E.writeNodeRoles(ctx);
+  await E.haWriteAcmeRoles(ctx);
   await E.haStartComposeStack(ctx);
   await E.haWriteReplicationOverlay(ctx);
   await E.haConfigureReplication(ctx);
@@ -586,7 +587,7 @@ describe('haProvisionServers on a swapped env', () => {
       primary: undefined,
       standby: undefined,
     });
-    await COMPOSE_HA_EFFECTS.haProvisionServers(ctx);
+    await EFFECTS.haProvisionServers(ctx);
     // Pulumi stacks keep their birth names AND their birth locations, so an up
     // never replaces a server (envConfig.region was swapped by the failover).
     expect(h.upStacks).toEqual(
@@ -710,9 +711,10 @@ describe('reconverge effects', () => {
 
   it('(f2) the final save keeps records written to disk mid-run, and owns only what it decided', async () => {
     const ctx = baseCtx();
-    const E = COMPOSE_HA_EFFECTS as Record<string, (c: Record<string, unknown>) => Promise<void>>;
+    const E = EFFECTS as Record<string, (c: Record<string, unknown>) => Promise<void>>;
     await E.haPersistPendingConfig(ctx);
-    await E.haWriteNodeRoles(ctx);
+    await E.writeNodeRoles(ctx);
+    await E.haWriteAcmeRoles(ctx);
     await E.haStartComposeStack(ctx);
     await E.haWriteReplicationOverlay(ctx);
     await E.haConfigureReplication(ctx);
@@ -779,7 +781,7 @@ describe('reconverge effects', () => {
   it('refuses the reseed when its target reads out of recovery while serving DNS, before any write', async () => {
     h.dnsAnswer = [RETIRED_IP];
     const ctx = baseCtx();
-    await expect(COMPOSE_HA_EFFECTS.haConfigureReplication(ctx)).rejects.toThrow(/serving/);
+    await expect(EFFECTS.haConfigureReplication(ctx)).rejects.toThrow(/serving/);
     expect(composeHa.configureStandbyReplication).not.toHaveBeenCalled();
     expect(h.calls.every((c) => /pg_control_system/.test(c.command))).toBe(true);
   });
@@ -789,7 +791,7 @@ describe('reconverge effects', () => {
     h.dnsAnswer = [RETIRED_IP];
     const ctx = baseCtx();
     (ctx.reconverge as { dnsAnswer?: string[] }).dnsAnswer = [PROMOTED_IP];
-    await COMPOSE_HA_EFFECTS.haConfigureReplication(ctx);
+    await EFFECTS.haConfigureReplication(ctx);
     expect(composeHa.configureStandbyReplication).toHaveBeenCalled();
   });
 
@@ -865,8 +867,8 @@ describe('the standby role is on the node before its stack starts (add-ons held 
   });
 
   it('write-node-roles writes the role FILE on both nodes, primary and standby', async () => {
-    const E = COMPOSE_HA_EFFECTS as Record<string, (c: Record<string, unknown>) => Promise<void>>;
-    await E.haWriteNodeRoles(baseCtx());
+    const E = EFFECTS as Record<string, (c: Record<string, unknown>) => Promise<void>>;
+    await E.writeNodeRoles(baseCtx());
     const { composeWalgRoleWriteShell } = await import('../../../src/lib/deploy/walg-role.js');
     const roleWrites = h.calls.filter((c) => c.command.includes('.vibecarbon-role'));
     // After a failover the promoted node holds the primary role.
@@ -876,9 +878,11 @@ describe('the standby role is on the node before its stack starts (add-ons held 
     ]);
   });
 
-  it('write-node-roles merges no wal-g role into either .env, only the ACME issuer key', async () => {
-    const E = COMPOSE_HA_EFFECTS as Record<string, (c: Record<string, unknown>) => Promise<void>>;
-    await E.haWriteNodeRoles(baseCtx());
+  it('write-node-roles merges nothing into either .env; write-acme-roles merges only the ACME issuer key', async () => {
+    const E = EFFECTS as Record<string, (c: Record<string, unknown>) => Promise<void>>;
+    await E.writeNodeRoles(baseCtx());
+    expect(h.envMerges).toEqual([]);
+    await E.haWriteAcmeRoles(baseCtx());
     expect(h.envMerges).toEqual([
       { ip: PROMOTED_IP, vars: { ACME_DISARMED_CA_SERVER: '' } },
       {
@@ -891,8 +895,8 @@ describe('the standby role is on the node before its stack starts (add-ons held 
   it('a role file that does not read back stops the step before any stack starts', async () => {
     const ssh = await import('../../../src/lib/ssh.js');
     vi.mocked(ssh.sshRun).mockImplementationOnce(async () => 'WALG_ROLE_FILE=');
-    const E = COMPOSE_HA_EFFECTS as Record<string, (c: Record<string, unknown>) => Promise<void>>;
-    await expect(E.haWriteNodeRoles(baseCtx())).rejects.toThrow(/wal-g role/);
+    const E = EFFECTS as Record<string, (c: Record<string, unknown>) => Promise<void>>;
+    await expect(E.writeNodeRoles(baseCtx())).rejects.toThrow(/wal-g role/);
     expect(h.started).toEqual([]);
   });
 
@@ -903,8 +907,12 @@ describe('the standby role is on the node before its stack starts (add-ons held 
       expect(at, fn).toBeGreaterThan(-1);
       return effects.slice(at, effects.indexOf('\n}\n', at));
     };
-    expect(body('reconvergeStandbyStack')).toMatch(/startComposeStack\(standby\.ip/);
-    expect(body('reconcileRebuiltStandby')).toMatch(/startComposeStack\(standby\.ip/);
+    expect(body('reconvergeStandbyStack')).toMatch(/startNodeStack\(ctx, standby\)/);
+    expect(body('reconcileRebuiltStandby')).toMatch(/startNodeStack\(ctx, standby\)/);
+    // startNodeStack (compose-nodes.js) is the one stack start: startComposeStack.
+    const nodes = readRepoFile('src/lib/deploy/effects/compose-nodes.js');
+    const startNode = nodes.slice(nodes.indexOf('export async function startNodeStack('));
+    expect(startNode.slice(0, 400)).toContain('startComposeStack(node.ip');
     const compose = readRepoFile('src/lib/deploy/compose/index.js');
     const start = compose.slice(compose.indexOf('export async function startComposeStack('));
     expect(start.slice(0, 2000)).toContain('reconcileCommand(remoteDir');
