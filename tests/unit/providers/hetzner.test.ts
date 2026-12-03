@@ -392,8 +392,8 @@ describe('HetznerProvider', () => {
       // The defect this pins: `cax<N> → cpx<N>` (same numeric suffix) looks
       // right and is not — Hetzner's ARM line carries ~2x the RAM of the AMD
       // shared line at the same suffix, so cax11 (4 GB) would land on cpx11
-      // (2 GB), silently halving a node and dropping it BELOW
-      // COMPOSE_MIN_RAM_GB (4).
+      // (2 GB), silently halving a node and dropping it below
+      // OBSERVABILITY_COMPOSE_MIN_RAM_GB (4).
       for (const [arm, spec] of Object.entries(ARM_SPECS)) {
         const x86 = HetznerProvider.armToAmd64Equivalent(arm);
         const target = HetznerProvider.FALLBACK_SERVER_TYPES[x86];
@@ -405,14 +405,14 @@ describe('HetznerProvider', () => {
       }
     });
 
-    it('never returns a SKU below COMPOSE_MIN_RAM_GB, including for an unknown cax', () => {
-      const { COMPOSE_MIN_RAM_GB } = require('../../../src/lib/server-types.js');
+    it('never returns a SKU below the observability compose floor, including for an unknown cax', () => {
+      const { OBSERVABILITY_COMPOSE_MIN_RAM_GB } = require('../../../src/lib/server-types.js');
       for (const arm of [...Object.keys(ARM_SPECS), 'cax99']) {
         const x86 = HetznerProvider.armToAmd64Equivalent(arm);
         expect(
           HetznerProvider.FALLBACK_SERVER_TYPES[x86].ram,
           `${arm} → ${x86} is under the supported RAM floor`,
-        ).toBeGreaterThanOrEqual(COMPOSE_MIN_RAM_GB);
+        ).toBeGreaterThanOrEqual(OBSERVABILITY_COMPOSE_MIN_RAM_GB);
       }
     });
 
@@ -436,11 +436,11 @@ describe('HetznerProvider', () => {
     // locations, which is why the offline EU default is cpx*2.
     // Offline, the picker walks ROLE_CANDIDATES in declared order over
     // getServerTypesForRegion's offline offer, which leaves out the lines a
-    // geography cannot place (OFFLINE_UNORDERABLE). The db role's floor is
-    // 2 GB, so it takes the 2 GB shape of each geography's line.
+    // geography cannot place (OFFLINE_UNORDERABLE). The compose and db
+    // floors are 2 GB, so they take the 2 GB shape of each geography's line.
     it('returns current-generation cpx defaults for EU regions', () => {
       const eu = {
-        composeType: 'cpx22',
+        composeType: 'cpx12',
         masterType: 'cpx22',
         dbType: 'cpx12',
         workerType: 'cpx22',
@@ -472,7 +472,7 @@ describe('HetznerProvider', () => {
 
     it('returns x86 (cpx) defaults for US regions', () => {
       const us = {
-        composeType: 'cpx21',
+        composeType: 'cpx11',
         masterType: 'cpx21',
         dbType: 'cpx11',
         workerType: 'cpx21',
@@ -484,7 +484,7 @@ describe('HetznerProvider', () => {
     it('returns x86 defaults for unknown regions', () => {
       // Unknown regions are not in US_REGIONS, so they take the EU branch.
       expect(HetznerProvider.getRegionDefaults('unknown')).toEqual({
-        composeType: 'cpx22',
+        composeType: 'cpx12',
         masterType: 'cpx22',
         dbType: 'cpx12',
         workerType: 'cpx22',

@@ -30,6 +30,8 @@ afterEach(() => {
 
 const DO_SFO3_4GB = ['s-2vcpu-4gb-amd', 's-2vcpu-4gb-intel'];
 const DO_SFO3_2GB = ['s-1vcpu-2gb-amd', 's-1vcpu-2gb-intel'];
+// The observability floor: compose at 4 GB, as these cases were written for.
+const OBS = { compose: 4 };
 
 describe('getDefaultStandbyRegion by price', () => {
   it('Hetzner 2026-10-22: EU ties keep the conventional partner', () => {
@@ -56,7 +58,7 @@ describe('getDefaultStandbyRegion by price', () => {
       drop: { tor1: ['s-1vcpu-2gb', 's-1vcpu-2gb-intel'] },
     });
     // tor1 still sells a 4 GB compose box, so compose may pair there...
-    expect(DigitalOceanProvider.getDefaultStandbyRegion('nyc3')).toBe('tor1');
+    expect(DigitalOceanProvider.getDefaultStandbyRegion('nyc3', ['compose'], {}, OBS)).toBe('tor1');
     // ...but its db role now only has the 4 GB last resort, so the master +
     // db standby is cheaper in sfo3 ($28 + $14 vs $24 + $24).
     expect(DigitalOceanProvider.getDefaultStandbyRegion('nyc3', ['master', 'db'])).toBe('sfo3');
@@ -69,7 +71,7 @@ describe('getDefaultStandbyRegion by price', () => {
         tor1: ['s-2vcpu-4gb', 's-2vcpu-4gb-intel'],
       },
     });
-    expect(DigitalOceanProvider.getDefaultStandbyRegion('nyc3')).toBe('sfo3');
+    expect(DigitalOceanProvider.getDefaultStandbyRegion('nyc3', ['compose'], {}, OBS)).toBe('sfo3');
   });
 
   it('a bigger primary type pairs with a partner that stocks it, not the tie-break pair', () => {

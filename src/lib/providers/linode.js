@@ -425,7 +425,7 @@ export class LinodeProvider extends BaseProvider {
 
   // Compose candidates (see BaseProvider.ROLE_CANDIDATES).
   static ROLE_CANDIDATES = {
-    compose: ['g6-standard-2'],
+    compose: ['g6-standard-1', 'g6-standard-2'],
     master: ['g6-standard-2', 'g6-standard-4'],
     db: ['g6-standard-1', 'g6-standard-2'],
     worker: ['g6-standard-2', 'g6-standard-4'],

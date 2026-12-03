@@ -485,7 +485,8 @@ The caps are the `deploy.resources.limits` in `docker-compose.prod.yml`. The dat
 
 | Scenario | Hetzner Server | Specs |
 |----------|----------------|-------|
-| Dev, QA | CPX22, CX23, CPX21 | 2 vCPU, 4 GB RAM |
+| Dev, QA | CPX12, CPX11 | 1-2 vCPU, 2 GB RAM |
+| Dev, QA with observability | CPX22, CX23, CPX21 | 2 vCPU, 4 GB RAM |
 | Prod (Single VPS) | CX33, CPX32 | 4 vCPU, 8 GB RAM |
 | Prod HA (2x Standby) | CX33, CPX32 (x2) | 8 vCPU, 16 GB RAM |
 

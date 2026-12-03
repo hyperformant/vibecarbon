@@ -74,6 +74,25 @@ describe('compose scale with no persisted serverType', () => {
         },
       },
     };
+    await run(['prod', '-y', '-type', 'cpx12']);
+    expect(notes.join('\n')).toMatch(/Server type\s+\S*cpx12/);
+    expect(infos.join('\n')).toMatch(/Already using .*cpx12.*nothing to change/);
+  });
+
+  it('with the observability add-on the compose default is the 4 GB one', async () => {
+    projectConfig = {
+      projectName: 'proj',
+      services: { observability: true },
+      environments: {
+        prod: {
+          status: 'deployed',
+          provider: 'hetzner',
+          deployMode: 'compose',
+          region: 'nbg1',
+          servers: [{ id: 1, ip: '203.0.113.10' }],
+        },
+      },
+    };
     await run(['prod', '-y', '-type', 'cpx22']);
     expect(notes.join('\n')).toMatch(/Server type\s+\S*cpx22/);
     expect(infos.join('\n')).toMatch(/Already using .*cpx22.*nothing to change/);

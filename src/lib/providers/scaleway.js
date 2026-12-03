@@ -593,8 +593,9 @@ export class ScalewayProvider extends BaseProvider {
   // every type.
   static _prices = null;
 
-  // Compose candidates (see BaseProvider.ROLE_CANDIDATES). Offline keeps
-  // the audited default first; live, the cheapest orderable one wins
+  // Compose candidates (see BaseProvider.ROLE_CANDIDATES): the db's 2 GB
+  // types first, then the 4 GB ones the observability floor needs, the
+  // audited default first among them; live, the cheapest orderable one wins
   // (DEV1-M at €14.74 on 2026-10-22 and 2026-12-01, with BASIC3-X2C-4G
   // `scarce` in both Paris zones). DEV1-M takes the 40 GB SBS root the
   // compose program provisions: its volumes_constraint.min_size is 0 (no
@@ -605,7 +606,7 @@ export class ScalewayProvider extends BaseProvider {
   // BASIC3 type is sold. DEV1-S, like DEV1-M, needs no local volume
   // (min_size 0) and has block bandwidth.
   static ROLE_CANDIDATES = {
-    compose: ['BASIC3-X2C-4G', 'DEV1-M', 'PLAY2-NANO'],
+    compose: ['DEV1-S', 'PLAY2-PICO', 'BASIC3-X2C-4G', 'DEV1-M', 'PLAY2-NANO'],
     master: ['BASIC3-X2C-4G', 'DEV1-M', 'PLAY2-NANO'],
     worker: ['BASIC3-X2C-4G', 'DEV1-M', 'PLAY2-NANO'],
     db: ['DEV1-S', 'PLAY2-PICO', 'BASIC3-X2C-4G'],

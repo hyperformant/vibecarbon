@@ -86,6 +86,7 @@ import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { isHATier, isK8sTier } from '../../src/lib/deploy/tier-registry.js';
+import { composeFloor } from '../../src/lib/sizing.js';
 import { testConfig } from '../config.js';
 import { MetricsCollector } from './metrics/collector.js';
 import { E2EDb } from './metrics/db.js';
@@ -790,6 +791,8 @@ async function runE2E(overrides?: Partial<RunnerOptions>): Promise<RunnerResult>
       .map(([role, type]) => `${role}=${type}`)
       .join(' ');
   const scenarios: ResolvedScenario[] = [];
+  // The deploy sizes compose at 4 GB when the run adds observability.
+  const minRamGb = composeFloor({ observability: effectiveFeatures.includes('observability') });
   console.log('\n  Resolving capacity:');
   for (const s of namespacedScenarios) {
     // Selection always sets `provider` (registry-driven), and the wiring
@@ -801,6 +804,7 @@ async function runE2E(overrides?: Partial<RunnerOptions>): Promise<RunnerResult>
       const pair = await resolveCapacityPair(capacityPrefs, token, {
         provider,
         mode: s.mode as DeployMode,
+        minRamGb,
       });
       console.log(
         `    ${s.mode.padEnd(10)} (${provider}) → primary ${pair.primary.region} (${typesLabel(pair.primary.types)}), ` +
@@ -817,6 +821,7 @@ async function runE2E(overrides?: Partial<RunnerOptions>): Promise<RunnerResult>
       const r = await resolveCapacity(capacityPrefs, token, {
         provider,
         mode: s.mode as DeployMode,
+        minRamGb,
       });
       console.log(`    ${s.mode.padEnd(10)} (${provider}) → ${r.region} (${typesLabel(r.types)})`);
       scenarios.push({

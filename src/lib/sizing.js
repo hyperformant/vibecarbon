@@ -17,7 +17,11 @@
  * order, as the offline catalog does.
  */
 
-import { filterAmd64Types } from './server-types.js';
+import {
+  COMPOSE_MIN_RAM_GB,
+  filterAmd64Types,
+  OBSERVABILITY_COMPOSE_MIN_RAM_GB,
+} from './server-types.js';
 
 /**
  * `value` as a catalog price, or null when it is not one: missing, not a
@@ -36,22 +40,45 @@ export function catalogPrice(value) {
 
 /**
  * Minimum RAM per role, in GB: measured peak x 2, rounded up to the next RAM
- * tier providers sell, and compose never under COMPOSE_MIN_RAM_GB (4).
+ * tier providers sell. Compose has two floors: COMPOSE_MIN_RAM_GB (2) for a
+ * plain project, OBSERVABILITY_COMPOSE_MIN_RAM_GB (4) with the observability
+ * add-on (composeFloor, which the deploy and scale pass as `minRamGb`).
  *
- * Measured peaks (tests/results/e2e.db, metric_type = 'resource', lean stack,
- * Hetzner, observability add-on on, all recorded 2026-10-20, re-queried
- * 2026-10-22):
- *   - compose 1,101 MB; compose-ha 1,245 / 1,239 MB per node -> 4 (the compose floor)
- *   - k8s master 1,488 MB; k8s-ha primary master 1,559 MB    -> 2 x 1.56 = 3.12 -> 4
- *   - k8s db 636 MB; k8s-ha primary db 659 MB                -> 2 x 0.66 = 1.32 -> 2
- *   - k8s worker 1,050 MB                                    -> 2 x 1.05 = 2.10 -> 4
+ * Measured peaks (tests/results/e2e.db, metric_type = 'resource',
+ * memory_used_mb, lean stack):
+ *   - compose, no add-ons (Hetzner, 2026-11-17): 782 MB  -> 2 x 0.78 = 1.56 -> 2
+ *   - compose with observability (all providers, 2026-11-12/13): 1,223 MB;
+ *     compose-ha with observability 1,303 MB per node   -> 2 x 1.30 = 2.61 -> 4
+ *   - k8s master 1,488 MB; k8s-ha primary master 1,559 MB -> 2 x 1.56 = 3.12 -> 4
+ *   - k8s db 636 MB; k8s-ha primary db 659 MB             -> 2 x 0.66 = 1.32 -> 2
+ *   - k8s worker 1,050 MB                                 -> 2 x 1.05 = 2.10 -> 4
+ * (k8s: Hetzner, observability on, recorded 2026-10-20, re-queried 2026-10-22.)
+ * The app image is built on the operator's machine by default
+ * (src/lib/deploy/compose/app-image.js), so a compose server needs no build
+ * memory.
  *
  * The decision is in docs/history.md (2026-10-31, default sizes); the
  * per-provider cost calculation is scripts/cost-grid.js. One table
  * for every provider, never hand-tuned per provider. A busier app outgrows
  * these; `vibecarbon scale -type` is the way up.
  */
-export const ROLE_MIN_RAM_GB = Object.freeze({ compose: 4, master: 4, db: 2, worker: 4 });
+export const ROLE_MIN_RAM_GB = Object.freeze({
+  compose: COMPOSE_MIN_RAM_GB,
+  master: 4,
+  db: 2,
+  worker: 4,
+});
+
+/**
+ * The `minRamGb` override a project's add-ons put on the role floors: the
+ * observability add-on raises compose to OBSERVABILITY_COMPOSE_MIN_RAM_GB.
+ *
+ * @param {{observability?: boolean}|undefined} services - project config `services`
+ * @returns {Record<string, number>}
+ */
+export function composeFloor(services) {
+  return services?.observability ? { compose: OBSERVABILITY_COMPOSE_MIN_RAM_GB } : {};
+}
 
 /**
  * Pick the cheapest candidate for one role in one location.
@@ -168,10 +195,11 @@ export function cheapestRoleSet(Provider, location, roles, minRamGb = {}) {
  *
  * @param {object} Provider - a provider class
  * @param {string} region
+ * @param {Record<string, number>} [minRamGb] - a higher floor for some roles (composeFloor)
  * @returns {{composeType: string|null, masterType: string|null, dbType: string|null, workerType: string|null}}
  */
-export function regionRoleDefaults(Provider, region) {
-  const pick = (role) => cheapestRoleSet(Provider, region, [role])?.types[role] ?? null;
+export function regionRoleDefaults(Provider, region, minRamGb = {}) {
+  const pick = (role) => cheapestRoleSet(Provider, region, [role], minRamGb)?.types[role] ?? null;
   const composeType = pick('compose');
   if (!Provider.ROLE_CANDIDATES?.master) {
     return { composeType, masterType: composeType, dbType: composeType, workerType: composeType };
@@ -334,15 +362,16 @@ export function haSidesMatch(Provider, primary, standby) {
  * @param {string} primaryRegion
  * @param {string} standbyRegion
  * @param {string[]} roles - e.g. ['compose'] or ['master', 'db', 'worker']
+ * @param {Record<string, number>} [minRamGb] - a higher floor for some roles (composeFloor)
  * @returns {{primary: Record<string, string|null>, standby: Record<string, string|null>,
  *   cpuClass: string|null, shared: boolean}} a null type means nothing fits
  *   that role there (the caller refuses by name, as for the single-region picks)
  */
-export function haRoleSets(Provider, primaryRegion, standbyRegion, roles) {
+export function haRoleSets(Provider, primaryRegion, standbyRegion, roles, minRamGb = {}) {
   const defaults = Object.fromEntries(
     roles.map((role) => [
       role,
-      cheapestRoleSet(Provider, primaryRegion, [role])?.types[role] ?? null,
+      cheapestRoleSet(Provider, primaryRegion, [role], minRamGb)?.types[role] ?? null,
     ]),
   );
   const perSide = (pick) => {
@@ -636,6 +665,7 @@ export function haClassMessage(Provider, sides) {
  *   is weighed in the class match only (rankStandbyLocations)
  * @param {string} conventional - the static pair for `primaryRegion`
  * @param {Record<string, string|undefined>} [primaryTypes] - by role
+ * @param {Record<string, number>} [minRamGb] - a higher floor for some roles (composeFloor)
  * @returns {string}
  */
 export function cheapestStandbyRegion(
@@ -644,6 +674,7 @@ export function cheapestStandbyRegion(
   roles,
   conventional,
   primaryTypes = {},
+  minRamGb = {},
 ) {
   const continentOf = Provider.REGION_CONTINENT ?? {};
   const continent = continentOf[primaryRegion];
@@ -661,8 +692,8 @@ export function cheapestStandbyRegion(
     : (partners[0] ?? conventional);
   if (!Provider._locationTypes) return fallback;
   return (
-    rankStandbyLocations(Provider, partners, roles, primaryTypes, primaryRegion)[0]?.location ??
-    fallback
+    rankStandbyLocations(Provider, partners, roles, primaryTypes, primaryRegion, minRamGb)[0]
+      ?.location ?? fallback
   );
 }
 
@@ -690,10 +721,11 @@ export function regionFits(Provider, region, roles) {
  * @param {object} Provider - a provider class
  * @param {string[]} locations
  * @param {string[]} roles
+ * @param {Record<string, number>} [minRamGb] - a higher floor for some roles (composeFloor)
  * @returns {Array<{location: string, monthly: number|null, types: Record<string, string>}>}
  */
-export function rankLocationsByPrice(Provider, locations, roles) {
-  return rankSets(locations, (location) => cheapestRoleSet(Provider, location, roles));
+export function rankLocationsByPrice(Provider, locations, roles, minRamGb = {}) {
+  return rankSets(locations, (location) => cheapestRoleSet(Provider, location, roles, minRamGb));
 }
 
 /**
@@ -724,15 +756,25 @@ export function rankLocationsByPrice(Provider, locations, roles) {
  *   k8s-ha (['master', 'db'] ranks without the worker)
  * @param {Record<string, string|undefined>} [primaryTypes] - by role
  * @param {string} [primaryRegion] - for the roles with no primary type
+ * @param {Record<string, number>} [minRamGb] - a higher floor for the open roles (composeFloor)
  * @returns {Array<{location: string, monthly: number|null, types: Record<string, string>,
  *   shared: boolean}>}
  */
-export function rankStandbyLocations(Provider, locations, roles, primaryTypes = {}, primaryRegion) {
+export function rankStandbyLocations(
+  Provider,
+  locations,
+  roles,
+  primaryTypes = {},
+  primaryRegion,
+  minRamGb = {},
+) {
   return rankSets(locations, (location) => {
     const { priceFor } = catalogFor(Provider, location);
     const open = roles.filter((role) => !primaryTypes[role]);
     const pair =
-      open.length > 0 && primaryRegion ? haRoleSets(Provider, primaryRegion, location, open) : null;
+      open.length > 0 && primaryRegion
+        ? haRoleSets(Provider, primaryRegion, location, open, minRamGb)
+        : null;
     const placed = haStandbyRoles(roles);
     const types = {};
     const recorded = {};
@@ -749,7 +791,7 @@ export function rankStandbyLocations(Provider, locations, roles, primaryTypes = 
         primaries[role] = pair.primary[role];
         type = pair.standby[role];
       } else {
-        type = cheapestRoleSet(Provider, location, [role])?.types[role] ?? null;
+        type = cheapestRoleSet(Provider, location, [role], minRamGb)?.types[role] ?? null;
       }
       if (!placed.includes(role)) {
         // Recorded for failover only: weighed in the match, never priced.
@@ -792,15 +834,16 @@ function haStandbyRoles(roles) {
  * @param {object} Provider - a provider class
  * @param {string} primaryRegion
  * @param {string[]} roles - ['compose'] or ['master', 'db', 'worker']
+ * @param {Record<string, number>} [minRamGb] - a higher floor for some roles (composeFloor)
  * @returns {{standbyRegion: string, primary: Record<string, string>,
  *   standby: Record<string, string>, monthly: number|null}|null}
  */
-export function haDefaultPair(Provider, primaryRegion, roles) {
+export function haDefaultPair(Provider, primaryRegion, roles, minRamGb = {}) {
   const standbyRoles = haStandbyRoles(roles);
   // Ranked with every role (the k8s-ha worker included, for the match).
-  const standbyRegion = Provider.getDefaultStandbyRegion(primaryRegion, roles, {});
+  const standbyRegion = Provider.getDefaultStandbyRegion(primaryRegion, roles, {}, minRamGb);
   if (!standbyRegion || standbyRegion === primaryRegion) return null;
-  const sets = haRoleSets(Provider, primaryRegion, standbyRegion, roles);
+  const sets = haRoleSets(Provider, primaryRegion, standbyRegion, roles, minRamGb);
   const standby = Object.fromEntries(standbyRoles.map((r) => [r, sets.standby[r]]));
   if (roles.some((r) => !sets.primary[r]) || standbyRoles.some((r) => !standby[r])) return null;
   let monthly = 0;
@@ -869,10 +912,11 @@ export function ipv4MonthlyAt(Provider, location) {
  *
  * @param {object} Provider - a provider class
  * @param {string[]} roles - e.g. ['compose'] or ['master', 'db', 'worker']
- * @param {{ha?: boolean}} [options]
+ * @param {{ha?: boolean, minRamGb?: Record<string, number>}} [options] - minRamGb:
+ *   a higher floor for some roles (composeFloor)
  * @returns {string}
  */
-export function cheapestDefaultRegion(Provider, roles, { ha = false } = {}) {
+export function cheapestDefaultRegion(Provider, roles, { ha = false, minRamGb = {} } = {}) {
   const fallback = Provider.DEFAULT_REGION;
   if (!Provider._locationTypes) return fallback;
   const continentOf = Provider.REGION_CONTINENT ?? {};
@@ -884,10 +928,10 @@ export function cheapestDefaultRegion(Provider, roles, { ha = false } = {}) {
   ].filter((r) => regionFits(Provider, r, roles));
   const ranked = ha
     ? rankSets(sameContinent, (location) => {
-        const pair = haDefaultPair(Provider, location, roles);
+        const pair = haDefaultPair(Provider, location, roles, minRamGb);
         return pair && { monthly: pair.monthly, types: pair.primary };
       })
-    : rankLocationsByPrice(Provider, sameContinent, roles);
+    : rankLocationsByPrice(Provider, sameContinent, roles, minRamGb);
   return ranked[0]?.location ?? fallback;
 }
 

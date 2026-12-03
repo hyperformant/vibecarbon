@@ -44,17 +44,19 @@ describe('Hetzner', () => {
   it('2026-10-22: nbg1 and ash defaults, and location prices', () => {
     restore = seedCatalog(HetznerProvider, '2026-10-22/hetzner');
     expect(HetznerProvider.getRegionDefaults('nbg1')).toEqual({
-      composeType: 'cpx22',
+      composeType: 'cpx12',
       masterType: 'cpx22',
       dbType: 'cpx12',
       workerType: 'cpx22',
     });
     expect(HetznerProvider.getRegionDefaults('ash')).toEqual({
-      composeType: 'cpx21',
+      composeType: 'cpx11',
       masterType: 'cpx21',
       dbType: 'cpx11',
       workerType: 'cpx21',
     });
+    // The observability floor: 4 GB compose.
+    expect(HetznerProvider.getRegionDefaults('nbg1', { compose: 4 }).composeType).toBe('cpx22');
     expect(HetznerProvider.priceFor('cpx22', 'sin')).toBe(30.99);
     expect(HetznerProvider.priceFor('cpx22', 'nbg1')).toBe(22.99);
     expect(HetznerProvider.priceFor('cpx22', 'ash')).toBeNull(); // not priced there
@@ -78,7 +80,7 @@ describe('Hetzner', () => {
 
   it('a location with nothing orderable has no default (live knowledge, not fallback optimism)', () => {
     restore = seedCatalog(HetznerProvider, '2026-10-22/hetzner', {
-      drop: { nbg1: ['cpx22', 'cpx21', 'cx23'] },
+      drop: { nbg1: ['cpx12', 'cpx11', 'cpx22', 'cpx21', 'cx23'] },
     });
     expect(HetznerProvider.getRegionDefaults('nbg1').composeType).toBeNull();
   });
@@ -87,13 +89,13 @@ describe('Hetzner', () => {
     // no seedCatalog: _locationTypes null
     expect(HetznerProvider._locationTypes).toBeNull();
     expect(HetznerProvider.getRegionDefaults('nbg1')).toEqual({
-      composeType: 'cpx22',
+      composeType: 'cpx12',
       masterType: 'cpx22',
       dbType: 'cpx12',
       workerType: 'cpx22',
     });
     expect(HetznerProvider.getRegionDefaults('hil')).toEqual({
-      composeType: 'cpx21',
+      composeType: 'cpx11',
       masterType: 'cpx21',
       dbType: 'cpx11',
       workerType: 'cpx21',
@@ -119,18 +121,19 @@ describe('Hetzner', () => {
 });
 
 describe('DigitalOcean', () => {
-  it('4 GB master and worker, 2 GB db; sfo3 falls to the $28 variants', () => {
+  it('4 GB master and worker, 2 GB compose and db; sfo3 falls to the $28 variants', () => {
     restore = seedCatalog(DigitalOceanProvider, '2026-10-22/digitalocean');
     expect(DigitalOceanProvider.getRegionDefaults('nyc3')).toEqual({
-      composeType: 's-2vcpu-4gb',
+      composeType: 's-1vcpu-2gb',
       masterType: 's-2vcpu-4gb',
       dbType: 's-1vcpu-2gb',
       workerType: 's-2vcpu-4gb',
     });
     const sfo3 = DigitalOceanProvider.getRegionDefaults('sfo3');
-    expect(sfo3.composeType).toMatch(/^s-2vcpu-4gb-(amd|intel)$/);
+    expect(sfo3.masterType).toMatch(/^s-2vcpu-4gb-(amd|intel)$/);
+    expect(sfo3.composeType).toMatch(/^s-1vcpu-2gb-(amd|intel)$/);
     expect(sfo3.dbType).toMatch(/^s-1vcpu-2gb-(amd|intel)$/);
-    expect(DigitalOceanProvider.priceFor(sfo3.composeType, 'sfo3')).toBe(28);
+    expect(DigitalOceanProvider.priceFor(sfo3.masterType, 'sfo3')).toBe(28);
   });
 
   it('prices are location-uniform', () => {
@@ -146,9 +149,10 @@ describe('DigitalOcean', () => {
 });
 
 describe('Vultr', () => {
-  it('ewr: vc2-2c-4gb at $20; sao carries its own location price', () => {
+  it('ewr: vc2-1c-2gb for compose, vc2-2c-4gb at $20; sao carries its own location price', () => {
     restore = seedCatalog(VultrProvider, '2026-10-22/vultr');
-    expect(VultrProvider.getRegionDefaults('ewr').composeType).toBe('vc2-2c-4gb');
+    expect(VultrProvider.getRegionDefaults('ewr').composeType).toBe('vc2-1c-2gb');
+    expect(VultrProvider.getRegionDefaults('ewr').masterType).toBe('vc2-2c-4gb');
     expect(VultrProvider.priceFor('vc2-2c-4gb', 'ewr')).toBe(20);
     expect(VultrProvider.priceFor('vc2-2c-4gb', 'sao')).toBe(30);
     expect(VultrProvider.priceFor('vhf-2c-4gb', 'ewr')).toBe(24);
@@ -160,7 +164,10 @@ describe('Linode', () => {
     restore = seedCatalog(LinodeProvider, '2026-10-22/linode');
     expect(LinodeProvider.priceFor('g6-standard-2', 'us-iad')).toBe(24);
     expect(LinodeProvider.priceFor('g6-standard-2', 'br-gru')).toBe(33.6);
-    expect(LinodeProvider.getRegionDefaults('us-iad').composeType).toBe('g6-standard-2');
+    expect(LinodeProvider.getRegionDefaults('us-iad').composeType).toBe('g6-standard-1');
+    expect(LinodeProvider.getRegionDefaults('us-iad', { compose: 4 }).composeType).toBe(
+      'g6-standard-2',
+    );
   });
 
   it('an unpriced type sorts after a priced one', () => {
@@ -174,21 +181,25 @@ describe('Linode', () => {
       location: 'us-iad',
       priceFor: (t: string, l: string) => LinodeProvider.priceFor(t, l),
       isArm: () => false,
-      minRamGb: ROLE_MIN_RAM_GB.compose,
+      minRamGb: ROLE_MIN_RAM_GB.master,
     });
     expect(pick).toBe('g6-standard-2');
   });
 });
 
 describe('Scaleway', () => {
-  it('fr-par-1: DEV1-M at €14.74', () => {
+  it('fr-par-1: DEV1-S for compose, DEV1-M at €14.74 for 4 GB', () => {
     restore = seedCatalog(ScalewayProvider, '2026-10-22/scaleway');
-    expect(ScalewayProvider.getRegionDefaults('fr-par-1').composeType).toBe('DEV1-M');
+    expect(ScalewayProvider.getRegionDefaults('fr-par-1').composeType).toBe('DEV1-S');
+    expect(ScalewayProvider.getRegionDefaults('fr-par-1', { compose: 4 }).composeType).toBe(
+      'DEV1-M',
+    );
     expect(ScalewayProvider.priceFor('DEV1-M', 'fr-par-1')).toBeCloseTo(14.74, 2);
   });
 
   it('offline keeps the audited default first', () => {
-    expect(ScalewayProvider.getRegionDefaults('fr-par-1').composeType).toBe('BASIC3-X2C-4G');
+    expect(ScalewayProvider.getRegionDefaults('fr-par-1').composeType).toBe('DEV1-S');
+    expect(ScalewayProvider.getRegionDefaults('fr-par-1').masterType).toBe('BASIC3-X2C-4G');
   });
 });
 
@@ -358,22 +369,22 @@ describe('fetchServerTypes captures prices', () => {
       expect(ScalewayProvider._locationTypes['fr-par-1'].has('L4-1-24G')).toBe(false);
     });
 
-    it('fr-par-1 defaults are the cheapest types that fit again: DEV1-M, and DEV1-S for the db', async () => {
+    it('fr-par-1 defaults are the cheapest types that fit again: DEV1-M, and DEV1-S for compose and the db', async () => {
       restore = snapshot(ScalewayProvider);
       ScalewayProvider._locationTypes = null;
       serveFixture();
       expect(await ScalewayProvider.fetchServerTypes('tok')).toBe(true);
       expect(ScalewayProvider.getRegionDefaults('fr-par-1')).toEqual({
-        composeType: 'DEV1-M',
+        composeType: 'DEV1-S',
         masterType: 'DEV1-M',
         dbType: 'DEV1-S',
         workerType: 'DEV1-M',
       });
-      // Servers plus €3.65 billed IPv4 each: 14.74 + 3.65, and
+      // Servers plus €3.65 billed IPv4 each: 6.55 + 3.65, and
       // 2 x 14.74 + 6.55 + 3 x 3.65.
       expect(cheapestRoleSet(ScalewayProvider, 'fr-par-1', ['compose'])).toEqual({
-        types: { compose: 'DEV1-M' },
-        monthly: 18.39,
+        types: { compose: 'DEV1-S' },
+        monthly: 10.2,
       });
       expect(
         cheapestRoleSet(ScalewayProvider, 'fr-par-1', ['master', 'db', 'worker'])?.monthly,
@@ -390,7 +401,7 @@ describe('fetchServerTypes captures prices', () => {
       expect(ScalewayProvider.priceFor('DEV1-M', 'fr-par-1')).toBeNull();
       // What an offline catalog picks: the declared order, not a free server.
       expect(ScalewayProvider.getRegionDefaults('fr-par-1')).toEqual({
-        composeType: 'BASIC3-X2C-4G',
+        composeType: 'DEV1-S',
         masterType: 'BASIC3-X2C-4G',
         dbType: 'DEV1-S',
         workerType: 'BASIC3-X2C-4G',
@@ -414,7 +425,7 @@ describe('fetchServerTypes captures prices', () => {
         expect(await ScalewayProvider.fetchServerTypes('tok')).toBe(false);
         expect(ScalewayProvider._locationTypes).toBeNull();
         expect(ScalewayProvider.priceFor('DEV1-M', 'fr-par-1')).toBeNull();
-        expect(ScalewayProvider.getRegionDefaults('fr-par-1').composeType).toBe('BASIC3-X2C-4G');
+        expect(ScalewayProvider.getRegionDefaults('fr-par-1').masterType).toBe('BASIC3-X2C-4G');
       },
     );
 
@@ -470,7 +481,7 @@ describe('fetchServerTypes captures prices', () => {
         // Page 1 alone prices BASIC3-X2C-4G only, and every role would take it.
         expect(ScalewayProvider.priceFor('DEV1-M', 'fr-par-1')).toBe(14.74308);
         expect(ScalewayProvider.getRegionDefaults('fr-par-1')).toEqual({
-          composeType: 'DEV1-M',
+          composeType: 'DEV1-S',
           masterType: 'DEV1-M',
           dbType: 'DEV1-S',
           workerType: 'DEV1-M',

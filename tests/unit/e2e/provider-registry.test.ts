@@ -206,9 +206,10 @@ describe('capacityPreferences.linode', () => {
 });
 
 describe('capacityPreferences.vultr', () => {
-  it('scales every default plan one size up (db vc2-1c-2gb, the rest vc2-2c-4gb, and their vhf fallbacks)', () => {
+  it('scales every default plan one size up (compose and db vc2-1c-2gb, the rest vc2-2c-4gb, and their vhf fallbacks)', () => {
     expect(testConfig.e2e.capacityPreferences.vultr.scaleTo).toEqual({
       'vc2-1c-2gb': 'vc2-2c-4gb',
+      'vhf-1c-2gb': 'vhf-2c-4gb',
       'vc2-2c-4gb': 'vc2-4c-8gb',
       'vhf-2c-4gb': 'vhf-3c-8gb',
     });
@@ -228,14 +229,16 @@ describe('capacityPreferences.vultr', () => {
 });
 
 describe('capacityPreferences.scaleway', () => {
-  it('scales the default (DEV1-M), the BASIC3 baseline and the db default (DEV1-S) one size up', () => {
+  it('scales the defaults (DEV1-M, DEV1-S), the BASIC3 baseline and PLAY2-PICO one size up', () => {
     // The matrix deploys what a customer gets by default, and on 2026-10-22
-    // that is DEV1-M (the cheapest 4 GB candidate in every zone) for compose,
-    // master and worker, and DEV1-S (the cheapest 2 GB one) for the db.
+    // that is DEV1-M (the cheapest 4 GB candidate in every zone) for master
+    // and worker, and DEV1-S (the cheapest 2 GB one) for compose and the db.
+    // PLAY2-PICO is the 2 GB stock-out fallback.
     expect(testConfig.e2e.capacityPreferences.scaleway.scaleTo).toEqual({
       'DEV1-M': 'DEV1-L',
       'BASIC3-X2C-4G': 'BASIC3-X4C-8G',
       'DEV1-S': 'DEV1-M',
+      'PLAY2-PICO': 'PLAY2-NANO',
     });
   });
 

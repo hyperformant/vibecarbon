@@ -1,8 +1,8 @@
 /**
  * The deploy wizard sizes a new environment from the role defaults
  * (getRegionDefaults, src/lib/sizing.js): compose takes `composeType`, the
- * cheapest orderable 4 GB+ server in the region, never the 2 GB k8s db
- * default. A type the env already has on record (a flag or .vibecarbon.json)
+ * cheapest orderable 2 GB+ server in the region, or 4 GB+ with the
+ * observability add-on (composeFloor), never the k8s db default. A type the env already has on record (a flag or .vibecarbon.json)
  * always wins, even when the catalog now has a cheaper one: a rerun never
  * resizes behind the operator's back.
  *
@@ -29,11 +29,15 @@ const clackMock = await vi.hoisted(async () => {
 });
 vi.mock('@clack/prompts', () => clackMock);
 
-const disk = vi.hoisted(() => ({ envConfig: {} as Record<string, unknown> }));
+const disk = vi.hoisted(() => ({
+  envConfig: {} as Record<string, unknown>,
+  services: {} as Record<string, unknown>,
+}));
 vi.mock('../../../src/lib/config.js', () => ({
   loadProjectConfig: () => ({
     projectName: 'sizeapp',
     bucketSalt: 'abc123',
+    services: disk.services,
     environments: { prod: disk.envConfig },
   }),
 }));
@@ -54,6 +58,9 @@ import { HetznerProvider } from '../../../src/lib/providers/hetzner.js';
 import { S3CompatibleProvider } from '../../../src/lib/providers/s3-base.js';
 
 const providerWrites: string[] = [];
+// The P7 refusals below run at the observability floor (4 GB), so the
+// dropped 4 GB types leave the region with nothing to place.
+const OBS = { observability: true };
 const restores: Array<() => void> = [];
 
 function seed(...args: Parameters<typeof seedCatalog>) {
@@ -66,13 +73,16 @@ function runPrompts({
   mode = 'compose',
   args = {},
   envConfig = {},
+  services = {},
 }: {
   provider?: string;
   mode?: 'compose' | 'k8s';
   args?: Record<string, unknown>;
   envConfig?: Record<string, unknown>;
+  services?: Record<string, unknown>;
 }) {
   disk.envConfig = envConfig;
+  disk.services = services;
   return gatherDeploymentConfig({ env: 'prod', provider, [mode]: true, ...args });
 }
 
@@ -114,12 +124,31 @@ describe('deploy wizard default sizes', () => {
     vi.restoreAllMocks();
     clackMock.log.error.mockClear();
     clackMock.log.info.mockClear();
+    clackMock.log.warn.mockClear();
   });
 
-  it('compose with no args or envConfig sizes takes composeType', async () => {
+  it('compose with no args or envConfig sizes takes composeType: 2 GB, 4 GB with observability', async () => {
     const out = await runPrompts({ args: { yes: true, region: 'nbg1' }, envConfig: {} });
-    expect(out.serverType).toBe('cpx22');
-    expect(out.dbServerType).toBe('cpx22'); // the one host, never the 2 GB k8s db default
+    expect(out.serverType).toBe('cpx12');
+    expect(out.dbServerType).toBe('cpx12'); // the one host
+    const observed = await runPrompts({
+      args: { yes: true, region: 'nbg1' },
+      envConfig: {},
+      services: { observability: true },
+    });
+    expect(observed.serverType).toBe('cpx22');
+  });
+
+  it('observability on a recorded 2 GB server keeps it and says how to scale', async () => {
+    const out = await runPrompts({
+      args: { yes: true },
+      envConfig: { region: 'nbg1', serverType: 'cpx12' },
+      services: { observability: true },
+    });
+    expect(out.serverType).toBe('cpx12');
+    expect(clackMock.log.warn).toHaveBeenCalledWith(
+      expect.stringContaining('the observability add-on needs 4 GB'),
+    );
   });
 
   it('Review Focus 1: persisted types win', async () => {
@@ -156,7 +185,7 @@ describe('deploy wizard default sizes', () => {
   it('P7: nothing orderable refuses before any provider write', async () => {
     seed(HetznerProvider, 'flux-hetzner-cx23-hel1', { drop: { nbg1: ['cpx22', 'cpx21'] } });
     await expect(
-      runPrompts({ args: { yes: true, region: 'nbg1' }, envConfig: {} }),
+      runPrompts({ args: { yes: true, region: 'nbg1' }, envConfig: {}, services: OBS }),
     ).rejects.toThrow(/exit 1/);
     expect(clackMock.log.error).toHaveBeenCalledWith(
       expect.stringMatching(
@@ -169,7 +198,7 @@ describe('deploy wizard default sizes', () => {
   it('P7: the refusal is one line, names at most 3 same-continent regions, and gives the command on its own line', async () => {
     seed(HetznerProvider, 'flux-hetzner-cx23-hel1', { drop: { nbg1: ['cpx22', 'cpx21'] } });
     await expect(
-      runPrompts({ args: { yes: true, region: 'nbg1' }, envConfig: {} }),
+      runPrompts({ args: { yes: true, region: 'nbg1' }, envConfig: {}, services: OBS }),
     ).rejects.toThrow(/exit 1/);
     const line = String(clackMock.log.error.mock.calls[0][0]);
     expect(line).not.toContain('\n');
@@ -185,9 +214,9 @@ describe('deploy wizard default sizes', () => {
 
   it('P7: a US region names only US regions', async () => {
     seed(HetznerProvider, '2026-10-22/hetzner', { drop: { ash: ['cpx22', 'cx23', 'cpx21'] } });
-    await expect(runPrompts({ args: { yes: true, region: 'ash' }, envConfig: {} })).rejects.toThrow(
-      /exit 1/,
-    );
+    await expect(
+      runPrompts({ args: { yes: true, region: 'ash' }, envConfig: {}, services: OBS }),
+    ).rejects.toThrow(/exit 1/);
     const line = String(clackMock.log.error.mock.calls[0][0]);
     expect(line).toMatch(
       /^no compose server with 4 GB\+ RAM is orderable in ash right now; orderable nearby: hil \(/,
@@ -203,7 +232,7 @@ describe('deploy wizard default sizes', () => {
     };
     seed(HetznerProvider, '2026-10-22/hetzner', { drop: eu });
     await expect(
-      runPrompts({ args: { yes: true, region: 'nbg1' }, envConfig: {} }),
+      runPrompts({ args: { yes: true, region: 'nbg1' }, envConfig: {}, services: OBS }),
     ).rejects.toThrow(/exit 1/);
     expect(String(clackMock.log.error.mock.calls[0][0])).toBe(
       'no compose server with 4 GB+ RAM is orderable in nbg1 right now, ' +

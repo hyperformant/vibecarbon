@@ -406,10 +406,10 @@ export function renderCostGrid({ providers, date, storage }) {
 
   const footnote = [
     `Prices and availability from each provider's API on ${date}, excluding VAT.`,
-    'Each server has at least twice its measured peak RAM, and compose servers never go below 4 GB.',
+    'Each server has at least twice its measured peak RAM: compose servers start at 2 GB, or 4 GB with the observability add-on, which these prices leave out.',
     "Totals include billed public IPv4 (Hetzner, Scaleway), the k8s ingress IP and database volume, and Scaleway's 40 GB root volume.",
     "The region in a cell is where a new project deploys by default, the cheapest location on the provider's home continent; HA standbys sit in a second location on the same continent, and both sides of an HA pair run the same class of server whenever both locations sell one.",
-    'Peak RAM was measured 20 October 2026 on Hetzner with the observability add-on running, so a default install uses less.',
+    'Peak RAM was measured on Hetzner: compose without add-ons on 17 November 2026, k8s on 20 October 2026 with the observability add-on running, so a default k8s install uses less.',
   ];
   if (hetzner) {
     const code = currencyCode(hetzner.currency);
@@ -427,7 +427,7 @@ export function renderCostGrid({ providers, date, storage }) {
     '',
     '| Mode | Servers | Peak RAM used per server |',
     '|---|---|---|',
-    '| compose | 1 | 1.10 GB |',
+    '| compose | 1 | 0.78 GB |',
     '| k8s | 3 (master, database, worker) | 1.49 GB master, 0.64 GB database, 1.05 GB worker |',
     '| k8s-ha | 5 (3 primary + 2 standby in a second location) | 1.56 GB master, 0.66 GB database |',
     '',

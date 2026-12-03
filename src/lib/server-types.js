@@ -5,8 +5,11 @@
  * both the deploy and scale commands.
  */
 
-// Minimum server specs for a full Compose stack (Postgres + app + Traefik + socket-proxy)
-export const COMPOSE_MIN_RAM_GB = 4;
+// Minimum RAM for a compose server (Postgres + app + Traefik + socket-proxy),
+// and with the observability add-on, whose stack doubles the measured peak.
+// The evidence is in src/lib/sizing.js above ROLE_MIN_RAM_GB.
+export const COMPOSE_MIN_RAM_GB = 2;
+export const OBSERVABILITY_COMPOSE_MIN_RAM_GB = 4;
 
 // Curated K8s deployment profiles — sensible combinations of master + database
 // + worker. x86 only: vibecarbon standardizes on amd64 (see
@@ -109,23 +112,24 @@ function buildAlignedLabels(types) {
 
 /**
  * Build select options for Compose server type prompt.
- * Disables types that are too small, marks minimum and recommended.
+ * Disables types under `minRamGb` (composeFloor in sizing.js), marks minimum
+ * and recommended.
  * amd64 only — see filterAmd64Types.
  */
-export function buildComposeTypeOptions(regionTypes, defaultType) {
+export function buildComposeTypeOptions(regionTypes, defaultType, minRamGb = COMPOSE_MIN_RAM_GB) {
   const filtered = filterAmd64Types(regionTypes).filter(
     (t) => !t.cpuType || t.cpuType === 'shared',
   );
   const labels = buildAlignedLabels(filtered);
 
   return filtered.map((t) => {
-    const tooSmall = t.ram < COMPOSE_MIN_RAM_GB;
-    const isMinimum = !tooSmall && t.ram === COMPOSE_MIN_RAM_GB && t.disk <= 40;
+    const tooSmall = t.ram < minRamGb;
+    const isMinimum = !tooSmall && t.ram === minRamGb && t.disk <= 40;
     const isRecommended = t.name === defaultType;
 
     let hint = '';
     if (tooSmall) {
-      hint = `need ${COMPOSE_MIN_RAM_GB}GB+ RAM for the full stack`;
+      hint = `need ${minRamGb}GB+ RAM for the full stack`;
     } else if (isMinimum) {
       hint = 'minimum';
     } else if (isRecommended) {

@@ -119,10 +119,10 @@ export const testConfig = {
     //
     // The scale step keys on the compose or master type only
     // (deployedScaleTarget), and `scale -type` resizes the db with every
-    // other role. The db-role rows (cpx12, cpx11, s-1vcpu-2gb,
-    // s-1vcpu-2gb-amd, s-1vcpu-2gb-intel) exist only so the census's "every
-    // default has an entry" rule holds (an HA pair on -intel defaults its db
-    // to s-1vcpu-2gb-intel); no scale step reads them.
+    // other role. The 2 GB rows (cpx12, cpx11, s-1vcpu-2gb and its -amd and
+    // -intel twins, vc2-1c-2gb, g6-standard-1, DEV1-S) are the stock compose
+    // defaults (2 GB since 2026-12-02; 4 GB with --features observability)
+    // and the k8s db defaults.
     capacityPreferences: {
       hetzner: {
         // EU only. Hetzner's 2026-06-15 repricing raised CPX ~3x in the US
@@ -234,13 +234,14 @@ export const testConfig = {
       // storage, VultrProvider.K8S_UNSUPPORTED_REGIONS), so the resolver
       // skips it for v3 and v4. The ladder covers every default the picker
       // chooses on the fixtures (default-sizes-unpinned-census: the 4 GB vc2
-      // and the db's 2 GB vc2), and the 4 GB vhf it falls to where vc2 is out
-      // of stock, so a live stock-out still has a scale target.
+      // and the 2 GB vc2 of compose and the db), and the vhf types it falls to
+      // where vc2 is out of stock, so a live stock-out still has a scale target.
       vultr: {
         regions: ['lax', 'ord', 'sjc', 'ams'] as const,
         standbyRegion: 'ord',
         scaleTo: {
           'vc2-1c-2gb': 'vc2-2c-4gb',
+          'vhf-1c-2gb': 'vhf-2c-4gb',
           'vc2-2c-4gb': 'vc2-4c-8gb',
           'vhf-2c-4gb': 'vhf-3c-8gb',
         },
@@ -258,7 +259,12 @@ export const testConfig = {
       // (getDefaultStandbyRegion on the live catalog).
       scaleway: {
         regions: ['fr-par-1', 'nl-ams-1', 'fr-par-2', 'nl-ams-2'] as const,
-        scaleTo: { 'DEV1-M': 'DEV1-L', 'BASIC3-X2C-4G': 'BASIC3-X4C-8G', 'DEV1-S': 'DEV1-M' },
+        scaleTo: {
+          'DEV1-M': 'DEV1-L',
+          'BASIC3-X2C-4G': 'BASIC3-X4C-8G',
+          'DEV1-S': 'DEV1-M',
+          'PLAY2-PICO': 'PLAY2-NANO',
+        },
       },
     },
     // ---------------------------------------------------------------------

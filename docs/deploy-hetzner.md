@@ -102,7 +102,7 @@ vibecarbon restore <env>
 
 Pick the replacement by **spec, not by name**: Hetzner's `cax<N>` carries about
 twice the RAM of `cpx<N>`, so the same-suffix swap silently downsizes (and
-`cpx11` is below the 4 GB minimum). The equivalents below meet or exceed the
+`cpx11` has half the RAM of `cax11`). The equivalents below meet or exceed the
 ARM SKU on both vCPU and RAM: `cax11 → cpx21`, `cax21 → cpx31`,
 `cax31 → cpx41`, `cax41 → cpx51`. (RAM matches exactly on all four; `cax11`
 gains a vCPU, 2 → 3.) The CLI names the right one for you in the rejection

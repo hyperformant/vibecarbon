@@ -50,6 +50,8 @@ function dropClass(location: string, suffix: string) {
 }
 
 const K8S = ['master', 'db', 'worker'];
+// The compose cases below were written for 4 GB: the observability floor.
+const OBS = { compose: 4 };
 const INTEL = { master: 's-2vcpu-4gb-intel', db: 's-1vcpu-2gb-intel', worker: 's-2vcpu-4gb-intel' };
 const AMD = { master: 's-2vcpu-4gb-amd', db: 's-1vcpu-2gb-amd', worker: 's-2vcpu-4gb-amd' };
 
@@ -124,7 +126,7 @@ describe('haRoleSets: DigitalOcean', () => {
 
   it('nyc3 + tor1: regular is the only class both sell, so the default stands', () => {
     seed(DigitalOceanProvider, '2026-10-22/digitalocean');
-    const sets = haRoleSets(DigitalOceanProvider, 'nyc3', 'tor1', ['compose']);
+    const sets = haRoleSets(DigitalOceanProvider, 'nyc3', 'tor1', ['compose'], OBS);
     expect(sets).toMatchObject({ cpuClass: 'regular', shared: true });
     expect(sets.primary.compose).toBe('s-2vcpu-4gb');
     expect(sets.standby.compose).toBe('s-2vcpu-4gb');
@@ -556,7 +558,7 @@ describe('haRoleSets: other providers with classes', () => {
 
   it('Vultr: ord without vc2 moves both sides to vhf', () => {
     seed(VultrProvider, '2026-10-22/vultr', { drop: { ord: ['vc2-2c-4gb'] } });
-    const sets = haRoleSets(VultrProvider, 'ewr', 'ord', ['compose']);
+    const sets = haRoleSets(VultrProvider, 'ewr', 'ord', ['compose'], OBS);
     expect(sets).toMatchObject({ cpuClass: 'vhf', shared: true });
     expect(sets.primary.compose).toBe('vhf-2c-4gb');
     expect(sets.standby.compose).toBe('vhf-2c-4gb');
@@ -564,7 +566,7 @@ describe('haRoleSets: other providers with classes', () => {
 
   it('Scaleway: a zone without DEV1-M never moves both sides to a 2 vCPU family', () => {
     seed(ScalewayProvider, '2026-10-22/scaleway', { drop: { 'nl-ams-1': ['DEV1-M'] } });
-    const sets = haRoleSets(ScalewayProvider, 'fr-par-2', 'nl-ams-1', ['compose']);
+    const sets = haRoleSets(ScalewayProvider, 'fr-par-2', 'nl-ams-1', ['compose'], OBS);
     // DEV1-M has 3 vCPU; PLAY2-NANO and BASIC3-X2C-4G have 2. No family offers
     // 3 vCPU in both zones, so each side falls back on its own.
     expect(sets).toMatchObject({ cpuClass: null, shared: false });
@@ -590,7 +592,7 @@ describe('haRoleSets: other providers with classes', () => {
     seed(ScalewayProvider, '2026-10-22/scaleway', {
       drop: { 'fr-par-2': ['DEV1-M'], 'nl-ams-1': ['DEV1-M', 'PLAY2-NANO'] },
     });
-    const sets = haRoleSets(ScalewayProvider, 'fr-par-2', 'nl-ams-1', ['compose']);
+    const sets = haRoleSets(ScalewayProvider, 'fr-par-2', 'nl-ams-1', ['compose'], OBS);
     expect(sets).toMatchObject({ cpuClass: 'BASIC3', shared: true });
     expect(sets.primary.compose).toBe('BASIC3-X2C-4G');
     expect(sets.standby.compose).toBe('BASIC3-X2C-4G');
@@ -598,7 +600,7 @@ describe('haRoleSets: other providers with classes', () => {
 
   it('Linode (one class): the single-region pick and its standby resolution, as before', () => {
     seed(LinodeProvider, '2026-10-22/linode');
-    const sets = haRoleSets(LinodeProvider, 'us-iad', 'us-ord', ['compose']);
+    const sets = haRoleSets(LinodeProvider, 'us-iad', 'us-ord', ['compose'], OBS);
     expect(sets.primary.compose).toBe('g6-standard-2');
     expect(sets.standby.compose).toBe('g6-standard-2');
   });
