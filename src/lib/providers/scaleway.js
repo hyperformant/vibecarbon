@@ -1385,7 +1385,7 @@ export class ScalewayProvider extends BaseProvider {
       );
     }
 
-    const [existing] = await this.findServersByName(name);
+    const existing = await this.findReusableServer(name, labels);
     if (existing) {
       return { id: existing.id, server: existing, reused: true };
     }

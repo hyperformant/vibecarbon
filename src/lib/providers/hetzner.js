@@ -940,8 +940,8 @@ export class HetznerProvider extends BaseProvider {
       if (code === 'invalid_input' && message.includes('unsupported location')) {
         hint = `\nHint: Server type "${serverType}" is not available in region "${region}". Try a different server type or region.`;
       } else if (code === 'uniqueness_error') {
-        // Recover: look up the existing server by name and return it
-        const [existing] = await this.findServersByName(name);
+        // Recover: reuse the server of this name when it carries our labels
+        const existing = await this.findReusableServer(name, body.labels);
         if (existing) {
           return { id: existing.id, server: existing, reused: true };
         }
