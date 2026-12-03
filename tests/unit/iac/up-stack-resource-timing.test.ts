@@ -5,7 +5,7 @@
  * (the state seal after the up) are emitted.
  * The handler pairs real engine events into `[perf] <stem>.resource.*` lines.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const env = vi.hoisted(() => {
   process.env.VIBECARBON_PERF = '1';
@@ -44,6 +44,11 @@ function fakeStack(onUp: (opts: { onEvent?: (e: unknown) => void }) => void) {
 }
 
 describe('upStack resource timing', () => {
+  beforeEach(async () => {
+    // Each test opens e1 fresh, so each runs the state probe.
+    (await import('../../../src/lib/iac/index.js')).__resetStateProbesForTests();
+  });
+
   it('passes onEvent with a perfStem and writes the resource and prepare lines', async () => {
     const urn = 'urn:pulumi:e1::proj::hcloud:index/server:Server::web';
     const stack = fakeStack((opts) => {
@@ -83,6 +88,9 @@ describe('upStack resource timing', () => {
     } finally {
       write.mockRestore();
     }
-    expect(out).not.toMatch(/\[perf\]/);
+    // The open's state probe times itself whatever the caller names; nothing
+    // else may.
+    const perf = out.split('\n').filter((l) => l.includes('[perf]'));
+    expect(perf.filter((l) => !l.includes('[perf] state.passphraseProbe '))).toEqual([]);
   });
 });

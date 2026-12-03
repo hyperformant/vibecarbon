@@ -191,11 +191,15 @@ describe('buildLinodeK8sProgram config guard', () => {
 describe('buildLinodeK8sProgram resource graph', () => {
   // biome-ignore lint/suspicious/noExplicitAny: a test double or parsed fixture, typed loosely on purpose
   let outputs: Record<string, any>;
+  // This build's resources only: another describe's build may have run first.
+  let graph: Captured[] = [];
 
   beforeAll(async () => {
+    const start = captured.length;
     const raw = await buildLinodeK8sProgram(baseConfig)();
     // sshKey, vpc, subnet, firewall, reservedIp, master, db, 2 workers
-    await waitFor(9);
+    await waitFor(start + 9);
+    graph = captured.slice(start);
     // biome-ignore lint/suspicious/noExplicitAny: a test double or parsed fixture, typed loosely on purpose
     outputs = (await pulumi.output(raw).promise()) as Record<string, any>;
   });
@@ -230,24 +234,24 @@ describe('buildLinodeK8sProgram resource graph', () => {
   });
 
   it('registers exactly the expected resources', () => {
-    expect(captured).toHaveLength(9);
+    expect(graph).toHaveLength(9);
   });
 
   it('names network, firewall and ssh key as the autoscaler looks them up', () => {
-    expect(byType(captured, 'linode:index/vpc:Vpc')[0].inputs.label).toBe(`${CLUSTER}-network`);
-    expect(byType(captured, 'linode:index/vpcSubnet:VpcSubnet')[0].inputs.label).toBe(
+    expect(byType(graph, 'linode:index/vpc:Vpc')[0].inputs.label).toBe(`${CLUSTER}-network`);
+    expect(byType(graph, 'linode:index/vpcSubnet:VpcSubnet')[0].inputs.label).toBe(
       `${CLUSTER}-subnet`,
     );
-    expect(byType(captured, 'linode:index/firewall:Firewall')[0].inputs.label).toBe(
+    expect(byType(graph, 'linode:index/firewall:Firewall')[0].inputs.label).toBe(
       squeezeLinodeLabel(`${CLUSTER}-firewall`),
     );
-    expect(byType(captured, 'linode:index/sshKey:SshKey')[0].inputs.label).toBe(
+    expect(byType(graph, 'linode:index/sshKey:SshKey')[0].inputs.label).toBe(
       `${CLUSTER}-us-east-key`,
     );
   });
 
   it('binds the master to the ReservedIp on legacy interfaces', () => {
-    const master = byType(captured, INSTANCE).find((i) => i.name === 'master') as Captured;
+    const master = byType(graph, INSTANCE).find((i) => i.name === 'master') as Captured;
     expect(master.inputs.ipv4s).toEqual(['203.0.113.250']);
     expect(master.inputs.interfaceGeneration).toBe('legacy_config');
     expect(master.inputs.firewallId).toBe(4242);
@@ -267,7 +271,7 @@ describe('buildLinodeK8sProgram resource graph', () => {
 
   it('puts every node on a static VPC address, public eth0 then VPC eth1', () => {
     const vpcAddr = (name: string) => {
-      const i = byType(captured, INSTANCE).find((x) => x.name === name) as Captured;
+      const i = byType(graph, INSTANCE).find((x) => x.name === name) as Captured;
       expect(i.inputs.interfaceGeneration).toBe('legacy_config');
       expect(i.inputs.interfaces[0].purpose).toBe('public');
       expect(i.inputs.interfaces[1].purpose).toBe('vpc');
@@ -286,7 +290,7 @@ describe('buildLinodeK8sProgram resource graph', () => {
 
   it('renders db and worker user data against the fixed master address', () => {
     for (const name of ['db', 'worker-1']) {
-      const i = byType(captured, INSTANCE).find((x) => x.name === name) as Captured;
+      const i = byType(graph, INSTANCE).find((x) => x.name === name) as Captured;
       const ud = Buffer.from(
         unsealMockInput<Array<{ userData: string }>>(i.inputs.metadatas)[0].userData,
         'base64',
@@ -297,17 +301,17 @@ describe('buildLinodeK8sProgram resource graph', () => {
   });
 
   it('tags workers as static pool members', () => {
-    const w = byType(captured, INSTANCE).find((x) => x.name === 'worker-1') as Captured;
+    const w = byType(graph, INSTANCE).find((x) => x.name === 'worker-1') as Captured;
     expect(w.inputs.tags).toEqual(
       expect.arrayContaining(['role:worker', 'cluster-autoscaler-node:static']),
     );
   });
 
   describe('firewall', () => {
-    const rules = () => byType(captured, 'linode:index/firewall:Firewall')[0].inputs.inbounds;
+    const rules = () => byType(graph, 'linode:index/firewall:Firewall')[0].inputs.inbounds;
 
     it('drops inbound by default and has the four rule groups', () => {
-      const fw = byType(captured, 'linode:index/firewall:Firewall')[0].inputs;
+      const fw = byType(graph, 'linode:index/firewall:Firewall')[0].inputs;
       expect(fw.inboundPolicy).toBe('DROP');
       expect(fw.outboundPolicy).toBe('ACCEPT');
       // biome-ignore lint/suspicious/noExplicitAny: a test double or parsed fixture, typed loosely on purpose

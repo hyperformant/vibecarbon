@@ -67,8 +67,11 @@ vi.mock('@pulumi/pulumi/automation/index.js', () => ({
 }));
 
 describe('destroyStack — loud partial detection (M3 Task 9f)', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     createOrSelectStackMock.mockReset();
+    // The first open of a stack in the process probes its state (one
+    // exportStack); a probe left from another test would skip that.
+    (await import('../../../src/lib/iac/index.js')).__resetStateProbesForTests();
   });
 
   it('clears the lock a killed deploy left before it refreshes or destroys', async () => {
@@ -196,6 +199,11 @@ describe('destroyStack — loud partial detection (M3 Task 9f)', () => {
       exportStackThrows: true,
       destroyResult: { summary: { result: 'succeeded', resourceChanges: {} } },
     });
+    // The open's probe reads the state; the cross-check's export is the one that fails.
+    stack.exportStack = vi
+      .fn()
+      .mockResolvedValueOnce({ deployment: { resources: [] } })
+      .mockRejectedValue(new Error('export failed'));
     createOrSelectStackMock.mockResolvedValue(stack);
 
     const { destroyStack } = await import('../../../src/lib/iac/index.js');
@@ -203,6 +211,7 @@ describe('destroyStack — loud partial detection (M3 Task 9f)', () => {
 
     expect(out.destroyed).toBe(true);
     expect(stack.workspace.removeStack).toHaveBeenCalledWith('e1');
+    expect(stack.exportStack).toHaveBeenCalledTimes(2);
   });
 
   // Still an idempotent no-op — but only after the staleness window has been
