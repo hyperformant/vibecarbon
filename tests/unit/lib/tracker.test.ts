@@ -128,9 +128,14 @@ describe('createTracker', () => {
     tracker.finish();
 
     // Both steps land in the summary: the abandoned one under its start label.
+    // (The START line names it too, so only the summary section is read.)
     const log = await readLogWhenFlushed(tracker.logPath as string, 'Finished:');
-    expect(log).toContain('never stopped');
-    expect(log).toContain('next done');
+    const summary = log.split('=== Step Summary ===')[1] ?? '';
+    const steps = summary
+      .split('\n')
+      .map((line) => line.trim().split(/\s{2,}/)[1])
+      .filter(Boolean);
+    expect(steps).toEqual(['never stopped', 'next done', 'TOTAL']);
   });
 
   it('prints the stats note only when more than one step was recorded', async () => {

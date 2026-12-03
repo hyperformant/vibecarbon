@@ -111,15 +111,15 @@ describe('scaleway-dns getZones', () => {
   });
 
   it("surfaces Scaleway's {message} envelope without echoing the secret key", async () => {
-    fetchMock.mockResolvedValueOnce(
-      new Response(JSON.stringify({ message: 'denied authentication' }), { status: 401 }),
+    // A fresh 401 for every call, so the no-echo check reads the API's error.
+    fetchMock.mockImplementation(async () =>
+      Response.json({ message: 'denied authentication' }, { status: 401 }),
     );
 
     const { getZones } = await import(MOD);
-    await expect(getZones('super-secret-key')).rejects.toThrow(
-      /Scaleway DNS API error: denied authentication/,
-    );
-    await expect(getZones('super-secret-key')).rejects.not.toThrow(/super-secret-key/);
+    const err = await getZones('super-secret-key').catch((e: Error) => e);
+    expect(err.message).toMatch(/Scaleway DNS API error: denied authentication/);
+    expect(err.message).not.toContain('super-secret-key');
   });
 
   it('turns 403 "domain not found" into onboarding guidance, not an auth message', async () => {

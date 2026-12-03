@@ -114,7 +114,9 @@ const REGEX_NEXT_LINE_RE = /^\s*\/(?![/*])/;
  *  Early) stays optional — only generic HTTP layers see it. */
 const STATUS_FLOOR = [408, 429, 500, 502, 503, 504];
 
-const TIMEOUT_VOCAB = /ETIMEDOUT|TimeoutError|timed[ _-]?out|timedOut|timeout|deadline exceeded/i;
+// Word-bounded, so a `setTimeout` beside a classifier is not a timeout wording.
+const TIMEOUT_VOCAB =
+  /ETIMEDOUT|TimeoutError|\btimed[ _-]?out\b|\btimedOut\b|\btimeout\b|deadline exceeded/i;
 const DROP_VOCAB =
   /ECONNRESET|connection reset|connection refused|connection closed|broken pipe|socket hang up|hang up|\bEOF\b/i;
 
@@ -259,6 +261,16 @@ function isCommentLine(line: string): boolean {
   return trimmed.startsWith('*') || trimmed.startsWith('//') || trimmed.startsWith('/*');
 }
 
+/** A window without its comment lines and trailing ` // ...` comments: a wording
+ *  in prose beside a classifier is not one it matches. */
+function codeOnly(window: string): string {
+  return window
+    .split('\n')
+    .filter((line) => !isCommentLine(line))
+    .map((line) => line.replace(/\s\/\/\s.*$/, ''))
+    .join('\n');
+}
+
 /** Count how many canonical wordings a declaration window carries. */
 function probeHits(window: string): number {
   return VOCAB_PROBES.filter((p) => window.toLowerCase().includes(p.toLowerCase())).length;
@@ -380,9 +392,9 @@ describe('transient-classifier census', () => {
         site,
         `registered network-wording classifier not detected: ${keyOf(row)}`,
       ).toBeDefined();
-      if (!TIMEOUT_VOCAB.test(site?.window)) violations.push(`${keyOf(row)} — no timeout wording`);
-      if (!DROP_VOCAB.test(site?.window))
-        violations.push(`${keyOf(row)} — no connection-drop wording`);
+      const code = codeOnly(site?.window ?? '');
+      if (!TIMEOUT_VOCAB.test(code)) violations.push(`${keyOf(row)}: no timeout wording`);
+      if (!DROP_VOCAB.test(code)) violations.push(`${keyOf(row)}: no connection-drop wording`);
     }
     expect(
       violations,

@@ -415,7 +415,11 @@ describe('env docs census — supporting files exist where expected', () => {
   });
 
   it('src/create.js copies .env.local.example alongside .env.example', () => {
-    const src = readRepoFile('src', 'create.js');
-    expect(src).toMatch(/\.env\.local\.example/);
+    // Code lines only: a comment naming the file is not a copy of it.
+    const code = readRepoFile('src', 'create.js')
+      .split('\n')
+      .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line))
+      .join('\n');
+    expect(code).toMatch(/join\(projectDir,\s*'\.env\.local\.example'\)/);
   });
 });
