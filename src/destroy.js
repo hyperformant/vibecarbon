@@ -3014,14 +3014,13 @@ export async function cleanupDnsRecords({
  *
  * @param {{ start: (m: string) => void, message: (m: string) => void, stop: (m: string) => void }} spin
  * @param {object} opts sweepEnvironmentServers' arguments, with `results` for
- *   its leak ledger and `envConfig` for the persisted roles
+ *   its leak ledger
  */
-async function sweepSurvivingServers(spin, { results, envConfig, ...sweep }) {
+async function sweepSurvivingServers(spin, { results, ...sweep }) {
   spin.start('Checking for surviving environment servers');
   const { deleted, scanned } = await sweepEnvironmentServers({
     ...sweep,
     leaks: results.leaks,
-    roles: (envConfig.servers || []).map((sv) => sv.role),
     onProgress: (message) => spin.message(message),
   });
   results.servers.push(...deleted);
@@ -3162,10 +3161,10 @@ async function destroyComposeTier({
     );
   }
 
-  // Backstop: account for every server this environment still has standing.
-  // The deletes above look up one name per stack; `scale` can leave a second
-  // server behind under its temporary `-new` name, outside Pulumi state, which
-  // no by-name lookup here was ever asked for (see lib/destroy/server-sweep.js).
+  // Backstop: account for every server this environment still has standing,
+  // by its labels. The deletes above look up one name per stack; `scale` can
+  // leave a second server behind under its temporary `-new` name, outside
+  // Pulumi state (see lib/destroy/server-sweep.js).
   // Runs BEFORE the firewall delete so a straggler isn't holding it attached.
   // `handledIds` tells a server deleted above, still in a lagging listing,
   // apart from one nobody reaped.
@@ -3177,7 +3176,6 @@ async function destroyComposeTier({
       environment,
       args,
       deployMode: envConfig.deployMode,
-      envConfig,
       alreadyHandledIds: handledIds,
       providerName: Provider.NAME,
     });

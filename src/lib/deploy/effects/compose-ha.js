@@ -234,7 +234,9 @@ async function haProvisionServers(ctx) {
   // env-level serverType alone). Each stack keeps its server's recorded type,
   // or `up` would resize the scaled server back; only a type this deploy was
   // asked for (`deploy -server-type`, ctx.serverTypeRequested) applies to both
-  // stacks, even one equal to the env's recorded type.
+  // stacks, even one equal to the env's recorded type. A pair that has run
+  // never asks: the deploy wizard refuses a new type there (prompts.js), as
+  // both ups run at once.
   //
   // Before the standby server exists, a first deploy that failed after the
   // skeleton save has the standby type it resolved on record under

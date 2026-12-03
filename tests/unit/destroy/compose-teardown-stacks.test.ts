@@ -12,7 +12,8 @@
  *   - each stack's firewall and the pair's one SSH key, each only after
  *     assertNoForeignNameClaim, and no longer the bare-env firewall name
  *     compose's own server would have had;
- *   - the surviving-server sweep reaps what a killed scale left (`-new`).
+ *   - the surviving-server sweep reaps what a killed scale left (`-new`), by
+ *     its labels, and leaves a server that only shares a name.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -238,6 +239,24 @@ describe('compose-ha destroy: the compose teardown over both stacks', () => {
     const { results, lines } = await destroy(haEnv(PAIR));
     expect(world.calls).toContain('deleteServer 301');
     expect(results.servers).toContain('proj-e2-primary-new');
+    expect(lines).toEqual([]);
+  });
+
+  it('a server named like the pair but not labelled for it is left standing, whoever made it', async () => {
+    world.servers.push(
+      // Project `proj-e2` env `standby-new` makes `proj-e2-standby-new` too.
+      {
+        id: 901,
+        name: 'proj-e2-standby-new',
+        labels: { 'managed-by': 'vibecarbon', project: 'proj-e2', environment: 'standby-new' },
+      },
+      // Made by hand, with no labels.
+      { id: 902, name: 'proj-e2-primary-new', labels: {} },
+    );
+    const { lines } = await destroy(haEnv(PAIR));
+    expect(world.calls).toContain('listServers');
+    expect(world.calls).not.toContain('deleteServer 901');
+    expect(world.calls).not.toContain('deleteServer 902');
     expect(lines).toEqual([]);
   });
 });
