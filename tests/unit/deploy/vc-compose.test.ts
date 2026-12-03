@@ -248,7 +248,11 @@ describe('renderBundle stages vc-compose with the deploy -f set', () => {
   }
 
   it('every other staged artifact reaches Compose only through vc-compose', () => {
-    const bundle = stage(FEATURES['every add-on + dns-01']);
+    const bundle = stage(FEATURES['every add-on']);
+    // The add-on overlays are staged, so the census below scans them too.
+    for (const addon of ['observability', 'redis', 'n8n', 'metabase']) {
+      expect(existsSync(join(bundle, `docker-compose.${addon}.yml`)), addon).toBe(true);
+    }
     const offenders: string[] = [];
     const callers: string[] = [];
     for (const full of sourceFiles(bundle)) {

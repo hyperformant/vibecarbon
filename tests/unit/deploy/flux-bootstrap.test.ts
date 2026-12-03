@@ -81,11 +81,13 @@ beforeEach(() => {
 });
 
 describe('installFluxIfAbsent', () => {
-  it('pins the Flux release deploy.yml used', () => {
-    expect(FLUX_VERSION).toBe('v2.10.0');
+  it('installs the Flux release the docs name', () => {
     expect(FLUX_INSTALL_URL).toBe(
-      'https://github.com/fluxcd/flux2/releases/download/v2.10.0/install.yaml',
+      `https://github.com/fluxcd/flux2/releases/download/${FLUX_VERSION}/install.yaml`,
     );
+    for (const doc of ['carbon/k8s/flux/README.md', 'carbon/content/docs/cli.mdx']) {
+      expect(readFileSync(join(REPO_ROOT, doc), 'utf-8'), doc).toContain(`Flux ${FLUX_VERSION}`);
+    }
   });
 
   const WAIT = [

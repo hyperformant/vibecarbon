@@ -2272,7 +2272,7 @@ describe('applyK3sManifests — S3-egress VPC allowance (M3 Task 9c)', () => {
     );
   }
 
-  it('DO-like ProviderClass + vpcCidr: applies EXACTLY the 3 S3-purposed additive policies, pinned to the SAME vpcCidr value the deploy used', async () => {
+  it('DO-like ProviderClass + vpcCidr: applies exactly the app and db S3-egress policies, pinned to the vpcCidr the deploy used', async () => {
     const { applyK3sManifests } = await k3sPromise;
     const projectDir = makeProjectDir();
 

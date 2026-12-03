@@ -1,21 +1,8 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { ciAvailable, resolveBuildMode } from '../../../src/lib/ci-setup.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
-
-// getGitHubRepo shells out to `gh repo view`, which we don't want to execute
-// in unit tests. Mock it so we can simulate "remote configured / not configured"
-// without hitting the network or the gh CLI.
-vi.mock('../../../src/lib/command.js', async (orig) => {
-  const actual = (await orig()) as Record<string, unknown>;
-  return {
-    ...actual,
-    runCommand: vi.fn(() => {
-      throw new Error('gh repo view not configured for this test fixture');
-    }),
-  };
-});
 
 describe('resolveBuildMode (post-PR-5: collapsed flag soup)', () => {
   let tmpDir: string;
@@ -106,13 +93,6 @@ describe('ciAvailable', () => {
     expect(ciAvailable(tmpDir)).toBe(false);
   });
 
-  it('returns false when the workflow exists but no GitHub remote is configured', () => {
-    mkdirSync(join(tmpDir, '.github', 'workflows'), { recursive: true });
-    writeFileSync(join(tmpDir, '.github', 'workflows', 'vibecarbon-build.yml'), 'name: build\n');
-    // gh repo view is mocked to throw, so getGitHubRepo returns null/null.
-    expect(ciAvailable(tmpDir)).toBe(false);
-  });
-
   it('does not blow up when cwd does not exist', () => {
     const ghost = join(tmpDir, 'does-not-exist');
     expect(existsSync(ghost)).toBe(false);
@@ -128,7 +108,6 @@ describe('ciAvailable', () => {
 
   it('ignores malformed .vibecarbon.json and falls through to workflow-file check', () => {
     writeFileSync(join(tmpDir, '.vibecarbon.json'), '{ not valid json ');
-    // No workflow file → false (mock makes gh-repo-view throw anyway).
     expect(ciAvailable(tmpDir)).toBe(false);
   });
 

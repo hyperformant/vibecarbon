@@ -23,7 +23,7 @@ import {
   PLATFORM_BUILD_FLAG,
   TARGET_PLATFORM,
 } from '../../../src/lib/deploy/platform.js';
-import { REPO_ROOT, sourceFiles } from '../../_shared/source-files.js';
+import { REPO_ROOT, sourceFiles, stripComments } from '../../_shared/source-files.js';
 
 const SRC_ROOT = join(REPO_ROOT, 'src');
 
@@ -200,17 +200,17 @@ describe('every operator-supplied server type is guarded', () => {
   const GUARDED_ENTRY_POINTS = [
     ['scale.js', 'assertAmd64ServerType', '-type'],
     ['failover.js', 'assertAmd64ServerType', '-server-type'],
-    ['lib/deploy/prompts.js', 'assertAmd64ServerType', '.vibecarbon.json'],
+    ['lib/deploy/prompts.js', 'assertAmd64ServerType', '.vibecarbon/state.json'],
     // Persisted per-role types reused with no flag (scale's converge re-feed
     // and CA re-patch; failover's partially overridden converge) go through
     // the one shared helper, which itself calls the guard.
-    ['lib/scale-plan.js', 'assertAmd64ServerType', '.vibecarbon.json'],
+    ['lib/scale-plan.js', 'assertAmd64ServerType', '.vibecarbon/state.json'],
     ['scale.js', 'assertPersistedRoleTypes(', 'plan?.newValues'],
     ['lib/iac/converge-cluster.js', 'assertPersistedRoleTypes(', 'normalizedOverrides'],
   ] as const;
 
   it.each(GUARDED_ENTRY_POINTS)('%s calls %s (%s)', (rel, guard, label) => {
-    const src = sourceOf(rel);
+    const src = stripComments(sourceOf(rel));
     expect(src).toContain(guard);
     expect(src).toContain(label);
   });

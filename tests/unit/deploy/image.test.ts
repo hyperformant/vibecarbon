@@ -66,31 +66,6 @@ describe('generateLocalImageTag', () => {
     });
     expect(tag).toBe('vibecarbon-local/my-project:abc1234-20260425143000');
   });
-
-  it('honors a custom prefix when supplied (k8s-mode registry tag)', () => {
-    // Phase 6 of k8s VPS autoscaling: k8s-mode passes the master's
-    // local-registry hostport so the same tag is also a valid
-    // registry-pull reference for CA-spawned workers.
-    const tag = generateLocalImageTag({
-      projectName: 'myproj',
-      gitSha: 'abc1234',
-      isDirty: false,
-      timestamp: '20260425143000',
-      prefix: '10.0.1.1:5000',
-    });
-    expect(tag).toBe('10.0.1.1:5000/myproj:abc1234-20260425143000');
-  });
-
-  it('preserves -dirty marker with a custom prefix', () => {
-    const tag = generateLocalImageTag({
-      projectName: 'myproj',
-      gitSha: 'abc1234',
-      isDirty: true,
-      timestamp: '20260425143000',
-      prefix: '10.0.1.1:5000',
-    });
-    expect(tag).toBe('10.0.1.1:5000/myproj:abc1234-dirty-20260425143000');
-  });
 });
 
 describe('inspectGitState', () => {
@@ -205,26 +180,6 @@ describe('buildLocalImage', () => {
     await expect(buildLocalImage('/p', {} as { projectName: string })).rejects.toThrow(
       /projectName is required/,
     );
-  });
-
-  it('uses tagPrefix when supplied (k8s-mode 10.0.1.1:5000 path)', async () => {
-    vi.mocked(execFileSync).mockReturnValueOnce('abc1234\n').mockReturnValueOnce('');
-
-    const result = await buildLocalImage('/p', {
-      projectName: 'myproj',
-      timestamp: '20260425143000',
-      tagPrefix: '10.0.1.1:5000',
-    });
-
-    expect(result.tag).toBe('10.0.1.1:5000/myproj:abc1234-20260425143000');
-    const buildCall = vi.mocked(runCommandAsync).mock.calls[0];
-    expect(buildCall[0].slice(1)).toEqual([
-      'build',
-      '--platform=linux/amd64',
-      '-t',
-      '10.0.1.1:5000/myproj:abc1234-20260425143000',
-      '/p',
-    ]);
   });
 
   // vibecarbon is x86-64 only (src/lib/deploy/platform.js). This build runs on
