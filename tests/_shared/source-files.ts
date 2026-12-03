@@ -14,6 +14,16 @@ export function readRepoFile(...parts: string[]): string {
 }
 
 /**
+ * JS or TS source with its block and line comments removed, so a census
+ * matches code, not a name quoted in a comment. Block comments go first, so a
+ * `//` inside one cannot cut the strip short. A `//` inside a string (a URL)
+ * also ends the line here; match on names, not on text after a URL.
+ */
+export function stripComments(source: string): string {
+  return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+}
+
+/**
  * The one recursive file walk for source censuses: tests that list the files
  * under a directory and pin their text. A census is only as good as the set
  * of files it scans, so there is one walk to read, and every census says its
