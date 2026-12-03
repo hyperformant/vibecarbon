@@ -906,7 +906,7 @@ export async function gatherDeploymentConfig(args) {
         [
           `${environment} runs ${deployTier}, and a deploy never changes a running pair's server ` +
             'type: it would resize the primary and the standby in place at the same time, with ' +
-            `nothing to fail over to while both are down. to move it to ${args.serverType}, use ` +
+            `nothing to fail over to while both are down. To move it to ${args.serverType}, use ` +
             'scale, which never resizes both sides at once:',
           `vibecarbon scale ${environment} -type ${args.serverType}`,
         ].join('\n'),
