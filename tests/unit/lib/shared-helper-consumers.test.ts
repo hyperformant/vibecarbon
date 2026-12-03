@@ -521,7 +521,6 @@ const REGISTRY = [
       'tests/unit/deploy/env-scope-writers.test.ts',
       'tests/unit/deploy/retired-fence-entrypoints-census.test.ts',
       'tests/unit/deploy/walg-archive-script-parity.test.ts',
-      'tests/unit/lib/shared-helper-consumers.test.ts',
     ],
     deepTests: ['tests/unit/lib/source-files.test.ts'],
   },

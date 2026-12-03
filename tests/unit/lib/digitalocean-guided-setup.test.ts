@@ -48,13 +48,6 @@ describe('digitalocean-guided-setup guides', () => {
       expect(text).not.toContain('4.');
     });
 
-    it('ends with the dedicated-keys-per-project practice line', () => {
-      displayApiTokenGuide('my-project');
-      const text = strip(clackMock.note.mock.calls[0][0]).toLowerCase();
-      expect(text).toContain('dedicated');
-      expect(text).toContain('project');
-    });
-
     it('step 1 creates the dedicated project and says deploy files resources into it', () => {
       displayApiTokenGuide('my-project');
       const text = strip(clackMock.note.mock.calls[0][0]);

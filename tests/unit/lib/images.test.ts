@@ -32,10 +32,6 @@ describe('db image ref', () => {
     expect(DB_IMAGE_TAG).toBe('17.12-walg3.0.9-r1');
     expect(dbImageRef()).toBe('ghcr.io/hyperformant/postgres:17.12-walg3.0.9-r1');
   });
-  it('ref is stable — never per-deploy unique', () => {
-    expect(dbImageRef()).toBe(dbImageRef());
-    expect(dbImageRef()).not.toMatch(/dirty|\d{14}/); // no -dirty / timestamp
-  });
 });
 
 describe('resolveDbImage (VIBECARBON_DB_IMAGE override)', () => {

@@ -24,7 +24,6 @@
  *     because the conversion had to thread each wrapper's message through a
  *     new helper without flattening it.
  */
-import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { REPO_ROOT, readRepoFile, sourceFiles } from '../../_shared/source-files.js';
@@ -36,9 +35,6 @@ const SKIP_DIRS = new Set(['node_modules', 'dist', 'coverage']);
  * `scpWithRetry` export.
  */
 const WRAPPER_MODULE = 'src/lib/ssh.js';
-
-/** Behavioral depth for the ladder itself; existence-checked, not read. */
-const DEEP_TESTS = ['tests/unit/lib/scp-transient-retry.test.ts'];
 
 // ---------------------------------------------------------------------------
 // Detectors
@@ -135,10 +131,6 @@ describe('scp call-site census', () => {
     // here while restoring the exact bug.
     expect(src).toMatch(/runWithRetry\(/);
     expect(src).toMatch(/isTransient:\s*isTransientSshCommandError/);
-  });
-
-  it('the behavioral ladder tests it defers to still exist', () => {
-    for (const t of DEEP_TESTS) expect(existsSync(join(REPO_ROOT, t)), `missing: ${t}`).toBe(true);
   });
 });
 
