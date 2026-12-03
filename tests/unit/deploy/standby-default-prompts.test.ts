@@ -486,4 +486,46 @@ describe('deploy wizard HA standby', () => {
       expect(providerWrites).toEqual([]);
     });
   });
+
+  describe('a -server-type the catalog does not list (a typo)', () => {
+    const TYPO = 's-2vcpu-4gb-amdd';
+
+    for (const mode of ['compose', 'k8s'] as const) {
+      it(`${mode}-ha: refuses it by name before anything is saved or created, never a standby role default`, async () => {
+        seed(DigitalOceanProvider, '2026-10-22/digitalocean');
+        await expect(
+          runPrompts({
+            mode,
+            args: { yes: true, region: 'nyc3', secondaryRegion: 'tor1', serverType: TYPO },
+          }),
+        ).rejects.toThrow(/exit 1/);
+        expect(clackMock.log.error.mock.calls.map(([line]) => String(line))).toEqual([
+          "-server-type s-2vcpu-4gb-amdd is not in DigitalOcean's server catalog, so nothing was created",
+        ]);
+        const hint = String(clackMock.log.info.mock.calls.at(-1)?.[0]);
+        expect(hint).toContain('https://www.digitalocean.com/pricing/droplets');
+        expect(hint.split('\n').at(-1)).toBe('  vibecarbon deploy prod');
+        expect(providerWrites).toEqual([]);
+      });
+    }
+
+    it('a listed -server-type still sizes the standby as before', async () => {
+      seed(DigitalOceanProvider, '2026-10-22/digitalocean');
+      const out = await runPrompts({
+        args: { yes: true, region: 'nyc3', secondaryRegion: 'tor1', serverType: 's-2vcpu-4gb-amd' },
+      });
+      expect(out.serverType).toBe('s-2vcpu-4gb-amd');
+      // tor1 sells no -amd: premium Intel at the same size.
+      expect(out.standbyServerTypes).toEqual({ serverType: 's-2vcpu-4gb-intel' });
+      expect(clackMock.log.error).not.toHaveBeenCalled();
+    });
+
+    it('offline (no live catalog) nothing is checked, as before', async () => {
+      const out = await runPrompts({
+        args: { yes: true, region: 'nyc3', secondaryRegion: 'tor1', serverType: TYPO },
+      });
+      expect(out.serverType).toBe(TYPO);
+      expect(clackMock.log.error).not.toHaveBeenCalled();
+    });
+  });
 });

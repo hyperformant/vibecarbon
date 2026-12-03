@@ -128,7 +128,7 @@ import {
   mintAttemptId,
 } from './lib/services/addon-start.js';
 import { enabledAddonNames } from './lib/services/standby-policy.js';
-import { haStandbyType } from './lib/sizing.js';
+import { haStandbyType, notInCatalog } from './lib/sizing.js';
 import { sshKeyPathFor, sshRun, sshRunScript } from './lib/ssh.js';
 import { useRecordedImageSet } from './lib/version-channel.js';
 import { pushBaseBackupAfterPromote } from './lib/walg/post-promote-backup.js';
@@ -243,6 +243,27 @@ function refuseOrContinue(gate) {
 }
 
 /**
+ * Refuse (throw, with a `hint`) a scale to a type the live catalog does not
+ * list at all, before anything moves: a typo, or a type the provider stopped
+ * selling. No stand-in has its size, so it must never become a role default
+ * (sizing.js notInCatalog). Offline nothing is checked.
+ *
+ * @param {object} Provider - a provider class
+ * @param {string} environment
+ * @param {Array<string|undefined>} types - the types asked for
+ */
+function assertTypesInCatalog(Provider, environment, types) {
+  const unknown = types.find((type) => type && notInCatalog(Provider, type));
+  if (!unknown) return;
+  throw Object.assign(
+    new Error(`${unknown} is not in ${Provider.NAME}'s server catalog, so nothing was changed`),
+    {
+      hint: `run scale without -type to pick one from the list:\n  vibecarbon scale ${environment}`,
+    },
+  );
+}
+
+/**
  * The types an HA pair's standby is scaled to, by role, when the scale asks
  * for `types`: each type where the standby's location sells it, else that
  * location's equivalent (haStandbyType, the pick a first deploy sizes the
@@ -250,8 +271,9 @@ function refuseOrContinue(gate) {
  * scale never resizes one side and then fails on the other. `primaryRegion`
  * is given when the primary is scaled too: it takes the types as asked, so
  * its location must sell them. Throws the refusal (with a `hint`) when there
- * is no catalog to settle from, when the primary's location does not sell a
- * type, or when nothing fits at the standby's.
+ * is no catalog to settle from, when a type is not in it at all, when the
+ * primary's location does not sell a type, or when nothing fits at the
+ * standby's.
  *
  * @param {object} Provider - a provider class
  * @param {object} args
@@ -275,6 +297,7 @@ export function settleStandbyScaleTypes(
         `and that ${Provider.NAME}'s API answers, then scale again`,
     );
   }
+  assertTypesInCatalog(Provider, environment, Object.values(types));
   const retry = `\n  vibecarbon scale ${environment} -type <type>`;
   const standby = {};
   for (const [role, type] of Object.entries(types).filter(([, t]) => t)) {
@@ -513,6 +536,9 @@ async function scaleCompose(environment, envConfig, projectConfig, options = {})
     p.outro('');
     return;
   }
+  // Every target: single compose and a primary-only scale never reach
+  // settleStandbyScaleTypes below, which checks the same for the standby.
+  refuseOrContinue(() => assertTypesInCatalog(Provider, environment, [newType]));
 
   // compose-ha: a standby replacement is built on the type settled for its own
   // location, before any server is built (settleStandbyScaleTypes). Without
@@ -2611,10 +2637,10 @@ async function scaleK8s(environment, envConfig, projectConfig, parsed) {
   // type its location does not sell before any Pulumi run (offline there is
   // nothing to check against). k8s-ha settles each side's types below.
   if (!isHA && Provider._locationTypes) {
+    const asked = [newValues.masterType, newValues.dbType, newValues.workerType];
+    refuseOrContinue(() => assertTypesInCatalog(Provider, environment, asked));
     const sold = Provider._locationTypes[region] ?? new Set();
-    const unsold = [newValues.masterType, newValues.dbType, newValues.workerType].find(
-      (type) => type && !sold.has(type),
-    );
+    const unsold = asked.find((type) => type && !sold.has(type));
     if (unsold) {
       p.log.error(
         `the cluster's location ${region} does not sell ${unsold}, so the cluster cannot be scaled to it`,

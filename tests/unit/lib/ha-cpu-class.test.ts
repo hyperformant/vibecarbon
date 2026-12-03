@@ -294,6 +294,46 @@ describe('haStandbyType: a type bigger than every candidate (a scale up)', () =>
   });
 });
 
+describe('haStandbyType: a type the catalog does not list at all', () => {
+  // [provider, standby location, unlisted type, a listed type, what it resolves to]
+  const cases = [
+    [
+      DigitalOceanProvider,
+      'digitalocean',
+      'tor1',
+      's-4vcpu-8gb-amdd',
+      's-4vcpu-8gb-amd',
+      's-4vcpu-8gb-intel',
+    ],
+    [HetznerProvider, 'hetzner', 'ash', 'cpx42x', 'cpx42', 'cpx41'],
+    [VultrProvider, 'vultr', 'ord', 'vhf-4c-16g', 'vhf-4c-16gb', 'vc2-6c-16gb'],
+    [ScalewayProvider, 'scaleway', 'nl-ams-1', 'DEV1-XXL', 'DEV1-L', 'DEV1-L'],
+    // A GPU type: real, but the parse leaves it out (Linode has one class).
+    [LinodeProvider, 'linode', 'us-east', 'g1-gpu-rtx6000-1', 'g6-standard-8', 'g6-standard-8'],
+  ] as const;
+
+  for (const [Provider, name, region, unlisted, listed, resolved] of cases) {
+    it(`${name}: null for every role, never a role default; a listed type resolves as before`, () => {
+      seed(Provider, `2026-10-22/${name}`);
+      for (const role of ['compose', 'master', 'db', 'worker']) {
+        expect(haStandbyType(Provider, unlisted, region, role), role).toBeNull();
+      }
+      expect(haStandbyType(Provider, listed, region, 'master')).toBe(resolved);
+    });
+  }
+
+  it('an ARM type, which the live catalog leaves out, is null rather than rescued', () => {
+    seed(HetznerProvider, '2026-10-22/hetzner');
+    expect(haStandbyType(HetznerProvider, 'cax31', 'fsn1', 'compose')).toBeNull();
+  });
+
+  it('offline (no live catalog) nothing is checked, as before', () => {
+    expect(haStandbyType(DigitalOceanProvider, 's-4vcpu-8gb-amdd', 'tor1', 'master')).toBe(
+      's-4vcpu-8gb-amdd',
+    );
+  });
+});
+
 describe('standby location ranking: a matching pair first', () => {
   it('sfo3 primary, nyc3 without -amd: tor1 (-intel on both sides) wins over nyc3 (-amd beside regular)', () => {
     seed(DigitalOceanProvider, '2026-10-22/digitalocean');

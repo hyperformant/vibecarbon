@@ -222,6 +222,15 @@ function classRuleApplies(Provider) {
 }
 
 /**
+ * Is `type` missing from the live catalog (a typo, or a type the provider
+ * stopped selling or its parse leaves out, such as ARM or GPU)? Always false
+ * offline: with no catalog loaded there is nothing to check against.
+ */
+export function notInCatalog(Provider, type) {
+  return Boolean(Provider._locationTypes) && !Provider.SERVER_TYPES?.[type];
+}
+
+/**
  * The size floor a pick must meet for `role`: at least the vCPUs and RAM of
  * `type` (when known), and never under the role's RAM floor.
  *
@@ -400,12 +409,17 @@ export function haRoleSets(Provider, primaryRegion, standbyRegion, roles) {
  * or other classless type. A type the candidates cover still resolves from
  * them alone, so a stock-out of every candidate refuses as before.
  *
+ * A type the live catalog does not list at all (notInCatalog: a typo, a
+ * dropped type, ARM or GPU) is null, for the caller to refuse: no stand-in
+ * has its size to match, so one would quietly be a role default.
+ *
  * A provider with one class, no live catalog, or an ARM type keeps
  * `Provider.resolveServerTypeForRegion` (its price-only stand-in, and the
- * ARM->x86 rescue). Linode, the one-class provider, needs no larger-type
- * fallback: its catalog is global (parseCatalog lists every type in every
- * region), so a type it lists resolves to itself everywhere. Its parsed
- * catalog carries no class either, so one could not be kept.
+ * ARM->x86 rescue, which only offline reaches: a live catalog lists no ARM).
+ * Linode, the one-class provider, needs no larger-type fallback: its catalog
+ * is global (parseCatalog lists every type in every region), so a type it
+ * lists resolves to itself everywhere. Its parsed catalog carries no class
+ * either, so one could not be kept.
  *
  * @param {object} Provider - a provider class
  * @param {string} primaryType
@@ -414,6 +428,7 @@ export function haRoleSets(Provider, primaryRegion, standbyRegion, roles) {
  * @returns {string|null} null when nothing fits, for the caller to refuse
  */
 export function haStandbyType(Provider, primaryType, standbyRegion, role) {
+  if (notInCatalog(Provider, primaryType)) return null;
   if (!classRuleApplies(Provider) || Provider.isArmServerType(primaryType)) {
     return Provider.resolveServerTypeForRegion(primaryType, standbyRegion, role);
   }
