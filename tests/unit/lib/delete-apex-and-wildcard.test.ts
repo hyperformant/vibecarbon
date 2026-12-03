@@ -28,13 +28,11 @@
  * sequential one is the one dnsBackend (src/lib/dns-backend-helpers.js) builds
  * from the backend's deleteDNSRecord; Cloudflare's, tested here, is that one.
  *
- * These tests exercise `deleteApexAndWildcard` directly — same pattern as
- * `recordPulumiDestroyOutcome` in record-pulumi-destroy-outcome.test.ts —
- * plus source-text pins proving all three call sites (destroyComposeTier,
- * destroyK8sTier, destroyComposeHA) actually route through it. The ha.js
- * site's own root+wildcard behavior (through the real `destroyComposeHA`,
- * not just this helper) is additionally covered end-to-end in
- * tests/unit/deploy/compose-ha-destroy-teardown.test.ts.
+ * These tests exercise `deleteApexAndWildcard` directly (same pattern as
+ * `recordPulumiDestroyOutcome` in record-pulumi-destroy-outcome.test.ts),
+ * plus source-text pins proving the call sites route through it. ha.js's
+ * site is gone: compose-ha's destroy is compose's (destroyComposeTier, over
+ * both stacks), so destroy.js's cleanupDnsRecords is the one left.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { deleteApexAndWildcard } from '../../../src/lib/cloudflare-dns.js';
@@ -198,20 +196,16 @@ describe('deleteApexAndWildcard wiring (registry-driven destroy call sites)', ()
     expect(calls).toHaveLength(2);
   });
 
-  it('ha.js (destroyComposeHA) dispatches the pair helper via the registry exactly once', () => {
-    const calls = haSrc.match(/dns\.deleteApexAndWildcard\(/g) || [];
-    expect(calls).toHaveLength(1);
-    expect(haSrc).not.toMatch(/await import\(\s*'\.\.\/\.\.\/cloudflare-dns\.js'\s*\)/);
-    expect(haSrc).not.toMatch(/await import\(\s*'\.\.\/\.\.\/hetzner-dns\.js'\s*\)/);
+  it('ha.js deletes no DNS record: compose-ha destroys through cleanupDnsRecords', () => {
+    expect(haSrc).not.toMatch(/deleteApexAndWildcard\(/);
   });
 
-  it('BOTH destroy-side cleanups fold the 0.0.0.0 warm-up sentinel into ownership', () => {
+  it('the destroy-side cleanup folds the 0.0.0.0 warm-up sentinel into ownership', () => {
     // A deploy that died pre-provision leaves placeholder records no server
     // ever "owned" — each cleanup site must treat the warm-up sentinel as
     // ours or the filter refuses them forever (live evidence 2026-08-08:
     // d1 vs the DO outage). Behavioral coverage:
     // tests/unit/destroy/dns-cleanup-fallback.test.ts.
     expect(destroySrc).toMatch(/'0\.0\.0\.0'/);
-    expect(haSrc).toMatch(/'0\.0\.0\.0'/);
   });
 });

@@ -24,12 +24,7 @@ function between(text: string, from: string, to: string): string {
 
 describe('first-boot timing call sites', () => {
   it('ready waits only queue: nothing collects inline', () => {
-    for (const file of [
-      'lib/deploy/k8s/k3s.js',
-      'lib/deploy/effects/index.js',
-      'lib/deploy/effects/compose-ha.js',
-      'scale.js',
-    ]) {
+    for (const file of ['lib/deploy/k8s/k3s.js', 'lib/deploy/effects/index.js', 'scale.js']) {
       const text = src(file);
       expect(text, file).toContain('queueBootTiming(');
       expect(text, file).not.toMatch(/collectBootTiming|flushBootTiming/);
@@ -70,31 +65,27 @@ describe('first-boot timing call sites', () => {
     expect(text.slice(call - 40, call)).toContain('if (bootTimingDue)');
   });
 
-  it('compose: the server, inside the state-gated cloud-init wait', () => {
+  it('compose and compose-ha: each server, inside its state-gated cloud-init wait', () => {
     const block = between(
       src('lib/deploy/effects/index.js'),
-      "if (!state.shouldSkip('compose-setup-server'",
-      "state.completeStep('compose-setup-server'",
+      'if (state.shouldSkip(step, setupInputs)) return;',
+      'state.completeStep(step,',
     );
-    const wait = block.indexOf("'deploy.compose.cloudInitReady'");
+    const wait = block.indexOf(tpl('`#{node.perf}.cloudInitReady`'));
     const call = block.indexOf('queueBootTiming(');
     expect(wait).toBeGreaterThan(-1);
     expect(call).toBeGreaterThan(wait);
-    expect(block.slice(call)).toContain("prefix: 'deploy.compose'");
+    expect(block.slice(call)).toContain('prefix: node.perf');
   });
 
-  it('compose-ha: both servers, after the paired cloud-init wait', () => {
-    const fn = between(
-      src('lib/deploy/effects/compose-ha.js'),
-      'async function haSetupServers(',
-      '\n}\n',
-    );
-    const wait = fn.indexOf("'deploy.ha.compose.cloudInitReady.both'");
-    const call = fn.indexOf('queueBootTiming(');
-    expect(wait).toBeGreaterThan(-1);
-    expect(call).toBeGreaterThan(wait);
-    expect(fn.slice(call)).toContain("prefix: 'deploy.ha.compose.primary'");
-    expect(fn.slice(call)).toContain("prefix: 'deploy.ha.compose.standby'");
+  it("each server's prefix: deploy.compose, or deploy.ha.compose.<role> for a pair's", async () => {
+    const { composeNodes } = await import('../../../src/lib/deploy/effects/compose-nodes.js');
+    expect(composeNodes({ serverIp: '192.0.2.1' }).map((n) => n.perf)).toEqual(['deploy.compose']);
+    const pair = { primary: { ip: '192.0.2.1' }, standby: { ip: '192.0.2.2' } };
+    expect(composeNodes(pair).map((n) => n.perf)).toEqual([
+      'deploy.ha.compose.primary',
+      'deploy.ha.compose.standby',
+    ]);
   });
 
   it('scale: the replacement server, after its cloud-init wait', () => {

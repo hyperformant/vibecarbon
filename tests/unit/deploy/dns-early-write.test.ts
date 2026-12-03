@@ -227,9 +227,9 @@ describe('compose-ha: the HA records are written while both servers boot', () =>
     const run = runPlan(
       planDeploy('compose-ha'),
       haCtx(),
-      effects(REAL, { haSetupServers: cloudInit.promise }),
+      effects(REAL, { setupServer: cloudInit.promise }),
     );
-    await vi.waitFor(() => expect(calls).toContain('haSetupServers'));
+    await vi.waitFor(() => expect(calls).toContain('setupServer'));
     await vi.waitFor(() => expect(setupHA).toHaveBeenCalledTimes(1));
     cloudInit.release();
     await run;
@@ -248,7 +248,7 @@ describe('compose-ha: the HA records are written while both servers boot', () =>
     // One writer, as k8s-ha (k8s-ha-dns-single-writer.test.ts): no
     // single-server write of the same records before or after it.
     expect(setupSimple).not.toHaveBeenCalled();
-    expect(calls.indexOf('dns:setupHA')).toBeLessThan(calls.indexOf('haPullImages'));
+    expect(calls.indexOf('dns:setupHA')).toBeLessThan(calls.indexOf('setupServerFiles'));
   });
 
   // M1: the 0.0.0.0 warm-up (started at deploy start) writes the same apex
@@ -260,7 +260,7 @@ describe('compose-ha: the HA records are written while both servers boot', () =>
       { ...haCtx(), dnsWarmupPromise: warm.promise },
       effects(REAL),
     );
-    await vi.waitFor(() => expect(calls).toContain('haSetupServers'));
+    await vi.waitFor(() => expect(calls).toContain('setupServer'));
     await new Promise((r) => setTimeout(r, 20));
     expect(setupHA).not.toHaveBeenCalled();
     warm.release();

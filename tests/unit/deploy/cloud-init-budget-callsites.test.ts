@@ -20,17 +20,12 @@ import { describe, expect, it } from 'vitest';
 import { readRepoFile } from '../../_shared/source-files.js';
 
 describe('every setupServer call site passes the provider-owned cloud-init budget', () => {
-  it('compose-ha passes timeoutMs for BOTH servers, resolved from the env provider', () => {
-    const src = readRepoFile('src/lib/deploy/effects/compose-ha.js');
-    expect(src).toMatch(/providerFor\(envConfig\)\.CLOUD_INIT_READY_TIMEOUT_MS/);
-    expect(src).toMatch(/setupServer\(primary\.ip,\s*sshKeyPath,\s*timeoutMs\)/);
-    expect(src).toMatch(/setupServer\(standby\.ip,\s*sshKeyPath,\s*timeoutMs\)/);
-  });
-
-  it('the single-server effects path resolves the budget from the env provider', () => {
+  it('the compose effect, which runs on every server of both compose tiers, resolves the budget from the env provider', () => {
     const src = readRepoFile('src/lib/deploy/effects/index.js');
     expect(src).toMatch(/Provider\.CLOUD_INIT_READY_TIMEOUT_MS/);
-    expect(src).toMatch(/setupServerRemote\(serverIp,\s*sshKeyPath,\s*timeoutMs\)/);
+    expect(src).toMatch(/setupServerRemote\(node\.ip,\s*sshKeyPath,\s*timeoutMs\)/);
+    // compose-ha has no cloud-init wait of its own any more.
+    expect(readRepoFile('src/lib/deploy/effects/compose-ha.js')).not.toMatch(/setupServer\(/);
   });
 
   it('scale passes the budget when provisioning replacement servers', () => {

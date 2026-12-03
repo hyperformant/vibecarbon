@@ -31,7 +31,7 @@
  *     PRE-teardown interactive guards that run in destroy.js's main() before any
  *     plan executes — they are intentionally NOT plan steps.
  */
-import { isK8sTier } from '../tier-registry.js';
+import { isComposeTier, isK8sTier } from '../tier-registry.js';
 import { defineStep } from './step.js';
 
 // The shared teardown tail (decomposed from the former `finishDestroy`), in the
@@ -98,15 +98,11 @@ const k8sTail = () => [
  * @returns {import('./step.js').Step[]}
  */
 export function planDestroy(tier) {
-  if (tier === 'compose') {
+  if (isComposeTier(tier)) {
+    // One teardown for both compose tiers: compose-ha's two stacks are carried
+    // by ctx.plan.stackEnvs, as the k8s tiers' are.
     return [
       defineStep({ name: 'destroy-compose-services', effect: 'destroyComposeServices' }),
-      ...composeTail(),
-    ];
-  }
-  if (tier === 'compose-ha') {
-    return [
-      defineStep({ name: 'destroy-compose-ha', effect: 'destroyComposeHa' }),
       ...composeTail(),
     ];
   }

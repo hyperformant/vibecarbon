@@ -382,11 +382,7 @@ describe('planted fixtures', () => {
 const REMOTE_BUILD_SITES: Record<string, { gate: string; why: string }> = {
   'lib/deploy/effects/index.js:transferImage': {
     gate: 'isDirectDeploy',
-    why: 'single compose, direct mode (no local docker, or -direct)',
-  },
-  'lib/deploy/effects/compose-ha.js:haTransferImage': {
-    gate: 'isDirectDeploy',
-    why: 'compose-ha, direct mode only; a local build ships to both servers by delta',
+    why: 'both compose tiers, direct mode (no local docker, or -direct), on every server; a local build ships by delta',
   },
   'scale.js:prepareReplacementServer': {
     gate: "imagePlan === 'remote-build'",

@@ -170,14 +170,13 @@ const DELTA_MARKERS: Partial<Record<DeployMode, number>> = { 'compose-ha': 2 };
  * list a failure names:
  * - umbrellas that wrap other markers: the totals (`deploy.total`, and
  *   `cli.deploy.total`, the whole CLI process), `.full`, the k8s-ha arms,
- *   `.fan` and `setupFan` (`pullFan` is NOT here: it is serial work on the
- *   critical path and must be nameable), and the image delta, which runs
+ *   `.fan` (compose-ha's two Pulumi ups), and the image delta, which runs
  *   inside `image.transfer` (compose, once per compose-ha server) or
  *   `image.deliver` (k8s);
  * - work that runs in the background, whose residue on the critical path has
  *   its own `.await` marker or overlaps a later step: the base pulls, the
  *   compose stack pull (stackPull.await), the compose image transfer
- *   (transfer.await, and compose-ha's imageTransfer.await) and k8s-ha's early
+ *   (transfer.await, on compose-ha too) and k8s-ha's early
  *   replication transport;
  * - the Pulumi breakdown inside an iac.upStack marker (`.prepare`, `.resource.*`,
  *   `.seal`: the select/refresh before `up`, each resource's own time, which
@@ -187,7 +186,7 @@ const DELTA_MARKERS: Partial<Record<DeployMode, number>> = { 'compose-ha': 2 };
  *   node after its ready wait): it splits time the ready wait already holds.
  */
 const NOT_SERIAL =
-  /^(cli\.)?deploy\.total$|\.full$|^deploy\.ha\.k8s\.(primary|standby)$|\.fan$|setupFan$|\.iac\.upStack(\.(primary|standby))?\.(prepare|seal|resource\..+)$|^deploy\.image\.delta$|\.basePull$|^deploy\.compose\.imagesPull$|^deploy\.image\.transfer$|^deploy\.ha\.replication\.transportEarly$|\.boot\./;
+  /^(cli\.)?deploy\.total$|\.full$|^deploy\.ha\.k8s\.(primary|standby)$|\.fan$|\.iac\.upStack(\.(primary|standby))?\.(prepare|seal|resource\..+)$|^deploy\.image\.delta$|\.basePull$|^deploy\.compose\.imagesPull$|^deploy\.image\.transfer$|^deploy\.ha\.replication\.transportEarly$|\.boot\./;
 
 const STATE_UP =
   /\[state\] up (\S+): .*?\| backpressure (.+?) \| lock-waits (\d+)(?: \((\d+)s\))?/g;

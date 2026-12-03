@@ -12,8 +12,6 @@ import {
   checkDbLedgerStep,
   dockerhubLoginStep,
   ghcrLoginStep,
-  haAuditDatabaseStep,
-  haCheckDbLedgerStep,
   haConfigureReplicationStep,
   haFinalizeConfigStep,
   haK8sConfigureReplicationStep,
@@ -25,23 +23,15 @@ import {
   haK8sUpdateDnsStep,
   haK8sUploadSshKeyStep,
   haK8sVerifyStreamingStep,
+  haOpenReplicationPortsStep,
   haPersistPendingConfigStep,
   haProvisionServersStep,
-  haPullImagesStep,
-  haSeedKnownHostsStep,
-  haSetupBackupCronStep,
-  haSetupServerFilesStep,
-  haSetupServersStep,
   haStartComposeStackStep,
   haStartDnsUpdateStep,
-  haTransferImageStep,
   haUpdateDnsStep,
   haVerifyStreamingStep,
-  haWaitAdminReadyStep,
-  haWaitDockerReadyStep,
   haWaitForSshStep,
-  haWaitPrimaryPostgresStep,
-  haWriteNodeRolesStep,
+  haWriteAcmeRolesStep,
   haWriteReplicationOverlayStep,
   k8sDeployClusterStep,
   k8sUpdateDnsStep,
@@ -95,11 +85,10 @@ export function planDeploy(tier) {
     ];
   }
   if (tier === 'compose-ha') {
-    // Faithful decomposition of the (now removed) inlined deployComposeHA:
-    // every operation it ran over the primary+standby pair, in order. The
-    // conditionals it ran inline (the image delivery mode; managed vs manual
-    // DNS; the replication warn/hard-gate) live in the steps' when-gates and
-    // inside the effects, exactly as the single-compose plan defers them.
+    // The compose plan over the pair: every step whose effect is a compose one
+    // runs it on both servers (effects/compose-nodes.js). The ha* steps are
+    // what only a pair has: both regions, the pair's record, its DNS records,
+    // replication, each server's ACME issuer and the standby's own stack.
     return [
       openStateBackendStep(),
       haProvisionServersStep(),
@@ -107,21 +96,24 @@ export function planDeploy(tier) {
       // The HA record write overlaps boot; update-dns below is its barrier.
       haStartDnsUpdateStep(),
       haWaitForSshStep(),
-      haSeedKnownHostsStep(),
-      haSetupServersStep(),
-      haWaitDockerReadyStep(),
-      haCheckDbLedgerStep(),
-      haTransferImageStep(),
-      haSetupServerFilesStep(),
-      haWriteNodeRolesStep(),
-      haPullImagesStep(),
+      setupServerStep(),
+      checkDbLedgerStep(),
+      transferImageStep(),
+      dockerhubLoginStep(),
+      ghcrLoginStep(),
+      // Starts each server's stack pull; start-compose-stack awaits it.
+      setupServerFilesStep(),
+      // Starts the WireGuard tunnel; configure-replication awaits it.
+      haOpenReplicationPortsStep(),
+      // Each db reads its wal-g role from this file on its first start.
+      writeNodeRolesStep(),
+      haWriteAcmeRolesStep(),
       haUpdateDnsStep(),
-      // Shared with single compose: restores on the primary only.
+      // Restores on the primary only.
       restoreTlsStep(),
       haStartComposeStackStep(),
-      haWaitAdminReadyStep(),
-      haAuditDatabaseStep(),
-      haWaitPrimaryPostgresStep(),
+      waitAdminReadyStep(),
+      auditDatabaseStep(),
       haWriteReplicationOverlayStep(),
       haConfigureReplicationStep(),
       haVerifyStreamingStep(),
@@ -130,7 +122,7 @@ export function planDeploy(tier) {
       verifyHealthStep(),
       verifyTlsReadyStep(),
       snapshotTlsStep(),
-      haSetupBackupCronStep(),
+      setupBackupCronStep(),
       haFinalizeConfigStep(),
     ];
   }

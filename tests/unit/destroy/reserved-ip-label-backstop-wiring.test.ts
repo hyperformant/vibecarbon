@@ -58,13 +58,6 @@ vi.mock('../../../src/lib/deploy/k8s/index.js', async (orig) => {
   };
 });
 
-// compose-ha's own teardown deletes by name and is covered on its own
-// (compose-ha-destroy-teardown.test.ts); here it finds nothing.
-vi.mock('../../../src/lib/deploy/compose/ha.js', async (orig) => {
-  const real = (await orig()) as Record<string, unknown>;
-  return { ...real, destroyComposeHA: async () => ({ leaks: [], handledServerIds: [] }) };
-});
-
 import { createLeakLedger } from '../../../src/lib/destroy/leak-ledger.js';
 import { HetznerProvider } from '../../../src/lib/providers/hetzner.js';
 import { LinodeProvider } from '../../../src/lib/providers/linode.js';
@@ -203,7 +196,7 @@ describe('compose: asked only where the compose program makes an IP', () => {
 describe('compose-ha: each side asked by its own stack, where compose makes an IP', () => {
   it('COMPOSE_FLOATING_IP (Scaleway): asked once per side, primary then standby', async () => {
     holder.Provider = fakeProvider({ COMPOSE_FLOATING_IP: true }, true);
-    await run('destroyComposeHa', makeCtx('compose-ha', ['prod']));
+    await run('destroyComposeServices', makeCtx('compose-ha', ['prod-primary', 'prod-standby']));
     expect(labelCalls).toEqual([
       { project: 'proj', environment: 'prod-primary' },
       { project: 'proj', environment: 'prod-standby' },
@@ -214,7 +207,7 @@ describe('compose-ha: each side asked by its own stack, where compose makes an I
     expect(P.COMPOSE_FLOATING_IP).toBe(false);
     expect(typeof P.prototype.deleteReservedIpsByLabels).toBe('function');
     holder.Provider = fakeProvider({ COMPOSE_FLOATING_IP: P.COMPOSE_FLOATING_IP }, true);
-    await run('destroyComposeHa', makeCtx('compose-ha', ['prod']));
+    await run('destroyComposeServices', makeCtx('compose-ha', ['prod-primary', 'prod-standby']));
     expect(labelCalls).toEqual([]);
   });
 });

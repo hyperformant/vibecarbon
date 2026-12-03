@@ -17,10 +17,10 @@
  *   - compose, compose-ha: the health probe asks the app on the role primary
  *     over SSH (localhost:3000 inside the app container, so neither DNS nor a
  *     certificate still issuing can hold it; 3 minutes), and an unhealthy app
- *     exits 1 with the containers' states and log tail. A pending TLS names
- *     the Traefik log tail; the server's tls-retry cron retries issuance, and
- *     manual DNS gets the short first look. The snapshot copies acme.json
- *     from the primary.
+ *     fails the deploy with the containers' states and log tail. A pending
+ *     TLS names the Traefik log tail; the server's tls-retry cron retries
+ *     issuance, and manual DNS gets the short first look. The snapshot copies
+ *     acme.json from the primary.
  *   - k8s, k8s-ha: the health probe asks the public URL (DNS, the ingress and
  *     the app together, certificate verification off; 20 minutes for a cold
  *     cluster), so it needs a domain, and an unhealthy app fails the deploy
@@ -108,7 +108,9 @@ async function verifyHealth(ctx) {
   p.log.error(
     `Deploy produced an unhealthy app (probe status: ${health.status}):\n${health.details}`,
   );
-  process.exit(1);
+  // A throw, not process.exit(1): the deploy's finally blocks (the bundle's
+  // removal, the deploy log's flush) run, and the CLI still exits 1.
+  throw new Error(`App health probe failed: status ${health.status}`);
 }
 
 /**

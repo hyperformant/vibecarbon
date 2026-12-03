@@ -255,7 +255,6 @@ const NAMED: Readonly<Record<string, number>> = {
   'src/lib/deploy/k8s/gitops-deploy.js': 1,
   'src/lib/deploy/orchestrator.js': 7,
   'src/lib/deploy/plan/deploy-plan.js': 4,
-  'src/lib/deploy/plan/destroy-plan.js': 2,
   'src/lib/deploy/prompts.js': 1,
   'src/lib/deploy/walg-role.js': 1,
   'src/lib/destroy/preview.js': 2,

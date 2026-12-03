@@ -22,8 +22,9 @@
  *   - fail closed: an unknown class or step keeps the entry;
  *   - through the real destroy plan (planDestroy + runPlan + DESTROY_EFFECTS):
  *     a refused DNS delete keeps neither the stack nor the entry; a
- *     compose-ha teardown that throws keeps both and says to re-run; a re-run
- *     against resources already gone removes both (no keep-forever loop);
+ *     compose-ha server delete that fails keeps both and says to re-run; a
+ *     re-run against resources already gone removes both (no keep-forever
+ *     loop);
  *   - a step that throws offers a re-run exactly when its line keeps the
  *     entry, and in the compose plans no step after the stack-state step can
  *     keep it, so the two cannot disagree.
@@ -68,7 +69,6 @@ vi.mock('../../../src/lib/config.js', async (orig) => {
 const world = {
   serverDelete: 'gone' as 'gone' | 'deleted' | 'throws' | 'leaves-volume',
   refusedDns: [] as string[],
-  haTeardown: 'clean' as 'clean' | 'throws',
   removedStacks: [] as string[],
 };
 
@@ -163,17 +163,6 @@ vi.mock('../../../src/lib/command.js', async (orig) => {
   };
 });
 
-vi.mock('../../../src/lib/deploy/compose/ha.js', async (orig) => {
-  const real = (await orig()) as Record<string, unknown>;
-  return {
-    ...real,
-    destroyComposeHA: async () => {
-      if (world.haTeardown === 'throws') throw new Error('GET /servers failed: HTTP 503');
-      return { leaks: [], handledServerIds: [] };
-    },
-  };
-});
-
 const { DESTROY_EFFECTS, ENTRY_KEEP_BY_CLASS, keepsEntry, PULUMI_TYPE_RESOURCE_CLASS } =
   await import('../../../src/destroy.js');
 const { createLeakLedger } = await import('../../../src/lib/destroy/leak-ledger.js');
@@ -195,7 +184,6 @@ beforeEach(() => {
   Object.assign(world, {
     serverDelete: 'gone',
     refusedDns: [],
-    haTeardown: 'clean',
     removedStacks: [],
   });
   vi.stubEnv('CLOUDFLARE_API_TOKEN', 'cf-token-for-tests-only');
@@ -222,9 +210,6 @@ function codeOf(path: string): string {
  * classes come from. A new one fails the census until it is named here.
  */
 const DYNAMIC_CLASS_SOURCES: Record<string, string> = {
-  // destroyComposeHATier passes compose-ha's own lines through: ha.js's
-  // noteLeak literals, which the census reads.
-  'leak.resourceClass': 'ha.js noteLeak',
   // recordPulumiDestroyFailure: PULUMI_TYPE_RESOURCE_CLASS's values, or the
   // type token for an unmapped type, which has no row and keeps the entry.
   'pulumiResourceClass(r.type)': 'PULUMI_TYPE_RESOURCE_CLASS',
@@ -248,10 +233,6 @@ const BARE_CLASS_SITES: Record<string, string> = {
     'entryVerdict reads it',
   'src/destroy.js :: const { keeps } = ENTRY_KEEP_BY_CLASS[resourceClass];':
     'entryVerdict reads it',
-  'src/lib/deploy/compose/ha.js :: const noteLeak = (resourceClass, resource, reason, hint) =>':
-    "noteLeak's parameter: its callers pass literals, which the census reads",
-  'src/lib/deploy/compose/ha.js :: leaks.push({ resourceClass, resource, reason, ...(hint && { hint }) });':
-    "noteLeak's write of that parameter",
 };
 
 /** An expression up to its end: a depth-0 `,` `;` `)` `]` `}` or newline. */
@@ -390,7 +371,7 @@ describe('ENTRY_KEEP_BY_CLASS census', () => {
     const calls = Object.entries(files)
       .filter(([file]) => DESTROY_SIDE.test(file))
       .flatMap(([, code]) => [...code.matchAll(/\.deleteServer\s*\(/g)]);
-    expect(calls.length).toBeGreaterThanOrEqual(6);
+    expect(calls.length).toBeGreaterThanOrEqual(5);
   });
 
   it('a destroy-side server delete, or a forwarder call, without onLeftover is refused', () => {
@@ -580,8 +561,8 @@ function composeEnv(tier: 'compose' | 'compose-ha') {
   const servers =
     tier === 'compose-ha'
       ? [
-          { name: 'primary', role: 'primary', ip: '203.0.113.1', id: 11 },
-          { name: 'standby', role: 'standby', ip: '203.0.113.2', id: 12 },
+          { name: 'proj-prod-primary', stack: 'prod-primary', ip: '203.0.113.1', id: 11 },
+          { name: 'proj-prod-standby', stack: 'prod-standby', ip: '203.0.113.2', id: 12 },
         ]
       : [{ name: 'master', role: 'master', ip: '203.0.113.1', id: 11 }];
   return {
@@ -669,34 +650,34 @@ describe('through the destroy plan', () => {
     expect(run.exitCode).toBe(2);
   });
 
-  it('compose-ha: a teardown that throws keeps both, and the report says to re-run', async () => {
+  it('compose-ha: a server delete that fails keeps both, and the report says a re-run can remove it', async () => {
     deployed('compose-ha');
-    world.haTeardown = 'throws';
+    world.serverDelete = 'throws';
 
     const run = await destroyOnce('compose-ha');
 
     expect(run.removedStacks).toEqual([]);
     expect(run.entryKept).toBe(true);
-    expect(run.entries).toContainEqual(
-      expect.objectContaining({ severity: 'unverified', resourceClass: 'compose-ha teardown' }),
-    );
+    expect(run.entries.filter((e) => e.resourceClass === 'server').map((e) => e.severity)).toEqual([
+      'leak',
+      'leak',
+    ]);
     const text = allText();
     expect(text).toMatch(/Pulumi stack state kept for prod-primary, prod-standby/);
-    expect(text).toContain('re-run `vibecarbon destroy prod`');
     expect(text).not.toContain('next clean destroy');
     expect(spinnerStops.join('\n')).toMatch(
-      /Configuration kept: the leak report lists what a re-run can still find and remove \(compose-ha teardown\)/,
+      /Configuration kept: the leak report lists what a re-run can still find and remove \(server\)/,
     );
     expect(run.exitCode).toBe(2);
   });
 
   it("compose-ha: the kept entry's re-run, against resources already gone, removes both", async () => {
     deployed('compose-ha');
-    world.haTeardown = 'throws';
+    world.serverDelete = 'throws';
     await destroyOnce('compose-ha');
     expect((store.state.disk as Config).environments.prod).toBeDefined();
 
-    world.haTeardown = 'clean';
+    world.serverDelete = 'gone';
     const rerun = await destroyOnce('compose-ha');
 
     expect(rerun.removedStacks).toEqual(['prod-primary', 'prod-standby']);

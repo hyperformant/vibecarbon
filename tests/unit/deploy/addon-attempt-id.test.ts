@@ -89,11 +89,15 @@ describe('the deploy mints and wires its id (structural)', () => {
   });
 
   it('every reconcile caller passes ctx.attemptId (compose, compose-ha)', () => {
-    const effects = readRepoFile('src/lib/deploy/effects/index.js');
-    expect(effects).toMatch(
-      /startComposeStackRemote\(serverIp, sshKeyPath, projectConfig\.projectName, \{\s*\.\.\.services,\s*attemptId: ctx\.attemptId,/,
+    // The one stack start both compose tiers reconcile through.
+    const nodes = readRepoFile('src/lib/deploy/effects/compose-nodes.js');
+    expect(nodes).toMatch(
+      /startComposeStack\(node\.ip, ctx\.sshKeyPath, ctx\.projectConfig\.projectName, \{\s*attemptId: ctx\.attemptId,/,
     );
-    const ha = readRepoFile('src/lib/deploy/effects/compose-ha.js');
-    expect(ha).toMatch(/const haServiceOpts = \(ctx\) => \{[\s\S]*?attemptId: ctx\.attemptId/);
+    for (const file of ['effects/index.js', 'effects/compose-ha.js']) {
+      const src = readRepoFile(`src/lib/deploy/${file}`);
+      expect(src, file).toContain('startNodeStack(ctx, ');
+      expect(src, file).not.toMatch(/\bstartComposeStack(Remote)?\(\w+(\.ip|Ip),/);
+    }
   });
 });

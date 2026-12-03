@@ -16,8 +16,8 @@
  * `reconverge-deploy`, so that is where k8s-ha proves observability came back.
  *
  * compose-ha is unaffected: its standby runs the full compose stack, add-ons
- * included (src/lib/deploy/effects/compose-ha.js starts BOTH servers with the
- * same haServiceOpts), so Grafana is already up when it is promoted.
+ * included (src/lib/deploy/effects/compose-ha.js starts BOTH servers' stacks
+ * through the same startNodeStack), so Grafana is already up when it is promoted.
  */
 
 import type { VerificationResult } from './types.js';

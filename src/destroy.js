@@ -2468,7 +2468,6 @@ export const ENTRY_KEEP_BY_CLASS = Object.freeze({
       're-run finds no record, and what the sweeps left is on lines of its own; the hint names ' +
       'the console delete',
   },
-  'compose-ha teardown': { keeps: true, why: 'the re-run runs the whole HA teardown again' },
   'storage-key': {
     keeps: true,
     why:
@@ -2504,7 +2503,6 @@ export const ENTRY_KEEP_BY_CLASS = Object.freeze({
     why: 'a step that threw left undone whatever it had not reached; the step says what that is',
     keeps: {
       'destroy-compose-services': true,
-      'destroy-compose-ha': true,
       'destroy-k8s-infra': true,
       'remove-stack-state': true,
       'revoke-app-storage-key': true,
@@ -2874,14 +2872,8 @@ function recordFailedDnsDeletes(leaks, failed, dnsProviderName, zoneId) {
 }
 
 /**
- * compose-ha: hand the whole teardown (both nodes, firewalls, DNS) to the
- * compose HA helper. The shared tail handles buckets/config afterwards.
- */
-/**
- * Registry-driven DNS teardown shared by the compose and k8s tier destroys
- * (compose/ha.js's destroyComposeHA keeps its own thin copy — importing
- * destroy.js from ha.js would double-register destroy's process-level
- * signal handlers, the same constraint that shaped deleteApexAndWildcard).
+ * Registry-driven DNS teardown shared by every tier's destroy (both compose
+ * tiers and both k8s tiers).
  *
  * Ownership-filtered: only records pointing at this env's own IPs are
  * deleted; shared zones (parallel e2e scenarios on one root domain) keep
@@ -2941,12 +2933,19 @@ export async function cleanupDnsRecords({
     // Pre-persist failure: discover the zone the deploy would have used
     // (label-boundary + most-specific — see findZoneForDomain). Silent
     // return when nothing matches — with no persisted zone AND no
-    // discoverable one, there are no records we can even name.
+    // discoverable one, there are no records we can even name. A zone
+    // listing that failed says nothing either way, so it is a leak line.
     try {
       const zone = findZoneForDomain(await dns.getZones(token), envConfig.domain);
       zoneId = zone ? String(zone.id) : null;
-    } catch {
-      zoneId = null;
+    } catch (error) {
+      results.leaks.leak({
+        resourceClass: 'dns-record',
+        resource: `${envConfig.domain} (${row.name})`,
+        reason: `zone lookup failed: ${error.message}`,
+        hint: dnsRecordsByHandHint(envConfig.domain, row.name),
+      });
+      return;
     }
     if (!zoneId) return;
   }
@@ -3035,113 +3034,66 @@ async function sweepSurvivingServers(spin, { results, envConfig, ...sweep }) {
   );
 }
 
-async function destroyComposeHATier({
-  plan,
-  envConfig,
-  projectConfig,
-  environment,
-  args,
-  providerToken,
-  results,
-  tracker,
-}) {
-  const { destroyComposeHA } = await import('./lib/deploy/compose/ha.js');
-  const Provider = providerFor(envConfig);
-
-  const s2 = tracker.spinner();
-  s2.start('Destroying Compose HA environment...');
-  let handledServerIds = [];
-  try {
-    // destroyComposeHA runs every delete under Promise.allSettled (both nodes,
-    // three firewall names, the shared key, DNS) — deliberately, so one refusal
-    // can't strand the rest. It returns the per-resource verdicts of that fan-out
-    // instead of dropping them on the floor, so a partial failure can't be
-    // reported as a clean destroy.
-    const { leaks = [], handledServerIds: handled = [] } =
-      (await destroyComposeHA({
-        projectName: projectConfig.projectName,
-        environment,
-        envConfig,
-        healthChecks: plan.healthChecks,
-        providerToken,
-        onProgress: (msg) => s2.message(msg),
-      })) ?? {};
-    handledServerIds = handled;
-    s2.stop(
-      leaks.length > 0
-        ? `Compose HA teardown finished with ${leaks.length} unresolved resource(s)`
-        : 'Compose HA environment destroyed',
-    );
-    for (const leak of leaks) {
+/**
+ * One compose stack's server: by its recorded id, else by the name Pulumi's
+ * compose program gave it, `${projectName}-${stackEnv}`, and only when its
+ * labels are this stack's (findOwnServerByName: a hyphenated project or
+ * environment can make another pair's server the same name). Returns the
+ * spinner's line for it and the provider id it deleted, if any.
+ *
+ * The `name` field in servers[] is a role label set by the orchestrator, not
+ * the provider's hostname; the orchestrator persists the hostname under
+ * `providerServerName`, and the Pulumi name is the fallback (looking up a role
+ * label never matches and leaks the VPS).
+ */
+async function deleteComposeServer({ provider, Provider, projectName, stackEnv, entry, results }) {
+  const name = entry?.providerServerName || `${projectName}-${stackEnv}`;
+  const onLeftover = (line) => results.leaks.leak(line);
+  if (entry?.id) {
+    try {
+      const deleted = await provider.deleteServer(entry.id, { waitUntilGone: true, onLeftover });
+      return { line: deleted ? 'VPS deleted' : 'VPS not found', id: entry.id };
+    } catch (error) {
+      // THE 2026-07-22 INCIDENT, exactly here: the throw was swallowed, the
+      // spinner printed one red line, and destroy went on to exit 0 with the
+      // server still running.
       results.leaks.leak({
-        resourceClass: leak.resourceClass,
-        resource: leak.resource,
-        reason: leak.reason,
-        hint: leak.hint ?? `Delete it via the ${Provider.NAME} console.`,
+        resourceClass: 'server',
+        resource: describeResource({ name, id: entry.id }),
+        reason: `delete failed: ${error.message}`,
+        hint: `Delete it via the ${Provider.NAME} console, because it keeps billing and its name blocks the next deploy.`,
       });
+      return { line: `Failed to delete VPS: ${error.message}` };
     }
-  } catch (error) {
-    s2.stop(`Compose HA destruction failed: ${error.message}`);
-    // The helper is the ONLY thing that touches compose-ha's servers,
-    // firewalls, SSH key and DNS. If it threw, none of those have a verdict.
-    results.leaks.unverified({
-      resourceClass: 'compose-ha teardown',
-      resource: `${projectConfig.projectName}-${environment}`,
-      reason: `teardown threw before completing: ${error.message}, servers/firewalls/SSH key/DNS have no verdict`,
-      hint: `Check the ${Provider.NAME} console for surviving servers and firewalls, then re-run \`${retryDestroyCommand(environment, args)}\`.`,
-    });
   }
-
-  // Backstop, and the reason this runs even when the helper THREW: the helper
-  // deletes by name, and the 2026-08-10 audit found a killed mid-scale run's
-  // `-primary-new`/`-standby-new` pair alive after a destroy that reported
-  // every listing read in full. resolveHaServers now walks those names too;
-  // this sweep is what turns anything either of them still misses into a LEAK
-  // or UNVERIFIED line instead of silence.
-  if (!providerToken) return;
-  const provider = new Provider(providerToken);
-  await sweepSurvivingServers(tracker.spinner(), {
-    provider,
-    results,
-    projectName: projectConfig.projectName,
-    environment,
-    args,
-    deployMode: 'compose-ha',
-    envConfig,
-    alreadyHandledIds: handledServerIds,
-    providerName: Provider.NAME,
-  });
-
-  // A flexible IP either side's compose program made before its server
-  // (Scaleway, COMPOSE_FLOATING_IP): each side is its own stack
-  // (`<env>-primary`, `<env>-standby`, effects/compose-ha.js) and labels its
-  // IP with that stack's environment. The servers are deleted by API, which
-  // frees only an IP attached to one, and remove-stack-state then drops the
-  // stack, the IP's last record; so one a failed or killed deploy left
-  // attached to nothing is found here by each side's labels, after the
-  // server deletes above.
-  if (
-    Provider.COMPOSE_FLOATING_IP === true &&
-    projectConfig.projectName &&
-    typeof provider.deleteReservedIpsByLabels === 'function'
-  ) {
-    for (const side of ['primary', 'standby']) {
-      await sweepTaggedReservedIps({
-        provider,
-        projectName: projectConfig.projectName,
-        stackEnv: `${environment}-${side}`,
-        results,
-        s: tracker.spinner(),
-        environment,
-        args,
-      });
-    }
+  // No id saved (a deploy stopped before its record, or Pulumi did not
+  // propagate serverId). Exact-name server filter (B0-3), immune to
+  // >50-server list truncation.
+  try {
+    const server = await findOwnServerByName(provider, projectName, stackEnv, name);
+    if (!server) return { line: 'VPS not found' };
+    const deleted = await provider.deleteServer(server.id, { waitUntilGone: true, onLeftover });
+    return { line: deleted ? 'VPS deleted' : 'VPS not found', id: server.id };
+  } catch (error) {
+    // Covers both halves: the lookup itself failing (we don't know whether a
+    // server exists) and the delete failing (we know one does).
+    results.leaks.unverified({
+      resourceClass: 'server',
+      resource: describeResource({ name }),
+      reason: `lookup/delete by name failed: ${error.message}`,
+      hint: `Check the ${Provider.NAME} console for a server named ${name}; it keeps billing, and its name blocks the next deploy.`,
+    });
+    return { line: `Failed to delete VPS: ${error.message}` };
   }
 }
 
 /**
- * compose (single VPS): stop the stack, then reap the VPS, firewall, SSH key
- * and DNS via the Hetzner/Cloudflare APIs directly (no Pulumi teardown).
+ * compose and compose-ha: stop the stack on every server, then reap the
+ * servers, firewalls, SSH key and DNS through the provider APIs directly (no
+ * Pulumi teardown). Each Pulumi stack (plan.stackEnvs: compose's `<env>`,
+ * compose-ha's `<env>-primary` and `<env>-standby`) made one server and one
+ * firewall; the SSH key is compose's per-location Pulumi key, or the one key
+ * a compose-ha deploy shares between its stacks.
  */
 async function destroyComposeTier({
   plan,
@@ -3154,26 +3106,34 @@ async function destroyComposeTier({
   spinner: s,
   cwd,
 }) {
-  const { ownedIps } = plan;
+  const { ownedIps, stackEnvs } = plan;
+  const { projectName } = projectConfig;
   // The teardown primitives are provider instance methods (C10a); DNS still
   // takes the raw token. providerToken is guaranteed truthy here (main() exits
   // if the token can't be resolved), so construction never throws.
   // Resolved once per flow — see providerFor() in lib/providers/index.js.
   const Provider = providerFor(envConfig);
   const provider = new Provider(providerToken);
-  // Compose single-node: its one server, found through the resolver.
-  const composeServer = resolvePrimary(envConfig, { env: environment })?.entry;
-  const serverIp = composeServer?.ip;
+  // Each stack's server as recorded: compose's one, through the resolver; a
+  // pair's by the stack it was born on (a failover swaps roles, not stacks).
+  const isHA = isHATier(plan.tier);
+  const stacks = stackEnvs.map((stackEnv) => ({
+    stackEnv,
+    entry: isHA
+      ? (envConfig.servers || []).find((sv) => sv.stack === stackEnv)
+      : resolvePrimary(envConfig, { env: environment })?.entry,
+  }));
+  const serverIps = stacks.map(({ entry }) => entry?.ip).filter(Boolean);
   const sshKeyPath = sshKeyPathFor(environment, cwd);
 
-  if (serverIp && existsSync(sshKeyPath)) {
+  if (serverIps.length > 0 && existsSync(sshKeyPath)) {
     // Stop and remove Docker Compose services
     s.start('Stopping Docker Compose services...');
     try {
       const { destroyCompose } = await import('./lib/deploy/compose/index.js');
-      await destroyCompose(serverIp, sshKeyPath, projectConfig.projectName);
+      await Promise.all(serverIps.map((ip) => destroyCompose(ip, sshKeyPath, projectName)));
       s.stop('Docker Compose services removed');
-      results.servers.push(`vps-${serverIp}`);
+      results.servers.push(...serverIps.map((ip) => `vps-${ip}`));
     } catch (error) {
       // NOT a leak verdict: the VPS this stack runs on is deleted a few lines
       // below, and a deleted server strands nothing. The verdict that matters
@@ -3182,129 +3142,80 @@ async function destroyComposeTier({
     }
   }
 
-  // Delete Hetzner VPS if auto-provisioned (has server ID in config)
-  const serverId = composeServer?.id;
-  // The `name` field in envConfig.servers is a role label ("master") set by
-  // the orchestrator, not the Hetzner-assigned hostname. Pulumi's compose
-  // program names the server `${projectName}-${environment}`. The
-  // orchestrator persists that under `providerServerName`; configs older
-  // than that change only have role-style names, so derive the Pulumi name
-  // as a deterministic fallback — looking up "master" in Hetzner never
-  // matches and leaks the VPS.
-  const providerServerName =
-    composeServer?.providerServerName || `${projectConfig.projectName}-${environment}`;
-  if (serverId && providerToken) {
-    s.start(`Deleting VPS (${serverIp})...`);
-    try {
-      const deleted = await provider.deleteServer(serverId, {
-        waitUntilGone: true,
-        onLeftover: (line) => results.leaks.leak(line),
-      });
-      s.stop(deleted ? 'VPS deleted' : 'VPS not found');
-    } catch (error) {
-      // THE 2026-07-22 INCIDENT, exactly here: the throw was swallowed, the
-      // spinner printed one red line, and destroy went on to exit 0 with the
-      // server still running.
-      s.stop(`Failed to delete VPS: ${error.message}`);
-      results.leaks.leak({
-        resourceClass: 'server',
-        resource: describeResource({ name: providerServerName, id: serverId }),
-        reason: `delete failed: ${error.message}`,
-        hint: `Delete it via the ${Provider.NAME} console, because it keeps billing and its name blocks the next deploy.`,
-      });
-    }
-  } else if (!serverId && providerToken && providerServerName) {
-    // Fallback: find server by name if ID wasn't saved (older deploys
-    // or runs where Pulumi didn't propagate serverId). Exact-name server
-    // filter (B0-3) — also immune to >50-server list truncation.
-    s.start(`Looking up VPS by name: ${providerServerName}...`);
-    try {
-      const server = await findOwnServerByName(
-        provider,
-        projectConfig.projectName,
-        environment,
-        providerServerName,
-      );
-      if (server) {
-        const deleted = await provider.deleteServer(server.id, {
-          waitUntilGone: true,
-          onLeftover: (line) => results.leaks.leak(line),
-        });
-        s.stop(deleted ? 'VPS deleted' : 'VPS not found');
-      } else {
-        s.stop('VPS not found');
-      }
-    } catch (error) {
-      s.stop(`Failed to delete VPS: ${error.message}`);
-      // Covers both halves: the lookup itself failing (we don't know whether a
-      // server exists) and the delete failing (we know one does).
-      results.leaks.unverified({
-        resourceClass: 'server',
-        resource: describeResource({ name: providerServerName }),
-        reason: `lookup/delete by name failed: ${error.message}`,
-        hint: `Check the ${Provider.NAME} console for a server named ${providerServerName}; it keeps billing, and its name blocks the next deploy.`,
-      });
-    }
+  // Every stack's server at once: each delete waits until the provider
+  // reports it gone (Hetzner's DELETE is async, and a server still draining
+  // holds its name, so the next deploy's create would fail).
+  const handledIds = (envConfig.servers || []).map((sv) => sv.id).filter(Boolean);
+  if (providerToken) {
+    const what = stacks.map(({ stackEnv, entry }) => entry?.ip ?? `${projectName}-${stackEnv}`);
+    s.start(`Deleting VPS (${what.join(', ')})...`);
+    const outcomes = await Promise.all(
+      stacks.map(({ stackEnv, entry }) =>
+        deleteComposeServer({ provider, Provider, projectName, stackEnv, entry, results }),
+      ),
+    );
+    handledIds.push(...outcomes.map((o) => o.id).filter(Boolean));
+    s.stop(
+      outcomes
+        .map((o, i) => (stacks.length > 1 ? `${stacks[i].stackEnv}: ${o.line}` : o.line))
+        .join('; '),
+    );
   }
 
   // Backstop: account for every server this environment still has standing.
-  // The two paths above look up ONE name; `scale` can leave a second server
-  // behind under its temporary `-new` name, outside Pulumi state, which no
-  // by-name lookup here was ever asked for (see lib/destroy/server-sweep.js).
+  // The deletes above look up one name per stack; `scale` can leave a second
+  // server behind under its temporary `-new` name, outside Pulumi state, which
+  // no by-name lookup here was ever asked for (see lib/destroy/server-sweep.js).
   // Runs BEFORE the firewall delete so a straggler isn't holding it attached.
+  // `handledIds` tells a server deleted above, still in a lagging listing,
+  // apart from one nobody reaped.
   if (providerToken) {
     await sweepSurvivingServers(s, {
       provider,
       results,
-      projectName: projectConfig.projectName,
+      projectName,
       environment,
       args,
       deployMode: envConfig.deployMode,
       envConfig,
-      alreadyHandledIds: (envConfig.servers || []).map((sv) => sv.id).filter(Boolean),
+      alreadyHandledIds: handledIds,
       providerName: Provider.NAME,
     });
   }
 
-  // A flexible IP the compose program made before its server (Scaleway,
-  // COMPOSE_FLOATING_IP): deleteServer above frees only an IP attached to the
-  // server, so one a deploy killed in between left attached to nothing is
-  // found by the environment's labels.
+  // A flexible IP a stack's compose program made before its server (Scaleway,
+  // COMPOSE_FLOATING_IP), labelled with that stack's environment:
+  // deleteServer above frees only an IP attached to the server, so one a
+  // deploy killed in between left attached to nothing is found by its labels.
   if (
     providerToken &&
     Provider.COMPOSE_FLOATING_IP === true &&
-    projectConfig.projectName &&
+    projectName &&
     typeof provider.deleteReservedIpsByLabels === 'function'
   ) {
-    await sweepTaggedReservedIps({
-      provider,
-      projectName: projectConfig.projectName,
-      stackEnv: environment,
-      results,
-      s,
-      environment,
-      args,
-    });
+    for (const { stackEnv } of stacks) {
+      await sweepTaggedReservedIps({
+        provider,
+        projectName,
+        stackEnv,
+        results,
+        s,
+        environment,
+        args,
+      });
+    }
   }
 
-  // Delete Hetzner firewall.
-  // Pulumi (src/lib/iac/programs/hetzner-compose.js) names the firewall
-  //   `${projectName}-${environment}-firewall`
-  // Earlier this used `vibecarbon-${projectName}-${envName}` which never
-  // matched anything Pulumi created — the firewall always leaked, and
-  // the next compose restore re-deploy hit "name is already used
-  // (uniqueness_error)" on Pulumi up. Match the actual Pulumi naming
-  // convention (the equivalent fix exists in destroyComposeHA).
-  const fwName = `${projectConfig.projectName}-${environment}-firewall`;
-  if (providerToken) {
+  // Each stack's firewall. Pulumi (src/lib/iac/programs/<provider>-compose.js)
+  // names it `${projectName}-${stackEnv}-firewall`. Earlier this used
+  // `vibecarbon-${projectName}-${envName}`, which never matched anything
+  // Pulumi created: the firewall always leaked, and the next compose restore
+  // re-deploy hit "name is already used (uniqueness_error)" on Pulumi up.
+  for (const { stackEnv } of providerToken ? stacks : []) {
+    const fwName = `${projectName}-${stackEnv}-firewall`;
     s.start(`Deleting firewall: ${fwName}`);
     try {
-      await assertNoForeignNameClaim(
-        provider,
-        projectConfig.projectName,
-        [environment],
-        `firewall ${fwName}`,
-      );
+      await assertNoForeignNameClaim(provider, projectName, [stackEnv], `firewall ${fwName}`);
       const result = await provider.deleteFirewallByName(fwName);
       if (result.deleted) {
         results.firewalls.push(fwName);
@@ -3335,41 +3246,41 @@ async function destroyComposeTier({
     }
   }
 
-  // Delete Hetzner SSH key.
-  // Pulumi names the key
+  // The SSH key. compose's Pulumi program names it by location,
   //   `${projectName}-${environment}-${location}-key`
-  // — the location suffix is what kept the old `vibecarbon-` prefix from
-  // ever matching. Same root cause as the firewall above.
-  const composeRegion = envConfig.region || composeServer?.region;
-  const hetznerSshKeyName = composeRegion
-    ? `${projectConfig.projectName}-${environment}-${composeRegion}-key`
-    : null;
-  if (providerToken && hetznerSshKeyName) {
-    s.start(`Deleting SSH key: ${hetznerSshKeyName}`);
+  // (the location suffix is what kept the old `vibecarbon-` prefix from ever
+  // matching). A compose-ha deploy makes one key for both stacks, outside
+  // Pulumi (effects/compose-ha.js), `${projectName}-${environment}-key`, so
+  // nothing but this delete ever reaps it.
+  const composeRegion = envConfig.region || stacks[0]?.entry?.region;
+  const sshKeyName = isHA
+    ? `${projectName}-${environment}-key`
+    : composeRegion
+      ? `${projectName}-${environment}-${composeRegion}-key`
+      : null;
+  if (providerToken && sshKeyName) {
+    s.start(`Deleting SSH key: ${sshKeyName}`);
     try {
-      await assertNoForeignNameClaim(
-        provider,
-        projectConfig.projectName,
-        [environment],
-        `SSH key ${hetznerSshKeyName}`,
-      );
-      const deleted = await provider.deleteSSHKeyByName(hetznerSshKeyName);
-      if (deleted) results.sshKeys.push(hetznerSshKeyName);
+      await assertNoForeignNameClaim(provider, projectName, stackEnvs, `SSH key ${sshKeyName}`);
+      const deleted = await provider.deleteSSHKeyByName(sshKeyName);
+      if (deleted) results.sshKeys.push(sshKeyName);
       s.stop(deleted ? 'SSH key deleted' : 'SSH key not found');
     } catch (error) {
       s.stop(`Failed to delete SSH key: ${error.message}`);
       results.leaks.leak({
         resourceClass: 'ssh-key',
-        resource: hetznerSshKeyName,
+        resource: sshKeyName,
         reason: `delete failed: ${error.message}`,
         hint: `Delete it via the ${Provider.NAME} console, because a leaked key blocks the next deploy's key registration by name.`,
       });
     }
   }
 
-  // DNS cleanup is ownership-filtered (plan.ownedIps): only records pointing at
-  // this env's server IPs are deleted. Shared zones (e.g. parallel e2e
-  // scenarios on the same root domain) used to lose neighbours' records here.
+  // DNS last, once nothing that could serve a record is alive. Ownership-
+  // filtered (plan.ownedIps): only records pointing at this env's server IPs
+  // are deleted. Shared zones (e.g. parallel e2e scenarios on the same root
+  // domain) used to lose neighbours' records here. compose-ha's health checks
+  // (one per stack) go with them (plan.healthChecks).
   await cleanupDnsRecords({
     envConfig,
     ownedIps,
@@ -5778,11 +5689,11 @@ async function destroyK8sTier({
 //
 // The destroy step-plan runner (runPlan) executes planDestroy(tier)'s steps
 // against this registry. The tier-teardown effects are THIN WRAPPERS over the
-// hardened per-tier helpers above (destroyComposeTier / destroyComposeHATier /
-// destroyK8sTier) — the Pulumi-literal resource-name matching, ownership-aware
-// DNS deletes, and HA both-cluster fan-out (via ctx.plan.stackEnvs) all live
-// inside those helpers, unchanged. k8s and k8s-ha share destroyK8sInfra exactly
-// as the removed DESTROY_STRATEGIES table shared destroyK8sTier.
+// hardened per-tier helpers above (destroyComposeTier, destroyK8sTier): the
+// Pulumi-literal resource-name matching, ownership-aware DNS deletes, and HA
+// both-stack fan-out (via ctx.plan.stackEnvs) all live inside those helpers.
+// compose and compose-ha share destroyComposeServices, and k8s and k8s-ha
+// share destroyK8sInfra.
 //
 // This registry lives here (not in lib/deploy/effects/index.js) on purpose:
 // destroy.js registers process-level SIGINT/SIGTERM handlers at module load, so
@@ -5790,7 +5701,7 @@ async function destroyK8sTier({
 // every deploy. runPlan takes the registry as an argument, so a destroy-local
 // registry is fully supported.
 
-/** compose: stop the stack + reap VPS/firewall/SSH-key/DNS via direct APIs. */
+/** compose, compose-ha: stop the stack + reap VPS/firewall/SSH-key/DNS via direct APIs. */
 async function destroyComposeServicesEffect(ctx) {
   await destroyComposeTier({
     plan: ctx.plan,
@@ -5934,20 +5845,6 @@ async function removePulumiStackStateEffect(ctx) {
   }
 }
 
-/** compose-ha: hand the whole two-node teardown to the compose HA helper. */
-async function destroyComposeHaEffect(ctx) {
-  await destroyComposeHATier({
-    plan: ctx.plan,
-    envConfig: ctx.envConfig,
-    projectConfig: ctx.projectConfig,
-    environment: ctx.environment,
-    args: ctx.args,
-    providerToken: ctx.providerToken,
-    results: ctx.results,
-    tracker: ctx.tracker,
-  });
-}
-
 /** k8s / k8s-ha: DNS + Pulumi-managed teardown (both stacks for HA) + CSI sweep. */
 async function destroyK8sInfraEffect(ctx) {
   await destroyK8sTier({
@@ -6025,7 +5922,6 @@ export const DESTROY_EFFECTS = {
     'destroy-compose-services',
     destroyComposeServicesEffect,
   ),
-  destroyComposeHa: finishThenReport('destroy-compose-ha', destroyComposeHaEffect),
   removePulumiStackState: finishThenReport('remove-stack-state', removePulumiStackStateEffect),
   destroyK8sInfra: finishThenReport('destroy-k8s-infra', destroyK8sInfraEffect),
   // shared teardown tail (buckets-last ordering)

@@ -390,7 +390,7 @@ describe('Vultr compose-ha: provision-servers writes the SSH rule on both firewa
     const steps = planDeploy('compose-ha').map((s: { name: string }) => s.name);
     const provision = steps.indexOf('provision-servers');
     expect(provision).toBeGreaterThanOrEqual(0);
-    for (const reach of ['wait-for-ssh', 'seed-known-hosts']) {
+    for (const reach of ['wait-for-ssh', 'setup-server']) {
       expect(steps.indexOf(reach), reach).toBeGreaterThan(provision);
     }
   });

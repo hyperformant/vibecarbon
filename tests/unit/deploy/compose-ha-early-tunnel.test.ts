@@ -1,8 +1,8 @@
 /**
  * compose-HA brings the WireGuard tunnel up early (same shape as k8s-ha's
- * `deploy.ha.replication.transportEarly`): as soon as the setup fan has opened
- * the WireGuard ports, the tunnel starts in the background and overlaps the
- * image pulls. The replication step awaits it instead of starting it, so the
+ * `deploy.ha.replication.transportEarly`): as soon as open-replication-ports
+ * has opened the WireGuard ports, the tunnel starts in the background and
+ * overlaps the image pulls and the stack start. The replication step awaits it instead of starting it, so the
  * 48 s of apt work on both nodes is no longer serial at the end of the deploy.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -32,7 +32,6 @@ vi.mock('../../../src/lib/deploy/compose/index.js', async (orig) => {
     sshRun: vi.fn(rec),
     sshRunAsync: vi.fn(rec),
     sshRunChecked: vi.fn(rec),
-    setupServerFiles: vi.fn(async () => {}),
   };
 });
 
@@ -40,13 +39,6 @@ vi.mock('../../../src/lib/deploy/wireguard.js', async (orig) => {
   const actual = (await orig()) as Record<string, unknown>;
   return { ...actual, exchangeAndBringUpTunnel: h.tunnel };
 });
-
-// Each side's ghcr.io login is not under test here
-// (compose-ghcr-login-effects.test.ts covers it).
-vi.mock('../../../src/lib/deploy/compose/ghcr-login.js', async (orig) => ({
-  ...((await orig()) as Record<string, unknown>),
-  ensureGhcrLoginOn: vi.fn(async () => 'absent'),
-}));
 
 vi.mock('../../../src/lib/deploy/compose/ha.js', async (orig) => {
   const actual = (await orig()) as Record<string, unknown>;
@@ -89,7 +81,7 @@ describe('compose-HA early tunnel', () => {
     delete process.env.REPL_PASSWORD;
   });
 
-  it('starts the tunnel after the setup fan and the replication step awaits it', async () => {
+  it('starts the tunnel once the ports are open, and the replication step awaits it', async () => {
     let finish!: () => void;
     h.tunnel.mockImplementation(async () => {
       h.events.push('tunnel:start');
@@ -99,8 +91,8 @@ describe('compose-HA early tunnel', () => {
       h.events.push('tunnel:done');
     });
     const c = ctx();
-    await E.haSetupServerFiles(c);
-    // Started during the fan step, before the pull fan could even begin.
+    await E.haOpenReplicationPorts(c);
+    // Started by the port step, before any later step could even begin.
     expect(h.tunnel).toHaveBeenCalledTimes(1);
     h.events.push('pulls');
 
@@ -119,7 +111,7 @@ describe('compose-HA early tunnel', () => {
   it('a rejected early tunnel fails at the replication step, never unhandled', async () => {
     h.tunnel.mockRejectedValue(new Error('wg install failed on 203.0.113.10'));
     const c = ctx();
-    await E.haSetupServerFiles(c);
+    await E.haOpenReplicationPorts(c);
     expect(h.tunnel).toHaveBeenCalledTimes(1);
     // Let the rejection settle with nobody awaiting it yet.
     await new Promise((r) => setTimeout(r, 20));
@@ -132,7 +124,7 @@ describe('compose-HA early tunnel', () => {
 
   it('a reconverge starts no early tunnel', async () => {
     h.tunnel.mockResolvedValue({});
-    await E.haSetupServerFiles(ctx({ reconverge: { promoted: {}, retired: {} } }));
+    await E.haOpenReplicationPorts(ctx({ reconverge: { promoted: {}, retired: {} } }));
     expect(h.tunnel).not.toHaveBeenCalled();
   });
 

@@ -249,8 +249,8 @@ function gathered(
   };
 }
 
-/** The effect that logs the servers in to ghcr.io, per tier. */
-const LOGIN = { compose: 'ghcrLogin', 'compose-ha': 'haSetupServerFiles' } as const;
+/** The effect that logs the servers in to ghcr.io: the one compose effect, on every server. */
+const LOGIN = { compose: 'ghcrLogin', 'compose-ha': 'ghcrLogin' } as const;
 const PROVISION = { compose: 'provisionServer', 'compose-ha': 'haProvisionServers' } as const;
 
 /** What the one resolve was asked: its arguments, with each store's name. */
@@ -395,7 +395,7 @@ describe('the stores a redeploy reads a stored token from', () => {
     );
     // One ask covers both sides, and a good token on either is reused.
     expect(resolveArgs().stores).toEqual(["on prod-primary's server", "on prod-standby's server"]);
-    expect(run.pulls.haSetupServerFiles).toBe(PULL);
+    expect(run.pulls.ghcrLogin).toBe(PULL);
   });
 
   it('a side a failover retired is not a store: this deploy rebuilds it', async () => {

@@ -537,7 +537,9 @@ describe('effects: one shared effect per step for both compose tiers', () => {
     const { ssh, calls } = fakeSsh();
     H.ssh.mockImplementation(ssh);
     H.read.mockResolvedValue({ text: VALID });
-    await EFFECTS.restoreTlsSnapshot(ctx({ primary: { ip: '10.0.0.9' } }));
+    await EFFECTS.restoreTlsSnapshot(
+      ctx({ primary: { ip: '10.0.0.9' }, standby: { ip: '10.0.0.8' } }),
+    );
     expect(calls.map((c) => c.ip)).toEqual(['10.0.0.9', '10.0.0.9']);
     // The backups bucket at its own region and endpoint, never the uploads store's.
     expect(H.read).toHaveBeenCalledWith(

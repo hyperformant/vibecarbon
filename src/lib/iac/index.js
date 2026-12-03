@@ -1805,8 +1805,8 @@ function backupArgs(stackName, options) {
  * compose-side twin of the removal destroyStack performs for the k8s tiers.
  *
  * The compose tiers reap their cloud resources via direct provider APIs
- * (destroyComposeTier / destroyComposeHA match Pulumi's literal resource
- * names), so `pulumi destroy` never runs for them — and with the state
+ * (destroyComposeTier matches Pulumi's literal resource names), so
+ * `pulumi destroy` never runs for them; and with the state
  * bucket retained across destroys (717d49e7), the stack file survives a
  * verified teardown still describing the deleted resources. The next deploy
  * of the same environment then selects that stale stack, and on providers

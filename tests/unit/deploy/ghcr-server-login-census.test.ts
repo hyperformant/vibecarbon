@@ -144,10 +144,10 @@ describe('a server logs in to ghcr.io only through ensureGhcrLoginOn', () => {
   });
 
   it('every ensureGhcrLoginOn call hands it the resolved credential, ghcrPull', () => {
-    // The deploy step, the compose-ha fan and scale: each passes the one
+    // The deploy step (both compose tiers) and scale: each passes the one
     // value resolveGhcrPull returned (or null for a local build), by name.
     const calls = callsOf('ensureGhcrLoginOn');
-    expect(calls.length).toBeGreaterThanOrEqual(3);
+    expect(calls.length).toBeGreaterThanOrEqual(2);
     for (const call of calls) {
       const pull = call.node.arguments[2];
       expect(

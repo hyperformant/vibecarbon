@@ -92,9 +92,13 @@ describe('compose and compose-ha server .env', () => {
   });
 
   it('compose-ha ships that same rendered bundle, not a second .env writer', () => {
-    const ha = readRepoFile('src/lib/deploy/effects/compose-ha.js');
-    expect(ha).toContain('bundlePath: ctx.bundlePath,');
-    expect(ha).not.toMatch(/renderBundle\(/);
+    // Both tiers upload it through the one setup-server-files effect.
+    const effects = readRepoFile('src/lib/deploy/effects/index.js');
+    const upload = effects.slice(effects.indexOf('async function setupServerFiles('));
+    expect(upload.slice(0, upload.indexOf('\n}\n'))).toMatch(/\bbundlePath,\n/);
+    expect(readRepoFile('src/lib/deploy/effects/compose-ha.js')).not.toMatch(
+      /renderBundle\(|setupServerFiles\(/,
+    );
     expect(readRepoFile('src/lib/deploy/compose/ha.js')).not.toMatch(/renderBundle\(|S3_BUCKET/);
   });
 });
