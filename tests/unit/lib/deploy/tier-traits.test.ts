@@ -47,14 +47,13 @@ describe('every trait of every tier', () => {
 });
 
 /**
- * One definition of "is HA". Each read below took the HA bit straight
- * off the config, four ways; each now asks the registry. The table is every
- * record shape a tier writes today, named by its writer, and for each one the
- * new answer equals the old. A shape no tier writes (a bare `ha: true`, an
- * `ha.enabled` with no deployMode) is not in it: there the old reads disagreed
- * with each other too.
+ * One definition of "is HA" (#687 replaced four hand-written reads of the HA
+ * bit with the registry). The table is every record shape a tier writes
+ * today, named by its writer, plus destroy's record of each deploy shape
+ * (envIdentityOf), which a rebuild deploys from. Each must read back as its
+ * exact tier, so every "is HA" question asked of it answers right.
  */
-describe('"is HA" through the registry answers as the reads it replaced', () => {
+describe('every record a tier writes reads back as that tier', () => {
   const standby = 'hel1';
   /** [tier, writer, the record]. */
   const SHAPES: Array<[string, string, Record<string, unknown>]> = [
@@ -164,7 +163,6 @@ describe('"is HA" through the registry answers as the reads it replaced', () => 
       },
     ],
   ];
-  // destroy's record of each (envIdentityOf), which a rebuild deploys from.
   const ALL = [
     ...SHAPES,
     ...SHAPES.filter(([, writer]) => writer.startsWith('deploy')).map(
@@ -176,35 +174,8 @@ describe('"is HA" through the registry answers as the reads it replaced', () => 
     ),
   ];
 
-  // biome-ignore lint/suspicious/noExplicitAny: a record as the reads took it.
-  type Read = (c: any) => boolean;
-  const restoreStatusOld: Read = (c) => !!(c.ha?.enabled || c.ha === true || c.secondaryRegion);
-  const scenarioOld: Read = (c) => !!(c.ha?.enabled || c.ha === true);
-  const registry: Read = (c) => isHATier(tierOrNull(c));
-  /** [the read, the old answer, the new one]. */
-  const READS: Array<[string, Read, Read]> = [
-    ['restore.js assertK8sRestoreTargets and runK8sRestore', restoreStatusOld, registry],
-    ['status.js checkReplication', restoreStatusOld, registry],
-    ['failover.js detectScenario', scenarioOld, registry],
-    [
-      "failover.js's production gate",
-      (c) => tierOrNull(c) === 'compose-ha' || scenarioOld(c),
-      registry,
-    ],
-    // scaleK8s's parsed.tier is resolveTier(envConfig) (scale's dispatch).
-    ["scale.js scaleK8s's recorded types", (c) => !!c.ha?.enabled, (c) => isHATier(resolveTier(c))],
-    [
-      "scale.js scaleK8s's region lines",
-      (c) => !!(c.ha?.enabled && c.secondaryRegion),
-      (c) => isHATier(resolveTier(c)) && !!c.secondaryRegion,
-    ],
-  ];
-
-  const CASES = READS.flatMap(([site, was, now]) =>
-    ALL.map(([tier, writer, record]) => ({ site, tier, writer, record, was, now })),
-  );
-  it.each(CASES)('$site: $tier, $writer', ({ tier, record, was, now }) => {
-    expect(now(record)).toBe(was(record));
-    expect(now(record)).toBe(isHATier(tier));
+  it.each(ALL)('%s: %s', (tier, _writer, record) => {
+    expect(tierOrNull(record)).toBe(tier);
+    expect(resolveTier(record)).toBe(tier);
   });
 });
