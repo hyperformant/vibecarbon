@@ -39,11 +39,11 @@ describe('host reporter: k8s workers install it after the k3s install', () => {
   });
 
   it.each(workers)('%s includes the snippet after get.k3s.io', (name) => {
-    const raw = readFileSync(`${process.cwd()}/carbon/cloud-init/k3s/${name}`, 'utf-8');
-    const include = raw.indexOf('# @include _host-reporter.sh');
-    expect(include, `${name}: no include`).toBeGreaterThan(-1);
-    expect(include).toBeGreaterThan(raw.indexOf('get.k3s.io'));
-    expect(loadCloudInit(name)).toContain(MARK);
+    // In the script a server runs (includes resolved), as host-firewall-off does.
+    const script = loadCloudInit(name);
+    const install = script.search(/curl[^\n]*get\.k3s\.io/);
+    expect(install, `${name}: no k3s install`).toBeGreaterThan(-1);
+    expect(script.indexOf(MARK)).toBeGreaterThan(install);
   });
 
   it.each([

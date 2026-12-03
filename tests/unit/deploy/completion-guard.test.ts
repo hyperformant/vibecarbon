@@ -1,9 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   __resetCompletionGuardForTest,
-  armDeployCompletionGuard,
   evaluateExitGuard,
-  markDeployCompleted,
 } from '../../../src/lib/deploy/completion-guard.js';
 
 // The silent-success guard converts tonight's failure mode — a deploy process
@@ -43,13 +41,37 @@ describe('evaluateExitGuard', () => {
     expect(evaluateExitGuard({ armed: false, completed: false, exitCode: 0 }).fail).toBe(false);
   });
 
-  it('arm() then markDeployCompleted() flips the guard to a clean pass under Vitest (no handler registered)', () => {
-    // Under Vitest, arming does NOT register a process 'exit' handler (so it can
-    // never flip the test runner's own exit code), but the arm/complete state
-    // still transitions so the decision function reflects a real deploy.
-    armDeployCompletionGuard();
-    expect(evaluateExitGuard({ armed: true, completed: false, exitCode: 0 }).fail).toBe(true);
-    markDeployCompleted();
-    expect(evaluateExitGuard({ armed: true, completed: true, exitCode: 0 }).fail).toBe(false);
+  it('arm() then markDeployCompleted(): the exit handler fails a success exit until the deploy completes', async () => {
+    // Under Vitest, arming registers no 'exit' handler (it could flip the
+    // runner's own exit code), so this arms a fresh copy of the module with
+    // VITEST unset, takes the handler it registers and calls it by hand.
+    vi.resetModules();
+    const guard = await import('../../../src/lib/deploy/completion-guard.js');
+    const on = vi.spyOn(process, 'on').mockImplementation(() => process);
+    const write = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    vi.stubEnv('VITEST', '');
+    const exitCode = process.exitCode;
+    try {
+      guard.armDeployCompletionGuard();
+      const handler = on.mock.calls.find(([event]) => event === 'exit')?.[1] as (
+        code: number,
+      ) => void;
+      expect(handler).toBeTypeOf('function');
+      handler(0);
+      expect(process.exitCode).toBe(1);
+      expect(write).toHaveBeenCalledWith(expect.stringContaining('silent-failure guard'));
+
+      process.exitCode = undefined;
+      write.mockClear();
+      guard.markDeployCompleted();
+      handler(0);
+      expect(process.exitCode).toBeUndefined();
+      expect(write).not.toHaveBeenCalled();
+    } finally {
+      process.exitCode = exitCode;
+      vi.unstubAllEnvs();
+      on.mockRestore();
+      write.mockRestore();
+    }
   });
 });

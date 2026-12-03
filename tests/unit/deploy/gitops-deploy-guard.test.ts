@@ -103,9 +103,10 @@ describe('deployK3s reads the cluster before the image, and threads what it read
   });
 
   it('infra runs whatever the cluster says: the read comes after provisioning', () => {
-    const up = deployBody.search(/k3s-infra|runPulumi|pulumiUp/);
-    expect(up).toBeGreaterThan(-1);
-    expect(deployBody.indexOf('readGitOps({')).toBeGreaterThan(up);
+    const code = stripComments(deployBody);
+    const provisioned = code.indexOf("state.completeStep('k3s-infra'");
+    expect(provisioned).toBeGreaterThan(-1);
+    expect(code.indexOf('readGitOps(')).toBeGreaterThan(provisioned);
   });
 });
 

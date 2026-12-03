@@ -86,7 +86,7 @@ describe('docker/wal-g/Dockerfile builds wal-g static (musl-safe)', () => {
   });
 
   it('sets GOEXPERIMENT=jsonv2 (wal-g 3.x imports encoding/json/v2)', () => {
-    expect(dockerfile).toMatch(/GOEXPERIMENT=jsonv2/);
+    expect(buildLayer).toContain('GOEXPERIMENT=jsonv2');
   });
 
   it('cross-compiles from TARGETARCH instead of hardcoding an arch', () => {

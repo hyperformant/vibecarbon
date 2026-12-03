@@ -38,10 +38,15 @@ describe('wal-g S3 prefix is a single canonical path (NO role segment)', () => {
     expect(compose).not.toMatch(/walg\/\$\{WALG_ROLE/);
   });
 
-  it('k8s buildDbManifestValues builds …/walg with no /<role> segment', () => {
-    const k3s = readRepoFile('src/lib/deploy/k8s/k3s.js');
-    expect(k3s).toMatch(/s3Config\.walgPrefix/);
-    expect(k3s).not.toMatch(/\/walg\/\$\{walgRole\}/);
+  it('k8s buildDbManifestValues builds …/walg with no /<role> segment', async () => {
+    const { buildDbManifestValues } = await import('../../../src/lib/deploy/k8s/k3s.js');
+    const values = buildDbManifestValues({
+      dbImageTag: 'ghcr.io/org/postgres:17-walg1',
+      s3Config: { bucket: 'b', walgPrefix: 'backups/p/e/walg' },
+      storageClass: 'provider-csi',
+      walArchiveSha: 'abc',
+    });
+    expect(values.WALG_S3_PREFIX_BASE).toBe('s3://b/backups/p/e/walg');
   });
 });
 

@@ -366,15 +366,18 @@ describe.each(['compose', 'compose-ha'] as const)('a %s deploy', (tier) => {
   });
 
   it('is on the exit sweep while the plan runs, so a Ctrl-C mid-plan removes it too', async () => {
-    // What the process 'exit' listener does when cli.js exits on SIGINT.
-    run.effects[SETUP_FILES[tier]] = () => {
+    // What the process 'exit' listener does when cli.js exits on SIGINT. Read
+    // right after the sweep, before the orchestrator's own removal could run.
+    let afterSweep: boolean | null = null;
+    run.effects[SETUP_FILES[tier]] = (c) => {
       sweepTempDirs({ report: () => {} });
+      afterSweep = existsSync(c.bundlePath as string);
     };
     await expect(executeDeployment({ yes: true }, gathered(tier) as never)).rejects.toThrow(
       'STOP_AFTER_PLAN',
     );
     expect(run.seen.find((s) => s.effect === SETUP_FILES[tier])?.hadEnv).toBe(true);
-    expect(run.bundleAfterPlan).toBe(false);
+    expect(afterSweep).toBe(false);
   });
 });
 

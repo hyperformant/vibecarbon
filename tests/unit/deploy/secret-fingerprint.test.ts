@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, statSync, writeFileSync } from 'node:fs';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   fingerprintKey,
   fingerprintSecret,
@@ -9,6 +9,21 @@ import {
   secretHmac,
 } from '../../../src/lib/deploy/secret-fingerprint.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
+
+// A hook that runs right after fingerprintKey's mkdirSync: between its first
+// read of the key file and its exclusive create.
+const race = vi.hoisted(() => ({ afterMkdir: null as null | (() => void) }));
+vi.mock('node:fs', async (orig) => {
+  const actual = (await orig()) as typeof import('node:fs');
+  const mkdirSync = ((...a: Parameters<typeof actual.mkdirSync>) => {
+    const made = actual.mkdirSync(...a);
+    const hook = race.afterMkdir;
+    race.afterMkdir = null;
+    hook?.();
+    return made;
+  }) as typeof actual.mkdirSync;
+  return { ...actual, default: { ...actual, mkdirSync }, mkdirSync };
+});
 
 let dir: string;
 beforeEach(() => {
@@ -48,11 +63,12 @@ describe('secret-fingerprint', () => {
 
   it('a concurrent mint that loses the race adopts the winner key', () => {
     const winner = 'ab'.repeat(32);
-    mkdirSync(dir, { recursive: true });
-    // The winner's file lands between our first read and our exclusive create.
-    // Simulate with the file already present and valid: we must read it, not overwrite.
-    writeFileSync(keyFile(), `${winner}\n`, { mode: 0o600 });
+    // The winner's file lands between our first read (no file yet) and our
+    // exclusive create: we must read it back, not overwrite it.
+    race.afterMkdir = () => writeFileSync(keyFile(), `${winner}\n`, { mode: 0o600 });
     expect(fingerprintKey({ dir })).toBe(winner);
+    expect(race.afterMkdir).toBeNull();
+    expect(readFileSync(keyFile(), 'utf-8')).toBe(`${winner}\n`);
   });
 
   it('tightens a group/world-readable key file to 0600', () => {

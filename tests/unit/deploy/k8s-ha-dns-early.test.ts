@@ -145,14 +145,20 @@ describe('k8s-ha DNS: written once both ingress IPs are known', () => {
       options: options(),
       dnsWarmupPromise: Promise.resolve(),
     };
+    // What destroy owned at write time, read inside the write and checked after
+    // the run: a failed expect in the mock would only reject the background write.
+    let ownedAtWrite: string[] = [];
     setupHA.mockImplementation(async () => {
-      // At write time, destroy already owns both IPs.
-      const { ownedIps } = planDestroyTargets(config().environments.e4, { projectName: 'q' }, 'e4');
-      expect(ownedIps).toEqual(expect.arrayContaining(['203.0.113.1', '203.0.113.2']));
+      ownedAtWrite = planDestroyTargets(
+        config().environments.e4,
+        { projectName: 'q' },
+        'e4',
+      ).ownedIps;
       return { success: true };
     });
     await K8S_HA_EFFECTS.haK8sProvisionClusters(ctx);
     expect(setupHA).toHaveBeenCalledTimes(1);
+    expect(ownedAtWrite).toEqual(expect.arrayContaining(['203.0.113.1', '203.0.113.2']));
   });
 
   it('waits for the 0.0.0.0 warm-up write first', async () => {
