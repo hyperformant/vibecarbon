@@ -645,9 +645,9 @@ export class DigitalOceanProvider extends BaseProvider {
    * (unlike Hetzner's uniqueness_error) — POSTing a duplicate name silently
    * creates a second droplet instead of erroring, which would leak resources
    * on any create-then-resume path. So, unlike Hetzner's recover-after-error
-   * pattern, this checks findServersByName FIRST and short-circuits with the
-   * existing droplet (reused:true) before ever POSTing — prevents the
-   * duplicate rather than recovering from it.
+   * pattern, this asks findReusableServer FIRST and short-circuits with an
+   * existing droplet that carries this create's labels (reused:true) before
+   * ever POSTing, which prevents the duplicate rather than recovering from it.
    * @param {object} config
    * @param {string} config.name
    * @param {string} config.region
@@ -698,7 +698,7 @@ export class DigitalOceanProvider extends BaseProvider {
       firewalls,
     } = config;
 
-    const [existing] = await this.findServersByName(name);
+    const existing = await this.findReusableServer(name, labels);
     if (existing) {
       return { id: existing.id, server: existing, reused: true };
     }

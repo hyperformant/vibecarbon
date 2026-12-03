@@ -687,7 +687,7 @@ export class VultrProvider extends BaseProvider {
 
   /**
    * Create a new Vultr instance. Labels are not unique on Vultr, so the
-   * findServersByName-first reuse pattern (DO's) prevents duplicate
+   * findReusableServer-first reuse pattern (DO's) prevents duplicate
    * creation on resume. The FIRST firewall attaches atomically at create
    * time (`firewall_group_id`); Vultr instances support at most ONE
    * firewall group, so additional entries are refused loudly rather than
@@ -720,7 +720,7 @@ export class VultrProvider extends BaseProvider {
       networks,
     } = config;
 
-    const [existing] = await this.findServersByName(name);
+    const existing = await this.findReusableServer(name, labels);
     if (existing) {
       return { id: existing.id, server: existing, reused: true };
     }

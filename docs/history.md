@@ -2454,6 +2454,53 @@ mutation-checked), and
 
 ### 2026-12: stalled resizes, GitOps rollouts, the deploy branch lock, Scaleway prices, add-on workloads, the k8s-ha handover
 
+#### 2026-12-02: A create reuses a server of its name only by its labels, autoscaler workers are reaped by their labels alone, and no environment name ends in -primary or -standby (#701)
+
+Three fixes to ownership by name. Each provider's `createServer` that finds
+its name taken (DigitalOcean, Linode, Vultr and Scaleway look before the POST,
+Hetzner after its `uniqueness_error`) reuses that server only when it carries
+every label the create sends; otherwise it refuses, naming the server and the
+labels it lacks, and never uses or deletes it. The check is written once,
+`findReusableServer` in `src/lib/providers/base.js`, and its lookup is strict.
+`cleanupAutoscalerWorkers` (`src/destroy.js`) takes a worker by its
+`cluster-autoscaler/node`, `cluster` and `environment` labels alone: the
+fallback that took any unlabelled server in the network named
+`<cluster>-network` is gone. And `deploy` refuses an environment name ending
+in `-primary` or `-standby` (`environmentNameProblem` in
+`src/lib/environment-name.js`), in its prompt, in the `vibecarbon` menu's
+prompt, and for a name given on the command line.
+
+**Why:** the five copies took the first server of the name, whoever's it was,
+with a soft lookup that read a refused listing as "none". Scale's replacement
+is `<project>-<env>[-role]-new`, which project `proj-e2` env `primary-new`, or
+an environment of this project called `<env>-new`, also makes. Scale adopted
+that server, and deleted it when a later step failed
+(`deleteUnusedReplacement`). The autoscaler fallback deleted a server by the
+network's name, the proof #651 and #699 removed elsewhere, and was kept only
+for pre-Phase-4 workers, of which none are left. An HA environment `e2` gives its sides' stacks, servers
+and `environment` labels `e2-primary` and `e2-standby`; an environment
+literally called `e2-primary` shared them, so a destroy of either took the
+other's servers and firewall, and `environmentForStack` read it as `e2`.
+`project` is not needed on the autoscaler match: `cluster` is
+`<project>-<env>`, so with `environment` it names one project. `-new` is not
+refused: it collides by name only (scale labels its replacement with the
+plain environment), and with the label check a collision refuses the scale
+instead of taking the server.
+
+**Do not undo:** do not reuse a server found by its name without its labels,
+in a create or anywhere else, and do not make the lookup soft again. Do not
+bring back a label-less autoscaler match. Do not accept an environment name
+that ends in an HA side's suffix.
+
+**Guard:** `tests/unit/providers/create-server-labels.test.ts` (per provider:
+reuse with every label, refusal of another project's, another
+environment's, an unlabelled and an unmanaged server with nothing deleted, a
+strict lookup; an autoscaled worker as created is the one destroy reaps),
+`tests/unit/destroy/hyphen-name-collisions.test.ts` (a census: every
+`createServer` asks `findReusableServer` and none looks a server up by name
+itself; `findReusableServer` asks strictly and compares the labels),
+`tests/unit/lib/environment-name.test.ts`.
+
 #### 2026-12-02: A deploy never resizes a running HA pair (#698)
 
 A fix. `vibecarbon deploy -server-type` on a compose-ha or k8s-ha pair that
@@ -3932,7 +3979,7 @@ Every network call the e2e sweeps make now has a bound that fails. The REST call
 
 `findFirewallByName` throws on every provider when it could not read the listing whole (an error status, a failed later page, a walk past its guard), where Hetzner, DigitalOcean, Linode and Vultr answered null. `deleteFirewallByName` reports a refused DELETE (403, 409, 500) as `apiError` on all five, where DigitalOcean, Linode, Vultr and Scaleway answered "Firewall not found". `deleteSSHKeyByName` throws on an unreadable listing and on a refused DELETE, where it answered false ("SSH key not found") on Hetzner, Linode, Vultr and Scaleway and read DigitalOcean's short walk as "no key". Destroy also reads the load balancers, the servers and the networks it acts on whole (`listLoadBalancersDetailed`, and Hetzner's new `listNetworksDetailed`), so a refused page is reported unverified instead of "No load balancers found" or "No CA-spawned workers found". A server found by name is deleted only when its labels name this project and environment, and the lookup is strict.
 
-Names are `<project>-<env>-...`, so project `a-b` env `c` and project `a` env `b-c` both make `a-b-c-firewall`, and DigitalOcean and Vultr keep both. A firewall, VPC, SSH key or CCM load balancer sweep by a name another pair's server also makes is no longer deleted by name: the sweep reads the servers' `project` and `environment` labels (a cluster-autoscaler worker's `cluster` and `environment`) and reports the resource unverified. `cleanupAutoscalerWorkers` takes a worker only by its `cluster` and `environment` labels, and the label-less pre-Phase-4 fallback only in the one network of that name. Resources made before this change keep their names and are still found.
+Names are `<project>-<env>-...`, so project `a-b` env `c` and project `a` env `b-c` both make `a-b-c-firewall`, and DigitalOcean and Vultr keep both. A firewall, VPC, SSH key or CCM load balancer sweep by a name another pair's server also makes is no longer deleted by name: the sweep reads the servers' `project` and `environment` labels (a cluster-autoscaler worker's `cluster` and `environment`) and reports the resource unverified. `cleanupAutoscalerWorkers` takes a worker only by its `cluster` and `environment` labels, and the label-less pre-Phase-4 fallback only in the one network of that name. The fallback was removed on 2026-12-02 (#701): a worker is taken by its labels alone. Resources made before this change keep their names and are still found.
 
 **Why:** a destroy that reads an API error as "nothing there" leaves servers and firewalls billing behind a clean report, and a delete by name alone can remove another project's resource. DigitalOcean, Vultr and Linode networks, firewalls and keys carry no project or environment of their own, so the servers' labels are the only proof of ownership short of ids from state.
 
