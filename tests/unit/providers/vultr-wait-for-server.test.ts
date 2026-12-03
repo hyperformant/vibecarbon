@@ -157,10 +157,22 @@ describe('VultrProvider server-ready budget', () => {
 
   it('applies that budget by default (scale calls waitForServer with no timeout)', async () => {
     // src/scale.js calls `provider.waitForServer(newServerId)` with no second
-    // argument, so the default in the signature IS the production budget.
-    const provider = new VultrProvider(TOKEN);
-    const source = VultrProvider.prototype.waitForServer.toString();
-    expect(source).toMatch(/timeout\s*=\s*VultrProvider\.WAIT_FOR_SERVER_TIMEOUT_MS/);
-    expect(provider).toBeInstanceOf(VultrProvider);
+    // argument, so the default budget IS the production budget.
+    vi.useFakeTimers();
+    try {
+      fetchWithRetryMock.mockReset();
+      fetchWithRetryMock.mockResolvedValue(resp(instance({ server_status: 'installingbooting' })));
+      let settled = false;
+      const pending = new VultrProvider(TOKEN).waitForServer('cb676a46').finally(() => {
+        settled = true;
+      });
+      const assertion = expect(pending).rejects.toThrow('Server creation timed out');
+      await vi.advanceTimersByTimeAsync(VultrProvider.WAIT_FOR_SERVER_TIMEOUT_MS - 1_000);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(2_000);
+      await assertion;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
