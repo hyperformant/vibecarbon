@@ -6,7 +6,9 @@
 # - Enhanced resource limits
 # - Production-optimized settings
 # - Secure Traefik configuration (disables insecure dashboard)
-# - Docker API only through socket proxies: one for Traefik, one for the app
+# - Traefik routes from volumes/traefik/vibecarbon-routes.yml, which the deploy
+#   renders: Traefik never reaches the Docker API
+# - The app reaches the Docker API only through app-docker-proxy
 
 services:
   # ===========================================
@@ -33,9 +35,9 @@ services:
       # Admin Infrastructure pages (service discovery + container logs) reach
       # the Docker Engine API through app-docker-proxy below, which answers
       # only the container list and container logs. The app image ships no
-      # docker CLI and never mounts the socket, and it cannot reach Traefik's
-      # proxy, so it can never inspect a container and read its env (db's
-      # password, app-migrate's owner password, Traefik's DNS token).
+      # docker CLI and never mounts the socket, so it can never inspect a
+      # container and read its env (db's password, app-migrate's owner
+      # password).
       - DOCKER_API_PROXY=http://app-docker-proxy:2375
       # Fail closed: without the secret the app cannot sign a session.
       - BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET missing, run vibecarbon upgrade to write it to .env}
@@ -49,45 +51,12 @@ services:
       # created; the owner password never reaches the app.
       - DB_PASSWORD=${APP_DB_PASSWORD:?APP_DB_PASSWORD missing, run vibecarbon upgrade to write it to .env}
     # vibecarbon-network for everything it serves and calls; app-docker-proxy
-    # for its Docker API path. Traefik dials it on vibecarbon-network
-    # (--providers.docker.network below).
+    # for its Docker API path. Traefik dials it at http://app:3000 on
+    # vibecarbon-network; its routes are in volumes/traefik/vibecarbon-routes.yml,
+    # which the deploy renders (src/lib/deploy/bundle.js renderTraefikRoutes).
     networks:
       - vibecarbon-network
       - app-docker-proxy
-    labels:
-      - "traefik.enable=true"
-      # HTTP to HTTPS redirect (whole host)
-      - "traefik.http.routers.app-http.rule=Host(`${DOMAIN:-localhost}`)"
-      - "traefik.http.routers.app-http.priority=1"
-      - "traefik.http.routers.app-http.entrypoints=web"
-      - "traefik.http.routers.app-http.middlewares=redirect-to-https"
-      - "traefik.http.middlewares.redirect-to-https.redirectscheme.scheme=https"
-      # HTTPS router for the app at the bare apex (${DOMAIN}). The apex gets its
-      # OWN single-domain cert via certresolver, validated over HTTP-01. It is
-      # intentionally NOT in the default store cert (tls-default.yml), which
-      # names traefik.${DOMAIN} plus the enabled grafana, n8n and metabase hosts.
-      # The subdomain routers below use `tls=true` (no resolver) and serve that
-      # default cert via SNI. To add your own subdomain, give its router the
-      # label `traefik.http.routers.<name>.tls.certresolver=letsencrypt` and
-      # Traefik issues it a certificate of its own.
-      - "traefik.http.routers.app.rule=Host(`${DOMAIN:-localhost}`)"
-      - "traefik.http.routers.app.priority=1"
-      - "traefik.http.routers.app.entrypoints=websecure"
-      - "traefik.http.routers.app.tls=true"
-      - "traefik.http.routers.app.tls.certresolver=letsencrypt"
-      - "traefik.http.services.app.loadbalancer.server.port=3000"
-      # Deny public access to the ForwardAuth trust anchor. verify-role is
-      # called by Traefik over the internal network (app:3000), never by the
-      # browser, so blocking it on the public entrypoint costs nothing and
-      # removes a role-check oracle. Higher priority than the app catch-all so
-      # it wins; the sibling /api/_internal/services/* paths stay public
-      # (browser admin panel, super_admin-gated in-handler).
-      - "traefik.http.routers.app-internal-deny.rule=Host(`${DOMAIN:-localhost}`) && PathPrefix(`/api/_internal/verify-role`)"
-      - "traefik.http.routers.app-internal-deny.priority=100"
-      - "traefik.http.routers.app-internal-deny.entrypoints=websecure"
-      - "traefik.http.routers.app-internal-deny.tls=true"
-      - "traefik.http.routers.app-internal-deny.middlewares=internal-only@file"
-      - "traefik.http.routers.app-internal-deny.service=app"
 
   # The migrate step runs the same pre-built image as the app.
   app-migrate:
@@ -97,51 +66,6 @@ services:
   # ===========================================
   # SECURITY HARDENING
   # ===========================================
-
-  # Traefik's Docker socket proxy, for router discovery. POST:0 blocks every
-  # mutation, but its GET sections (CONTAINERS/SERVICES/TASKS/NETWORKS) serve
-  # container inspect, env included, so it sits on the internal socket-proxy
-  # network that only traefik joins. Nothing else can resolve or reach it.
-  docker-socket-proxy:
-    image: ${DOCKER_SOCKET_PROXY_IMAGE:?DOCKER_SOCKET_PROXY_IMAGE missing, run vibecarbon upgrade to write it to .env}
-    container_name: ${PROJECT_NAME}-socket-proxy
-    restart: unless-stopped
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    environment:
-      # Only allow read-only access to specific endpoints
-      CONTAINERS: 1
-      SERVICES: 1
-      TASKS: 1
-      NETWORKS: 1
-      # Deny dangerous operations
-      POST: 0
-      BUILD: 0
-      COMMIT: 0
-      CONFIGS: 0
-      DISTRIBUTION: 0
-      EXEC: 0
-      GRPC: 0
-      IMAGES: 0
-      INFO: 0
-      NODES: 0
-      PLUGINS: 0
-      SECRETS: 0
-      SESSION: 0
-      SWARM: 0
-      SYSTEM: 0
-      VOLUMES: 0
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-    networks:
-      - socket-proxy
-    deploy:
-      resources:
-        limits:
-          cpus: '0.25'
-          memory: 128M
 
   # The app's Docker socket proxy: the same image with its own haproxy config
   # (configs below), which answers GET /containers/json (name, state, health:
@@ -174,24 +98,15 @@ services:
           cpus: '0.25'
           memory: 128M
 
-  # Override Traefik to use socket proxy and secure dashboard behind ForwardAuth
+  # Traefik on servers: TLS, and routes from its file provider only. No Docker
+  # provider: the deploy renders every route (volumes/traefik/vibecarbon-routes.yml),
+  # so Traefik needs no Docker API, whose container reads include every env.
   traefik:
     # Our ghcr mirror of the base file's tag (amd64, servers only): no Docker
     # Hub pull on a deploy. Same tag as carbon/docker-compose.yml, by census.
     image: ${TRAEFIK_IMAGE:?TRAEFIK_IMAGE missing, run vibecarbon upgrade to write it to .env}
     command:
       - "--api.dashboard=true"
-      - "--providers.docker=true"
-      - "--providers.docker.endpoint=tcp://docker-socket-proxy:2375"
-      - "--providers.docker.exposedbydefault=false"
-      # This project's containers only (see the base file), restated because
-      # Compose replaces the whole command list.
-      - "--providers.docker.constraints=Label(`com.docker.compose.project`,`${PROJECT_NAME}`)"
-      # The app is on two networks; without this Traefik may dial it on the
-      # internal app-docker-proxy one, which Traefik is not on. The deploy's
-      # compose project is the /opt/${PROJECT_NAME} folder name, the same
-      # assumption the constraint above makes.
-      - "--providers.docker.network=${PROJECT_NAME}_vibecarbon-network"
       - "--providers.file.directory=/etc/traefik/dynamic"
       - "--entrypoints.web.address=:80"
       - "--entrypoints.websecure.address=:443"
@@ -229,26 +144,13 @@ services:
     ports:
       - "80:80"
       - "443:443"
-    # !override drops the base file's raw /var/run/docker.sock mount: in
-    # production Traefik reaches Docker only through docker-socket-proxy.
+    # !override drops the base file's raw /var/run/docker.sock mount: on
+    # servers Traefik never reaches Docker.
     volumes: !override
       - letsencrypt_data:/letsencrypt
       - ./volumes/traefik:/etc/traefik/dynamic:ro
     networks:
       - vibecarbon-network
-      - socket-proxy
-    depends_on:
-      - docker-socket-proxy
-    labels:
-      - "traefik.enable=true"
-      # HTTP to HTTPS redirect for dashboard subdomain
-      - "traefik.http.routers.dashboard-http.rule=Host(`traefik.${DOMAIN}`)"
-      - "traefik.http.routers.dashboard-http.entrypoints=web"
-      - "traefik.http.routers.dashboard-http.middlewares=redirect-to-https"
-      # HTTPS dashboard with super_admin auth — cert from default store
-      - "traefik.http.routers.dashboard.entrypoints=websecure"
-      - "traefik.http.routers.dashboard.tls=true"
-      - "traefik.http.routers.dashboard.middlewares=super-admin-auth@file"
     # No CPU limit, on purpose. Every request and every TLS handshake passes
     # through Traefik, so a limit turns one noisy client into an outage for the
     # whole site: at 0.5 CPU, about 220 new TLS connections a second were
@@ -302,9 +204,6 @@ volumes:
   letsencrypt_data:
 
 networks:
-  # Traefik and its socket proxy. Internal: no route out, no other member.
-  socket-proxy:
-    internal: true
   # The app and its socket proxy. Internal: no route out, no other member.
   app-docker-proxy:
     internal: true

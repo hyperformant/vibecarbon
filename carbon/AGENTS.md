@@ -520,7 +520,7 @@ myRoutes.post('/', async (c) => {
 ## Privileged Services
 
 - **MUST** protect the Traefik dashboard, Grafana and every other admin add-on with `super-admin-auth` (compose) / `admin-auth` (k8s) in production
-- **MUST** use Docker socket proxy in production, never mount `/var/run/docker.sock` directly into Traefik
+- **NEVER** give Traefik a Docker API in production, through a proxy or the socket: its routes come from files in `volumes/traefik/` (the deploy renders `vibecarbon-routes.yml`), because Docker's container reads include every container's env. The app reaches Docker only through `app-docker-proxy` (container list, logs, ping)
 - **NEVER** publish the database port: reach Postgres through `vibecarbon shell` (SSH), never a public port
 - **NEVER** remove ForwardAuth middleware from production compose files or Kubernetes manifests
 
@@ -533,12 +533,24 @@ The app has **one public origin** (the apex). Traefik sends every path there: th
 
 ### Adding a New Admin Service
 
-1. Add Traefik ForwardAuth label in the service's compose config:
+1. In production, add its router to a file of your own in `volumes/traefik/` (the deploy ships every file there except `middlewares.dev.yml` and `vite-dev.yml`):
    ```yaml
-   labels:
-     - "traefik.http.routers.myservice.middlewares=super-admin-auth@file"
+   http:
+     routers:
+       myservice:
+         rule: "Host(`myservice.example.com`)"
+         entryPoints: [websecure]
+         middlewares: [super-admin-auth, security-headers]
+         service: myservice
+         tls:
+           certResolver: letsencrypt
+     services:
+       myservice:
+         loadBalancer:
+           servers:
+             - url: "http://myservice:8080"
    ```
-2. Create a dev override file that disables the middleware for local development:
+2. In local dev, Traefik still reads compose labels. Route it with labels and leave the middleware empty:
    ```yaml
    labels:
      - "traefik.http.routers.myservice.middlewares="

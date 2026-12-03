@@ -50,7 +50,7 @@ describe('docker-newest workflow', () => {
       expect.arrayContaining([
         'layer-delta-roundtrip.test.ts',
         'server-image-store.test.ts',
-        'traefik-socket-proxy.test.ts',
+        'traefik-file-routes.test.ts',
       ]),
     );
     for (const path of paths) expect(existsSync(path), path).toBe(true);
@@ -70,10 +70,10 @@ describe('docker-newest workflow', () => {
       .inputs;
     expect(inputs.traefik_image.default).toBe('');
     expect(inputs.docker_socket_proxy_image.default).toBe('');
-    const test = steps.find((s) => s.run?.includes('traefik-socket-proxy'));
+    const test = steps.find((s) => s.run?.includes('traefik-file-routes'));
     expect(test?.env?.VC_TRAEFIK_IMAGE).toContain('inputs.traefik_image');
     expect(test?.env?.VC_DOCKER_SOCKET_PROXY_IMAGE).toContain('inputs.docker_socket_proxy_image');
-    const smoke = readFileSync('tests/integration/docker/traefik-socket-proxy.test.ts', 'utf-8');
+    const smoke = readFileSync('tests/integration/docker/traefik-file-routes.test.ts', 'utf-8');
     expect(smoke).toMatch(/process\.env\.VC_TRAEFIK_IMAGE \|\| upstreamRef\(TRAEFIK_MIRROR\)/);
     expect(smoke).toMatch(
       /process\.env\.VC_DOCKER_SOCKET_PROXY_IMAGE \|\| upstreamRef\(DOCKER_SOCKET_PROXY_MIRROR\)/,

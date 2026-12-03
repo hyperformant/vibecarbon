@@ -18,7 +18,7 @@ Every server installs Ubuntu's security updates by itself each day, but it never
 
 ## Architecture Differences
 
-The same four services run in both places: your Postgres 17 (`db`, with pg_cron and WAL-G), your app (`app`, the Hono API with Better Auth, serving the SPA), Traefik, and in production the Docker socket proxy Traefik reads through. What changes is how they are tuned and exposed.
+The same four services run in both places: your Postgres 17 (`db`, with pg_cron and WAL-G), your app (`app`, the Hono API with Better Auth, serving the SPA), Traefik, and in production the socket proxy the admin Infrastructure page reads containers and logs through. Traefik reads no Docker API on servers: the deploy writes its routes to `volumes/traefik/vibecarbon-routes.yml`. What changes is how they are tuned and exposed.
 
 ### Local Development
 **Goal**: Fast startup, minimal resources, easy debugging
@@ -75,7 +75,7 @@ A BI tool or script that needs the database runs next to it (an add-on, or a job
 **Production**: Hard limits enforced (`docker-compose.prod.yml`)
 - Database: 4 GB RAM, 2 CPUs
 - Traefik: 256 MB RAM, 0.5 CPU
-- Docker socket proxy: 128 MB RAM, 0.25 CPU
+- App Docker socket proxy: 128 MB RAM, 0.25 CPU
 - The app is not capped, so it can use what the database leaves free
 
 ## Configuration Files

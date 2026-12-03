@@ -110,7 +110,7 @@ function fakeDocker({ ps = '' }: { ps?: string }) {
 }
 
 const LETSGO_PS = [
-  'letsgo-socket-proxy\trunning\tUp 15 minutes',
+  'letsgo-app-docker-proxy\trunning\tUp 15 minutes',
   'letsgo-app\texited\tExited (128) 24 minutes ago',
   'letsgo-db\trunning\tUp 15 minutes (healthy)',
   'letsgo-traefik\trunning\tUp 15 minutes',
@@ -128,7 +128,7 @@ describe('checkDockerContainers', () => {
       ['traefik', 'Traefik'],
       ['app', 'App'],
       ['db', 'PostgreSQL'],
-      ['socket-proxy', 'Docker socket proxy'],
+      ['app-docker-proxy', 'Docker socket proxy'],
     ]);
     expect(rows.find((r) => r.container === 'app')).toMatchObject({
       health: 'unhealthy',

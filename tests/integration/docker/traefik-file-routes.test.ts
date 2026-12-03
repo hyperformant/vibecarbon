@@ -1,28 +1,29 @@
 /**
- * Traefik finds a container through the docker-socket-proxy and routes to it.
+ * Traefik loads the routes the deploy renders and routes through them.
  *
- * Servers float on Docker, and this handshake is the part of the stack a new
- * Docker can break without touching our code: Traefik negotiates an API version
- * with `/version` through a proxy that forwards only some paths, then lists
- * containers and follows events. If that fails, a deploy finishes and every
- * request answers 404. `.github/workflows/docker-newest.yml` runs this on the
- * newest docker-ce and Compose; it also runs under `pnpm test:docker`.
+ * On servers Traefik reads no Docker API: every route is a file in
+ * volumes/traefik/ (renderTraefikRoutes writes vibecarbon-routes.yml). If the
+ * file does not load, a deploy finishes and every request answers 404.
+ * `.github/workflows/docker-newest.yml` runs this on the newest docker-ce and
+ * Compose, and with the Traefik ref the version channel is about to publish;
+ * it also runs under `pnpm test:docker`.
  *
- * The prod compose files are resolved by the Compose under test, and the proxy
- * and Traefik's provider, web entry point and edge flags are taken from the
+ * The prod compose files are resolved by the Compose under test, and
+ * Traefik's file provider, web entry point and edge flags are taken from the
  * result, so what runs is what the deploy renders. The edge flags are checked
  * by what they do to a request: an aliasing header dropped, the refused
- * encoded characters answered with a 400, the rest and the query passed on. The backend and the probe are this test's own. Nothing
- * publishes a port. Traefik's constraint keeps it to this compose project, and
- * the proxy refuses every write, so it sees nothing else on the daemon.
+ * encoded characters answered with a 400, the rest and the query passed on.
+ * The backend, its route file and the probe are this test's own. Nothing
+ * publishes a port.
  *
  * Every container and network here is named vctest-* and removed in afterAll.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { renderTraefikRoutes, TRAEFIK_ROUTES_FILE } from '../../../src/lib/deploy/bundle.js';
 import { formatDotenvLine } from '../../../src/lib/dotenv.js';
 import { DOCKER_SOCKET_PROXY_MIRROR, TRAEFIK_MIRROR } from '../../../src/lib/images.js';
 import { upstreamRef } from '../../_shared/local-images.js';
@@ -32,14 +33,17 @@ const describeDocker = process.env.DOCKER_INTEGRATION === 'true' ? describe : de
 
 const PROJECT = `vctest-traefik-${process.pid}`;
 const HOST = 'vctest.example.com';
-const ANSWER = 'reached-through-the-socket-proxy';
+// Never resolves, so wget's follow of the HTTPS redirect stops at once.
+const APEX = 'routes.vctest.invalid';
+const ANSWER = 'reached-through-the-file-route';
 // Pinned by digest like every image the project runs.
 const BUSYBOX =
   'busybox:1.36@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662';
 /** Writes the backend's CGI script, which answers with its environment. */
 const CGI_ENV = String.raw`printf '#!/bin/sh\nprintf "Content-Type: text/plain\\r\\n\\r\\n"\nenv\n' > /tmp/cgi-bin/env && chmod +x /tmp/cgi-bin/env`;
 
-describeDocker('Traefik through the docker-socket-proxy, on the Docker under test', () => {
+describeDocker('Traefik on the rendered file routes, on the Docker under test', () => {
+  let shippedCommand: string[] = [];
   let dir: string;
   const env = { PATH: process.env.PATH, HOME: process.env.HOME } as NodeJS.ProcessEnv;
   const run = (args: string[]) =>
@@ -96,27 +100,39 @@ describeDocker('Traefik through the docker-socket-proxy, on the Docker under tes
         'json',
       ]),
     );
-    const proxy = services['docker-socket-proxy'];
     const traefik = services.traefik;
+    shippedCommand = traefik.command;
+    // The routes the deploy renders, the middlewares they name, and this
+    // test's own route to its backend: the volumes/traefik/ a server gets.
+    const dynamic = join(dir, 'dynamic');
+    mkdirSync(dynamic);
+    writeFileSync(join(dynamic, TRAEFIK_ROUTES_FILE), renderTraefikRoutes({ domain: APEX }));
+    writeFileSync(
+      join(dynamic, 'middlewares.yml'),
+      readRepoFile('carbon', 'volumes/traefik/middlewares.yml'),
+    );
+    writeFileSync(
+      join(dynamic, 'backend.yml'),
+      JSON.stringify({
+        http: {
+          routers: {
+            backend: { rule: `Host(\`${HOST}\`)`, entryPoints: ['web'], service: 'backend' },
+          },
+          services: { backend: { loadBalancer: { servers: [{ url: 'http://backend:8080' }] } } },
+        },
+      }),
+    );
     const live = {
       services: {
-        'docker-socket-proxy': {
-          image: proxy.image,
-          environment: proxy.environment,
-          security_opt: proxy.security_opt,
-          cap_drop: proxy.cap_drop,
-          volumes: proxy.volumes,
-          networks: ['socket-proxy'],
-        },
         traefik: {
           image: traefik.image,
-          // The provider flags, plus the web entry point, the edge options and
+          // The file provider, plus the web entry point, the edge options and
           // the log level as shipped (traefik-edge-options.test.ts pins them).
           command: traefik.command.filter((flag: string) =>
-            /^--(providers\.docker|entrypoints\.web\.|global\.|log\.)/.test(flag),
+            /^--(providers\.|entrypoints\.web\.|global\.|log\.)/.test(flag),
           ),
-          networks: ['vibecarbon-network', 'socket-proxy'],
-          depends_on: ['docker-socket-proxy'],
+          volumes: ['./dynamic:/etc/traefik/dynamic:ro'],
+          networks: ['vibecarbon-network'],
         },
         backend: {
           image: BUSYBOX,
@@ -128,20 +144,14 @@ describeDocker('Traefik through the docker-socket-proxy, on the Docker under tes
             '-c',
             `echo ${ANSWER} > /tmp/index.html; mkdir -p /tmp/cgi-bin; ${CGI_ENV}; exec httpd -f -p 8080 -h /tmp`,
           ],
-          labels: {
-            'traefik.enable': 'true',
-            'traefik.http.routers.backend.rule': `Host(\`${HOST}\`)`,
-            'traefik.http.routers.backend.entrypoints': 'web',
-            'traefik.http.services.backend.loadbalancer.server.port': '8080',
-          },
           networks: ['vibecarbon-network'],
         },
         probe: { image: BUSYBOX, networks: ['vibecarbon-network'] },
       },
-      networks: { 'socket-proxy': { internal: true }, 'vibecarbon-network': {} },
+      networks: { 'vibecarbon-network': {} },
     };
     writeFileSync(join(dir, 'live.json'), JSON.stringify(live, null, 2));
-    compose(['up', '-d', '--quiet-pull', 'docker-socket-proxy', 'traefik', 'backend']);
+    compose(['up', '-d', '--quiet-pull', 'traefik', 'backend']);
   });
 
   afterAll(() => {
@@ -153,15 +163,12 @@ describeDocker('Traefik through the docker-socket-proxy, on the Docker under tes
     }
   });
 
-  it('uses the shipped provider flags', () => {
-    const live = JSON.parse(readFileSync(join(dir, 'live.json'), 'utf-8'));
-    expect(live.services.traefik.command).toContain(
-      '--providers.docker.endpoint=tcp://docker-socket-proxy:2375',
-    );
-    expect(live.services.traefik.command).toContain('--providers.docker.exposedbydefault=false');
+  it('ships the file provider and no Docker provider', () => {
+    expect(shippedCommand).toContain('--providers.file.directory=/etc/traefik/dynamic');
+    expect(shippedCommand.filter((f) => f.startsWith('--providers.docker'))).toEqual([]);
   });
 
-  it('finds a labelled container and routes a request to it', () => {
+  it('loads the route files and routes a request to the backend', () => {
     const script =
       'i=0; while [ $i -lt 45 ]; do ' +
       `out=$(wget -qO- -T 2 --header 'Host: ${HOST}' http://traefik/ 2>/dev/null) && ` +
@@ -170,21 +177,14 @@ describeDocker('Traefik through the docker-socket-proxy, on the Docker under tes
     try {
       answered = compose(['run', '--rm', '-T', '--no-deps', 'probe', 'sh', '-c', script]);
     } catch {
-      const logs = compose([
-        'logs',
-        '--no-color',
-        '--tail',
-        '40',
-        'traefik',
-        'docker-socket-proxy',
-      ]);
+      const logs = compose(['logs', '--no-color', '--tail', '40', 'traefik']);
       expect.fail(`Traefik never routed to the backend.\n${run(['version'])}\n${logs}`);
     }
     expect(answered).toContain(ANSWER);
   });
 
   /** The status line Traefik or the backend answers `path` with. */
-  const status = (path: string, headers: string[] = []) =>
+  const status = (path: string, headers: string[] = [], host = HOST) =>
     compose([
       'run',
       '--rm',
@@ -193,8 +193,13 @@ describeDocker('Traefik through the docker-socket-proxy, on the Docker under tes
       'probe',
       'sh',
       '-c',
-      `wget -S -O /dev/null -T 5 --header 'Host: ${HOST}' ${headers.map((h) => `--header '${h}'`).join(' ')} 'http://traefik${path}' 2>&1 | grep -m1 'HTTP/' || true`,
+      `wget -S -O /dev/null -T 5 --header 'Host: ${host}' ${headers.map((h) => `--header '${h}'`).join(' ')} 'http://traefik${path}' 2>&1 | grep -m1 'HTTP/' || true`,
     ]).trim();
+
+  it("redirects the rendered apex router's HTTP to HTTPS", () => {
+    // 302: redirectScheme without `permanent`, as the compose label had it.
+    expect(status('/', [], APEX)).toMatch(/HTTP\/1\.1 302/);
+  });
 
   it('drops a header whose name aliases another, so a CGI backend reads the real one', () => {
     const env = compose([

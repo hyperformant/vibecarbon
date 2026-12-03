@@ -56,9 +56,9 @@ interface ServiceConfig {
 const dockerApiProxy = process.env.DOCKER_API_PROXY;
 
 // The per-server stack: the app, its Postgres, Traefik in front, and (in a
-// production compose deployment) the two socket proxies: Traefik's, which
-// this page cannot reach and so reports from its state in the container
-// list, and the app's own, which it pings. Authentication is not a row of its own: Better Auth runs
+// production compose deployment) the app's own socket proxy, which it pings.
+// Traefik reads no Docker API there: its routes are a file the deploy
+// renders. Authentication is not a row of its own: Better Auth runs
 // inside the app, so its check is folded into the App row (checkApp).
 const CORE_SERVICES: ServiceConfig[] = [
   {
@@ -85,14 +85,6 @@ const CORE_SERVICES: ServiceConfig[] = [
   },
   ...(dockerApiProxy && !isKubernetes
     ? [
-        {
-          name: 'Docker Socket Proxy',
-          container: 'docker-socket-proxy',
-          // Traefik's proxy sits on a network only Traefik joins: reported
-          // from its state in the Docker listing, never pinged.
-          healthUrl: 'docker://docker-socket-proxy',
-          timeout: 0,
-        },
         {
           name: 'App Docker Proxy',
           container: 'app-docker-proxy',
@@ -557,9 +549,9 @@ servicesStatusRoutes.get('/', async (c) => {
   });
 });
 
-// The Docker API paths this page and Traefik see Docker through. Never
-// restarted from the dashboard.
-const SOCKET_PROXIES = ['docker-socket-proxy', 'app-docker-proxy'];
+// The Docker API path this page sees Docker through. Never restarted from
+// the dashboard.
+const SOCKET_PROXIES = ['app-docker-proxy'];
 
 // Every container this page knows by name: the log viewer's allowlist.
 const ALL_KNOWN_CONTAINERS = [
@@ -570,9 +562,8 @@ const ALL_KNOWN_CONTAINERS = [
 ];
 
 /**
- * The restart allowlist: known containers minus the socket proxies, the
- * paths Traefik and this page see Docker through, which no dashboard action
- * should cycle.
+ * The restart allowlist: known containers minus the socket proxy, the path
+ * this page sees Docker through, which no dashboard action should cycle.
  */
 const RESTARTABLE_CONTAINERS = new Set(
   ALL_KNOWN_CONTAINERS.filter((name) => !SOCKET_PROXIES.includes(name))

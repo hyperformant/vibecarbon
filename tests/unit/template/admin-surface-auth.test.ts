@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { renderTraefikRoutes } from '../../../src/lib/deploy/bundle.js';
 
 /**
  * Admin-surface auth contract (2026-07-23 security audit). The platform has
@@ -15,15 +16,21 @@ import { describe, expect, it } from 'vitest';
 
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), 'utf-8');
 
-describe('compose prod: admin surfaces are super_admin-gated', () => {
-  const compose = read('carbon/docker-compose.prod.yml');
+// The compose prod routes, every add-on on (renderTraefikRoutes emits JSON).
+const routes = JSON.parse(
+  renderTraefikRoutes({
+    domain: 'example.com',
+    features: { observability: true, n8n: true, metabase: true },
+  }).replace(/^#.*$/gm, ''),
+).http.routers as Record<string, { rule: string; middlewares?: string[]; service: string }>;
 
-  it('the traefik dashboard uses super-admin-auth', () => {
-    expect(compose).toContain('traefik.http.routers.dashboard.middlewares=super-admin-auth@file');
+describe('compose prod: admin surfaces are super_admin-gated', () => {
+  it.each(['dashboard', 'grafana', 'n8n', 'metabase'])('%s uses super-admin-auth', (name) => {
+    expect(routes[name].middlewares).toContain('super-admin-auth');
   });
 
   it('no shipped router uses the bare admin-auth chain', () => {
-    expect(compose).not.toContain('=admin-auth@file');
+    for (const r of Object.values(routes)) expect(r.middlewares ?? []).not.toContain('admin-auth');
   });
 });
 
@@ -43,9 +50,8 @@ describe('ForwardAuth gates require super_admin on every edge (no phantom admin 
 
 describe('verify-role (ForwardAuth trust anchor) is not publicly reachable', () => {
   it('compose denies the public /api/_internal/verify-role route (internal-only)', () => {
-    const compose = read('carbon/docker-compose.prod.yml');
-    expect(compose).toContain('PathPrefix(`/api/_internal/verify-role`)');
-    expect(compose).toContain('app-internal-deny.middlewares=internal-only@file');
+    expect(routes['app-internal-deny'].rule).toContain('PathPrefix(`/api/_internal/verify-role`)');
+    expect(routes['app-internal-deny'].middlewares).toEqual(['internal-only']);
   });
 
   it('k8s denies the public verify-role route via the internal-only middleware', () => {
@@ -56,7 +62,7 @@ describe('verify-role (ForwardAuth trust anchor) is not publicly reachable', () 
   it('the browser-facing /api/_internal/services path is NOT blanket-blocked', () => {
     // services/status + restart + logs are called by the admin panel and stay
     // public (super_admin-gated in-handler); only verify-role is denied.
-    const compose = read('carbon/docker-compose.prod.yml');
-    expect(compose).not.toContain('PathPrefix(`/api/_internal`)');
+    for (const r of Object.values(routes))
+      expect(r.rule).not.toContain('PathPrefix(`/api/_internal`)');
   });
 });

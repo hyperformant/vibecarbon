@@ -12,17 +12,19 @@
  * a second ACME order per add-on on every fresh server.
  *
  * The rule: the app's apex router is the only router with a resolver (the
- * apex is deliberately outside the default store certificate, see the comment
- * on that router). Every other HTTPS router is `tls=true` and takes the
- * default store certificate by SNI.
+ * apex is deliberately outside the default store certificate). Every other
+ * HTTPS router has `tls` and takes the default store certificate by SNI.
  *
- * Walks every compose file under carbon/ and services/<name>/compose/; nothing
- * is listed by hand.
+ * Server routes are the file renderTraefikRoutes renders, read here with
+ * every add-on on. Compose labels are local dev only (Traefik reads no Docker
+ * API on servers), and every compose file under carbon/ and
+ * services/<name>/compose/ is walked so none of them orders a certificate.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { load } from 'js-yaml';
 import { describe, expect, it } from 'vitest';
+import { renderTraefikRoutes } from '../../../src/lib/deploy/bundle.js';
 import { REPO_ROOT } from '../../_shared/source-files.js';
 
 const composeFiles = [
@@ -76,6 +78,13 @@ function routers(): Router[] {
 
 const all = routers();
 
+const rendered = JSON.parse(
+  renderTraefikRoutes({
+    domain: 'example.com',
+    features: { observability: true, n8n: true, metabase: true },
+  }).replace(/^#.*$/gm, ''),
+).http.routers as Record<string, { entryPoints: string[]; tls?: { certResolver?: string } }>;
+
 describe('one certificate per name (compose)', () => {
   it('walks the base and the add-on compose files', () => {
     expect(composeFiles).toContain('carbon/docker-compose.prod.yml');
@@ -83,18 +92,24 @@ describe('one certificate per name (compose)', () => {
     expect(all.length).toBeGreaterThan(0);
   });
 
-  it("only the app's apex router orders its own certificate", () => {
+  it('no compose label orders a certificate', () => {
     const withResolver = all
       .filter((r) => r.labels.has('tls.certresolver'))
       .map((r) => `${r.file}: ${r.service}/${r.name}`);
-    expect(withResolver).toEqual(['carbon/docker-compose.prod.yml: app/app']);
+    expect(withResolver).toEqual([]);
   });
 
-  it('every other HTTPS router takes the default store certificate (tls=true)', () => {
-    const offenders = all
-      .filter((r) => r.labels.get('entrypoints') === 'websecure')
-      .filter((r) => r.labels.get('tls') !== 'true')
-      .map((r) => `${r.file}: ${r.service}/${r.name}`);
+  it("only the app's apex router orders its own certificate", () => {
+    const withResolver = Object.entries(rendered)
+      .filter(([, r]) => r.tls?.certResolver)
+      .map(([name]) => name);
+    expect(withResolver).toEqual(['app']);
+  });
+
+  it('every other HTTPS router takes the default store certificate (tls)', () => {
+    const offenders = Object.entries(rendered)
+      .filter(([, r]) => r.entryPoints.includes('websecure') && !r.tls)
+      .map(([name]) => name);
     expect(offenders).toEqual([]);
   });
 });

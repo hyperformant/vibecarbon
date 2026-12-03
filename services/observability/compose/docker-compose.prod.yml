@@ -2,9 +2,9 @@
 # Use with: docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.observability.yml -f docker-compose.observability.prod.yml up -d
 #
 # Adds:
-# - SSL subdomain routing for Grafana (grafana.yourdomain.com)
-# - Security headers
-# - HTTP to HTTPS redirect
+# - The https URLs for grafana.<domain>. Its Traefik route (super_admin
+#   ForwardAuth, security headers, HTTP to HTTPS) is in the
+#   volumes/traefik/vibecarbon-routes.yml the deploy renders.
 
 services:
   grafana:
@@ -12,23 +12,6 @@ services:
       # Override ROOT_URL for production subdomain
       - GF_SERVER_ROOT_URL=https://grafana.${DOMAIN}
     ports: !reset null # Disable direct port exposure in production (`[]` would NOT clear it)
-    labels:
-      # Production Traefik routing with SSL
-      - "traefik.enable=true"
-      # HTTPS router
-      - "traefik.http.routers.grafana.rule=Host(`grafana.${DOMAIN}`)"
-      - "traefik.http.routers.grafana.entrypoints=websecure"
-      # No certresolver: the default store certificate (tls-default.yml,
-      # rendered by the deploy) already covers grafana.${DOMAIN}. A resolver
-      # here would order a second certificate for the same name.
-      - "traefik.http.routers.grafana.tls=true"
-      - "traefik.http.services.grafana.loadbalancer.server.port=3000"
-      # Security headers
-      - "traefik.http.routers.grafana.middlewares=super-admin-auth@file,security-headers@file"
-      # HTTP to HTTPS redirect
-      - "traefik.http.routers.grafana-http.rule=Host(`grafana.${DOMAIN}`)"
-      - "traefik.http.routers.grafana-http.entrypoints=web"
-      - "traefik.http.routers.grafana-http.middlewares=redirect-to-https"
 
   # Prometheus and Loki have no Traefik route; Grafana/Alloy reach them over
   # the compose network. Drop the dev host-port publishing so prod never binds

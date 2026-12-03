@@ -14,7 +14,7 @@ const SERVICE_DISPLAY_NAMES = {
   traefik: 'Traefik',
   app: 'App',
   db: 'PostgreSQL',
-  'socket-proxy': 'Docker socket proxy',
+  'app-docker-proxy': 'Docker socket proxy',
   s3: 'S3 (local)',
 };
 

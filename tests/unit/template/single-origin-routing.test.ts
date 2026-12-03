@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { renderTraefikRoutes } from '../../../src/lib/deploy/bundle.js';
 
 /**
  * Single-origin routing contract (2026-07-23): production serves ONE public
@@ -15,7 +16,13 @@ import { describe, expect, it } from 'vitest';
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), 'utf-8');
 
 describe('single-origin routing: compose prod', () => {
-  const compose = read('carbon/docker-compose.prod.yml');
+  // The compose file and the routes the deploy renders, every add-on on.
+  const rendered = renderTraefikRoutes({
+    domain: 'example.com',
+    features: { observability: true, n8n: true, metabase: true },
+  });
+  const compose = read('carbon/docker-compose.prod.yml') + rendered;
+  const routers = JSON.parse(rendered.replace(/^#.*$/gm, '')).http.routers;
 
   it('routes no database gateway prefix, versioned or bare', () => {
     // Auth runs in the app, data goes through the app's /api, and uploads go
@@ -31,8 +38,8 @@ describe('single-origin routing: compose prod', () => {
   });
 
   it('the app catch-all keeps an explicit lowest priority', () => {
-    expect(compose).toContain('traefik.http.routers.app.priority=1');
-    expect(compose).toContain('traefik.http.routers.app-http.priority=1');
+    expect(routers.app.priority).toBe(1);
+    expect(routers['app-http'].priority).toBe(1);
   });
 
   it('never exposes a database-admin path (/pg) publicly', () => {
