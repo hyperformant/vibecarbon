@@ -44,6 +44,10 @@
  * (the standby's converge overlapping the primary's reboot) left a window
  * with nothing serving and nothing to fail over to. The standby's record is
  * saved straight after its up, because the scale may stop before the primary.
+ * Once the primary's resize is recorded, the standby is read streaming again:
+ * that resize rebooted the other end of the stream. Not streaming then
+ * records replication degraded and does not fail the scale (the primary
+ * serves); the effect says why.
  */
 import { isComposeTier, isHATier, isK8sTier } from '../tier-registry.js';
 import { defineStep } from './step.js';
@@ -81,6 +85,11 @@ const k8sHaScaleSteps = () => [
   defineStep({ name: 're-establish-ha-tunnel', effect: 'scaleReestablishHaTunnel' }),
   defineStep({ name: 'verify-ready', effect: 'scaleVerifyK8sReady', args: { side: 'primary' } }),
   defineStep({ name: 'update-project-config', effect: 'scaleUpdateK8sConfig' }),
+  defineStep({
+    name: 'verify-streaming',
+    effect: 'scaleVerifyStandbyStreaming',
+    args: { after: 'primary' },
+  }),
   defineStep({ name: 'finish-outro', effect: 'scaleFinishK8sOutro' }),
 ];
 

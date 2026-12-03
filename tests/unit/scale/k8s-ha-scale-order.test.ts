@@ -5,15 +5,24 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // converge used to overlap the primary's reboot: a window with nothing
 // serving and nothing to fail over to. A standby that does not stream stops
 // the scale with the primary untouched, and the standby's new types already
-// on its record, so a redeploy does not resize it back.
+// on its record, so a redeploy does not resize it back. Once the primary's
+// resize is recorded the standby is read streaming again; not streaming then
+// records the pair degraded (the deploy's -allow-degraded verdict) and the
+// scale completes, saying how to resync.
 
-vi.mock('@clack/prompts', async (orig) =>
-  (await import('../../_shared/clack-fake.js')).quietClack(await orig(), {
+const said = vi.hoisted(() => ({ warn: [] as string[], outro: [] as string[] }));
+vi.mock('@clack/prompts', async (orig) => {
+  const quiet = (await import('../../_shared/clack-fake.js')).quietClack(await orig(), {
     log: ['info', 'warn', 'error', 'step', 'success'],
     spinner: true,
-    fns: ['note', 'outro'],
-  }),
-);
+    fns: ['note'],
+  });
+  return {
+    ...quiet,
+    log: { ...(quiet.log as object), warn: (msg: string) => said.warn.push(msg) },
+    outro: (msg: string) => said.outro.push(msg),
+  };
+});
 
 const events = vi.hoisted(() => [] as string[]);
 const store = vi.hoisted(() => ({ config: {} as Record<string, unknown> }));
@@ -108,6 +117,8 @@ const saved = () =>
 
 beforeEach(() => {
   events.length = 0;
+  said.warn.length = 0;
+  said.outro.length = 0;
   store.config = { projectName: 'proj', environments: { prod: structuredClone(envConfig) } };
   vi.mocked(convergeClusterInfra).mockClear();
   vi.mocked(readK8sReplicationState)
@@ -138,8 +149,9 @@ describe('k8s-ha scale: the standby first, the primary once it streams', () => {
       'read:streaming',
       'resize:primary',
     ]);
-    // The primary's resize gets its own tunnel rebuild, then the final save.
-    expect(events.slice(8)).toEqual(['tunnel', 'record']);
+    // The primary's resize gets its own tunnel rebuild, then the final save,
+    // then the standby is read streaming from the resized primary.
+    expect(events.slice(8)).toEqual(['tunnel', 'record', 'read:streaming']);
     expect(readK8sReplicationState).toHaveBeenCalledWith(
       '1.1.1.1',
       expect.stringContaining('deploy_key_prod'),
@@ -148,6 +160,48 @@ describe('k8s-ha scale: the standby first, the primary once it streams', () => {
     expect(saved().ha.primary.dbServerType).toBe('cx33');
     expect(saved().ha.standby.dbServerType).toBe('cpx32');
     expect(saved().dbServerType).toBe('cx33');
+    expect(saved()).not.toHaveProperty('replication');
+    expect(said.outro).toEqual([expect.not.stringContaining('degraded')]);
+  });
+
+  it('a standby that stops streaming after the primary resize: recorded degraded, the scale completes', async () => {
+    const proven = { ...structuredClone(envConfig.ha), systemIdentifier: '7300000000000000001' };
+    store.config = {
+      projectName: 'proj',
+      environments: {
+        prod: {
+          ...structuredClone(envConfig),
+          replication: 'streaming',
+          degraded: false,
+          ha: proven,
+        },
+      },
+    };
+    vi.mocked(readK8sReplicationState).mockImplementation(async () => {
+      const state = events.includes('resize:primary') ? 'catchup' : 'streaming';
+      events.push(`read:${state}`);
+      return state;
+    });
+    await runPlan(planScale('k8s-ha'), ctx(), SCALE_EFFECTS);
+
+    // One read proves the standby before the primary; the same 24-read budget after it.
+    expect(readK8sReplicationState).toHaveBeenCalledTimes(1 + 24);
+    expect(events.indexOf('resize:primary')).toBe(events.indexOf('read:streaming') + 1);
+    // Both sides keep their new types; the pair is degraded with no replica proof.
+    expect(saved().ha.primary.dbServerType).toBe('cx33');
+    expect(saved().ha.standby.dbServerType).toBe('cpx32');
+    expect(saved()).toMatchObject({ replication: 'degraded', degraded: true });
+    expect(saved().ha).not.toHaveProperty('systemIdentifier');
+    expect(said.warn).toContainEqual(
+      'DEGRADED HA: the primary was resized, but the standby is not streaming from it (last ' +
+        'state: catchup). Disaster recovery is NOT guaranteed, and failover refuses the standby ' +
+        'until it streams again. Run vibecarbon deploy prod to resync it',
+    );
+    expect(said.outro).toEqual([
+      expect.stringContaining(
+        'Replication is degraded: run vibecarbon deploy prod to resync the standby',
+      ),
+    ]);
   });
 
   it('a standby that does not stream stops the scale before the primary is touched', async () => {

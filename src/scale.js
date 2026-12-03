@@ -81,7 +81,7 @@ import {
 } from './lib/deploy/compose/tls-restore.js';
 import { resolveDockerHubCreds } from './lib/deploy/docker-hub.js';
 import { preserveSafetyFields } from './lib/deploy/env-safety-fields.js';
-import { assertNoFailoverInFlight } from './lib/deploy/failover-guard.js';
+import { assertNoFailoverInFlight, markStandbyUnproven } from './lib/deploy/failover-guard.js';
 import { resolveGhcrPull } from './lib/deploy/ghcr-pull.js';
 import { carbonAutoscalerSecretYaml } from './lib/deploy/k8s/autoscaler-secret.js';
 import { SECRET_APPLY_ARGV } from './lib/deploy/k8s/secret-apply.js';
@@ -2180,19 +2180,23 @@ async function scaleUpdateComposeConfig(ctx) {
   for (const server of servers) delete server._replacement;
 }
 
+/** The outro's tail when this HA scale left replication degraded, else ''. */
+function degradedOutroNote({ replicationDegraded, environment }) {
+  return replicationDegraded
+    ? `. Replication is degraded: run vibecarbon deploy ${environment} to resync the standby`
+    : '';
+}
+
 /** compose/compose-ha `finish-outro` effect. */
 async function scaleFinishComposeOutro(ctx) {
   const { currentType, newType, provider, projectName, environment, writePauseMs } = ctx;
-  const { replicationDegraded } = ctx;
   // Replacement servers are new droplets — re-file them into the dedicated
   // cloud project where the provider needs post-hoc assignment (DO).
   await runProjectAssignment(provider, { projectName, environment });
   const pause = Number.isFinite(writePauseMs)
     ? ` (writes paused ${formatPause(writePauseMs)})`
     : '';
-  const degraded = replicationDegraded
-    ? `. Replication is degraded: run vibecarbon deploy ${environment} to resync the standby`
-    : '';
+  const degraded = degradedOutroNote(ctx);
   // The servers moved, but a stack still names a deleted one: the command
   // fails, and the deploy that repairs state is named (each problem was
   // logged where it happened).
@@ -3617,8 +3621,20 @@ done`,
  * stream stops the scale here, with the primary untouched and serving, and
  * the standby's new types already recorded (record-standby). Nothing to prove
  * when no type changed: nothing rebooted.
+ *
+ * With `after: 'primary'` (the plan's verify-streaming, once the primary's
+ * resize is recorded) the same proof runs again, since that resize rebooted
+ * the other end of the stream. A standby that does not stream then is the
+ * deploy's -allow-degraded verdict: replication is recorded degraded (the
+ * system identifier dropped, so failover refuses it) and the user is told to
+ * resync with vibecarbon deploy, as compose-ha scale does for a rejoin it
+ * cannot prove. The scale is not failed: both sides are resized and
+ * recorded, and the primary serves.
+ *
+ * @param {object} ctx
+ * @param {{ after?: 'standby'|'primary' }} [args] the side just resized
  */
-async function scaleVerifyStandbyStreaming(ctx) {
+async function scaleVerifyStandbyStreaming(ctx, { after = 'standby' } = {}) {
   const { environment, envConfig, projectConfig, isHA, infraChanges } = ctx;
   if (!isHA || !infraChanges?.length) return;
   const { identifyServers } = await import('./failover.js');
@@ -3634,6 +3650,17 @@ async function scaleVerifyStandbyStreaming(ctx) {
         delaysMs: [5000],
       })
     : { streaming: false, lastState: 'no primary address on record' };
+  if (!streaming && after === 'primary') {
+    s.stop('The standby is not streaming', 1);
+    markStandbyUnproven({ environment });
+    ctx.replicationDegraded = true;
+    p.log.warn(
+      `DEGRADED HA: the primary was resized, but the standby is not streaming from it (last state: ` +
+        `${lastState || 'no replica connected'}). Disaster recovery is NOT guaranteed, and failover ` +
+        `refuses the standby until it streams again. Run vibecarbon deploy ${environment} to resync it`,
+    );
+    return;
+  }
   if (!streaming) {
     s.stop('The standby is not streaming', 1);
     throw new Error(
@@ -3772,7 +3799,9 @@ async function scaleFinishK8sOutro(ctx) {
     projectName: ctx.projectConfig.projectName,
     environment: ctx.environment,
   });
-  p.outro(`${c.success('Scale complete!')} The new sizes are recorded in .vibecarbon/state.json`);
+  p.outro(
+    `${c.success('Scale complete!')} The new sizes are recorded in .vibecarbon/state.json${degradedOutroNote(ctx)}`,
+  );
 }
 
 // ============================================================================

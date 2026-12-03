@@ -43,6 +43,7 @@ const EXPECTED_K8S_HA_SEQUENCE = [
   're-establish-ha-tunnel',
   'verify-ready',
   'update-project-config',
+  'verify-streaming',
   'finish-outro',
 ];
 
@@ -121,6 +122,17 @@ describe('planScale(k8s-ha)', () => {
     );
     // The final save writes the env's fields and both sides.
     expect(byName['update-project-config'].args).toBeUndefined();
+  });
+
+  it('proves the standby streams again once the primary resize is recorded, with the same effect', () => {
+    const steps = planScale('k8s-ha');
+    const at = (name: string) => steps.findIndex((s) => s.name === name);
+    const proofs = steps.filter((s) => s.effect === 'scaleVerifyStandbyStreaming');
+    expect(proofs.map((s) => s.name)).toEqual(['verify-standby-streaming', 'verify-streaming']);
+    expect(proofs[1].args).toEqual({ after: 'primary' });
+    // After the record, so a degraded verdict never loses the primary's new types.
+    expect(at('verify-streaming')).toBeGreaterThan(at('update-project-config'));
+    expect(at('verify-streaming')).toBeLessThan(at('finish-outro'));
   });
 });
 
