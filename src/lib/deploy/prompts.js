@@ -888,6 +888,34 @@ export async function gatherDeploymentConfig(args) {
 
   const deployTier = resolveTier({ deployMode, ha });
 
+  // A running HA pair (deployedAt: a deploy of it finished) is never resized
+  // by a deploy: both sides' ups run in parallel, so a new type would resize
+  // the primary and the standby in place at the same time. `scale` changes the
+  // type without that. A -server-type the primary already runs (every role, on
+  // k8s-ha) asks for nothing and is dropped here, before anything reads it, so
+  // the deploy keeps every server's recorded type (serverTypeRequested is
+  // false) as one without the flag does. Ahead of the token prompt, so a
+  // refusal asks for nothing.
+  if (args.serverType && isHATier(deployTier) && envConfig.deployedAt) {
+    const primary = resolvePair(envConfig, { env: environment })?.primary ?? {};
+    const keys = isComposeTier(deployTier)
+      ? ['serverType']
+      : ['masterServerType', 'dbServerType', 'workerServerType'];
+    if (keys.some((key) => (primary[key] ?? envConfig[key]) !== args.serverType)) {
+      p.log.error(
+        [
+          `${environment} runs ${deployTier}, and a deploy never changes a running pair's server ` +
+            'type: it would resize the primary and the standby in place at the same time, with ' +
+            `nothing to fail over to while both are down. to move it to ${args.serverType}, use ` +
+            'scale, which never resizes both sides at once:',
+          `vibecarbon scale ${environment} -type ${args.serverType}`,
+        ].join('\n'),
+      );
+      process.exit(1);
+    }
+    args.serverType = null;
+  }
+
   // A region the tier cannot run in (Linode us-east for k8s: no VPC) stops
   // here, ahead of the token prompt and every provider call. The standby is
   // checked again once it is picked, below.

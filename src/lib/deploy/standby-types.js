@@ -2,7 +2,8 @@
  * The k8s-ha standby's server types: what is on record for the standby side,
  * else what the standby location stocks for each role. A redeploy never
  * resizes or refuses an existing env, so a recorded type always wins unless
- * the operator asked for new sizes (`deploy -server-type`).
+ * the operator asked for new sizes (`deploy -server-type`, which a running
+ * pair never gets: the deploy wizard refuses it there).
  *
  * The deploy wizard (refusal and the skeleton save) and the k8s-ha fan-out
  * both resolve through `k8sStandbyTypes`, so the two always agree.
