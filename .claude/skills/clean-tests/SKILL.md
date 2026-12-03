@@ -1,6 +1,6 @@
 ---
 name: clean-tests
-description: Use when auditing, pruning or classifying the tests in a repository, or when asked to find vacuous, brittle, flaky, redundant, stale or unclear tests, tests that excuse a hack, or tests whose rationale belongs in an ADR. Records a baseline (pass/fail, runtime, coverage), classifies every test into one of nine categories, acts on each with one commit per category, re-runs and compares, and reports counts and every deleted test. Never modifies production code. Works with any language and test runner. Triggers on "clean tests", "test audit", "audit the tests", "prune tests", "flaky tests", "vacuous tests", /clean-tests.
+description: Use when auditing, pruning or classifying the tests in a repository, or when asked to find vacuous, brittle, flaky, redundant, stale or unclear tests, tests that excuse a hack, or tests that pin a requirement whose reason is written nowhere. Records a baseline (pass/fail, runtime, coverage), classifies every test into one of eight categories, acts on each with one commit per category, re-runs and compares, and reports counts and every deleted test. Never modifies production code. Works with any language and test runner. Triggers on "clean tests", "test audit", "audit the tests", "prune tests", "flaky tests", "vacuous tests", /clean-tests.
 ---
 
 # Clean tests
@@ -17,16 +17,17 @@ Every test case gets one category and one action:
 | **Unclear** | Tests real behavior but is hard to read or diagnose (assertion roulette, eager test, mystery guest, obscure setup). | Refactor (rename, split, assertion messages) without changing what it verifies. |
 | **Excuse** | Papers over a hack: pins buggy behavior as expected, loosens assertions to get green, or is skipped or expected-to-fail without a live reason. | Remove the workaround and file an issue for the underlying hack. |
 | **Stale** | Targets code, behavior or APIs that no longer exist or have changed. | Update to current behavior (so it is Valuable), or delete. |
-| **Decision Record** | Pins a non-obvious requirement (a regression for a specific bug, a business rule, a compatibility constraint) whose reason is not visible from the code. | Keep the test; move the rationale into an ADR the test references. |
 
-When two categories fit, take the first in this order: Excuse, Stale, Flaky, Vacuous, Redundant, Brittle, Decision Record, Unclear, Valuable.
+When two categories fit, take the first in this order: Excuse, Stale, Flaky, Vacuous, Redundant, Brittle, Unclear, Valuable.
 
-Tests that deliberately assert source structure (architecture or "census" tests that read source files, import-boundary rules) are not Brittle by default: one that pins a documented invariant is a Decision Record. Judge one by mutation: break the invariant, it must fail; if it passes, it is Vacuous. A retry, a longer timeout or a sleep added to get a test green is an Excuse, never a fix.
+**Missing reason** is a check, not a category. A test that pins a non-obvious requirement (a regression for a specific bug, a business rule, a compatibility constraint) is Valuable, or whatever else it is. It needs work only when its reason is written nowhere a reader would look: not in the test's name, not in a comment, not in a linked issue, not in the repository's decisions doc. Then add the reason as one line in the test itself. Never add a pointer to a reason the reader can already find, and never create a decisions doc or ADR folder for this.
+
+Tests that deliberately assert source structure (architecture or "census" tests that read source files, import-boundary rules) are not Brittle by default: one that pins a documented invariant is Valuable. Judge one by mutation: break the invariant, it must fail; if it passes, it is Vacuous. A retry, a longer timeout or a sleep added to get a test green is an Excuse, never a fix.
 
 ## Hard constraints
 
 - **Never modify production code.** Production is everything the project ships or runs outside its tests. Test code is the test files and the helpers, fixtures and harness only tests use. Decide the boundary from the repository layout and docs before starting, and state it to the user. When the right fix needs production code (an Excuse whose hack lives in the product), file the issue and leave the product alone.
-- **One commit per category**, in this order so each can be reviewed or reverted alone: Vacuous, Redundant, Stale, Brittle, Unclear, Flaky, Excuse, Decision Record. Each commit leaves the suite green. Work on a branch, never the default branch, and read the staged diff before each commit.
+- **One commit per category**, in this order so each can be reviewed or reverted alone: Vacuous, Redundant, Stale, Brittle, Unclear, Flaky, Excuse, then the missing reasons. Each commit leaves the suite green. Work on a branch, never the default branch, and read the staged diff before each commit.
 - **Uncertain means keep.** A test whose category is still unclear after reading it (and mutating it, where that would settle it) stays untouched and goes on the human-review list, with the two categories it sits between.
 - **Re-run and compare** after the changes. A coverage drop or a new failure is a finding to fix or explain.
 
@@ -39,7 +40,7 @@ Read `CLAUDE.md`, `AGENTS.md`, `CONTRIBUTING.md`, the README, CI workflows and t
 - **Tiers that must not run** without the user's say-so: anything that provisions real infrastructure, calls paid or production services, or sends real messages. Classify those by reading only.
 - **How the repo quarantines tests**, if it does (a marker, a tag, a skip list). With no convention, quarantine as the runner's skip with a comment directly above it: `quarantined: <issue link> (<one-line symptom>)`. That is the only skip with a live reason; any other skip without one is an Excuse.
 - **Mutation tooling** already configured (Stryker, mutmut, cosmic-ray, PIT, cargo-mutants, go-mutesting).
-- **Where decisions live:** an existing ADR folder and format, or a changelog or decisions doc. Reuse it; create `docs/adr/` only when nothing exists.
+- **Where decisions live**, if anywhere: an ADR folder, a decisions or history doc, a changelog. A test whose reason is recorded there has no missing reason.
 - **Style rules** for test names, messages and docs, and any hook that enforces them.
 - **Files that hold secrets** (`.env*` and similar): never print them, and exclude them from every search.
 
@@ -55,7 +56,7 @@ Keep every artifact (results, summaries, decisions) in a scratch folder outside 
 
 Run every suite in scope the way CI runs it, with machine-readable results and a coverage summary. From those, record per suite: test count, passed, failed, skipped, wall-clock runtime (time the command), and coverage (lines, branches, functions). Keep the per-test list (file, full name, status, duration); it is what the classification works from. A baseline with failures is recorded as it is; fix nothing before classifying. Say which suites or tiers were left out and why.
 
-**Flake evidence:** re-run the fast tier twice more in a different order if the runner supports it (vitest `--sequence.shuffle --sequence.seed=<n>`, jest `--randomize --seed=<n>`, pytest-randomly or `-p random_order`, `go test -shuffle=on`, `cargo test` with `--test-threads` changes). A test whose result changes between runs is Flaky. Record the seeds.
+**Flake evidence:** re-run the fast tier twice more in a different order if the runner supports it (vitest `--sequence.shuffle --sequence.seed=<n>`, jest `--randomize --seed=<n>`, pytest-randomly or `-p random_order`, `go test -shuffle=on`, `cargo test` with `--test-threads` changes). A test whose result changes between runs is Flaky. Record the seeds. Two shuffles miss most order dependence: in any file where a shuffled run failed or the classifier suspects shared state, run the file with several more seeds and run each of its tests alone. A test that fails alone is Flaky even if every shuffled run passed.
 
 ### 2. Mutation evidence
 
@@ -72,14 +73,13 @@ A test that stays green under a mutation of exactly the behavior it names is Vac
 
 Split the per-test list into batches of whole test files, about 400 test cases each, so no two agents touch the same file. Run them as subagents. Each gets its batch, the shuffle results for its files, the production boundary, the repository notes from above, and this brief:
 
-> For each test case, read the test, its setup and helpers, and the production code it exercises. Return one JSON line: `{"id", "category", "confidence": "high"|"low", "reason"}`, plus by category: Redundant: `"duplicateOf"` and `"merge": true` if it should become a parameterized case; Brittle, Stale, Unclear: `"plan"` (what the rewrite asserts); Flaky: `"cause"` and `"fix"` (null when unclear); Excuse: `"workaround"` and `"issue": {"title", "body"}`; Decision Record: `"adr": {"title", "context", "decision", "consequences"}`. Low confidence means the test is kept and listed for review. Change no files.
+> For each test case, read the test, its setup and helpers, and the production code it exercises. Return one JSON line: `{"id", "category", "confidence": "high"|"low", "reason"}`, plus by category: Redundant: `"duplicateOf"` and `"merge": true` if it should become a parameterized case; Brittle, Stale, Unclear: `"plan"` (what the rewrite asserts); Flaky: `"cause"` and `"fix"` (null when unclear); Excuse: `"workaround"` and `"issue": {"title", "body"}`. Any category, when the test pins a non-obvious requirement whose reason is in no name, comment, linked issue or decisions doc: `"missingReason"` (the one line to add). Omit it when the reason is already written down anywhere. Judge each test case on its own, and give a reason specific to it: one reason may cover several tests only when they are rows of one parameterized case. Low confidence means the test is kept and listed for review. Change no files.
 
 Collect the results in one decisions file. Show the user the counts per category, ten samples per category and the low-confidence list, and get a go-ahead before changing anything.
 
-### 4. Issues and ADRs (central)
+### 4. Issues (central)
 
 - **Issues can publish.** Dedupe the Flaky-quarantine and Excuse issues against each other and against open issues (`gh issue list --state open --search "<words>"` on GitHub, or the repo's tracker), show the user the titles, and file only after approval, with an existing label that fits (create one only with approval). Without a reachable tracker, write them to a Markdown file for the user.
-- **ADRs:** merge records of the same decision, follow the repository's ADR format and numbering (or `docs/adr/NNNN-<slug>.md` with Status, Date, Source, Context, Decision, Consequences), and index them. If the tests ship somewhere the ADR path will not exist (a template copied into other projects), put the ADR inside the shipped folder.
 
 ### 5. Apply, one category at a time
 
@@ -94,7 +94,7 @@ For each category in commit order, edit only test code, run the affected suites 
 | Unclear | rename, split, add assertion messages; same verification | `test: make unclear tests readable` |
 | Flaky | root fix, or quarantine with the issue link | `test: fix or quarantine flaky tests` |
 | Excuse | remove the skip, loosened assertion or pinned bug; reference the issue | `test: remove workarounds that hid hacks` |
-| Decision Record | add a one-line comment above the test pointing to its ADR | `test: reference the ADRs behind regression tests` |
+| Missing reason | add the `missingReason` line as a comment above the test, for tests the earlier commits kept | `test: say why non-obvious tests exist` |
 
 Follow the repository's commit message convention if it has one. When removing an Excuse's workaround turns the test red because the real fix is in production code, mark it as an expected failure with the issue link (`it.fails`, `pytest.mark.xfail(strict=True, reason=...)`, `@Disabled` with the link, or the runner's equivalent), so the suite stays green and the bug stays visible.
 
@@ -108,7 +108,7 @@ Repeat the baseline exactly, then compare per suite: tests, passed, failed, skip
 
 | Category | Tests | Action taken |
 |---|---|---|
-| Valuable | | kept |
+| Valuable | | kept, R reasons added |
 | Vacuous | | deleted |
 | Brittle | | R rewritten, D deleted |
 | Flaky | | F fixed, Q quarantined, N issues |
@@ -116,8 +116,7 @@ Repeat the baseline exactly, then compare per suite: tests, passed, failed, skip
 | Unclear | | refactored |
 | Excuse | | workaround removed, N issues |
 | Stale | | U updated, D deleted |
-| Decision Record | | kept, N ADRs |
 | Uncertain (kept for review) | | kept |
 | **Total** | | |
 
-Then the before/after table per suite (tests, passed, failed, skipped, runtime, coverage lines, branches, functions), the commits (one per category), the issues and ADRs created, the human-review list, and **every deleted test by its full name with a one-line reason**. Say which suites and tiers were in the baseline and which were left out.
+Then the before/after table per suite (tests, passed, failed, skipped, runtime, coverage lines, branches, functions), the commits (one per category), the issues created, the reasons added, the human-review list, and **every deleted test by its full name with a one-line reason**. Say which suites and tiers were in the baseline and which were left out.
