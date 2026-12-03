@@ -2454,7 +2454,7 @@ mutation-checked), and
 
 ### 2026-12: stalled resizes, GitOps rollouts, the deploy branch lock, Scaleway prices, add-on workloads, the k8s-ha handover
 
-#### 2026-12-02: A deploy never resizes a running HA pair (#TBD)
+#### 2026-12-02: A deploy never resizes a running HA pair (#698)
 
 A fix. `vibecarbon deploy -server-type` on a compose-ha or k8s-ha pair that
 has run (`deployedAt` on record) is refused by the deploy wizard
