@@ -126,11 +126,12 @@ describe('buildDigitalOceanK8sProgram — config guard (H-2, byte-parity with he
   });
 
   it('returns an async program function when config is valid (does not invoke Pulumi yet)', () => {
+    const before = capturedResources.length;
     const program = buildDigitalOceanK8sProgram(baseConfig);
     expect(typeof program).toBe('function');
     expect(program.constructor.name).toBe('AsyncFunction');
     // No resources registered just from building the program.
-    expect(capturedResources.length).toBe(0);
+    expect(capturedResources.length).toBe(before);
   });
 });
 
