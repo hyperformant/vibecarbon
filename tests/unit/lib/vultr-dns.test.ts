@@ -93,15 +93,15 @@ describe('vultr-dns getZones', () => {
   });
 
   it("surfaces Vultr's {error} envelope without echoing the token", async () => {
-    fetchMock.mockResolvedValueOnce(
-      new Response(JSON.stringify({ error: 'Invalid API key', status: 401 }), { status: 401 }),
+    // A fresh 401 for every call, so the no-echo check reads the API's error.
+    fetchMock.mockImplementation(async () =>
+      Response.json({ error: 'Invalid API key', status: 401 }, { status: 401 }),
     );
 
     const { getZones } = await import(MOD);
-    await expect(getZones('super-secret-token')).rejects.toThrow(
-      /Vultr DNS API error: Invalid API key/,
-    );
-    await expect(getZones('super-secret-token')).rejects.not.toThrow(/super-secret-token/);
+    const err = await getZones('super-secret-token').catch((e: Error) => e);
+    expect(err.message).toMatch(/Vultr DNS API error: Invalid API key/);
+    expect(err.message).not.toContain('super-secret-token');
   });
 });
 

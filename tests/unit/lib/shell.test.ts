@@ -45,8 +45,11 @@ describe('shJoin', () => {
 });
 
 describe('escapeSql', () => {
-  it('returns a complete SQL string literal with outer quotes', () => {
-    expect(escapeSql('hello')).toBe("'hello'");
+  it.each([
+    ['hello', "'hello'"],
+    ['normal text', "'normal text'"],
+  ])('returns a complete SQL string literal with outer quotes: %s', (value, literal) => {
+    expect(escapeSql(value)).toBe(literal);
   });
 
   it('doubles embedded single quotes per Postgres rules', () => {
@@ -55,10 +58,6 @@ describe('escapeSql', () => {
 
   it('handles injection-style payloads as a single literal', () => {
     expect(escapeSql("'; DROP TABLE users;--")).toBe("'''; DROP TABLE users;--'");
-  });
-
-  it('leaves other characters untouched inside the literal', () => {
-    expect(escapeSql('normal text')).toBe("'normal text'");
   });
 });
 

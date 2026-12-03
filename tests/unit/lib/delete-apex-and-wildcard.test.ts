@@ -75,10 +75,15 @@ function stubRecords(rootContent: string | null, wildcardContent: string | null)
 }
 
 describe('deleteApexAndWildcard', () => {
-  it('deletes both root and wildcard when both point at an owned IP', async () => {
-    stubRecords('1.2.3.4', '1.2.3.4');
+  // The second row is a k8s pair: both records point at the cluster's
+  // floating IP, which planDestroyTargets folds into ownedIps (M3 Task 9f).
+  it.each([
+    ['1.2.3.4', ['1.2.3.4']],
+    ['129.212.153.70', ['10.0.1.1', '129.212.153.70']],
+  ])('deletes both root and wildcard when both point at an owned IP (%s)', async (ip, owned) => {
+    stubRecords(ip, ip);
 
-    const result = await deleteApexAndWildcard('token', 'zone', 'e1.example.com', ['1.2.3.4']);
+    const result = await deleteApexAndWildcard('token', 'zone', 'e1.example.com', owned);
 
     expect(result).toEqual({ deletedAny: true, preservedTargets: [], failed: [] });
     const deleteCalls = fetchMock.mock.calls.filter(([, opts]) => opts?.method === 'DELETE');
@@ -125,21 +130,6 @@ describe('deleteApexAndWildcard', () => {
     const result = await deleteApexAndWildcard('token', 'zone', 'absent.example.com', ['1.2.3.4']);
 
     expect(result).toEqual({ deletedAny: false, preservedTargets: [], failed: [] });
-  });
-
-  // M3 Task 9f made ownedIps include the floating/reserved IP a k8s cluster's
-  // ingress DNS actually points at (see dns-ownership.test.ts). Both records
-  // in a k8s destroy share that same target — confirms the pair-delete rides
-  // on 9f's fix rather than needing its own ownership plumbing.
-  it('deletes a k8s root+wildcard pair pointing at the floating IP once ownedIps includes it', async () => {
-    stubRecords('129.212.153.70', '129.212.153.70');
-
-    const result = await deleteApexAndWildcard('token', 'zone', 'e1.example.com', [
-      '10.0.1.1',
-      '129.212.153.70',
-    ]);
-
-    expect(result).toEqual({ deletedAny: true, preservedTargets: [], failed: [] });
   });
 });
 
@@ -198,14 +188,5 @@ describe('deleteApexAndWildcard wiring (registry-driven destroy call sites)', ()
 
   it('ha.js deletes no DNS record: compose-ha destroys through cleanupDnsRecords', () => {
     expect(haSrc).not.toMatch(/deleteApexAndWildcard\(/);
-  });
-
-  it('the destroy-side cleanup folds the 0.0.0.0 warm-up sentinel into ownership', () => {
-    // A deploy that died pre-provision leaves placeholder records no server
-    // ever "owned" — each cleanup site must treat the warm-up sentinel as
-    // ours or the filter refuses them forever (live evidence 2026-08-08:
-    // d1 vs the DO outage). Behavioral coverage:
-    // tests/unit/destroy/dns-cleanup-fallback.test.ts.
-    expect(destroySrc).toMatch(/'0\.0\.0\.0'/);
   });
 });

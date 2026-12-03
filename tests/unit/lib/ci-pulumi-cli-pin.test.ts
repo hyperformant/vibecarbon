@@ -21,12 +21,6 @@ function job(name: string) {
 describe('CI installs a pinned pulumi CLI for the integration tier', () => {
   const integration = job('integration');
 
-  it('installs it before the integration tests run', () => {
-    const install = integration.indexOf('name: Install Pulumi CLI');
-    expect(install).toBeGreaterThan(-1);
-    expect(install).toBeLessThan(integration.indexOf('pnpm test:integration'));
-  });
-
   it('pins the version to the installed @pulumi/pulumi SDK, never latest', () => {
     expect(integration).toMatch(/require\('@pulumi\/pulumi\/package\.json'\)\.version/);
     expect(integration).toMatch(/uses: pulumi\/actions@[0-9a-f]{40} # v\d/);

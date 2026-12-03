@@ -56,20 +56,12 @@ describe('launchCli', () => {
     });
   });
 
-  it('resolves with the child exit code (0)', async () => {
+  it.each([0, 3])('resolves with the child exit code (%i)', async (code) => {
     const result = await launchCli(['up'], {
-      spawn: scriptSpawn('process.exit(0)'),
+      spawn: scriptSpawn(`process.exit(${code})`),
       proc: new EventEmitter() as unknown as NodeJS.Process,
     });
-    expect(result).toEqual({ code: 0, signal: null });
-  });
-
-  it('resolves with the child exit code (3)', async () => {
-    const result = await launchCli(['up'], {
-      spawn: scriptSpawn('process.exit(3)'),
-      proc: new EventEmitter() as unknown as NodeJS.Process,
-    });
-    expect(result).toEqual({ code: 3, signal: null });
+    expect(result).toEqual({ code, signal: null });
   });
 
   it('populates signal when the child is killed', async () => {

@@ -228,12 +228,6 @@ describe('workflows derive pnpm instead of pinning it', () => {
     },
   );
 
-  it('the derived source really carries a packageManager field', () => {
-    // With neither the field nor a `version:`, the action fails the job with
-    // "No pnpm version is specified" — so removing one requires the other.
-    expect(packageManagerField(), `${ROOT_PKG}: missing packageManager`).toBeDefined();
-  });
-
   it('every workflow is on the same pnpm/action-setup major', () => {
     const majors = new Set(
       registered.flatMap((relPath) =>

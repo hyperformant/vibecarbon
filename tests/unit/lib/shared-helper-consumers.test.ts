@@ -384,7 +384,6 @@ const REGISTRY = [
       'src/lib/deploy/effects/k8s-ha.js', // k8s-ha record writer + update-dns barrier
       'src/lib/deploy/orchestrator.js', // success save (ingressIp) + post-deploy block
       'src/failover.js', // identifyServers: the DNS flip target
-      'src/lib/deploy/completion-summary.js', // where the site lives
       'tests/e2e/checks/ha-integrity.ts', // readServingIp
     ],
     deepTests: [
@@ -429,7 +428,6 @@ const REGISTRY = [
       'src/lib/destroy/preview.js', // the preview's backups line
       'src/lib/destroy/s3-credential-check.js', // the pre-teardown credential check
       'src/lib/deploy/app-storage-credential.js', // unfenced-bucket marks
-      'src/lib/deploy/orchestrator.js', // the deploy's skeleton record
       'tests/e2e/checks/backup-evidence.ts', // the e2e backup checks
     ],
     deepTests: [
@@ -521,7 +519,6 @@ const REGISTRY = [
       'tests/unit/deploy/env-scope-writers.test.ts',
       'tests/unit/deploy/retired-fence-entrypoints-census.test.ts',
       'tests/unit/deploy/walg-archive-script-parity.test.ts',
-      'tests/unit/lib/shared-helper-consumers.test.ts',
     ],
     deepTests: ['tests/unit/lib/source-files.test.ts'],
   },

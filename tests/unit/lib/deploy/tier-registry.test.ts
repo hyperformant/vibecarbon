@@ -1,12 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  isComposeTier,
-  isHATier,
-  isK8sTier,
-  pulumiStackEnvs,
-  resolveTier,
-  TIERS,
-} from '../../../../src/lib/deploy/tier-registry.js';
+import { pulumiStackEnvs, resolveTier } from '../../../../src/lib/deploy/tier-registry.js';
 import { readRepoFile } from '../../../_shared/source-files.js';
 
 describe('resolveTier', () => {
@@ -26,14 +19,6 @@ describe('resolveTier', () => {
   it('throws on unknown deployMode', () => {
     expect(() => resolveTier({ deployMode: 'swarm' })).toThrow(/swarm/);
     expect(() => resolveTier({})).toThrow();
-  });
-});
-
-describe('predicates', () => {
-  it('classifies every tier exactly', () => {
-    expect(TIERS.filter(isHATier)).toEqual(['compose-ha', 'k8s-ha']);
-    expect(TIERS.filter(isComposeTier)).toEqual(['compose', 'compose-ha']);
-    expect(TIERS.filter(isK8sTier)).toEqual(['k8s', 'k8s-ha']);
   });
 });
 

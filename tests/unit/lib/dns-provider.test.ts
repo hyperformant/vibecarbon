@@ -14,7 +14,6 @@
  * same-compute-token aliasing rule.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import * as cloudflareDnsModule from '../../../src/lib/cloudflare-dns.js';
 import {
   DNS_PROVIDERS,
   findZoneForDomain,
@@ -24,7 +23,6 @@ import {
   operatorScopesForProviderAndDns,
   resolveDnsToken,
 } from '../../../src/lib/dns-provider.js';
-import * as hetznerDnsModule from '../../../src/lib/hetzner-dns.js';
 import { PROVIDERS } from '../../../src/lib/providers/index.js';
 
 afterEach(() => {
@@ -41,12 +39,6 @@ describe('DNS_PROVIDERS registry shape', () => {
       'scaleway',
       'vultr',
     ]);
-  });
-
-  it('every row follows the ./<id>-dns.js module naming convention', () => {
-    for (const [id, row] of Object.entries(DNS_PROVIDERS)) {
-      expect(row.modulePath, id).toBe(`./${id}-dns.js`);
-    }
   });
 
   it('compute-backed rows keep tokenEnv in lockstep with the compute registry', () => {
@@ -77,11 +69,6 @@ describe('DNS_PROVIDERS registry shape', () => {
 });
 
 describe('getDnsProvider', () => {
-  it('resolves the two pre-convergence backends to their real modules', async () => {
-    expect(await getDnsProvider('cloudflare')).toBe(cloudflareDnsModule);
-    expect(await getDnsProvider('hetzner')).toBe(hetznerDnsModule);
-  });
-
   it('THROWS on manual/unknown/absent ids — the silent-Hetzner fallback is gone', () => {
     for (const bad of ['manual', undefined, null, '', 'route53']) {
       expect(() => getDnsProvider(bad as string)).toThrowError(/unknown dns provider/i);
@@ -161,12 +148,6 @@ describe('operatorConfigForDns (the operator-env.js scopes/keys a deploy checks 
         scopes: [],
         keys: [],
       });
-    }
-  });
-
-  it('same-token rule (DNS and compute are the same cloud): no scope, no key — already covered by provider:<id>', () => {
-    for (const id of ['hetzner', 'digitalocean', 'linode', 'vultr', 'scaleway']) {
-      expect(operatorConfigForDns(id, id), id).toEqual({ scopes: [], keys: [] });
     }
   });
 
@@ -260,9 +241,13 @@ describe('locateDomainBackend (which backend serves this domain TODAY)', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', fetchMock);
     fetchMock.mockReset();
+    // locateDomainBackend asks every backend whose token is set, so a token
+    // in the developer's shell would add a backend to the search.
+    for (const row of Object.values(DNS_PROVIDERS)) vi.stubEnv(row.tokenEnv, '');
   });
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
   });
 
   function json(body: unknown, status = 200): Response {

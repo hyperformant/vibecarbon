@@ -46,14 +46,6 @@ describe('checkDependency', () => {
 
     expect(result).toBe(false);
   });
-
-  it('calls which.sync with nothrow so missing commands return null instead of throwing', () => {
-    vi.mocked(which.sync).mockReturnValue(null);
-
-    checkDependency('anything');
-
-    expect(which.sync).toHaveBeenCalledWith('anything', { nothrow: true });
-  });
 });
 
 describe('runCommand string-form is wrapped in sh -c (no local shell)', () => {

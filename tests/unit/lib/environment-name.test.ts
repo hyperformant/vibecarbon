@@ -7,9 +7,37 @@
  * and findOwnServerByName matches either. So no environment name ends in
  * -primary or -standby, and deploy refuses one before anything is made.
  */
-import { describe, expect, it } from 'vitest';
+import * as p from '@clack/prompts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { assertOperatorConfig } from '../../../src/lib/deploy/preflight.js';
+import { gatherDeploymentConfig, promptEnvironmentName } from '../../../src/lib/deploy/prompts.js';
 import { environmentForStack, environmentNameProblem } from '../../../src/lib/environment-name.js';
-import { readRepoFile } from '../../_shared/source-files.js';
+
+// deploy's gates before the environment prompt pass; everything after it is a
+// spy that must never run.
+vi.mock('../../../src/lib/project-guard.js', () => ({ assertInProjectDir: vi.fn() }));
+vi.mock('../../../src/lib/secret-scan.js', () => ({ refuseIfSecretsPresent: vi.fn() }));
+vi.mock('../../../src/lib/deploy/preflight.js', () => ({
+  projectUpgradeProblem: vi.fn(() => null),
+  assertOperatorConfig: vi.fn(),
+  operatorCheckEnvs: vi.fn(() => ({})),
+}));
+vi.mock('../../../src/lib/project.js', async (orig) => ({
+  ...((await orig()) as Record<string, unknown>),
+  findMissingRequiredEnv: vi.fn(() => []),
+  findEnvDrift: vi.fn(() => []),
+}));
+vi.mock('../../../src/lib/deploy/prompts.js', () => ({
+  promptEnvironmentName: vi.fn(),
+  gatherDeploymentConfig: vi.fn(),
+}));
+vi.mock('../../../src/lib/deploy/orchestrator.js', () => ({ executeDeployment: vi.fn() }));
+vi.mock('../../../src/lib/deploy-logger.js', () => ({
+  withDeployLog: async (_env: string, fn: () => Promise<unknown>) => {
+    await fn();
+    return { logPath: 'deploy.log' };
+  },
+}));
 
 describe('environmentNameProblem', () => {
   it.each([
@@ -39,18 +67,31 @@ describe('environmentNameProblem', () => {
 });
 
 describe('deploy refuses such a name before anything is made', () => {
-  it('main checks the environment it settles on, right after the prompt', () => {
-    const deploy = readRepoFile('src/deploy.js');
-    const asked = deploy.indexOf('args.env = await promptEnvironmentName(args);');
-    const checked = deploy.indexOf(
-      "environmentNameProblem(normalizeEnvName(args.env || 'prod'))",
-      asked,
-    );
-    expect(asked).toBeGreaterThan(0);
-    expect(checked).toBeGreaterThan(asked);
-    // Nothing but the check sits between the prompt and the refusal.
-    expect(deploy.slice(asked, deploy.indexOf('process.exit(1);', checked))).not.toMatch(
-      /await (?!promptEnvironmentName)/,
-    );
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
+
+  it.each([
+    ['picked at the prompt', []],
+    ['given as the argument', ['e2-primary']],
+  ])(
+    'main checks the environment it settles on, right after the prompt (%s)',
+    async (_how, argv) => {
+      vi.mocked(promptEnvironmentName).mockImplementation(async (args) => args.env || 'e2-primary');
+      const error = vi.spyOn(p.log, 'error').mockImplementation(() => {});
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.spyOn(process, 'exit').mockImplementation((code) => {
+        throw new Error(`exit ${code}`);
+      });
+      const { run } = await import('../../../src/deploy.js');
+
+      await expect(run(argv)).rejects.toThrow('exit 1');
+
+      expect(error).toHaveBeenCalledWith(
+        `${environmentNameProblem('e2-primary')} Nothing was provisioned.`,
+      );
+      expect(assertOperatorConfig).not.toHaveBeenCalled();
+      expect(gatherDeploymentConfig).not.toHaveBeenCalled();
+    },
+  );
 });

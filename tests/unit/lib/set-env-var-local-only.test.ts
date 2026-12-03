@@ -21,8 +21,11 @@ describe('setEnvVar localOnly', () => {
     rmSync(projectDir, { recursive: true, force: true });
   });
 
-  it('default (no opts) writes both .env.local and .env — unchanged behavior', () => {
-    setEnvVar('FOO', 'bar', projectDir);
+  it.each([
+    ['default (no opts)', undefined],
+    ['localOnly: false', { localOnly: false }],
+  ])('%s writes both .env.local and .env', (_label, opts) => {
+    setEnvVar('FOO', 'bar', projectDir, opts);
 
     expect(readFileSync(join(projectDir, '.env.local'), 'utf-8')).toMatch(/^FOO=bar$/m);
     expect(readFileSync(join(projectDir, '.env'), 'utf-8')).toMatch(/^FOO=bar$/m);
@@ -35,13 +38,6 @@ describe('setEnvVar localOnly', () => {
       /^HETZNER_API_TOKEN=secret-token$/m,
     );
     expect(readFileSync(join(projectDir, '.env'), 'utf-8')).toBe('');
-  });
-
-  it('localOnly: false is byte-identical to the default (both files written)', () => {
-    setEnvVar('FOO', 'bar', projectDir, { localOnly: false });
-
-    expect(readFileSync(join(projectDir, '.env.local'), 'utf-8')).toMatch(/^FOO=bar$/m);
-    expect(readFileSync(join(projectDir, '.env'), 'utf-8')).toMatch(/^FOO=bar$/m);
   });
 
   it('localOnly skips .env even when .env does not exist (no accidental creation)', () => {
@@ -83,6 +79,8 @@ describe('setEnvVar localOnly', () => {
     expect(statSync(envLocalPath).mode & 0o777).toBe(0o600);
   });
 
+  // Outside a project (no .env or .env.local) setEnvVar must not create env
+  // files in whatever directory it runs in.
   it('default (non-localOnly) path still SKIPS creation when both files are missing (pins existing behavior)', () => {
     rmSync(join(projectDir, '.env.local'));
     rmSync(join(projectDir, '.env'));

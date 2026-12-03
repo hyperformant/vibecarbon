@@ -19,7 +19,6 @@
  *      primitives that close the gap live in this module.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readRepoFile } from '../../_shared/source-files.js';
 
 vi.mock('../../../src/lib/cli/progress.js', () => ({
   spinner: () => ({ start: () => {}, stop: () => {}, message: () => {} }),
@@ -112,15 +111,15 @@ describe('scaleway-dns getZones', () => {
   });
 
   it("surfaces Scaleway's {message} envelope without echoing the secret key", async () => {
-    fetchMock.mockResolvedValueOnce(
-      new Response(JSON.stringify({ message: 'denied authentication' }), { status: 401 }),
+    // A fresh 401 for every call, so the no-echo check reads the API's error.
+    fetchMock.mockImplementation(async () =>
+      Response.json({ message: 'denied authentication' }, { status: 401 }),
     );
 
     const { getZones } = await import(MOD);
-    await expect(getZones('super-secret-key')).rejects.toThrow(
-      /Scaleway DNS API error: denied authentication/,
-    );
-    await expect(getZones('super-secret-key')).rejects.not.toThrow(/super-secret-key/);
+    const err = await getZones('super-secret-key').catch((e: Error) => e);
+    expect(err.message).toMatch(/Scaleway DNS API error: denied authentication/);
+    expect(err.message).not.toContain('super-secret-key');
   });
 
   it('turns 403 "domain not found" into onboarding guidance, not an auth message', async () => {
@@ -613,13 +612,6 @@ describe('scaleway-dns setupSimple', () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toMatch(/domain not found/);
-  });
-
-  // Structural pin: setupSimple runs the shared flow, whose concurrent-spinner
-  // guard tests/unit/deploy/preplan-spinner-coverage.test.ts pins.
-  it('takes setupSimple from the shared dnsBackend flow', () => {
-    const src = readRepoFile('src/lib/scaleway-dns.js');
-    expect(src).toMatch(/export const \{[^}]*\bsetupSimple\b[^}]*\} = dnsBackend\(/);
   });
 });
 

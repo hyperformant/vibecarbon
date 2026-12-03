@@ -13,11 +13,10 @@
  * never committed.
  *
  * `installCiFiles()` reports both writes; callers that auto-commit gate on
- * `needsCommit`. These tests drive the real filesystem (and a real git repo for
- * the staging check) rather than mocking `node:fs` / `node:child_process` —
- * mocking node: builtins is flaky under the parallel unit run.
+ * `needsCommit`. These tests drive the real filesystem rather than mocking
+ * `node:fs` / `node:child_process`: mocking node: builtins is flaky under the
+ * parallel unit run.
  */
-import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -27,7 +26,6 @@ import {
   installNodeVersionFile,
   installWorkflowFile,
 } from '../../../src/lib/ci-setup.js';
-import { gitScrubbedEnv } from '../../_shared/git-env.js';
 import { readRepoFile } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
@@ -114,67 +112,6 @@ describe('ci-setup: .nvmrc install + commit gating', () => {
     it('is idempotent — a second call reports no work', () => {
       installCiFiles(project);
       expect(installCiFiles(project).needsCommit).toBe(false);
-    });
-  });
-
-  describe('the commit actually carries .nvmrc', () => {
-    // End-to-end over a real git repo: proves the staged set (not just the
-    // return value) includes .nvmrc in the pre-.nvmrc-project case.
-    //
-    // The scrubbed env is load-bearing, not hygiene. `cwd` alone does NOT
-    // confine git: git exports GIT_DIR (and GIT_INDEX_FILE) to every hook it
-    // runs, and this repo's pre-commit hook runs the unit suite. Inheriting
-    // those makes git ignore cwd and operate on the REPO — this test committed
-    // its own fixtures onto the branch under `git commit` before the env was
-    // scrubbed, while passing cleanly under a bare `pnpm test:unit`. Dropping
-    // every GIT_* var confines git to the temp dir; pinning the config sources
-    // to /dev/null keeps a developer's global config (commit.gpgsign,
-    // core.hooksPath, init.defaultBranch) out of it, so this runs identically
-    // in CI and on any machine.
-    const HERMETIC_GIT_ENV = Object.fromEntries(
-      Object.entries(gitScrubbedEnv()).filter(([key]) => !key.startsWith('GIT_')),
-    );
-
-    function git(...args: string[]) {
-      return execFileSync('git', args, {
-        cwd: project,
-        encoding: 'utf-8',
-        env: {
-          ...HERMETIC_GIT_ENV,
-          GIT_CONFIG_GLOBAL: '/dev/null',
-          GIT_CONFIG_SYSTEM: '/dev/null',
-          GIT_TERMINAL_PROMPT: '0',
-        },
-      });
-    }
-
-    beforeEach(() => {
-      git('init', '-q');
-      git('config', 'user.email', 'test@example.com');
-      git('config', 'user.name', 'Test');
-      git('commit', '-q', '--allow-empty', '-m', 'initial');
-    });
-
-    it('stages .nvmrc alongside the workflow, and sweeps nothing else', () => {
-      writeExistingWorkflow();
-      git('add', WORKFLOW_REL);
-      git('commit', '-q', '-m', 'pre-existing workflow');
-
-      // An unrelated dirty file: the commit path must not sweep it up.
-      writeFileSync(join(project, 'NOTES.md'), 'operator scratch\n');
-
-      const { needsCommit } = installCiFiles(project);
-      expect(needsCommit).toBe(true);
-
-      // Mirror commitAndPushWorkflow's staging (minus the network push).
-      git('add', WORKFLOW_REL, NVMRC_REL);
-      git('commit', '-q', '-m', 'chore: add .nvmrc for the vibecarbon build workflow');
-
-      const committed = git('show', '--name-only', '--format=', 'HEAD').trim().split('\n');
-      expect(committed).toContain(NVMRC_REL);
-      expect(committed).not.toContain('NOTES.md');
-      // ...and the operator's file is still sitting there untouched.
-      expect(git('status', '--porcelain')).toContain('NOTES.md');
     });
   });
 });

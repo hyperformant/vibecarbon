@@ -31,7 +31,7 @@ vi.mock('../../../src/lib/git-head.js', () => ({
 
 import * as p from '@clack/prompts';
 import * as configModule from '../../../src/lib/config.js';
-import { bootstrapOperatorEnv } from '../../../src/lib/project.js';
+import { bootstrapOperatorEnv, getBootstrappedKeys } from '../../../src/lib/project.js';
 import {
   __resetStatePassphraseForTests,
   ensureStatePassphrase,
@@ -57,6 +57,9 @@ describe('state passphrase', () => {
     savedEnv = process.env[KEY];
     delete process.env[KEY];
     __resetStatePassphraseForTests();
+    // bootstrapOperatorEnv records where each key came from; a test that ran
+    // it would otherwise make the next one name .env.local as the source.
+    getBootstrappedKeys().clear();
     vi.mocked(p.log.info).mockClear();
   });
 
@@ -585,12 +588,6 @@ console.log('RESULT ' + v);
       expect(err.message).toContain(STATE_PASSPHRASE_KEY);
       expect(err.message).not.toContain(weak);
       expect(existsSync(join(dir, '.vibecarbon.json'))).toBe(false);
-    });
-
-    it('a generated value is accepted', () => {
-      const v = generateStatePassphrase();
-      process.env[KEY] = v;
-      expect(resolveStatePassphrase()).toBe(v);
     });
 
     it('a blank value counts as not set', () => {

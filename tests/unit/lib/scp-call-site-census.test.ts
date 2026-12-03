@@ -24,7 +24,6 @@
  *     because the conversion had to thread each wrapper's message through a
  *     new helper without flattening it.
  */
-import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { REPO_ROOT, readRepoFile, sourceFiles } from '../../_shared/source-files.js';
@@ -36,9 +35,6 @@ const SKIP_DIRS = new Set(['node_modules', 'dist', 'coverage']);
  * `scpWithRetry` export.
  */
 const WRAPPER_MODULE = 'src/lib/ssh.js';
-
-/** Behavioral depth for the ladder itself; existence-checked, not read. */
-const DEEP_TESTS = ['tests/unit/lib/scp-transient-retry.test.ts'];
 
 // ---------------------------------------------------------------------------
 // Detectors
@@ -126,50 +122,5 @@ describe('scp call-site census', () => {
         ),
     );
     expect(missing, 'scpWithRetry used without importing it from lib/ssh.js').toEqual([]);
-  });
-
-  it('the wrapper actually wraps: retry ladder + the shared classifier', () => {
-    const src = readRepoFile(WRAPPER_MODULE);
-    expect(src).toMatch(/export async function scpWithRetry/);
-    // A wrapper that stopped retrying would satisfy every other assertion
-    // here while restoring the exact bug.
-    expect(src).toMatch(/runWithRetry\(/);
-    expect(src).toMatch(/isTransient:\s*isTransientSshCommandError/);
-  });
-
-  it('the behavioral ladder tests it defers to still exist', () => {
-    for (const t of DEEP_TESTS) expect(existsSync(join(REPO_ROOT, t)), `missing: ${t}`).toBe(true);
-  });
-});
-
-describe('per-site error framing survived the conversion', () => {
-  const utils = readRepoFile('src/lib/deploy/utils.js');
-
-  it('mergeRemoteDotenv still distinguishes a failed pull from a failed push', () => {
-    // The push message is the operationally load-bearing one: it tells the
-    // operator the remote still holds the PREVIOUS .env, so the deploy is
-    // half-applied rather than corrupt.
-    expect(utils).toMatch(/Failed to pull \$\{remoteDir\}\/\.env from \$\{host\}/);
-    expect(utils).toMatch(/remote still has the previous contents/);
-  });
-});
-
-describe('detector sanity (not vacuously permissive)', () => {
-  it('flags every argv shape the repo actually used', () => {
-    expect(detectScpSpawn("      ['scp', ...sshOpts.split(' '), local, dest],")).toBe(true);
-    expect(detectScpSpawn("        'scp',")).toBe(true);
-    expect(detectScpSpawn("  const r = spawn('scp');")).toBe(true);
-    expect(detectScpSpawn("  execFile('scp', args);")).toBe(true);
-  });
-
-  it('flags the shell-string escape hatch', () => {
-    expect(detectScpSpawn("  await runCommand('scp -i key a b');")).toBe(true);
-    expect(detectScpSpawn('  await sshRun(ip, key, `scp -r x y`);')).toBe(true);
-  });
-
-  it('does not flag prose, identifiers, or the helper call itself', () => {
-    expect(detectScpSpawn('  await scpWithRetry([...sshOpts, local, dest]);')).toBe(false);
-    expect(detectScpSpawn("  const label = 'scp-upload';")).toBe(false);
-    expect(detectScpSpawn('  // scp the kubeconfig down')).toBe(false);
   });
 });

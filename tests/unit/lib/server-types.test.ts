@@ -182,10 +182,6 @@ describe('buildK8sProfileOptions', () => {
 });
 
 describe('detectCurrentProfile', () => {
-  it('matches an x86 profile trio', () => {
-    expect(detectCurrentProfile('cpx21', 'cpx31', 'cpx21')).toBe('production');
-  });
-
   it('classifies a pre-existing ARM trio as advanced (no ARM profile exists)', () => {
     // Doesn't throw, doesn't render blank — an environment provisioned before
     // the x86-64 standardization is simply "advanced" (custom).

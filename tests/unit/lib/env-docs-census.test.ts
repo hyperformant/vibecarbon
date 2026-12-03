@@ -366,10 +366,6 @@ describe('env docs census — reverse: every documented key is a registry entry 
 });
 
 describe('env docs census — supporting files exist where expected', () => {
-  it('carbon/.env.local.example exists (the .env.local docs counterpart)', () => {
-    expect(() => readRepoFile('carbon/.env.local.example')).not.toThrow();
-  });
-
   it('carbon/.env.local.example opens with the do-not-copy warning (A9: create writes real secrets into .env.local)', () => {
     // `vibecarbon create` writes the generated infra secrets (JWT_SECRET,
     // POSTGRES_PASSWORD, ...) into .env.local; a `cp .env.local.example
@@ -419,7 +415,11 @@ describe('env docs census — supporting files exist where expected', () => {
   });
 
   it('src/create.js copies .env.local.example alongside .env.example', () => {
-    const src = readRepoFile('src', 'create.js');
-    expect(src).toMatch(/\.env\.local\.example/);
+    // Code lines only: a comment naming the file is not a copy of it.
+    const code = readRepoFile('src', 'create.js')
+      .split('\n')
+      .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line))
+      .join('\n');
+    expect(code).toMatch(/join\(projectDir,\s*'\.env\.local\.example'\)/);
   });
 });

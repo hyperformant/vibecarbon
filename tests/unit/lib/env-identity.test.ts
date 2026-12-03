@@ -252,11 +252,12 @@ describe('clearDestroyedRecord', () => {
   });
 });
 
+// The seed half is tested by what the wizard returns
+// (skeleton-env-persists-types.test.ts). No unit test drives executeDeployment
+// to its final save, so the clear is still read from source.
 describe('deploy wiring (static)', () => {
-  it('prompts.js seeds envConfig via resolveEnvSeed and the orchestrator clears the record before the final save', async () => {
+  it('the orchestrator clears the record before the final save', async () => {
     const { readFileSync } = await import('node:fs');
-    const prompts = readFileSync('src/lib/deploy/prompts.js', 'utf8');
-    expect(prompts).toMatch(/resolveEnvSeed\(projectConfig,\s*environment\)/);
     const orch = readFileSync('src/lib/deploy/orchestrator.js', 'utf8');
     // The final persist must go THROUGH the clear, not merely near it: the
     // final write's mutator returns the cleared config.

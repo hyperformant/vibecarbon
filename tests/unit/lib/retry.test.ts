@@ -92,13 +92,17 @@ describe('pollUntil', () => {
   });
 
   it('backs off exponentially up to maxDelayMs', async () => {
-    const probe = vi.fn().mockResolvedValue(false);
+    const at: number[] = [];
+    const probe = vi.fn(async () => {
+      at.push(Date.now());
+      return false;
+    });
     const r = await settled(
       pollUntil(probe, { budgetMs: 100_000, initialDelayMs: 2000, maxDelayMs: 15_000 }),
     );
     expect(r.ok).toBe(false); // exhausted budget
-    // delays: 2s,4s,8s,15s,15s,... — assert it polled more than budget/initialDelay would allow linearly
-    expect(probe.mock.calls.length).toBeGreaterThanOrEqual(6);
+    const gaps = at.slice(1).map((t, i) => t - at[i]);
+    expect(gaps).toEqual([2000, 4000, 8000, 15_000, 15_000, 15_000, 15_000, 15_000]);
   });
 
   // execute.js runs its waits on an injected clock so its tests need no timers.

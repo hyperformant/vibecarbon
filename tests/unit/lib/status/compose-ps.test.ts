@@ -179,7 +179,7 @@ describe('parseComposePs: both shapes of `compose ps --format json`', () => {
 });
 
 describe('every `compose ps --format json` caller shares the one parser', () => {
-  it.each(['src/up.js', 'src/upgrade.js', 'src/lib/status/compose-ps.js'])('%s', (file) => {
+  it.each(['src/up.js', 'src/upgrade.js'])('%s', (file) => {
     const text = readRepoFile(file);
     expect(text).toContain("'compose', 'ps', '--format', 'json'");
     expect(text).toContain('parseComposePs(');

@@ -306,6 +306,30 @@ describe('the skeleton save records the sizes the deploy picked', () => {
     const env = await deployUntilFailure(rerun as never);
     expect(env.serverType).toBe('cpx32');
   });
+
+  it('a redeploy of a destroyed name starts from its destroyed record', async () => {
+    // Destroy keeps the env's identity under destroyedEnvironments; the wizard
+    // seeds from it (resolveEnvSeed) instead of the new preselection (hel1).
+    store.current = projectConfigStore({
+      projectName: 'sizeapp',
+      bucketSalt: 'abc123',
+      environments: {},
+      destroyedEnvironments: {
+        prod: {
+          destroyedAt: '2026-11-01T00:00:00.000Z',
+          ...recordedEnv('compose'),
+          provider: 'hetzner',
+          region: 'nbg1',
+          serverType: 'cpx22',
+        },
+      },
+    });
+
+    rerunWizardOnCx23Catalog();
+    const redeploy = await gatherDeploymentConfig({ env: 'prod', yes: true });
+    expect(redeploy.region).toBe('nbg1');
+    expect(redeploy.serverType).toBe('cpx22');
+  });
 });
 
 describe('a deploy resolves one version set at its start and records it', () => {

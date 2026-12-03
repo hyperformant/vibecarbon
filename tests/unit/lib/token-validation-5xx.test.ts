@@ -10,13 +10,14 @@
  * catch); a 5xx deserves exactly the same treatment — the operator's
  * credential cannot be judged by a server that is down.
  *
- * Source-shape census (the validators are file-local, not exported). They
- * all read the answer through one function, `checkApiToken` in
- * guided-setup-shared.js, so the 5xx branch is pinned there, ABOVE its status
- * fallthrough, and each guided setup is pinned to that function: a validator
- * that reads `res.status` itself is a second copy that can miss the branch.
+ * The validators are file-local, not exported. They all read the answer
+ * through one function, `checkApiToken` in guided-setup-shared.js, so the
+ * 5xx branch is tested there against a stubbed fetch, and each guided setup
+ * is pinned to that function: a validator that reads `res.status` itself is a
+ * second copy that can miss the branch.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { checkApiToken } from '../../../src/lib/guided-setup-shared.js';
 import { readRepoFile } from '../../_shared/source-files.js';
 
 const SHARED = 'src/lib/guided-setup-shared.js';
@@ -30,18 +31,40 @@ const VALIDATORS = [
 ];
 
 describe(`${SHARED} checkApiToken`, () => {
-  const src = readRepoFile(SHARED);
+  const check = () =>
+    checkApiToken(
+      'https://api.example.test/v2/account',
+      {},
+      {
+        api: 'Example',
+        unauthorized: 'bad token',
+      },
+    );
 
-  it('treats a 5xx as provider outage (unreachable), before the invalid fallthrough', () => {
-    const fiveHundred = src.indexOf('res.status >= 500) return { valid: true, unreachable: true }');
-    const fallthrough = src.search(/valid: false, error: `\$\{api\} API returned status/);
-    expect(fiveHundred, 'missing the 5xx-outage branch').toBeGreaterThan(-1);
-    expect(fallthrough, 'missing the status fallthrough').toBeGreaterThan(-1);
-    expect(fiveHundred).toBeLessThan(fallthrough);
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
-  it('still gives a network error the benefit of the doubt', () => {
-    expect(src).toMatch(/valid: true, unreachable: true \};\s*\n\s*\}/);
+  it.each([500, 502, 503])('treats a %i as provider outage (unreachable)', async (status) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status })));
+    expect(await check()).toEqual({ valid: true, unreachable: true });
+  });
+
+  it.each([
+    [401, 'bad token'],
+    [403, 'Example API returned status 403'],
+    [418, 'Example API returned status 418'],
+  ])('reads a %i as an invalid credential', async (status, error) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status })));
+    expect(await check()).toEqual({ valid: false, error });
+  });
+
+  it.each([
+    Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }),
+    new TypeError('fetch failed'),
+  ])('still gives a network error the benefit of the doubt (%s)', async (err) => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(err));
+    expect(await check()).toEqual({ valid: true, unreachable: true });
   });
 });
 

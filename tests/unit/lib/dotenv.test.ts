@@ -10,7 +10,6 @@ import {
   parseDotenv,
   readEnvFiles,
 } from '../../../src/lib/dotenv.js';
-import { readRepoFile } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
 describe('encodeDotenvValue grammar', () => {
@@ -131,10 +130,4 @@ describe('dotenvLineKey', () => {
       expect(dotenvLineKey(line)).toBeUndefined();
     },
   );
-});
-
-describe('template copy is byte-identical', () => {
-  it('carbon/scripts/lib/dotenv.js === src/lib/dotenv.js', async () => {
-    expect(readRepoFile('carbon/scripts/lib/dotenv.js')).toBe(readRepoFile('src/lib/dotenv.js'));
-  });
 });

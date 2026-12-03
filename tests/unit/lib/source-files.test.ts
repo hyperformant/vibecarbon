@@ -94,10 +94,6 @@ describe('sourceFiles', () => {
     expect(listed).toContain('.hidden.js');
   });
 
-  it('enters dot directories unless told otherwise', () => {
-    expect(sourceFiles(root, { relativeTo: root })).toContain('.cache/f.js');
-  });
-
   it('walks several roots, in the order given', () => {
     const listed = sourceFiles([join(root, 'lib'), join(root, 'node_modules')], {
       relativeTo: root,

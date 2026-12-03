@@ -59,11 +59,6 @@ describe('addLocale', () => {
     expect(read('es')).toEqual(EN);
   });
 
-  it('seeds values identical to English, which is what marks them untranslated', () => {
-    addLocale(dir, 'fr');
-    expect(read('fr').nav.docs).toBe('User Docs');
-  });
-
   it('picks up keys the project added to en.json, not a stale template copy', () => {
     // The reason seeding reads the project's own en.json: a project that has
     // accumulated custom keys must not receive a locale file missing them.

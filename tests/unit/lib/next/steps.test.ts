@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { KNOWN_COMMANDS } from '../../../../src/cli.js';
-import {
-  deployedEnvironments,
-  deployedMenu,
-  LADDER,
-  nextStep,
-} from '../../../../src/lib/next/steps.js';
+import { deployedEnvironments, deployedMenu, nextStep } from '../../../../src/lib/next/steps.js';
 
 type Env = {
   name: string;
@@ -40,12 +35,6 @@ function projectState(overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
 }
-
-describe('LADDER', () => {
-  it('lists the opinionated path in order', () => {
-    expect(LADDER).toEqual(['create', 'up', 'configure', 'deploy']);
-  });
-});
 
 describe('deployedEnvironments', () => {
   it('returns only environments whose status is deployed', () => {

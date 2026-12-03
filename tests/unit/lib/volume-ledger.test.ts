@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   defaultLedgerPath,
@@ -150,8 +150,11 @@ describe('defaultLedgerPath', () => {
   it('lives beside the rest of the global config so it survives the project dir', () => {
     // destroy deletes .vibecarbon/<env> state in the project; a ledger there
     // would be erased by the very command that writes it.
-    expect(defaultLedgerPath('/home/someone/.vibecarbon')).toBe(
-      '/home/someone/.vibecarbon/leaked-volumes.json',
-    );
+    vi.stubEnv('VIBECARBON_HOME', '/home/someone/.vibecarbon');
+    try {
+      expect(defaultLedgerPath()).toBe('/home/someone/.vibecarbon/leaked-volumes.json');
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

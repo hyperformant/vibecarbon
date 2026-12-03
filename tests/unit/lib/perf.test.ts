@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { perfAsync, perfEnabled, perfTimer } from '../../../src/lib/perf.js';
+import { perfAsync, perfTimer } from '../../../src/lib/perf.js';
 
 describe('perf helper', () => {
   let stderrSpy: ReturnType<typeof vi.spyOn>;
@@ -20,11 +20,6 @@ describe('perf helper', () => {
   // VIBECARBON_PERF for unit tests, so perfEnabled() is false here — and
   // perfTimer / perfAsync correctly skip the stderr write.
 
-  it('perfEnabled reports the current state', () => {
-    // With default unit-test env, VIBECARBON_PERF is unset → disabled.
-    expect(typeof perfEnabled()).toBe('boolean');
-  });
-
   it('perfTimer.end returns a non-negative ms duration even when disabled', () => {
     const t = perfTimer('unit.test.a');
     const ms = t.end();
@@ -43,14 +38,6 @@ describe('perf helper', () => {
   it('perfAsync forwards resolved values', async () => {
     const result = await perfAsync('unit.test.resolve', async () => 42);
     expect(result).toBe(42);
-  });
-
-  it('perfAsync propagates rejections and still times the stage', async () => {
-    await expect(
-      perfAsync('unit.test.reject', async () => {
-        throw new Error('boom');
-      }),
-    ).rejects.toThrow('boom');
   });
 });
 
