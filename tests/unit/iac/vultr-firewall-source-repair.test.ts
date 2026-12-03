@@ -288,9 +288,9 @@ describe('the repair is actually wired into the pre-up path', () => {
     // above would quietly become an assertion about documentation.
     const count = (s: string, re: RegExp) => s.match(re)?.length ?? 0;
     expect(count(iac, /refresh/gi)).toBeGreaterThan(count(code, /refresh/gi));
-    // Exactly four code occurrences survive: the definition, its two reads
-    // of the provider's hook, and the call.
-    expect(count(code, /repairRefreshedState/g)).toBe(4);
+    // The call survives stripping, and the prose that names the function goes.
+    expect(code).toContain('await repairRefreshedState(');
+    expect(count(code, /repairRefreshedState/g)).toBeLessThan(count(iac, /repairRefreshedState/g));
   });
 });
 

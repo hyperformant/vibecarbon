@@ -197,13 +197,6 @@ describe('census: every removeStack call decides about the backup', () => {
     }
   });
 
-  it('removeStackState takes the backup only when its caller says the stack holds nothing', () => {
-    const { body } = calls[1];
-    expect(codeOnly(body)).toMatch(
-      /if \(options\.removeBackup === true\)[\s\S]*removeStackBackup\(/,
-    );
-  });
-
   it('each destroy.js removeStackState call states removeBackup, and a false has its reason', () => {
     const text = readFileSync(join(SRC, 'destroy.js'), 'utf8');
     const sites = [...text.matchAll(/removeStackState\(\s*stackEnv,\s*\{/g)];

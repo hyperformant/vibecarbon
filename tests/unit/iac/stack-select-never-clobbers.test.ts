@@ -246,6 +246,35 @@ describe('read / mutate-existing entry points refuse to create', () => {
     }
     expect(createStackMock).not.toHaveBeenCalled();
   });
+
+  // The backend lists no such stack, so an opener without requireExisting
+  // would create one here: each of these must refuse instead.
+  it.each([
+    [
+      'getStackOutputs',
+      // biome-ignore lint/suspicious/noExplicitAny: the module under test is untyped JS
+      (iac: any) => iac.getStackOutputs('e9', () => ({}), { projectName: 'testproj' }),
+    ],
+    [
+      'countStackServers (readStackResources)',
+      // biome-ignore lint/suspicious/noExplicitAny: the module under test is untyped JS
+      (iac: any) => iac.countStackServers('e9', 'worker', { projectName: 'testproj' }),
+    ],
+  ])('%s refuses a missing stack instead of creating one', async (_name, call) => {
+    selectStackMock.mockRejectedValue(stackNotFound('e9'));
+    const iac = await import('../../../src/lib/iac/index.js');
+    await expect(call(iac)).rejects.toThrow(/Refusing to create an empty stack/);
+    expect(createStackMock).not.toHaveBeenCalled();
+  });
+
+  it('removeStackState answers a missing stack as absent, without creating one', async () => {
+    selectStackMock.mockRejectedValue(stackNotFound('e9'));
+    const { removeStackState } = await import('../../../src/lib/iac/index.js');
+    await expect(removeStackState('e9', { projectName: 'testproj' })).resolves.toMatchObject({
+      removed: false,
+    });
+    expect(createStackMock).not.toHaveBeenCalled();
+  });
 });
 
 describe('summarizePulumiError — stop reporting "code: -2"', () => {
@@ -296,14 +325,5 @@ describe('structural pin', () => {
       .filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l))
       .join('\n');
     expect(code).not.toContain('createOrSelectStack');
-  });
-
-  it('the mutate-existing entry points pass requireExisting', () => {
-    const src = readRepoFile('src/lib/iac/index.js');
-    // destroyStack + getStackOutputs + removeStackState + readStackResources
-    // (countStackServers, a stopped failover's count of the workers it left,
-    // and readStackServerSizes, the sizes a failover keeps: a fabricated
-    // empty stack would read as none)
-    expect(src.match(/requireExisting: true/g)).toHaveLength(4);
   });
 });

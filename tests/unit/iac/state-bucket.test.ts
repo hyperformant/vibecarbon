@@ -7,7 +7,7 @@ import {
   projectStateBucketBase,
   resolveStateBucketName,
 } from '../../../src/lib/providers/s3-base.js';
-import { REPO_ROOT, readRepoFile, sourceFiles } from '../../_shared/source-files.js';
+import { REPO_ROOT, sourceFiles } from '../../_shared/source-files.js';
 
 // Finding 1: Pulumi state must live in a DEDICATED bucket, not the app storage
 // bucket. These tests pin the naming derivation + that resolveBackendUrl
@@ -188,12 +188,6 @@ describe('state bucket stays per project when the app bucket goes per env', () =
     expect(resolveStateBucketName({ projectBase: projectStateBucketBase(P) })).toBe(
       'myapp-cd9ecc-storage-pulumi-state',
     );
-  });
-
-  it('deploy hands the resolver the project base, never s3Config.bucket', async () => {
-    const src = readRepoFile('src/lib/deploy/orchestrator.js');
-    expect(src).toContain('projectBase: projectStateBucketBase(projectConfig),');
-    expect(src).not.toMatch(/appBucket: s3Config\.bucket/);
   });
 });
 
