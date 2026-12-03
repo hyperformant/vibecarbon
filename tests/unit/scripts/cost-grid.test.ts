@@ -323,8 +323,8 @@ describe('on the 2026-10-22 catalogs', () => {
     for (const name of ['Hetzner', 'DigitalOcean', 'Vultr', 'Linode', 'Scaleway']) {
       expect(md).toContain(`## ${name}`);
     }
-    // DigitalOcean compose: the $24 environment plus the $5 Spaces base.
-    expect(md).toMatch(/\| DigitalOcean \| \$29 \|/);
+    // DigitalOcean compose: the $12 environment (2 GB droplet) plus the $5 Spaces base.
+    expect(md).toMatch(/\| DigitalOcean \| \$17 \|/);
     expect(md).toContain('| all | | Load balancer | $0.00 (none) |');
     expect(md).not.toContain('\u2014');
   });
