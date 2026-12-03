@@ -2454,7 +2454,7 @@ mutation-checked), and
 
 ### 2026-12: stalled resizes, GitOps rollouts, the deploy branch lock, Scaleway prices, add-on workloads, the k8s-ha handover
 
-#### 2026-12-02: A create reuses a server of its name only by its labels, autoscaler workers are reaped by their labels alone, and no environment name ends in -primary or -standby (#TBD)
+#### 2026-12-02: A create reuses a server of its name only by its labels, autoscaler workers are reaped by their labels alone, and no environment name ends in -primary or -standby (#701)
 
 Three fixes to ownership by name. Each provider's `createServer` that finds
 its name taken (DigitalOcean, Linode, Vultr and Scaleway look before the POST,
