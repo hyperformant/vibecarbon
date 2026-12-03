@@ -210,7 +210,8 @@ async function haK8sProvisionClusters(ctx) {
   const Provider = providerFor(options);
   // The primary's types: what this env has on record for the primary side
   // (after a failover that is the old standby, sized for its own location),
-  // unless `deploy -server-type` asked for new sizes; else the deploy's
+  // unless `deploy -server-type` asked for new sizes (only before the pair has
+  // run: the deploy wizard refuses a new type for a running one); else the deploy's
   // top-level types. The top-level types describe the side that was primary
   // at the first deploy, so after a failover they may not be sold where the
   // new primary runs.

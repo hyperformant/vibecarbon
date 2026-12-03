@@ -84,7 +84,7 @@ const SPEC = {
       name: 'server-type',
       value: '<id>',
       description:
-        'Server type (provider-specific, e.g. cpx22). Compose: the whole box; k8s: blanket for master/database/worker unless .vibecarbon/state.json sets them per role. Without it a scripted deploy takes the region default.',
+        'Server type (provider-specific, e.g. cpx22). Compose: the whole box; k8s: blanket for master/database/worker unless .vibecarbon/state.json sets them per role. Without it a scripted deploy takes the region default. A running HA pair keeps its types, so it never has both sides down at once: scale changes them.',
     },
     {
       name: 'full',

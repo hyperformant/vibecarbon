@@ -1908,7 +1908,8 @@ export async function executeDeployment(args, gatheredConfig) {
       ha: config.ha,
       haStacks,
       // `deploy -server-type` given: new sizes for both clusters, so the
-      // standby's recorded types give way (k8s-ha fan-out).
+      // standby's recorded types give way (k8s-ha fan-out). Never on a running
+      // pair: the wizard refuses a new type there and drops one it runs.
       serverTypeRequested: !!args.serverType,
       // A first-deploy rerun with a different -standby-region: the standby's
       // recorded types were resolved for the old location and give way too.
@@ -2108,6 +2109,8 @@ export async function executeDeployment(args, gatheredConfig) {
         serverType: serverType || providerFor(envConfig).DEFAULT_COMPOSE_TYPE,
         // `deploy -server-type` given: that type applies to both stacks; without
         // it each keeps its server's recorded type (a scale may have changed one).
+        // Never on a running pair: the wizard refuses a new type there and
+        // drops one it runs.
         serverTypeRequested: !!args.serverType,
         secondaryRegion: secondaryRegion || undefined,
         // Docker Hub creds gate the dockerhub-login step on both sides; loaded
