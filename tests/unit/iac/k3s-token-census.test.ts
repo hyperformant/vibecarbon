@@ -1,5 +1,6 @@
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import * as pulumi from '@pulumi/pulumi';
 import { describe, expect, it, vi } from 'vitest';
 import { k8sCensusProviders } from '../../_shared/k8s-built-ahead.js';
 import { REPO_ROOT } from '../../_shared/source-files.js';
@@ -79,11 +80,13 @@ describe('no k8s program makes its own k3s token (census)', () => {
     expect(LOCATION[id], `add a region for ${id}`).toBeDefined();
     created.length = 0;
     const program = await Provider.getK8sProgram(config(LOCATION[id]));
-    // Non-vacuous: the config is otherwise complete, and the token reaches
-    // what the program hands back.
+    // The config is otherwise complete, and the token given is the one the
+    // program hands back, not one it made.
     const outputs = (await program()) as Record<string, unknown>;
     expect(created.length).toBeGreaterThan(0);
-    expect(outputs).toHaveProperty('k3sToken');
+    const token = outputs.k3sToken as pulumi.Output<string>;
+    expect(pulumi.Output.isInstance(token)).toBe(true);
+    expect(await new Promise((resolve) => token.apply(resolve))).toBe('SENTINEL-k3s-token');
   });
 
   it.each(k8sProviders)('%s: refuses to build without a token', async (id, Provider) => {

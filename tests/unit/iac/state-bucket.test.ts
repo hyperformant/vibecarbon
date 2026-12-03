@@ -18,10 +18,6 @@ describe('deriveStateBucketName', () => {
     expect(deriveStateBucketName('myapp-storage')).toBe('myapp-storage-pulumi-state');
   });
 
-  it('is deterministic (same input → same output, so HA stacks share it)', () => {
-    expect(deriveStateBucketName('myapp-storage')).toBe(deriveStateBucketName('myapp-storage'));
-  });
-
   it('sanitizes to Hetzner bucket rules (lowercase, collapse hyphens, <=63 chars)', () => {
     const long = 'a'.repeat(80);
     const out = deriveStateBucketName(long);

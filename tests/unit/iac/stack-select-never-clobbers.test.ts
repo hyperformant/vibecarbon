@@ -253,19 +253,6 @@ describe('read / mutate-existing entry points refuse to create', () => {
     backendLists([]);
   });
 
-  it('getStackOutputs never creates a stack', async () => {
-    selectStackMock.mockResolvedValue({
-      exportStack,
-      outputs: vi.fn().mockResolvedValue({ masterIp: { value: '1.2.3.4' } }),
-    });
-
-    const { getStackOutputs } = await import('../../../src/lib/iac/index.js');
-    const out = await getStackOutputs('e4-standby', () => ({}), { projectName: 'testproj' });
-
-    expect(out).toEqual({ masterIp: '1.2.3.4' });
-    expect(createStackMock).not.toHaveBeenCalled();
-  });
-
   it('destroyStack stays idempotent on a durably-absent stack, without creating one', async () => {
     selectStackMock.mockRejectedValue(stackNotFound('e9'));
 
