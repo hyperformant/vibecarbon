@@ -402,7 +402,10 @@ export function haRoleSets(Provider, primaryRegion, standbyRegion, roles) {
  *
  * A provider with one class, no live catalog, or an ARM type keeps
  * `Provider.resolveServerTypeForRegion` (its price-only stand-in, and the
- * ARM->x86 rescue).
+ * ARM->x86 rescue). Linode, the one-class provider, needs no larger-type
+ * fallback: its catalog is global (parseCatalog lists every type in every
+ * region), so a type it lists resolves to itself everywhere. Its parsed
+ * catalog carries no class either, so one could not be kept.
  *
  * @param {object} Provider - a provider class
  * @param {string} primaryType

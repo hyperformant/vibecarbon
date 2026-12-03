@@ -269,6 +269,24 @@ describe('haStandbyType: a type bigger than every candidate (a scale up)', () =>
     expect(haStandbyType(DigitalOceanProvider, AMD.master, 'tor1', 'master')).toBeNull();
   });
 
+  it('Linode (one class): a type bigger than every candidate is the standby type itself, in its own class', () => {
+    seed(LinodeProvider, '2026-10-22/linode');
+    // The catalog is global: every type it lists is orderable in every region,
+    // so a scale up never needs a stand-in there, and never crosses class.
+    const bigger = ['g6-standard-8', 'g6-dedicated-16', 'g7-highmem-4', 'g7-premium-8'];
+    for (const region of Object.keys(LinodeProvider.REGIONS)) {
+      for (const type of bigger) {
+        expect(haStandbyType(LinodeProvider, type, region, 'worker'), `${type} ${region}`).toBe(
+          type,
+        );
+      }
+    }
+    // GPU and accelerated types never enter the catalog, so none is ever a standby.
+    expect(
+      Object.keys(LinodeProvider.SERVER_TYPES).filter((t) => /gpu|accelerated/.test(t)),
+    ).toEqual([]);
+  });
+
   it('offline (no live catalog) the type is assumed placeable, as before', () => {
     expect(haStandbyType(DigitalOceanProvider, 's-4vcpu-8gb-amd', 'tor1', 'master')).toBe(
       's-4vcpu-8gb-amd',
