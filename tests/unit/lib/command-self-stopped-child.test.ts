@@ -51,6 +51,7 @@ describe('runCommandAsync: a child it stopped itself is not a Ctrl-C', () => {
     exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
   });
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -68,11 +69,19 @@ describe('runCommandAsync: a child it stopped itself is not a Ctrl-C', () => {
   });
 
   it('a timed-out child that exits 130 rejects as a timeout, and the CLI keeps running', async () => {
+    // The timeout fires only once the child has its SIGTERM handler: a real
+    // 300 ms timer raced node's startup on a loaded host, and a child killed
+    // before its handler dies by signal, not with 130.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const watch = closeWatch();
     const run = runCommandAsync(EXITS_130_ON_SIGTERM, {
       silent: true,
       timeout: 300,
-      onStdoutLine: (line: string) => watch.onLine(line),
+      onStdoutLine: (line: string) =>
+        watch.onLine(line, () => {
+          vi.advanceTimersByTime(300);
+          vi.useRealTimers();
+        }),
     });
     await expect(run).rejects.toMatchObject({ timedOut: true, status: 130 });
     await watch.closed();
