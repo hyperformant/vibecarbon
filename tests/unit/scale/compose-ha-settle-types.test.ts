@@ -15,6 +15,9 @@ import { seedCatalog } from '../helpers/catalog-fixtures.js';
 // DigitalOcean 2026-10-22: sfo3 sells the -amd and -intel Basic droplets,
 // tor1 the plain and -intel ones, not -amd.
 
+/** tor1's types of 4 vCPU and 8 GB, the largest it sold on 2026-10-22. */
+const TOR1_4VCPU_8GB = ['s-4vcpu-8gb', 's-4vcpu-8gb-intel', 's-4vcpu-8gb-240gb-intel'];
+
 const errors: string[] = [];
 const infos: string[] = [];
 vi.mock('@clack/prompts', async (orig) => {
@@ -117,8 +120,20 @@ describe('compose-ha scale -type: both sides settled before any server is built'
     expect(runPlan).not.toHaveBeenCalled();
   });
 
-  it('refuses when nothing like the type is orderable at the standby, before the plan', async () => {
+  it('a type bigger than every candidate: the standby takes the smallest of at least its size there', async () => {
     restore = seedCatalog(DigitalOceanProvider, '2026-10-22/digitalocean');
+    await run(['prod', '-y', '-type', 's-4vcpu-8gb-amd']);
+    expect(errors).toEqual([]);
+    expect(planCtx().newType).toBe('s-4vcpu-8gb-amd');
+    // tor1 sells no -amd: premium Intel at the same size, not the 240 GB disk one.
+    expect(planCtx().standbyType).toBe('s-4vcpu-8gb-intel');
+    expect(infos).toContain('Standby server types adjusted for tor1: compose=s-4vcpu-8gb-intel');
+  });
+
+  it('refuses when nothing like the type is orderable at the standby, before the plan', async () => {
+    restore = seedCatalog(DigitalOceanProvider, '2026-10-22/digitalocean', {
+      drop: { tor1: TOR1_4VCPU_8GB },
+    });
     await expect(run(['prod', '-y', '-type', 's-4vcpu-8gb-amd'])).rejects.toThrow('exit 1');
     expect(errors).toEqual([
       "no server like s-4vcpu-8gb-amd is orderable in the standby's location tor1 right now, so the standby cannot be scaled to it",

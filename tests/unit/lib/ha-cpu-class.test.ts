@@ -203,6 +203,79 @@ describe('haStandbyType: a fixed primary type', () => {
   });
 });
 
+describe('haStandbyType: a type bigger than every candidate (a scale up)', () => {
+  it('DigitalOcean: sfo3 -amd to tor1 takes premium Intel at the same size, for every role', () => {
+    seed(DigitalOceanProvider, '2026-10-22/digitalocean');
+    for (const role of ['compose', 'master', 'db', 'worker']) {
+      // Not the dearer 240 GB disk one, nor the regular size of the same specs.
+      expect(haStandbyType(DigitalOceanProvider, 's-4vcpu-8gb-amd', 'tor1', role), role).toBe(
+        's-4vcpu-8gb-intel',
+      );
+    }
+  });
+
+  it('DigitalOcean: the same class at a larger size beats another class at the same size', () => {
+    seed(DigitalOceanProvider, '2026-10-22/digitalocean', { drop: { nyc3: ['s-4vcpu-8gb-amd'] } });
+    // nyc3 still sells the regular s-4vcpu-8gb, but -amd comes first.
+    expect(haStandbyType(DigitalOceanProvider, 's-4vcpu-8gb-amd', 'nyc3', 'worker')).toBe(
+      's-4vcpu-16gb-amd',
+    );
+  });
+
+  it('Hetzner: nbg1 to ash takes the cpx line ash sells, at the same size', () => {
+    seed(HetznerProvider, '2026-10-22/hetzner');
+    expect(haStandbyType(HetznerProvider, 'cpx42', 'ash', 'compose')).toBe('cpx41');
+    expect(haStandbyType(HetznerProvider, 'cpx62', 'ash', 'worker')).toBe('cpx51');
+  });
+
+  it('Vultr: a high-frequency type ord lacks at that size takes regular vc2 there', () => {
+    seed(VultrProvider, '2026-10-22/vultr');
+    expect(haStandbyType(VultrProvider, 'vhf-4c-16gb', 'ord', 'master')).toBe('vc2-6c-16gb');
+  });
+
+  it('Scaleway: the same family one size up', () => {
+    seed(ScalewayProvider, '2026-10-22/scaleway', { drop: { 'nl-ams-1': ['DEV1-L'] } });
+    expect(haStandbyType(ScalewayProvider, 'DEV1-L', 'nl-ams-1', 'compose')).toBe('DEV1-XL');
+  });
+
+  it('with no prices known, the smallest that fits, not the first the catalog lists', () => {
+    seed(ScalewayProvider, '2026-10-22/scaleway', { drop: { 'nl-ams-1': ['BASIC3-X4C-8G'] } });
+    ScalewayProvider._prices = {};
+    // The catalog lists BASIC3-X12C-24G first (its names sort as text).
+    expect(haStandbyType(ScalewayProvider, 'BASIC3-X4C-8G', 'nl-ams-1', 'compose')).toBe(
+      'BASIC3-X4C-16G',
+    );
+  });
+
+  it('never an ARM type, even when only one fits', () => {
+    // fsn1 without its x86 types of 16 vCPU / 32 GB. The parsed catalogs
+    // leave ARM out, so the ARM cax41 is put back as if one had been listed.
+    seed(HetznerProvider, '2026-10-22/hetzner', {
+      drop: { fsn1: ['cpx62', 'ccx43', 'ccx53', 'ccx63'] },
+    });
+    HetznerProvider.SERVER_TYPES = {
+      ...HetznerProvider.SERVER_TYPES,
+      cax41: { vcpu: 16, ram: 32, architecture: 'arm' },
+    };
+    HetznerProvider._locationTypes.fsn1.add('cax41');
+    expect(haStandbyType(HetznerProvider, 'cpx62', 'fsn1', 'compose')).toBeNull();
+  });
+
+  it('a type the candidates cover still refuses a stock-out of every one of them', () => {
+    // tor1 sells larger -intel types, but s-2vcpu-4gb-amd is a candidate's size.
+    seed(DigitalOceanProvider, '2026-10-22/digitalocean', {
+      drop: { tor1: ['s-2vcpu-4gb', 's-2vcpu-4gb-intel'] },
+    });
+    expect(haStandbyType(DigitalOceanProvider, AMD.master, 'tor1', 'master')).toBeNull();
+  });
+
+  it('offline (no live catalog) the type is assumed placeable, as before', () => {
+    expect(haStandbyType(DigitalOceanProvider, 's-4vcpu-8gb-amd', 'tor1', 'master')).toBe(
+      's-4vcpu-8gb-amd',
+    );
+  });
+});
+
 describe('standby location ranking: a matching pair first', () => {
   it('sfo3 primary, nyc3 without -amd: tor1 (-intel on both sides) wins over nyc3 (-amd beside regular)', () => {
     seed(DigitalOceanProvider, '2026-10-22/digitalocean');
@@ -236,9 +309,11 @@ describe('standby location ranking: a matching pair first', () => {
     seed(DigitalOceanProvider, '2026-10-22/digitalocean');
     // A tor1 primary recorded on -amd, its worker scaled to 8 GB. nyc3 and
     // sfo3 both sell the -amd master and db at the same price; nyc3 no
-    // longer sells the 8 GB -amd worker, so failover would bring the worker
-    // up on another class (or not at all) there.
-    (DigitalOceanProvider._locationTypes.nyc3 as Set<string>).delete('s-4vcpu-8gb-amd');
+    // longer sells an -amd of the worker's size or more, so failover would
+    // bring the worker up on another class there.
+    for (const t of ['s-4vcpu-8gb-amd', 's-4vcpu-16gb-amd', 's-8vcpu-16gb-amd']) {
+      (DigitalOceanProvider._locationTypes.nyc3 as Set<string>).delete(t);
+    }
     const fixed = { master: AMD.master, db: AMD.db, worker: 's-4vcpu-8gb-amd' };
     const withWorker = rankStandbyLocations(DigitalOceanProvider, ['nyc3', 'sfo3'], K8S, fixed);
     expect(withWorker.map((r) => [r.location, r.shared, r.monthly])).toEqual([

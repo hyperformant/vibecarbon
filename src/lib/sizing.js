@@ -242,14 +242,14 @@ function meetsTier(Provider, type, floor) {
 }
 
 /**
- * The cheapest `role` candidate of CPU class `cpuClass` in `location` that
+ * The cheapest of `candidates` of CPU class `cpuClass` in `location` that
  * meets `floor` (pickRoleType over the candidates of that class), limited to
  * `onlyIn` when given (types orderable in the other location too).
  */
-function pickInClass(Provider, location, role, cpuClass, floor, onlyIn) {
+function pickInClass(Provider, location, candidates, cpuClass, floor, onlyIn) {
   const { catalog, orderable, priceFor } = catalogFor(Provider, location);
   return pickRoleType({
-    candidates: (Provider.ROLE_CANDIDATES?.[role] ?? []).filter(
+    candidates: candidates.filter(
       (t) =>
         Provider.cpuClassOf(t) === cpuClass &&
         (!onlyIn || onlyIn.has(t)) &&
@@ -266,14 +266,14 @@ function pickInClass(Provider, location, role, cpuClass, floor, onlyIn) {
 
 /**
  * The best-ranked class (CPU_CLASSES order, `first` ahead of the rest) that
- * has a `role` candidate in `location` meeting `floor`, and that candidate.
+ * has one of `candidates` in `location` meeting `floor`, and that candidate.
  */
-function bestClassPick(Provider, location, role, floor, first) {
+function bestClassPick(Provider, location, candidates, floor, first) {
   const order = Provider.CPU_CLASSES.includes(first)
     ? [first, ...Provider.CPU_CLASSES.filter((c) => c !== first)]
     : Provider.CPU_CLASSES;
   for (const cpuClass of order) {
-    const type = pickInClass(Provider, location, role, cpuClass, floor);
+    const type = pickInClass(Provider, location, candidates, cpuClass, floor);
     if (type) return type;
   }
   return null;
@@ -358,10 +358,11 @@ export function haRoleSets(Provider, primaryRegion, standbyRegion, roles) {
     let placed = true;
     for (const role of roles) {
       const floor = tierOf(Provider, defaults[role], role);
+      const candidates = Provider.ROLE_CANDIDATES?.[role] ?? [];
       // The same type on both sides when one is sold in both locations.
       const type =
-        pickInClass(Provider, primaryRegion, role, cpuClass, floor, standbyOrderable) ??
-        pickInClass(Provider, primaryRegion, role, cpuClass, floor);
+        pickInClass(Provider, primaryRegion, candidates, cpuClass, floor, standbyOrderable) ??
+        pickInClass(Provider, primaryRegion, candidates, cpuClass, floor);
       const stand = type ? haStandbyType(Provider, type, standbyRegion, role) : null;
       if (
         !stand ||
@@ -391,6 +392,14 @@ export function haRoleSets(Provider, primaryRegion, standbyRegion, roles) {
  * the price-only stand-in always has, so a standby is placed wherever it was
  * placed before.
  *
+ * A type bigger than every candidate (a scale up), with nothing there that
+ * has its RAM, takes the cheapest type of the whole catalog there with at
+ * least its vCPUs and RAM, by the same class order (smallest first where
+ * prices are unknown): an sfo3 s-4vcpu-8gb-amd primary's tor1 standby is
+ * s-4vcpu-8gb-intel. Only the declared classes count, so never an ARM, GPU
+ * or other classless type. A type the candidates cover still resolves from
+ * them alone, so a stock-out of every candidate refuses as before.
+ *
  * A provider with one class, no live catalog, or an ARM type keeps
  * `Provider.resolveServerTypeForRegion` (its price-only stand-in, and the
  * ARM->x86 rescue).
@@ -409,12 +418,27 @@ export function haStandbyType(Provider, primaryType, standbyRegion, role) {
   const ram = Provider.SERVER_TYPES[primaryType]?.ram;
   let pickRole = role ?? (typeof ram === 'number' && ram <= ROLE_MIN_RAM_GB.db ? 'db' : 'compose');
   if (!Provider.ROLE_CANDIDATES?.[pickRole]) pickRole = 'compose';
+  const candidates = Provider.ROLE_CANDIDATES?.[pickRole] ?? [];
   const floor = tierOf(Provider, primaryType, pickRole);
   const own = Provider.cpuClassOf(primaryType);
   return (
-    bestClassPick(Provider, standbyRegion, pickRole, floor, own) ??
-    bestClassPick(Provider, standbyRegion, pickRole, { vcpu: 0, ram: floor.ram }, own)
+    bestClassPick(Provider, standbyRegion, candidates, floor, own) ??
+    bestClassPick(Provider, standbyRegion, candidates, { vcpu: 0, ram: floor.ram }, own) ??
+    (candidates.some((t) => meetsTier(Provider, t, floor))
+      ? null
+      : bestClassPick(Provider, standbyRegion, catalogBySize(Provider), floor, own))
   );
+}
+
+/**
+ * Every type in the catalog, smallest first (vCPUs, then RAM; a stable sort,
+ * so the catalog's order breaks ties): equal or unknown prices then pick the
+ * smallest.
+ */
+function catalogBySize(Provider) {
+  return Object.entries(Provider.SERVER_TYPES)
+    .sort(([, a], [, b]) => a.vcpu - b.vcpu || a.ram - b.ram)
+    .map(([type]) => type);
 }
 
 /**
@@ -664,7 +688,7 @@ export function rankLocationsByPrice(Provider, locations, roles) {
  * location, roles)`; without, the role's plain pick at the location.
  * Locations where any role the standby places resolves to nothing are left
  * out, so a primary bigger than every candidate only ranks locations that
- * stock its type.
+ * stock its type or, on a provider with CPU classes, one of at least its size.
  *
  * Locations where both sides would match (`haSidesMatch`: one CPU class per
  * role) rank first, then by the standby's monthly price, so a default
