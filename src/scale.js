@@ -89,6 +89,7 @@ import { sweepStaleDeltaDirs } from './lib/deploy/layer-delta.js';
 import { runPlan } from './lib/deploy/plan/runner.js';
 import { planScale } from './lib/deploy/plan/scale-plan.js';
 import { buildRemote } from './lib/deploy/remote-build.js';
+import { readK8sReplicationState, verifyStreaming } from './lib/deploy/replication.js';
 import { isRetiredSide } from './lib/deploy/retired-fence.js';
 import { haStacksFrom } from './lib/deploy/standby-types.js';
 import { isHATier, resolveTier } from './lib/deploy/tier-registry.js';
@@ -127,6 +128,7 @@ import {
   mintAttemptId,
 } from './lib/services/addon-start.js';
 import { enabledAddonNames } from './lib/services/standby-policy.js';
+import { haStandbyType } from './lib/sizing.js';
 import { sshKeyPathFor, sshRun, sshRunScript } from './lib/ssh.js';
 import { useRecordedImageSet } from './lib/version-channel.js';
 import { pushBaseBackupAfterPromote } from './lib/walg/post-promote-backup.js';
@@ -175,7 +177,7 @@ const SPEC = {
       name: 'type',
       value: '<id>',
       description:
-        "Server type to scale to, from the environment's own provider catalog (e.g. cx33 on Hetzner, s-4vcpu-8gb on DigitalOcean). Compose: resizes the VPS. K8s: resizes all roles.",
+        "Server type to scale to, from the environment's own provider catalog (e.g. cx33 on Hetzner, s-4vcpu-8gb on DigitalOcean). Compose: resizes the VPS. K8s: resizes all roles. HA: the primary takes it and the standby the same type, or its location's equivalent where that type is not sold; k8s-ha resizes the standby first and the primary once the standby streams again.",
     },
   ],
   examples: [
@@ -229,14 +231,73 @@ export function assertRecordedRegion({ environment, envConfig }) {
   );
 }
 
-/** Run a gate: its refusal is one error line and exit 1, before any prompt or cloud call. */
+/** Run a gate: its refusal is one error line (and its hint) and exit 1, before anything changes. */
 function refuseOrContinue(gate) {
   try {
     gate();
   } catch (err) {
     p.log.error(err.message);
+    if (typeof err.hint === 'string') p.log.info(err.hint);
     process.exit(1);
   }
+}
+
+/**
+ * The types an HA pair's standby is scaled to, by role, when the scale asks
+ * for `types`: each type where the standby's location sells it, else that
+ * location's equivalent (haStandbyType, the pick a first deploy sizes the
+ * standby with). Settled from the live catalog before anything changes, so a
+ * scale never resizes one side and then fails on the other. `primaryRegion`
+ * is given when the primary is scaled too: it takes the types as asked, so
+ * its location must sell them. Throws the refusal (with a `hint`) when there
+ * is no catalog to settle from, when the primary's location does not sell a
+ * type, or when nothing fits at the standby's.
+ *
+ * @param {object} Provider - a provider class
+ * @param {object} args
+ * @param {string} args.environment
+ * @param {string} [args.primaryRegion]
+ * @param {string} args.standbyRegion
+ * @param {Record<string, string|undefined>} args.types - by role (compose, master, db, worker)
+ * @returns {Record<string, string>} the standby's type for each role asked for
+ */
+export function settleStandbyScaleTypes(
+  Provider,
+  { environment, primaryRegion, standbyRegion, types },
+) {
+  const refusal = (message, hint) => Object.assign(new Error(message), { hint });
+  const sold = Provider._locationTypes;
+  if (!sold) {
+    throw refusal(
+      `scale picks the standby's type for ${standbyRegion} from ${Provider.NAME}'s live server catalog ` +
+        'and could not read it, so nothing was changed',
+      `the catalog is read with your ${Provider.NAME} API token: check it with vibecarbon configure ` +
+        `and that ${Provider.NAME}'s API answers, then scale again`,
+    );
+  }
+  const retry = `\n  vibecarbon scale ${environment} -type <type>`;
+  const standby = {};
+  for (const [role, type] of Object.entries(types).filter(([, t]) => t)) {
+    if (primaryRegion && !sold[primaryRegion]?.has(type)) {
+      throw refusal(
+        `the primary's location ${primaryRegion} does not sell ${type}, so the primary cannot be scaled to it`,
+        `pick a type ${primaryRegion} sells:${retry}`,
+      );
+    }
+    standby[role] = haStandbyType(Provider, type, standbyRegion, role);
+    if (!standby[role]) {
+      throw refusal(
+        `no server like ${type} is orderable in the standby's location ${standbyRegion} right now, ` +
+          'so the standby cannot be scaled to it',
+        `pick another type:${retry}`,
+      );
+    }
+  }
+  if (Object.entries(standby).some(([role, type]) => type !== types[role])) {
+    const listed = Object.entries(standby).map(([role, type]) => `${role}=${type}`);
+    p.log.info(`Standby server types adjusted for ${standbyRegion}: ${listed.join(', ')}`);
+  }
+  return standby;
 }
 
 // ============================================================================
@@ -453,6 +514,26 @@ async function scaleCompose(environment, envConfig, projectConfig, options = {})
     return;
   }
 
+  // compose-ha: a standby replacement is built on the type settled for its own
+  // location, before any server is built (settleStandbyScaleTypes). Without
+  // it the standby arm's create failed while the primary arm moved.
+  let standbyType;
+  const standbyTarget = isHATier(tier)
+    ? targetServers.find((sv) => serverRole(envConfig, sv) === 'standby')
+    : undefined;
+  if (standbyTarget) {
+    const primaryTarget = targetServers.find((sv) => serverRole(envConfig, sv) === 'primary');
+    refuseOrContinue(() => {
+      ({ compose: standbyType } = settleStandbyScaleTypes(Provider, {
+        environment,
+        // Where createReplacementServer builds each replacement.
+        primaryRegion: primaryTarget ? primaryTarget.region || region : undefined,
+        standbyRegion: standbyTarget.region || region,
+        types: { compose: newType },
+      }));
+    });
+  }
+
   const services = projectConfig.services || {};
   p.note(`Current ${Provider.NAME} pricing: ${link(Provider.PRICING_URL)}`, 'Cost');
 
@@ -506,6 +587,7 @@ async function scaleCompose(environment, envConfig, projectConfig, options = {})
     region,
     currentType,
     newType,
+    standbyType,
     servers,
     targetServers,
     provider,
@@ -1054,19 +1136,29 @@ function formatPause(ms) {
 }
 
 /**
+ * The type `server`'s replacement is built on: a compose-ha standby takes the
+ * type scaleCompose settled for its own location, every other server the type
+ * asked for.
+ */
+function replacementType(ctx, server) {
+  return serverRole(ctx.envConfig, server) === 'standby' ? ctx.standbyType : ctx.newType;
+}
+
+/**
  * Create a replacement server for `server` (step 2): user_data front-loads
  * ufw + unattended-upgrades during boot so setupServer below is a ~2s marker
  * probe (Hetzner) or the provider-owned cloud-init budget (DigitalOcean).
  * @returns {Promise<string|number>} the new server's id
  */
 async function createReplacementServer(ctx, server, s) {
-  const { provider, Provider, newType, region, sshKeyId, projectName, environment } = ctx;
+  const { provider, Provider, region, sshKeyId, projectName, environment } = ctx;
   const role = serverRole(ctx.envConfig, server);
   const newServerName = `${projectName}-${environment}${role ? `-${role}` : ''}-new`;
-  s.start(`Creating new ${c.bold(newType)} server...`);
+  const serverType = replacementType(ctx, server);
+  s.start(`Creating new ${c.bold(serverType)} server...`);
   const createServerArgs = await buildReplacementServerArgs(Provider, {
     name: newServerName,
-    serverType: newType,
+    serverType,
     region: server.region || region,
     sshKeyId,
     // Per-SERVER, not per-env: compose-ha gives each node its own firewall
@@ -1500,7 +1592,7 @@ async function restoreReplacementTls(ctx, newIp, backupS3, s) {
 
 /** The servers[] entry for a replacement: the original entry, with what changed. */
 function replacementEntry(ctx, server, { newServerId, newIp }) {
-  const { projectName, environment, region, newType } = ctx;
+  const { projectName, environment, region } = ctx;
   const role = serverRole(ctx.envConfig, server);
   // We spread the original `server` entry first so any field we don't
   // explicitly touch carries over verbatim. We deliberately keep
@@ -1515,7 +1607,8 @@ function replacementEntry(ctx, server, { newServerId, newIp }) {
     providerServerName: `${projectName}-${environment}${role ? `-${role}` : ''}`,
     ip: newIp,
     region: server.region || region,
-    serverType: newType,
+    // compose-ha records each side's type on its own entry (resolvePair reads it).
+    serverType: replacementType(ctx, server),
   };
 }
 
@@ -2403,7 +2496,7 @@ async function scaleK8s(environment, envConfig, projectConfig, parsed) {
   if (isHATier(parsed.tier) && envConfig.secondaryRegion) {
     configLines.push(`${'Primary region'.padEnd(pad)} ${c.bold(region)}`);
     configLines.push(
-      `${'Standby region'.padEnd(pad)} ${c.bold(envConfig.secondaryRegion)}  ${c.dim('(will be scaled identically)')}`,
+      `${'Standby region'.padEnd(pad)} ${c.bold(envConfig.secondaryRegion)}  ${c.dim('(scaled first, to the same types or its location equivalents)')}`,
     );
   } else {
     configLines.push(`${'Region'.padEnd(pad)} ${c.bold(region)}`);
@@ -2510,45 +2603,37 @@ async function scaleK8s(environment, envConfig, projectConfig, parsed) {
   // is NOT equivalent here).
   const isHA = isHATier(parsed.tier) && envConfig.secondaryRegion;
 
-  // The new types resize the cluster, and on k8s-ha the standby cluster too.
-  // With the live catalog loaded, refuse a type a cluster's location does not
-  // sell before any Pulumi run (offline there is nothing to check against).
-  if (Provider._locationTypes) {
-    const pair = isHA ? resolvePair(envConfig, { env: environment }) : null;
-    const primaryRegion = pair?.primary?.region || region;
-    const standbyRegion = isHA ? (pair?.standby?.region ?? envConfig.secondaryRegion) : null;
-    const sides = [
-      [isHA ? 'primary' : 'cluster', primaryRegion],
-      ...(standbyRegion ? [['standby', standbyRegion]] : []),
-    ];
-    const newTypes = [newValues.masterType, newValues.dbType, newValues.workerType].filter(Boolean);
-    for (const [side, location] of sides) {
-      const sold = Provider._locationTypes[location] ?? new Set();
-      const unsold = newTypes.find((type) => !sold.has(type));
-      if (!unsold) continue;
+  // The new types resize the cluster. With the live catalog loaded, refuse a
+  // type its location does not sell before any Pulumi run (offline there is
+  // nothing to check against). k8s-ha settles each side's types below.
+  if (!isHA && Provider._locationTypes) {
+    const sold = Provider._locationTypes[region] ?? new Set();
+    const unsold = [newValues.masterType, newValues.dbType, newValues.workerType].find(
+      (type) => type && !sold.has(type),
+    );
+    if (unsold) {
       p.log.error(
-        `the ${side}'s location ${location} does not sell ${unsold}, so the ${side} cannot be scaled to it`,
+        `the cluster's location ${region} does not sell ${unsold}, so the cluster cannot be scaled to it`,
       );
-      p.log.info(
-        `${standbyRegion ? `pick a type both ${primaryRegion} and ${standbyRegion} sell` : `pick a type ${primaryRegion} sells`}:\n  vibecarbon scale ${environment} -type <type>`,
-      );
+      p.log.info(`pick a type ${region} sells:\n  vibecarbon scale ${environment} -type <type>`);
       process.exit(1);
     }
   }
+  const haRoles = resolveHaClusterRoles({
+    environment,
+    envConfig,
+    region,
+    secondaryRegion: envConfig.secondaryRegion,
+    isHA,
+  });
   // k8s-ha: each cluster's up declares its replication rule from the other
   // side's recorded database address (convergeClusterInfra reads it with
-  // replicationPeerIpFor). A hand-edited one would stop the standby's
-  // converge after the primary was already resized, so refuse it here,
-  // before the token prompt and any up. No up runs without infra changes.
+  // replicationPeerIpFor). A hand-edited one would stop the second converge
+  // after the first side was already resized, so refuse it here, before the
+  // token prompt and any up. No up runs without infra changes.
   if (isHA && infraChanges.length > 0) {
     const { replicationPeerIpFor } = await import('./lib/iac/program-inputs.js');
-    const { primary, standby } = resolveHaClusterRoles({
-      environment,
-      envConfig,
-      region,
-      secondaryRegion: envConfig.secondaryRegion,
-      isHA,
-    });
+    const { primary, standby } = haRoles;
     try {
       for (const side of [primary, standby]) replicationPeerIpFor(envConfig, side.clusterEnv);
     } catch (err) {
@@ -2566,6 +2651,26 @@ async function scaleK8s(environment, envConfig, projectConfig, parsed) {
       p.log.error('API token required for server type changes');
       process.exit(1);
     }
+  }
+
+  // k8s-ha: the primary takes the new types, the standby each one's
+  // equivalent for its own location, settled before anything changes, as a
+  // first deploy sizes it. The catalog is read with the token when no saved
+  // one loaded it above. Keyed as newValues (masterType, dbType, workerType).
+  let standbyValues = {};
+  if (isHA && infraChanges.length > 0) {
+    if (!Provider._locationTypes) await Provider.fetchServerTypes(apiToken);
+    refuseOrContinue(() => {
+      const standby = settleStandbyScaleTypes(Provider, {
+        environment,
+        primaryRegion: haRoles.primary.clusterRegion,
+        standbyRegion: haRoles.standby.clusterRegion,
+        types: { master: newValues.masterType, db: newValues.dbType, worker: newValues.workerType },
+      });
+      standbyValues = Object.fromEntries(
+        Object.entries(standby).map(([role, type]) => [`${role}Type`, type]),
+      );
+    });
   }
 
   // Ensure operator IP is in the firewall allowlist before any SSH or k8s
@@ -2598,6 +2703,7 @@ async function scaleK8s(environment, envConfig, projectConfig, parsed) {
     isHA,
     changes,
     newValues,
+    standbyValues,
     // currentWorkerType is still consumed by the CA re-patch below;
     // master/database current types are re-derived inside convergeClusterInfra
     // from envConfig, so they no longer need to ride in ctx.
@@ -2881,21 +2987,21 @@ async function repatchClusterAutoscaler({
 
 /**
  * k8s/k8s-ha `apply-scale-changes` effect: apply server-type changes via
- * Pulumi (in-place resize per node, ~2 min reboot) to the primary (or single)
- * cluster, then — when HA — to the standby cluster, each gated by the
+ * Pulumi (in-place resize per node, ~2 min reboot) to one cluster: the single
+ * cluster, or the k8s-ha side `side` names (the plan resizes the standby,
+ * waits for it to stream again, then resizes the primary). Gated by the
  * master-replace defense (refuses to proceed if the Pulumi preview would
- * replace the master node) and followed by a cluster-autoscaler config
- * re-patch when worker type/bounds changed.
+ * replace the master node) and followed by that cluster's cluster-autoscaler
+ * config re-patch when worker type/bounds changed.
  *
- * This is a faithful relocation of the (now removed) inlined
- * `applyScaleChanges` + its primary/standby invocation from `scaleK8s` — same
- * operations, order, args, probe-and-replay semantics, and fail-fast/warn
- * behavior. It is a single cohesive, per-cluster routine (Pulumi program
- * build → k3sToken probe → preview + master-replace guard → upStack → CA
- * re-patch) reused verbatim for both clusters — mirroring the deployK3s
- * black-box precedent — so it stays ONE effect that owns the whole fan-out.
+ * One cohesive, per-cluster routine (Pulumi program build → k3sToken probe →
+ * preview + master-replace guard → upStack → CA re-patch), the same for
+ * every cluster.
+ *
+ * @param {object} ctx
+ * @param {{ side?: 'primary'|'standby' }} [args]
  */
-async function scaleApplyK8sChanges(ctx) {
+async function scaleApplyK8sChanges(ctx, { side = 'primary' } = {}) {
   const {
     environment,
     envConfig,
@@ -2976,8 +3082,8 @@ async function scaleApplyK8sChanges(ctx) {
           side: role,
         });
         // The database node as this up left it: a resize that replaced it
-        // gave it a new address, which the record takes only at the scale's
-        // end (scaleUpdateK8sConfig). The k8s-ha tunnel rebuild and its
+        // gave it a new address, which the record takes only when the scale
+        // saves that side (scaleUpdateK8sConfig). The k8s-ha tunnel rebuild and its
         // firewall re-open run before that and read it from here
         // (scaleReestablishHaTunnel).
         ctx.convergedDb = {
@@ -3005,8 +3111,8 @@ async function scaleApplyK8sChanges(ctx) {
     // re-spawns them at the new type. That drain step is deferred to a
     // follow-up — for now we surface a 1-line warning.
     //
-    // Recorded here and done in repatchClusterAutoscaler once every cluster
-    // is resized and its API server answers: a type change reboots the
+    // Recorded here and done in repatchClusterAutoscaler once the cluster is
+    // resized and its API server answers: a type change reboots the
     // master, and reading the Secret right after the up raced that reboot
     // (3 of 8 k8s scales in the 2026-11-13 matrix lost it, and CA kept
     // spawning the old type).
@@ -3045,45 +3151,53 @@ async function scaleApplyK8sChanges(ctx) {
   // standby's location may not sell the primary's), and a failover swaps
   // them. Seeding each cluster's overrides from its own record keeps Pulumi
   // from resizing an unchanged role to a type its location does not sell,
-  // and the CA re-patch on that cluster's own worker type. The new values
-  // win. Plain k8s keeps the new values alone.
-  const sides = isHA ? haStacksFrom(envConfig) : null;
-  const ownTypes = (side) => {
+  // and the CA re-patch on that cluster's own worker type. The side's new
+  // types win: the primary's are the new values, the standby's the ones
+  // scaleK8s settled for its location (ctx.standbyValues). Plain k8s keeps
+  // the new values alone.
+  const records = isHA ? haStacksFrom(envConfig) : null;
+  const ownTypes = (record, values) => {
     const recorded = {
-      masterType: side?.masterServerType,
-      dbType: side?.dbServerType,
-      workerType: side?.workerServerType,
+      masterType: record?.masterServerType,
+      dbType: record?.dbServerType,
+      workerType: record?.workerServerType,
     };
     return Object.fromEntries(
-      Object.entries(recorded).filter(([key, type]) => type && newValues[key] == null),
+      Object.entries(recorded).filter(([key, type]) => type && values[key] == null),
     );
   };
 
-  // Apply to primary (or single) cluster — keeps envConfig's persisted sizing.
-  await applyScaleChanges({
-    role: 'primary',
-    clusterEnv: haRoles.primary.clusterEnv,
-    clusterRegion: haRoles.primary.clusterRegion,
-    label: isHA ? `primary: ${haRoles.primary.clusterRegion}` : haRoles.primary.clusterRegion,
-    overrides: isHA ? { ...ownTypes(sides?.primary), ...newValues } : newValues,
-  });
-
-  // Apply to standby cluster if HA — Pulumi's static worker floor forced to
-  // 0/0 (the pilot-light standby must never be re-warmed by a routine scale;
-  // only `failover` converges it 0→N). The carbon-autoscaler config Secret's
-  // node-group bounds, however, keep the DORMANT bounds a failover relies
-  // on: min = the primary's floor (matching deploy's caBoundsMin = minWorkers
-  // ?? 1), max = the scale's effective primary max. Rendering it from 0/0
-  // would delete those bounds and a failover (which only scales CA 0→1)
-  // could never spawn workers.
-  if (isHA) {
-    p.log.step(`Applying same changes to standby cluster (${haRoles.standby.clusterRegion})...`);
+  if (side === 'primary') {
+    // The primary (or single) cluster keeps envConfig's persisted sizing.
+    await applyScaleChanges({
+      role: 'primary',
+      clusterEnv: haRoles.primary.clusterEnv,
+      clusterRegion: haRoles.primary.clusterRegion,
+      label: isHA ? `primary: ${haRoles.primary.clusterRegion}` : haRoles.primary.clusterRegion,
+      overrides: isHA ? { ...ownTypes(records?.primary, newValues), ...newValues } : newValues,
+    });
+  } else if (isHA) {
+    // The standby: Pulumi's static worker floor forced to 0/0 (the
+    // pilot-light standby must never be re-warmed by a routine scale; only
+    // `failover` converges it 0→N). The carbon-autoscaler config Secret's
+    // node-group bounds, however, keep the DORMANT bounds a failover relies
+    // on: min = the primary's floor (matching deploy's caBoundsMin =
+    // minWorkers ?? 1), max = the scale's effective primary max. Rendering it
+    // from 0/0 would delete those bounds and a failover (which only scales CA
+    // 0→1) could never spawn workers.
+    const standbyValues = ctx.standbyValues ?? {};
+    p.log.step(`Resizing the standby cluster first (${haRoles.standby.clusterRegion})...`);
     await applyScaleChanges({
       role: 'standby',
       clusterEnv: haRoles.standby.clusterEnv,
       clusterRegion: haRoles.standby.clusterRegion,
       label: `standby: ${haRoles.standby.clusterRegion}`,
-      overrides: { ...ownTypes(sides?.standby), ...newValues, minWorkers: 0, maxWorkers: 0 },
+      overrides: {
+        ...ownTypes(records?.standby, standbyValues),
+        ...standbyValues,
+        minWorkers: 0,
+        maxWorkers: 0,
+      },
       caBounds: {
         min: newValues.minWorkers ?? envConfig.minWorkers ?? 1,
         max: newValues.maxWorkers ?? envConfig.maxWorkers ?? DEFAULT_WORKER_MAX,
@@ -3091,8 +3205,8 @@ async function scaleApplyK8sChanges(ctx) {
     });
   }
 
-  // After every resize, so the standby's converge still overlaps the
-  // primary's reboot: each re-patch first waits for its own API server.
+  // Each re-patch first waits for its cluster's API server: a type change
+  // reboots the master.
   for (const repatch of caRepatches) {
     await repatchClusterAutoscaler({
       ...repatch,
@@ -3109,18 +3223,20 @@ async function scaleApplyK8sChanges(ctx) {
  * repl-gateway Pod crash-loops (can't bind its tunnel IP), and the primary's
  * post-resize pods-Ready wait (below) would then time out for 10 min and fail
  * scale. Recreate wg0 (also retrofits the boot-persistence systemd unit) and
- * bounce the gateway on both clusters BEFORE that wait.
+ * bounce the gateway on both clusters BEFORE that wait. The k8s-ha plan runs
+ * it after each side's resize: the standby's, before the streaming check that
+ * lets the primary's start, and the primary's.
  *
  * Then UDP 51821 on both clusters' firewalls, for the addresses the tunnel was
  * built to (openReplicationFirewallForPeers, the deploy's writer). The ups
  * keep the rule the record names (each program declares it,
  * replicationPeerIpFor), but a resize that replaced a database node gave it a
- * new address the record takes only at the scale's end (scaleUpdateK8sConfig
- * saves it, so the next up declares it): the converge's outputs
+ * new address the record takes only when the scale saves that side
+ * (scaleUpdateK8sConfig, so the next up declares it): the converge's outputs
  * (scaleApplyK8sChanges, ctx.convergedDb) win over the record here, and the
  * peer's firewall moves to the new address. A no-op when nothing moved.
  *
- * Gated at the plan level to HA (`when: ctx.isHA`); here we further no-op
+ * Only the k8s-ha plan runs it; here we further no-op
  * unless the DATABASE node type actually changed — only a database-node resize
  * reboots the node that owns wg0, so on a master/worker-only resize the tunnel
  * survives and we must NOT needlessly tear down a healthy wg0. Best-effort: a
@@ -3232,11 +3348,14 @@ async function scaleReestablishHaTunnel(ctx) {
  * before returning — API server healthz, then on a type change every kubelet
  * back and reporting, then the hcloud-csi-node DaemonSet rollout, then
  * (primary/single only — the standby's replica-mode app tier
- * is not expected to Ready until failover) all vibecarbon pods Ready. A
- * faithful relocation of the (now removed) inlined `clustersToVerify` loop
- * from `scaleK8s` — same order, budgets, and diag-dump-on-timeout behavior.
+ * is not expected to Ready until failover) all vibecarbon pods Ready. With
+ * `side`, only that k8s-ha cluster: the plan waits for the standby before the
+ * primary is resized.
+ *
+ * @param {object} ctx
+ * @param {{ side?: 'primary'|'standby' }} [args]
  */
-async function scaleVerifyK8sReady(ctx) {
+async function scaleVerifyK8sReady(ctx, { side } = {}) {
   const { environment, envConfig, region, secondaryRegion, isHA, Provider, infraChanges } = ctx;
 
   // Hetzner in-place server_type changes are ~2 min reboots per node.
@@ -3276,6 +3395,9 @@ async function scaleVerifyK8sReady(ctx) {
         },
       ]
     : [{ env: environment, label: region, isStandby: false }];
+  const verified = side
+    ? clustersToVerify.filter(({ isStandby }) => isStandby === (side === 'standby'))
+    : clustersToVerify;
   // 10 min is the floor that holds for HA (k8s-ha rerun 2026-04-28: standby
   // timed out 12/12 pods at 5 min — the db pod alone needs ~60-90s to
   // start postgres after a node reboot, then the rest of the tier
@@ -3283,7 +3405,7 @@ async function scaleVerifyK8sReady(ctx) {
   // on the freshly-rebooted node). Single-cluster k8s only used ~70s of
   // its old 300s budget, so the bump costs nothing on the happy path.
   const WAIT_TIMEOUT_SEC = 600;
-  for (const { env: clusterEnv, label, isStandby } of clustersToVerify) {
+  for (const { env: clusterEnv, label, isStandby } of verified) {
     const kubeconfigPath = localKubeconfigPath(process.cwd(), clusterEnv);
     if (!existsSync(kubeconfigPath)) {
       p.log.warn(
@@ -3487,6 +3609,44 @@ done`,
 }
 
 /**
+ * k8s-ha `verify-standby-streaming` effect: the standby is resized first, and
+ * the primary is not touched until it reads the standby streaming again
+ * (pg_stat_replication, through the tunnel the step before rebuilt). The
+ * standby's converge used to overlap the primary's reboot, which left a window
+ * with nothing serving and nothing to fail over to. A standby that does not
+ * stream stops the scale here, with the primary untouched and serving, and
+ * the standby's new types already recorded (record-standby). Nothing to prove
+ * when no type changed: nothing rebooted.
+ */
+async function scaleVerifyStandbyStreaming(ctx) {
+  const { environment, envConfig, projectConfig, isHA, infraChanges } = ctx;
+  if (!isHA || !infraChanges?.length) return;
+  const { identifyServers } = await import('./failover.js');
+  const primaryIp = identifyServers(environment, envConfig, projectConfig)?.primary?.ip;
+  const sshKeyPath = sshKeyPathFor(environment);
+  const s = spinner();
+  s.start('Waiting for the standby to stream from the primary again');
+  // The deploy's own budget for the same proof: 24 reads 5 s apart.
+  const { streaming, lastState } = primaryIp
+    ? await verifyStreaming({
+        readState: () => readK8sReplicationState(primaryIp, sshKeyPath),
+        attempts: 24,
+        delaysMs: [5000],
+      })
+    : { streaming: false, lastState: 'no primary address on record' };
+  if (!streaming) {
+    s.stop('The standby is not streaming', 1);
+    throw new Error(
+      `the standby was resized but is not streaming from the primary (last state: ` +
+        `${lastState || 'no replica connected'}), so scale stopped before resizing the primary, which ` +
+        `still serves. The standby's new sizes are recorded. Run vibecarbon deploy ${environment} to ` +
+        `resync it, then: ${ctx.rerunCommand}`,
+    );
+  }
+  s.stop('The standby streams from the primary again');
+}
+
+/**
  * k8s/k8s-ha `update-project-config` effect: persist the new sizing inputs
  * (worker/master/database serverType + cluster-autoscaler bounds) into
  * .vibecarbon.json. Hetzner server_type changes are in-place resizes (not
@@ -3495,9 +3655,22 @@ done`,
  * at the right hosts after scale; only the sizing inputs need updating. On
  * k8s-ha, a database node the up did replace (no provider does today) has its
  * new addresses saved on its side's `ha` record in the same write.
+ *
+ * With `side` (k8s-ha's record-standby step) only that side's `ha` record is
+ * saved: the standby's, as soon as its up returns. The scale may stop before
+ * the primary is resized (verify-standby-streaming), and a redeploy builds
+ * each side from its record, so a resized standby recorded at its old types
+ * would be resized back.
+ *
+ * @param {object} ctx
+ * @param {{ side?: 'primary'|'standby' }} [args]
  */
-async function scaleUpdateK8sConfig(ctx) {
+async function scaleUpdateK8sConfig(ctx, { side } = {}) {
   const { environment, newValues, isHA } = ctx;
+  // The standby's own types: the new values' equivalents for its location
+  // (scaleK8s settles them; settleStandbyScaleTypes).
+  const standbyValues = ctx.standbyValues ?? {};
+  const writes = (role) => !side || side === role;
   // Patched onto the env as it is on disk now, under the config lock: the
   // in-memory envConfig predates everything this scale saved.
   updateProjectConfig((config) => {
@@ -3519,68 +3692,66 @@ async function scaleUpdateK8sConfig(ctx) {
       );
       return Object.keys(moved).length > 0 ? moved : null;
     };
-    const primaryDb = movedDb('primary');
-    const standbyDb = movedDb('standby');
+    const sideTypes = (values) => ({
+      ...(values.masterType && { masterServerType: values.masterType }),
+      ...(values.dbType && { dbServerType: values.dbType }),
+    });
+    // Task 11: a worker-type scale must also update the PILOT standby's
+    // provisioning spec: `preflightPilotFailover` (src/failover.js) reads
+    // `ha.standbyWorkerSpec.serverType` to decide what hardware to bring up
+    // when it converges the standby 0→N. Without this, the NEXT failover
+    // would still provision the OLD worker type even after an operator
+    // scaled the live cluster to the new one. Spread envConfig.ha first so
+    // the role↔stack mapping (primary/standby/.stack) and scaleUpList stay
+    // untouched; only the worker spec and each side's types change.
+    // Each side's own record (ha.{primary,standby}.*ServerType) takes that
+    // side's new types: scaleApplyK8sChanges resized both clusters, and a
+    // redeploy builds each side from its record, so a stale one would undo
+    // this scale (and, after a failover, resize the live primary back).
+    // A side whose database node moved takes its new addresses (movedDb).
+    const ha = isHA &&
+      envConfig.ha && {
+        ...envConfig.ha,
+        ...(envConfig.ha.primary &&
+          writes('primary') && {
+            primary: {
+              ...envConfig.ha.primary,
+              ...sideTypes(newValues),
+              ...(newValues.workerType && { workerServerType: newValues.workerType }),
+              ...movedDb('primary'),
+            },
+          }),
+        ...(envConfig.ha.standby &&
+          writes('standby') && {
+            standby: {
+              ...envConfig.ha.standby,
+              ...sideTypes(standbyValues),
+              ...movedDb('standby'),
+            },
+          }),
+        ...(standbyValues.workerType &&
+          writes('standby') && {
+            standbyWorkerSpec: {
+              ...envConfig.ha.standbyWorkerSpec,
+              serverType: standbyValues.workerType,
+            },
+          }),
+      };
     const updatedEnvFields = {
-      ...(newValues.workerType && {
-        workerServerType: newValues.workerType,
-        serverType: newValues.workerType,
-      }),
-      ...(newValues.masterType && { masterServerType: newValues.masterType }),
-      ...(newValues.dbType && { dbServerType: newValues.dbType }),
-      // Phase 8: persist CA bounds so subsequent `vibecarbon deploy` and
-      // `vibecarbon scale` runs replay the operator's most recent choice
-      // rather than falling back to defaults.
-      ...(newValues.minWorkers != null && { minWorkers: newValues.minWorkers }),
-      ...(newValues.maxWorkers != null && { maxWorkers: newValues.maxWorkers }),
-      // Task 11: a worker-type scale must also update the PILOT standby's
-      // provisioning spec — `preflightPilotFailover` (src/failover.js) reads
-      // `ha.standbyWorkerSpec.serverType` to decide what hardware to bring up
-      // when it converges the standby 0→N. Without this, the NEXT failover
-      // would still provision the OLD worker type even after an operator
-      // scaled the live cluster to the new one. Spread envConfig.ha first so
-      // the role↔stack mapping (primary/standby/.stack) and scaleUpList stay
-      // untouched — only the worker spec and each side's types change.
-      // Each side's own record (ha.{primary,standby}.*ServerType) takes the
-      // new types too: scaleApplyK8sChanges resized both clusters, and a
-      // redeploy builds each side from its record, so a stale one would undo
-      // this scale (and, after a failover, resize the live primary back).
-      // A side whose database node moved takes its new addresses (movedDb).
-      ...(isHA &&
-        envConfig.ha &&
-        (newValues.workerType ||
-          newValues.masterType ||
-          newValues.dbType ||
-          primaryDb ||
-          standbyDb) && {
-          ha: {
-            ...envConfig.ha,
-            ...(envConfig.ha.primary && {
-              primary: {
-                ...envConfig.ha.primary,
-                ...(newValues.masterType && { masterServerType: newValues.masterType }),
-                ...(newValues.dbType && { dbServerType: newValues.dbType }),
-                ...(newValues.workerType && { workerServerType: newValues.workerType }),
-                ...primaryDb,
-              },
-            }),
-            ...(envConfig.ha.standby &&
-              (newValues.masterType || newValues.dbType || standbyDb) && {
-                standby: {
-                  ...envConfig.ha.standby,
-                  ...(newValues.masterType && { masterServerType: newValues.masterType }),
-                  ...(newValues.dbType && { dbServerType: newValues.dbType }),
-                  ...standbyDb,
-                },
-              }),
-            ...(newValues.workerType && {
-              standbyWorkerSpec: {
-                ...envConfig.ha.standbyWorkerSpec,
-                serverType: newValues.workerType,
-              },
-            }),
-          },
+      ...(!side && {
+        ...(newValues.workerType && {
+          workerServerType: newValues.workerType,
+          serverType: newValues.workerType,
         }),
+        ...(newValues.masterType && { masterServerType: newValues.masterType }),
+        ...(newValues.dbType && { dbServerType: newValues.dbType }),
+        // Phase 8: persist CA bounds so subsequent `vibecarbon deploy` and
+        // `vibecarbon scale` runs replay the operator's most recent choice
+        // rather than falling back to defaults.
+        ...(newValues.minWorkers != null && { minWorkers: newValues.minWorkers }),
+        ...(newValues.maxWorkers != null && { maxWorkers: newValues.maxWorkers }),
+      }),
+      ...(ha && { ha }),
     };
 
     config.environments = config.environments ?? {};
@@ -3616,7 +3787,7 @@ async function scaleFinishK8sOutro(ctx) {
 // the SAME compose effects (the primary/standby fan-out is driven by
 // ctx.targetServers, exactly as the removed SCALE_STRATEGIES table shared
 // scaleCompose across both tiers); likewise k8s and k8s-ha share the k8s
-// effects (the standby cluster fan-out is driven by ctx.isHA).
+// effects (k8s-ha's plan runs them once per side, standby first).
 //
 // This registry lives here (not in lib/deploy/effects/index.js): scale.js
 // registers no module-load process handlers (unlike destroy.js's
@@ -3634,6 +3805,7 @@ export const SCALE_EFFECTS = {
   scaleApplyK8sChanges,
   scaleReestablishHaTunnel,
   scaleVerifyK8sReady,
+  scaleVerifyStandbyStreaming,
   scaleUpdateK8sConfig,
   scaleFinishK8sOutro,
 };
