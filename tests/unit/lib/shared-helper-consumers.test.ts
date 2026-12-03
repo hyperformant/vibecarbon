@@ -596,7 +596,6 @@ const REGISTRY = [
       'tests/unit/destroy/entry-keep-class-table.test.ts',
       'tests/unit/destroy/race-timer-loop-hold-census.test.ts',
       'tests/unit/destroy/retry-command-census.test.ts',
-      'tests/unit/destroy/server-name-family-census.test.ts',
       'tests/unit/dns/dns-setup-result-consumed-census.test.ts',
       'tests/unit/docs/carbon-npm-scripts-census.test.ts',
       'tests/unit/docs/terminology-census.test.ts',
@@ -814,6 +813,7 @@ const REGISTRY = [
       'tests/unit/deploy/k8s-image-delivery-order.test.ts',
       'tests/unit/deploy/public-domain-probe-census.test.ts',
       'tests/unit/deploy/stable-flowlabel-deploy-census.test.ts',
+      'tests/unit/destroy/hyphen-name-collisions.test.ts',
       'tests/unit/lib/printed-url-link-census.test.ts',
       'tests/unit/lib/ssh-run-argv-census.test.ts',
     ],
@@ -827,6 +827,7 @@ const REGISTRY = [
     consumers: [
       'tests/unit/deploy/image-delivery-census.test.ts',
       'tests/unit/deploy/public-domain-probe-census.test.ts',
+      'tests/unit/destroy/hyphen-name-collisions.test.ts',
       'tests/unit/lib/printed-url-link-census.test.ts',
     ],
     deepTests: ['tests/unit/lib/ast-walk.test.ts'],
@@ -838,6 +839,7 @@ const REGISTRY = [
     definition: 'tests/_shared/ast-walk.ts',
     consumers: [
       'tests/unit/deploy/image-delivery-census.test.ts',
+      'tests/unit/destroy/hyphen-name-collisions.test.ts',
       'tests/unit/lib/printed-url-link-census.test.ts',
     ],
     deepTests: ['tests/unit/lib/ast-walk.test.ts'],

@@ -258,7 +258,7 @@ const NAMED: Readonly<Record<string, number>> = {
   'src/lib/deploy/prompts.js': 1,
   'src/lib/deploy/walg-role.js': 1,
   'src/lib/destroy/preview.js': 2,
-  'src/lib/destroy/server-naming.js': 1,
+  'src/lib/destroy/server-sweep.js': 1,
   'src/lib/env-identity.js': 1,
   'src/lib/iac/resize-stall.js': 1,
   'src/lib/kubeconfig.js': 2,

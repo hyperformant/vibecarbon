@@ -12,10 +12,14 @@
  *   labels, never by the network's name (cleanupAutoscalerWorkers).
  * - A server found by name is deleted only when its labels are ours
  *   (findOwnServerByName), and a refused lookup rejects.
+ * - No server is deleted by its name: every server delete in src/ deletes an
+ *   id it holds or a server it picked by its labels. The compose sweep took
+ *   any server named like the environment's as well, the last such path.
  * - A listing destroy acts on is read whole: a short one throws.
  */
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
+import { parseAst } from 'vite';
 import { describe, expect, it, vi } from 'vitest';
 import {
   cleanupAutoscalerWorkers,
@@ -27,6 +31,7 @@ import {
   assertNoForeignNameClaim,
   findOwnServerByName,
 } from '../../../src/lib/destroy/name-claims.js';
+import { type AstNode, calleeName, isFunctionNode, walkAst } from '../../_shared/ast-walk.js';
 import { sourceFiles } from '../../_shared/source-files.js';
 
 type Server = { id: number; name: string; labels: Record<string, string>; nets?: number[] };
@@ -233,6 +238,11 @@ describe('findOwnServerByName', () => {
     expect(await findOwnServerByName(provider, 'a-b', 'c', 'a-b-c')).toBeUndefined();
   });
 
+  it('skips a server of that name with no labels', async () => {
+    const provider = fakeProvider([{ ...server(1, {}), name: 'a-b-c' }]);
+    expect(await findOwnServerByName(provider, 'a-b', 'c', 'a-b-c')).toBeUndefined();
+  });
+
   it('finds this environment own server', async () => {
     const provider = fakeProvider([{ ...server(1, OURS), name: 'a-b-c' }]);
     expect((await findOwnServerByName(provider, 'a-b', 'c', 'a-b-c'))?.id).toBe(1);
@@ -304,6 +314,138 @@ describe('census: every delete by name in src/ checks for a foreign claim first'
       expect(call, file).toMatch(/\{ strict: true \}/);
       expect(source.slice(at, at + 600), file).toMatch(/serverLabels\(/);
     }
+  });
+});
+
+/**
+ * The census over every server delete and create in src/, read as code
+ * (vite's parseAst), so a new name-only ownership path fails here. Each
+ * delete names how it knows the server is this environment's:
+ *
+ * - `held-id`: an id it already holds, from state, a scale journal, the create
+ *   it just made, or (the autoscaler) a worker its label-scoped listing
+ *   adopted. It reads no listing and looks nothing up.
+ * - `labels`: a server it picked off a listing or a lookup. It reads the
+ *   labels (serverLabels, or findOwnServerByName), and no predicate that reads
+ *   a server's labels also reads its name.
+ *
+ * The compose sweep (sweepEnvironmentServers) took any server named like the
+ * environment's too, and handed the name to its predicate: the second rule
+ * fails on that shape.
+ */
+describe('census: no server is deleted by its name', () => {
+  const SRC = join(process.cwd(), 'src');
+  const parsed = sourceFiles(SRC, { exts: ['.js'] })
+    .map((abs) => ({ path: relative(SRC, abs), text: readFileSync(abs, 'utf8') }))
+    .filter(({ path }) => !path.startsWith(join('lib', 'providers')))
+    .map((f) => ({ ...f, ast: parseAst(f.text) }));
+
+  /**
+   * `file#function` for every call of a provider's `method`, by its outermost
+   * named function or class method (Node's `net.createServer` is not one).
+   */
+  const sitesOf = (method: string) => {
+    const sites = new Map<string, AstNode>();
+    for (const file of parsed) {
+      walkAst(file.ast, (n, ancestors) => {
+        if (n.type !== 'CallExpression' || calleeName(n) !== method) return;
+        const receiver = n.callee.object;
+        if (!receiver || !/provider$/i.test(file.text.slice(receiver.start, receiver.end))) return;
+        const owner = ancestors.find(
+          (a) => (a.type === 'FunctionDeclaration' && a.id) || a.type === 'MethodDefinition',
+        );
+        const name = owner?.id?.name ?? owner?.key?.name ?? '<module>';
+        sites.set(`${file.path}#${name}`, owner);
+      });
+    }
+    return sites;
+  };
+  const callsIn = (node: AstNode, names: string[]) => {
+    const found: string[] = [];
+    walkAst(node, (n) => {
+      if (n.type === 'CallExpression' && names.includes(calleeName(n) ?? '')) {
+        found.push(calleeName(n) as string);
+      }
+    });
+    return found;
+  };
+
+  const SERVER_DELETES: Record<string, 'held-id' | 'labels'> = {
+    'autoscaler/groups.js#_deleteInBackground': 'held-id',
+    'scale.js#scaleServers': 'held-id',
+    'scale.js#finishComposeCutover': 'held-id',
+    'scale.js#resumeComposeCutover': 'held-id',
+    'scale.js#deleteUnusedReplacement': 'held-id',
+    'destroy.js#deleteComposeServer': 'labels',
+    'destroy.js#cleanupAutoscalerWorkers': 'labels',
+    'destroy.js#sweepOrphanedServers': 'labels',
+    'lib/destroy/server-sweep.js#sweepEnvironmentServers': 'labels',
+  };
+  const deletes = sitesOf('deleteServer');
+  const LOOKUPS = [
+    'listServers',
+    'listServersDetailed',
+    'findServersByName',
+    'findOwnServerByName',
+  ];
+
+  it('every server delete in src/ outside the provider classes is on the table', () => {
+    expect(parsed.length).toBeGreaterThan(100);
+    expect([...deletes.keys()].sort()).toEqual(Object.keys(SERVER_DELETES).sort());
+  });
+
+  it.each(Object.entries(SERVER_DELETES).filter(([, how]) => how === 'held-id'))(
+    '%s deletes an id it holds: it lists nothing and looks nothing up',
+    (site) => {
+      expect(callsIn(deletes.get(site), LOOKUPS)).toEqual([]);
+    },
+  );
+
+  it.each(Object.entries(SERVER_DELETES).filter(([, how]) => how === 'labels'))(
+    '%s picks by the labels, and no predicate that reads them reads the name',
+    (site) => {
+      const fn = deletes.get(site);
+      // Each callback that reads a server's labels: what decides ownership.
+      const predicates: AstNode[] = [];
+      walkAst(fn, (n) => {
+        if (isFunctionNode(n) && n !== fn && callsIn(n.body, ['serverLabels']).length > 0) {
+          predicates.push(n);
+        }
+      });
+      expect(predicates.length + callsIn(fn, ['findOwnServerByName']).length).toBeGreaterThan(0);
+      for (const predicate of predicates) {
+        const param = predicate.params[0]?.name;
+        const nameReads: string[] = callsIn(predicate.body, ['serverName']);
+        walkAst(predicate.body, (n) => {
+          if (
+            n.type === 'MemberExpression' &&
+            !n.computed &&
+            n.object?.type === 'Identifier' &&
+            n.object.name === param &&
+            ['name', 'label'].includes(n.property?.name)
+          ) {
+            nameReads.push(`${param}.${n.property.name}`);
+          }
+        });
+        expect(nameReads, `${site}, the predicate at offset ${predicate.start}`).toEqual([]);
+      }
+    },
+  );
+
+  it("every server src/ creates outside Pulumi is scale's replacement, with its owner labels, or an autoscaled worker", () => {
+    // Pulumi's servers carry the labels by stackIdentity
+    // (tests/unit/iac/server-create-timeouts-census.test.ts). Scale's
+    // replacement takes buildReplacementServerArgs's, which every provider's
+    // sweep reads back (scale-replacement-server-leak.test.ts). An autoscaled
+    // worker is reaped by cleanupAutoscalerWorkers, by its cluster labels.
+    const creates = sitesOf('createServer');
+    expect([...creates.keys()].sort()).toEqual([
+      'autoscaler/groups.js#_createInBackground',
+      'scale.js#createReplacementServer',
+    ]);
+    expect(
+      callsIn(creates.get('scale.js#createReplacementServer'), ['buildReplacementServerArgs']),
+    ).toEqual(['buildReplacementServerArgs']);
   });
 });
 
