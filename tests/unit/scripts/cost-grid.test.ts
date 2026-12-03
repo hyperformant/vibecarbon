@@ -129,6 +129,15 @@ describe('replaceSection', () => {
   it('refuses a README without the markers', () => {
     expect(() => replaceSection('no markers here\n', 'new')).toThrow(/cost-grid/);
   });
+
+  it('--pricing replaces only its own section, never the cost grid', () => {
+    const doc =
+      '<!-- BEGIN:cost-grid -->\ngrid\n<!-- END:cost-grid -->\n<!-- BEGIN:pricing -->\nold\n<!-- END:pricing -->\nnotes\n';
+    expect(replaceSection(doc, 'new', 'pricing')).toBe(
+      '<!-- BEGIN:cost-grid -->\ngrid\n<!-- END:cost-grid -->\n<!-- BEGIN:pricing -->\nnew\n<!-- END:pricing -->\nnotes\n',
+    );
+    expect(() => replaceSection('no markers\n', 'new', 'pricing')).toThrow(/BEGIN:pricing/);
+  });
 });
 
 describe('on the 2026-10-22 catalogs', () => {
