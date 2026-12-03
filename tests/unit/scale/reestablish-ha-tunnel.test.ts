@@ -147,6 +147,7 @@ describe('scaleReestablishHaTunnel after a resize that replaced the database nod
       },
       changes: ['dbType'],
       newValues: { dbType: 'cx33' },
+      standbyValues: { dbType: 'cx33' },
       infraChanges: ['dbType'],
       currentWorkerType: 'cx23',
     } as Record<string, unknown>;
@@ -182,7 +183,8 @@ describe('scaleReestablishHaTunnel after a resize that replaced the database nod
     const { find, set } = firewalls();
     const ctx = haCtx();
 
-    await SCALE_EFFECTS.scaleApplyK8sChanges(ctx);
+    await SCALE_EFFECTS.scaleApplyK8sChanges(ctx, { side: 'standby' });
+    await SCALE_EFFECTS.scaleApplyK8sChanges(ctx, { side: 'primary' });
     await SCALE_EFFECTS.scaleReestablishHaTunnel(ctx);
 
     expect(reestablishReplicationTransport).toHaveBeenCalledWith(
@@ -214,7 +216,8 @@ describe('scaleReestablishHaTunnel after a resize that replaced the database nod
     const { set } = firewalls();
     const ctx = haCtx();
 
-    await SCALE_EFFECTS.scaleApplyK8sChanges(ctx);
+    await SCALE_EFFECTS.scaleApplyK8sChanges(ctx, { side: 'standby' });
+    await SCALE_EFFECTS.scaleApplyK8sChanges(ctx, { side: 'primary' });
     await SCALE_EFFECTS.scaleReestablishHaTunnel(ctx);
 
     expect(reestablishReplicationTransport).toHaveBeenCalledWith(

@@ -8,8 +8,8 @@ import { planStepNames } from '../../../../src/lib/deploy/plan/step.js';
 // `isHATier(tier)` purely on ctx data (how many target servers, parallel vs
 // sequential fan-out) — so compose and compose-ha share ONE step list here,
 // exactly mirroring how planDestroy's k8s/k8s-ha share one teardown effect.
-// Same reasoning for k8s / k8s-ha (fan-out over the standby cluster is driven
-// by ctx.isHA, not by a distinct plan shape).
+// k8s-ha runs the k8s effects once per side, in an order the plan states: the
+// standby is resized and must be back and streaming before the primary is.
 //
 // The per-server blue-green replace-and-restore pipeline (backup, create,
 // wait, setup, copy-files, logins, build, pull, compose-up, restore, DNS,
@@ -28,8 +28,18 @@ const EXPECTED_COMPOSE_SEQUENCE = [
 
 const EXPECTED_K8S_SEQUENCE = [
   'apply-scale-changes',
-  // HA-only belt (item I-1), when-gated to ctx.isHA — present in BOTH the k8s
-  // and k8s-ha static plans (the plan shape is shared; HA is a run-time gate).
+  'verify-ready',
+  'update-project-config',
+  'finish-outro',
+];
+
+const EXPECTED_K8S_HA_SEQUENCE = [
+  'resize-standby',
+  'record-standby',
+  'standby-tunnel',
+  'verify-standby-ready',
+  'verify-standby-streaming',
+  'resize-primary',
   're-establish-ha-tunnel',
   'verify-ready',
   'update-project-config',
@@ -75,16 +85,42 @@ describe('planScale(k8s)', () => {
 });
 
 describe('planScale(k8s-ha)', () => {
-  it('shares the k8s teardown sequence — the standby cluster fan-out is ctx-driven', () => {
-    expect(planStepNames(planScale('k8s-ha'))).toEqual(planStepNames(planScale('k8s')));
+  it('produces the k8s-ha scale step sequence', () => {
+    expect(planStepNames(planScale('k8s-ha'))).toEqual(EXPECTED_K8S_HA_SEQUENCE);
   });
 
-  it('shares the k8s apply-scale-changes effect (isHA gates the standby fan-out internally)', () => {
-    const k8sHa = planScale('k8s-ha');
-    const k8s = planScale('k8s');
-    expect(k8sHa.find((s) => s.name === 'apply-scale-changes').effect).toBe(
-      k8s.find((s) => s.name === 'apply-scale-changes').effect,
+  it('resizes the primary only after the standby is resized, recorded, ready and streaming', () => {
+    const steps = planScale('k8s-ha');
+    const at = (name: string) => steps.findIndex((s) => s.name === name);
+    const resizes = steps.filter((s) => s.effect === 'scaleApplyK8sChanges');
+    expect(resizes.map((s) => s.args)).toEqual([{ side: 'standby' }, { side: 'primary' }]);
+    for (const before of [
+      'resize-standby',
+      'record-standby',
+      'standby-tunnel',
+      'verify-standby-ready',
+      'verify-standby-streaming',
+    ]) {
+      expect(at(before), before).toBeLessThan(at('resize-primary'));
+    }
+    // No step is when-gated: a skipped streaming check would let the primary go.
+    expect(steps.every((s) => s.when === undefined)).toBe(true);
+  });
+
+  it('runs the same per-cluster effects as k8s, each with its side', () => {
+    const byName = Object.fromEntries(planScale('k8s-ha').map((s) => [s.name, s]));
+    expect(byName['record-standby']).toEqual({
+      name: 'record-standby',
+      effect: 'scaleUpdateK8sConfig',
+      args: { side: 'standby' },
+    });
+    expect(byName['verify-standby-ready'].args).toEqual({ side: 'standby' });
+    expect(byName['verify-ready'].args).toEqual({ side: 'primary' });
+    expect(byName['resize-primary'].effect).toBe(
+      planScale('k8s').find((s) => s.name === 'apply-scale-changes')?.effect,
     );
+    // The final save writes the env's fields and both sides.
+    expect(byName['update-project-config'].args).toBeUndefined();
   });
 });
 

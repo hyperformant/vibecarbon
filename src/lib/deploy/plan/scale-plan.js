@@ -33,20 +33,19 @@
  * multi-node phases, except here the "phase" IS the whole per-server
  * pipeline.
  *
- * ── k8s / k8s-ha share ONE step list ──
- * scaleK8s likewise ran ONE code path for both tiers; the standby cluster is
- * only touched when `isHATier(tier) && envConfig.secondaryRegion` — CTX DATA,
- * not a distinct plan shape (mirrors planDestroy's k8s/k8s-ha sharing
- * `destroy-k8s-infra`, fanned by ctx.plan.stackEnvs). The Pulumi preview +
- * master-replace defense + upStack + cluster-autoscaler re-patch is a single
- * cohesive, per-cluster routine (`applyScaleChanges`) called once for the
- * primary (or single) cluster and again for the standby when HA — wrapped as
- * ONE step for the same reason deployK3s is wrapped as one step. The post-
- * resize readiness wait (API healthz → CSI DaemonSet rollout → pod-Ready,
- * with the standby's skip-pod-ready exception) is a distinct concern run
- * AFTER every cluster has been resized, so it is its own step.
+ * ── k8s and k8s-ha ──
+ * Each resizes a cluster with the same per-cluster routine
+ * (`scaleApplyK8sChanges`: Pulumi preview + master-replace defense + upStack
+ * + cluster-autoscaler re-patch), then waits for it to settle (API healthz →
+ * CSI DaemonSet rollout → pod-Ready, with the standby's skip-pod-ready
+ * exception). Single k8s does that once. k8s-ha does it per side, standby
+ * first: the standby is resized, recorded, its tunnel rebuilt, and it must
+ * be back and streaming before the primary is touched. Resizing both at once
+ * (the standby's converge overlapping the primary's reboot) left a window
+ * with nothing serving and nothing to fail over to. The standby's record is
+ * saved straight after its up, because the scale may stop before the primary.
  */
-import { isComposeTier, isK8sTier } from '../tier-registry.js';
+import { isComposeTier, isHATier, isK8sTier } from '../tier-registry.js';
 import { defineStep } from './step.js';
 
 const composeScaleSteps = () => [
@@ -58,19 +57,29 @@ const composeScaleSteps = () => [
 
 const k8sScaleSteps = () => [
   defineStep({ name: 'apply-scale-changes', effect: 'scaleApplyK8sChanges' }),
-  // HA-only belt (item I-1): after the resize rebooted the database node(s),
-  // recreate wg0 + bounce the crash-looped repl-gateway BEFORE the pods-Ready
-  // wait — a crash-looping gateway (couldn't bind its tunnel IP without wg0)
-  // otherwise wedges the primary's `kubectl wait --for=Ready pods --all` for
-  // 10 min and fails scale. Shared step (k8s + k8s-ha keep one plan shape, per
-  // the scale-plan design); `when: ctx.isHA` gates it to HA at run time, and
-  // the effect further no-ops unless the database node was actually resized.
-  defineStep({
-    name: 're-establish-ha-tunnel',
-    effect: 'scaleReestablishHaTunnel',
-    when: (ctx) => !!ctx.isHA,
-  }),
   defineStep({ name: 'verify-ready', effect: 'scaleVerifyK8sReady' }),
+  defineStep({ name: 'update-project-config', effect: 'scaleUpdateK8sConfig' }),
+  defineStep({ name: 'finish-outro', effect: 'scaleFinishK8sOutro' }),
+];
+
+// The re-establish steps (item I-1) recreate wg0 and bounce the crash-looped
+// repl-gateway after a database-node resize, BEFORE the readiness wait: a
+// crash-looping gateway otherwise wedges the primary's `kubectl wait
+// --for=Ready pods --all` for 10 min. The effect no-ops unless the database
+// node was resized.
+const k8sHaScaleSteps = () => [
+  defineStep({ name: 'resize-standby', effect: 'scaleApplyK8sChanges', args: { side: 'standby' } }),
+  defineStep({ name: 'record-standby', effect: 'scaleUpdateK8sConfig', args: { side: 'standby' } }),
+  defineStep({ name: 'standby-tunnel', effect: 'scaleReestablishHaTunnel' }),
+  defineStep({
+    name: 'verify-standby-ready',
+    effect: 'scaleVerifyK8sReady',
+    args: { side: 'standby' },
+  }),
+  defineStep({ name: 'verify-standby-streaming', effect: 'scaleVerifyStandbyStreaming' }),
+  defineStep({ name: 'resize-primary', effect: 'scaleApplyK8sChanges', args: { side: 'primary' } }),
+  defineStep({ name: 're-establish-ha-tunnel', effect: 'scaleReestablishHaTunnel' }),
+  defineStep({ name: 'verify-ready', effect: 'scaleVerifyK8sReady', args: { side: 'primary' } }),
   defineStep({ name: 'update-project-config', effect: 'scaleUpdateK8sConfig' }),
   defineStep({ name: 'finish-outro', effect: 'scaleFinishK8sOutro' }),
 ];
@@ -84,7 +93,7 @@ export function planScale(tier) {
     return composeScaleSteps();
   }
   if (isK8sTier(tier)) {
-    return k8sScaleSteps();
+    return isHATier(tier) ? k8sHaScaleSteps() : k8sScaleSteps();
   }
   throw new Error(`planScale: unknown/unsupported tier ${tier}`);
 }
