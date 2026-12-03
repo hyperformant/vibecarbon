@@ -1701,7 +1701,7 @@ function restoreStagedAndSwapLines() {
  * false, so a shorter interval just detects promotion ~sooner on the common
  * fast path without adding load (one lightweight psql exec per poll).
  */
-export const RESTORE_PROMOTE_POLL_MS = 2000;
+const RESTORE_PROMOTE_POLL_MS = 2000;
 
 /**
  * Free bytes on the filesystem holding the compose db volume, or null when
