@@ -7,9 +7,6 @@
  * src/next.js is the only place that turns the result into terminal output.
  */
 
-/** The opinionated path a fresh project climbs before it is deployed. */
-export const LADDER = ['create', 'up', 'configure', 'deploy'];
-
 /**
  * @param {object} state
  * @returns {Array<object>} environments whose status === 'deployed'
