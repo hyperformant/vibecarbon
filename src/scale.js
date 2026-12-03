@@ -81,7 +81,7 @@ import {
 } from './lib/deploy/compose/tls-restore.js';
 import { resolveDockerHubCreds } from './lib/deploy/docker-hub.js';
 import { preserveSafetyFields } from './lib/deploy/env-safety-fields.js';
-import { assertNoFailoverInFlight } from './lib/deploy/failover-guard.js';
+import { assertNoFailoverInFlight, markStandbyUnproven } from './lib/deploy/failover-guard.js';
 import { resolveGhcrPull } from './lib/deploy/ghcr-pull.js';
 import { carbonAutoscalerSecretYaml } from './lib/deploy/k8s/autoscaler-secret.js';
 import { SECRET_APPLY_ARGV } from './lib/deploy/k8s/secret-apply.js';
@@ -128,7 +128,7 @@ import {
   mintAttemptId,
 } from './lib/services/addon-start.js';
 import { enabledAddonNames } from './lib/services/standby-policy.js';
-import { haStandbyType } from './lib/sizing.js';
+import { haStandbyType, notInCatalog } from './lib/sizing.js';
 import { sshKeyPathFor, sshRun, sshRunScript } from './lib/ssh.js';
 import { useRecordedImageSet } from './lib/version-channel.js';
 import { pushBaseBackupAfterPromote } from './lib/walg/post-promote-backup.js';
@@ -243,6 +243,27 @@ function refuseOrContinue(gate) {
 }
 
 /**
+ * Refuse (throw, with a `hint`) a scale to a type the live catalog does not
+ * list at all, before anything moves: a typo, or a type the provider stopped
+ * selling. No stand-in has its size, so it must never become a role default
+ * (sizing.js notInCatalog). Offline nothing is checked.
+ *
+ * @param {object} Provider - a provider class
+ * @param {string} environment
+ * @param {Array<string|undefined>} types - the types asked for
+ */
+function assertTypesInCatalog(Provider, environment, types) {
+  const unknown = types.find((type) => type && notInCatalog(Provider, type));
+  if (!unknown) return;
+  throw Object.assign(
+    new Error(`${unknown} is not in ${Provider.NAME}'s server catalog, so nothing was changed`),
+    {
+      hint: `run scale without -type to pick one from the list:\n  vibecarbon scale ${environment}`,
+    },
+  );
+}
+
+/**
  * The types an HA pair's standby is scaled to, by role, when the scale asks
  * for `types`: each type where the standby's location sells it, else that
  * location's equivalent (haStandbyType, the pick a first deploy sizes the
@@ -250,8 +271,9 @@ function refuseOrContinue(gate) {
  * scale never resizes one side and then fails on the other. `primaryRegion`
  * is given when the primary is scaled too: it takes the types as asked, so
  * its location must sell them. Throws the refusal (with a `hint`) when there
- * is no catalog to settle from, when the primary's location does not sell a
- * type, or when nothing fits at the standby's.
+ * is no catalog to settle from, when a type is not in it at all, when the
+ * primary's location does not sell a type, or when nothing fits at the
+ * standby's.
  *
  * @param {object} Provider - a provider class
  * @param {object} args
@@ -275,6 +297,7 @@ export function settleStandbyScaleTypes(
         `and that ${Provider.NAME}'s API answers, then scale again`,
     );
   }
+  assertTypesInCatalog(Provider, environment, Object.values(types));
   const retry = `\n  vibecarbon scale ${environment} -type <type>`;
   const standby = {};
   for (const [role, type] of Object.entries(types).filter(([, t]) => t)) {
@@ -513,6 +536,9 @@ async function scaleCompose(environment, envConfig, projectConfig, options = {})
     p.outro('');
     return;
   }
+  // Every target: single compose and a primary-only scale never reach
+  // settleStandbyScaleTypes below, which checks the same for the standby.
+  refuseOrContinue(() => assertTypesInCatalog(Provider, environment, [newType]));
 
   // compose-ha: a standby replacement is built on the type settled for its own
   // location, before any server is built (settleStandbyScaleTypes). Without
@@ -2180,19 +2206,23 @@ async function scaleUpdateComposeConfig(ctx) {
   for (const server of servers) delete server._replacement;
 }
 
+/** The outro's tail when this HA scale left replication degraded, else ''. */
+function degradedOutroNote({ replicationDegraded, environment }) {
+  return replicationDegraded
+    ? `. Replication is degraded: run vibecarbon deploy ${environment} to resync the standby`
+    : '';
+}
+
 /** compose/compose-ha `finish-outro` effect. */
 async function scaleFinishComposeOutro(ctx) {
   const { currentType, newType, provider, projectName, environment, writePauseMs } = ctx;
-  const { replicationDegraded } = ctx;
   // Replacement servers are new droplets — re-file them into the dedicated
   // cloud project where the provider needs post-hoc assignment (DO).
   await runProjectAssignment(provider, { projectName, environment });
   const pause = Number.isFinite(writePauseMs)
     ? ` (writes paused ${formatPause(writePauseMs)})`
     : '';
-  const degraded = replicationDegraded
-    ? `. Replication is degraded: run vibecarbon deploy ${environment} to resync the standby`
-    : '';
+  const degraded = degradedOutroNote(ctx);
   // The servers moved, but a stack still names a deleted one: the command
   // fails, and the deploy that repairs state is named (each problem was
   // logged where it happened).
@@ -2607,10 +2637,10 @@ async function scaleK8s(environment, envConfig, projectConfig, parsed) {
   // type its location does not sell before any Pulumi run (offline there is
   // nothing to check against). k8s-ha settles each side's types below.
   if (!isHA && Provider._locationTypes) {
+    const asked = [newValues.masterType, newValues.dbType, newValues.workerType];
+    refuseOrContinue(() => assertTypesInCatalog(Provider, environment, asked));
     const sold = Provider._locationTypes[region] ?? new Set();
-    const unsold = [newValues.masterType, newValues.dbType, newValues.workerType].find(
-      (type) => type && !sold.has(type),
-    );
+    const unsold = asked.find((type) => type && !sold.has(type));
     if (unsold) {
       p.log.error(
         `the cluster's location ${region} does not sell ${unsold}, so the cluster cannot be scaled to it`,
@@ -3617,8 +3647,20 @@ done`,
  * stream stops the scale here, with the primary untouched and serving, and
  * the standby's new types already recorded (record-standby). Nothing to prove
  * when no type changed: nothing rebooted.
+ *
+ * With `after: 'primary'` (the plan's verify-streaming, once the primary's
+ * resize is recorded) the same proof runs again, since that resize rebooted
+ * the other end of the stream. A standby that does not stream then is the
+ * deploy's -allow-degraded verdict: replication is recorded degraded (the
+ * system identifier dropped, so failover refuses it) and the user is told to
+ * resync with vibecarbon deploy, as compose-ha scale does for a rejoin it
+ * cannot prove. The scale is not failed: both sides are resized and
+ * recorded, and the primary serves.
+ *
+ * @param {object} ctx
+ * @param {{ after?: 'standby'|'primary' }} [args] the side just resized
  */
-async function scaleVerifyStandbyStreaming(ctx) {
+async function scaleVerifyStandbyStreaming(ctx, { after = 'standby' } = {}) {
   const { environment, envConfig, projectConfig, isHA, infraChanges } = ctx;
   if (!isHA || !infraChanges?.length) return;
   const { identifyServers } = await import('./failover.js');
@@ -3634,6 +3676,17 @@ async function scaleVerifyStandbyStreaming(ctx) {
         delaysMs: [5000],
       })
     : { streaming: false, lastState: 'no primary address on record' };
+  if (!streaming && after === 'primary') {
+    s.stop('The standby is not streaming', 1);
+    markStandbyUnproven({ environment });
+    ctx.replicationDegraded = true;
+    p.log.warn(
+      `DEGRADED HA: the primary was resized, but the standby is not streaming from it (last state: ` +
+        `${lastState || 'no replica connected'}). Disaster recovery is NOT guaranteed, and failover ` +
+        `refuses the standby until it streams again. Run vibecarbon deploy ${environment} to resync it`,
+    );
+    return;
+  }
   if (!streaming) {
     s.stop('The standby is not streaming', 1);
     throw new Error(
@@ -3654,7 +3707,10 @@ async function scaleVerifyStandbyStreaming(ctx) {
  * IP survives the type bump, so the persisted `servers[]` block still points
  * at the right hosts after scale; only the sizing inputs need updating. On
  * k8s-ha, a database node the up did replace (no provider does today) has its
- * new addresses saved on its side's `ha` record in the same write.
+ * new addresses saved on its side's `ha` record in the same write. The plans
+ * run it straight after the last resize, before any readiness wait: a wait
+ * that fails or is killed must not leave a resized cluster recorded at its
+ * old types, which the next deploy would resize it back to.
  *
  * With `side` (k8s-ha's record-standby step) only that side's `ha` record is
  * saved: the standby's, as soon as its up returns. The scale may stop before
@@ -3772,7 +3828,9 @@ async function scaleFinishK8sOutro(ctx) {
     projectName: ctx.projectConfig.projectName,
     environment: ctx.environment,
   });
-  p.outro(`${c.success('Scale complete!')} The new sizes are recorded in .vibecarbon/state.json`);
+  p.outro(
+    `${c.success('Scale complete!')} The new sizes are recorded in .vibecarbon/state.json${degradedOutroNote(ctx)}`,
+  );
 }
 
 // ============================================================================

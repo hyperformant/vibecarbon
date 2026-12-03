@@ -38,6 +38,7 @@ import {
   haDefaultPair,
   haRoleSets,
   haStandbyType,
+  notInCatalog,
   ROLE_MIN_RAM_GB,
   rankLocationsByPrice,
   rankStandbyLocations,
@@ -1118,6 +1119,19 @@ export async function gatherDeploymentConfig(args) {
       p.log.error(err.message);
       process.exit(1);
     }
+  }
+  // A -server-type the live catalog does not list (a typo, or a dropped type)
+  // has no size to match, so the HA standby would quietly take a role default
+  // (sizing.js notInCatalog). Refuse it by name; offline nothing is checked.
+  if (args.serverType && notInCatalog(Provider, args.serverType)) {
+    p.log.error(
+      `-server-type ${args.serverType} is not in ${Provider.NAME}'s server catalog, so nothing was created`,
+    );
+    p.log.info(
+      `${Provider.NAME} lists its server types at ${link(Provider.PRICING_URL)}; name one of them, ` +
+        `or leave -server-type out for the default size:\n  vibecarbon deploy ${environment}`,
+    );
+    process.exit(1);
   }
 
   // HA standby location and size. Both come from the role picker

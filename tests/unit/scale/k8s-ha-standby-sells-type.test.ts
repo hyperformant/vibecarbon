@@ -7,10 +7,20 @@ import { seedCatalog } from '../helpers/catalog-fixtures.js';
 // changes: a type the primary's location does not sell, nothing fitting at
 // the standby's, or no catalog at all is refused before any Pulumi run. Plain
 // k8s refuses a type its location does not sell when the catalog is loaded,
-// and with no catalog behaves as before.
+// and with no catalog behaves as before. A type the catalog does not list at
+// all (a typo) refuses by name on both tiers, never a standby role default.
 //
 // DigitalOcean 2026-10-22: sfo3 sells the -amd and -intel Basic droplets,
 // tor1 the plain and -intel ones, not -amd.
+
+/** tor1's types of 4 vCPU and 8 GB, the largest it sold on 2026-10-22. */
+const TOR1_4VCPU_8GB = ['s-4vcpu-8gb', 's-4vcpu-8gb-intel', 's-4vcpu-8gb-240gb-intel'];
+
+/** A typo of sfo3's s-2vcpu-4gb-amd: no catalog lists it. */
+const TYPO = 's-2vcpu-4gb-amdd';
+const TYPO_ERROR =
+  "s-2vcpu-4gb-amdd is not in DigitalOcean's server catalog, so nothing was changed";
+const TYPO_HINT = 'run scale without -type to pick one from the list:\n  vibecarbon scale prod';
 
 const errors: string[] = [];
 const infos: string[] = [];
@@ -140,10 +150,25 @@ describe('k8s-ha scale -type: each side settled before anything changes', () => 
     expect(convergeClusterInfra).not.toHaveBeenCalled();
   });
 
-  it('refuses when nothing like the type is orderable at the standby, before the plan', async () => {
+  it('a type bigger than every candidate: the standby takes the smallest of at least its size there', async () => {
     restore = seedCatalog(DigitalOceanProvider, '2026-10-22/digitalocean');
-    // tor1 sells no -amd, and the equivalent is picked from each role's
-    // candidates (haStandbyType), none of which is that big.
+    await run(['prod', '-y', '-type', 's-4vcpu-8gb-amd']);
+    expect(errors).toEqual([]);
+    // tor1 sells no -amd, and no role candidate is that big: each role takes
+    // tor1's premium Intel at the same size, from the whole catalog.
+    expect(planCtx().standbyValues).toEqual({
+      masterType: 's-4vcpu-8gb-intel',
+      dbType: 's-4vcpu-8gb-intel',
+      workerType: 's-4vcpu-8gb-intel',
+    });
+    expect(convergeClusterInfra).not.toHaveBeenCalled();
+  });
+
+  it('refuses when nothing like the type is orderable at the standby, before the plan', async () => {
+    // tor1 without its 4 vCPU / 8 GB sizes sells nothing that big.
+    restore = seedCatalog(DigitalOceanProvider, '2026-10-22/digitalocean', {
+      drop: { tor1: TOR1_4VCPU_8GB },
+    });
     await expect(run(['prod', '-y', '-type', 's-4vcpu-8gb-amd'])).rejects.toThrow('exit 1');
     expect(errors).toEqual([
       "no server like s-4vcpu-8gb-amd is orderable in the standby's location tor1 right now, so the standby cannot be scaled to it",
@@ -162,6 +187,25 @@ describe('k8s-ha scale -type: each side settled before anything changes', () => 
     expect(DigitalOceanProvider.fetchServerTypes).toHaveBeenCalledWith('tok');
     expect(errors).toEqual([]);
     expect(planCtx().standbyValues).toMatchObject({ workerType: 's-2vcpu-4gb-intel' });
+  });
+
+  it('refuses a type the catalog does not list, by name, before the plan', async () => {
+    restore = seedCatalog(DigitalOceanProvider, '2026-10-22/digitalocean');
+    await expect(run(['prod', '-y', '-type', TYPO])).rejects.toThrow('exit 1');
+    expect(errors).toEqual([TYPO_ERROR]);
+    expect(infos.at(-1)).toBe(TYPO_HINT);
+    expect(runPlan).not.toHaveBeenCalled();
+    expect(convergeClusterInfra).not.toHaveBeenCalled();
+  });
+
+  it('with no catalog, reads it with the token, then refuses the typo by name', async () => {
+    vi.mocked(DigitalOceanProvider.fetchServerTypes).mockImplementation((async () => {
+      restore = seedCatalog(DigitalOceanProvider, '2026-10-22/digitalocean');
+      return true;
+    }) as never);
+    await expect(run(['prod', '-y', '-type', TYPO])).rejects.toThrow('exit 1');
+    expect(errors).toEqual([TYPO_ERROR]);
+    expect(runPlan).not.toHaveBeenCalled();
   });
 
   it('with no catalog to read, refuses before the plan and says how to get it', async () => {
@@ -191,6 +235,14 @@ describe('plain k8s scale -type is unchanged', () => {
     expect(infos.at(-1)).toMatch(/a type sfo3 sells/);
     expect([...errors, ...infos].join('\n')).not.toContain('—');
     expect(DigitalOceanProvider.promptApiToken).not.toHaveBeenCalled();
+  });
+
+  it('refuses a type the catalog does not list, by name', async () => {
+    restore = seedCatalog(DigitalOceanProvider, '2026-10-22/digitalocean');
+    await expect(run(['prod', '-y', '-type', TYPO])).rejects.toThrow('exit 1');
+    expect(errors).toEqual([TYPO_ERROR]);
+    expect(infos.at(-1)).toBe(TYPO_HINT);
+    expect(runPlan).not.toHaveBeenCalled();
   });
 
   it('with no catalog loaded, scales as before: no catalog read, no standby types', async () => {

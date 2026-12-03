@@ -440,8 +440,24 @@ describe('deploy wizard HA standby', () => {
       expect(out.secondaryRegion).toBe('hel1');
     });
 
-    it('refuses a recorded standby location without it, never shrinking the standby', async () => {
+    // Every type sold at Hetzner's EU locations with cpx32's 4 vCPU and 8 GB or more.
+    const AT_LEAST_CPX32 = [
+      ...['cpx32', 'cpx42', 'cpx52', 'cpx62'],
+      ...['ccx23', 'ccx33', 'ccx43', 'ccx53', 'ccx63'],
+    ];
+
+    it('a recorded standby location without it takes the smallest there of at least its size', async () => {
       seed(HetznerProvider, '2026-10-22/hetzner', { drop: { fsn1: ['cpx32'] } });
+      const out = await runPrompts(hetznerHa({ secondaryRegion: 'fsn1' }));
+      expect(out.secondaryRegion).toBe('fsn1');
+      // cpx32 is bigger than every compose candidate: fsn1's cpx42 (8 vCPU,
+      // 16 GB), never a smaller candidate.
+      expect(out.standbyServerTypes).toEqual({ serverType: 'cpx42' });
+      expect(clackMock.log.error).not.toHaveBeenCalled();
+    });
+
+    it('refuses a recorded standby location with nothing that big, never shrinking the standby', async () => {
+      seed(HetznerProvider, '2026-10-22/hetzner', { drop: { fsn1: AT_LEAST_CPX32 } });
       await expect(runPrompts(hetznerHa({ secondaryRegion: 'fsn1' }))).rejects.toThrow(/exit 1/);
       expect(String(clackMock.log.error.mock.calls[0][0])).toBe(
         'no standby compose server with 8 GB+ RAM is orderable in fsn1 right now; ' +
@@ -453,7 +469,9 @@ describe('deploy wizard HA standby', () => {
     });
 
     it('with nothing nearby either, says standby and that -server-type sizes both', async () => {
-      seed(HetznerProvider, '2026-10-22/hetzner', { drop: { fsn1: ['cpx32'], hel1: ['cpx32'] } });
+      seed(HetznerProvider, '2026-10-22/hetzner', {
+        drop: { fsn1: AT_LEAST_CPX32, hel1: AT_LEAST_CPX32 },
+      });
       await expect(runPrompts(hetznerHa({ secondaryRegion: 'fsn1' }))).rejects.toThrow(/exit 1/);
       const line = String(clackMock.log.error.mock.calls[0][0]);
       expect(line).toBe(
@@ -466,6 +484,48 @@ describe('deploy wizard HA standby', () => {
       expect(line).not.toContain('\u2014');
       expect(hint.split('\n').at(-1)).toBe('  vibecarbon deploy prod -server-type <type>');
       expect(providerWrites).toEqual([]);
+    });
+  });
+
+  describe('a -server-type the catalog does not list (a typo)', () => {
+    const TYPO = 's-2vcpu-4gb-amdd';
+
+    for (const mode of ['compose', 'k8s'] as const) {
+      it(`${mode}-ha: refuses it by name before anything is saved or created, never a standby role default`, async () => {
+        seed(DigitalOceanProvider, '2026-10-22/digitalocean');
+        await expect(
+          runPrompts({
+            mode,
+            args: { yes: true, region: 'nyc3', secondaryRegion: 'tor1', serverType: TYPO },
+          }),
+        ).rejects.toThrow(/exit 1/);
+        expect(clackMock.log.error.mock.calls.map(([line]) => String(line))).toEqual([
+          "-server-type s-2vcpu-4gb-amdd is not in DigitalOcean's server catalog, so nothing was created",
+        ]);
+        const hint = String(clackMock.log.info.mock.calls.at(-1)?.[0]);
+        expect(hint).toContain('https://www.digitalocean.com/pricing/droplets');
+        expect(hint.split('\n').at(-1)).toBe('  vibecarbon deploy prod');
+        expect(providerWrites).toEqual([]);
+      });
+    }
+
+    it('a listed -server-type still sizes the standby as before', async () => {
+      seed(DigitalOceanProvider, '2026-10-22/digitalocean');
+      const out = await runPrompts({
+        args: { yes: true, region: 'nyc3', secondaryRegion: 'tor1', serverType: 's-2vcpu-4gb-amd' },
+      });
+      expect(out.serverType).toBe('s-2vcpu-4gb-amd');
+      // tor1 sells no -amd: premium Intel at the same size.
+      expect(out.standbyServerTypes).toEqual({ serverType: 's-2vcpu-4gb-intel' });
+      expect(clackMock.log.error).not.toHaveBeenCalled();
+    });
+
+    it('offline (no live catalog) nothing is checked, as before', async () => {
+      const out = await runPrompts({
+        args: { yes: true, region: 'nyc3', secondaryRegion: 'tor1', serverType: TYPO },
+      });
+      expect(out.serverType).toBe(TYPO);
+      expect(clackMock.log.error).not.toHaveBeenCalled();
     });
   });
 });

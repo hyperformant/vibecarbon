@@ -36,14 +36,20 @@
  * ── k8s and k8s-ha ──
  * Each resizes a cluster with the same per-cluster routine
  * (`scaleApplyK8sChanges`: Pulumi preview + master-replace defense + upStack
- * + cluster-autoscaler re-patch), then waits for it to settle (API healthz →
- * CSI DaemonSet rollout → pod-Ready, with the standby's skip-pod-ready
- * exception). Single k8s does that once. k8s-ha does it per side, standby
- * first: the standby is resized, recorded, its tunnel rebuilt, and it must
- * be back and streaming before the primary is touched. Resizing both at once
- * (the standby's converge overlapping the primary's reboot) left a window
- * with nothing serving and nothing to fail over to. The standby's record is
- * saved straight after its up, because the scale may stop before the primary.
+ * + cluster-autoscaler re-patch), records its new sizes, then waits for it to
+ * settle (API healthz → CSI DaemonSet rollout → pod-Ready, with the standby's
+ * skip-pod-ready exception). Single k8s does that once. k8s-ha does it per
+ * side, standby first: the standby is resized, recorded, its tunnel rebuilt,
+ * and it must be back and streaming before the primary is touched. Resizing
+ * both at once (the standby's converge overlapping the primary's reboot) left
+ * a window with nothing serving and nothing to fail over to. Each record is
+ * saved straight after its up, before any wait: a redeploy builds each side
+ * from its record, so a resize a failed or killed wait left unrecorded would
+ * be resized back.
+ * Once the primary's resize is recorded, the standby is read streaming again:
+ * that resize rebooted the other end of the stream. Not streaming then
+ * records replication degraded and does not fail the scale (the primary
+ * serves); the effect says why.
  */
 import { isComposeTier, isHATier, isK8sTier } from '../tier-registry.js';
 import { defineStep } from './step.js';
@@ -57,8 +63,8 @@ const composeScaleSteps = () => [
 
 const k8sScaleSteps = () => [
   defineStep({ name: 'apply-scale-changes', effect: 'scaleApplyK8sChanges' }),
-  defineStep({ name: 'verify-ready', effect: 'scaleVerifyK8sReady' }),
   defineStep({ name: 'update-project-config', effect: 'scaleUpdateK8sConfig' }),
+  defineStep({ name: 'verify-ready', effect: 'scaleVerifyK8sReady' }),
   defineStep({ name: 'finish-outro', effect: 'scaleFinishK8sOutro' }),
 ];
 
@@ -78,9 +84,14 @@ const k8sHaScaleSteps = () => [
   }),
   defineStep({ name: 'verify-standby-streaming', effect: 'scaleVerifyStandbyStreaming' }),
   defineStep({ name: 'resize-primary', effect: 'scaleApplyK8sChanges', args: { side: 'primary' } }),
+  defineStep({ name: 'update-project-config', effect: 'scaleUpdateK8sConfig' }),
   defineStep({ name: 're-establish-ha-tunnel', effect: 'scaleReestablishHaTunnel' }),
   defineStep({ name: 'verify-ready', effect: 'scaleVerifyK8sReady', args: { side: 'primary' } }),
-  defineStep({ name: 'update-project-config', effect: 'scaleUpdateK8sConfig' }),
+  defineStep({
+    name: 'verify-streaming',
+    effect: 'scaleVerifyStandbyStreaming',
+    args: { after: 'primary' },
+  }),
   defineStep({ name: 'finish-outro', effect: 'scaleFinishK8sOutro' }),
 ];
 

@@ -50,7 +50,8 @@ export function haStacksFrom(envConfig) {
  * `haStandbyType(Provider, primaryType, standbyRegion, role)` (src/lib/sizing.js):
  * the primary's type where stocked, else the role's cheapest stocked pick
  * with at least its vCPUs and RAM, in the primary's CPU class where sold
- * (else the best class that is); when no candidate has the vCPUs, at least
+ * (else the best class that is), from the whole catalog when no candidate is
+ * that big; when nothing has the vCPUs, at least
  * its RAM alone (the old stand-in rule), else null. Master and db null means
  * the standby cannot be placed (the caller refuses). A null worker (the
  * pilot-light standby only records it, for failover to bring up) is reported

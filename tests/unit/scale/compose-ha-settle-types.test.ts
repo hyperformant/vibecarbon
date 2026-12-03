@@ -10,17 +10,32 @@ import { seedCatalog } from '../helpers/catalog-fixtures.js';
 // catalog before any server is built: the standby arm's create used to fail
 // after the primary arm had moved. A type the primary's location does not
 // sell, nothing fitting at the standby's, or no catalog refuses before the
-// plan. Single compose is unchanged.
+// plan. A type the catalog does not list at all (a typo) refuses by name on
+// every target, the standby-only scale too: it used to become the standby's
+// role default there. Single compose is unchanged otherwise.
 //
 // DigitalOcean 2026-10-22: sfo3 sells the -amd and -intel Basic droplets,
 // tor1 the plain and -intel ones, not -amd.
 
+/** tor1's types of 4 vCPU and 8 GB, the largest it sold on 2026-10-22. */
+const TOR1_4VCPU_8GB = ['s-4vcpu-8gb', 's-4vcpu-8gb-intel', 's-4vcpu-8gb-240gb-intel'];
+
+/** A typo of sfo3's s-2vcpu-4gb-amd: no catalog lists it. */
+const TYPO = 's-2vcpu-4gb-amdd';
+const TYPO_ERROR =
+  "s-2vcpu-4gb-amdd is not in DigitalOcean's server catalog, so nothing was changed";
+const TYPO_HINT = 'run scale without -type to pick one from the list:\n  vibecarbon scale prod';
+
 const errors: string[] = [];
 const infos: string[] = [];
+// Which server(s) to scale, when asked (without -y).
+const target = vi.hoisted(() => ({ value: 'both' }));
 vi.mock('@clack/prompts', async (orig) => {
   const actual = (await orig()) as Record<string, unknown>;
   return {
     ...actual,
+    select: async () => target.value,
+    confirm: async () => true,
     intro() {},
     note() {},
     outro() {},
@@ -79,6 +94,7 @@ let restore: (() => void) | undefined;
 beforeEach(() => {
   errors.length = 0;
   infos.length = 0;
+  target.value = 'both';
   vi.mocked(runPlan).mockClear();
   keyDir.path = createTempDir('vc-scale-key-');
   writeFileSync(join(keyDir.path, 'deploy_key_prod.pub'), 'ssh-ed25519 AAAA test\n');
@@ -117,12 +133,32 @@ describe('compose-ha scale -type: both sides settled before any server is built'
     expect(runPlan).not.toHaveBeenCalled();
   });
 
-  it('refuses when nothing like the type is orderable at the standby, before the plan', async () => {
+  it('a type bigger than every candidate: the standby takes the smallest of at least its size there', async () => {
     restore = seedCatalog(DigitalOceanProvider, '2026-10-22/digitalocean');
+    await run(['prod', '-y', '-type', 's-4vcpu-8gb-amd']);
+    expect(errors).toEqual([]);
+    expect(planCtx().newType).toBe('s-4vcpu-8gb-amd');
+    // tor1 sells no -amd: premium Intel at the same size, not the 240 GB disk one.
+    expect(planCtx().standbyType).toBe('s-4vcpu-8gb-intel');
+    expect(infos).toContain('Standby server types adjusted for tor1: compose=s-4vcpu-8gb-intel');
+  });
+
+  it('refuses when nothing like the type is orderable at the standby, before the plan', async () => {
+    restore = seedCatalog(DigitalOceanProvider, '2026-10-22/digitalocean', {
+      drop: { tor1: TOR1_4VCPU_8GB },
+    });
     await expect(run(['prod', '-y', '-type', 's-4vcpu-8gb-amd'])).rejects.toThrow('exit 1');
     expect(errors).toEqual([
       "no server like s-4vcpu-8gb-amd is orderable in the standby's location tor1 right now, so the standby cannot be scaled to it",
     ]);
+    expect(runPlan).not.toHaveBeenCalled();
+  });
+
+  it('refuses a type the catalog does not list, by name, before the plan', async () => {
+    restore = seedCatalog(DigitalOceanProvider, '2026-10-22/digitalocean');
+    await expect(run(['prod', '-y', '-type', TYPO])).rejects.toThrow('exit 1');
+    expect(errors).toEqual([TYPO_ERROR]);
+    expect(infos.at(-1)).toBe(TYPO_HINT);
     expect(runPlan).not.toHaveBeenCalled();
   });
 
@@ -136,7 +172,40 @@ describe('compose-ha scale -type: both sides settled before any server is built'
   });
 });
 
+describe('compose-ha scale -type of the standby only', () => {
+  it('refuses a type the catalog does not list, rather than the role default', async () => {
+    restore = seedCatalog(DigitalOceanProvider, '2026-10-22/digitalocean');
+    target.value = 'standby';
+    await expect(run(['prod', '-type', TYPO])).rejects.toThrow('exit 1');
+    expect(errors).toEqual([TYPO_ERROR]);
+    expect(infos.at(-1)).toBe(TYPO_HINT);
+    expect(runPlan).not.toHaveBeenCalled();
+  });
+
+  it('a listed type still settles as before', async () => {
+    restore = seedCatalog(DigitalOceanProvider, '2026-10-22/digitalocean');
+    target.value = 'standby';
+    await run(['prod', '-type', 's-2vcpu-4gb-amd']);
+    expect(errors).toEqual([]);
+    expect(planCtx().standbyType).toBe('s-2vcpu-4gb-intel');
+  });
+});
+
 describe('settleStandbyScaleTypes', () => {
+  it('refuses a type the catalog does not list, with or without the primary', () => {
+    restore = seedCatalog(DigitalOceanProvider, '2026-10-22/digitalocean');
+    for (const primaryRegion of [undefined, 'sfo3']) {
+      const settle = () =>
+        settleStandbyScaleTypes(DigitalOceanProvider, {
+          environment: 'prod',
+          primaryRegion,
+          standbyRegion: 'tor1',
+          types: { compose: TYPO },
+        });
+      expect(settle, String(primaryRegion)).toThrow(TYPO_ERROR);
+    }
+  });
+
   it('a standby-only scale (no primary region) checks the standby alone', () => {
     restore = seedCatalog(DigitalOceanProvider, '2026-10-22/digitalocean');
     // sfo3 does not sell the plain type, but the primary is not being scaled.
@@ -176,5 +245,19 @@ describe('single compose scale -type is unchanged', () => {
     expect(errors).toEqual([]);
     expect(planCtx().newType).toBe('s-4vcpu-8gb');
     expect(planCtx().standbyType).toBeUndefined();
+  });
+
+  it('a type the catalog does not list is refused by name there too', async () => {
+    const { ha: _ha, secondaryRegion: _s, ...single } = pairEnv;
+    projectConfig = {
+      projectName: 'proj',
+      environments: {
+        prod: { ...single, deployMode: 'compose', servers: [{ id: 1, ip: '203.0.113.10' }] },
+      },
+    };
+    restore = seedCatalog(DigitalOceanProvider, '2026-10-22/digitalocean');
+    await expect(run(['prod', '-y', '-type', TYPO])).rejects.toThrow('exit 1');
+    expect(errors).toEqual([TYPO_ERROR]);
+    expect(runPlan).not.toHaveBeenCalled();
   });
 });
