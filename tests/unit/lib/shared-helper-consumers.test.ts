@@ -28,7 +28,8 @@
  * file-level and listed-consumer-only. It catches a LISTED consumer
  * dropping its reference (de-convergence), but NOT a new file that
  * re-implements the operation without ever touching the helper, and not a
- * re-inline inside a listed file that still mentions the helper's name.
+ * re-inline inside a listed file that still calls the helper elsewhere in
+ * code. A mention in a comment does not count: comments are stripped first.
  * New bypassing call sites are caught only by the parity rule at review
  * time — or by a call-site-level repo sweep when the operation has a
  * greppable wire signature (see list-endpoint-pagination-sweep.test.ts
@@ -37,7 +38,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { REPO_ROOT, readRepoFile } from '../../_shared/source-files.js';
+import { REPO_ROOT, readRepoFile, stripComments } from '../../_shared/source-files.js';
 
 const REGISTRY = [
   {
@@ -962,7 +963,7 @@ const REGISTRY = [
   })),
 ] as const;
 
-describe.each(REGISTRY)('convergence: $helper', ({ helper, definition, consumers, deepTests }) => {
+describe.each(REGISTRY)('convergence: $helper', ({ helper, definition, consumers }) => {
   it(`is exported from ${definition}`, () => {
     // A function, or a name destructured from a factory (dnsBackend's entry points).
     expect(readRepoFile(definition)).toMatch(
@@ -974,15 +975,28 @@ describe.each(REGISTRY)('convergence: $helper', ({ helper, definition, consumers
 
   it.each([...consumers])('%s routes through it', (consumer) => {
     expect(
-      readRepoFile(consumer),
+      stripComments(readRepoFile(consumer)),
       `${consumer} no longer references ${helper}. If it grew its own copy, that is ` +
         'de-convergence — the first step of every sibling-parity drift. Route it back through ' +
         `${definition}, or update this registry WITH a parity argument for why the surfaces ` +
         'may now diverge.',
     ).toContain(helper);
   });
+});
 
-  it.each([...deepTests])('deep test %s still exists', (deepTest) => {
+// Several rows share a deep test, so each path is checked once.
+describe('every deep test the registry points at still exists', () => {
+  const DEEP_TESTS = [...new Set(REGISTRY.flatMap((row) => [...row.deepTests]))];
+  it.each(DEEP_TESTS)('%s', (deepTest) => {
     expect(existsSync(join(REPO_ROOT, deepTest))).toBe(true);
+  });
+});
+
+describe('consumer check reads code, not comments', () => {
+  it('a helper named only in a comment does not count as routing through it', () => {
+    const source =
+      '// like readShippedEnv, but inline\n/* readShippedEnv */\nconst env = parse(raw);';
+    expect(stripComments(source)).not.toContain('readShippedEnv');
+    expect(stripComments(`${source}\nreadShippedEnv(dir);`)).toContain('readShippedEnv');
   });
 });
