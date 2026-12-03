@@ -29,7 +29,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { load as loadYaml } from 'js-yaml';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import {
   DEPLOY_BRANCH_ENVIRONMENT,
   DEPLOY_BRANCH_GATE_VARIABLE,
@@ -376,8 +376,9 @@ const deleteBranch = ({ origin, work }: Repos) => {
 };
 
 describe('the deploy-branch job: what it does to the branch', () => {
+  // Fresh repos per test: each starts with no deploy branch, whatever ran before.
   let r: Repos;
-  beforeAll(() => {
+  beforeEach(() => {
     r = repos(3);
   });
 
@@ -443,6 +444,7 @@ describe('the deploy-branch job: what it does to the branch', () => {
 
   it('an older build finishing late leaves the newer one in place', () => {
     const [c1, c2] = r.commits;
+    expect(runStep(r.work, c2, DIGEST(2)).status).toBe(0);
     const { status, out } = runStep(r.work, c1, DIGEST(1));
     expect(status, out).toBe(0);
     expect(out).toContain(`already runs ${c2}, which is newer than ${c1}`);
