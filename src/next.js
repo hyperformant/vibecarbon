@@ -25,6 +25,7 @@ import { introCommand } from './lib/cli/intro.js';
 import { parseFlagsOrExit } from './lib/cli/parse-flags.js';
 import { selectAction } from './lib/cli/select-action.js';
 import { selectEnvironment } from './lib/cli/select-environment.js';
+import { environmentNameProblem } from './lib/environment-name.js';
 import { launchCli } from './lib/next/launch.js';
 import { displayCommand, menuLines, stateLines, stepBlock } from './lib/next/render.js';
 import { detectProjectState } from './lib/next/state.js';
@@ -108,7 +109,7 @@ async function menuArgv(item, state, deployed) {
       message: 'Environment name?',
       validate: (value) =>
         /^[a-z][a-z0-9-]{0,30}$/.test(value)
-          ? undefined
+          ? environmentNameProblem(value)
           : 'lowercase letters, digits and hyphens, starting with a letter',
     });
     if (p.isCancel(name)) exitCancelled();

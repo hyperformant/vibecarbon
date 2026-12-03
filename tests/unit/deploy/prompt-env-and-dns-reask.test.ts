@@ -51,6 +51,14 @@ describe('promptEnvironmentName', () => {
     expect(validate('')).toBeUndefined();
   });
 
+  it("rejects a name an HA environment's side already has", async () => {
+    clackMock.text.mockResolvedValue('prod');
+    await promptEnvironmentName({ env: null, yes: false }, { isTTY: true });
+    const { validate } = clackMock.text.mock.calls[0][0];
+    expect(validate('E2-Primary')).toContain('an HA environment called "e2" names its primary');
+    expect(validate('prod-standby')).toContain('does not end in -primary or -standby');
+  });
+
   it.each([
     ['an env named on the command line', { env: 'staging', yes: false }, true, 'staging'],
     ['-y', { env: null, yes: true }, true, null],

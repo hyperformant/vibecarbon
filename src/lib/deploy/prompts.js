@@ -19,6 +19,7 @@ import {
   resolveDnsToken,
 } from '../dns-provider.js';
 import { resolveEnvSeed } from '../env-identity.js';
+import { environmentNameProblem } from '../environment-name.js';
 import { readOperatorVar } from '../operator-env.js';
 import {
   assertRegionSupportedForTier,
@@ -529,7 +530,7 @@ export async function promptEnvironmentName(args, { isTTY = Boolean(process.stdi
       if (!ENV_NAME_FORMAT.test(name)) {
         return 'Use lowercase letters, numbers and hyphens, starting with a letter (max 20).';
       }
-      return undefined;
+      return environmentNameProblem(name);
     },
   });
   if (p.isCancel(answer)) exitCancelled();
