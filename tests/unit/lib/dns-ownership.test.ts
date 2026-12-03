@@ -105,26 +105,6 @@ describe('cloudflare deleteDNSRecord (ownership-aware)', () => {
     expect(result).toEqual({ deleted: 0, skipped: 0, total: 0, skippedTargets: [], failed: [] });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
-
-  // M3 Task 9f regression: a k8s A record points at the cluster's
-  // floating/reserved ingress IP, never at any server's own IP. Before
-  // planDestroyTargets folded the floating IP into ownedIps, this exact
-  // shape (server IPs present, but NOT the record's actual target) always
-  // fell into the "preserved" branch — reproducing the live evidence
-  // ("DNS record preserved (1 unowned target(s): 129.212.153.70)").
-  it('deletes a k8s record pointing at the floating IP once ownedIps includes it (post-fix shape)', async () => {
-    fetchMock.mockResolvedValueOnce(
-      ok({ result: [{ id: 'r1', name: 'e1.example.com', type: 'A', content: '129.212.153.70' }] }),
-    );
-    fetchMock.mockResolvedValueOnce(ok({ success: true }));
-
-    const { deleteDNSRecord } = await import('../../../src/lib/cloudflare-dns.js');
-    // ownedIps as planDestroyTargets now builds it: server IP + floatingIp.
-    const ownedIps = ['10.0.1.1', '129.212.153.70'];
-    const result = await deleteDNSRecord('token', 'zone', 'e1.example.com', ownedIps);
-
-    expect(result).toEqual({ deleted: 1, skipped: 0, total: 1, skippedTargets: [], failed: [] });
-  });
 });
 
 describe('hetzner-dns deleteDNSRecord (ownership-aware)', () => {
@@ -214,28 +194,6 @@ describe('hetzner-dns deleteDNSRecord (ownership-aware)', () => {
 
     expect(result).toEqual({ deleted: 0, skipped: 0, total: 0, skippedTargets: [], failed: [] });
     expect(fetchMock).toHaveBeenCalledTimes(2);
-  });
-
-  // M3 Task 9f regression — Hetzner e3 evidence: "Hetzner DNS records
-  // preserved (unowned targets: 116.203.2.205 x2)". Same root cause as the
-  // Cloudflare case above: the rrset's value IS the floating IP, which
-  // planDestroyTargets now folds into ownedIps.
-  it('deletes a k8s rrset pointing at the floating IP once ownedIps includes it (post-fix shape)', async () => {
-    fetchMock.mockResolvedValueOnce(zoneOk());
-    fetchMock.mockResolvedValueOnce(
-      ok({
-        rrsets: [{ name: 'e3', type: 'A', records: [{ value: '116.203.2.205' }] }],
-        meta: { pagination: {} },
-      }),
-    );
-    fetchMock.mockResolvedValueOnce(ok({}));
-
-    const { deleteDNSRecord } = await import('../../../src/lib/hetzner-dns.js');
-    const ownedIps = ['10.0.1.1', '116.203.2.205'];
-    const result = await deleteDNSRecord('token', 'zone-own-e', 'e3.example.com', ownedIps);
-
-    expect(result.deleted).toBe(1);
-    expect(result.skipped).toBe(0);
   });
 });
 

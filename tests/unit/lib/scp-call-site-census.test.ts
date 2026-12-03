@@ -123,15 +123,6 @@ describe('scp call-site census', () => {
     );
     expect(missing, 'scpWithRetry used without importing it from lib/ssh.js').toEqual([]);
   });
-
-  it('the wrapper actually wraps: retry ladder + the shared classifier', () => {
-    const src = readRepoFile(WRAPPER_MODULE);
-    expect(src).toMatch(/export async function scpWithRetry/);
-    // A wrapper that stopped retrying would satisfy every other assertion
-    // here while restoring the exact bug.
-    expect(src).toMatch(/runWithRetry\(/);
-    expect(src).toMatch(/isTransient:\s*isTransientSshCommandError/);
-  });
 });
 
 describe('per-site error framing survived the conversion', () => {

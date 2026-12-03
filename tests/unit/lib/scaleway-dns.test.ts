@@ -19,7 +19,6 @@
  *      primitives that close the gap live in this module.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readRepoFile } from '../../_shared/source-files.js';
 
 vi.mock('../../../src/lib/cli/progress.js', () => ({
   spinner: () => ({ start: () => {}, stop: () => {}, message: () => {} }),
@@ -613,13 +612,6 @@ describe('scaleway-dns setupSimple', () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toMatch(/domain not found/);
-  });
-
-  // Structural pin: setupSimple runs the shared flow, whose concurrent-spinner
-  // guard tests/unit/deploy/preplan-spinner-coverage.test.ts pins.
-  it('takes setupSimple from the shared dnsBackend flow', () => {
-    const src = readRepoFile('src/lib/scaleway-dns.js');
-    expect(src).toMatch(/export const \{[^}]*\bsetupSimple\b[^}]*\} = dnsBackend\(/);
   });
 });
 

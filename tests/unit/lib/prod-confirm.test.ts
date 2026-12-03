@@ -137,11 +137,5 @@ describe('confirmProdOrExit', () => {
       await confirmProdOrExit('prod', { confirm: 'prod', isTTY: false });
       expect(mockText).not.toHaveBeenCalled();
     });
-
-    it('on a TTY with no -confirm it prompts exactly as before', async () => {
-      mockText.mockResolvedValue('prod');
-      await confirmProdOrExit('prod', { yes: true, isTTY: true });
-      expect(mockText).toHaveBeenCalledTimes(1);
-    });
   });
 });

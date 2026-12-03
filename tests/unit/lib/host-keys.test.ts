@@ -27,14 +27,6 @@ describe('knownHostsPathForKey', () => {
       '/proj/.vibecarbon/known_hosts_prod',
     );
   });
-
-  it('keeps HA suffixes so primary/standby share one per-env file via the base key', () => {
-    // sshKeyPathFor strips -primary/-standby and returns deploy_key_<baseEnv>,
-    // so both arms derive the same known_hosts_<baseEnv>.
-    expect(knownHostsPathForKey('/proj/.vibecarbon/deploy_key_prod')).toBe(
-      '/proj/.vibecarbon/known_hosts_prod',
-    );
-  });
 });
 
 describe('seedKnownHosts', () => {

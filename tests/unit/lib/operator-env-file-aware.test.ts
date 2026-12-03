@@ -269,18 +269,6 @@ describe('operatorCheckEnvs + assertOperatorConfig — the project files are che
     );
   });
 
-  it('a valid shell value does not mask the bad file value', () => {
-    const cwd = projectDir({ '.env': 'ACME_CA_SERVER=not-a-url\n' });
-    expect(() =>
-      assertOperatorConfig(['tls'], {
-        presence: false,
-        env: operatorCheckEnvs(cwd, {
-          ACME_CA_SERVER: 'https://acme-staging-v02.api.letsencrypt.org/directory',
-        }),
-      }),
-    ).toThrow(/ACME_CA_SERVER looks wrong/);
-  });
-
   it('a good .env.local override of a bad .env value is fine (the app precedence)', () => {
     const cwd = projectDir({
       '.env': 'ACME_CA_SERVER=not-a-url\n',

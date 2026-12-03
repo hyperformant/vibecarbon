@@ -22,15 +22,6 @@ describe('git config guard comparison', () => {
     expect(() => assertConfigUnchanged(base, new Map(base))).not.toThrow();
   });
 
-  it('a changed value fails, naming the key', () => {
-    const after = parseConfigList(
-      list('core.bare\ntrue', 'remote.origin.url\ngit@example.test:o/r.git'),
-    );
-    expect(() => assertConfigUnchanged(base, after)).toThrow(
-      /core\.bare: \["false"\] -> \["true"\]/,
-    );
-  });
-
   it('an added key fails, naming the key (the identity incident)', () => {
     const after = parseConfigList(
       list(

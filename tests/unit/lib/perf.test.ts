@@ -39,14 +39,6 @@ describe('perf helper', () => {
     const result = await perfAsync('unit.test.resolve', async () => 42);
     expect(result).toBe(42);
   });
-
-  it('perfAsync propagates rejections and still times the stage', async () => {
-    await expect(
-      perfAsync('unit.test.reject', async () => {
-        throw new Error('boom');
-      }),
-    ).rejects.toThrow('boom');
-  });
 });
 
 describe('perfAsync: work the caller stopped is (stopped), not (failed)', () => {

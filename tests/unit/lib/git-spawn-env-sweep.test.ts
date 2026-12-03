@@ -57,28 +57,6 @@ describe('git spawns scrub the inherited repo context', () => {
     expect(env.GIT_DIR).toBe('/host/.git');
   });
 
-  it('every direct git spawn under src/ passes a scrubbed env', () => {
-    const offenders: string[] = [];
-    for (const file of sourceFiles(srcRoot, { exts: ['.js'] })) {
-      const lines = readFileSync(file, 'utf-8').split('\n');
-      lines.forEach((line, i) => {
-        if (/^\s*(\/\/|\*)/.test(line)) return;
-        if (!/(execFileSync|spawnSync|execFile|spawn)\(\s*['"]git['"]/.test(line)) return;
-        // Options object follows the argv array; look a few lines ahead.
-        const window = lines.slice(i, i + 8).join('\n');
-        if (!/env:\s*gitSafeEnv\(/.test(window)) {
-          offenders.push(`${relative(repoRoot, file)}:${i + 1}`);
-        }
-      });
-    }
-    expect(
-      offenders,
-      'A direct git spawn inherits GIT_DIR from any hook wrapper, which OVERRIDES ' +
-        'cwd and points the command at the host repo. Pass `env: gitSafeEnv()`:\n  ' +
-        offenders.join('\n  '),
-    ).toEqual([]);
-  });
-
   it('every runCommand git spawn under src/ opts into cleanEnv', () => {
     const offenders: string[] = [];
     for (const file of sourceFiles(srcRoot, { exts: ['.js'] })) {

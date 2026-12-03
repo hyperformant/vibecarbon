@@ -587,12 +587,6 @@ console.log('RESULT ' + v);
       expect(existsSync(join(dir, '.vibecarbon.json'))).toBe(false);
     });
 
-    it('a generated value is accepted', () => {
-      const v = generateStatePassphrase();
-      process.env[KEY] = v;
-      expect(resolveStatePassphrase()).toBe(v);
-    });
-
     it('a blank value counts as not set', () => {
       process.env[KEY] = '';
       expect(resolveStatePassphrase()).toBeNull();

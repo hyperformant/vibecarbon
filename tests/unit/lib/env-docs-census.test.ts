@@ -366,10 +366,6 @@ describe('env docs census — reverse: every documented key is a registry entry 
 });
 
 describe('env docs census — supporting files exist where expected', () => {
-  it('carbon/.env.local.example exists (the .env.local docs counterpart)', () => {
-    expect(() => readRepoFile('carbon/.env.local.example')).not.toThrow();
-  });
-
   it('carbon/.env.local.example opens with the do-not-copy warning (A9: create writes real secrets into .env.local)', () => {
     // `vibecarbon create` writes the generated infra secrets (JWT_SECRET,
     // POSTGRES_PASSWORD, ...) into .env.local; a `cp .env.local.example

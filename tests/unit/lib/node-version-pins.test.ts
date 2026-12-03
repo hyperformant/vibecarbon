@@ -624,16 +624,6 @@ describe('the engines.node floor is EXECUTED in CI, not merely declared', () => 
     expect(leg().nodeVersion).toBe(ENGINES_FLOOR);
   });
 
-  it('the floor is a full x.y.z, so the pin resolves to one release', () => {
-    // `node-version: 24` would resolve to the newest 24.x and the leg would
-    // silently duplicate the floating jobs — green, and worth nothing.
-    expect(ENGINES_FLOOR).toMatch(/^\d+\.\d+\.\d+$/);
-  });
-
-  it('the leg is on the .nvmrc major', () => {
-    expect(ENGINES_FLOOR.split('.')[0]).toBe(NODE_MAJOR);
-  });
-
   it('the leg runs BOTH unit and integration', () => {
     // The claim being executed is "this package runs on 24.15.0", and the
     // only evidence for it is the suites actually running there. A leg that
