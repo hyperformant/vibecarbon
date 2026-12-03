@@ -357,13 +357,19 @@ describe('destroy after a stalled create', () => {
   it('a delete the provider refuses is reported as a leak, never silence', async () => {
     const provider = {
       listServersDetailed: vi.fn().mockResolvedValue({
-        items: [{ id: 1, name: 'acme-e2-standby', labels: {} }],
+        items: [
+          {
+            id: 1,
+            name: 'acme-e2-standby',
+            labels: { 'managed-by': 'vibecarbon', project: 'acme', environment: 'e2-standby' },
+          },
+        ],
         complete: true,
       }),
       deleteServer: vi
         .fn()
         .mockRejectedValue(new Error('Failed to delete server: server is locked')),
-      serverLabels: () => ({}),
+      serverLabels: (s: { labels?: Record<string, string> }) => s.labels ?? {},
       serverRegion: () => 'hel1',
       // Hetzner's: a server's name is `name`.
       serverName: (s: { name?: string }) => s.name ?? null,

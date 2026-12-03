@@ -780,7 +780,11 @@ describe("deleteServer deletes only the configured project's server", () => {
     stubScalewayProject();
     const { sweepEnvironmentServers } = await import('../../../src/lib/destroy/server-sweep.js');
     const { createLeakLedger } = await import('../../../src/lib/destroy/leak-ledger.js');
-    const tags = [encodeLabel('project', 'acme'), encodeLabel('environment', 'prod')];
+    const tags = [
+      encodeLabel('managed-by', 'vibecarbon'),
+      encodeLabel('project', 'acme'),
+      encodeLabel('environment', 'prod'),
+    ];
     const listed: URL[] = [];
     fetchWithRetryMock.mockImplementation(async (url: string) => {
       const u = new URL(url);
@@ -950,7 +954,14 @@ describe('a server lookup a zone refused is never read as gone', () => {
     const { createLeakLedger } = await import('../../../src/lib/destroy/leak-ledger.js');
     const provider = new ScalewayProvider('tok');
     vi.spyOn(provider, 'listServersDetailed').mockResolvedValue({
-      items: [{ id: 'srv-x', name: 'acme-prod', zone: 'fr-par-1', tags: [] }],
+      items: [
+        {
+          id: 'srv-x',
+          name: 'acme-prod',
+          zone: 'fr-par-1',
+          tags: encodeLabels({ 'managed-by': 'vibecarbon', project: 'acme', environment: 'prod' }),
+        },
+      ],
       complete: true,
     } as never);
     answer(everyZone403());
