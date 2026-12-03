@@ -699,9 +699,9 @@ export class LinodeProvider extends BaseProvider {
   /**
    * Create a new Linode instance. Linode labels are account-unique (a
    * duplicate-label POST 400s), but the reuse-first shape is kept identical
-   * to DigitalOcean's: findServersByName FIRST and short-circuit with the
-   * existing instance (reused:true), so a create-then-resume path never
-   * trips the duplicate-label error at all.
+   * to DigitalOcean's: findReusableServer FIRST and short-circuit with an
+   * existing instance that carries this create's labels (reused:true), so a
+   * create-then-resume path never trips the duplicate-label error at all.
    *
    * `root_pass` is deliberately omitted: Linode's API documents it as
    * required for image deploys ONLY when no SSH keys are provided
@@ -741,7 +741,7 @@ export class LinodeProvider extends BaseProvider {
       networks,
     } = config;
 
-    const [existing] = await this.findServersByName(name);
+    const existing = await this.findReusableServer(name, labels);
     if (existing) {
       return { id: existing.id, server: existing, reused: true };
     }

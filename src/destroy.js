@@ -760,30 +760,27 @@ async function cleanupLoadBalancers(provider, projectName, envName) {
  * destroy fails with "still in use". This function removes them via the
  * provider's API directly (no SSH, no Pulumi state).
  *
- * Match strategy (in priority order):
- * 1. Server label `cluster-autoscaler/node: worker-pool` AND this cluster's
- *    `cluster` and `environment` labels — attached at
- *    server-create time by carbon-autoscaler (the in-repo externalgrpc
- *    backend), which reads it from the rendered carbon-autoscaler-config
- *    Secret's `nodeGroups.worker-pool.serverLabels` (Phase 4; M2 swapped the
- *    backend, the label contract is unchanged).
- * 2. Fallback: server in the cluster network (only when exactly one network
- *    has that name) whose labels lack `cluster-autoscaler/node`, `role`,
- *    `cluster`, `environment` and `project` (the old role-based heuristic).
- *    Handles the upgrade case where pre-Phase-4 CA workers were spawned
- *    without the explicit label.
+ * Match: the labels alone. A worker carries `cluster-autoscaler/node:
+ * worker-pool` and this cluster's `cluster` and `environment` labels, attached
+ * at server-create time by carbon-autoscaler (the in-repo externalgrpc
+ * backend), which reads them from the rendered carbon-autoscaler-config
+ * Secret's `nodeGroups.worker-pool.serverLabels` (renderCarbonAutoscalerConfig).
+ * A label-less server in the cluster network is never taken: the fallback for
+ * pre-Phase-4 workers took any unlabelled server there, and no such worker is
+ * left. `project` is not needed: `cluster` is `<project>-<environment>`, so
+ * the two labels together name one project.
  *
  * Static (Pulumi-managed) workers carry `cluster-autoscaler/node: static`
- * (Phase 3) so they're explicitly excluded by both matchers.
+ * (Phase 3), so they never match.
  *
  * Per feedback_orphan_auto_destroy_hazard.md: this is in-scope cleanup of
  * an EXPLICIT destroy target (the user invoked `vibecarbon destroy <env>`),
  * NOT orphan destruction across foreign Pulumi stacks. No
  * `-orphans` requirement.
  *
- * Cloud-shaped field reads (network membership, labels, attached volumes) go
- * through the provider's Task 7 accessors (serverNetworkIds/serverLabels/
- * serverVolumeIds) — same matching logic, Hetzner server or DO droplet.
+ * Cloud-shaped field reads (labels, attached volumes) go through the
+ * provider's accessors (serverLabels, serverVolumeIds), so the matching is
+ * the same on every provider.
  *
  * @param {import('./lib/providers/base.js').BaseProvider} provider - Provider
  *                               instance (write scope required).
@@ -813,39 +810,12 @@ async function cleanupAutoscalerWorkers(provider, clusterName, { environment, on
   const clusterLabel = provider.labelValue('cluster', clusterName);
   const environmentLabel = provider.labelValue('environment', environment);
 
-  // Pulumi-managed roles for compatibility with pre-Phase-3 deploys.
-  const PULUMI_ROLES = new Set(['master', 'db', 'worker']);
-  // FALLBACK (upgrade path / missing labels): a server claiming no cluster,
-  // environment or project, with no recognized role, in the cluster's network
-  // is treated as CA-spawned.
-  const isLegacyCandidate = (labels) =>
-    !labels['cluster-autoscaler/node'] &&
-    !labels.cluster &&
-    !labels.environment &&
-    !labels.project &&
-    !(labels.role && PULUMI_ROLES.has(labels.role));
-  let legacyNetwork = null;
-  if (servers.some((server) => isLegacyCandidate(provider.serverLabels(server)))) {
-    // Only when exactly one network has the name: a name two networks share
-    // cannot say whose it is.
-    const named = listingWhole(await provider.listNetworksDetailed(), 'network').filter(
-      (n) => n.name === `${clusterName}-network`,
-    );
-    legacyNetwork = named.length === 1 ? named[0] : null;
-  }
-
   const caServers = servers.filter((server) => {
     const labels = provider.serverLabels(server);
-    // PRIMARY: explicit CA-spawned label (Phase 4), and this cluster's.
-    if (labels['cluster-autoscaler/node'] === 'worker-pool') {
-      return labels.cluster === clusterLabel && labels.environment === environmentLabel;
-    }
-    // EXCLUDE: explicit static-worker label (Phase 3).
-    if (labels['cluster-autoscaler/node'] === 'static') return false;
     return (
-      legacyNetwork !== null &&
-      isLegacyCandidate(labels) &&
-      provider.serverNetworkIds(server).includes(legacyNetwork.id)
+      labels['cluster-autoscaler/node'] === 'worker-pool' &&
+      labels.cluster === clusterLabel &&
+      labels.environment === environmentLabel
     );
   });
 

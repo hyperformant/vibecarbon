@@ -190,13 +190,13 @@ describe('cleanupAutoscalerWorkers — DigitalOcean fixtures (Task 7)', () => {
     expect(result).toEqual({ deleted: [], failed: [], volumeIds: [] });
   });
 
-  it('falls back to "in-VPC without role" for an unlabeled CA worker (upgrade case)', async () => {
+  it('leaves an untagged droplet in the cluster VPC alone: a worker is ours by its tags only', async () => {
     installFetchRouter({
       vpcs: [{ id: VPC_ID, name: `${CLUSTER_NAME}-network` }],
       droplets: [
         {
           id: 500,
-          name: 'legacy-ca-worker',
+          name: 'untagged-in-vpc',
           vpc_uuid: VPC_ID,
           tags: [], // no role, no cluster-autoscaler/node tag
           volume_ids: ['vol-9'],
@@ -208,7 +208,9 @@ describe('cleanupAutoscalerWorkers — DigitalOcean fixtures (Task 7)', () => {
       environment: ENVIRONMENT,
     });
 
-    expect(result.deleted).toEqual(['legacy-ca-worker']);
-    expect(result.volumeIds).toEqual(['vol-9']);
+    expect(result).toEqual({ deleted: [], failed: [], volumeIds: [] });
+    expect(fetchWithRetryMock.mock.calls.filter(([, init]) => init?.method === 'DELETE')).toEqual(
+      [],
+    );
   });
 });

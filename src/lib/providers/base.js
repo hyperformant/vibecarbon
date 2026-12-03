@@ -1513,6 +1513,42 @@ export class BaseProvider {
   }
 
   /**
+   * The server called `name` that a create may take as its own, or undefined
+   * when no server has the name. Each createServer asks before it makes a
+   * duplicate: DigitalOcean, Linode, Vultr and Scaleway before the POST,
+   * Hetzner after its uniqueness_error. A server is reused only when it
+   * carries every label the create sends. Names are `<project>-<env>...`, and
+   * hyphens make two pairs one name (#651), so a server found by its name
+   * alone can be another project's, another environment's, or one made by
+   * hand; scale deletes the server its create returned when a later step
+   * fails. The lookup is strict: a listing it could not read whole rejects.
+   * @param {string} name
+   * @param {Record<string, string>} [labels] - the labels the create sends
+   * @returns {Promise<object|undefined>}
+   * @throws when a server has the name but lacks one of `labels`
+   */
+  async findReusableServer(name, labels = {}) {
+    const found = await this.findServersByName(name, { strict: true });
+    const wanted = Object.entries(labels ?? {});
+    const missing = (server) => {
+      const have = this.serverLabels(server);
+      return wanted.filter(([key, value]) => have[key] !== this.labelValue(key, value));
+    };
+    // An empty label set proves nothing, so it reuses nothing.
+    const own = found.find((server) => wanted.length > 0 && missing(server).length === 0);
+    if (own || found.length === 0) return own;
+    const [other] = found;
+    const lacks = missing(other).map(([key, value]) => `${key}=${value}`);
+    throw new Error(
+      `${this.constructor.NAME} already has a server named ${name} (id ${other.id}), and it is ` +
+        `not this one's to reuse: it lacks the labels ${lacks.join(', ') || 'that prove whose it is'}. ` +
+        "It may be another project's or environment's, or one made by hand, so vibecarbon " +
+        'leaves it alone. If it is yours and unused, delete it in the console, then run the ' +
+        'command again.',
+    );
+  }
+
+  /**
    * What a strict findServersByName rejects with when it couldn't list every
    * server: an empty answer from it would read as "no such server".
    * @param {string} name - the server it looked for

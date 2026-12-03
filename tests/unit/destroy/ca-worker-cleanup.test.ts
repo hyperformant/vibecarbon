@@ -233,19 +233,18 @@ describe('cleanupAutoscalerWorkers', () => {
     expect(result).toEqual({ deleted: [], failed: [], volumeIds: [] });
   });
 
-  it('falls back to "in-network without role" for unlabeled CA workers (upgrade case)', async () => {
-    // Pre-Phase-4 deploys spawned CA workers without the explicit
-    // `cluster-autoscaler/node` label. They sit in the cluster network
-    // and lack the Pulumi `role` label — the fallback heuristic catches
-    // them.
+  it('leaves an unlabelled server in the cluster network alone: a worker is ours by its labels only', async () => {
+    // The pre-Phase-4 fallback took any server here without the
+    // `cluster-autoscaler/node` label or a Pulumi role. It could be another
+    // pair's or one made by hand, and no label-less worker is left to reap.
     installFetchRouter({
       networks: [{ id: NETWORK_ID, name: `${CLUSTER_NAME}-network` }],
       servers: [
         {
           id: 500,
-          name: 'legacy-ca-worker',
+          name: 'unlabelled-in-network',
           private_net: [{ network_id: NETWORK_ID }],
-          labels: {}, // no role, no cluster-autoscaler/node label
+          labels: {},
           volumes: [777],
         },
       ],
@@ -255,8 +254,10 @@ describe('cleanupAutoscalerWorkers', () => {
       environment: ENVIRONMENT,
     });
 
-    expect(result.deleted).toEqual(['legacy-ca-worker']);
-    expect(result.volumeIds).toEqual([777]);
+    expect(result).toEqual({ deleted: [], failed: [], volumeIds: [] });
+    expect(fetchWithRetryMock.mock.calls.filter(([, init]) => init?.method === 'DELETE')).toEqual(
+      [],
+    );
   });
 
   it('continues deletion when one server delete fails (best-effort)', async () => {

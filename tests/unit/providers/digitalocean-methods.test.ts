@@ -160,10 +160,10 @@ describe('DigitalOceanProvider instance methods — exact wire shapes (B3)', () 
   });
 
   describe('createServer', () => {
-    it('checks findServersByName FIRST and reuses an existing same-named droplet without POSTing', async () => {
-      fetchWithRetryMock.mockResolvedValueOnce(
-        resp({ droplets: [{ id: 5, name: 'proj-e2' }], links: {} }),
-      );
+    it("looks the name up FIRST and reuses a same-named droplet carrying the create's labels without POSTing", async () => {
+      const labels = { 'managed-by': 'vibecarbon', project: 'proj', environment: 'e2' };
+      const droplet = { id: 5, name: 'proj-e2', tags: encodeLabels(labels) };
+      fetchWithRetryMock.mockResolvedValueOnce(resp({ droplets: [droplet], links: {} }));
 
       const out = await provider.createServer({
         name: 'proj-e2',
@@ -171,11 +171,11 @@ describe('DigitalOceanProvider instance methods — exact wire shapes (B3)', () 
         serverType: 's-2vcpu-4gb',
         image: 'ubuntu-26-04-x64',
         sshKeys: [111],
-        labels: {},
+        labels,
       });
 
       expect(calls()).toEqual([['GET', `${BASE}/droplets?per_page=50&page=1`]]);
-      expect(out).toEqual({ id: 5, server: { id: 5, name: 'proj-e2' }, reused: true });
+      expect(out).toEqual({ id: 5, server: droplet, reused: true });
     });
 
     it('POSTs the exact DO body shape when no existing droplet is found', async () => {

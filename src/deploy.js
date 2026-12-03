@@ -23,6 +23,7 @@ import { normalizeEnvName } from './lib/deploy/utils.js';
 import { withDeployLog } from './lib/deploy-logger.js';
 import { operatorScopesForProviderAndDns } from './lib/dns-provider.js';
 import { resolveEnvSeed } from './lib/env-identity.js';
+import { environmentNameProblem } from './lib/environment-name.js';
 import { ensureLockfile } from './lib/package-manager.js';
 import { buildGitAddNamedArgv, detectPackageManager } from './lib/project.js';
 import { assertInProjectDir } from './lib/project-guard.js';
@@ -300,6 +301,11 @@ async function main(values, positional) {
   // Asked here, before the env-scoped preflight below, so every gate checks
   // the environment the operator actually picked.
   args.env = await promptEnvironmentName(args);
+  const envNameProblem = environmentNameProblem(normalizeEnvName(args.env || 'prod'));
+  if (envNameProblem) {
+    p.log.error(`${envNameProblem} Nothing was provisioned.`);
+    process.exit(1);
+  }
   // What a resize the provider stalls is told to rerun (lib/iac/resize-stall.js):
   // this deploy, as the operator gave it. Every Pulumi up of the deploy names it.
   args.resizeStall = {

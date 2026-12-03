@@ -9,7 +9,10 @@
  *   carry no project or environment of their own, so the servers' labels
  *   (project and environment as separate fields) are the proof.
  * - An autoscaled worker is ours only by its `cluster` AND `environment`
- *   labels, never by the network's name (cleanupAutoscalerWorkers).
+ *   labels, never by the network's name or by having no labels
+ *   (cleanupAutoscalerWorkers).
+ * - A create reuses a server of its name only when it carries every label
+ *   the create sends (findReusableServer), on every provider.
  * - A server found by name is deleted only when its labels are ours
  *   (findOwnServerByName), and a refused lookup rejects.
  * - No server is deleted by its name: every server delete in src/ deletes an
@@ -190,36 +193,20 @@ describe('cleanupAutoscalerWorkers', () => {
     expect(provider.deleteServer.mock.calls.map(([id]) => id)).toEqual([1]);
   });
 
-  it('never takes the legacy network fallback when two networks share the name', async () => {
-    const legacy: Server = { id: 3, name: 'legacy', labels: {}, nets: [77] };
-    const provider = fakeProvider([legacy], {
-      listNetworksDetailed: async () => ({
-        items: [
-          { id: 77, name: 'a-b-c-network' },
-          { id: 78, name: 'a-b-c-network' },
-        ],
-        complete: true,
-      }),
-    });
+  it('takes no label-less server, even alone in the one network of that name, and reads no network', async () => {
+    // The pre-Phase-4 fallback took one: the network's name was its proof.
+    const unlabelled: Server = { id: 3, name: 'unlabelled', labels: {}, nets: [77] };
+    const listNetworksDetailed = vi.fn(async () => ({
+      items: [{ id: 77, name: 'a-b-c-network' }],
+      complete: true,
+    }));
+    const provider = fakeProvider([unlabelled], { listNetworksDetailed });
     const result = await cleanupAutoscalerWorkers(provider as never, 'a-b-c', {
       environment: 'c',
     });
     expect(result.deleted).toEqual([]);
     expect(provider.deleteServer).not.toHaveBeenCalled();
-  });
-
-  it('still takes a label-less pre-Phase-4 worker in the one network of that name', async () => {
-    const legacy: Server = { id: 3, name: 'legacy', labels: {}, nets: [77] };
-    const provider = fakeProvider([legacy], {
-      listNetworksDetailed: async () => ({
-        items: [{ id: 77, name: 'a-b-c-network' }],
-        complete: true,
-      }),
-    });
-    const result = await cleanupAutoscalerWorkers(provider as never, 'a-b-c', {
-      environment: 'c',
-    });
-    expect(result.deleted).toEqual(['legacy']);
+    expect(listNetworksDetailed).not.toHaveBeenCalled();
   });
 
   it('throws on a server listing it could not read whole, so destroy never runs past workers it cannot see', async () => {
@@ -446,6 +433,64 @@ describe('census: no server is deleted by its name', () => {
     expect(
       callsIn(creates.get('scale.js#createReplacementServer'), ['buildReplacementServerArgs']),
     ).toEqual(['buildReplacementServerArgs']);
+  });
+});
+
+/**
+ * A create that finds its name taken reuses that server only by its labels
+ * (BaseProvider.findReusableServer). Each provider's createServer used to
+ * look the name up and return the first server called that, whoever's it was,
+ * and scale deletes the server its create returned when a later step fails.
+ * So no createServer looks a server up by name itself.
+ */
+describe('census: a create reuses a same-named server only by its labels', () => {
+  const DIR = join(process.cwd(), 'src', 'lib', 'providers');
+  /** `file -> method node` for every class method called `name` under DIR. */
+  const methodsNamed = (name: string) => {
+    const found = new Map<string, AstNode>();
+    for (const abs of sourceFiles(DIR, { exts: ['.js'] })) {
+      walkAst(parseAst(readFileSync(abs, 'utf8')), (n) => {
+        if (n.type === 'MethodDefinition' && n.key?.name === name) found.set(relative(DIR, abs), n);
+      });
+    }
+    return found;
+  };
+  const calls = (node: AstNode, name: string) => {
+    const found: AstNode[] = [];
+    walkAst(node, (n) => {
+      if (n.type === 'CallExpression' && calleeName(n) === name) found.push(n);
+    });
+    return found;
+  };
+
+  it('every createServer asks findReusableServer, and none looks a server up by name itself', () => {
+    const creates = methodsNamed('createServer');
+    expect([...creates.keys()].sort()).toEqual([
+      'base.js',
+      'digitalocean.js',
+      'hetzner.js',
+      'linode.js',
+      'scaleway.js',
+      'vultr.js',
+    ]);
+    for (const [file, method] of creates) {
+      if (file === 'base.js') continue;
+      expect(calls(method, 'findServersByName'), file).toEqual([]);
+      expect(calls(method, 'findReusableServer'), file).toHaveLength(1);
+    }
+  });
+
+  it('findReusableServer asks strictly and compares the labels', () => {
+    const [reuse, ...others] = [...methodsNamed('findReusableServer').entries()];
+    expect(others).toEqual([]);
+    expect(reuse[0]).toBe('base.js');
+    const [lookup] = calls(reuse[1], 'findServersByName');
+    const options = lookup.arguments[1]?.properties ?? [];
+    expect(options.some((p: AstNode) => p.key?.name === 'strict' && p.value?.value === true)).toBe(
+      true,
+    );
+    expect(calls(reuse[1], 'serverLabels')).toHaveLength(1);
+    expect(calls(reuse[1], 'labelValue')).toHaveLength(1);
   });
 });
 
