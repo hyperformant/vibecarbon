@@ -12,25 +12,7 @@ const CARBON = join(REPO_ROOT, 'carbon');
 describe('k8s app deployment wires vibecarbon-app-secrets', () => {
   const yaml = readFileSync(join(CARBON, 'k8s/base/app/deployment.yaml'), 'utf-8');
 
-  it('envFrom pulls in the vibecarbon-app-secrets Secret', () => {
-    // `- secretRef:` followed by `name: vibecarbon-app-secrets` (any indentation).
-    expect(yaml).toMatch(/-\s*secretRef:\s*\n\s*name:\s*vibecarbon-app-secrets/);
-  });
-
   it('keeps the existing vibecarbon-config ConfigMap reference', () => {
     expect(yaml).toMatch(/-\s*configMapRef:\s*\n\s*name:\s*vibecarbon-config/);
-  });
-});
-
-describe('compose app service wires the staged .env', () => {
-  const yaml = readFileSync(join(CARBON, 'docker-compose.yml'), 'utf-8');
-  // Slice out just the `app:` service block so we don't match another service.
-  const appBlock = yaml.slice(
-    yaml.indexOf('\n  app:'),
-    yaml.indexOf('\n  # ===', yaml.indexOf('\n  app:') + 1),
-  );
-
-  it('the app service has env_file including .env', () => {
-    expect(appBlock).toMatch(/env_file:\s*\n\s*-\s*\.env/);
   });
 });

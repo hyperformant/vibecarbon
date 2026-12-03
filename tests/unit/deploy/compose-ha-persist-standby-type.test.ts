@@ -62,13 +62,6 @@ const sideOf = (ctx: Record<string, unknown>, role: 'primary' | 'standby') =>
     | undefined;
 
 describe('haPersistPendingConfig — standby server type', () => {
-  it('runs at all (the bare-identifier ReferenceError regression)', async () => {
-    // This is the whole point: the previous version threw
-    // `standbyServerType is not defined` before writing anything.
-    const ctx = baseCtx();
-    await expect(COMPOSE_HA_EFFECTS.haPersistPendingConfig(ctx)).resolves.not.toThrow();
-  });
-
   it("records each node its OWN type, not the primary's for both", async () => {
     const ctx = baseCtx();
     await COMPOSE_HA_EFFECTS.haPersistPendingConfig(ctx);

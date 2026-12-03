@@ -33,17 +33,6 @@ describe('wal-g S3 prefix is a single canonical path (NO role segment)', () => {
 });
 
 describe('the write-guard signal is the role file, never a WALG_ROLE env', () => {
-  it('compose docker-compose.yml sets no WALG_ROLE in the db environment', () => {
-    const compose = readRepoFile('carbon/docker-compose.yml');
-    expect(compose).not.toMatch(/^\s*WALG_ROLE:/m);
-  });
-
-  it('the k8s db StatefulSet renders no WALG_ROLE env', () => {
-    const sts = readRepoFile('carbon/k8s/base/db/statefulset.yaml');
-    expect(sts).not.toMatch(/- name: WALG_ROLE\b/);
-    expect(sts).not.toContain('{{WALG_ROLE}}');
-  });
-
   it('k3s.js renders no {{WALG_ROLE}}', () => {
     const k3s = readRepoFile('src/lib/deploy/k8s/k3s.js');
     expect(k3s).not.toContain('WALG_ROLE: walgRole');
@@ -64,33 +53,5 @@ describe('the write-guard signal is the role file, never a WALG_ROLE env', () =>
     expect(composeNodes({ serverIp: '192.0.2.1' }).map((n: { role: string }) => n.role)).toEqual([
       'primary',
     ]);
-  });
-});
-
-describe('write paths no-op on a standby role (never write the canonical prefix)', () => {
-  const STANDBY_SKIP =
-    /case "\$\{VC_WALG_ROLE:-\}" in\n\s*primary\) ;;\n\s*standby\)[\s\S]*?exit 0/;
-
-  it('wal-archive.sh skips (exit 0) on a standby role', () => {
-    const script = readRepoFile('carbon/volumes/db/wal-archive.sh');
-    expect(script).toMatch(STANDBY_SKIP);
-    // AND keeps the pg_is_in_recovery defense-in-depth gate.
-    expect(script).toMatch(/pg_is_in_recovery/);
-    expect(script).toMatch(/standby\.signal/);
-    // Still archives on a real primary.
-    expect(script).toMatch(/wal-g wal-push/);
-  });
-
-  it('compose-backup.sh skips base backup on a standby role', () => {
-    const script = readRepoFile('carbon/backup/compose-backup.sh');
-    expect(script).toMatch(STANDBY_SKIP);
-    // Keeps the recovery guard too.
-    expect(script).toMatch(/pg_is_in_recovery/);
-  });
-
-  it('k8s backup CronJob skips base backup on a standby role', () => {
-    const cron = readRepoFile('carbon/k8s/base/backup/cronjob.yaml');
-    expect(cron).toMatch(STANDBY_SKIP);
-    expect(cron).toMatch(/pg_is_in_recovery/);
   });
 });

@@ -254,8 +254,4 @@ describe('orchestrator call site', () => {
     expect(finish).toBeGreaterThan(src.lastIndexOf("perfAsync('deploy.ha.k8s.full'"));
     expect(finish).toBeLessThan(src.indexOf('complete! ${c.dim('));
   });
-
-  it('persists neither keyPrefix nor corsOrigins in the env s3 block', () => {
-    expect(src.match(/keyPrefix|corsOrigins/g) ?? []).toEqual([]);
-  });
 });

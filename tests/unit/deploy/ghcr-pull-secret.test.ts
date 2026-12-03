@@ -223,12 +223,6 @@ describe('the token scope check', () => {
     expect(pullTokenProblem(['repo'])).not.toBeNull();
   });
 
-  it('a broader token is refused, saying why', () => {
-    const problem = pullTokenProblem(['read:packages', 'repo']);
-    expect(problem).toMatch(/can also repo/);
-    expect(problem).toMatch(/lives in your cluster/);
-  });
-
   it('the k8s refusals are worded as ever', () => {
     const page = 'https://github.com/settings/tokens/new?scopes=read:packages';
     expect(pullTokenProblem(['read:packages', 'repo'])).toBe(

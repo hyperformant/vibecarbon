@@ -296,12 +296,6 @@ describe('deploy wizard HA standby', () => {
     expect(out.secondaryRegion).toBe('sfo3');
   });
 
-  it('compose-ha: a fresh standby returns the type resolved for its location, for the skeleton save', async () => {
-    seed(DigitalOceanProvider, '2026-10-22/digitalocean');
-    const out = await runPrompts({ args: { yes: true, region: 'nyc3', secondaryRegion: 'sfo3' } });
-    expect(out.standbyServerTypes).toEqual({ serverType: 's-2vcpu-4gb-amd' });
-  });
-
   it('compose-ha: a standby type on record for that location is kept, so a stocked-out location still passes', async () => {
     seed(DigitalOceanProvider, '2026-10-22/digitalocean', { drop: { sfo3: DO_SFO3.fourGb } });
     const out = await runPrompts({

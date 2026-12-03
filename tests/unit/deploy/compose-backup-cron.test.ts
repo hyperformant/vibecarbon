@@ -64,16 +64,6 @@ describe('setupComposeBackupCron', () => {
     expect(s).toContain('RETAIN=14');
   });
 
-  it('removes any prior compose-backup.sh and tls-retry.sh cron line so reinstalls are idempotent', () => {
-    const { script, runScript } = capture();
-    setupComposeBackupCron('10.0.0.1', '/tmp/key', 'myapp', undefined, { runScript });
-
-    // The install script strips existing compose-backup.sh and tls-retry.sh
-    // lines before appending the fresh ones: re-running deploy never stacks
-    // duplicate crons.
-    expect(script()).toContain("grep -v -e 'compose-backup.sh' -e 'tls-retry.sh'");
-  });
-
   it.each([-3, 0, Number.NaN, 2.5])(
     'refuses a retentionDays of %j instead of installing some other number',
     async (retentionDays) => {

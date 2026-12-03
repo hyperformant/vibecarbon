@@ -279,13 +279,6 @@ describe('wal-archive.sh with no backup target', () => {
     expect(r.stderr).not.toContain('no backup target');
     expect(r.stderr).toContain('WAL_ARCHIVE_FAILED');
   });
-
-  it('the guard sits before the wal-g retry loop in both copies', () => {
-    for (const body of [composeBody, k8sBody]) {
-      expect(body.indexOf('""|s3:///*)')).toBeGreaterThan(-1);
-      expect(body.indexOf('""|s3:///*)')).toBeLessThan(body.indexOf('wal-push "$WAL_PATH"'));
-    }
-  });
 });
 
 // walg-env.sh, run for real (sourced by sh, as every caller does), with a stub

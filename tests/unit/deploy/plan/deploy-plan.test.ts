@@ -169,6 +169,8 @@ const EXPECTED_K8S_HA_SEQUENCE = [
 
 describe('planDeploy(k8s-ha)', () => {
   it('produces the k8s-ha deploy step sequence (pure — no config needed)', () => {
+    // deployK8sHA provisions primary + standby in ONE parallel step (deployK3s
+    // ×2), then layers the replication/tunnel/verify steps on top.
     expect(planStepNames(planDeploy('k8s-ha'))).toEqual(EXPECTED_K8S_HA_SEQUENCE);
   });
 
@@ -190,16 +192,6 @@ describe('planDeploy(k8s-ha)', () => {
     // summary that calls the deploy complete follows them.
     expect(idx('verify-health')).toBe(idx('update-dns') + 1);
     expect(idx('finalize')).toBe(names.length - 1);
-  });
-
-  it('reuses the shared per-cluster block ×2 and adds the replication steps', () => {
-    // deployK8sHA provisions primary + standby in ONE parallel step (deployK3s
-    // ×2), then layers the replication/tunnel/verify steps on top.
-    const names = planStepNames(planDeploy('k8s-ha'));
-    expect(names).toContain('provision-clusters');
-    for (const repl of ['open-replication-firewall', 'configure-replication', 'verify-streaming']) {
-      expect(names).toContain(repl);
-    }
   });
 
   it('mirrors compose-ha replication step names (cross-tier symmetry)', () => {
@@ -392,13 +384,6 @@ describe('planDeploy(compose-ha)', () => {
     // Backup cron + finalize come last (mirrors deployComposeHA's tail).
     expect(idx('setup-backup-cron')).toBeGreaterThan(idx('verify-streaming'));
     expect(idx('finalize-config')).toBe(names.length - 1);
-  });
-
-  it('includes the shipped-bug guard steps shared with single compose', () => {
-    const steps = planDeploy('compose-ha');
-    for (const guard of ['wait-admin-ready', 'audit-database', 'setup-backup-cron']) {
-      expect(steps.find((s) => s.name === guard)).toBeTruthy();
-    }
   });
 
   it('marks the persist + replication + finalize steps `required` (unskippable)', () => {

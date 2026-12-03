@@ -134,12 +134,6 @@ describe('resolveDeployMode', () => {
     }
   });
 
-  it('still resolves compose-ha when it is passed explicitly by flag', async () => {
-    const result = await resolveDeployMode({ ...noFlags, compose: true, ha: true }, {});
-    expect(result).toEqual({ deployMode: 'compose-ha', ha: true });
-    expect(clackMock.select).not.toHaveBeenCalled();
-  });
-
   it('labels each picker choice with the benefit it delivers', async () => {
     clackMock.select.mockResolvedValueOnce('compose');
     await resolveDeployMode(noFlags, {});

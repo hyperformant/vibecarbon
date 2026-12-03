@@ -90,6 +90,7 @@ describe('docker/wal-g/Dockerfile builds wal-g static (musl-safe)', () => {
   });
 
   it('cross-compiles from TARGETARCH instead of hardcoding an arch', () => {
+    // arm64 local dev depends on it: the db image copies wal-g from this one.
     expect(dockerfile).toMatch(/^ARG TARGETARCH\s*$/m);
     expect(buildLayer).toMatch(/GOARCH=\$\{?TARGETARCH\}?/);
   });
@@ -206,6 +207,8 @@ describe(`${DB_IMAGE_DOCKERFILE} is the one db image`, () => {
   });
 
   it('EXECUTES wal-g --version so an incompatible binary fails the build, not the backups', () => {
+    // Run natively on each arch, it is the one place a wrong-arch wal-g fails
+    // loudly instead of shipping silently dead backups behind green health checks.
     expect(finalStage.some((i) => /^RUN\b/.test(i) && /wal-g --version/.test(i))).toBe(true);
   });
 

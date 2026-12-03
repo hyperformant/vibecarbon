@@ -39,13 +39,6 @@ describe('renderCarbonAutoscalerConfig', () => {
     maxWorkers: 4,
   };
 
-  it('returns valid JSON parseable by JSON.parse (plain, NOT base64)', async () => {
-    const out = await renderCarbonAutoscalerConfig(baseArgs);
-    expect(() => JSON.parse(out)).not.toThrow();
-    const cfg = JSON.parse(out);
-    expect(cfg).toBeTypeOf('object');
-  });
-
   it('produces a document that passes src/autoscaler/config.js loadConfig (cross-module contract proof)', async () => {
     const out = await renderCarbonAutoscalerConfig(baseArgs);
     const dir = createTempDir('vc-ca-config-');

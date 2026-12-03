@@ -124,16 +124,8 @@ describe('findMissingRequiredEnv', () => {
       'docker-compose.prod.yml': COMPOSE,
       '.env': `BETTER_AUTH_SECRET=abc\nPOSTGRES_PASSWORD=pw\nADMIN_EMAIL=a@b.co\n${DEPLOY_KEYS_SET}`,
     });
+    // SITE_URL is `${SITE_URL:-…}` in the fixture and not in .env: a default is never required.
     expect(findMissingRequiredEnv(dir)).toEqual([]);
-  });
-
-  it('only counts `:?` (required) markers, never `:-` defaults or plain refs', () => {
-    const dir = make({
-      'docker-compose.prod.yml': COMPOSE,
-      '.env': `BETTER_AUTH_SECRET=abc\nPOSTGRES_PASSWORD=pw\nADMIN_EMAIL=a@b.co\n${DEPLOY_KEYS_SET}`,
-    });
-    // SITE_URL is `${SITE_URL:-…}` in the fixture and is NOT in .env.
-    expect(findMissingRequiredEnv(dir)).not.toContain('SITE_URL');
   });
 
   it('falls back to the known compose-required set when no compose file exists', () => {

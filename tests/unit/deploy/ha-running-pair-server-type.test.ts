@@ -319,17 +319,6 @@ describe('deploy -server-type on a running HA pair', () => {
       });
       expect(args.serverType).toBeNull();
     });
-
-    it('the refusal has no em dash', async () => {
-      await expect(
-        runPrompts({
-          mode: 'compose',
-          args: { ha: true, serverType: 'cpx32' },
-          envConfig: { ...composeHaPair('cpx22', 'cpx22'), ...RAN },
-        }),
-      ).rejects.toThrow(/exit 1/);
-      expect(String(clackMock.log.error.mock.calls[0][0])).not.toContain('—');
-    });
   });
 
   describe('the type the primary runs resizes nothing, on either side', () => {

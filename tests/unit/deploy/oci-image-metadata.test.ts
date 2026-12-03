@@ -120,10 +120,6 @@ describe.each(OWNED_IMAGES)(
       `description — there is no UI field and no API for it, so dropping the label silently ` +
       `blanks the page.`;
 
-    it('declares a description', () => {
-      expect(label['org.opencontainers.image.description'], why).toBeDefined();
-    });
-
     it('the description is real prose, not a stub', () => {
       // A one-liner that says "postgres" documents nothing. The floor is low on
       // purpose — this catches a placeholder, it does not grade the writing.

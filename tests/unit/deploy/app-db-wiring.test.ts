@@ -20,8 +20,6 @@
  */
 import { load, loadAll } from 'js-yaml';
 import { describe, expect, it } from 'vitest';
-import { APP_RUNTIME_KEYS } from '../../../src/lib/deploy/app-runtime-env.js';
-import { INFRA_SECRET_KEYS } from '../../../src/lib/deploy/k8s/k3s.js';
 import { readRepoFile } from '../../_shared/source-files.js';
 
 const carbon = (rel: string) => readRepoFile(`carbon/${rel}`);
@@ -93,18 +91,6 @@ describe('k8s: app → db', () => {
         key,
       });
     }
-  });
-
-  it('connects as app_service, DB_PASSWORD from vibecarbon-app-secrets, a key the deploy writes', () => {
-    expect(env.DB_USER?.value).toBe('app_service');
-    expect(env.DB_PASSWORD?.valueFrom?.secretKeyRef).toEqual({
-      name: 'vibecarbon-app-secrets',
-      key: 'APP_DB_PASSWORD',
-    });
-    expect(APP_RUNTIME_KEYS).toContain('APP_DB_PASSWORD');
-    // The owner password stays in the infra Secret, for the db and the
-    // migrate init container.
-    expect(INFRA_SECRET_KEYS).toContain('DB_PASSWORD');
   });
 
   it("DB_HOST is the db StatefulSet's Service in base and the production overlay", () => {

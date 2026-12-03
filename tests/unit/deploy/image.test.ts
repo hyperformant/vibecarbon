@@ -34,15 +34,18 @@ vi.mock('../../../src/lib/command.js', async (orig) => {
 const { runCommandAsync } = await import('../../../src/lib/command.js');
 
 describe('generateLocalImageTag', () => {
-  it('generates a clean-tree tag from project + sha + timestamp', () => {
-    const tag = generateLocalImageTag({
-      projectName: 'myproj',
-      gitSha: 'abc1234',
-      isDirty: false,
-      timestamp: '20260425143000',
-    });
-    expect(tag).toBe('vibecarbon-local/myproj:abc1234-20260425143000');
-  });
+  it.each([['abc1234'], ['nogit']])(
+    'generates a clean-tree tag from project + sha (%s) + timestamp',
+    (gitSha) => {
+      const tag = generateLocalImageTag({
+        projectName: 'myproj',
+        gitSha,
+        isDirty: false,
+        timestamp: '20260425143000',
+      });
+      expect(tag).toBe(`vibecarbon-local/myproj:${gitSha}-20260425143000`);
+    },
+  );
 
   it('marks dirty trees with -dirty in the tag', () => {
     const tag = generateLocalImageTag({
@@ -52,16 +55,6 @@ describe('generateLocalImageTag', () => {
       timestamp: '20260425143000',
     });
     expect(tag).toBe('vibecarbon-local/myproj:abc1234-dirty-20260425143000');
-  });
-
-  it('falls back to "nogit" sha when git is unavailable', () => {
-    const tag = generateLocalImageTag({
-      projectName: 'myproj',
-      gitSha: 'nogit',
-      isDirty: false,
-      timestamp: '20260425143000',
-    });
-    expect(tag).toBe('vibecarbon-local/myproj:nogit-20260425143000');
   });
 
   it('preserves projectName with hyphens', () => {

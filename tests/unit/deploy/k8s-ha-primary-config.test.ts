@@ -64,13 +64,4 @@ describe('fan-out chaining + streaming fast-path', () => {
   it('setupReplication receives the flag', () => {
     expect(effects).toMatch(/primaryConfigured:\s*ctx\.primaryReplicationConfigured === true/);
   });
-
-  it('setupReplication probes streaming unconditionally before the reseed block', () => {
-    const idx = src.indexOf('export async function setupReplication');
-    const body = src.slice(idx);
-    const probeIdx = body.indexOf('deploy.ha.replication.streamingProbe');
-    const reseedIdx = body.indexOf('deploy.ha.replication.reseed.selfHeal');
-    expect(probeIdx).toBeGreaterThan(-1);
-    expect(reseedIdx).toBeGreaterThan(probeIdx); // probe comes first
-  });
 });

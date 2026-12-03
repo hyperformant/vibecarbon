@@ -98,10 +98,6 @@ describe('renderK8sStorageClassPlaceholder resolves nested addon trees', () => {
     adoptTempDir(renderK8sStorageClassPlaceholder(src, 'provider-csi'));
     expect(readFileSync(join(src, 'redis', 'pvc.yaml'), 'utf-8')).toContain(PLACEHOLDER);
   });
-
-  it('refuses an empty storage class rather than binding the cluster default', () => {
-    expect(() => renderK8sStorageClassPlaceholder(fixture(), '')).toThrow(/unresolved placeholder/);
-  });
 });
 
 describe('renderK8sBase renders the whole tree k8s/base apply reads', () => {

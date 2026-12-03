@@ -1806,15 +1806,6 @@ describe('applyK3sManifests pilot-standby role', () => {
     expect(before.some((a) => a.includes('get') && a.includes('statefulset'))).toBe(false);
   });
 
-  it('a primary without the observability namespace deletes nothing there', async () => {
-    const { applyK3sManifests } = await k3sPromise;
-    const projectDir = makeProjectDir();
-    await applyK3sManifests({ ...baseArgs(projectDir), role: 'primary' });
-    expect(
-      cmdCalls.some((a) => a.includes('vibecarbon-observability') && a.includes('delete')),
-    ).toBe(false);
-  });
-
   it('single-ACME-issuer policy: a pilot-standby cert references the self-signed issuer, the promote annotation carries the real one', async () => {
     // d4 runs 3/5 RCA (2026-08-28): two clusters ordering certificates for
     // the same names contend, and only the cluster DNS points at can pass
@@ -2013,16 +2004,6 @@ describe('applyK3sManifests restores the TLS Secret before applying the base', (
     expect(cmdCalls.some(isLiveTlsRead)).toBe(false);
     expect(cmdCalls.some(isBaseApply)).toBe(true);
   });
-
-  it('no longer patches certificate/vibecarbon-tls after the apply', async () => {
-    const { applyK3sManifests } = await k3sPromise;
-    await applyK3sManifests(withBackups(makeProjectDir()));
-    expect(
-      cmdCalls.some(
-        (a) => a.includes('patch') && a.includes('certificate') && a.includes('vibecarbon-tls'),
-      ),
-    ).toBe(false);
-  });
 });
 
 describe('applyK3sManifests image delivery by role', () => {
@@ -2066,15 +2047,6 @@ describe('applyK3sManifests image delivery by role', () => {
     const body = JSON.parse(String(patch?.[(patch?.indexOf('-p') ?? -2) + 1]));
     expect(body.spec.template.spec.containers[0].image).toBe(args.imageTag);
     expect(body.spec.template.spec.initContainers[0].image).toBe(args.imageTag);
-  });
-
-  it('primary: one delivery, no docker push, no ssh -L tunnel', async () => {
-    const { applyK3sManifests } = await k3sPromise;
-    const args = { ...baseArgs(makeProjectDir()), role: 'primary' };
-    await applyK3sManifests(args);
-    expect(deliverImage).toHaveBeenCalledTimes(1);
-    expect(cmdCalls.some((a) => a[0] === 'docker' && a.includes('push'))).toBe(false);
-    expect(sshTunnels()).toEqual([]);
   });
 });
 

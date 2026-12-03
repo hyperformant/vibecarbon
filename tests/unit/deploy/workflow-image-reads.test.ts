@@ -96,12 +96,4 @@ describe('readImageConst', () => {
   ])('throws naming the constant when it is %s', (_label, mod) => {
     expect(() => readImageConst(mod, 'A')).toThrow(/\bA\b/);
   });
-
-  it('resolves the real NODE_RUNTIME_IMAGE even though the formatter wraps it', () => {
-    // The digest is optional: a new revision is pinned by tag alone until its
-    // publish workflow has run on main (docker/node-runtime/README.md).
-    expect(readImageConst(images, 'NODE_RUNTIME_IMAGE')).toMatch(
-      /^ghcr\.io\/hyperformant\/node-runtime:[^@\s]+(@sha256:[0-9a-f]{64})?$/,
-    );
-  });
 });

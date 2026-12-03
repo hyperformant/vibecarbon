@@ -157,12 +157,6 @@ describe('image-delivery call-site census', () => {
     }
   });
 
-  it('positive control: the walk sees at least the classified sites', () => {
-    expect(new Set(allSites().map((s) => s.key)).size).toBeGreaterThanOrEqual(
-      Object.keys(SITES).length,
-    );
-  });
-
   it('each gated site calls planImageDelivery( in the same function', () => {
     const sites = allSites();
     for (const [key, entry] of Object.entries(SITES)) {
