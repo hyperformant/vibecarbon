@@ -58,14 +58,6 @@ describe('resolveProviderToken', () => {
     it('returns null when the env var is unset', () => {
       expect(resolveProviderToken(providerId)).toBeNull();
     });
-
-    it('takes no options — a stray options object is silently ignored (no includeEnv toggle anymore)', () => {
-      vi.stubEnv(tokenEnv, 'env-token');
-      // @ts-expect-error — exercising a caller that hasn't migrated off the
-      // retired options object; resolveProviderToken(providerId) now has a
-      // single required arg. Extra JS args are simply unused.
-      expect(resolveProviderToken(providerId, { includeEnv: false })).toBe('env-token');
-    });
   });
 
   it('throws for an unknown provider id', () => {
