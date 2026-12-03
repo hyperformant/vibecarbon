@@ -7,7 +7,8 @@
  *
  * Rule: a type this deploy was asked for (`deploy -server-type`, threaded as
  * ctx.serverTypeRequested) applies to both stacks, as before; otherwise each
- * stack keeps its server's recorded type.
+ * stack keeps its server's recorded type. The deploy wizard asks only before
+ * the pair has run (ha-running-pair-server-type.test.ts).
  *
  * Same stop-early harness as compose-ha-standby-server-type.test.ts.
  */
