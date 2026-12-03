@@ -2454,9 +2454,18 @@ mutation-checked), and
 
 ### 2026-12: stalled resizes, GitOps rollouts, the deploy branch lock, Scaleway prices, add-on workloads, the k8s-ha handover
 
-#### 2026-12-02: k8s-ha scale proves streaming after the primary too; a standby takes a bigger type from the whole catalog (#TBD)
+#### 2026-12-02: k8s scale records each resize before waiting; k8s-ha proves streaming after the primary too; a standby takes a bigger type from the whole catalog (#TBD)
 
-Two fixes to #700.
+Three fixes to #700.
+
+Both k8s plans save the new sizes (`update-project-config`) straight after the
+last resize: after `apply-scale-changes` on k8s, after `resize-primary` on
+k8s-ha, as `record-standby` already does for the standby. It ran after
+`verify-ready`, so a primary whose pods never became Ready, or a scale killed
+in that wait, was resized but recorded at its old types, and the next deploy
+(which keeps recorded types since #698) resized it back. Everything the step
+writes (types, autoscaler bounds, a moved database node's addresses) is known
+once the up returns, so the whole write moves.
 
 k8s-ha `scale` reads the standby streaming again once the primary's resize is
 recorded (`verify-streaming` in `k8sHaScaleSteps`, the same
@@ -2480,8 +2489,11 @@ CPU class first, then the provider's class order, smallest first where prices
 are unknown (`catalogBySize`): tor1 gets `s-4vcpu-8gb-intel`. Only declared
 classes count, so never an ARM, GPU or other classless type. Every type that
 resolved before resolves the same, a stock-out of candidate-sized types still
-refuses, and a provider with one class (Linode) or no live catalog is
-unchanged.
+refuses, and no live catalog is unchanged. Linode, the one provider without
+classes, needs no fallback: its catalog is global (`parseCatalog` lists every
+type in every region), so any type it lists is the standby's own type
+everywhere. Its parsed catalog also drops the API's class, so a
+class-restricted pick could not be made there.
 
 **Why:** the primary is serving when the second read runs, and failing the
 scale then would report a finished resize as a failure while saying nothing
@@ -2490,18 +2502,23 @@ next deploy read. compose-ha scale gives the same verdict for a reseed it
 cannot prove. The candidates are the small default sizes, so every scale up
 past them on a pair whose locations differ in stock was refused.
 
-**Do not undo:** do not drop the second streaming read, move it before
+**Do not undo:** do not move a side's record after any wait that follows its
+resize (readiness or streaming): a redeploy builds each side from its record.
+Do not drop the second streaming read, move it before
 `update-project-config` (a degraded verdict must not cost the primary's
 record), or make it fail the scale. Do not let the whole-catalog pick replace
 a candidate pick, or reach a type the candidates cover: that would change
 default deploy sizes and turn stock-out refusals into larger servers.
 
 **Guard:** `tests/unit/scale/k8s-ha-scale-order.test.ts` (streaming after the
-primary; not streaming records degraded and completes),
-`tests/unit/deploy/plan/scale-plan.test.ts`,
+primary; not streaming records degraded and completes; a readiness wait that
+fails after the resize leaves the new types on record, on k8s and k8s-ha),
+`tests/unit/deploy/plan/scale-plan.test.ts` (each resize is followed by its
+record),
 `tests/unit/lib/ha-cpu-class.test.ts` (a type bigger than every candidate on
 DigitalOcean, Hetzner, Vultr and Scaleway; unknown prices; never ARM; a
-stock-out still null; offline unchanged),
+stock-out still null; offline unchanged; Linode resolves every bigger type to
+itself in every region),
 `tests/unit/scale/compose-ha-settle-types.test.ts`,
 `tests/unit/scale/k8s-ha-standby-sells-type.test.ts`,
 `tests/unit/deploy/standby-default-prompts.test.ts`.
