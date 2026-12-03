@@ -153,15 +153,20 @@ describe('verify-health: compose and compose-ha ask the app on the role primary'
     ]);
   });
 
-  it('an unhealthy app fails both tiers the same way: one error, exit 1', async () => {
+  it('an unhealthy app fails both tiers the same way: one error, a throw, never an exit', async () => {
+    // A throw lets the deploy's finally blocks run (the bundle's removal, the
+    // deploy log's flush); the CLI's entry handler exits 1 on it.
     const seen: Record<string, unknown> = {};
     for (const tier of ['compose', 'compose-ha']) {
       H.spins.length = 0;
       error.mockClear();
       H.appHealth.mockResolvedValue(UNHEALTHY);
-      await expect(EFFECTS.verifyHealth(tierCtx(tier))).rejects.toThrow('process.exit(1)');
+      await expect(EFFECTS.verifyHealth(tierCtx(tier))).rejects.toThrow(
+        /^App health probe failed: status fail$/,
+      );
       seen[tier] = { spins: [...H.spins], errors: error.mock.calls.map((c) => c[0]) };
     }
+    expect(exit).not.toHaveBeenCalled();
     expect(seen['compose-ha']).toEqual(seen.compose);
     expect(seen.compose).toEqual({
       spins: [
@@ -295,7 +300,7 @@ describe('snapshot-tls: what each runtime saves', () => {
  * finalize-config marks the environment deployed.
  */
 describe('compose-ha: the plan fails the deploy on an unhealthy primary', () => {
-  it('stops at verify-health with compose’s exit and message; nothing after it runs', async () => {
+  it('stops at verify-health with compose’s error and message; nothing after it runs', async () => {
     H.appHealth.mockResolvedValue(UNHEALTHY);
     const ran: string[] = [];
     const steps = planDeploy('compose-ha');
@@ -306,8 +311,8 @@ describe('compose-ha: the plan fails the deploy on an unhealthy primary', () => 
     );
     await expect(
       runPlan(steps, tierCtx('compose-ha'), { ...stubs, verifyHealth: EFFECTS.verifyHealth }),
-    ).rejects.toThrow(/\[step:verify-health\].*process\.exit\(1\)/s);
-    expect(exit).toHaveBeenCalledWith(1);
+    ).rejects.toThrow(/^\[step:verify-health\] App health probe failed: status fail$/);
+    expect(exit).not.toHaveBeenCalled();
     expect(H.appHealth).toHaveBeenCalledWith('10.0.0.1', '/k', 'proj', { domain: DOMAIN });
     expect(error.mock.calls.map((c) => c[0])).toEqual([
       `Deploy produced an unhealthy app (probe status: fail):\n${UNHEALTHY.details}`,

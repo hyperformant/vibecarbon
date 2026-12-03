@@ -29,15 +29,20 @@ import { createTempDir } from '../../_shared/temp-dir.js';
 
 const STAGING = 'https://acme-staging-v02.api.letsencrypt.org/directory';
 
-/** Every key a deploy asks of a project (findMissingRequiredEnv), set. */
+/**
+ * Every key a deploy asks of a project (findMissingRequiredEnv), set. Each
+ * value holds a `%`, which mkdtemp's random suffix never has: an error that
+ * names the project's temp dir (`/tmp/vc-shipped-env-Xdb4pg/.env lacks ...`)
+ * can then contain none of them by chance.
+ */
 const REQUIRED = {
-  ADMIN_EMAIL: 'admin@example.com',
-  ADMIN_PASSWORD: 'admin-pw',
-  APP_DB_PASSWORD: 'app-db',
-  BETTER_AUTH_SECRET: 'auth',
-  DB_PASSWORD: 'db',
-  POSTGRES_PASSWORD: 'pg',
-  REPL_PASSWORD: 'repl',
+  ADMIN_EMAIL: 'admin%@example.com',
+  ADMIN_PASSWORD: 'admin%pw',
+  APP_DB_PASSWORD: 'app%db',
+  BETTER_AUTH_SECRET: 'auth%',
+  DB_PASSWORD: 'db%',
+  POSTGRES_PASSWORD: 'pg%',
+  REPL_PASSWORD: 'repl%',
 };
 
 function project(files: { env?: Record<string, string>; local?: Record<string, string> }) {
@@ -114,11 +119,11 @@ describe('a k8s deploy ships .env, never .env.local', () => {
     const { app, infra } = render(dir);
     expect(app).toMatchObject({
       BETTER_AUTH_SECRET: 'shipped-auth',
-      APP_DB_PASSWORD: 'app-db',
+      APP_DB_PASSWORD: 'app%db',
       SITE_URL: 'https://example.com',
       VIBECARBON_ENV: 'prod',
     });
-    expect(infra.DB_PASSWORD).toBe('db');
+    expect(infra.DB_PASSWORD).toBe('db%');
   });
 
   // With Secrets written whole (secret-apply.js), an empty map would take
