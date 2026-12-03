@@ -19,10 +19,10 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseEnv } from 'node:util';
 import { describe, expect, it, vi } from 'vitest';
 import { renderBundle } from '../../../src/lib/deploy/bundle.js';
 import { buildDbManifestValues, renderK8sBase } from '../../../src/lib/deploy/k8s/k3s.js';
+import { parseDotenv } from '../../../src/lib/dotenv.js';
 import {
   CHANNEL_IMAGES,
   CHANNEL_KUBERNETES_IMAGES,
@@ -224,7 +224,7 @@ describe('every image token in a template is one a deploy fills', () => {
     let bundle = '';
     try {
       bundle = renderBundle('proj', {});
-      const env = parseEnv(readFileSync(join(bundle, '.env'), 'utf-8'));
+      const env = parseDotenv(readFileSync(join(bundle, '.env'), 'utf-8'));
       expect(env.TRAEFIK_IMAGE).toBe(traefikImageRef());
       expect(env.DOCKER_SOCKET_PROXY_IMAGE).toBe(dockerSocketProxyImageRef());
     } finally {
