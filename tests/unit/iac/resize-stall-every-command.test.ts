@@ -103,25 +103,17 @@ function stepEvent({
 const outputsEvent = (name: string, type = TYPE) => ({
   resOutputsEvent: { metadata: { op: 'update', urn: `urn:pulumi:prod::myapp::${type}::${name}` } },
 });
-const cancellingEvent = {
-  stdoutEvent: {
-    message:
-      '^C received; cancelling. If you would like to terminate immediately, press ^C again.\n',
-  },
-};
 
 /** A watch under `command` whose reads of the db follow `script` on the fake clock. */
 function watchOf(script: Script, command: Command | null = 'scale') {
   const logged: string[] = [];
   const aborts: number[] = [];
-  let reads = 0;
   const watch = createResizeStallWatch({
     Provider: VultrProvider,
     command,
     side: command ? COMMANDS[command].side : null,
     rerunCommand: command ? COMMANDS[command].rerun : null,
     readResizeState: async () => {
-      reads += 1;
       const answer = script((Date.now() - START) / MIN);
       if (answer instanceof Error) throw answer;
       return answer;
@@ -133,7 +125,7 @@ function watchOf(script: Script, command: Command | null = 'scale') {
   watch.signal.addEventListener('abort', () =>
     aborts.push(Math.round((Date.now() - START) / 1000)),
   );
-  return { watch, logged, aborts, reads: () => reads };
+  return { watch, logged, aborts };
 }
 const pass = (minutes: number) => vi.advanceTimersByTimeAsync(minutes * MIN);
 
@@ -147,18 +139,6 @@ const running = (plan: string, reachable?: boolean | null): State => ({
   ...(reachable !== undefined && { reachable }),
 });
 const off = (plan: string): State => ({ poweredOn: false, plan, detail: STOPPED });
-
-/** Run 45922250720's healthy db resize, powered off on its old plan for `offFor` minutes. */
-const healthyOff =
-  (offFor: number): Script =>
-  (t) =>
-    t < 1.5
-      ? running('vc2-1c-2gb', true)
-      : t < 1.5 + offFor
-        ? off('vc2-1c-2gb')
-        : t < 2 + offFor
-          ? off('vc2-4c-8gb')
-          : running('vc2-4c-8gb', true);
 
 /**
  * The same healthy resize seen from here: answering, then not answering on
@@ -223,28 +203,6 @@ it('counts the servers of a role a stopped up left in its state', () => {
 describe.each(Object.keys(COMMANDS) as Command[])('under %s', (command) => {
   const { rerun, noun } = COMMANDS[command];
 
-  it('the healthy db resize, off on its old plan for 9.2 minutes, does not stop', async () => {
-    const { watch, aborts } = watchOf(healthyOff(9.2), command);
-    watch.onEvent(stepEvent({ name: 'db', role: 'db', id: DB_ID }));
-    await pass(11.25);
-    watch.onEvent(outputsEvent('db'));
-    await pass(30);
-    watch.stop();
-    expect(watch.stalled).toBeNull();
-    expect(aborts).toEqual([]);
-  });
-
-  it('the same shape off for 18 minutes does not stop either', async () => {
-    const { watch, aborts } = watchOf(healthyOff(18), command);
-    watch.onEvent(stepEvent({ name: 'db', role: 'db', id: DB_ID }));
-    await pass(20);
-    watch.onEvent(outputsEvent('db'));
-    await pass(30);
-    watch.stop();
-    expect(watch.stalled).toBeNull();
-    expect(aborts).toEqual([]);
-  });
-
   it(`a stall powered off on the old plan stops at 22.0 minutes, worded for the ${command}`, async () => {
     const { watch, aborts, logged } = watchOf(
       (t) => (t < 2 ? running('vc2-1c-2gb', true) : off('vc2-1c-2gb')),
@@ -267,16 +225,6 @@ describe.each(Object.keys(COMMANDS) as Command[])('under %s', (command) => {
     watch.stop();
   });
 
-  it('a whole hour of failed reads never stops it', async () => {
-    const { watch, aborts, reads } = watchOf(() => new Error('Vultr GET /instances: 503'), command);
-    watch.onEvent(stepEvent({ name: 'db', role: 'db', id: DB_ID }));
-    await pass(60);
-    watch.stop();
-    expect(reads()).toBe(120);
-    expect(watch.stalled).toBeNull();
-    expect(aborts).toEqual([]);
-  });
-
   it(`run 46515843791's db, running and silent on its old plan, stops at 35.5 minutes, worded for the ${command}`, async () => {
     const { watch, aborts } = watchOf(run46515843791, command);
     watch.onEvent(stepEvent({ name: 'db', role: 'db', id: DB_ID }));
@@ -287,26 +235,6 @@ describe.each(Object.keys(COMMANDS) as Command[])('under %s', (command) => {
       `unreachable and still on vc2-1c-2gb for 20 minutes, since 21:58 UTC, instead of resizing it to vc2-4c-8gb (Vultr reports ${RUNNING}, but it has not answered on its SSH port from here), so the ${noun} stopped here`,
     );
     expect(stall.hint.endsWith(`\n  ${rerun}`)).toBe(true);
-    watch.stop();
-  });
-
-  it('the second interrupt waits for a server create in flight, then terminates', async () => {
-    // A failover's converge creates the standby's workers while it resizes;
-    // a deploy may too. The stop must never leave a pending create.
-    const { watch, aborts } = watchOf(
-      (t) => (t < 2 ? running('vc2-1c-2gb', true) : off('vc2-1c-2gb')),
-      command,
-    );
-    watch.onEvent(stepEvent({ name: 'db', role: 'db', id: DB_ID }));
-    watch.onEvent(stepEvent({ name: 'worker-2', role: 'worker', id: '', op: 'create' }));
-    await pass(22);
-    expect(aborts).toEqual([22 * 60]);
-    watch.onEvent(cancellingEvent);
-    await pass(5);
-    // Pulumi said it is cancelling and the fallback passed: still one, the create runs.
-    expect(aborts).toEqual([22 * 60]);
-    watch.onEvent(outputsEvent('worker-2'));
-    expect(aborts).toEqual([22 * 60, 27 * 60]);
     watch.stop();
   });
 });

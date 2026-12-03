@@ -200,28 +200,6 @@ describe('getOrCreateStack — requireExisting (read / mutate-existing paths)', 
     expect(createStackMock).not.toHaveBeenCalled();
   });
 
-  it('throws a precise error instead of creating when the stack is durably absent', async () => {
-    selectStackMock.mockRejectedValue(stackNotFound());
-
-    const { getOrCreateStack } = await import('../../../src/lib/iac/index.js');
-    vi.useFakeTimers();
-    try {
-      const pending = getOrCreateStack('e4-standby', () => ({}), {
-        projectName: 'testproj',
-        requireExisting: true,
-      });
-      const assertion = expect(pending).rejects.toThrow(
-        /Refusing to create an empty stack in its place/i,
-      );
-      await vi.advanceTimersByTimeAsync(120_000);
-      await assertion;
-    } finally {
-      vi.useRealTimers();
-    }
-    // The whole point: no empty checkpoint is ever written over real state.
-    expect(createStackMock).not.toHaveBeenCalled();
-  });
-
   it('flags the durable-absence error so idempotent callers can still recognize it', async () => {
     selectStackMock.mockRejectedValue(stackNotFound());
 

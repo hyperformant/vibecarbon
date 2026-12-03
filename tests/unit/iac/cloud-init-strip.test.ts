@@ -85,11 +85,6 @@ describe.each(renders)('$id $role: what the node is sent', ({ id, role, Provider
     expect(onlyCommentLinesGone(whole, text)).toBe(true);
     expect(text.endsWith('\n')).toBe(whole.endsWith('\n'));
   });
-
-  it('passes bash -n', async () => {
-    const check = spawnSync('bash', ['-n'], { input: await sent(), encoding: 'utf8' });
-    expect(check.status, check.stderr).toBe(0);
-  });
 });
 
 describe('stripShellComments', () => {

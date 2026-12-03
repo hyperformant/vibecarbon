@@ -76,6 +76,11 @@ describe('buildEnv', () => {
       const env = buildEnv({ provider });
       expect(env[ownTokenEnv]).toBeUndefined();
     });
+  });
+
+  // The rest does not depend on the provider, so it runs once.
+  describe('provider: hetzner', () => {
+    const provider = 'hetzner';
 
     it('sets AWS access/secret keys from s3Config creds', () => {
       const env = buildEnv({

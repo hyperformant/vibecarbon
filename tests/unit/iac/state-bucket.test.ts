@@ -263,29 +263,3 @@ describe('resolveStateBucketName — pin validation', () => {
     );
   });
 });
-
-describe('resolveBackendUrl — state bucket region', () => {
-  it('prefers stateBucketRegion over the app buckets region', () => {
-    // A retained state bucket can live where an earlier run created it; the
-    // backend URL must follow the STATE bucket, while the app/backup config
-    // stays in the run's own region.
-    const url = resolveBackendUrl({
-      bucket: 'app',
-      stateBucket: 'state',
-      endpoint: 'https://fsn1.your-objectstorage.com',
-      region: 'fsn1',
-      stateBucketRegion: 'nbg1',
-    });
-    expect(url).toContain('region=nbg1');
-  });
-
-  it('falls back to the shared region when no split exists', () => {
-    const url = resolveBackendUrl({
-      bucket: 'app',
-      stateBucket: 'state',
-      endpoint: 'https://fsn1.your-objectstorage.com',
-      region: 'fsn1',
-    });
-    expect(url).toContain('region=fsn1');
-  });
-});

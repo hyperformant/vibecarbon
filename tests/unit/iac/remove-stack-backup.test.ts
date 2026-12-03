@@ -98,21 +98,24 @@ describe('removeStackBackup', () => {
     expect(s3.objects).toEqual([KEY]);
   });
 
-  it('says nothing for a backend vibecarbon does not manage', async () => {
-    const log = vi.spyOn(progress, 'progressLog').mockImplementation(() => {});
-    try {
-      expect(
-        await removeStackBackup({
-          backendUrl: 'azblob://container',
-          pulumiProject: 'proj',
-          stackName: 'e1',
-        }),
-      ).toBe(false);
-      expect(log).not.toHaveBeenCalled();
-    } finally {
-      log.mockRestore();
-    }
-  });
+  it.each(['azblob://container', 'https://api.pulumi.com'])(
+    'says nothing for a backend vibecarbon does not manage (%s)',
+    async (backendUrl) => {
+      const log = vi.spyOn(progress, 'progressLog').mockImplementation(() => {});
+      try {
+        expect(
+          await removeStackBackup({
+            backendUrl,
+            pulumiProject: 'proj',
+            stackName: 'e1',
+          }),
+        ).toBe(false);
+        expect(log).not.toHaveBeenCalled();
+      } finally {
+        log.mockRestore();
+      }
+    },
+  );
 
   it('names the HTTP status when the error has no code', async () => {
     const log = vi.spyOn(progress, 'progressLog').mockImplementation(() => {});
@@ -149,16 +152,6 @@ describe('removeStackBackup', () => {
     } finally {
       log.mockRestore();
     }
-  });
-
-  it('a backend vibecarbon does not manage is not touched and reports false', async () => {
-    expect(
-      await removeStackBackup({
-        backendUrl: 'https://api.pulumi.com',
-        pulumiProject: 'proj',
-        stackName: 'e1',
-      }),
-    ).toBe(false);
   });
 });
 
