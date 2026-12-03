@@ -138,6 +138,10 @@ describe('buildDigitalOceanK8sProgram — resource graph (via Pulumi mocks)', ()
   let outputs: Record<string, unknown>;
 
   beforeAll(async () => {
+    // Every assertion below reads the whole array and the counter-derived
+    // addresses, so this run starts from none, whichever block ran first.
+    capturedResources.length = 0;
+    dropletCounter = 0;
     const program = buildDigitalOceanK8sProgram(baseConfig);
     const rawOutputs = await program();
     // sshKey, vpc, tag, firewall, master, db, worker-1, worker-2 = 8

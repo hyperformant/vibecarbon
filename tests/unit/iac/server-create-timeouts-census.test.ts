@@ -296,7 +296,9 @@ describe('server-class create timeouts (census)', () => {
   // program's value. No program sets it, so every up after a refresh sent the
   // root volume alone and Scaleway detached the database's PersistentVolume
   // (the 2026-11-27 resize scales, s3 and s4). Ignored, the up leaves it be.
-  it.each(Object.keys(PROGRAMS))(
+  // Only Scaleway's server has the list (the census below), so only its
+  // programs can break this.
+  it.each(Object.keys(PROGRAMS).filter((f) => f.startsWith('scaleway-')))(
     '%s: every server-class resource leaves its attached volumes to the CSI driver',
     async (file) => {
       const resources = await runProgram(file);
@@ -308,7 +310,10 @@ describe('server-class create timeouts (census)', () => {
             attachedVolumesInput?: string;
           }
         ).attachedVolumesInput;
-        if (!input) continue;
+        expect(
+          input,
+          `${file}: ${server.type} "${server.name}" names no attached-volume list`,
+        ).toBe('additionalVolumeIds');
         // The program never declares the list, so ignoring it hides nothing
         // the program means to change.
         expect(
@@ -404,15 +409,14 @@ describe('server-class create timeouts (census)', () => {
     },
   );
 
-  it.each(Object.keys(PROGRAMS))(
+  it.each(Object.keys(PROGRAMS).filter((f) => f.endsWith('-k8s.js')))(
     '%s: k8s workers are rebuilt by their join target, not their user data',
     async (file) => {
       const resources = await runProgram(file);
       const workers = resources.filter(
         (r) => r.token in SERVER_RESOURCE_TYPES && /^worker-/.test(r.name),
       );
-      if (file.endsWith('-k8s.js'))
-        expect(workers.length, `${file} has no worker`).toBeGreaterThan(0);
+      expect(workers.length, `${file} has no worker`).toBeGreaterThan(0);
       for (const w of workers) {
         const opts = (w.opts ?? {}) as {
           replacementTrigger?: { apply: (f: (v: string) => void) => unknown };

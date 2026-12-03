@@ -1,13 +1,47 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import * as pulumi from '@pulumi/pulumi';
 import { load as loadYaml } from 'js-yaml';
-import { describe, expect, it } from 'vitest';
-import { loadScalewayComposeUserData } from '../../../src/lib/iac/programs/scaleway-compose.js';
-import { ScalewayProvider } from '../../../src/lib/providers/scaleway.js';
-import { REPO_ROOT } from '../../_shared/source-files.js';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { unsealMockInput } from '../../_shared/pulumi-secrets.js';
 
-const PROGRAM_PATH = join(REPO_ROOT, 'src', 'lib', 'iac', 'programs', 'scaleway-compose.js');
-const programSource = readFileSync(PROGRAM_PATH, 'utf-8');
+// The real resource classes, and only those the program builds: one it
+// reached for beyond these (a deprecated flat alias such as
+// scaleway.InstanceServer, or a miscased scaleway.iam.SSHKey) is undefined
+// here and fails to construct.
+vi.mock('@pulumiverse/scaleway', async (orig) => {
+  const actual = (await orig()) as Record<string, Record<string, unknown>>;
+  const only = (ns: string, classes: string[]) =>
+    Object.fromEntries(classes.map((k) => [k, actual[ns][k]]));
+  return {
+    iam: only('iam', ['SshKey']),
+    instance: only('instance', ['SecurityGroup', 'Ip', 'Server']),
+  };
+});
+
+import {
+  buildScalewayComposeProgram,
+  loadScalewayComposeUserData,
+} from '../../../src/lib/iac/programs/scaleway-compose.js';
+import { ScalewayProvider } from '../../../src/lib/providers/scaleway.js';
+
+// biome-ignore lint/suspicious/noExplicitAny: mock inputs of every resource shape
+type Captured = { type: string; name: string; inputs: Record<string, any> };
+const captured: Captured[] = [];
+const ZONE = 'fr-par-1';
+
+pulumi.runtime.setMocks(
+  {
+    newResource(args: pulumi.runtime.MockResourceArgs) {
+      captured.push({ type: args.type, name: args.name, inputs: args.inputs });
+      // A zoned resource's id is `<zone>/<uuid>` (the bridged provider's form).
+      return { id: `${ZONE}/${args.name}-uuid`, state: { ...args.inputs, address: '51.15.0.9' } };
+    },
+    call(args: pulumi.runtime.MockCallArgs) {
+      return args.inputs;
+    },
+  },
+  'vibecarbon',
+  'test',
+);
 
 // Same parity check as the DO/Linode/Vultr splices: `ubuntu_resolute` ships no
 // Docker (the Docker InstantApp's base OS is unpinnable — audit), so the
@@ -53,102 +87,86 @@ describe('loadScalewayComposeUserData (wire-encoding guard)', () => {
   });
 });
 
-// Source pins for wire-shape decisions that can't execute in a unit test
-// (constructing Pulumi resources needs a live stack). Each pin names the
-// failure it prevents; the audit is the source for every literal.
-describe('scaleway-compose.js source pins', () => {
-  it('pins deleteOnTermination: true EXPLICITLY on the SBS root volume (terminate only detaches sbs_volume)', () => {
-    expect(programSource).toContain('deleteOnTermination: true');
+// The wire-shape decisions, read from the resources the program registers.
+// Each names the failure it prevents; the audit is the source for every literal.
+describe('buildScalewayComposeProgram resources', () => {
+  // biome-ignore lint/suspicious/noExplicitAny: the program's outputs, resolved
+  let outputs: Record<string, any>;
+  const of = (type: string) => {
+    const found = captured.filter((r) => r.type === type);
+    expect(found, type).toHaveLength(1);
+    return found[0].inputs;
+  };
+
+  beforeAll(async () => {
+    captured.length = 0;
+    const raw = await buildScalewayComposeProgram({
+      projectName: 'acme',
+      environment: 'prod',
+      sshPublicKey: 'ssh-ed25519 AAAAtest test@example.com\n',
+      location: ZONE,
+      serverType: 'DEV1-S',
+      allowedSshIps: ['203.0.113.5/32'],
+      labels: { 'managed-by': 'vibecarbon' },
+    })();
+    outputs = await pulumi.output(raw).promise();
   });
 
-  it('spells volumeType with a provider ENUM VALUE, not a camelCased one', () => {
-    // This pin previously asserted `volumeType: 'sbsVolume'` — it locked in a
-    // typo and reported green while every Scaleway provision failed at the
-    // API: "expected volume_type to be one of [...], got sbsVolume"
-    // (CI run 31706718048). A source pin that only echoes the source proves
-    // nothing; assert against the provider's ACCEPTED SET instead, so the
-    // test can disagree with the code.
-    //
-    // Pulumi camelCases property NAMES (volume_type -> volumeType) but passes
-    // enum VALUES through untouched, which is exactly why `sbsVolume` looked
-    // right sitting next to `sizeInGb`.
+  it('builds the namespaced classes with the audited casings (SshKey not SSHKey; Ip not IP)', () => {
+    expect(captured.map((r) => r.type).sort()).toEqual([
+      'scaleway:iam/sshKey:SshKey',
+      'scaleway:instance/ip:Ip',
+      'scaleway:instance/securityGroup:SecurityGroup',
+      'scaleway:instance/server:Server',
+    ]);
+  });
+
+  it('roots the server on an SBS volume it deletes EXPLICITLY on terminate (terminate only detaches sbs_volume)', () => {
+    // volumeType once held `sbsVolume`, a typo every Scaleway provision
+    // refused: "expected volume_type to be one of [...], got sbsVolume" (CI
+    // run 31706718048). Pulumi camelCases property NAMES but passes enum
+    // VALUES through, so the value is checked against the provider's set.
+    const { rootVolume } = of('scaleway:instance/server:Server');
     const ACCEPTED = ['l_ssd', 'b_ssd', 'unified', 'scratch', 'sbs_volume', 'sbs_snapshot'];
-    const match = /volumeType:\s*'([^']+)'/.exec(programSource);
-    expect(match, 'no volumeType literal found in scaleway-compose.js').not.toBeNull();
-    const value = match?.[1] ?? '';
-    expect(ACCEPTED, `volumeType '${value}' is not a value the provider accepts`).toContain(value);
-    // The root volume must specifically be SBS — see the module header on why
-    // terminate semantics differ per volume type.
-    expect(value).toBe('sbs_volume');
+    expect(ACCEPTED).toContain(rootVolume.volumeType);
+    expect(rootVolume).toMatchObject({ volumeType: 'sbs_volume', deleteOnTermination: true });
   });
 
-  it('pins the marketplace LABEL as the image (UUIDs are per-zone and per-volume-type)', () => {
-    // Same independent-opinion rule as volumeType above: assert the SHAPE the
-    // provider requires, not the literal the source happens to hold. Scaleway
-    // marketplace labels are lowercase snake_case `distro_codename`
-    // (`ubuntu_jammy`, `ubuntu_resolute`) — a camelCased or hyphenated spelling is
-    // rejected at provision time, and a bare UUID is wrong for a different
-    // reason (UUIDs are per-zone AND per-volume-type, so a pinned one breaks
-    // the moment either changes). The program reads the provider's static.
-    expect(programSource).toContain('image: ScalewayProvider.OS_IMAGE,');
-    const value = ScalewayProvider.OS_IMAGE;
-
-    expect(value, `image '${value}' is not a marketplace label`).toMatch(
-      /^[a-z][a-z0-9]*_[a-z0-9_]+$/,
-    );
-    expect(value, `image '${value}' looks like a UUID, not a label`).not.toMatch(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-/i,
-    );
-    // Ubuntu LTS is the only base the cloud-init in this program is written
-    // for (apt/`VERSION_CODENAME`/docker-ce repo layout).
-    expect(value).toMatch(/^ubuntu_/);
-    expect(value).toBe('ubuntu_resolute');
+  it('boots the marketplace LABEL, not a UUID (UUIDs are per-zone and per-volume-type)', () => {
+    // Labels are lowercase snake_case `distro_codename`; a camelCased or
+    // hyphenated spelling is refused at provision time. Ubuntu LTS is the
+    // only base this program's cloud-init is written for.
+    const { image } = of('scaleway:instance/server:Server');
+    expect(image).toBe(ScalewayProvider.OS_IMAGE);
+    expect(image).toMatch(/^[a-z][a-z0-9]*_[a-z0-9_]+$/);
+    expect(image).not.toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-/i);
+    expect(image).toBe('ubuntu_resolute');
   });
 
   it('delivers cloud-init under the `cloud-init` user-data key (the key-value store contract)', () => {
-    expect(programSource).toContain("userData: pulumi.secret({ 'cloud-init': userData })");
+    const userData = unsealMockInput<Record<string, unknown>>(
+      of('scaleway:instance/server:Server').userData,
+    );
+    expect(Object.keys(userData)).toEqual(['cloud-init']);
+    expect(unsealMockInput(userData['cloud-init'])).toBe(loadScalewayComposeUserData());
   });
 
-  it('uses the NAMESPACED exports with the audited casings (SshKey not SSHKey; Ip not IP)', () => {
-    expect(programSource).toContain('new scaleway.iam.SshKey(');
-    expect(programSource).toContain('new scaleway.instance.SecurityGroup(');
-    expect(programSource).toContain('new scaleway.instance.Server(');
-    expect(programSource).toContain('new scaleway.instance.Ip(');
-    // The deprecated flat aliases must never be CONSTRUCTED (the module
-    // doc mentions them by name to warn against them, so this pins the
-    // constructor-call shape, not the bare token).
-    expect(programSource).not.toContain('new scaleway.InstanceServer(');
-    expect(programSource).not.toContain('new scaleway.IamSshKey(');
-    expect(programSource).not.toContain('new scaleway.AccountSshKey(');
-  });
-
-  it('pins stateful: true and drop/accept default policies on the security group', () => {
-    expect(programSource).toContain('stateful: true');
-
-    // Provider ENUM VALUES — `inbound_default_policy` / `outbound_default_policy`
-    // accept exactly `accept` or `drop` (Scaleway provider schema for
-    // scaleway_instance_security_group). Asserting membership first means a
-    // future edit to `'DROP'`, `'deny'`, or `'dropped'` fails HERE with a
-    // readable message instead of at provision time — the volumeType lesson.
-    const ACCEPTED = ['accept', 'drop'];
-    const policies = {
-      inboundDefaultPolicy: /inboundDefaultPolicy:\s*'([^']+)'/.exec(programSource)?.[1] ?? '',
-      outboundDefaultPolicy: /outboundDefaultPolicy:\s*'([^']+)'/.exec(programSource)?.[1] ?? '',
-    };
-    for (const [field, value] of Object.entries(policies)) {
-      expect(ACCEPTED, `${field} '${value}' is not a value the provider accepts`).toContain(value);
-    }
-
-    // And the SECURITY posture on top of validity: inbound is default-deny,
-    // outbound is open. Reversing these would still be provider-valid, which
-    // is exactly why validity alone is not enough of an opinion.
-    expect(policies.inboundDefaultPolicy).toBe('drop');
-    expect(policies.outboundDefaultPolicy).toBe('accept');
+  it('makes the security group stateful, inbound default-deny and outbound open', () => {
+    // `inbound_default_policy` / `outbound_default_policy` accept exactly
+    // `accept` or `drop`; reversing them would still be provider-valid.
+    expect(of('scaleway:instance/securityGroup:SecurityGroup')).toMatchObject({
+      stateful: true,
+      inboundDefaultPolicy: 'drop',
+      outboundDefaultPolicy: 'accept',
+    });
   });
 
   it('strips zoned composite ids to bare UUIDs for the frozen outputs', () => {
-    // Zoned Pulumi resources carry `{zone}/{uuid}` ids; the REST paths the
-    // outputs feed (destroy/scale/status) speak bare UUIDs.
-    expect(programSource).toContain("String(id).split('/').pop()");
+    // The REST paths the outputs feed (destroy/scale/status) speak bare UUIDs.
+    expect(outputs).toMatchObject({
+      serverId: 'server-uuid',
+      firewallId: 'firewall-uuid',
+      sshKeyId: 'ssh-key-uuid',
+    });
   });
 });

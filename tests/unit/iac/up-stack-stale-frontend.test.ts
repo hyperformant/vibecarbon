@@ -601,9 +601,11 @@ describe('isDiyGetTargetPanic — both diy frames or it does not qualify', () =>
  * side, never to the skip.
  */
 describe('upStack — pre-up refresh is skipped only on a provably empty stack', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     createOrSelectStackMock.mockReset();
     progressLogMock.mockReset();
+    // Each test's first open of e1 runs the state probe, whatever ran before.
+    (await import('../../../src/lib/iac/index.js')).__resetStateProbesForTests();
   });
 
   const runUp = async (over: Partial<FakeStack>) => {
@@ -626,6 +628,10 @@ describe('upStack — pre-up refresh is skipped only on a provably empty stack',
   });
 
   it('refreshes when exportStack itself fails — the fail-safe is refresh, not skip', async () => {
+    // A fresh open's probe hands its own read to the refresh decision, and a
+    // probe that cannot read fails the open. Only a later open, its probe
+    // already done, reads the state again here: that read is the one that fails.
+    await runUp({ exportStack: vi.fn().mockResolvedValue(STACK_ONLY) });
     const stack = await runUp({
       exportStack: vi.fn().mockRejectedValue(new Error('backend unreachable')),
     });

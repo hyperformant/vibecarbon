@@ -200,28 +200,6 @@ describe('getOrCreateStack — requireExisting (read / mutate-existing paths)', 
     expect(createStackMock).not.toHaveBeenCalled();
   });
 
-  it('throws a precise error instead of creating when the stack is durably absent', async () => {
-    selectStackMock.mockRejectedValue(stackNotFound());
-
-    const { getOrCreateStack } = await import('../../../src/lib/iac/index.js');
-    vi.useFakeTimers();
-    try {
-      const pending = getOrCreateStack('e4-standby', () => ({}), {
-        projectName: 'testproj',
-        requireExisting: true,
-      });
-      const assertion = expect(pending).rejects.toThrow(
-        /Refusing to create an empty stack in its place/i,
-      );
-      await vi.advanceTimersByTimeAsync(120_000);
-      await assertion;
-    } finally {
-      vi.useRealTimers();
-    }
-    // The whole point: no empty checkpoint is ever written over real state.
-    expect(createStackMock).not.toHaveBeenCalled();
-  });
-
   it('flags the durable-absence error so idempotent callers can still recognize it', async () => {
     selectStackMock.mockRejectedValue(stackNotFound());
 
@@ -253,19 +231,6 @@ describe('read / mutate-existing entry points refuse to create', () => {
     backendLists([]);
   });
 
-  it('getStackOutputs never creates a stack', async () => {
-    selectStackMock.mockResolvedValue({
-      exportStack,
-      outputs: vi.fn().mockResolvedValue({ masterIp: { value: '1.2.3.4' } }),
-    });
-
-    const { getStackOutputs } = await import('../../../src/lib/iac/index.js');
-    const out = await getStackOutputs('e4-standby', () => ({}), { projectName: 'testproj' });
-
-    expect(out).toEqual({ masterIp: '1.2.3.4' });
-    expect(createStackMock).not.toHaveBeenCalled();
-  });
-
   it('destroyStack stays idempotent on a durably-absent stack, without creating one', async () => {
     selectStackMock.mockRejectedValue(stackNotFound('e9'));
 
@@ -279,6 +244,35 @@ describe('read / mutate-existing entry points refuse to create', () => {
     } finally {
       vi.useRealTimers();
     }
+    expect(createStackMock).not.toHaveBeenCalled();
+  });
+
+  // The backend lists no such stack, so an opener without requireExisting
+  // would create one here: each of these must refuse instead.
+  it.each([
+    [
+      'getStackOutputs',
+      // biome-ignore lint/suspicious/noExplicitAny: the module under test is untyped JS
+      (iac: any) => iac.getStackOutputs('e9', () => ({}), { projectName: 'testproj' }),
+    ],
+    [
+      'countStackServers (readStackResources)',
+      // biome-ignore lint/suspicious/noExplicitAny: the module under test is untyped JS
+      (iac: any) => iac.countStackServers('e9', 'worker', { projectName: 'testproj' }),
+    ],
+  ])('%s refuses a missing stack instead of creating one', async (_name, call) => {
+    selectStackMock.mockRejectedValue(stackNotFound('e9'));
+    const iac = await import('../../../src/lib/iac/index.js');
+    await expect(call(iac)).rejects.toThrow(/Refusing to create an empty stack/);
+    expect(createStackMock).not.toHaveBeenCalled();
+  });
+
+  it('removeStackState answers a missing stack as absent, without creating one', async () => {
+    selectStackMock.mockRejectedValue(stackNotFound('e9'));
+    const { removeStackState } = await import('../../../src/lib/iac/index.js');
+    await expect(removeStackState('e9', { projectName: 'testproj' })).resolves.toMatchObject({
+      removed: false,
+    });
     expect(createStackMock).not.toHaveBeenCalled();
   });
 });
@@ -331,14 +325,5 @@ describe('structural pin', () => {
       .filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l))
       .join('\n');
     expect(code).not.toContain('createOrSelectStack');
-  });
-
-  it('the mutate-existing entry points pass requireExisting', () => {
-    const src = readRepoFile('src/lib/iac/index.js');
-    // destroyStack + getStackOutputs + removeStackState + readStackResources
-    // (countStackServers, a stopped failover's count of the workers it left,
-    // and readStackServerSizes, the sizes a failover keeps: a fabricated
-    // empty stack would read as none)
-    expect(src.match(/requireExisting: true/g)).toHaveLength(4);
   });
 });

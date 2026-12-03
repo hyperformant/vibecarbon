@@ -23,8 +23,11 @@
  * removeStackState code paths run against the automation API's shapes.
  */
 import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
+import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createTempDir } from '../../_shared/temp-dir.js';
 
 const selectStackMock = vi.fn();
 const createStackMock = vi.fn(() => {
@@ -131,6 +134,32 @@ describe('removeStackState — state-only stack removal after out-of-band teardo
     // point is that the caller already deleted them out-of-band and verified
     // it (clean leak ledger). A non-forced remove refuses non-empty stacks.
     expect(stack.workspace.removeStack).toHaveBeenCalledWith('civ1', { force: true });
+  });
+
+  // Forced, the stack may still list resources, so its previous copy (.bak)
+  // is the last record of what may have leaked: it goes only when the
+  // caller says the stack holds nothing.
+  it.each([
+    [true, false],
+    [false, true],
+    [undefined, true],
+  ])('removeBackup: %s leaves the .bak in place: %s', async (removeBackup, kept) => {
+    const root = createTempDir('vc-remove-stack-bak-');
+    const dir = join(root, '.pulumi/stacks/testproj');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'civ1.json.bak'), '{}');
+    vi.stubEnv('PULUMI_BACKEND_URL', `file://${root}`);
+    try {
+      selectStackMock.mockResolvedValue(makeStack());
+      const { removeStackState } = await import('../../../src/lib/iac/index.js');
+      const options = removeBackup === undefined ? {} : { removeBackup };
+      await expect(
+        removeStackState('civ1', { projectName: 'testproj', ...options }),
+      ).resolves.toEqual({ removed: true });
+      expect(existsSync(join(dir, 'civ1.json.bak'))).toBe(kept);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('is a no-op (removed: false) when the stack is durably absent', async () => {

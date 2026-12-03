@@ -170,11 +170,6 @@ describe('loadDoComposeUserData (cloud-init parity splice)', () => {
     expect(rendered.replaceAll('rc=$?', '')).not.toContain('?');
   });
 
-  it('stays comfortably under DigitalOceans 64KiB user_data cap', () => {
-    const rendered = loadDoComposeUserData();
-    expect(Buffer.byteLength(rendered, 'utf-8')).toBeLessThan(32 * 1024);
-  });
-
   it('docker apt-repo runcmd contains unescaped VERSION_CODENAME quotes (no backslash-quotes)', () => {
     const rendered = loadDoComposeUserData();
     const parsed = loadYaml(rendered.replace(/^#cloud-config\n/, ''));

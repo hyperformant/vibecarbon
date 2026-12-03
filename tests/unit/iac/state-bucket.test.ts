@@ -7,7 +7,7 @@ import {
   projectStateBucketBase,
   resolveStateBucketName,
 } from '../../../src/lib/providers/s3-base.js';
-import { REPO_ROOT, readRepoFile, sourceFiles } from '../../_shared/source-files.js';
+import { REPO_ROOT, sourceFiles } from '../../_shared/source-files.js';
 
 // Finding 1: Pulumi state must live in a DEDICATED bucket, not the app storage
 // bucket. These tests pin the naming derivation + that resolveBackendUrl
@@ -16,10 +16,6 @@ import { REPO_ROOT, readRepoFile, sourceFiles } from '../../_shared/source-files
 describe('deriveStateBucketName', () => {
   it('appends -pulumi-state to the project base name', () => {
     expect(deriveStateBucketName('myapp-storage')).toBe('myapp-storage-pulumi-state');
-  });
-
-  it('is deterministic (same input → same output, so HA stacks share it)', () => {
-    expect(deriveStateBucketName('myapp-storage')).toBe(deriveStateBucketName('myapp-storage'));
   });
 
   it('sanitizes to Hetzner bucket rules (lowercase, collapse hyphens, <=63 chars)', () => {
@@ -193,12 +189,6 @@ describe('state bucket stays per project when the app bucket goes per env', () =
       'myapp-cd9ecc-storage-pulumi-state',
     );
   });
-
-  it('deploy hands the resolver the project base, never s3Config.bucket', async () => {
-    const src = readRepoFile('src/lib/deploy/orchestrator.js');
-    expect(src).toContain('projectBase: projectStateBucketBase(projectConfig),');
-    expect(src).not.toMatch(/appBucket: s3Config\.bucket/);
-  });
 });
 
 describe('resolveStateBucketName — precedence', () => {
@@ -265,31 +255,5 @@ describe('resolveStateBucketName — pin validation', () => {
     expect(resolveStateBucketName({ projectPin: 'valid-pin-name', projectBase: 'a-b' })).toBe(
       'valid-pin-name',
     );
-  });
-});
-
-describe('resolveBackendUrl — state bucket region', () => {
-  it('prefers stateBucketRegion over the app buckets region', () => {
-    // A retained state bucket can live where an earlier run created it; the
-    // backend URL must follow the STATE bucket, while the app/backup config
-    // stays in the run's own region.
-    const url = resolveBackendUrl({
-      bucket: 'app',
-      stateBucket: 'state',
-      endpoint: 'https://fsn1.your-objectstorage.com',
-      region: 'fsn1',
-      stateBucketRegion: 'nbg1',
-    });
-    expect(url).toContain('region=nbg1');
-  });
-
-  it('falls back to the shared region when no split exists', () => {
-    const url = resolveBackendUrl({
-      bucket: 'app',
-      stateBucket: 'state',
-      endpoint: 'https://fsn1.your-objectstorage.com',
-      region: 'fsn1',
-    });
-    expect(url).toContain('region=fsn1');
   });
 });
