@@ -77,3 +77,6 @@ tests/results/.rig-*.json
 
 # Knowledge graph written by the graphify skill (machine-local)
 graphify-out/
+
+# Private working research (pricing, competitors, strategy); not published.
+docs/research/
