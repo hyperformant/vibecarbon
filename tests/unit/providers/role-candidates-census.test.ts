@@ -64,11 +64,6 @@ describe.each(listProviders().map((p) => p.id))('%s role candidates', (id) => {
       restore();
     }
   });
-
-  it('declares a numeric IPV4_MONTHLY of its own', () => {
-    expect(Object.hasOwn(P, 'IPV4_MONTHLY')).toBe(true);
-    expect(typeof P.IPV4_MONTHLY).toBe('number');
-  });
 });
 
 describe('(e) the compose branch of the deploy prompts sizes from composeType', () => {

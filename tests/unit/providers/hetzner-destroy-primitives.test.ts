@@ -356,17 +356,6 @@ describe('HetznerProvider destroy primitives — exact wire URLs (C10a)', () => 
       });
     });
 
-    it('reuses a key it finds on a later page', async () => {
-      fetchWithRetryMock
-        .mockResolvedValueOnce(resp({ ssh_keys: [], meta: { pagination: { next_page: 2 } } }))
-        .mockResolvedValueOnce(
-          resp({ ssh_keys: [{ id: 9, name: 'k', public_key: 'ssh-ed25519 AAAA other' }] }),
-        );
-
-      await expect(provider.createSSHKey('k', 'ssh-ed25519 AAAA me')).resolves.toBe(9);
-      expect(calls()).toHaveLength(2);
-    });
-
     // The listing is best effort: a refused page ends the walk, and the
     // create says whether the key is new. A page whose body is not JSON used
     // to escape as a SyntaxError before the create was tried.

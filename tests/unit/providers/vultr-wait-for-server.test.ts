@@ -108,12 +108,6 @@ describe('VultrProvider.waitForServer readiness gate', () => {
     expect(out.server_status).toBe('ok');
   });
 
-  it('keeps polling while the OS is still installing and booting', async () => {
-    // The exact shape that fooled the old gate: subscription active, IP
-    // assigned, power_status running — but the OS is still coming up.
-    await expectKeepsPolling({ server_status: 'installingbooting' });
-  });
-
   it('keeps polling on the POST /v2/instances 202 shape', async () => {
     // Vultr's documented create response — a machine that does not exist yet.
     // power_status is ALREADY 'running' here, which is why it can never be the

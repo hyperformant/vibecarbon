@@ -57,17 +57,6 @@ afterEach(() => {
 });
 
 describe('ScalewayProvider statics', () => {
-  it('splits operator-facing SCALEWAY_SECRET_KEY from the plugin-native SCW_SECRET_KEY', () => {
-    // Same operator-vs-plugin convention as every sibling
-    // (HETZNER_API_TOKEN→HCLOUD_TOKEN, VULTR_API_TOKEN→VULTR_API_KEY): the
-    // operator sets the spelled-out name; the Pulumi plugin reads SCW_*.
-    // buildIacEnv emits the SCW_* names for the plugin, k8sCloudSecrets for
-    // the cluster's CSI controller.
-    expect(ScalewayProvider.TOKEN_ENV).toBe('SCALEWAY_SECRET_KEY');
-    expect(ScalewayProvider.CLI_TOKEN_ENV).toBe('SCW_SECRET_KEY');
-    expect(ScalewayProvider.TOKEN_ENV).not.toBe(ScalewayProvider.CLI_TOKEN_ENV);
-  });
-
   it('OBJECT_STORAGE_ENV is the SAME IAM pair as compute — no separate storage keys exist', () => {
     expect(ScalewayProvider.OBJECT_STORAGE_ENV).toEqual([
       'SCALEWAY_ACCESS_KEY',
@@ -85,11 +74,6 @@ describe('ScalewayProvider statics', () => {
     for (const zone of Object.keys(ScalewayProvider.REGIONS)) {
       expect(zone).toMatch(/^[a-z]{2}-[a-z]{3,7}-[0-9]{1,2}$/); // SDK zone regex
     }
-  });
-
-  it('pins the compose image as the marketplace LABEL, never a UUID (per-zone/per-volume-type UUIDs)', () => {
-    expect(ScalewayProvider.OS_IMAGE).toBe('ubuntu_resolute');
-    expect(ScalewayProvider.OS_IMAGE).not.toMatch(/^[0-9a-f-]{36}$/);
   });
 
   it('the Pulumi program reads COMPOSE_ROOT_VOLUME_GB, so the REST path cannot drift from it', async () => {

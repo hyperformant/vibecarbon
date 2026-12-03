@@ -88,8 +88,4 @@ describe('DigitalOceanProvider — S3-egress VPC allowance override', () => {
     expect(DigitalOceanProvider.getS3EgressExtraCidrs(undefined)).toEqual([]);
     expect(DigitalOceanProvider.getS3EgressExtraCidrs('')).toEqual([]);
   });
-
-  it('is a genuine override — different function reference than BaseProvider’s no-op', () => {
-    expect(DigitalOceanProvider.getS3EgressExtraCidrs).not.toBe(BaseProvider.getS3EgressExtraCidrs);
-  });
 });

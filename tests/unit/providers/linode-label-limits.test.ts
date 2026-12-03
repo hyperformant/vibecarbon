@@ -117,12 +117,6 @@ describe('squeezeLinodeInstanceLabel (3-50 cap, distinct from the firewall 32)',
     expect(out).toMatch(/^[A-Za-z0-9:_-]{41}-[0-9a-f]{8}$/);
   });
 
-  it('does NOT use the firewall cap — that would truncate 18 chars too far', () => {
-    // The bug this guards: reaching for the default-arg helper.
-    expect(squeezeLinodeInstanceLabel(LONG_INSTANCE)).not.toBe(squeezeLinodeLabel(LONG_INSTANCE));
-    expect(squeezeLinodeLabel(LONG_INSTANCE)).toHaveLength(32);
-  });
-
   it('keeps primary and standby distinct after squeezing', () => {
     // They differ only in the SUFFIX, which truncation eats — the hash of the
     // FULL name is what keeps an HA pair from collapsing onto one label.

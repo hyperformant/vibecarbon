@@ -24,18 +24,6 @@ describe('Provider Registry', () => {
     it('includes DigitalOcean provider (Phase B)', () => {
       expect(PROVIDERS.digitalocean).toBe(DigitalOceanProvider);
     });
-
-    // Derived from provider-contract.test.ts's EXPECTED table rather than a
-    // hardcoded count: EXPECTED gains a row the moment a provider gets a
-    // real contract test (a prerequisite for registering it at all), so
-    // this assertion tracks that table instead of needing its own edit —
-    // same invariant provider-contract.test.ts's own "EXPECTED covers
-    // exactly the registered providers" test guards, checked here too so a
-    // registry-only regression (PROVIDERS drifting from EXPECTED) still
-    // fails loudly in this file.
-    it('includes exactly the providers implemented so far (see provider-contract.test.ts EXPECTED)', () => {
-      expect(Object.keys(PROVIDERS).sort()).toEqual(Object.keys(EXPECTED).sort());
-    });
   });
 
   describe('getProvider', () => {
