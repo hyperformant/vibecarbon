@@ -43,6 +43,10 @@ const run = vi.hoisted(() => ({
   bundleAfterPlan: null as boolean | null,
   /** What each progress spinner started with. */
   spinnerStarts: [] as string[],
+  /** Let the deploy past the write-fence read, on to the final save. */
+  passFence: false,
+  /** What the app bucket's creation-time read answers. */
+  bucketCreatedAt: null as Date | null,
 }));
 
 // What reaches outside the machine before the plan: the DNS warm-up (the
@@ -93,7 +97,19 @@ vi.mock('../../../src/lib/deploy/write-fence.js', async (orig) => ({
   ...((await orig()) as Record<string, unknown>),
   assertRolePrimaryWritable: vi.fn(async () => {
     run.bundleAfterPlan = run.bundlePath ? existsSync(run.bundlePath) : null;
+    if (run.passFence) return 'writable';
     throw new Error('STOP_AFTER_PLAN');
+  }),
+}));
+// Past the fence: the lineage read answers nothing new, and the first step
+// after the final save stops the deploy.
+vi.mock('../../../src/lib/deploy/backup-lineage.js', async (orig) => ({
+  ...((await orig()) as Record<string, unknown>),
+  recordDeployedLineage: vi.fn(async () => ({})),
+}));
+vi.mock('../../../src/lib/project-assignment.js', () => ({
+  runProjectAssignment: vi.fn(async () => {
+    throw new Error('STOP_AFTER_SAVE');
   }),
 }));
 
@@ -135,7 +151,8 @@ vi.mock('../../../src/lib/ci-setup.js', async (orig) =>
 vi.mock('../../../src/lib/operator-ip.js', () => ({
   ensureOperatorIpAccess: vi.fn(async () => ({ added: false })),
 }));
-vi.mock('../../../src/lib/deploy/compose/app-image.js', () => ({
+vi.mock('../../../src/lib/deploy/compose/app-image.js', async (orig) => ({
+  ...((await orig()) as Record<string, unknown>),
   buildComposeAppImage: vi.fn(async () => undefined),
 }));
 vi.mock('../../../src/lib/deploy/app-storage-credential.js', async (orig) =>
@@ -160,7 +177,7 @@ const hel1Store = {
   bucketExists: async () => true,
   setBucketCors: async () => {},
   getBucketCorsOrigins: async () => [],
-  bucketCreatedAt: async () => null,
+  bucketCreatedAt: async () => run.bucketCreatedAt,
 };
 vi.mock('../../../src/lib/providers/index.js', async (orig) => ({
   ...((await orig()) as Record<string, unknown>),
@@ -270,6 +287,8 @@ beforeEach(() => {
   run.bundlePath = null;
   run.bundleAfterPlan = null;
   run.spinnerStarts = [];
+  run.passFence = false;
+  run.bucketCreatedAt = null;
   outside.setupSimple.mockReset().mockResolvedValue({ success: true });
   outside.getDnsProvider.mockReset().mockResolvedValue({ setupSimple: outside.setupSimple });
   outside.repairPendingServerState.mockReset().mockResolvedValue(1);
@@ -467,5 +486,58 @@ describe('renderBundle', () => {
       sweepTempDirs({ report: () => {} });
     }
     expect(bundleDirs()).toEqual([]);
+  });
+});
+
+describe('the final save', () => {
+  // The app bucket's creation time is the app key fence's proof that a deploy
+  // finished, so it is recorded only for a provider that fences a pasted key.
+  const deployToSave = async (envConfig: Record<string, unknown>) => {
+    run.passFence = true;
+    run.bucketCreatedAt = new Date('2026-11-01T00:00:00.000Z');
+    run.effects.provisionServer = PROVISION.compose;
+    await expect(
+      executeDeployment({ yes: true }, { ...gathered('compose'), envConfig } as never),
+    ).rejects.toThrow('STOP_AFTER_SAVE');
+    return store.current?.state.disk?.environments.prod.s3;
+  };
+
+  it("records the bucket's creation time on a provider that fences a pasted key (Hetzner)", async () => {
+    const s3 = await deployToSave({ provider: 'hetzner' });
+    expect(s3.bucketCreatedAt).toBe('2026-11-01T00:00:00.000Z');
+  });
+
+  it('records no bucketCreatedAt on a provider that mints the app key (DigitalOcean)', async () => {
+    const s3 = await deployToSave({ provider: 'digitalocean' });
+    expect(s3.bucket).toBe(S3.bucket);
+    expect(Object.hasOwn(s3, 'bucketCreatedAt')).toBe(false);
+  });
+});
+
+describe('the rerun line a stalled resize names (deploy-rerun-command.test.ts)', () => {
+  const STALL = { command: 'deploy', rerunCommand: 'vibecarbon deploy prod -y' };
+
+  it('reaches the compose provision, whose up reads it', async () => {
+    let seen: unknown;
+    run.effects.provisionServer = (ctx) => {
+      seen = ctx.resizeStall;
+      throw new Error('STOP_IN_PLAN');
+    };
+    await expect(
+      executeDeployment({ yes: true, resizeStall: STALL }, gathered('compose') as never),
+    ).rejects.toThrow('STOP_IN_PLAN');
+    expect(seen).toEqual(STALL);
+  });
+
+  it('reaches the k8s options deployK3s reads', async () => {
+    let seen: unknown;
+    run.effects.k8sDeployCluster = (ctx) => {
+      seen = (ctx.options as Record<string, unknown>).resizeStall;
+      throw new Error('STOP_IN_PLAN');
+    };
+    await expect(
+      executeDeployment({ yes: true, resizeStall: STALL }, gathered('kubernetes') as never),
+    ).rejects.toThrow('STOP_IN_PLAN');
+    expect(seen).toEqual(STALL);
   });
 });

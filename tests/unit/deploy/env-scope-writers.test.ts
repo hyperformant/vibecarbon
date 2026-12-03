@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { buildAppSecretData, buildInfraSecretData } from '../../../src/lib/deploy/k8s/k3s.js';
-import { readRepoFile } from '../../_shared/source-files.js';
+import { readRepoFile, stripComments } from '../../_shared/source-files.js';
 
 describe('k8s app and infra Secrets', () => {
   it('carry the bucket, and neither VC_ENV nor S3_KEY_PREFIX', () => {
@@ -57,17 +57,23 @@ describe('k8s app and infra Secrets', () => {
     );
   });
 
-  it('applyK3sManifests hands the Secret the environment only as VIBECARBON_ENV, never VC_ENV', () => {
-    const k3s = readRepoFile('src/lib/deploy/k8s/k3s.js');
-    expect(k3s).toMatch(
-      // `restore` is the deploy -restore marker (a backup name and recovery
-      // settings), not an environment; nor is `walgRole` (the db's wal-g role
-      // intent, primary or standby). `environment` is the stack name the app's
-      // restart notice prints as `vibecarbon update <env>` (buildAppSecretData
-      // strips the role suffix); the Secret never gets a VC_ENV key.
-      /applyVibecarbonSecrets\(\{\s*kubeconfig,\s*envLocal,\s*s3Config,\s*backupTarget,\s*restore,\s*walgRole,\s*environment,\s*domain,?\s*\}\)/,
-    );
-    expect(k3s).not.toMatch(/VC_ENV\s*=/);
+  it('the app Secret names the environment only as VIBECARBON_ENV, never VC_ENV', () => {
+    // A k8s-ha stack name (prod-primary) loses its role suffix: the restart
+    // notice prints it as `vibecarbon update <env>`.
+    const app = buildAppSecretData({
+      envLocal: {},
+      s3Config: {
+        accessKey: 'ak',
+        secretKey: 'sk',
+        bucket: 'b',
+        endpoint: 'https://e',
+        region: 'r',
+      },
+      environment: 'prod-primary',
+    });
+    expect(app.VIBECARBON_ENV).toBe('prod');
+    expect(app).not.toHaveProperty('VC_ENV');
+    expect(stripComments(readRepoFile('src/lib/deploy/k8s/k3s.js'))).not.toMatch(/VC_ENV\s*=/);
   });
 });
 

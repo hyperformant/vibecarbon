@@ -3,9 +3,34 @@
  * deployRerunCommand; the stop is lib/iac/resize-stall.js), and the path
  * that line takes to every Pulumi up of the deploy.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { deployRerunCommand, SPEC } from '../../../src/deploy.js';
-import { readRepoFile } from '../../_shared/source-files.js';
+import { gatherDeploymentConfig } from '../../../src/lib/deploy/prompts.js';
+
+// deploy's gates before the config gather pass; the gather stops the run.
+vi.mock('../../../src/lib/project-guard.js', () => ({ assertInProjectDir: vi.fn() }));
+vi.mock('../../../src/lib/secret-scan.js', () => ({ refuseIfSecretsPresent: vi.fn() }));
+vi.mock('../../../src/lib/deploy/preflight.js', () => ({
+  projectUpgradeProblem: vi.fn(() => null),
+  assertOperatorConfig: vi.fn(),
+  operatorCheckEnvs: vi.fn(() => ({})),
+}));
+vi.mock('../../../src/lib/project.js', async (orig) => ({
+  ...((await orig()) as Record<string, unknown>),
+  findMissingRequiredEnv: vi.fn(() => []),
+  findEnvDrift: vi.fn(() => []),
+}));
+vi.mock('../../../src/lib/deploy/prompts.js', () => ({
+  promptEnvironmentName: vi.fn(async (args: { env?: string }) => args.env || 'prod'),
+  gatherDeploymentConfig: vi.fn(),
+}));
+vi.mock('../../../src/lib/deploy/orchestrator.js', () => ({ executeDeployment: vi.fn() }));
+vi.mock('../../../src/lib/deploy-logger.js', () => ({
+  withDeployLog: async (_env: string, fn: () => Promise<unknown>) => {
+    await fn();
+    return { logPath: 'deploy.log' };
+  },
+}));
 
 describe('deployRerunCommand', () => {
   it('a bare deploy is the environment alone', () => {
@@ -60,29 +85,36 @@ describe('deployRerunCommand', () => {
 });
 
 describe('the deploy names itself to every up', () => {
-  const deploy = readRepoFile('src/deploy.js');
-  const orchestrator = readRepoFile('src/lib/deploy/orchestrator.js');
-
-  it('main sets it once the environment is known, restore or not', () => {
-    const asked = deploy.indexOf('args.env = await promptEnvironmentName(args);');
-    const set = deploy.indexOf('args.resizeStall = {', asked);
-    expect(asked).toBeGreaterThan(0);
-    expect(set).toBeGreaterThan(asked);
-    const block = deploy.slice(set, deploy.indexOf('};', set));
-    expect(block).toContain("command: values.restore ? 'restore' : 'deploy'");
-    expect(block).toContain(
-      "rerunCommand: deployRerunCommand(normalizeEnvName(args.env || 'prod'), values)",
-    );
+  // The orchestrator half (the line reaching the compose and k8s ups) runs in
+  // deploy-bundle-lifetime.test.ts, which drives the real executeDeployment.
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
-  it('the orchestrator carries it to the k8s options and to the compose context', () => {
-    // deploymentConfig is what deployK3s gets (k8s and both k8s-ha clusters);
-    // deployCtx is what the compose provision's up reads.
-    for (const opener of ['const deploymentConfig = {', 'const deployCtx = {']) {
-      const at = orchestrator.indexOf(opener);
-      expect(at, opener).toBeGreaterThan(0);
-      const body = orchestrator.slice(at, orchestrator.indexOf('\n    };', at));
-      expect(body, opener).toContain('resizeStall: args.resizeStall ?? null,');
-    }
+  /** The args main hands on once the environment is known. */
+  async function argsFor(argv: string[]) {
+    let seen: Record<string, unknown> | undefined;
+    vi.mocked(gatherDeploymentConfig).mockImplementation(async (args) => {
+      seen = args;
+      throw new Error('STOP_AT_GATHER');
+    });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { run } = await import('../../../src/deploy.js');
+    await expect(run(argv)).rejects.toThrow('STOP_AT_GATHER');
+    return seen as Record<string, unknown>;
+  }
+
+  it('a deploy names itself as the operator gave it', async () => {
+    expect((await argsFor(['prod', '-y'])).resizeStall).toEqual({
+      command: 'deploy',
+      rerunCommand: 'vibecarbon deploy prod -y',
+    });
+  });
+
+  it('a restore says restore, and its rerun keeps -restore', async () => {
+    expect((await argsFor(['prod', '-restore', 'latest', '-y'])).resizeStall).toEqual({
+      command: 'restore',
+      rerunCommand: 'vibecarbon deploy prod -restore latest -y',
+    });
   });
 });

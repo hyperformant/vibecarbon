@@ -6,12 +6,13 @@ import {
   APP_BUILD_CONTEXT_PATHS,
   buildK3sApplyInputs,
   buildK3sBuildInputs,
+  deliverAppImage,
   digestAppSource,
   parseDockerfileContextPaths,
 } from '../../../src/lib/deploy/k8s/k3s.js';
 // @ts-expect-error — JS module without types
 import { StateTracker } from '../../../src/lib/deploy/state.js';
-import { REPO_ROOT, readRepoFile } from '../../_shared/source-files.js';
+import { REPO_ROOT, readRepoFile, stripComments } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
 /**
@@ -341,11 +342,6 @@ describe('a domain change skips the build and re-runs the apply', () => {
     cwdSpy.mockRestore();
   });
 
-  const K3S_SRC = readRepoFile('src/lib/deploy/k8s/k3s.js') as string;
-  const deployBody = K3S_SRC.slice(K3S_SRC.indexOf('export async function deployK3s('));
-  const applyCall = deployBody.slice(deployBody.indexOf('buildK3sApplyInputs({'));
-  const applyArgs = applyCall.slice(0, applyCall.indexOf('});'));
-
   function gates(domain: string) {
     const build = buildK3sBuildInputs({
       projectName: 'proj',
@@ -388,60 +384,106 @@ describe('a domain change skips the build and re-runs the apply', () => {
   });
 
   it('deployK3s hands the gate the domain the apply renders', () => {
-    // The same expression applyK3sManifests gets, so the gate and the
-    // Secret's SITE_URL cannot disagree.
-    expect(deployBody).toContain("const domain = options.domain || 'localhost';");
-    expect(applyArgs).toMatch(/\n\s+domain,\n/);
-    const manifestsCall = deployBody.slice(deployBody.indexOf('applyK3sManifests({'));
-    expect(manifestsCall.slice(0, manifestsCall.indexOf('});'))).toMatch(/\n\s+domain,\n/);
+    // deployK3s cannot be driven in a unit test, so this reads its code: the
+    // one `domain` (localhost by default) goes to the gate and to the apply,
+    // so the gate and the Secret's SITE_URL cannot disagree.
+    const code = deployK3sCode();
+    expect(code).toMatch(/\bdomain = options\.domain \|\| 'localhost'/);
+    expect(argsOf(code, 'buildK3sApplyInputs')).toMatch(keyed('domain'));
+    expect(argsOf(code, 'applyK3sManifests')).toMatch(keyed('domain'));
   });
 });
 
-describe('deployK3s wires the content-aware gate end to end', () => {
-  const K3S_SRC = readRepoFile('src/lib/deploy/k8s/k3s.js') as string;
-  const deployBody = K3S_SRC.slice(K3S_SRC.indexOf('export async function deployK3s('));
-  // The build gate lives in deliverAppImage, which deployK3s calls.
-  const deliverBody = K3S_SRC.slice(
-    K3S_SRC.indexOf('export async function deliverAppImage('),
-    K3S_SRC.indexOf('export async function deployK3s('),
-  );
+describe('deliverAppImage gates the build on the content it builds from', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = createTempDir('vc-k3s-deliver-gate-');
+    writeProject(dir);
+    // StateTracker writes under process.cwd()/.vibecarbon.
+    vi.spyOn(process, 'cwd').mockReturnValue(dir);
+  });
+  afterEach(() => vi.restoreAllMocks());
 
-  it('feeds buildK3sBuildInputs into the k3s-build skip-gate', () => {
-    expect(deployBody.indexOf('export async function deployK3s(')).toBe(0);
-    expect(deliverBody.indexOf('export async function deliverAppImage(')).toBe(0);
-    // deployK3s no longer hashes the source: a standby builds nothing, so the
-    // inputs are computed inside deliverAppImage's build branch.
-    expect(deployBody).not.toContain('buildK3sBuildInputs(');
-    const buildBranch = deliverBody.slice(deliverBody.indexOf('if (plan.build) {'));
-    const call = buildBranch.slice(0, buildBranch.indexOf('});'));
-    expect(call).toContain('d.buildK3sBuildInputs({');
-    // The digest is computed FROM the tree the build is handed — the same
-    // `projectDir` that deliverAppImage hands buildAppImage.
-    expect(call).toContain('projectDir');
-    expect(deliverBody.indexOf('d.buildK3sBuildInputs(')).toBeGreaterThan(
-      deliverBody.indexOf('plan.awaitPeerImage'),
-    );
-    const deliverCall = deployBody.slice(deployBody.indexOf('deliverAppImage({'));
-    const deliverArgs = deliverCall.slice(0, deliverCall.indexOf('});'));
-    expect(deliverArgs).toContain('projectDir,');
-    expect(deliverBody).toContain("state.shouldSkip('k3s-build', buildInputs)");
+  /** One deliverAppImage on the primary; a build makes `vibecarbon-local/proj:<tag>`. */
+  async function deliver(tag: string) {
+    const buildAppImage = vi.fn(async () => ({
+      tag: `vibecarbon-local/proj:${tag}`,
+      gitSha: 'abc',
+      isDirty: false,
+    }));
+    const inputs = vi.fn(buildK3sBuildInputs);
+    const imageTag = await deliverAppImage({
+      role: 'primary',
+      state: new StateTracker('proj', 'e3'),
+      projectDir: dir,
+      projectName: 'proj',
+      masterPrivateIp: '10.0.1.1',
+      spinner: { start() {}, stop() {} },
+      deps: { buildAppImage, buildK3sBuildInputs: inputs, tagImage: vi.fn(async () => {}) },
+    });
+    return { imageTag, built: buildAppImage.mock.calls.length > 0, inputs };
+  }
+
+  it('feeds buildK3sBuildInputs, over the project it builds, into the k3s-build skip-gate', async () => {
+    const cold = await deliver('t1');
+    expect(cold.built).toBe(true);
+    expect(cold.inputs).toHaveBeenCalledWith(expect.objectContaining({ projectDir: dir }));
+    expect((await deliver('t2')).built).toBe(false);
+    writeFileSync(join(dir, APP_FILE), 'export const health = () => "v2";\n');
+    expect((await deliver('t3')).built).toBe(true);
   });
 
-  it('keeps the cascade: the build’s tag is what the apply gate keys on', () => {
-    // If any of these three shapes drift, a busted build digest stops
-    // propagating and the fix silently reverts to shipping a stale image.
-    const chain = deliverBody.slice(deliverBody.indexOf("state.completeStep('k3s-build'"));
-    expect(chain).toContain("({ tag: imageTag } = state.getStepResult('k3s-build'))");
-    // No per-node sideload gate any more: the one delivery is inside k3s-apply.
-    expect(K3S_SRC).not.toContain("'k3s-sideload'");
-    // The call sits inside its `image.ready` perf span (k3s-deploy-markers.test.ts).
-    expect(deployBody).toMatch(
-      /const imageTag = gitops\s+\? null\s+: await perfAsync\(`deploy\.\$\{perfPrefix\}\.image\.ready`, \(\) =>\s+deliverAppImage\(\{/,
-    );
-    const applyCall = deployBody.slice(deployBody.indexOf('buildK3sApplyInputs({'));
-    expect(applyCall.slice(0, applyCall.indexOf('});'))).toContain('imageTag,');
+  it('keeps the cascade: the build’s tag is what the apply gate keys on', async () => {
+    // A fresh tracker per read: each deliver saved its own over the file.
+    const state = () => new StateTracker('proj', 'e3');
+    const applyInputs = (imageTag: string) =>
+      buildK3sApplyInputs({
+        imageTag,
+        dbImageTag: 'ghcr.io/o/db:v1',
+        projectDir: dir,
+        domain: 'x',
+      });
+    const cold = await deliver('t1');
+    expect(cold.imageTag).toBe('10.0.1.1:5000/proj:t1');
+    const applied = state();
+    applied.startStep('k3s-apply', applyInputs(cold.imageTag));
+    applied.completeStep('k3s-apply');
+
+    // A skipped build hands back the prior tag, so the apply skips too.
+    const warm = await deliver('t2');
+    expect(warm).toMatchObject({ built: false, imageTag: cold.imageTag });
+    expect(state().shouldSkip('k3s-apply', applyInputs(warm.imageTag))).toBe(true);
+
+    // A rebuild mints a new tag, so the apply (which delivers) runs again.
+    writeFileSync(join(dir, APP_FILE), 'export const health = () => "v2";\n');
+    const changed = await deliver('t3');
+    expect(changed.imageTag).toBe('10.0.1.1:5000/proj:t3');
+    expect(state().shouldSkip('k3s-apply', applyInputs(changed.imageTag))).toBe(false);
+    // And deployK3s hands the apply gate that tag.
+    expect(argsOf(deployK3sCode(), 'buildK3sApplyInputs')).toMatch(keyed('imageTag'));
   });
 });
+
+/** deployK3s and its steps, comments stripped. */
+function deployK3sCode(): string {
+  const src = readRepoFile('src/lib/deploy/k8s/k3s.js');
+  return stripComments(src.slice(src.indexOf('export async function deployK3s(')));
+}
+
+/** The argument text of the first call to `name` in `code`, parens balanced. */
+function argsOf(code: string, name: string): string {
+  const start = code.indexOf(`${name}(`);
+  expect(start, name).toBeGreaterThan(-1);
+  let depth = 0;
+  for (let i = start + name.length; i < code.length; i++) {
+    if (code[i] === '(') depth++;
+    else if (code[i] === ')' && --depth === 0) return code.slice(start, i);
+  }
+  throw new Error(`${name}( never closes`);
+}
+
+/** An object key `name`, shorthand or `name: ...`, in any position. */
+const keyed = (name: string) => new RegExp(`[{,]\\s*${name}\\s*[,:}]`);
 
 describe('the baseline context list tracks the shipped Dockerfile', () => {
   it('covers every COPY source in carbon/Dockerfile', () => {

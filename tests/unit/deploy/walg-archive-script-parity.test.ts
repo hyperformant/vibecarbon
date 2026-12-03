@@ -27,6 +27,11 @@ import { chmodSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync 
 import { join } from 'node:path';
 import { load as loadYaml } from 'js-yaml';
 import { describe, expect, it } from 'vitest';
+import {
+  buildDbManifestValues,
+  renderK8sBase,
+  walArchiveConfigSha,
+} from '../../../src/lib/deploy/k8s/k3s.js';
 import { WALG_ROLE_PARSE_SH, walgRoleReadFragment } from '../../../src/lib/deploy/walg-role.js';
 import { REPO_ROOT, readRepoFile } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
@@ -144,32 +149,6 @@ describe('wal-archive.sh is byte-identical across compose and k8s', () => {
     }
   });
 
-  // Final review ruling (e): a segment given up on a failing bucket is a
-  // silent PITR gap, the worst outcome for a backup. Exhausted retries now
-  // hold the segment (exit 1: postgres keeps it and retries, and
-  // pg_stat_archiver turns status red); only disk pressure drops one, with a
-  // durable record. The old pin (every exhausted path exits 0) was that bug.
-  it('exit codes: refusals and a held segment exit 1; only the disk-pressure drop and the overwrite refusal give a segment up', () => {
-    const exits = (composeBody.match(/^\s*exit \d+/gm) ?? []).map((e) => e.trim());
-    // retired, role unknown, fence, final hold (the walg-env source's
-    // `|| exit 1` is not a line of its own)
-    expect(exits.filter((e) => e === 'exit 1')).toHaveLength(4);
-    expect(composeBody).toMatch(/backup prefix fenced to another primary[^\n]*\n\s*exit 1\n/);
-    expect(composeBody.indexOf('vibecarbon-fence.json')).toBeLessThan(
-      composeBody.indexOf('wal-push "$WAL_PATH"'),
-    );
-    expect(composeBody).toMatch(
-      /if \[ -f "\$\{PGDATA_DIR\}\/vibecarbon-retired" \]; then\n[^\n]*retired node: backups refused[^\n]*\n\s*exit 1\n/,
-    );
-    expect(composeBody.indexOf('vibecarbon-retired')).toBeLessThan(
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion in the script text, not a JS placeholder
-      composeBody.indexOf('case "${VC_WALG_ROLE:-}" in'),
-    );
-    // The script ends holding the segment.
-    expect(composeBody).toMatch(/WAL_ARCHIVE_FAILED[^\n]*keeping the segment[^\n]*\nexit 1\n?$/);
-    expect(composeBody).toMatch(/WAL_ARCHIVE_DROPPED[^\n]*\n\s*fi\n\s*exit 0\n/);
-  });
-
   it('the ConfigMap header no longer merely ASKS for sync — it names the pin', () => {
     // The old header said "IMPORTANT: keep this script body byte-for-byte in
     // sync" and nothing enforced it. If someone deletes the pin, this fails.
@@ -197,7 +176,6 @@ describe('wal-archive.sh is byte-identical across compose and k8s', () => {
 // carries the ConfigMap's sha: a changed script changes the template, and the
 // same apply rolls the pod (inside the db rollout wait).
 describe('a changed wal-archive.sh actually reaches the running db pod', () => {
-  const k3s = readRepoFile('src/lib/deploy/k8s/k3s.js');
   const sts = readRepoFile('carbon/k8s/base/db/statefulset.yaml');
 
   it('is still mounted by subPath — the premise of the sha annotation', () => {
@@ -214,10 +192,38 @@ describe('a changed wal-archive.sh actually reaches the running db pod', () => {
   });
 
   it('hashes the shipped ConfigMap file and renders it into the StatefulSet', () => {
-    expect(k3s).toContain("join(projectDir, 'k8s/base/backup/configmap-walg.yaml')");
-    expect(k3s).toContain("createHash('sha256')");
-    expect(k3s).toContain('walArchiveSha: walArchiveConfigSha(projectDir)');
-    expect(k3s).toContain("WAL_ARCHIVE_SHA: walArchiveSha || 'none'");
+    const project = createTempDir('vc-wal-archive-sha-');
+    const cm = join(project, 'k8s/base/backup/configmap-walg.yaml');
+    mkdirSync(join(cm, '..'), { recursive: true });
+    writeFileSync(cm, configMapRaw);
+    const before = walArchiveConfigSha(project);
+    writeFileSync(cm, `${configMapRaw}# a changed script\n`);
+    const after = walArchiveConfigSha(project);
+    expect(after).not.toBe(before);
+    const rendered = renderK8sBase(
+      join(REPO_ROOT, 'carbon/k8s/base'),
+      {
+        ...buildDbManifestValues({
+          dbImageTag: 'ghcr.io/org/postgres:17-walg1',
+          storageClass: 'provider-csi',
+          walArchiveSha: after,
+        }),
+        MASTER_PRIVATE_IP: '10.0.1.1',
+      },
+      undefined,
+      {
+        dnsNames: ['app.example.test'],
+        issuerName: 'letsencrypt-prod',
+        effectiveIssuer: 'letsencrypt-prod',
+      },
+    );
+    try {
+      expect(readFileSync(join(rendered, 'db/statefulset.yaml'), 'utf-8')).toContain(
+        `vibecarbon.dev/wal-archive-sha: "${after}"`,
+      );
+    } finally {
+      rmSync(rendered, { recursive: true, force: true });
+    }
   });
 });
 
@@ -467,7 +473,11 @@ describe('wal-archive.sh on an overwrite refusal', () => {
 });
 
 // The exhausted-retry policy, run for real with bash against a wal-g stub that
-// always fails. The disk numbers come from the test-only overrides (the
+// always fails. Final review ruling (e): a segment given up on a failing bucket
+// is a silent PITR gap, the worst outcome for a backup, so exhausted retries
+// hold the segment (exit 1: postgres keeps it and retries, and
+// pg_stat_archiver turns status red); only disk pressure drops one, with a
+// durable record. The disk numbers come from the test-only overrides (the
 // Docker test runs the same paths on the db image's busybox df).
 describe('wal-archive.sh when every push fails', () => {
   const GiB = 1024 ** 3;

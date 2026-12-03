@@ -17,17 +17,24 @@
  * tests/unit/restore/restore-resolves-base-first.test.ts.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { parseEnv } from 'node:util';
+import { describe, expect, it, vi } from 'vitest';
+import { renderBundle } from '../../../src/lib/deploy/bundle.js';
+import { buildDbManifestValues, renderK8sBase } from '../../../src/lib/deploy/k8s/k3s.js';
 import {
   CHANNEL_IMAGES,
   CHANNEL_KUBERNETES_IMAGES,
+  dockerSocketProxyImageRef,
   manifestImageValues,
   mirroredImageName,
+  traefikImageRef,
 } from '../../../src/lib/images.js';
+import { removeTempDir } from '../../../src/lib/temp-dir.js';
 import { EMBEDDED_CSI_FILES } from '../../_shared/csi-install-rewrite.js';
 import { REPO_ROOT, readRepoFile } from '../../_shared/source-files.js';
+import { createTempDir } from '../../_shared/temp-dir.js';
 
 const gitFiles = (...pathspecs: string[]) =>
   execFileSync(
@@ -179,21 +186,51 @@ describe('every image token in a template is one a deploy fills', () => {
     expect([...new Set(tokens)].filter((token) => !known.has(token))).toEqual([]);
   });
 
-  it('the renderer refuses a leftover image token', () => {
-    const k3s = readRepoFile('src/lib/deploy/k8s/k3s.js');
-    expect(k3s).toContain("[REGISTRY_MANIFEST, 'a registry with an unresolved image");
-    expect(k3s).toMatch(/\[TRAEFIK_MANIFEST,/);
-    expect(k3s).toMatch(
-      /backup\/cronjob\.yaml', 'a backup CronJob with an unresolved schedule or image/,
-    );
-  });
+  // A token the deploy does not fill, in each manifest the renderer checks
+  // for one: it refuses to hand that manifest to kubectl.
+  it.each(['registry/local-registry.yaml', 'traefik/deployment.yaml', 'backup/cronjob.yaml'])(
+    'the renderer refuses a leftover image token in %s',
+    (file) => {
+      const base = join(createTempDir('vc-leftover-token-'), 'base');
+      cpSync(join(REPO_ROOT, 'carbon/k8s/base'), base, { recursive: true });
+      appendFileSync(join(base, file), '# image: {{LEFTOVER_IMAGE}}\n');
+      const values = {
+        ...buildDbManifestValues({
+          dbImageTag: 'ghcr.io/org/postgres:17-walg1',
+          storageClass: 'provider-csi',
+          walArchiveSha: 'abc',
+        }),
+        MASTER_PRIVATE_IP: '10.0.1.1',
+      };
+      const tls = {
+        dnsNames: ['app.example.test'],
+        issuerName: 'letsencrypt-prod',
+        effectiveIssuer: 'letsencrypt-prod',
+      };
+      expect(() => renderK8sBase(base, values, undefined, tls)).toThrow(
+        `${file} still carries {{LEFTOVER_IMAGE}}`,
+      );
+    },
+  );
 
   it('a project .env is filled by every bundle, over whatever the project carries', () => {
-    const bundle = readRepoFile('src/lib/deploy/bundle.js');
-    expect(bundle).toContain('envOverrides.TRAEFIK_IMAGE = traefikImageRef();');
-    expect(bundle).toContain(
-      'envOverrides.DOCKER_SOCKET_PROXY_IMAGE = dockerSocketProxyImageRef();',
+    const project = createTempDir('vc-bundle-images-');
+    writeFileSync(
+      join(project, '.env'),
+      'TRAEFIK_IMAGE=traefik:v1.0\nDOCKER_SOCKET_PROXY_IMAGE=tecnativa/docker-socket-proxy:0.1\n',
     );
+    writeFileSync(join(project, 'docker-compose.yml'), 'services: {}\n');
+    const cwd = vi.spyOn(process, 'cwd').mockReturnValue(project);
+    let bundle = '';
+    try {
+      bundle = renderBundle('proj', {});
+      const env = parseEnv(readFileSync(join(bundle, '.env'), 'utf-8'));
+      expect(env.TRAEFIK_IMAGE).toBe(traefikImageRef());
+      expect(env.DOCKER_SOCKET_PROXY_IMAGE).toBe(dockerSocketProxyImageRef());
+    } finally {
+      cwd.mockRestore();
+      if (bundle) removeTempDir(bundle);
+    }
   });
 });
 

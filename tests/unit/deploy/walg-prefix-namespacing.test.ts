@@ -10,8 +10,21 @@
  * all no-op on a standby and refuse with no role.
  */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { readRepoFile } from '../../_shared/source-files.js';
+import { composeRoleReply, composeRoleWriteOf } from '../helpers/compose-role-ssh.js';
+
+// The ssh seam the role write runs over: each role-file write, by server.
+const ssh = vi.hoisted(() => ({ writes: [] as Array<{ ip: string; role: string }> }));
+vi.mock('../../../src/lib/ssh.js', async (orig) => ({
+  ...((await orig()) as Record<string, unknown>),
+  sshRun: vi.fn(async (ip: string, _k: string, argv: string[]) => {
+    const command = argv.join(' ');
+    const role = composeRoleWriteOf(command);
+    if (role) ssh.writes.push({ ip, role });
+    return composeRoleReply(command) ?? '';
+  }),
+}));
 
 describe('wal-g S3 prefix is a single canonical path (NO role segment)', () => {
   it('compose docker-compose.yml uses …/walg with no WALG_ROLE path segment', () => {
@@ -43,15 +56,17 @@ describe('the write-guard signal is the role file, never a WALG_ROLE env', () =>
     // The .env WALG_ROLE is retired (D4): the role lives in
     // /opt/<project>/.vibecarbon-role/walg-role, bound read-only into db.
     // compose-role-not-in-dotenv-census.test.ts keeps it out of .env.
-    // write-node-roles (effects/index.js) writes each server's role; a pair's
-    // servers are primary and standby (composeNodes).
-    const eff = readRepoFile('src/lib/deploy/effects/index.js');
-    expect(eff).toMatch(/writeComposeWalgRole\(\{[^)]*role: node\.role/);
-    const { composeNodes } = await import('../../../src/lib/deploy/effects/compose-nodes.js');
-    const pair = { primary: { ip: '192.0.2.1' }, standby: { ip: '192.0.2.2' } };
-    expect(composeNodes(pair).map((n: { role: string }) => n.role)).toEqual(['primary', 'standby']);
-    expect(composeNodes({ serverIp: '192.0.2.1' }).map((n: { role: string }) => n.role)).toEqual([
-      'primary',
+    ssh.writes.length = 0;
+    const { EFFECTS } = await import('../../../src/lib/deploy/effects/index.js');
+    await EFFECTS.writeNodeRoles({
+      sshKeyPath: '/k',
+      projectConfig: { projectName: 'acme' },
+      primary: { ip: '192.0.2.1' },
+      standby: { ip: '192.0.2.2' },
+    } as never);
+    expect(ssh.writes.sort((a, b) => a.ip.localeCompare(b.ip))).toEqual([
+      { ip: '192.0.2.1', role: 'primary' },
+      { ip: '192.0.2.2', role: 'standby' },
     ]);
   });
 });

@@ -74,6 +74,21 @@ vi.mock('../../../src/lib/deploy/tls-snapshot.js', async (orig) => {
   };
 });
 
+// The TLS restore's own answer, for the one test that needs a restore that
+// wrote the Secret; every other call runs the real restore.
+const tlsRestore = vi.hoisted(() => ({ next: null as Record<string, unknown> | null }));
+vi.mock('../../../src/lib/deploy/k8s/tls-restore.js', async (orig) => {
+  const actual = (await orig()) as { restoreK8sTlsSecret: (a: unknown) => Promise<unknown> };
+  return {
+    ...actual,
+    restoreK8sTlsSecret: async (a: unknown) => {
+      const next = tlsRestore.next;
+      tlsRestore.next = null;
+      return next ?? actual.restoreK8sTlsSecret(a);
+    },
+  };
+});
+
 // The Traefik restart's wait for live ACME challenges (acme-challenges.js)
 // polls every 2 s for up to a minute; here it polls every millisecond, for a
 // bound a test can shorten, so a test that keeps a challenge live stays fast.
@@ -2003,6 +2018,16 @@ describe('applyK3sManifests restores the TLS Secret before applying the base', (
     await applyK3sManifests({ ...withBackups(makeProjectDir()), role: 'standby' });
     expect(cmdCalls.some(isLiveTlsRead)).toBe(false);
     expect(cmdCalls.some(isBaseApply)).toBe(true);
+  });
+
+  it('resolves to the time its restore wrote the Secret, and null when it restored nothing', async () => {
+    const { applyK3sManifests } = await k3sPromise;
+    expect(await applyK3sManifests(withBackups(makeProjectDir()))).toEqual({
+      tlsRestoredAt: null,
+    });
+    tlsRestore.next = { restored: true, reason: 'restored', serial: '01' };
+    const { tlsRestoredAt } = await applyK3sManifests(withBackups(makeProjectDir()));
+    expect(tlsRestoredAt).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
   });
 });
 
