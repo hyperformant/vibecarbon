@@ -214,6 +214,9 @@ describe('progressLog / spinner registry', () => {
     const inst = spinnerInstances[0];
     expect(inst.rawMessage).toHaveBeenCalledWith('[retry] ssh 1.2.3.4: attempt 1/3 failed');
     expect(err).not.toHaveBeenCalled();
+    // The active spinner is module state: left running, the next test's
+    // progressLog would route to it.
+    s.stop('Done');
   });
 
   it('returns to console.error after the spinner stops', () => {

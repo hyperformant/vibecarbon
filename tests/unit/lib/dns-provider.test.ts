@@ -241,9 +241,13 @@ describe('locateDomainBackend (which backend serves this domain TODAY)', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', fetchMock);
     fetchMock.mockReset();
+    // locateDomainBackend asks every backend whose token is set, so a token
+    // in the developer's shell would add a backend to the search.
+    for (const row of Object.values(DNS_PROVIDERS)) vi.stubEnv(row.tokenEnv, '');
   });
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
   });
 
   function json(body: unknown, status = 200): Response {
