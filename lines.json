@@ -12,7 +12,7 @@
       "kubernetes": {
         "k3s": "v1.37.2+k3s1",
         "clusterAutoscaler": "ghcr.io/hyperformant/cluster-autoscaler:v1.37.0@sha256:c239e40cc745d9e0f1ba7c2272eaab44ca4586cd053f13ba8c8a4a6b27b18294",
-        "kubectl": "ghcr.io/hyperformant/k8s:1.37.2@sha256:bd844bea70da4fbca6e10062d0e282809874045a86aaf60e58ca5a296f04d99d"
+        "kubectl": "ghcr.io/hyperformant/k8s:1.37.3@sha256:9395d154a03d7d610c81bb2e57ada36077ef303f0b32e004eb8ef71a237ac6dc"
       }
     }
   ]
