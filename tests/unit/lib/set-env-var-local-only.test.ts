@@ -79,6 +79,8 @@ describe('setEnvVar localOnly', () => {
     expect(statSync(envLocalPath).mode & 0o777).toBe(0o600);
   });
 
+  // Outside a project (no .env or .env.local) setEnvVar must not create env
+  // files in whatever directory it runs in.
   it('default (non-localOnly) path still SKIPS creation when both files are missing (pins existing behavior)', () => {
     rmSync(join(projectDir, '.env.local'));
     rmSync(join(projectDir, '.env'));
