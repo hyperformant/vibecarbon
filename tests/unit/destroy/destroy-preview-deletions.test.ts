@@ -60,7 +60,7 @@ type Case = {
 
 const TEARDOWN: Record<Tier, string> = {
   compose: 'destroyComposeServices',
-  'compose-ha': 'destroyComposeHa',
+  'compose-ha': 'destroyComposeServices',
   k8s: 'destroyK8sInfra',
   'k8s-ha': 'destroyK8sInfra',
 };
@@ -270,7 +270,7 @@ const PULUMI_KIND: Array<[RegExp, Kind]> = [
 
 /** What each tier's teardown deletes outside Pulumi (src/destroy.js). */
 const OUTSIDE_PULUMI: Record<Tier, Kind[]> = {
-  // cleanupDnsRecords (compose), destroyComposeHA's DNS (compose-ha).
+  // cleanupDnsRecords (both compose tiers).
   compose: ['dns', 'health-check'],
   'compose-ha': ['dns', 'health-check'],
   // destroyK8sTier: cleanupDnsRecords, cleanupOrphanedVolumes,

@@ -75,16 +75,6 @@ vi.mock('../../../src/lib/deploy/k8s/index.js', async (orig) => {
   };
 });
 
-vi.mock('../../../src/lib/deploy/compose/ha.js', async (orig) => {
-  const real = (await orig()) as Record<string, unknown>;
-  return {
-    ...real,
-    destroyComposeHA: async () => {
-      throw new Error('ssh refused');
-    },
-  };
-});
-
 import { createLeakLedger } from '../../../src/lib/destroy/leak-ledger.js';
 
 const spinner = { start: () => {}, stop: () => {}, message: () => {} };
@@ -159,10 +149,12 @@ describe.each([
     expect(new Set(reruns(lines))).toEqual(new Set([command]));
   });
 
-  it('compose-ha: a teardown that throws, each side’s label check and the server sweep', async () => {
+  it('compose-ha: each stack’s label check and the server sweep', async () => {
     world.Provider = fakeProvider({ COMPOSE_FLOATING_IP: true });
-    const lines = await run('destroyComposeHa', makeCtx('compose-ha', ['prod'], purge));
-    expect(naming(lines, 'compose-ha teardown')).toHaveLength(1);
+    const lines = await run(
+      'destroyComposeServices',
+      makeCtx('compose-ha', ['prod-primary', 'prod-standby'], purge),
+    );
     expect(naming(lines, 'reserved-ip')).toHaveLength(2);
     expect(naming(lines, 'server')).toHaveLength(1);
     expect(new Set(reruns(lines))).toEqual(new Set([command]));

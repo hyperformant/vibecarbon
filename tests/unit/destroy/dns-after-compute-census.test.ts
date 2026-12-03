@@ -74,8 +74,8 @@ function makeCtx(tier: string, stackEnvs: string[]) {
   const ha = tier.endsWith('-ha');
   const servers = ha
     ? [
-        { name: 'primary', ip: '203.0.113.1', id: 11 },
-        { name: 'standby', ip: '203.0.113.2', id: 12 },
+        { name: 'proj-e2e-primary', stack: 'e2e-primary', ip: '203.0.113.1', id: 11 },
+        { name: 'proj-e2e-standby', stack: 'e2e-standby', ip: '203.0.113.2', id: 12 },
       ]
     : [{ name: 'master', ip: '203.0.113.1', id: 11 }];
   return {
@@ -115,7 +115,7 @@ function makeCtx(tier: string, stackEnvs: string[]) {
 
 const CASES: Array<[string, string, string[]]> = [
   ['compose', 'destroyComposeServices', ['e2e']],
-  ['compose-ha', 'destroyComposeHa', ['e2e-primary', 'e2e-standby']],
+  ['compose-ha', 'destroyComposeServices', ['e2e-primary', 'e2e-standby']],
   ['k8s', 'destroyK8sInfra', ['e2e']],
   ['k8s-ha', 'destroyK8sInfra', ['e2e-primary', 'e2e-standby']],
 ];

@@ -27,6 +27,7 @@ import {
   assertNoForeignNameClaim,
   findOwnServerByName,
 } from '../../../src/lib/destroy/name-claims.js';
+import { sourceFiles } from '../../_shared/source-files.js';
 
 type Server = { id: number; name: string; labels: Record<string, string>; nets?: number[] };
 
@@ -248,10 +249,34 @@ describe('findOwnServerByName', () => {
   });
 });
 
-describe('census: every delete by name in destroy.js checks for a foreign claim first', () => {
-  const source = readFileSync(join(process.cwd(), 'src', 'destroy.js'), 'utf8');
+/**
+ * The census reads every source file outside the provider classes (which
+ * implement these methods), so a delete by name anywhere is held to the same
+ * check. compose-ha's own destroy (compose/ha.js) once deleted its firewalls
+ * and SSH key by name with no check, outside the destroy.js-only census;
+ * it is now compose's teardown in destroy.js.
+ */
+describe('census: every delete by name in src/ checks for a foreign claim first', () => {
+  const SRC = join(process.cwd(), 'src');
+  const files = sourceFiles(SRC, { exts: ['.js'], relativeTo: process.cwd() })
+    .filter((f) => !f.startsWith(join('src', 'lib', 'providers')))
+    .map((file) => ({ file, source: readFileSync(join(process.cwd(), file), 'utf8') }));
+  const BY_NAME = ['deleteFirewallByName', 'deleteSSHKeyByName', 'deleteNetworkByName'];
+  const calls = (re: RegExp) =>
+    files.flatMap(({ file, source }) =>
+      [...source.matchAll(re)].map((m) => ({ file, source, at: m.index ?? 0 })),
+    );
+
+  it('reads the whole tree, and destroy.js is the one file that deletes by name', () => {
+    expect(files.length).toBeGreaterThan(100);
+    const deleters = new Set(
+      calls(new RegExp(`\\.(${BY_NAME.join('|')})\\(`, 'g')).map((c) => c.file),
+    );
+    expect([...deleters]).toEqual([join('src', 'destroy.js')]);
+  });
 
   it('cleanupLoadBalancers checks for a foreign claim before it matches anything', () => {
+    const source = readFileSync(join(SRC, 'destroy.js'), 'utf8');
     const body = source.slice(source.indexOf('async function cleanupLoadBalancers'));
     expect(body.indexOf('assertNoForeignNameClaim(')).toBeGreaterThan(0);
     expect(body.indexOf('assertNoForeignNameClaim(')).toBeLessThan(
@@ -259,20 +284,26 @@ describe('census: every delete by name in destroy.js checks for a foreign claim 
     );
   });
 
-  it.each(['deleteFirewallByName', 'deleteSSHKeyByName', 'deleteNetworkByName'])(
-    '%s is only called after assertNoForeignNameClaim',
-    (method) => {
-      const calls = [...source.matchAll(new RegExp(`provider\\.${method}\\(`, 'g'))];
-      expect(calls.length).toBeGreaterThan(0);
-      for (const call of calls) {
-        const before = source.slice(Math.max(0, (call.index ?? 0) - 400), call.index);
-        expect(before, `${method} at offset ${call.index}`).toContain('assertNoForeignNameClaim(');
-      }
-    },
-  );
+  it.each(BY_NAME)('%s is only called after assertNoForeignNameClaim', (method) => {
+    const found = calls(new RegExp(`\\.${method}\\(`, 'g'));
+    expect(found.length).toBeGreaterThan(0);
+    for (const { file, source, at } of found) {
+      const before = source.slice(Math.max(0, at - 400), at);
+      expect(before, `${method} at ${file} offset ${at}`).toContain('assertNoForeignNameClaim(');
+    }
+  });
 
-  it('looks no server up by bare name', () => {
-    expect(source).not.toMatch(/provider\.findServersByName\(/);
+  it('looks no server up by bare name: every lookup asks strictly, and reads the labels', () => {
+    const found = calls(/\.findServersByName\(/g);
+    expect(found.map((c) => c.file).sort()).toEqual([
+      join('src', 'lib', 'destroy', 'name-claims.js'),
+      join('src', 'lib', 'iac', 'state-pending.js'),
+    ]);
+    for (const { file, source, at } of found) {
+      const call = source.slice(at, source.indexOf(')', at) + 1);
+      expect(call, file).toMatch(/\{ strict: true \}/);
+      expect(source.slice(at, at + 600), file).toMatch(/serverLabels\(/);
+    }
   });
 });
 

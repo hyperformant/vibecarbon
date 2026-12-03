@@ -139,8 +139,7 @@ const REGISTRY = [
     // Scaleway's sequential one.
     definition: 'src/lib/cloudflare-dns.js',
     consumers: [
-      'src/destroy.js', // destroyComposeTier + destroyK8sTier
-      'src/lib/deploy/compose/ha.js', // destroyComposeHA
+      'src/destroy.js', // destroyComposeTier (both compose tiers) + destroyK8sTier
     ],
     deepTests: ['tests/unit/lib/delete-apex-and-wildcard.test.ts'],
   },

@@ -11,65 +11,18 @@
  * Pulumi state either (the replacement is created outside Pulumi, and a killed
  * run checkpoints nothing).
  *
- * Two layers are pinned here, because either alone still fails silently:
- *   1. NAME COVERAGE — resolveHaServers looks the `-new` twins up, so they are
- *      deleted WITH the environment on the normal path.
- *   2. BACKSTOP — a label/name sweep after the tier teardown, so anything the
- *      name lookups miss is deleted or reported LEAKED, and an unreadable
- *      listing reports UNVERIFIED instead of silence.
+ * The BACKSTOP is pinned here: a label/name sweep after the tier teardown,
+ * whose name family holds the `-new` twins, so anything the per-stack name
+ * lookups miss is deleted or reported LEAKED, and an unreadable listing
+ * reports UNVERIFIED instead of silence. Both compose tiers run it after
+ * their one teardown (destroyComposeTier); compose-teardown-stacks.test.ts
+ * drives a compose-ha destroy whose `-new` server the sweep reaps.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createLeakLedger } from '../../../src/lib/destroy/leak-ledger.js';
 import { sweepEnvironmentServers } from '../../../src/lib/destroy/server-sweep.js';
 import { LinodeProvider, encodeLabels as linodeLabels } from '../../../src/lib/providers/linode.js';
 import { VultrProvider, encodeLabels as vultrLabels } from '../../../src/lib/providers/vultr.js';
-
-const findServersByName = vi.fn();
-
-beforeEach(() => {
-  findServersByName.mockReset();
-  findServersByName.mockResolvedValue([]);
-});
-
-describe('resolveHaServers covers scale’s mid-scale replacement names', () => {
-  it('looks up the -new twin of each HA role, not just the permanent pair', async () => {
-    const { resolveHaServers } = await import('../../../src/lib/deploy/compose/ha.js');
-
-    await resolveHaServers({
-      projectName: 'proj',
-      environment: 'e2',
-      envConfig: { servers: [] },
-      provider: { findServersByName },
-    });
-
-    const asked = findServersByName.mock.calls.map(([name]) => name);
-    expect(asked).toContain('proj-e2-primary-new');
-    expect(asked).toContain('proj-e2-standby-new');
-  });
-
-  it('returns the -new servers for deletion even when both permanent nodes are known', async () => {
-    findServersByName.mockImplementation(async (name: string) =>
-      name === 'proj-e2-primary-new' ? [{ id: 301, name }] : [],
-    );
-    const { resolveHaServers } = await import('../../../src/lib/deploy/compose/ha.js');
-
-    const result = await resolveHaServers({
-      projectName: 'proj',
-      environment: 'e2',
-      envConfig: {
-        servers: [
-          { id: 101, ip: '1.1.1.1', providerServerName: 'proj-e2-primary' },
-          { id: 102, ip: '2.2.2.2', providerServerName: 'proj-e2-standby' },
-        ],
-      },
-      provider: { findServersByName },
-    });
-
-    // The killed-mid-scale shape: config still records the OLD pair (scale
-    // persists only on success), and the replacement is a third live server.
-    expect(result.map((s) => s.id).sort()).toEqual([101, 102, 301]);
-  });
-});
 
 function stubProvider(items: object[], { complete = true, deleteServer = vi.fn() } = {}) {
   return {

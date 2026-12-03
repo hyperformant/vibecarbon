@@ -1085,8 +1085,7 @@ export class HetznerProvider extends BaseProvider {
   async deleteServer(serverId, { waitUntilGone = false } = {}) {
     // Hetzner's DELETE is async — it returns 202 and the actual VM teardown
     // continues for several seconds, hence the poll (90s: empirical delete
-    // time on cx23 is well under that; observed during compose restore). The
-    // same delete-then-poll fix is applied in destroyComposeHA.
+    // time on cx23 is well under that; observed during compose restore).
     return deleteServerAt(this, `/servers/${serverId}`, serverId, {
       waitUntilGone,
       budgetMs: 90_000,

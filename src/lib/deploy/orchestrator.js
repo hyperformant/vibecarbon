@@ -2394,7 +2394,7 @@ export async function executeDeployment(args, gatheredConfig) {
   // orchestrator's `servers` array drops `id`, for example). If we spread
   // the in-memory `projectConfig` (captured at function entry), we'd
   // silently overwrite those mid-flight saves — observed in compose-HA
-  // matrix runs where destroyComposeHA found servers with no `id` and
+  // matrix runs where the compose-ha destroy found servers with no `id` and
   // skipped the VPS delete entirely, leaving Hetzner state to collide
   // on restore re-deploy.
   updateProjectConfig((persistedConfig) => {

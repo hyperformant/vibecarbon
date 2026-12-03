@@ -6,7 +6,7 @@
  * ---------------
  * The compose tiers have no Pulumi-graph walk to lean on at teardown: their
  * destroy paths find servers BY NAME (destroyComposeTier's `providerServerName`
- * fallback, resolveHaServers' `findServersByName` pair). That is only as
+ * fallback, one name per stack). That is only as
  * complete as the list of names they try, and the list was the DEPLOY's names —
  * `${project}-${env}` and `${project}-${env}-(primary|standby)`.
  *

@@ -5,8 +5,8 @@ import { planStepNames } from '../../../../src/lib/deploy/plan/step.js';
 // The destroy plan is a pure, faithful decomposition of the (now removed)
 // per-tier `DESTROY_STRATEGIES[tier]` dispatch + shared `finishDestroy` tail.
 // The tier-specific teardown (which reaps servers/firewalls/DNS/Pulumi stacks)
-// is expressed as ONE black-box step per tier — the safety-critical, hardened
-// helpers (destroyComposeTier / destroyComposeHATier / destroyK8sTier) are
+// is expressed as ONE black-box step per runtime: the safety-critical, hardened
+// helpers (destroyComposeTier, destroyK8sTier) are
 // wrapped, not cracked open, mirroring how the k8s DEPLOY plan wraps deployK3s.
 // The shared tail is decomposed into ordered steps so the load-bearing
 // buckets-last ordering (app bucket → state bucket → backup bucket, all AFTER
@@ -34,17 +34,8 @@ const EXPECTED_COMPOSE_SEQUENCE = [
   'finish-outro',
 ];
 
-const EXPECTED_COMPOSE_HA_SEQUENCE = [
-  'destroy-compose-ha',
-  'revoke-app-storage-key',
-  'remove-stack-state',
-  'delete-app-bucket',
-  'retain-state-bucket',
-  'handle-backup-bucket',
-  'update-project-config',
-  'cleanup-local-files',
-  'finish-outro',
-];
+// compose-ha runs compose's teardown: its two stacks are ctx.plan.stackEnvs.
+const EXPECTED_COMPOSE_HA_SEQUENCE = EXPECTED_COMPOSE_SEQUENCE;
 
 // k8s / k8s-ha: adds the deleted-resources summary note (the tail step
 // compose tiers never ran). k8s and k8s-ha
@@ -86,10 +77,10 @@ describe('planDestroy(compose-ha)', () => {
     expect(planStepNames(planDestroy('compose-ha'))).toEqual(EXPECTED_COMPOSE_HA_SEQUENCE);
   });
 
-  it('uses the compose-ha teardown effect (both nodes reaped inside the black box)', () => {
+  it("uses compose's teardown effect (both stacks reaped inside it, by plan.stackEnvs)", () => {
     const [first] = planDestroy('compose-ha');
-    expect(first.name).toBe('destroy-compose-ha');
-    expect(first.effect).toBe('destroyComposeHa');
+    expect(first.name).toBe('destroy-compose-services');
+    expect(first.effect).toBe('destroyComposeServices');
   });
 });
 

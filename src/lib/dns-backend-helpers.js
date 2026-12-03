@@ -453,7 +453,8 @@ export function dnsBackend({ label, records, field = 'data' }) {
      * every destroy path deletes both: deleting only the apex orphaned the
      * wildcard at a released IP a stranger could later be assigned (M3 Task
      * 9i, found at three destroy sites in turn: destroy.js's compose and k8s
-     * tiers, and compose/ha.js's destroyComposeHA). Every backend carries it,
+     * tiers, and compose-ha's own copy, since folded into the compose
+     * teardown). Every backend carries it,
      * so no destroy path can pick a backend that lacks it. It lives in the DNS
      * layer, not destroy.js: destroy.js registers SIGINT and SIGTERM handlers
      * when it loads, and ha.js, loaded on every deploy, scale and failover,

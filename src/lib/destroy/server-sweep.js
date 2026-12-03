@@ -2,14 +2,14 @@
  * DESTROY BACKSTOP — the environment-owned server sweep.
  *
  * The compose tiers reap their servers by NAME (destroyComposeTier's
- * `providerServerName` lookup, resolveHaServers' `findServersByName` pair).
+ * `providerServerName` lookup, one name per stack).
  * Name lookups are exact and cheap, but they can only find names somebody
  * thought to list — and for the whole life of `scale`, nobody listed its
  * temporary `-new` replacement (see ./server-naming.js for the full RCA and
  * the 2026-08-10 live receipt).
  *
  * ./server-naming.js closes that specific hole by adding `-new` to the family
- * every lookup walks. This module is the layer that makes the CLASS
+ * this sweep matches by name. This module is the layer that makes the CLASS
  * non-silent: after the tier teardown has done its by-name work, read the
  * provider's server listing ONCE and account for everything still standing
  * that belongs to this environment. Anything found is deleted; a delete that

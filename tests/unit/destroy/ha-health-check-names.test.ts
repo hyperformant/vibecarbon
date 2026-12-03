@@ -36,12 +36,24 @@ vi.mock('../../../src/lib/config.js', async (orig) => ({
   updateProjectConfig: () => {},
 }));
 
-// destroyComposeHA's compute teardown: a provider that finds nothing.
+// The compose teardown's compute side: a provider that finds nothing.
 class NoServers {
+  static NAME = 'Fake';
+  async listServersDetailed() {
+    return { items: [], complete: true };
+  }
+  serverLabels() {
+    return {};
+  }
+  labelValue(_key: string, value: string) {
+    return value;
+  }
   async findServersByName() {
     return [];
   }
-  async deleteServer() {}
+  async deleteServer() {
+    return true;
+  }
   async deleteFirewallByName() {
     return { deleted: false };
   }
@@ -64,8 +76,10 @@ vi.mock('@clack/prompts', () => {
 
 const { EFFECTS } = await import('../../../src/lib/deploy/effects/index.js');
 const { k8sHaSideNode } = await import('../../../src/lib/deploy/effects/k8s-ha.js');
-const { cleanupDnsRecords, planDestroyTargets } = await import('../../../src/destroy.js');
-const { destroyComposeHA } = await import('../../../src/lib/deploy/compose/ha.js');
+const { cleanupDnsRecords, DESTROY_EFFECTS, planDestroyTargets } = await import(
+  '../../../src/destroy.js'
+);
+const { createLeakLedger } = await import('../../../src/lib/destroy/leak-ledger.js');
 
 const PROJECT = 'quorum';
 const DNS = { dnsProvider: 'cloudflare', dns: { provider: 'cloudflare', zoneId: 'zone-1' } };
@@ -86,15 +100,30 @@ beforeEach(() => {
 
 describe('compose-ha: destroy deletes the health checks deploy created', () => {
   const domain = 'e2.example.com';
-  /** As persist-pending-config saves it: servers named by stack, with their roles. */
+  /** As persist-pending-config saves it: servers by stack, ha naming each role's stack. */
   const saved = (primaryStack: string, standbyStack: string) => ({
     status: 'deployed',
     deployMode: 'compose-ha',
     provider: 'hetzner',
-    ha: { enabled: true, failoverRegion: 'hel1' },
+    ha: {
+      enabled: true,
+      failoverRegion: 'hel1',
+      primary: { stack: `e2-${primaryStack}` },
+      standby: { stack: `e2-${standbyStack}` },
+    },
     servers: [
-      { name: `${PROJECT}-e2-${primaryStack}`, id: 1, ip: '203.0.113.1', role: 'primary' },
-      { name: `${PROJECT}-e2-${standbyStack}`, id: 2, ip: '203.0.113.2', role: 'standby' },
+      {
+        name: `${PROJECT}-e2-${primaryStack}`,
+        stack: `e2-${primaryStack}`,
+        id: 1,
+        ip: '203.0.113.1',
+      },
+      {
+        name: `${PROJECT}-e2-${standbyStack}`,
+        stack: `e2-${standbyStack}`,
+        id: 2,
+        ip: '203.0.113.2',
+      },
     ],
     domain,
     ...DNS,
@@ -123,14 +152,31 @@ describe('compose-ha: destroy deletes the health checks deploy created', () => {
     await ctx.dnsUpdatePromise;
 
     const envConfig = saved(primaryStack, standbyStack);
-    const plan = planDestroyTargets(envConfig, { projectName: PROJECT }, 'e2');
-    await destroyComposeHA({
-      projectName: PROJECT,
-      environment: 'e2',
-      envConfig,
-      healthChecks: plan.healthChecks,
-      providerToken: 'hz-token',
-    });
+    const spin = { start: () => {}, stop: () => {}, message: () => {} };
+    const results = {
+      leaks: createLeakLedger(),
+      servers: [] as string[],
+      firewalls: [] as string[],
+      sshKeys: [] as string[],
+      dns: [] as string[],
+      healthChecks: [] as string[],
+    };
+    // The compose teardown, which compose-ha's destroy plan runs.
+    await DESTROY_EFFECTS.destroyComposeServices(
+      {
+        plan: planDestroyTargets(envConfig, { projectName: PROJECT }, 'e2'),
+        envConfig,
+        projectConfig: { projectName: PROJECT },
+        environment: 'e2',
+        providerToken: 'hz-token',
+        results,
+        spinner: spin,
+        tracker: { spinner: () => spin },
+        cwd: '/tmp/vibecarbon-ha-health-check-nowhere',
+        args: {},
+      },
+      {},
+    );
 
     const names = deployedNames().map((s) => s.healthCheck);
     expect(names).toEqual([
@@ -138,6 +184,8 @@ describe('compose-ha: destroy deletes the health checks deploy created', () => {
       `${PROJECT}-e2-${standbyStack}-health`,
     ]);
     expect(deletedHaNames(domain).sort()).toEqual([...names].sort());
+    expect(results.healthChecks.sort()).toEqual([...names, `${domain}-health`].sort());
+    expect(results.leaks.entries).toEqual([]);
   });
 });
 
