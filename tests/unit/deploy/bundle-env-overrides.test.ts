@@ -210,6 +210,57 @@ describe('renderBundle envOverrides', () => {
       rmSync(none, { recursive: true, force: true });
     }
   });
+
+  // The bundle is an in-place rewriter: every line an override touches is
+  // re-encoded, every other line ships byte for byte.
+  it('re-encodes overridden lines and ships every other line verbatim', () => {
+    const untouched = ['# keep this comment', '', 'UNTOUCHED="x  y"', "export SINGLE='a b'"];
+    projectDir = makeProjectDir([...untouched, 'FOO=old', 'BAR="old"'].join('\n'));
+    process.chdir(projectDir);
+    const overrides = {
+      FOO: '  padded  ',
+      BAR: 'say "hi" #not-a-comment',
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: literal .env value, not a JS template
+      DOLLAR: 'cost $5 and ${HOME}',
+      QUOTE: "it's",
+    };
+
+    const stage = renderBundle('myproj', { envOverrides: overrides });
+
+    try {
+      const raw = readFileSync(join(stage, '.env'), 'utf-8');
+      expect(parseDotenv(raw)).toMatchObject(overrides);
+      expect(raw.split('\n').slice(0, untouched.length)).toEqual(untouched);
+    } finally {
+      rmSync(stage, { recursive: true, force: true });
+    }
+  });
+
+  it('writes app.env values that read back exactly, whatever quoting they need', () => {
+    projectDir = makeProjectDir('');
+    process.chdir(projectDir);
+    const s3 = {
+      accessKey: '  padded  ',
+      secretKey: 'abc #def $HOME',
+      bucket: "it's",
+      endpoint: 'https://x.example:8443/p?a=1&b=2#frag',
+      region: 'line1\nline2',
+    };
+
+    const stage = renderBundle('myproj', { s3 });
+
+    try {
+      expect(parseDotenv(readFileSync(join(stage, 'app.env'), 'utf-8'))).toMatchObject({
+        S3_ACCESS_KEY: s3.accessKey,
+        S3_SECRET_KEY: s3.secretKey,
+        S3_BUCKET: s3.bucket,
+        S3_ENDPOINT: s3.endpoint,
+        S3_REGION: s3.region,
+      });
+    } finally {
+      rmSync(stage, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('renderBundle DNS-01 challenge', () => {

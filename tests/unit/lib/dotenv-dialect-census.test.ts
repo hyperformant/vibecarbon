@@ -357,47 +357,31 @@ describe('dotenv dialect census', () => {
     expect(handBuilt).toEqual([]);
   });
 
-  it('bundle.js writes app.env only through formatDotenvLine', () => {
-    const src = readRepoFile('src/lib/deploy/bundle.js');
-    const write = src.match(
-      /writeFileSync\(\s*join\(stageDir, 'app\.env'\),[\s\S]*?\n {2}\);/,
-    )?.[0];
-    expect(write, 'app.env write not found').toBeTruthy();
-    expect(write).toMatch(/\.map\(\(\[k, v\]\) => formatDotenvLine\(k, v\)\)/);
+  // bundle.js, deploy/utils.js and project.js are tested by what they write:
+  // bundle-env-overrides.test.ts, merge-remote-dotenv-temp.test.ts and
+  // dotenv-setenv.test.ts. up.js's setSubnetPrefix is not exported, so its
+  // source is still read here.
+  it('src/up.js emits changed lines with formatDotenvLine and reads no value', () => {
+    const src = readRepoFile('src/up.js');
+    expect(src).toContain('formatDotenvLine(');
+    expect(src).toContain('tests/unit/lib/dotenv-dialect-census.test.ts');
+    // Three literal keys, each: line built by the encoder, whole existing
+    // line replaced by it (or appended), never a hand-built `KEY=${…}`.
+    for (const [key, name] of [
+      ['DEV_PORT_OFFSET', 'line'],
+      ['VITE_DEV_PORT_OFFSET', 'viteLine'],
+      ['DEV_SUBNET_PREFIX', 'line'],
+    ]) {
+      expect(src).toMatch(
+        new RegExp(String.raw`const ${name} = formatDotenvLine\('${key}', String\(\w+\)\);`),
+      );
+      expect(src).toMatch(new RegExp(String.raw`/\^${key}=\.\*\$/m`));
+    }
+    expect(src).toMatch(/content\.replace\(regex, \(\) => line\)/);
+    expect(src).toMatch(/content\.replace\(viteRegex, \(\) => viteLine\)/);
+    expect(src).not.toMatch(/`\$\{[a-zA-Z.[\]0-9]+\}=\$\{(?!formatDotenvLine)/);
+    expect(VALUE_CAPTURE.test(src)).toBe(false);
   });
-
-  for (const rewriter of REWRITERS) {
-    it(`${rewriter} emits changed lines with formatDotenvLine and reads no value`, () => {
-      const src = readRepoFile(rewriter);
-      expect(src).toContain('formatDotenvLine(');
-      expect(src).toContain('tests/unit/lib/dotenv-dialect-census.test.ts');
-      // Every KEY= locator in the file is followed by an emission through the encoder.
-      if (rewriter === 'src/lib/project.js') {
-        expect(src).toMatch(/const replacement = formatDotenvLine\(key, value\);/);
-        expect(src).toMatch(/content\.replace\(regex, \(\) => replacement\)/);
-      } else if (rewriter === 'src/up.js') {
-        // Three literal keys, each: line built by the encoder, whole existing
-        // line replaced by it (or appended) — never a hand-built `KEY=${…}`.
-        for (const [key, name] of [
-          ['DEV_PORT_OFFSET', 'line'],
-          ['VITE_DEV_PORT_OFFSET', 'viteLine'],
-          ['DEV_SUBNET_PREFIX', 'line'],
-        ]) {
-          expect(src).toMatch(
-            new RegExp(String.raw`const ${name} = formatDotenvLine\('${key}', String\(\w+\)\);`),
-          );
-          expect(src).toMatch(new RegExp(String.raw`/\^${key}=\.\*\$/m`));
-        }
-        expect(src).toMatch(/content\.replace\(regex, \(\) => line\)/);
-        expect(src).toMatch(/content\.replace\(viteRegex, \(\) => viteLine\)/);
-      } else {
-        expect(src).toMatch(/\.map\(\(line\) =>[\s\S]*?return formatDotenvLine\(/);
-        expect(src).toMatch(/merged\.push\(formatDotenvLine\(/);
-      }
-      expect(src).not.toMatch(/`\$\{[a-zA-Z.[\]0-9]+\}=\$\{(?!formatDotenvLine)/);
-      expect(VALUE_CAPTURE.test(src)).toBe(false);
-    });
-  }
 
   it('the retired identifiers are gone', () => {
     for (const f of files) {

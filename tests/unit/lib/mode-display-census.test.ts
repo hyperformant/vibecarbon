@@ -29,16 +29,14 @@ describe('the mode a user sees is the tier', () => {
     expect(found).toEqual([]);
   });
 
-  it('telemetry, scale and next read the tier', () => {
-    expect(readRepoFile('src/lib/telemetry/index.js')).toContain(
-      'deploy_target: tierOrNull(envCfg),',
-    );
+  // telemetry's deploy_target and next's Deployed line are tested by what they
+  // produce (telemetry/index.test.ts, next/state.test.ts). scale's Current
+  // Configuration is printed inside scaleCompose, which is not exported, so
+  // its source is read here.
+  it("scale's Current Configuration shows the tier", () => {
     expect(readRepoFile('src/scale.js')).toContain(
       // biome-ignore lint/suspicious/noTemplateCurlyInString: the source line itself
       "`${'Deploy mode'.padEnd(pad)} ${c.bold(tier)}`",
-    );
-    expect(readRepoFile('src/lib/next/state.js')).toContain(
-      'tier: tierOrNull(envConfig) ?? envConfig?.deployMode ?? null,',
     );
   });
 });

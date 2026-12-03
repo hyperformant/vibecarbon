@@ -299,37 +299,12 @@ describe('workflows read .nvmrc instead of repeating a literal', () => {
   it('the template workflow resolves .nvmrc in a GENERATED project, not this repo', () => {
     // setup-node resolves node-version-file against the workspace root. In a
     // generated project that root is where carbon/'s contents were copied, so
-    // the path is bare `.nvmrc` (NOT `carbon/.nvmrc`) and the file must be
-    // shipped there. create.js writes it; ci-setup.js re-installs it for
-    // projects predating it (the workflow is copy-on-demand, so an upgraded
-    // workflow could otherwise reference a file that was never written).
+    // the path is bare `.nvmrc` (NOT `carbon/.nvmrc`). Shipping and committing
+    // the file is tested by ci-setup-nvmrc.test.ts and
+    // ci-setup-workflow-push.test.ts.
     const workflow = read('carbon', '.github', 'workflows', 'vibecarbon-build.yml');
     expect(workflow).toMatch(/node-version-file:\s*\.nvmrc/);
     expect(workflow).not.toMatch(/node-version-file:\s*carbon\//);
-    expect(read('src', 'create.js')).toMatch(/copyTemplate\('\.nvmrc'/);
-
-    // The three assertions below are source greps, so they are kept
-    // whitespace- and layout-insensitive on purpose: an earlier version
-    // spelled out the exact spacing of a destructuring assignment and broke
-    // the moment biome reflowed the line. The BEHAVIOR they stand in for is
-    // covered directly by tests/unit/lib/ci-setup-nvmrc.test.ts against a real
-    // temp dir and a real git repo; these only pin that the wiring still
-    // exists, so they should stay coarse.
-    const ciSetup = read('src', 'lib', 'ci-setup.js');
-    expect(ciSetup).toMatch(/installNodeVersionFile/);
-    // The pushed commit must carry .nvmrc, or the very run it triggers dies
-    // at setup-node with a missing file.
-    expect(ciSetup).toMatch(
-      /CI_FILES\s*=\s*\[\s*PROJECT_WORKFLOW_PATH,\s*PROJECT_NODE_VERSION_PATH\s*\]/,
-    );
-    // The auto-commit path must gate on git state over BOTH files (which of
-    // them HEAD lacks), not on what this run wrote: otherwise a .nvmrc
-    // written for a pre-.nvmrc project, or a file a hook-stopped run left
-    // staged, is never committed (tests/unit/lib/ci-setup-workflow-push.test.ts
-    // runs it twice).
-    expect(ciSetup).toMatch(/const missing = CI_FILES\.filter\(/);
-    expect(ciSetup).toMatch(/'add',\s*'--',\s*\.\.\.plan\.missing/);
-    expect(ciSetup).toMatch(/const plan = ciFilesPlan\(cwd,/);
   });
 });
 

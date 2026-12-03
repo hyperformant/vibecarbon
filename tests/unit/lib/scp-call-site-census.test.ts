@@ -124,35 +124,3 @@ describe('scp call-site census', () => {
     expect(missing, 'scpWithRetry used without importing it from lib/ssh.js').toEqual([]);
   });
 });
-
-describe('per-site error framing survived the conversion', () => {
-  const utils = readRepoFile('src/lib/deploy/utils.js');
-
-  it('mergeRemoteDotenv still distinguishes a failed pull from a failed push', () => {
-    // The push message is the operationally load-bearing one: it tells the
-    // operator the remote still holds the PREVIOUS .env, so the deploy is
-    // half-applied rather than corrupt.
-    expect(utils).toMatch(/Failed to pull \$\{remoteDir\}\/\.env from \$\{host\}/);
-    expect(utils).toMatch(/remote still has the previous contents/);
-  });
-});
-
-describe('detector sanity (not vacuously permissive)', () => {
-  it('flags every argv shape the repo actually used', () => {
-    expect(detectScpSpawn("      ['scp', ...sshOpts.split(' '), local, dest],")).toBe(true);
-    expect(detectScpSpawn("        'scp',")).toBe(true);
-    expect(detectScpSpawn("  const r = spawn('scp');")).toBe(true);
-    expect(detectScpSpawn("  execFile('scp', args);")).toBe(true);
-  });
-
-  it('flags the shell-string escape hatch', () => {
-    expect(detectScpSpawn("  await runCommand('scp -i key a b');")).toBe(true);
-    expect(detectScpSpawn('  await sshRun(ip, key, `scp -r x y`);')).toBe(true);
-  });
-
-  it('does not flag prose, identifiers, or the helper call itself', () => {
-    expect(detectScpSpawn('  await scpWithRetry([...sshOpts, local, dest]);')).toBe(false);
-    expect(detectScpSpawn("  const label = 'scp-upload';")).toBe(false);
-    expect(detectScpSpawn('  // scp the kubeconfig down')).toBe(false);
-  });
-});

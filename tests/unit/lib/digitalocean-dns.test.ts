@@ -15,10 +15,10 @@
  *   - deleteApexAndWildcard deletes BOTH halves of the pair deploy creates
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readRepoFile } from '../../_shared/source-files.js';
+import { spinner } from '../../../src/lib/cli/progress.js';
 
 vi.mock('../../../src/lib/cli/progress.js', () => ({
-  spinner: () => ({ start: () => {}, stop: () => {}, message: () => {} }),
+  spinner: vi.fn(() => ({ start: () => {}, stop: () => {}, message: () => {} })),
   progressLog: () => {},
 }));
 
@@ -405,11 +405,20 @@ describe('digitalocean-dns setupSimple', () => {
     expect(beats.length).toBeGreaterThan(0);
   });
 
-  // Structural pin: setupSimple runs the shared flow, whose concurrent-spinner
-  // guard tests/unit/deploy/preplan-spinner-coverage.test.ts pins.
-  it('takes setupSimple from the shared dnsBackend flow', () => {
-    const src = readRepoFile('src/lib/digitalocean-dns.js');
-    expect(src).toMatch(/export const \{[^}]*\bsetupSimple\b[^}]*\} = dnsBackend\(/);
+  // Deploy's preplan owns the progress line: a second spinner under
+  // onProgress would garble it (preplan-spinner-coverage.test.ts).
+  it('starts its own spinner only when no onProgress is given', async () => {
+    fetchMock.mockImplementation(async (_url: string, init?: RequestInit) =>
+      init?.method === 'POST' ? created({ domain_record: {} }) : records([]),
+    );
+    const { setupSimple } = await import(MOD);
+    vi.mocked(spinner).mockClear();
+
+    await setupSimple('tok', 'example.com', 'example.com', '1.2.3.4', { onProgress: () => {} });
+    expect(spinner).not.toHaveBeenCalled();
+
+    await setupSimple('tok', 'example.com', 'example.com', '1.2.3.4');
+    expect(spinner).toHaveBeenCalledTimes(1);
   });
 });
 
