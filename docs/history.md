@@ -2454,7 +2454,7 @@ mutation-checked), and
 
 ### 2026-12: stalled resizes, GitOps rollouts, the deploy branch lock, Scaleway prices, add-on workloads, the k8s-ha handover
 
-#### 2026-12-02: compose-ha runs compose's deploy effects and compose's destroy (#TBD)
+#### 2026-12-02: compose-ha runs compose's deploy effects and compose's destroy (#697)
 
 A refactor with fixes. compose-ha's deploy runs the compose effects
 (`src/lib/deploy/effects/index.js`) on both servers through `composeNodes`
