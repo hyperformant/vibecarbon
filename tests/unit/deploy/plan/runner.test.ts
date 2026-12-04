@@ -1,4 +1,13 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+
+// Perf tracing on before perf.js loads: it reads the switch once, at import.
+vi.hoisted(() => {
+  process.env.VIBECARBON_PERF = '1';
+});
+afterAll(() => {
+  delete process.env.VIBECARBON_PERF;
+});
+
 import { runPlan } from '../../../../src/lib/deploy/plan/runner.js';
 import { defineStep } from '../../../../src/lib/deploy/plan/step.js';
 
@@ -102,5 +111,29 @@ describe('runPlan', () => {
     expect(ctx.log).toEqual(['B:1']);
     // ...and the skip was announced loudly, by name.
     expect(writes.join('')).toMatch(/\[plan\] skip optional step 'transfer-image' \(when=false\)/);
+  });
+
+  it('given a perf prefix, times each step that runs under its own name, failed ones too', async () => {
+    const writes: string[] = [];
+    const spy = vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+      writes.push(String(chunk));
+      return true;
+    });
+    const steps = [
+      defineStep({ name: 'resize-standby', effect: 'doA' }),
+      defineStep({ name: 'skipped', effect: 'doA', when: () => false }),
+      defineStep({ name: 'verify-ready', effect: 'boom' }),
+    ];
+    const fx = { ...effects, boom: vi.fn().mockRejectedValue(new Error('nope')) };
+    try {
+      await expect(runPlan(steps, { log: [] }, fx, 'scale')).rejects.toThrow(/verify-ready/);
+      await runPlan(steps.slice(0, 1), { log: [] }, fx);
+    } finally {
+      spy.mockRestore();
+    }
+    const perf = writes.filter((w) => w.startsWith('[perf] '));
+    expect(perf).toHaveLength(2);
+    expect(perf[0]).toMatch(/^\[perf\] scale\.resize-standby \d+ms\n$/);
+    expect(perf[1]).toMatch(/^\[perf\] scale\.verify-ready \d+ms \(failed\)\n$/);
   });
 });
