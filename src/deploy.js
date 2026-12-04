@@ -313,40 +313,17 @@ async function main(values, positional) {
     rerunCommand: deployRerunCommand(normalizeEnvName(args.env || 'prod'), values),
   };
 
-  // 0e. Gate 1 (operator config hygiene, spec §3): refuse a malformed
-  // operator credential before the FIRST network call this command makes.
-  // gatherDeploymentConfig below resolves the provider token by verifying
-  // it against the LIVE provider API (Provider.promptApiToken →
-  // hetzner-guided-setup.js's getApiToken, etc.), then fetches server
-  // types, then — for a cross-cloud native DNS pick — looks up zones on the
-  // DNS backend. All of that happens before this task's other two gates
-  // (2a/2b, inside gatherDeploymentConfig itself) could otherwise catch a
-  // bad value, so this is the true first stop.
-  //
-  // Scopes here are only what's ALREADY KNOWN at this point: a brand-new
-  // environment's provider/DNS aren't picked yet (no -provider flag, no
-  // persisted binding) — those gate at 2a/2b once resolved. access/tls/state
-  // are always checked; their keys are all optional, so a merely-absent one
-  // is never a problem, only an actually-malformed one.
-  //
-  // `presence: false` — a MISSING credential is never refused here, only a
-  // MALFORMED one, matching Gate 2a/2b. This is deliberate, not merely
-  // consistent: Gate 1 runs before the deploy mode is even known, so it
-  // cannot tell which credentials this deploy will need. A deploy with no
-  // token yet is fine here, because a prompt or, for -y, a clean "Cannot
-  // prompt" refusal is coming from the code that already knows the mode;
-  // `presence: false` defers that judgment to it. A malformed value has no
-  // such ambiguity, since it is wrong in every mode, so it still refuses
-  // here, before anything else runs.
-  //
-  // FILE-AWARE (review residual, PR #112): `where: '.env'` keys
-  // (ACME_CA_SERVER, ALLOWED_SSH_IPS) ship in the FILE and bootstrapOperatorEnv
-  // never folds runtime-config into process.env, so the gate checks the
-  // merged project files first, then the shell — a valid shell value never
-  // masks a bad file value. `where: '.env.local'` keys (provider tokens) are
-  // checked on their effective shell-over-file value, so a stale file token a
-  // valid export overrides is not refused. `operator shell` keys (registry)
-  // stay shell-only. See operatorCheckEnvs (deploy/preflight.js).
+  // 0e. Gate 1: refuse a malformed operator credential before this command's
+  // FIRST network call (gatherDeploymentConfig verifies the token against
+  // the live API, lists server types and looks up DNS zones before Gates
+  // 2a/2b run). Only scopes already known are checked: access/tls/state
+  // always, provider/DNS once bound; a new environment's gate at 2a/2b.
+  // `presence: false`: a MISSING value is never refused here (the mode is not
+  // known yet, so the code that knows it prompts or refuses -y), only a
+  // MALFORMED one, which is wrong in every mode. File-aware (operatorCheckEnvs,
+  // deploy/preflight.js): `.env` keys check the project files, then the shell;
+  // `.env.local` keys their shell-over-file value; operator shell keys the shell.
+  // Why: docs/decisions/2026-09-20-operator-configuration-is-validated-before-anything-is.md
   {
     const projectConfig = loadProjectConfig();
     if (projectConfig) {

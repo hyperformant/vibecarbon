@@ -10,31 +10,16 @@ import { liveSession } from './assurance';
 
 /**
  * Impersonation rules on top of the admin plugin's impersonate-user and
- * stop-impersonating endpoints (the only admin endpoints served over HTTP).
- *
- * Who may start one: a super admin (the plugin's own permission check), from
- * an aal2 session while MFA is globally on (auth/assurance.ts gates every
- * /admin/* path), and only on a regular user:
- * - never themselves (400 CANNOT_IMPERSONATE_SELF);
- * - never another super admin (403 CANNOT_IMPERSONATE_ADMIN). The plugin
- *   refuses that too, because the super_admin role lacks
- *   `impersonate-admins` (auth/index.ts); this check keeps holding if that
- *   grant ever changes;
- * - never from an impersonation session (no nesting).
- *
- * What an impersonation session may do: act as the user in the app, for at
- * most one hour (the plugin's default `impersonationSessionDuration`). It is
- * not the user, so it may not change how the account signs in or read its
- * provider tokens (IMPERSONATION_REFUSED_PATHS, 403
- * IMPERSONATION_NOT_ALLOWED), or touch two-factor (auth/assurance.ts). Every
- * path that could re-issue it as a full-lifetime session is closed:
- * - get-session's sliding refresh may not push its expiry past the hour
- *   (capImpersonationExpiry, a session update hook);
- * - change-password (revokeOtherSessions re-issues the session) and the
- *   two-factor confirm/verify paths are refused outright;
- * - /update-session is not served at all (auth/index.ts).
- *
- * Starts and stops are logged with both ids (the audit trail).
+ * stop-impersonating (the only admin endpoints served over HTTP).
+ * Starting needs a super admin with an aal2 session (auth/assurance.ts) and
+ * a regular target: never self (400 CANNOT_IMPERSONATE_SELF), never another
+ * super admin (403 CANNOT_IMPERSONATE_ADMIN, kept even though the role lacks
+ * `impersonate-admins`), never nested. The session acts as the user for at
+ * most an hour; it may not change sign-in methods or read provider tokens
+ * (IMPERSONATION_REFUSED_PATHS, 403 IMPERSONATION_NOT_ALLOWED) or touch 2FA,
+ * and every re-issue path is closed: capImpersonationExpiry caps the
+ * sliding refresh, change-password and 2FA confirm are refused,
+ * /update-session is not served. Starts and stops log both ids.
  */
 
 const IMPERSONATE = '/admin/impersonate-user';

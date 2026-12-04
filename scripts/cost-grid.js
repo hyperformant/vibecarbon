@@ -1,31 +1,21 @@
 #!/usr/bin/env node
 /**
- * The README's "What it costs to run" grid: the monthly bill for one
- * environment, per provider and deploy mode, at the sizes and locations a new
- * project gets by default.
+ * The README's "What it costs to run" grid: one environment's monthly bill
+ * per provider and mode, at a new project's default sizes and locations.
  *
- * Usage:
- *   node scripts/cost-grid.js          print the section's markdown
- *   node scripts/cost-grid.js --write  replace README.md's cost-grid section
+ *   node scripts/cost-grid.js            print the section's markdown
+ *   node scripts/cost-grid.js --write    replace README.md's cost-grid section
  *   node scripts/cost-grid.js --pricing  replace PRICING_DOC's pricing section, every mode itemized
- *   node scripts/cost-grid.js --help   print the usage
+ *   node scripts/cost-grid.js --help     print the usage
  *
- * Reads each provider's prices with read-only GETs (fetchPrices: the
- * catalog and every price its APIs state) and prices each line through
- * src/lib/sizing.js priceOf. A price no API states comes from the
- * provider's DOC_PRICES and is marked `est`. Hetzner, DigitalOcean and Vultr
- * need their token in the environment (HETZNER_API_TOKEN,
- * DIGITALOCEAN_API_TOKEN, VULTR_API_TOKEN: Vultr's object storage tiers
- * need it) and are skipped with a one-line note without it; the Linode and
- * Scaleway prices are public. The per-user price cache is never read: the
- * grid is this run's live prices and the documented ones.
- *
- * Every location comes from the functions the deploy wizard uses
- * (cheapestDefaultRegion for the primary, getDefaultStandbyRegion for an HA
- * standby), and an HA pair's sizes from its common-class picker
- * (haDefaultPair over haRoleSets), so the grid always shows what a new
- * customer is offered.
- * Refresh it with --write before a release that changes default sizes.
+ * Live read-only prices (fetchPrices) priced through src/lib/sizing.js
+ * priceOf; a price no API states comes from DOC_PRICES, marked `est`. The
+ * per-user cache is never read. Hetzner, DigitalOcean and Vultr need
+ * HETZNER_API_TOKEN, DIGITALOCEAN_API_TOKEN, VULTR_API_TOKEN (skipped with a
+ * note without); Linode and Scaleway are public. Locations and HA sizes come
+ * from the wizard's own pickers (cheapestDefaultRegion,
+ * getDefaultStandbyRegion, haDefaultPair over haRoleSets). Run --write
+ * before a release that changes default sizes.
  */
 
 import { readFileSync, writeFileSync } from 'node:fs';

@@ -6,27 +6,14 @@ import { isUuid } from '../db/values';
 import type { HonoVariables } from '../types';
 
 /**
- * Hono middleware factory: gate an organization-scoped billing route behind
- * org membership.
- *
- * The route indicates its target via `type` ('user' | 'organization') and,
- * when organization-scoped, `organizationId`. Reads are GET requests that carry
- * these in the query string; writes are POSTs that carry them in the JSON body
- * (Hono caches the parsed body, so the handler can re-parse it safely).
- *
- * SECURITY: the membership lookup runs under RLS as the caller (`withUserDb`),
- * never through `adminDb`. A caller can only see memberships in organizations
- * they belong to, so this can neither be bypassed nor used to probe arbitrary
- * organizations.
- *
- * Fails closed: `type` must be exactly 'user' or 'organization'. Any other
- * value is rejected with 400 here, because handlers that branch on
- * `type === 'user'` would otherwise treat an unknown type as the org path and
- * skip the membership check entirely. Only `type === 'user'` passes without a
- * membership lookup.
- *
- * Applying this as route middleware (rather than an inline check per handler)
- * ensures no org-scoped billing route can silently skip the membership check.
+ * Middleware factory: gate an org-scoped billing route behind membership.
+ * The target comes from `type` ('user' | 'organization') and
+ * `organizationId`, in the query on GET and the JSON body on POST (Hono
+ * caches the body, so handlers can re-parse it). The lookup runs under RLS
+ * as the caller (`withUserDb`), never `adminDb`, so it cannot probe other
+ * orgs. Fails closed: any `type` but exactly 'user' or 'organization' is a
+ * 400, since handlers branching on `type === 'user'` would treat it as the
+ * org path and skip this check. Route middleware, so no handler can skip it.
  */
 export type BillingTargetType = 'user' | 'organization';
 

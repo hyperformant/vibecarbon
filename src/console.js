@@ -1,23 +1,12 @@
 /**
- * `vibecarbon console <node>`
- *
- * Last-resort debug helper: opens the Hetzner web VNC console for a
- * server. Useful when SSH is broken (firewall change, cloud-init
- * failure, kernel panic) and the only way to see what the node is
- * doing is through Hetzner's out-of-band console.
- *
- * The node argument is a substring matched against server names — most
- * common is the project-name+role suffix, e.g. `master`, `db`,
- * `worker-1`, or the full server name.
- *
- * Prints the server's Hetzner Cloud Console link, where the console opens
- * behind the operator's own Hetzner login. For a raw noVNC session it names
- * `hcloud server request-console <id>` for the operator to run. vibecarbon
- * never requests console credentials itself: the password they come with
- * opens the server's console, so printing it here put it in scrollback,
- * terminal recordings and CI logs (CodeQL js/clear-text-logging). Does NOT
- * auto-open a browser — the operator may be remote/headless; printing the
- * URL is the lowest-friction path.
+ * `vibecarbon console <node>`: last-resort debug when SSH is broken. The
+ * node argument is a substring of the server name (`master`, `db`,
+ * `worker-1`). Prints the server's Hetzner Cloud Console link (behind the
+ * operator's own login) and names `hcloud server request-console <id>` for
+ * a raw noVNC session; it never requests console credentials itself, so the
+ * console password stays out of output. Never opens a browser (remote or
+ * headless operators).
+ * Why: docs/decisions/2026-12-01-codeql-s-open-alerts-are-fixed-in-the-code-and-none-is.md
  */
 
 import { execFileSync } from 'node:child_process';

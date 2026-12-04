@@ -22,34 +22,17 @@ import {
 } from 'drizzle-orm/pg-core';
 
 /**
- * The database schema: tables, columns, constraints, indexes, foreign keys
- * and every row-level security policy. This file is the source of truth;
- * `npx drizzle-kit generate --name <slug>` turns a change here into a SQL
- * migration in db/migrations/, and the app applies pending migrations at
- * startup (src/server/db/migrate.ts). AGENTS.md "Changing the database
- * schema" has the full workflow.
- *
- * What drizzle-kit cannot model lives in custom migrations in the same
- * folder (`npx drizzle-kit generate --custom --name <slug>`): the pg_cron
- * extension, the `app` schema and app.user_id(), the `app_user` role, the
- * SQL functions (RLS helpers, lockout, cron logging, crawler rollup),
- * triggers, grants and revokes, pg_cron schedules and seed rows. In the
- * baseline they sit in 0000_baseline_pre.sql (what the policies below call)
- * and 0002_baseline_post.sql (everything else).
- *
- * Constraint and index names are spelled out, matching Postgres' own naming
- * (`<table>_<column>_key`, `_fkey`, `_check`, `_pkey`), so the catalog reads
- * the same whatever wrote it; tests/db/migrations.test.ts pins it.
- *
- * Property names are camelCase, column names stay snake_case. Timestamps use
- * `mode: 'string'` so a value goes out exactly as Postgres returned it.
- *
- * RLS model: the server connects as a role that bypasses RLS (adminDb) and
- * runs each user request in a transaction as `app_user` with app.user_id set
- * (withUserDb, db/client.ts). Policies without `to` apply to every role
- * (PUBLIC), which in practice means `app_user`: the connection role bypasses
- * them. Policy expressions are plain SQL text so they deparse exactly as
- * written.
+ * The database schema, the source of truth for tables, constraints, indexes
+ * and RLS policies. `npx drizzle-kit generate --name <slug>` turns a change
+ * into a migration in db/migrations/ (AGENTS.md "Changing the database
+ * schema"). What drizzle-kit cannot model (pg_cron, the `app` schema,
+ * `app_user`, SQL functions, triggers, grants, cron schedules, seeds) goes
+ * in custom migrations (`--custom`); in the baseline, 0000_baseline_pre.sql
+ * and 0002_baseline_post.sql. Constraint and index names are spelled out in
+ * Postgres' own style (tests/db/migrations.test.ts pins them). Timestamps
+ * use `mode: 'string'`. RLS: adminDb bypasses it; withUserDb (db/client.ts)
+ * runs requests as `app_user` with app.user_id set, so policies without
+ * `to` bind `app_user`. Policy expressions are plain SQL text.
  */
 
 /** The request role withUserDb switches to. Created by 0000_baseline_pre.sql. */

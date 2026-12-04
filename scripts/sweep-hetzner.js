@@ -170,26 +170,14 @@ export const CLOUD_KINDS = [
 
 // --- CSI-orphan volume pass -------------------------------------------------
 //
-// The Hetzner CSI driver names its volumes `pvc-<uuid>` and applies neither
-// vibecarbon's `managed-by` label nor the scratch name prefix, so the
-// labeled/prefixed sweep above is structurally blind to them — 21 leaked
-// (billing per GB/month) between the k8s e2e runs that created them and
-// 2026-07-22, with every sweep in between declaring clean.
-//
-// Since the csi-driver v2.18.1 bump the driver stamps labels of its OWN
-// (`managed-by=csi-driver`, `project=<name>` from HCLOUD_VOLUME_EXTRA_LABELS,
-// plus pvc-name/pvc-namespace/pv-name). They are not what this pass keys on —
-// a rig's volumes and a real deployment's carry the same `project` value, and
-// nothing at all is stamped on volumes created before the bump — but they are
-// what `vibecarbon destroy`'s backstop matches on, so the ledger pass below
-// now has a much smaller pile to drain.
-//
-// Safety rule: pvc-* volumes are only deleted when the project has ZERO
-// servers — with no servers there is no cluster that could still own or be
-// about to attach one. With any server present (a live rig in either
-// namespace, or a real deployment), the pass defers entirely and says so;
-// sweeps run before/between/after every scenario, so a quiet moment that
-// collects the orphans always comes.
+// The Hetzner CSI driver names volumes `pvc-<uuid>` without vibecarbon's
+// label or name prefix, so the sweep above cannot see them. Its own labels
+// (`managed-by=csi-driver`, `project=<name>`) are not keyed on here: a rig
+// and a real deployment share the `project` value, and older volumes carry
+// none. So pvc-* volumes are deleted only when the project has ZERO servers;
+// with any server up the pass defers and says so (sweeps run often enough to
+// find a quiet moment). Why: docs/history.md, "Storage volumes are tracked
+// by id".
 
 export function isCsiVolumeName(name) {
   return typeof name === 'string' && /^pvc-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(name);
@@ -197,27 +185,14 @@ export function isCsiVolumeName(name) {
 
 // --- Ledger pass: volumes a destroy PROVED were its own ---------------------
 //
-// The zero-servers gate above is correct but slow to fire: during a
-// back-to-back e2e matrix there is always a rig up, so the heuristic pass
-// defers every time and orphans accumulate for days (21 of them by
-// 2026-07-22). It also cannot help a customer at all, since their project
-// normally has servers in it permanently.
-//
-// `vibecarbon destroy` now captures the provider volume ids behind a cluster's
-// PersistentVolumes before teardown (src/lib/csi-volumes.js) and writes any it
-// could not confirm deleted to ~/.vibecarbon/leaked-volumes.json
-// (src/lib/volume-ledger.js). Those are IDENTITIES, not patterns — no
-// heuristic, no gate needed.
-//
-// Two guards remain, because a ledger is a claim about the past:
-//   - the volume must still carry the recorded NAME. Volume ids are not
-//     documented as never-reused, and deleting a stranger's disk because an id
-//     came back around is exactly the failure this whole area keeps having.
-//   - the volume must be UNATTACHED. If something is using it, our belief that
-//     the owning cluster is gone is wrong; say so and leave it alone.
-// Anything the listing shows as already gone is pruned. An incomplete listing
-// defers the whole pass — an absent row proves nothing when the walk stopped
-// early.
+// The zero-servers gate above rarely fires during a matrix and never for a
+// customer. `vibecarbon destroy` records volume ids it could not confirm
+// deleted in ~/.vibecarbon/leaked-volumes.json (src/lib/csi-volumes.js,
+// src/lib/volume-ledger.js): identities, so no gate. A ledger is a claim
+// about the past, so a volume is deleted only if it still carries the
+// recorded NAME (ids may be reused) and is UNATTACHED (in use means the
+// owner is not gone). Entries already gone are pruned; an incomplete
+// listing defers the whole pass.
 
 export function selectLedgerVolumes(entries, volumes) {
   const byId = new Map(volumes.map((v) => [String(v.id), v]));

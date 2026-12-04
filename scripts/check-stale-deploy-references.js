@@ -1,29 +1,11 @@
 #!/usr/bin/env node
 /**
- * Pre-commit regression guard for the PR 5 flag-soup retirement.
- *
- * Scans src/ + carbon/ for references to the five build-strategy flags
- * that PR 5 retired:
- *
- *   --direct, --push, --build-local, --gitops, --no-gitops
- *
- * Plus the legacy "applyKubernetesManifests" function name that came out
- * of the same architectural shift.
- *
- * Why this exists: the spec at
- *   the k3s-pivot-design spec:319
- * calls for a regression guard on these patterns so a future contributor
- * can't reintroduce the flag soup by reflex (e.g., re-adding --gitops
- * to the parser to "fix" a deploy script that broke after PR 5).
- *
- * Patterns are matched as quoted CLI strings (`'--direct'` / `"--direct"`)
- * to avoid false positives on legitimate code like `args.push(...)`,
- * `git push`, or `direct: true` (which is a legitimate prompt-set field).
- *
- * Opt-out: place `// stale-deploy-ignore: <reason>` on the same line as
- * the match, or on the line immediately above it. Keep reasons specific.
- *
- * Exits 1 on any unignored violation, 0 when clean.
+ * Pre-commit guard: src/ and carbon/ never name the retired build-strategy
+ * flags (`--direct`, `--push`, `--build-local`, `--gitops`, `--no-gitops`) or
+ * `applyKubernetesManifests`, so nobody re-adds them by reflex. Flags match
+ * only as quoted strings (`'--direct'`), so `args.push(...)`, `git push` and
+ * `direct: true` pass. Opt out with `// stale-deploy-ignore: <reason>` on
+ * the line or the one above. Exits 1 on any unignored violation, 0 when clean.
  */
 
 import { readFileSync, readdirSync, statSync } from 'node:fs';

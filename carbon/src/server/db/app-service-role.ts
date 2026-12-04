@@ -3,33 +3,16 @@ import type pg from 'pg';
 import { MIGRATIONS_LOCK_KEY } from './migrate';
 
 /**
- * `app_service`: the one database role the app process connects as
- * (security plan 2026-10-20, R8). `postgres` stays the owner: it runs the
- * migrations, owns every table and SECURITY DEFINER function, and runs the
- * pg_cron jobs. The app holds only this role's password (APP_DB_PASSWORD).
- *
- * What the role is, and why:
- * - LOGIN, NOSUPERUSER NOCREATEROLE NOCREATEDB NOREPLICATION: no `COPY ...
- *   TO PROGRAM`, no reading other roles' data beyond its grants, no new
- *   roles or databases, no replication stream.
- * - BYPASSRLS: `adminDb` is the app's documented server-side path (webhooks,
- *   admin tooling, jobs, the auth tables) and must not silently become
- *   RLS-scoped. User requests still run under RLS: `withUserDb` switches to
- *   `app_user`, which this role is a member of.
- * - SELECT, INSERT, UPDATE, DELETE on the app's tables and USAGE on their
- *   sequences, plus the same by default on whatever `postgres` creates in
- *   `public` later, so a table a later migration adds is reachable.
- * - EXECUTE on exactly the server-only SECURITY DEFINER functions the app
- *   calls through `adminDb` (APP_SERVICE_FUNCTIONS), which the baseline
- *   revokes from PUBLIC and `app_user`.
- * - Read access to drizzle's migration ledger, so the app can check that the
- *   migrate step has run (verifyMigrations).
- * - It owns nothing, so it can neither ALTER nor DROP a table.
- *
- * The role and its password are made here, in the migrate step, not in a
- * migration: migrations carry no secrets. The grants live here too because
- * they need the role to exist, and running them on every migrate step keeps
- * a database whose baseline predates this role correct as well.
+ * `app_service`: the one role the app connects as (security plan
+ * 2026-10-20, R8); `postgres` owns everything and runs migrations and
+ * pg_cron. The role is LOGIN with no superuser, createrole, createdb or
+ * replication; BYPASSRLS because `adminDb` is the documented server-side
+ * path (user requests switch to `app_user` via `withUserDb`); DML on the
+ * app's tables and sequences, by default too on what `postgres` later
+ * creates in `public`; EXECUTE only on APP_SERVICE_FUNCTIONS; read on the
+ * migration ledger (verifyMigrations); owns nothing, so no ALTER or DROP.
+ * Made in the migrate step, not a migration (migrations carry no secrets),
+ * and re-granted on every run.
  */
 export const APP_SERVICE_ROLE = 'app_service';
 

@@ -1,33 +1,15 @@
 #!/usr/bin/env node
 /**
  * Pre-commit guard: no file git tracks, or is about to commit, holds a
- * credential from tests/.env.e2e.
- *
- * tests/.env.e2e holds the real cloud credentials the e2e runs use. It is
- * gitignored, but a value copied out of it (into a test, a log pasted as a
- * fixture, a doc) is not. This reads the file with the repo's one dotenv
- * dialect (parseDotenv, src/lib/dotenv.js) and takes the credentials in it:
- * every value of 12 characters or more under a key whose name marks a
- * credential (CREDENTIAL_KEY: TOKEN, SECRET, KEY, PASSWORD, PASSPHRASE,
- * PRIVATE, CREDENTIAL or AUTH anywhere in the name, PAT as a whole word, any
- * case). Public values in the same file (a Docker Hub org, a bucket name, a
- * region) are in tracked files on purpose and are never looked for. Each
- * credential is looked for in every blob of git's index: the staged files and
- * every tracked one, which is exactly what the commit will hold. Inside a hook
- * git points GIT_INDEX_FILE at the commit's own index (`git commit -- <paths>`
- * and `git commit -a` build a temporary one), and the inherited environment
- * carries it here.
- *
- * Being gitignored, the file lives only in the checkout it was made in, and
- * commits are made from linked worktrees too. So this reads the main
- * checkout's copy (the parent of `git rev-parse --git-common-dir`) as well as
- * the current checkout's own, and checks the union.
- *
- * A finding names the key and the file and never the value. The values stay
- * in this process: never on an argv, in a file or in a message.
- *
- * No tests/.env.e2e (CI, a fresh clone): nothing to compare, exit 0 silently.
- *
+ * credential from tests/.env.e2e (gitignored, but a copied value is not).
+ * Parses it with parseDotenv (src/lib/dotenv.js) and looks for every value
+ * of 12+ characters under a credential key (CREDENTIAL_KEY: TOKEN, SECRET,
+ * KEY, PASSWORD, PASSPHRASE, PRIVATE, CREDENTIAL, AUTH anywhere, PAT as a
+ * word, any case) in every blob of git's index, the commit's own index via
+ * the inherited GIT_INDEX_FILE. Reads both the current checkout's file and
+ * the main checkout's (parent of `git rev-parse --git-common-dir`), since
+ * worktrees commit too. A finding names key and file, never the value; values
+ * never leave this process. No file (CI, fresh clone): exit 0 silently.
  * Exit 1 on a finding, 0 otherwise.
  */
 import { spawnSync } from 'node:child_process';

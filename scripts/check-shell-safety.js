@@ -1,31 +1,17 @@
 #!/usr/bin/env node
 /**
- * Shell-safety guard for src/ and tests/e2e/.
- *
- * Scans every .js / .ts file for patterns that bypass the argv-only
- * command contract. The argv contract is what keeps user-influenced data
- * out of shell interpretation — see docs/security.md for the rationale.
- *
- * Patterns flagged:
- *   1. runCommand / runCommandAsync invoked with a template-literal first arg.
- *   2. Direct use of child_process exec / execSync (imports from that
- *      module are tracked per-file to avoid false positives on unrelated
- *      identifiers such as RegExp#exec).
- *   3. execa called with `shell: true`.
- *   4. Inline SSH command strings of the form `ssh ... "${...}"` on a
- *      single line — shell-string SSH invocations with JS interpolation.
- *   5. ssh/scp argv that lacks `BatchMode=yes`. Without it, key-auth
- *      failure falls back to interactive password prompt and hangs the
- *      deploy until our timeout fires (see PR 1BT for the long story).
- *      A runtime guard in src/cli.js + tests/e2e/runner.ts kills
- *      askpass globally, but lint catches the issue at PR-time so a new
- *      contributor doesn't ship a bare ssh and have to debug a mysterious
- *      "k3s did not become ready" timeout six hours later.
- *
- * Opt-out: place `// shell-safety-ignore: <reason>` on the same line as
- * the match, or on the line immediately above it. Keep reasons specific.
- *
- * Exits 1 on any unignored violation, 0 when clean.
+ * Shell-safety guard for src/ and tests/e2e/: flags what bypasses the
+ * argv-only command contract (docs/security.md) in .js / .ts files:
+ *   1. runCommand / runCommandAsync with a template-literal first arg;
+ *   2. child_process exec / execSync (imports tracked per file, so
+ *      RegExp#exec is not flagged);
+ *   3. execa with `shell: true`;
+ *   4. one-line `ssh ... "${...}"` shell strings;
+ *   5. ssh/scp argv without `BatchMode=yes`, which falls back to a password
+ *      prompt and hangs until a timeout. src/cli.js and tests/e2e/runner.ts
+ *      also kill askpass at runtime; this catches it at review time.
+ * Opt out with `// shell-safety-ignore: <reason>` on the line or the one
+ * above. Exits 1 on any unignored violation, 0 when clean.
  */
 
 import { readFileSync, readdirSync, statSync } from 'node:fs';

@@ -1,23 +1,14 @@
 /**
- * Database errors, made safe to log.
- *
- * Drizzle wraps every failed statement in a `DrizzleQueryError` whose message
- * is `Failed query: <sql>\nparams: <values>`, and keeps the SQL and the bound
- * values on `.query` / `.params`. The values are whatever the route passed in:
- * emails, unsubscribe and confirmation tokens, user ids. The Postgres error
- * underneath (`.cause`) carries `detail` (`Key (email)=(a@b.c) already
- * exists`) and `where` (the statement context), which can hold them too.
- *
- * `dbErrorForLog(err)` keeps what you need to debug (SQLSTATE code,
- * constraint, table, column, and the Postgres message) and drops the rest.
- * Use it wherever a caught error may have come from the database:
+ * Database errors, made safe to log. A `DrizzleQueryError` carries the SQL
+ * and bound values (emails, tokens, user ids) in its message, `.query` and
+ * `.params`, and its `.cause` `detail`/`where` can too. `dbErrorForLog(err)`
+ * keeps SQLSTATE, constraint, table, column and the Postgres message:
  *
  *   logger.error({ err: dbErrorForLog(err) }, 'Failed to save theme');
  *
- * The logger runs it on every `err` / `error` field as well (lib/logger.ts),
- * so a site that forgets still cannot write params to the log. Never log
- * `err.message` of a database error as a plain string: that copy is out of
- * the serializer's reach.
+ * lib/logger.ts also applies it to every `err`/`error` field. Never log a
+ * database error's `err.message` as a plain string: the serializer cannot
+ * reach it.
  */
 
 /** What a database error looks like in a log line. */

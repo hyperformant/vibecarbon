@@ -11,27 +11,14 @@ import sovereignDarkUrl from '../assets/pillars/sovereign-dark.svg';
 import sovereignLightUrl from '../assets/pillars/sovereign-light.svg';
 
 /**
- * The four pillars, as a ledger rather than a card grid.
- *
- * Registry order is load-bearing (Sovereign, Agnostic, Grounded, Agentic) and
- * pinned by tests/unit/docs/terminology-census.test.ts. Each row carries the
- * pillar name, its locked definition, the canonical belief line from
- * the 4s-claims-architecture spec, and the
- * pillar's mark from assets/pillars/ (light/dark pairs, per the Logo.tsx
- * asset convention). Decorative, so aria-hidden; the name beside it is the
- * accessible label.
- *
- * Deliberately NOT a four-up card grid: the marks run down the center of the section
- * as a spine (name and definition to the left, belief to the right) with
- * hairline segments connecting mark to mark. The spine replaces the earlier
- * ledger's horizontal rules as the structural device: same commitments-
- * listed-plainly content, threaded on one axis instead of ruled into rows.
- * The spine is built from per-row stretch segments (not one absolute line)
- * because --background is transparent, so a continuous line can't be masked
- * behind the marks' open interiors.
- *
- * No numbering. The pillars are four independent guarantees, not a sequence,
- * and numbering them would assert an order the content does not have.
+ * The four pillars as a ledger, not a card grid. Registry order (Sovereign,
+ * Agnostic, Grounded, Agentic) is pinned by
+ * tests/unit/docs/terminology-census.test.ts. Each row: name and definition
+ * left, belief line right, the pillar's mark (assets/pillars/, light/dark
+ * pairs; aria-hidden, the name is the label) on a center spine. The spine is
+ * per-row stretch segments, not one absolute line, because --background is
+ * transparent and a continuous line cannot be masked behind the marks.
+ * No numbering: the pillars are independent guarantees, not a sequence.
  */
 
 const PILLAR_KEYS = ['sovereign', 'agnostic', 'grounded', 'agentic'] as const;

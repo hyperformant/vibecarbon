@@ -1,28 +1,15 @@
 /**
- * The secret-scan rule set: what counts as a secret, how a match is
- * confirmed, what the allowlist suppresses, and which files are never opened.
+ * The secret-scan rule set, shared by the CLI's deploy gate
+ * (src/lib/secret-scan.js) and every project's pre-commit scanner
+ * (scripts/secret-scan.mjs); neither may define a rule of its own.
  *
- * Two scanners run on it and must agree: the CLI's deploy gate
- * (src/lib/secret-scan.js) and the pre-commit scanner every generated project
- * carries (scripts/secret-scan.mjs).
- *
- * This file is copied byte-for-byte to carbon/scripts/lib/secret-scan-rules.js
- * (template projects cannot import the CLI);
- * tests/unit/security/secret-scan-rules-census.test.ts enforces the lockstep
- * and that neither scanner defines a rule of its own. Edit
- * src/lib/secret-scan-rules.js, then copy it over the template's. Keep it
- * dependency-free: no imports at all, language built-ins and the `Buffer`
- * global only.
- *
- * The patterns are intentionally biased toward LOW false-positive rates:
- *  - Each rule includes both a primary regex and (where useful) a context
- *    regex that the surrounding 256 chars must also match. This prevents
- *    a stray 40-char alphanumeric in a docs file from tripping the
- *    "Hetzner token" rule.
- *  - JWT detection is gated on the *decoded* payload claim: a JWT is only
- *    flagged if its base64url-decoded payload carries a privileged `role`.
- *  - Allowlist support: `.vibecarbonignore` at the repo root holds literal
- *    substrings or `regex:<pattern>` lines that suppress matches.
+ * Copied byte-for-byte to carbon/scripts/lib/secret-scan-rules.js (templates
+ * cannot import the CLI), enforced by
+ * tests/unit/security/secret-scan-rules-census.test.ts: edit
+ * src/lib/secret-scan-rules.js, then copy it over. No imports: built-ins and
+ * the `Buffer` global only. Rules favor low false positives: a context regex
+ * over the surrounding 256 chars, JWTs flagged only for a privileged decoded
+ * `role`, and `.vibecarbonignore` (literals or `regex:<pattern>`) suppresses.
  */
 
 /**

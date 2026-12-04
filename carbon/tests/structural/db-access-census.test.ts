@@ -3,31 +3,17 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /**
- * Database access census: how the server reaches Postgres.
- *
- * All data goes through src/server/db/client.ts:
- *   - `withUserDb(userId, fn)` for anything done on behalf of a user or an
- *     anonymous visitor. RLS decides what `fn` sees.
- *   - `adminDb`, which bypasses RLS, only where the server acts for itself.
- *
- * Auth is in-process (Better Auth) and data is Drizzle. This census fails
- * when:
- *   1. a file under src/server makes a data call through a query builder that
- *      names its table by string (`.from('table')`, `.rpc('fn')`,
- *      `.schema('x')`, `.storage.from(...)`), the shape of a hosted-database
- *      SDK, which would reach Postgres around db/client.ts;
- *   2. a file other than db/client.ts imports or names `adminDb` (or the raw
- *      `pool`) without being on the allowlist below (db/ helpers included);
- *   3. a file reaches db/client any way but a plain named import (namespace
- *      or default import, re-export, export-star, dynamic import, require),
- *      since the census cannot see what flows through those.
- *
- * Adding a file to ADMIN_DB_ALLOWLIST is a security decision: `adminDb` sees
- * every row of every user. A new user-facing route belongs on `withUserDb`.
- * If you do need `adminDb` (a webhook, an admin tool, a job), add the file
- * with a one-line reason, and check authorization (super_admin, or org
- * membership via requireOrgRole) before every query that takes a
- * user-supplied id.
+ * Database access census. All data goes through src/server/db/client.ts:
+ * `withUserDb(userId, fn)` (RLS) for anything on behalf of a user or
+ * visitor, `adminDb` (bypasses RLS) only where the server acts for itself.
+ * Fails when a file under src/server:
+ *   1. calls a string-named query builder (`.from('table')`, `.rpc('fn')`,
+ *      `.schema('x')`, `.storage.from(...)`) that would bypass db/client.ts;
+ *   2. names `adminDb` or the raw `pool` outside ADMIN_DB_ALLOWLIST;
+ *   3. reaches db/client any way but a plain named import.
+ * Allowlisting is a security decision (`adminDb` sees every row): add the
+ * file with a one-line reason, and check authorization (super_admin, or
+ * requireOrgRole) before every query that takes a user-supplied id.
  */
 
 const ROOT = join(__dirname, '..', '..');

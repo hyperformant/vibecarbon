@@ -513,40 +513,17 @@ export class GroupManager {
   }
 
   /**
-   * Re-list cloud reality per group and reconcile.
-   *
-   * Reconcile invariant: desired is derived from reality + in-flight
-   * intents at EVERY refresh — never merely clamped against its own
-   * previous value. Mutators (increaseSize/decreaseTargetSize/deleteNodes)
-   * only adjust desired in the window BETWEEN refreshes; each refresh snaps
-   * it back to what the cloud + tracked intents actually justify. This is
-   * what makes an out-of-band change (an operator manually deleting or
-   * adding a matching server, with no tracked intent) converge on the next
-   * refresh instead of leaving desired permanently wrong — the cloud is
-   * authoritative (dossier §6, VSHN guidance).
-   *
-   * Steps: drop creating intents that materialized (matched by name —
-   * robust even if our own createServer() callback hasn't resolved yet) or
-   * that failed (their errorInfo was already surfaced to the RPC layer;
-   * dropping the tracked intent here needs no separate desired decrement —
-   * the snap below subsumes it); drop deleting markers whose server is gone
-   * (delete completed), or revert ones whose delete call already failed and
-   * the server is still present (goes back to plain running, so CA will
-   * re-request the delete on a future scale-down) — an in-flight
-   * (unresolved) delete marker on a still-present server is left alone.
-   * Finally SNAP desired = min(maxSize, effectiveRunning + creatingCount),
-   * where effectiveRunning is listed servers NOT covered by a remaining
-   * delete-intent.
-   *
-   * Per-group failure isolation: each group's listServers + reconcile is
-   * caught independently. A group whose provider.listServers() call fails
-   * (transient provider error, timeout, etc.) is left exactly as it was —
-   * stale-but-sane, no snap, no intent processing for it this cycle — while
-   * every other group's refresh still completes normally. refresh() itself
-   * always resolves (never rejects, even if every group fails) with a
-   * `{refreshed, failed}` summary so the caller (the RPC layer's Refresh
-   * handler) can decide what to surface; a single flaky group must never
-   * take down bookkeeping for its siblings.
+   * Re-list cloud reality per group and reconcile. Desired is re-derived at
+   * EVERY refresh from reality plus in-flight intents, never clamped against
+   * its old value, so an out-of-band server change converges (the cloud is
+   * authoritative; dossier §6). Mutators move desired only between refreshes.
+   * Steps: drop creating intents that materialized (by name) or failed; drop
+   * deleting markers whose server is gone, revert failed deletes on present
+   * servers (CA re-requests later), leave in-flight ones; then SNAP desired =
+   * min(maxSize, effectiveRunning + creatingCount), effectiveRunning being
+   * listed servers without a delete intent. A group whose listServers fails
+   * is left untouched this cycle; refresh() never rejects and resolves
+   * `{refreshed, failed}` for the RPC Refresh handler.
    */
   async refresh() {
     this._firewallIdPromise = undefined;

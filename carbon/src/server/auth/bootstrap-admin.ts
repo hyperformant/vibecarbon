@@ -10,32 +10,18 @@ import { auth } from './index';
 export type { BootstrapResult } from './admin-status';
 
 /**
- * Ensure the operator's super admin exists, from ADMIN_EMAIL and
- * ADMIN_PASSWORD. Runs at every startup and is idempotent:
- *
- * - no account with that email: create it with the password, as a verified
- *   super admin past onboarding;
- * - the account is already super_admin: nothing to do (its password is
- *   never touched, so changing ADMIN_PASSWORD later resets nothing),
- *   unless it has no password: then ADMIN_PASSWORD becomes its password.
- *   Under the bootstrap lock that is a real leftover, never another
- *   replica's create in progress: most often a pod killed between
- *   createUser's user row and its password. The account is already the
- *   operator's super admin, so this grants nothing new, and refusing it
- *   left the operator with an admin nobody could sign in as;
- * - the account exists but is not super_admin: promote it ONLY if its own
- *   password verifies against ADMIN_PASSWORD. Sign-up is open and, without
- *   SMTP, unverified, so anyone could register the admin address before
- *   the first boot; the password proves the account is the operator's.
- *   Otherwise refuse, change nothing, and log what to do.
- *
- * Serialized across replicas by a Postgres session advisory lock
- * (withAdminBootstrapLock). Better Auth's createUser writes the user row,
- * hashes, then links the password outside one transaction, so two replicas
- * starting together could otherwise see each other's half-made admin. Under
- * the lock the second one finds the finished admin and returns `unchanged`;
- * if the first was killed mid-create, the next one finishes it. The
- * unique-email fallback below stays as a backstop.
+ * Ensure the operator's super admin exists from ADMIN_EMAIL and
+ * ADMIN_PASSWORD. Idempotent, runs at every startup:
+ * - no account: create it as a verified super admin past onboarding;
+ * - already super_admin: leave it (a changed ADMIN_PASSWORD resets
+ *   nothing), unless it has no password (a create killed midway), then set
+ *   ADMIN_PASSWORD;
+ * - exists but not super_admin: promote ONLY if its password verifies
+ *   against ADMIN_PASSWORD (open, unverified sign-up lets anyone register
+ *   the address first); otherwise refuse, change nothing, log the fix.
+ * Replicas serialize on a Postgres advisory lock (withAdminBootstrapLock)
+ * because createUser is not one transaction; the unique-email fallback
+ * below is a backstop.
  */
 export async function bootstrapAdmin(
   opts: { email?: string; password?: string } = {

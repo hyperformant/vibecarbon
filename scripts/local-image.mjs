@@ -1,36 +1,21 @@
 #!/usr/bin/env node
 /**
- * Build or remove a local copy of one of the two images the CLI pins
- * (src/lib/images.js), under the exact ref the published image carries.
+ * Build or remove a local copy of a CLI-pinned image (src/lib/images.js)
+ * under the exact ref the published image carries.
  *
  *   pnpm db-image:build-local        node scripts/local-image.mjs db build
  *   pnpm db-image:remove-local       node scripts/local-image.mjs db remove
  *   pnpm node-runtime:build-local    node scripts/local-image.mjs node-runtime build
  *   pnpm node-runtime:remove-local   node scripts/local-image.mjs node-runtime remove
  *
- * WHY BUILD LOCALLY
- * Every compose file pulls the db image, never builds it, and the app image
- * builds FROM the node runtime ref (carbon/Dockerfile, `ARG RUNTIME_IMAGE`).
- * Before a new tag is published (publish-db-image.yml and
- * publish-node-runtime-image.yml run on merge to main), nothing can pull it,
- * so a branch that moves a tag cannot start a project's stack or build its
- * app image. `build` puts the image in the local Docker image store under
- * that ref; compose's default `pull_policy: missing` and `docker build` then
- * use it without contacting the registry.
- *
- * Local only: never pushes. For the native platform only, which is what the
- * local daemon runs.
- *
- * THE LOCAL IMAGE SHADOWS THE REGISTRY IMAGE
- * It carries the exact ref the published image will have, so once that tag
- * is published this machine keeps running the local build instead of pulling
- * it, until the local image is removed. `build` says so after every
- * successful build.
- *
- * `remove` takes the tag out of the local Docker image store only; it never
- * touches the registry. Nothing to remove is not an error. A container still
- * using the db image keeps it in use, and Docker refuses: stop the stack
- * first (`vibecarbon down`).
+ * A new tag cannot be pulled until publish-db-image.yml or
+ * publish-node-runtime-image.yml run on main, so a branch that moves one
+ * cannot start a stack or build the app (carbon/Dockerfile `ARG
+ * RUNTIME_IMAGE`). `build` puts it in the local store, native platform only,
+ * never pushed; `pull_policy: missing` and `docker build` use it. It then
+ * shadows the published image until removed, as `build` says. `remove` only
+ * untags locally; nothing to remove is fine; a running stack blocks it
+ * (`vibecarbon down` first).
  */
 import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';

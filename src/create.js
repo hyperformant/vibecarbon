@@ -1151,30 +1151,13 @@ async function bootstrap(cliArgs) {
     s.message('Writing package-lock.json');
     await tick();
   } else {
-    // Generate the lockfile so the Dockerfile's `COPY package.json
-    // <lockfile> ./` step has something to copy. Without this, going from
-    // `vibecarbon create` straight to `vibecarbon deploy` (skipping `up`)
-    // fails the docker build at the COPY step. `vibecarbon up` would
-    // generate the lockfile too, but we shouldn't make `up` a hard
-    // prerequisite for `deploy`.
-    //
-    // Reached by pnpm and bun, and by npm only if the template ships no
-    // lockfile at all (a packaging fault — tests/unit/template pins that it
-    // does). pnpm has a lockfile-only mode that skips node_modules (~2s).
-    //
-    // npm's equivalent (`npm install --package-lock-only`) is NOT usable here.
-    // It resolves the tree without ever materializing it, and the lock it
-    // writes is rejected by `npm ci` under the very npm that just wrote it
-    // ("Invalid: lock file's ajv-formats@3.0.1 does not satisfy
-    // ajv-formats@2.1.1"). This is not npm version skew — the committed
-    // template lock verifies clean under npm 10.9, 11.6 and 11.9. Only a real
-    // `npm install` produces a lock `npm ci` accepts, which is also how the
-    // template's own committed lockfile was produced.
-    //
-    // Bun has no lockfile-only mode either, but installs fast enough that the
-    // cost is acceptable. For bun the work is moved earlier rather than
-    // duplicated: `vibecarbon up` sees node_modules present and skips
-    // re-install. Callers that only want scaffolding pass -skip-lockfile.
+    // Generate the lockfile so `vibecarbon deploy` straight after create
+    // (no `up`) has one for the Dockerfile's COPY. Reached by pnpm and bun,
+    // and by npm only if the template ships no lockfile (a packaging fault
+    // tests/unit/template pins). pnpm uses lockfile-only mode; npm needs a
+    // real `npm install` (its lockfile-only lock fails `npm ci`); bun installs,
+    // and `up` then skips it. Callers that only scaffold pass -skip-lockfile.
+    // Why: docs/decisions/2026-08-22-create-makes-npm-s-lockfile-with-a-real-install.md
     const lockfileMsg = {
       npm: 'Installing dependencies and generating package-lock.json',
       pnpm: 'Generating pnpm-lock.yaml (lockfile only)',
@@ -1279,27 +1262,14 @@ async function bootstrap(cliArgs) {
       }
     }
   }
-  // ONE write. The manifest and config halves of .vibecarbon.json used to be
-  // two whole-file writes with no merge, so calling them in sequence meant the
-  // second silently discarded the first: `templateVersion` and every entry of
-  // `fileChecksums` were destroyed ~16 lines after being computed, before the
-  // initial commit ever saw them. `vibecarbon upgrade` then read
-  // `manifest.templateVersion || '0.0.0'` and `manifest.fileChecksums || {}`,
-  // took its isBootstrap branch, printed "First upgrade — no stored checksums
-  // found" on a project's FIRST EVER upgrade, and classified every file with
-  // no baseline to tell a user's edit apart from template drift.
-  //
-  // bucketSalt is generated exactly once here and never rotated — every derived
-  // bucket name embeds it (deriveProjectBucketName), so rotating it would
-  // orphan deployed environments' buckets. Written before the initial commit so
-  // .vibecarbon.json is part of the baseline the user's first commit captures.
-  //
-  // stateBucketGeneration is different: it scopes ONLY the Pulumi state bucket
-  // and IS rotated — by a verified `destroy` — so a later redeploy derives a
-  // fresh state-bucket name instead of recreating the deleted one (same-name
-  // bucket recreation can silently lose acked writes; see
-  // deriveStateBucketName). Persisted env names win over derivation, so a
-  // rotation never moves a live environment.
+  // ONE write: two whole-file writes of .vibecarbon.json once let the second
+  // drop `templateVersion` and `fileChecksums`, so the first `upgrade` had no
+  // baseline. Written before the initial commit, so the commit captures it.
+  // bucketSalt is made once and never rotated: every derived bucket name
+  // embeds it (deriveProjectBucketName). stateBucketGeneration scopes only
+  // the Pulumi state bucket and rotates only when `destroy -purge` deleted
+  // it (deriveStateBucketName); persisted names win, so a live environment
+  // never moves. Why: docs/decisions/2026-10-20-storage-bucket-layout.md
   updateProjectConfig(
     (config) =>
       Object.assign(config, {

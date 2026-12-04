@@ -3,27 +3,15 @@ import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /**
- * Every place the installed Better Auth creates a session, classified.
- *
- * The pre-hijacking defence (src/server/auth/account-linking.ts) deletes a
- * session issued on the strength of a password that the social-link
- * cleanup has just removed. Better Auth does not record how a session was
- * authenticated, so the defence keys on endpoint paths
- * (PASSWORD_SESSION_PATHS and SECOND_FACTOR_SESSION_PATHS). This census
- * fails when a Better Auth upgrade adds, moves or removes a session-creating
- * call, so the lists are revisited instead of silently missing a new
- * password-backed path.
- *
- * The installed version is pinned too: the auth code leans on Better Auth
- * internals beyond these calls (hook order, `ctx.context.newSession` and
- * `ctx.context.session` in hooks, the twoFactor verify flow, the magic-link
- * cleanup in revoke-unproven-account-access). Any upgrade is a re-review of
- * src/server/auth/, then a bump of PINNED_VERSION.
- *
- * package.json names that one version exactly, with no range. npm replays the
- * lockfile, but pnpm and bun resolve the tree when the project is created, so
- * a range handed them the newest patch, one nobody had reviewed, and this
- * test failed on a project its owner had not touched.
+ * Every place the installed Better Auth creates a session, classified. The
+ * pre-hijacking defence (src/server/auth/account-linking.ts) keys on
+ * endpoint paths (PASSWORD_SESSION_PATHS, SECOND_FACTOR_SESSION_PATHS), so
+ * this fails when an upgrade adds, moves or removes a session-creating call.
+ * The version is pinned too, because src/server/auth/ leans on Better Auth
+ * internals (hook order, `ctx.context.newSession`/`session`, the twoFactor
+ * flow, revoke-unproven-account-access): an upgrade is a re-review of
+ * src/server/auth/, then a bump of PINNED_VERSION. package.json names it
+ * exactly, no range, since pnpm and bun resolve at create time.
  */
 
 const PINNED_VERSION = '1.7.29';

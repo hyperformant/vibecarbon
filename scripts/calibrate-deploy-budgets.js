@@ -4,104 +4,21 @@
  *
  *   node scripts/calibrate-deploy-budgets.js --db <e2e.db> [--db <e2e.db> ...] --since <iso> [--out <json>] [--report <md>]
  *
- * Pass every results db there is: the local tests/results/e2e.db and the
- * e2e.db each GitHub e2e leg uploads (`gh run download <run id>`). Local and
- * GitHub runs are pooled on purpose: one table judges both, and a laptop's
- * fixed overhead (pushing the image, SSH round trips to far regions) is part
- * of what the rule's constant absorbs. A step that appears in two dbs (a copy
- * of the same run) counts once.
- *
- * Reads the results dbs READ-ONLY (never written) and writes
- * tests/e2e/checks/deploy-budgets.json (or --out), the table
- * tests/e2e/checks/deploy-budget.ts judges against, after reading the table
- * already there for the rows it carries over (below). Keyed on provider, mode
- * and CPU class: one provider's speed cannot hide behind another's.
- *
- * Samples: a deploy step that PASSED and is `cold` in the db (the same
- * cold/warm classification the check applies when it judges), from a run that
- * started at or after --since (so a run recorded before the current code
- * shape never sets a budget), of a STOCK scenario: `scenarios.features`
- * recorded as `[]`, the app and its database with no add-ons. Budgets are for
- * stock deploys, the e2e baseline (tests/config.ts); a deploy with add-ons,
- * or one whose feature set was never recorded, is counted as ignored and
- * reported, never sampled (tests/e2e/utils/feature-set.js, the same rule the
- * perf table applies). The class is what the check recorded in the
- * step's `deploy_budget` verification details; a provider that declares no CPU
- * classes is always `standard`. A sample of a classed provider with no
- * recorded class goes in the provider + mode row `any`, never a guessed class.
- * Only modes in a provider's SUPPORTED_TIERS are enumerated.
- *
- * Rule (seconds):
- *   owned     = ceil5(1.5 x median + 60) of the deploy-owned time, at any
- *               sample count. The median is nearest-rank.
- *   endToEnd  = owned + the TLS allowance, ceil5(1.5 x the slowest TLS first
- *               look) and never under 60 s: that wait is the CA's, not ours.
- * ceil5 rounds up to a multiple of 5.
- *
- * The deploy-owned time is deploy.total minus the TLS first look and minus the
- * provider's server create (the single longest server-create timing), measured
- * by tests/e2e/utils/deploy-time.js, the same function the check judges with,
- * from the deploy's `[perf]` rows in perf_substep. Since 2026-11-19 the
- * server create is out of it: how long a cloud takes to make a server is not
- * ours to change, and it moved the old number by minutes (Hetzner k8s server
- * creates 29-52 s on most runs and 173-192 s on a slow day, one DigitalOcean
- * droplet 558 s in an incident), failing deploys whose own work was steady.
- * Only the longest create comes out, since creates run in parallel: creates
- * our code serialized would still count. A sample with no server-create row
- * cannot be split that way, so it is ignored and reported, never measured as
- * if the provider had taken no time. Every sample since 2026-11-15T20:06:33Z
- * has one (49 of 49): resource timings predate that table.
- *
- * Judged leave-one-out over those samples (the 44 in rows of two or more), the
- * old quantity missed 3, exactly the three provider-slow deploys above, and
- * the new one none. The cost: the rule's +60 now pads a smaller number, so a
- * row whose own work is under about 2 minutes lets a deploy that doubles still
- * pass: 8 of the 20 rows (all compose, medians 81-127 s), where the same
- * samples on the old quantity gave 3 (Hetzner and Scaleway compose). Every
- * budget sits 1.72x to 2.28x its row's median.
- *
- * Why this rule (2026-11-14): a budget is there to catch a regression, not to
- * fail a matrix on ordinary variance. The old rule (p90 + 15 at n >= 4, else
- * max + 30) put about one in ten cold deploys over budget on runs it had not
- * seen, which fails most 16-scenario matrices. Judged leave-one-out over 198
- * cold deploys since 2026-11-05 (102 GitHub, 96 local), this rule missed 1%
- * on GitHub and none locally. Every budget then sat 1.7x to 2.03x its row's
- * median, so a deploy that doubled failed on every row but the two fastest
- * (Hetzner compose, about 2 minutes), where it just passed. The +60 is the
- * laptop's fixed overhead: local medians ran 1.4-1.5x GitHub's on the short
- * Hetzner compose deploys and about 1.07x elsewhere.
- *
- * Seeds: a provider + mode with no row at all (a mode a provider supports but
- * has never passed a cold deploy in, and nothing carried, below) gets a seeded
- * row, so its first run is judged against a number instead of failing with
- * `no budget yet`. The seed is the mean of every calibrated row of that mode
- * on the other providers, ceil5'd, with `samples: 0` and `seededFrom` naming
- * those rows. A seed is never an input to another seed, and the first passing
- * cold deploy replaces it with a calibrated row. A mode with no calibrated row
- * on any provider gets no seed; the check then fails with `no budget yet`.
- *
- * Carried rows: the table this run overwrites (--out) keeps every calibrated
- * row whose provider + mode + class the new samples do not cover, marked
- * `carriedOver: true` with `carriedFromSince`, the --since of the calibration
- * that measured it (a row carried twice keeps its first). Without them a class
- * no stock run has landed on yet (the default type moves with capacity), and
- * the `any` row a run with no exact row falls back to, would lose their
- * numbers, and the check would fail a deploy there with `no budget yet`. A
- * stock sample of the class replaces its carried row on a later calibration.
- * A carried row is never an input to a seed, and a provider + mode with one is
- * judged by its own older number rather than seeded from other providers. A
- * seed is never carried (it is recomputed), nor a row of a provider, mode or
- * class a deploy can no longer land on.
- *
- * The rows carried in 2026-11-15 came from deploys before e2e runs were stock
- * (#457), which ran the observability add-on and did more work, so a carried
- * row is meant to err loose, not tight. The first stock runs mostly bore that
- * out: the stock row came in at or under the older row on 14 of 16 classes,
- * and 5 s and 15 s over it on the other two (DigitalOcean regular k8s and
- * Linode k8s, n = 2 each). Read a carried row as a ceiling to tighten, not a
- * stock number. A row carried from a table before 2026-11-19 also measured
- * the provider's server create as the deploy's own time, so it errs loose by
- * that much more.
+ * Pools every results db given, read only (a step in two counts once).
+ * Writes tests/e2e/checks/deploy-budgets.json (or --out), keyed on provider,
+ * mode and CPU class (`standard` if classless, `any` if unrecorded), from
+ * PASSED `cold` STOCK deploys (tests/e2e/utils/feature-set.js) since --since.
+ * Rule (ceil5 rounds up to a multiple of 5):
+ *   owned    = ceil5(1.5 x nearest-rank median + 60) of deploy.total minus the
+ *              TLS first look and the longest server create
+ *              (tests/e2e/utils/deploy-time.js); a sample without one is ignored
+ *   endToEnd = owned + max(60, ceil5(1.5 x the slowest TLS first look))
+ * A provider + mode with no row is seeded from the mean of that mode's
+ * calibrated rows elsewhere (`samples: 0`, `seededFrom`). Rows the new
+ * samples do not cover are carried (`carriedOver`, `carriedFromSince`), read
+ * as a loose ceiling; seeds are never carried or seeded from carried rows.
+ * Why: docs/decisions/2026-11-14-deploy-budgets-fail-a-doubled-deploy-not-ordinary-variance.md
+ * and docs/decisions/2026-11-19-update-installs-in-one-apt-transaction-and-plans-a.md
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';

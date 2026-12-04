@@ -91,37 +91,17 @@ const ACTION_CHOICES = [
 // ============================================================================
 
 /**
- * Build the remote bash that polls a one-off backup Job to completion and, on
- * failure, captures pod diagnostics IN-LINE (before the controller GCs the
- * failed Pod). Extracted as a pure builder so the poll cadence is unit-testable.
- *
- * Poll cadence: we avoid `kubectl wait --for=condition=Complete`
- * because the wait can only watch ONE condition, so on a CrashLoopBackOff that
- * ends in Failed it would burn the FULL timeout before returning. By that point
- * kubelet had GC'd the failed Pod (observed 2026-04-28 e2e — the Pod was visible
- * in events but kubectl get returned nothing, so the diagnostic captured no
- * logs). Polling for BOTH conditions returns promptly on Failed while the Pod is
- * still alive and its logs are still kubectl-reachable.
- *
- * The interval RAMPS 2 → 3 → 5 (not a flat 5s): wal-g push is ~11s but pod
- * scheduling + image start dominate the wall-clock, and a flat 5s poll adds up
- * to 5s of tail latency after the condition fires. The ramp keeps early
- * detection tight while a genuinely slow job still settles to 5s pacing. The
- * first condition check runs BEFORE the first sleep, so a fast job is caught
- * immediately. The DEADLINE is the Job's own activeDeadlineSeconds plus the
- * controller's grace (BACKUP_JOB_ACTIVE_DEADLINE_S): the Job is Failed by then.
- *
- * CRITICAL: capture pod logs + describe IN-LINE the moment Failed=True is
- * detected. Doing this in a follow-up SSH session race-loses to Pod GC (observed
- * iter-reliab2 2026-05-01: Job condition Failed but follow-up diagnostic
- * returned "No pod matching" because controller-manager already GC'd the failed
- * Pod within the ~1s window between SSH sessions).
+ * Build the remote bash that polls a one-off backup Job (pure, so the
+ * cadence is unit-testable). It polls for BOTH Complete and Failed, and on
+ * Failed captures pod logs and describe IN-LINE, before the controller GCs
+ * the Pod. The interval ramps 2, 3, 5 s after a check before the first
+ * sleep; the deadline is activeDeadlineSeconds plus the controller's grace.
+ * Why: docs/decisions/2026-05-01-a-failed-backup-job-is-seen-at-once-and-diagnosed-in-the-same-session.md
  */
 /**
- * The backup Job's activeDeadlineSeconds (carbon/k8s/base/backup/cronjob.yaml;
- * a test pins the two equal). The CLI waits for a Job as long as the Job may
- * run: a fixed 300s failed every post-promote push of a database whose
- * backup-push took longer, while the Job went on pushing.
+ * The backup Job's activeDeadlineSeconds (carbon/k8s/base/backup/cronjob.yaml,
+ * pinned equal by a test); the CLI waits as long as the Job may run, since
+ * a fixed 300 s failed every longer post-promote push.
  */
 export const BACKUP_JOB_ACTIVE_DEADLINE_S = 3600;
 
@@ -204,31 +184,15 @@ exit 1`;
 // and restore.js address.
 
 /**
- * Trigger a one-off backup Job from the CronJob template, poll it to
- * completion, and report what it did from the Job's logs (the CronJob prints
- * the same BACKUP_RESULT marker compose-backup.sh does; see
- * src/lib/walg/backup-result.js).
- *
- * Returns `{ result: 'pushed', name, job }` or `{ result: 'skipped', reason,
- * job }`; callers read `.result`. A Job that FAILED after printing a pushed
- * marker (retention failed: exit 3, which the CronJob's podFailurePolicy
- * turns into a failed Job with no second pod, so no second push) returns
- * `pushed` with `retentionError`: that base is in the bucket, and a pushed
- * base must never read as "no backup". A failed Job with no pushed marker
- * throws with the pod diagnostics.
- *
- * GATED on the condition the Job actually depends on (RCA 2026-08-16, run
- * 31927810430): the Job's first act is `kubectl exec` into the db pod, and
- * after a scale-resize reboots the nodes, Pod-Ready + API healthz hold while
- * the apiserver→kubelet exec path (k3s agent tunnels) is still converging —
- * the Job crash-looped to Failed in that window. A `pg_isready` THROUGH a
- * kubectl exec round-trip proves both halves at once: the exec transport is
- * up AND Postgres accepts connections. Reuses the deploy path's
- * awaitPostgresAccepting (mitigation-audit cluster 5) over the ssh kubectl
- * hop. Restore needs no such gate: its k8s path is apiserver-only (patch /
- * rollout, wal-g runs in an init container) and already confirms Postgres
- * post-recovery. Failover is deliberately NOT gated on the primary — its
- * precondition semantics are "primary may be dead by design".
+ * Trigger a one-off backup Job from the CronJob template, poll it, and
+ * report from its BACKUP_RESULT log marker (src/lib/walg/backup-result.js).
+ * Callers read `.result`. A Job that failed after a pushed marker (retention
+ * exit 3, one pod via podFailurePolicy) returns `pushed` with
+ * `retentionError`: a pushed base must never read as "no backup". A failed
+ * Job with no pushed marker throws with the pod diagnostics. First gates on
+ * `pg_isready` through `kubectl exec` (awaitPostgresAccepting), since the
+ * Job's first act is an exec into the db pod.
+ * Why: docs/decisions/2026-08-16-a-k8s-backup-job-waits-for-kubectl-exec-into-the-db.md
  *
  * @param {string} ip
  * @param {string} sshKeyPath
