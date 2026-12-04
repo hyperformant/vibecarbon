@@ -5127,7 +5127,7 @@ WAL probe through the real runner), `tests/unit/e2e/checks-ssh-exec.test.ts`
 sections, their bounds and redaction),
 `tests/unit/lib/command-stdin-epipe.test.ts`.
 
-#### 2026-12-04: `update` restarts on time, and a master pod with a copy elsewhere leaves first (#TBD)
+#### 2026-12-04: `update` restarts on time, and a master pod with a copy elsewhere leaves first (#737)
 
 Two changes to how `vibecarbon update` restarts a server
 (`src/lib/update/execute.js`). The reboot timer carries
@@ -5162,7 +5162,7 @@ Ready, and the reboot would end the pod anyway.
 delete between cordon and reboot, a failed delete stops before the reboot,
 and `podsWithACopyElsewhere` case by case).
 
-#### 2026-12-04: cloud-init reads a Hetzner k8s node's network settings once (#TBD)
+#### 2026-12-04: cloud-init reads a Hetzner k8s node's network settings once (#737)
 
 A Hetzner k8s node writes
 `/etc/cloud/cloud.cfg.d/99-vibecarbon-network-once.cfg` at first boot
