@@ -1,30 +1,14 @@
 /**
- * Single-cluster k8s's domain records (apex + wildcard, the provider's
- * setupSimple): one target, the cluster's ingress IP (clusterIngressIp: its
- * floating IP on Hetzner, Linode and Scaleway, its master's own address on
- * DigitalOcean and Vultr), gated on {domain, provider, ip} by the `k8s-dns-update`
- * state step.
+ * Single-cluster k8s's domain records (apex + wildcard, setupSimple) at the
+ * cluster's ingress IP (clusterIngressIp), gated on {domain, provider, ip} by
+ * the `k8s-dns-update` state step. Never built for k8s-ha: writeHaRecords is
+ * its one writer, and a setupSimple write would replace its TTL and checks.
  *
- * Single k8s only. A k8s-ha deploy never builds this writer: its records have
- * one writer, writeHaRecords (dns-result.js, the provider's setupHA at the
- * serving primary), and a setupSimple write after it would
- * replace what setupHA wrote (TTL, health checks) while the first certificate
- * may still be issuing.
- *
- * The write starts from deployK3s's onInfraReady hook, the moment the
- * cluster's addresses exist, so the write and the record's propagation overlap
- * the image delivery and the manifest apply instead of following the whole
- * cluster deploy (DO e2e 2026-10-31: dns.create ran after k3s.full, 290 s in).
- * The k8s plan's update-dns step calls finish() before the public probe:
- * it awaits that write (a refusal fails the deploy there) and then writes the
- * record itself only when nothing set this IP: the hook never fired, or the
- * final IP differs from the early one. The gate makes that second call a
- * no-op when the early write already set the same IP, so the record is
- * written once. The gate compares with the IP the last run wrote, so a
- * DigitalOcean master this run replaced (its records are at the master's own
- * address) is rewritten at its new address in this same run. Every write first
- * persists its target (`persistOwnedIp`) so destroy owns the record even when
- * the deploy fails before its final save.
+ * The write starts from deployK3s's onInfraReady hook so propagation overlaps
+ * the image delivery and apply (it once ran 290 s in). update-dns's finish()
+ * awaits it, then writes again only when the IP changed or the hook never
+ * fired; the gate makes a same-IP write a no-op. Every write first persists
+ * its target (`persistOwnedIp`) so destroy owns the record after a failure.
  */
 import { hasAutomatedDns } from '../../dns-provider.js';
 import { writeApexRecord } from '../dns-result.js';

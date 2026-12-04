@@ -2,33 +2,17 @@
  * The GitOps layer `vibecarbon configure cicd <env>` puts on a running k8s
  * cluster. It is pull only: nothing at GitHub ever connects to the cluster.
  *
- * stale-deploy-ignore: historical context — describes what this file replaced.
- * It replaced the ~2000 LOC imperative `applyKubernetesManifests`, and then
- * the deploy.yml workflow it seeded GitHub Environments for, with
- * deployK8sGitOps, once per environment:
- *   1. Check every cluster of it, the branch Flux follows and the image it
- *      pins, before the first write at GitHub or on a cluster.
- *   2. Point the customer's k8s/ tree at the real owner and repo, commit it,
- *      lock vibecarbon/deploy to main's builds, and push.
- *   3. Hand each cluster to Flux from this machine (handOverCluster in
- *      ./flux-handover.js): install Flux, give it the cluster's own
- *      read-only deploy key, put the app image's pull Secret in place (a
- *      private package's), apply the root GitRepository and Kustomization,
- *      wait for the first sync. A GitHub runner never could: the k8s API
- *      admits only the operator's addresses.
+ * stale-deploy-ignore: historical context.
+ * It replaced `applyKubernetesManifests` and the deploy.yml workflow.
  *
- * The objects Flux leaves to the CLI (the namespace, the backup CronJob and
- * its settings, the vibecarbon-app-secrets / vibecarbon-infra-secrets
- * Secrets, cert-manager, the Traefik CRDs, the TLS Certificate) are applied by
- * every `vibecarbon deploy <env>`, as on a cluster without GitOps, from the
- * project's .env. Nothing is copied to GitHub for them, and no
- * cloud provider token goes there: `vibecarbon deploy` hands it to the
- * cluster itself (applyCloudSecrets in ./k3s.js).
- *
- * Flux reconciles the rest from the vibecarbon/deploy branch: main's newest
- * green build, with the app image pinned to the digest it pushed (the build
- * workflow's deploy-branch job). A `vibecarbon deploy` on such a cluster
- * builds no image and applies only what Flux leaves it (gitops-cluster.js).
+ * deployK8sGitOps, per environment: check every cluster, the branch and its
+ * image before any write; commit k8s/ for the real repo, lock
+ * vibecarbon/deploy and push; then hand each cluster to Flux from this
+ * machine (handOverCluster), since the k8s API admits only the operator.
+ * Flux runs main's newest green build from vibecarbon/deploy. Every
+ * `vibecarbon deploy` still applies what Flux leaves to the CLI
+ * (gitops-cluster.js), from .env; no secret or cloud token goes to GitHub.
+ * Why: docs/decisions/2026-11-26-ci-cd-on-k8s-is-pull-only.md
  */
 
 import { execFileSync } from 'node:child_process';
@@ -498,45 +482,16 @@ function handoverStopLine({ sides, handed, failed, step, fluxRuns }) {
 }
 
 /**
- * GitOps on an environment's running clusters: point k8s/ at the real owner
- * and repo, commit and push it, lock FLUX_DEPLOY_BRANCH to main's builds,
- * then hand each cluster (one, or a k8s-ha pair, primary first) to Flux and
- * wait for its first sync.
- *
- * Every check that can refuse the run comes before the first write at GitHub
- * or on any cluster, for every side at once:
- *   1. the project (refuseUnreadyGitopsProject): local files only;
- *   2. each cluster, read only: deployed by this version (assertReadyForFlux),
- *      and whether Flux already runs it (readGitOps) and on which branch
- *      (readFollowedBranch), for what a refusal says;
- *   3. the deploy commit, made here and not pushed, and origin's main: one
- *      with commits this checkout lacks would refuse the push, so it is
- *      refused here;
- *   4. whether the build already has its key (readDeployBranchGuard);
- *   5. when main already has the commit, the branch: there, made by the
- *      build, from main's commit or a later one (assertDeployBranchBuilt);
- *      then the pull credential (resolveGhcrPull: each cluster's stored
- *      token, or an ask), and the image the branch pins, served to it
- *      (assertPinnedImageServed).
- * Then the writes: the lock (guardDeployBranch), the push, and each cluster
- * (handOverCluster). Between the push and the first cluster, the branch and
- * its image are checked once more: the one check that can only run after
- * GitHub changed, since the push's own build is what makes the branch (and
- * the run that first locks it deletes one no build made). On a run that
- * pushes, the pull credential is asked for there, after the branch is read:
- * that run usually stops at the branch until the build is green, so asking
- * before it would ask twice. It still runs before any cluster write.
- *
- * A stop before any cluster write starts with what each cluster holds
- * (clustersUnchangedLine), never "not handed to flux" for a side Flux already
- * runs; one during the handovers says each side's state (handoverStopLine).
- *
- * A refusal at 5 sets the lock up first only when the read at 4 said, for
- * certain, that the key is not there: the build the refusal says to wait for
- * needs it. With the key in place, a refused run changes nothing at GitHub,
- * and the lock on a run that goes on keeps that key, so a build running now
- * still moves the branch. A read GitHub could not answer refuses, with
- * nothing changed, and says to run again.
+ * GitOps on an environment's running clusters (primary first). Every
+ * refusing check runs before the first write, for every side: the project
+ * (refuseUnreadyGitopsProject); each cluster, read only (assertReadyForFlux,
+ * readGitOps, readFollowedBranch); the unpushed commit against origin's main;
+ * the guard (readDeployBranchGuard); and, when main has the commit, the
+ * branch, pull credential and pinned image. Then the lock, the push, and
+ * each handOverCluster. After a push the branch and image are checked again
+ * (its build makes the branch) and only then is the credential asked for. A
+ * refusal sets the lock up only when the guard read said for certain the key
+ * is missing. Stop lines: clustersUnchangedLine, then handoverStopLine.
  *
  * @param {object} args
  * @param {string} args.projectDir - customer repo root

@@ -1,24 +1,13 @@
 /**
  * The address a k8s cluster's domain records point at.
  *
- * Hetzner, Linode and Scaleway give each cluster a floating (reserved) IP,
- * which the program outputs as `floatingIp`. A DigitalOcean or Vultr cluster
- * has none (`K8S_FLOATING_IP = false`): its records point at the master's own
- * public IPv4, as that provider's compose records do. There a reserved IP
- * never moved: failover flips DNS between the two clusters and a resize keeps
- * the master's address, so it bought nothing. Assigning one on DigitalOcean
- * could fail on an event the API never shows (`422 Droplet already has a
- * pending event`, run 42401297085), and on Vultr, where it was the master's
- * main IP, every `pulumi destroy` failed on it (vultr-k8s.js says why).
- *
- * One definition for every reader: the DNS writers (single k8s,
- * k8s/dns-record.js, and k8s-ha, effects/k8s-ha.js), the success save that
- * records it as `ingressIp`, failover's DNS flip and the completion summary.
- * `ingressIp` is the record's own key, apart from `floatingIp`, which names
- * only a floating or reserved IP the environment holds: destroy releases
- * that one by address, and must never be handed a droplet's own IP. A deploy
- * result or an infra-ready signal carries no `ingressIp`: there the floating
- * IP is the address, then the master's.
+ * The floating IP (`floatingIp`) on Hetzner, Linode and Scaleway; the
+ * master's own public IPv4 on DigitalOcean and Vultr (`K8S_FLOATING_IP =
+ * false`), where a reserved IP bought nothing and broke assign or destroy.
+ * One definition for the DNS writers, the `ingressIp` save, failover's flip
+ * and the summary. Keep `ingressIp` apart from `floatingIp`: destroy releases
+ * `floatingIp` by address and must never get a droplet's own IP.
+ * Why: docs/decisions/2026-11-27-vultr-k8s-clusters-point-dns-at-the-master-with-no-reserved.md
  *
  * @param {{ingressIp?: string|null, floatingIp?: string|null, masterIp?: string|null}|null|undefined} cluster
  *   A deploy result, an infra-ready signal, or a persisted record.

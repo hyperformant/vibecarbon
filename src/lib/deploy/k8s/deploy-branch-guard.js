@@ -1,63 +1,15 @@
 /**
  * Who can move vibecarbon/deploy, the branch Flux applies: only a build of
- * main. `configure cicd <env>` reads first whether the build already has its
- * key (readDeployBranchGuard), before any write. It sets the lock up once per
- * run (guardDeployBranch), after every check that can refuse the run and
- * before its push to main, so the build that push starts can make the branch
- * the handover waits for. A run refused before then sets it up only when the
- * read said, for certain, that the key is not in place, since the build the
- * refusal says to wait for needs it; with it in place, a refused run changes
- * nothing here, and a read GitHub could not answer refuses with nothing
- * changed.
+ * main. `configure cicd` reads it (readDeployBranchGuard), then sets it up
+ * (guardDeployBranch) after every refusing check and before its push.
  *
- * Four things at GitHub, each made or put right on every run:
- * - a write deploy key titled DEPLOY_BRANCH_KEY_TITLE. A run whose read found
- *   it in place, the one key with that title, keeps it: a build already
- *   running holds it, and a new key would leave that build unable to move
- *   the branch. Two or more with that title (one a failed or raced earlier
- *   run left) can each move the branch, and which one the secret holds can't
- *   be read, so that run, like one that found none, makes a new one:
- *   its private half goes only into the Actions secret
- *   DEPLOY_BRANCH_KEY_SECRET of the environment DEPLOY_BRANCH_ENVIRONMENT,
- *   and it reaches gh on stdin, never argv or disk; this process keeps no
- *   copy. Then every other key with that title is removed, as
- *   rotateFluxDeployKey does for Flux's.
- * - that environment, which only main may deploy to: custom branch policies,
- *   one policy, `main`, of type branch. The build workflow's deploy-branch
- *   job names it, so only a run on main gets the key.
- * - a repository ruleset on refs/heads/vibecarbon/deploy (creation, update,
- *   deletion, non_fast_forward) whose only bypass is a deploy key. Found by
- *   its name and updated in place, never made twice. The run that first
- *   makes it deletes the branch first; unless GitHub then confirms the
- *   branch is gone (a 404), it takes the ruleset off again and stops:
- *   before the key exists no build can make that branch, so one already
- *   there was pushed by someone else, and Flux must never be handed it.
- * - the repo variable DEPLOY_BRANCH_GATE_VARIABLE, which turns the build's
- *   deploy-branch job on, so a project that never ran `configure cicd` (a
- *   compose one) names no environment and pushes no branch.
- *
- * Why a GITHUB_TOKEN can't be the gate: anyone with write access gets one
- * with `contents: write` by pushing a workflow on a branch of their own, and
- * every GITHUB_TOKEN push is the same GitHub Actions actor. A ruleset that
- * lets that actor through lets every writer through. A deploy key can't be
- * had that way: its private half sits in an environment only main reaches.
- * (The `DeployKey` bypass covers every write deploy key on the repo, so one
- * that isn't ours is named once.)
- *
- * Where the repo's plan lacks a part, GitHub says so with a 403 asking to
- * "Upgrade to GitHub Pro or make this repository public" (planRefused). A
- * private repo on GitHub Free answers that to rulesets and to branch
- * protection, though it has environments (probed live on an organization's
- * repo, 2026-12-01): the branch can't be locked there, and neither can main,
- * so nothing is lost. The run says so in one line and goes on, with the key
- * still in the environment, so only main's build holds it. Only when the
- * plan refuses the environment itself does the key go into a repo secret
- * of the same name, the one place a job there can read it; the workflow is
- * the same everywhere, since it reads the secret by name and an
- * environment's copy wins over the repo's. Where main IS protected and the
- * plan refuses a part, the run stops instead of leaving a way around main's
- * review. Any other failure stops the run too: a busy GitHub must never move
- * the key out of the environment.
+ * Put right every run: a write deploy key whose private half reaches only
+ * the DEPLOY_BRANCH_ENVIRONMENT secret, via gh's stdin; that environment,
+ * main only; a ruleset on the branch whose only bypass is a deploy key; and
+ * DEPLOY_BRANCH_GATE_VARIABLE. Never a GITHUB_TOKEN gate: any writer can get
+ * one. A plan refusal (planRefused) goes on only while main is unprotected;
+ * only a refused environment puts the key in a repo secret.
+ * Why: docs/decisions/2026-12-01-only-a-build-of-main-can-move-vibecarbon-deploy.md
  */
 
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
@@ -347,19 +299,12 @@ function rulesetId(out) {
  * The ruleset, found by its name among the repo's own (an organization's
  * are listed too, and left alone) and updated in place, or made once.
  *
- * The run that makes it deletes FLUX_DEPLOY_BRANCH first (gone already, a
- * 404 or 422, is fine): no build of main can make that branch before this
- * run gives it a key, so one that is there was pushed by a writer, or by an
- * older workflow, and the handover would give it to Flux. Before the
- * ruleset, because its deletion rule binds admins too. Then the branch is
- * read once more, and only a 404 counts as gone. Back means something else
- * can push it (another write deploy key, or a push at that very moment); a
- * read that fails otherwise, or a POST that names no ruleset id, leaves it
- * unchecked. Either way the ruleset just made comes off again (by its id,
- * or by its name when GitHub named no id), so the next run takes this path
- * once more and deletes the branch first, rather than finding the ruleset
- * and keeping the branch; then the run stops (an error with code RACED). If
- * that delete fails, the stop says to delete the ruleset by hand, and why.
+ * The run that makes it deletes FLUX_DEPLOY_BRANCH first (404/422 is fine),
+ * before the ruleset whose deletion rule binds admins: no build of main can
+ * have made it yet, so Flux must never get it. Afterwards only a 404 on a
+ * re-read counts as gone; anything else takes the new ruleset off again (by
+ * id, else name), so the next run deletes the branch first, and stops with
+ * RACED. A failed takedown says to delete the ruleset by hand.
  *
  * @param {{ owner: string, repo: string, rerun: string }} args
  * @returns {Promise<{ id: number, created: boolean }>}
@@ -538,30 +483,17 @@ function unlockedLine({ slug, rerun, envOk, rulesetOk }) {
 export const GUARD_UNKNOWN = 'DEPLOY_BRANCH_GUARD_UNKNOWN';
 
 /**
- * Whether a build of main can already move FLUX_DEPLOY_BRANCH without this
- * run, and where its key's secret is: the gate variable reads `true`, the
- * key's secret is there (in the environment, or the repo where the plan
- * offers no environments), and exactly one deploy key has
- * DEPLOY_BRANCH_KEY_TITLE, with write access. Two or more with that title is
- * not in place: each can move the branch, and GitHub never says which public
- * key the secret's private half matches, so only a new key leaves one known
- * key. Read only: GETs of names and flags, never a secret's value (GitHub
- * returns none).
+ * Whether a build of main can already move FLUX_DEPLOY_BRANCH, and where its
+ * key's secret is: the gate variable is `true`, the secret exists
+ * (environment, or repo where the plan has none), and exactly one write key
+ * has DEPLOY_BRANCH_KEY_TITLE (with two, which one the secret matches can't
+ * be read). Read only; never a secret's value.
  *
- * Whether the signed-in user may manage the repo is read first: the lock
- * needs admin on every run, and GitHub hides the deploy keys from anyone
- * else (a 404), so a teammate with write access is told to ask an admin,
- * never to try again. A run whose `admin` reads `false` throws with `code`
- * NOT_ADMIN; one GitHub says nothing of goes on, as assertRepoAdmin does.
- *
- * Only a definite answer counts. A 404 is "not there". The environment's
- * secret answering the plan's 403 (planRefused) is no environment, as the
- * guard's own delete treats it, so the repo secret is read next. Any other
- * failure (a 5xx, a 403 of another kind, a timeout) is no answer: thrown,
- * with `code` GUARD_UNKNOWN, so the caller refuses with nothing changed
- * rather than set the lock up again, which would replace a key a running
- * build holds, or skip it, which would leave the operator waiting for a
- * branch no build can make.
+ * Admin is read first (GitHub hides deploy keys from others): `false` throws
+ * NOT_ADMIN; no answer goes on, as assertRepoAdmin does. A 404 is "not
+ * there"; a plan 403 on the environment secret means read the repo secret.
+ * Any other failure throws GUARD_UNKNOWN so the caller refuses with nothing
+ * changed: a rerun lock would replace a key a running build holds.
  *
  * @param {{ owner: string, repo: string, environment: string }} args -
  *   environment is the one named in the rerun command (`prod`)
@@ -647,33 +579,16 @@ function onlyBranchKey(keys) {
 }
 
 /**
- * Make sure only a build of main can move FLUX_DEPLOY_BRANCH (see the
- * header), and give that build a key: the one it has (`keep`, from
- * readDeployBranchGuard) when that is in the store this run picks and is
- * still, listed again here, the one key with its title, else a new one. A
- * list that fails here makes a new one too: by now every check has passed,
- * and a new key, with every other key of that title removed, is the one
- * state known to leave a single key that can move the branch. Nothing here
- * touches a cluster.
- *
- * Order: admin first, so a run that can't finish changes nothing. Then the
- * environment and the ruleset. A part this repo's plan lacks (planRefused)
- * is noted; any other failure stops before a key exists, so a busy GitHub
- * never moves the key. When the plan lacked a part, main's protection
- * decides: protected stops; unprotected says why in one line (`info`) and
- * goes on. The key's store follows the environment alone: its secret
- * whenever the environment is there, a repo secret only when the plan
- * refused the environment. Then the key: kept where `keep` names that store
- * (a build running now holds it, and keeps working), else added, its secret
- * written; either way the gate variable set and the copy in the other store
- * removed; and, with a new key, every other key with its title, as Flux's
- * rotation does. A key kept in a store the plan no longer needs (a repo
- * secret, where the environment now works) is replaced: a repo secret is
- * readable from every branch, and the only way to move a key is a new one. A
- * removal that fails
- * only warns: the secret already holds the new key, and the old private half
- * is no longer kept. With the ruleset in place, any other write deploy key
- * is named once (`warn`): GitHub lets it move the branch too.
+ * Make sure only a build of main can move FLUX_DEPLOY_BRANCH and give it a
+ * key: `keep` when in this run's store and still the one key of its title,
+ * else (a failed list too) a new one. Order: admin, environment, ruleset. A plan refusal (planRefused) is noted;
+ * any other failure stops before a key exists. After a plan refusal,
+ * protected main stops, unprotected goes on with one `info` line. The store
+ * is the environment unless the plan refused it. Then the key, the gate
+ * variable, removing the other store's copy and, with a new key, every
+ * other key of its title (a failed removal only warns). A kept key in a
+ * repo secret the plan no longer needs is replaced. Any other write deploy
+ * key is named once (`warn`). Nothing here touches a cluster.
  *
  * @param {{ owner: string, repo: string, environment: string,
  *   keep?: { store: 'environment'|'repository', keyId: number } | null,

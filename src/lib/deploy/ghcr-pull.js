@@ -1,25 +1,15 @@
 /**
- * The credential a private app image at ghcr.io is pulled with, whatever
- * holds it: a GitHub classic token with only read:packages. A cluster keeps
- * it as a Secret (k8s/ghcr-pull-secret.js), a compose server in its docker
- * login file.
+ * The ghcr.io pull credential for a private app image: a GitHub classic
+ * token with only read:packages, kept as a cluster Secret
+ * (k8s/ghcr-pull-secret.js) or a compose server's docker login. Resolved
+ * once per run: a public package needs none; a stored token that still
+ * passes is reused; else GHCR_PULL_TOKEN or one prompt.
  *
- * resolveGhcrPull resolves it once per run. A package anyone can pull needs
- * none. A token already in one of the stores that still passes the checks
- * below is reused, so a rerun does not ask. Otherwise the token comes from
- * GHCR_PULL_TOKEN in the operator's shell or, on a terminal, from one ask,
- * and it replaces any stored token that failed.
- *
- * A token is refused before it is stored or copied anywhere unless GitHub
- * says its scopes (the x-oauth-scopes header on its own /user call) are
- * exactly read:packages: anyone who can read the store can read it. A token
- * GitHub sends no scope header for (a fine-grained one) is refused as not
- * classic, and so is one GitHub no longer accepts. A stored token is checked
- * the same way each run, since a classic token's scopes can be widened after
- * it was made.
- *
- * The token goes only into Authorization headers to api.github.com and
- * ghcr.io. It is never in a URL, an argv, a file, a log or an error message.
+ * Every token, stored ones included each run (scopes can be widened later),
+ * is refused unless its /user x-oauth-scopes header is exactly
+ * read:packages, since anyone who can read the store can read it. No header
+ * (fine-grained) or a rejected token is refused too. The token goes only
+ * into Authorization headers, never a URL, argv, file, log or error.
  */
 
 import * as p from '@clack/prompts';

@@ -56,26 +56,18 @@ export async function assertReadyForFlux({
 }
 
 /**
- * The writes, in order, on a cluster every check already passed for. The key
- * comes after the install, which makes the flux-system namespace its Secret
- * goes in, and before the root, so the first fetch already has it. The pull
- * Secret also comes before the root, so the app pods the first sync starts
- * pull with it. The sync then proves GitHub takes the new key: Flux is asked
- * to fetch with it. Last, the counts Flux's first apply reset are put back
- * (settleCountsAfterHandover).
+ * The writes, in order, on a cluster every check already passed for: the
+ * install (it makes flux-system), then the deploy key and the pull Secret
+ * before the root so the first fetch and the first pods have them, then a
+ * fetch that proves GitHub takes the key, then settleCountsAfterHandover.
  *
  * @param {{ projectDir: string, envName: string, kubeconfigPath: string,
  *   owner: string, repo: string,
  *   ghcrPull: import('../ghcr-pull.js').GhcrPull,
  *   role?: 'primary' | 'standby', kubectl?: typeof runKubectlWithRetry,
- *   warn?: (line: string) => void }} args - envName names the cluster in what
- *   the operator reads (`prod`, `prod-standby`) and in its key's title;
- *   kubeconfigPath is that cluster's kubeconfig; owner/repo is the repo Flux
- *   clones; ghcrPull is the pull credential deployK8sGitOps resolved once for
- *   every cluster of the environment; warn takes what a step says and carries
- *   on past (an old deploy key it could not remove), for the caller to print
- *   once its spinner is done; role is this cluster's in a k8s-ha pair (a
- *   standby's counts are held at zero after the first sync)
+ *   warn?: (line: string) => void }} args - envName (`prod`, `prod-standby`)
+ *   also titles the key; ghcrPull is resolved once per environment; warn
+ *   collects what a step carries on past, printed after the spinner
  */
 export async function handOverCluster({
   projectDir,
@@ -120,22 +112,12 @@ async function atStep(step, fn) {
 
 /**
  * Put back the pod counts the CLI keeps, once Flux has applied the branch's
- * base: the deploy's own, a standby's app and add-ons at zero and a serving
- * cluster's raised to their floor (never lowered), each a patch of
- * `spec.replicas` alone under the manager Flux leaves alone (replicas.js).
- *
- * Why after the first apply: the branch's base (built from main's commit
- * or later, assertDeployBranchBuilt) declares no count, and Flux
- * removes a field it or kubectl owned that its manifests leave out, so a
- * count goes back to the default, 1. That is every count on a cluster an
- * older `configure cicd` handed to Flux following main (its base declared
- * `replicas:`, so Flux's own manager owned each count, and no deploy can
- * move one while that Flux keeps applying it), and a count kubectl wrote by
- * hand. Written after the apply, each one that changes moves to the kept
- * manager, and Flux leaves it from then on. A cluster this version deployed
- * already has its counts there, and this changes nothing. The one moment
- * between is a k8s-ha standby's app and add-ons at 1 pod, and a serving
- * app's at 1 until this raise or the autoscaler.
+ * base: a standby's app and add-ons at zero, a serving cluster's raised to
+ * their floor (never lowered), each a `spec.replicas` patch under the
+ * manager Flux leaves alone (replicas.js). It must follow the first apply:
+ * the base declares no count, so Flux resets any count it or kubectl owned
+ * to 1, and a write after it moves the count to the kept manager.
+ * Why: docs/decisions/2026-12-01-a-push-to-main-rolls-out-on-a-gitops-cluster-and-the-cli.md
  *
  * @param {{ env: NodeJS.ProcessEnv, projectDir: string,
  *   role: 'primary' | 'standby',
