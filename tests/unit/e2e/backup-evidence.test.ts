@@ -438,7 +438,7 @@ describe('runBackupEvidenceChecks', () => {
     const results = await runBackupEvidenceChecks(
       opts({
         execRemote: () => {
-          throw sshFailure({ code: 'ETIMEDOUT', status: null, stderr: '' });
+          throw sshFailure({ timedOut: true, status: null, stderr: '' });
         },
       }),
     );

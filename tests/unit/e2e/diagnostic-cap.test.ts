@@ -61,14 +61,15 @@ describe('the failure bundle keeps a line-bounded section whole', () => {
     expect(body).toMatch(/maxChars = DIAGNOSTIC_SECTION_MAX_CHARS/);
     expect(body.match(/capTail\(/g)?.length).toBe(2); // success and failure paths
     // safeRun and safeSsh are the only runners, and both go through capture:
-    // safeRun hands its own cap on, safeSsh keeps the default.
+    // safeRun hands its own cap on, safeSsh keeps the default. safeRun is the
+    // one local process; safeSsh goes out through the harness's ssh call.
     const runners = src.slice(src.indexOf('const safeRun = ('), src.indexOf('const sections'));
     expect(runners).toMatch(
       /maxChars = DIAGNOSTIC_SECTION_MAX_CHARS,\n {2}\): string => capture\(cmd, /,
     );
     expect(runners).toMatch(/, maxChars\);/);
-    expect(runners).toMatch(/const safeSsh = [^\n]*\n {4}capture\('ssh', /);
-    expect(runners.match(/execFileSync\(/g)?.length).toBe(2);
+    expect(runners).toMatch(/const safeSsh = async [\s\S]*?\n {4}return capture\('ssh', /);
+    expect(runners.match(/execFileSync\(/g)?.length).toBe(1);
   });
 });
 

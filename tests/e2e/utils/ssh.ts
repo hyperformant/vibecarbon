@@ -6,96 +6,75 @@
  * collection should never crash a test.
  */
 
-import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { HA_ROLES, resolvePair } from '../../../src/lib/cli/resolve-primary.js';
-import { sshKeyPathFor } from '../../../src/lib/ssh.js';
+import { sshKeyPathFor, sshRun } from '../../../src/lib/ssh.js';
 import type { ResourceMetrics } from '../scenarios/types.js';
 import { redactHostDiagnostics } from './host-diagnostics.js';
 import { readProjectConfig } from './project-config.js';
 import { sshUnreachableSince } from './ssh-reachability.js';
 
 /**
- * Standard e2e SSH `-o` options: bounded connect, no host-key prompts, quiet.
- * Single source for every e2e SSH callsite (checks, lifecycle diagnostics).
- *
- * StrictHostKeyChecking=no + UserKnownHostsFile=/dev/null is DELIBERATE here,
- * unlike the CLI's pinned host-keys (src/lib/host-keys.js): these are
- * throwaway test servers on recycled Hetzner IPs, and pinning would hard-fail
- * every scenario after the first.
- *
- * BatchMode=yes — without this, a key-auth failure (e.g. between scenarios
- * when a server has been recycled and the host key changes) falls back to
- * password prompt. With DISPLAY set, ssh spawns ssh-askpass and the call
- * hangs for the timeout instead of failing fast. The runner-level env
- * guard in tests/e2e/runner.ts kills askpass globally, but we still
- * pass the flag here so an SSH-only invocation outside that env (a unit
- * test, an interactive `tsx` debug session) is also safe.
- */
-/**
- * Why an ssh call failed, for a failure message. execFileSync's message starts
+ * Why an ssh call failed, for a failure message. The runner's message starts
  * `Command failed: ssh ...` and carries the remote command, so with a multi-line
  * command its first line never gives the reason: that is in stderr. Redacted
  * because remote stderr lands in CI logs.
  */
 export function sshFailureReason(err: unknown): string {
   if (!(err instanceof Error)) return redactHostDiagnostics(String(err));
-  const { stderr, status, code } = err as Error & {
+  const { stderr, status, timedOut } = err as Error & {
     stderr?: unknown;
     status?: number | null;
-    code?: string;
+    timedOut?: boolean;
   };
   const lastLine = String(stderr ?? '')
     .trim()
     .split('\n')
     .pop();
   if (lastLine) return redactHostDiagnostics(`exit ${status ?? '?'}: ${lastLine}`);
-  if (code === 'ETIMEDOUT') return 'the ssh call was killed at its time limit';
+  if (timedOut) return 'the ssh call was killed at its time limit';
   return redactHostDiagnostics(err.message.split('\n')[0]);
 }
 
-export function e2eSshOpts(connectTimeoutSec = 5): string[] {
-  return [
-    '-o',
-    `ConnectTimeout=${connectTimeoutSec}`,
-    '-o',
-    'StrictHostKeyChecking=no',
-    '-o',
-    'UserKnownHostsFile=/dev/null',
-    '-o',
-    'LogLevel=ERROR',
-    '-o',
-    'BatchMode=yes',
-  ];
-}
+/** For a caller that polls on its own bound, or only collects diagnostics. */
+export const ONE_ATTEMPT = Object.freeze({ transportRetry: false });
 
 /**
- * Run one command as root on a server, for a check: 10 s to connect, the
- * caller's time limit on the whole call. Returns what it printed, trimmed.
- * Throws what execFileSync throws (a non-zero exit, the time limit), with
- * `status`, `stdout` and `stderr` on the error: sshFailureReason reads them.
+ * Run one command as root on a server, the caller's time limit on each
+ * attempt. Returns what it printed, trimmed. Throws what the CLI's runner
+ * throws (a non-zero exit, the time limit), with `status`, `stdout`, `stderr`
+ * and `timedOut` on the error: sshFailureReason reads them.
  *
- * The one place the checks spawn ssh for a command's output. feature-redis.ts
- * keeps its own: 5 s to connect, untrimmed, and the remote stderr left on the
- * runner's.
+ * The one way the e2e harness reaches a server, and it is the CLI's own
+ * (src/lib/ssh.js sshRun): the host keys the deploy pinned beside the key, one
+ * multiplexed connection per host, and the runner's own answer to an sshd that
+ * has not started answering (isNeverStartedSshTransportFailure). The harness
+ * used to spawn ssh itself, a new connection per call with one attempt, so a
+ * server the CLI would have reached failed the scenario instead (vultr/k8s
+ * verify-scale, run 47266814350: one banner-exchange timeout a minute after
+ * the resized master booted). tests/unit/e2e/harness-ssh-census.test.ts keeps
+ * every call on it.
+ *
+ * `transportRetry: false` (ONE_ATTEMPT) is the runner's opt-out for a caller
+ * that polls on its own bound or only collects diagnostics.
  */
 export function sshOutput(
   ip: string,
   sshKeyPath: string,
   remote: string,
   timeoutMs: number,
-): string {
-  // SECURITY: execFileSync invokes ssh directly (no local shell). ip and key
-  // come from our own config; `remote` is one argv word that ssh hands to the
-  // remote shell, built by the caller from fixed text and trusted test config.
-  return execFileSync('ssh', [...e2eSshOpts(10), '-i', sshKeyPath, `root@${ip}`, remote], {
-    encoding: 'utf-8',
+  { transportRetry = true }: { transportRetry?: boolean } = {},
+): Promise<string> {
+  // bash -c: `remote` is one shell command line, as root's login shell got it
+  // before. An empty stdin ends at once, so nothing remote waits on it.
+  return sshRun(ip, sshKeyPath, ['bash', '-c', remote], {
     timeout: timeoutMs,
-    stdio: 'pipe',
-  }).trim();
+    input: '',
+    transportRetry,
+  });
 }
 
-/** One ssh attempt, as data. `status` is null when ssh was killed (the time limit). */
+/** One ssh call, as data. `status` is null when ssh was killed (the time limit). */
 export interface SshExecOnceResult {
   ok: boolean;
   status: number | null;
@@ -104,23 +83,20 @@ export interface SshExecOnceResult {
   message: string;
 }
 
-/**
- * sshOutput for a caller that classifies the failure itself. Never throws,
- * never retries: a retry is its caller's, and stays there (replication.ts and
- * pilot-light.ts each own a registered one, docs/mitigations.yml).
- */
-export function sshExecOnce(
+/** sshOutput for a caller that classifies the failure itself. Never throws. */
+export async function sshExecOnce(
   ip: string,
   sshKeyPath: string,
   remote: string,
   timeoutMs = 30_000,
-): SshExecOnceResult {
+  options?: { transportRetry?: boolean },
+): Promise<SshExecOnceResult> {
   try {
-    const stdout = sshOutput(ip, sshKeyPath, remote, timeoutMs);
+    const stdout = await sshOutput(ip, sshKeyPath, remote, timeoutMs, options);
     return { ok: true, status: 0, stdout, stderr: '', message: '' };
   } catch (err) {
-    // execFileSync throws on non-zero exit / timeout; stdout/stderr still
-    // carry the remote command's own error text, which is the useful part.
+    // The runner rejects on a non-zero exit or the time limit; stdout and
+    // stderr still carry the remote command's own error text, the useful part.
     const e = err as {
       status?: number | null;
       stdout?: Buffer | string;
@@ -137,39 +113,22 @@ export function sshExecOnce(
   }
 }
 
-const SSH_OPTS = e2eSshOpts(5);
-
 /**
- * Execute a command on a remote server via SSH.
- * Uses execFileSync (no shell) to avoid injection risks.
- * Returns the trimmed stdout or null on failure.
+ * One command for the resource metrics: trimmed stdout, or null on any
+ * failure. One attempt on a 10 s limit, and it never condemns the host: the
+ * config canary runs earlier in the same phase with a 90 s budget and an
+ * explicit abort predicate, so a black-holed host is already condemned by the
+ * time metrics are collected. The metrics path reads that verdict (see
+ * collectResourceMetrics) and never writes one.
  */
-function sshExec(serverIp: string, sshKeyPath: string, command: string): string | null {
+async function sshExec(
+  serverIp: string,
+  sshKeyPath: string,
+  command: string,
+): Promise<string | null> {
   try {
-    // SECURITY: execFileSync invokes ssh directly without a shell.
-    // The remote command is passed as a single argument to ssh, which
-    // forwards it to the remote shell. serverIp and sshKeyPath come
-    // from our own config files, not from user input.
-    const result = execFileSync(
-      'ssh',
-      [...SSH_OPTS, '-i', sshKeyPath, `root@${serverIp}`, command],
-      { timeout: 10_000, stdio: ['pipe', 'pipe', 'pipe'] },
-    );
-    return result.toString().trim();
+    return await sshOutput(serverIp, sshKeyPath, command, 10_000, ONE_ATTEMPT);
   } catch {
-    // Deliberately does NOT condemn the host. This is a single-shot probe on a
-    // 5s connect timeout with no retry — far too weak an instrument to latch a
-    // verdict that makes the continuity check give up on the promoted primary.
-    // One unlucky 5s window (a transient uplink stall, sshd under MaxStartups
-    // during the verify fan-out) would otherwise poison every later SSH-gated
-    // check against a perfectly healthy node.
-    //
-    // Nothing is lost by staying read-only: the config canary runs earlier in
-    // the same phase (_run-lifecycle.ts — canary before collectAll) with a 90s
-    // budget and an explicit abort predicate, so a genuinely black-holed host
-    // is already condemned by the time metrics are collected. The metrics path
-    // consumes that verdict (see collectResourceMetrics) and reports it; it
-    // never writes one.
     return null;
   }
 }
@@ -199,10 +158,10 @@ function parseCpuLine(line: string): { idle: number; total: number } | null {
  * Collect CPU usage by taking two /proc/stat snapshots 1 second apart.
  * Returns CPU usage percentage or null on failure.
  */
-function collectCpu(serverIp: string, sshKeyPath: string): number | null {
+async function collectCpu(serverIp: string, sshKeyPath: string): Promise<number | null> {
   // Single SSH call: read /proc/stat, sleep 1s, read again.
   // This avoids two separate SSH connections.
-  const output = sshExec(
+  const output = await sshExec(
     serverIp,
     sshKeyPath,
     'head -1 /proc/stat && sleep 1 && head -1 /proc/stat',
@@ -231,11 +190,11 @@ function collectCpu(serverIp: string, sshKeyPath: string): number | null {
  *               total        used        free      shared  buff/cache   available
  * Mem:           7951        1234        4567         123        2150        6234
  */
-function collectMemory(
+async function collectMemory(
   serverIp: string,
   sshKeyPath: string,
-): { usedMb: number; totalMb: number } | null {
-  const output = sshExec(serverIp, sshKeyPath, 'free -m');
+): Promise<{ usedMb: number; totalMb: number } | null> {
+  const output = await sshExec(serverIp, sshKeyPath, 'free -m');
   if (!output) return null;
 
   const memLine = output.split('\n').find((l) => l.startsWith('Mem:'));
@@ -258,11 +217,11 @@ function collectMemory(
  * Filesystem     1G-blocks  Used Available Use% Mounted on
  * /dev/sda1            78G   12G       62G  16% /
  */
-function collectDisk(
+async function collectDisk(
   serverIp: string,
   sshKeyPath: string,
-): { usedGb: number; totalGb: number } | null {
-  const output = sshExec(serverIp, sshKeyPath, 'df -BG /');
+): Promise<{ usedGb: number; totalGb: number } | null> {
+  const output = await sshExec(serverIp, sshKeyPath, 'df -BG /');
   if (!output) return null;
 
   const lines = output.split('\n');
@@ -293,13 +252,13 @@ export async function collectResourceMetrics(
   try {
     // CPU requires a 1-second sleep between samples, so we run it first.
     // Memory and disk are instant but depend on the same SSH connection being reachable.
-    const cpuPercent = collectCpu(serverIp, sshKeyPath);
+    const cpuPercent = await collectCpu(serverIp, sshKeyPath);
     if (cpuPercent === null) return null;
 
-    const memory = collectMemory(serverIp, sshKeyPath);
+    const memory = await collectMemory(serverIp, sshKeyPath);
     if (!memory) return null;
 
-    const disk = collectDisk(serverIp, sshKeyPath);
+    const disk = await collectDisk(serverIp, sshKeyPath);
     if (!disk) return null;
 
     return {

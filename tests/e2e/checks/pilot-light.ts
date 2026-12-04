@@ -40,7 +40,7 @@
 import { isWorkerNode } from '../../../src/lib/deploy/k8s/node-roles.js';
 import type { VerificationResult } from '../scenarios/types.js';
 import { sshExecOnce } from '../utils/ssh.js';
-import { classifySshExecFailure, type SshExecFailureKind } from './replication.js';
+import { sshExecFailureKind } from './replication.js';
 
 const NAMESPACE = 'vibecarbon';
 const DB_STATEFULSET = 'db';
@@ -153,78 +153,30 @@ export function findWorkerNodeNames(json: string | null | undefined): string[] |
   }
 }
 
-// ---------------------------------------------------------------------------
-// SSH exec — retried, transport-vs-remote classified. The retry mirrors
-// checks/replication.ts's sshExecWithRetry without its unreachable-host
-// latch; kubectl-only here, so there is no ReplTarget, mode or project name
-// to thread. One attempt is sshExecOnce (utils/ssh.ts), which both share.
-// ---------------------------------------------------------------------------
-
-const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
-
-// Same budget as checks/replication.ts: 3 attempts, 5s apart. Rides out an
-// sshd MaxStartups penalty window from the verify-step's SSH fan-out without
-// masking a real outage (which still surfaces well within a step's timeout).
-const SSH_ATTEMPTS = 3;
-const SSH_RETRY_DELAY_MS = 5_000;
-
-interface SshExecRetryResult {
-  ok: boolean;
-  stdout: string;
-  errorText: string;
-  failureKind?: SshExecFailureKind;
-  attempts: number;
-}
-
-/** ssh exec with transient-transport retry. Never throws. */
-async function sshExecWithRetry(
-  ip: string,
-  sshKeyPath: string,
-  remote: string,
-): Promise<SshExecRetryResult> {
-  let last = sshExecOnce(ip, sshKeyPath, remote);
-  let attempts = 1;
-  while (!last.ok && attempts < SSH_ATTEMPTS) {
-    const cls = classifySshExecFailure(last.status, `${last.stderr}\n${last.message}`);
-    if (!cls.transient) break;
-    await sleep(SSH_RETRY_DELAY_MS);
-    last = sshExecOnce(ip, sshKeyPath, remote);
-    attempts++;
-  }
-  if (last.ok) {
-    return { ok: true, stdout: last.stdout, errorText: '', attempts };
-  }
-  const cls = classifySshExecFailure(last.status, `${last.stderr}\n${last.message}`);
-  return {
-    ok: false,
-    stdout: last.stdout,
-    errorText: last.stderr || last.message,
-    failureKind: cls.kind,
-    attempts,
-  };
-}
-
 interface KubectlJsonResult {
   ok: boolean;
   json: string;
   error?: string;
 }
 
-/** Run `kubectl get <args> -o json` on the standby master over SSH (retried). */
+/**
+ * Run `kubectl get <args> -o json` on the standby master over SSH. One call
+ * through sshExecOnce (utils/ssh.ts), which checks/replication.ts shares.
+ */
 async function kubectlGetJson(
   ip: string,
   sshKeyPath: string,
   args: string,
 ): Promise<KubectlJsonResult> {
   const remote = `${KUBECTL_ENV} kubectl get ${args} -o json`;
-  const res = await sshExecWithRetry(ip, sshKeyPath, remote);
+  const res = await sshExecOnce(ip, sshKeyPath, remote);
   if (res.ok) return { ok: true, json: res.stdout };
   const prefix =
-    res.failureKind === 'ssh-transport' ? `[ssh-transport, ${res.attempts} attempts]` : '[kubectl]';
+    sshExecFailureKind(res.status) === 'ssh-transport' ? '[ssh-transport]' : '[kubectl]';
   return {
     ok: false,
     json: res.stdout,
-    error: `${prefix} ${res.errorText || 'ssh/kubectl failed'}`,
+    error: `${prefix} ${res.stderr || res.message || 'ssh/kubectl failed'}`,
   };
 }
 

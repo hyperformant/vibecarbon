@@ -4,27 +4,20 @@
  * Validates Redis connectivity via SSH (redis-cli in the container/pod).
  * All checks are fault-tolerant and never throw.
  *
- * SECURITY: This module uses execSync with shell expansion intentionally,
- * matching the pattern established in cli-runner.ts. All command arguments
- * originate from trusted test fixtures (scenario configs with server IPs
- * and SSH key paths), never from external user input. SSH is required for
- * remote container inspection during e2e tests.
+ * SECURITY: every remote command is built from trusted test fixtures
+ * (scenario configs with server IPs and SSH key paths), never from external
+ * user input, and runs through the harness's one ssh call (utils/ssh.ts
+ * sshOutput): no local shell.
  */
 
-import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { parseDotenv } from '../../../src/lib/dotenv.js';
 import type { VerificationResult } from '../scenarios/types.js';
-import { e2eSshOpts } from '../utils/ssh.js';
+import { ONE_ATTEMPT, sshOutput } from '../utils/ssh.js';
 
 const SSH_TIMEOUT_MS = 10_000;
-
-// argv form — used with execFileSync (no shell). `runSSH` joins the
-// remote command into ssh's last argv element, which OpenSSH itself
-// re-joins on the remote side; the local side never invokes a shell.
-const SSH_OPTIONS = e2eSshOpts(5);
 
 /**
  * Run Redis feature checks.
@@ -120,7 +113,8 @@ export async function checkRedisPing(
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       try {
         const pingCmd = `${redisCliPrefix} ${authFlag} PING`;
-        const stdout = runSSH(serverIp, sshKeyPath, pingCmd);
+        // One attempt per PING: this loop is the wait for Redis to answer.
+        const stdout = await runSSH(serverIp, sshKeyPath, pingCmd, ONE_ATTEMPT);
 
         if (stdout.trim() === 'PONG') {
           return {
@@ -190,7 +184,7 @@ async function checkRedisSetGet(
 
   try {
     // SET
-    const setResult = runSSH(
+    const setResult = await runSSH(
       serverIp,
       sshKeyPath,
       `${redisCliPrefix} ${authFlag} SET e2e_test "hello"`,
@@ -207,11 +201,15 @@ async function checkRedisSetGet(
     }
 
     // GET
-    const getResult = runSSH(serverIp, sshKeyPath, `${redisCliPrefix} ${authFlag} GET e2e_test`);
+    const getResult = await runSSH(
+      serverIp,
+      sshKeyPath,
+      `${redisCliPrefix} ${authFlag} GET e2e_test`,
+    );
 
     if (getResult.trim() !== 'hello') {
       // Clean up even on failure
-      trySSH(serverIp, sshKeyPath, `${redisCliPrefix} ${authFlag} DEL e2e_test`);
+      await trySSH(serverIp, sshKeyPath, `${redisCliPrefix} ${authFlag} DEL e2e_test`);
 
       return {
         checkName: 'redis_set_get',
@@ -223,7 +221,7 @@ async function checkRedisSetGet(
     }
 
     // DEL (cleanup)
-    runSSH(serverIp, sshKeyPath, `${redisCliPrefix} ${authFlag} DEL e2e_test`);
+    await runSSH(serverIp, sshKeyPath, `${redisCliPrefix} ${authFlag} DEL e2e_test`);
 
     return {
       checkName: 'redis_set_get',
@@ -246,30 +244,20 @@ async function checkRedisSetGet(
 // Helpers
 // ---------------------------------------------------------------------------
 
-/**
- * Execute a command on a remote server via SSH. Throws on failure.
- *
- * Uses execFileSync (no local shell). The remote command is passed as
- * ssh's last argv element; ssh re-joins post-hostname argv elements
- * with spaces and forwards the result to the remote shell as a single
- * command string. Multi-token commands (e.g. `docker exec ... redis-cli`)
- * are passed as a single string in `remoteCmd` because the remote side
- * needs them word-split as one shell command, not pre-quoted.
- */
-function runSSH(serverIp: string, sshKeyPath: string, remoteCmd: string): string {
-  return execFileSync('ssh', [...SSH_OPTIONS, '-i', sshKeyPath, `root@${serverIp}`, remoteCmd], {
-    encoding: 'utf-8',
-    timeout: SSH_TIMEOUT_MS,
-  });
+/** One command on the server over ssh, on a 10 s limit. Throws on failure. */
+function runSSH(
+  serverIp: string,
+  sshKeyPath: string,
+  remoteCmd: string,
+  options?: { transportRetry?: boolean },
+): Promise<string> {
+  return sshOutput(serverIp, sshKeyPath, remoteCmd, SSH_TIMEOUT_MS, options);
 }
 
-/**
- * Execute a command on a remote server via SSH. Swallows errors silently.
- * Used for best-effort cleanup operations.
- */
-function trySSH(serverIp: string, sshKeyPath: string, remoteCmd: string): void {
+/** runSSH for best-effort cleanup: a failure is swallowed. */
+async function trySSH(serverIp: string, sshKeyPath: string, remoteCmd: string): Promise<void> {
   try {
-    runSSH(serverIp, sshKeyPath, remoteCmd);
+    await runSSH(serverIp, sshKeyPath, remoteCmd);
   } catch {
     // Intentionally swallowed -- used for cleanup
   }

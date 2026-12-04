@@ -256,7 +256,7 @@ export function readSingleServerIp(projectDir: string, env: string): string | nu
 }
 
 // ---------------------------------------------------------------------------
-// SSH exec — retried, transport-vs-remote classified
+// SSH exec, transport-vs-remote classified
 // ---------------------------------------------------------------------------
 
 export interface ReplTarget {
@@ -280,44 +280,13 @@ export interface ReplTarget {
 export type SshExecFailureKind = 'ssh-transport' | 'remote';
 
 /**
- * Transient-SSH classifier — same vocabulary as the deploy CLI's sshRunAsync
- * (src/lib/deploy/compose/index.js): connection resets/refusals, kex/banner
- * exchange failures, timeouts, and no-route blips are all worth a retry;
- * anything else (auth failure, host-key mismatch) is not.
- */
-export function isTransientSshError(text: string | null | undefined): boolean {
-  if (!text) return false;
-  const t = text.toLowerCase();
-  return (
-    t.includes('connection reset') ||
-    t.includes('connection refused') ||
-    t.includes('connection closed') ||
-    t.includes('kex_exchange_identification') ||
-    t.includes('ssh_exchange_identification') ||
-    t.includes('banner exchange') ||
-    t.includes('timed out') ||
-    t.includes('etimedout') ||
-    t.includes('no route to host')
-  );
-}
-
-/**
- * Classify a failed ssh exec. OpenSSH reserves exit status 255 for its OWN
+ * Where a failed ssh exec failed. OpenSSH reserves exit status 255 for its OWN
  * failures (transport/auth); any other status is the remote command's exit
- * relayed back. A null status means the local process was killed (our
- * execFileSync timeout) — also a transport-shaped failure. Transient only when
- * it's transport-shaped AND matches the transient vocabulary (auth failures
- * and host-key mismatches also exit 255 but retrying those is useless).
+ * relayed back. A null status means the local process was killed (the time
+ * limit): also transport-shaped.
  */
-export function classifySshExecFailure(
-  status: number | null | undefined,
-  errText: string | null | undefined,
-): { kind: SshExecFailureKind; transient: boolean } {
-  const kind: SshExecFailureKind = status === 255 || status == null ? 'ssh-transport' : 'remote';
-  // A locally-killed ssh (status null, e.g. execFileSync timeout) is transient
-  // even when the error text is bare ("spawnSync ssh ETIMEDOUT" / signal only).
-  const transient = kind === 'ssh-transport' && (status == null || isTransientSshError(errText));
-  return { kind, transient };
+export function sshExecFailureKind(status: number | null | undefined): SshExecFailureKind {
+  return status === 255 || status == null ? 'ssh-transport' : 'remote';
 }
 
 export interface PsqlResult {
@@ -330,19 +299,13 @@ export interface PsqlResult {
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-// 3 attempts, 5s apart — matches the deploy CLI's sshRunAsync budget. Small
-// enough that a real outage still surfaces fast, big enough to ride out an
-// sshd MaxStartups penalty window (the verify-step check fan-out opens many
-// SSH sessions to the same hosts; excess unauthenticated connections get
-// dropped and show up as "Connection timed out during banner exchange").
-const SSH_ATTEMPTS = 3;
-const SSH_RETRY_DELAY_MS = 5_000;
-
 /**
- * ssh exec with transient-transport retry. Never throws. Remote (psql-level)
- * failures are NOT retried here — the check-level polling loops own that.
+ * One ssh exec, classified. Never throws, never retries: sshExecOnce runs
+ * through the CLI's runner, which already waits for an sshd that has not
+ * started answering, and a remote (psql-level) failure is the check-level
+ * polling loops' to wait on.
  */
-async function sshExecWithRetry(
+async function sshExec(
   target: ReplTarget,
   remote: string,
 ): Promise<{
@@ -350,10 +313,9 @@ async function sshExecWithRetry(
   stdout: string;
   errorText: string;
   failureKind?: SshExecFailureKind;
-  attempts: number;
 }> {
-  // Fail fast against a host that already proved its :22 is black-holed —
-  // retrying a DROPping firewall just re-pays the connect timeout.
+  // Fail fast against a host that already proved its :22 is black-holed:
+  // asking a DROPping firewall again just re-pays the connect timeout.
   const alreadyDead = sshUnreachableSince(target.ip);
   if (alreadyDead) {
     return {
@@ -361,38 +323,25 @@ async function sshExecWithRetry(
       stdout: '',
       errorText: `${alreadyDead} — ${sshUnreachableDiagnosis(target.ip)}`,
       failureKind: 'ssh-transport',
-      attempts: 0,
     };
   }
 
-  let last = sshExecOnce(target.ip, target.sshKeyPath, remote);
-  let attempts = 1;
-  while (!last.ok && attempts < SSH_ATTEMPTS) {
-    const cls = classifySshExecFailure(last.status, `${last.stderr}\n${last.message}`);
-    if (!cls.transient) break;
-    await sleep(SSH_RETRY_DELAY_MS);
-    last = sshExecOnce(target.ip, target.sshKeyPath, remote);
-    attempts++;
-  }
-  if (last.ok) {
-    return { ok: true, stdout: last.stdout, errorText: '', attempts };
-  }
-  const cls = classifySshExecFailure(last.status, `${last.stderr}\n${last.message}`);
-  const errorText = last.stderr || last.message;
-  if (isSshConnectTimeout(`${last.stderr}\n${last.message}`)) {
+  const res = await sshExecOnce(target.ip, target.sshKeyPath, remote);
+  if (res.ok) return { ok: true, stdout: res.stdout, errorText: '' };
+  const errorText = res.stderr || res.message;
+  if (isSshConnectTimeout(`${res.stderr}\n${res.message}`)) {
     noteSshConnectTimeout(target.ip, errorText);
   }
   return {
     ok: false,
-    stdout: last.stdout,
+    stdout: res.stdout,
     errorText,
-    failureKind: cls.kind,
-    attempts,
+    failureKind: sshExecFailureKind(res.status),
   };
 }
 
 /**
- * Run a psql statement on `target` over SSH (retried). Never throws. Shared
+ * Run a psql statement on `target` over SSH. Never throws. Shared
  * with the app-functional db checks so every direct-SQL e2e probe reaches the
  * database the same way (one place to change the role or the pod name).
  */
@@ -401,18 +350,17 @@ export async function runPsql(target: ReplTarget, sql: string): Promise<PsqlResu
 }
 
 /**
- * Run a fixed remote command on `target` over SSH (retried, classified like
- * runPsql). Never throws. The HA integrity checks read container and pod
- * state through it.
+ * Run a fixed remote command on `target` over SSH (classified like runPsql).
+ * Never throws. The HA integrity checks read container and pod state through
+ * it.
  */
 export async function runRemote(target: ReplTarget, remote: string): Promise<PsqlResult> {
-  const res = await sshExecWithRetry(target, remote);
+  const res = await sshExec(target, remote);
   if (res.ok) return { ok: true, output: res.stdout };
   // Prefix the error with WHERE it failed so the next triage is instant:
-  // [ssh-transport] = the session never delivered the command (SSH burst /
-  // network); [psql] = SSH was fine, the remote psql/docker/kubectl failed.
-  const prefix =
-    res.failureKind === 'ssh-transport' ? `[ssh-transport, ${res.attempts} attempts]` : '[psql]';
+  // [ssh-transport] = the session never delivered the command (ssh itself, or
+  // the time limit); [psql] = SSH was fine, the remote psql/docker/kubectl failed.
+  const prefix = res.failureKind === 'ssh-transport' ? '[ssh-transport]' : '[psql]';
   return {
     ok: false,
     output: res.stdout,
@@ -424,7 +372,7 @@ export async function runRemote(target: ReplTarget, remote: string): Promise<Psq
 /** Capture the primary's replication/pg_hba log tail. Best-effort, never throws. */
 async function captureReplDiagnostics(primary: ReplTarget): Promise<string> {
   const remote = buildLogDiagCommand(primary.mode, primary.projectName);
-  const res = await sshExecWithRetry(primary, remote);
+  const res = await sshExec(primary, remote);
   if (res.ok) return res.stdout;
   return res.stdout || `(log capture failed [${res.failureKind}]: ${res.errorText})`;
 }
@@ -702,7 +650,7 @@ export function continuityTargetSameAsOriginMessage(host: string): string {
  * reached a database, so the result says nothing about the data.
  *
  * Keyed on the whole 'ssh-transport' CLASS, not just on a memo-condemned host:
- * exhausted banner-exchange retries, a kex reset, and an auth/host-key
+ * a banner-exchange timeout, a kex reset, and an auth/host-key
  * rejection all mean the question was never asked, and every one of them would
  * otherwise be reported as "data written pre-failover was lost".
  */

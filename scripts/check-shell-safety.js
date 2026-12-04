@@ -89,15 +89,13 @@ const DANGEROUS_CP_NAMES = new Set(['exec', 'execSync']);
 // (and audited to include BatchMode=yes); a spread of them is equivalent to
 // inlining BatchMode. Shared by Patterns 5 and 5b. Updated when new helpers
 // land.
-//   - SSH_OPTS                : compose modules + tests/e2e/utils
 //   - sshOpts                 : k8s/ha/index.js, deploy/utils.js (local var)
 //   - sshArgs(...)            : k3s.js / diagnose.js (function returning argv)
 //   - sshHostKeyOpts(...)     : src/lib/ssh.js + k3s.js (function returning argv)
 //   - buildHostKeyOpts[ForPath](...) : src/lib/host-keys.js (single source of
 //     truth; SSH_CONNECTION_OPTS there carries BatchMode=yes)
-//   - SSH_OPTIONS             : tests/e2e/checks/feature-redis.ts
 const KNOWN_GOOD_SSH_OPTS_RE =
-  /\.\.\.\s*(SSH_OPTS|SSH_OPTIONS|sshOpts|sshArgs|sshHostKeyOpts|buildHostKeyOpts\w*)\b|\b(?:sshHostKeyOpts|buildHostKeyOpts\w*)\s*\(/;
+  /\.\.\.\s*(sshOpts|sshArgs|sshHostKeyOpts|buildHostKeyOpts\w*)\b|\b(?:sshHostKeyOpts|buildHostKeyOpts\w*)\s*\(/;
 
 const violations = [];
 
@@ -278,9 +276,7 @@ for (const file of filesToScan) {
       // initializer text. If the definition is in another file, trust
       // the import (the lint runs across all files anyway, so a missing
       // BatchMode in the source-of-truth file would be flagged there).
-      const spreadMatch = callBody.match(
-        /\.\.\.\s*(SSH_OPTS|SSH_OPTIONS|sshOpts)\b/,
-      );
+      const spreadMatch = callBody.match(/\.\.\.\s*(sshOpts)\b/);
       if (spreadMatch) {
         const varName = spreadMatch[1];
         const defRe = new RegExp(
