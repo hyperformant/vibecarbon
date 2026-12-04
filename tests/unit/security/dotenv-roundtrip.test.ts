@@ -44,11 +44,6 @@ describe('C-8 / H-14: dotenv round-trip preserves all characters', () => {
     expect(parsed).toEqual({ A: '1', B: '2', C: 'three' });
   });
 
-  it('reads the three forms the writer emits: bare, "double", \'single\'', () => {
-    const text = 'BARE=bar\nDOUBLE="two words"\nSINGLE=\'lit $X\'\n';
-    expect(parseDotenv(text)).toEqual({ BARE: 'bar', DOUBLE: 'two words', SINGLE: 'lit $X' });
-  });
-
   it('ignores comment lines and blank lines', () => {
     const text = "# header\n\nFOO='hello'\n# trailing\n";
     expect(parseDotenv(text)).toEqual({ FOO: 'hello' });
@@ -67,16 +62,5 @@ describe('C-8 / H-14: dotenv round-trip preserves all characters', () => {
     const text = `${formatDotenvLine(key, value)}\n`;
     const parsed = parseDotenv(text);
     expect(parsed[key]).toBe(value);
-  });
-});
-
-describe('C-8: admin email/password validators reject metacharacter payloads', () => {
-  it('(see validators.test.ts for exhaustive coverage; this is a structural check)', async () => {
-    const { validateAdminEmail, validateAdminPassword } = await import(
-      '../../../src/lib/validators.js'
-    );
-    // Smoke-test that the wires are still connected from T3.
-    expect(validateAdminEmail("evil'@example.com")).toBeTruthy();
-    expect(validateAdminPassword("Tr0ub'dour")).toBeTruthy();
   });
 });

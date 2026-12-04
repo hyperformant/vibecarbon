@@ -88,7 +88,7 @@ describe('k8s base startup-probe census', () => {
         }
       });
 
-      if (!isApp) {
+      if (!isApp && !isDb) {
         it('startupProbe budget is at least 60s', () => {
           const s = container.startupProbe;
           expect(

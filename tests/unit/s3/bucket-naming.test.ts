@@ -277,8 +277,8 @@ describe('generateBucketSalt', () => {
 
 describe('sanitizeBucketName', () => {
   describe('basic transformations', () => {
-    it('converts to lowercase', () => {
-      expect(sanitizeBucketName('MyApp')).toBe('myapp-storage');
+    it.each(['MyApp', 'MYAPP'])('converts %s to lowercase', (name) => {
+      expect(sanitizeBucketName(name)).toBe('myapp-storage');
     });
 
     it('adds storage suffix by default', () => {
@@ -362,10 +362,6 @@ describe('sanitizeBucketName', () => {
 
     it('handles numbers', () => {
       expect(sanitizeBucketName('app123')).toBe('app123-storage');
-    });
-
-    it('handles all uppercase', () => {
-      expect(sanitizeBucketName('MYAPP')).toBe('myapp-storage');
     });
 
     it('handles path-like input', () => {

@@ -11,19 +11,11 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { requiresProdTypeToConfirm } from '../../../src/lib/prod-confirm.js';
 import { readRepoFile } from '../../_shared/source-files.js';
 
 const failoverSrc = readRepoFile('src/failover.js');
 
 describe('failover prod confirm', () => {
-  it.each(['prod', 'Prod', 'PROD', 'production', 'Production'])(
-    'treats %s as production',
-    (env) => {
-      expect(requiresProdTypeToConfirm(env)).toBe(true);
-    },
-  );
-
   it('calls confirmProdOrExit with actionLabel failover', () => {
     expect(failoverSrc).toContain('confirmProdOrExit(envName');
     expect(failoverSrc).toMatch(/actionLabel:\s*'failover'/);

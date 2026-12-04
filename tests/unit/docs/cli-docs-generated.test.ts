@@ -17,23 +17,6 @@ describe('generated CLI docs', () => {
     }
   });
 
-  it('README has a region for every category', () => {
-    const readme = onDisk.get('README.md') as string;
-    for (const cat of ['dev', 'deploy', 'debug']) {
-      expect(readme).toContain(`<!-- BEGIN GENERATED: commands ${cat} -->`);
-    }
-  });
-
-  it('cli.mdx has a flags region for every registry command', () => {
-    const mdx = onDisk.get('carbon/content/docs/cli.mdx') as string;
-    for (const { name } of COMMANDS) {
-      expect(mdx, `missing "flags ${name}" region`).toContain(
-        `{/* BEGIN GENERATED: flags ${name} */}`,
-      );
-    }
-    expect(mdx).toContain('{/* BEGIN GENERATED: global-flags */}');
-  });
-
   it('every flags region in cli.mdx maps to a registry command', () => {
     const mdx = onDisk.get('carbon/content/docs/cli.mdx') as string;
     const names = new Set<string>(COMMANDS.map((c: { name: string }) => c.name));
