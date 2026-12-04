@@ -1,11 +1,13 @@
 /**
- * Runs an update plan, one server at a time, in the plan's order: install the
- * host reporter, install Ubuntu's security updates, update Docker on compose,
- * then restart when the server needs it. A restart on k8s cordons first
- * (drains a worker; on the master and the db node deletes only the pods that
- * have a copy Ready on another node), reboots, waits for proof the server is
- * back, then uncordons. The run stops at the first step that fails and touches
- * no later server.
+ * Runs an update plan in two parts. First, on every server at once: install
+ * the host reporter and Ubuntu's security updates, which is what the daily job
+ * does on its own and takes no server out of service. Then one server at a
+ * time, in the plan's order: update Docker on compose, and restart when the
+ * server needs it. A restart on k8s cordons first (drains a worker; on the
+ * master and the db node deletes only the pods that have a copy Ready on
+ * another node), reboots, waits for proof the server is back, then uncordons.
+ * A failed install stops the run before anything restarts; a failed step
+ * after that stops it there, with no later server restarted.
  *
  * Every wait is bounded and proves freshness instead of trusting what the
  * cluster API says: for about 40 s after a reboot the API still shows the node
@@ -707,13 +709,24 @@ export async function executeUpdatePlan(plan, ctx, deps = {}) {
       }
     }
     const watch = measured ? monitor : null;
+    const runStart = d.now();
+    for (const step of plan.steps) outcomes.push(newOutcome(step.target.name));
+    await Promise.all(plan.steps.map((step, i) => installOn(step, outcomes[i], { ctx, deps: d })));
+    const failedInstalls = outcomes.filter((o) => o.error);
+    if (failedInstalls.length > 0) {
+      // Nothing restarts on a fleet that is only partly updated.
+      stoppedAt = failedInstalls[0];
+      spans.push({ outcome: outcomes[0], start: runStart, end: d.now() });
+      for (const o of failedInstalls.slice(1)) ctx.log.warn(o.error);
+    }
     for (const [i, step] of plan.steps.entries()) {
+      if (stoppedAt) break;
       const { name } = step.target;
-      const outcome = newOutcome(name);
-      outcomes.push(outcome);
+      const outcome = outcomes[i];
       // Whether this run holds a cordon on the node right now.
       const live = { cordoned: false };
-      const start = d.now();
+      // The installs ran on every server together: their time counts once, on the first.
+      const start = i === 0 ? runStart : d.now();
       try {
         ctx.log.step(stepLine({ name, index: i + 1, total: plan.steps.length }));
         await runStep(step, outcome, { ctx, deps: d, becameDue, monitor: watch, live });
@@ -726,57 +739,58 @@ export async function executeUpdatePlan(plan, ctx, deps = {}) {
         spans.push({ outcome, start, end });
         recordPhase(step.target, 'step', start, end);
       }
-      if (outcome.error) {
-        stoppedAt = outcome;
-        break;
-      }
+      if (outcome.error) stoppedAt = outcome;
     }
   } catch (err) {
-    // Only the baseline's warning runs outside a step: it stops the first one.
-    const next = plan.steps[outcomes.length];
+    // The baseline's warning stops the run before its first server. The only
+    // other line outside a step is a second failed install's, after the stop.
+    const next = stoppedAt ? null : plan.steps[outcomes.length];
     if (next) {
       stoppedAt = fail(newOutcome(next.target.name), thrownMessage(err), retryHint(ctx.envName));
       outcomes.push(stoppedAt);
     }
   } finally {
     const windows = monitor ? monitor.stop().windows : [];
-    for (const { outcome, start, end } of spans) {
-      outcome.outageSeconds = measured ? overlapSeconds(windows, start, end) : null;
+    const spanOf = new Map(spans.map((span) => [span.outcome, span]));
+    for (const outcome of outcomes) {
+      const span = spanOf.get(outcome);
+      // A server the run stopped before has no time of its own in it.
+      const seconds = span ? overlapSeconds(windows, span.start, span.end) : 0;
+      outcome.outageSeconds = measured ? seconds : null;
     }
   }
   return { outcomes, becameDue, stoppedAt };
 }
 
 /**
- * One server: reporter, Ubuntu updates, Docker, the restart check, then the
- * restart or the health wait a Docker update needs.
+ * One server's reporter and Ubuntu updates. Runs beside every other server's,
+ * so it never rejects: a failure, a thrown log line included, is the outcome's.
  */
-async function runStep(step, outcome, run) {
+async function installOn(step, outcome, run) {
   const { ctx, deps } = run;
   const { target } = step;
   const { name, ip } = target;
   const key = ctx.sshKeyPath;
-  const ssh = (argv, opts) => deps.sshRun(ip, key, argv, { input: NO_STDIN, ...opts });
-
   try {
-    await timed(deps, target, 'reporter', () =>
-      deps.sshRunScript(ip, key, hostReporterInstaller(), {
-        timeout: REPORTER_TIMEOUT_MS,
-        input: NO_STDIN,
-      }),
-    );
-  } catch (err) {
-    // Not a reason to stop: the updates go on. A reporter the plan installed
-    // is recorded, so the run does not end as current without it.
-    ctx.log.warn(reporterFailedLine(name, oneLine(err)));
-    if (step.installReporter) outcome.reporterFailed = true;
-  }
+    try {
+      await timed(deps, target, 'reporter', () =>
+        deps.sshRunScript(ip, key, hostReporterInstaller(), {
+          timeout: REPORTER_TIMEOUT_MS,
+          input: NO_STDIN,
+        }),
+      );
+    } catch (err) {
+      // Not a reason to stop: the updates go on. A reporter the plan installed
+      // is recorded, so the run does not end as current without it.
+      ctx.log.warn(reporterFailedLine(name, oneLine(err)));
+      if (step.installReporter) outcome.reporterFailed = true;
+    }
+    if (step.install === 0) return outcome;
 
-  if (step.install > 0) {
     ctx.log.step(installingLine(name, step.install));
     try {
       const out = await timed(deps, target, 'install', () =>
-        ssh(UPGRADE_ARGV, { timeout: INSTALL_TIMEOUT_MS }),
+        deps.sshRun(ip, key, UPGRADE_ARGV, { input: NO_STDIN, timeout: INSTALL_TIMEOUT_MS }),
       );
       outcome.installed = countUpgraded(out, step.install);
     } catch (err) {
@@ -786,9 +800,24 @@ async function runStep(step, outcome, run) {
         why: whyFailed(err, INSTALL_TIMEOUT_MS),
         lines: lastLines(err),
       });
-      return fail(outcome, error, installHint({ envName: ctx.envName, name }));
+      fail(outcome, error, installHint({ envName: ctx.envName, name }));
     }
+  } catch (err) {
+    fail(outcome, thrownMessage(err), retryHint(ctx.envName));
   }
+  return outcome;
+}
+
+/**
+ * One server, after every server's installs: Docker, the restart check, then
+ * the restart or the health wait a Docker update needs.
+ */
+async function runStep(step, outcome, run) {
+  const { ctx, deps } = run;
+  const { target } = step;
+  const { name, ip } = target;
+  const key = ctx.sshKeyPath;
+  const ssh = (argv, opts) => deps.sshRun(ip, key, argv, { input: NO_STDIN, ...opts });
 
   const dockerPackages = step.docker?.packages ?? [];
   if (dockerPackages.length > 0) {

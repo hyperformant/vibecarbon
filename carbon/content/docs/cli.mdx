@@ -1084,7 +1084,7 @@ vibecarbon update prod -y
 
 It installs the Ubuntu security updates on every server of the environment, and Docker updates on compose servers. Servers already install security updates every day on their own, but some updates only take effect after a restart, and nothing restarts on its own. This is the command that restarts them, when you choose.
 
-Before it changes anything it prints the plan: what each server installs, which ones restart and why, and what your users notice. It then asks you to confirm. It works through the servers one at a time, a standby side first, and stops at the first server that fails, so a problem never spreads to the next one.
+Before it changes anything it prints the plan: what each server installs, which ones restart and why, and what your users notice. It then asks you to confirm. It installs the updates on every server at the same time, which is what the daily job does anyway and takes nothing offline. Then it goes through the servers one at a time, a standby side first, for the parts that do: a Docker update on compose, and the restart. If an install fails, nothing restarts. If a later step fails, the run stops at that server, so a problem never spreads to the next one.
 
 The plan also lists a server that doesn't have the restart reporter yet, the small service that tells `vibecarbon status` and the app when a restart is due, and installs it with no downtime. A Ready Kubernetes node that an interrupted update left cordoned is listed too, and uncordoned once you confirm. If someone has uncordoned it since, only the update's leftover mark on it is removed.
 
