@@ -29,21 +29,10 @@ export const SSH_PROBE_DELAYS_MS = [1000, 2000, 3000];
 
 /**
  * Is a failed `docker build` output an in-container DNS-not-settled failure
- * on a freshly-provisioned server, as opposed to a BuildKit/SSH transport
- * drop? Split out from isTransientBuildError (below) as its own predicate
- * because the two sub-classes need DIFFERENT retry ladders (see
- * TRANSPORT_DROP_RETRY_DELAYS_MS / DNS_NOT_SETTLED_RETRY_DELAYS_MS) — a
- * transport blip is a rare anomaly worth a quick retry, but a DNS-not-
- * settled resolver needs real wall-clock time to come up.
- *
- * apk's `DNS: transient error (try again later)`, apt's `Temporary failure
- * resolving`, glibc/musl's `Temporary failure in name resolution`, and
- * Node's `getaddrinfo EAI_AGAIN` are the wordings observed for a RUN step
- * (`apk add`, `apt-get update`, `curl`, `npm install`, ...) that lands
- * before the fresh server's resolver has settled. "unable to select
- * packages" (apk's generic missing-package tail) must NOT trip this on its
- * own — only the DNS/temporary-failure wording above that tail line does;
- * a genuinely missing package fails identically on every attempt.
+ * on a fresh server? Separate from the transport class because it needs the
+ * longer ladder (DNS_NOT_SETTLED_RETRY_DELAYS_MS). Matches the apk, apt,
+ * glibc/musl and Node EAI_AGAIN wordings, never apk's bare "unable to select
+ * packages" (a missing package fails the same on every attempt).
  *
  * @param {string} output  Combined stderr+stdout of the failed build.
  * @returns {boolean}
@@ -55,31 +44,14 @@ export function isDnsNotSettledBuildError(output) {
 }
 
 /**
- * Is a failed `docker build` output a TRANSIENT drop (worth a retry) rather
- * than a genuine build failure (fail fast)? (F6) Covers two classes:
- *
- * 1. BuildKit-over-SSH transport drops. BuildKit holds a long-lived SSH
- *    session for the remote build; on a congested or cross-region link the
- *    session helper intermittently drops mid-build with `http2: server:
- *    error reading preface ... file already closed` / an SSH reset.
- *
- * 2. In-container DNS-not-settled on a freshly-provisioned server — see
- *    isDnsNotSettledBuildError above for the wordings and rationale.
- *
- * Each retry re-establishes a fresh session/resolver state and BuildKit's
- * cache makes it cheap. A Dockerfile/RUN error unrelated to either class, by
- * contrast, will fail identically on every attempt — retrying it burns time
- * before surfacing the same error, so we must NOT retry it.
+ * Is a failed `docker build` output a transient drop (retry) rather than a
+ * genuine build failure (fail fast, F6)? Two classes: BuildKit-over-SSH
+ * transport drops (http2 preface, SSH reset, and docker's own ssh helper
+ * exiting 255 around /_ping, matched as `dial-stdio.{0,60}exit status 255`,
+ * bounded so a stray '255' cannot match), and isDnsNotSettledBuildError.
  *
  * @param {string} output  Combined stderr+stdout of the failed build.
  * @returns {boolean}
- * 2026-08-23 addition: the docker CLI reports its OWN ssh helper dying as
- *   `command [ssh ... docker system dial-stdio] has exited with exit status 255`
- * around the daemon /_ping — the exact linode shape (runs 32614839037 /
- * 32620565774). Bare, it matched NONE of the patterns below and fell through
- * to fail-fast; overnight retries only fired when BuildKit happened to emit an
- * additional matching line alongside it. Bounded (`.{0,60}`) so a random
- * '255' elsewhere cannot ride in — the classify-failure lesson (ab55384a).
  */
 export function isTransientBuildError(output) {
   return (
@@ -99,27 +71,10 @@ export function isTransientBuildError(output) {
 export const TRANSPORT_DROP_RETRY_DELAYS_MS = [3000, 6000];
 
 /**
- * DNS-not-settled ladder: one extra attempt (4 total) with longer waits —
- * 10s + 15s + 20s = 45s cumulative deliberate wait before the final attempt.
- *
- * Sized against the one hard data point in the project record for a fresh-
- * Hetzner-boot network race self-healing: the private-NIC (enp7s0) dhcpcd
- * race, whose init-script recovery retriggers the DHCP lease at the first
- * retry (it was after 30s of no IP when this ladder was sized). Tonight's
- * failure was PUBLIC DNS resolution (apk fetching dl-cdn.alpinelinux.org) —
- * a different interface/subsystem than that record covers, not confirmed to
- * be the identical mechanism — but the same fresh-server-network-still-settling
- * family, so the same ~30s order of magnitude applies, with margin, until a
- * dedicated RCA pins the exact resolver-settle timing.
- *
- * SHARED with compose/index.js's sshRunAsync, which imports this constant
- * (rather than declaring its own copy) so the two ladders can't drift apart
- * — both are retrying the same underlying fresh-server condition, just on
- * different commands (a native `docker build` here vs. an arbitrary SSH'd
- * remote command there). This file is the natural home: compose/index.js
- * already imports several other `../*.js` siblings under src/lib/deploy/
- * (admin-ready.js, rls-audit.js, walg-staleness.js), and remote-build.js has
- * no existing dependency in the other direction.
+ * DNS-not-settled ladder: 4 attempts, 45 s of waits, sized to the ~30 s a
+ * fresh server's network takes to settle (an estimate, not a measured
+ * resolver timing). compose/index.js sshRunAsync imports this same constant
+ * so the two ladders cannot drift apart.
  */
 export const DNS_NOT_SETTLED_RETRY_DELAYS_MS = [10000, 15000, 20000];
 
@@ -313,27 +268,10 @@ exec /usr/bin/ssh -i "$VIBECARBON_SSH_KEY" -o StrictHostKeyChecking=accept-new -
     // (compose-ha 2026-05-09T00:38 e2 failure). Treat the false return as a
     // hard failure so the error path captures + reports it.
     const buildT = perfTimer('deploy.image.remoteBuild');
-    // BuildKit-over-SSH is flaky on first connect to a freshly-booted (often
-    // cross-region) VPS: the session helper intermittently drops mid-build with
-    // `http2: server: error reading preface ... file already closed` / an SSH
-    // reset. Retry ONLY those transient drops — each attempt re-establishes a
-    // fresh SSH/BuildKit session and BuildKit's cache makes retries cheap.
-    //
-    // F6: a genuine Dockerfile / RUN failure fails IDENTICALLY on every attempt,
-    // so retrying it just burns time before surfacing the same error — gate
-    // the retry on isTransientBuildError() and fail fast otherwise. Run silent
-    // (capturing) so we HAVE the stderr to classify + surface (the old
-    // stdio:'inherit' returned a bare `false` with no captured output, making
-    // both the classification and the failure message impossible); the
-    // "Building image natively" spinner still animates during the async build.
-    //
-    // Ladder selection: locked in on the FIRST failure's classification and
-    // held for the rest of this build's retries (a DNS-not-settled resolver
-    // and a transport blip don't realistically alternate attempt-to-attempt
-    // for the same command). Starts on the fast transport ladder; a
-    // DNS-not-settled first failure switches to the longer one for the
-    // whole sequence — see TRANSPORT_DROP_RETRY_DELAYS_MS /
-    // DNS_NOT_SETTLED_RETRY_DELAYS_MS above.
+    // Retry only what isTransientBuildError() matches; a genuine Dockerfile or
+    // RUN failure fails fast (F6). The build runs captured so its output can
+    // be classified and reported. The first failure picks the ladder for the
+    // whole build: transport by default, DNS-not-settled if that matched.
     let delaysMs = TRANSPORT_DROP_RETRY_DELAYS_MS;
     let attempt = 0;
     for (;;) {

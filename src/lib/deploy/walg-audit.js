@@ -1,101 +1,15 @@
 /**
- * Deploy-time wal-g audit — the ground-truth backstop for BACKUPS.
+ * Deploy-time wal-g audit: like rls-audit.js, probe the live system after
+ * the stack is up and fail the deploy on a wrong answer. It guards backups.
  *
- * Sibling of rls-audit.js, same contract: run a probe against the LIVE system
- * after the stack is up, and FAIL the deploy when the answer is wrong. Where
- * the RLS audit protects the data from being read, this one protects it from
- * being lost.
- *
- * WHY THIS EXISTS
- * ---------------
- * `docker/postgres-walg/Dockerfile` proves the wal-g BINARY executes (`wal-g --version`
- * runs in the image build, so a wrong-arch binary fails there).
- * Deploy then asserts `archive_mode=on`. Neither says anything about whether
- * wal-g can actually TALK TO THE BUCKET from the deployed container. Wrong or
- * expired S3 keys, a bucket that doesn't exist, a mistyped endpoint/region, or
- * blocked egress all produce a database that is healthy, serving traffic, and
- * silently accumulating ZERO recoverable backups. That exact shape has bitten
- * three times (404'd release URL, glibc mismatch, TARGETARCH bug) and every
- * time the symptom was "everything green, backups dead".
- *
- * THE SIGNAL, AND WHY
- * -------------------
- * `wal-g backup-list --json` executed INSIDE the db container is the load-
- * bearing check. It exercises the whole chain the archive path depends on —
- * binary → WALG_* env → credentials → network → bucket/prefix — for the cost of
- * a single S3 LIST, and it does it with the exact environment postgres'
- * `archive_command` sees (same container, same env, same mounted credentials
- * file). Exit 0 means that chain lines up. An EMPTY list is SUCCESS, not
- * failure: a brand-new environment legitimately has no base backups until the
- * first `vibecarbon backup` or the nightly cron runs.
- *
- * `pg_stat_archiver` is read too. `wal-archive.sh` holds a segment it cannot
- * push (exit 1 after its retries, so postgres keeps it and retries), which
- * makes a failing push visible here as well as a broken archive_command
- * (missing script, bad mount, wrong interpreter). It drops a segment (exit 0)
- * only under disk pressure, with a record status reads. The audit fails only
- * when the MOST RECENT archiver event was a failure
- * (`last_failed_time` newer than `last_archived_time`). Comparing timestamps
- * instead of `failed_count > 0` means a historical failure that has since been
- * fixed cannot false-red a warm redeploy, and it is computed in SQL so no
- * timestamp parsing happens in JS.
- *
- * A fresh cluster that has archived nothing yet has both timestamps NULL and is
- * reported as a PASS with a note — never a failure. Forcing a WAL switch to
- * manufacture a data point was considered and rejected: it would prove little
- * that backup-list hasn't already proven, at the cost of a 16 MiB segment on
- * every deploy.
- *
- * WHEN IT RUNS
- * ------------
- * Wherever wal-g is deployed, on both paths, gated on backups actually being
- * configured. Backups CAN be disabled (a deploy with no S3 bucket renders
- * `WALG_S3_PREFIX_BASE` as the empty-bucket form `s3:///backups/...` — see
- * carbon/docker-compose.yml and carbon/k8s/base/db/statefulset.yaml), and
- * the probe detects that from INSIDE the container and reports a skip. Testing
- * the env wal-g actually sees is the same technique
- * carbon/backup/compose-backup.sh uses, and it means the gate can never drift
- * from the runtime. A real prefix with NO credentials is the opposite case and
- * FAILS: prefix and credentials come from the same S3 config, so that shape is
- * a missing/misnamed secret, not an opt-out.
- *
- * PRIMARY ONLY. The probe skips a node whose wal-g role file says `standby`
- * (read through walg-env.sh into VC_WALG_ROLE, src/lib/deploy/walg-role.js),
- * and that is correct rather than merely convenient: the standby is
- * write-guarded by design (a standby role short-circuits both wal-archive.sh
- * and the base backup), so every archiver assertion there is vacuous; its wal-g CONFIG is
- * not independent (both nodes render WALG_S3_PREFIX from the same project
- * config and receive the same credential material, so the primary's audit
- * already proves it); and its DR seed/reseed path is pg_basebackup over the
- * WireGuard transport, not wal-g, and is already hard-gated by verify-streaming
- * later in the same plan. Probing a standby db that is still converging would
- * trade a vacuous signal for real deploy flake.
- *
- * NO ROLE IS A FAILURE, NEVER A SKIP. A missing, empty or unknown role file
- * means wal-archive.sh holds every segment and the base backup refuses, so the
- * probe reports `fail:no-role`, in both modes. Every deploy writes the role
- * before the stack starts, so on a deployed node it is a real fault.
- *
- * `requirePrimary`: WHEN THE SKIP IS ITSELF THE BUG
- * ------------------------------------------------
- * That skip is right at DEPLOY time and exactly wrong at FAILOVER time. After a
- * promotion the node IS the primary, so a standby role it is still
- * carrying is not a write-guard doing its job — it is stale config silently
- * disabling archiving on the only node that has the data (see
- * src/lib/deploy/walg-role.js). Callers that KNOW the node must be a primary
- * pass `requirePrimary: true`, which turns that skip into a failure and reads
- * `pg_is_in_recovery()` alongside it so the message can say which shape it is:
- * a promoted node that never got its role re-rendered, or a node that is still
- * in recovery and should not have been audited as a primary at all.
- *
- * It is OPT-IN, not the default, and that is deliberate. A k8s-ha standby
- * legitimately sits on a standby role and NOT in recovery during bring-up:
- * if the first-boot seed init exits UNSEEDED, its database boots as an
- * independent primary and the serial reseed converts it later — AFTER
- * `deployK3s` has already run this audit against that cluster. Failing on that
- * shape would turn a designed fallback into a red deploy. The rot state and the
- * bring-up state are indistinguishable from inside the container; only the
- * CALLER knows which one it is looking at, so the caller declares it.
+ * Inside the db container, `wal-g backup-list --json` proves the whole chain
+ * `archive_command` uses (an empty list passes), and `pg_stat_archiver` fails
+ * only when its latest event is a failure (both NULL: pass with a note).
+ * Skips when backups are off (no prefix, or `s3:///`) and on a `standby`
+ * role; no role, no lineage, or a prefix without credentials fails.
+ * `requirePrimary: true` (opt-in, for callers that know the node must be
+ * primary, such as failover) fails on a standby role instead of skipping.
+ * Why: docs/decisions/2026-08-22-every-deploy-proves-wal-g-reaches-its-bucket.md
  */
 
 import { progressLog } from '../cli/progress.js';
@@ -124,39 +38,18 @@ export const WALG_ARCHIVER_SQL =
   'last_failed_time > last_archived_time)) FROM pg_stat_archiver';
 
 /**
- * Build the probe body, executed INSIDE the db container by both deploy paths
- * (`docker compose exec -T db bash -c '<this>'` / `kubectl exec ... -- bash -c
- * '<this>'`). It always exits 0 and reports its findings as `KEY=value` lines
- * on stdout, so the pass/fail VERDICT lives in JS (evaluateWalgAudit) instead
- * of in shell — one evaluator, identical message on both paths, unit-testable
- * with the exec seam mocked. A non-zero exit from this command therefore means
- * the container itself was unreachable, which is its own reported failure.
+ * Build the probe body, run inside the db container by both paths. It always
+ * exits 0 and prints `KEY=value` lines; the verdict lives in JS
+ * (evaluateWalgAudit), so a non-zero exit means the container was unreachable.
+ * INVARIANT: no single quotes, in either mode (it is one single-quoted word on
+ * the compose path). Pinned by a unit test.
  *
- * INVARIANT: no single quotes anywhere in this string, in EITHER mode. It is
- * passed as one single-quoted word through the compose path's remote shell; a
- * stray `'` would split the command. Pinned by a unit test.
- *
- * GUARD ORDER IS THE WHOLE POINT — it is what separates "configured" from
- * "working":
- *   0. walg-env.sh resolves WALG_S3_PREFIX, this database lineage's folder (the
- *      prefix every push uses). One that cannot read the system identifier
- *      FAILS (`no-lineage`): nothing could archive from this node. It is
- *      tried in a subshell first, so the probe still exits 0 and reports.
- *   1. No prefix at all (empty, or the `s3:///…` empty-bucket form both paths
- *      render when no bucket is set) → backups are deliberately OFF → skip.
- *   2. The role (VC_WALG_ROLE, from walg-env.sh): `primary` goes on; `standby`
- *      is normally write-guarded by design → skip, before the credential
- *      check, so a standby never fails on it either. Under `requirePrimary`
- *      the caller has asserted this node IS the primary, so the same reading
- *      is a FAILURE instead (see the module docblock) and
- *      `pg_is_in_recovery()` is read to say which shape it is. Anything else
- *      (no role file, an unknown word) FAILS (`no-role`) in both modes.
- *   3. A real prefix but NO credentials → the deploy INTENDED backups and they
- *      cannot possibly work → FAIL. The prefix and the credentials come from
- *      the same S3 config, so this is a missing/misnamed secret, never an
- *      operator opting out. Detection covers both wiring styles: compose
- *      injects AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY as env, k8s mounts an
- *      INI file and points AWS_SHARED_CREDENTIALS_FILE at it.
+ * Guard order: 0. walg-env.sh resolves the lineage prefix (in a subshell),
+ * else `no-lineage` fails; 1. no prefix (or `s3:///…`) means backups are off:
+ * skip; 2. role `standby` skips before the credential check (a failure under
+ * `requirePrimary`, with `pg_is_in_recovery()` read to say which shape), and
+ * no role or an unknown word fails `no-role`; 3. a prefix with no credentials
+ * (compose env keys or k8s AWS_SHARED_CREDENTIALS_FILE) fails.
  *
  * @param {{requirePrimary?: boolean}} [opts]
  * @returns {string}
@@ -598,20 +491,10 @@ function successLine(result) {
 /**
  * Run the audit through `probe` and THROW when wal-g isn't working.
  *
- * `probe` is the exec seam: an async function returning the probe's combined
- * stdout. Callers supply the one for their deploy path (docker compose exec /
- * kubectl exec) using the existing helpers, so this module never spawns
- * anything itself and unit tests can drive it with a plain function.
- *
- * Retry budget: 3 attempts with 5s then 15s backoff (~20s worst case),
- * deliberately identical to the SSH transport budget in lib/ssh.js. Both a
- * failed verdict and a failed exec are retried — an S3 5xx or a throttle clears
- * in seconds, while wrong credentials / a missing bucket / blocked egress fail
- * identically on all three attempts. So the budget buys flake-immunity for ~20s
- * of cost on a genuinely broken deploy, which is the right trade for a check
- * whose whole point is refusing to ship. The one exception is a verdict that
- * provably cannot change (NON_RETRYABLE_CODES) — that fails on the first
- * attempt.
+ * `probe` is the exec seam (returns the probe's stdout), so this module never
+ * spawns anything. 3 attempts, 5 s then 15 s apart, as lib/ssh.js: an S3 5xx
+ * clears in seconds, while a real misconfiguration costs only ~20 s more.
+ * A verdict in NON_RETRYABLE_CODES fails on the first attempt.
  *
  * @param {object} args
  * @param {() => Promise<string>} args.probe

@@ -127,36 +127,15 @@ export function assertValidRegionFlag(args, Provider) {
 }
 
 /**
- * Resolve which cloud provider drives this deploy. Only TRULY NEW
- * environments show an interactive select — hetzner is first/default in
- * the list (see the cloud-agnostic direction design for provider parity).
- * "New" means neither `provider` NOR `deployMode` has been persisted yet:
- * `deployMode` is the same signal resolveDeployMode itself uses to detect
- * an existing environment, so a LEGACY env from before provider tracking
- * existed (deployMode set, provider never persisted) is correctly treated
- * as existing too — falling back to hetzner byte-identically, not
- * re-prompting an operator whose environment is already deployed.
- * An existing/resumed environment is returned unchanged — switching
- * providers mid-environment isn't supported (region/server-type/S3
- * catalogs are provider-specific, and a switch would orphan already-
- * deployed infra); a `-provider` flag CONFLICTING with the binding errors
- * loudly rather than being silently ignored (matching it proceeds).
+ * Resolve which cloud provider drives this deploy. Only a new environment
+ * (neither `provider` nor `deployMode` persisted) gets the select; `-provider`
+ * seeds it, and `-y` without one exits 1 listing the options, never a silent
+ * default. An existing environment keeps its provider (a switch would orphan
+ * its infra); a conflicting `-provider` errors.
  *
- * `-provider <id>` seeds the choice (flags-seed-prompts): interactively it
- * replaces the select; with `-y` it satisfies the explicitness rule. Under
- * `-y` with NO flag, a genuinely new environment ERRORS (exit 1) listing
- * the registry-derived options — the pre-2026-08-08 silent hetzner default
- * was the same silent-default class the de-defaulting audits eliminated in
- * the e2e runner, and the provider is the most consequential binding an
- * environment has (owner decision, PR 2 opening commit).
- *
- * Returns an envConfig-shaped object with `provider` resolved (the input is
- * spread, never mutated, so a selection materializes `provider` onto a
- * fresh object) alongside the matching Provider class, so callers can
- * re-bind both in one assignment and thread them through every
- * Provider-derived prompt/guard that follows (region list, server types, S3
- * region, standby region, the -region re-check, and the deploy-mode
- * select's SUPPORTED_TIERS filter).
+ * Returns a fresh envConfig with `provider` set (the input is not mutated)
+ * plus the Provider class, for every provider-derived prompt that follows.
+ * Why: docs/history.md ("There is no default provider")
  *
  * @param {{yes?: boolean, provider?: string|null}} args
  * @param {{provider?: string, deployMode?: string}} envConfig
@@ -400,22 +379,11 @@ async function fetchZonesWithRetry(fetchFn, providerLabel) {
 }
 
 /**
- * Helper: offer a DNS backend's domain-onboarding flow when zone discovery
- * comes up empty.
- *
- * CAPABILITY SNIFF, never a provider-id branch (the seam rule — see
- * dns-provider.js): a backend whose guided-setup module exports
- * `onboardDomain` can adopt a domain the account does not manage yet. Today
- * that is only Scaleway, whose API answers 403 "domain not found" for every
- * zone and record call on an unowned domain, so its operators would otherwise
- * land on "no zones found → manual DNS" with nothing explaining why. Every
- * other backend creates zones on demand, exports nothing here, and this is a
- * no-op.
- *
- * Never throws, and never changes the caller's control flow: onboarding is an
- * out-of-band, multi-day process (publish an ownership record at the CURRENT
- * DNS host, then repoint nameservers), so the most a deploy can do is start it
- * and print the remaining steps.
+ * Offer a DNS backend's domain onboarding when zone discovery comes up empty.
+ * A capability sniff (`onboardDomain` exported by the guided-setup module),
+ * never a provider-id branch; today only Scaleway, which 403s every call on an
+ * unowned domain. Never throws and never changes control flow: onboarding
+ * takes days, so a deploy only starts it and prints the remaining steps.
  *
  * @param {string} dnsProvider - a DNS_PROVIDERS key
  * @param {string} dnsToken
@@ -595,18 +563,11 @@ export class StorageBucketMismatchError extends Error {
 /**
  * Where a deploy of `envName` keeps its objects.
  *
- * Each environment has its own long-lived app bucket, derived from the project
- * name, bucketSalt and env name (deriveEnvAppBucketName); `envConfig.s3.bucketPin`
- * pins a different one. A persisted `envConfig.s3.bucket` never overrides this;
- * if it names a different bucket the deploy stops rather than silently
- * re-pointing the app.
- *
- * WAL-G archives under `walgPrefix` in the environment's backups bucket, which
- * the deploy chooses once it knows the storage region (chooseBackupsBucket,
- * src/lib/backups-bucket.js), not here.
- *
- * `bucket` is the only source of the app bucket name, so a scoped app key
- * (security plan, S3 scoping) targets exactly this bucket.
+ * The app bucket is derived (deriveEnvAppBucketName) unless `s3.bucketPin`
+ * sets it; a persisted `s3.bucket` that differs stops the deploy, never
+ * re-points the app. `bucket` is the only source of the name, so a scoped app
+ * key targets exactly it. The backups bucket is chosen later
+ * (chooseBackupsBucket); WAL-G archives under `walgPrefix` there.
  *
  * @param {string} envName already validated by ENV_NAME_FORMAT
  * @param {{ s3?: { bucket?: string, bucketPin?: string } }} envConfig
@@ -691,18 +652,12 @@ const ROLE_LABEL = {
 };
 
 /**
- * The refusal for a role whose default is null: nothing among the provider's
- * candidates for it is orderable in `region` right now (P7, ruling B6). The
- * deploy fails closed rather than falling to a pricier type, and names the
- * cheapest same-continent regions (at most 3) that can place every role of
- * this deploy, each with its monthly price (servers plus billed IPv4).
- *
- * For an HA standby (`options.standby`), `region` is the standby location:
- * the line says so, the primary's location is never offered as a standby
- * (`options.exclude`), each role needs at least the RAM of the primary node
- * it stands in for (`options.minRamGb` in the line; nearby locations are
- * ranked by what the standby would place there, `rankStandbyLocations` over
- * `options.primaryTypes`), and the hint names `-standby-region`.
+ * The refusal when nothing for `role` is orderable in `region` (P7, ruling
+ * B6): fail closed, never fall to a pricier type, and name up to 3 cheapest
+ * same-continent regions that place every role, with monthly prices. For an
+ * HA standby, `region` is the standby location, the primary's is excluded,
+ * roles need the primary's RAM (rankStandbyLocations), and the hint names
+ * `-standby-region`.
  *
  * @param {object} Provider - the provider class
  * @param {string} region
@@ -763,22 +718,13 @@ function unorderableDefaultRefusal(
 }
 
 /**
- * The region prompt's options and pre-selection for a new project. Each
- * label shows what the deploy would cost there per month (`<id> - <name> ·
- * from $7.09/mo`: the cheapest role set for `roles` plus billed IPv4,
- * `cheapestRoleSet`), with `est` after it when any of its prices is not from
- * this run's live read (src/lib/sizing.js priceOf: the per-user cache, or a
- * price only the provider's docs state). With a live catalog, a location
- * where some role has nothing in stock reads `· not orderable right now`
- * (still selectable: the P7 refusal then names where to go). For an HA
- * deploy (`options.ha`) the price is the pair the deploy creates by default,
- * both sides on one CPU class, and the label names its standby location
- * (`haDefaultPair`). The pre-selection is `cheapestDefaultRegion`, ranked
- * from the same sets, so it never disagrees with a label; with no catalog
- * (offline, or a failed fetch) it is the provider's default region, and the
- * picks keep declared order. A location with no known price is the plain
- * `<id> - <name>`. `priced` says whether any label has a price, and
- * `cached` whether any used the per-user cache.
+ * The region prompt's options and pre-selection for a new project. A label
+ * reads `<id> - <name> · from $7.09/mo` (cheapestRoleSet plus billed IPv4;
+ * HA: the default pair, naming its standby location), with `est` when a price
+ * is not from this run's live read (priceOf), `· not orderable right now`
+ * when a role has no stock, or no price at all when none is known. The
+ * pre-selection is `cheapestDefaultRegion` over the same sets, so it never
+ * disagrees with a label; with no catalog, the provider's default region.
  *
  * @param {object} Provider - the provider class
  * @param {Record<string, string>} regions - id to display name

@@ -1,35 +1,16 @@
 /**
- * Pure destroy planner. `planDestroy(tier) → Step[]` returns the ordered
- * list of step descriptors for a tier's teardown. It is PURE: no SSH/kubectl/fs,
- * no Hetzner/Cloudflare/S3 calls, no Date.now — every runtime decision and all
- * I/O is deferred to the effects (the destroy registry in src/destroy.js), which
- * runPlan executes against the live ctx.
+ * Pure destroy planner: `planDestroy(tier)` returns the ordered teardown
+ * steps; all I/O lives in the effects (src/destroy.js). The targets come from
+ * planDestroyTargets into ctx.plan.
  *
- * This is the destroy analogue of deploy-plan.js. It builds on the existing pure
- * `planDestroyTargets` (src/destroy.js), which derives the canonical tier plus
- * the ownership-aware teardown targets (stackEnvs, clusterNames, ownedIps,
- * hasPulumiStack) from persisted config. planDestroyTargets is called by the
- * runner to populate ctx.plan; planDestroy here only expresses the ORDERED
- * SEQUENCE of teardown operations for a tier (destroy plans are fixed per tier).
- *
- * ── Safety properties encoded here (load-bearing; see the destroy safety
- *    notes) ──
- *   • Buckets-last: the app bucket, then the Pulumi state bucket, then the
- *     backup bucket are deleted AFTER the tier teardown step. The state bucket
- *     is the Pulumi backend, so it must never be yanked before `pulumi destroy`
- *     completes — it is fixed as the second bucket step, past the teardown.
- *   • HA both-cluster: k8s and k8s-ha share ONE teardown effect
- *     (`destroyK8sInfra`); the primary+standby fan-out is data-driven by
- *     ctx.plan.stackEnvs (from planDestroyTargets / pulumiStackEnvs), not a
- *     distinct step — mirroring the pre-refactor DESTROY_STRATEGIES table where
- *     both k8s tiers shared destroyK8sTier.
- *   • Pulumi-literal resource-name matching lives inside the wrapped teardown
- *     helpers (destroyComposeTier / destroyK8sTier), unchanged — the plan never
- *     re-derives resource names.
- *   • The orphan-stack gate (never auto-destroy orphan Pulumi stacks under
- *     `--yes` without `-orphans`) and the prod type-to-confirm gate are
- *     PRE-teardown interactive guards that run in destroy.js's main() before any
- *     plan executes — they are intentionally NOT plan steps.
+ * Safety rules:
+ *   - buckets last: app, then Pulumi state, then backups, all after the
+ *     teardown. The state bucket is the Pulumi backend; never before destroy.
+ *   - k8s and k8s-ha share one teardown effect; the two-cluster fan-out is
+ *     data (ctx.plan.stackEnvs), not a step.
+ *   - the plan never derives resource names; the teardown helpers do.
+ *   - the orphan-stack and prod type-to-confirm gates run in destroy.js main()
+ *     before the plan, never as steps.
  */
 import { isComposeTier, isK8sTier } from '../tier-registry.js';
 import { defineStep } from './step.js';

@@ -175,20 +175,12 @@ export function buildReplicationHbaLine(peerCidr) {
 /**
  * Multi-CIDR form of buildReplicationHbaLine — one line per CIDR, in order.
  *
- * Why more than the WireGuard /30: the replication connection is RELAYED
- * (socat gateway → hostPort/published-port → NAT into the pod/bridge network),
- * so the source address postgres actually sees is NOT the tunnel IP — it is
- * the last NAT hop:
- *   - k8s: the node's CNI gateway inside the cluster pod CIDR (live RCA
- *     2026-07-06 e4 rig: `FATAL: no pg_hba.conf entry … from host "10.42.2.1"`
- *     — k3s cni0; per-node /24s carved from the 10.42.0.0/16 default, so a
- *     single /32 or per-node /24 would be fragile).
- *   - compose: the docker bridge gateway of the project network (docker-proxy
- *     for the published 5433 port).
- * Security framing: every admitted CIDR is a non-routable, cluster/host-
- * INTERNAL source. The only cross-host path into these sources remains the
- * WireGuard tunnel (UDP 51821, peer-scoped Hetzner firewall rule), and auth
- * remains scram-sha-256 with a per-deploy random password.
+ * More than the WireGuard /30 because the connection is relayed: postgres
+ * sees the last NAT hop, the whole k3s pod CIDR on k8s (never one node's /24)
+ * or the project's docker bridge gateway on compose. Every CIDR is internal;
+ * the only cross-host path in is the peer-scoped WireGuard port, and auth
+ * stays scram-sha-256 with a per-deploy password.
+ * Why: docs/decisions/2026-07-06-k8s-ha-replication-admits-the-pod-cidr-in-pgdata-s-pg-hba.md
  *
  * @param {string[]} cidrs
  * @returns {string[]} one pg_hba line per CIDR
@@ -200,86 +192,41 @@ export function buildReplicationHbaLines(cidrs) {
 /**
  * Build the hardened staged-basebackup + atomic-swap bash script.
  *
- * This is the SINGLE source for the k8s re-seed script used at deploy time
- * (k8s/ha/index.js setupReplication) AND at failover/restore time (failover.js,
- * restore.js). Hardenings preserved from the previous inline copies:
- *   1. `set -e -o pipefail` — a partial pg_basebackup leaves PGDATA non-empty
- *      without PG_VERSION; the db entrypoint then runs initdb on next
- *      restart, aborts on "directory exists but is not empty", and CrashLoops.
- *   2. Stage into a tmp dir + atomic swap — a failed backup never leaves PGDATA
- *      half-formed; the original survives at data.prev until the swap succeeds.
- *   3. Verify PG_VERSION present before swapping in.
- *   4. `probeFirst` embeds a pg_isready guard that aborts (exit 0) BEFORE any
- *      destructive work when the primary is unreachable — the standby then keeps
- *      its self-bootstrapped postgres instead of a permanent CrashLoopBackOff.
- *      (Used by the deploy-time k8s seed, where the probe is inline; the
- *      failover/restore path probes separately, so it passes probeFirst=false.)
+ * The single source for every standby reseed script (k8s in-place and
+ * compose-ha). It runs under `set -e -o pipefail`, stages pg_basebackup apart
+ * from PGDATA, checks PG_VERSION, then swaps. `probeFirst` adds a pg_isready
+ * guard that exits 0 before any destructive work when the primary is
+ * unreachable, so the standby keeps its own postgres.
  *
- * The replication password is embedded in PGPASSWORD inside the returned script,
- * which callers MUST deliver over stdin (never argv) so it stays out of
- * /proc/cmdline and the ssh command string.
- *
- * The connection itself is plaintext (no PGSSLMODE/PGSSLROOTCERT) — the
- * transport is a point-to-point WireGuard tunnel (wireguard.js) that already
- * encrypts the wire, so app-layer TLS is redundant.
- *
- * Swap phase (finding 2026-07-06): the destructive in-container swap is now
- * OPTIONAL (`swap`, default true). The k8s-HA deploy seed sets `swap:false` and
- * stages the basebackup into a subdir of PGDATA (`stagingDir`), then performs
- * the atomic swap NODE-SIDE after scaling the pod to zero — because in the
- * db pod the postmaster is PID 1, so an in-pod `pg_ctl stop` (which
- * every swap-in-place path implicitly relied on the caller running first)
- * terminates the container and kubelet restarts it as a fresh independent
- * primary. compose + failover/restore keep the combined `swap:true` behavior
- * (their re-seed stops the db from OUTSIDE the container, so it is unaffected).
+ * The script embeds the password in PGPASSWORD: deliver it over stdin, never
+ * argv. The connection is plaintext because WireGuard already encrypts it.
+ * `swap: false` leaves the staging for a swap done outside the container
+ * (stopping postgres inside would kill it: the postmaster is PID 1).
+ * Why: docs/decisions/2026-07-07-a-reseed-stages-its-basebackup-uses-a-temporary-slot-and.md
  *
  * @param {object} opts
  * @param {string} opts.replPassword
  * @param {string} opts.primaryHost
  * @param {string} [opts.primaryPort='5432']
- * @param {string} [opts.slotName=REPLICATION_SLOT] - the PERSISTENT physical
- *   slot the post-swap standby streams through (written as `primary_slot_name`
- *   into the staged postgresql.auto.conf). NOT used for the basebackup itself —
- *   see basebackupSlot.
- * @param {string|null} [opts.basebackupSlot=null] - the slot pg_basebackup's
- *   `-Xs` WAL receiver attaches to DURING the backup. Default null → NO `-S`
- *   flag → pg_basebackup uses a TEMPORARY slot. This is deliberate: a re-seed
- *   can run while the standby's own walreceiver still holds the persistent slot
- *   (an already-streaming standby, or one mid-reconnect), and
- *   `pg_basebackup -S <persistent slot>` then errors "replication slot is active
- *   for PID …" (live RCA compose-ha 2026-07-07). A temporary slot never
- *   collides. The gap between the temp slot dropping and the standby reconnecting
- *   on the persistent slot is covered by wal_keep_size (512MB). Pass an explicit
- *   name only if a caller truly needs the backup to advance the persistent slot.
+ * @param {string} [opts.slotName=REPLICATION_SLOT] - the persistent slot the
+ *   standby streams through after the swap (`primary_slot_name`)
+ * @param {string|null} [opts.basebackupSlot=null] - `-S` for pg_basebackup;
+ *   null means a temporary slot, which never collides with a live walreceiver
  * @param {boolean} [opts.probeFirst=false]
- * @param {number} [opts.probeAttempts=12] - probe retry budget. A single-shot
- *   probe races transport re-establishment (RCA 2026-07-06 e4 rig: the k8s
- *   deploy deletes the primary db pod moments before the seed, and the relay
- *   path can lag pg_isready-in-pod readiness), silently skipping the whole
- *   reseed. Retry with a real budget (default 12 × 10s ≈ 2 min, each attempt
- *   logged) before concluding the primary is unreachable.
+ * @param {number} [opts.probeAttempts=12] - probe budget, each attempt logged
  * @param {number} [opts.probeDelayS=10] - seconds between probe attempts.
- * @param {boolean} [opts.swap=true] - perform the destructive in-place PGDATA
- *   swap at the end. false leaves the verified basebackup in `stagingDir` for a
- *   node-side swap (k8s-HA deploy seed).
- * @param {string} [opts.stagingDir='/var/lib/postgresql/data.staging'] - where
- *   pg_basebackup stages. For a node-side swap this MUST live on the PVC
- *   filesystem (a subdir of PGDATA) so the later rename is atomic.
+ * @param {boolean} [opts.swap=true] - swap PGDATA in place at the end
+ * @param {string} [opts.stagingDir='/var/lib/postgresql/data.staging'] - for an
+ *   outside swap, a subdir of PGDATA so the rename is atomic
  * @param {string} [opts.pgdataDir='/var/lib/postgresql/data'] - the live PGDATA
- *   (only used by the in-place swap block).
- * @param {string} [opts.primaryConninfo=''] - when set, the explicit streaming
- *   primary_conninfo is appended to the STAGING dir's postgresql.auto.conf
- *   (used by swap:false so the conninfo is in place before the node-side swap;
- *   the password is embedded here and MUST be delivered over stdin, never argv).
+ * @param {string} [opts.primaryConninfo=''] - appended to the staging
+ *   postgresql.auto.conf; holds the password (stdin only)
  * @param {string} [opts.label='reseed'] - tag for the script's stderr breadcrumbs
- * @param {string|null} [opts.inPlaceAttempt=null] - in-place reseed mode: the
- *   attempt id. Requires `swap: false` and `stagingDir` = `<pgdataDir>/.vc-reseed`
- *   (IN_PLACE_RESEED_DIR). The script then runs only under the standby intent,
- *   clears any earlier ready marker and staging, stages, strips every `.vc-*`
- *   the source carried, stamps `.vc-reseed-id`, and writes
- *   `<pgdataDir>/.vc-reseed-ready` LAST (tmp, sync, rename, sync) for
- *   db-guard.sh to swap on the next container start. Prints
- *   `RESEED_STAGED <id>`, or `RESEED_SKIPPED` when the probe gives up.
+ * @param {string|null} [opts.inPlaceAttempt=null] - in-place mode's attempt id.
+ *   Needs `swap: false` and stagingDir IN_PLACE_RESEED_DIR. Runs only under the
+ *   standby intent, strips the source's `.vc-*`, stamps `.vc-reseed-id` and
+ *   writes `.vc-reseed-ready` last for db-guard.sh. Prints `RESEED_STAGED <id>`
+ *   or `RESEED_SKIPPED`.
  * @returns {string}
  */
 export function buildStagedBasebackupScript({
@@ -573,31 +520,14 @@ ${swapBlock}`.trim();
 /**
  * Build the atomic PGDATA swap script for the compose-ha standby re-seed.
  *
- * Runs AFTER the db has been stopped from outside (never inside the db
- * container, whose PID 1 is the postmaster), on the HOST via ssh
- * (`pgdataDir` is the db volume's host Mountpoint) after
- * `docker compose stop db`. k8s never uses it: a k8s standby reseeds in
- * place (reseedStandbyInPlace, db-guard.sh swaps the tree on the db
- * container's next start), so its volume never detaches.
- * `buildStagedBasebackupScript({swap:false})` has already staged a verified
- * basebackup into `<pgdataDir>/<stagingName>` (a subdir of PGDATA, hence on the
- * same filesystem), with standby.signal + primary_conninfo written in. This
- * script swaps it in with three same-filesystem renames (atomic, no copy) and
- * preserves numeric ownership (the staging tree was chowned to the in-container
- * postgres uid, which the same image reuses on restart — so NO host-side chown,
- * whose name→uid mapping would differ).
- *
- * Emits a sentinel on stdout the caller reads:
- *   - `RESEED_SWAPPED` — the new basebackup is now PGDATA.
- *   - `RESEED_SKIPPED` — no verified staging (basebackup was skipped because the
- *     primary was unreachable, or it failed); the standby's own PGDATA is left
- *     untouched. The caller must treat this as DEGRADED (warm standby), NOT as a
- *     hard failure — it mirrors the probeFirst skip.
- * Exits non-zero (fails loud) only when staging exists but is missing an
- * invariant (standby.signal / primary_conninfo) — a corrupt reseed.
- *
- * Keeps at most ONE stale prev-generation copy: `${pgdataDir}.old` from a prior
- * reseed is removed at the start of every swap.
+ * Runs on the host over ssh after `docker compose stop db` (never in the
+ * container: its PID 1 is the postmaster). k8s never uses it. Swaps the
+ * verified staging subdir in with three same-filesystem renames and no
+ * host-side chown (the in-container uid must survive).
+ * Prints `RESEED_SWAPPED`, or `RESEED_SKIPPED` when there is no verified
+ * staging (PGDATA untouched; the caller reports degraded, not a failure).
+ * Exits non-zero only when staging lacks standby.signal or primary_conninfo.
+ * At most one `${pgdataDir}.old` is kept.
  *
  * @param {object} opts
  * @param {string} opts.pgdataDir - node-local PGDATA path (…/<pvc-dir>/<subPath>).
@@ -843,28 +773,15 @@ const ATTACH_WATCH_REQUEST_TIMEOUT = '--request-timeout=20s';
 const ATTACH_WATCH_READ_TIMEOUT_MS = 30_000;
 
 /**
- * Run a db rollout wait while watching the db pod for the stale-attachment
- * state, and stop the wait early, with StaleVolumeAttachmentError, once it
- * has held (persistentStaleAttach). It stops the same way, with
- * VolumeAttachRefusedError, on a refused attach the provider class declares
- * permanent once that has held (persistentAttachRefusal, `attachRefusals`):
- * Vultr runs 45940611622 and 45966805225, where a fresh database server never
- * took its volume in 900 s. Every db rollout wait that (re)attaches
- * the db volume goes through here: the cold and redeploy rollout
- * (awaitDbRollout), the deploy-side reseed's standby boot, and the remote
- * db settles (k8sDbRolloutWait). A volume in that state never mounts by
- * itself (DO e2e 2026-11-01: 600s of the same event; docs/mitigations.yml
- * do-csi-stale-volumeattachment), so the rest of the budget would only delay
- * the same failure.
- *
- * A diagnosis, not a recovery: nothing is retried or repaired, and a wait
- * that fails without the signature rethrows its own error untouched.
- *
- * Each poll reads the CURRENT db-0's uid, then only that pod's events
- * (`involvedObject.uid`), so the events an earlier, replaced db-0 left behind
- * (a recovery redeploy) never count. Every read carries the stop signal and a
- * bounded timeout, and is raced against the stop, so a hung read can neither
- * hang the wait nor outlive it.
+ * Run a db rollout wait and stop it early once the db pod has held a stale
+ * attachment (StaleVolumeAttachmentError) or a refusal the provider declares
+ * permanent (VolumeAttachRefusedError): neither mounts by itself, so the
+ * rest of the budget would only delay the same failure. Every db wait that
+ * (re)attaches the volume goes through here. A diagnosis, never a retry; a
+ * wait failing without the signature rethrows untouched. Polls read only the
+ * current db-0's events (by uid), and every read is bounded and raced
+ * against the stop, so a hung read cannot outlive the wait.
+ * Why: docs/decisions/2026-11-27-a-volume-the-provider-refuses-to-attach-stops-the-db-wait.md
  *
  * @template T
  * @param {(signal: AbortSignal) => Promise<T>} waitRollout - the rollout wait; must honor the signal
@@ -1173,18 +1090,11 @@ export async function getReplPasswordFromSecret(ip, sshKeyPath) {
 /**
  * Ensure the physical replication slot exists on the primary (k8s transport).
  *
- * A wal-g primary restore wipes pg_replslot (slots are never part of a base
- * backup). The persistent slot is what the reseeded standby STREAMS through
- * post-swap (primary_slot_name in its postgresql.auto.conf) — without it the
- * standby connects and immediately errors `replication slot "…" does not exist`,
- * so it never streams. (The basebackup itself no longer needs the slot — it uses
- * a temporary slot now — but streaming does.) Recreate it idempotently BEFORE the
- * re-seed with ensureReplicationSlotSql, the one builder the HA role + slot setup
- * (primaryReplicationSql) and the compose-HA sites use too: it also drops a `lost` slot (WAL past the
- * max_slot_wal_keep_size cap), which could never stream again.
- *
- * Failover does NOT need this: its re-seed sources from a live, untouched
- * primary whose slot survives.
+ * A wal-g restore wipes pg_replslot, and the reseeded standby streams through
+ * the persistent slot (primary_slot_name), so without it streaming fails with
+ * `replication slot "…" does not exist`. Recreated idempotently before the
+ * reseed by the shared ensureReplicationSlotSql, which also drops a `lost`
+ * slot. Failover does not need it: its primary's slot survives.
  *
  * @param {string} primaryIp - primary cluster master IP (kubectl target)
  * @param {string} sshKeyPath
@@ -1206,46 +1116,26 @@ export async function ensureReplicationSlot(primaryIp, sshKeyPath, slotName = RE
 }
 
 /**
- * Re-seed the k8s standby Postgres from the primary, in place (Task A4).
- * Closes the drift window that opens when streaming silently falls behind or the
- * standby pod restarted and missed WAL. Used by BOTH failover (before promotion)
- * and restore (post-restore standby resync).
- *
- * The db volume never detaches: no scale to zero, no helper pod, no detach
- * wait (the do-csi-stale-volumeattachment trigger is gone from this path).
- *   0. Target: the standby the FRESH env config names (.vibecarbon.json read
- *      now, not the snapshot the command started with), with the primary it
- *      names as the source. Any disagreement refuses before a remote call.
- *   1. reseedStandbyInPlace: the live-pod guard, the source primary's checks
- *      (it reports the primary intent; its .vc-discard is gone so
- *      pg_basebackup never ships it), the stage over stdin, one in-pod stop,
- *      the swap proof (.vc-reseeded-from), the recovery wait, then the
- *      standby's .vc-discard goes (D9).
- *   2. The seeded system identifier is read and handed to onSeeded.
- *
- * Safety contract:
- *   - REPL_PASSWORD is read from the `vibecarbon-infra-secrets` Secret. If it is
- *     not found we CANNOT safely re-seed: a HARD ERROR, distinct from "primary
- *     unreachable".
- *   - Reachability is probed from inside the standby db by the stage itself
- *     (probeFirst): an unreachable primary prints RESEED_SKIPPED, nothing is
- *     staged and nothing stops ('skipped').
- *   - A stage another stage still runs over (RESEED_REFUSED busy) is a
- *     terminal ReseedStageBusyError: wait, then rerun. Never retried.
- *
- * Transport: the standby dials its OWN database node's private IP on the
- * repl-gateway relay port (REPL_GATEWAY_PORT), the path the deploy-time seed
- * uses. This re-seed always runs while the deploy-time roles still hold
- * (failover re-seeds BEFORE promotion; restore never swaps roles).
+ * Re-seed the k8s standby Postgres from the primary, in place (Task A4), for
+ * failover (before promotion) and restore. The db volume never detaches.
+ *   0. Target the standby and source the fresh env config names (read now,
+ *      not at command start); any disagreement refuses before a remote call.
+ *   1. reseedStandbyInPlace: guard, source checks, stage over stdin, one
+ *      in-pod stop, swap proof, recovery wait, then .vc-discard goes (D9).
+ *   2. The seeded system identifier goes to onSeeded.
+ * A missing REPL_PASSWORD Secret is a hard error, unlike an unreachable
+ * primary (the stage prints RESEED_SKIPPED: 'skipped', nothing stops).
+ * RESEED_REFUSED busy is a terminal ReseedStageBusyError, never retried.
+ * The standby dials its own db node's private IP on REPL_GATEWAY_PORT, valid
+ * because the deploy-time roles still hold here.
+ * Why: docs/decisions/2026-11-04-the-k8s-ha-standby-reseeds-in-place-and-the-wal-g-role-is-a.md
  *
  * @param {string} standbyIp - standby cluster master IP (kubectl target)
  * @param {string} sshKeyPath
  * @param {object} opts
- * @param {string} opts.standbyDbIp - standby DATABASE node public IP: REQUIRED as
- *   a precondition that the standby HA cluster is fully identified.
- * @param {string} opts.standbyDbPrivateIp - the standby database node's PRIVATE
- *   IP: the local repl-gateway relay endpoint the basebackup + primary_conninfo
- *   dial. REQUIRED (no provider-shaped fallback).
+ * @param {string} opts.standbyDbIp - standby DATABASE node public IP (required)
+ * @param {string} opts.standbyDbPrivateIp - its private IP, the repl-gateway
+ *   endpoint the basebackup dials (required, no fallback)
  * @param {string} opts.primaryIp - the primary cluster master IP (the source)
  * @param {string} opts.envName - the environment; its fresh config picks the target
  * @param {() => object|undefined} [opts.readEnvConfig] - the env's config read now
@@ -2229,24 +2119,13 @@ export async function runInPlaceStage(exec, { attempt }) {
 }
 
 /**
- * The ONE sanctioned in-pod postmaster stop: DB_IN_PLACE_STOP, then a bounded
- * wait (DB_STS_BOOT_TIMEOUT_S, covers kubelet's 300s max backoff) for the SAME
- * pod uid with restartCount > before, a new containerID and Ready. A changed uid
- * is reported and handed to `recreatedWait`, never retried.
- *
- * The guard is minutes old by now (a base backup ran in between), so the pod
- * is read again right before the stop: the same uid, the same running
- * container (restartCount and containerID) the guard saw, or no stop is sent.
- * That read is the baseline. A guard reused after its restart refuses here
- * too. The stop itself re-proves the wrapper and recovery in the container it
- * signals, and a refusal there is reported, never waited on.
- *
- * Otherwise the exec's own result is no evidence: SIGQUIT to PID 1 stops the
- * container the exec runs in, so the exec can die with it. The container's
- * state decides. A pod read that fails (the pod mid-recreate) is no evidence
- * either; the deadlines bound the wait. A stop that never takes (the
- * container still running and Ready, unchanged) fails after
- * DB_IN_PLACE_STOP_BEGIN_TIMEOUT_S rather than the whole budget.
+ * The ONE sanctioned in-pod postmaster stop: DB_IN_PLACE_STOP, then wait
+ * (DB_STS_BOOT_TIMEOUT_S) for the same pod uid with a higher restartCount, a
+ * new containerID and Ready. A changed uid goes to `recreatedWait`, never
+ * retried. The pod is re-read right before the stop and must match the guard
+ * (uid, restartCount, containerID), or nothing is sent. The exec's own result
+ * is no evidence (SIGQUIT to PID 1 can kill it); container state decides. A
+ * stop that never takes fails after DB_IN_PLACE_STOP_BEGIN_TIMEOUT_S.
  *
  * @param {(argv: string[], opts?: object) => Promise<string>} kubectl
  * @param {object} o
@@ -2603,24 +2482,13 @@ export async function assertStandbyNotWriteFenced({ exec }) {
 }
 
 /**
- * PLANNED-failover zero-data-loss gate, for any transport (R1d). Runs after the
- * old primary is fenced (no writer can commit) and before the promote.
- *
- * Captures the primary's `pg_current_wal_lsn()` once, which is stable for
- * customer writes once the primary is fenced, then reads the standby's replay
- * lag behind it until that lag is zero. Streaming is not caught up: the WAL
- * written just before the fence may still be in flight, and promoting then
- * silently drops it.
- *
- * - A streaming standby that reaches the LSN: `{ caughtUp: true, lagBytes: 0 }`.
- * - A streaming standby still behind at the deadline: THROWS, so the caller's
- *   abort path runs and a lagging standby is never promoted.
- * - A standby that is not streaming: `{ caughtUp: false, lagBytes: null }`. It
- *   cannot catch up, so the caller must reseed it from the fenced primary (a
- *   full copy) or refuse. It is never read as "the gate does not apply".
- *
- * `primaryLsn` is returned in every case: it is the failover journal's
- * `primaryLsn` (R2).
+ * PLANNED-failover zero-data-loss gate (R1d), after the old primary is fenced
+ * and before the promote. Reads the primary's LSN once (stable once fenced)
+ * and waits for the standby's replay to reach it: streaming is not caught up,
+ * and promoting with WAL in flight drops it. Reached: `{caughtUp: true,
+ * lagBytes: 0}`. Behind at the deadline: throws. Not streaming: `{caughtUp:
+ * false, lagBytes: null}`, so reseed from the fenced primary or refuse.
+ * `primaryLsn` is always returned, for the failover journal (R2).
  *
  * @param {object} opts
  * @param {(sql: string) => Promise<string>} opts.primaryExec - psql on the primary
@@ -2690,32 +2558,23 @@ export async function waitForStandbyCaughtUp({
 
 /**
  * Issue a promote and prove it landed, for any transport. The verdict:
- *   - 'promoted': it was read IN recovery immediately before the promote was
- *     issued, then read out of it before the deadline;
- *   - 'not-issued': the reading right before the issue was not in recovery (or
- *     unreadable), so this call sent nothing. That proves nothing about an
- *     earlier run's promote: a caller may un-fence on it only when its run
- *     started with no failover journal;
- *   - 'unknown': everything after the issue that is not a proven promote: an
- *     issue that throws, and any deadline without a proven out-of-recovery
- *     reading. An issued promote cannot be taken back: postgres deletes
- *     promote.signal itself when it accepts the request and still reads in
- *     recovery while it finishes, so a late "still in recovery" proves nothing.
- *
- * On 'unknown' the caller keeps the old primary fenced and its journal set, and
- * the rerun finishes the job (R3).
+ *   - 'promoted': read in recovery right before the issue, out of it by the
+ *     deadline;
+ *   - 'not-issued': not in recovery (or unreadable) right before, so nothing
+ *     was sent. Un-fence on it only when the run began with no journal;
+ *   - 'unknown': anything after the issue short of that proof. An issued
+ *     promote cannot be taken back, and a late "in recovery" proves nothing.
+ * On 'unknown' the caller keeps the old primary fenced and the journal set;
+ * the rerun finishes (R3).
  *
  * @param {object} opts
  * @param {() => Promise<{ inRecovery: boolean|null }>} opts.readState - the
- *   standby's failover-guard readReplicaState (required: the 't'/'f' parse
- *   lives there and nowhere else)
- * @param {() => Promise<unknown>} opts.issuePromote - sends the promote; its
- *   result is ignored (the reads decide)
+ *   standby's readReplicaState (the only 't'/'f' parse)
+ * @param {() => Promise<unknown>} opts.issuePromote - its result is ignored
  * @param {number} [opts.pollMs]
  * @param {() => number} [opts.now]
  * @param {(ms: number) => Promise<void>} [opts.sleep]
- * @param {number} [opts.deadlineMs] - measured from before the first read, so
- *   it bounds the whole promote window
+ * @param {number} [opts.deadlineMs] - from before the first read
  * @returns {Promise<'promoted'|'not-issued'|'unknown'>}
  */
 export async function promoteWithProof({
@@ -2908,20 +2767,12 @@ export function buildStandbyReplayQuery() {
  * views above, already parsed by the caller into:
  *   primaryRow: { state: string, lagSeconds: number } | null
  *   standbyRow: { inRecovery: boolean, lastWalReplayLsn: string, secondsSinceReplay: number } | null
- * `null` means the query could not be run or parsed (probe timeout,
- * ssh/kubectl failure, empty result) — distinct from a valid-but-zero row.
+ * `null` means the query could not be run or parsed, unlike a zero row.
  *
- * Priority (most urgent first):
- *   1. The standby explicitly reports it is NOT in recovery — regardless of
- *      what the primary's view says, this env is not DR-guaranteed (the
- *      standby was promoted, or never entered recovery in the first
- *      place). Checked first and unconditionally.
- *   2. The primary's view is available — the normal, healthy path.
- *   3. Only the standby's self-view is available — the exact case the spec
- *      calls out: the primary's view is what goes missing when a standby
- *      disconnects, so the standby's own last-replay age is the only
- *      signal left, and it must not be hidden.
- *   4. Neither view is available.
+ * Priority: (1) a standby not in recovery, whatever the primary says (no DR
+ * guarantee); (2) the primary's view; (3) only the standby's last-replay age,
+ * which is all that is left when a disconnected standby drops out of the
+ * primary's view, so never hide it; (4) neither.
  *
  * @param {{ primaryRow?: {state:string,lagSeconds:number}|null, standbyRow?: {inRecovery:boolean,lastWalReplayLsn:string,secondsSinceReplay:number}|null }} [o]
  * @returns {string}

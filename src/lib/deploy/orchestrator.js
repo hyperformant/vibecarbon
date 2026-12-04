@@ -163,26 +163,15 @@ function sameOrigins(a, b) {
 }
 
 /**
- * Start the app-bucket storage work that does not gate provisioning, so it
- * runs beside the IaC step instead of ahead of it (R7): the CORS rule and,
- * only on a provider that fences a pasted app key (`appKeyScoping:
- * 'paste-fence'`), one read of the bucket's creation time, which the fence
- * takes as proof a deploy finished. Its output is held back while IaC prints,
- * and `finish(log)`, awaited just before the success outro, waits for it and
- * reports any warnings. Every other provider costs nothing: no read, and no
- * `bucketCreatedAt` on the result.
+ * Start the app-bucket work that does not gate provisioning, beside IaC (R7):
+ * the CORS rule and, only for `appKeyScoping: 'paste-fence'`, one read of the
+ * bucket's creation time (the fence's proof a deploy finished). `finish(log)`,
+ * awaited before the success outro, prints what was held back.
  *
- * The CORS step warns instead of throwing, and an unreadable creation time
- * is recorded as unknown (null). A provider class without a declared scoping
- * is a bug the census catches; `finish` warns about it and records nothing,
- * because it runs after IaC succeeded and a throw would skip the final config
- * save.
- *
- * Two security checks run here too (security plan R2, R9), and they DO make
- * `finish` reject, because an app whose own key cannot reach its bucket, or
- * whose fence did not take, is a failed deploy: `createAppProvider` (an
- * isolated or fenced env) polls HeadBucket with the app key inside a fixed
- * budget, and `fence` writes and verifies the Hetzner deny-fence.
+ * CORS and the creation-time read only warn (null when unknown), as does a
+ * missing scoping: a throw after IaC would skip the final config save. The
+ * security checks (R2, R9) do reject: the app key's HeadBucket poll and the
+ * Hetzner deny-fence write and verify.
  *
  * @param {object} opts
  * @param {string} opts.providerId - the env's provider id, for its app key scoping
@@ -917,29 +906,12 @@ export async function executeDeployment(args, gatheredConfig) {
     envConfig,
     projectName: projectConfig.projectName,
   });
-  // Fail fast with install guidance if host-side tools (pulumi, ssh) are
-  // missing — before any Pulumi/SSH work would otherwise ENOENT mid-deploy.
-  // Provider passed so the pulumi VERSION assertion can fire: a CLI too old
-  // for this provider's state-backend options fails as totally as a missing
-  // one, with a bucket error that names neither pulumi nor a version.
-  //
-  // The operator-config scopes/keys (config-registry.js) THIS deploy
-  // touches, gathered before checkDeployPrerequisites so a malformed value
-  // in any of them is refused in the same breath as a missing host tool —
-  // always the resolved compute provider plus access/tls/state (their keys
-  // are all optional, so they only fail on an actually-malformed value);
-  // DNS via the shared operatorConfigForDns (mirrors resolveDnsToken's own
-  // same-token comparison — see its doc for the same-cloud/no-sibling/
-  // cross-cloud three-way split); registry only when the deploy will
-  // actually attempt the dockerhub-login step (mirrors plan/steps.js's own
-  // `when: (ctx) => !!ctx.dockerHubCreds` gate) — absent creds fall back to
-  // an anonymous pull and never touch this scope.
-  //
-  // `env: operatorCheckEnvs(process.cwd())` — `where: '.env'` keys
-  // (ACME_CA_SERVER, ALLOWED_SSH_IPS) are checked on the project file first
-  // (it is what the bundle ships) and the shell; `where: '.env.local'` keys
-  // (the provider tokens) on their effective shell-over-file value. See
-  // preflight.js.
+  // Fail fast, before any Pulumi or SSH work, on a missing host tool, a
+  // pulumi too old for this provider's state backend, or a malformed value in
+  // any operator-config scope this deploy touches: access/tls/state, the
+  // compute provider, DNS (operatorConfigForDns, same split as
+  // resolveDnsToken) and registry only when the dockerhub-login step will run
+  // (mirrors its `when` in plan/steps.js). operatorCheckEnvs: see preflight.js.
   const operatorScopes = ['access', 'tls', 'state', `provider:${providerIdFor(config)}`];
   const dnsOperatorConfig = operatorConfigForDns(dnsProvider, providerIdFor(config));
   operatorScopes.push(...dnsOperatorConfig.scopes);
@@ -1058,30 +1030,13 @@ export async function executeDeployment(args, gatheredConfig) {
     s3Config.region,
   );
 
-  // Dedicated Pulumi-state bucket, resolved in three steps:
-  //
-  //   1. The environment's PERSISTED name, so an env that has deployed keeps
-  //      the exact bucket it has been using.
-  //   2. A project-level `stateBucket` PIN, for operators who want one named
-  //      bucket to hold their Pulumi state rather than a derived name. Pulumi's
-  //      DIY layout keys state as `.pulumi/stacks/<project>/<stack>.json` and
-  //      our Pulumi project name is constant, so distinct stack names coexist
-  //      in one bucket safely — which is also what lets the e2e harness point
-  //      every scenario at a single long-lived bucket instead of creating a
-  //      brand-new one per run.
-  //   3. Derivation from the project base (projectStateBucketBase), for
-  //      everyone else. Not s3Config.bucket: the app bucket is per env, the
-  //      state bucket per project. This is also the bucket the last destroy
-  //      kept: the derived name is stable until a -purge rotates it.
-  //
-  // `stateBucketGeneration` is embedded by the derivation. A plain destroy
-  // KEEPS the state bucket (retainStateBucket) and leaves the generation
-  // alone; only a last-environment -purge rotates it, whether it deleted the
-  // bucket or left it for you to delete by hand, so nothing is ever recreated
-  // under a name that just got deleted (the
-  // acked-write-loss hazard, e4 restore->failover 2026-08-07).
-  //
-  // Both HA stacks share this ONE bucket.
+  // The project's Pulumi-state bucket (both HA stacks share it), first match:
+  // the env's persisted name, a project `stateBucket` pin (stack names
+  // coexist in one bucket, which the e2e harness relies on), else derived
+  // from the project base with `stateBucketGeneration`. A plain destroy keeps
+  // the bucket and the generation; only a last-environment -purge rotates the
+  // generation, so no name is ever recreated right after it was deleted.
+  // Why: docs/history.md ("The state bucket is kept on destroy")
   const stateBucket = resolveStateBucketName({
     envStateBucket: s3Config.stateBucket,
     projectPin: projectConfig.stateBucket,
@@ -1867,27 +1822,15 @@ export async function executeDeployment(args, gatheredConfig) {
         : Promise.resolve(null);
 
     // --- STEP 5: Architecture Dispatch ---
-    // One entry per tier, keyed by the registry. deploymentConfig is a cheap,
-    // pure object literal built unconditionally above the table; its k8s-only
-    // fields are simply unused on the compose paths.
+    // One entry per tier, keyed by the registry; deploymentConfig's k8s-only
+    // fields go unused on compose paths.
     //
-    // Role↔stack mapping (Task 6): `envConfig` here is the environment's
-    // persisted project config AS IT STOOD before this deploy invocation
-    // (gatheredConfig read it off disk during config-gathering, upstream of
-    // executeDeployment) — exactly the mapping a post-failover redeploy needs
-    // to follow. Task 7 is what makes `ha.primary.stack` / `ha.standby.stack`
-    // actually present (a pre-Task-7 or first-ever deploy has no `.stack`, so
-    // this is null and haK8sProvisionClusters falls back to the
-    // `${environment}-primary` / `${environment}-standby` stack-birth
-    // defaults). This intentionally reads `envConfig`, NOT the `persistedConfig`
-    // /`persistedEnvConfig` re-read further down (~line 1290) — that re-read
-    // exists to pick up THIS deploy's own mid-flight saves and must not be
-    // pulled forward, or a fresh deploy could see its own in-progress writes.
-    //
-    // Each side also carries its recorded master/db types (and the standby its
-    // worker, from ha.standbyWorkerSpec), with or without a stack: the fan-out
-    // keeps them, so a redeploy never resizes or refuses an existing env
-    // (src/lib/deploy/standby-types.js haStacksFrom).
+    // haStacks reads `envConfig`, the config as it stood before this deploy,
+    // which is the role-to-stack mapping a post-failover redeploy must follow
+    // (no `.stack` yet means the `${environment}-primary/-standby` defaults).
+    // Do not switch it to the persistedConfig re-read below: that one sees
+    // this deploy's own mid-flight saves. Each side carries its recorded
+    // server types, so a redeploy never resizes an existing env (haStacksFrom).
     const haStacks = haStacksFrom(envConfig);
     const deploymentConfig = {
       projectName: projectConfig.projectName,

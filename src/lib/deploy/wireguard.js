@@ -259,24 +259,15 @@ export function buildWireguardPersistInstall({
  * PUBLIC keys, and bring up the point-to-point wg0 tunnel between the two
  * clusters' database nodes.
  *
- * Key-exchange security contract:
- *   - The private key is generated ON the node (`wg genkey`, umask 077) into
- *     WG_KEY_PATH and NEVER read back into this process. `wg set` reads it from
- *     the file (`private-key <path>`), so the secret never transits argv, never
- *     gets logged, and is never returned.
- *   - Only the derived public key (`wg pubkey`) crosses the wire, and each node
- *     is configured with the PEER's public key + the peer's `<public-ip>:WG_PORT`
- *     endpoint.
- *
- * `primaryIp` / `standbyIp` are the two database nodes' PUBLIC IPv4 addresses —
- * they are BOTH the WireGuard endpoints (UDP WG_PORT) AND the SSH targets. All
- * SSH runs go through `sshRun`, which pins host keys and passes
- * `-o BatchMode=yes`.
+ * Security: the private key is generated on the node (umask 077) into
+ * WG_KEY_PATH and never read back; `wg set` reads it from the file, so it is
+ * never in argv, logs or return values. Only public keys cross the wire. The
+ * public IPs are both the WG endpoints and the SSH targets (sshRun pins host
+ * keys, BatchMode=yes).
  *
  * @param {object} o
- * @param {string} o.primaryIp - primary database node public IP (SSH + WG endpoint). For
- *   compose-HA this is the node BORN as the `-primary` stack, which keeps WG_PRIMARY_IP
- *   after a failover too (R11, see wgIpOf), not the current role primary.
+ * @param {string} o.primaryIp - primary database node public IP. On compose-HA,
+ *   the node born as `-primary`, even after a failover (R11, wgIpOf).
  * @param {string} o.standbyIp - standby database node public IP (SSH + WG endpoint)
  * @param {string} o.sshKeyPath - path to the shared HA SSH private key
  * @returns {Promise<{primaryPubKey: string, standbyPubKey: string}>}
@@ -295,27 +286,13 @@ export async function exchangeAndBringUpTunnel({ primaryIp, standbyIp, sshKeyPat
   //    not raced, so both finish before a failure is thrown, and the primary's
   //    error wins when both fail (the order the nodes used to run in).
   const prepareNode = async (ip) => {
-    // `set -e` is load-bearing. This ran as a bare `||` chain, so a failed
-    // install did NOT stop the script -- it fell through to `wg genkey` and
-    // the step died reporting `wg: command not found`, burying the real
-    // cause (the apt lock) under a symptom that reads like a missing
-    // package. Live v2 2026-08-20: both errors in the same failure, and
-    // only the second one made it into the step summary. The lock timeout
-    // is the actual fix -- see apt.js; this node booted a minute or two
-    // ago, so unattended-upgrades is very often still holding dpkg.
-    //
-    // The OUTER ssh timeout must exceed that INNER apt lock budget, or the
-    // budget is unreachable: sshRun's 120s default killed this command at
-    // ~197s of silent lock-wait while apt was still lawfully inside its
-    // 300s window (reproduced three times on vultr restore re-deploys,
-    // 2026-09-01/02 — the re-deploy reaches this step while first-boot
-    // unattended-upgrades still holds dpkg; fresh deploys pass because the
-    // lock has cleared by the time WG setup runs). The script can sit
-    // through three waits: the daily apt units (APT_DAILY_UNITS_WAIT_SECONDS),
-    // then the refresh and the install, each up to APT_LOCK_TIMEOUT_SECONDS
-    // for the lock. 120s of headroom covers the update + install themselves
-    // after the waits. tests/unit/deploy/apt-daily-wait-census.test.ts checks
-    // the sum against the script.
+    // `set -e`: without it a failed install fell through to `wg genkey` and
+    // reported `wg: command not found`, hiding the real cause (the apt lock
+    // a fresh node's unattended-upgrades holds; apt.js waits it out).
+    // The outer ssh timeout must exceed the inner waits (the daily apt units,
+    // then refresh and install, each up to APT_LOCK_TIMEOUT_SECONDS) plus
+    // 120 s for the work itself, or the lock budget is unreachable (#46).
+    // tests/unit/deploy/apt-daily-wait-census.test.ts checks the sum.
     await sshRun(
       ip,
       sshKeyPath,

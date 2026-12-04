@@ -1,52 +1,18 @@
 /**
  * Self-enforcing retirement (HA-correctness Task 6, R7).
  *
- * A failover often finishes with the old primary unreachable: that is usually
- * why it ran. Nothing then demoted it, so when it comes back it still believes
- * it is the primary. Its app serves stale data to any client on old DNS, its
- * add-ons and pg_cron keep writing, its archive_command pushes WAL into the
- * backup prefix the new primary owns, and its nightly base backup does too,
- * ending in a `wal-g delete before` that can prune the new primary's backups.
- * Until a deploy rebuilds it as the standby, the side the persisted roles call
- * retired is fenced by markers it enforces itself:
- *
- *   - k8s: `VIBECARBON_ROLE=retired` in the `vibecarbon-config` ConfigMap,
- *     which the backup CronJob reads per job (configMapKeyRef);
- *   - compose: the file `<remoteDir>/.vibecarbon-retired`, which
- *     `backup/compose-backup.sh` checks before it reaches the db container;
- *   - both: a `vibecarbon-retired` file in PGDATA. archive_command runs inside
- *     the db container, which sees neither marker above (container env is
- *     fixed at start, and the host directory is not mounted), so wal-archive.sh
- *     checks this one. A reseed replaces PGDATA, which takes it away with the
- *     retired data it fences.
- *
- * Each script exits 1 with `retired node: backups refused` before any wal-g
- * call: a refused push fails loudly and never counts as a skip.
- *
- * Writes are refused at the database itself: `default_transaction_read_only =
- * on` through ALTER SYSTEM (the same setting and helper the planned-failover
- * fence uses, so every writer is covered, app, add-ons and pg_cron alike, and
- * open sessions are terminated). A db in recovery cannot write and is left
- * alone. Besides that the fence holds the retired side's writers at zero (k8s:
- * the app and every deployed add-on through a patch of `spec.replicas` alone
- * (replicasPatchArgv, k8s/replicas.js), which rolls no pods, after suspending
- * any Flux Kustomization; written under the field manager Flux leaves alone,
- * so the zero also holds once Flux is resumed; compose: the app and the
- * primary-only add-ons)
- * and the standby wal-g role (k8s: the intent ConfigMap and the live role
- * file; compose: the host role file).
- *
- * `vibecarbon status`, `failover` and `deploy` call reconcileRetiredFence
- * first, and failover again once its role swap is saved, so an old primary
- * that returns is fenced by whichever command reaches it next. The reconciler
- * reads first and writes only what is missing: an already fenced side costs no
- * write.
- *
- * The fence comes off in two places only, once the retired side has been
- * rebuilt as a proven replica: the compose reconverge's haFinalizeConfig and
- * the k8s-ha deploy after its streaming gate (clearRetiredFence; the
- * retired-fence-entrypoints census pins both). The stranded-fence lifter
- * (write-fence.js) never touches a retired node.
+ * An old primary that returns after a failover still thinks it is primary:
+ * it serves stale data, writes, and its WAL pushes and base backups can prune
+ * the new primary's backups. So the side the roles call retired is fenced by
+ * markers it enforces itself: k8s `VIBECARBON_ROLE=retired` in the ConfigMap
+ * (backup CronJob), compose `<remoteDir>/.vibecarbon-retired`
+ * (compose-backup.sh), and on both `vibecarbon-retired` in PGDATA for
+ * wal-archive.sh, which sees neither. Each exits 1 with `retired node: backups
+ * refused` before any wal-g call. The db gets `default_transaction_read_only`
+ * via ALTER SYSTEM; writers scale to zero (k8s: a `spec.replicas`-only patch
+ * Flux leaves alone); the wal-g role goes standby. status, failover and deploy
+ * reconcile it first; it comes off only in haFinalizeConfig and the k8s-ha
+ * streaming gate (retired-fence-entrypoints census), never via write-fence.js.
  */
 
 import * as p from '@clack/prompts';
@@ -854,17 +820,11 @@ export async function reconcileRetiredFence({
 
 /**
  * Take the fence off a retired side that has just been rebuilt as a proven
- * replica. It first proves it: the side must read pg_is_in_recovery() = true.
- * Otherwise (a degraded deploy that never reseeded it, or a db that does not
- * answer) nothing is touched, one warning line says the fence is kept, and it
- * returns `{ cleared: false }` so the caller keeps the env swapped and the next
- * deploy retries. A stale ex-primary must never be made writable or handed
- * back to Flux. Once proven, it removes both markers, the database-level read-only setting from its
- * settings files (a later promotion must never come up read-only), and, on
- * k8s, the Flux Kustomizations the fence suspended. Throws a one-line cause
- * when it cannot prove all of it: a marker left behind would make that node
- * refuse its own backups once a later failover promotes it, so the caller must
- * not record the rebuild as complete.
+ * replica, proven by pg_is_in_recovery() = true. Unproven: touch nothing,
+ * warn, return `{ cleared: false }` (a stale ex-primary is never made
+ * writable). Proven: remove both markers, the read-only setting and, on k8s,
+ * the Flux suspension. Throws when any of that cannot be proven: a leftover
+ * marker would refuse backups after a later promotion.
  *
  * @param {object} args
  * @param {'compose-ha'|'k8s-ha'} args.tier
