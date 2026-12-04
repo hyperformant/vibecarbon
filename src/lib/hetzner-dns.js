@@ -176,7 +176,7 @@ export async function getZones(apiToken) {
  * Get a single DNS zone by ID.
  *
  * @param {string} apiToken - Hetzner Cloud API token
- * @param {string} zoneId - Zone ID
+ * @param {string} zoneId
  * @returns {Promise<object>} Zone object (includes `name`)
  */
 export async function getZone(apiToken, zoneId) {
@@ -197,7 +197,7 @@ export async function getZone(apiToken, zoneId) {
  * List all rrsets (record sets) in a DNS zone.
  *
  * @param {string} apiToken - Hetzner Cloud API token
- * @param {string} zoneId - Zone ID
+ * @param {string} zoneId
  * @returns {Promise<Array>} Array of rrset objects
  */
 export async function getRrsets(apiToken, zoneId) {
@@ -218,7 +218,7 @@ export async function getRrsets(apiToken, zoneId) {
  * deletes it first then creates a new one (PUT is not supported on rrsets).
  *
  * @param {string} apiToken - Hetzner Cloud API token
- * @param {string} zoneId - Zone ID
+ * @param {string} zoneId
  * @param {object} config - Record config
  * @param {string} config.type - Record type (A, AAAA, CNAME, etc.)
  * @param {string} config.name - Record name (FQDN — converted to relative internally)
@@ -329,7 +329,7 @@ function rrsetARecords(rrset, relativeName, type) {
  * (flipAndVerifyDns); on Hetzner the written set is all of them.
  *
  * @param {string} apiToken
- * @param {string} zoneId - Zone ID
+ * @param {string} zoneId
  * @param {string} name - Record name (FQDN)
  * @returns {Promise<ARecord[]>}
  */
@@ -373,7 +373,7 @@ export async function readARecords(apiToken, zoneId, name) {
  * 0 with the unowned values in `skippedTargets`).
  *
  * @param {string} apiToken - Hetzner Cloud API token
- * @param {string} zoneId - Zone ID
+ * @param {string} zoneId
  * @param {string} name - Record name (FQDN)
  * @param {string[]} ownedIps - IPs that belong to this caller's stack
  * @param {string} [type='A'] - Record type

@@ -145,7 +145,6 @@ export async function storageAccessLine(envConfig, provider) {
  * @param {string} args.provider - provider id
  * @param {string} args.environment
  * @param {object} args.envConfig - the env's persisted config (its `s3.appKey` record)
- * @param {object} [args.projectConfig]
  * @param {string} args.bucket - the env app bucket, from resolveEnvStorage
  * @param {{ accessKey: string, secretKey: string, endpoint: string }} args.infraCredential
  * @param {{ get(key: string): string|undefined, set(key: string, value: string): void }} args.secrets

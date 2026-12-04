@@ -141,7 +141,7 @@ export class LinodeObjectStorageProvider extends S3CompatibleProvider {
 
   /**
    * Revoke an app key. One that is already gone counts as revoked.
-   * @param {string} id - the Linode key id
+   * @param {string} id
    * @param {{ apiToken: string }} opts
    * @returns {Promise<void>}
    */

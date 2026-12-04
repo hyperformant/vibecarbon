@@ -761,7 +761,7 @@ function parsePodIdentity(podJson) {
 
 /**
  * Setup PostgreSQL streaming replication
- * @param {object} options - Replication options
+ * @param {object} options
  * @param {string} options.primaryIp - Primary master node IP (for SSH)
  * @param {string} options.standbyIp - Standby master node IP (for SSH)
  * @param {string} options.sshKeyPath - Path to shared SSH key

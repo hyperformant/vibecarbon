@@ -157,7 +157,7 @@ function priorMasterFrom(outputs) {
  * @param {any} args.Provider                    Provider CLASS (providerFor result).
  * @param {string} args.apiToken                 Compute-provider API token.
  * @param {string} args.clusterEnv               Pulumi stack name (e.g. 'e4-standby').
- * @param {string} args.clusterRegion            Cluster region.
+ * @param {string} args.clusterRegion
  * @param {string} args.environment              User-facing env name (shared HA key naming).
  * @param {boolean|string} args.isHA             HA topology (truthy → shared-key path).
  * @param {Record<string, unknown>} [args.overrides]  buildProgramConfig `newValues` slot.

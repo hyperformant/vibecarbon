@@ -173,7 +173,7 @@ When making architectural decisions:
 3. **Database-first**: Design the schema first, then build the API around it. Good schema design prevents most application-level bugs.
 4. **Defense in depth**: RLS at the database level + auth checks at the API level + input validation at the edge.
 5. **Observable**: Every significant operation should be logged. Prefer structured logging over string concatenation.
-6. **Document decisions**: Add code comments for non-obvious choices. If a future developer would ask "why?", answer it in a comment.
+6. **Document decisions**: If a future developer would ask "why?", answer it in a comment of at most 12 lines: the current rule and its reason. The incident behind it goes in the PR message.
 
 ## Communication Style
 

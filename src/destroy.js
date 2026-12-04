@@ -3826,7 +3826,7 @@ export function warnUnreadableStackState({ error, stackEnv, providerName, backst
  *   (retryDestroyCommand), since a kept entry keeps the buckets for it.
  * @param {string} params.projectName
  * @param {object} params.results - the shared destroy `results` accumulator (mutated).
- * @param {string} params.providerName - `Provider.NAME`.
+ * @param {string} params.providerName
  * @param {boolean} params.backstop - the provider's by-name sweeps ran for these stacks.
  * @param {boolean} [params.reservedIpsSwept] - sweepK8sBackstopTargets' label
  *   sweep ran for these stacks; a stack whose listing failed is in

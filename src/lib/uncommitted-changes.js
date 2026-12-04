@@ -86,7 +86,7 @@ export function uncommittedChanges(cwd, snapshot) {
  * those, on its own last line so it copies whole. Null when there are none:
  * nothing to say.
  *
- * @param {string[]} files - uncommittedChanges's
+ * @param {string[]} files
  * @param {string} message - the commit message the command uses
  * @returns {string|null}
  */

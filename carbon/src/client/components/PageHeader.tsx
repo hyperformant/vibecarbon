@@ -1,5 +1,3 @@
-import { HeaderActions } from '@/components/HeaderActions';
-
 interface PageHeaderProps {
   title: string;
   description?: string;
@@ -18,7 +16,6 @@ export function PageHeader({ title, description }: PageHeaderProps) {
           )}
         </div>
       </div>
-      <HeaderActions />
     </header>
   );
 }

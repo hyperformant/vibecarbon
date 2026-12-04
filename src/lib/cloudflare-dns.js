@@ -141,7 +141,7 @@ async function readCloudflareJson(response, prefix) {
  * internal mapping here).
  *
  * @param {string} apiToken - Cloudflare API token
- * @param {string} zoneId - Zone ID
+ * @param {string} zoneId
  * @param {object} config - Record configuration
  * @param {string} config.type - Record type (A, CNAME, etc.)
  * @param {string} config.name - Record name
@@ -199,7 +199,7 @@ export async function createDNSRecord(apiToken, zoneId, config) {
  * records other than the ones it wrote (flipAndVerifyDns).
  *
  * @param {string} apiToken - Cloudflare API token
- * @param {string} zoneId - Zone ID
+ * @param {string} zoneId
  * @param {string} name - Record name (FQDN)
  * @returns {Promise<ARecord[]>}
  */
@@ -240,7 +240,7 @@ export async function readARecords(apiToken, zoneId, name) {
  * an address being released.
  *
  * @param {string} apiToken - Cloudflare API token
- * @param {string} zoneId - Zone ID
+ * @param {string} zoneId
  * @param {string} name - Record name (FQDN)
  * @param {string[]} ownedIps - IPs that belong to this caller's stack
  * @param {string} [type='A'] - Record type
@@ -316,7 +316,7 @@ export const { deleteApexAndWildcard } = dnsBackend({
  *
  * @param {object} auth
  * @param {string} auth.token - Cloudflare API token
- * @param {string} auth.zoneId - Zone ID
+ * @param {string} auth.zoneId
  * @param {string} domain - Apex domain (the wildcard record is `*.<domain>`)
  * @param {string} ip - Target IP address
  * @returns {Promise<Record<string, ARecord[]>>} by name: the apex, then the wildcard
@@ -341,7 +341,7 @@ export async function upsertApexAndWildcard(auth, domain, ip) {
  * Create a health check
  *
  * @param {string} apiToken - Cloudflare API token
- * @param {string} zoneId - Zone ID
+ * @param {string} zoneId
  * @param {object} config - Health check configuration
  * @returns {Promise<object>} - API response
  */
@@ -399,8 +399,8 @@ async function createHealthCheckOrWarn(apiToken, zoneId, config) {
  * Delete a health check
  *
  * @param {string} apiToken - Cloudflare API token
- * @param {string} zoneId - Zone ID
- * @param {string} name - Health check name
+ * @param {string} zoneId
+ * @param {string} name
  * @returns {Promise<boolean>} - True if deleted
  */
 export async function deleteHealthCheck(apiToken, zoneId, name) {
@@ -436,7 +436,7 @@ export async function deleteHealthCheck(apiToken, zoneId, name) {
  * Set up Cloudflare for HA deployment with DNS records and health checks
  *
  * @param {string} apiToken - Cloudflare API token
- * @param {string} zoneId - Zone ID
+ * @param {string} zoneId
  * @param {string} domain - Domain name
  * @param {Array<{ip: string, healthCheck: string}>} servers - primary first;
  *   `healthCheck` is the name of the node's health check (haHealthCheckName)
@@ -514,7 +514,7 @@ export async function setupHA(apiToken, zoneId, domain, servers, options = {}) {
  * Set up Cloudflare for simple single-server deployment
  *
  * @param {string} apiToken - Cloudflare API token
- * @param {string} zoneId - Zone ID
+ * @param {string} zoneId
  * @param {string} domain - Domain name
  * @param {string} serverIp - Server IP address
  * @returns {Promise<object>} - Setup result

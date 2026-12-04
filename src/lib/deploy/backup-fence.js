@@ -209,7 +209,7 @@ export function backupFenceRecord(result, now = () => new Date()) {
  *
  * @param {{ environment: string }} ctx
  * @param {{ ok: boolean, skipped?: boolean, reason?: string }} result
- * @returns {object} the record
+ * @returns {object}
  */
 export function recordBackupFence(ctx, result) {
   const record = backupFenceRecord(result);

@@ -539,7 +539,7 @@ export class DigitalOceanProvider extends BaseProvider {
    * Mirrors HetznerProvider.fetchServerTypes's fallback contract: never
    * throws, returns false (leaving SERVER_TYPES/FALLBACK_SERVER_TYPES as
    * the caller's default) on any failure.
-   * @param {string} apiToken - DigitalOcean API token
+   * @param {string} apiToken
    * @returns {Promise<boolean>} true if live data was loaded, false on failure
    */
   static async fetchServerTypes(apiToken) {

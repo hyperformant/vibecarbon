@@ -45,7 +45,6 @@ type OrganizationsContextType = {
   isLoading: boolean;
   /** Error state */
   error: string | null;
-  /** Select an organization */
   selectOrganization: (org: Organization) => void;
   /** Create a new organization */
   createOrganization: (name: string) => Promise<Organization>;

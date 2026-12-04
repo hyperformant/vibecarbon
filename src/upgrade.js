@@ -476,7 +476,7 @@ function warnSymlinkSkip(relPath, link) {
  * Read a template or add-on source file and apply placeholder replacement
  *
  * @param {string} fullPath - The source file (carbon/ or services/<name>/)
- * @param {object} variables - Template variables
+ * @param {object} variables
  * @returns {string} - Resolved content
  */
 function resolveTemplate(fullPath, variables) {

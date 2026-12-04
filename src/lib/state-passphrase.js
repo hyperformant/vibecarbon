@@ -318,7 +318,7 @@ export function findStatePassphraseProblem(projectDir) {
  * both on a project that has neither. Memoized per process per project.
  *
  * @param {string} projectDir
- * @returns {Promise<string>} the passphrase
+ * @returns {Promise<string>}
  * @throws {StatePassphraseError} 'missing', 'mismatch' or 'invalid'
  */
 export async function ensureStatePassphrase(projectDir) {

@@ -39,6 +39,9 @@ node "$(git rev-parse --show-toplevel)/scripts/check-env-e2e-leak.js" || exit 1
 # only: generated projects get their hooks from `create`, not from here.
 node "$(git rev-parse --show-toplevel)/scripts/check-no-em-dash.js" || exit 1
 
+# No added comment over 12 lines of prose; the story goes in the PR message.
+node "$(git rev-parse --show-toplevel)/scripts/check-comment-length.js" || exit 1
+
 echo "Running pre-commit lint..."
 echo ""
 
