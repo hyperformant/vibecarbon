@@ -4061,7 +4061,7 @@ The same change moves the images those installs pull from Docker Hub onto our gh
 
 **Guard:** `tests/unit/deploy/kube-system-placement-census.test.ts` (the upstream releases are kept in `tests/fixtures/kube-system-manifests/`), `tests/unit/providers/vultr-k8s-user-data.test.ts` and `tests/integration/docker/kube-system-placement.test.ts`, which asks a real k3s scheduler.
 
-Replaced on 2026-12-04 (#TBD): the patch after the install did not fix it, and the same patch run once on an existing cluster does not either. The rule is now built into the manifest before its one apply; see "A master builds its pod template changes into the manifest it applies".
+Replaced on 2026-12-04 (#728): the patch after the install did not fix it, and the same patch run once on an existing cluster does not either. The rule is now built into the manifest before its one apply; see "A master builds its pod template changes into the manifest it applies".
 #### 2026-12-02: A project sweep never waits on a silent API, and one provider's failure does not stop the rest (#651)
 
 Every network call the e2e sweeps make now has a bound that fails. The REST calls go through `boundedFetch` (`tests/e2e/utils/bounded-fetch.js`, 30 s, no retry), the DigitalOcean Spaces ListBuckets client has a 10 s connect and 15 s silence bound with one try, and `fetchWithRetry` gives each attempt 60 s. `tests/e2e/sweep-project.ts` loads the network defaults, prints `<project> (<provider>): sweeping...` before each provider, carries on past a provider that throws, and exits 1 listing every provider that threw or could not read a listing.
@@ -5015,7 +5015,7 @@ compose file and Dockerfile), `tests/unit/template/addon-first-boot.test.ts`,
 `tests/unit/autoscaler/manifest.test.ts` and
 `tests/unit/autoscaler/service-roundtrip.test.ts` (the health port).
 
-#### 2026-12-04: A master builds its pod template changes into the manifest it applies (#TBD)
+#### 2026-12-04: A master builds its pod template changes into the manifest it applies (#728)
 
 Every change a master makes to an upstream CSI pod template is now a kustomize patch built into the fetched manifest before its one `kubectl apply` (`csi_patch` in `carbon/cloud-init/k3s/_csi-image-mirror.sh`, with the script's `CSI_PATCHES`): Vultr's preferred anti-affinity on `csi-vultr-controller` and the universal toleration on `csi-vultr-node`, DigitalOcean's toleration on `csi-do-node`, and Hetzner's `HCLOUD_VOLUME_EXTRA_LABELS` on `hcloud-csi-controller`. No boot script patches or sets anything on a workload after an apply. A build that fails stops the boot before anything is applied, and the Vultr install also stops if the built manifest still carries the required term. DigitalOcean's driver install now stops the boot when its three tries run out, as the Linode, Vultr and Scaleway installs do; before, only its toleration patch did.
 
