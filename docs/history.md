@@ -5190,7 +5190,8 @@ do not carry the file; measure before copying it. Linode's image boots with
 
 **Guard:** `tests/unit/deploy/hetzner-network-once.test.ts`,
 `tests/unit/iac/cloud-init-include.test.ts`.
-#### 2026-12-04: The app exits when its stdout reader is gone (#TBD)
+
+#### 2026-12-04: The app exits when its stdout reader is gone (#739)
 
 **What:** `carbon/package.json` overrides `sonic-boom` to `^5.0.2` (both
 override maps and the lockfile). pino 10.4.0, the newest, still asks for
