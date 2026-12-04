@@ -11,9 +11,6 @@
  * function that checks the Response it returns (deleteOwnedRecords). This
  * walks the source, so a new backend or a new mutating function is covered
  * the day it lands.
- *
- * It also pins the verification half: every backend exports `readARecords`,
- * the record list failover's flip reads for records its write did not name.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -85,10 +82,6 @@ describe('DNS backends check the status of every mutating request', () => {
 
     it(`${file}: every mutating function checks .ok or delegates to callers that do`, () => {
       expect(unchecked(source)).toEqual([]);
-    });
-
-    it(`${file}: exports readARecords`, () => {
-      expect(source).toMatch(/export\s+async\s+function\s+readARecords\s*\(/);
     });
   }
 

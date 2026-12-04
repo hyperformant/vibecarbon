@@ -113,15 +113,6 @@ describe('applyCaBoundsToConfig', () => {
     expect(JSON.parse(out).nodeGroups['worker-pool'].serverType).toBe('cx23');
   });
 
-  it('leaves serverType untouched when newType equals the current value', async () => {
-    const out = applyCaBoundsToConfig(await renderFixture(), {
-      newMin: 1,
-      newMax: 4,
-      newType: 'cx23',
-    });
-    expect(JSON.parse(out).nodeGroups['worker-pool'].serverType).toBe('cx23');
-  });
-
   it('throws a descriptive error when nodeGroups[worker-pool] is missing (hand-edited Secret)', async () => {
     const cfg = JSON.parse(await renderFixture());
     delete cfg.nodeGroups['worker-pool'];

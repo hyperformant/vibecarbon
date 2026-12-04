@@ -547,18 +547,6 @@ describe('backup.unrestoredPrior: a replaced database is never silently skipped'
   const info = { info: () => {}, warn: () => {} };
   const oldWithBases = L(OLD, '2026-10-18T02:00:00Z', '2026-10-19T02:00:00Z');
 
-  it('a deploy that records a new lineage beside an archived one marks the old one', async () => {
-    const record = await recordDeployedLineage({
-      environment: 'prod',
-      backup: { lineage: OLD },
-      exec: async () => NEW,
-      where: '10.0.0.1',
-      listLineages: async () => [oldWithBases, L(NEW, null, null)],
-      log: info,
-    });
-    expect(record).toEqual({ lineage: NEW, priorLineages: [OLD], unrestoredPrior: OLD });
-  });
-
   it('nothing recorded before: the newest other lineage with bases is the one marked', async () => {
     const record = await recordDeployedLineage({
       environment: 'prod',

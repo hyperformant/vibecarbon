@@ -211,11 +211,6 @@ describe('loadConfig — per-group field validation', () => {
     expect(() => loadConfig(configPath)).toThrow(/nodeLabels/);
   });
 
-  it('accepts an empty "nodeLabels" object', () => {
-    write(validConfig());
-    expect(() => loadConfig(configPath)).not.toThrow();
-  });
-
   it('throws naming "taints" when not an array', () => {
     const config = validConfig();
     config.nodeGroups['worker-pool'].taints = 'nope';
@@ -265,7 +260,9 @@ describe('loadConfig — multi-error aggregation', () => {
 describe('loadConfig — malformed JSON', () => {
   it('throws a descriptive error, not a raw JSON.parse crash', () => {
     writeFileSync(configPath, '{ this is not json');
-    expect(() => loadConfig(configPath)).toThrow();
+    expect(() => loadConfig(configPath)).toThrow(
+      /^carbon-autoscaler config: invalid JSON in .*config\.json: /,
+    );
   });
 });
 

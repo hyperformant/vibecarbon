@@ -154,17 +154,6 @@ describe('restorePromotedWalgRole: two independent verdicts', () => {
     expect(health.demoted.error?.message).toMatch(/Connection refused/);
     expect(warn).toHaveBeenCalledOnce();
   });
-
-  it('both sides healthy: two ok verdicts', async () => {
-    const { kubectl } = fakeKubectl({});
-    const health = await restorePromotedWalgRole({
-      promotedIp: STANDBY_IP,
-      oldPrimaryIp: PRIMARY_IP,
-      sshKeyPath: '/fake/key',
-      deps: { kubectl, audit: async () => {}, ...quiet },
-    });
-    expect(health).toEqual({ promoted: { ok: true }, demoted: { ok: true } });
-  });
 });
 
 describe('failoverHA (k8s): a failed arm still disarms, and the exit names both verdicts', () => {

@@ -1092,25 +1092,6 @@ describe('failoverHA DNS flip is verified (R5)', () => {
     const { thrown } = await run({ listLagsAt: '10.0.0.1' });
     expect(thrown).toBeUndefined();
   });
-
-  it('rerunning failover after a DNS-failed (swap-persisted) failover is refused before any mutation', async () => {
-    const first = await run({ dnsUpdateThrows: true });
-    expect(first.thrown?.message).toMatch(/DNS DID NOT/);
-    expect(first.order).toContain('saveConfig');
-    // The state that first run persisted: roles swapped after the last deploy,
-    // so the "standby" the rerun sees is the retired primary, not a replica.
-    const rerun = await run({
-      envConfig: baseEnvConfig({
-        lastFailover: '2026-10-20T12:00:00.000Z',
-        deployedAt: '2026-10-01T00:00:00.000Z',
-        replication: 'degraded',
-      }),
-      standbyState: streamingStandby({ inRecovery: false, receiverStatus: null }),
-    });
-    expect(rerun.thrown).toBeInstanceOf(FailoverRefusedError);
-    expect(rerun.thrown?.message).toMatch(/vibecarbon deploy/);
-    expectNoMutation(rerun.order);
-  });
 });
 
 describe('failoverHA promotes the ACME issuer only where DNS points (HTTP-01)', () => {

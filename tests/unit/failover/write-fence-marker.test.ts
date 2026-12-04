@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readProjectConfigFile } from '../../../src/lib/config.js';
 import { dbPodSnapshots } from '../../_shared/cluster-snapshot.js';
-import { readRepoFile } from '../../_shared/source-files.js';
+import { readRepoFile, stripComments } from '../../_shared/source-files.js';
 import { withSshContract } from '../../_shared/ssh-contract.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
@@ -294,24 +294,22 @@ describe('assertRolePrimaryWritable (deploy, after bring-up)', () => {
 
 describe('deploy wires both checks (census)', () => {
   it('orchestrator lifts a stranded marker at entry and probes the role primary after bring-up', () => {
-    const src = readRepoFile('src/lib/deploy/orchestrator.js');
-    const entry = src.indexOf('await liftStrandedFenceAtEntry({');
+    const src = stripComments(readRepoFile('src/lib/deploy/orchestrator.js'));
+    const at = (needle: string) => {
+      const i = src.indexOf(needle);
+      expect(i, needle).toBeGreaterThan(-1);
+      return i;
+    };
+    const entry = at('await liftStrandedFenceAtEntry({');
     // A journaled scale cutover is refused before the lift ever reads the marker.
     expect(
-      src.indexOf("assertNoScaleCutoverInFlight({ environment, envConfig, action: 'deploy' })"),
-    ).toBeGreaterThan(-1);
-    expect(
-      src.indexOf("assertNoScaleCutoverInFlight({ environment, envConfig, action: 'deploy' })"),
+      at("assertNoScaleCutoverInFlight({ environment, envConfig, action: 'deploy' })"),
     ).toBeLessThan(entry);
-    const roleSwap = src.indexOf(
-      'assertNoComposeHaRoleSwap({ projectName: projectConfig.projectName',
-    );
-    const plan = src.indexOf("runPlan(planDeploy('compose-ha'");
-    const probe = src.indexOf('await assertRolePrimaryWritable(');
-    expect(entry, 'deploy never lifts a stranded write fence').toBeGreaterThan(roleSwap);
+    const plan = at("runPlan(planDeploy('compose-ha'");
+    const probe = at('await assertRolePrimaryWritable(');
     expect(entry).toBeLessThan(plan);
     expect(probe, 'deploy never probes the role primary').toBeGreaterThan(plan);
-    expect(probe).toBeLessThan(src.indexOf('const finalConfig = {'));
+    expect(probe).toBeLessThan(at('const finalConfig = {'));
   });
 });
 

@@ -522,7 +522,15 @@ describe('scaleServers: the fenced cutover (single-server compose)', () => {
     try {
       const run = SCALE_EFFECTS.scaleServers(ctx);
       const settled = expect(run).rejects.toThrow(/was not archived within 120s/);
-      await vi.advanceTimersByTimeAsync(130_000);
+      // Advance until the run settles: on a cold first run the wait's timer
+      // is registered only after async setup that one fixed advance can outrun.
+      let done = false;
+      run
+        .catch(() => {})
+        .finally(() => {
+          done = true;
+        });
+      while (!done) await vi.advanceTimersByTimeAsync(5_000);
       await settled;
     } finally {
       vi.useRealTimers();
@@ -549,6 +557,17 @@ describe('scaleServers: the fenced cutover (single-server compose)', () => {
     expect(h.events.indexOf('writers:start:myapp-app')).toBeGreaterThan(unfence);
     expect(h.events).toContain('cron:install:1.1.1.1');
     expect(h.events.some((e) => e.startsWith('dns:'))).toBe(false);
+    expect(provider.deleteServer).toHaveBeenCalledWith('new-id');
+    expect(provider.deleteServer).not.toHaveBeenCalledWith('old-id');
+  });
+
+  it('a failed app.env read on the old server stops the scale, deletes the new server and keeps the old one', async () => {
+    reset();
+    h.state.sshFail = '/opt/myapp/app.env';
+    const { provider, ctx } = makeCtx();
+    await expect(SCALE_EFFECTS.scaleServers(ctx)).rejects.toThrow(
+      /could not read app\.env on the old server 1\.1\.1\.1 .*so scale stopped/,
+    );
     expect(provider.deleteServer).toHaveBeenCalledWith('new-id');
     expect(provider.deleteServer).not.toHaveBeenCalledWith('old-id');
   });

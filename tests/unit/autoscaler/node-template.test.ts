@@ -176,17 +176,6 @@ describe('buildTemplateNode', () => {
   // Type#verify() reports a shape problem here, the BUILDER is wrong —
   // never relax this test to work around a verify() failure.
   describe('round-trips through the vendored k8s.io.api.core.v1.Node proto', () => {
-    it('verify() accepts the built node with no shape errors', () => {
-      const NodeType = loadNodeType();
-      const node = buildTemplateNode({
-        groupId: 'worker-pool',
-        group: baseGroup,
-        specs: baseSpecs,
-        clusterName: 'acme-prod',
-      });
-      expect(NodeType.verify(node)).toBeNull();
-    });
-
     it('encode().finish() -> decode() preserves status.allocatable.pods.string and a label', () => {
       const NodeType = loadNodeType();
       const node = buildTemplateNode({

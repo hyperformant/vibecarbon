@@ -246,7 +246,7 @@ describe('reseedStandbyFromPrimary (in place)', () => {
       runReseed(inPlaceSsh({ markerGrep: '0', onCall: (c) => calls.push(c) })),
     ).rejects.toThrow(/vibecarbon deploy prod/);
     expect(calls.some((c) => c.includes('pg_basebackup'))).toBe(false);
-    expect(calls.some((c) => c.includes('kill -INT'))).toBe(false);
+    expect(calls.some((c) => c.includes('kill -QUIT 1'))).toBe(false);
     // Nothing touched the primary either.
     expect(calls.some((c) => c.startsWith(PRIMARY_IP))).toBe(false);
   });
@@ -263,7 +263,7 @@ describe('reseedStandbyFromPrimary (in place)', () => {
     await expect(
       runReseed(inPlaceSsh({ stageOut: 'RESEED_SKIPPED', onCall: (c) => calls.push(c) })),
     ).resolves.toBe('skipped');
-    expect(calls.some((c) => c.includes('kill -INT'))).toBe(false);
+    expect(calls.some((c) => c.includes('kill -QUIT 1'))).toBe(false);
   });
 
   it('records the seeded system identifier exactly as before', async () => {
@@ -340,7 +340,7 @@ describe('reseedStandbyFromPrimary (in place)', () => {
     expect(err.message).toMatch(/earlier reseed stage is still running/);
     expect(err.message).toMatch(/Wait for it to finish, then rerun/);
     expect(calls.filter((c) => c.includes('pg_basebackup'))).toHaveLength(1);
-    expect(calls.some((c) => c.includes('kill -INT'))).toBe(false);
+    expect(calls.some((c) => c.includes('kill -QUIT 1'))).toBe(false);
   });
 
   it('the source primary drops its .vc-discard before the stage; one it cannot drop refuses the stage', async () => {
@@ -356,7 +356,7 @@ describe('reseedStandbyFromPrimary (in place)', () => {
       runReseed(inPlaceSsh({ primaryDiscard: 'VC_DISCARD_LEFT', onCall: (c) => refused.push(c) })),
     ).rejects.toThrow(/\.vc-discard/);
     expect(refused.some((c) => c.includes('pg_basebackup'))).toBe(false);
-    expect(refused.some((c) => c.includes('kill -INT'))).toBe(false);
+    expect(refused.some((c) => c.includes('kill -QUIT 1'))).toBe(false);
   });
 
   it('targets the configured standby from FRESH config: a mismatch refuses before any remote call', async () => {
@@ -433,7 +433,7 @@ describe('reseedStandbyFromPrimary (in place)', () => {
     expect(err.message).toMatch(/client bound 1200s/);
     expect(err.message).toMatch(/nothing was staged/i);
     expect(calls.filter((c) => c.includes('pg_basebackup'))).toHaveLength(1);
-    expect(calls.some((c) => c.includes('kill -INT'))).toBe(false);
+    expect(calls.some((c) => c.includes('kill -QUIT 1'))).toBe(false);
   });
 
   it('a stop the container refuses disarms the staged tree under the lock, and says so', async () => {

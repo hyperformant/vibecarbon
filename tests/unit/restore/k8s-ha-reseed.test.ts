@@ -126,30 +126,36 @@ describe('runK8sRestore: a failover in flight (C2)', () => {
 });
 
 describe('runK8sRestore — k8s-HA standby re-seed', () => {
-  it('bounds the post-restore db rollout-status inside the SSH client timeout (120s < 130s)', async () => {
-    // Reconciliation invariant (see readiness-gate.test.ts): the old
-    // --timeout=600s never functioned — sshRun's 120s client default cut it
-    // to 2 minutes on every run. Declare the field-tested 120s and hold the
-    // client at 130s so kubectl's own timeout error surfaces.
-    const s = makeSpinner();
-    await runK8sRestore({
-      ...baseArgs,
-      s,
-      envConfig: haEnvConfig,
-      ensureReplicationSlot: vi.fn().mockResolvedValue(undefined),
-      reseedStandbyFromPrimary: vi.fn().mockResolvedValue('reseeded'),
-      readReplicationState: vi.fn().mockResolvedValue('streaming'),
-    });
+  it.each([
+    ['a small backup keeps the 600 s floor', 4_290_228, 600, 600],
+    ['a 50 GiB backup gets more than the floor', 50 * 1024 ** 3, 601, Number.POSITIVE_INFINITY],
+  ])(
+    'the db rollout-status bound scales with the backup, the client cap 30 s above it: %s',
+    async (_label, sizeBytes, minS, maxS) => {
+      await runK8sRestore({
+        ...baseArgs,
+        base: { ...baseArgs.base, sizeBytes },
+        s: makeSpinner(),
+        envConfig: haEnvConfig,
+        ensureReplicationSlot: vi.fn().mockResolvedValue(undefined),
+        reseedStandbyFromPrimary: vi.fn().mockResolvedValue('reseeded'),
+        readReplicationState: vi.fn().mockResolvedValue('streaming'),
+      });
 
-    const call = (ssh.sshKubectl as ReturnType<typeof vi.fn>).mock.calls.find(
-      ([, , argv]) =>
-        (argv as string[]).includes('status') &&
-        (argv as string[]).join(' ').includes('statefulset/'),
-    );
-    expect(call).toBeTruthy();
-    expect(call?.[2]).toContain('--timeout=600s');
-    expect(call?.[3]).toMatchObject({ timeout: 630_000 });
-  });
+      const call = (ssh.sshKubectl as ReturnType<typeof vi.fn>).mock.calls.find(
+        ([, , argv]) =>
+          (argv as string[]).includes('status') &&
+          (argv as string[]).join(' ').includes('statefulset/'),
+      );
+      const argv = call?.[2] as string[];
+      const kubectlS = Number(
+        argv.find((a) => a.startsWith('--timeout='))?.match(/^--timeout=(\d+)s$/)?.[1],
+      );
+      expect(kubectlS).toBeGreaterThanOrEqual(minS);
+      expect(kubectlS).toBeLessThanOrEqual(maxS);
+      expect(call?.[3]).toMatchObject({ timeout: (kubectlS + 30) * 1000 });
+    },
+  );
 
   it('recreates the replication slot, re-seeds the standby, and verifies streaming', async () => {
     const ensureReplicationSlot = vi.fn().mockResolvedValue(undefined);

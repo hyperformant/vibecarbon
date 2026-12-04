@@ -91,27 +91,6 @@ describe('readOldAppEnv', () => {
 });
 
 describe('scale keeps the .env replay when the app.env read fails', () => {
-  it('a failed app.env read is thrown inside the per-server try, whose catch deletes the new server', async () => {
-    const src = readRepoFile('src/scale.js');
-    // The read lives in prepareReplacementServer, not in a catch of its own...
-    const prepStart = src.indexOf('async function prepareReplacementServer(');
-    const prepEnd = src.indexOf('\n}\n', prepStart);
-    const appRead = src.indexOf('oldAppEnv = await readOldAppEnv(', prepStart);
-    expect(prepStart).toBeGreaterThan(-1);
-    expect(appRead).toBeGreaterThan(prepStart);
-    expect(appRead).toBeLessThan(prepEnd);
-    expect(src.slice(appRead - 200, appRead)).not.toMatch(/try\s*\{\s*$/);
-    // ...and every arm calls it inside the try whose catch deletes the new server.
-    const calls = [...src.matchAll(/newIp = await prepareReplacementServer\(/g)];
-    expect(calls.length).toBe(2);
-    for (const call of calls) {
-      const before = src.slice(0, call.index);
-      expect(before.lastIndexOf('try {')).toBeGreaterThan(
-        before.lastIndexOf('createReplacementServer('),
-      );
-    }
-  });
-
   /** The source of one top-level function of scale.js, up to its closing brace. */
   const fnSource = (src: string, name: string) => {
     const start = src.search(new RegExp(`\\n(?:export )?async function ${name}\\(`));
@@ -129,13 +108,5 @@ describe('scale keeps the .env replay when the app.env read fails', () => {
     expect(arm).toContain('const oldAppEnv = await readOldAppEnv(');
     expect(arm).not.toContain('readOldServerEnv(');
     expect(arm).not.toMatch(/\.env`\]/);
-  });
-
-  it('a failed old-server .env read stops the scale instead of using the project .env', async () => {
-    // The behavior (nothing built, the message) is in
-    // compose-scale-image-delta.test.ts; this pins that no fallback exists.
-    const read = fnSource(readRepoFile('src/scale.js'), 'readOldServerEnv');
-    expect(read).toMatch(/throw new Error\(\s*`could not read \.env on the old server/);
-    expect(read).not.toMatch(/readEnvFiles|falling back to project \.env/);
   });
 });

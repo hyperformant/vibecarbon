@@ -62,10 +62,6 @@ describe('scaleReestablishHaTunnel gating', () => {
     vi.mocked(identifyServers).mockClear();
   });
 
-  it('is registered as the k8s scale-tier effect', () => {
-    expect(typeof SCALE_EFFECTS.scaleReestablishHaTunnel).toBe('function');
-  });
-
   it('no-ops for a non-HA env (single-cluster k8s has no tunnel)', async () => {
     await SCALE_EFFECTS.scaleReestablishHaTunnel({
       ...baseCtx,

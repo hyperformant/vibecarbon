@@ -218,11 +218,17 @@ describe('the autoscaler env census: provider table and manifest agree', () => {
     expect(BaseProvider.k8sAutoscalerEnv()).toEqual({});
   });
 
-  it.each(providers)(
+  // Only the providers that name a key: an empty env would run no assertion.
+  stubCompanions();
+  const keyed = providers.filter(([, P]) => Object.keys(P.k8sAutoscalerEnv()).length > 0);
+  vi.unstubAllEnvs();
+
+  it.each(keyed)(
     '%s: each key has exactly its optional deployment.yaml entry, and a string value',
     (_id, P) => {
       stubCompanions();
       const env = P.k8sAutoscalerEnv();
+      expect(Object.keys(env).length).toBeGreaterThan(0);
       for (const [key, value] of Object.entries(env)) {
         expect(typeof value, key).toBe('string');
         expect(['token', 'config.json'], key).not.toContain(key);
