@@ -15,7 +15,7 @@ import { REPO_ROOT } from '../../_shared/source-files.js';
  * It reads the CLI's src/ as well as the template, so it lives here and not in
  * carbon/tests. There it shipped into every generated project, whose parent
  * directory is no git repository, and failed each project's pre-push hook and
- * build workflow (docs/history.md, 2026-11-30).
+ * build workflow (docs/decisions/2026-11-30-a-project-made-the-default-way-commits-and-pushes-through.md).
  */
 describe('Traefik access log', () => {
   it('every enablement uses JSON format and drops RequestPath', () => {

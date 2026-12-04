@@ -2,7 +2,7 @@
  * Census: every address or route a server is given by hand (`ip addr add`,
  * `ip route replace`), outside the daemon that configures its link.
  *
- * The incident (docs/history.md, 2026-12-04): a Hetzner k8s master bound its
+ * The incident (docs/decisions/2026-12-04-systemd-networkd-owns-the-hetzner-floating-ip.md): a Hetzner k8s master bound its
  * Floating IP, the address the domain points at, with `ip addr add`, and a
  * loop re-added it every 30 s if it was missing. systemd-networkd removes
  * every address it did not configure from a link it manages when it restarts,

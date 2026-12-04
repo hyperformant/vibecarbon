@@ -1,0 +1,15 @@
+# 2026-12-02: Every kube-system workload fits a cluster with one schedulable node (#651)
+
+Vultr's CSI controller ships 2 replicas with required hostname anti-affinity, so on a pilot-light standby (the master plus a db node tainted `dedicated=db:NoSchedule`, no workers) the second replica waited Pending for good and `verify-status` read "standby: kube-system 6/7" (run 46783862586). The Vultr master now patches that term from required to preferred, same selector and topology key, right after the install. Two replicas still spread across nodes when there is room. The pod count held: a standby runs coredns, metrics-server, local-path-provisioner, 2 CSI controllers and 2 CSI nodes (7), and a primary adds the worker's CSI node and the cluster autoscaler (9). Vultr has no CCM. Every other provider's workloads were read at the release its master installs and already fit: one replica each, on the master, with node plugins tolerating the db taint.
+
+The same change moves the images those installs pull from Docker Hub onto our ghcr mirrors, as the sidecars already were: the driver container of all five providers (vultr/vultr-csi, hcloud-csi-driver, do-csi-plugin, linode-blockstorage-csi-driver, scaleway-csi) and the cloud controller managers of Hetzner and DigitalOcean. A fresh server inherits an address that has often spent Docker Hub's anonymous pull quota. Linode, Vultr and Scaleway install no CCM manifest. The three single-manifest images (DigitalOcean's two and Linode's) have no upstream index, so the mirror job reads their digest from the tag.
+
+**Why:** a StatefulSet pod on a dead node is not replaced until the node is gone, so one replica is not an option; the second replica on another node keeps attach and detach working when a worker dies. A toleration for the db taint would put the controller on the db node, where it has no business.
+
+**Compatibility note:** a cluster built before this keeps its cloud-init install. An existing Vultr cluster with no second schedulable node can run the same `kubectl patch statefulset csi-vultr-controller` once (the line is in `carbon/cloud-init/k3s/vultr-master-init.sh`). The deploy's `kubectl set image` moves an existing cluster's driver and CCM images onto the mirrors on its next deploy. The new ghcr packages must be flipped public after the first publish run.
+
+**Do not undo:** do not drop the controller to 1 replica or tolerate the db taint to make a standby read green. A new workload with 2 or more replicas and required hostname anti-affinity must be relaxed by its master.
+
+**Guard:** `tests/unit/deploy/kube-system-placement-census.test.ts` (the upstream releases are kept in `tests/fixtures/kube-system-manifests/`), `tests/unit/providers/vultr-k8s-user-data.test.ts` and `tests/integration/docker/kube-system-placement.test.ts`, which asks a real k3s scheduler.
+
+Replaced on 2026-12-04 (#728): the patch after the install did not fix it, and the same patch run once on an existing cluster does not either. The rule is now built into the manifest before its one apply; see "A master builds its pod template changes into the manifest it applies".

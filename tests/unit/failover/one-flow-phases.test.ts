@@ -9,7 +9,7 @@
  * promote, a failed old-primary stop, manual DNS and an unconfirmed flip.
  *
  * Several of these were tier drift before the one flow, and the safer side won
- * (docs/history.md, the one failover flow): k8s now stops the old primary's
+ * (docs/decisions/2026-12-02-one-failover-flow-for-both-ha-tiers.md): k8s now stops the old primary's
  * writers after an unconfirmed unplanned promote, and warns SPLIT-BRAIN with a
  * manual stop when that stop fails; the k8s catch-up abort names itself
  * `Failover aborted:`; and both tiers print the recovery instructions when DNS

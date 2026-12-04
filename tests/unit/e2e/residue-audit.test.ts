@@ -543,7 +543,7 @@ describe('inventory', () => {
 
   it('Scaleway: a total_count of 0 beside a full page does not end the walk', async () => {
     // A count counts only when it is a positive number (the product catalog
-    // walk's rule, docs/history.md 2026-12-01): 0 beside a hundred rows is
+    // walk's rule, docs/decisions/2026-12-01-scaleway-prices-come-from-the-product-catalog-and-a-zero.md): 0 beside a hundred rows is
     // not the provider saying the list is over.
     const f = (async (u: string) => {
       const url = new URL(u);

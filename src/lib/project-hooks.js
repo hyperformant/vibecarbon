@@ -8,7 +8,7 @@
  * to turn it on. vibecarbon's own commits
  * and pushes go through these hooks too (`configure cicd` commits the k8s/
  * tree and pushes it), so a hook that needed node_modules stopped the CLI on
- * a project made the default way (docs/history.md, 2026-11-30).
+ * a project made the default way (docs/decisions/2026-11-30-a-project-made-the-default-way-commits-and-pushes-through.md).
  *
  * The secret scan needs nothing installed, so it always runs.
  */

@@ -172,7 +172,7 @@ A finding that breaks one of the shared decisions above stops that part and come
 3. Part C (Scaleway), same shape. Vultr goes first because it is closest to Linode and DigitalOcean (VPC, reserved IP, no fixed addresses).
 4. When A, B and C are all merged (and not before): the A3 proof run, then `e2e-us-perf.yml` for all 15 default scenarios. RCA every failure, fix on a branch, merge, rerun. Done when each provider's whole default selection is green in one run and the bot perf PRs are merged.
 
-Each part gets its own implementation plan (`docs/plans/`), executed subagent-driven, with a whole-branch review before the PR. Shipped plans fold into `docs/history.md` as usual.
+Each part gets its own implementation plan (`docs/plans/`), executed subagent-driven, with a whole-branch review before the PR. Shipped plans fold into `docs/decisions/` as usual.
 
 ## Decisions Brandon made
 

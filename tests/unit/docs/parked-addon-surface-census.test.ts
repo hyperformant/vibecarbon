@@ -5,8 +5,8 @@
  * fails on any mention of a parked name:
  *
  * - the repo's own docs: every root *.md but CHANGELOG.md (the release
- *   record), and docs/**\/*.md but docs/history.md (the project
- *   history, which says when each one was parked);
+ *   record), and docs/**\/*.md but docs/history.md and docs/decisions/
+ *   (the project history, which says when each one was parked);
  * - every doc file under carbon/, what `create` writes, and every command's
  *   help (tests/_shared/user-surfaces.ts).
  *
@@ -32,7 +32,7 @@ import {
 function userDocs(): string[] {
   const rootDocs = readdirSync(REPO_ROOT).filter((f) => f.endsWith('.md') && f !== 'CHANGELOG.md');
   const repoDocs = docFiles(join(REPO_ROOT, 'docs'), (rel) => rel.endsWith('.md')).filter(
-    (rel) => rel !== 'docs/history.md',
+    (rel) => rel !== 'docs/history.md' && !rel.startsWith('docs/decisions/'),
   );
   return [...rootDocs, ...repoDocs, ...templateDocs()];
 }
@@ -57,6 +57,7 @@ describe('parked add-on surface census', () => {
       expect(docs, expected).toContain(expected);
     }
     expect(docs).not.toContain('docs/history.md');
+    expect(docs.some((rel) => rel.startsWith('docs/decisions/'))).toBe(false);
   });
 
   it('no repo or template doc names a parked add-on', () => {

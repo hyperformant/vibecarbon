@@ -4,8 +4,7 @@
  * Once a deploy has created the state bucket, every command that works on a
  * deployed environment ends by sending `.vibecarbon/state.json` to
  * `vibecarbon/<project>/state.json` there, and `.vibecarbon.json` records
- * where under `stateStore` (src/lib/state-copy.js, docs/history.md
- * 2026-12-02). A second machine finds the environments, and the failover and
+ * where under `stateStore` (src/lib/state-copy.js, docs/decisions/2026-12-02-the-project-s-state-is-copied-to-its-state-bucket.md). A second machine finds the environments, and the failover and
  * scale journals, through that copy alone. This reads the object the way the
  * CLI does and compares it byte for byte with the file on this machine,
  * after the command the step verifies has ended. The same in every mode and

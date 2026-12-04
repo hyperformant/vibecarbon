@@ -7,7 +7,7 @@
 # link it manages each time it restarts, and unattended-upgrades restarts it
 # after a libc or systemd update: a hand-added address (`ip addr add`) went
 # with it, and public ingress was dead until something put it back
-# (docs/history.md, 2026-12-04). An address networkd configures it keeps
+# (docs/decisions/2026-12-04-systemd-networkd-owns-the-hetzner-floating-ip.md). An address networkd configures it keeps
 # through its own restarts, `netplan apply` and a reboot, with nothing left
 # running to watch it. A drop-in, not a second netplan file: netplan and
 # cloud-init rewrite the unit, never its drop-in directory, and a second

@@ -525,7 +525,7 @@ Recorded while the plan ran (SDD ledger, 2026-11-26). RC1 to RC9 are in Global C
 
 - **Real-server runs and any release.** After Parts A, B and C have merged: Brandon's ghcr check, the A3 proof run, then `e2e-us-perf.yml` for all 15 default scenarios. Scaleway runs from GitHub (the fr-par route from the home network drops). The first green runs replace the seeded budgets through the calibration rule and the bot perf PR.
 - **New ghcr packages**, mirroring the driver container, and the snapshotter and snapshot controller.
-- **After real-server proof:** this plan's decisions go into `docs/history.md` and the file is deleted.
+- **After real-server proof:** this plan's decisions go into `docs/decisions/` and the file is deleted.
 
 ## Open risks
 

@@ -2,7 +2,7 @@
  * The Hetzner Floating IP against a real systemd-networkd (Ubuntu 26.04, the
  * release every provider boots).
  *
- * The incident (docs/history.md, 2026-12-04): the master bound the Floating
+ * The incident (docs/decisions/2026-12-04-systemd-networkd-owns-the-hetzner-floating-ip.md): the master bound the Floating
  * IP with `ip addr add`, and networkd removes every address it did not
  * configure from a link it manages when it restarts, which
  * unattended-upgrades does after a libc or systemd update. Public ingress was

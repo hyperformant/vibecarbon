@@ -511,7 +511,7 @@ const CI_BUILD_BRANCH = 'main';
 /**
  * What it takes for CI to build HEAD's image, once the deploy knows CI has
  * none. Read from git, never from what this run wrote, and never more than
- * that image needs (docs/history.md, 2026-11-30):
+ * that image needs (docs/decisions/2026-11-30-a-project-made-the-default-way-commits-and-pushes-through.md):
  *
  * - commit only a CI file HEAD does not have (the first deploy, or a rerun
  *   after a hook stopped that commit). A CI file the builder edited is

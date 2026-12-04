@@ -27,7 +27,7 @@ END { if (!k) exit 1
 # csi_patch <file> <kustomize patches>: <file> rebuilt with the patches in it,
 # so the one apply makes every pod from the patched template. A kubectl patch
 # after the apply does not: a pod made in between keeps upstream's value
-# (docs/history.md, 2026-12-04). Stops the boot when a patch names a workload
+# (docs/decisions/2026-12-04-a-master-builds-its-pod-template-changes-into-the-manifest.md). Stops the boot when a patch names a workload
 # <file> lacks: it must never be applied unpatched.
 csi_patch() {
   rm -rf "$1.d" && mkdir "$1.d" && mv "$1" "$1.d/in.yaml" \

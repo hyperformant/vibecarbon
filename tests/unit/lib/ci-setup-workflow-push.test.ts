@@ -4,7 +4,7 @@
  * does it commit the CI files HEAD lacks and push, through the project's own
  * hooks, deciding from git (ciFilesPlan), never from what this run wrote.
  *
- * Two ways it went wrong (docs/history.md, 2026-11-30, #632):
+ * Two ways it went wrong (docs/decisions/2026-11-30-a-project-made-the-default-way-commits-and-pushes-through.md, #632):
  * - It gated on "this run wrote a file". A hook that stopped the commit left
  *   both files on disk, so the rerun the error asked for wrote nothing,
  *   committed nothing, pushed nothing, and waited on a build that never

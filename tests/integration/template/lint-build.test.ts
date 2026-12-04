@@ -126,7 +126,7 @@ describe('Generated Project Lint and Build', () => {
   // project root, outside this checkout. Run inside carbon/ they can lean on
   // this repo above them and pass; carbon/tests/structural/traefik-accesslog
   // did, and failed in every generated project's pre-push hook for five weeks
-  // (docs/history.md, 2026-11-30). CI runs every tier this way (test.yml,
+  // (docs/decisions/2026-11-30-a-project-made-the-default-way-commits-and-pushes-through.md). CI runs every tier this way (test.yml,
   // Template Tests); this is the local check for the tier most apt to read
   // files. The census in tests/unit/template/ checks the rule from the source.
   it("the project's structural tests pass from its own root", () => {

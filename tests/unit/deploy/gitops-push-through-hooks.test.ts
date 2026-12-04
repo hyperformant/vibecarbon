@@ -1,7 +1,7 @@
 /**
  * `configure cicd <env>` commits the k8s/ tree and pushes it through the
  * project's own hooks (src/lib/project-git.js). On a project made the default
- * way that stopped the command cold (docs/history.md, 2026-11-30): the
+ * way that stopped the command cold (docs/decisions/2026-11-30-a-project-made-the-default-way-commits-and-pushes-through.md): the
  * pre-commit hook ran lint with no node_modules (`biome: not found`, a raw
  * `Error: Command failed: git commit ...`), every rerun sat through the whole
  * pre-push test suite even with nothing to push, and the hooks' output landed
