@@ -36,69 +36,87 @@
     },
     "digitalocean": {
       "run": {
-        "id": "aaa073b",
-        "date": "2026-11-27",
+        "id": "2172a07",
+        "date": "2026-12-04",
         "origin": "GitHub-hosted runner"
       },
       "scenarios": {
         "compose": {
-          "deploy": 118897,
-          "warm-deploy": 16662,
-          "scale": 148747,
-          "backup": 5697,
-          "destroy": 27945,
-          "restore": 139783
+          "deploy": 147639,
+          "warm-deploy": 19931,
+          "scale": 138037,
+          "backup": 4356,
+          "destroy": 25531,
+          "restore": 161578
+        },
+        "compose-ha": {
+          "deploy": 143229,
+          "warm-deploy": 26562,
+          "scale": 149902,
+          "backup": 4648,
+          "destroy": 27490,
+          "restore": 166230,
+          "failover": 48074
         },
         "k8s": {
-          "deploy": 182091,
-          "warm-deploy": 18198,
-          "scale": 131287,
-          "backup": 33303,
-          "destroy": 61097,
-          "restore": 100011
+          "deploy": 186208,
+          "warm-deploy": 22903,
+          "scale": 142624,
+          "backup": 35157,
+          "destroy": 65916,
+          "restore": 83772
         },
         "k8s-ha": {
-          "deploy": 227134,
-          "warm-deploy": 26952,
-          "scale": 233734,
-          "backup": 33857,
-          "destroy": 68265,
-          "restore": 129884,
-          "failover": 189851
+          "deploy": 204085,
+          "warm-deploy": 23295,
+          "scale": 245150,
+          "backup": 12571,
+          "destroy": 67969,
+          "restore": 112988,
+          "failover": 140791
         }
       }
     },
     "linode": {
       "run": {
-        "id": "84ef6ef",
-        "date": "2026-11-27",
+        "id": "c5e976a",
+        "date": "2026-12-04",
         "origin": "GitHub-hosted runner"
       },
       "scenarios": {
         "compose": {
-          "deploy": 174775,
-          "warm-deploy": 16506,
-          "scale": 235095,
-          "backup": 4363,
-          "destroy": 9962,
-          "restore": 164764
+          "deploy": 179165,
+          "warm-deploy": 21999,
+          "scale": 218623,
+          "backup": 4456,
+          "destroy": 11827,
+          "restore": 211852
+        },
+        "compose-ha": {
+          "deploy": 215906,
+          "warm-deploy": 37694,
+          "scale": 266138,
+          "backup": 4902,
+          "destroy": 14568,
+          "restore": 250844,
+          "failover": 68353
         },
         "k8s": {
-          "deploy": 262298,
-          "warm-deploy": 4947,
-          "scale": 521834,
-          "backup": 22077,
-          "destroy": 70234,
-          "restore": 69966
+          "deploy": 304157,
+          "warm-deploy": 4805,
+          "scale": 601311,
+          "backup": 11771,
+          "destroy": 81821,
+          "restore": 63708
         },
         "k8s-ha": {
-          "deploy": 262913,
-          "warm-deploy": 21008,
-          "scale": 947634,
-          "backup": 37178,
-          "destroy": 79564,
-          "restore": 100686,
-          "failover": 180361
+          "deploy": 288983,
+          "warm-deploy": 14052,
+          "scale": 1137374,
+          "backup": 52560,
+          "destroy": 78311,
+          "restore": 97285,
+          "failover": 215628
         }
       }
     },
