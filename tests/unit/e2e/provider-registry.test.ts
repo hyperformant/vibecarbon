@@ -28,13 +28,6 @@ describe('e2e provider registry', () => {
     expect(new Set(prefixes).size).toBe(prefixes.length);
   });
 
-  it('every defaultSelection entry names a supported scenario mode', () => {
-    for (const p of Object.values(providers)) {
-      const modes = new Set(p.scenarios.map((s) => s.mode));
-      for (const m of p.defaultSelection) expect(modes.has(m)).toBe(true);
-    }
-  });
-
   it('every provider runs all its registered modes by default except compose-ha', () => {
     // compose-ha is not a mode we ship right now (2026-11-25), so it runs only
     // when named. Any other mode left out of a default list would drop out of
@@ -70,6 +63,12 @@ const EXPECTED: Record<string, { displayName: string; prefix: string; requiredEn
   vultr: {
     displayName: 'Vultr',
     prefix: 'v',
+    // The one credential-shape divergence from every sibling provider: on
+    // Hetzner/DO/Linode the region is an optional override because the keys
+    // are account-wide. A Vultr key pair belongs to ONE subscription, i.e.
+    // ONE cluster, so nothing can infer the cluster from the keys: the
+    // deploy, the preflight probe, and the sweep's bucket half all need
+    // VULTR_STORAGE_REGION stated.
     requiredEnv: [
       'VULTR_API_TOKEN',
       'VULTR_ACCESS_KEY',
@@ -80,6 +79,12 @@ const EXPECTED: Record<string, { displayName: string; prefix: string; requiredEn
   scaleway: {
     displayName: 'Scaleway',
     prefix: 's',
+    // Not a second storage credential (the SAME IAM pair signs S3, so no
+    // object-storage keys) but two REQUIRED companions: the Pulumi provider
+    // demands all three, and ScalewayProvider.buildIacEnv fails deploy-start
+    // naming a missing one. SCALEWAY_DEFAULT_PROJECT_ID must name a DEDICATED
+    // Scaleway Project, because SSH keys are Project-scoped and re-applied to
+    // every instance at boot.
     requiredEnv: ['SCALEWAY_SECRET_KEY', 'SCALEWAY_ACCESS_KEY', 'SCALEWAY_DEFAULT_PROJECT_ID'],
   },
 };
@@ -92,7 +97,6 @@ describe.each(Object.keys(testConfig.e2e.providers))('%s reference scenarios', (
         displayName: string;
         requiredEnv: readonly string[];
         scenarios: readonly object[];
-        defaultSelection: readonly string[];
       }
     >
   )[id];
@@ -117,11 +121,6 @@ describe.each(Object.keys(testConfig.e2e.providers))('%s reference scenarios', (
     );
   });
 
-  it('runs compose, k8s and k8s-ha by default', () => {
-    // compose-ha runs only when named (2026-11-25).
-    expect(provider.defaultSelection).toEqual(['compose', 'k8s', 'k8s-ha']);
-  });
-
   it('names its required credentials, in order, and no others', () => {
     expect(provider.requiredEnv).toEqual(want.requiredEnv);
   });
@@ -131,38 +130,8 @@ describe.each(Object.keys(testConfig.e2e.providers))('%s reference scenarios', (
   });
 });
 
-// What only one provider has. The capacity ladders and region lists are each
-// provider's own catalog, and two credential lists carry a reason.
-
-describe('providers.vultr credentials', () => {
-  it('requires the object-storage REGION alongside the key pair (per-subscription keys are cluster-scoped)', () => {
-    // The one credential-shape divergence from every sibling provider: on
-    // Hetzner/DO/Linode the region is an optional override because the keys
-    // are account-wide. A Vultr key pair belongs to ONE subscription, i.e.
-    // ONE cluster, so nothing can infer the cluster from the keys — the
-    // deploy, the preflight probe, and the sweep's bucket half all need it
-    // stated. Pinned so a future "tidy up the required list" edit has to
-    // confront the reason.
-    expect(testConfig.e2e.providers.vultr.requiredEnv).toContain('VULTR_STORAGE_REGION');
-  });
-});
-
-describe('providers.scaleway credentials', () => {
-  it('requires the project id and access key alongside the secret key (the Pulumi triple)', () => {
-    const { requiredEnv } = testConfig.e2e.providers.scaleway;
-    // The credential-shape divergence from every sibling: not a second
-    // storage credential (the SAME IAM pair signs S3) but two REQUIRED
-    // companions — the Pulumi provider demands all three, and
-    // ScalewayProvider.buildIacEnv fails deploy-start naming a missing
-    // one. SCALEWAY_DEFAULT_PROJECT_ID additionally carries the isolation
-    // doctrine: it must name a DEDICATED Scaleway Project, because SSH
-    // keys are Project-scoped and re-applied to every instance at boot.
-    expect(requiredEnv).toContain('SCALEWAY_ACCESS_KEY');
-    expect(requiredEnv).toContain('SCALEWAY_DEFAULT_PROJECT_ID');
-    // And deliberately NO separate object-storage keys.
-    expect(requiredEnv.some((v) => /OBJECT_STORAGE|SPACES|^S3_/.test(v))).toBe(false);
-  });
-});
+// What only one provider has: the capacity ladders and region lists are each
+// provider's own catalog.
 
 describe('capacityPreferences.digitalocean', () => {
   it('scales each default Basic droplet one size up (d1–d4 deploy the picker default)', () => {

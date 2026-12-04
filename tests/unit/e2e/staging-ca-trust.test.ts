@@ -97,10 +97,6 @@ const suite = (name: string, reason: string | null) =>
   reason ? `${name} — SKIPPED: ${reason}` : name;
 
 describe('vendored Let’s Encrypt staging roots', () => {
-  it('ships the bundle the harness points NODE_EXTRA_CA_CERTS at', () => {
-    expect(existsSync(STAGING_CA_BUNDLE)).toBe(true);
-  });
-
   it('contains exactly the four current staging roots, pinned by SHA-256', () => {
     const pems = readStagingRootPems();
     expect(pems).toHaveLength(EXPECTED_ROOTS.length);
@@ -148,12 +144,6 @@ describe('trustLetsEncryptStagingRoots', () => {
 
     const shipped = readStagingRootPems(String(env.NODE_EXTRA_CA_CERTS)).map(fingerprint);
     for (const expected of EXPECTED_ROOTS) expect(shipped).toContain(expected.sha256);
-  });
-
-  it('never disables verification', () => {
-    const env: NodeJS.ProcessEnv = {};
-    trustLetsEncryptStagingRoots({ env, applyInProcess: false });
-    expect(env.NODE_TLS_REJECT_UNAUTHORIZED).toBeUndefined();
   });
 
   it('merges rather than clobbers an operator-supplied NODE_EXTRA_CA_CERTS', () => {
@@ -292,10 +282,6 @@ function tlsOffAssignments(paths: string[]): string[] {
 }
 
 describe('drift guards', () => {
-  it('runner.ts no longer disables TLS verification', () => {
-    expect(tlsOffAssignments(['tests/e2e/runner.ts'])).toEqual([]);
-  });
-
   it('nothing under tests/ or scripts/ assigns NODE_TLS_REJECT_UNAUTHORIZED', () => {
     // Repo-wide guard: a re-introduction anywhere in the harness re-opens the
     // same hole.

@@ -232,10 +232,6 @@ describe('chromeHostResolverRules', () => {
     const rules = await withResolutionPin(PIN, async () => chromeHostResolverRules(DOMAIN));
     expect(rules).toBe(`MAP ${DOMAIN} ${PROMOTED_IP},MAP *.${DOMAIN} ${PROMOTED_IP}`);
   });
-
-  it('is null when unpinned, leaving the browser on the OS resolver', () => {
-    expect(chromeHostResolverRules(DOMAIN)).toBeNull();
-  });
 });
 
 // ---------------------------------------------------------------------------

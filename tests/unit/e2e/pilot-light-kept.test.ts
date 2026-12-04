@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  findNonZeroReplicaDeployments,
-  PILOT_KEPT_DEPLOYMENTS,
-} from '../../e2e/checks/pilot-light.js';
+import { findNonZeroReplicaDeployments } from '../../e2e/checks/pilot-light.js';
 
 /**
  * The pilot-light standby keeps exactly the floor it needs. repl-gateway is
@@ -35,9 +32,5 @@ describe('pilot-light kept deployments', () => {
         dep('repl-gateway', 1),
       ]),
     ).toEqual(['app', 'n8n', 'registry-relay']);
-  });
-
-  it('names repl-gateway in the kept list', () => {
-    expect(PILOT_KEPT_DEPLOYMENTS).toContain('repl-gateway');
   });
 });

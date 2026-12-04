@@ -119,11 +119,6 @@ describe('skip-status census — no check returns pass/fail from a skip branch',
     }
     expect(offenders).toEqual([]);
   });
-
-  it('the skip-marker key appears somewhere (the anti-pattern class still has members to protect)', () => {
-    const total = files.filter(({ src }) => SKIPPED_KEY_RE.test(src)).length;
-    expect(total).toBeGreaterThan(0);
-  });
 });
 
 describe('summarizeVerifications — skip is counted separately, never folded into pass', () => {

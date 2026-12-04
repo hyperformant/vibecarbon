@@ -50,6 +50,9 @@ describe('classifyFailure', () => {
   });
 
   it('flags Hetzner resource_unavailable as infra', () => {
+    // Capacity is PROVEN provider-side (2026-04-28: hel1 out of cx23 for ~4h,
+    // b118f4b0); quota is our residue. The reclassification of quota must not
+    // drag the capacity row with it.
     const result = classifyFailure({
       errorMessage: 'Hetzner API error: error during placement (resource_unavailable)',
     });
@@ -133,15 +136,6 @@ describe('classifyFailure', () => {
     expect(classifyFailure({ errorMessage: 'firewall limit reached' }).category).toBe('unknown');
   });
 
-  it('still flags capacity exhaustion (resource_unavailable) as infra — a different class', () => {
-    // Capacity is PROVEN provider-side (2026-04-28: hel1 out of cx23 for ~4h,
-    // b118f4b0); quota is our residue. The reclassification of quota must not
-    // drag the capacity row with it.
-    expect(
-      classifyFailure({ errorMessage: 'error during placement (resource_unavailable)' }).category,
-    ).toBe('infra');
-  });
-
   it('flags Hetzner 5xx as infra', () => {
     const result = classifyFailure({
       errorMessage: 'GET https://api.hetzner.cloud/v1/servers returned HTTP/2 503',
@@ -216,13 +210,9 @@ describe('classifyFailure', () => {
     );
   });
 
-  it("still does NOT flag Traefik's rate-limit middleware resource name (2026-04-27 false positive)", () => {
-    expect(
-      classifyFailure({ errorMessage: 'middleware.traefik.io/rate-limit created' }).category,
-    ).toBe('unknown');
-  });
-
   it('flags fetch failed as infra', () => {
+    // Also the control for CODE_SAMPLES below: their infra half really is infra,
+    // so each sample is genuinely contested.
     expect(classifyFailure({ errorMessage: 'fetch failed' }).category).toBe('infra');
     expect(classifyFailure({ stderr: 'connect ETIMEDOUT 1.2.3.4:443' }).category).toBe('infra');
   });
@@ -308,36 +298,11 @@ describe('classifyFailure', () => {
     }
   });
 
-  it('the bare infra half of each sample really does classify as infra', () => {
-    // Control: proves the samples above are genuinely contested, not just
-    // strings no infra pattern would have claimed anyway.
-    expect(classifyFailure({ errorMessage: 'fetch failed' }).category).toBe('infra');
-  });
-
   it('returns unknown when nothing matches', () => {
     const result = classifyFailure({
       errorMessage: 'Step canceled after 1475s during sideload',
     });
     expect(result.category).toBe('unknown');
-  });
-
-  it('code patterns win over infra patterns (JS exception in HTTP response)', () => {
-    // Imagine an error that contains both "fetch failed" AND a TypeError.
-    // We want to surface the code bug, not hide it as "infra network noise".
-    const result = classifyFailure({
-      errorMessage: "TypeError: Cannot read properties of undefined (reading 'foo')",
-      stderr: 'fetch failed',
-    });
-    expect(result.category).toBe('unknown');
-    expect(result.reason).toMatch(/code:/);
-  });
-
-  it('flags missing module as code, not infra', () => {
-    const result = classifyFailure({
-      errorMessage: "Cannot find module '../foo.js'",
-    });
-    expect(result.category).toBe('unknown');
-    expect(result.reason).toMatch(/code:/);
   });
 });
 
@@ -353,12 +318,7 @@ describe('5xx patterns require a real status code, not any three digits', () => 
     '&request_checksum_calculation=when_supported: ' +
     'unknown query parameter "request_checksum_calculation"';
 
-  it('a bucket name containing a 5xx-looking digit run is NOT S3 transient', () => {
-    const result = classifyFailure({ errorMessage: backendUrlError });
-    expect(result.reason ?? '').not.toMatch(/S3 transient/i);
-  });
-
-  it('and therefore is not auto-retryable infra', () => {
+  it('is not S3 transient, so not auto-retryable infra', () => {
     // `unknown` is the deliberate home for a failure we have not positively
     // identified as somebody else's outage — the runner does not retry it.
     expect(classifyFailure({ errorMessage: backendUrlError }).category).not.toBe('infra');

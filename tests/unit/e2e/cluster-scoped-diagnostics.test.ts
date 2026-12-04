@@ -144,6 +144,8 @@ describe('buildClusterScopedDiagnostics', () => {
   });
 
   it('threads the kubeconfig into every command (no ambient KUBECONFIG)', () => {
+    // In k8s-ha this builder runs once per cluster (primary and standby), so a
+    // hardcoded kubeconfig would silently dump the same cluster twice.
     for (const c of cmds) expect(c.argv.join(' ')).toContain(KC);
   });
 

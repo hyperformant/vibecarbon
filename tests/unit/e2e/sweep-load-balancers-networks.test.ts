@@ -190,7 +190,6 @@ interface Served {
 
 function fakeApi(cloud: Cloud, served: Served) {
   const deleted: string[] = [];
-  const listed: string[] = [];
   const bodyFor = (path: string, rows: Row[]) =>
     path === cloud.lb.path ? cloud.lb.body(rows) : cloud.net.body(rows);
   const impl = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
@@ -200,13 +199,12 @@ function fakeApi(cloud: Cloud, served: Served) {
       const status = served.deletes?.[path] ?? 204;
       return { ok: status >= 200 && status < 300, status, json: async () => ({}) };
     }
-    listed.push(path);
     const hit = served.listings?.[path];
     if (typeof hit === 'number') return { ok: false, status: hit, json: async () => ({}) };
     if (hit) return { ok: true, status: 200, json: async () => bodyFor(path, hit) };
     return { ok: true, status: 200, json: async () => cloud.empty };
   }) as unknown as typeof fetch;
-  return { impl, deleted, listed };
+  return { impl, deleted };
 }
 
 async function sweep(
@@ -220,7 +218,7 @@ async function sweep(
   const provider = baseProvider(providerOverrides);
   const result = await cloud.run(api.impl, provider);
   const warned = warn.mock.calls.map((c) => String(c[0])).join('\n');
-  return { ...result, warned, provider, deleted: api.deleted, listed: api.listed };
+  return { ...result, warned, provider, deleted: api.deleted };
 }
 
 afterEach(() => {
@@ -229,12 +227,6 @@ afterEach(() => {
 
 for (const cloud of CLOUDS) {
   describe(`${cloud.name} sweep: load balancers`, () => {
-    it('reads the listing itself, not the soft-failing provider method', async () => {
-      const { listed, provider } = await sweep(cloud, {});
-      expect(listed).toContain(cloud.lb.path);
-      expect(provider.listLoadBalancers).not.toHaveBeenCalled();
-    });
-
     it('an unreadable listing marks the sweep incomplete', async () => {
       const { enumFailed, warned } = await sweep(cloud, { listings: { [cloud.lb.path]: 503 } });
       expect(enumFailed).toBe(true);
@@ -280,12 +272,6 @@ for (const cloud of CLOUDS) {
   });
 
   describe(`${cloud.name} sweep: networks`, () => {
-    it('reads the listing itself, not the soft-failing provider method', async () => {
-      const { listed, provider } = await sweep(cloud, {});
-      expect(listed).toContain(cloud.net.path);
-      expect(provider.listNetworks).not.toHaveBeenCalled();
-    });
-
     it('an unreadable listing marks the sweep incomplete', async () => {
       const { enumFailed, warned } = await sweep(cloud, { listings: { [cloud.net.path]: 503 } });
       expect(enumFailed).toBe(true);

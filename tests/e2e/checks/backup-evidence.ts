@@ -87,7 +87,7 @@ interface PrefixProbeCapableS3 {
  * wal-g's own convention for the WAL archive and is not otherwise pinned in
  * the repo, which is itself a reason to assert it live rather than trust it.
  */
-export const WALG_WAL_SUBDIR = 'wal_005/';
+const WALG_WAL_SUBDIR = 'wal_005/';
 
 /**
  * The canonical, SINGLE prefix both roles of one environment share. Each

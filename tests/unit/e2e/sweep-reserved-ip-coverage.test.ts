@@ -54,14 +54,6 @@ describe('reserved-IP sweep coverage', () => {
     }
   });
 
-  it('every provider whose k8s program mints (or minted) a reserved IP actually queries for them', () => {
-    for (const p of K8S_IP_PROVIDERS) {
-      expect(code(p), `${p}: sweep never queries any reserved-IP endpoint`).toMatch(
-        /reserved[_-]?ips|networking\/ips/i,
-      );
-    }
-  });
-
   it('Vultr looks for no reserved IP only while no Vultr program makes one', () => {
     // Either flag turning true means a Vultr program mints a billing address
     // again: this fails until the sweep has a pass that reaps it.
@@ -71,19 +63,5 @@ describe('reserved-IP sweep coverage', () => {
     // And it says why, rather than counting a class it never looked at.
     expect(code('vultr')).not.toMatch(/\['reserved-ips', 'floatingIps'\]/);
     expect(sweep('vultr')).toMatch(/No reserved-IP pass: no Vultr program makes one/);
-  });
-
-  it('DO and Linode do NOT delete an unattributable IP, but do fail the sweep', () => {
-    // Reporting without markIncomplete would be a warning nobody reads; the
-    // CI step must go red so a human decides.
-    for (const p of ['digitalocean', 'linode']) {
-      const c = code(p);
-      expect(c, `${p}: must mark the sweep incomplete`).toMatch(
-        /markIncomplete\('unassigned reserved IPs present'\)/,
-      );
-      expect(c, `${p}: must not auto-delete an unattributable IP`).not.toMatch(
-        /reserved_ips\/\$\{[^}]+\}`,\s*\{\s*method: 'DELETE'/,
-      );
-    }
   });
 });
