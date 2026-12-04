@@ -83,14 +83,17 @@ describe('compose CPU limits fit a 1-vCPU server', () => {
     );
   });
 
-  for (const file of FILES) {
-    it(`${file}: no cpus limit or reservation above 1.0`, () => {
-      for (const { where, cpus } of cpuFigures(file)) {
-        expect(Number.isFinite(cpus), `${where} is not a number`).toBe(true);
-        expect(cpus, `${file} ${where}`).toBeLessThanOrEqual(1);
-      }
-    });
-  }
+  it('no cpus limit or reservation above 1.0 in any of them', () => {
+    const figures = FILES.flatMap((file) =>
+      cpuFigures(file).map(({ where, cpus }) => ({ where: `${file} ${where}`, cpus })),
+    );
+    // Most files set no figure; an empty census would prove nothing.
+    expect(figures.length).toBeGreaterThan(0);
+    for (const { where, cpus } of figures) {
+      expect(Number.isFinite(cpus), `${where} is not a number`).toBe(true);
+      expect(cpus, where).toBeLessThanOrEqual(1);
+    }
+  });
 
   it('the prod db sets no CPU or memory figures (postgresql.conf bounds its memory)', () => {
     const doc = load(readFileSync(join(ROOT, 'carbon/docker-compose.prod.yml'), 'utf8')) as {

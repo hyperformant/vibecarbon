@@ -46,11 +46,63 @@ describe('backup CronJob recovery guard', () => {
     expect(script).toMatch(/recovery probe failed/i);
   });
 
-  it('only a literal t skips, only a literal f proceeds, anything else fails', () => {
-    // A case with an explicit catch-all that exits non-zero: unexpected
-    // output (error text, empty, warnings) can never be read as "standby".
-    expect(script).toMatch(/case\s+"\$REC"\s+in/);
-    expect(script).toMatch(/\*\)[\s\S]{0,400}exit 1/);
+  // The real CronJob script, its kubectl exec run locally, against a psql that
+  // answers the recovery probe with `rec` and a wal-g that logs its calls.
+  function runGuard(rec: string) {
+    const bin = mkdtempSync(join(tmpdir(), 'vc-cron-rec-'));
+    try {
+      const log = join(bin, 'walg.log');
+      writeFileSync(log, '');
+      writeFileSync(join(bin, 'role'), 'primary\n');
+      const stubs: Record<string, string> = {
+        psql: rec === 'FAIL' ? 'exit 2' : `printf '%s\\n' '${rec}'`,
+        'wal-g': `echo "$*" >> ${log}\n[ "$1 $2" = "st cat" ] && { echo "not found in storage" >&2; exit 1; }\nexit 0`,
+        flock: 'exit 0',
+        kubectl: 'while [ "$1" != "--" ]; do shift; done\nshift\nexec "$@"',
+      };
+      for (const [name, body] of Object.entries(stubs)) {
+        writeFileSync(join(bin, name), `#!/bin/bash\n${body}\n`);
+        chmodSync(join(bin, name), 0o755);
+      }
+      const r = spawnSync('bash', ['-c', cronScript()], {
+        encoding: 'utf-8',
+        env: {
+          PATH: `${bin}:${process.env.PATH}`,
+          BACKUP_RETENTION_DAYS: '2',
+          VC_BACKUP_LOCKFILE: join(bin, 'backup.lock'),
+          WALG_S3_PREFIX_BASE: 's3://bkt/backups/p/e/walg',
+          RESTORE_LINEAGE: '7',
+          WALG_ENV_SH: join(ROOT, 'carbon/volumes/db/walg-env.sh'),
+          VC_WALG_ROLE_FILE: join(bin, 'role'),
+        },
+        timeout: 10_000,
+      });
+      return { code: r.status, out: r.stdout + r.stderr, walg: readFileSync(log, 'utf-8') };
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+    }
+  }
+
+  it('a literal t skips with exit 0 and never reaches wal-g', () => {
+    const r = runGuard('t');
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain('BACKUP_RESULT=skipped:in-recovery');
+    expect(r.walg).toBe('');
+  });
+
+  it('a literal f proceeds to wal-g', () => {
+    expect(runGuard('f').walg).not.toBe('');
+  });
+
+  it.each([
+    ['empty output', ''],
+    ['unexpected output', 'WARNING: garbage'],
+    ['a failed psql', 'FAIL'],
+  ])('%s exits non-zero and never reaches wal-g', (_label, rec) => {
+    const r = runGuard(rec);
+    expect(r.code, r.out).not.toBe(0);
+    expect(r.out).toMatch(/refusing to guess/);
+    expect(r.walg).toBe('');
   });
 });
 
