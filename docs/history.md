@@ -5068,7 +5068,7 @@ systemd-networkd 259: a hand-added address goes at a restart, the boot
 block's address stays, and the block fails the boot when eth0 has no unit or
 the address never appears).
 
-#### 2026-12-04: The e2e harness reaches servers through the CLI's ssh runner (#TBD)
+#### 2026-12-04: The e2e harness reaches servers through the CLI's ssh runner (#731)
 
 Every ssh call the e2e harness makes (the checks, the resource metrics, the
 failure diagnostics, verify-autoscale's kubectl) goes through `sshOutput` or
