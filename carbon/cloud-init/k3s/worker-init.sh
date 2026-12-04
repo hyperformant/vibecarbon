@@ -6,6 +6,7 @@ set -euo pipefail
 # @include _host-firewall-off.sh
 # @include _container-signals.sh
 # @include _stable-flowlabel.sh
+# @include _hetzner-network-once.sh
 
 # The node-local registry runs on the master at 10.0.1.1, the private address
 # the Pulumi program pins for it.

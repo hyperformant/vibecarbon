@@ -137,8 +137,10 @@ describe('shared snippets census', async () => {
   // Provider facts: how a node of each provider finds its own addresses and id.
   // Hetzner attaches the private network after boot, so its scripts wait for
   // the interface themselves and install the guard that keeps its address.
+  // Its image re-reads the network settings at every boot, racing the public
+  // NIC's rename, so its scripts tell cloud-init to read them once.
   const BY_PROVIDER: Record<string, string[]> = {
-    hetzner: ['_hetzner-node-ips.sh', '_private-net-guard.sh'],
+    hetzner: ['_hetzner-node-ips.sh', '_private-net-guard.sh', '_hetzner-network-once.sh'],
     digitalocean: ['_do-metadata.sh'],
     linode: ['_linode-metadata.sh'],
     vultr: ['_vultr-metadata.sh'],
