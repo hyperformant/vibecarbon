@@ -84,7 +84,7 @@ function runGit(cwd, args) {
  *
  * @param {string} cwd
  * @param {'pre-commit'|'pre-push'} name
- * @returns {string|null} the hook's text
+ * @returns {string|null}
  */
 function hookText(cwd, name) {
   const result = spawnSync('git', ['rev-parse', '--git-path', `hooks/${name}`], {

@@ -392,7 +392,7 @@ export class S3CompatibleProvider {
    * retry via the terminal classifier — they're deterministic outcomes
    * (bucket missing / cross-account collision), not a provider blip. Only
    * actual transient errors (TimeoutError, 5xx) get retried by `_send`.
-   * @param {string} bucketName - Bucket name
+   * @param {string} bucketName
    * @returns {Promise<boolean>}
    */
   async bucketExists(bucketName) {
@@ -915,7 +915,7 @@ export class S3CompatibleProvider {
    * deletes from emptyAndDeleteBucket may not have fully propagated yet).
    * Transient errors get retried by `_send` itself; we only wrap
    * BucketNotEmpty in the operation-specific outer loop here.
-   * @param {string} bucketName - Bucket name
+   * @param {string} bucketName
    */
   async deleteBucket(bucketName) {
     // Some providers (observed on Hetzner's Ceph backend) return
@@ -1157,7 +1157,7 @@ export class S3CompatibleProvider {
    * (GET/HEAD) straight against the bucket. Scoped to explicit origins; a
    * wildcard is refused so a private bucket never answers credentialed
    * requests from arbitrary sites.
-   * @param {string} bucketName - Bucket name
+   * @param {string} bucketName
    * @param {string[]} allowedOrigins - Exact origins, e.g. ['https://example.com']
    * @param {object} [opts]
    * @param {number} [opts.untilVisibleMs=0] - keep retrying a 404 once a second for
@@ -1205,7 +1205,7 @@ export class S3CompatibleProvider {
    * throws, so the caller treats the rule as unknown. That includes
    * NoSuchBucket, which a young Hetzner bucket answers transiently even
    * though it exists.
-   * @param {string} bucketName - Bucket name
+   * @param {string} bucketName
    * @returns {Promise<string[]>}
    */
   async getBucketCorsOrigins(bucketName) {

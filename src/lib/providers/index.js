@@ -46,8 +46,8 @@ export function getProvider(providerName, apiToken) {
 
 /**
  * Get a provider class (not instantiated)
- * @param {string} providerName - Provider name
- * @returns {typeof BaseProvider} Provider class
+ * @param {string} providerName
+ * @returns {typeof BaseProvider}
  * @throws {Error} If provider not found
  */
 export function getProviderClass(providerName) {
@@ -209,9 +209,9 @@ export function resolveProviderToken(providerId) {
  * `vi.mock`).
  *
  * @param {string} providerId - Provider id (e.g. 'hetzner')
- * @param {string} accessKeyId - Object-storage access key
- * @param {string} secretAccessKey - Object-storage secret key
- * @param {string} region - Object-storage region
+ * @param {string} accessKeyId
+ * @param {string} secretAccessKey
+ * @param {string} region
  * @returns {Promise<object>} Object-storage provider instance
  * @throws {Error} If providerId is not a known provider
  */

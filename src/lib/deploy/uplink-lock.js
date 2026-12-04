@@ -75,12 +75,12 @@ function holderIsStale(holder, staleMs, now) {
 /**
  * Acquire the host-wide uplink lock. Resolves with an idempotent release.
  *
- * @param {object} [params]
- * @param {string} [params.lockDir]
- * @param {string} [params.label] - short tag for the wait/acquire log lines
- * @param {number} [params.staleMs]
- * @param {(ms: number) => Promise<void>} [params.sleep] - test seam
- * @param {(opts: object) => Promise<() => void>} [params.acquireHost] - test seam
+ * @param {object} [opts]
+ * @param {string} [opts.lockDir]
+ * @param {string} [opts.label] - short tag for the wait/acquire log lines
+ * @param {number} [opts.staleMs]
+ * @param {(ms: number) => Promise<void>} [opts.sleep] - test seam
+ * @param {(opts: object) => Promise<() => void>} [opts.acquireHost] - test seam
  * @returns {Promise<() => void>}
  */
 export async function acquireUplinkLock(opts = {}) {

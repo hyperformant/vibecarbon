@@ -553,7 +553,7 @@ export function loadGlobalRegistry(configDir = vibecarbonHome()) {
  * Register (or update) a project in the global registry.
  * Upserts by resolved absolute path.
  *
- * @param {string} name - Project name
+ * @param {string} name
  * @param {string} projectPath - Project directory path
  * @param {string} [configDir] - Config directory for testability
  */

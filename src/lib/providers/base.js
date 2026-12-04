@@ -1347,7 +1347,7 @@ export class BaseProvider {
   /**
    * Create a new server
    * @param {object} config - Server configuration
-   * @param {string} config.name - Server name
+   * @param {string} config.name
    * @param {string} config.serverType - Server type/size
    * @param {string} config.region - Region/location
    * @param {(string|number)[]} [config.sshKeys] - SSH key ID(s), preferred —
@@ -1384,7 +1384,7 @@ export class BaseProvider {
    * volumes) hands it to this, as a ledger line, instead of only warning.
    * Every destroy-side call passes it (tests/unit/destroy/entry-keep-class-table.test.ts).
    *
-   * @param {string|number} serverId - Server ID
+   * @param {string|number} serverId
    * @param {{waitUntilGone?: boolean, onLeftover?: (line: ServerLeftover) => void}} [options]
    * @returns {Promise<void|boolean>} void in default mode; in
    *   waitUntilGone mode, true if the server was present at delete time
@@ -1400,7 +1400,7 @@ export class BaseProvider {
    * `-new`-suffixed name to the permanent Pulumi-naming-convention name
    * (`${projectName}-${environment}[-${role}]`) so a later `destroy` or
    * `scale` invocation can find it by name again.
-   * @param {string|number} serverId - Server ID
+   * @param {string|number} serverId
    * @param {string} name - New server name
    * @returns {Promise<void>}
    */
@@ -1410,7 +1410,7 @@ export class BaseProvider {
 
   /**
    * Get server details
-   * @param {string|number} serverId - Server ID
+   * @param {string|number} serverId
    * @returns {Promise<object>}
    */
   async getServer(_serverId) {
@@ -1419,7 +1419,7 @@ export class BaseProvider {
 
   /**
    * Wait for a server to become ready/running
-   * @param {string|number} serverId - Server ID
+   * @param {string|number} serverId
    * @param {number} [timeout] - Timeout in milliseconds; subclasses default it
    *   to `this.constructor.WAIT_FOR_SERVER_TIMEOUT_MS` so the budget is
    *   provider-owned.
@@ -1438,7 +1438,7 @@ export class BaseProvider {
    * this.apiRequest()/fetchWithRetry, since `status` runs this probe on
    * every invocation and a retry policy would multiply its worst-case
    * latency for no benefit.
-   * @param {string|number} serverId - Server ID
+   * @param {string|number} serverId
    * @returns {Promise<{status: string, serverType: string|null}|null>}
    */
   async getServerSummary(_serverId) {
@@ -1625,7 +1625,7 @@ export class BaseProvider {
 
   /**
    * Look up a firewall by its exact name.
-   * @param {string} name - Firewall name
+   * @param {string} name
    * @returns {Promise<object|null>} The firewall, or null when no firewall
    *   has the name: callers use that as the "does this env's firewall exist
    *   yet?" check for a not-yet-deployed environment. A short rules listing
@@ -1650,7 +1650,7 @@ export class BaseProvider {
    * a set-style write; Vultr, which has none, applies it as a create-first
    * minimal diff that keeps the rules it keeps, and deletes only rules
    * `basis` held, so a rule another writer made since the read stays.
-   * @param {string|number} firewallId - Firewall ID
+   * @param {string|number} firewallId
    * @param {object[]} rules - Full replacement rule list
    * @param {object} [basis] - the firewall as this provider's
    *   findFirewallByName read it, which `rules` was built from. Callers pass
@@ -1727,7 +1727,7 @@ export class BaseProvider {
   /**
    * Delete a firewall by its exact name, detaching it from any attached
    * resources first if the provider requires that before deletion.
-   * @param {string} name - Firewall name
+   * @param {string} name
    * @returns {Promise<{deleted: boolean, everExisted: boolean, apiError: (Error|null)}>}
    */
   async deleteFirewallByName(_name) {
@@ -1840,7 +1840,7 @@ export class BaseProvider {
 
   /**
    * Delete a volume by ID.
-   * @param {number|string} volumeId - Volume ID
+   * @param {number|string} volumeId
    * @returns {Promise<boolean>} true on success or if already gone
    */
   async deleteVolume(_volumeId) {
@@ -1869,7 +1869,7 @@ export class BaseProvider {
 
   /**
    * Delete a load balancer by ID.
-   * @param {number|string} lbId - Load balancer ID
+   * @param {number|string} lbId
    * @returns {Promise<boolean>} true on success or if already gone
    */
   async deleteLoadBalancer(_lbId) {
@@ -2035,7 +2035,7 @@ export class BaseProvider {
   /**
    * Fetch server types (and any per-region availability) from the
    * provider's API, populating SERVER_TYPES with live data.
-   * @param {string} apiToken - Provider API token
+   * @param {string} apiToken
    * @returns {Promise<boolean>} true if live data was loaded, false on failure
    */
   static async fetchServerTypes(_apiToken) {

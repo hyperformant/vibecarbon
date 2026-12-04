@@ -65,7 +65,7 @@ export function haStacksFrom(envConfig) {
  * @param {object} args
  * @param {object} args.Provider - a provider class
  * @param {string} args.standbyRegion
- * @param {{master?: string, db?: string, worker?: string}} args.primary - the primary's types
+ * @param {{master?: string, db?: string, worker?: string}} args.primary
  * @param {{masterServerType?: string, dbServerType?: string, workerServerType?: string}} [args.recorded]
  * @param {boolean} [args.requested] - `deploy -server-type` given: ignore the record
  * @returns {{masterServerType: string|null|undefined, dbServerType: string|null|undefined,

@@ -336,7 +336,7 @@ export function refuseUnreadyGitopsProject(projectDir, { environment }) {
  * shown only if the commit stops. Local only; the push sends it.
  *
  * @param {string} cwd - the project
- * @param {string} message - the commit message
+ * @param {string} message
  * @param {string} rerun - the command that does this again
  * @returns {{ committed: boolean,
  *   relation: ReturnType<typeof originRelation> }} whether a new commit was

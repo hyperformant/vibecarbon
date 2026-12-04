@@ -488,7 +488,7 @@ export class HetznerProvider extends BaseProvider {
    * Fetch server types and per-location pricing from the Hetzner API.
    * Populates SERVER_TYPES with live data and caches per-location availability.
    * Safe to call multiple times — returns cached data after the first successful fetch.
-   * @param {string} apiToken - Hetzner API token
+   * @param {string} apiToken
    * @returns {Promise<boolean>} true if live data was loaded, false on failure (fallback used)
    */
   static async fetchServerTypes(apiToken) {
@@ -1028,7 +1028,7 @@ export class HetznerProvider extends BaseProvider {
    * caller's job (env-only token gate in status.js) — a constructed
    * instance always has a truthy apiToken (BaseProvider's constructor
    * throws otherwise), so it's dropped here rather than duplicated.
-   * @param {number|string} serverId - Server ID
+   * @param {number|string} serverId
    * @returns {Promise<{status: string, serverType: string|null}|null>}
    */
   async getServerSummary(serverId) {
@@ -1133,7 +1133,7 @@ export class HetznerProvider extends BaseProvider {
    *     the old one is gone 409s with 'server name is already used
    *     (uniqueness_error)'.
    *
-   * @param {number|string} serverId - Server ID
+   * @param {number|string} serverId
    * @param {{waitUntilGone?: boolean}} [options]
    * @returns {Promise<void|boolean>} void in default mode; in waitUntilGone
    *   mode, `true` if the server was present at DELETE time (poll attempted),
@@ -1155,7 +1155,7 @@ export class HetznerProvider extends BaseProvider {
    * does; the caller (scale's rename-to-permanent-name step) wraps this in
    * its own non-critical try/catch, since the new server works fine under
    * its temporary name if the rename fails.
-   * @param {number|string} serverId - Server ID
+   * @param {number|string} serverId
    * @param {string} name - New server name
    * @returns {Promise<void>}
    */
@@ -1171,7 +1171,7 @@ export class HetznerProvider extends BaseProvider {
 
   /**
    * Get server details
-   * @param {number} serverId - Server ID
+   * @param {number} serverId
    * @returns {Promise<object>}
    */
   async getServer(serverId) {
@@ -1192,7 +1192,7 @@ export class HetznerProvider extends BaseProvider {
 
   /**
    * Wait for a server to become ready
-   * @param {number} serverId - Server ID
+   * @param {number} serverId
    * @param {number} [timeout=300000] - Timeout in ms (default 5 minutes)
    * @returns {Promise<object>}
    */
@@ -1321,7 +1321,7 @@ export class HetznerProvider extends BaseProvider {
    * `https://api.hetzner.cloud/v1` URL literal -> the
    * `${HetznerProvider.API_BASE}` template, producing the identical string.
    * fetchWithRetry usage/retry semantics unchanged).
-   * @param {string} name - Firewall name
+   * @param {string} name
    * @returns {Promise<object|null>} The firewall, or null when the read
    *   succeeded and none has that name
    * @throws on a non-2xx response: a read that failed says nothing about
@@ -1340,7 +1340,7 @@ export class HetznerProvider extends BaseProvider {
    * substitutions as findFirewallByName above). Throws on a non-2xx
    * response — unlike findFirewallByName, a failed rule-set write is never
    * silently swallowed.
-   * @param {string|number} firewallId - Firewall ID
+   * @param {string|number} firewallId
    * @param {object[]} rules - Full replacement rule list
    * @returns {Promise<void>}
    */
@@ -1467,7 +1467,7 @@ export class HetznerProvider extends BaseProvider {
    * project's firewalls once 25+ leaked firewalls accumulate, so the destroy
    * no-ops and the next deploy collides on "name is already used". Detaches
    * attached servers, then DELETEs, under a delete-until-gone poll.
-   * @param {string} name - Firewall name
+   * @param {string} name
    * @returns {Promise<{deleted: boolean, everExisted: boolean, apiError: (Error|null)}>}
    */
   async deleteFirewallByName(name) {
@@ -1693,7 +1693,7 @@ export class HetznerProvider extends BaseProvider {
 
   /**
    * Delete a volume by ID (verbatim move of `hetznerDeleteVolume`).
-   * @param {number|string} volumeId - Volume ID
+   * @param {number|string} volumeId
    * @returns {Promise<boolean>} true on success or 404
    */
   async deleteVolume(volumeId) {
@@ -1714,7 +1714,7 @@ export class HetznerProvider extends BaseProvider {
 
   /**
    * Delete a load balancer by ID (verbatim move of `hetznerDeleteLoadBalancer`).
-   * @param {number|string} lbId - Load balancer ID
+   * @param {number|string} lbId
    * @returns {Promise<boolean>} true on success or 404
    */
   async deleteLoadBalancer(lbId) {
