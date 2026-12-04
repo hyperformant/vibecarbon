@@ -109,7 +109,11 @@ import {
   checkStandbyPrimaryOnlyAbsent,
 } from '../checks/standby-addons.js';
 import { checkStateCopy } from '../checks/state-copy.js';
-import { checkStatusHealth, type RetiredServer } from '../checks/status-health.js';
+import {
+  checkStatusHealth,
+  type RetiredServer,
+  STATUS_WINDOW_AFTER_FLIP_MS,
+} from '../checks/status-health.js';
 import {
   checkNoNewCertificateRequest,
   checkOneCertificatePerName,
@@ -4000,7 +4004,7 @@ EOF`;
           const r = await checkStatusHealth({
             projectDir: config.projectDir,
             envName: config.envPrefix,
-            timeoutMs: recordJustMoved ? 360_000 : 180_000,
+            timeoutMs: recordJustMoved ? STATUS_WINDOW_AFTER_FLIP_MS : 180_000,
             retired: retiredAfterFailover('verify-status'),
             recordJustMoved,
           });
