@@ -99,6 +99,8 @@ export async function settlePendingTelemetry({ graceMs = 250 } = {}) {
     ]);
     for (const entry of entries) {
       if (pendingPosts.has(entry)) entry.controller.abort();
+      // A fetch that ignores its signal never settles; stop waiting on it.
+      pendingPosts.delete(entry);
     }
   } catch {
     // never break the exit path
