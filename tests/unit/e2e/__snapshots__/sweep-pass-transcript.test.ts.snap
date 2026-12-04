@@ -444,7 +444,6 @@ fetch DELETE /vpc/v2/regions/nl-ams/private-networks/n-1
 log   [t] [sweep] Orphaned Private Network n-2 (testapp-tr-net-gone) — deleting
 fetch DELETE /vpc/v2/regions/fr-par/private-networks/n-2
 fetch DELETE /vpc/v2/regions/nl-ams/private-networks/n-2
-warn  [t] [sweep] Private Network n-2 delete failed
 log   [t] [sweep] Orphaned Private Network n-3 (testapp-tr-net-refused) — deleting
 fetch DELETE /vpc/v2/regions/fr-par/private-networks/n-3
 fetch DELETE /vpc/v2/regions/nl-ams/private-networks/n-3
@@ -454,8 +453,8 @@ fetch DELETE /vpc/v2/regions/fr-par/private-networks/n-4
 warn  [t] [sweep] Private Network n-4 delete failed: connect ETIMEDOUT
 fetch GET /vpc/v2/regions/fr-par/vpcs?project_id=proj-1&page_size=100&page=1
 fetch GET /vpc/v2/regions/nl-ams/vpcs?project_id=proj-1&page_size=100&page=1
-warn  [t] [sweep] REGRESSION: destroy left 10 Scaleway orphan resource(s) (instances=1, volumes=3, security-groups=2, flexible-ips=1, load-balancers=1, private-networks-and-vpcs=1, buckets=0, ssh-keys=1). vibecarbon destroy did not free these — fix the corresponding destroy code path.
-result {"counts":{"servers":1,"volumes":3,"placementGroups":0,"firewalls":2,"floatingIps":1,"networks":1,"s3Buckets":0,"sshKeys":1,"loadBalancers":1},"enumFailed":true}"
+warn  [t] [sweep] REGRESSION: destroy left 11 Scaleway orphan resource(s) (instances=1, volumes=3, security-groups=2, flexible-ips=1, load-balancers=1, private-networks-and-vpcs=2, buckets=0, ssh-keys=1). vibecarbon destroy did not free these — fix the corresponding destroy code path.
+result {"counts":{"servers":1,"volumes":3,"placementGroups":0,"firewalls":2,"floatingIps":1,"networks":2,"s3Buckets":0,"sshKeys":1,"loadBalancers":1},"enumFailed":true}"
 `;
 
 exports[`Scaleway sweep: every pass, line for line > throwing listings: every pass reports and the sweep goes on 1`] = `
