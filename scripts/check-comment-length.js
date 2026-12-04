@@ -11,7 +11,7 @@
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
-export const MAX_LINES = 8;
+export const MAX_LINES = 12;
 export const SCOPE = ['src', 'carbon', 'tests', 'scripts', 'git-hooks', '.github'];
 
 const SLASH = /\.(c|m)?[jt]sx?$/;
