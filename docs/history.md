@@ -4981,7 +4981,7 @@ provider's DOC_PRICES is exactly its documented set),
 `tests/unit/lib/price-cache.test.ts`,
 `tests/unit/providers/fetch-prices.test.ts`.
 
-#### 2026-12-04: A probe waits for a slow boot and never starts an interpreter (#TBD)
+#### 2026-12-04: A probe waits for a slow boot and never starts an interpreter (#727)
 
 Every Kubernetes workload boots behind a startup probe that waits at least
 120 s (the app had 5 s), and every compose healthcheck counts no failure in
@@ -5041,7 +5041,7 @@ compose file and Dockerfile), `tests/unit/template/addon-first-boot.test.ts`,
 | Per-provider k3s `*db-init.sh` scripts | 2026-11-18 | The worker script with three flags; now rendered from it |
 | The GitOps deploy workflow (`deploy.yml`) and its GitHub Environment copies | 2026-11-26 | Its runner could not reach the cluster; Flux pulls instead. The cleanups #640 added for old copies went with the bridges on 2026-12-02 |
 | Compatibility bridges: migrations, cleanups, repairs and refusals for what an older CLI made | 2026-12-02 (#677) | No known users. An older project is created again |
-| The autoscaler's exec probe (`healthcheck.js`), its gRPC Health service and the image `HEALTHCHECK` | 2026-12-04 (#TBD) | A Node boot per probe starved the server it probed; the kubelet asks a loopback HTTP port |
+| The autoscaler's exec probe (`healthcheck.js`), its gRPC Health service and the image `HEALTHCHECK` | 2026-12-04 (#727) | A Node boot per probe starved the server it probed; the kubelet asks a loopback HTTP port |
 
 ## Problems that keep coming back
 
