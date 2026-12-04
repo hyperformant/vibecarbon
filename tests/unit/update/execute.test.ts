@@ -12,6 +12,7 @@ import {
   drainArgv,
   executeUpdatePlan,
   markArgv,
+  podsWithACopyElsewhere,
   releaseLeftoverCordons,
   startOutageMonitor,
   uncordonArgv,
@@ -531,6 +532,17 @@ function world(specs: Spec[], opts: { publicUnreachable?: boolean; publicAnswer?
             : 'from-before';
         return JSON.stringify({ items: [{ metadata: { name }, spec: { renewTime } }] });
       }
+      if (verb === 'delete' && rest[0] === 'pod') {
+        const failing = servers.find((s) => s.failKubectl === 'delete pod');
+        if (failing)
+          throw Object.assign(new Error('Command failed: ssh ...'), {
+            status: 1,
+            stdout: '',
+            stderr: `error: delete failed for ${failing.name}\n`,
+          });
+        return '';
+      }
+      if (cmd === 'get pods -A -o json') return JSON.stringify({ items: allPods() });
       if (verb === 'get' && rest[0] === 'pods' && rest.includes('--field-selector')) {
         const name = String(rest[rest.indexOf('--field-selector') + 1]).replace(
           'spec.nodeName=',
@@ -668,11 +680,14 @@ const PKG = 'linux-image-7.0.0-50-generic';
 // reboot never happened, so a rerun is not refused with "already loaded".
 // RemainAfterElapse is a [Timer] setting (systemd.timer(5)), so it goes to
 // the timer unit: `-p` would set it on the service, which refuses it.
+// AccuracySec: a timer's default accuracy is one minute, so without it the
+// reboot started up to a minute late.
 const REBOOT = [
   'systemd-run',
   '--on-active=2',
   '--collect',
   '--timer-property=RemainAfterElapse=no',
+  '--timer-property=AccuracySec=100ms',
   '--unit=vibecarbon-update-reboot',
   'systemctl',
   'reboot',
@@ -1636,6 +1651,64 @@ describe('executeUpdatePlan on k8s', () => {
     expect(first(w.calls, 'uncordon')).toBe(-1);
   });
 
+  // A pod that restarts in place stays listed as Ready at its old address
+  // until the kubelet reports again, and until then requests sent to it fail
+  // while its copy on another node answers. So it leaves before the reboot.
+  it('deletes the master pod that has a copy Ready on another node, after the cordon and before the reboot', async () => {
+    const w = world([
+      {
+        name: 'master',
+        ip: MASTER_IP,
+        rebootRequired: true,
+        pkgs: [PKG],
+        appReplicaSet: 'scaledDown',
+      },
+    ]);
+    const res = await w.clock.run(
+      executeUpdatePlan(planOf(step(k8s('master', 'master', MASTER_IP))), makeCtx(), w.deps),
+    );
+    expect(res.stoppedAt).toBeNull();
+    const deletes = w.calls.filter((c) => c.argv[0] === 'delete');
+    expect(deletes.map((c) => c.argv)).toEqual([
+      ['delete', 'pod', '-n', 'vibecarbon', 'app-master', '--timeout=300s'],
+    ]);
+    expect(deletes[0].opts).toMatchObject({ timeout: 360_000 });
+    expect(first(w.calls, 'delete')).toBeGreaterThan(first(w.calls, 'cordon'));
+    expect(first(w.calls, 'delete')).toBeLessThan(first(w.calls, 'reboot'));
+    expect(first(w.calls, 'drain')).toBe(-1);
+  });
+
+  it('deletes nothing on a master whose pods have no copy on another node', async () => {
+    const w = world([{ name: 'master', ip: MASTER_IP, rebootRequired: true, pkgs: [PKG] }]);
+    const res = await w.clock.run(
+      executeUpdatePlan(planOf(step(k8s('master', 'master', MASTER_IP))), makeCtx(), w.deps),
+    );
+    expect(res.stoppedAt).toBeNull();
+    expect(first(w.calls, 'delete')).toBe(-1);
+  });
+
+  it('stops before the reboot, still cordoned, when that delete fails', async () => {
+    const w = world([
+      {
+        name: 'master',
+        ip: MASTER_IP,
+        rebootRequired: true,
+        pkgs: [PKG],
+        appReplicaSet: 'scaledDown',
+        failKubectl: 'delete pod',
+      },
+    ]);
+    const res = await w.clock.run(
+      executeUpdatePlan(planOf(step(k8s('master', 'master', MASTER_IP))), makeCtx(), w.deps),
+    );
+    expect(res.stoppedAt).toMatchObject({
+      restarted: false,
+      error: 'could not drain master: it exited 1\n  error: delete failed for master',
+      hint: CORDONED_HINT,
+    });
+    expect(first(w.calls, 'reboot')).toBe(-1);
+  });
+
   it('stops before the reboot, still cordoned, when the drain fails', async () => {
     const w = world([{ ...worker, failKubectl: 'drain' }]);
     const res = await runWorker(w);
@@ -2501,5 +2574,79 @@ describe('the time each phase of each server took', () => {
     );
     expect(w.calls.some((c) => c.argv.join(' ').includes('journalctl'))).toBe(false);
     expect(perf.lines).toEqual([]);
+  });
+});
+
+describe('podsWithACopyElsewhere', () => {
+  const rs = controller('ReplicaSet', 'app-5d8f', 'rs-app');
+  const p = (
+    name: string,
+    nodeName: string,
+    owner: ReturnType<typeof controller>,
+    over: { ready?: string; phase?: string; deleting?: boolean; namespace?: string } = {},
+  ) => ({
+    metadata: {
+      namespace: over.namespace ?? 'vibecarbon',
+      name,
+      ownerReferences: [owner],
+      ...(over.deleting && { deletionTimestamp: '2026-12-04T16:00:00Z' }),
+    },
+    spec: { nodeName },
+    status: {
+      phase: over.phase ?? 'Running',
+      conditions: [
+        { type: 'Ready', status: over.ready ?? 'True', lastTransitionTime: '2026-12-04T15:00:00Z' },
+      ],
+    },
+  });
+  const names = (pods: object[]) => Object.fromEntries(podsWithACopyElsewhere(pods, 'master'));
+
+  it('names the pod whose ReplicaSet has a pod Ready on another node, by namespace', () => {
+    const other = controller('ReplicaSet', 'web-7f9c', 'rs-web');
+    expect(
+      names([
+        p('app-a', 'master', rs),
+        p('app-b', 'worker-1', rs),
+        p('web-a', 'master', other, { namespace: 'tools' }),
+        p('web-b', 'worker-1', other, { namespace: 'tools' }),
+      ]),
+    ).toEqual({ vibecarbon: ['app-a'], tools: ['web-a'] });
+  });
+
+  // Each of these leaves the only copy that can answer where it is.
+  it.each([
+    ['its only copies are on the same node', [p('app-a', 'master', rs), p('app-b', 'master', rs)]],
+    [
+      'the copy elsewhere is not Ready',
+      [p('app-a', 'master', rs), p('app-b', 'worker-1', rs, { ready: 'False' })],
+    ],
+    [
+      'the copy elsewhere is still Pending',
+      [p('app-a', 'master', rs), p('app-b', 'worker-1', rs, { phase: 'Pending' })],
+    ],
+    [
+      'the copy elsewhere is being deleted',
+      [p('app-a', 'master', rs), p('app-b', 'worker-1', rs, { deleting: true })],
+    ],
+    [
+      'the pod is already being deleted',
+      [p('app-a', 'master', rs, { deleting: true }), p('app-b', 'worker-1', rs)],
+    ],
+    [
+      'a StatefulSet owns it, whose pods are not interchangeable',
+      [
+        p('db-0', 'master', controller('StatefulSet', 'db', 'sts-db')),
+        p('db-1', 'worker-1', controller('StatefulSet', 'db', 'sts-db')),
+      ],
+    ],
+    [
+      'a DaemonSet owns it, which runs one pod on every node',
+      [
+        p('csi-a', 'master', controller('DaemonSet', 'csi', 'ds-csi')),
+        p('csi-b', 'worker-1', controller('DaemonSet', 'csi', 'ds-csi')),
+      ],
+    ],
+  ])('names nothing when %s', (_why, pods) => {
+    expect(names(pods)).toEqual({});
   });
 });
