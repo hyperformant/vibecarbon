@@ -349,12 +349,6 @@ describe('the snapshot prefix and apex reach the servers as data', () => {
     expect(fn.match(/pickIssuerName\(/g)).toBeNull();
   });
 
-  it('create copies the script, executable', () => {
-    const src = read('src/create.js');
-    expect(src).toContain("copyTemplate('backup/tls-snapshot.sh'");
-    expect(src).toContain("chmodSync(join(projectDir, 'backup/tls-snapshot.sh'), 0o755)");
-  });
-
   it('the backup Role can read the vibecarbon-tls Secret and no other', async () => {
     const { loadAll } = await import('js-yaml');
     const role = (

@@ -524,6 +524,12 @@ describe('create-vibecarbon E2E', () => {
         );
       }
     });
+
+    it('ships the compose TLS snapshot script, executable (compose-backup.sh runs it)', () => {
+      const path = join(projectDir(), 'backup/tls-snapshot.sh');
+      expect(existsSync(path), 'missing backup/tls-snapshot.sh').toBe(true);
+      expect(statSync(path).mode & 0o111, 'tls-snapshot.sh is not executable').not.toBe(0);
+    });
   });
 
   describe('project creation initializes git by default', () => {

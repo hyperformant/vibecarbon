@@ -1,45 +1,96 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-// The env.ts behavior (defaults, envBool, required vars) is tested against the
-// real module in carbon/tests/unit/server/env-{auth,bool,db}.test.ts.
+// Defaults, envBool and the required vars are tested against the real module
+// in carbon/tests/unit/server/env-{auth,bool,db}.test.ts.
+
+// env.ts validates process.env at import time and exits on failure, so every
+// case supplies the required vars and varies only the ones it is about.
+const REQUIRED = {
+  BETTER_AUTH_SECRET: 'test-auth-secret-at-least-32-characters-long',
+  SITE_URL: 'http://app.test',
+  DB_HOST: 'db.test',
+  DB_PASSWORD: 'pw',
+  NODE_ENV: 'test',
+};
+const TOUCHED = [
+  ...Object.keys(REQUIRED),
+  'DB_PORT',
+  'DATABASE_URL',
+  'SMTP_ADMIN_EMAIL',
+  'SMTP_PORT',
+  'REDIS_URL',
+  'GOOGLE_ENABLED',
+  'MICROSOFT_ENABLED',
+  'MAGIC_LINK_ENABLED',
+];
+const saved: Record<string, string | undefined> = {};
+
+async function loadEnv(overrides: Record<string, string | undefined>) {
+  for (const k of TOUCHED) saved[k] = process.env[k];
+  vi.resetModules();
+  for (const k of TOUCHED) delete process.env[k];
+  for (const [k, v] of Object.entries({ ...REQUIRED, ...overrides })) {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+  return (await import('../../../carbon/src/server/lib/env.js')).env;
+}
+
+afterEach(() => {
+  for (const [k, v] of Object.entries(saved)) {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+  vi.restoreAllMocks();
+});
+
 describe('Environment variable validation', () => {
-  // ==========================================================================
-  // DRIFT GUARDS — pin the real carbon/ source this mirror models.
-  // ==========================================================================
+  // Regression: docker-compose `env_file: .env` surfaces an unset optional var
+  // as "", and a blank SMTP_ADMIN_EMAIL crash-looped the app on .email().
+  it('boots with blank optionals and reads them as unset', async () => {
+    const env = await loadEnv({ SMTP_ADMIN_EMAIL: '', REDIS_URL: '', SMTP_PORT: '' });
+    expect(env.SMTP_ADMIN_EMAIL).toBeUndefined();
+    expect(env.REDIS_URL).toBeUndefined();
+    expect(env.SMTP_PORT).toBeUndefined();
+  });
+
+  // z.coerce.boolean() would read "false" and "1" as true.
+  it('turns a flag on only for the literal "true"', async () => {
+    const env = await loadEnv({
+      MAGIC_LINK_ENABLED: 'false',
+      GOOGLE_ENABLED: '1',
+      MICROSOFT_ENABLED: undefined,
+    });
+    expect([env.MAGIC_LINK_ENABLED, env.GOOGLE_ENABLED, env.MICROSOFT_ENABLED]).toEqual([
+      false,
+      false,
+      false,
+    ]);
+    expect((await loadEnv({ MAGIC_LINK_ENABLED: undefined })).MAGIC_LINK_ENABLED).toBe(true);
+  });
+
+  // Discrete DB_* vars, never a URL: a password would need URL-encoding.
+  it('refuses a DATABASE_URL in place of the DB_* vars', async () => {
+    const exit = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
+      throw new Error(`exit ${code}`);
+    }) as never);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await expect(
+      loadEnv({
+        DATABASE_URL: 'postgres://postgres:pw@db.test:5432/postgres',
+        DB_HOST: undefined,
+        DB_PASSWORD: undefined,
+      }),
+    ).rejects.toThrow('exit 1');
+    expect(exit).toHaveBeenCalledWith(1);
+  });
+
   describe('drift guards (carbon/src/server/lib/env.ts)', () => {
     const src = readFileSync(join(process.cwd(), 'carbon/src/server/lib/env.ts'), 'utf-8');
 
-    it('strips empty strings into a cleaned object before validating', () => {
-      // Must filter empties into a cleaned object and parse THAT, not raw process.env.
-      expect(src).toMatch(/filter\(\(\[, value\]\) => value !== ''\)/);
-      expect(src).toMatch(/safeParse\(cleanedEnv\)/);
-    });
-
-    it('defines envBool with the literal-"true" contract, not z.coerce.boolean()', () => {
-      expect(src).toMatch(/const envBool =/);
-      expect(src).toMatch(/v === 'true'/);
-      // Boolean flags must go through envBool...
-      expect(src).toMatch(/MAGIC_LINK_ENABLED: envBool\(true\)/);
-      expect(src).toMatch(/GOOGLE_ENABLED: envBool\(false\)/);
-      // ...and no ENABLED field may use z.coerce.boolean() (the old 'false' bug).
-      // (A bare z.coerce.boolean() reference survives only in the explanatory
-      // comment, so match the field-assignment form specifically.)
-      expect(src).not.toMatch(/_ENABLED: z\.coerce\.boolean/);
-    });
-
-    it('declares the DB_* vars exactly as this mirror does', () => {
-      expect(src).toContain('DB_HOST: z.string().min(1),');
-      expect(src).toContain('DB_PORT: z.coerce.number().int().positive().default(5432),');
-      expect(src).toContain("DB_USER: z.string().min(1).default('app_service'),");
-      expect(src).toContain('DB_PASSWORD: z.string().min(1),');
-      expect(src).toContain("DB_NAME: z.string().min(1).default('postgres'),");
-      // Never a connection URL: a password would need URL-encoding.
-      expect(src).not.toMatch(/DATABASE_URL/);
-    });
-
-    it('declares the required auth and origin vars exactly as this mirror does', () => {
+    it('declares the required auth and origin vars', () => {
       expect(src).toContain('BETTER_AUTH_SECRET: z.string().min(32),');
       expect(src).toContain('SITE_URL: z.string().url(),');
     });
