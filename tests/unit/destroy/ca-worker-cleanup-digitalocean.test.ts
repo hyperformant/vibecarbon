@@ -184,17 +184,20 @@ describe('cleanupAutoscalerWorkers — DigitalOcean fixtures (Task 7)', () => {
   });
 
   it('excludes Pulumi-managed droplets tagged role=master/database/worker', async () => {
+    // The real Pulumi-managed shape: this cluster's tags, marked static.
+    const pulumiManaged = (role: string) =>
+      encodeLabels({
+        role,
+        'cluster-autoscaler/node': 'static',
+        cluster: CLUSTER_NAME,
+        environment: ENVIRONMENT,
+      });
     installFetchRouter({
       vpcs: [{ id: VPC_ID, name: `${CLUSTER_NAME}-network` }],
       droplets: [
-        { id: 401, name: 'master-1', vpc_uuid: VPC_ID, tags: encodeLabels({ role: 'master' }) },
-        {
-          id: 402,
-          name: 'db-1',
-          vpc_uuid: VPC_ID,
-          tags: encodeLabels({ role: 'db' }),
-        },
-        { id: 403, name: 'worker-1', vpc_uuid: VPC_ID, tags: encodeLabels({ role: 'worker' }) },
+        { id: 401, name: 'master-1', vpc_uuid: VPC_ID, tags: pulumiManaged('master') },
+        { id: 402, name: 'db-1', vpc_uuid: VPC_ID, tags: pulumiManaged('db') },
+        { id: 403, name: 'worker-1', vpc_uuid: VPC_ID, tags: pulumiManaged('worker') },
       ],
     });
 

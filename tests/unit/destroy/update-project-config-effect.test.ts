@@ -127,7 +127,9 @@ describe('updateProjectConfigEffect (DESTROY_EFFECTS.updateProjectConfig)', () =
   it('does not record an identity when the destroy is unverified (the live entry is kept instead)', async () => {
     const ctx = makeCtx({ pulumiDestroyFailed: true });
     await DESTROY_EFFECTS.updateProjectConfig(ctx);
-    expect(ctx.projectConfig).not.toHaveProperty('destroyedEnvironments');
+    // What reaches the file: the effect writes through updateProjectConfig,
+    // never onto ctx.projectConfig.
+    expect(store.state.writes.filter((w) => 'destroyedEnvironments' in w)).toEqual([]);
   });
 
   it('keeps the environment entry and never writes the config when pulumiDestroyFailed is true', async () => {
