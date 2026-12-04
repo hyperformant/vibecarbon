@@ -93,40 +93,17 @@ export function ciAvailable(cwd = process.cwd()) {
 }
 
 /**
- * Resolve the build mode for a deploy.
- *
- * Returns one of: 'local' | 'direct' | 'push'.
- *
- *   - 'local'  — k3s + compose default: build the image on the operator's
- *                machine and ship it to the server directly (compose: the
- *                layer delta, deploy/layer-delta.js, into the server or the
- *                k3s master's registry). No
- *                registry round-trip. Compose runs the
- *                local build in parallel with `iac.upStack` (Pulumi VPS
- *                provisioning) so the build cost is hidden behind the
- *                ~109s VM-provisioning window.
- *   - 'direct' — compose legacy: build over `DOCKER_HOST=ssh://` against
- *                the new VPS. Slower (sequential after upStack) but works
- *                when the operator has no local Docker. Selected via
- *                `--direct`, or auto-fallback when `docker` is missing.
- *   - 'push'   - compose: GitHub Actions builds the image (a push to main
- *                triggers it), and the deploy has the server pull it from
- *                ghcr.io. The workflow never deploys. Default when CI/CD is
- *                configured.
- *
- * K8s/k8s-ha is always 'local'. `vibecarbon configure cicd <env>` hands a
- * running cluster to Flux, which pulls k8s/ from the repo; that doesn't go
- * through this function.
- *
- * Compose modes auto-detect the default. The interactive compose prompt
- * (lib/deploy/prompts.js) lets the operator override by mutating
- * args.direct or args.push when CI/CD is configured; this function
- * honors that mutation. --yes deploys take the auto-detected default.
- *
- * Pre-PR-5 (2026-04-25 spec): five flags (`--direct`/`--push`/`--build-local`/
- * `--gitops`/`--no-gitops`) gated this with a precedence ladder. PR 5
- * collapsed them to one default per mode. The `--gitops` path moved
- * to a new `vibecarbon configure cicd <env>` subcommand (PR 7).
+ * Resolve the build mode for a deploy: 'local' | 'direct' | 'push'.
+ *   - 'local': build on the operator's machine and ship the image to the
+ *     server or the k3s master's registry (compose: the layer delta,
+ *     deploy/layer-delta.js), in parallel with `iac.upStack`. Always on k8s.
+ *   - 'direct': compose, built over `DOCKER_HOST=ssh://` after upStack; chosen
+ *     at the prompt, or automatically when local `docker` is missing.
+ *   - 'push': compose; GitHub Actions builds on a push to main and the server
+ *     pulls from ghcr.io. The default when CI/CD is configured.
+ * The compose prompt (lib/deploy/prompts.js) may set args.direct or args.push,
+ * which this honors; -y takes the default. A GitOps cluster's Flux pull
+ * (`configure cicd`) does not go through here.
  */
 export function resolveBuildMode(args = {}, cwd = process.cwd(), deployMode = null) {
   // The deployMode the record holds, read through the tier registry.
@@ -440,25 +417,13 @@ export function installCiFiles(cwd = process.cwd()) {
 }
 
 /**
- * Point the Docker/K8s image refs and the Flux GitRepository URLs at the real
- * GitHub owner and repo. At `vibecarbon create` time GITHUB_OWNER defaults
- * to the project name (see create.js); `configure` → CI/CD learns the real
- * pair from `gh repo view` (or the operator-supplied owner) and rewrites
- * every place that baked in the wrong one:
- *   - `ghcr.io/<wrong>/<project>` (app image refs in docker-compose, the k8s
- *     Deployment, the backup CronJob and the production overlay)
- *   - `github.com/<wrong>/<project>` (the Flux GitRepository source URL in
- *     both cluster files)
- *
- * The Flux URL rewrite was missing before 2026-04-22 and caused the
- * GitRepository to fail with "authentication required": the URL owner was
- * the project name, the auth token was scoped to the real repo, so
- * source-controller's git clone 403'd and deploy.yml's `kubectl wait` for
- * vibecarbon-base hit its 10m timeout.
- *
- * One writer with the GitOps deploy's rewrite (writeGitHubRefs,
- * lib/template-edits.js), which also records the pair so `upgrade` keeps it
- * on every file it replaces and reads these edits as the CLI's, not yours.
+ * Point the image refs (`ghcr.io/<owner>/<project>`: compose, the k8s
+ * Deployment, the backup CronJob, the production overlay) and the Flux
+ * GitRepository URLs (`github.com/<owner>/<project>`, both cluster files) at
+ * the real GitHub owner and repo; `create` used the project name. Both must
+ * change: a Flux URL on the wrong owner fails the clone with "authentication
+ * required". One writer with the GitOps deploy's rewrite (writeGitHubRefs,
+ * lib/template-edits.js), which records the pair so `upgrade` keeps it.
  *
  * @param {string} projectName
  * @param {string} githubOwner

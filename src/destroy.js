@@ -337,21 +337,6 @@ async function emptyStackListingDoubt(providerId, s3Config, projectName) {
 }
 
 /**
- * Remove local SSH keys, known_hosts, kubeconfigs, and deploy-state for the
- * given environment. Idempotent — files that don't exist are skipped.
- *
- * Why: the deploy-state file marks `s3-setup` (and other steps) as completed,
- * keyed by an inputs hash. After `destroy` deletes the project's S3 bucket,
- * a subsequent `vibecarbon deploy` (e.g. e2e restore step's re-deploy)
- * computes the same hash, shouldSkip returns true, and Pulumi tries to use
- * the just-deleted bucket — failing with NoSuchBucket on `pulumi stack
- * select`. The deploy-state file is on the cleanup list at the bottom of
- * destroy.js, but the compose and compose-ha branches each `return;` early,
- * bypassing the cleanup. Factor it out and call from each early return —
- * observed in compose restore re-deploys hitting this exact NoSuchBucket
- * error.
- */
-/**
  * The HA pair as resolvePair reads it, for a teardown: destroy takes both
  * sides whatever role each holds, and is the escape hatch for a
  * misconfigured environment, so a pair resolvePair refuses (both sides on one
@@ -612,6 +597,9 @@ export async function preDestroyBackup(
   }
 }
 
+// Remove the environment's SSH keys, known_hosts, kubeconfigs and deploy-state
+// files; missing ones are skipped. A stale deploy-state would let the next
+// deploy skip `s3-setup` and use the bucket this destroy deleted.
 function cleanupLocalEnvFiles(cwd, envName) {
   const cleanupPaths = [
     sshKeyPathFor(envName, cwd),
@@ -753,48 +741,25 @@ async function cleanupLoadBalancers(provider, projectName, envName) {
 }
 
 /**
- * Sweep cluster-autoscaler-spawned servers BEFORE `pulumi destroy`.
+ * Delete cluster-autoscaler workers by provider API before `pulumi destroy`:
+ * they are outside Pulumi state, and one left on the cluster network fails the
+ * network delete with "still in use". Part of an explicit destroy, so it needs
+ * no -orphans.
  *
- * CA-spawned servers exist outside Pulumi state. If they remain attached to
- * the cluster network when `pulumi destroy` runs, the network/firewall
- * destroy fails with "still in use". This function removes them via the
- * provider's API directly (no SSH, no Pulumi state).
+ * Matched by labels alone: `cluster-autoscaler/node: worker-pool` plus this
+ * cluster's `cluster` (`<project>-<environment>`) and `environment` labels,
+ * which carbon-autoscaler stamps from renderCarbonAutoscalerConfig's
+ * serverLabels. Static workers carry `cluster-autoscaler/node: static`, and a
+ * label-less server is never taken. Labels and volumes are read through
+ * serverLabels and serverVolumeIds, the same on every provider.
  *
- * Match: the labels alone. A worker carries `cluster-autoscaler/node:
- * worker-pool` and this cluster's `cluster` and `environment` labels, attached
- * at server-create time by carbon-autoscaler (the in-repo externalgrpc
- * backend), which reads them from the rendered carbon-autoscaler-config
- * Secret's `nodeGroups.worker-pool.serverLabels` (renderCarbonAutoscalerConfig).
- * A label-less server in the cluster network is never taken: the fallback for
- * pre-Phase-4 workers took any unlabelled server there, and no such worker is
- * left. `project` is not needed: `cluster` is `<project>-<environment>`, so
- * the two labels together name one project.
- *
- * Static (Pulumi-managed) workers carry `cluster-autoscaler/node: static`
- * (Phase 3), so they never match.
- *
- * Per feedback_orphan_auto_destroy_hazard.md: this is in-scope cleanup of
- * an EXPLICIT destroy target (the user invoked `vibecarbon destroy <env>`),
- * NOT orphan destruction across foreign Pulumi stacks. No
- * `-orphans` requirement.
- *
- * Cloud-shaped field reads (labels, attached volumes) go through the
- * provider's accessors (serverLabels, serverVolumeIds), so the matching is
- * the same on every provider.
- *
- * @param {import('./lib/providers/base.js').BaseProvider} provider - Provider
- *                               instance (write scope required).
- * @param {string} clusterName - The cluster's Pulumi-naming prefix
- *                               (`<projectName>-<environment>`), the value of
- *                               its workers' `cluster` label.
+ * @param {import('./lib/providers/base.js').BaseProvider} provider - write scope required.
+ * @param {string} clusterName - `<projectName>-<environment>`, its workers' `cluster` label.
  * @param {{environment: string, onLeftover?: Function}} options -
- *                               `environment` is the stack's, the value of
- *                               its workers' `environment` label.
+ *   `environment` is the stack's, its workers' `environment` label.
  * @returns {Promise<{deleted: string[], failed: Array<{name: string, id: string|number, reason: string}>, volumeIds: (string|number)[]}>}
- *   `failed` are matched CA workers whose delete threw. They used to be
- *   swallowed: a surviving CA worker is both a billing leak AND the reason
- *   `pulumi destroy` then fails the network delete with "still in use", so the
- *   silence cost two diagnoses at once.
+ *   `failed` are matched workers whose delete threw, reported because a
+ *   surviving worker bills and blocks the network delete.
  */
 async function cleanupAutoscalerWorkers(provider, clusterName, { environment, onLeftover } = {}) {
   if (!environment) throw new Error('cleanupAutoscalerWorkers needs the stack environment');
@@ -957,85 +922,18 @@ const VOLUME_DETACH_POLL_MS = 5_000;
 const idKey = (id) => String(id);
 
 /**
- * Find and delete orphaned volumes created by the Kubernetes CSI driver.
- * These volumes are created via PersistentVolumeClaims, live outside every
- * Pulumi stack, and persist after server deletion.
+ * Delete a k8s cluster's leftover CSI volumes, only after `pulumi destroy`.
+ * Why: docs/decisions/2026-11-20-a-k8s-destroy-deletes-csi-volumes-after-the-servers.md
  *
- * This is the ONLY place a k8s destroy deletes a cluster volume, and it runs
- * after `pulumi destroy` has deleted the servers. Nothing before that deletes,
- * detaches or releases one (not through the cluster's PVCs either):
- * terraform-provider-digitalocean's Droplet delete detaches every volume DO
- * lists on the droplet and fails on a 404 for one that is already gone, and
- * DO's listing can name a deleted volume again seconds after a read that did
- * not (e2e run 44653733007). Each server delete detaches volumes that still
- * exist, and this deletes them by the ids captured before the teardown.
- * tests/unit/destroy/csi-volumes-after-servers.test.ts holds the order.
- *
- * TWO TIERS OF MATCH, AND WHY THE DIFFERENCE IS THE WHOLE DESIGN
- * --------------------------------------------------------------
- * IDENTITY matches prove the volume belongs to THIS environment:
- *   - `knownVolumeIds` — captured from the cluster's own PersistentVolumes
- *     before teardown (lib/csi-volumes.js) and from the ids attached to this
- *     cluster's servers during the pre-scan;
- *   - a `kubernetes.io/cluster=<clusterName>` label (exact).
- * These are deleted whenever detached, and are the only ones the detach
- * re-sweep waits on.
- *
- * A server's name is NOT one of them. envConfig.servers records role words
- * (`master`, `db`, `worker-1`), and a CSI volume is `pvc-` plus hex, so about
- * one in sixteen of ANY cluster's volumes contains `db`. That match claimed an
- * attached volume of another live cluster on the account (GitHub run
- * 43680508383, linode/k8s): destroy waited for it to detach, which would have
- * deleted it, then reported it LEAKED and kept the env's buckets.
- * tests/unit/destroy/orphaned-volumes-foreign-name-match.test.ts holds this.
- *
- * Nor is the cluster name inside a volume's name. Nothing vibecarbon creates
- * names a volume that way (CSI volumes are `pvc-…`), and `<project>-<env>` is
- * a substring of other projects' and environments' names (`app-prod` inside
- * `myapp-prod-…` and `app-prod2-…`), so that match could only claim somebody
- * else's volume. tests/unit/destroy/cluster-name-exact-match.test.ts.
- *
- * HEURISTIC matches only prove the volume looks like SOME vibecarbon cluster's:
- *   - a `pvc-<uuid>` name in one of this cluster's regions,
- *   - a `project=<projectName>` volume label (live since the hcloud CSI driver
- *     was bumped to v2.18.1 — but still only PROJECT-scoped: every environment
- *     of the project stamps the same value, see lib/csi-volumes.js),
- *   - a CSI pvc-namespace label of `vibecarbon`.
- * A parallel rig, a second environment, or a customer's own cluster in the
- * same region can produce every one of these. RCA 2026-07-18 is the receipt:
- * a concurrent CI matrix's sweep deleted another LIVE rig's volumes while they
- * were legitimately detached mid-reseed, because "unattached pvc-*" was the
- * only signal available. So heuristic matches are gated:
- *   - `identityComplete` (layer 1 captured every cluster's PV list) => the
- *     answer is already known and complete; anything the capture did NOT list
- *     is by definition not ours. Defer + report, never delete.
- *   - a `foreignRegions` entry => some server we do not own is still running
- *     in that region, so a live cluster may own this volume. Defer + report.
- *   - a provider with `ORPHAN_VOLUME_REGION_GUESS` false (Vultr and
- *     Scaleway, whose CSI volumes carry no tags) => a
- *     `pvc-in-cluster-region` match is the only signal left, and it proves
- *     nothing about the environment. Defer + report.
- * Deferrals are loud and land in the destroy summary with the exact volume
- * names, and the operator deletes them in the provider's console once no
- * live cluster owns them (the hint says so). No later vibecarbon command
- * collects one: nothing new proves whose it is by then, and on Vultr and
- * Scaleway, whose CSI volumes carry no tags, nothing ever can.
- *
- * ATTACHMENT ORDERING (2026-07-30 — six detached, unlabeled `pvc-*` volumes
- * survived a fully green Hetzner k8s run's final destroy). A volume that still
- * reports an attachment when a single, un-retried pass scans is skipped
- * forever: both clouds clear the attachment ASYNCHRONOUSLY after the server
- * delete completes, so the volumes are "in use" for the one instant we look
- * and detached seconds later with nothing left to reap them. Hence the bounded
- * re-sweep, restricted to identity matches. An identity volume whose first
- * delete fails joins it too (a delete the cloud refuses while its own
- * attachment record catches up), so it is tried again inside the same budget
- * and, failing that, reported: never dropped. VOLUME_DETACH_WAIT_MS has the
- * per-provider evidence for the budget.
- *
- * Cloud-shaped field reads (attachment, labels, region, creation time) go
- * through the provider's Task 7 accessors, so the same matching logic runs
- * unchanged against Hetzner or DigitalOcean volumes.
+ * Identity matches are deleted once detached: `knownVolumeIds` and an exact
+ * `kubernetes.io/cluster=<clusterName>` label, never a substring of a volume
+ * name (tests/unit/destroy/orphaned-volumes-foreign-name-match.test.ts,
+ * tests/unit/destroy/cluster-name-exact-match.test.ts). One still attached, or
+ * whose delete fails, is retried within VOLUME_DETACH_WAIT_MS, then reported.
+ * Heuristic matches (`pvc-*` in a cluster region, the project or namespace
+ * label) are reported, never deleted, under `identityComplete`, in a
+ * `foreignRegions` region, or where `ORPHAN_VOLUME_REGION_GUESS` is false.
+ * Why: docs/decisions/2026-07-18-a-volume-that-only-looks-like-ours-is-reported-never-deleted.md
  *
  * @param {string[]} knownVolumeIds - Volume ids proven to belong to this
  *   cluster. Compared as strings (see idKey).
@@ -1043,16 +941,14 @@ const idKey = (id) => String(id);
  *   the `pvc-*` heuristic.
  * @param {object} [options]
  * @param {boolean} [options.identityComplete] - True when layer 1 captured the
- *   PersistentVolume list of EVERY cluster in this environment. Switches
- *   heuristic matches from delete to defer.
+ *   PersistentVolume list of EVERY cluster in this environment.
  * @param {string[]} [options.foreignRegions] - Regions where a server we don't
- *   own is still running. Heuristic matches there are deferred.
+ *   own is still running.
  * @param {(line: string) => void} [options.report] - Per-volume loud line sink.
  * @returns {Promise<{ deleted: string[], unresolved: object[], deferred: object[], listingComplete: boolean }>}
- *   `unresolved` are identity volumes we could neither confirm gone nor delete
- *   inside the budget; `deferred` are gated heuristic matches. Both are
- *   surfaced by the caller as destroy issues — and `unresolved` is what gets
- *   written to the leaked-volume ledger for the sweep to finish.
+ *   `unresolved`: identity volumes neither confirmed gone nor deleted in the
+ *   budget (written to the leaked-volume ledger); `deferred`: gated heuristic
+ *   matches. The caller reports both as destroy issues.
  */
 async function cleanupOrphanedVolumes(
   provider,
@@ -1325,35 +1221,17 @@ async function recordedStorageRegion(envConfig) {
 }
 
 /**
- * Run `op` on a bucket at its recorded region, and when that region says the
- * bucket does not exist, look for it in every region these keys can address
- * before concluding anything (locateBucket; keys made for one cluster, as on
- * Vultr and Linode, address only that one). A record can name the wrong
- * region: an environment that hit the old bug and was not deployed since, or
- * a deploy that died before its final save. A store asked in the wrong region
- * answers "no such bucket" for a bucket full of data, so that answer alone
- * never means gone where the keys reach other regions.
+ * Run `op` on a bucket at its recorded region. "No such bucket" there is not
+ * proof: the record can name the wrong region, so locateBucket searches every
+ * region these keys address, and a bucket the provider still lists
+ * (bucketListedIn, read last) is "cannot tell", thrown marked
+ * `bucketUnconfirmed`. One read decides; nothing waits or retries.
+ * Why: docs/decisions/2026-11-17-a-bucket-the-provider-still-lists-is-never-reported-as-gone.md
  *
- * And "no HeadBucket finds it" is not proof either. A new Hetzner bucket that
- * was read in its first second can answer NoSuchBucket to the delete and 404
- * to every HeadBucket for up to 15 minutes while it exists and bills
- * (bucketQuietMs in hetzner-s3.js). On 2026-11-16 destroy called such a
- * bucket "not found in any region" and left it, while ListBuckets on the
- * same endpoint still showed it. So the listing is read last
- * (bucketListedIn), after the search, and a bucket the provider still lists
- * is never reported as gone: that is "cannot tell", thrown as an error
- * marked `bucketUnconfirmed`, which the caller records as UNVERIFIED
- * (recordBucketNotDeleted). One read decides what to say. Nothing here waits
- * or tries the delete again.
- *
- * Returns where `op` ran, or `{ gone: true, searched }` only when every
- * region asked said not found and no region's listing shows the bucket
- * (`searched`, how many were asked, words the line). A region that answers
- * anything else throws (locateBucket and bucketListedIn name the bucket and
- * the region), and so does a store that says NoSuchBucket where the search
- * then finds the bucket: the caller keeps it and records why.
- * `ran.region` is where `op` is running, set before each run starts, so a
- * caller whose op fails or times out at a found region reports that region.
+ * Returns where `op` ran, or `{ gone: true, searched }` when every region said
+ * not found and no listing shows it. Any other answer throws, naming the
+ * bucket and region. `ran.region` is set before each run, so a caller whose
+ * op fails reports the region it ran at.
  * @template T
  * @param {{ forRegion: (region: string) => any, locateBucket: (bucket: string) => Promise<string|null>, bucketListedIn: (bucket: string) => Promise<string|null>, addressableRegions: () => string[] }} store
  *   the client at `region`
@@ -1665,36 +1543,13 @@ function stateBucketLeakHint(providerName) {
 }
 
 /**
- * Keep the dedicated Pulumi state bucket. Deliberately NOT deleted.
+ * Keep the dedicated Pulumi state bucket; never delete it here. Recreating a
+ * bucket of the same name lost acknowledged writes, and the bucket is the
+ * only record of what a partial destroy left.
+ * Why: docs/history.md, "The state bucket is kept on destroy".
  *
- * Deleting it and letting the next deploy recreate a bucket of the same name is
- * how acked writes were lost on 2026-08-07 (e4 restore->failover: the standby's
- * `up` succeeded and served traffic, and its state was simply absent from the
- * recreated bucket 45+ minutes later). The workaround was to rotate the bucket
- * NAME on every verified destroy, which guaranteed that every redeploy landed
- * on a brand-new bucket — the worst window for this whole failure class, since
- * a freshly-created bucket is when the store is least consistent and most
- * likely to throttle.
- *
- * Keeping the bucket collapses all of that: no delete means no recreate, no
- * recreate means the write-loss hazard cannot occur, and with the hazard gone
- * the name rotation has nothing left to protect. The next deploy of this
- * environment reuses a warm bucket instead of paying cold-start cost.
- *
- * It also makes a partial destroy recoverable. The state bucket holds the only
- * record of what is actually still deployed, and deleting it in the same run
- * that failed to verify a teardown destroyed the evidence alongside the
- * failure — which is why the k8s plan used to gate this step on
- * `pulumiDestroyFailed`. That gate is gone with the deletion it guarded.
- *
- * Reported as plain output, NOT through the leak ledger: this is an intended
- * outcome, and `leak`/`unverified` both count toward `survivors`, so routing it
- * there would make every clean destroy look like it left something behind.
- *
- * Cost is a near-empty bucket — the stack file is removed by `pulumi destroy` +
- * `removeStack` before this runs, leaving backend metadata and history. On
- * Hetzner, object storage bills per ACCOUNT rather than per bucket, so an extra
- * empty bucket is close to free.
+ * Reported as plain output, never through the leak ledger: `leak` and
+ * `unverified` count as survivors, so every clean destroy would look leaky.
  */
 async function retainStateBucket(
   envConfig,
@@ -2353,29 +2208,17 @@ function joinAddresses(addresses) {
 }
 
 /**
- * Does a LEAK or UNVERIFIED line of this class keep the environment's entry
- * in .vibecarbon.json? Yes exactly when a re-run of `vibecarbon destroy <env>`
- * can still find and remove what the line names, because the entry is the
- * only way to run that destroy again. Everything that keeps the entry keeps
- * the state the re-run opens with it (entryKeptReason's readers): the compose
- * tiers' Pulumi stack state, and the state bucket under -purge.
+ * Whether a LEAK or UNVERIFIED line of each class keeps the environment's
+ * entry in .vibecarbon.json: yes exactly when a re-run of `vibecarbon destroy
+ * <env>` can still find and remove what it names. FOREIGN and AT-RISK lines
+ * never do. A class or destroy step with no row keeps it: a wrong keep costs
+ * one more destroy, a wrong removal strands what a re-run would have found.
  *
- * FOREIGN and AT-RISK lines never keep it: our own teardown left nothing
- * there (destroyExitCode's policy). A class with no row keeps it, and so does
- * a destroy step with no row (keepsEntry): an entry kept by mistake costs one
- * more destroy, and one removed by mistake strands whatever a re-run would
- * have found, with no CLI path back to it.
- *
- * Every class a ledger call in src/ can emit has a row
- * (tests/unit/destroy/entry-keep-class-table.test.ts walks src/ for them).
- * `keeps` is a boolean, or, for `destroy-step`, one verdict per plan step:
- * the step that threw names what it had not finished. A step that keeps
- * nothing says what to finish by hand (`byHand`).
- *
- * The compose plans remove the stack state after the last step that can add
- * a line that keeps the entry (destroy-plan.js composeTail), so the stack
- * state stays exactly when the entry does. The bucket steps come later in
- * every plan, so under -purge they keep their buckets exactly when it does.
+ * Every class a ledger call in src/ emits needs a row
+ * (tests/unit/destroy/entry-keep-class-table.test.ts). `keeps` is a boolean,
+ * or for `destroy-step` one verdict per plan step; a step that keeps nothing
+ * says what to finish by hand (`byHand`). The compose stack state and the
+ * -purge bucket steps follow the entry (destroy-plan.js composeTail).
  */
 export const ENTRY_KEEP_BY_CLASS = Object.freeze({
   server: {
@@ -2537,27 +2380,16 @@ export function keepsEntry(entry) {
 
 /**
  * Why this destroy keeps the environment's entry in .vibecarbon.json, or null
- * when it removes it. The one predicate every reader shares: the config step
- * keeps the entry (updateProjectConfigEffect), the compose tiers keep their
- * Pulumi stack state (removePulumiStackStateEffect), the state-bucket step
- * keeps the bucket the retry opens (retainStateBucket), and under -purge the
- * app and backups bucket steps keep theirs (deleteAppBucketEffect,
- * handleBackupBucket), so none of them can disagree.
+ * when it removes it. Every reader shares it (updateProjectConfigEffect,
+ * removePulumiStackStateEffect, retainStateBucket, and under -purge
+ * deleteAppBucketEffect and handleBackupBucket), so none can disagree.
  *
- *   - `unverified`: the Pulumi destroy could not be verified
- *     (recordPulumiDestroyOutcome, or destroyK8sTier's catch).
- *   - `unreleased`: a reserved IP of ours the backstop could not prove
- *     released (keepUnreleased), each address once: on k8s-ha both side
- *     stacks can name one environment-level address.
- *   - `unswept`: the stacks whose label listing could not be read
- *     (sweepTaggedReservedIps), so an IP no record names may be left. The
- *     entry is what lets `vibecarbon destroy <env>` run that sweep again.
- *   - `rerunnable`: the classes of the leak and unverified lines a re-run can
- *     still find and remove (keepsEntry, ENTRY_KEEP_BY_CLASS), each once.
+ *   - `unverified`: the Pulumi destroy could not be verified.
+ *   - `unreleased`: reserved IPs of ours not proven released (keepUnreleased).
+ *   - `unswept`: stacks whose reserved-IP label listing failed (sweepTaggedReservedIps).
+ *   - `rerunnable`: leak and unverified classes a re-run can still remove.
  *
- * `because` names the IPs in the provider's own word (`RESERVED_IP_NAME`:
- * Floating IP on Hetzner, flexible IP on Scaleway, reserved IP elsewhere).
- *
+ * `because` uses the provider's word for the IPs (`RESERVED_IP_NAME`).
  * Exported for unit testing.
  *
  * @param {{pulumiDestroyFailed?: boolean, unreleasedReservedIps?: string[], unsweptReservedIpScopes?: string[], leaks?: {entries: Array<{severity: string, resourceClass: string, resource: string}>}}} results
@@ -2842,32 +2674,16 @@ function recordFailedDnsDeletes(leaks, failed, dnsProviderName, zoneId) {
 }
 
 /**
- * Registry-driven DNS teardown shared by every tier's destroy (both compose
- * tiers and both k8s tiers).
+ * DNS teardown shared by every tier's destroy. Deletes only records pointing
+ * at this environment's own IPs, so other tenants of a shared zone keep
+ * theirs, plus the deploy-created health checks where the backend has them
+ * (Cloudflare). The token is env-first, native DNS on the compute cloud
+ * reuses `providerToken`, and a missing token is a leak-ledger line.
  *
- * Ownership-filtered: only records pointing at this env's own IPs are
- * deleted; shared zones (parallel e2e scenarios on one root domain) keep
- * their other tenants' records intact. Also reaps the provider's
- * deploy-created health checks when the backend supports them (Cloudflare
- * today) — before convergence only the k8s tier and compose-ha did this,
- * so cloudflare-DNS compose destroys leaked the `<domain>-health` check.
- *
- * Token resolution is env-first under the same-token rule (native DNS on
- * the matching compute cloud reuses `providerToken`); a missing token is a
- * LEAK-LEDGER entry, never a silent skip.
- *
- * Two provisions for deploys that died BEFORE the end-of-deploy persist
- * (observed live 2026-08-08, d1 vs the DO droplet-creation outage — the
- * warm-up had written placeholder records but destroy had no `dns` block
- * to key on and printed nothing):
- *  - When the nested `dns: { provider, zoneId }` is absent, fall back to
- *    the pre-deploy flat `dnsProvider` binding and DISCOVER the zone by
- *    domain (label-boundary match — bare endsWith would let
- *    `d1.evilappcarbon.dev` reach into the `appcarbon.dev` zone).
- *  - The 0.0.0.0 warm-up sentinel is always ours to reap: it is never a
- *    legitimate serving target, so it joins the ownership filter —
- *    otherwise a pre-provision failure leaves records no server ever
- *    existed to "own".
+ * For a deploy that died before its final save: with no `dns` block the flat
+ * `dnsProvider` is used and the zone found by domain on a label boundary
+ * (`d1.evilappcarbon.dev` must not match `appcarbon.dev`), and the 0.0.0.0
+ * warm-up sentinel always counts as ours.
  *
  * Exported for tests/unit/destroy/dns-cleanup-fallback.test.ts.
  */
@@ -3279,30 +3095,20 @@ function pulumiResourceClass(type) {
 }
 
 /**
- * Record a failed `pulumi destroy` (destroyStack's thrown error) in the leak
- * ledger so the report names what is left. destroyStack reads the stack's
- * state back after the failure and attaches it as `remainingResources`: one
- * UNVERIFIED line per resource, each carrying its own Pulumi diagnostic (or
- * saying it has none) and the command that finishes the teardown. When the state could not be read
- * back, the whole stack is the unit, as before.
- *
- * UNVERIFIED, not LEAK: the Pulumi state keeps listing them until a destroy
- * completes against it, and only that proves them gone. On the k8s tiers the
- * sweeps that follow `pulumi destroy` may delete what blocked it, so the
- * failure is recorded only after they ran and the stack's one second pass
- * (settleFailedStackDestroys) did not finish it.
- *
- * Exported for unit testing (destroyK8sTier itself is not).
+ * Record a failed `pulumi destroy` in the leak ledger: one UNVERIFIED line per
+ * resource destroyStack read back (`remainingResources`), each with its Pulumi
+ * diagnostic and the finishing command, or the whole stack when nothing was
+ * read. UNVERIFIED, not LEAK: only a completed destroy proves them gone. On
+ * k8s it is recorded after the sweeps and the one second pass
+ * (settleFailedStackDestroys) did not finish it. Exported for unit testing.
  *
  * @param {object} params
  * @param {Error & { remainingResources?: Array<{type: string, logicalName: string, name: string|null, id: string|null}>|null }} params.error
  * @param {string} params.stackEnv
  * @param {string} params.dirLabel - HA's " (stackEnv)" suffix, or '' for single k8s.
  * @param {string} params.environment - the user-facing environment name.
- * @param {{purgeBackups?: boolean}} [params.args] - this destroy's flags, for
- *   the default finish command (retryDestroyCommand).
- * @param {string} [params.finishCommand] - the command that finishes the
- *   teardown; defaults to retryDestroyCommand(environment, args).
+ * @param {{purgeBackups?: boolean}} [params.args] - this destroy's flags, for retryDestroyCommand.
+ * @param {string} [params.finishCommand] - defaults to retryDestroyCommand(environment, args).
  * @param {object} params.results - the shared destroy `results` accumulator (mutated).
  * @param {string} params.providerName - `Provider.NAME`, for the hint.
  */
@@ -3352,42 +3158,14 @@ export function recordPulumiDestroyFailure({
 }
 
 /**
- * Settle the k8s stacks whose `pulumi destroy` failed, once every sweep that
- * follows it has run (the orphaned-server sweep and the per-stack backstop).
- *
- * A destroy can fail on something Pulumi cannot see. DigitalOcean k8s-ha,
- * 2026-11-15: a deploy was interrupted while a droplet was being created, so
- * the droplet existed and the stack held only the unfinished create. `pulumi
- * destroy` then failed on the VPC ("409 Can not delete VPC with members"),
- * the sweeps deleted the droplet and the VPC, and the provider was clean. The
- * stack still listed the VPC, so the report said UNVERIFIED, the exit code
- * was 2, and the stack file stayed in the state bucket until someone ran
- * destroy again.
- *
- * So destroy runs that second destroy itself: one more `pulumi destroy` for a
- * stack whose destroy ran and left resources (`remainingResources`), when the
- * sweeps then removed something of that stack. Its refresh drops what is
- * already gone, the destroy deletes what is left, and the stack's state is
- * removed as on any clean destroy (destroyStack: stack file, previous copy and
- * history). Only then is nothing reported for that stack: Pulumi has read
- * every resource it listed and found it gone or deleted it.
- *
- * This is one pass, never a loop and never a wait. Two failures get none, and
- * are reported as they are:
- *   - a stack the sweeps removed nothing of: nothing changed for it, so the
- *     same destroy would be a blind retry of the same failure;
- *   - a failure that is not about resources a destroy left (another run holds
- *     the stack, Pulumi's own result did not add up):
- *     no sweep changes that, and a stack another run holds is never touched.
- * A second pass that fails is reported too, from its own read of what is left
- * when it has one (the first pass's otherwise), and the entry and the state
- * stay for the next `vibecarbon destroy`.
- *
- * The sweeps' own lines about such a stack were recorded before its second
- * pass, which may have removed what they say survived (run 46477456182: the
- * backstop's VPC delete was refused, and the second pass deleted the VPC).
- * The caller hands the stacks this returns to withdrawGoneSweepLines, which
- * asks each line's provider read once.
+ * Give each k8s stack whose `pulumi destroy` failed one more `pulumi destroy`
+ * after the sweeps, when a sweep removed something of it. A success removes
+ * the stack's state like any clean destroy. One pass, never a loop or a wait:
+ * a stack the sweeps removed nothing of, or a failure not about leftover
+ * resources (another run holds the stack), is reported as is. A failed second
+ * pass is reported from its own read when it has one, and the entry and state
+ * stay. The caller hands the result to withdrawGoneSweepLines.
+ * Why: docs/decisions/2026-11-16-destroy-finishes-a-stack-its-own-cleanup-unblocked.md
  *
  * Exported for unit testing (destroyK8sTier itself is not).
  *
@@ -3403,8 +3181,7 @@ export function recordPulumiDestroyFailure({
  * @param {object} params.results - the shared destroy `results` accumulator (mutated).
  * @param {string} params.providerName - `Provider.NAME`, for the hints.
  * @returns {Promise<Set<string>>} the stacks whose destroy ran once more,
- *   whether it finished them or not: a second pass that fails may still have
- *   deleted some of what it listed (it continues past an error).
+ *   finished or not (a failing pass may still have deleted some of it).
  */
 export async function settleFailedStackDestroys({
   stacks,
@@ -3463,32 +3240,17 @@ export async function settleFailedStackDestroys({
 }
 
 /**
- * Record a sweep's LEAK or UNVERIFIED line, with what a later step may do
- * about it. Every such line the k8s teardown records between the stacks'
- * first `pulumi destroy` and their second (settleFailedStackDestroys), from
- * the orphaned-server sweep, the backstop and the HA key delete, comes
- * through here: the census (tests/unit/destroy/sweep-line-recheck-census.test.ts)
- * holds them to it. The second pass may remove what such a line says
- * survived.
+ * Record a sweep's LEAK or UNVERIFIED line with what a later step may do about
+ * it. Every such line the k8s teardown records between the stacks' first and
+ * second `pulumi destroy` comes through here
+ * (tests/unit/destroy/sweep-line-recheck-census.test.ts): the second pass may
+ * remove what the line says survived.
+ * Why: docs/decisions/2026-11-30-a-sweep-line-a-second-pass-made-false-is-withdrawn-on-the.md
  *
- * Run 46477456182 (Vultr k8s, 2026-11-30): the orphaned-server sweep deleted
- * the stack's servers, and Vultr finishes an instance delete after it
- * answers, so the backstop's VPC delete seconds later was refused (`The
- * following servers are attached to this VPC network`). The stack's second
- * pass then deleted the VPC. The LEAK line stayed anyway: the environment's
- * buckets were kept, and destroy exited 2 with nothing left on the account.
- *
- * `recheck` is one of:
- *   - `{stacks, gone, onGone?}`: the stacks the resource may be one of, and
- *     the provider read that proves it gone. `gone` resolves `true` when the
- *     provider no longer has it and `false` while it does, and throws when
- *     it cannot tell. After any of those stacks' second pass,
- *     withdrawGoneSweepLines asks it once. `onGone` undoes what the line
- *     kept beside the ledger (a reserved IP's place in
- *     `unreleasedReservedIps`).
- *   - `{gone: null, why}`: no later step can remove it, and why. Required in
- *     so many words, so a new sweep line cannot skip the decision.
- *
+ * `recheck` is `{stacks, gone, onGone?}`: after any of those stacks' second
+ * pass, withdrawGoneSweepLines calls `gone` once (true: gone, false: still
+ * there, throws: cannot tell), and `onGone` undoes what the line kept beside
+ * the ledger. Or `{gone: null, why}`, required so no sweep skips the decision.
  * Exported for unit testing.
  *
  * @param {object} results - the shared destroy `results` accumulator (mutated).
@@ -3679,23 +3441,12 @@ export function passphraseRecoveryHint(error, environment, args) {
 }
 
 /**
- * What to do when Pulumi refused a passphrase this clone made
- * (statePassphraseProvenance): the project's real passphrase most likely
- * exists, just not in this clone, so the record was kept.
- *
- *   - this run made it (ensure found neither a value nor a fingerprint):
- *     deploy's StateUndecryptableError says the same (passphraseMadeThisRunText);
- *   - an earlier run made it, and git's HEAD doesn't record its fingerprint;
- *   - git couldn't say.
- *
- * The way out when the passphrase that wrote the state is gone: in a git
- * checkout, commit .vibecarbon.json so the fingerprint is the project's, then
- * destroy again; outside one, the next run no longer counts as making it,
- * so a plain rerun removes the record. When no commit holds the file at all
- * (`untracked`: .gitignore lists it, or it was never added), the hint says
- * to take it out of .gitignore and commit it: the team relies on it.
- *
- * Exported for unit testing.
+ * The hint when Pulumi refused a passphrase this clone made
+ * (statePassphraseProvenance: this run made it, HEAD lacks its fingerprint,
+ * or git could not say). The real one likely exists elsewhere, so the record
+ * was kept. If it is gone: in a git checkout, commit .vibecarbon.json and
+ * destroy again (`untracked`: take it out of .gitignore first); outside one,
+ * a plain rerun removes the record. Exported for unit testing.
  *
  * @param {string} environment
  * @param {import('./lib/state-passphrase.js').StatePassphraseProvenance} provenance
@@ -3788,57 +3539,34 @@ export function warnUnreadableStackState({ error, stackEnv, providerName, backst
 }
 
 /**
- * Settle the k8s stacks whose Pulumi state this project's passphrase cannot
- * open (isStatePassphraseFailure), once destroyK8sTier's API sweeps have run
- * in place of `pulumi destroy`. A stack's record is removed (`stack rm
- * --force`, which reads nothing) when it holds nothing usable:
- *
- *   (a) Pulumi refused a passphrase that passed vibecarbon's own check: no
- *       value this project has can read that state, so no destroy will ever
- *       reach what it lists. Removed on every provider, so the next deploy
- *       starts clean; what the sweeps could not cover is reported.
- *   (b) Refused before Pulumi ran (a StatePassphraseError anywhere in the
- *       cause chain: missing, mismatched or invalid), or refused by Pulumi
- *       when this clone made the passphrase (statePassphraseProvenance: this
- *       run made it, or, in a git checkout, HEAD doesn't record its
- *       fingerprint, or git can't tell; the real one likely exists in a
- *       teammate's clone). The right value may come back, and the record is
- *       what Pulumi would then destroy. Removed only when a
- *       K8S_DESTROY_BACKSTOP provider's by-name sweeps cover the stack and
- *       the ledger is clean; otherwise kept, with how to get the value back.
- *
- * A kept record keeps the environment entry (`pulumiDestroyFailed`, and its
- * `pulumi-stack` line): it is what a destroy with the right value opens. A
- * removed record keeps nothing itself (its line is `unreadable-stack`, which
- * ENTRY_KEEP_BY_CLASS says a re-run cannot act on); what the sweeps left
- * keeps the entry or not by its own lines' classes, as on any destroy, and a
- * retry that the entry allows re-runs them (it finds no record, which
- * destroyStack answers with `{destroyed: false}`). Leftovers stay in the
- * ledger either way, so the exit code says something was left whenever it was.
- *
- * Exported for unit testing.
+ * Settle the k8s stacks whose Pulumi state the project's passphrase cannot open
+ * (isStatePassphraseFailure), after the API sweeps ran in place of `pulumi
+ * destroy`. The record is removed (`stack rm --force`) when nothing usable is
+ * in it: (a) Pulumi refused a passphrase that passed our own check, so no
+ * value can read it, on every provider; (b) refused before Pulumi ran, or
+ * Pulumi refused one this clone made (statePassphraseProvenance), only when a
+ * K8S_DESTROY_BACKSTOP provider's by-name sweeps cover the stack and the
+ * ledger is clean, since the right value may come back. Otherwise kept, with
+ * how to get the value back. A kept record keeps the entry (`pulumiDestroyFailed`);
+ * a removed one is `unreadable-stack`, which a re-run cannot act on. Leftovers
+ * stay in the ledger either way. Exported for unit testing.
  *
  * @param {object} params
  * @param {Array<{ stackEnv: string, dirLabel: string, error: unknown }>} params.stacks
  * @param {string} params.environment - the user-facing environment name.
- * @param {{purgeBackups?: boolean}} [params.args] - this destroy's flags: every
- *   rerun a kept record's line names carries -purge when this destroy had it
- *   (retryDestroyCommand), since a kept entry keeps the buckets for it.
+ * @param {{purgeBackups?: boolean}} [params.args] - this destroy's flags, carried
+ *   into every rerun a kept record's line names (retryDestroyCommand).
  * @param {string} params.projectName
  * @param {object} params.results - the shared destroy `results` accumulator (mutated).
  * @param {string} params.providerName
  * @param {boolean} params.backstop - the provider's by-name sweeps ran for these stacks.
  * @param {boolean} [params.reservedIpsSwept] - sweepK8sBackstopTargets' label
- *   sweep ran for these stacks; a stack whose listing failed is in
- *   `results.unsweptReservedIpScopes`.
- * @param {string} [params.reservedIpName] - the provider's word for them
- *   (`RESERVED_IP_NAME`).
- * @param {boolean} params.backendResolved - false when the environment has an S3
- *   backend whose credentials could not be resolved: a removal would reach the
- *   local fallback backend and miss the real stack.
+ *   sweep ran; a stack whose listing failed is in `results.unsweptReservedIpScopes`.
+ * @param {string} [params.reservedIpName] - `RESERVED_IP_NAME`.
+ * @param {boolean} params.backendResolved - false when the S3 backend's
+ *   credentials could not be resolved: a removal would miss the real stack.
  * @param {import('./lib/state-passphrase.js').StatePassphraseProvenance} [params.passphraseProvenance]
- *   statePassphraseProvenance for the project; absent, nothing says this
- *   clone made it.
+ *   absent, nothing says this clone made it.
  * @param {(stackEnv: string) => Promise<unknown>} params.removeRecord
  * @param {{ start: Function, stop: Function }} params.s
  */
@@ -3951,37 +3679,15 @@ export function recordsInfrastructure(envConfig) {
 }
 
 /**
- * Decide what one stackEnv's `destroyK8s` (Pulumi) result means and record
- * it into `results` — either the "(all via Pulumi)" success shorthand, or a
- * loud, non-zero-exit issue (M3 Task 9f fix round 1).
- *
- * Why this needs a caller-side decision at all: `destroyStack`
- * (lib/iac/index.js) can legitimately resolve with `resourceCount: 0` for
- * two very different reasons it has NO way to tell apart on its own —
- * (a) the stack was already destroyed, or never deployed (a genuine
- * idempotent no-op — fine), or (b) `createOrSelectStack` silently created a
- * FRESH, EMPTY stack because it couldn't find the real one (a destroy-time
- * state-backend mismatch — the exact mechanism behind the two live DO
- * incidents this task was opened for), and `destroy` then "succeeded"
- * against nothing. destroyStack's own loud-partial-detection checks (the
- * pre/post-destroy resource-count cross-check, the `summary.result` check)
- * do NOT catch case (b): they compare the stack's OWN before/after state,
- * and a freshly-created wrong stack is legitimately empty on both sides of
- * that comparison — there is nothing internally inconsistent about it.
- * Only the CALLER can tell (a) from (b), because only the caller holds
- * `envConfig`: if this environment has recorded real infrastructure
- * (servers and/or an ingress or floating/reserved IP persisted at deploy time), a
- * resourceCount of 0 is case (b), not (a).
- *
- * Sets `results.pulumiDestroyFailed` on an unverified outcome — the k8s
- * destroy plan's `delete-state-bucket` step (destroy-plan.js) reads that
- * flag and skips itself, because that bucket holds the ONLY evidence a
- * retry (or an operator, by hand) can use to find out what's actually still
- * deployed; deleting it here would destroy the evidence in the same run
- * that failed to verify the destroy.
- *
- * Exported for unit testing — `destroyK8sTier` itself is not, but this is
- * the one piece of it with a decision worth pinning in isolation.
+ * Decide what one stackEnv's `destroyK8s` result means and record it: the
+ * "(all via Pulumi)" success, or a loud issue with a non-zero exit.
+ * destroyStack resolves `resourceCount: 0` both for a stack already destroyed
+ * and for a fresh, empty stack Pulumi created because it could not find the
+ * real one (a state-backend mismatch), and only the caller can tell them
+ * apart: when envConfig records servers or an ingress or reserved IP, zero is
+ * the second case. An unverified outcome sets `results.pulumiDestroyFailed`,
+ * which keeps the entry (entryKeptReason). Exported for unit testing
+ * (destroyK8sTier itself is not).
  *
  * @param {object} params
  * @param {{resourceCount?: number}|null|undefined} params.destroyResult - destroyK8s's return value.
@@ -4066,52 +3772,18 @@ export function dnsTokenSourceLine(dnsRow) {
 }
 
 /**
- * Resolve credentials for the Pulumi state backend, provider-aware — the fix
- * for M3 Task 9g. A raw `process.env.HETZNER_ACCESS_KEY`/`HETZNER_SECRET_KEY` read
- * here (the pre-9g shape) always resolved Hetzner's Object Storage keys
- * regardless of provider. On a DigitalOcean environment those keys 403
- * against the Spaces endpoint recorded in `s3Fields` — pre-Task-9f that 403
- * was laundered into `createOrSelectStack` silently creating a fresh, empty
- * stack and a fake destroy success (the confirmed trigger for both earlier
- * orphan incidents); with Task 9f's loud partial detection in place it now
- * fails hard at `pulumi stack select` instead (the live d3 run 5 failure
- * that surfaced this bug).
+ * Credentials for the Pulumi state backend, from the provider's own resolver
+ * (`Provider.promptObjectStorageCredentials`, as the bucket effects use), never
+ * a fixed provider's env keys: another provider's keys 403 and the destroy
+ * fails at `pulumi stack select`. `save: false`: destroy never writes .env.local.
  *
- * Reuses the SAME resolver the working bucket-deletion effects use
- * (`Provider.promptObjectStorageCredentials` — see deleteAppBucketEffect /
- * handleBackupBucket above): Hetzner reads
- * HETZNER_ACCESS_KEY/HETZNER_SECRET_KEY, DigitalOcean reads DIGITALOCEAN_ACCESS_KEY/
- * DIGITALOCEAN_SECRET_KEY (see hetzner-guided-setup.js's /
- * digitalocean-guided-setup.js's getS3Credentials). `save: false` — a
- * destroy path never writes credentials back to .env.local.
- *
- * TTY-gated (M3 Task 9g fix round 1): off a TTY, missing env credentials
- * must NEVER reach the interactive prompt. clack's prompt primitives attach
- * to stdin with no isTTY check and no stdin-close handling of their own (see
- * lib/cli/tty-guard.js's doc comment — the same reason that guard exists),
- * so on non-TTY stdin with no data the prompt promise never resolves. This
- * is live-reachable: the e2e harness's teardown runs `destroy <env> -y
- * -orphans` with stdio `['ignore', 'pipe', 'pipe']` specifically to clean up
- * deploys that failed before creds were fully persisted — exactly the
- * config-recorded-but-creds-absent window this function's null-credentials
- * branch exists for. We pass `skipPrompts: !stdin.isTTY` through to
- * `getS3Credentials`, which short-circuits to `null` instead of prompting
- * when set. On a real TTY the prompt still fires (sibling-effect parity with
- * deleteAppBucketEffect / handleBackupBucket).
- *
- * Returns null when `s3Fields` is missing, when off-TTY credentials aren't
- * in the environment, or when an interactive resolution comes back empty.
- * Callers pass that straight through as `s3Config` to
- * `destroyK8s`/`destroyOrphanPulumiStack`: a null/undefined s3Config makes
- * `resolveBackendUrl` (lib/iac/index.js) fall back to the local file://
- * backend, `destroyStack` then runs against a fresh empty stack, and — for
- * the tracked-environment call site — `recordPulumiDestroyOutcome` flags
- * that loudly whenever the environment has recorded infrastructure. This
- * function does not paper over that outcome; it only declines to resolve.
- *
- * Exported for unit testing (M3 Task 9g) — pinned directly here, and the
- * orphan-stack path is additionally exercised end-to-end through the real
- * `run()` entry point in tests/unit/destroy/orphan-gate.test.ts.
+ * Off a TTY it never prompts (`skipPrompts`): a clack prompt on closed stdin
+ * never resolves (lib/cli/tty-guard.js), and the e2e teardown runs destroy
+ * with stdin ignored. Returns null when `s3Fields` is missing or no
+ * credentials resolve; the caller passes that on, Pulumi falls back to the
+ * local backend, and recordPulumiDestroyOutcome flags a recorded environment.
+ * Exported for unit testing; tests/unit/destroy/orphan-gate.test.ts covers the
+ * orphan-stack path through `run()`.
  *
  * @param {typeof import('./lib/providers/base.js').BaseProvider} Provider - resolved via providerFor(envConfig) / providerFor(projectConfig).
  * @param {string} projectName
@@ -4133,30 +3805,18 @@ export async function resolveDestroyS3Config(Provider, projectName, s3Fields, op
 /**
  * The k8s backstop's per-stack target list. Exported for unit testing.
  *
- * One entry per Pulumi stack (single k8s: the environment itself; k8s-ha:
- * `<env>-primary` + `<env>-standby`), carrying the literal resource names the
- * DO and Linode k8s programs create for that stack (digitalocean-k8s.js:
- * `${clusterName}-firewall` / `${clusterName}-network` /
- * `${clusterName}-${region}-key`) plus the reserved-IP addresses recorded for
- * that stack. Deriving these from the USER-FACING environment instead (the
- * pre-d4 shape) named a cluster that never existed on k8s-ha — both real
- * per-stack firewalls/VPCs and BOTH reserved IPs leaked every HA destroy.
- * `clusterName` itself goes too: an autoscaled worker carries it as its
- * `cluster` label (K8S_AUTOSCALED_WORKER_IPS).
- *
- * - `reservedIps` are recorded floating/reserved IPs only (`floatingIp`,
- *   never `ingressIp`), so the backstop never releases a master's own
- *   address. A DigitalOcean or Vultr cluster has none (K8S_FLOATING_IP
- *   false; its domain points at the master).
- * - `sshKeyName` is null on HA: both clusters share one key created OUTSIDE
- *   Pulumi (`${project}-${env}-ha-key`), swept by its own block.
- * - A k8s-ha side's address follows the STACK identity: failover swaps roles
- *   under `envConfig.ha.{primary,standby}.stack` (teardownPair), so match by
- *   `.stack` first and fall back to the role suffix for a side recorded
- *   without one (the early DNS write's, before the success save).
- * - On k8s-ha an environment-level `floatingIp` is read too, as either
- *   side's: the address is any stack's that may hold it (`stacks`, its owner check
- *   accepts each), and it is released once, by the first.
+ * One entry per Pulumi stack (k8s: the environment; k8s-ha: `<env>-primary`
+ * and `<env>-standby`), with the literal names the k8s programs create
+ * (`${clusterName}-firewall`, `-network`, `-${region}-key`), `clusterName`
+ * itself (autoscaled workers' `cluster` label) and the stack's reserved IPs.
+ * Names come from the stack, never the user-facing environment, which names
+ * no real cluster on k8s-ha.
+ * - `reservedIps` are recorded `floatingIp`s only, never `ingressIp`, so a
+ *   master's own address is never released.
+ * - `sshKeyName` is null on HA: the shared `${project}-${env}-ha-key` is made
+ *   outside Pulumi and swept by its own block.
+ * - A k8s-ha side's address is matched by `.stack` (failover swaps roles), else
+ *   by role suffix; an environment-level `floatingIp` is either side's, released once.
  *
  * @param {{plan: {tier: string, stackEnvs: string[]}, envConfig: object, projectConfig: {projectName: string}}} args
  * @returns {Array<{stackEnv: string, clusterName: string, firewallName: string, sshKeyName: string|null, reservedIps: Array<{address: string, stacks: string[]}>, networkName: string}>}
@@ -4205,19 +3865,11 @@ export function planK8sBackstopTargets({ plan, envConfig, projectConfig }) {
 }
 
 /**
- * Whether the reserved IP at an address saved at deploy time is still this
- * cluster's. Linode reissues a released address within minutes, so by
- * destroy time the saved address can be another project's. A provider whose
- * reserved IPs carry the k8s program's labels (`reservedIpLabelMatch`:
- * Linode by its tags, Scaleway by its tags and those of the server holding
- * it) is asked, and only an IP carrying this project's labels and
- * those of one of `stackEnvs` counts as ours. Every provider the by-name
- * backstop asks this of has it (DigitalOcean and Vultr clusters record no
- * address), so one without it throws here and the address stays on record,
- * never deleted. One of ours that is still
- * assigned (to a Linode, a Scaleway server, or any entity) is `held`: this
- * runs after the teardown, so whatever holds it is something the teardown
- * did not delete, and an address is never taken off a running server.
+ * Whether the reserved IP at a saved address is still this cluster's: Linode
+ * reissues a released address within minutes. Ours only when it carries this
+ * project's labels and one of `stackEnvs`' (`reservedIpLabelMatch`); a
+ * provider without that throws, and the address stays on record. One of ours
+ * still assigned to anything is `held`, never taken off a running server.
  *
  * @param {object} provider
  * @param {string} address
@@ -4225,8 +3877,7 @@ export function planK8sBackstopTargets({ plan, envConfig, projectConfig }) {
  * @param {string[]} stackEnvs - the stacks the address may be (two for a k8s-ha environment-level one)
  * @returns {Promise<{verdict: 'ours'} | {verdict: 'released'} | {verdict: 'foreign', tags: string[]}
  *   | {verdict: 'held', holder: string, leaving?: true}>}
- *   `holder` names what still holds an address of ours, as a phrase; `leaving`
- *   marks a holder its provider no longer lists (a Scaleway server on its way out)
+ *   `leaving` marks a holder its provider no longer lists
  * @throws when the address cannot be read, or there is no project name to check tags against
  */
 async function savedReservedIpOwner(provider, address, projectName, stackEnvs) {
@@ -4389,30 +4040,17 @@ async function releaseRecordedReservedIp({
 }
 
 /**
- * Release every floating or reserved IP the provider still holds with this
- * project's and this stack's labels (`deleteReservedIpsByLabels`), the
- * labels the provider's Pulumi programs stamp on it. It is how destroy finds
- * one no record names: a deploy killed while Pulumi was creating the IP
- * leaves it out of the stack's state (the pre-destroy refresh drops a
- * pending create) and out of .vibecarbon.json, and it bills until released.
- *
- * Scoped to exactly this project and this stack, never the project alone:
- * another environment's IP, or another project's, is never touched. `labels`
- * replaces the two for an IP labelled otherwise: an autoscaled worker's
- * carries its cluster and its stack's environment, and no project
- * (sweepK8sBackstopTargets).
- * `except` names addresses the record already names, which the address path
- * (releaseRecordedReservedIp) handles. One found here that is not released is
- * kept on record like any other of ours, so the next destroy retries it.
- * Exported for unit testing.
+ * Release every floating or reserved IP still carrying this project's and
+ * this stack's labels (`deleteReservedIpsByLabels`): a deploy killed while
+ * Pulumi created one leaves it in no state and no record, billing. Never by
+ * project alone, so another environment's IP is safe. `except` skips addresses
+ * on record (releaseRecordedReservedIp has those); one found but not released
+ * stays on record for the next destroy. Exported for unit testing.
  *
  * @param {{provider: object, projectName: string, stackEnv: string, labels?: Object<string,string>, except?: string[], results: object, s: {start: Function, stop: Function}, environment: string, args?: {purgeBackups?: boolean}}} params
- *   `stackEnv`: the stack's environment label (k8s-ha: `<env>-primary` or
- *   `<env>-standby`; compose and single k8s: the environment).
- *   `labels`: what the IP carries, `{ project, environment: stackEnv }`
- *   unless given.
- *   `environment`: as the operator names it, and `args`, this destroy's
- *   flags, for the retry line (retryDestroyCommand).
+ *   `stackEnv`: the stack's environment label. `labels`: defaults to
+ *   `{ project, environment: stackEnv }` (an autoscaled worker's IP has no
+ *   project). `environment` and `args`: for the retry line.
  * @returns {Promise<boolean>} whether it released any
  */
 export async function sweepTaggedReservedIps({
@@ -4506,34 +4144,21 @@ export async function sweepTaggedReservedIps({
 
 /**
  * The k8s destroy backstop, per stack, after `pulumi destroy`. Every delete
- * goes by name, address or label, never through the cluster, so a deploy
- * that died before the cluster was ready (no kubeconfig) is swept just the
- * same.
- *
- * - On a provider with `K8S_DESTROY_BACKSTOP` (DigitalOcean, Linode, Vultr, Scaleway), whose
- *   `pulumi destroy` has been seen to skip them: the firewall and SSH key by
- *   name, each recorded reserved IP by address (releaseRecordedReservedIp),
- *   then the VPC last. A DigitalOcean or Vultr cluster has no reserved IP,
- *   so none is on record there.
- * - On every provider whose reserved IPs carry the program's labels
- *   (`deleteReservedIpsByLabels`: Hetzner, Linode, Scaleway): the IPs labelled for the
- *   stack that no record names (sweepTaggedReservedIps), before the VPC.
- * - On a provider with `K8S_AUTOSCALED_WORKER_IPS` (Scaleway), whose
- *   autoscaled workers each get an IP labelled with the worker's labels (its
- *   cluster and environment, no project): those too, by the stack's cluster
- *   name and environment. deleteServer releases each with its worker; this
- *   finds one whose release failed. The cluster name embeds the project, and
- *   the environment tells apart two stacks whose names join to the same
- *   cluster name. One still attached follows the same holder rule.
- *
+ * goes by name, address or label, never through the cluster, so a deploy that
+ * died before the cluster was ready is swept too.
+ * - `K8S_DESTROY_BACKSTOP` providers: the firewall and SSH key by name, each
+ *   recorded reserved IP by address (releaseRecordedReservedIp), the VPC last.
+ * - `deleteReservedIpsByLabels` providers: IPs labelled for the stack that no
+ *   record names (sweepTaggedReservedIps), before the VPC.
+ * - `K8S_AUTOSCALED_WORKER_IPS` providers: an autoscaled worker's IP whose
+ *   release failed, by the stack's cluster name and environment.
  * Exported for unit testing (destroyK8sTier itself is not).
  *
  * @param {{provider: object, targets: ReturnType<typeof planK8sBackstopTargets>, results: object, s: {start: Function, stop: Function}, projectName?: string, environment: string, args?: {purgeBackups?: boolean}}} params
- *   `environment`: the environment as the operator names it, and `args`,
- *   this destroy's flags, for the retry line (retryDestroyCommand).
- * @returns {Promise<Set<string>>} the stacks it removed something of. A
- *   reserved IP counts for every stack that may hold it. settleFailedStackDestroys
- *   reads it: a failed stack named here gets its one second `pulumi destroy`.
+ *   `environment` and `args`: for the retry line (retryDestroyCommand).
+ * @returns {Promise<Set<string>>} the stacks it removed something of (a
+ *   reserved IP counts for every stack that may hold it), for
+ *   settleFailedStackDestroys.
  */
 export async function sweepK8sBackstopTargets({
   provider,
@@ -4987,30 +4612,14 @@ async function destroyK8sTier({
       !recordsInfrastructure(envConfig) &&
       stackEnvs.every((stackEnv) => !existsSync(localKubeconfigPath(cwd, stackEnv)));
 
-    // LAYER 1 — identity capture from the cluster itself, BEFORE anything is
-    // torn down. Every CSI volume a cluster owns has a PersistentVolume whose
-    // `spec.csi.volumeHandle` is the provider volume id — attached or not.
-    // This is the only source that sees a volume which is already DETACHED at
-    // destroy time (pilot-light standby, scale-from-zero worker pool, a node
-    // lost to a partial teardown); the server pre-scan below sees only what is
-    // attached right now, which is why detached CSI volumes kept surviving
-    // green destroys (2026-07-29 / 07-31 / 08-05, 14 volumes hand-deleted).
-    // It only reads: the volumes it names are deleted after `pulumi destroy`
-    // (cleanupOrphanedVolumes), never before.
-    // Best-effort per cluster: a dead cluster falls through to the gated
-    // heuristic backstop, loudly.
-    // Sequential on purpose: captureClusterCsiVolumes shells out with the
-    // SYNCHRONOUS runCommand, so a Promise.all here would buy nothing but a
-    // misleading log line. The per-request timeout bounds the dead-cluster
-    // case (2 clusters × 20s worst case on the HA path).
-    //
-    // Skipped for an environment that never had a cluster: its record names
-    // no infrastructure and no kubeconfig exists, which a deploy fetches
-    // before it applies anything to the cluster (fetchKubeconfig runs ahead
-    // of applyK3sManifests), so no PersistentVolume, and no CSI volume, can be
-    // its own. Its identity set is complete and empty. Asking anyway recorded
-    // an unverified capture of a cluster that never existed (2026-11-13, a
-    // deploy that stopped while creating the app bucket).
+    // LAYER 1: read each cluster's PersistentVolumes (`spec.csi.volumeHandle`)
+    // before teardown. Only this sees a volume already detached; the server
+    // pre-scan sees attached ones only. Read-only: the volumes are deleted
+    // after `pulumi destroy` (cleanupOrphanedVolumes). Best-effort per cluster,
+    // a dead one falls to the gated heuristics. Sequential: the capture uses
+    // the synchronous runCommand. Skipped when the environment never had a
+    // cluster (no kubeconfig, so no PV can be its own): the set is complete
+    // and empty.
     const captures = [];
     const clustersToAsk = neverHadCluster ? [] : stackEnvs;
     console.log(
@@ -5366,35 +4975,12 @@ async function destroyK8sTier({
       sweptStacks,
     });
 
-    // Name/address backstop for providers with K8S_DESTROY_BACKSTOP (M3 Task 9f;
-    // DigitalOcean first, then Linode and Vultr). Two live DO k8s destroys
-    // left the firewall/VPC/SSH-key/reserved-IP behind even though Pulumi
-    // reported success. The loud-partial-detection this task also added
-    // (destroyStack's internal checks in lib/iac/index.js, PLUS the
-    // caller-side recordPulumiDestroyOutcome() above, which is the piece
-    // that actually catches the empty-stack/state-backend-mismatch
-    // mechanism behind those two incidents — destroyStack's own checks
-    // compare a stack's before/after state and can't see that it was the
-    // WRONG stack) makes that failure LOUD instead of silent, but loud is
-    // not the same as fixed: these sweeps are the hard guarantee — idempotent
-    // name/address deletes that don't depend on trusting Pulumi's own report
-    // at all, so leftover resources get cleaned up regardless of whether the
-    // Pulumi step above was verified or not. Hetzner's k8s Pulumi destroy has
-    // never been observed to leak these, so it opts out of the name sweeps
-    // and only gets the ownedIps fix above (its k8s DNS record was the actual
-    // gap there).
-    // Every provider whose reserved IPs carry the program's labels (Hetzner,
-    // Linode) also gets the label sweep: a deploy killed while Pulumi was
-    // creating the floating IP leaves it in no state and no record, and the
-    // pre-destroy refresh drops the pending create, so `pulumi destroy`
-    // cannot see it either (sweepTaggedReservedIps).
-    // One pass per Pulumi STACK: k8s-ha is two stacks (`<env>-primary` /
-    // `<env>-standby`), each with its own firewall/VPC (and reserved IP, on
-    // Linode and Scaleway). Deriving
-    // one cluster name from the user-facing environment here (the pre-d4
-    // shape) named a cluster that never existed on HA and leaked all of them.
-    // Target list + naming is planK8sBackstopTargets (exported, unit-pinned);
-    // single k8s stays byte-identical to the old single-target behavior.
+    // By-name backstop on K8S_DESTROY_BACKSTOP providers: their `pulumi destroy`
+    // has left the firewall, VPC, SSH key and reserved IP while reporting
+    // success, so these idempotent deletes do not trust Pulumi's report.
+    // Providers whose reserved IPs carry the program's labels also get the
+    // label sweep (sweepTaggedReservedIps). One pass per Pulumi stack
+    // (planK8sBackstopTargets): k8s-ha is two.
     if (providerToken) {
       const backstopSwept = await sweepK8sBackstopTargets({
         provider,
@@ -5685,42 +5271,17 @@ async function destroyComposeServicesEffect(ctx) {
 }
 
 /**
- * compose + compose-ha: remove the Pulumi stack record(s) after the
- * out-of-band teardown — the compose-side twin of the `removeStack` that
- * destroyStack already performs for the k8s tiers.
+ * compose and compose-ha: remove the Pulumi stack records after the
+ * out-of-band teardown, as destroyStack does for k8s. Compose never runs
+ * `pulumi destroy`, so a kept stack would describe deleted resources and the
+ * next deploy's `pulumi up` can die on their 404s (Vultr).
+ * Why: docs/decisions/2026-08-19-compose-destroy-removes-its-pulumi-stack-state.md
  *
- * Why this step exists (e2e run 32309395314, vultr compose restore,
- * 2026-08-19): the compose tiers reap servers/firewalls/keys via direct
- * provider APIs, so `pulumi destroy` never runs for them — and with the
- * state bucket retained (717d49e7), the stack file survived a VERIFIED
- * teardown still describing the deleted resources. That commit's "the stack
- * file is removed by `pulumi destroy` + `removeStack` before this runs"
- * premise is true only for the k8s tiers. The next deploy of the same
- * environment (the e2e restore re-deploy) selected the stale stack, and on
- * providers whose refresh cannot prune a deleted resource
- * (terraform-provider-vultr v2.27.1 surfaces a deleted firewall rule's 404
- * as an ERROR, not not-found) `pulumi up` tried to delete the stale rules
- * against the live API and died on the same 404. Hetzner/DO survived only
- * because their providers prune on refresh — the pre-up refresh is a
- * tripwire, not the repair; state is reconciled HERE, by the step that
- * deleted the resources.
- *
- * Two retention gates, both deliberate:
- *   - the environment's entry is kept (entryKeptReason, the one predicate)
- *     → keep the stack state with it: it is the record of what may still be
- *     deployed, and the re-run the entry allows removes it once the teardown
- *     runs clean. Removed exactly when the entry is, so the next deploy of
- *     the name never selects a stack whose entry is gone (I1, 2026-11-11: a
- *     refused DNS delete kept the stack and removed the entry). Lines a re-run
- *     cannot act on (a DNS record, a FOREIGN volume) keep neither.
- *   - recorded s3 backend but unresolvable credentials → removing would run
- *     against the file:// fallback, "succeed" against the wrong backend,
- *     and leave the real stale stack alive. Kept, as an `unverified
- *     pulumi-stack` line, which keeps the entry so the re-run can remove it.
- *
- * Per-stack failures land as `unverified pulumi-stack` ledger entries (a
- * retained stale stack fails the next re-deploy on the vultr class), and
- * the loop continues so compose-ha's second stack still gets reconciled.
+ * Kept when the environment's entry is kept (entryKeptReason), so a re-run
+ * can finish it, and when a recorded S3 backend's credentials do not resolve
+ * (a removal would hit the file:// fallback), as an `unverified pulumi-stack`
+ * line that keeps the entry. A per-stack failure is the same line, and the
+ * loop goes on so compose-ha's second stack is still removed.
  */
 async function removePulumiStackStateEffect(ctx) {
   const { plan, envConfig, projectConfig, environment, args, results, spinner: s } = ctx;
@@ -5829,28 +5390,12 @@ async function destroyK8sInfraEffect(ctx) {
 }
 
 /**
- * FINISH-THEN-REPORT wrapper. Best-effort is a per-RESOURCE property inside the
- * effects; this makes it a per-STEP property too.
- *
- * runPlan re-throws whatever an effect throws, which aborts the rest of the
- * plan. On a destroy that is the wrong shape: an exception escaping the k8s
- * teardown (or the app-bucket delete, or the config update) would skip every
- * remaining step INCLUDING finish-outro, so the run would end with no leak
- * report at all — the operator loses the accounting for everything that DID
- * happen, precisely when they need it most.
- *
- * So each step is wrapped: the throw is recorded as an `unverified` verdict
- * naming the step (everything it had not yet deleted is genuinely unaccounted
- * for), and the plan continues to the next step. The exit code still goes
- * non-zero, via the ledger, at the end.
- *
- * `finishOutro` is deliberately NOT wrapped: it is the reporter, it runs last,
- * and swallowing its failure would leave a silent exit 0 — the exact defect
- * this whole change removes. A throw there propagates to cli.js's catch → 1.
- *
- * Whether the line keeps the environment's entry depends on the step
- * (ENTRY_KEEP_BY_CLASS's `destroy-step` row), and the hint follows it: a re-run
- * only when the entry stays for one, the by-hand step otherwise.
+ * Wrap a destroy step so a throw does not abort the plan: runPlan re-throws,
+ * which would skip every later step and the leak report. The throw becomes an
+ * `unverified` line naming the step, the plan goes on, and the ledger makes
+ * the exit non-zero. `finishOutro` is never wrapped: it is the reporter, and a
+ * swallowed failure there would exit 0. Whether the line keeps the entry
+ * follows ENTRY_KEEP_BY_CLASS's `destroy-step` row, and the hint with it.
  */
 function finishThenReport(stepLabel, effect) {
   return async (ctx, args) => {

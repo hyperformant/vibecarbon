@@ -1,76 +1,16 @@
 /**
- * Single source of truth for the env keys that `vibecarbon configure` manages,
- * plus the operator-facing keys that other commands (deploy/access/CI) read
- * directly outside `configure`.
+ * The env keys `vibecarbon configure` manages and other commands read: the one
+ * list every deploy path derives from (coverage tests assert it reaches each).
+ * Generated infra secrets (DB_PASSWORD, BETTER_AUTH_SECRET, ...) are not here.
  *
- * `configure` writes feature config/secrets to `.env.local`/`.env`. Several
- * deploy paths each need to know *which* keys to propagate and *how* to treat
- * each one (build-time vs runtime, secret vs non-secret). Historically each
- * path carried its own hand-maintained list, so a key added to one feature
- * silently failed to reach the cloud on another path. This registry is the one
- * list they all derive from; coverage tests assert registry ⊆ each path.
- *
- * Scope: feature keys (billing, OAuth, SMTP, analytics) plus operator/provider
- * credentials (Hetzner/DigitalOcean/Cloudflare/S3 tokens, Docker Hub, the
- * Pulumi state backend) plus the two operator-set runtime keys deploy reads
- * directly (ALLOWED_SSH_IPS, the ACME_CA_SERVER CA override). Infra secrets
- * (DB_PASSWORD/REPL_PASSWORD/BETTER_AUTH_SECRET/…) are *generated*, not
- * configured, so they stay local to the k8s deploy modules.
- *
- * Classification:
- *   - 'client-build'    → baked into the client bundle at image build time
- *                         (VITE_*). A change must force an image rebuild.
- *   - 'runtime-config'  → non-secret server/auth runtime env.
- *   - 'runtime-secret'  → secret server/auth runtime env.
- *   - 'operator-secret' → cloud/DNS provider credentials, Docker Hub registry
- *                         credentials, and the Pulumi state-backend URL —
- *                         CLI-local values the CLI (or its spawned children:
- *                         ssh/pulumi/docker) uses locally. Never a
- *                         pod/container env var — `featureRuntimeKeys()` and
- *                         `clientBuildKeys()` exclude this class by
- *                         construction (they only ever list the other three),
- *                         so nothing here can leak into deploy propagation —
- *                         and `stripOperatorSecretLines` (below) removes any
- *                         line of this class from the raw `.env` baseline a
- *                         compose bundle ships. That second guarantee is
- *                         exactly why a value the SERVER must read (the
- *                         ACME_CA_SERVER override `${ACME_CA_SERVER:-…}` in
- *                         docker-compose.prod.yml) can never carry this class:
- *                         classifying it here silently strips it from every
- *                         bundle (whole-branch review 2026-09-19, Critical).
- *
- * Per-entry shape metadata (`kind`/`shape`/`sample`/`where`/`optional`/`scope`)
- * lets `configure` validate input and lets docs generation (the
- * `.env.local.example` operator doc) describe each key without a second,
- * hand-maintained copy of this same knowledge. A tight `shape.regex` is added
- * ONLY where the vendor documents the exact format AND that documented format
- * is the only one the vendor accepts — a loose shape (`minLen`) or no shape at
- * all otherwise, so this file never asserts a format it can't back up and
- * never rejects a value the vendor itself takes (legacy Docker Hub tokens,
- * pre-2021 Google client secrets, Stripe restricted keys — all loosened in the
- * 2026-09-19 review for exactly that reason).
- *
- * `optional` has a NARROWER meaning here than `carbon/src/server/lib/env.ts`'s
- * `.optional()` on the same key, and the two must not be confused:
- *   - env.ts `.optional()`  → "this whole FEATURE may be disabled" (no
- *     Stripe key at all because billing isn't used; no SMTP host at all
- *     because email isn't set up). Nearly every feature key is `.optional()`
- *     there for exactly this reason.
- *   - registry `optional`   → "blank is a legitimate answer WHILE the
- *     operator is actively configuring this section" (a single-tier plan
- *     really can skip the Pro price ID even though Stripe itself is fully
- *     configured). This is the STRICTER of the two meanings: a field can be
- *     `.optional()` in env.ts (the feature is skippable) while still being
- *     `optional: false`/unset here (once you're in that section, the field
- *     is load-bearing) — e.g. STRIPE_SECRET_KEY. The reverse must never
- *     happen (see the one-directional census in
- *     tests/unit/config-registry.test.ts: env.ts required ⇒ registry
- *     required — the registry may never be LOOSER than the app schema).
- *
- * Keep this aligned with what `configure` writes (src/configure.js) and what
- * the app reads (carbon/src/server/lib/env.ts; auth runs inside the app, so
- * every key here reaches it through its own environment). Dependency-free on
- * purpose so deploy code can import it without pulling in @clack/prompts.
+ * Classes: 'client-build' (VITE_*, baked at image build: a change rebuilds),
+ * 'runtime-config', 'runtime-secret', and 'operator-secret' (CLI-local
+ * credentials, never a pod env var, and stripped from the `.env` a compose
+ * bundle ships, so a key the server reads, like ACME_CA_SERVER, never has it).
+ * A `shape.regex` only where the vendor documents its one accepted format.
+ * `optional` means blank is fine while configuring the section, stricter than
+ * env.ts `.optional()` (feature may be off); the registry may never be looser
+ * (tests/unit/config-registry.test.ts). Dependency-free, so deploy imports it.
  */
 import { dotenvLineKey } from './dotenv.js';
 
@@ -934,24 +874,11 @@ export function isSecretKey(key) {
 }
 
 /**
- * Strip operator-secret `KEY=value` lines from raw dotenv file content.
- *
- * Defense-in-depth for the one place a project's raw `.env` file gets
- * forwarded toward a deployed server as a baseline — `renderBundle`
- * (deploy/bundle.js) reads the project's `.env` and echoes any line it
- * doesn't have an explicit override for verbatim into the staged bundle.
- * `setEnvVar`'s `localOnly` option keeps *new* operator-secret writes out of
- * `.env` going forward, but this catches whatever is already on disk (a
- * stale write from before that option existed, a hand edit) so it can never
- * ride that echo into a bundle.
- *
- * Deliberately does NOT touch programmatic `envOverrides` — renderBundle's
- * own explicit propagation of individual operator-secret-classified keys
- * (S3 storage/backup credentials via `options.s3`, an old server's
- * full env replayed via `options.envOverrides` during `scale`) is a
- * separate, deliberate, tested mechanism — those values arrive as explicit
- * function arguments, never by echoing this file, and callers rely on them
- * reaching the bundle (see tests/unit/deploy/bundle-env-overrides.test.ts).
+ * Strip operator-secret `KEY=value` lines from raw dotenv content: renderBundle
+ * (deploy/bundle.js) echoes the project's `.env` into the bundle, and this
+ * catches what `setEnvVar`'s `localOnly` did not keep out (a hand edit). It
+ * never touches renderBundle's explicit `options.s3` or `envOverrides`, which
+ * must reach the bundle (tests/unit/deploy/bundle-env-overrides.test.ts).
  *
  * @param {string} content - raw dotenv file content
  * @returns {string}

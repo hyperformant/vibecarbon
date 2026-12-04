@@ -496,36 +496,25 @@ async function readPromoteState({ kubectl, promotedIp, sshKeyPath, namespace, na
 }
 
 /**
- * TLS certificate reuse on the promoted cluster, BEFORE the DNS flip: the
- * env's saved certificate goes into the vibecarbon-tls Secret and the
- * Certificate is re-created on its ACME issuer (promoteTlsFromSnapshot), so
- * the promoted site serves a trusted certificate the moment DNS moves, and
- * cert-manager, finding a Secret that matches, places no order. With no
- * restorable snapshot nothing is touched: the issuer is promoted after the
- * flip (promoteAcmeIssuer), and cert-manager issues then.
- *
- * A Certificate already on its ACME issuer (a resumed run that restored it)
- * or with no promote annotation (a pre-policy cluster) is left alone. A
- * missing one, on a resumed failover whose first run crashed between the
- * restore's delete and its re-create, is re-created from the live Secret
- * (recreateMissingTlsCertificate). One that cannot be read is left to the
- * promote, which reads it again and warns. Never throws.
+ * Before the DNS flip, serve the env's saved certificate on the promoted
+ * cluster (promoteTlsFromSnapshot), so the site is trusted the moment DNS
+ * moves and cert-manager orders nothing. With no restorable snapshot nothing
+ * is touched and cert-manager issues after the flip (promoteAcmeIssuer). A
+ * Certificate already on its ACME issuer, or without the promote annotation,
+ * is left alone; a missing one is re-created from the live Secret
+ * (recreateMissingTlsCertificate). Never throws.
  *
  * @param {object} args
  * @param {string} args.promotedIp - promoted cluster master IP (kubectl target)
  * @param {string} args.sshKeyPath
  * @param {{ s3Config: object|null, projectName: string, envName: string,
- *   ca: 'prod'|'staging'|null, domain?: string|null }} args.snapshot - where
- *   the env's TLS snapshot lives; `ca` is the one the last deploy recorded
- *   (envConfig.tls.ca), `domain` the env's apex
+ *   ca: 'prod'|'staging'|null, domain?: string|null }} args.snapshot - the TLS
+ *   snapshot's location; `ca` from envConfig.tls.ca, `domain` the apex
  * @param {{kubectl?: Function, quietKubectl?: Function, readSnapshot?: Function,
  *   trustRoots?: readonly string[], warn?: (msg: string) => void,
  *   message?: (msg: string) => void, awaitLeader?: () => Promise<void>}} [args.deps] -
- *   `message` prints a command on its own line; `awaitLeader` is the settled
- *   cert-manager wait run before any Secret restore or Certificate apply
+ *   `awaitLeader`: the cert-manager wait before any restore or apply
  * @returns {Promise<{restored: string[], tls?: {restored: boolean, reason: string}}>}
- *   `ns/name` keys re-created on their ACME issuer, and the TLS restore
- *   outcome when a snapshot was judged
  */
 export async function restorePromotedTls({ promotedIp, sshKeyPath, snapshot, deps = {} }) {
   const {
@@ -592,25 +581,14 @@ export async function restorePromotedTls({ promotedIp, sshKeyPath, snapshot, dep
 }
 
 /**
- * Single-ACME-issuer policy, promote half — see
- * src/lib/deploy/k8s/acme-issuer-policy.js for the full account.
- *
- * For each deploy-owned Certificate on the promoted cluster: read the
- * `vibecarbon.dev/promote-issuer` annotation (stamped by the deploy) and,
- * when the live issuerRef differs, patch it to the annotated ACME issuer —
- * making the promoted cluster the environment's sole ACME solver. The
- * failover runs it only once it reaches the DNS flip step: Let's Encrypt
- * fetches an HTTP-01 challenge from the address the domain resolves to, and
- * while DNS still points elsewhere cert-manager's own self-check holds the
- * order without asking Let's Encrypt to validate. A Certificate the restore
- * already re-created on its ACME issuer (restorePromotedTls) is left alone.
- *
- * Best-effort BY CONTRACT: this runs after the point of no return (standby
- * promoted, DNS flipped), and a promoted site serving on the self-signed
- * cert is strictly better than an aborted failover. Not-found certificates
- * (a pilot-standby never installs observability) are skipped quietly; every
- * other failure warns loudly and continues — the reconverge redeploy
- * repairs issuer ownership.
+ * Promote half of the single-ACME-issuer policy
+ * (src/lib/deploy/k8s/acme-issuer-policy.js): re-point each deploy-owned
+ * Certificate whose issuerRef differs from its `vibecarbon.dev/promote-issuer`
+ * annotation, so the promoted cluster is the sole ACME solver. Runs at the
+ * DNS flip step: HTTP-01 is fetched from where the domain resolves.
+ * Best-effort: this is past the point of no return, and a site on the
+ * self-signed cert beats an aborted failover. Not-found certificates are
+ * skipped quietly, other failures warn; the reconverge redeploy repairs them.
  *
  * @param {object} args
  * @param {string} args.promotedIp - promoted cluster master IP (kubectl target)
@@ -800,26 +778,16 @@ function sameNames(a, b) {
 }
 
 /**
- * Serve the primary's certificate on the promoted cluster. Only when the
- * env's snapshot is restorable for the promote annotation's issuer and the
- * live Certificate's names (read and judged first, nothing touched yet):
+ * Serve the primary's certificate on the promoted cluster, only when the
+ * snapshot is restorable for the annotated issuer and the live names (judged
+ * before anything is touched): delete Certificate/vibecarbon-tls so nothing
+ * re-issues mid-write, restore the Secret (restoreK8sTlsSecret), and re-create
+ * the Certificate on the target issuer, which then issues nothing. Key-bearing
+ * calls go through quietSshKubectl over stdin; every call is bounded.
  *
- *   1. delete Certificate/vibecarbon-tls (cert-manager keeps the Secret), so
- *      nothing re-issues the Secret while it is written;
- *   2. restore the Secret (restoreK8sTlsSecret: its overwrite rule and
- *      create/replace preconditions), with the target as issuer annotation;
- *   3. re-create the Certificate from the shared renderer with the target as
- *      its issuer: it finds a Secret that matches it and issues nothing.
- *
- * The key-bearing calls (the live Secret read, the Secret write) run through
- * quietSshKubectl; the Secret and the Certificate travel on stdin. Each piece
- * is bounded: the S3 read (DR_S3_CLIENT_OPTIONS), every kubectl call.
- *
- * `promoted: false` without `error`: no restorable snapshot, nothing was
- * touched, and the caller patches as before. With `error`: a step threw, and
- * the caller warns once and patches; with `deleted` too, the Certificate was
- * deleted and not re-created, and the caller warns once without a patch.
- * Never throws.
+ * `promoted: false` alone: nothing touched, the caller patches. With `error`:
+ * the caller warns once and patches; with `deleted` too, the Certificate is
+ * gone and the caller warns without a patch. Never throws.
  *
  * @returns {Promise<{ promoted: boolean, tls: {restored: boolean, reason: string},
  *   error?: string, deleted?: true }>}
@@ -1024,21 +992,11 @@ export async function checkPromotedAddonRollouts(promotedIp, sshKeyPath, scaleUp
 }
 
 /**
- * Post-promotion readiness gate for the k8s failover paths. Runs AFTER the
- * promoted app tier is scaled up: rollout-status-waits EACH persisted scale-up
- * entry (so "Failover complete" means the freshly-scaled deployments actually
- * rolled out on the just-provisioned workers), then gates on the public API
- * actually serving.
- *
- * The scale-up already recreated the pods against the promoted (writable) db, so
- * a separate rollout-RESTART is no longer needed — the fresh pods open their
- * pools against the primary from the start. We only wait for those rollouts to
- * settle. Per-deployment failures are logged + swallowed (best-effort): a
- * missing/hung chart name must not sink a promotion that already happened.
- *
- * RTO note: this gate trades a few minutes of REPORTED failover time for a
- * true-when-reported signal. It is best-effort (loud warning, never throws): the
- * promotion already happened, so a slow API is a readiness delay, not an abort.
+ * Post-promotion readiness gate for the k8s failover, after the app tier is
+ * scaled up: wait for each scale-up entry's rollout, then for the public API
+ * to serve, so "Failover complete" is true when printed. Best-effort, never
+ * throws: the promotion already happened, so a slow API or a hung chart is a
+ * loud warning, not an abort.
  *
  * @param {string} domain
  * @param {string} promotedIp
@@ -1215,25 +1173,17 @@ async function prePullStandbyImages({ servers, envName, workerIps }) {
 }
 
 /**
- * Preflight the pilot-light failover: verify the deploy-time config the
- * provisioning step depends on is present, then probe the standby stack's state
- * backend so we fail BEFORE mutating anything if the backend is unreachable or
- * the stack is missing.
+ * Preflight the pilot-light failover before anything is changed: the
+ * deploy-time config provisioning needs is present, and the standby stack's
+ * state backend answers. Exits 1 on either; returns what the caller needs.
  *
- * Exits 1 (config absent) or 1 (backend unreachable) — the two hard blockers a
- * pilot-light failover cannot recover from. Returns the persisted pieces the
- * caller needs on success. NOTHING is mutated on any path.
- *
- * @param {string} _envName  Reserved for the caller contract (Task 10 passes
- *   the env name positionally); the probe reads everything it needs from
- *   envConfig + the on-disk project config.
+ * @param {string} _envName  Unused; everything is read from envConfig and the
+ *   project config.
  * @param {object} envConfig
- * @param {{ resolveCreds?: Function, readStackOutputs?: Function }} [deps]  Test
- *   seams; default to the real cred resolver + iac getStackOutputs.
+ * @param {{ resolveCreds?: Function, readStackOutputs?: Function }} [deps]  Test seams.
  * @returns {Promise<{ workerSpec: {count:number, serverType:string}, scaleUpList: any[], standbyStack: string, creds: any }>}
- *   `creds` is the ONCE-resolved provider/token/S3 bundle — the caller threads
- *   it into provisionStandbyCapacity so an operator without a creds file is
- *   prompted at most once per failover (Task 9 review finding #1).
+ *   `creds` is resolved once and passed to provisionStandbyCapacity, so an
+ *   operator is prompted at most once per failover.
  */
 export async function preflightPilotFailover(_envName, envConfig, deps = {}) {
   const { resolveCreds = resolveConvergeCreds, readStackOutputs } = deps;
@@ -1309,35 +1259,18 @@ export async function preflightPilotFailover(_envName, envConfig, deps = {}) {
 }
 
 /**
- * Bring the pilot-light standby cluster's worker floor 0→N through the hardened
- * IaC converge seam, then wait for those nodes to register Ready. This is the
- * ONLY step in a pilot-light failover that adds cloud capacity, and it runs
- * FIRST — so on ANY failure (converge throw or workers-never-Ready) the still-
- * serving primary is untouched. On failure it best-effort converges the standby
- * back to 0 workers and throws AbortProvisioningError; if the revert ALSO fails
- * it reports the leftover state (stack name + cleanup command) before throwing.
- * A resize the provider stalled (lib/iac/resize-stall.js) is the one failure
- * it does not revert: that converge would touch the stuck server again, and
- * the rerun its hint names uses the workers this one made.
+ * Bring the pilot-light standby's worker floor from 0 to N through the IaC
+ * converge, then wait for the nodes to be Ready. The only step that adds
+ * capacity, and it runs first, so any failure leaves the serving primary
+ * untouched: it converges the standby back (reporting what is left if that
+ * fails too) and throws AbortProvisioningError. A stalled resize
+ * (lib/iac/resize-stall.js) is not reverted: the rerun uses its workers.
  *
- * It resizes nothing (lib/deploy/failover-sizes.js): the master and the
- * database server keep the size the standby stack's state says they run,
- * read after the refresh an up runs first, and the record counts only where
- * it agrees (a line says so where it does not). The workers come up on
- * `-server-type`, else the spec; workers already up on another size are
- * removed first by a converge to 0 workers, which deletes and never resizes,
- * so `-server-type` applies. Not on a resume: the promoted app may run on
- * the workers, so ones that all run one size stay, `-server-type` or not,
- * the up never goes below their count whatever the spec says, and a failed
- * up goes back to the workers it found, never to 0: only the ones it added
- * are deleted, since one that never joins would hold up every rerun. Every
- * converge it runs (that drain, the up and the revert, on a first run, a
- * rerun or a resumed failover alike) passes those sizes and
- * `keepServerTypes`, whose preview refuses any plan that would still resize
- * a server, before the up: a guard that should never fire. The drain and the
- * up plan from the state the size read just refreshed (`stateRefreshed`), so
- * a resize the provider finishes after that read cannot reach their plan
- * unseen by the preview.
+ * It resizes nothing (lib/deploy/failover-sizes.js): master and db keep the
+ * size the refreshed standby state says, workers come up on `-server-type`,
+ * else the spec, and workers on another size are drained to 0 first. On a
+ * resume one-size workers stay, and a failed up returns to what it found.
+ * Why: docs/decisions/2026-12-01-failover-never-resizes-a-server-and-prints-the-scale-line.md
  *
  * @param {object} args
  * @param {string} args.envName
@@ -1345,21 +1278,15 @@ export async function preflightPilotFailover(_envName, envConfig, deps = {}) {
  * @param {object} args.projectConfig
  * @param {{ standby: { ip: string, dbIp?: string } }} args.servers
  * @param {{ count: number, serverType: string }} args.workerSpec  Persisted spec.
- * @param {string|null} [args.serverTypeOverride]  `-server-type` — wins over spec.
+ * @param {string|null} [args.serverTypeOverride]  `-server-type`, wins over spec.
  * @param {string|null} [args.rerunCommand]  This failover as the operator gave it: a stalled
  *   resize's hint ends with it (failoverRerunCommand).
- * @param {boolean} [args.resuming]  The standby is already promoted (mode 'resume'): workers
- *   the unfinished run brought up that all run one size stay on it, `-server-type` or not,
- *   and the up keeps at least as many as it found, since the promoted app may run on them
- *   (failover-sizes.js keptStandbySizes).
+ * @param {boolean} [args.resuming]  The standby is already promoted (mode 'resume'):
+ *   workers it found are kept (failover-sizes.js keptStandbySizes).
  * @param {{ converge?: Function, kubectl?: Function, sleep?: Function, creds?: any, countStandbyWorkers?: () => Promise<number|null>, standbyLedger?: { invalidateStep: (step: string) => void }, readStandbySizes?: () => Promise<{ servers: Array<{ name: string, role: string|null, type: string|null }>, refreshed: boolean }|null> }} [args.deps]
- *   `deps.creds` is the preflight-resolved provider/token/S3 bundle, threaded in
- *   so this step never re-prompts for object-storage credentials (Task 9 review
- *   finding #1 — an operator without a creds file is prompted at most once).
- *   `countStandbyWorkers` and `standbyLedger` stand in for the state read and
- *   the deploy ledger a stalled resize's stop uses (standbyStallLines).
- *   `readStandbySizes` stands in for the standby stack's state read
- *   (readStandbyServerSizes); null means nothing was read.
+ *   `creds`: the preflight's bundle, so this step never prompts again. The
+ *   rest stand in for the state reads and the deploy ledger
+ *   (standbyStallLines, readStandbyServerSizes; null: nothing was read).
  * @returns {Promise<{ provisioned: true, sizes?: { master?: string, db?: string, worker: string }, askedWorker?: string }>}
  *   `sizes`: what the standby runs now, when its state was read. `askedWorker`: a
  *   `-server-type` a resume kept out, for the scale line at the end.
@@ -1465,34 +1392,13 @@ async function _provisionStandbyCapacityImpl({
   const standbyDbType = kept.db;
   const fromState = "the standby stack's state";
 
-  // Architecture gate on every type that will actually reach Pulumi.
-  // `-server-type` was already checked in run(); what this adds is the three
-  // PERSISTED types — the worker spec plus the two standby node types read
-  // just above — each of which reaches Pulumi verbatim (converge →
-  // buildProgramConfig) without passing any filtered option list. On an env
-  // deployed before the x86-64 standardization those are the only ways an ARM
-  // SKU can still reach real hardware, so all three are asserted: the stated
-  // invariant is "no ARM type reaches Pulumi", and guarding one of three paths
-  // would only hold because the worker guard happens to fire first on a
-  // uniformly-ARM environment. A hand-mixed config (x86 workers, ARM master)
-  // would sail through.
-  //
-  // It rejects rather than rescuing, and it rejects HERE — before the converge
-  // seam is even resolved — so this throw provisions nothing and has nothing to
-  // revert. The alternative was to silently substitute an x86 SKU
-  // (HetznerProvider.resolveServerTypeForRegion still can, for the deploy-time
-  // standby fan-out), but a DR action is exactly where a silent substitution is
-  // worst: the failover would go on to quiesce the primary and promote the
-  // standby database (steps 2-3) and only then discover, at "wait for the
-  // promoted API to serve", that the amd64 app image cannot exec on arm64 nodes.
-  // That converts a recoverable abort into an unrecoverable one — the old site
-  // torn down, the new one unable to serve.
-  //
-  // Only the worker path has a one-flag escape hatch. `-server-type` overrides
-  // the worker type and nothing else, so an ARM standby master or database node
-  // has no mid-outage workaround — it already exists as arm64 hardware and
-  // Hetzner cannot rescale across architectures. Say so rather than pointing at
-  // a flag that would not help.
+  // Architecture gate on every type that reaches Pulumi: `-server-type` was
+  // checked in run(), so this checks the persisted worker spec and both
+  // standby node types. It rejects here, before the converge, rather than
+  // substituting an x86 type: a failover that found out at the API wait
+  // would already have torn down the old site. Only workers can be fixed
+  // with `-server-type`; an ARM master or db cannot be rescaled, so say so.
+  // Why: docs/decisions/2026-07-30-amd64-is-the-one-server-and-image-architecture.md
   const Provider = providerFor(envConfig);
   const liveRole = (role) =>
     kept.live && (standbyServers ?? []).some((s) => s.role === role && s.type);
@@ -2076,29 +1982,17 @@ export async function waitForWorkersReady(
 // ============================================================================
 
 /**
- * Per-DNS-provider strategy for the k8s HA failover, derived from the
- * DNS_PROVIDERS registry. The promote / scale / health / readiness core
- * (failoverHA below) is identical across providers — only the DNS flip
- * differs:
- *   - getAuth: resolve the provider API token (env var → prompt;
- *     prompt-cancel exits 0) and zone id. Absent for manual DNS.
- *   - updateDns: flip apex + wildcard A records to the promoted IP via the
- *     backend's upsertApexAndWildcard (each backend keeps its own wire
- *     details: Cloudflare's proxied:false RCA, Hetzner's ttl:60), returning
- *     what each write's response says the record holds. Absent for manual
- *     DNS: the epilogue prints instructions instead.
- *   - readDns: the A records at a name with their ids (readARecords), which
- *     flipAndVerifyDns reads only for records the write did not name.
- *
- * The token prompt is deliberately NOT the provider's guided-setup module
- * (B2): those show multi-step onboarding guides, verify tokens against the
- * API, and offer persistence — deploy-flow UX that doesn't fit an
- * active-incident failover, where the prompt must stay minimal and fast.
- * Operators who want zero prompts set the row's tokenEnv in the shell or
- * the project's .env.local ahead of time (`vibecarbon configure` →
- * Providers). No compute token is in scope here (failover is DNS-only), so
- * resolveDnsToken resolves env-first — for native DNS that env var IS the
- * compute credential, so it's normally already present.
+ * Per-DNS-provider strategy for the k8s HA failover, from DNS_PROVIDERS; only
+ * the DNS flip differs between providers:
+ *   - getAuth: the API token (env var, else a prompt; cancel exits 0) and
+ *     zone id. Absent for manual DNS.
+ *   - updateDns: flip apex and wildcard A records through the backend's
+ *     upsertApexAndWildcard, returning what each write says the record holds.
+ *     Absent for manual DNS, where the epilogue prints instructions.
+ *   - readDns: the A records at a name (readARecords), for flipAndVerifyDns.
+ * The prompt is deliberately minimal, not the guided setup: this is an
+ * incident. Set the token env var ahead of time for no prompt; for native DNS
+ * it is the compute credential, so it is normally present.
  */
 export function dnsStrategyFor(dnsProvider) {
   const row = DNS_PROVIDERS[dnsProvider];
@@ -2461,24 +2355,13 @@ export function armPromotedWalgRole({ standbyIp, kubectl, envName }) {
 }
 
 /**
- * PROVE the wal-g write-guard is on the cluster this failover just promoted,
- * and demote the old primary. See src/lib/deploy/walg-role.js.
- *
- * The promoted side was armed before the promote (armPromotedWalgRole): the
- * intent and the live role file, no db restart. The backup CronJob
- * `kubectl exec`s into the db pod and reads the same file, so the audit here
- * runs in requirePrimary mode: a promoted cluster still reading `standby`
- * fails it instead of passing as a legitimate skip.
- *
- * Returns rather than throws, for the same reason the compose sibling does: the
- * standby is already promoted, so aborting here would strand it behind un-flipped
- * DNS. The caller finishes the failover and fails the command at the end.
- *
- * Two verdicts, independent by construction (H3): the promoted side's audit
- * and disarming the old primary. The disarm runs in a `finally`, so an audit
- * that fails can never skip it. It used to: an early return left the stale
- * ex-primary on the primary role, and its nightly base backups could become
- * LATEST in the shared prefix if it came back.
+ * Prove the wal-g write-guard is on the promoted cluster, and demote the old
+ * primary (src/lib/deploy/walg-role.js). The promoted side was armed before
+ * the promote, so the audit runs in requirePrimary mode: still reading
+ * `standby` fails. Returns rather than throws: the standby is promoted, so
+ * aborting would strand it behind un-flipped DNS; the caller fails at the end.
+ * The two verdicts are independent (H3): the disarm runs in a `finally`, so a
+ * failed audit cannot leave the ex-primary's base backups landing as LATEST.
  *
  * @param {object} args
  * @param {string} args.promotedIp    the promoted cluster's master (old standby)

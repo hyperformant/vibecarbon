@@ -338,22 +338,15 @@ function writeProjectFile(file, content, cwd) {
 }
 
 /**
- * The one way to change the project config: under the cross-process config
- * lock, reload both files from disk, apply `mutator` to the merged object,
- * split the result by PROJECT_KEY_OWNER and write each file that changed,
- * atomically.
- *
- * .vibecarbon.json is written before the state file. Only a destroy changes
- * both at once (it removes the environment and rotates
- * stateBucketGeneration), and a crash between the two writes then leaves the
- * rotation done and the environment still listed, which a rerun of destroy
- * finishes. The other order would leave the environment gone and the old
- * bucket name in use.
- *
- * The mutator receives the freshly read config and either changes it in
- * place or returns a replacement. Patch only the fields you own: whatever another
- * step or another terminal saved since you last read is in `config` and must
- * be kept. A mutator that throws writes nothing. It must be synchronous.
+ * The one way to change the project config: under the cross-process lock,
+ * reload both files, apply `mutator` to the merged object, split the result
+ * by PROJECT_KEY_OWNER and atomically write each file that changed.
+ * .vibecarbon.json goes first: a crash between a destroy's two writes then
+ * leaves the environment listed for a rerun to finish, never gone with the
+ * old bucket name still in use.
+ * The mutator gets the fresh config and changes it in place or returns a
+ * replacement; patch only your own fields and keep the rest. It must be
+ * synchronous; one that throws writes nothing.
  *
  * @param {(config: object) => object|void} mutator
  * @param {string} [cwd] - Working directory (defaults to process.cwd())

@@ -1,30 +1,12 @@
 /**
- * Providers section of `vibecarbon configure` (see src/configure.js FEATURES[0]).
- *
- * Owner design (see
- * the providers-configure-env-local-credentials plan,
- * §B1/B2/B2a/B3): a single grouped sub-menu for
- * every cloud/DNS credential the CLI needs locally —
- *   Compute (every registered provider) → DNS (Cloudflare) → Docker Hub (info row)
- * — grouped by `PROVIDER_MENU` array order + hint prefixes (@clack/prompts has
- * no native grouped single-select).
- *
- * Compute entries are DERIVED from providers/index.js's `listProviders()` +
- * `getProviderClass()`, and every fact an entry uses is a provider static
- * (TOKEN_ENV, TOKEN_COMPANION_ENV, OBJECT_STORAGE_ENV, OBJECT_STORAGE_LABEL,
- * promptApiToken, promptObjectStorageCredentials), so a provider registered
- * there appears here without touching this file. Cloudflare (DNS)
- * has no registry entry of its own (it's not a compute/deploy provider), so
- * it's a static menu entry. Docker Hub is a pure informational row — its
- * credentials are operator-shell-level (DOCKER_HUB_USERNAME/TOKEN), outside
- * the project's .env.local store entirely (owner decision) — selecting it
- * never writes anything.
- *
- * Every credential this module resolves is `operator-secret` classified (see
- * config-registry.js) — `configure`'s write loop already derives `localOnly`
- * from `isOperatorKey()`, so returning a flat `{ ENV_KEY: value }` object
- * from `promptProviders` rides the standard write loop with no special
- * persistence contract, exactly like every other configure feature.
+ * Providers section of `vibecarbon configure` (src/configure.js FEATURES[0]):
+ * one grouped menu of every credential the CLI needs locally: Compute, then
+ * DNS (Cloudflare), then a Docker Hub info row, grouped by `PROVIDER_MENU`
+ * order and hint prefixes (clack has no grouped select). Compute entries come
+ * from listProviders() and each provider's statics, so a registered provider
+ * appears here untouched. Docker Hub credentials live in the operator's
+ * shell, so its row writes nothing. Every credential is `operator-secret`,
+ * so the returned `{ ENV_KEY: value }` rides configure's normal write loop.
  */
 
 import * as p from '@clack/prompts';

@@ -207,26 +207,16 @@ export function backupsBucketHolders(projectConfig, { bucket, except }) {
 }
 
 /**
- * The backups bucket a deploy of `environment` uses, for storage in `region`.
- * First match wins:
- *   1. `recorded`: the environment's own record (live, or seeded from its
- *      destroyed record for a rebuild). Never moved, region included: earlier
- *      lineages stay where restore looks for them, even for an environment an
- *      older CLI put in another region's bucket.
- *   1b. `adopted`: an environment an older CLI deployed with no record
- *      (deployedWithoutRecord) keeps the base name, the bucket its earlier
- *      backups are in, wherever it is. Never re-chosen or switched, like a
- *      record: the settle's create finds its real region and the deploy
- *      records it. Its region here is the uploads region, the file's best
- *      guess.
- *   2. `shared`: another environment's backups in `region`. Several names
- *      there should not happen; the base name wins if among them, else the
- *      smallest, so every caller agrees.
- *   3. `first`: the base name, when no other environment holds it. Any holding
- *      of it is in another region by now (one in `region` was rule 2's).
+ * The backups bucket a deploy of `environment` uses in storage `region`; first match wins:
+ *   1. `recorded`: the environment's own record, never moved, region included,
+ *      so earlier lineages stay where restore looks.
+ *   1b. `adopted`: deployed with no record (deployedWithoutRecord): the base
+ *      name, never re-chosen; its region is the uploads region's guess.
+ *   2. `shared`: another environment's backups in `region`: the base name if
+ *      among them, else the smallest, so every caller agrees.
+ *   3. `first`: the base name, when no other environment holds it.
  *   4. `region`: this region's own name.
- * The region of rules 1b-4 is a plan: settleBackupsBucket creates the bucket
- * and takes its real region from that create.
+ * Rules 1b-4 plan a region; settleBackupsBucket takes the real one from the create.
  *
  * @param {{ environment: string, envConfig: object, projectConfig: Parameters<typeof backupsHoldings>[0],
  *   region: string }} args - `region` is the STORAGE region (s3Config.region)
@@ -253,29 +243,14 @@ export function chooseBackupsBucket({ environment, envConfig, projectConfig, reg
 
 /**
  * Create (or find) the planned backups bucket and settle where it really is.
- *
- *   - A plan that is not `recorded` or `adopted` follows the uploads bucket:
- *     when the uploads bucket's own create found it in another region than
- *     the plan (a pinned bucket, or one an older CLI recorded under the wrong
- *     region), the bucket is chosen again for that region. A recorded or
- *     adopted bucket holds earlier backups and is never moved.
- *   - A plan that is not `recorded` or `adopted` (`shared`, `first` or
- *     `region`) whose create answers from another region than planned means
- *     the bucket is not where the file says: the base name exists there with
- *     nothing on record (a concurrent first deploy, or a crash before the
- *     record), or a sibling's record names the wrong region (a 0.52 deploy
- *     that died between its first skeleton save and its final save, or an
- *     older environment's stand-in uploads region). That is a definite
- *     answer, not a failure, and this environment has no backups there yet,
- *     so it switches to its region's own name: each environment's backups
- *     stay in its own storage region. The switch says its one line and
- *     returns `source: 'switched'`, so the caller's "first environment in
- *     this region" line stays quiet. When the region's own name is the one
- *     that answered from elsewhere (or the switch's create does too), there
- *     is no other name to take: the bucket is recorded where it is, and a
- *     line says so.
- *   - The region and endpoint ALWAYS come from the settled bucket's own
- *     create, never from the plan.
+ * A `recorded` or `adopted` bucket holds earlier backups and never moves. Any
+ * other plan follows the uploads bucket's real region, and when its own
+ * create answers from another region than planned (the base name exists
+ * there unrecorded, or a sibling's record names the wrong region), it
+ * switches to the region's own name, says one line and returns
+ * `source: 'switched'`, so each environment's backups stay in its storage
+ * region. If that name also answers from elsewhere, the bucket is recorded
+ * where it is, with a line. Region and endpoint always come from the create.
  *
  * @param {{
  *   plan: { bucket: string, region: string, source: BackupsSource },

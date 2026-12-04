@@ -42,21 +42,13 @@ export const HA_ROLES = /** @type {const} */ (['primary', 'standby']);
  */
 
 /**
- * The primary and standby of an HA environment. The ONE reader of the pair:
- * both HA tiers save it the same way, and destroy, status, scale, update,
- * restore and failover read it here.
- *
- * THE SHAPE. `ha.primary` and `ha.standby` are the record of the roles: each
- * names the Pulumi stack serving that role (`stack`, `<env>-primary` or
- * `<env>-standby`, the identity a node or cluster is born with) and, on
- * k8s-ha, carries that cluster's addresses and types. A failover exchanges the
- * two objects and nothing else names a role (swapHaRoles in
- * failover-guard.js). `servers[]` holds the nodes: each HA side's entry
- * carries its `stack` and no role, so array order and names say nothing about
- * who is primary.
- *
- * A side recorded without a stack (k8s-ha's skeleton and early DNS saves,
- * before the final save) comes back as recorded, with no entry.
+ * The primary and standby of an HA environment: the one reader of the pair
+ * (destroy, status, scale, update, restore, failover). `ha.primary` and
+ * `ha.standby` record the roles: each names its Pulumi stack (`<env>-primary`
+ * or `<env>-standby`, fixed at birth) and on k8s-ha its addresses and types.
+ * A failover swaps the two objects (swapHaRoles); `servers[]` entries carry a
+ * `stack` and no role. A side recorded without a stack (k8s-ha's early saves)
+ * comes back as recorded.
  *
  * @param {object} envConfig
  * @param {{env?: string}} [opts] env names the environment in an AmbiguousPrimaryError

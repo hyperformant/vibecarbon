@@ -221,23 +221,13 @@ export async function readARecords(apiToken, zoneId, name) {
  */
 
 /**
- * Delete a DNS record, but only if its target IP belongs to this caller.
- *
- * Cloudflare zones can hold multiple A records for the same name (e.g. when
- * two e2e scenarios share a root domain and each owns a subdomain).
- * Deleting unconditionally wipes neighbours' records too — the blast-radius
- * bug observed in the 2026-05-16 matrix where compose-ha's destroy zeroed
- * compose's `e1.carbonstack.dev` mid-verify.
- *
- * Ownership rule: a record is "ours" iff its `content` (the target IP) is
- * in `ownedIps`. Records pointing elsewhere are preserved with a `skipped`
- * count. Pass an empty array to refuse all deletes (the safer default when
- * envConfig has no server IPs to compare against).
- *
+ * Delete a DNS record only if its target IP is in `ownedIps`: a zone can hold
+ * several A records for one name (e2e scenarios sharing a root domain), and an
+ * unconditional delete once wiped a neighbour's record mid-verify. Others are
+ * kept and counted as `skipped`; an empty `ownedIps` refuses every delete.
  * The listing is filtered to this name and type, so one page holds every
- * match. A listing that fails throws (readCloudflareJson): read as empty, it
- * answered `total: 0`, and destroy reported records gone that still point at
- * an address being released.
+ * match, and a failed listing throws (readCloudflareJson) rather than reading
+ * as empty and reporting records gone.
  *
  * @param {string} apiToken - Cloudflare API token
  * @param {string} zoneId
@@ -299,20 +289,10 @@ export const { deleteApexAndWildcard } = dnsBackend({
 });
 
 /**
- * Create/update the apex + wildcard A records for a domain, both pointed at
- * the same IP. Shared by scale.js's post-scale DNS update and failover.js's
- * `HA_DNS_STRATEGIES.cloudflare.updateDns` — both flows repoint every
- * subdomain (api, registry, ...) at whichever server IP is currently
- * primary. Extracted in C6b; behavior is unchanged from the two call sites'
- * former inline copies.
- *
- * proxied:false matches the deploy-time setup (Cloudflare LBs removed
- * 2026-03-26 — orange cloud no longer needed; see setupSimple's comment for
- * the full RCA on why proxied must stay false).
- *
- * Returns what each write's response says the record now holds: the PATCH
- * and the POST both answer with the record under `result` (`id`, `content`).
- * The failover flip judges the records it wrote by this, not by the list.
+ * Create or update the apex and wildcard A records at one IP, for scale's DNS
+ * update and the failover flip. proxied:false, as at deploy (setupSimple has
+ * the reason). Returns what each write's response says the record holds
+ * (`result`: `id`, `content`), which the failover flip judges its writes by.
  *
  * @param {object} auth
  * @param {string} auth.token - Cloudflare API token

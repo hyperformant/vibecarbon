@@ -60,24 +60,10 @@ export function formatExampleCommand(command) {
  */
 
 /**
- * Lines for an EXAMPLES section: gray comment, coloured commands, blank line
- * after each group. Shared by the global help and every command's help so
- * the two can't drift.
- *
- * @param {ExampleGroup[]} groups
- * @returns {string[]}
- */
-/**
- * Colour the body of a `p.note()` that lists commands — the "Next steps"
- * boxes after create/add/remove and the cluster-ready note after deploy —
- * with the same vocabulary the help EXAMPLES use: `vibecarbon <command>` in
- * cyan, `#` comments muted, everything else (args, flags, plain shell like
- * `cd my-app`) left alone so our commands stay visually distinct from the
- * user's own.
- *
- * Handles the two shapes those notes use that a bare formatExampleCommand
- * does not: a chain (`vibecarbon down && vibecarbon up`, each invocation
- * coloured) and a trailing inline comment (`vibecarbon shell e1  # ...`).
+ * Colour a `p.note()` body that lists commands (Next steps, the cluster-ready
+ * note) like help EXAMPLES: `vibecarbon <command>` cyan, `#` comments muted,
+ * the user's own shell left plain. Also handles `&&` chains and a trailing
+ * inline comment, which formatExampleCommand alone does not.
  *
  * @param {string[]} lines - note body, one entry per line
  * @returns {string} the body joined with newlines, ready for p.note()
@@ -105,6 +91,11 @@ export function formatCommandNote(lines) {
     .join('\n');
 }
 
+/**
+ * Lines for an EXAMPLES section, shared by the global and every command's help.
+ * @param {ExampleGroup[]} groups
+ * @returns {string[]}
+ */
 export function formatExamples(groups) {
   const lines = [];
   for (const group of groups) {

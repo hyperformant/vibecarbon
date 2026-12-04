@@ -1,22 +1,9 @@
 /**
- * TTY-detection guard for interactive-by-default commands.
- *
- * Vibecarbon's CLI is interactive-first: bare commands open a clack
- * prompt flow. That model breaks when stdin isn't a TTY (CI, piped
- * input, `< /dev/null` smoke tests). Rather than letting clack hang or
- * silently misbehave, every command that intends to prompt calls
- * `requireTTYOrFlags()` after parsing argv. If we're on a TTY, the call
- * is a no-op. Off a TTY, the guard checks whether the operator supplied
- * enough flags to skip every prompt the command would otherwise issue;
- * if they did, fine — proceed. If they didn't, exit 1 with a message
- * naming exactly which flags would unblock this invocation.
- *
- * Why this shape (and not "always require flags off-TTY"): some
- * commands are no-prompt by nature (e.g. `vibecarbon backup -env prod
- * -l` is a pure read). Demanding flags from those operators would be
- * theatre. The guard takes a `requirements` array describing which
- * prompts would otherwise run, and only complains about the ones the
- * operator hasn't already short-circuited.
+ * TTY guard for interactive-by-default commands. Off a TTY a clack prompt
+ * hangs or misbehaves, so a command calls `requireTTYOrFlags()` after parsing:
+ * on a TTY it does nothing; off one, it exits 1 naming the flags that would
+ * skip the prompts still unanswered. Only those count, so a command that
+ * never prompts needs no flags.
  *
  * @typedef {object} PromptRequirement
  * @property {string} flag - the flag name that pre-fills this prompt
@@ -75,23 +62,11 @@ export function requireTTYOrFlags(options) {
 }
 
 /**
- * Guard a prompt that argv CANNOT pre-empt — the runtime-conditional kind
- * `requireTTYOrFlags` structurally cannot see.
- *
- * That guard is argv-static: it decides up front which prompts a command
- * WILL open. Credential prompts aren't like that. `getApiToken` only opens
- * one after a live API call rejects the token, so a run that passed every
- * flag check can still arrive at a prompt ten seconds later.
- *
- * Off a TTY that arrival used to be FATAL AND SILENT: clack's prompt promise
- * neither resolves nor cancels on an EOF stdin (`< /dev/null`, CI, a piped
- * runner), so `isCancel` never fires, the event loop drains, and node exits
- * **0** mid-deploy. That is the 2026-08-11 v1/vultr silent success — a deploy
- * that "succeeded" in 1.1s having provisioned nothing.
- *
- * Throws rather than exiting so the failure travels the caller's normal
- * error path (step-name wrapping, spinner teardown, the CLI's exit-1 catch)
- * instead of tearing the process down from inside a library.
+ * Guard a prompt argv cannot pre-empt, which requireTTYOrFlags cannot see:
+ * `getApiToken` prompts only after a live API call rejects the token. Off a
+ * TTY, clack's prompt never resolves on EOF stdin, the loop drains and node
+ * exits 0 mid-deploy, so this throws instead, through the caller's normal
+ * error path. Why: docs/history.md, "A prompt with no terminal fails loudly".
  *
  * @param {object} options
  * @param {string} options.what - what the prompt would ask for, as a noun
