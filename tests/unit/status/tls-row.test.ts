@@ -208,8 +208,29 @@ describe('checkTls + formatTlsLines', () => {
   });
 
   it('the row carries no key or certificate material', async () => {
-    const { tls } = await row(composeEnv(), { probe: trustedProbe, readRetry: async () => '' });
-    expect(JSON.stringify(tls)).not.toMatch(/BEGIN|PRIVATE|tls\.key|certificate":/);
+    // A probe that hands back the raw certificate and a key: none of it may
+    // reach the row, which -json prints.
+    const leakyProbe = async () => ({
+      trusted: true as const,
+      validTo: '2026-12-30T08:15:00.000Z',
+      serialNumber: '04A1B2C3',
+      raw: '-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIU\n-----END CERTIFICATE-----',
+      pem: '-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIU\n-----END CERTIFICATE-----',
+      privateKey: '-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEI\n-----END PRIVATE KEY-----',
+      certificate: { subject: 'CN=app.example.com', pubkey: 'MIIBIjANBgkq' },
+    });
+    const { tls, lines } = await row(composeEnv(), {
+      probe: leakyProbe,
+      readRetry: async () => '',
+    });
+    const printed = JSON.stringify(tls) + lines.join('\n');
+    expect(printed).not.toMatch(/BEGIN|PRIVATE|MIIB|MC4C|pubkey|certificate"/);
+    expect(tls).toEqual({
+      state: 'trusted',
+      expires: '2026-12-30',
+      validTo: '2026-12-30T08:15:00.000Z',
+      serialNumber: '04A1B2C3',
+    });
   });
 });
 
