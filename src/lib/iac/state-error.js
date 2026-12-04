@@ -191,11 +191,6 @@ export function isHistoryWriteOnlyFailure(message) {
  *
  * @param {object} params
  * @param {string} [params.message]   Full error text, execa envelope included.
- * @param {string} [params.operation] Our own label for the call site. Accepted
- *   and deliberately unread since the 2026-08-16 band-aid removal collapsed the
- *   destroy-vs-deploy switch it used to gate; callers still pass it, and it
- *   stays in the signature so re-introducing a call-site-dependent answer does
- *   not have to re-thread it through every caller.
  * @returns {StateErrorClassification}
  */
 export function classifyStateError({ message } = {}) {

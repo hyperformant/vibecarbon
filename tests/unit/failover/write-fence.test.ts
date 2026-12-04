@@ -170,11 +170,10 @@ describe('unfenceDatabaseWrites', () => {
 
 describe('the reseed never carries the fence into a promote', () => {
   it('the staged basebackup strips the fence from postgresql.auto.conf before the swap', () => {
-    for (const swap of [true, false]) {
+    {
       const script = buildStagedBasebackupScript({
         replPassword: 'x',
         primaryHost: '10.99.0.1',
-        swap,
         stagingDir: '/stage',
       });
       const strip = `sed -i '/^[[:space:]]*${WRITE_FENCE_SETTING}[[:space:]]*=/d' /stage/postgresql.auto.conf`;

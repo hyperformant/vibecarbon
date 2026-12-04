@@ -200,7 +200,7 @@ export function buildReplicationHbaLines(cidrs) {
  *
  * The script embeds the password in PGPASSWORD: deliver it over stdin, never
  * argv. The connection is plaintext because WireGuard already encrypts it.
- * `swap: false` leaves the staging for a swap done outside the container
+ * It leaves the verified staging for a swap done outside the container
  * (stopping postgres inside would kill it: the postmaster is PID 1).
  * Why: docs/decisions/2026-07-07-a-reseed-stages-its-basebackup-uses-a-temporary-slot-and.md
  *
@@ -215,15 +215,14 @@ export function buildReplicationHbaLines(cidrs) {
  * @param {boolean} [opts.probeFirst=false]
  * @param {number} [opts.probeAttempts=12] - probe budget, each attempt logged
  * @param {number} [opts.probeDelayS=10] - seconds between probe attempts.
- * @param {boolean} [opts.swap=true] - swap PGDATA in place at the end
- * @param {string} [opts.stagingDir='/var/lib/postgresql/data.staging'] - for an
- *   outside swap, a subdir of PGDATA so the rename is atomic
+ * @param {string} [opts.stagingDir='/var/lib/postgresql/data.staging'] - a
+ *   subdir of PGDATA, so the outside swap's rename is atomic
  * @param {string} [opts.pgdataDir='/var/lib/postgresql/data'] - the live PGDATA
  * @param {string} [opts.primaryConninfo=''] - appended to the staging
  *   postgresql.auto.conf; holds the password (stdin only)
  * @param {string} [opts.label='reseed'] - tag for the script's stderr breadcrumbs
  * @param {string|null} [opts.inPlaceAttempt=null] - in-place mode's attempt id.
- *   Needs `swap: false` and stagingDir IN_PLACE_RESEED_DIR. Runs only under the
+ *   Needs stagingDir IN_PLACE_RESEED_DIR. Runs only under the
  *   standby intent, strips the source's `.vc-*`, stamps `.vc-reseed-id` and
  *   writes `.vc-reseed-ready` last for db-guard.sh. Prints `RESEED_STAGED <id>`
  *   or `RESEED_SKIPPED`.
@@ -238,7 +237,6 @@ export function buildStagedBasebackupScript({
   probeFirst = false,
   probeAttempts = 12,
   probeDelayS = 10,
-  swap = true,
   stagingDir = '/var/lib/postgresql/data.staging',
   pgdataDir = '/var/lib/postgresql/data',
   primaryConninfo = '',
@@ -273,11 +271,6 @@ export function buildStagedBasebackupScript({
     if (typeof inPlaceAttempt !== 'string' || !IN_PLACE_ATTEMPT_RE.test(inPlaceAttempt)) {
       throw new Error(
         `buildStagedBasebackupScript: ${JSON.stringify(inPlaceAttempt)} is not an in-place reseed attempt id`,
-      );
-    }
-    if (swap) {
-      throw new Error(
-        'buildStagedBasebackupScript: an in-place reseed never swaps in-pod (swap: false)',
       );
     }
     if (stagingDir !== `${pgdataDir}/.vc-reseed`) {
@@ -337,13 +330,6 @@ REPL_CONNINFO_EOF
 `
     : '';
 
-  // Replace PGDATA CONTENTS in place. /var/lib/postgresql/data is a container
-  // volume MOUNTPOINT in both compose (db_data:/var/lib/postgresql/data) and the
-  // failover/restore k8s re-seed — it CANNOT be renamed (mv of a mountpoint fails
-  // with EBUSY/EXDEV), so we clear the mountpoint and move the verified staged
-  // basebackup in. The staged copy is already verified good (PG_VERSION check
-  // above) before this destructive clear, so a known-good replacement exists
-  // before we touch the live dir.
   const swapBlock = inPlace
     ? `
 # In-place reseed: the staged tree is complete and every edit is in. The
@@ -357,15 +343,8 @@ mv -f ${readyMarker}.tmp ${readyMarker}
 sync
 echo "RESEED_STAGED ${inPlaceAttempt}"
 `
-    : swap
-      ? `
-find ${pgdataDir} -mindepth 1 -delete
-find ${stagingDir} -mindepth 1 -maxdepth 1 -exec mv -t ${pgdataDir}/ {} +
-rmdir ${stagingDir}
-chown -R postgres:postgres ${pgdataDir}
-`
-      : `
-# swap=false: leave the verified basebackup in ${stagingDir}. The caller stops
+    : `
+# Leave the verified basebackup in ${stagingDir}. The caller stops
 # the db container and performs the atomic PGDATA swap on the host (stopping
 # postgres from inside would kill the container: the postmaster is PID 1).
 `;
@@ -1277,7 +1256,6 @@ export function buildInPlaceReseedStageScript({
     probeFirst: true,
     probeAttempts,
     probeDelayS,
-    swap: false,
     stagingDir: IN_PLACE_RESEED_DIR,
     primaryConninfo: buildPrimaryConninfo({
       primaryHost: relayHost,

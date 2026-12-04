@@ -17,7 +17,7 @@ describe('throttle vocabulary (via classifyStateError — the old exported patte
       'too many requests',
       'got 503 from backend',
     ]) {
-      const got = classifyStateError({ message: sig, operation: 'up' });
+      const got = classifyStateError({ message: sig });
       expect(got.cause, sig).toBe('throttle');
       expect(got.recovery, sig).toBe('retry-in-place');
     }
@@ -25,7 +25,7 @@ describe('throttle vocabulary (via classifyStateError — the old exported patte
 
   it('does NOT treat ordinary pulumi errors as throttle', () => {
     for (const sig of ['hcloud: server not found (not_found)']) {
-      expect(classifyStateError({ message: sig, operation: 'up' }).cause).not.toBe('throttle');
+      expect(classifyStateError({ message: sig }).cause).not.toBe('throttle');
     }
   });
 
@@ -36,7 +36,6 @@ describe('throttle vocabulary (via classifyStateError — the old exported patte
     // contention indistinguishable in our logs.
     const got = classifyStateError({
       message: 'the stack is currently locked by 1 lock(s)',
-      operation: 'up',
     });
     expect(got.cause).toBe('lock-contention');
     expect(got.recovery).toBe('retry-in-place');

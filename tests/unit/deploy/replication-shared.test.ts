@@ -87,15 +87,11 @@ describe('buildStagedBasebackupScript', () => {
     });
     // set -e -o pipefail so a partial basebackup aborts (no half-wiped PGDATA).
     expect(script).toMatch(/set -e -o pipefail/);
-    // Staged into a tmp dir, verified, then PGDATA CONTENTS replaced in place.
+    // Staged into a tmp dir and verified; the live PGDATA is never touched
+    // in-pod (the swap happens outside the container).
     expect(script).toMatch(/data\.staging/);
-    // PGDATA is a volume mountpoint — must NOT be renamed (mv of a mountpoint
-    // fails). Replace contents in place instead: clear + move the staged data in.
-    expect(script).not.toMatch(
-      /mv \/var\/lib\/postgresql\/data \/var\/lib\/postgresql\/data\.prev/,
-    );
-    expect(script).toMatch(/find \/var\/lib\/postgresql\/data -mindepth 1 -delete/);
-    expect(script).toMatch(/mv -t \/var\/lib\/postgresql\/data\//);
+    expect(script).not.toMatch(/find \/var\/lib\/postgresql\/data -mindepth 1 -delete/);
+    expect(script).not.toMatch(/mv -t \/var\/lib\/postgresql\/data\//);
     // Verifies PG_VERSION before swapping in.
     expect(script).toMatch(/PG_VERSION/);
     // Password delivered via stdin (PGPASSWORD in the script), never argv.
@@ -210,7 +206,6 @@ describe('buildStagedBasebackupScript', () => {
     const staged = buildStagedBasebackupScript({
       replPassword: 'pw',
       primaryHost: 'h',
-      swap: false,
       stagingDir: '/var/lib/postgresql/data/.reseed_staging',
       primaryConninfo: 'host=h port=15433 user=replicator password=pw sslmode=disable',
     });
@@ -234,14 +229,13 @@ describe('buildStagedBasebackupScript', () => {
     expect(script).not.toContain('PGSSLROOTCERT');
   });
 
-  describe('swap:false (k8s-HA deploy seed — node-side swap)', () => {
+  describe('staging for the outside swap', () => {
     it('stages into the given subdir and OMITS the destructive in-place swap', () => {
       const script = buildStagedBasebackupScript({
         replPassword: 'pw',
         primaryHost: '10.0.1.2',
         primaryPort: '15433',
         probeFirst: true,
-        swap: false,
         stagingDir: '/var/lib/postgresql/data/.reseed_staging',
         primaryConninfo: 'host=10.0.1.2 port=15433 user=replicator password=pw sslmode=disable',
         label: 'ha-replication',
@@ -264,7 +258,6 @@ describe('buildStagedBasebackupScript', () => {
       const script = buildStagedBasebackupScript({
         replPassword: 'pw',
         primaryHost: 'h',
-        swap: false,
         stagingDir: '/data/.staging',
       });
       expect(script).toMatch(/set -e -o pipefail/);
@@ -429,7 +422,6 @@ describe('buildStagedBasebackupScript in-place mode', () => {
     replPassword: 'p',
     primaryHost: '10.0.0.5',
     primaryPort: '15433',
-    swap: false,
     stagingDir: IN_PLACE_RESEED_DIR,
     primaryConninfo: 'host=10.0.0.5',
     inPlaceAttempt: 'att-1',
@@ -504,7 +496,6 @@ describe('buildStagedBasebackupScript in-place mode', () => {
       buildStagedBasebackupScript({
         replPassword: 'p',
         primaryHost: 'h',
-        swap: true,
         basebackupDeadlineS: 777,
       }),
     ).toThrow(/in-place/);
@@ -519,24 +510,20 @@ describe('buildStagedBasebackupScript in-place mode', () => {
     );
     expect(() => buildStagedBasebackupScript({ ...base, inPlaceAttempt: '' })).toThrow(/attempt/);
   });
-  it('refuses an in-place stage anywhere but $PGDATA/.vc-reseed, or with the in-pod swap', () => {
+  it('refuses an in-place stage anywhere but $PGDATA/.vc-reseed', () => {
     expect(() =>
       buildStagedBasebackupScript({
         ...base,
         stagingDir: '/var/lib/postgresql/data/.reseed_staging',
       }),
     ).toThrow(/\.vc-reseed/);
-    expect(() => buildStagedBasebackupScript({ ...base, swap: true })).toThrow(/swap/);
   });
   it('callers without inPlaceAttempt are byte-identical to before', () => {
-    expect(
-      buildStagedBasebackupScript({ replPassword: 'p', primaryHost: 'h', swap: true }),
-    ).toMatchSnapshot();
+    expect(buildStagedBasebackupScript({ replPassword: 'p', primaryHost: 'h' })).toMatchSnapshot();
     expect(
       buildStagedBasebackupScript({
         replPassword: 'p',
         primaryHost: 'h',
-        swap: false,
         stagingDir: '/var/lib/postgresql/data/.reseed_staging',
       }),
     ).toMatchSnapshot();
@@ -545,7 +532,6 @@ describe('buildStagedBasebackupScript in-place mode', () => {
         replPassword: 'p',
         primaryHost: 'h',
         probeFirst: true,
-        swap: false,
         stagingDir: '/var/lib/postgresql/data/.reseed_staging',
         primaryConninfo: 'host=h',
       }),
@@ -681,7 +667,6 @@ describe.skipIf(!hasFlock)(
         replPassword: 'p',
         primaryHost: '10.0.0.5',
         primaryPort: '15433',
-        swap: false,
         stagingDir: IN_PLACE_RESEED_DIR,
         primaryConninfo: 'host=10.0.0.5 port=15433',
         inPlaceAttempt: 'att-1',

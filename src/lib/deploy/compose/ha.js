@@ -501,7 +501,6 @@ export async function configureStandbyReplication(
     primaryHost,
     primaryPort: String(REPL_GATEWAY_PORT),
     probeFirst: true,
-    swap: false,
     stagingDir,
     // Pin primary_conninfo explicitly in the STAGING dir (last entry in
     // postgresql.auto.conf wins): pg_basebackup -R records a conninfo from the
