@@ -83,3 +83,28 @@ describe('perfAsync: work the caller stopped is (stopped), not (failed)', () => 
     }
   });
 });
+
+describe('perfRecord', () => {
+  it('writes the timer line, rounded, with the note after it when one is given', async () => {
+    const lines: string[] = [];
+    const write = vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+      lines.push(String(chunk));
+      return true;
+    });
+    vi.resetModules();
+    vi.stubEnv('VIBECARBON_PERF', '1');
+    try {
+      const { perfRecord } = await import('../../../src/lib/perf.js');
+      perfRecord('update.master.install', 1234.6, 'node=master at=2026-12-04T05:00:00.000Z');
+      perfRecord('deploy.boot.cloudInit', 40_000);
+      expect(lines).toEqual([
+        '[perf] update.master.install 1235ms node=master at=2026-12-04T05:00:00.000Z\n',
+        '[perf] deploy.boot.cloudInit 40000ms\n',
+      ]);
+    } finally {
+      write.mockRestore();
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
+});

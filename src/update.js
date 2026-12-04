@@ -20,11 +20,12 @@ import { AmbiguousPrimaryError } from './lib/cli/resolve-primary.js';
 import { requireTTYOrFlags } from './lib/cli/tty-guard.js';
 import { c } from './lib/colors.js';
 import { requireEnvOperatorIpAccess } from './lib/operator-ip-gate.js';
+import { perfAsync } from './lib/perf.js';
 import { printable } from './lib/printable.js';
 import { assertInProjectDir } from './lib/project-guard.js';
 import { sshKeyPathFor } from './lib/ssh.js';
 import { executeUpdatePlan, releaseLeftoverCordons } from './lib/update/execute.js';
-import { inspectAll } from './lib/update/inspect.js';
+import { inspectAll, readHostState } from './lib/update/inspect.js';
 import { listUpdateTargets } from './lib/update/inventory.js';
 import { buildUpdatePlan, isNothingToDo } from './lib/update/plan.js';
 import {
@@ -120,11 +121,13 @@ function measuredDowntime(outcomes) {
   return measured.length ? measured.reduce((a, b) => a + b, 0) : null;
 }
 
-/** Whether each reached server reports no restart due now. */
+/** Whether each reached server reports no restart due now: its restart state, nothing else. */
 async function restartsDue(plan, outcomes, envName) {
   const reached = new Set(outcomes.map((o) => o.name));
   const targets = plan.steps.map((s) => s.target).filter((t) => reached.has(t.name));
-  const { inspected, skipped } = await inspectAll(targets, { envName });
+  const { inspected, skipped } = await perfAsync('update.recheck', () =>
+    inspectAll(targets, { envName }, readHostState),
+  );
   return {
     due: new Set(inspected.filter((r) => r.state.host?.rebootRequired).map((r) => r.target.name)),
     unread: skipped,
@@ -196,7 +199,9 @@ export async function run(args) {
     process.exit(1);
   }
 
-  const { inspected, skipped: unread } = await inspectAll(targets, { envName });
+  const { inspected, skipped: unread } = await perfAsync('update.inspect', () =>
+    inspectAll(targets, { envName }),
+  );
   const plan = buildUpdatePlan({
     envName,
     tier,

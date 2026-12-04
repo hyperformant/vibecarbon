@@ -44,6 +44,9 @@ export function hostReporterScript() {
   return script;
 }
 
+/** Runs the reporter in --print mode over ssh: it prints the restart state, with its script as stdin. */
+export const HOST_STATE_ARGV = Object.freeze(['sh', '-s', '--', '--print']);
+
 /**
  * A remote script that installs the reporter first. The installer runs in a
  * subshell whose failure cannot stop the script.

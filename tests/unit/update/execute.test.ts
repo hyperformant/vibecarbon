@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   APT_LOCK_OPT,
   APT_NO_SRV_OPT,
@@ -19,6 +19,19 @@ import {
 } from '../../../src/lib/update/execute.js';
 import { unexpectedRestartPrompt } from '../../../src/lib/update/text.js';
 import { withSshContract } from '../../_shared/ssh-contract.js';
+
+// Perf tracing, off unless a test turns it on: the lines execute.js records.
+const perf = vi.hoisted(() => ({
+  on: false,
+  lines: [] as Array<{ name: string; ms: number; note?: string }>,
+}));
+vi.mock('../../../src/lib/perf.js', async (orig) => ({
+  ...(await orig<typeof import('../../../src/lib/perf.js')>()),
+  perfEnabled: () => perf.on,
+  perfRecord: (name: string, ms: number, note?: string) => {
+    if (perf.on) perf.lines.push({ name, ms, note });
+  },
+}));
 
 // ---------------------------------------------------------------------------
 // A fake clock: `sleep` parks a timer, and `run` drives a promise to the end,
@@ -145,6 +158,8 @@ type Spec = {
   checkError?: Error;
   reporterError?: Error;
   failKubectl?: string; // kubectl calls naming this node and starting with this fail
+  noJournal?: boolean; // journalctl finds no previous boot
+  killedAtShutdown?: string[]; // units systemd killed for not stopping in time
 };
 
 type Server = Spec & {
@@ -267,6 +282,21 @@ function world(specs: Spec[], opts: { publicUnreachable?: boolean; publicAnswer?
         if (s.dockerError) throw s.dockerError;
         s.dockerAt = clock.now();
         return '';
+      }
+      // The previous boot logged its last line half a second before the reboot fired.
+      if (cmd.includes('journalctl --boot=-1')) {
+        if (s.noJournal || s.rebootAt === null)
+          throw Object.assign(new Error('Command failed: ssh ...'), {
+            status: 1,
+            stdout: '',
+            stderr:
+              'Specifying boot ID or boot offset has no effect, no persistent journal was found.\n',
+          });
+        const last = `${((s.rebootAt - 500) / 1000).toFixed(6)} ${s.name} systemd-shutdown[1]: Syncing filesystems and block devices.`;
+        const killed = (s.killedAtShutdown ?? []).map(
+          (u) => `${u}: State 'stop-sigterm' timed out. Killing.`,
+        );
+        return [last, ...killed, ''].join('\n');
       }
       throw new Error(`unexpected ssh: ${cmd}`);
     },
@@ -2324,5 +2354,152 @@ describe('the outage each step caused', () => {
     expect(w.deps.fetchPublicDomain).not.toHaveBeenCalled();
     expect(ctx.log.warn).not.toHaveBeenCalled();
     expect(res.outcomes[0].outageSeconds).toBeNull();
+  });
+});
+
+describe('the time each phase of each server took', () => {
+  afterEach(() => {
+    perf.on = false;
+    perf.lines.length = 0;
+  });
+  const names = () => perf.lines.map((l) => l.name);
+  const ms = (name: string) => perf.lines.find((l) => l.name === name)?.ms ?? Number.NaN;
+  const note = (name: string) => perf.lines.find((l) => l.name === name)?.note;
+
+  it('a k8s master: one line per phase, named by its role, with the node and when it started', async () => {
+    perf.on = true;
+    const w = world([{ name: 'master', ip: MASTER_IP, rebootRequired: true, pkgs: [PKG] }]);
+    const res = await w.clock.run(
+      executeUpdatePlan(planOf(step(k8s('master', 'master', MASTER_IP))), makeCtx(), w.deps),
+    );
+    expect(res.stoppedAt).toBeNull();
+    expect(names()).toEqual([
+      'update.master.reporter',
+      'update.master.install',
+      'update.master.comeBack',
+      'update.master.healthy.api',
+      'update.master.healthy.node',
+      'update.master.healthy.lease',
+      'update.master.healthy.pods',
+      'update.master.healthy.domain',
+      'update.master.reboot.down',
+      'update.master.reboot.bootToSsh',
+      'update.master.reboot.shutdown',
+      'update.master.reboot.off',
+      'update.master.step',
+    ]);
+    for (const l of perf.lines) expect(l.note).toMatch(/^node=master at=\d{4}-\d\d-\d\dT[\d:.]+Z$/);
+    // The step starts with its reporter.
+    expect(note('update.master.step')).toBe(note('update.master.reporter'));
+  });
+
+  it("splits the restart by the server's own clocks: down, then boot to ssh, adding up to the come back", async () => {
+    perf.on = true;
+    const w = world([{ name: 'master', ip: MASTER_IP, rebootRequired: true, pkgs: [PKG] }]);
+    await w.clock.run(
+      executeUpdatePlan(planOf(step(k8s('master', 'master', MASTER_IP))), makeCtx(), w.deps),
+    );
+    // The reboot fires 2 s after its command, and the old boot logged its last
+    // line half a second before that.
+    expect(ms('update.master.reboot.down')).toBe(2000);
+    expect(ms('update.master.reboot.shutdown')).toBe(1500);
+    expect(ms('update.master.reboot.off')).toBe(500);
+    // Down for 40 s, then seen at the next 5 s poll.
+    expect(ms('update.master.reboot.bootToSsh')).toBeGreaterThanOrEqual(40_000);
+    expect(ms('update.master.reboot.bootToSsh')).toBeLessThanOrEqual(45_000);
+    expect(ms('update.master.reboot.down') + ms('update.master.reboot.bootToSsh')).toBe(
+      ms('update.master.comeBack'),
+    );
+  });
+
+  it('a worker: its drain is a phase of its own, and it waits on neither the API nor the domain', async () => {
+    perf.on = true;
+    const w = world([{ name: 'worker-1', ip: '10.1.0.2', rebootRequired: true, pkgs: [PKG] }]);
+    const res = await w.clock.run(
+      executeUpdatePlan(planOf(step(k8s('worker-1', 'worker', '10.1.0.2'))), makeCtx(), w.deps),
+    );
+    expect(res.stoppedAt).toBeNull();
+    expect(names()).toContain('update.worker.drain');
+    expect(names()).toContain('update.worker.healthy.pods');
+    expect(names()).not.toContain('update.worker.healthy.api');
+    expect(names()).not.toContain('update.worker.healthy.domain');
+  });
+
+  it('compose: the wait for the app after the restart', async () => {
+    perf.on = true;
+    const w = world([{ name: 'web-1', ip: '10.0.0.1', rebootRequired: true, pkgs: [PKG] }]);
+    const res = await w.clock.run(
+      executeUpdatePlan(planOf(step(compose('web-1', '10.0.0.1'))), makeCtx(), w.deps),
+    );
+    expect(res.stoppedAt).toBeNull();
+    expect(names()).toEqual([
+      'update.server.reporter',
+      'update.server.install',
+      'update.server.comeBack',
+      'update.server.healthy.app',
+      'update.server.reboot.down',
+      'update.server.reboot.bootToSsh',
+      'update.server.reboot.shutdown',
+      'update.server.reboot.off',
+      'update.server.step',
+    ]);
+  });
+
+  it('names each unit systemd killed for not stopping in time, once', async () => {
+    perf.on = true;
+    const w = world([
+      {
+        name: 'master',
+        ip: MASTER_IP,
+        rebootRequired: true,
+        pkgs: [PKG],
+        killedAtShutdown: ['k3s.service', 'cri-containerd-0a1b.scope', 'k3s.service'],
+      },
+    ]);
+    await w.clock.run(
+      executeUpdatePlan(planOf(step(k8s('master', 'master', MASTER_IP))), makeCtx(), w.deps),
+    );
+    expect(note('update.master.reboot.shutdown')).toMatch(
+      / killed=k3s\.service,cri-containerd-0a1b\.scope$/,
+    );
+    expect(note('update.master.reboot.off')).not.toContain('killed=');
+  });
+
+  it('a journal with no previous boot leaves out only the shutdown and off split', async () => {
+    perf.on = true;
+    const w = world([
+      { name: 'web-1', ip: '10.0.0.1', rebootRequired: true, pkgs: [PKG], noJournal: true },
+    ]);
+    const res = await w.clock.run(
+      executeUpdatePlan(planOf(step(compose('web-1', '10.0.0.1'))), makeCtx(), w.deps),
+    );
+    expect(res.stoppedAt).toBeNull();
+    expect(names()).toContain('update.server.reboot.down');
+    expect(names()).toContain('update.server.reboot.bootToSsh');
+    expect(names()).not.toContain('update.server.reboot.shutdown');
+    expect(names()).not.toContain('update.server.reboot.off');
+  });
+
+  it('the journal is read only once the server is healthy, after the outage it caused', async () => {
+    perf.on = true;
+    const w = world([{ name: 'master', ip: MASTER_IP, rebootRequired: true, pkgs: [PKG] }]);
+    const res = await w.clock.run(
+      executeUpdatePlan(planOf(step(k8s('master', 'master', MASTER_IP))), makeCtx(), w.deps),
+    );
+    expect(res.stoppedAt).toBeNull();
+    const journal = w.calls.findIndex((c) => c.argv.join(' ').includes('journalctl'));
+    expect(journal).toBeGreaterThan(-1);
+    expect(journal).toBeGreaterThan(last(w.calls, 'pods'));
+    expect(res.outcomes[0].outageSeconds).toBeGreaterThan(0);
+    expect(w.calls[journal].t).toBeGreaterThanOrEqual(w.healthyAt(w.byName('master')));
+  });
+
+  it('with perf tracing off, no journal is read and nothing is recorded', async () => {
+    const w = world([{ name: 'web-1', ip: '10.0.0.1', rebootRequired: true, pkgs: [PKG] }]);
+    await w.clock.run(
+      executeUpdatePlan(planOf(step(compose('web-1', '10.0.0.1'))), makeCtx(), w.deps),
+    );
+    expect(w.calls.some((c) => c.argv.join(' ').includes('journalctl'))).toBe(false);
+    expect(perf.lines).toEqual([]);
   });
 });

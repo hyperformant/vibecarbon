@@ -11,7 +11,7 @@ import {
   aptWaitForDailyUnits,
   UNATTENDED_UPGRADE,
 } from '../deploy/apt.js';
-import { hostReporterScript } from '../host-reporter.js';
+import { HOST_STATE_ARGV, hostReporterScript } from '../host-reporter.js';
 import { PACKAGE_PATTERN, parseHostState } from '../host-state.js';
 import { DOCKER_PACKAGES, DOCKER_SOURCE_ONLY } from '../iac/docker-install.js';
 import { sshKeyPathFor, sshRun } from '../ssh.js';
@@ -196,6 +196,31 @@ export async function inspectTarget(target, deps = { sshRun }) {
   return parseInspectOutput(out, target.kind);
 }
 
+/** The reporter's own read: one short command, no apt. */
+const HOST_STATE_TIMEOUT_MS = 30_000;
+
+/**
+ * The restart state alone, for the re-check after a run, which reads nothing
+ * else: no list refresh and no dry run, whose answers the plan already had.
+ *
+ * @param {import('./inventory.js').UpdateTarget} target
+ * @param {{ sshRun?: Function, envName?: string }} [deps]
+ * @returns {Promise<Pick<TargetState, 'host'>>}
+ * @throws {Error} the reporter printed no state it can read
+ */
+export async function readHostState(target, deps = { sshRun }) {
+  const run = deps.sshRun ?? sshRun;
+  const key = sshKeyPathFor(deps.envName ?? '');
+  const out = await run(target.ip, key, HOST_STATE_ARGV, {
+    input: hostReporterScript(),
+    timeout: HOST_STATE_TIMEOUT_MS,
+    transportRetry: false,
+  });
+  const host = parseHostState(String(out).trim());
+  if (!host) throw new Error('unreadable host state');
+  return { host };
+}
+
 /**
  * The name the server at a k8s node's address gives, when it is not that
  * node's. A node writes its own ExternalIP, so a compromised node could point
@@ -219,11 +244,13 @@ function otherHost(target, state) {
  *
  * @param {import('./inventory.js').UpdateTarget[]} targets
  * @param {{ sshRun?: Function, envName?: string }} [deps]
+ * @param {typeof inspectTarget | typeof readHostState} [read] what is read from
+ *   each server: the plan's whole inspection, or the re-check's restart state
  */
-export async function inspectAll(targets, deps = { sshRun }) {
+export async function inspectAll(targets, deps = { sshRun }, read = inspectTarget) {
   const results = await Promise.all(
     targets.map((target) =>
-      inspectTarget(target, deps).then(
+      read(target, deps).then(
         (state) => ({ target, state }),
         (err) => ({ target, err }),
       ),

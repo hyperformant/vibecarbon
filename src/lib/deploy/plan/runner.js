@@ -1,8 +1,10 @@
+import { perfAsync } from '../../perf.js';
 import { assertValidPlan } from './step.js';
 
 /** Execute a pure plan against an effect registry. Owns the cross-cutting
- *  concerns once: when-gating, error-wrapping with the step name. */
-export async function runPlan(steps, ctx, effects) {
+ *  concerns once: when-gating, error-wrapping with the step name, and, given a
+ *  `perfPrefix`, one `[perf] <perfPrefix>.<step name>` timing per step run. */
+export async function runPlan(steps, ctx, effects, perfPrefix) {
   assertValidPlan(steps);
   for (const step of steps) {
     if (step.when && !step.when(ctx)) {
@@ -28,8 +30,9 @@ export async function runPlan(steps, ctx, effects) {
     if (typeof impl !== 'function') {
       throw new Error(`runPlan: no effect '${step.effect}' for step '${step.name}'`);
     }
+    const run = () => impl(ctx, step.args || {});
     try {
-      await impl(ctx, step.args || {});
+      await (perfPrefix ? perfAsync(`${perfPrefix}.${step.name}`, run) : run());
     } catch (err) {
       err.message = `[step:${step.name}] ${err.message}`;
       throw err;
