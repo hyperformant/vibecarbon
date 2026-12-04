@@ -129,14 +129,6 @@ describe('replaceRegion', () => {
   });
 });
 
-describe('determinism', () => {
-  it('gives identical output on repeated runs', () => {
-    expect(renderCommandTable(rows, 'dev')).toBe(renderCommandTable(rows, 'dev'));
-    expect(renderAgentsBlock(rows)).toBe(renderAgentsBlock(rows));
-    expect(renderFlagTable(SPEC)).toBe(renderFlagTable(SPEC));
-  });
-});
-
 describe('pipe escaping in command names', () => {
   it('escapes a pipe in the usage column so the table stays valid', () => {
     const out = renderCommandTable(

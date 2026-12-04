@@ -54,14 +54,14 @@ describe('H-1: no ssh/scp path disables host-key verification', () => {
   });
 
   it.each(OWNED_SSH_FILES)('%s references per-env known_hosts pinning', (rel) => {
-    const code = readRepoFile(rel);
-    // Each file either derives the per-env known_hosts path or references it
-    // by env, and pins host keys — either with a literal accept-new option or
-    // by building its ssh options via the shared host-keys.js builders (the
-    // single source of truth, which carries accept-new).
-    expect(/knownHosts|known_hosts|UserKnownHostsFile=\$/.test(code)).toBe(true);
-    expect(
-      code.includes('StrictHostKeyChecking=accept-new') || /buildHostKeyOpts\w*\(/.test(code),
-    ).toBe(true);
+    const code = stripComments(readRepoFile(rel));
+    // Each file builds its ssh options via the shared host-keys.js builders
+    // (which carry the per-env known_hosts path and accept-new), or names a
+    // known_hosts path and accept-new itself, in code rather than comments.
+    const viaBuilders = /buildHostKeyOpts\w*\(/.test(code);
+    const literal =
+      /knownHosts|known_hosts|UserKnownHostsFile=\$/.test(code) &&
+      code.includes('StrictHostKeyChecking=accept-new');
+    expect(viaBuilders || literal).toBe(true);
   });
 });

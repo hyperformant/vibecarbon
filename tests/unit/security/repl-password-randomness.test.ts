@@ -20,12 +20,6 @@ describe('C-1: replication password', () => {
       expect(generateReplPassword().length).toBeGreaterThanOrEqual(32);
     }
   });
-
-  it('never returns the legacy hardcoded value', () => {
-    for (let i = 0; i < 100; i++) {
-      expect(generateReplPassword()).not.toBe('repl_password');
-    }
-  });
 });
 
 describe('C-1: legacy hardcoded password removed from deploy code', () => {

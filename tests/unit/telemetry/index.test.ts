@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   recordCommandStart,
   reportCrash,
@@ -18,6 +18,12 @@ beforeEach(() => {
   cwd = createTempDir('vc-t-proj-');
   fetchImpl.mockReset();
   fetchImpl.mockResolvedValue(new Response(null, { status: 204 }));
+});
+
+// A fake-timer test that times out skips its own finally; never leak fake
+// timers into the next test.
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 const manifest = {
@@ -153,9 +159,12 @@ describe('settlePendingTelemetry', () => {
     );
     recordCommandStart('deploy', opts());
     await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
+    const { signal } = fetchImpl.mock.calls[0][1] as RequestInit;
 
-    // Resolving at all proves the hung post was aborted: nothing else settles it.
     await settlePendingTelemetry({ graceMs: 50 });
+    // The grace timer resolves settle either way; only the abort trips the signal
+    // this early (post()'s own 3 s timeout has not fired).
+    expect(signal?.aborted).toBe(true);
   });
 
   it('resolves promptly (without waiting the full grace) when the post already finished', async () => {
@@ -183,7 +192,16 @@ describe('settlePendingTelemetry', () => {
   });
 
   it('never rejects', async () => {
-    fetchImpl.mockImplementation(() => new Promise(() => {}));
+    // Settles only on abort, like real fetch: a post that never settles stays
+    // in the module-level pendingPosts and stalls every later settle test.
+    fetchImpl.mockImplementation(
+      (_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () => {
+            reject(new DOMException('aborted', 'AbortError'));
+          });
+        }),
+    );
     recordCommandStart('deploy', opts());
     await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
     await expect(settlePendingTelemetry({ graceMs: 10 })).resolves.toBeUndefined();

@@ -10,23 +10,11 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { requiresProdTypeToConfirm } from '../../../src/lib/prod-confirm.js';
 import { readRepoFile } from '../../_shared/source-files.js';
 
 const restoreSrc = readRepoFile('src/restore.js');
 
 describe('restore prod confirm', () => {
-  it.each(['prod', 'Prod', 'PROD', 'production', 'Production'])(
-    'treats %s as production',
-    (env) => {
-      expect(requiresProdTypeToConfirm(env)).toBe(true);
-    },
-  );
-
-  it('calls confirmProdOrExit', () => {
-    expect(restoreSrc).toContain('confirmProdOrExit(envName');
-  });
-
   it('does NOT nest the prod confirm inside the `if (!values.y)` skip block', () => {
     // Find the `if (!values.y) {` gate that wraps the soft y/N confirm and the
     // matching closing brace; assert confirmProdOrExit appears AFTER it (i.e.

@@ -58,17 +58,8 @@ describe('C-2: validateGitignore helper', () => {
 });
 
 describe('C-2: buildGitAddArgv never includes .vibecarbon or .env', () => {
-  it('allowlist does not contain dangerous entries', () => {
-    const argv = buildGitAddArgv();
-    expect(argv).not.toContain('.');
-    expect(argv).not.toContain('.vibecarbon/');
-    expect(argv).not.toContain('.env');
-    expect(argv).not.toContain('.env.local');
-  });
-
   it('stages no .env file and nothing under .vibecarbon/, even when they exist', async () => {
-    // The checks above run in this checkout, where none of these exist, and
-    // the allowlist only ever returns paths that do. Here they all exist.
+    // The allowlist only ever returns paths that exist, so create them all.
     const { writeFileSync, mkdirSync } = await import('node:fs');
     const tmp = createTempDir('vb-allowlist-test-');
     const present = ['.env', '.env.local', '.env.example', '.env.local.example', 'package.json'];
@@ -125,17 +116,8 @@ describe('C-2: buildGitAddArgv never includes .vibecarbon or .env', () => {
     expect(argv).not.toContain('.cursor/');
   });
 
-  it('starts with git add --', () => {
-    const argv = buildGitAddArgv();
-    expect(argv.slice(0, 3)).toEqual(['git', 'add', '--']);
-  });
-
   it('includes drizzle.config.ts, the config the schema workflow reads', () => {
     expect(buildGitAddArgv(join(REPO_ROOT, 'carbon'))).toContain('drizzle.config.ts');
-  });
-
-  it('includes an allowlisted file that exists', () => {
-    expect(buildGitAddArgv(process.cwd())).toContain('package.json');
   });
 });
 

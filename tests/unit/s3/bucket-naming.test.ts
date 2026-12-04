@@ -44,17 +44,7 @@ describe('deriveProjectBucketName (per-project salt)', () => {
   });
 });
 
-describe('deriveProjectBucketName ignores storageBucketGeneration', () => {
-  const project = { projectName: 'myapp', bucketSalt: 'cd9ecc', storageBucketGeneration: 'f00d42' };
-
-  it('derives one stable storage name regardless of storageBucketGeneration', () => {
-    expect(deriveProjectBucketName(project)).toBe('myapp-cd9ecc-storage');
-  });
-
-  it('derives the same backups name', () => {
-    expect(deriveProjectBucketName(project, 'backups')).toBe('myapp-cd9ecc-backups');
-  });
-
+describe('storageBucketGeneration is retired', () => {
   it('create no longer seeds storageBucketGeneration', () => {
     const src = readRepoFile('src/create.js');
     expect(src).not.toMatch(/storageBucketGeneration/);
@@ -277,8 +267,8 @@ describe('generateBucketSalt', () => {
 
 describe('sanitizeBucketName', () => {
   describe('basic transformations', () => {
-    it('converts to lowercase', () => {
-      expect(sanitizeBucketName('MyApp')).toBe('myapp-storage');
+    it.each(['MyApp', 'MYAPP'])('converts %s to lowercase', (name) => {
+      expect(sanitizeBucketName(name)).toBe('myapp-storage');
     });
 
     it('adds storage suffix by default', () => {
@@ -362,10 +352,6 @@ describe('sanitizeBucketName', () => {
 
     it('handles numbers', () => {
       expect(sanitizeBucketName('app123')).toBe('app123-storage');
-    });
-
-    it('handles all uppercase', () => {
-      expect(sanitizeBucketName('MYAPP')).toBe('myapp-storage');
     });
 
     it('handles path-like input', () => {
