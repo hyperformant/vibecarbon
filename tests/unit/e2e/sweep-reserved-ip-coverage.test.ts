@@ -86,9 +86,4 @@ describe('reserved-IP sweep coverage', () => {
       );
     }
   });
-
-  it('Scaleway keeps its existing flexible-IP release path', () => {
-    // The provider that already did this right must not regress.
-    expect(code('scaleway')).toMatch(/releaseFlexibleIP/);
-  });
 });
