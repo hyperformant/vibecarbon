@@ -119,6 +119,18 @@ describe('createTracker', () => {
     expect(log).toContain('TOTAL');
   });
 
+  it('error() shows the failure mark and logs the step as FAILED', async () => {
+    const tracker = createTracker('scale');
+    const s = tracker.spinner();
+    s.start('updating DNS');
+    s.error('DNS update failed');
+    const { logPath } = tracker.finish();
+    const log = await readLogWhenFlushed(logPath as string, 'Finished:');
+    expect(log).toContain('FAILED DNS update failed');
+    expect(clackMock.log.error).toHaveBeenCalledWith('DNS update failed');
+    expect(clackMock.log.success).not.toHaveBeenCalledWith('DNS update failed');
+  });
+
   it('records an unstopped step when the next start() arrives (crash-resilient timing)', async () => {
     const tracker = createTracker('scale');
     const s = tracker.spinner();

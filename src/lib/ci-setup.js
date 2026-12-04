@@ -596,7 +596,7 @@ export async function ensureCIImageReady(options = {}) {
     rerun = 'vibecarbon deploy',
   } = options;
 
-  if (!checkDependency('gh', 'GitHub CLI')) {
+  if (!checkDependency('gh')) {
     throw new Error(
       '`gh` CLI is required. Install from https://cli.github.com/ and run `gh auth login`.',
     );

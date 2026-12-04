@@ -219,7 +219,7 @@ async function pushToFirewalls(
   if (failed.length === 0) {
     spinner?.stop(`Updated ${updated} firewall(s).`);
   } else {
-    spinner?.stop(`Updated ${updated} firewall(s), ${failed.length} environment(s) failed.`, 1);
+    spinner?.error(`Updated ${updated} firewall(s), ${failed.length} environment(s) failed.`);
   }
   return failed;
 }

@@ -72,9 +72,9 @@ function quietSpinner() {
         p.log.info(msg);
       }
     },
-    stop(msg, code) {
+    stop(msg) {
       if (_active === api) _active = null;
-      if (msg != null) (code === 1 ? p.log.error : p.log.success)(msg);
+      if (msg != null) p.log.success(msg);
     },
     error(msg) {
       if (_active === api) _active = null;

@@ -73,7 +73,7 @@ async function verifyHealth(ctx) {
         : probeComposeApp(ctx),
     );
   } catch (err) {
-    s.stop('App health probe errored', 1);
+    s.error('App health probe errored');
     throw err;
   }
   if (health.ok) {
@@ -82,7 +82,7 @@ async function verifyHealth(ctx) {
   }
   // k8s: the cluster dump, then a throw (failPublicProbe never returns).
   if (k8s) await failPublicProbe(ctx, s, health);
-  s.stop(`App not serving requests (status: ${health.status})`, 1);
+  s.error(`App not serving requests (status: ${health.status})`);
   p.log.error(
     `Deploy produced an unhealthy app (probe status: ${health.status}):\n${health.details}`,
   );

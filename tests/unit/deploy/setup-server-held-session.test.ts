@@ -21,6 +21,7 @@ vi.mock('../../../src/lib/cli/progress.js', async (orig) => ({
     start: (m: string) => H.messages.push(m),
     message: (m: string) => H.messages.push(m),
     stop: (m: string) => H.stops.push(m),
+    error: (m: string) => H.stops.push(`error ${m}`),
   }),
 }));
 
@@ -160,7 +161,7 @@ describe('setupServer failure paths', () => {
     await expect(setupServer('1.2.3.4', '/tmp/key', 100)).rejects.toThrow(
       /Could not SSH to 1\.2\.3\.4 within 0s; the server was created, but no SSH connection ever succeeded/,
     );
-    expect(H.stops).toEqual(['Could not reach 1.2.3.4 over SSH']);
+    expect(H.stops).toEqual(['error Could not reach 1.2.3.4 over SSH']);
     const tails = vi
       .mocked(spawn)
       .mock.calls.filter((c) => (c[1] as string[]).at(-1)?.includes('cloud-init-output.log'));
@@ -175,7 +176,7 @@ describe('setupServer failure paths', () => {
     await expect(setupServer('1.2.3.4', '/tmp/key', 100)).rejects.toThrow(
       /cloud-init never reached the ready marker on 1\.2\.3\.4 within 0s\.\n--- last 50 lines of \/var\/log\/cloud-init-output\.log ---\napt-get failed: no space left\n--- end cloud-init tail ---/,
     );
-    expect(H.stops).toEqual(['cloud-init did not finish on 1.2.3.4']);
+    expect(H.stops).toEqual(['error cloud-init did not finish on 1.2.3.4']);
   });
 });
 

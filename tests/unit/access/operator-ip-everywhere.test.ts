@@ -94,7 +94,7 @@ vi.mock('@clack/prompts', () => ({
   isCancel: () => false,
 }));
 vi.mock('../../../src/lib/cli/progress.js', () => ({
-  spinner: () => ({ start: vi.fn(), stop: vi.fn() }),
+  spinner: () => ({ start: vi.fn(), stop: vi.fn(), error: vi.fn() }),
 }));
 vi.mock('../../../src/lib/colors.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/lib/colors.js')>()),

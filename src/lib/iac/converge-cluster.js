@@ -391,7 +391,7 @@ export async function convergeClusterInfra({
       stackName: clusterEnv,
     });
   } catch (err) {
-    probeSpinner.stop(`Prior cluster state can't be read (${label})`, 1);
+    probeSpinner.error(`Prior cluster state can't be read (${label})`);
     throw err;
   }
   probeSpinner.stop(

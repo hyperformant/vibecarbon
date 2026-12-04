@@ -126,7 +126,7 @@ export async function awaitServerImages(ctx) {
           : 'App image transferred to the server',
       );
     } catch (err) {
-      s?.stop('App image transfer failed', 1);
+      s?.error('App image transfer failed');
       throw err;
     }
   }

@@ -526,7 +526,7 @@ async function verifyObjectStorageKeys(s3Provider, source) {
     return { verdict: 'ok' };
   }
   if (check.rejected) {
-    s.stop('S3 credentials rejected', 1);
+    s.error('S3 credentials rejected');
     const pasted = source === 'what you pasted';
     p.log.warn(
       `S3 at ${s3Provider.getEndpoint()} rejected the keys from ${source}: ${check.error}.` +

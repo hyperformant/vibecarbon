@@ -450,6 +450,9 @@ async function run(opts: RunOpts = {}) {
       stop(m?: string) {
         if (m) stops.push(m);
       },
+      error(m?: string) {
+        if (m) stops.push(m);
+      },
       message() {},
     }),
   };
@@ -1276,7 +1279,7 @@ describe('failoverComposeHA on a role-swapped env (C2)', () => {
         projectConfig,
         { yes: true, dryRun: true },
         {
-          spinner: () => ({ start() {}, stop() {} }),
+          spinner: () => ({ start() {}, stop() {}, error() {} }),
         },
       ),
     ).rejects.toThrow(/already failed over/);

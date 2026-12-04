@@ -84,7 +84,7 @@ vi.mock('../../../src/lib/ci-setup.js', async (orig) =>
 );
 vi.mock('../../../src/lib/cli/progress.js', async (orig) => ({
   ...((await orig()) as Record<string, unknown>),
-  spinner: () => ({ start: vi.fn(), stop: vi.fn(), message: vi.fn() }),
+  spinner: () => ({ start: vi.fn(), stop: vi.fn(), error: vi.fn(), message: vi.fn() }),
 }));
 vi.mock('../../../src/lib/operator-ip.js', () => ({
   ensureOperatorIpAccess: vi.fn(async () => ({ added: false })),

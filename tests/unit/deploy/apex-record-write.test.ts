@@ -53,7 +53,8 @@ vi.mock('../../../src/lib/cli/progress.js', async (orig) => ({
   ...(await orig<typeof import('../../../src/lib/cli/progress.js')>()),
   spinner: () => ({
     start: (m: string) => h.spin.push(`start ${m}`),
-    stop: (m: string, code?: number) => h.spin.push(`stop ${m}${code ? ` (${code})` : ''}`),
+    stop: (m: string) => h.spin.push(`stop ${m}`),
+    error: (m: string) => h.spin.push(`error ${m}`),
     message: (m: string) => h.spin.push(`message ${m}`),
   }),
 }));
@@ -223,10 +224,7 @@ describe('compose: what the write shows', () => {
   it('a refused write stops the spinner as failed', async () => {
     h.setupSimple = vi.fn(async () => ({ success: false, error: 'zone not found' }));
     await expect(updateDns(ctx())).rejects.toThrow('zone not found');
-    expect(h.spin).toEqual([
-      `start Pointing ${DOMAIN} → ${IP}...`,
-      'stop DNS A record not set (1)',
-    ]);
+    expect(h.spin).toEqual([`start Pointing ${DOMAIN} → ${IP}...`, 'error DNS A record not set']);
   });
 });
 

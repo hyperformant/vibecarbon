@@ -121,7 +121,7 @@ describe('spinner under CI / non-TTY renders quiet start/stop (no frame spam)', 
     expect(clackLog.success).toHaveBeenCalledWith('App image transferred');
   });
 
-  it('stop(code=1) logs an error line, and still registers for progressLog', () => {
+  it('error() logs an error line, and still registers for progressLog', () => {
     forceQuiet();
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
     const s = spinner();
@@ -129,7 +129,7 @@ describe('spinner under CI / non-TTY renders quiet start/stop (no frame spam)', 
     progressLog('[retry] attempt 1/3'); // routes to the quiet spinner, not console
     expect(clackLog.info).toHaveBeenCalledWith('[retry] attempt 1/3');
     expect(err).not.toHaveBeenCalled();
-    s.stop('Failed', 1);
+    s.error('Failed');
     expect(clackLog.error).toHaveBeenCalledWith('Failed');
   });
 });
@@ -231,10 +231,10 @@ describe('progressLog / spinner registry', () => {
   it('delegates start/stop to the underlying clack spinner (transparent wrapper)', () => {
     const s = spinner();
     s.start('hi');
-    s.stop('bye', 1);
+    s.stop('bye');
     const inst = spinnerInstances[0];
     expect(inst.rawStart).toHaveBeenCalledWith('hi');
-    expect(inst.rawStop).toHaveBeenCalledWith('bye', 1);
+    expect(inst.rawStop).toHaveBeenCalledWith('bye');
   });
 
   it('forwards options (e.g. { indicator: "timer" }) to the underlying clack spinner', () => {
