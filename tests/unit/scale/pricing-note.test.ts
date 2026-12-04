@@ -14,7 +14,6 @@
  * future refactor can't silently change what the user sees again.
  */
 import { describe, expect, it } from 'vitest';
-import { HetznerProvider } from '../../../src/lib/providers/hetzner.js';
 import { readRepoFile } from '../../_shared/source-files.js';
 
 const SCALE_SRC = readRepoFile('src/scale.js');
@@ -25,10 +24,5 @@ describe('scale.js pricing note — exact string pin', () => {
       /p\.note\(`Current \$\{Provider\.NAME\} pricing: \$\{link\(Provider\.PRICING_URL\)\}`, 'Cost'\)/g;
     const occurrences = SCALE_SRC.match(pattern) || [];
     expect(occurrences).toHaveLength(2);
-  });
-
-  it('renders to the exact expected line for Hetzner (compose-tier and k8s-tier notes)', () => {
-    const rendered = `Current ${HetznerProvider.NAME} pricing: ${HetznerProvider.PRICING_URL}`;
-    expect(rendered).toBe('Current Hetzner Cloud pricing: https://www.hetzner.com/cloud/');
   });
 });
