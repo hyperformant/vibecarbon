@@ -133,29 +133,18 @@ describe('overrides are enforced in the shipped npm lockfile', () => {
 });
 
 /**
- * ENFORCEMENT (pnpm path), as far as a unit test can reach.
- *
- * A pnpm resolve needs the network, so the versions themselves are proven in
- * the integration tier (tests/integration/template/pnpm-overrides.test.ts).
- * What this covers is the mechanism that tier depends on: the pins must leave
- * package.json — where pnpm 11 ignores them — and land in pnpm-workspace.yaml,
- * where pnpm 10.5+ and 11 both read them.
+ * ENFORCEMENT (pnpm path), as far as a unit test reaches: the versions are
+ * proven in tests/integration/template/pnpm-overrides.test.ts (network);
+ * this checks the pins leave package.json, which pnpm 11 ignores, for
+ * pnpm-workspace.yaml, which pnpm 10.5+ and 11 both read.
  */
 /**
- * BUILD-SCRIPT ALLOW LISTS, the axis that broke the first real-infra e2e run of
- * the npm template (2026-07-31).
- *
- * pnpm 11 replaced `onlyBuiltDependencies` / `ignoredBuiltDependencies` with a
- * single `allowBuilds` map and does NOT fall back to the old names — it treats
- * them as absent. Unlike pnpm 10, which merely warned, pnpm 11 then fails the
- * install outright (ERR_PNPM_IGNORED_BUILDS). The generated Dockerfile installs
- * pnpm at the HOST's version, so a pnpm-11 host shipped an image that could not
- * build at all.
- *
- * Two guards, because the failure needs two things to go wrong: the settings
- * must reach pnpm 11 in a form it reads, AND every dependency that actually has
- * a build script must be classified. The second is the one that rots — a new
- * dependency with an install script re-breaks it silently.
+ * BUILD-SCRIPT ALLOW LISTS. pnpm 11 reads only `allowBuilds` and fails the
+ * install (ERR_PNPM_IGNORED_BUILDS) without it, and the generated Dockerfile
+ * installs the host's pnpm. Two guards: the settings reach pnpm 11 in a form
+ * it reads, and every dependency with a build script is classified (a new
+ * one with an install script re-breaks it silently).
+ * Why: docs/decisions/2026-07-31-pnpm-projects-carry-allowbuilds-beside-the-old-build-lists.md
  */
 describe('build-script settings reach pnpm 11, and cover the real graph', () => {
   const build = pkg.pnpm as {

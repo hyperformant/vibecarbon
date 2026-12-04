@@ -1,30 +1,15 @@
 /**
- * Remote sentinels are whole stdout lines (src/lib/remote-sentinel.js).
+ * Remote sentinels are whole stdout lines (src/lib/remote-sentinel.js). Over
+ * ssh a failed command's message (`Command failed: <argv>\n<stderr>`) carries
+ * the remote script, including its own `echo 'X_REFUSED ...'`, so an
+ * unanchored search reads any failed exec as the script's refusal.
  *
- * A failed command's message is `Command failed: <argv>\n<stderr>`
- * (src/lib/command.js), and over ssh the argv carries the remote script, so
- * the script's own `echo 'X_REFUSED ...'` sits inside it. An unanchored
- * search, or any search of the message, reads every failed exec (an ssh
- * drop, an exec killed with its container) as the script's refusal: the A3
- * stop said "nothing was stopped" while the postmaster was stopping.
- *
- * The census over src/:
- *   1. a sentinel string literal (`'FENCE_WRITTEN'`, `'FAILED '`) is never
- *      the argument of a substring search (`.includes`, `.endsWith`,
- *      `.indexOf`, `.lastIndexOf`, `.search`) on raw output; use
- *      hasSentinelLine / sentinelLinePayload / refusalFromError. A search
- *      over an array named `lines` (or `*Lines`) is a whole-line match and
- *      passes; `.startsWith` is anchored and passes;
- *   2. a regex literal naming a sentinel starts with `^` (with the `m` flag
- *      it is per line; without it, it can only match the text's first line,
- *      which in a failed command's message is `Command failed: ...`).
- *      Case-insensitive regexes are error-text classifiers, not sentinels
- *      (remote sentinels are exact upper case), and are out of scope;
- *   3. no sentinel check reads `.message`: the helpers' output argument, a
- *      sentinel regex's `.test`/`.exec` argument (inline or through the const
- *      it is bound to), and a sentinel search's statement never mention it;
- *   4. no `new RegExp(...)` builds a sentinel pattern (the helpers do it).
- * Each rule has a bite test below.
+ * Census over src/: (1) a sentinel literal is never the argument of
+ * `.includes`/`.endsWith`/`.indexOf`/`.lastIndexOf`/`.search` on raw output
+ * (a search over `lines`/`*Lines` and `.startsWith` pass; use the helpers);
+ * (2) a sentinel regex starts with `^` (case-insensitive ones are out of
+ * scope); (3) no sentinel check reads `.message`; (4) no `new RegExp(...)`
+ * builds a sentinel pattern. Each rule has a bite test below.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';

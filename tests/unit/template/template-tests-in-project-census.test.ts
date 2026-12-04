@@ -1,39 +1,15 @@
 /**
- * Every test under carbon/ ships into each generated project, and runs there
- * from the project's root: in its pre-push hook (`npm run test:prepush`) and
- * in the build workflow's test job, which gates the app image. Inside this
- * checkout the same test runs from carbon/, one level below the CLI repo, so
- * a test that climbs above its project root finds the CLI repo there and
- * passes, and in every customer's project it finds their parent directory and
- * fails.
+ * Every test under carbon/ ships into each generated project and runs from
+ * its root (pre-push hook, build workflow test job). Here it runs from
+ * carbon/, so a test that climbs above its root finds this repo, passes,
+ * and fails in every project (traefik-accesslog.test.ts, #234).
+ * Why: docs/decisions/2026-11-30-a-project-made-the-default-way-commits-and-pushes-through.md
  *
- * That is how carbon/tests/structural/traefik-accesslog.test.ts (#234) broke
- * every project made for five weeks: it ran `git grep -- carbon src` from
- * `join(__dirname, '..', '..', '..')`, which is the CLI repo here and "not a
- * git repository" in a project. The project's pre-push hook then refused
- * `vibecarbon configure cicd`'s own push, and its build workflow never built
- * the image (docs/decisions/2026-11-30-a-project-made-the-default-way-commits-and-pushes-through.md). test.yml's template job now runs
- * these tests in a project `vibecarbon create` makes; this census is the
- * same rule, read from the source, so it fails in the unit tier before a
- * push.
- *
- * A test reaches above the project root when it:
- * - imports or mocks a relative module outside carbon/;
- * - builds a path that climbs out of carbon/ from its own directory or file,
- *   `import.meta.url`, the working directory (the project root when a project
- *   runs its tests) or a literal first argument (read from the working
- *   directory): with join/resolve, dirname(), a template string or `+`,
- *   directly or through a variable that holds one;
- * - hands a file call, a glob, a `cwd:` or a command's arguments a relative
- *   path that starts with `..`, or a file call an absolute path;
- * - runs git, directly or in a shell command line: its top level is the CLI
- *   repo here and the project there, so the same command reads a different
- *   tree in each;
- * - names a `carbon/` path, which only this repo has: a project's files sit
- *   at its root.
- *
- * TEMPLATE_ONLY_TESTS (src/create.js) never reach a project, so they may
- * read this repo; create leaves them out by name.
+ * Flagged: importing or mocking a relative module outside carbon/; a path
+ * built to climb out of carbon/ from its dir, import.meta.url, cwd or a
+ * literal (directly or via a variable); a `..` relative or absolute path
+ * handed to a file call, glob, `cwd:` or command; running git; naming a
+ * `carbon/` path. TEMPLATE_ONLY_TESTS (src/create.js) never ship: exempt.
  */
 import { readFileSync } from 'node:fs';
 import { basename, join, posix } from 'node:path';

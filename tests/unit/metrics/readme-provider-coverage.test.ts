@@ -11,25 +11,13 @@ import {
 } from '../../e2e/metrics/perf-data.js';
 
 /**
- * Census over every published performance surface — the checked-in data
- * file, the unified README table, and the marketing component — pinned to
- * the provider registry and to the CLI's own tier declarations.
- *
- * The published grid must name every provider vibecarbon supports, not
- * only the ones that happen to have a green CI run: the providers most
- * worth disclosing as unproven are the ones with no numbers yet, and a
- * reader comparing clouds cannot tell "not supported" from "not measured"
- * unless both states are rendered. The unified renderer draws the row set
- * from the registry (measured rows get numbers, unmeasured get _pending_),
- * so what THIS census enforces is that the checked-in artifacts are in
- * sync with each other and with the registry — a registered provider that
- * is missing from any surface, or a surface hand-edited out of sync with
- * docs/perf-data.json, fails at unit time.
- *
- * Concrete escape this closes (2026-08-13, pre-unification): Linode and
- * Scaleway were registered providers with e2e scenarios and no README
- * presence at all — the grid advertised three clouds while the CLI
- * supported five. The marketing component had the same gap for Scaleway.
+ * Census over every published performance surface (docs/perf-data.json, the
+ * README table, the marketing component), pinned to the provider registry
+ * and the CLI's tier declarations. Every supported provider must appear,
+ * measured or _pending_, so a reader can tell "not measured" from "not
+ * supported"; Linode and Scaleway were once missing from all of them. The
+ * renderer draws rows from the registry, so this checks the checked-in
+ * artifacts agree with it and with each other.
  */
 
 const README_PATH = join(REPO_ROOT, 'README.md');

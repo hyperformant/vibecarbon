@@ -1,23 +1,9 @@
 /**
- * DigitalOceanProvider — statics/catalog contract (Task B2).
- *
- * Generic invariants every provider must satisfy (identity/credentials
- * statics with expected types, catalog-static shapes, IP-extractor
- * null-safety, HA-region subset, DEFAULT_TYPE membership, ...) are already
- * covered by provider-contract.test.ts's `describe.each(PROVIDERS)` loop —
- * registering DigitalOceanProvider automatically pulls it into that suite.
- * This file pins DigitalOcean-specific exact values and behavior the
- * generic loop doesn't (and shouldn't) know about: the literal statics
- * table, the standby-region pairing table, and the public-IP extraction
- * shape (DO's `networks.v4[]` array vs Hetzner's single `public_net.ipv4`
- * object).
- *
- * Instance methods (createServer, deleteServer, ...) are tested separately
- * in tests/unit/providers/digitalocean-methods.test.ts (B3 — exact wire
- * shapes over a mocked fetchWithRetry, mirroring
- * hetzner-destroy-primitives.test.ts); getServerType (M3 Task 1) has its own
- * dedicated file, digitalocean-get-server-type.test.ts, mirroring
- * hetzner-get-server-type.test.ts.
+ * DigitalOceanProvider statics and catalog (Task B2). Generic provider
+ * invariants run in provider-contract.test.ts; this pins DO's exact statics,
+ * the standby-region pairing table and public-IP extraction from
+ * `networks.v4[]`. Instance methods: digitalocean-methods.test.ts (B3);
+ * getServerType: digitalocean-get-server-type.test.ts.
  */
 import { describe, expect, it } from 'vitest';
 import { DigitalOceanProvider } from '../../../src/lib/providers/digitalocean.js';

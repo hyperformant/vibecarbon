@@ -3,25 +3,12 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 /**
- * The in-cluster registry must have NO object-storage dependency.
- *
- * ROOT FIX (2026-08-30, run 33332292268): both hetzner k8s deploys died with
- * `docker push` → 500 while the registry answered /v2/ with 200 — its S3
- * backend hit Hetzner Object Storage's stale-frontend weather
- * ("s3aws: NoSuchBucket" completing an upload against a bucket in active
- * use). The registry is a TRANSPORT CACHE, not a durability surface: every
- * deploy (including each k8s-ha cluster, and every restore re-deploy)
- * builds and pushes its own image; nodes pull through the registry service
- * regardless of backend; nothing ever reads yesterday's layers back out of
- * S3. Sitting that cache on the one backend with documented read-after-write
- * weather bought nothing and coupled every k8s deploy to it.
- *
- * Per the standing rule (memory: no-retry-ladders-root-fix-first — Brandon,
- * 2026-08-30): the fix for weather on a removable dependency is REMOVING THE
- * DEPENDENCY, not another retry ladder. The registry runs on the master's
- * local disk (hostPath — the pod is already pinned to master for hostPort
- * placement), which also strips bucket-wide S3 credentials and the public
- * egress allowance from the pod.
+ * The in-cluster registry has NO object-storage dependency. It is a transport
+ * cache (every deploy builds and pushes its own image), so it runs on the
+ * master's local disk (hostPath; the pod is pinned there for hostPort), with
+ * no bucket credentials or public egress. Its S3 backend once failed every
+ * hetzner k8s push with a 500 on Object Storage weather (run 33332292268):
+ * the fix for weather on a removable dependency is removing it, not a retry.
  */
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));

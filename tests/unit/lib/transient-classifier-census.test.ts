@@ -1,61 +1,16 @@
 /**
- * Census of the transient-error-classifier family (2026-08-07).
+ * Class guard for the ~20 transient-error classifiers. The family drifted
+ * twice in two days (s3-base treated 500, then 429, as fatal while
+ * fetch-retry retried them), so every classifier the three detectors find
+ * needs a REGISTRY row whose domain sets a floor: http-status-set retries
+ * STATUS_FLOOR, network-wording covers a timeout AND a drop wording,
+ * drop-wording-only the drops; delegating, domain-specific and
+ * inverse-terminal rows justify themselves in notes.
  *
- * This repo retries around ~20 independent "is this error worth retrying?"
- * classifiers — HTTP status sets, wording regexes, inverse terminal sets —
- * and the family has now drifted twice in two days: the 2026-08-06 sweep
- * found s3-base treating HTTP 500 as fatal while classify-failure and
- * fetch-retry retried it, and the very next audit found the SAME file still
- * treating 429 as fatal while fetch-retry retried it (Ceph/Spaces rate-limit
- * under e2e load, so a fatal 429 aborts a deploy a sibling layer would have
- * absorbed). Point behavioral tests pin each member; nothing pinned the
- * FAMILY, so each fix left the next sibling open.
- *
- * THIS test is the class guard. It sweeps src/ for classifier declarations
- * (three detectors below), requires every detected site to carry a REGISTRY
- * row declaring its domain, and enforces per-domain floors:
- *
- *   http-status-set  — must retry at least {408, 429, 500, 502, 503, 504}.
- *   network-wording  — must cover BOTH a timeout wording AND a
- *                      connection-drop wording (each vocabulary below).
- *   drop-wording-only— drop wordings required; timeout handled elsewhere
- *                      (notes must say where).
- *   delegating       — routes to another registered classifier; no vocab of
- *                      its own to floor-check (notes say what it delegates to).
- *   domain-specific  — not a network classifier (lock races, stale storage);
- *                      notes must justify the exemption.
- *   inverse-terminal — lists what is NEVER retried instead of what is;
- *                      notes must justify.
- *
- * Accepted limits (mirrors shared-helper-consumers.test.ts): a classifier
- * whose identifier avoids transient/retryable vocabulary AND whose pattern
- * carries fewer than two canonical transient wordings escapes detection.
- * Known deliberate instance: WALG_STALE_STORAGE_PATTERN (stale-storage
- * wordings, walg-staleness.js), domain-specific by construction. A new
- * escape needs a reviewer to miss all three detectors at once; the positive
- * controls at the bottom keep the detectors themselves honest.
- *
- * A sub-property worth asking about EVERY row, orthogonal to `domain`:
- * "fresh-server-shell-reachable" — does this classifier's input ever
- * include the stdout/stderr of a command that ran on a freshly-provisioned
- * server's OWN shell (SSH'd into it, or a build running natively on it), as
- * opposed to a call made from the operator's already-stable local machine
- * (fetch/SDK calls, kubectl-over-KUBECONFIG, Pulumi/docker push locally)?
- * Only rows where the answer is yes can see the DNS-not-settled wording
- * class (apk/apt/glibc/musl/Node) documented on isTransientBuildError
- * (remote-build.js) and isTransientSshCommandError (lib/ssh.js since
- * 2026-08-11; compose/index.js re-exports it) — and both widen their retry
- * ladder specifically because of it, remote-build.js inside its own loop and
- * isTransientSshCommandError at its sshRunAsync call site in
- * compose/index.js (see DNS_NOT_SETTLED_RETRY_DELAYS_MS, declared in
- * remote-build.js and shared by both). The scp ladder that also consumes this
- * classifier deliberately does NOT widen — an scp runs no remote command, so
- * container-resolver wordings cannot reach it; see scpWithRetry. A new
- * classifier that
- * IS fresh-server-shell-reachable and skips this wording will reproduce the
- * exact bug those two were fixed for; one that is NOT reachable (the other
- * ~18 rows below — operator-local HTTP/SDK/CLI calls) correctly has no
- * business adding it.
+ * A row fresh-server-shell-reachable (sees output of a command run on a new
+ * server) must handle the DNS-not-settled wordings as isTransientBuildError
+ * and isTransientSshCommandError do. Accepted limit: a name and pattern that
+ * avoid retry vocabulary escape (WALG_STALE_STORAGE_PATTERN, deliberately).
  */
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';

@@ -1,40 +1,16 @@
 /**
- * Drift guard for the Node version. `.nvmrc` is the single source of truth;
- * every other Node pin in the repo either reads it directly (GitHub Actions,
- * via `node-version-file`) or is written from it by `pnpm node:sync`
- * (scripts/sync-node-version.js). This test re-derives all of it
- * INDEPENDENTLY — deliberately without importing that script, so breaking the
- * writer can't also disable the check on it.
+ * Drift guard for the Node version. `.nvmrc` is the source of truth: workflows
+ * read it and `pnpm node:sync` (scripts/sync-node-version.js) writes every
+ * other pin. Re-derived here without importing that script, so a broken
+ * writer cannot disable the check.
  *
- * Written after two failures that a "just keep them in sync by hand" policy
- * had already let through:
+ * `engines.node` is also checked against the dependency graph: it once said
+ * `>=20` while undici, loaded by every deploy path, needed `>=22.19.0`.
  *
- *   (a) `engines.node` claimed `>=20` while `undici` — a RUNTIME dependency,
- *       imported at module scope by src/lib/fetch-retry.js and thus by every
- *       deploy/scale/backup/destroy path — declared `>=22.19.0` and threw
- *       `webidl.util.markAsUncloneable is not a function` on import under Node
- *       20. Node 20 also reached EOL on 2026-04-30, so the floor advertised an
- *       unpatched runtime. Hence `engines.node` is checked against the
- *       DEPENDENCY GRAPH, not just against our own files: a guard that only
- *       compared our pins to each other would have called that state green.
- *
- *   (b) Nothing tested the declared floor, and nothing recorded that CI's `22`
- *       was the real requirement. Both facts now live in one file.
- *
- * The inventory assertions are the load-bearing part (same idiom as
- * tests/unit/deploy/walg-dockerfile-arch.test.ts): a NEW workflow or
- * Dockerfile that pins Node must be registered here, so it can't quietly
- * escape the sweep.
- *
- * ONE sanctioned exception to "no literals" exists, and it is registered in
- * `ENGINES_MIN_LEG` below: the CI leg that runs unit + integration on exactly
- * the `engines.node` floor. `.nvmrc` holds a bare MAJOR, so every other job
- * floats on the newest release of that line — which means the floor the
- * package advertises was itself a declared-but-unexercised claim (docs/tests.md
- * § "Failure classes", class 4). A leg that executes the floor cannot read
- * `.nvmrc`; that is the entire point of it. So the literal is allowed in
- * exactly one job, written there by `pnpm node:sync`, and pinned two-way to
- * `engines.node` by the last describe block in this file.
+ * A new workflow or Dockerfile that pins Node must be registered below. The
+ * one allowed literal is `ENGINES_MIN_LEG`, the CI leg that runs on exactly
+ * the `engines.node` floor (a bare-major `.nvmrc` floats every other job),
+ * pinned two-way to `engines.node` by the last describe.
  */
 import { execFileSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';

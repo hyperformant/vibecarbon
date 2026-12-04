@@ -1,35 +1,16 @@
 /**
  * Values that differ between a project's environments reach the browser at
- * request time, never through a build-time VITE_* value (docs/decisions/2026-12-02-per-environment-client-settings-are-runtime-values.md). One app image runs in every environment (the GitOps build makes
- * one per push), so a baked value is right in at most one of them: with two
- * environments on two domains, both showed the last-configured domain in
- * their link previews. The server fills them into index.html and the SEO
- * files from its own env (carbon/src/server/lib/client-settings.ts).
+ * request time from the server (carbon/src/server/lib/client-settings.ts),
+ * never as a build-time VITE_* value: one image serves every environment,
+ * compose and k8s alike.
+ * Why: docs/decisions/2026-12-02-per-environment-client-settings-are-runtime-values.md
  *
- * The same holds between compose and k8s: one image serves both, so the build
- * cannot say how a deployment routes its admin panels. The routing mode was a
- * build arg nothing passed, so every k8s deployment linked to subdomains it
- * does not route.
- *
- * Four censuses:
- *   (a) the retired build-time names appear nowhere in the template or the
- *       CLI, so nothing seeds, passes or reads them again;
- *   (b) every VITE_* value the client reads is listed below with the reason it
- *       is the same in every environment of a project. A new read fails here
- *       until someone decides that, and a per-environment value belongs in
- *       client-settings.ts instead. A read by a computed name fails too: (b)
- *       cannot see what it names, which is how the add-on flags got past it;
- *   (c) no add-on flag is a build-time value. Which add-ons are on differs
- *       between environments like the origin does, and a GitOps build passed
- *       none of the flags a compose build baked in, so one project's images
- *       disagreed about the admin links. The app server reads <NAME>_ENABLED
- *       from its own env and the admin pages ask it
- *       (carbon/src/server/routes/_internal/services-status.ts);
- *   (d) the image build takes exactly the VITE_* values listed below as build
- *       args, in the Dockerfile, the GitOps workflow and the compose files
- *       alike. A new one fails here until someone decides it is the same in
- *       every environment and mode of a project; one that is not is answered
- *       by the server at request time.
+ *   (a) the retired build-time names appear nowhere in the template or CLI;
+ *   (b) every VITE_* the client reads is listed below with why it is the same
+ *       in every environment; a read by computed name fails;
+ *   (c) no add-on flag is build-time: the server reads <NAME>_ENABLED;
+ *   (d) the image build takes exactly the listed VITE_* values as build args
+ *       in the Dockerfile, the GitOps workflow and the compose files.
  */
 import { basename, join } from 'node:path';
 import { describe, expect, it } from 'vitest';

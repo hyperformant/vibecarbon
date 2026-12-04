@@ -1,30 +1,14 @@
 /**
- * CALL-SITE SWEEP: every package-manager spawn must pass `cleanEnv: true`.
+ * CALL-SITE SWEEP: every package-manager spawn passes `cleanEnv: true`, and a
+ * raw child_process spawn of one passes `env: gitSafeEnv(…)`, so the
+ * wrapper's `npm_config_*` run context never reaches the npm we spawn (see
+ * PM_RUN_CONTEXT_RE in src/lib/command.js).
  *
- * The leak this guards is the package-manager run context — npm, pnpm and bun
- * publish their resolved config into children as lowercase `npm_config_*` (plus
- * `npm_execpath`, `npm_command`, `npm_lifecycle_*`, `pnpm_config_*`), so a
- * `vibecarbon` reached through `pnpm dlx` / `bunx` hands the WRAPPER's dialect
- * to the npm we spawn in the generated project. `cleanEnv` is what drops it;
- * see PM_RUN_CONTEXT_RE in src/lib/command.js for the 2026-08-05 EALLOWSCRIPTS
- * incident that made it a hard failure rather than a warning.
- *
- * Why a sweep and not an inventory: this is the THIRD round of the same class
- * (integration fixtures, then the e2e harness, now the product path), and every
- * round was "the fix was right, one call site was missed". `create` had
- * `cleanEnv` on its four spawns while `upgrade` and `up` did not — nothing
- * failed, because the guard was a habit rather than a check. A sweep fails on
- * the call site that forgot, including one added next month.
- *
- * Round four (2026-08-15): the sweep itself had the miss. It only matched the
- * lib/command.js helpers, so `up`'s RAW `spawn(pm, …)` for dev:start — which
- * cannot take `cleanEnv` — sailed through, and npm 12 printed the wrapper's
- * `npm warn Unknown env config` dialect on every `vibecarbon up`. Raw
- * child_process spawns of a package manager are now swept too: they must pass
- * `env: gitSafeEnv(…)` (the exported form of the same scrub).
- *
- * Deliberately source-text based: the alternative is executing every command
- * path, which needs a real registry and a real install.
+ * A sweep, not an inventory: each earlier round fixed the class and missed
+ * one call site (`upgrade` and `up`, then `up`'s raw spawn for dev:start).
+ * Source-text based, since running every command path needs a real registry
+ * and a real install.
+ * Why: docs/decisions/2026-08-05-spawned-package-managers-get-no-inherited-config.md
  */
 import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';

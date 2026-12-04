@@ -8,70 +8,18 @@ import { PROVIDERS, resolveProviderToken } from '../../../src/lib/providers/inde
 import { REPO_ROOT, sourceFiles } from '../../_shared/source-files.js';
 
 /**
- * Census: every read of a REGISTERED operator key FROM `process.env` goes
- * through `readOperatorVar()` (src/lib/operator-env.js), never a raw
- * `process.env` access — and every operator-facing key that IS read has a
- * registry row.
+ * Census: every `process.env` read of a REGISTERED operator key goes through
+ * `readOperatorVar()` (src/lib/operator-env.js), where a pasted token loses
+ * its newline, quotes and `Bearer ` prefix and a bad shape is named; and
+ * every operator-facing key read is registered, RUNTIME_DETECTION or a
+ * TODO-tagged KNOWN_UNREGISTERED entry. File reads of the same keys (.env via
+ * parseDotenv, getEnvValue, the k8s `.env` reads) are out of scope; a new one
+ * must call normalizeOperatorValue/validateOperatorValue itself.
  *
- * Scope, stated plainly (M12, review 2026-09-19): this census covers
- * `process.env` reads ONLY. File-based reads of the same keys — the k8s
- * path's `envLocal?.X` / `loadShippedEnv(...)` over the project's `.env`,
- * every other `parseDotenv`-driven read of `.env`/`.env.local` (the one
- * dotenv reader, src/lib/dotenv.js), `getEnvValue(...)`
- * in up.js — are outside it and are NOT normalized by construction here. "Census
- * green" therefore means "no raw process.env read of a registered key", not
- * "every read of a registered key is normalized". The file-based readers
- * that matter for operator values are `status`'s configure-family pass
- * (src/status.js computeConfigurationCheck, which validates what it reads)
- * and the k8s `.env` reads in src/lib/deploy/k8s/k3s.js (which do
- * not); anything new that reads a registered key from a FILE should route
- * the value through `normalizeOperatorValue`/`validateOperatorValue` itself.
- *
- * Why: `readOperatorVar` is where a pasted token loses its trailing newline,
- * its surrounding quotes and its stray `Bearer ` prefix, and where a wrong
- * shape gets reported by name (never by value). A raw `process.env.X` read
- * anywhere else hands the un-normalized value straight to a provider call,
- * so the operator gets an opaque 401 instead of the reader's diagnosis. One
- * raw read is a hole in that guarantee, so this sweep bans them all rather
- * than policing each one's correctness.
- *
- * What counts as a read of a registered key:
- *   - `process.env.X` / `process.env?.X` / `process.env['X']` where X is in
- *     CONFIG_KEYS
- *   - `const { X } = process.env` (destructuring) where X is in CONFIG_KEYS
- *   - `process.env[<expr>.TOKEN_ENV]` (and `.S3_REGION_ENV`,
- *     `.PROJECT_ID_ENV`, `.OBJECT_STORAGE_ENV[…]`) — the provider statics,
- *     every one of which names a registered key (asserted below)
- *   - `process.env[<expr>.tokenEnv]` — the DNS_PROVIDERS rows, likewise
- *   - `process.env[<anything else dynamic>]` — unresolvable statically, so
- *     flagged unconditionally: the reader passes UNREGISTERED keys through
- *     untouched, so routing a dynamic read through it is always safe, and
- *     it is the only way to prove the read can't be a registered key.
- *   - a bare `process.env` alias (`const env = process.env`, an
- *     `env = process.env` default parameter, `fn(process.env)`) — the alias
- *     can be read for any key later, so it is flagged unless the file is in
- *     ALIAS_ALLOWLIST with a reason. Spreads (`...process.env`, a child
- *     process's env bag) and `key in process.env` (presence, not value) are
- *     not aliases.
- *
- * What does NOT count:
- *   - Writes (`process.env.X = …`, `delete process.env.X`). The reader reads
- *     `process.env` by design; the code that populates it — the guided
- *     setups after an accepted paste, `bootstrapOperatorEnv` folding
- *     `.env.local` in at startup (src/lib/project.js), the failover/destroy
- *     re-prompts — is the contract, not a bypass. Nothing is exempted by
- *     file for this: the write rule covers every one of them.
- *   - Reads of unregistered keys (`process.env.CI`, `HOME`, `VITEST`, …) —
- *     but see the second half: each such key must be a known runtime fact
- *     (RUNTIME_DETECTION) or a listed, TODO-tagged gap (KNOWN_UNREGISTERED).
- *   - Comments: block comments (`/* … *\/`, inline or multi-line at line
- *     start) and `//`-led lines. A `process.env.X` mention inside a string
- *     on a code line IS still flagged — loud in the safe direction.
- *   - `getEnvValue('DEV_PORT_OFFSET')` in up.js and `getPortConfig` in
- *     status.js: those
- *     read the .env FILE for dev-server ports, not `process.env`, and the
- *     DEV_* keys are create-time template values, not operator config.
- *     Deliberately out of scope.
+ * Flagged: `process.env.X`, `?.X`, `['X']` or destructuring of a CONFIG_KEYS
+ * key; `[<expr>.TOKEN_ENV]` and the other provider statics, `[<expr>.tokenEnv]`
+ * and any other dynamic index; a bare alias unless in ALIAS_ALLOWLIST. Not
+ * flagged: writes, spreads, `key in process.env`, comments.
  */
 
 const SRC = join(REPO_ROOT, 'src');

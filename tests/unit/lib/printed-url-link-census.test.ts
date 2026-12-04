@@ -1,28 +1,15 @@
 /**
  * Census: every URL the CLI prints goes through link() (src/lib/colors.js).
+ * clack wraps text at the terminal width and splits a plain URL across box
+ * lines; link() prints an OSC 8 hyperlink that clack keeps whole.
  *
- * clack wraps note and log text at the terminal width. A plain URL in a
- * narrow terminal is split across two box lines with border characters
- * between the halves, and clicking either half opens a broken URL. link()
- * prints an OSC 8 hyperlink where the terminal renders one (clack keeps the
- * span whole) and the plain URL everywhere else.
- *
- * Found with vite's parseAst over every tracked `.js` file under `src/`, so
- * comments never count. Three rules:
- *   1. A string or template that spells `https://<host>` is inside the
- *      arguments of a link() call, or it is exempt below.
- *   2. A URL held in a named constant (`const PRICING_URL = 'https://...'`,
- *      `static PRICING_URL`, `{ statusUrl: 'https://...' }`) is data, not a
- *      message, so the literal itself passes; the name then counts as a URL,
- *      and every place that interpolates it into text (a template, a `+`
- *      concatenation, or a console/clack print call) must be inside link().
- *   3. Every allowlist entry still matches a literal, so the list cannot rot.
- *
- * Exempt without an entry: a URL after `curl` or `wget` on the same line (a
- * copyable shell command, see copyable-command-census.test.ts), a provider
- * API host (`https://api.<...>`) and an S3 endpoint host (request targets).
- * Placeholders such as `https://<your-domain>` and `(without https://)` are
- * not URLs and never match.
+ * Read with vite's parseAst over tracked src/ `.js` files. Rules:
+ *   1. a literal spelling `https://<host>` is inside link()'s arguments;
+ *   2. a URL in a named constant passes, and each place that interpolates
+ *      that name into text must be inside link();
+ *   3. every allowlist entry still matches a literal.
+ * Exempt: a URL after `curl`/`wget` on its line, `https://api.<...>` hosts,
+ * S3 endpoint hosts. Placeholders like `https://<your-domain>` never match.
  */
 import { execFileSync } from 'node:child_process';
 import { parseAst } from 'vite';

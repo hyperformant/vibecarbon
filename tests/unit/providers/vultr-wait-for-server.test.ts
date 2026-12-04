@@ -1,43 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * Vultr instance readiness — `waitForServer` must gate on the field that
- * describes the OPERATING SYSTEM, not the one that describes the subscription.
+ * Vultr `waitForServer` gates on `server_status` (OS state: none | locked |
+ * installingbooting | ok), not `status` (subscription: active once an IP is
+ * assigned, minutes before boot) or `power_status` ('running' at create).
+ * Gating on `status === 'active'`, copied from DigitalOcean where it does
+ * mean running, returned after ~22s in CI run 31663154544 and cost
+ * waitForSSH 273s of its 40-attempt budget against an unbooted box.
  *
- * Vultr's instance object carries three status-ish fields, and only one of
- * them answers "can I SSH to this box yet?":
- *
- *   status        pending | active | suspended | resizing   <- SUBSCRIPTION state
- *   power_status  running | stopped                         <- 'running' AT CREATE TIME
- *   server_status none | locked | installingbooting | ok     <- OS state (the real signal)
- *
- * The POST /v2/instances 202 response in Vultr's own API reference is the
- * proof: it returns `status: "pending"`, `power_status: "running"` and
- * `server_status: "none"` for a machine that does not exist yet. `status`
- * flips to `active` as soon as the subscription is provisioned and an IP is
- * assigned — minutes before the OS finishes installing and booting.
- *
- * This mattered: gating on `status === 'active'` returned after ~22s in CI run
- * 31663154544 while the instance was still `installingbooting`, handing a
- * not-yet-routable IP to `waitForSSH`, which then burned 273s — 4m33s of
- * "Connection timed out" then "Connection refused" — against a box that was
- * still building. That consumed nearly the whole 40-attempt SSH budget, so a
- * marginally slower boot would have failed the scale outright rather than
- * merely running slowly.
- *
- * The bug entered by ANALOGY: the line is character-for-character DigitalOcean's
- * (`status === 'active' && getPublicIP(...)`), and on DigitalOcean `active` is
- * genuinely the droplet's running state. Same spelling, different meaning —
- * which is why reading the Vultr provider next to its siblings does not reveal
- * it. Sibling gates for the record: Hetzner `status === 'running'`, Linode
- * `status === 'running'`, Scaleway `state === 'running'` — all OS-level.
- *
- * TEST SHAPE, deliberately: every not-ready case feeds the not-ready shape
- * FIRST and a ready shape SECOND, then asserts the poll advanced (two calls)
- * and resolved with the ready one. A `timeout: 0` case would be vacuous — the
- * while-loop never runs, so it throws "Server creation timed out" no matter
- * what the gate says, and the test would pass against the bug it is meant to
- * catch. These assert readiness SEMANTICS and can disagree with the code.
+ * Every not-ready case feeds the not-ready shape then a ready one and asserts
+ * two polls and the ready result. A `timeout: 0` case would be vacuous: the
+ * loop never runs, so it throws whatever the gate says.
  */
 
 const fetchWithRetryMock = vi.fn();

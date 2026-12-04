@@ -1,39 +1,16 @@
 /**
- * Sibling-convergence registry (sibling-surface drift failure class,
- * 2026-07-30).
+ * Sibling-convergence registry. When one operation lives in two places, one
+ * copy gets fixed and the other drifts (compose admin-user creation, Hetzner
+ * pagination, Cloudflare apex-only destroy, iter-step's hand-copied env).
+ * The fix is one shared helper; each row pins, from source text with
+ * comments stripped, that the helper is still exported and every listed
+ * consumer still names it. Behavior lives in each row's deepTests
+ * (existence-checked). Converging a new pair? Add a row (docs/tests.md).
  *
- * Four of the escapes that motivated this were "the same logical operation
- * implemented twice, fixed once": compose kept warn-and-continue admin-user
- * creation months after k8s failed loud; Hetzner list calls stayed
- * un-paginated after DO's were fixed; Cloudflare DNS destroy deleted only
- * the apex while the Hetzner branch beside it deleted the pair; iter-step
- * hand-copied three of the runner's env vars and silently ran production
- * Let's Encrypt. In every case the durable fix was CONVERGENCE — one shared
- * helper, N consumers — plus a pin that the consumers actually route
- * through it.
- *
- * This file is the registry of those convergences. Each row asserts, from
- * source text, that the helper is still exported where the row says and
- * that every consumer still references it by name — so a refactor that
- * re-inlines a private copy on one side (de-convergence, the first step of
- * every parity drift) fails here by name instead of surfacing as next
- * quarter's asymmetric bug. Behavioral depth lives in each row's deepTests
- * (also existence-checked so the pointers can't rot).
- *
- * When you converge a new sibling pair on a shared helper, ADD A ROW. The
- * decision procedure in docs/tests.md ("which guard must accompany a
- * change") points here.
- *
- * KNOWN LIMIT (PR #214 review, empirically probed): this registry is
- * file-level and listed-consumer-only. It catches a LISTED consumer
- * dropping its reference (de-convergence), but NOT a new file that
- * re-implements the operation without ever touching the helper, and not a
- * re-inline inside a listed file that still calls the helper elsewhere in
- * code. A mention in a comment does not count: comments are stripped first.
- * New bypassing call sites are caught only by the parity rule at review
- * time — or by a call-site-level repo sweep when the operation has a
- * greppable wire signature (see list-endpoint-pagination-sweep.test.ts
- * for the pattern).
+ * Known limit: file-level and listed consumers only. A new file that
+ * re-implements the operation, or a re-inline in a listed file that still
+ * calls the helper elsewhere, passes; a call-site sweep catches those when
+ * the operation has a greppable signature (list-endpoint-pagination-sweep).
  */
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';

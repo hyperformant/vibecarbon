@@ -1,29 +1,13 @@
 /**
- * final-review Criticals #2/#3 + Important #4/#5: several call sites
- * hardcoded the 'hetzner' literal as the provider id into
- * getObjectStorageProvider() / getProviderClass() (and the sibling
- * resolveS3RegionFor()) instead of resolving it from the in-scope envConfig
- * via providerIdFor()/providerFor(). On a DigitalOcean deploy this silently
- * routed S3/token dispatch back to Hetzner — e.g. orchestrator.js:279
- * (Critical #2, every DO deploy died at S3 setup) and
- * effects/index.js:70's upStack call missing `provider` entirely
- * (Critical #3, defaulted through buildEnv instead).
+ * Census (final review Criticals #2/#3, Important #4/#5): no call site passes
+ * a literal 'hetzner' to getObjectStorageProvider(), getProviderClass() or
+ * resolveS3RegionFor() instead of resolving from envConfig via
+ * providerIdFor()/providerFor(). On DigitalOcean that routed S3 and token
+ * dispatch to Hetzner and every deploy died at S3 setup.
  *
- * This is a static-source recall test, not a runtime one: it greps the
- * actual source tree (excluding src/lib/providers/ itself, where the
- * 'hetzner' default IS the sanctioned implementation of providerFor() /
- * providerIdFor()) for the three hardcoding call shapes. The regex is
- * whitespace/newline-tolerant between the callee and the literal because
- * the offending call sites were multi-line:
- *
- *   getObjectStorageProvider(
- *     'hetzner',
- *     ...
- *   )
- *
- * A plain single-line regex would have missed exactly the bug this review
- * found — this test reads each file as one string (not line-by-line) so a
- * literal split across lines still matches.
+ * src/lib/providers/ is excluded (its 'hetzner' default is the sanctioned
+ * one). Each file is read as one string with a whitespace-tolerant regex,
+ * because the offending calls put the literal on its own line.
  */
 import { readFileSync } from 'node:fs';
 import { join, sep } from 'node:path';

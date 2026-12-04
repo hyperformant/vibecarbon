@@ -1,25 +1,12 @@
 /**
- * scp transport retry (2026-08-11 compose-ha warm-deploy failure).
+ * scpWithRetry. A 2026-08-11 compose-ha warm deploy died when one scp hit
+ * `Connection timed out during banner exchange` while ssh to the host worked
+ * around it, and no scp site retried. The call-site sweep is
+ * scp-call-site-census.test.ts.
  *
- * A hetzner/compose-ha warm deploy died at step merge-walg-role (since
- * renamed write-node-roles) because
- * `mergeRemoteDotenv`'s single scp attempt hit a transport blip:
- *
- *   ssh: connect to host 78.46.123.112 port 22: Connection timed out during
- *        banner exchange
- *   Connection to 78.46.123.112 port 22 timed out
- *   scp: Connection closed
- *
- * SSH to the same host succeeded seconds before and after. `sshRunAsync`
- * already retried exactly this wording for `ssh`, but every scp call site in
- * the deploy path spawned `runCommandAsync(['scp', ...])` bare — zero
- * attempts of retry. `scpWithRetry` closes that gap for the whole family;
- * the call-site sweep lives in scp-call-site-census.test.ts.
- *
- * These are BEHAVIORAL: a fake `scp` executable on a temp PATH is really
- * spawned by the real runCommandAsync, so the retry loop, the classifier and
- * the ignoreError contract are exercised end to end. No node: builtin is
- * mocked (the unit suite runs in parallel) and no network is touched.
+ * Behavioral: a fake `scp` on a temp PATH is spawned by the real
+ * runCommandAsync, exercising the retry loop, classifier and ignoreError
+ * contract. No node: builtin is mocked (the unit suite runs in parallel).
  */
 import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

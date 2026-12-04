@@ -1,41 +1,15 @@
 /**
- * Every temp dir src/ makes comes from src/lib/temp-dir.js, so every one is
- * on the exit sweep: a Ctrl-C (cli.js exits at once, no finally runs), a
- * failure exit and a normal exit all remove whatever is still live. A bare
- * mkdtemp, or a file written straight into os.tmpdir() (the bundle tarball
- * once was), would leave its contents behind on those paths; deploys left
- * thousands of bundles, each with the app's .env, in operators' /tmp.
- *
- * The census over src/ (code only, never comments or strings):
- *   1. no mkdtemp in any form (mkdtempSync, fs.promises.mkdtemp,
- *      mkdtempDisposableSync, mkdtempDisposable) outside temp-dir.js;
- *   2. no tmpdir() call outside temp-dir.js, except the allowed files below;
- *   3. every temp dir made is removed by the function that holds it. A maker
- *      is makeTempDir, or a function that returns a dir one made (renderBundle,
- *      the k8s renders): found from the code, not listed, by following
- *      `return <maker>(...)` and `const x = <maker>(...) ... return x`. Each
- *      call of a maker is held in a variable, and the top-level function it
- *      sits in calls removeTempDir on that variable. A maker that returns its
- *      dir must still remove it when it throws (removeTempDir on that
- *      variable), and then each of its callers is held to the same rule.
- *      Where in the function the removal sits (a finally, a catch) is not
- *      checked; the behaviour tests own that
- *      (tests/unit/deploy/deploy-bundle-lifetime.test.ts and the per-site
- *      tests), and the exit sweep is the backstop. A maker whose dir an
- *      object it hands out keeps using until the process ends is listed in
- *      EXIT_OWNED_MAKERS with its file and why: the exit sweep owns that dir,
- *      so neither the maker nor its callers are held to this rule, unless
- *      another file defines a function of the same name.
- *   4. every temp-dir prefix src/ makes is either one the stale sweep removes
- *      (STALE_SECRET_PREFIXES: it held secrets, so a leftover from a killed
- *      run must go) or listed below with why it never holds one. A name src/
- *      no longer makes is not swept.
- *   5. the temp-dir.js functions are called by their own names: never
- *      imported under another name or passed by reference, which rules 3 and
- *      4 could not follow.
- * A call is credited to the innermost top-level function holding it (an
- * expression-bodied arrow has no closing brace of its own, so its range is
- * cut at the next function). Each rule has a bite test below.
+ * Every temp dir src/ makes comes from src/lib/temp-dir.js, so the exit sweep
+ * removes it on Ctrl-C, failure and normal exit (deploys once left thousands
+ * of bundles holding the app's .env in /tmp). Census over src/ code:
+ *   1. no mkdtemp in any form outside temp-dir.js;
+ *   2. no tmpdir() outside temp-dir.js, except the allowed files below;
+ *   3. each call of makeTempDir, or of a function found to return its dir, is
+ *      held in a variable its top-level function passes to removeTempDir (a
+ *      returning maker also removes on throw); EXIT_OWNED_MAKERS are exempt;
+ *   4. each prefix is in STALE_SECRET_PREFIXES or listed below as secret-free;
+ *   5. temp-dir.js functions are called by their own names only.
+ * A call belongs to the innermost top-level function. Bite tests below.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';

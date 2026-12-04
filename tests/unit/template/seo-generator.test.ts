@@ -1,25 +1,12 @@
 /**
  * Guards for the template's AI-search/SEO pipeline.
- *
- *   carbon/scripts/generate-seo.ts  writes dist/client/llms{,-full}.txt, per-page
- *                                   markdown mirrors, and dist/seo/route-meta.json
- *   carbon/src/server/lib/seo.ts    reads the shell + that manifest at runtime and
- *                                   splices per-route metadata into the SPA shell
- *
- * Every seam between those two sides degrades *silently*: a manifest the server
- * cannot find is caught, logged once, and answered with the plain shell — a
- * working site that is invisible to crawlers. So the seams are pinned here
- * rather than left to a runtime warning nobody reads:
- *
- *   1. the generator is actually wired into `build:client` (else no manifest);
- *   2. the paths it writes are the paths seo.ts defaults to (else no manifest);
- *   3. every route the sitemap advertises has route metadata (else a
- *      sitemap-listed page serves the generic shell to the crawler that
- *      followed the sitemap to it).
- *
- * These are source-level assertions on purpose: the behavior after a real build
- * is covered by tests/integration/template/lint-build.test.ts, which is far too
- * slow to be the only place a dropped script gets noticed.
+ * carbon/scripts/generate-seo.ts writes llms{,-full}.txt, markdown mirrors and
+ * dist/seo/route-meta.json; carbon/src/server/lib/seo.ts splices that manifest
+ * into the SPA shell at runtime. A missing manifest is logged once and the
+ * plain shell served, invisible to crawlers, so these pin: (1) the generator
+ * runs in `build:client`; (2) it writes where seo.ts reads; (3) every sitemap
+ * route has route metadata. Source-level on purpose: the real build is
+ * tests/integration/template/lint-build.test.ts, too slow to be the only check.
  */
 
 import { readFileSync } from 'node:fs';

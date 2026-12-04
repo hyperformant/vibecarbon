@@ -1,30 +1,14 @@
 /**
- * fetchServerTypes pagination — both providers (truncated-listing failure
- * class, 2026-07-30).
- *
- * `fetchServerTypes` populates SERVER_TYPES + the per-location availability
- * cache that feed EVERY interactive type picker, region default, and
- * capacity check downstream. Both implementations used a single collection
- * GET: Hetzner `?per_page=50` (fits today's ~35 SKUs — the exact "fits
- * today" assumption that let `listVolumes`' 25-row default leak six orphaned
- * CSI volumes), DO `?per_page=200` while its own `getServerType` sibling a
- * few hundred lines down already walked `links.pages.next` for the same
- * endpoint — sibling drift inside one file.
- *
- * These tests pin the two properties that close the class here:
- *   (a) an entry on page 2 lands in SERVER_TYPES/availability (the walk
- *       actually happens and merges);
- *   (b) an incomplete walk returns false and leaves SERVER_TYPES untouched —
- *       a truncated catalog must never pose as live truth (the offline
- *       fallback catalog is at least honest about being a fallback).
- *
- * The repo-wide sweep in list-endpoint-pagination-sweep.test.ts is the
- * class-level tripwire that keeps NEW un-paginated collection GETs out; this
- * file is the behavioral proof for the two catalog loaders specifically.
- *
- * Each provider's statics are snapshotted and restored — SERVER_TYPES is
- * replaced wholesale on a successful live fetch and `_locationTypes` is the
- * "already fetched" short-circuit, so leakage would poison sibling tests.
+ * fetchServerTypes pagination, both providers. It feeds every type picker,
+ * region default and capacity check, and both used one collection GET
+ * (Hetzner `per_page=50`, DO `per_page=200` while DO's getServerType already
+ * walked `links.pages.next`). Pinned:
+ *   (a) an entry on page 2 lands in SERVER_TYPES and availability;
+ *   (b) an incomplete walk returns false and leaves SERVER_TYPES untouched,
+ *       so a truncated catalog never poses as live.
+ * list-endpoint-pagination-sweep.test.ts is the class guard. Statics are
+ * snapshotted and restored: SERVER_TYPES is replaced on a live fetch and
+ * `_locationTypes` short-circuits later fetches.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DigitalOceanProvider } from '../../../src/lib/providers/digitalocean.js';

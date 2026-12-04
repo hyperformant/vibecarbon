@@ -1,28 +1,16 @@
 /**
- * File-aware operator-config checks (review residual, PR #112).
+ * File-aware operator-config checks (PR #112). A `where: '.env'` entry (the
+ * server reads the file) is checked on the merged file values (`.env.local`
+ * over `.env`) and the shell, file problem first, so a valid shell value
+ * never masks a bad file. A `where: '.env.local'` entry is checked on its
+ * effective value, shell over file, so an overridden stale token is not
+ * refused. A `presence` problem stands only when the key is absent from every
+ * env checked (CI exports tokens with no `.env.local`). `operator shell`
+ * entries stay shell-only.
  *
- * `ACME_CA_SERVER` and `ALLOWED_SSH_IPS` are `where: '.env'` — the value the
- * deployed SERVER reads lives in the project's env file, and
- * `bootstrapOperatorEnv` never folds runtime-config keys into process.env.
- * Until this change Gate 1 (deploy.js), the orchestrator gate and `status`'s
- * base pass checked access/tls/state against `process.env` ONLY, so the one
- * copy that ships was the one copy never validated.
- *
- * Rule under test: a `where: '.env'` entry (the SERVER reads the file) is
- * checked on the merged file values (`.env.local` over `.env`) AND the shell,
- * the file's problem first — a valid shell value never masks a bad file
- * value. A `where: '.env.local'` entry is checked on its EFFECTIVE runtime
- * value, shell over file (bootstrapOperatorEnv fills only keys the shell
- * lacks), so a stale file token a valid export overrides is not refused. A
- * `presence` ("is not set") problem only stands when the key is absent from
- * EVERY env it is checked in — a CI run that exports a provider token without
- * a `.env.local` must keep working. `operator shell` entries stay shell-only.
- *
- * Shape: `checkOperatorConfig(scopes, { env })` accepts, besides a plain bag,
- * an array of bags where each element may be `{ values, where }` to restrict
- * it to entries stored in those `where`s. `operatorCheckEnvs(cwd, env)`
- * (deploy/preflight.js) builds the canonical triple
- * `[fileEnv (.env keys), effectiveEnv (.env.local keys), shellEnv]`.
+ * `checkOperatorConfig(scopes, { env })` takes a bag or an array of
+ * `{ values, where }` bags; `operatorCheckEnvs(cwd, env)` (deploy/preflight.js)
+ * builds `[fileEnv, effectiveEnv, shellEnv]`.
  */
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

@@ -1,38 +1,16 @@
 /**
  * VultrProvider.setFirewallRules: a minimal diff, and read-vs-create shape
- * safety.
+ * safety. Vultr rules are immutable sub-resources with ids; the k8s program
+ * owns some (web, VPC), REST the rest (ruling RV5, one writer per rule), and
+ * the next up refreshes the program's by id. A wholesale rewrite gave every
+ * rule a new id ("This rule is already defined") and emptied the group on
+ * the way, which Vultr then does not enforce. A row read back from
+ * `/firewalls/<id>/rules` POSTed as is fails with "Invalid source group".
  *
- * Vultr has no replace-all endpoint and its rules are immutable
- * sub-resources with their own ids. The k8s program owns some of a group's
- * rules (the web and the VPC), REST owns the rest (the operator ports, the
- * k8s-ha replication rule: ruling RV5, one writer per rule), and the next
- * up's refresh finds the program's rules by id. So a REST rewrite leaves
- * every rule it keeps where it is: it lists the live rules, creates the ones
- * the target adds, then deletes the ones it drops. A wholesale rewrite gave
- * every rule a new id, so the next up lost the program's and created them
- * again ("This rule is already defined"), and it emptied the group on the
- * way: Vultr does not enforce a group with no rules, so the nodes were open.
- *
- * The create endpoint is also STRICTER than the GET shape: rows read back
- * from `/firewalls/<id>/rules` carry `source`, `type`, `action`,
- * `direction`, and `loadbalancer_id`, and POSTing a recycled row fails with
- * "Invalid source group". Both in-repo rule builders
- * (buildReplicationFirewallRules, applyOperatorCidrs) recycle read rows
- * (the live v2 warm-deploy RCA of 2026-08-19: both HA firewalls left holding
- * only the WG rule, 443 dark).
- *
- * The contract pinned here:
- *  1. Every row is projected to the documented create shape
- *     ({ip_type, protocol, port?, subnet, subnet_size, notes?}) before it is
- *     POSTed: read-only fields never reach the wire.
- *  2. Projection and validation happen before the first write, so a
- *     malformed set aborts while the live rules are intact.
- *  3. A rule the target keeps keeps its id; only the rules it adds are
- *     created and only the ones it drops are deleted, creates first, so the
- *     group never has no rule. An empty target is refused.
- *  4. The end state is the target, as the wholesale rewrite left it.
- *  5. Handed the read the target was built from (its basis), it deletes
- *     only rules that read held: a rule another writer made since stays.
+ * Pinned: rows are projected to the create shape before POST; projection and
+ * validation precede the first write; kept rules keep their ids, creates go
+ * first and an empty target is refused; the end state is the target; given
+ * its basis read, it deletes only rules that read held.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
