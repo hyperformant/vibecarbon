@@ -11,7 +11,7 @@
  */
 import { existsSync as fsExistsSync } from 'node:fs';
 import { resolvePair } from '../cli/resolve-primary.js';
-import { hostReporterScript } from '../host-reporter.js';
+import { HOST_STATE_ARGV, hostReporterScript } from '../host-reporter.js';
 import { hostStateFromNode, mainPackage, parseHostState } from '../host-state.js';
 import { printable } from '../printable.js';
 import { sshKeyPathFor as defaultGetKey, sshRun as defaultSsh } from '../ssh.js';
@@ -39,7 +39,7 @@ const silent = (name, error) => ({ name, reporting: false, state: null, error })
 async function readCompose(target, keyPath, deps) {
   try {
     const out = await withTimeout(
-      deps.sshRun(target.ip, keyPath, ['sh', '-s', '--', '--print'], {
+      deps.sshRun(target.ip, keyPath, HOST_STATE_ARGV, {
         input: hostReporterScript(),
         silent: true,
         timeout: READ_TIMEOUT_MS,

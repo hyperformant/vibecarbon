@@ -54,10 +54,12 @@ export function perfTimer(name) {
 
 /**
  * Emit a duration measured somewhere else (e.g. read back from a server's
- * own boot record) as the same `[perf] <name> <ms>ms` line a timer emits.
+ * own boot record) as the same `[perf] <name> <ms>ms [<note>]` line a timer
+ * emits.
  */
-export function perfRecord(name, ms) {
-  if (enabled) process.stderr.write(`[perf] ${name} ${Math.round(ms)}ms\n`);
+export function perfRecord(name, ms, note) {
+  if (enabled)
+    process.stderr.write(`[perf] ${name} ${Math.round(ms)}ms${note ? ` ${note}` : ''}\n`);
 }
 
 /**

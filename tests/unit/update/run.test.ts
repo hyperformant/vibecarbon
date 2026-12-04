@@ -10,6 +10,7 @@ const m = vi.hoisted(() => ({
   exitDeclined: vi.fn(),
   listUpdateTargets: vi.fn(),
   inspectAll: vi.fn(),
+  readHostState: vi.fn(),
   executeUpdatePlan: vi.fn(),
   releaseLeftoverCordons: vi.fn(),
   ensureOperatorIpAccess: vi.fn(),
@@ -54,7 +55,10 @@ vi.mock('../../../src/lib/providers/index.js', () => ({
 }));
 vi.mock('../../../src/lib/ssh.js', () => ({ sshKeyPathFor: () => '/keys/prod' }));
 vi.mock('../../../src/lib/update/inventory.js', () => ({ listUpdateTargets: m.listUpdateTargets }));
-vi.mock('../../../src/lib/update/inspect.js', () => ({ inspectAll: m.inspectAll }));
+vi.mock('../../../src/lib/update/inspect.js', () => ({
+  inspectAll: m.inspectAll,
+  readHostState: m.readHostState,
+}));
 vi.mock('../../../src/lib/update/execute.js', () => ({
   executeUpdatePlan: m.executeUpdatePlan,
   releaseLeftoverCordons: m.releaseLeftoverCordons,
@@ -237,6 +241,15 @@ describe('update run', () => {
     await go(['prod', '-y']);
     expect(text()).toContain('master: installed 2 updates');
     expect(text()).toContain(allClearLine());
+  });
+
+  it('the re-check reads only the restart state: no second list refresh or dry run', async () => {
+    setup();
+    await go(['prod', '-y']);
+    expect(m.inspectAll).toHaveBeenCalledTimes(2);
+    expect(m.inspectAll.mock.calls[0][2]).toBeUndefined();
+    expect(m.inspectAll.mock.calls[1][1]).toMatchObject({ envName: 'prod' });
+    expect(m.inspectAll.mock.calls[1][2]).toBe(m.readHostState);
   });
 
   it('no all-clear when a reached server still needs a restart', async () => {

@@ -35,9 +35,10 @@ import {
 } from '../deploy/apt.js';
 import { waitForKubeletsRenewing } from '../deploy/k8s/kubelet-liveness.js';
 import { fetchPublicDomain } from '../deploy/public-domain-probe.js';
-import { hostReporterInstaller, hostReporterScript } from '../host-reporter.js';
+import { HOST_STATE_ARGV, hostReporterInstaller, hostReporterScript } from '../host-reporter.js';
 import { mainPackage, parseHostState } from '../host-state.js';
 import { DOCKER_PACKAGES, DOCKER_SOURCE_ONLY } from '../iac/docker-install.js';
+import { perfEnabled, perfRecord } from '../perf.js';
 import { pollUntil } from '../retry.js';
 import { sshKubectl, sshRun, sshRunScript } from '../ssh.js';
 import { describeSshError } from '../status/cluster-snapshot.js';
@@ -128,14 +129,75 @@ const REBOOT_ARGV = [
   'systemctl',
   'reboot',
 ];
-/** The reporter in --print mode reads the restart state; its script is the input. */
-const HOST_STATE_ARGV = ['sh', '-s', '--', '--print'];
 /** Boot id, the server's clock and the boot's start, in seconds, from one call. */
 const BOOT_ARGV = [
   'sh',
   '-c',
   "cat /proc/sys/kernel/random/boot_id && date -u +%s && sed -n 's/^btime //p' /proc/stat",
 ];
+/**
+ * From the previous boot's journal: its last line, time first (when its
+ * shutdown stopped logging), then every unit systemd killed because it did not
+ * stop in time (`<unit>: State 'stop-sigterm' timed out. Killing.`).
+ */
+const LAST_BOOT_ARGV = [
+  'sh',
+  '-c',
+  "journalctl --boot=-1 --lines=1 --output=short-unix --quiet --no-pager; journalctl --boot=-1 --output=cat --quiet --no-pager --grep='timed out. Killing' || true",
+];
+
+/**
+ * `[perf] update.<role>.<phase> <ms>ms node=<name> at=<start>`: one line per
+ * phase of each server's step, so a run's lines lay out where each server's
+ * time went, and when.
+ */
+function recordPhase(target, phase, startMs, endMs, more = '') {
+  const at = new Date(startMs).toISOString();
+  perfRecord(
+    `update.${target.role}.${phase}`,
+    endMs - startMs,
+    `node=${target.name} at=${at}${more}`,
+  );
+}
+
+/** `fn` as one phase of `target`'s step, on the injected clock. */
+async function timed(deps, target, phase, fn) {
+  const start = deps.now();
+  try {
+    return await fn();
+  } finally {
+    recordPhase(target, phase, start, deps.now());
+  }
+}
+
+/**
+ * Splits a restart by the server's own clocks, which no poll interval blurs:
+ * `down` from the reboot command to the new kernel's start, `bootToSsh` from
+ * there to the first ssh answer, and, from the previous boot's journal,
+ * `shutdown` (units stopping, noting any killed for not stopping in time) and
+ * `off` (the rest of `down`: the final stage, the provider's power cycle and
+ * firmware). Only under perf tracing, once the server is healthy again, so
+ * the extra read stays out of any outage; a journal that cannot be read only
+ * leaves the last two out.
+ */
+async function recordRestart(target, before, after, ssh) {
+  if (!perfEnabled() || after.btime === null) return;
+  recordPhase(target, 'reboot.down', before.clock * 1000, after.btime * 1000);
+  recordPhase(target, 'reboot.bootToSsh', after.btime * 1000, after.clock * 1000);
+  let lines;
+  try {
+    const out = await ssh(LAST_BOOT_ARGV, { timeout: POLL_TIMEOUT_MS, transportRetry: false });
+    lines = String(out).split('\n');
+  } catch {
+    return;
+  }
+  const end = Number.parseFloat(lines[0]);
+  if (!(end >= before.clock && end <= after.btime)) return;
+  const killed = [...new Set(lines.slice(1).map((l) => l.split(':')[0].trim()))].filter(Boolean);
+  const more = killed.length ? ` killed=${killed.join(',')}` : '';
+  recordPhase(target, 'reboot.shutdown', before.clock * 1000, end * 1000, more);
+  recordPhase(target, 'reboot.off', end * 1000, after.btime * 1000);
+}
 
 /**
  * Docker's own packages, upgraded from Docker's own source only (the refresh
@@ -618,7 +680,9 @@ export async function executeUpdatePlan(plan, ctx, deps = {}) {
         const hint = live.cordoned ? cordonedHint(ctx.envName) : retryHint(ctx.envName);
         fail(outcome, thrownMessage(err), hint);
       } finally {
-        spans.push({ outcome, start, end: d.now() });
+        const end = d.now();
+        spans.push({ outcome, start, end });
+        recordPhase(step.target, 'step', start, end);
       }
       if (outcome.error) {
         stoppedAt = outcome;
@@ -653,10 +717,12 @@ async function runStep(step, outcome, run) {
   const ssh = (argv, opts) => deps.sshRun(ip, key, argv, { input: NO_STDIN, ...opts });
 
   try {
-    await deps.sshRunScript(ip, key, hostReporterInstaller(), {
-      timeout: REPORTER_TIMEOUT_MS,
-      input: NO_STDIN,
-    });
+    await timed(deps, target, 'reporter', () =>
+      deps.sshRunScript(ip, key, hostReporterInstaller(), {
+        timeout: REPORTER_TIMEOUT_MS,
+        input: NO_STDIN,
+      }),
+    );
   } catch (err) {
     // Not a reason to stop: the updates go on. A reporter the plan installed
     // is recorded, so the run does not end as current without it.
@@ -667,7 +733,9 @@ async function runStep(step, outcome, run) {
   if (step.install > 0) {
     ctx.log.step(installingLine(name, step.install));
     try {
-      const out = await ssh(UPGRADE_ARGV, { timeout: INSTALL_TIMEOUT_MS });
+      const out = await timed(deps, target, 'install', () =>
+        ssh(UPGRADE_ARGV, { timeout: INSTALL_TIMEOUT_MS }),
+      );
       outcome.installed = countUpgraded(out, step.install);
     } catch (err) {
       const error = stepFailedError({
@@ -684,7 +752,9 @@ async function runStep(step, outcome, run) {
   if (dockerPackages.length > 0) {
     ctx.log.step(dockerUpdatingLine(name));
     try {
-      await ssh(dockerUpdateArgv(), { timeout: DOCKER_TIMEOUT_MS });
+      await timed(deps, target, 'docker', () =>
+        ssh(dockerUpdateArgv(), { timeout: DOCKER_TIMEOUT_MS }),
+      );
       outcome.docker = dockerPackages;
     } catch (err) {
       const error = stepFailedError({
@@ -797,7 +867,7 @@ async function domainAnswers(run, deadline) {
 /** compose: wait for the app; false when it failed the step. */
 async function appIsBack(target, outcome, run) {
   const { ctx } = run;
-  const app = await waitForApp(target, run);
+  const app = await timed(run.deps, target, 'healthy.app', () => waitForApp(target, run));
   if (!app.ok) {
     const error = didNotError({
       name: target.name,
@@ -881,7 +951,9 @@ async function restartServer(step, outcome, run) {
     ctx.log.step(cordonedLine(name, drained));
     if (drained) {
       try {
-        await kubectl(drainArgv(node), { timeout: DRAIN_TIMEOUT_MS });
+        await timed(deps, target, 'drain', () =>
+          kubectl(drainArgv(node), { timeout: DRAIN_TIMEOUT_MS }),
+        );
       } catch (err) {
         return failed('drain', err, DRAIN_TIMEOUT_MS, beforeHint());
       }
@@ -906,6 +978,7 @@ async function restartServer(step, outcome, run) {
     return fail(outcome, error, beforeHint());
   }
   ctx.log.step(restartingLine(name));
+  const rebootAt = deps.now();
   try {
     await ssh(REBOOT_ARGV, { timeout: QUICK_TIMEOUT_MS, transportRetry: false });
   } catch (err) {
@@ -930,6 +1003,7 @@ async function restartServer(step, outcome, run) {
     (err) => SEEN.sshFailed(oneLine(err)),
     deps,
   );
+  recordPhase(target, 'comeBack', rebootAt, deps.now());
   if (!back.ok) {
     const error = didNotError({
       name,
@@ -944,7 +1018,7 @@ async function restartServer(step, outcome, run) {
   const after = /** @type {{ bootId: string, clock: number, btime: number | null }} */ (back.value);
 
   if (!k8s) {
-    await appIsBack(target, outcome, run);
+    if (await appIsBack(target, outcome, run)) await recordRestart(target, before, after, ssh);
     return outcome;
   }
 
@@ -958,57 +1032,65 @@ async function restartServer(step, outcome, run) {
   const kubectlSeen = (err) =>
     err instanceof SyntaxError ? SEEN.unreadable : SEEN.kubectlFailed(oneLine(err));
 
+  // Each wait below is one phase: healthy.<what>.
+  const wait = (what, fn) => timed(deps, target, `healthy.${what}`, fn);
   if (target.role === 'master') {
-    const api = await waitFor(
-      async () => {
-        const out = String(await kubectl(['get', '--raw', '/readyz'], poll)).trim();
-        return out === 'ok'
-          ? { done: true }
-          : { done: false, seen: SEEN.apiNotReady(out.split('\n')[0]) };
-      },
-      HEALTHY_BUDGET_MS,
-      kubectlSeen,
-      deps,
+    const api = await wait('api', () =>
+      waitFor(
+        async () => {
+          const out = String(await kubectl(['get', '--raw', '/readyz'], poll)).trim();
+          return out === 'ok'
+            ? { done: true }
+            : { done: false, seen: SEEN.apiNotReady(out.split('\n')[0]) };
+        },
+        HEALTHY_BUDGET_MS,
+        kubectlSeen,
+        deps,
+      ),
     );
     if (!api.ok) return notHealthy(api.seen);
   }
 
   // Ready means nothing until the node reports the boot id the server gave.
-  const nodeBack = await waitFor(
-    async () => {
-      const n = JSON.parse(await kubectl(['get', 'node', node, '-o', 'json'], poll));
-      if (n?.status?.nodeInfo?.bootID !== after.bootId)
-        return { done: false, seen: SEEN.nodeFromBefore };
-      const ready = n.status.conditions?.find((c) => c.type === 'Ready');
-      if (ready?.status !== 'True')
-        return { done: false, seen: SEEN.nodeNotReady(ready?.reason || 'Unknown') };
-      return { done: true };
-    },
-    HEALTHY_BUDGET_MS,
-    kubectlSeen,
-    deps,
+  const nodeBack = await wait('node', () =>
+    waitFor(
+      async () => {
+        const n = JSON.parse(await kubectl(['get', 'node', node, '-o', 'json'], poll));
+        if (n?.status?.nodeInfo?.bootID !== after.bootId)
+          return { done: false, seen: SEEN.nodeFromBefore };
+        const ready = n.status.conditions?.find((c) => c.type === 'Ready');
+        if (ready?.status !== 'True')
+          return { done: false, seen: SEEN.nodeNotReady(ready?.reason || 'Unknown') };
+        return { done: true };
+      },
+      HEALTHY_BUDGET_MS,
+      kubectlSeen,
+      deps,
+    ),
   );
   if (!nodeBack.ok) return notHealthy(nodeBack.seen);
 
-  const leases = await waitForKubeletsRenewing({
-    readLeases: () =>
-      kubectl(
-        [
-          'get',
-          'leases',
-          '-n',
-          'kube-node-lease',
-          '--field-selector',
-          `metadata.name=${node}`,
-          '-o',
-          'json',
-        ],
-        poll,
-      ),
-    budgetMs: HEALTHY_BUDGET_MS,
-    now: deps.now,
-    sleep: deps.sleep,
-  });
+  const leases = await wait('lease', () =>
+    waitForKubeletsRenewing({
+      readLeases: () =>
+        kubectl(
+          [
+            'get',
+            'leases',
+            '-n',
+            'kube-node-lease',
+            '--field-selector',
+            `metadata.name=${node}`,
+            '-o',
+            'json',
+          ],
+          poll,
+        ),
+      budgetMs: HEALTHY_BUDGET_MS,
+      now: deps.now,
+      sleep: deps.sleep,
+    }),
+  );
   if (!leases.settled) return notHealthy(SEEN.leaseNotRenewing);
 
   // Releases this run's cordon; a failed release returns the failed step.
@@ -1041,17 +1123,19 @@ async function restartServer(step, outcome, run) {
   }
 
   const since = Math.max(before.clock, after.btime ?? 0);
-  const pods = await waitFor(
-    () =>
-      podsBack({
-        node,
-        workloads,
-        sinceSeconds: since,
-        read: (argv) => kubectl(argv, poll),
-      }),
-    HEALTHY_BUDGET_MS,
-    kubectlSeen,
-    deps,
+  const pods = await wait('pods', () =>
+    waitFor(
+      () =>
+        podsBack({
+          node,
+          workloads,
+          sinceSeconds: since,
+          read: (argv) => kubectl(argv, poll),
+        }),
+      HEALTHY_BUDGET_MS,
+      kubectlSeen,
+      deps,
+    ),
   );
   if (!pods.ok) return notHealthy(pods.seen);
 
@@ -1064,10 +1148,11 @@ async function restartServer(step, outcome, run) {
   // to the db node: before the next server, users reach the app again, as on
   // compose. Both were uncordoned before their pod wait.
   if (run.monitor && (target.role === 'master' || target.role === 'db')) {
-    const app = await domainAnswers(run, deps.now() + HEALTHY_BUDGET_MS);
+    const app = await wait('domain', () => domainAnswers(run, deps.now() + HEALTHY_BUDGET_MS));
     if (!app.ok) return notHealthy(app.seen);
   }
   ctx.log.step(healthyLine(name, released));
+  await recordRestart(target, before, after, ssh);
   return outcome;
 }
 

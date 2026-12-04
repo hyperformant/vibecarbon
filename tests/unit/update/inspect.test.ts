@@ -9,11 +9,13 @@ import {
   aptWaitForDailyUnits,
   UNATTENDED_UPGRADE,
 } from '../../../src/lib/deploy/apt.js';
+import { hostReporterScript } from '../../../src/lib/host-reporter.js';
 import {
   INSPECT_SCRIPT,
   inspectAll,
   inspectTarget,
   parseInspectOutput,
+  readHostState,
 } from '../../../src/lib/update/inspect.js';
 import { readRepoFile } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
@@ -470,5 +472,48 @@ describe('inspectTarget and inspectAll', () => {
     });
     expect(r.inspected.map((i) => i.target.name)).toEqual(['a', 'three']);
     expect(r.skipped).toEqual([{ name: 'bad', ip: '10.0.0.3', reason: 'ssh timeout' }]);
+  });
+});
+
+describe('readHostState, the re-check after a run', () => {
+  const HOST = '{"v":1,"host":"db","rebootRequired":true,"since":null,"packages":["libc6"]}';
+  const k8sTarget = (name: string) => ({ ...target(name), kind: 'k8s' as const, nodeName: name });
+
+  it('runs the reporter in --print mode and nothing else: no apt, a short bound', async () => {
+    const sshRun = vi.fn().mockResolvedValue(`${HOST}\n`);
+    const state = await readHostState(target('db'), { sshRun, envName: 'prod' });
+    expect(state).toEqual({
+      host: { host: 'db', rebootRequired: true, since: null, packages: ['libc6'] },
+    });
+    expect(sshRun).toHaveBeenCalledWith(
+      '10.0.0.2',
+      expect.any(String),
+      ['sh', '-s', '--', '--print'],
+      {
+        input: hostReporterScript(),
+        timeout: 30_000,
+        transportRetry: false,
+      },
+    );
+  });
+
+  it('a state it cannot read skips the server with the reason', async () => {
+    const sshRun = vi.fn().mockResolvedValue('not json\n');
+    const r = await inspectAll([target('db')], { sshRun, envName: 'prod' }, readHostState);
+    expect(r.inspected).toEqual([]);
+    expect(r.skipped).toEqual([{ name: 'db', ip: '10.0.0.2', reason: 'unreadable host state' }]);
+  });
+
+  it('a k8s node whose server gives another name is skipped, as at plan time', async () => {
+    const sshRun = vi.fn().mockResolvedValue(`${HOST}\n`);
+    const r = await inspectAll([k8sTarget('master')], { sshRun, envName: 'prod' }, readHostState);
+    expect(r.inspected).toEqual([]);
+    expect(r.skipped).toEqual([
+      {
+        name: 'master',
+        ip: '10.0.0.6',
+        reason: 'the server at 10.0.0.6 says it is db, not master',
+      },
+    ]);
   });
 });
