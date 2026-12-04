@@ -4,32 +4,17 @@
  * resource plugin (fakecloud/), whose cloud file records the user data each
  * server booted with.
  *
- * The program is shaped like the k8s programs where it matters: the k3s
- * token rides in the server's user data (a secret, ignored once the server
- * exists, create-timeout.js) and in a `k3sToken` stack output, it refuses to
- * build without a token (requireK3sToken), and an output waits on a resource
- * created after the server: a reserved IP's assignment, which fails while the
- * fake cloud has no such IP. So the first up creates the server, fails on the
- * assignment and records no outputs, as a real first k8s up that fails after
- * its servers leaves the stack.
+ * The program carries the token in user data (ignored once the server
+ * exists) and a `k3sToken` output, and an output waits on a reserved IP
+ * assignment that fails, so the first up leaves a server and no outputs.
+ * Both runs use the deploy's resolveStackK3sToken and upStack:
+ *   (a) the probe answers `missing`, then `empty`, and both derive the same
+ *       token, so the server's token is recorded and never replaced;
+ *   (b) the token and passphrase never reach a pulumi argv, a log line, the
+ *       ledger or any backend file in plain text. (The deploy's own
+ *       completeStep('k3s-infra') record does keep it, and is not run here.)
  *
- * Both runs get their token from the deploy's own resolveStackK3sToken (the
- * real probe, classifier and derivation) and run the CLI's upStack with the
- * deploy's ledger. Pinned here:
- *   (a) the first run's probe answers `missing`, the rerun's `empty`, and both
- *       derive the same token, so the rerun records the token the server
- *       booted with and never replaces it;
- *   (b) the derived token and the passphrase never reach a pulumi argv (a
- *       PATH shim records every invocation), a log line, the ledger writes
- *       upStack makes (the seal marker) or any backend file in plain text.
- *       The deploy's own record of the up (k3s.js completeStep('k3s-infra',
- *       outputs)) is not run here, and it does keep the token in plain text:
- *       a deploy that skips an unchanged k3s-infra step reads it back from
- *       .vibecarbon/deploy-state-<stack>.json for the carbon-autoscaler's
- *       config (k3s-token.js says so too).
- *
- * Skipped locally where no pulumi CLI is installed. Under CI the integration
- * job installs it, and a missing CLI fails this test instead of skipping it.
+ * Skipped locally where no pulumi CLI is installed; CI fails without it.
  */
 import { execFileSync } from 'node:child_process';
 import {

@@ -1,32 +1,18 @@
 /**
- * Stale Pulumi stacks in the state bucket. The e2e sweeps delete a run's
- * cloud resources but never the stack that recorded them, so dead stacks
- * piled up: on 2026-11-13 five abandoned CI stacks were removed by hand, each
- * only after every resource it recorded returned 404 by id. This is that
- * check, done by the sweep.
+ * Stale Pulumi stacks in the state bucket (`.pulumi/stacks/<project>/
+ * <stack>.json` plus `.json.bak`), which the resource sweeps leave behind.
  *
- * A stack is `.pulumi/stacks/<project>/<stack>.json` plus a `.json.bak`.
- *
- * Rules:
- * - Only projects the caller owns (the lifecycle sweep passes the run's own
- *   project, the CI sweep the `citest-` prefix). Anything else is not ours.
- * - Decide on the `.json` when it exists, else on an orphan `.bak`, and read
- *   it just before deciding: a listing is minutes old by the time a run
- *   finishes, and a stack another run is writing must be judged as it is now.
- * - Delete only when that file reads and every resource it recorded probes
- *   `gone` (a 404 by id). Zero recorded resources counts as gone. A resource
- *   that still answers, one that errors, one with no probe for its type, an
- *   unreadable file and an incomplete listing all keep the stack, with one
- *   log line naming why. A wrong delete orphans live cloud resources; a wrong
- *   keep costs one S3 object.
- * - A pending operation keeps the stack, and so does an incomplete stacks
- *   listing (nothing is deleted that pass).
- * - Delete history and locks first, then the backup, then the stack file in
- *   its own call, so a half-done delete leaves a stack the next sweep finds
- *   and finishes.
- * - A project's state copy (`vibecarbon/<project>/`) goes once none of its
- *   stacks is kept (sweepStateCopies).
- * - Never a failed sweep. Stacks cost nothing, so every failure is a warning.
+ * - Only projects the caller owns (the run's project, or the `citest-` prefix).
+ * - Judge the `.json`, else an orphan `.bak`, read just before deciding: a
+ *   stack another run is writing must be judged as it is now.
+ * - Delete only when every recorded resource probes `gone` (404 by id; none
+ *   counts as gone). Anything else keeps it, with one log line naming why: a
+ *   wrong delete orphans live resources, a wrong keep costs one S3 object.
+ * - A pending operation or an incomplete listing keeps every stack.
+ * - Delete history and locks, then the backup, then the stack file last, so
+ *   the next sweep finishes a half-done delete.
+ * - A project's state copy goes once none of its stacks is kept.
+ * - Every failure is a warning, never a failed sweep.
  */
 
 export interface StateStoreApi {

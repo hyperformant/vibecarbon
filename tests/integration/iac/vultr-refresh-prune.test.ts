@@ -2,25 +2,18 @@
  * A Vultr resource gone from the cloud, on the real Pulumi engine (file://
  * backend) and the fake cloud (fakecloud/).
  *
- * Evidence (e2e run 45922250720, vultr k8s, stack civ3): the destroy's
- * refresh failed on a reserved IP the backstop had released. The provider's
- * Read looks for "Invalid reserved-ip ID" and Vultr answers "reserved ip not
- * found", so the Read returns the 404 as an error and the refresh fails. The
- * warning said only `error: update failed`, and the destroy then failed on
- * the same 404.
+ * The bridged provider's Read misses Vultr's 404 wording for some types, so
+ * refresh and destroy fail on a resource Vultr already deleted.
+ * Why: docs/decisions/2026-11-27-vultr-stacks-drop-what-vultr-has-already-deleted-before.md
  *
- * Here a stack lists a Vultr instance the cloud does not hold (written into
- * its state by hand; the fake cloud answers for it as the bridged provider
- * does):
- *   - left in state (Vultr's answer is not its not-found), the refresh fails
- *     and its warning names the instance and the provider's own error line,
- *     and the destroy fails on it, as civ3's did;
- *   - pruned first (Vultr answers its measured 404), the import is accepted,
- *     the refresh and the destroy succeed, and the count includes it.
+ * A stack lists an instance the cloud does not hold:
+ *   - left in state, refresh fails with a warning naming the instance and
+ *     the provider's error line, and destroy fails;
+ *   - pruned first (Vultr's measured 404), refresh and destroy succeed and
+ *     the count includes it.
  *
- * Vultr's API is a stub (fetch); nothing reaches Vultr. Skipped locally where
- * no pulumi CLI is installed. Under CI the integration job installs it, and a
- * missing CLI fails this test instead of skipping it.
+ * Vultr's API is a fetch stub. Skipped locally where no pulumi CLI is
+ * installed; CI fails without it.
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

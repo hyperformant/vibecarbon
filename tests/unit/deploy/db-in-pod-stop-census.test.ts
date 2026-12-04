@@ -2,24 +2,17 @@
  * Census: the db is stopped in-pod only behind the wrapper guard, the reseed
  * repair is gone, and every kubectl argv that crosses ssh is quoted (Task A6).
  *
- * The RCA rule: an in-pod `pg_ctl stop` in a k8s db pod kills PID 1, the
- * kubelet restarts the container, and a standby whose wrapper does not swap
- * comes back as an independent primary. The one sanctioned in-pod stop is
- * `kill -QUIT 1`, spelled only in DB_IN_PLACE_STOP and DB_IN_PLACE_STOP_UNSEEDED
- * (src/lib/deploy/replication.js), sent only by restartDbContainerInPlace,
- * which only reseedStandbyInPlace calls, with the guard it got from
- * assertLiveDbGuardSupportsReseed. The unseeded stop (no recovery proof) is
- * reachable only from the cold deploy: `requireRecovery: false` is written in
- * exactly one place, setupReplication's reseedStandbyInPlace call.
+ * An in-pod `pg_ctl stop` kills PID 1, and a standby whose wrapper does not
+ * swap restarts as an independent primary. The one in-pod stop is
+ * `kill -QUIT 1`, spelled only in DB_IN_PLACE_STOP(_UNSEEDED)
+ * (replication.js), sent only by restartDbContainerInPlace from
+ * reseedStandbyInPlace with assertLiveDbGuardSupportsReseed's guard.
+ * `requireRecovery: false` appears once: setupReplication's cold-deploy call.
  *
- * Remote commands survive ssh: every kubectl argv sent through ssh is joined
- * by shJoin (sshArgv, which sshKubectl reaches through sshRun) or
- * standbyKubectlCommand, never by a bare `join(' ')` the remote shell would
- * word-split. The earlier check (no-helper-pod-reseed-census) covered two
- * files; this one walks all of src/.
+ * Every kubectl argv sent over ssh is joined by shJoin (sshArgv) or
+ * standbyKubectlCommand, never a bare `join(' ')` the remote shell splits.
  *
- * Every rule is an AST walk over every .js file under src/, and every rule
- * has a bite test that plants the violation it bans.
+ * Every rule is an AST walk over src/**.js with a bite test.
  */
 import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';

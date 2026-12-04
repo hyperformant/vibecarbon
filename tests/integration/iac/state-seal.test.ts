@@ -1,40 +1,16 @@
 /**
- * The seal after an up, on the real Pulumi engine: a file:// backend in a tmp
- * dir and the fake cloud's resource plugin (fakecloud/), whose Server is a
- * server class here (SERVER_RESOURCE_TYPES, with fakecloud:index:Server
- * added), so upStack seals it as it seals a provider's.
+ * The seal after an up, on the real Pulumi engine (file:// backend) and the
+ * fake cloud, whose Server counts as a server class for upStack's seal.
+ * The stack is a legacy one: plain user data (ignoreChanges keeps it) and
+ * the old empty passphrase's salt, so Pulumi refuses a secret import (R20).
+ *   (control) sealed before the up: refused. (a) sealed after (re-salted):
+ *   the values open, the sentinel is gone from checkpoint, .bak and history,
+ *   the ledger gets the marker. (b) a second deploy seals 0 and replaces
+ *   nothing. (c) no import file is left. (d) an unfinished server create is
+ *   cleared, then sealed. (e) an unfinished reserved IP create is made again
+ *   at the same URN; the next deploy clears the record, never the IP.
  *
- * A stack written before the programs wrapped user data in pulumi.secret
- * keeps it plain: user data is in ignoreChanges, so an up of the wrapped
- * program is a `same` step and the engine keeps what the state holds. The
- * stack is also a legacy one with no secret at all, written with the empty
- * passphrase older versions used: it still carries that passphrase's salt,
- * and Pulumi refuses to import a secret into it (R20). Pinned here:
- *   (control) sealed before the up, that import is refused, and the
- *       checkpoint still holds the plain user data;
- *   (a) upStack's seal runs after the up, which re-salts the stack, so the
- *       import goes through. The sealed values open to the user data they
- *       held. The legacy user data sentinel is gone from every file in the
- *       backend: the stack's checkpoint, the .bak Pulumi keeps beside it, and
- *       each history copy that held it, while every `.history.json` stays.
- *       The ledger gets the seal marker, and the servers are untouched;
- *   (b) a second deploy (refresh, then up) hands the sealed values back
- *       sealed: it seals 0, reads no history (the marker is set), and the
- *       server is still not replaced;
- *   (c) no import leaves its deployment file behind;
- *   (d) a legacy stack that also records a server create an earlier run
- *       didn't finish, its user data plain: the provider (a fake) lists no
- *       server by that name, so the deploy clears the record with the SDK's
- *       refresh({ clearPendingCreates: true }) and seals, and the sentinel
- *       the record carried is gone from the backend too;
- *   (e) a legacy stack that records an unfinished create of a reserved IP
- *       the program still declares: the deploy's up makes it again and
- *       tracks it at the same URN, and the record stays, so the user is told
- *       that IP's id as the one to keep and asked only about another by its
- *       name. The deploy after clears the record, never the IP, and seals.
- *
- * Skipped locally where no pulumi CLI is installed. Under CI the integration
- * job installs it, and a missing CLI fails this test instead of skipping it.
+ * Skipped locally where no pulumi CLI is installed; CI fails without it.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

@@ -2,24 +2,17 @@
  * Census: a boot script never changes a pod template after the apply that
  * made it.
  *
- * Vultr's master relaxed csi-vultr-controller's required pod anti-affinity
- * with a `kubectl patch` after `kubectl apply`. Pod 0 already existed with
- * the required term, the scheduler holds a newcomer to an EXISTING pod's
- * required anti-affinity, and an OrderedReady StatefulSet never rolls pod 0
- * while pod 1 is not Ready: on a standby's one schedulable node the second
- * replica waited Pending for good (run 47266814350, "kube-system 6/7"). The
- * class is any value set by an in-place kubectl after an apply, where a pod
- * made in between keeps the old one. Every such value now goes into the
- * manifest before its one apply (csi_patch, _csi-image-mirror.sh).
+ * A pod made between the apply and a later in-place kubectl keeps the old
+ * value, so every such value goes into the manifest before its one apply
+ * (csi_patch, _csi-image-mirror.sh).
+ * Why: docs/decisions/2026-12-04-a-master-builds-its-pod-template-changes-into-the-manifest.md
  *
- * Two halves. The walk reads every script and snippet in
- * carbon/cloud-init/k3s/: a kubectl line that changes an object in place
- * fails unless it is judged below, with its reason. The run takes each
- * provider's rendered master and runs its own CSI driver install against a
- * recording kubectl: the build comes before the apply, the apply gets the
- * built file, nothing is patched afterwards, and a build that fails stops the
- * boot with nothing applied. What a real kustomize and a real scheduler make
- * of the patches is tests/integration/docker/kube-system-placement.test.ts.
+ * The walk: any in-place kubectl line in carbon/cloud-init/k3s/ fails unless
+ * judged below with its reason. The run: each provider's rendered master runs
+ * its CSI install against a recording kubectl; the build precedes the apply,
+ * the apply gets the built file, nothing is patched after, and a failed build
+ * applies nothing. Real kustomize and scheduler:
+ * tests/integration/docker/kube-system-placement.test.ts.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

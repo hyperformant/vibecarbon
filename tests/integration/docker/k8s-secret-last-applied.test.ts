@@ -2,37 +2,21 @@
  * The deploy's Secrets on a real k3s apiserver: they keep no plain-text copy
  * of their values, and they hold the keys the last deploy sent, no more.
  *
- * A client-side `kubectl apply` records everything it applied, values
- * included, in the object's last-applied annotation, so the deploy applies
- * the app, infra, Grafana and cluster autoscaler Secrets server-side.
- * Proven here against the apiserver the CLI pins:
+ * Client-side apply copies values into the last-applied annotation, so the
+ * deploy applies its Secrets server-side.
+ * Why: docs/decisions/2026-12-02-a-secret-the-cli-applies-holds-the-keys-of-the-last-apply.md
  *
- *   - a Secret the deploy writes (applyVibecarbonSecrets,
- *     applyObservabilitySecrets, and applySecrets as applyK3sManifests calls
- *     it for the autoscaler's) never gets the annotation, is owned by the
- *     CLI's server-side field manager alone, and holds no value as text;
- *   - a second deploy with the same values changes nothing: every
- *     resourceVersion stays, so the app's pods are not rolled for nothing
- *     (readAppSecretVersions stamps them on the pod template).
+ *   - every Secret the deploy writes has no annotation, one field manager
+ *     (the CLI's) and no value as text;
+ *   - a repeat deploy keeps every resourceVersion, so pods do not roll;
+ *   - a `data` key the deploy stops sending leaves (secretManifest writes
+ *     `data`, since `stringData` keys are never removed), moving the app's
+ *     Secret versions;
+ *   - a key another writer patched in (the restore marker) survives.
  *
- * What a server-side apply does to a key its manifest leaves out is the
- * apiserver's business too (src/lib/deploy/k8s/secret-apply.js):
- *
- *   - it removes a `data` key the CLI's field manager applied before, and
- *     never a `stringData` one, which is why secretManifest writes `data`;
- *   - so a key a deploy stops sending leaves the Secret (REDIS_URL after
- *     `vibecarbon remove redis`), the app's Secret versions move when a key
- *     only leaves, and stay when nothing changed;
- *   - a key another writer patched in (the restore marker on the infra
- *     Secret) survives the deploy's apply, set or cleared, and so does the
- *     marker `deploy -restore` applied itself once its clear has run.
- *
- * The unit side (argv, stdin, the manifest's bytes) is
- * tests/unit/deploy/apply-secrets.test.ts and secret-manifest.test.ts; the
- * census over every Secret write is
- * tests/unit/deploy/secret-writer-census.test.ts.
- *
- * Every container here is named vctest-* and removed in afterAll.
+ * Unit side: tests/unit/deploy/apply-secrets.test.ts, secret-manifest.test.ts
+ * and secret-writer-census.test.ts. Every container is named vctest-* and
+ * removed in afterAll.
  */
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';

@@ -2,23 +2,16 @@
  * The deploy's CSI re-pin changes nothing on a cluster whose master installed
  * the CSI manifest through its image rewrite.
  *
- * applyK3sManifests step 0a runs `kubectl -n kube-system set image <workload>
- * <container>=<ref>...` from csiSidecarSetImagePlan on every deploy. Each
- * master's cloud-init rewrites the CSI manifest to those refs before it
- * applies it (csi_fetch_mirrored, carbon/cloud-init/k3s/_csi-image-mirror.sh),
- * so on a new cluster that command must change nothing: no new pod template,
- * so no rollout of the node plugin while the db PVC waits for it (run
- * 44623637422). This asks a real k3s and the kubectl a deploy runs. Per
- * provider, the CSI workloads (as UPSTREAM_CSI_MANIFESTS records them) go
- * through the rewrite rendered into that provider's master and into the
- * cluster, the plan's command runs as the deploy runs it, and each workload
- * keeps its generation and pod template. The same command on the workloads
- * as upstream ships them, a cluster built before the rewrite, changes both,
- * so the check can see a change.
+ * Every deploy runs csiSidecarSetImagePlan's `kubectl set image` (step 0a);
+ * the master's cloud-init already rewrote the CSI manifest to those refs
+ * (_csi-image-mirror.sh), so on a new cluster it must not roll the node
+ * plugin while the db PVC waits for it. Per provider, the rewritten upstream
+ * workloads keep their generation and pod template; the unrewritten ones
+ * change, so the check can see a change.
+ * Why: docs/decisions/2026-11-19-csi-pods-start-on-the-mirrors-so-the-deploy-s-re-pin-rolls.md
  *
- * Needs Docker and kubectl. One k3s server and no agent: nothing here needs
- * a pod, only the API and its controllers. The container is named vctest-*
- * and removed in afterAll.
+ * Needs Docker and kubectl. One k3s server, no agent. The container is named
+ * vctest-* and removed in afterAll.
  */
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';

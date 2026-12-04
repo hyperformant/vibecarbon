@@ -1,24 +1,13 @@
 /**
- * B0-1 — the compose-ha WireGuard cloud-firewall opener converges onto the
- * provider firewall methods AND becomes genuinely non-fatal. Before B0-1 its
- * docstring claimed "non-fatal on error — the deploy continues with a
- * warning", but any throw aborted the compose-ha deploy through
- * haSetupServerFiles' bare Promise.all, and a non-2xx set_rules response was
- * silently swallowed. These tests pin the sanctioned semantics flip: every
- * failure resolves (never rejects) and emits a warning instead.
+ * The compose-ha WireGuard cloud-firewall opener goes through the provider's
+ * firewall methods and is non-fatal: every failure, a throw or a non-2xx
+ * set_rules, resolves with a warning instead of rejecting (a reject aborts
+ * the deploy through haSetupServerFiles' Promise.all).
  *
- * B3: the opener now calls `provider.buildReplicationFirewallRules(...)`
- * instead of importing the free function from deploy/replication.js (moved
- * onto the provider class — see BaseProvider's abstract doc). The stub below
- * delegates to the real HetznerProvider implementation so this file keeps
- * pinning the opener's CONTRACT (find → build → set, non-fatal on error)
- * without duplicating the rule-computation logic that's already covered by
+ * The provider stub delegates buildReplicationFirewallRules to the real
+ * HetznerProvider, passing the firewall object through, so this pins the
+ * contract (find, build, set) while the rules themselves are covered by
  * tests/unit/deploy/replication-firewall-rules.test.ts.
- *
- * Contract fix (finding review, 2026-07-23): the opener now passes the
- * FIREWALL OBJECT straight through (not a pre-extracted `.rules` array) —
- * the mock below forwards it verbatim to the real HetznerProvider method,
- * which extracts `.rules` internally.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { HetznerProvider } from '../../../src/lib/providers/hetzner.js';

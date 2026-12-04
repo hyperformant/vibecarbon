@@ -381,45 +381,19 @@ describe('config-registry', () => {
 });
 
 /**
- * Census: for every configure-collected key (feature billing/oauth/smtp —
- * the ones `configure`'s prompts write) that appears in
- * `carbon/src/server/lib/env.ts`, the registry's `optional` may never be
- * LOOSER than env.ts's `.optional()`. This is a ONE-DIRECTIONAL rule
- * (env.ts required ⇒ registry required), not equality — the two flags mean
- * different things and conflating them is exactly how this rule's
- * predecessor got it wrong twice:
+ * Census: for every configure-collected key in `carbon/src/server/lib/env.ts`,
+ * the registry's `optional` is never looser than env.ts: env.ts required
+ * means registry required. One-directional, not equality, because the flags
+ * differ:
+ *   - env.ts `.optional()`: the whole feature may be off (most feature keys).
+ *   - registry `optional`: blank is fine while configuring that section.
+ * So `.optional()` in env.ts with a required registry field
+ * (STRIPE_SECRET_KEY) is normal; the reverse would let the prompt write a
+ * blank the app refuses to boot with. Equality made SMTP and provider
+ * secrets skippable mid-section once; the rule was too strict before that.
  *
- *   - env.ts `.optional()`  → "this whole FEATURE may be left disabled"
- *     (no Stripe key at all because billing isn't used; no SMTP host at
- *     all because email isn't set up). Nearly every feature key is
- *     `.optional()` there for exactly this reason.
- *   - registry `optional`   → "blank is a legitimate answer WHILE the
- *     operator is actively configuring this section" — the STRICTER of the
- *     two. A key can be `.optional()` in env.ts (the feature is skippable)
- *     while still `optional: false`/unset in the registry (once you're in
- *     that section, the field is load-bearing) — e.g. STRIPE_SECRET_KEY:
- *     billing-as-a-whole can be skipped, but a configured Stripe section
- *     needs its secret key. That is fine and is the NORMAL case for
- *     section-load-bearing fields. What must never happen is the reverse:
- *     env.ts says a key is REQUIRED (no `.optional()` at all — the app
- *     will refuse to boot without it) while the registry lets the prompt
- *     accept blank — that would silently write a value the app itself
- *     insists on.
- *
- * History: PADDLE_PRICE_STARTER/PRO, POLAR_PRICE_STARTER/PRO and
- * POLAR_ORGANIZATION_ID were first found hard-required at the prompt while
- * the runtime already tolerated blank (billing.ts's per-tier price map,
- * polar.ts's conditional organization_id) — too strict, and the bug this
- * census exists to catch. A follow-up fix then over-corrected by mirroring
- * env.ts's `.optional()` one-to-one (equality, not one-directional), which
- * would have made SMTP_HOST/PORT/USER/PASS/ADMIN_EMAIL and the primary
- * provider secrets (STRIPE_SECRET_KEY, PADDLE_API_KEY, POLAR_ACCESS_TOKEN,
- * their webhook secrets) skippable mid-section — too loose. This
- * one-directional rule is the version that actually holds.
- *
- * Every key here is read by the app's own env.ts now (auth runs in-process),
- * so NOT_IN_ENV_SCHEMA is empty. A key a separate container reads instead
- * goes there with the reason, rather than being silently skipped.
+ * NOT_IN_ENV_SCHEMA (empty now) lists a key a separate container reads,
+ * with the reason.
  */
 describe('config-registry ↔ carbon env.ts — registry is never looser than env.ts', () => {
   const ENV_TS_PATH = join(REPO_ROOT, 'carbon/src/server/lib/env.ts');

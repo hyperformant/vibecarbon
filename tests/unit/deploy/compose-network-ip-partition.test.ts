@@ -1,23 +1,12 @@
 /**
- * The shared compose network partitions its /24: dynamic allocation lives in
- * the upper /25 (`ip_range: ….128/25`), static `ipv4_address` pins live below
- * .128. Docker's IPAM does NOT reserve statically-pinned addresses against
- * dynamic allocation — without the partition, any recreate wave that releases
- * and re-allocates addresses can hand a pinned address to a dynamic sibling,
- * after which the pin's owner fails "Address already in use" on every
- * subsequent up.
+ * The shared compose network partitions its /24: dynamic addresses in the
+ * upper /25 (`ip_range: ….128/25`), static `ipv4_address` pins below .128.
+ * Docker's IPAM does not reserve pinned addresses, so a recreate wave once
+ * gave Traefik's pin to another container and left the site down.
  *
- * Observed 2026-08-06 (d1 warm deploys, twice): the warm recreate wave gave
- * `rest` the observability overlay's Traefik pin (.10); Traefik was left in
- * `Created` and the site stayed down until teardown. Verified empirically on
- * docker 29.7.2 / compose 5.4.0: with ip_range set, a static .10 coexists
- * while dynamics allocate from .129 upward.
- *
- * Pinned here:
- *  - the base network carries BOTH the subnet and the .128/25 ip_range,
- *    derived from the same DEV_SUBNET_PREFIX variable;
- *  - every ipv4_address pin in every template compose file resolves to a
- *    final octet BELOW 128 (i.e., outside the dynamic pool).
+ *  - the base network has the subnet and the .128/25 ip_range, both from
+ *    DEV_SUBNET_PREFIX;
+ *  - every ipv4_address pin in every template compose file ends below 128.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';

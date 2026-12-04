@@ -2,23 +2,14 @@
  * Compose-HA single-active-ACME-issuer policy (the compose mirror of
  * src/lib/deploy/k8s/acme-issuer-policy.js).
  *
- * THE PROBLEM: both nodes run a full Traefik with a `letsencrypt` resolver
- * for the SAME names. Every certificate validates with HTTP-01, and Let's
- * Encrypt fetches the challenge from the address the domain resolves to, so
- * only the node DNS points at can pass one. An armed issuer on the other
- * node fails every order, and each failure counts against the 5 failed
- * validations per hostname per hour that the serving node shares.
- *
- * THE POLICY: only the node DNS points at (the primary role) runs an armed
- * ACME issuer. The standby's Traefik points its `caserver` at a
- * reserved-`.invalid` URL (instant NXDOMAIN, zero ACME traffic, and the
- * hostname self-documents in any log tail) and serves what its acme.json
- * holds, or the default cert, until a failover arms it after the DNS flip.
- * Compose interpolation carries the whole policy:
- * `${ACME_DISARMED_CA_SERVER:-${ACME_CA_SERVER:-<prod>}}`, set on the
- * standby only, empty (= fall through) everywhere else. Verified against
- * live `docker compose config`: set → disarmed URL; empty/unset → the
- * ACME_CA_SERVER value or the prod default.
+ * Only the node DNS points at (the primary) runs an armed issuer; the
+ * standby's would fail every HTTP-01 order and spend the shared failed-
+ * validation limit. The standby's `caserver` is a reserved `.invalid` URL
+ * (instant NXDOMAIN, no ACME traffic) until a failover arms it after the DNS
+ * flip. Compose interpolation carries it:
+ * `${ACME_DISARMED_CA_SERVER:-${ACME_CA_SERVER:-<prod>}}`, set on the standby
+ * only (checked against live `docker compose config`).
+ * Why: docs/decisions/2026-08-28-one-certificate-issuer-per-ha-environment.md
  */
 import { spawnSync } from 'node:child_process';
 import { chmodSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';

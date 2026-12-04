@@ -1,24 +1,14 @@
 /**
- * Empty per-run tags, for the providers whose API keeps a tag as an account
- * object (DigitalOcean, Linode). Tagging a resource creates the tag, and it
- * stays after the last resource carrying it is deleted. Every e2e run tags
- * its servers `project:<run>` (and on Linode `cluster:<run>-<env>`), so each
- * run left those behind: 24 on DigitalOcean in a week, 78 project and 7
- * cluster tags on Linode since August (2026-11-13). Vultr and Scaleway keep
- * tags as strings on each resource, so there is nothing to leave behind
- * there (pinned by sweep-run-tags-census.test.ts).
+ * Empty per-run tags on DigitalOcean and Linode, whose tags are account
+ * objects that outlive the last resource carrying them. Vultr and Scaleway
+ * keep tags on each resource (pinned by sweep-run-tags-census.test.ts).
  *
- * Rules:
- * - Only the run's own tag keys, matched by name prefix (the lifecycle sweep
- *   passes the run's project name, the CI sweep the `citest-` prefix). Shared
- *   tags (`role:db`, `environment:d1`, `managed-by:vibecarbon`) are reused by
- *   every deploy and are a small fixed set, so they stay.
- * - Only at a resource count of exactly 0, read just before the delete.
- *   Deleting a tag removes it from every resource that carries it, and the
- *   project tag is how the sweep attributes a CSI volume to its run.
- * - Never a failed sweep. A tag costs nothing, so a tag that could not be
- *   listed, read or deleted is a warning; `enumFailed` stays about billable
- *   residue only.
+ * - Only the run's own tag keys (`project:<run>`, Linode's `cluster:<run>-
+ *   <env>`), by name prefix. Shared tags (`role:db`, ...) stay.
+ * - Only at a resource count of exactly 0, read just before the delete:
+ *   deleting a tag strips it from every resource, and the project tag is how
+ *   the sweep attributes a CSI volume to its run.
+ * - Failures are warnings; `enumFailed` is for billable residue only.
  */
 
 export interface RunTagApi {

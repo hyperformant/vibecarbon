@@ -2,25 +2,15 @@
  * Census: every `envConfig.backup.*` setting the deploy collects reaches the
  * backup that runs, per environment, on every path a cluster gets its manifests.
  *
- * Class: "a backup setting the CLI records and then drops". Instance: the k8s
- * backup CronJob hardcoded `schedule: 0 2 * * *` and read BACKUP_RETENTION_DAYS
- * from a ConfigMap that said "7", so `-backup-schedule` and
- * `-backup-retention-days` were honoured on compose and silently ignored on
- * k8s; and retention itself was a COUNT of bases under a setting named days.
+ * (The k8s CronJob once hardcoded its schedule and retention, so the flags
+ * worked on compose only.) The committed k8s/base is shared by every
+ * environment, so the CronJob is deploy-owned: Flux's vibecarbon-base drops
+ * it, retention lives in a per-cluster vibecarbon-backup-settings ConfigMap,
+ * and render-backup-settings.mjs fills both in.
  *
- * The settings are per environment but the committed k8s/base is shared by
- * every environment Flux reconciles from the branch, so the CronJob is
- * DEPLOY-owned: Flux's vibecarbon-base drops it, the retention lives in a
- * per-cluster vibecarbon-backup-settings ConfigMap, and ONE renderer
- * (src/lib/deploy/renderers/render-backup-settings.mjs) fills both in for the CLI
- * deploy, which applies them on a GitOps cluster too.
- *
- * Halves, so none can pass alone:
- * - the walk (tests/unit/helpers/runtime-reach-walk.ts, shared with the deploy
- *   flag census) proves each field is USED by the compose cron installer and
- *   the k8s renderer, not only copied along;
- * - rendered output: the compose crontab line, the k8s CronJob and ConfigMap
- *   for two environments with different settings, the committed tree carrying
+ * - the walk (tests/unit/helpers/runtime-reach-walk.ts) proves each field is
+ *   used by the compose cron installer and the k8s renderer;
+ * - rendered output for two environments differs, the committed tree has
  *   neither;
  * - Flux cannot revert the CLI's values.
  */

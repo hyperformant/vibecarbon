@@ -22,40 +22,23 @@ import { DROP_COMPOSE_FILES_SH, writeVcCompose } from '../../_shared/vc-compose-
 /**
  * The staged compose restore against a real db image and a real S3 (H2a, H3).
  *
- * The db image is the published one every compose server pulls; the object
- * store is Garage, the digest-pinned S3 the template already runs locally
- * (carbon/docker-compose.override.yml). wal-g pushes a base backup, the CLI's
- * listBaseBackups reads its stop sentinel, and composeRestoreScript runs the
- * way restoreCompose runs it (a throwaway db container through db-guard.sh,
- * with RESTORE_BACKUP set):
+ * The published db image and Garage (the template's local S3). Backups are
+ * pushed by compose-backup.sh itself (a shim routes its `docker compose exec`
+ * here) and restores run composeRestoreScript as restoreCompose does:
  *
- *   1. a base backup is pushed by carbon/backup/compose-backup.sh itself (its
- *      `docker compose exec -T db` routed to this container by a shim), whose
- *      one BACKUP_RESULT=pushed:<name> must name the base wal-g lists; then
- *      a row is written after it;
- *   2. a restore of a backup name that does not exist exits non-zero, and the
- *      original cluster (both rows) is still there;
- *   3. a restore of the real name completes, the cluster promotes, and the
- *      row from before the base is present.
+ *   1. the pushed BACKUP_RESULT names the base wal-g lists;
+ *   2. restoring a name that does not exist exits non-zero and leaves the
+ *      cluster as it was;
+ *   3. restoring the real name promotes with the pre-base row present.
  *
- * Every wal-g caller sources the real carbon/volumes/db/walg-env.sh, mounted
- * where the compose db mounts it, and archive_command is the real
- * wal-archive.sh: each database lineage archives under
- * <prefix>/<system identifier>/ (H1, B1). After the restores the volume is
- * wiped and a new database initialised (a destroyed and redeployed
- * environment): its pushes land in its own lineage folder, the first lineage's
- * sentinel keeps its ETag, and with WALG_PREVENT_WAL_OVERWRITE=true a segment
- * name already archived cannot be pushed again with other bytes.
+ * The real walg-env.sh and wal-archive.sh archive each lineage under
+ * <prefix>/<system identifier>/ (H1, B1): a re-initialised database pushes to
+ * its own folder, the first sentinel keeps its ETag, and an archived segment
+ * cannot be overwritten. Every promotion, restore or standby promote, ends
+ * with a newest base on the new timeline (H2b).
  *
- * Every promotion ends with a base on its new timeline (H2b): after a restore
- * (the CLI's .vc-prev retire first) and after a streaming standby's promote
- * (behind the backup-prefix fence, which still refuses the old primary), the
- * base compose-backup.sh pushes is the newest, on the new timeline, and a
- * `restore latest` from it keeps a write made after the promotion.
- *
- * Everything this creates is named vcrestore<pid>* and removed in afterAll;
- * nothing else on the daemon is touched. Set UPDATE_WALG_FIXTURE=1 to rewrite
- * tests/fixtures/walg/sentinel-3.0.9.json from this run's sentinel.
+ * Everything is named vcrestore<pid>* and removed in afterAll. Set
+ * UPDATE_WALG_FIXTURE=1 to rewrite tests/fixtures/walg/sentinel-3.0.9.json.
  */
 const shouldRunDocker = process.env.DOCKER_INTEGRATION === 'true';
 const describeDocker = shouldRunDocker ? describe : describe.skip;

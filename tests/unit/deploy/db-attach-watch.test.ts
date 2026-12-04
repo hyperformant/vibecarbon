@@ -1,23 +1,16 @@
 /**
  * watchDbAttach: every db rollout wait that re-attaches the db volume runs
- * under it, so a stale volume attachment (docs/mitigations.yml
- * do-csi-stale-volumeattachment) fails the wait early and by name instead of
- * burning the whole budget (DO e2e 2026-11-01: 600s of the same mkfs event).
- *
- * Pinned here:
- *   - only the CURRENT db-0's events count (selected by its uid, read from
- *     the cluster each poll), so a recovery redeploy never trips on the
- *     events an earlier, replaced db-0 left behind;
- *   - every timestamp compared comes from the cluster, none from this
- *     machine's clock;
- *   - a hung read can never hang the wait: each read gets the stop signal
- *     and a bounded timeout, and kubectl a --request-timeout;
+ * under it, so a stale attachment (docs/mitigations.yml
+ * do-csi-stale-volumeattachment) fails early and by name.
+ *   - only the current db-0's events count (by uid, read each poll);
+ *   - every timestamp comes from the cluster, never this machine's clock;
+ *   - each read gets the stop signal and a bounded timeout, and kubectl a
+ *     --request-timeout, so a hung read never hangs the wait;
  *   - the signature is the missing-device one, not any formatting failure;
- *   - the second signature, a refusal to attach that the provider class
- *     declares permanent (ATTACH_REFUSALS_PERMANENT, only measured wordings:
- *     Vultr runs 45940611622 and 45966805225), stops the wait once it has
- *     held two minutes, and a wording not on the list never does;
- *   - every db rollout wait is handed its provider's refusal list (census).
+ *   - a provider's ATTACH_REFUSALS_PERMANENT wording (measured only) stops
+ *     the wait after two minutes; other wordings never do;
+ *   - every db rollout wait gets its provider's refusal list (census).
+ * Why: docs/decisions/2026-11-27-a-volume-the-provider-refuses-to-attach-stops-the-db-wait.md
  */
 import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';

@@ -2,30 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { sshRunChecked } from '../../../src/lib/deploy/compose/index.js';
 import { readRepoFile, stripComments } from '../../_shared/source-files.js';
 
-// `sshRun` NEVER throws — it answers `false`. That contract is deliberate and
-// load-bearing for the poll loops in ha.js, which read `false` as "not ready
-// yet". But it also meant two broken shapes were live across the HA
-// replication and failover paths:
-//
-//   1. `await sshRun(...)` with the result discarded — the command could fail
-//      and the deploy carried on. A failed CREATE ROLE surfaced minutes later
-//      as `FATAL: role "replicator" does not exist`, i.e. exactly the error the
-//      check 60 lines below it had been added to prevent.
-//
-//   2. `try { await sshRun(...) } catch { ... }` — a catch block that CANNOT
-//      run. The worst instance was failover's anti-split-brain step: the warn
-//      was dead code and the spinner printed "Old primary services stopped"
-//      unconditionally, including when the old primary was unreachable, which
-//      is usually WHY a failover is happening. It reported success in the one
-//      case it exists to catch.
-//
-//   3. The "wait for PostgreSQL to be ready" loop combined both: the catch
-//      could not fire, so `return` ran on the FIRST iteration. It waited for
-//      nothing (and had no sleep either), so configurePrimaryReplication
-//      returned while the db restart was still in flight and the standby's
-//      pg_basebackup raced a postmaster that was not yet accepting connections.
-//      (The restart and its loop are gone: a deploy no longer restarts the
-//      primary, see no-warm-primary-restart-census.test.ts.)
+// `sshRun` never throws; it answers `false` (the poll loops rely on that).
+// So in ha.js two shapes are bugs:
+//   1. `await sshRun(...)` with the result discarded: a failed CREATE ROLE
+//      surfaced minutes later as `role "replicator" does not exist`.
+//   2. `try { await sshRun(...) } catch { ... }`: the catch cannot run.
+//      Failover's split-brain step printed "Old primary services stopped"
+//      even when the old primary was unreachable, the usual reason to fail
+//      over. (A ready-wait loop combining both is gone with the restart it
+//      waited on: no-warm-primary-restart-census.test.ts.)
 const haSrc = readRepoFile('src/lib/deploy/compose/ha.js');
 
 /** Commands that must abort the deploy when they fail. */

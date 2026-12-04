@@ -2,34 +2,21 @@
  * The CLI's server-side apply of the cloud Secrets, on a real apiserver:
  * what it writes, what it leaves alone, and what it restarts.
  *
- * deployK3s hands the provider API token to the cluster on every deploy
- * (applyCloudSecrets). What a server-side apply owned by vibecarbon-cli
- * stores, and what it does to a Secret another manager owns, is the
- * apiserver's and kubectl's business, so this asks a real one: the k3s
- * release the CLI installs (or VC_K3S_VERSION, the release the version
- * channel is about to publish), control plane only, and the kubectl on this
- * machine, the one a deploy runs.
+ * On the k3s release the CLI installs (or VC_K3S_VERSION), control plane
+ * only, with this machine's kubectl. Per k8sCensusProviders entry, the
+ * upstream CCM and CSI manifests the boot script applies are applied from
+ * the same URLs, and what they read is held to
+ * tests/_shared/cloud-secret-readers.ts.
  *
- * For every provider with a k8s tier, or with one built ahead of it
- * (k8sCensusProviders), the cloud controller and CSI driver manifests its
- * boot script applies are applied here from the same URLs, so the workloads
- * that read the token are upstream's own, and what they read is held to the
- * census's record of it (tests/_shared/cloud-secret-readers.ts). Each test
- * starts from what a new master has: no cloud Secret, and no workload
- * carrying a restart. applyCloudSecrets runs from here. It must create the
- * Secrets with exactly the keys it writes, owned by its field manager alone,
- * with no last-applied annotation (a plain copy of the token). It must leave
- * an unchanged Secret alone, resourceVersion included, since it runs on
- * every deploy, replace a rotated token, and restart exactly the workloads
- * that read a changed one: no pod reads a Secret again once it has started.
- * (With no node, those readers run at zero replicas, so the CLI's wait for
- * each restart finishes at once.) A new one restarts nothing: the kubelet
- * starts what waited for it
- * (tests/integration/docker/k8s-secret-readers-restart.test.ts).
+ * From a new master's state, applyCloudSecrets must: create the Secrets with
+ * exactly its keys, owned by its field manager alone, with no last-applied
+ * annotation; leave an unchanged Secret alone (resourceVersion included);
+ * replace a rotated token and restart exactly its readers (zero replicas
+ * here, so the wait ends at once). A new Secret restarts nothing
+ * (k8s-secret-readers-restart.test.ts).
  *
- * Needs Docker, kubectl and GitHub (the upstream manifests). The version
- * channel's k3s smoke runs it too (.github/workflows/version-channel.yml).
- * Every container here is named vctest-* and removed in afterAll.
+ * Needs Docker, kubectl and GitHub; version-channel.yml runs it too. Every
+ * container is named vctest-* and removed in afterAll.
  */
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';

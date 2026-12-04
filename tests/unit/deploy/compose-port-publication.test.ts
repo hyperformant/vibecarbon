@@ -5,30 +5,13 @@ import { REPO_ROOT, readRepoFile, sourceFiles } from '../../_shared/source-files
 
 // Regression guard: `ports: []` DOES NOT clear an inherited port publication.
 //
-// Compose merges the `ports` sequence across `-f` files by CONCATENATION, so an
-// empty list contributes nothing and every entry from the base file survives.
-// Seven overlay sites relied on the opposite, each with a comment claiming it
-// dropped the host port. The most consequential was the (since removed) API
-// gateway: `docker compose -f docker-compose.yml -f docker-compose.prod.yml`
-// (the exact pair deployCompose uses — src/lib/deploy/compose/index.js) still
-// published it unauthenticated on host 8000/8443, bypassing Traefik and TLS
-// entirely. Only the cloud firewall's 22/80/443 allowlist stopped external
-// reach — and `vibecarbon scale` creates its replacement server with no
-// firewall at all, so on a scaled host it was reachable.
+// Compose concatenates `ports` across `-f` files, so an overlay's empty list
+// keeps every base entry; `!reset null` removes it. Seven overlays once
+// relied on `ports: []`, and one published an unauthenticated service on the
+// host past Traefik and TLS.
 //
-// `!reset null` is the Compose tag that genuinely removes an inherited key.
-// The prod overlay already used it for `build`, which is how we know the
-// authors had the right tool and reached for the wrong one.
-//
-// Verified empirically against Compose v5.3.1 before this guard was written:
-//   base(8000,8443) + `ports: []`         -> both publications survive
-//   base(8000,8443) + `ports: !reset null` -> the ports key is gone
-//
-// This guard is a CALL-SITE SWEEP, not a pin on the seven known files: it
-// discovers every compose file in the repo, so a new overlay written next month
-// with `ports: []` fails here rather than silently publishing to the host.
-// (docs/tests.md, class 1 — "where the operation has a greppable wire
-// signature, write a repo-wide sweep; those catch new bypassing call sites".)
+// A sweep over every compose file in the repo, so a new overlay with
+// `ports: []` fails here.
 
 /** Every docker-compose file we ship, from both template roots. */
 function composeFiles(): string[] {

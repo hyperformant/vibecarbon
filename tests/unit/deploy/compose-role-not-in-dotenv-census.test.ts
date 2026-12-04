@@ -1,26 +1,16 @@
 /**
  * Census: the wal-g role never comes back to `.env` (or to any env var).
  *
- * The role used to be `WALG_ROLE` in each compose node's `.env`, which only
- * reached the db container when it was recreated, so every role move
- * restarted the database. It is now one file per node,
- * `/opt/<project>/.vibecarbon-role/walg-role` (k8s: the role subPath of the
- * db volume), written only through walg-role.js and read only through its one
- * parser (D4: no alias, no compat). A `WALG_ROLE` key, expansion, printenv or
- * sed read anywhere in the shipped code would revive the old path, so the bare
- * token is banned from src/ and carbon/ altogether: code, comments and
- * templates. `VC_WALG_ROLE`, `WALG_ROLE_FILE` and the like are different
- * tokens and stay.
+ * The role is one file per node (`/opt/<project>/.vibecarbon-role/walg-role`,
+ * on k8s a subPath of the db volume), written and read only through
+ * walg-role.js. An env var reached the db only on a recreate, so every role
+ * move restarted the database.
+ * Why: docs/decisions/2026-11-04-the-k8s-ha-standby-reseeds-in-place-and-the-wal-g-role-is-a.md
  *
- * An existing `.env` line on a deployed node is inert: nothing reads it.
- *
- * The e2e harness is held to the same rule: tests/ outside the unit tier
- * (e2e checks, integration, shared helpers) must not spell the token either,
- * so no e2e check reads the role from a container's env again (the
- * old_primary_disarmed check did, and always read "(unset)" once the env was
- * gone). tests/unit is excluded: its files are this census's own fixtures and
- * the negative pins (`not.toMatch(/WALG_ROLE/)`, an inherited `WALG_ROLE`
- * env proving it is ignored) that keep the token out of everything else.
+ * The bare `WALG_ROLE` token is banned from src/, carbon/ (comments too) and
+ * tests/ outside tests/unit (an e2e check reading it from env always saw
+ * "(unset)"). tests/unit holds this census's fixtures and negative pins.
+ * `VC_WALG_ROLE`, `WALG_ROLE_FILE` and the like are other tokens.
  */
 import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';

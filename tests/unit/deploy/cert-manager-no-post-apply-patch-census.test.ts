@@ -1,25 +1,18 @@
 /**
  * Census: nothing changes a cert-manager Deployment after its apply.
  *
- * The upstream manifest's container args are a plain list, so every
- * client-side re-apply replaced them, and a post-apply patch put them back:
- * the controller rolled twice per deploy, warm redeploys included, and a
- * controller handoff can miss a restored Secret/vibecarbon-tls and issue a
- * new certificate (DO k8s-ha e2e, 2026-11). Every setting now renders into
- * the one apply (src/lib/deploy/renderers/render-cert-manager.mjs), so an identical
- * re-apply is a no-op. A later patch, set, edit, label, annotate, scale or
- * rollout restart of one of those Deployments would bring the restart back.
+ * Every setting renders into the one apply (render-cert-manager.mjs), so a
+ * re-apply is a no-op; a later in-place change rolls the controller, which
+ * can miss a restored Secret/vibecarbon-tls and issue a new certificate.
+ * Why: docs/decisions/2026-10-31-certificates-are-reused-and-first-issuance-does-not-block.md
  *
- * Walks src/ and the template's deploy surfaces (scripts, workflows,
- * cloud-init, k8s): any kubectl argv array (JS) or kubectl line (shell,
- * YAML) that mutates in place and names the cert-manager namespace or one
- * of its Deployments fails. Comments may describe the history.
+ * Walks src/ and the template's deploy surfaces: a kubectl argv (JS) or line
+ * (shell, YAML) that mutates in place and names the cert-manager namespace
+ * or a Deployment of it fails. Comments may describe the history.
  *
- * Second rule: the upstream release manifest is named in ONE file,
- * src/lib/deploy/renderers/render-cert-manager.mjs. A `releases/download/.../
- * cert-manager.yaml` anywhere else on a deploy surface is a bare upstream
- * apply in waiting: it would strip the rendered flags and pin, and roll the
- * controller. Comments included, so a copy-paste source cannot hide there.
+ * The upstream `releases/download/.../cert-manager.yaml` is named only in
+ * render-cert-manager.mjs, comments included: elsewhere it is a bare apply
+ * in waiting.
  */
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';

@@ -1,29 +1,17 @@
 /**
- * `configure cicd <k8s env>` reaches the k8s API from this machine, so it
- * lets the operator's address through the firewall first
- * (requireEnvOperatorIpAccess), before any GitOps step. A gate that stops
- * the command stops it before anything is seeded or handed to Flux, and a
- * run with no terminal is headless (`yes`), as `deploy -y` is.
+ * `configure cicd <k8s env>` reaches the k8s API from here, so it lets the
+ * operator's address through (requireEnvOperatorIpAccess) before any GitOps
+ * step; a stop there seeds nothing. No terminal means headless (`yes`).
  *
- * Which clusters it hands over is read from the environment's record
- * (gitopsTargets, through the tier registry: k8s-ha is recorded as
- * `kubernetes` plus `ha.enabled`) and each cluster's own kubeconfig: a k8s-ha
- * environment has one per side, `kubeconfig-<env>-primary` and `-standby`. A
- * side whose kubeconfig is not here is skipped, said once and in the outro;
- * with none here, the command stops naming each path. The gate and the
- * handover cover only the sides handed over.
+ * Clusters come from gitopsTargets and each side's kubeconfig (k8s-ha has
+ * `kubeconfig-<env>-primary` and `-standby`). A missing side is skipped and
+ * said once and in the outro; with none, the command stops naming each path.
+ * Local refusals (a placeholder in the Flux tree, a cluster file on https)
+ * come before the gate and any token prompt. All sides go to one
+ * deployK8sGitOps (gitops-refusal-writes-nothing.test.ts).
  *
- * The project's own refusals (a Flux tree with a placeholder, a cluster file
- * still on https) are local, so they come before the gate and before any
- * token is asked for.
- *
- * Every side then goes to one deployK8sGitOps, which checks each cluster,
- * the branch and the image before its first write and locks vibecarbon/deploy
- * before its push (gitops-refusal-writes-nothing.test.ts runs it).
- *
- * Drives the real runConfigureCicd in a temp project: Stage 1's GitHub calls,
- * the gate, the notes and the handover are fakes; gitopsTargets and
- * refuseUnreadyGitopsProject are real.
+ * Real runConfigureCicd, gitopsTargets and refuseUnreadyGitopsProject; GitHub
+ * calls, the gate, the notes and the handover are fakes.
  */
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

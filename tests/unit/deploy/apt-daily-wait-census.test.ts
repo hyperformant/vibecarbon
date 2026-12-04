@@ -2,31 +2,18 @@
  * Census: every apt refresh and every unattended-upgrade we run on a server
  * after it booted waits for Ubuntu's daily apt units first.
  *
- * `apt-get update` takes apt's lists lock without waiting for it (the dpkg
- * lock timeout does not apply to it), and unattended-upgrade exits 1 at once
- * when the daily job's own unattended-upgrade holds its lock. Perf run
- * 45940611622 (vultr/k8s-ha, 2026-11-27): `vibecarbon update` checked both db
- * nodes about 4 minutes after they booted, while apt-daily-upgrade was
- * installing there, and skipped both with "unattended-upgrade exited 1".
- * update's check (inspect.js) was the one post-boot apt script that did not
- * call aptWaitForDailyUnits() first.
+ * `apt-get update` takes the lists lock without waiting, and
+ * unattended-upgrade exits 1 while the daily job holds its lock.
+ * Why: docs/decisions/2026-11-27-update-s-check-waits-for-ubuntu-s-daily-apt-job.md
  *
- * Every src/ call that refreshes apt's lists or runs unattended-upgrade is
- * found by reading the code: aptGet('update ...'), aptQuietUpdate(),
- * aptInstallOrRefresh() (its fallback refreshes) and UNATTENDED_UPGRADE. Its
- * file must be in WAITS, where the same script waits first, or in EXEMPT, with
- * the reason. A WAITS file proves the order twice: in its source (a wait
- * earlier in the same function or declaration) and in the commands it really
- * sends over ssh.
+ * Every src/ call that refreshes lists or runs unattended-upgrade
+ * (aptGet('update ...'), aptQuietUpdate(), aptInstallOrRefresh(),
+ * UNATTENDED_UPGRADE) is found in code; its file is in WAITS (waits first,
+ * proven in source and in the commands sent) or EXEMPT with a reason.
  *
- * The waits are only real if ssh lets them run: an outer timeout shorter than
- * the waits inside it kills the command while apt is lawfully waiting (#46).
- * Every src/ file that runs ssh and builds an apt command is driven with ssh
- * faked (SENT), and every call it makes that carries apt must pass a timeout
- * of at least the waits its own script holds, read from that script (each
- * `timeout N systemd-run` and each `DPkg::Lock::Timeout=N`), plus
- * MARGIN_SECONDS for the apt work itself. The WireGuard install had 420 s for
- * up to 900 s of waits until this census.
+ * Every ssh call that carries apt (SENT, ssh faked) must have a timeout of at
+ * least its script's waits (`timeout N systemd-run`, `DPkg::Lock::Timeout=N`)
+ * plus MARGIN_SECONDS: a shorter outer timeout kills a lawful wait (#46).
  */
 import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';

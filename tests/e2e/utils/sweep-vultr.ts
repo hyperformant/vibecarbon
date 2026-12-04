@@ -1,41 +1,21 @@
 /**
  * Post-destroy orphan sweep for the Vultr scenario (v1).
  *
- * Counterpart to `sweepOrphanedLinodeResources` (sweep-linode.ts) — see
- * that module's header, and sweep-digitalocean.ts's, for the 2026-08-07
- * wrong-cloud-sweep RCA this family exists to prevent. Same structure:
- * deletion through the provider instance API wherever it exists;
- * enumeration of firewall groups and account ssh keys — which the provider
- * only exposes as exact-name lookups — walks the Vultr API directly. All
- * operations are best-effort: failures warn and flip `enumFailed`, never
- * propagate (teardown must complete).
+ * Same structure as sweep-linode.ts; firewall groups and account ssh keys are
+ * walked on the Vultr API directly. Best-effort: failures warn and set
+ * `enumFailed`, never throw. What differs:
  *
- * Two things differ from the Linode sibling:
+ *   1. Vultr v2 pages by cursor (`meta.links.next` fed back as `&cursor=`);
+ *      a page/pages walk would stop after one page.
+ *   2. Storage keys are minted per subscription (one cluster), so ListBuckets
+ *      is already scoped. The cluster must be known (`VULTR_STORAGE_REGION`):
+ *      without it report incomplete, never guess, since a wrong cluster
+ *      answers an empty listing.
  *
- *   1. PAGINATION. Vultr API v2 is CURSOR-based (`meta.links.next`, fed
- *      back as `&cursor=`) with no page/pages counter, so a walk written to
- *      Linode's `{data, page, pages}` idiom would stop after one page and
- *      silently miss every later page's residue.
- *   2. BUCKET ENUMERATION. Plain S3 `ListBuckets` works on Vultr's RGW
- *      (live-probed 2026-08-08). Vultr object-storage keys are minted PER
- *      SUBSCRIPTION and one subscription is one cluster, so that listing is
- *      already scoped to exactly the cluster's buckets. The flip side: the
- *      cluster must be known (`VULTR_STORAGE_REGION`); the keys
- *      cannot authenticate against any other one, so a defaulted cluster
- *      would yield an authoritative-looking empty listing for an endpoint
- *      that was never ours. No cluster ⇒ report incomplete, never guess.
- *
- * Firewall ownership is prefix-on-`description` only: a Vultr firewall
- * GROUP has no tags field (`GET /v2/firewalls` returns id/description/
- * date_created/rule counts), so there is no tag fallback of the kind
- * Linode's squeezed-label firewalls need.
- *
- * CSI-volume safety (Hetzner RCA 2026-07-18): a pvc-* volume is only
- * deleted when its decoded tags carry project=<projectName>. An untagged
- * unattached pvc-* volume is REPORTED, never deleted. Vultr block storage
- * takes no tags, so every k8s CSI volume (`pvc-<16 hex>`) is reported here;
- * `vibecarbon destroy` deletes them by the ids it captured from the
- * cluster's PersistentVolumes. Compose-tier deploys create no block storage.
+ * Firewall groups have no tags, so ownership is prefix on `description` only.
+ * A pvc-* volume is deleted only when its tags carry project=<projectName>,
+ * and Vultr block storage takes no tags, so every CSI volume is reported;
+ * `vibecarbon destroy` deletes them by the ids it captured from the cluster.
  */
 import type { SweepBreakdown } from '../metrics/db.js';
 import { boundedFetch } from './bounded-fetch.js';

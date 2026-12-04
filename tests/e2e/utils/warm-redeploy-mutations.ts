@@ -1,44 +1,22 @@
 /**
  * Source mutations for the `warm-redeploy-change` e2e step.
  *
- * E2E almost always COLD-deploys, so the warm/state-resumed path is the
- * repo's biggest unexercised state space (docs/tests.md, escape class 6).
- * Two real bugs shipped inside it and both were invisible to a green matrix:
+ * E2E almost always cold-deploys, yet two "the gate said nothing changed"
+ * bugs shipped in the state-resumed path (#202 skipped the k3s apply, #234
+ * left PGDATA on local-path). This step changes something, redeploys against
+ * existing state, and proves the change is live.
  *
- *   - #202 — `k3s-apply`'s skip gate digested only `projectDir/k8s`, never the
- *     CLI's own bundled `carbon/k8s` tree, so a manifest change left every gate
- *     input identical and a state-resumed redeploy SKIPPED the apply.
- *   - #234 — the database PVCs (then a Helm chart's) were never pinned to a
- *     StorageClass, so a state-resumed deploy that re-ran the db install could put PGDATA on
- *     node-local `local-path` instead of the provider CSI. Silent durability
- *     loss: replication, failover and wal-g restore all break with no error.
+ * The mutators are pure string-in/string-out so their anchoring is
+ * unit-tested against the real template, and each throws when its anchor is
+ * missing: a mutation that quietly no-ops would make the step assert nothing.
  *
- * Both are "the gate said nothing changed" bugs, and the only thing that
- * catches that class end-to-end is: change something, redeploy against
- * EXISTING state, and prove the change is live.
+ *   - ConfigMap (`k8s/base/config/configmap.yaml`): an additive key on
+ *     `vibecarbon-config`, which nothing reconciles away; read with one
+ *     jsonpath. Not `spec.replicas`: the HPA owns that field.
+ *   - App source (`src/server/routes/health.ts`): an additive Hono route whose
+ *     body is the marker, checked with one HTTP GET.
  *
- * These mutators are deliberately pure string-in/string-out so the anchoring
- * (the part that silently rots when a template file is reshaped) is unit-tested
- * against the real template fixtures without a cluster. Every one of them
- * THROWS when its anchor is missing rather than returning the input unchanged —
- * a mutation that quietly no-ops would make the whole step assert nothing,
- * which is the vacuous-guard failure mode docs/tests.md warns about.
- *
- * What each mutation targets, and why that target:
- *
- *   - ConfigMap (`k8s/base/config/configmap.yaml`): an ADDITIVE key on
- *     `vibecarbon-config`. Additive because the app reads this object's keys
- *     by name and the base kustomization's `labels` block
- *     propagates to selectors — a new leaf key collides with neither, and
- *     nothing in-cluster reconciles it away. Observable with one jsonpath read.
- *     Deliberately NOT `spec.replicas` on the app Deployment: an HPA owns that
- *     field (`k8s/base/app/hpa.yaml`, minReplicas 2) and would fight us.
- *   - App source (`src/server/routes/health.ts`): an ADDITIVE Hono route. Its
- *     response body is the marker, so "is the new app code serving?" is a
- *     single HTTP GET with no bundle parsing and no browser.
- *
- * Both are ordinary edits a customer makes (add a config key, add a route) —
- * no test-only escape hatch, per the e2e-mirrors-the-customer rule.
+ * Both are ordinary customer edits, no test-only escape hatch.
  */
 
 /** ConfigMap key carrying the marker. Namespaced so it can never collide. */

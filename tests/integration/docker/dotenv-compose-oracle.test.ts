@@ -1,27 +1,16 @@
 /**
- * Compose leg of the dotenv oracle (spec 2026-09-20-dotenv-dialect-design.md,
- * "Enumerable invariants" 2). The same synthetic fixture the unit oracle runs
- * through Node, dotenv and dotenv-expand is written to a temp `.env` with
- * `formatDotenvLine` and read back by Docker Compose, the parser the deployed
- * server actually uses for `env_file:`. Every value must come back
- * byte-identical: a mismatch on any key is a hole in the writer's grammar,
- * not a value to drop.
+ * Compose leg of the dotenv oracle: the unit oracle's fixture, written with
+ * `formatDotenvLine`, must come back byte-identical from Docker Compose, the
+ * parser a server uses for `env_file:`. A mismatch is a hole in the writer.
+ * Why: docs/decisions/2026-09-21-one-dotenv-dialect.md
  *
- * Two readings of the same file:
- *   1. `docker compose config --format json` — resolves the model without
- *      pulling anything. Its output is itself a Compose file, so the renderer
- *      escapes every literal `$` as `$$` (a bare `$` in that output would be
- *      re-interpolated on the next read). The test asserts that convention
- *      explicitly rather than normalising blindly: the raw output must
- *      contain no unpaired `$`, and un-escaping `$$` must give the source.
- *   2. `docker compose run` — the ground truth: the environment a container
- *      started from this file actually sees, printed NUL-delimited so the
- *      newline-bearing values survive. Needs the pinned busybox image (a
- *      few MB; this tier already pulls the whole stack).
+ *   1. `docker compose config --format json` escapes each literal `$` as
+ *      `$$`: asserted (no unpaired `$`), then un-escaped.
+ *   2. `docker compose run` (busybox) prints the environment NUL-delimited,
+ *      so newline-bearing values survive. This is the ground truth.
  *
- * `network_mode: none` keeps `run` from creating a project network, so a host
- * whose address pools are exhausted (the smoke tests' failure mode) cannot
- * fail this oracle for an unrelated reason.
+ * `network_mode: none` keeps a host with exhausted address pools from
+ * failing this for an unrelated reason.
  */
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
