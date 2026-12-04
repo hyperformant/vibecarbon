@@ -5027,7 +5027,7 @@ Every change a master makes to an upstream CSI pod template is now a kustomize p
 
 **Guard:** `tests/unit/deploy/boot-no-post-apply-patch-census.test.ts` (walks every script in `carbon/cloud-init/k3s/` for an in-place kubectl line, and runs each master's install steps against a recording kubectl), `tests/unit/deploy/kube-system-placement-census.test.ts`, `tests/unit/providers/vultr-k8s-user-data.test.ts`, and `tests/integration/docker/kube-system-placement.test.ts`, which builds each manifest with a real kustomize, places it with a real k3s scheduler as a StatefulSet orders its pods, and keeps the retired order as a case that must deadlock.
 
-#### 2026-12-04: systemd-networkd owns the Hetzner Floating IP (#TBD)
+#### 2026-12-04: systemd-networkd owns the Hetzner Floating IP (#729)
 
 A Hetzner k8s master binds its Floating IP, the address the domain points
 at, through a networkd drop-in for the unit that configures eth0
@@ -5097,7 +5097,6 @@ the address never appears).
 | The GitOps deploy workflow (`deploy.yml`) and its GitHub Environment copies | 2026-11-26 | Its runner could not reach the cluster; Flux pulls instead. The cleanups #640 added for old copies went with the bridges on 2026-12-02 |
 | Compatibility bridges: migrations, cleanups, repairs and refusals for what an older CLI made | 2026-12-02 (#677) | No known users. An older project is created again |
 | The autoscaler's exec probe (`healthcheck.js`), its gRPC Health service and the image `HEALTHCHECK` | 2026-12-04 (#727) | A Node boot per probe starved the server it probed; the kubelet asks a loopback HTTP port |
-
 | `floating-ip.service`, the loop that re-added the Hetzner Floating IP every 30 s | 2026-12-04 | systemd-networkd owns the address, so nothing removes it |
 
 ## Problems that keep coming back
