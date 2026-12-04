@@ -58,19 +58,10 @@ function parseFrontmatter(content: string): Record<string, string> {
 
 describe('Sitemap generation', () => {
   describe('PUBLIC_ROUTES', () => {
-    it('parses a non-empty list of absolute paths out of the template script', () => {
-      expect(PUBLIC_ROUTES.length).toBeGreaterThan(0);
-      for (const route of PUBLIC_ROUTES) {
-        expect(route.startsWith('/')).toBe(true);
-      }
-    });
-
     it('covers the routes the app actually serves', () => {
-      // Two-way pin: adding a route to generate-sitemap.ts flows into every
-      // assertion below automatically, while REMOVING one of these — which
-      // would drop a live page from the sitemap — fails here instead of
-      // passing silently. /login and /signup are deliberately absent: they
-      // stay indexable but are not pages worth pointing crawlers at.
+      // Removing one of these drops a live page from the sitemap. /login and
+      // /signup are deliberately absent: they stay indexable but are not
+      // pages worth pointing crawlers at.
       expect(PUBLIC_ROUTES).toEqual([
         '/',
         '/pricing',

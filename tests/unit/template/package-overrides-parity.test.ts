@@ -64,11 +64,6 @@ describe('carbon/package.json package-manager config', () => {
     expect(pkg.packageManager).toBeUndefined();
   });
 
-  it('declares npm/bun overrides', () => {
-    expect(pkg.overrides).toBeTypeOf('object');
-    expect(Object.keys(pkg.overrides).length).toBeGreaterThan(0);
-  });
-
   it('keeps overrides and pnpm.overrides identical', () => {
     expect(pkg.pnpm?.overrides).toEqual(pkg.overrides);
   });

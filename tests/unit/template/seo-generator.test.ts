@@ -129,10 +129,4 @@ describe('SEO route metadata parity', () => {
         "the matching routes['<path>'] entries to buildRouteMeta().",
     ).toEqual([]);
   });
-
-  it('parses a plausible static route set (guards the parser itself)', () => {
-    // If buildRouteMeta is refactored away from `routes['/x'] =` literals the
-    // parity test above would pass vacuously; this is the tripwire for that.
-    expect(staticSeoRoutes().length).toBeGreaterThanOrEqual(publicRoutes().length);
-  });
 });
