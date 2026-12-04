@@ -1,45 +1,16 @@
 /**
- * pmScrubbedEnv — the ONE env builder for test-spawned `vibecarbon create`.
+ * pmScrubbedEnv: the one env builder for test-spawned `vibecarbon create`.
  *
- * `create` reads `npm_config_user_agent` on purpose, so that `pnpm dlx
- * vibecarbon …` and `bunx vibecarbon …` produce a project in the manager you
- * invoked it with. Every package manager sets that variable for the scripts it
- * runs — including `pnpm test:integration`, which is how the pre-push hook and
- * CI launch these suites.
+ * `create` picks its package manager from `npm_config_user_agent`, which every
+ * package manager sets for the scripts it runs (`pnpm test:integration`,
+ * `pnpm test:e2e`). Inherited, a fixture tests how the run was started, not
+ * the default. Only that signal is dropped: the rest of npm_config_* (registry,
+ * proxy, cache) lets the real installer work on a locked-down machine.
+ * Registered in tests/unit/lib/shared-helper-consumers.test.ts.
  *
- * So a fixture that spawns `create` with the ambient environment does not
- * exercise the DEFAULT; it exercises a property of how the run was started. The
- * same fixture comes out pnpm-based under `pnpm test:integration` and npm-based
- * when vitest is invoked directly, and npm assertions pass locally while
- * failing in CI (or the reverse).
- *
- * Two rounds of this, which is why it lives here rather than inline:
- *
- *  - 2026-07-30: real-project.ts and lint-build.test.ts were each fixed with
- *    their own hand-rolled copy of the scrub.
- *  - Immediately after: create.test.ts's "project creation with default
- *    options" block was found still inheriting it — the sweep that added those
- *    two copies had missed the third site, and the block's `packageManager`
- *    assertion failed against a fixture pinned to the RUNNER's pnpm.
- *
- * That is the sibling-drift shape the registry in
- * tests/unit/lib/shared-helper-consumers.test.ts exists to pin, so this is
- * converged and registered there.
- *
- * Round three was the real-infra e2e harness (2026-07-31), which spawns the CLI
- * through `e2eCliEnv` — that builder spreads `process.env`, and the runner is
- * launched by `pnpm test:e2e`. Every e2e `create` therefore produced a pnpm
- * project, so the matrix never once exercised the npm default a customer gets,
- * and the first real run after the npm migration failed in the pnpm path.
- *
- * Deliberately narrow: ONLY the manager-detection signal is dropped. The rest
- * of the npm_config_* surface (registry, proxy, cache) is what makes installs
- * work on a locked-down machine, and `create` shells out to a real installer.
- *
- * PLAIN JS ON PURPOSE: `tests/e2e/utils/e2e-env.js` consumes this and is itself
- * plain JS because `scripts/iter-step.js` runs under bare `node`, which cannot
- * import a `.ts` module. Types live in JSDoc; `tsconfig.e2e.json` sets
- * `allowJs: true`, so the TypeScript suites import it unchanged.
+ * Plain JS: tests/e2e/utils/e2e-env.js imports it and scripts/iter-step.js runs
+ * under bare `node`. tsconfig.e2e.json sets `allowJs: true`.
+ * Why: docs/decisions/2026-07-30-test-spawned-create-gets-no-package-manager-signal.md
  */
 
 import { scrubPackageManagerEnv } from '../../src/lib/package-manager-env.js';

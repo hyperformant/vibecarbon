@@ -1,30 +1,11 @@
 /**
- * Cloud-firewall-presence check — a continuous e2e guard that each deployed
- * compose/compose-ha server carries its own cloud firewall.
- *
- * RCA (`.superpowers/sdd/fwtest-findings.md`, 2026-07-25): a scratch
- * experiment against real DigitalOcean infra proved `buildDigitalOcean
- * ComposeProgram`'s `digitalocean.Firewall` resource IS genuinely created and
- * attached — Pulumi state and DO's own `/v2/firewalls` API agreed, both
- * account-wide and by direct ID lookup. But two earlier ad-hoc account
- * snapshots taken mid e2e-run had read zero firewalls, and nothing in the
- * suite continuously asserts a deployed server actually carries its
- * firewall — so a real regression there (a Pulumi program silently dropping
- * the resource, a provider bug eating it post-apply) would go unnoticed
- * indefinitely. This turns that one-off mystery into a standing assertion.
- *
- * Provider-neutral through `BaseProvider.findFirewallByName` (see
- * src/lib/providers/base.js) — both HetznerProvider and DigitalOceanProvider
- * implement it, and both compose IaC programs name each server's firewall
- * `${serverName}-firewall` (src/lib/iac/programs/hetzner-compose.js,
- * digitalocean-compose.js). Existence is the MUST: a missing firewall fails
- * the check outright, no skip/bypass — there is no legitimate case today
- * where a deployed compose/compose-ha server has no cloud firewall.
- * Attachment (the firewall's own rules apply to THIS server's id) is only a
- * WARN surfaced in `details`, never a fail, because the two providers expose
- * attachment in different, differently-timed shapes (DigitalOcean's flat
- * `droplet_ids`, Hetzner's `applied_to[].server.id`) and neither is the
- * empirically-verified invariant here — existence is.
+ * Each deployed compose or compose-ha server carries its own cloud firewall,
+ * `${serverName}-firewall`, found through BaseProvider.findFirewallByName.
+ * Nothing else asserts it continuously (two account snapshots once read zero
+ * firewalls mid-run, 2026-07-25). A missing firewall fails, with no skip.
+ * Attachment to this server is only a warning in `details`: providers expose it
+ * in different, differently timed shapes (DigitalOcean's `droplet_ids`,
+ * Hetzner's `applied_to[].server.id`).
  */
 
 import type { VerificationResult } from '../scenarios/types.js';

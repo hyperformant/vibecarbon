@@ -1,49 +1,16 @@
 /**
- * The unit tier never reaches the real network. Five unit files sent real
- * requests to provider endpoints with fake credentials (an S3 DELETE to
- * fsn1.your-objectstorage.com, calls to api.hetzner.cloud and api.linode.com,
- * 2026-11-14), and a sixth asked 1.1.1.1 and 8.8.8.8 for a made-up name. Every
- * one passed, because the code under test caught the error. Each request cost
- * a DNS lookup and a TLS handshake, one took 0.9 s and hit the 5 s test timeout
- * under parallel load, and the results depended on the machine's network.
+ * The unit tier never reaches the real network (#439). Node's TCP clients all
+ * connect through net.Socket.prototype.connect and DNS goes through `node:dns`,
+ * so wrapping those covers them (tests/unit/lib/no-real-network.test.ts).
  *
- * So every outbound connect and every DNS query in a unit test file goes
- * through a check. Every TCP client in Node connects through
- * net.Socket.prototype.connect: net, http, https, tls, and fetch (undici's
- * connector calls net.connect and tls.connect), so wrapping that one method
- * covers them all. DNS is the `node:dns` module: lookup (the system resolver),
- * the resolve family and reverse (c-ares, which sends its own UDP), and
- * lookupService. tests/unit/lib/no-real-network.test.ts proves each one.
- *
- * - A unix socket, `localhost`, or a loopback or unspecified IP literal
- *   (127.0.0.0/8, ::1, 0.0.0.0, ::) connects as usual: none can leave the
- *   machine.
- * - A connect with its own `lookup` (a test pointing a made-up name at a local
- *   server) connects only if that lookup answers with one of those addresses.
- * - A lookup of `localhost` or of an IP literal answers as usual (neither asks
- *   a resolver). A resolver query goes through only when every server it
- *   would ask is a loopback address on a port other than 53: a test's own DNS
- *   server. Port 53 on loopback is the machine's resolver (systemd-resolved,
- *   dnsmasq), which forwards to the network.
- * - Anything else fails at once, before any DNS lookup, with an error that
- *   names what was asked for (host and port, or the name and the servers).
- *   It fails asynchronously, the way a refused connection or a failed lookup
- *   does, so the code under test handles it as it would a real failure.
- * - A test that attempted one fails, naming it, even when the code under test
- *   caught the error (as every one of the six did). Stub the client or module
- *   that made the call: an S3 client (mock getObjectStorageProvider, as
- *   fake-state-store.ts does, or pass a seam such as removeStackBackup's
- *   `s3`), fetch, a provider method, or a resolver (resolvePublicA takes
- *   `resolver`, `makeResolver` and `fallback`).
- *
- * Not covered: `node:dgram`, which nothing under src/ uses (an integration
- * test runs a fake DNS server with it), and child processes (no-real-ssh.ts
- * covers ssh, scp and ssh-keyscan).
- *
- * tests/setup/no-real-network.ts installs these checks in every unit test
- * file and fails a test that tripped one; only the unit project lists it
- * (vitest.config.ts), since the integration tier may run servers and real
- * Pulumi, and e2e is the real network.
+ * Allowed: unix sockets, `localhost`, loopback or unspecified IP literals, a
+ * connect whose own `lookup` answers one of those, and a resolver query whose
+ * servers are all loopback on a port other than 53 (53 forwards to the network).
+ * Anything else fails asynchronously, like a real failure, and fails the test
+ * even when the code caught it: stub the client (getObjectStorageProvider, a
+ * seam such as removeStackBackup's `s3`, fetch, resolvePublicA's `resolver`).
+ * Not covered: `node:dgram` and child processes (no-real-ssh.ts). Installed by
+ * tests/setup/no-real-network.ts, in the unit project only.
  */
 import dns from 'node:dns';
 import { syncBuiltinESMExports } from 'node:module';

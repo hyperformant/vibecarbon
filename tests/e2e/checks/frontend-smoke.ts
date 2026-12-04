@@ -1,22 +1,10 @@
 /// <reference lib="dom" />
 /**
- * Frontend smoke check — loads the deployed SPA in a real headless browser
- * and asserts it actually renders, rather than only that APIs respond.
- *
- * RCA prod-1 2026-05-26: a production-only React crash (minified #306, caused
- * by a duplicate React copy across rolldown chunks) white-screened the entire
- * app, yet every e2e check stayed green because they all call APIs directly
- * and none ever loaded the page in a browser. This closes that gap.
- *
- * Drives a browser via Playwright (`playwright-core`) launched against the
- * SYSTEM Chrome/Chromium (`executablePath`) — no bundled-browser download in
- * the toolchain, while getting Playwright's robust launch, condition-based
- * waiting (networkidle + waitForFunction), and screenshot-on-failure instead
- * of the hand-rolled DevTools-Protocol client this used to be (which flaked on
- * browser-launch crashes and blank-after-scale renders). If no Chrome binary
- * is found, the check degrades to a loud skip (status 'skip', NOT pass) — a
- * missing browser is a test-runner limitation, not an application defect, but
- * it must not read as a green render either. Set VIBECARBON_CHROME_PATH or
+ * Loads the deployed SPA in a headless browser and asserts it renders: a
+ * production-only React crash once white-screened the app while every API
+ * check stayed green (2026-05-26). Playwright (`playwright-core`) drives the
+ * system Chrome (`executablePath`), so nothing downloads a browser. With no
+ * Chrome the check is a `skip`, never a pass; set VIBECARBON_CHROME_PATH or
  * PUPPETEER_EXECUTABLE_PATH to enable it in CI.
  */
 

@@ -1,23 +1,12 @@
 /**
- * DNS gate at run start: does this machine's resolver answer for each selected
- * provider's object-storage host the way a public resolver does?
- *
- * Why: on 2026-11-05 the router in front of this laptop failed
- * s3.fr-par.scw.cloud on and off (SERVFAIL, or AAAA-only on a machine with no
- * IPv6 route). A run that starts then fails in deploy, minutes in, with
- * `ENETUNREACH`, and final-destroy cannot verify its own cleanup. A read-only
- * comparison at the start refuses the run in seconds and names the host.
- *
- * The check only reads: one A lookup through the system resolver (what the CLI
- * and Pulumi use), one through 1.1.1.1 and, when those share no address, one
- * TCP connect to the local answer. It changes no resolver setting and no
- * /etc/hosts entry.
- *
- * An empty local answer is refused. Answers with nothing in common prove nothing
- * alone: s3.fr-par.scw.cloud hands out 2 of a large pool per query, so two
- * resolvers usually disagree (a run refused on that 2026-11-06, with all four
- * addresses serving). What can hurt is a local answer that goes nowhere, such as
- * a stale pin, so a disjoint answer is refused only if nothing accepts on 443.
+ * Run-start DNS gate: does this machine's resolver answer for each selected
+ * provider's object-storage host the way a public one does? A router once
+ * failed s3.fr-par.scw.cloud on and off, and runs died minutes into deploy
+ * with `ENETUNREACH` (2026-11-05). Read-only: one A lookup through the system
+ * resolver, one through 1.1.1.1 and, when they share no address, one TCP
+ * connect to the local answer. An empty local answer is refused. A disjoint
+ * answer is refused only if nothing accepts on 443: rotating pools such as
+ * fr-par's make two resolvers disagree while every address serves.
  */
 import { promises as dns, Resolver } from 'node:dns';
 import { connect } from 'node:net';

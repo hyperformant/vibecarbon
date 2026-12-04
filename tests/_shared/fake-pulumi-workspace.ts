@@ -1,31 +1,18 @@
 /**
  * A recording stand-in for the Pulumi Automation API, for unit tests that run
- * the real iac layer (getOrCreateStack, destroyStack, removeStackState, ...)
- * with no CLI:
+ * the real iac layer with no CLI:
  *
  *   vi.mock('@pulumi/pulumi/automation/index.js', async () =>
  *     (await import('../../_shared/fake-pulumi-workspace.js')).fakeAutomationModule(),
  *   );
  *
- * Every stack exists (selectStack always succeeds; createStack throws, since
- * none of these callers may conjure one). `fakePulumi.calls` records, in
- * order, `select:<stack>`, each stack verb by name, and
- * `removeStack:<stack>:<options as JSON>`. `fakePulumi.workspaceEnvs` keeps
- * the environment each workspace was opened with. A test makes a verb fail or
- * answer differently through `fakePulumi.behaviour`; `fakePulumi.reset()`
- * clears all three. `fakePulumi.trackRemovals()` makes a removed stack stay
- * gone (selecting it answers `no stack named`, as the real CLI does), for a
- * test that runs a command twice; reset() forgets the removals but keeps the
- * tracking on, since a second run is what tracking is for.
- *
- * Every fake workspace has a real directory, under `fakePulumi.workDirRoot`
- * when a test sets one (to see what a run leaves in the stack's settings
- * file), otherwise under a temp dir the test setup removes after the file.
- * `stack import` (importStackState in lib/iac/index.js, the one way src
- * imports) runs through the workspace's `pulumiCommand.run`: it records
- * `importStack` in `fakePulumi.calls` and, in `fakePulumi.imports`, the
- * deployment the file held and the file's and its directory's modes, read
- * while the import runs.
+ * Every stack exists (createStack throws). `fakePulumi.calls` records
+ * `select:<stack>`, each verb, `removeStack:<stack>:<options JSON>` and
+ * `importStack`; `workspaceEnvs` and `imports` (the deployment and the file's
+ * and directory's modes) keep the rest. `behaviour` makes a verb fail or answer
+ * differently. `trackRemovals()` makes a removed stack answer `no stack named`;
+ * reset() clears the records but keeps tracking on. Each workspace gets a real
+ * directory, under `workDirRoot` when a test sets one.
  */
 
 import { mkdirSync, readFileSync, statSync } from 'node:fs';

@@ -1,23 +1,11 @@
 /**
- * Shared "which providers are implemented, with which pinned values" table.
- *
- * Single source of truth consumed by both `provider-contract.test.ts` (which
- * asserts every registered provider class matches these exact values) and
- * `registry.test.ts` (which derives its provider-count assertion from
- * `Object.keys(EXPECTED)` instead of a hardcoded number). Lives outside any
- * `*.test.ts` file — biome's `noExportsInTest` rule forbids exporting from
- * test files, and a shared fixture module is this repo's existing pattern
- * for cross-test-file reuse (see `tests/_shared/arg-parser-suite.ts`,
- * `tests/_shared/temp-dir.ts`).
- *
- * Each row pins the literal values a provider's identity/credentials
- * statics must hold. This is the "customer-visible contract" surface —
- * TOKEN_ENV in particular is the variable a project's .env.local holds and
- * must never be silently renamed.
- *
- * Adding a provider means adding a row here (required for
- * provider-contract.test.ts's per-provider suite to pass) — both consuming
- * tests then track it with no further edits.
+ * Which providers are implemented, with their pinned identity and credential
+ * statics: the customer-visible contract (TOKEN_ENV is the variable a project's
+ * .env.local holds and must never be renamed). provider-contract.test.ts
+ * asserts every provider class matches; registry.test.ts derives its provider
+ * count from `Object.keys(EXPECTED)`. It lives outside a `*.test.ts` file
+ * because biome's noExportsInTest forbids exports there. A new provider needs
+ * a row here.
  */
 export const EXPECTED: Record<
   string,

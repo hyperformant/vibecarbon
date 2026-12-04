@@ -1,40 +1,14 @@
 /**
- * Pilot-light standby shape verification for k8s-ha deploys.
- *
- * `vibecarbon deploy` is the role reconciler: whichever cluster
- * `.vibecarbon.json`'s `ha.standby` block currently points at is supposed to
- * come out of a deploy in "pilot-light" shape — a warm streaming-replica
- * postgres with the app tier and worker fleet scaled to zero, ready to be
- * promoted by `vibecarbon failover` without a cold provisioning step. The
- * deploy CLI itself enforces this while it runs, but (matching the standing
- * pattern in checks/replication.ts) a green run that only trusts the CLI's
- * exit code proves nothing on its own — these checks reach the standby
- * cluster directly, over SSH, and assert the pilot-light invariants from the
- * OUTSIDE:
- *
- *   - pilot_light_deployments_zero    — EVERY Deployment in ns `vibecarbon`
- *                                        has spec.replicas === 0 (app tier is
- *                                        fully quiesced).
- *   - pilot_light_db_statefulset_ready — the `db`
- *                                        StatefulSet is 1/1 (the streaming
- *                                        replica postgres is up and ready).
- *   - pilot_light_autoscaler_zero      — the `cluster-autoscaler` Deployment
- *                                        in `kube-system` has spec.replicas
- *                                        === 0 (no autoscaler running to
- *                                        undo the zeroed worker fleet).
- *   - pilot_light_zero_worker_nodes    — `kubectl get nodes` shows ZERO
- *                                        nodes with `-worker-` in the name
- *                                        (Pulumi-managed worker fleet is
- *                                        actually provisioned down to zero,
- *                                        not just scaled-to-zero at the pod
- *                                        level).
- *
- * We reach the standby purely via `kubectl` over SSH to its master node (the
- * k3s API server runs there) — the same customer-reachable path
- * checks/replication.ts uses for k8s-ha's psql access. All SSH command
- * strings here are fixed (no interpolated marker ids / user input), so there
- * is zero injection surface. Every function fails soft on an SSH/exec error —
- * the check reports fail with a diagnostic, it never throws.
+ * Pilot-light standby shape for k8s-ha, asserted from outside with `kubectl`
+ * over SSH to the standby master, never from the deploy's exit code. A deploy
+ * leaves whichever cluster `ha.standby` names as a streaming replica with the
+ * app tier and workers at zero:
+ *   - pilot_light_deployments_zero: every Deployment in ns `vibecarbon` has 0 replicas.
+ *   - pilot_light_db_statefulset_ready: the `db` StatefulSet is 1/1.
+ *   - pilot_light_autoscaler_zero: kube-system's `cluster-autoscaler` has 0 replicas.
+ *   - pilot_light_zero_worker_nodes: no worker node is registered.
+ * SSH commands are fixed strings. Every function fails soft: an SSH or exec
+ * error reports fail with a diagnostic, never throws.
  */
 
 import { isWorkerNode } from '../../../src/lib/deploy/k8s/node-roles.js';

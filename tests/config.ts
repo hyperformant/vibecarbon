@@ -102,27 +102,17 @@ export const testConfig = {
     features: [] as readonly string[],
     adminEmail: 'test@vibecarbon.dev',
     adminPassword: 'TestPassword123!',
-    // The region is resolved at preflight from `capacityPreferences` (see
-    // tests/e2e/utils/region-resolver.ts): the first listed region where the
-    // customer's price picker (src/lib/sizing.js) can place every role of the
-    // scenario on the live catalog. The server types are never pinned: the
-    // deploy under test picks them exactly as a customer's first deploy does,
-    // and records them in .vibecarbon.json.
+    // The region is resolved at preflight from `capacityPreferences`
+    // (tests/e2e/utils/region-resolver.ts): the first listed region where the
+    // customer's price picker can place every role. Server types are never
+    // pinned: the deploy picks them as a customer's first deploy does.
     //
-    // `scaleTo` is the scale ladder: the type the deploy recorded -> the type
-    // the scale step moves it to. Every entry is amd64 (vibecarbon is x86-64
-    // only, owner decision 2026-07-30; see src/lib/deploy/platform.js) and in
-    // the provider's fallback catalog, every type the picker can default to
-    // has an entry, and a compose or master default's target is sold where
-    // that type is the default: tests/unit/e2e/default-sizes-unpinned-census.test.ts
-    // fails otherwise. A recorded type with no entry fails the scale step.
-    //
-    // The scale step keys on the compose or master type only
-    // (deployedScaleTarget), and `scale -type` resizes the db with every
-    // other role. The 2 GB rows (cpx12, cpx11, s-1vcpu-2gb and its -amd and
-    // -intel twins, vc2-1c-2gb, g6-standard-1, DEV1-S) are the stock compose
-    // defaults (2 GB since 2026-12-02; 4 GB with --features observability)
-    // and the k8s db defaults.
+    // `scaleTo` is the scale ladder, recorded type -> scale target, keyed on the
+    // compose or master type (deployedScaleTarget); `scale -type` resizes the db
+    // with every other role. Every entry is amd64 and in the fallback catalog,
+    // every default the picker can choose has an entry, and a default's target is
+    // sold where it is the default: tests/unit/e2e/default-sizes-unpinned-census.test.ts
+    // fails otherwise. The 2 GB rows are the stock compose and k8s db defaults.
     capacityPreferences: {
       hetzner: {
         // EU only. Hetzner's 2026-06-15 repricing raised CPX ~3x in the US
@@ -192,50 +182,19 @@ export const testConfig = {
         regions: ['us-iad', 'us-ord', 'fr-par', 'us-sea'] as const,
         scaleTo: { 'g6-standard-1': 'g6-standard-2', 'g6-standard-2': 'g6-standard-4' },
       },
-      // Vultr runs all four modes (VultrProvider.SUPPORTED_TIERS). Regions are
-      // compute region ids (IATA-style) that (a) actually carry the vc2
-      // plans and (b) have a co-located Object Storage cluster (`ewr`→ewr1,
-      // `ord`→chi3, `sjc`→sjc1, `lax`→lax1, `ams`→ams1 — see
-      // VultrObjectStorageProvider.COMPUTE_TO_S3; cluster slugs are NOT
-      // region ids).
+      // Vultr runs all four modes. Regions are compute region ids that carry the
+      // vc2 plans and have a co-located Object Storage cluster
+      // (VultrObjectStorageProvider.COMPUTE_TO_S3). A plan's `locations` change
+      // over time, so the resolver re-checks the default and its scale target live
+      // at preflight. Backups land in the VULTR_STORAGE_REGION cluster (ewr1), not
+      // the compute region's, so backup traffic crosses regions.
       //
-      // (a) is not a formality: unlike Linode's global catalog, a Vultr plan
-      // carries its own `locations` array, and it FLUXES — vc2 was absent
-      // from hnl/mxp/ord on 2026-08-08 but ord carried it again on
-      // 2026-08-19, so a dated snapshot is never load-bearing here; the
-      // resolver re-checks the default and its scale target live at
-      // preflight.
-      //
-      // Backups land in whatever cluster VULTR_STORAGE_REGION names,
-      // NOT in the resolved compute region's cluster — object-storage keys
-      // are per-subscription. That subscription is still the ewr1 cluster,
-      // so with the primary now in lax, backup traffic crosses regions; it
-      // works, as it always did for a sjc/lax/ams fallback.
-      //
-      // ewr is out of this list on purpose (Brandon's call, 2026-11-30, an
-      // experiment to see whether Vultr's failures follow the region). Every
-      // Vultr e2e run since 2026-11-27 hit at least one failure on Vultr's
-      // side and all but one were in ewr: an NVMe block attach refused with
-      // "not compatible", an in-place resize that never finished, a fresh
-      // server stuck in `pending` on a host that answered "Host error (1)".
-      // The other one was ord (a fresh standby with no public network, twice
-      // on 2026-11-27). In North America only ewr, ord and lax sell the NVMe
-      // block storage the k8s tiers need (public GET /v2/regions,
-      // 2026-11-30), so lax leads and ord follows.
-      //
-      // The HA standby is not taken from this list, and the customer's
-      // default (getDefaultStandbyRegion) is ewr for both a lax and an ord
-      // primary, so Vultr pins its standby with `standbyRegion: 'ord'`. The
-      // resolver refuses loudly when the pin cannot be used; it never falls
-      // back to the default. The resolver's live plan-locations check is the
-      // flux guard: a region that loses vc2 is skipped as a primary, and a
-      // standby that cannot sell the scale target fails preflight.
-      // sjc stays for compose. Vultr runs no Kubernetes there (no NVMe block
-      // storage, VultrProvider.K8S_UNSUPPORTED_REGIONS), so the resolver
-      // skips it for v3 and v4. The ladder covers every default the picker
-      // chooses on the fixtures (default-sizes-unpinned-census: the 4 GB vc2
-      // and the 2 GB vc2 of compose and the db), and the vhf types it falls to
-      // where vc2 is out of stock, so a live stock-out still has a scale target.
+      // ewr is left out and lax leads. The standby is pinned with
+      // `standbyRegion: 'ord'` (the customer default is ewr), and the resolver
+      // refuses when the pin cannot be used. sjc runs compose only
+      // (VultrProvider.K8S_UNSUPPORTED_REGIONS). The ladder covers every default the
+      // picker chooses, plus the vhf types it falls to on a vc2 stock-out.
+      // Why: docs/decisions/2026-11-30-the-vultr-e2e-scenarios-leave-ewr.md
       vultr: {
         regions: ['lax', 'ord', 'sjc', 'ams'] as const,
         standbyRegion: 'ord',

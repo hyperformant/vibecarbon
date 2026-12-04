@@ -1,64 +1,16 @@
 /**
- * Is this bucket-delete error really "the bucket is already gone"?
+ * Is this bucket-delete error really "the bucket is already gone"? Listings
+ * lag deletes, so a sweep can find a bucket final-destroy just removed and get
+ * "no such bucket": the sweep's goal state, not a destroy regression.
  *
- * Object-storage LISTINGS lag DELETEs on every provider we sweep (the same
- * staleness family as the wal-g NoSuchBucket class): a post-scenario sweep
- * can enumerate a bucket that final-destroy removed seconds earlier, then
- * watch its own delete answer "no such bucket". That is the sweep's GOAL
- * STATE, not an enumeration failure, and must not brand the scenario a
- * destroy regression.
- *
- * Live veto 1 (run 33538738831, DO k8s-ha, 2026-09-01): the delete said "The
- * specified bucket does not exist" and the sweep read [regression]. The fix
- * matched those words.
- *
- * Live veto 2 (run 43757126064, DO k8s, 2026-11-15): final-destroy deleted
- * the backups bucket, and 1.8 s later the sweep's delete failed with the
- * message "UnknownError". Reproduced on real Spaces: for 1-3 s after a
- * delete, nyc3 still lists the bucket and answers ListObjectsV2 with HTTP
- * 404 and `<Code>NoSuchBucket</Code><Message></Message>`. AWS SDK v3 puts
- * the code on err.name / err.Code and words the empty message
- * "UnknownError" (it does the same for a bodiless 404, named NotFound). The
- * words matched nothing; the code and the status were there all along.
- *
- * So a missing-bucket answer is read three ways: the S3 code, the HTTP status
- * of a bodiless 404, and the words, on the error or anything in its `cause`
- * chain (emptyAndDeleteBucket wraps its version and multipart steps). And
- * it is never trusted alone: it is one endpoint's answer, and DO's nyc3 says
- * NoSuchBucket for a bucket that lives in sfo3 (probed 2026-11-15). So
- * `locate` (the store's locateBucket: a HeadBucket in every region the keys
- * can address) must find it nowhere, the same search destroy's
- * atBucketRegion makes.
- *
- * Live veto 3 (hetzner/compose, 2026-11-16), the opposite mistake: a deploy
- * died on a new bucket that would not answer, and for the next 20 minutes
- * that bucket answered NoSuchBucket to the delete and 404 to every HeadBucket
- * while ListBuckets on the same endpoint still showed it. Destroy and this
- * sweep both called it gone and left a billable bucket behind. A HEAD or
- * LIST in a Hetzner bucket's first second does this for up to 15 minutes
- * (bucketQuietMs in src/lib/providers/hetzner-s3.js), so "NoSuchBucket, and
- * no HeadBucket finds it" is not proof.
- *
- * The rule since then: a bucket the provider's own listing still shows is
- * never reported as gone. After the search, `relist` reads the listing once
- * more. Only a listing that was read and no longer shows the bucket makes it
- * gone. One that still shows it, or cannot be read, is "cannot tell", and
- * the sweep fails for that bucket.
- *
- * What that costs: listings lag real deletes too. Hetzner dropped 14 of 15
- * deleted buckets from ListBuckets by the first read after the delete was
- * acknowledged and the last by the second, under half a second (measured
- * 2026-11-17, all three locations); DigitalOcean keeps one for 1 to 3 s. The
- * second read comes after the failed delete and the whole HeadBucket search,
- * so it is later than the first by at least those round trips. A provider
- * whose listing lags longer than that still fails a sweep whose destroy was
- * clean. That is the side to be wrong on: a rerun clears it, and a leaked
- * bucket bills until someone finds it. Nothing here waits or asks twice to
- * ride the lag out.
- *
- * Deliberately narrow: a 403, a network error, an object-level 404
- * (NoSuchKey, NoSuchUpload) or a search that cannot tell keeps failing the
- * sweep loudly.
+ * A missing-bucket answer is read on the error or its `cause` chain by S3 code,
+ * a bodiless 404's status, or words (AWS SDK v3 words an empty 404
+ * "UnknownError"). It is never trusted alone: `locate` (HeadBucket in every
+ * region the keys reach) must find it nowhere, then `relist` must read a
+ * listing that no longer shows it. Still listed or unreadable is "cannot
+ * tell" and fails the sweep, with no wait for the lag. A 403, a network error
+ * or an object-level 404 keeps failing loudly.
+ * Why: docs/decisions/2026-11-17-a-bucket-the-provider-still-lists-is-never-reported-as-gone.md
  */
 
 /** The store's locateBucket: the region holding the bucket, or null when none does. */

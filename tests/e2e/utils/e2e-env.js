@@ -1,26 +1,11 @@
 /**
- * Shared e2e environment setup — the single source of truth for everything
- * the harness establishes before it (or any `vibecarbon` child it spawns)
- * touches the network.
- *
- * TWO CONSUMERS, ONE SETUP:
- *   - `tests/e2e/runner.ts`     — full lifecycle runs (`pnpm test:e2e*`)
- *   - `scripts/iter-step.js`    — Pattern-2 single-step iteration against a
- *                                 kept rig
- *
- * Before this module existed, iter-step hand-rolled a subset of the runner's
- * child env and inherited none of its process-level setup. The gap was not
- * theoretical: an iter-step `deploy` against a kept rig failed its public
- * health probe purely because it lacked the runner's staging-CA handling,
- * and every iter-step run silently used PRODUCTION Let's Encrypt (5 certs /
- * week / identifier) instead of staging. Both consumers now call
- * `setupE2EEnv()`, then `detectRunnerCidr()` once, then `e2eCliEnv()` per
- * child, so a change here reaches both by construction rather than by
- * remembering to copy it.
- *
- * PLAIN JS ON PURPOSE: `scripts/iter-step.js` runs under bare `node`, which
- * cannot import a `.ts` module. Types live in JSDoc; `tsconfig.e2e.json` sets
- * `allowJs: true`, so the TypeScript runner imports this unchanged.
+ * Shared e2e environment setup: everything the harness establishes before it,
+ * or any `vibecarbon` child, touches the network. tests/e2e/runner.ts and
+ * scripts/iter-step.js both call `setupE2EEnv()`, then `detectRunnerCidr()`
+ * once, then `e2eCliEnv()` per child, so a change here reaches both (a
+ * hand-rolled iter-step env once missed the staging CA and used production
+ * Let's Encrypt). Plain JS because scripts/iter-step.js runs under bare `node`;
+ * tsconfig.e2e.json sets `allowJs: true`.
  */
 
 import { randomBytes, X509Certificate } from 'node:crypto';
@@ -135,41 +120,19 @@ export function readStagingRootPems(bundlePath = STAGING_CA_BUNDLE) {
 }
 
 /**
- * Trust the Let's Encrypt staging roots — WITHOUT disabling TLS verification.
- *
- * Replaces the harness's former `NODE_TLS_REJECT_UNAUTHORIZED = '0'`, which
- * turned verification off process-wide and therefore also made a rig serving
- * a self-signed / expired / wrong-host certificate pass silently — the exact
- * class of misconfiguration these tests exist to catch. Adding four specific
- * roots keeps verification ON: staging chains validate, everything else still
- * fails.
- *
- * Two layers, because Node reads `NODE_EXTRA_CA_CERTS` exactly once at
- * process startup (verified empirically on Node 24.9: assigning
- * `process.env.NODE_EXTRA_CA_CERTS` at runtime has NO effect on this
- * process's own TLS):
- *
- *   1. `process.env.NODE_EXTRA_CA_CERTS` — for CHILD processes. Every
- *      `vibecarbon` CLI the harness spawns inherits it and starts with the
- *      staging roots already in its trust store.
- *   2. `tls.setDefaultCACertificates()` — for THIS process. Covers the
- *      runner's own in-process TLS (any in-process HTTPS or WebSocket client,
- *      any bare `fetch`) when the env var wasn't already set at startup,
- *      e.g. `tsx tests/e2e/runner.ts` invoked directly rather than through
- *      the `pnpm test:e2e*` scripts (which do set it).
- *
- * If an operator already exported `NODE_EXTRA_CA_CERTS` (corporate MITM CA,
- * etc.) we merge rather than clobber: Node accepts only ONE path in that
- * variable, so both bundles are concatenated into a temp file (named uniquely
- * per call, so concurrent harness processes can't clobber each other) and the
- * variable is pointed at that.
+ * Trust the Let's Encrypt staging roots without disabling TLS verification:
+ * never NODE_TLS_REJECT_UNAUTHORIZED=0, which would let a rig serving a
+ * self-signed, expired or wrong-host certificate pass. Node reads
+ * NODE_EXTRA_CA_CERTS once at startup, so there are two layers: the env var
+ * for child processes, and `tls.setDefaultCACertificates()` for this process
+ * when it started without it (e.g. `tsx tests/e2e/runner.ts` run directly).
+ * An operator's own NODE_EXTRA_CA_CERTS is merged, not replaced: Node takes one
+ * path, so both bundles go into a uniquely named temp file.
  *
  * @param {object} [opts]
  * @param {NodeJS.ProcessEnv} [opts.env] Env object to mutate (default `process.env`).
  * @param {string} [opts.bundlePath] Override the vendored bundle (tests).
- * @param {boolean} [opts.applyInProcess] Set false to skip layer 2 — used by
- *   unit tests that assert on the env plumbing without mutating this
- *   process's global CA store.
+ * @param {boolean} [opts.applyInProcess] Set false to skip the in-process layer (unit tests).
  * @param {(msg: string) => void} [opts.warn] Warning sink (default `console.warn`).
  * @returns {{ bundlePath: string, caCertsPath: string, merged: boolean,
  *            trustedAtStartup: boolean, appliedInProcess: boolean, rootCount: number }}
@@ -448,29 +411,20 @@ const INHERITED_STATE_PASSPHRASE_KEYS = [
 ];
 
 /**
- * Env for a spawned `vibecarbon` CLI child.
+ * Env for a spawned `vibecarbon` CLI child, shared by `runCli` (cli-runner.ts)
+ * and scripts/iter-step.js. Precedence: defaults < process.env < pins < `extra`.
+ * VIBECARBON_API_BASE and ALLOWED_SSH_IPS are pins, set after the inherited
+ * spread, so a shell export can neither send telemetry at production nor open
+ * the firewall wider than this machine.
  *
- * Shared by `runCli` (tests/e2e/utils/cli-runner.ts) and
- * `scripts/iter-step.js` so a step iterated against a kept rig runs under the
- * same env as the same step inside a full lifecycle run.
- *
- * Precedence: defaults < process.env < pins < `extra`. The real environment
- * overriding a default is deliberate (an operator can turn perf logging off
- * from the shell); per-call `extra` wins over both. VIBECARBON_API_BASE and
- * ALLOWED_SSH_IPS are PINS, set after the inherited spread, so a shell export
- * can neither send a child's telemetry at production nor open its firewall
- * wider than this machine; see their comments below.
- *
- * @param {Record<string, string | undefined>} [extra] Per-call overrides.
- *   ALLOWED_SSH_IPS is refused here: pass `runnerCidr` instead.
+ * @param {Record<string, string | undefined>} [extra] Per-call overrides;
+ *   ALLOWED_SSH_IPS is refused (pass `runnerCidr`).
  * @param {NodeJS.ProcessEnv} [base] Env to inherit (default `process.env`).
  * @param {object} [opts]
  * @param {string} [opts.provider] The scenario's compute provider. Only
- *   'hetzner' gets `HCLOUD_TOKEN`; for any other value (or none) an inherited
- *   `HCLOUD_TOKEN` is stripped so one cloud's token never rides into another's run.
- * @param {string} [opts.runnerCidr] REQUIRED: this machine's public address
- *   as one host CIDR, from `detectRunnerCidr()` at the entry point. Missing,
- *   or anything wider than one host, throws.
+ *   'hetzner' keeps `HCLOUD_TOKEN`; otherwise an inherited one is stripped.
+ * @param {string} [opts.runnerCidr] REQUIRED: this machine's address as one
+ *   host CIDR, from `detectRunnerCidr()`. Missing or wider throws.
  * @returns {Record<string, string>}
  */
 export function e2eCliEnv(extra = {}, base = process.env, opts = {}) {

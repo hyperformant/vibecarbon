@@ -1,49 +1,17 @@
 #!/usr/bin/env tsx
 /**
- * Perf-table PR collector — the CI-only counterpart to the per-provider
- * README patching runner.ts already does in-process at the end of every
- * `pnpm test:e2e:batch` invocation (see the "README perf-table refresh"
- * block in runner.ts). That in-process patch only ever touches the
- * checkout of whichever job ran it; in the provider-parallel CI topology
- * (.github/workflows/e2e-us-perf.yml) each provider runs in its OWN job on
- * its OWN ephemeral checkout, so those in-process patches are discarded
- * with the runner. This script re-derives the same patch against a single
- * shared checkout, from each leg's uploaded `e2e.db`, and opens the one PR.
- *
- * Design: no db merge. Each provider leg invokes the runner with
- * `--provider <x>`, so a leg's `e2e.db` only ever contains scenario rows
- * for that ONE provider (see db.ts's `scenarios.provider` column and
- * E2EDb.createScenario). Calling `updatePerfDataFromRun` — which walks
- * EVERY registered provider per call — against a single-provider db can
- * therefore only ever merge that db's own provider into the checked-in
- * data file: every other provider has zero scenario rows in that db, so
- * `collectProviderRunData` returns null for it and its entry is left
- * untouched. Merging leg-by-leg, sequentially, into the same data file is
- * consequently safe by construction and order-independent — there is no
- * scenario where one leg's merge could mis-attribute or clobber another
- * leg's entry. After every leg has merged, the published surfaces (the
- * unified README table, the inline markers, and the carbon component's
- * data copy) re-render ONCE as pure functions of the merged data file.
+ * Perf-table PR collector for CI (.github/workflows/e2e-us-perf.yml), where
+ * each provider runs in its own job and checkout. It merges each leg's
+ * uploaded `e2e.db` into the checked-in perf data with `updatePerfDataFromRun`,
+ * re-renders the published surfaces once and opens the one PR. No db merge is
+ * needed: a leg's db holds only its own provider's scenarios, so its merge
+ * cannot touch another provider's entry, in any order.
  *
  * Usage: npx tsx tests/e2e/metrics/publish-perf-pr.ts <artifacts-dir>
  *
- * <artifacts-dir> is the root `actions/download-artifact@v8` extracted
- * into via `pattern: e2e-results-*`. Layout depends on how many artifacts
- * matched: with TWO OR MORE (both legs uploaded), each lands in its own
- * `<artifact-name>/` subdirectory (`e2e-results-hetzner/e2e.db`,
- * `e2e-results-digitalocean/e2e.db`). With EXACTLY ONE match — the default
- * single-provider dispatch, or a partial-green run where the other leg died
- * before ever uploading — download-artifact extracts it FLATTENED directly
- * into the root with no subdirectory at all (`isSingleArtifactDownload ||
- * mergeMultiple || artifacts.length === 1`, a documented v5+ behavior
- * change, not something `merge-multiple: false` turns off). See
- * `discoverLegArtifacts`'s flattened-layout fallback below — missing this
- * case originally meant a single-provider dispatch (the default!) silently
- * published nothing, ever (task-8-review.md C-1). A leg whose job died
- * before ever producing a db (or whose upload warned-and-skipped on
- * `if-no-files-found`) simply has no artifact at all and is silently
- * omitted — that provider's block gets no patch attempt this run, exactly
- * like any other partial-coverage run.
+ * download-artifact puts each of two or more artifacts in its own
+ * `<artifact-name>/` directory, but a single match lands flattened in the root
+ * (discoverLegArtifacts handles both). A leg that uploaded nothing is skipped.
  */
 
 import { execFileSync } from 'node:child_process';

@@ -1,24 +1,9 @@
 /**
- * Provider-aware server-type snapshot capture for verify-scale.
- *
- * Query the cloud provider for the current server-type/size of every IP in
- * `ips`. Returns `{ ip: typeName }`. Best-effort: an unreachable API or IPs
- * that don't match any project server fall back to an empty record so the
- * verify-scale assertion (`tests/e2e/scenarios/_run-lifecycle.ts`) can
- * degrade to comparing each server's own size over ssh
- * (./server-hardware.ts) rather than hard-failing.
- *
- * Extracted from a `_run-lifecycle.ts`-local closure (M3 Task 9e) so it's
- * independently unit-testable with a mocked `fetch` — same rationale as
- * Task 8's `extractRegistryMirrorAddress` (see `ssh.ts`). The Hetzner path
- * kept the pre-extraction closure's retry/backoff constants; since the
- * 2026-07-30 truncated-listing sweep it also walks pagination like its
- * DigitalOcean sibling. The old single `per_page=100` GET exceeded the
- * documented max of 50 (Hetzner Cloud OpenAPI spec: "The default value is
- * 25, the maximum value is 50 except otherwise specified"), so it was out
- * of contract and served at most one bounded page — fine at today's batch
- * sizes, but exactly the "fits today" assumption that leaked six orphaned
- * volumes elsewhere.
+ * Server-type snapshot for verify-scale: the current type of every IP in
+ * `ips`, as `{ ip: typeName }`. Best effort: an API failure or unmatched IPs
+ * give an empty record, and verify-scale falls back to asking each server its
+ * size over ssh (./server-hardware.ts). Walks every page (provider-pages.ts);
+ * Hetzner caps `per_page` at 50.
  */
 
 import { type PageDialect, walkProviderPages } from './provider-pages.js';

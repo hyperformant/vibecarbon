@@ -301,27 +301,12 @@ export function runAddFeatures(features: string[], options: RunOptions): Promise
 }
 
 /**
- * Run vibecarbon deploy.
- *
- * The PR-4/5/6 CLI sweep collapsed deploy's settable surface to four flags:
- * `-y`, `-mode <compose|compose-ha|k8s|k8s-ha>`, `-region <id>`, `-full`.
- * Everything else (domain, dnsProvider, serverType, secondaryRegion, build
- * mode, autoscale bounds) now lives in `.vibecarbon.json` envConfig and is
- * read by `gatherDeploymentConfig` under `-y`. We seed those here before
- * invoking the CLI so the deploy has every value it needs without prompting.
- *
- * Build mode (compose `direct`/`local`/`push`) is auto-detected by the new
- * `resolveBuildMode` based on `cicdEnabled` + docker availability. E2E
- * never runs `vibecarbon configure`, so cicdEnabled stays false and compose
- * resolves to 'local' (when docker is on the host) or 'direct' otherwise —
- * functionally equivalent to the old explicit `--direct`.
- *
- * Autoscale bounds (`minWorkers`/`maxWorkers`) are no longer part of any
- * deploy surface — only `--expanded` e2e runs need wider bounds and
- * that tier was retired from the new CLI. Passing them here is a no-op;
- * we throw if the caller actually requests expanded bounds so the gap is
- * visible rather than silently producing a meaningless verify-autoscale
- * test against the (1, 3) default.
+ * Run vibecarbon deploy. Deploy takes only `-y`, `-mode`, `-region` and
+ * `-full`; everything else (domain, dnsProvider, serverType, secondaryRegion)
+ * lives in `.vibecarbon.json` envConfig, seeded here so `-y` never prompts.
+ * Build mode resolves to `local` (docker present) or `direct`, since e2e never
+ * enables CI/CD. Autoscale bounds are on no deploy surface, so asking for
+ * expanded bounds throws rather than silently testing the (1, 3) default.
  */
 export function runDeploy(
   env: string,

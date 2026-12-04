@@ -1,33 +1,15 @@
 /**
- * Observability feature verification checks (Grafana, Prometheus).
- *
- * Grafana sits behind the super-admin ForwardAuth middleware in every mode:
- *   - k8s:     https://{domain}/admin/grafana   (IngressRoute PathPrefix
- *              `/admin/grafana` + `admin-auth`, services/observability/k8s/
- *              ingressroute.yaml; Grafana serves the sub-path itself)
- *   - compose: https://grafana.{domain}          (router `Host(grafana.${DOMAIN})`
- *              + `super-admin-auth@file`, services/observability/compose/
- *              docker-compose.prod.yml)
- * Prometheus has no public route in either mode; it is reached only through
- * Grafana's datasource proxy (datasource uid `prometheus`, provisioned in
- * volumes/grafana/provisioning/datasources/datasources.yml and the k8s
- * grafana-provisioning ConfigMap).
- *
- * RCA 2026-10-19 (tests/results/e2e.db): the old checks never reached Grafana.
- * k8s probed `/grafana/api/health` (wrong prefix) and passed on the app's SPA
- * catch-all page (`200` + HTML, "HTML response (auth page)"); compose passed on
- * the ForwardAuth 401 ("behind auth middleware (expected)"). Every historical
- * pass was hollow. These checks act as the super admin instead: the admin
- * session from auth_admin_login mints the `vc-admin-token` ForwardAuth cookie
- * (POST /api/v1/admin/forwardauth-cookie, carbon/AGENTS.md "Session Cookies &
- * ForwardAuth"), and only Grafana's own JSON counts:
- *   - grafana_route_protected: no cookie gets 401/403 or a redirect to the
- *     app's /login. Never the app's 404, never 200 content.
- *   - grafana_health:     the cookie gets 200 `{"database":"ok"}`.
- *   - prometheus_targets: the cookie gets Prometheus' targets JSON with at
- *     least one active target `up`.
- *
- * All checks are fault-tolerant and never throw.
+ * Observability checks (Grafana, Prometheus). Grafana sits behind the
+ * super-admin ForwardAuth in every mode: k8s at https://{domain}/admin/grafana
+ * (services/observability/k8s/ingressroute.yaml), compose at
+ * https://grafana.{domain} (docker-compose.prod.yml). Prometheus is reached
+ * only through Grafana's datasource proxy (uid `prometheus`). The checks mint
+ * the `vc-admin-token` cookie from the auth_admin_login session, and only
+ * Grafana's own JSON counts: grafana_route_protected (no cookie: 401/403 or a
+ * redirect to /login, never the app's 404 or 200), grafana_health (200
+ * `{"database":"ok"}`), prometheus_targets (an active target `up`). They
+ * never throw.
+ * Why: docs/decisions/2026-10-19-a-check-reads-real-content-never-just-a-response.md
  */
 
 import { performance } from 'node:perf_hooks';

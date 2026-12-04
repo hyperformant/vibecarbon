@@ -1,32 +1,15 @@
 /**
- * Primary-only add-on checks for the HA scenarios: the add-ons that write to
- * the database (n8n, metabase) stay off the standby and come up when a node is
- * promoted, with the database left alone by the promotion.
- *
- *   - standby_primary_only_absent   compose-ha at verify-deploy: the standby
- *                                    holds no container for a scaled-to-zero
- *                                    add-on service (docker ps -a).
- *   - promoted_primary_only_running compose-ha after a promotion: the promoted
- *                                    node runs every promotion service (State
- *                                    running; a restarting one does not pass).
- *   - n8n_key_shared                HA, n8n enabled: both nodes/clusters hand n8n the
- *                                    same N8N_ENCRYPTION_KEY (SHA-256 fingerprints
- *                                    computed remotely; the value never leaves).
- *   - promoted_addons_ready         k8s-ha after a promotion: every failover
- *                                    add-on Deployment on the promoted
- *                                    cluster reaches readyReplicas >= 1
- *                                    within one 600s deadline (failover does
- *                                    not wait on add-ons: Metabase's cold JVM
- *                                    start and Pending pods take minutes).
- *
- * Every list comes from src/lib/services/standby-policy.js, never a literal.
- * With no add-on of the relevant kind enabled a check reports `skip` (the
- * feature is off, so there is nothing to prove). Every e2e run is stock (no
- * add-ons, tests/config.ts), so on the matrix these all skip; they prove the
- * standby policy on a run given `--features` with the add-ons. With add-ons
- * enabled but no SSH handle a check FAILS, never skips: HA scenarios always
- * have a handle (hollow-pass-census.test.ts). Remote commands are fixed text
- * built from the project name, never user input.
+ * Primary-only add-on checks for HA: add-ons that write to the database (n8n,
+ * metabase) stay off the standby and come up on promotion.
+ *   - standby_primary_only_absent: the compose-ha standby has no container for one.
+ *   - promoted_primary_only_running: the compose-ha promoted node runs each one.
+ *   - n8n_key_shared: both sides hold the same N8N_ENCRYPTION_KEY (SHA-256
+ *     fingerprints computed remotely).
+ *   - promoted_addons_ready: on k8s-ha, each add-on Deployment reaches
+ *     readyReplicas >= 1 within 600 s (failover does not wait on add-ons).
+ * Lists come from src/lib/services/standby-policy.js. With no such add-on a
+ * check skips (every stock e2e run); with add-ons but no SSH handle it fails
+ * (hollow-pass-census.test.ts). Remote commands are fixed text.
  */
 
 import { isComposeTier } from '../../../src/lib/deploy/tier-registry.js';

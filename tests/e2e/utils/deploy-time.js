@@ -1,29 +1,14 @@
 /**
- * What a cold deploy's budget measures, read from its `[perf]` lines.
+ * What a cold deploy's budget measures, read from its `[perf]` lines. One
+ * module, so the check (tests/e2e/checks/deploy-budget.ts) and the calibrator
+ * (scripts/calibrate-deploy-budgets.js) measure the same quantity.
  *
- * One module, because the check that judges a deploy
- * (tests/e2e/checks/deploy-budget.ts) and the script that sizes the budgets
- * from past deploys (scripts/calibrate-deploy-budgets.js, plain Node) must
- * measure the same quantity: a budget calibrated on one number and judged on
- * another would pass or fail for the wrong reason.
- *
- * `deploy.total` holds two waits that are not the deploy's own work:
- *
- * - the TLS first look (`deploy.tls.ready` plus `deploy.tls.snapshot`): the
- *   CA validating the new server's HTTP-01 challenge;
- * - the provider's server create: the time from asking the cloud for a server
- *   to the cloud reporting it made, timed per resource from the Pulumi engine
- *   events (`[perf] <stem>.resource.<Type>.<name>`, lib/iac/resource-timing.js).
- *   The same Hetzner k8s deploy saw 29-52 s on most runs and 173-192 s on a
- *   slow day, and a DigitalOcean incident held one droplet 558 s.
- *
- * Only the LONGEST server create is taken out, on purpose. A deploy's servers
- * are created in parallel, so the longest is the provider's wait on the
- * critical path. If our code ever serialized the creates again (a real
- * regression once: ff9a3a00 built each Hetzner worker's replacement trigger
- * from its master's id, so no worker started until the master was made), the
- * creates after the first would add up and that extra time would still count
- * against the deploy.
+ * `deploy.total` holds two waits that are not the deploy's work: the TLS
+ * first look (`deploy.tls.ready` plus `deploy.tls.snapshot`) and the
+ * provider's server create (`[perf] <stem>.resource.<Type>.<name>`,
+ * lib/iac/resource-timing.js). Only the longest server create comes out:
+ * creates run in parallel, so if our code serialized them again (ff9a3a00
+ * once did) the extra time still counts against the deploy.
  */
 
 import { timedTypeName } from '../../../src/lib/iac/resource-timing.js';

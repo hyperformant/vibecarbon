@@ -1,65 +1,15 @@
 /**
- * Per-provider, per-mode, per-class cold-deploy budgets, judged from the deploy's own CLI log.
- *
- * A cold deploy (the e2e db's classifyColdWarm: no passing deploy for the
- * project and env in 24 h, which is every scenario's first deploy) must fit
- * two budgets (ruling D1):
- *
- * - DEPLOY-OWNED: `deploy.total` minus the TLS first look (`deploy.tls.ready`
- *   plus `deploy.tls.snapshot`) and minus the provider's server create, the
- *   work the deploy controls. A first-ever deploy waits up to 180 s for Let's
- *   Encrypt's HTTP-01 validation (the CA fetching the challenge from the new
- *   server); that wait is the CA's, not ours.
- * - END-TO-END: `deploy.total` minus the provider's server create, a
- *   first-ever deploy with TLS issued.
- *
- * The provider's server create is the single longest server-create timing in
- * the deploy (`[perf] deploy.<stem>.resource.<Type>.<name>`, `<Type>` from the
- * provider's SERVER_RESOURCE_TYPE). How long a cloud takes to make a server is
- * nothing our code can change: Hetzner server creates took 29-52 s on most
- * runs and 173-192 s on a slow day for the same deploy, and a DigitalOcean
- * incident held one droplet 558 s, each failing a budget the rest of the deploy
- * was well inside. Only the longest is taken out, because creates run in
- * parallel: if our code ever serialized them, the extra time still counts.
- * tests/e2e/utils/deploy-time.js measures it, for this check and for the
- * calibration alike. A cold deploy always creates servers, so a log without
- * a server create for its provider fails. The verdict names the server
- * create, so a slow provider still shows.
- *
- * `deploy.total` starts when executeDeployment does (after config gathering
- * and the local preflight) and ends at the success outro.
- *
- * Budgets are keyed on provider + mode + CPU class (deploy-budgets.json). A
- * provider + mode that has never passed a cold deploy is judged against a
- * seeded row (`samples: 0`, the mean of that mode's calibrated rows on the
- * other providers), and the verdict says the number is a seed. A class no
- * stock deploy has calibrated yet keeps the row it had before e2e runs were
- * stock (`carriedOver`, measured from runs since `carriedFromSince`), a looser
- * number, and the verdict says the row was carried. A combination with no row
- * at all fails with `no budget yet`: it is never a pass for want of a number.
- *
- * Hard limits, no uplink exemption: the cold image delta's bytes are asserted
- * too (10 MB), so a slow uplink moves a deploy by seconds, not minutes. If
- * real runs miss, the budgets are recalibrated from data, never loosened
- * silently.
- *
- * HA cold deploys also hold the state-lock invariants (ruling R6b): no
- * `backpressure` in any `[state] up` line, and a lock wait of at most 15 s. An
- * HA pair takes no state lock (src/lib/iac/state-lock.js), so a wait should be
- * near zero and the 15 s is the alarm that something brought one back.
- * compose-ha's infra fan must stay within 1.25x its slower arm.
- * k8s-ha's standby must not wait on its database for a minute, and the early
- * replication transport must not fail.
- *
- * Never a hollow pass: a log without the markers a judgement rests on fails
- * (tests/unit/e2e/hollow-pass-census.test.ts registers this check). A failure
- * names the three slowest markers, so the message says where the time went.
- *
- * Budgets are for stock deploys (the app and its database, no add-ons: the
- * e2e baseline, tests/config.ts). A deploy that ran with add-ons is not what
- * a budget was calibrated from (scripts/calibrate-deploy-budgets.js counts
- * stock samples only), so the check reports `skip` naming the add-ons,
- * never a verdict.
+ * Per-provider, per-mode, per-class cold-deploy budgets, judged from the
+ * deploy's CLI log (ruling D1). DEPLOY-OWNED is `deploy.total` minus the TLS
+ * first look (`deploy.tls.ready` plus `deploy.tls.snapshot`) and the longest
+ * server create (tests/e2e/utils/deploy-time.js); END-TO-END keeps the TLS.
+ * A cold log without a server create fails. Rows come from deploy-budgets.json:
+ * a seeded (`samples: 0`) or `carriedOver` row says so in the verdict, and no
+ * row fails `no budget yet`. The image delta is capped at 10 MB. HA deploys
+ * also hold the state-lock invariants (ruling R6b: no `backpressure`, lock wait
+ * <= 15 s), compose-ha's 1.25x fan and k8s-ha's standby waits. A log missing a
+ * marker fails (hollow-pass-census.test.ts); a deploy with add-ons is a `skip`.
+ * Why: docs/decisions/2026-11-14-deploy-budgets-fail-a-doubled-deploy-not-ordinary-variance.md
  */
 
 import { readFileSync } from 'node:fs';
