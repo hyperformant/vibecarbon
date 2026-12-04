@@ -191,6 +191,18 @@ describe('settlePendingTelemetry', () => {
     }
   });
 
+  it('forgets an aborted post even when its fetch ignores the signal', async () => {
+    fetchImpl.mockImplementation(() => new Promise(() => {}));
+    recordCommandStart('deploy', opts());
+    await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
+    await settlePendingTelemetry({ graceMs: 10 });
+
+    // Fake timers never fire the grace, so a settle still waiting on the
+    // stuck post would hang here.
+    vi.useFakeTimers();
+    await settlePendingTelemetry({ graceMs: 250 });
+  });
+
   it('never rejects', async () => {
     // Settles only on abort, like real fetch: a post that never settles stays
     // in the module-level pendingPosts and stalls every later settle test.
