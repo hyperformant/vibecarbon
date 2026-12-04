@@ -2,9 +2,10 @@
  * Runs an update plan, one server at a time, in the plan's order: install the
  * host reporter, install Ubuntu's security updates, update Docker on compose,
  * then restart when the server needs it. A restart on k8s cordons first
- * (drains a worker), reboots, waits for proof the server is back, then
- * uncordons. The run stops at the first step that fails and touches no later
- * server.
+ * (drains a worker; on the master and the db node deletes only the pods that
+ * have a copy Ready on another node), reboots, waits for proof the server is
+ * back, then uncordons. The run stops at the first step that fails and touches
+ * no later server.
  *
  * Every wait is bounded and proves freshness instead of trusting what the
  * cluster API says: for about 40 s after a reboot the API still shows the node
@@ -118,13 +119,15 @@ const UPGRADE_ARGV = [
  * can schedule the reboot again under the same name. systemd-run already gives
  * its timers RemainAfterElapse=no; the flag only states it. It is a timer
  * setting (systemd.timer(5)), so it goes on the timer: with -p it would go to
- * the service, which refuses it.
+ * the service, which refuses it. AccuracySec is stated because a timer's
+ * default is one minute, and systemd may fire it anywhere in that window.
  */
 const REBOOT_ARGV = [
   'systemd-run',
   '--on-active=2',
   '--collect',
   '--timer-property=RemainAfterElapse=no',
+  '--timer-property=AccuracySec=100ms',
   '--unit=vibecarbon-update-reboot',
   'systemctl',
   'reboot',
@@ -227,6 +230,15 @@ export const drainArgv = (node) => [
   node,
   '--ignore-daemonsets',
   '--delete-emptydir-data',
+  '--timeout=300s',
+];
+/** Deletes the named pods and waits until they are gone. */
+export const deletePodsArgv = (namespace, names) => [
+  'delete',
+  'pod',
+  '-n',
+  namespace,
+  ...names,
   '--timeout=300s',
 ];
 export const uncordonArgv = (node) => ['uncordon', node];
@@ -364,6 +376,36 @@ const hasPodBack = (uid, pods, sinceSeconds, except = null) =>
       p?.status?.phase === 'Running' &&
       readySince(p, sinceSeconds),
   );
+
+/**
+ * The pods on `node` whose ReplicaSet has a pod Ready on another node, by
+ * namespace. A pod that restarts in place stays listed as Ready at its old
+ * address until the kubelet reports again, and requests sent there fail
+ * while the other pod answers. Deleted before the reboot, it is out of
+ * rotation at once.
+ *
+ * @param {object[]} pods every pod in the cluster
+ * @param {string} node
+ * @returns {Map<string, string[]>} pod names by namespace
+ */
+export function podsWithACopyElsewhere(pods, node) {
+  const live = (p) => !p?.metadata?.deletionTimestamp;
+  const elsewhere = new Set(
+    pods
+      .filter((p) => p?.spec?.nodeName !== node && live(p) && p?.status?.phase === 'Running')
+      .filter((p) => readySince(p, 0))
+      .map(controllerUid),
+  );
+  const found = new Map();
+  for (const pod of pods) {
+    if (pod?.spec?.nodeName !== node || !live(pod)) continue;
+    const ref = controllerOf(pod);
+    if (ref?.kind !== 'ReplicaSet' || !elsewhere.has(ref.uid)) continue;
+    const namespace = pod.metadata.namespace;
+    found.set(namespace, [...(found.get(namespace) ?? []), pod.metadata.name]);
+  }
+  return found;
+}
 
 /**
  * The controllers of the pods running on a node, Jobs left out: each must
@@ -957,6 +999,21 @@ async function restartServer(step, outcome, run) {
       } catch (err) {
         return failed('drain', err, DRAIN_TIMEOUT_MS, beforeHint());
       }
+    } else {
+      // The master and the db node keep the pods only they can run. A pod
+      // with a copy Ready on another node leaves first (podsWithACopyElsewhere).
+      try {
+        const pods = JSON.parse(await kubectl(ALL_PODS_ARGV)).items ?? [];
+        const leaving = [...podsWithACopyElsewhere(pods, node)];
+        if (leaving.length > 0) {
+          await timed(deps, target, 'drain', async () => {
+            for (const [namespace, names] of leaving)
+              await kubectl(deletePodsArgv(namespace, names), { timeout: DRAIN_TIMEOUT_MS });
+          });
+        }
+      } catch (err) {
+        return failed('drain', err, DRAIN_TIMEOUT_MS, beforeHint());
+      }
     }
     // What runs on the node now, after the drain, is what must come back.
     try {
@@ -1156,6 +1213,8 @@ async function restartServer(step, outcome, run) {
   return outcome;
 }
 
+const ALL_PODS_ARGV = ['get', 'pods', '-A', '-o', 'json'];
+
 /** The node's pods, by the node they are bound to. */
 const nodePodsArgv = (node) => [
   'get',
@@ -1192,7 +1251,8 @@ const nodePodsArgv = (node) => [
  * A drained worker keeps only DaemonSet pods: the provider's CSI node plugin
  * where it has one (servicelb is disabled, so there are no svclb pods). Where
  * it has none the list is empty, and the proof is the boot id, Ready and the
- * lease. On the master and the db node the pods restart in place.
+ * lease. On the master and the db node the pods restart in place, but for
+ * the ones deleted before the reboot (podsWithACopyElsewhere).
  *
  * @param {{ node: string, workloads: ReturnType<typeof workloadsOf>, sinceSeconds: number, read: (argv: string[]) => Promise<string> }} input
  * @returns {Promise<{ done: boolean, seen?: string }>}
