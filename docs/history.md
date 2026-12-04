@@ -4060,6 +4060,8 @@ The same change moves the images those installs pull from Docker Hub onto our gh
 **Do not undo:** do not drop the controller to 1 replica or tolerate the db taint to make a standby read green. A new workload with 2 or more replicas and required hostname anti-affinity must be relaxed by its master.
 
 **Guard:** `tests/unit/deploy/kube-system-placement-census.test.ts` (the upstream releases are kept in `tests/fixtures/kube-system-manifests/`), `tests/unit/providers/vultr-k8s-user-data.test.ts` and `tests/integration/docker/kube-system-placement.test.ts`, which asks a real k3s scheduler.
+
+Replaced on 2026-12-04 (#TBD): the patch after the install did not fix it, and the same patch run once on an existing cluster does not either. The rule is now built into the manifest before its one apply; see "A master builds its pod template changes into the manifest it applies".
 #### 2026-12-02: A project sweep never waits on a silent API, and one provider's failure does not stop the rest (#651)
 
 Every network call the e2e sweeps make now has a bound that fails. The REST calls go through `boundedFetch` (`tests/e2e/utils/bounded-fetch.js`, 30 s, no retry), the DigitalOcean Spaces ListBuckets client has a 10 s connect and 15 s silence bound with one try, and `fetchWithRetry` gives each attempt 60 s. `tests/e2e/sweep-project.ts` loads the network defaults, prints `<project> (<provider>): sweeping...` before each provider, carries on past a provider that throws, and exits 1 listing every provider that threw or could not read a listing.
@@ -5013,6 +5015,18 @@ compose file and Dockerfile), `tests/unit/template/addon-first-boot.test.ts`,
 `tests/unit/autoscaler/manifest.test.ts` and
 `tests/unit/autoscaler/service-roundtrip.test.ts` (the health port).
 
+#### 2026-12-04: A master builds its pod template changes into the manifest it applies (#TBD)
+
+Every change a master makes to an upstream CSI pod template is now a kustomize patch built into the fetched manifest before its one `kubectl apply` (`csi_patch` in `carbon/cloud-init/k3s/_csi-image-mirror.sh`, with the script's `CSI_PATCHES`): Vultr's preferred anti-affinity on `csi-vultr-controller` and the universal toleration on `csi-vultr-node`, DigitalOcean's toleration on `csi-do-node`, and Hetzner's `HCLOUD_VOLUME_EXTRA_LABELS` on `hcloud-csi-controller`. No boot script patches or sets anything on a workload after an apply. A build that fails stops the boot before anything is applied, and the Vultr install also stops if the built manifest still carries the required term. DigitalOcean's driver install now stops the boot when its three tries run out, as the Linode, Vultr and Scaleway installs do; before, only its toleration patch did.
+
+**Why:** vultr/k8s-ha failed `verify-status` with "standby: kube-system 6/7" and `csi-vultr-controller-1` Pending for good (run 47266814350), the failure #651 was meant to end. #651 relaxed the rule with a `kubectl patch` after the apply. By then pod 0 existed with upstream's required term. The scheduler holds a new pod to an existing pod's required anti-affinity ("didn't satisfy existing pods anti-affinity rules"), so pod 1, made from the patched template, could not share the standby's one schedulable node, and an OrderedReady StatefulSet never remakes pod 0 while pod 1 is not Ready. The earlier Docker test passed because it started both replicas at once and deleted every pod after the patch, which no master does. The toleration patches and the `set env` were the same shape with a milder cost: a DaemonSet or Deployment rolls its pods, so they could not deadlock, but each rolled a workload during boot, and the `set env` only warned when it failed, which leaves volumes with no project label.
+
+**Compatibility note:** a cluster built before this keeps its cloud-init install. An existing Vultr cluster with one schedulable node whose second controller replica is Pending needs `kubectl -n kube-system delete pod csi-vultr-controller-0` once, after the #651 patch is on the StatefulSet: pod 0 comes back from the patched template and pod 1 can then share its node.
+
+**Do not undo:** do not move a pod template change back to a `kubectl patch`, `kubectl set` or a rollout restart after the apply, on any provider. A pod made between the apply and the patch keeps the old value, and whether its controller ever replaces it depends on the kind. Do not apply the fetched manifest when the build fails.
+
+**Guard:** `tests/unit/deploy/boot-no-post-apply-patch-census.test.ts` (walks every script in `carbon/cloud-init/k3s/` for an in-place kubectl line, and runs each master's install steps against a recording kubectl), `tests/unit/deploy/kube-system-placement-census.test.ts`, `tests/unit/providers/vultr-k8s-user-data.test.ts`, and `tests/integration/docker/kube-system-placement.test.ts`, which builds each manifest with a real kustomize, places it with a real k3s scheduler as a StatefulSet orders its pods, and keeps the retired order as a case that must deadlock.
+
 ## Added and later removed
 
 | What | Removed | Why |
@@ -5068,6 +5082,9 @@ compose file and Dockerfile), `tests/unit/template/addon-first-boot.test.ts`,
 8. **Checks that pass on nothing.** A check satisfied by an error page, a
    guard matching dead code, unit tests reaching real hosts, checks that were
    always skipped. (#226, #352, #439, #457)
+9. **Patching an object after its apply.** A pod made in between keeps the
+   old value, or the next apply and the patch roll the workload in turns.
+   Every fix rendered the value into the one apply. (#306, #651, 2026-12-04)
 
 ## Provider facts that shaped the design
 

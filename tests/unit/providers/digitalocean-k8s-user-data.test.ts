@@ -14,6 +14,7 @@
 import { describe, expect, it } from 'vitest';
 import { csiImageRewriteVars, loadCloudInit } from '../../../src/lib/iac/cloud-init.js';
 import { DigitalOceanProvider } from '../../../src/lib/providers/digitalocean.js';
+import { renderedCsiPatches } from '../../_shared/csi-install-rewrite.js';
 
 const masterVars = {
   k3s_version: 'v1.37.2+k3s1',
@@ -88,14 +89,16 @@ describe('M3 Task 3 — DigitalOceanProvider k8s user-data statics', () => {
       expect(rendered).not.toMatch(/hetzner|hcloud|floating|10\.0\.1\./i);
     });
 
-    it('M3 Task 9d: the rendered output patches csi-do-node with a universal toleration (survives full var substitution)', async () => {
+    it('M3 Task 9d: the rendered output builds a universal toleration into csi-do-node (survives full var substitution)', async () => {
       const rendered = await DigitalOceanProvider.getK8sMasterUserData(masterVars);
-      expect(rendered).toContain(
-        'kubectl patch daemonset csi-do-node -n kube-system --type=merge -p',
-      );
-      expect(rendered).toContain(
-        '{"spec":{"template":{"spec":{"tolerations":[{"operator":"Exists"}]}}}}',
-      );
+      expect(renderedCsiPatches(rendered)).toEqual([
+        {
+          apiVersion: 'apps/v1',
+          kind: 'DaemonSet',
+          metadata: { name: 'csi-do-node', namespace: 'kube-system' },
+          spec: { template: { spec: { tolerations: [{ operator: 'Exists' }] } } },
+        },
+      ]);
     });
   });
 

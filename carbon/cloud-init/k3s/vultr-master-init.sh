@@ -120,49 +120,16 @@ fi
 
 # Install the Vultr CSI driver (v0.19.1; its images are pinned inside the
 # manifest, a file in the driver's repo at the tag), on our mirrors
-# (csi_fetch_mirrored).
-CSI_INSTALL_OK=false
-for i in 1 2 3; do
-  if csi_fetch_mirrored https://raw.githubusercontent.com/vultr/vultr-csi/v0.19.1/docs/releases/v0.19.1.yml /root/csi-driver.yaml \
-    && kubectl apply -f /root/csi-driver.yaml; then
-    CSI_INSTALL_OK=true
-    break
-  fi
-  echo "CSI driver install attempt $i failed, retrying in 10s..."
-  sleep 10
-done
-if [ "$CSI_INSTALL_OK" != "true" ]; then
-  echo "FATAL: could not install the Vultr CSI driver after 3 attempts -- no volume could be provisioned" >&2
-  exit 1
-fi
-
+# (csi_fetch_mirrored), with two changes to upstream's pod templates built
+# into the manifest before the one apply (csi_patch), so a version bump still
+# starts from upstream's file and no pod is ever made from its template.
+#
 # csi-vultr-node, the node plugin, ships with no tolerations, so it never
 # runs on the db node (tainted dedicated=db:NoSchedule at join). That node's
 # CSINode then never gets the driver's `region` topology key, and the db's
 # volume, whose PV requires it, can never attach there: the db pod waits
 # Pending for good. A single bare {operator: Exists} tolerates every taint.
-# Applied as a patch, not baked into a copy of the manifest, so a version
-# bump still pulls upstream's file unchanged. `--type=merge` replaces the
-# tolerations list whole, which is safe while upstream ships none: re-check
-# on a bump.
-CSI_NODE_TOLERATION_OK=false
-for i in 1 2 3; do
-  if kubectl patch daemonset csi-vultr-node -n kube-system --type=merge -p \
-      '{"spec":{"template":{"spec":{"tolerations":[{"operator":"Exists"}]}}}}'; then
-    CSI_NODE_TOLERATION_OK=true
-    break
-  fi
-  echo "csi-vultr-node toleration patch attempt $i failed, retrying in 10s..."
-  sleep 10
-done
-if [ "$CSI_NODE_TOLERATION_OK" != "true" ]; then
-  echo "FATAL: could not patch csi-vultr-node with a universal toleration after 3 attempts -- the db pod (and any pod on a tainted dedicated node) would wait Pending for good with a volume node affinity conflict" >&2
-  echo "csi-vultr-node DaemonSet status:"
-  kubectl get daemonset csi-vultr-node -n kube-system -o wide 2>&1 || true
-  kubectl describe daemonset csi-vultr-node -n kube-system 2>&1 || true
-  exit 1
-fi
-
+#
 # csi-vultr-controller, the controller StatefulSet, ships 2 replicas with
 # REQUIRED pod anti-affinity on the hostname. A cluster with one schedulable
 # node (a pilot-light standby: the master plus a db node tainted
@@ -173,26 +140,35 @@ fi
 # which is the point of two: a StatefulSet pod on a dead node is not replaced
 # until the node is gone, so the replica on another node keeps attach and
 # detach working when a worker dies. We do not tolerate the db taint instead:
-# the controller has no business on the db node. Applied as a patch, like the
-# node toleration above; `--type=merge` with a null drops the required term,
-# and the same patch twice changes nothing. It lands seconds after the apply,
-# before a volume waits on either replica, so the pod template change rolls
-# nothing that matters.
-CSI_CONTROLLER_SPREAD_OK=false
+# the controller has no business on the db node. The null drops the required
+# term. It was a kubectl patch after the apply until run 47266814350: pod 0
+# already existed with the required term, the scheduler holds a newcomer to an
+# EXISTING pod's required anti-affinity, and an OrderedReady StatefulSet never
+# rolls pod 0 while pod 1 is not Ready, so the standby still read 6/7.
+CSI_PATCHES='- patch: |
+    apiVersion: apps/v1
+    kind: DaemonSet
+    metadata: {name: csi-vultr-node, namespace: kube-system}
+    spec: {template: {spec: {tolerations: [{operator: Exists}]}}}
+- patch: |
+    apiVersion: apps/v1
+    kind: StatefulSet
+    metadata: {name: csi-vultr-controller, namespace: kube-system}
+    spec: {template: {spec: {affinity: {podAntiAffinity: {requiredDuringSchedulingIgnoredDuringExecution: null, preferredDuringSchedulingIgnoredDuringExecution: [{weight: 100, podAffinityTerm: {labelSelector: {matchLabels: {app: csi-vultr-controller}}, topologyKey: kubernetes.io/hostname}}]}}}}}'
+CSI_INSTALL_OK=false
 for i in 1 2 3; do
-  if kubectl patch statefulset csi-vultr-controller -n kube-system --type=merge -p \
-      '{"spec":{"template":{"spec":{"affinity":{"podAntiAffinity":{"requiredDuringSchedulingIgnoredDuringExecution":null,"preferredDuringSchedulingIgnoredDuringExecution":[{"weight":100,"podAffinityTerm":{"labelSelector":{"matchLabels":{"app":"csi-vultr-controller"}},"topologyKey":"kubernetes.io/hostname"}}]}}}}}}'; then
-    CSI_CONTROLLER_SPREAD_OK=true
+  if csi_fetch_mirrored https://raw.githubusercontent.com/vultr/vultr-csi/v0.19.1/docs/releases/v0.19.1.yml /root/csi-driver.yaml \
+    && csi_patch /root/csi-driver.yaml "$CSI_PATCHES" \
+    && { ! grep -q requiredDuringSchedulingIgnoredDuringExecution /root/csi-driver.yaml || { echo "FATAL: the Vultr CSI manifest still requires its replicas on separate nodes after the patch -- the second would wait Pending for good on a cluster with one schedulable node" >&2; exit 1; }; } \
+    && kubectl apply -f /root/csi-driver.yaml; then
+    CSI_INSTALL_OK=true
     break
   fi
-  echo "csi-vultr-controller anti-affinity patch attempt $i failed, retrying in 10s..."
+  echo "CSI driver install attempt $i failed, retrying in 10s..."
   sleep 10
 done
-if [ "$CSI_CONTROLLER_SPREAD_OK" != "true" ]; then
-  echo "FATAL: could not relax csi-vultr-controller's pod anti-affinity after 3 attempts -- its second replica would wait Pending for good on a cluster with one schedulable node" >&2
-  echo "csi-vultr-controller StatefulSet status:"
-  kubectl get statefulset csi-vultr-controller -n kube-system -o wide 2>&1 || true
-  kubectl describe statefulset csi-vultr-controller -n kube-system 2>&1 || true
+if [ "$CSI_INSTALL_OK" != "true" ]; then
+  echo "FATAL: could not install the Vultr CSI driver after 3 attempts -- no volume could be provisioned" >&2
   exit 1
 fi
 

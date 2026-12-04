@@ -135,12 +135,6 @@ for i in 1 2 3; do
   echo "CSI crds install attempt $i failed, retrying in 10s..."
   sleep 10
 done
-for i in 1 2 3; do
-  csi_fetch_mirrored https://raw.githubusercontent.com/digitalocean/csi-digitalocean/v4.19.0/deploy/kubernetes/releases/csi-digitalocean-v4.19.0/driver.yaml /root/csi-driver.yaml \
-    && kubectl apply -f /root/csi-driver.yaml && break
-  echo "CSI driver install attempt $i failed, retrying in 10s..."
-  sleep 10
-done
 
 # csi-do-node (the CSI NODE plugin, a DaemonSet) ships from upstream with
 # NO tolerations at all (confirmed against the v4.19.0 driver.yaml itself
@@ -156,53 +150,37 @@ done
 # ["region"], and `kubectl get ds -n kube-system` showed csi-do-node with
 # no tolerations and pods only on master + worker-1).
 #
-# master-init.sh's CSI install avoids this class of bug entirely: the
-# equivalent provider's CSI node DaemonSet ships upstream with its OWN
-# explicit toleration set (confirmed against the exact CSI release
-# master-init.sh installs): {effect: NoExecute, operator: Exists},
-# {effect: NoSchedule, operator: Exists}, {key: CriticalAddonsOnly,
-# operator: Exists}. This provider's CSI release ships no equivalent, so
-# we patch one in here rather than forking driver.yaml. A single bare
-# {operator: Exists} (no key, no effect) is a strict superset of that
-# three-entry set for anything that actually blocks scheduling: it
-# tolerates every NoSchedule/NoExecute taint that set does, plus any
-# custom key (dedicated=db included) with neither key- nor
-# effect-scoping needed. It also tolerates PreferNoSchedule, which was
-# never a scheduling blocker to begin with, so the broader match is
-# harmless. This is a deliberate delta vs upstream csi-digitalocean --
-# tainted dedicated nodes must still run the CSI node plugin so their
-# local volumes can mount -- applied as a patch (not baked into a forked
-# driver.yaml) so future version bumps keep pulling the unmodified
-# upstream manifest. `--type=merge` is a JSON Merge Patch (RFC 7386): it
-# REPLACES the `tolerations` array wholesale rather than appending to it
-# -- safe today because csi-do-node ships no `tolerations` key to
-# replace, but re-diff this block against any future csi-digitalocean
-# version bump that adds one.
+# The equivalent provider's CSI node DaemonSet ships its own toleration set;
+# this release ships none, so one is built into the manifest before the one apply
+# (csi_patch), not baked into a forked driver.yaml: a version bump still
+# starts from upstream's file, and no pod is ever made from its template.
+# A single bare {operator: Exists} (no key, no effect) tolerates every
+# taint, dedicated=db included. The patch replaces the tolerations list
+# whole, which is safe while upstream ships none: re-check on a bump.
 #
 # Hard-fail on exhaustion, as the k3s install above does (k3s_install):
-# unlike the CCM/CSI-apply loops above (which
-# fall through silently -- their objects are still reachable and
-# self-healing via kubectl's own reconciliation on a later apply), a
-# silently-exhausted patch here would still let the ready marker below
-# get written and let deployK3s's waiter proceed as if healthy,
-# reproducing the exact multi-hour db Pending wedge this patch
-# exists to fix, just with zero signal until the next database rollout
-# timeout.
-CSI_NODE_TOLERATION_OK=false
+# a master with no driver, or one whose node plugin cannot run on the db
+# node, must never write the ready marker below, or deployK3s's waiter
+# goes on as if healthy and the db waits Pending with no signal until
+# the next database rollout timeout.
+CSI_PATCHES='- patch: |
+    apiVersion: apps/v1
+    kind: DaemonSet
+    metadata: {name: csi-do-node, namespace: kube-system}
+    spec: {template: {spec: {tolerations: [{operator: Exists}]}}}'
+CSI_INSTALL_OK=false
 for i in 1 2 3; do
-  if kubectl patch daemonset csi-do-node -n kube-system --type=merge -p \
-      '{"spec":{"template":{"spec":{"tolerations":[{"operator":"Exists"}]}}}}'; then
-    CSI_NODE_TOLERATION_OK=true
+  if csi_fetch_mirrored https://raw.githubusercontent.com/digitalocean/csi-digitalocean/v4.19.0/deploy/kubernetes/releases/csi-digitalocean-v4.19.0/driver.yaml /root/csi-driver.yaml \
+    && csi_patch /root/csi-driver.yaml "$CSI_PATCHES" \
+    && kubectl apply -f /root/csi-driver.yaml; then
+    CSI_INSTALL_OK=true
     break
   fi
-  echo "csi-do-node toleration patch attempt $i failed, retrying in 10s..."
+  echo "CSI driver install attempt $i failed, retrying in 10s..."
   sleep 10
 done
-if [ "$CSI_NODE_TOLERATION_OK" != "true" ]; then
-  echo "FATAL: could not patch csi-do-node with a universal toleration after 3 attempts -- the db pod (and any pod on a tainted dedicated node) will wedge Pending forever with a volume node affinity conflict" >&2
-  echo "csi-do-node DaemonSet status:"
-  kubectl get daemonset csi-do-node -n kube-system -o wide 2>&1 || true
-  kubectl describe daemonset csi-do-node -n kube-system 2>&1 || true
+if [ "$CSI_INSTALL_OK" != "true" ]; then
+  echo "FATAL: could not install the DigitalOcean CSI driver after 3 attempts -- no volume could be provisioned" >&2
   exit 1
 fi
 

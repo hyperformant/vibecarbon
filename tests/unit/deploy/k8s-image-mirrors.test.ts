@@ -90,6 +90,7 @@ import {
   EMBEDDED_CSI_FILES,
   imagesByContainer,
   renderedCcmRewrites,
+  renderedCsiPatches,
   renderedCsiRewrites,
   runCsiInstallRewrite,
   UPSTREAM_CSI_MANIFESTS,
@@ -348,9 +349,29 @@ describe('CSI sidecar re-pin spec tracks the CSI releases cloud-init installs', 
     // line now would re-open the leak that #236 backstopped: destroy.js's
     // `project-label` match and the sweep both key off it.
     const initScript = loadCloudInit('master-init.sh');
-    // Escaped `\${` so this asserts the cloud-init PLACEHOLDER, not a value.
-    expect(initScript).toContain(`HCLOUD_VOLUME_EXTRA_LABELS="project=\${project_name}"`);
-    expect(initScript).toContain('deployment/hcloud-csi-controller');
+    // The `${project_name}` here is the cloud-init PLACEHOLDER, not a value.
+    expect(renderedCsiPatches(initScript)).toEqual([
+      {
+        apiVersion: 'apps/v1',
+        kind: 'Deployment',
+        metadata: { name: 'hcloud-csi-controller', namespace: 'kube-system' },
+        spec: {
+          template: {
+            spec: {
+              containers: [
+                {
+                  name: 'hcloud-csi-driver',
+                  env: [
+                    // biome-ignore lint/suspicious/noTemplateCurlyInString: the placeholder, verbatim
+                    { name: 'HCLOUD_VOLUME_EXTRA_LABELS', value: 'project=${project_name}' },
+                  ],
+                },
+              ],
+            },
+          },
+        },
+      },
+    ]);
   });
 
   it.each(['hetzner', 'digitalocean', 'linode', 'vultr', 'scaleway'] as const)(
@@ -665,7 +686,8 @@ describe('cloud-init starts every CSI container on the ref the deploy re-pin set
       const rendered = await renderMaster(provider);
       const installs = [
         ...rendered.matchAll(
-          /csi_fetch_mirrored ((?:https|file):\/\/\S+) (\S+) \\\n\s*&& kubectl apply (-n kube-system )?-f (\S+?)(?:;| &&)/g,
+          // Steps between the two (csi_patch) rebuild the same file in place.
+          /csi_fetch_mirrored ((?:https|file):\/\/\S+) (\S+) \\\n(?:[^\n]*\\\n)*?\s*&& kubectl apply (-n kube-system )?-f (\S+?)(?:;| &&)/g,
         ),
       ];
       expect(installs, 'one csi_fetch_mirrored install').toHaveLength(1);

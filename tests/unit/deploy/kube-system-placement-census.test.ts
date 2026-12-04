@@ -12,8 +12,13 @@
  * each fetched from the URL the master script installs, 2026-12-01), and
  * Scaleway's committed render. The rule: every workload that asks for more
  * than one replica with required hostname anti-affinity must have its master
- * relax it, with a patch that nulls the required term. The behavioral half,
- * a real scheduler placing every one of these on such a cluster, is
+ * relax it IN the manifest it applies (csi_patch, a kustomize patch that
+ * nulls the required term), and refuse to apply a build that still carries
+ * the term. Never a kubectl patch after the apply: pod 0 then keeps the
+ * required term, which the scheduler holds pod 1 to, and the StatefulSet
+ * never rolls pod 0 (run 47266814350; boot-no-post-apply-patch-census). The
+ * behavioral half, a real kustomize and a real scheduler placing every one of
+ * these on such a cluster, is
  * tests/integration/docker/kube-system-placement.test.ts.
  *
  * When a version bumps, re-fetch the fixture and re-run this census: a new
@@ -26,7 +31,12 @@ import { loadAll } from 'js-yaml';
 import { describe, expect, it } from 'vitest';
 import { csiUpstreamImagePins } from '../../../src/lib/images.js';
 import { PROVIDERS } from '../../../src/lib/providers/index.js';
-import { renderedCcmRewrites, renderedCsiRewrites } from '../../_shared/csi-install-rewrite.js';
+import {
+  renderedCcmRewrites,
+  renderedCsiPatches,
+  renderedCsiRewrites,
+  runCsiDriverInstall,
+} from '../../_shared/csi-install-rewrite.js';
 
 const DIR = join(import.meta.dirname, '../../fixtures/kube-system-manifests');
 const SCALEWAY = join(import.meta.dirname, '../../../carbon/cloud-init/k3s/_scaleway-csi.yaml');
@@ -91,7 +101,7 @@ describe('kube-system workloads fit a cluster with one schedulable node', () => 
     ...fixtures.map((f) => [`${f.provider} ${f.component} ${f.version}`, f.provider, f.file]),
     ['scaleway csi (committed render)', 'scaleway', SCALEWAY],
   ])(
-    '%s: a replicated workload with required hostname anti-affinity is relaxed by its master',
+    '%s: a replicated workload with required hostname anti-affinity is relaxed in the manifest its master applies',
     async (_n, provider, file) => {
       const rendered = await render(provider);
       for (const w of workloads(file)) {
@@ -99,13 +109,21 @@ describe('kube-system workloads fit a cluster with one schedulable node', () => 
         const required = anti?.requiredDuringSchedulingIgnoredDuringExecution ?? [];
         const spreads = required.some((t) => t.topologyKey === 'kubernetes.io/hostname');
         if (!spreads || (w.spec?.replicas ?? 1) < 2) continue;
-        const patch = new RegExp(
-          `kubectl patch ${w.kind?.toLowerCase()} ${w.metadata?.name} -n kube-system[^']*'[^']*"requiredDuringSchedulingIgnoredDuringExecution":null`,
+        const patch = renderedCsiPatches(rendered).find(
+          (p) => p.kind === w.kind && p.metadata.name === w.metadata?.name,
         );
         expect(
-          rendered,
+          (patch?.spec.template.spec.affinity as { podAntiAffinity?: Record<string, unknown> })
+            ?.podAntiAffinity,
           `${w.kind}/${w.metadata?.name} asks for ${w.spec?.replicas} replicas with required hostname anti-affinity: its master must relax it`,
-        ).toMatch(patch);
+        ).toMatchObject({ requiredDuringSchedulingIgnoredDuringExecution: null });
+        // A build that still carries the term (the patch did not take) is
+        // never applied: the boot stops there.
+        const run = runCsiDriverInstall(rendered, readFileSync(file, 'utf8'), 'identity');
+        expect(run.stderr).toMatch(/^FATAL: .* still requires its replicas on separate nodes/);
+        expect(run.stdout).toBe('');
+        expect(run.calls).toEqual(['kustomize']);
+        expect(run.applied).toBeNull();
       }
     },
   );

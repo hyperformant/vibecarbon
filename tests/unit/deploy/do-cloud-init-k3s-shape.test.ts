@@ -76,28 +76,38 @@ describe('M3 Task 3 — do-master-init.sh shape', () => {
     expect(master).not.toMatch(/kubectl apply -f.*snapshot-controller\.yaml/);
   });
 
-  it('M3 Task 9d: patches csi-do-node with a universal toleration, AFTER the driver install and BEFORE the ready marker', () => {
+  it('M3 Task 9d: builds a universal toleration into csi-do-node BEFORE the driver apply, never as a patch after it', () => {
     // csi-do-node ships from upstream with NO tolerations at all, so it
     // never schedules onto the tainted dedicated=db node -- the
     // node's CSINode object then never gets the driver's `region`
     // topologyKey and any PV bound there hits a permanent volume node
     // affinity conflict (RCA: DO d3 rig, battery kept-rig deploy
     // iteration 2). This pin exists so a future CSI version bump can't
-    // silently drop the patch and reintroduce the wedge.
+    // silently drop the patch and reintroduce the wedge. A single bare
+    // {operator: Exists} is a strict superset of the toleration set
+    // the equivalent provider's CSI release ships.
+    expect(master).toContain(`CSI_PATCHES='- patch: |
+    apiVersion: apps/v1
+    kind: DaemonSet
+    metadata: {name: csi-do-node, namespace: kube-system}
+    spec: {template: {spec: {tolerations: [{operator: Exists}]}}}'`);
     const driverIdx = master.indexOf('csi-digitalocean-v4.19.0/driver.yaml');
-    const patchIdx = master.indexOf('kubectl patch daemonset csi-do-node');
+    const patchIdx = master.indexOf('&& csi_patch /root/csi-driver.yaml "$CSI_PATCHES"');
+    const applyIdx = master.indexOf('&& kubectl apply -f /root/csi-driver.yaml');
     const markerIdx = master.indexOf('touch /tmp/k3s-ready');
     expect(driverIdx).toBeGreaterThan(-1);
-    expect(patchIdx).toBeGreaterThan(-1);
-    expect(markerIdx).toBeGreaterThan(-1);
     expect(driverIdx).toBeLessThan(patchIdx);
-    expect(patchIdx).toBeLessThan(markerIdx);
-  });
-
-  it('M3 Task 9d: pins the exact universal-toleration patch (a strict superset of the equivalent provider CSI release toleration set)', () => {
-    expect(master).toContain('kubectl patch daemonset csi-do-node -n kube-system --type=merge -p');
-    expect(master).toContain(
-      '{"spec":{"template":{"spec":{"tolerations":[{"operator":"Exists"}]}}}}',
+    expect(patchIdx).toBeLessThan(applyIdx);
+    expect(applyIdx).toBeLessThan(markerIdx);
+    expect(
+      master
+        .split('\n')
+        .filter((l) => !l.trim().startsWith('#'))
+        .join('\n'),
+    ).not.toContain('kubectl patch');
+    // A master with no driver must never write the ready marker.
+    expect(master.indexOf('FATAL: could not install the DigitalOcean CSI driver')).toBeGreaterThan(
+      applyIdx,
     );
   });
 

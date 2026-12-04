@@ -24,3 +24,15 @@ END { if (!k) exit 1
   fi
   mv "$2.rewritten" "$2"
 }
+# csi_patch <file> <kustomize patches>: <file> rebuilt with the patches in it,
+# so the one apply makes every pod from the patched template. A kubectl patch
+# after the apply does not: a pod made in between keeps upstream's value
+# (docs/history.md, 2026-12-04). Stops the boot when a patch names a workload
+# <file> lacks: it must never be applied unpatched.
+csi_patch() {
+  rm -rf "$1.d" && mkdir "$1.d" && mv "$1" "$1.d/in.yaml" \
+    && printf 'resources: [in.yaml]\npatches:\n%s\n' "$2" > "$1.d/kustomization.yaml" \
+    && kubectl kustomize "$1.d" > "$1" && return
+  echo "FATAL: could not build $1 with its patches; one may name a workload the manifest no longer has" >&2
+  exit 1
+}
