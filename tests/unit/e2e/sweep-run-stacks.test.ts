@@ -179,12 +179,6 @@ describe('sweepRunStacks', () => {
     expect(iProbe).toBeLessThan(iRemove);
   });
 
-  it('removes the stack file last, so a half-finished delete is found again', async () => {
-    const f = fake({ [STACK]: stackFile([]) }, HIST);
-    await sweepRunStacks('T', owns, f.store, allGone);
-    expect(f.removed[f.removed.length - 1]).toBe(STACK);
-  });
-
   it('keeps the stack when a remove leaves keys behind', async () => {
     const f = fake({ [STACK]: stackFile([]) }, HIST);
     f.store.remove = async (ks) => ks.filter((k) => !k.includes('history'));
@@ -234,6 +228,7 @@ describe('sweepRunStacks', () => {
   });
 
   it('removes in separate calls, in order: history and locks, then the backup, then the stack file', async () => {
+    // The stack file goes last, so a half-finished delete is found again.
     const f = fake({ [STACK]: stackFile([]), [BAK]: stackFile([]) }, [...HIST, ...LOCK]);
     await sweepRunStacks('T', owns, f.store, allGone);
     const removes = f.calls

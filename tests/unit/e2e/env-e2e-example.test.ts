@@ -32,10 +32,6 @@ describe('tests/.env.e2e.example is value-free', () => {
   const examplePath = join(REPO_ROOT, 'tests', '.env.e2e.example');
   const parsed = parseDotenv(readFileSync(examplePath, 'utf-8'));
 
-  it('defines at least one key (sanity: the parse actually found something)', () => {
-    expect(Object.keys(parsed).length).toBeGreaterThan(0);
-  });
-
   it('every value is empty', () => {
     for (const [key, value] of Object.entries(parsed)) {
       expect(value, `${key} must be empty in the committed .example`).toBe('');

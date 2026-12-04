@@ -74,27 +74,15 @@ describe('E2E_ACME_CA switch', () => {
   };
 
   it('flips ACME_CA_SERVER, the k8s issuer and the trust wiring together', () => {
-    for (const [value, issuer, staging] of [
-      [undefined, 'letsencrypt-staging', true],
-      ['production', 'letsencrypt-prod', false],
+    for (const [value, directory, issuer, staging] of [
+      [undefined, ACME_STAGING_DIRECTORY, 'letsencrypt-staging', true],
+      ['production', ACME_PRODUCTION_DIRECTORY, 'letsencrypt-prod', false],
     ] as const) {
       const env = flipped(value);
-      const r = (() => {
-        try {
-          return setupE2EEnv({ env, applyInProcess: false, warn: () => {} });
-        } catch (e) {
-          // No signing key in this environment: the CA decision is the part under test.
-          if (/LICENSE/i.test(String((e as Error).message))) return null;
-          throw e;
-        }
-      })();
-      const acme = resolveE2EAcmeCa(env);
-      env.ACME_CA_SERVER = acme.directory;
-      expect(k8sIssuerName({ envLocal: { ACME_CA_SERVER: acme.directory } })).toBe(issuer);
-      if (r) {
-        expect(env.ACME_CA_SERVER).toBe(acme.directory);
-        expect(r.tls === null).toBe(!staging);
-      }
+      const r = setupE2EEnv({ env, applyInProcess: false, warn: () => {} });
+      expect(env.ACME_CA_SERVER).toBe(directory);
+      expect(k8sIssuerName({ envLocal: { ACME_CA_SERVER: env.ACME_CA_SERVER } })).toBe(issuer);
+      expect(r.tls === null).toBe(!staging);
     }
   });
 });

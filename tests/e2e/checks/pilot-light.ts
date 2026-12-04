@@ -91,7 +91,7 @@ function parseDeploymentList(json: string | null | undefined): K8sDeploymentSumm
  * First live run (2026-07-17 e4) failed here because the check swept the
  * whole namespace — the deploy was correct, the assertion was not.
  */
-export const PILOT_KEPT_DEPLOYMENTS = ['traefik', 'local-registry', 'repl-gateway'];
+const PILOT_KEPT_DEPLOYMENTS = ['traefik', 'local-registry', 'repl-gateway'];
 
 export function findNonZeroReplicaDeployments(deployments: K8sDeploymentSummary[]): string[] {
   return deployments

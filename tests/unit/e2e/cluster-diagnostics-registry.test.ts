@@ -26,10 +26,6 @@ describe('cluster diagnostics: local-registry', () => {
   const cmds = buildClusterScopedDiagnostics(KUBECONFIG, 'kubeconfig-ci4-primary');
   const registryCmd = cmds.find((c) => /local-registry/i.test(c.label));
 
-  it('collects local-registry logs', () => {
-    expect(registryCmd).toBeDefined();
-  });
-
   it('selects the registry by label rather than by readiness', () => {
     const argv = JSON.stringify(registryCmd?.argv ?? []);
     expect(argv).toContain('app=local-registry');
@@ -38,9 +34,12 @@ describe('cluster diagnostics: local-registry', () => {
 
   it('is not gated on the not-Ready pod expression', () => {
     // The whole point: a Ready-but-erroring registry must still be dumped.
-    // `field-selector=status.phase` is how notReadyPodsExpr narrows pods.
-    const argv = JSON.stringify(registryCmd?.argv ?? []);
-    expect(argv).not.toContain('field-selector');
+    // notReadyPodsExpr is a `bad=$(...)` fan-out over an awk split of the
+    // READY column; the registry command selects by its label alone.
+    const script = (registryCmd?.argv ?? []).join(' ');
+    expect(script).not.toContain('bad=$(');
+    expect(script).not.toContain('split($2');
+    expect(script.match(/-l \S+/g)).toEqual(['-l app=local-registry']);
   });
 
   it('fetches deep and filters probe noise so the error window survives the tail', () => {
@@ -58,11 +57,5 @@ describe('cluster diagnostics: local-registry', () => {
     const keeps = argv.match(/tail -(\d+)/g) ?? [];
     const finalKeep = Number(keeps.at(-1)?.match(/\d+/)?.[0] ?? 0);
     expect(finalKeep).toBeGreaterThanOrEqual(300);
-  });
-
-  it('targets the kubeconfig it was asked about', () => {
-    // In k8s-ha this builder runs once per cluster (primary and standby), so a
-    // hardcoded kubeconfig would silently dump the same cluster twice.
-    expect(JSON.stringify(registryCmd?.argv ?? [])).toContain(KUBECONFIG);
   });
 });

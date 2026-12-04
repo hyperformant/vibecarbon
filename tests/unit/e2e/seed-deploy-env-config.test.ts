@@ -98,13 +98,12 @@ describe('seedDeployEnvConfig', () => {
       dnsProvider: 'cloudflare',
       provider: 'digitalocean',
     });
-    // Second seed call (e.g. the restore step re-invoking with the same
-    // scenario config) must not drop the previously-written provider.
+    // A second seed that names no provider (e.g. the restore step re-invoking)
+    // must not drop the previously-written one.
     seedDeployEnvConfig(projectDir, 'd1', {
       region: 'nyc3',
       domain: 'app.example.com',
       dnsProvider: 'cloudflare',
-      provider: 'digitalocean',
     });
 
     expect(readEnvConfig('d1').provider).toBe('digitalocean');

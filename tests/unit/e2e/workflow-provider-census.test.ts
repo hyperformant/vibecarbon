@@ -110,6 +110,9 @@ describe('e2e-us-perf.yml carries every credential the registry marks required',
   }
 
   it('maps every provider.requiredEnv var into the matrix job', () => {
+    // The Linode escape: the key/secret pair was mapped but the cluster slug
+    // that decides WHICH endpoint they authenticate against was not, so the
+    // credentials were valid and pointed nowhere useful.
     const bound = matrixJobEnvKeys();
     const providers = testConfig.e2e.providers as unknown as Record<
       string,
@@ -125,23 +128,5 @@ describe('e2e-us-perf.yml carries every credential the registry marks required',
       missing,
       `requiredEnv vars the workflow never binds:\n  ${missing.join('\n  ')}`,
     ).toEqual([]);
-  });
-
-  it('binds the storage-region var for every provider whose registry entry requires one', () => {
-    // The specific shape of the Linode escape: the key/secret pair was mapped
-    // but the cluster slug that decides WHICH endpoint they authenticate
-    // against was not, so the credentials were valid and pointed nowhere useful.
-    const bound = matrixJobEnvKeys();
-    const providers = testConfig.e2e.providers as unknown as Record<
-      string,
-      { requiredEnv: string[] }
-    >;
-    for (const [id, entry] of Object.entries(providers)) {
-      const region = (entry.requiredEnv ?? []).find((k) => k.endsWith('_STORAGE_REGION'));
-      if (!region) continue;
-      expect(bound.has(region), `${id} requires ${region} but the workflow never binds it`).toBe(
-        true,
-      );
-    }
   });
 });

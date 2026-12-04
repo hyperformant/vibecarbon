@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { APP_TIER_RESTART_SERVICES } from '../../../src/lib/deploy/compose/ha.js';
-import { readRepoFile } from '../../_shared/source-files.js';
-import { assessStatusJson, checkStatusHealth } from '../../e2e/checks/status-health.js';
+import { RECORD_TTL } from '../../../src/lib/dns-backend-helpers.js';
+import { createDNSRecord as createLinodeRecord } from '../../../src/lib/linode-dns.js';
+import {
+  assessStatusJson,
+  checkStatusHealth,
+  STATUS_WINDOW_AFTER_FLIP_MS,
+} from '../../e2e/checks/status-health.js';
 
 const row = (container: string, health: string, label = health, detail = '') => ({
   name: container,
@@ -349,10 +354,24 @@ describe('checkStatusHealth', () => {
   });
 
   it('the window after a compose-ha failover is past the longest TTL a provider allows', async () => {
-    const src = readRepoFile('tests/e2e/scenarios/_run-lifecycle.ts');
-    expect(src).toContain('timeoutMs: recordJustMoved ? 360_000 : 180_000');
-    const linode = readRepoFile('src/lib/linode-dns.js');
-    expect(linode).toMatch(/ALLOWED_TTL_SEC = \[\s*300,/);
+    // Every backend stores RECORD_TTL except Linode, whose enum rounds it up;
+    // read what Linode is actually sent for a record we create.
+    let linodeTtlS = 0;
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') linodeTtlS = JSON.parse(String(init.body)).ttl_sec;
+      const body = url.endsWith('/records')
+        ? { data: [], page: 1, pages: 1, results: 0 }
+        : { id: 1, domain: 'example.com' };
+      return new Response(JSON.stringify(body), { status: 200 });
+    });
+    try {
+      await createLinodeRecord('tok', '1', { type: 'A', name: 'example.com', value: '192.0.2.1' });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(linodeTtlS, 'the Linode create was never sent').toBeGreaterThan(0);
+    const longestTtlS = Math.max(RECORD_TTL, linodeTtlS);
+    expect(STATUS_WINDOW_AFTER_FLIP_MS).toBeGreaterThan(longestTtlS * 1000);
   });
 
   it('fails immediately on a non-retryable problem', async () => {

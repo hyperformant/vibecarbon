@@ -184,8 +184,6 @@ const MODES: ModeFixture[] = [
   },
 ];
 
-const PROVIDERS = ['hetzner', 'digitalocean'] as const;
-
 /** The verify block's own resolution chain (_run-lifecycle.ts runVerificationChecks). */
 function resolveDbHandle(dir: string, mode: DeployMode, stepName: StepName): ReplTarget | string {
   const serverIps = getServerIps(dir, ENV);
@@ -228,7 +226,10 @@ describe('the deploy writes each mode key where the harness looks', () => {
   });
 });
 
-describe.each(PROVIDERS)('db handle per mode on %s', (provider) => {
+// One provider: it is written into .vibecarbon.json, but nothing in the
+// resolution chain reads it, so a second provider would rerun the same path.
+describe('db handle per mode on hetzner', () => {
+  const provider = 'hetzner';
   let dir: string;
 
   beforeEach(() => {

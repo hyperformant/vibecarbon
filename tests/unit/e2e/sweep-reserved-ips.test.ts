@@ -117,6 +117,8 @@ describe('DigitalOcean sweep: reserved IPs (reported, never deleted)', () => {
   };
 
   it('an unassigned reserved IP is reported, not deleted, and marks the sweep incomplete', async () => {
+    // Reporting without markIncomplete would be a warning nobody reads; the
+    // CI step must go red so a human decides.
     const { counts, enumFailed, deleted, warned } = await run({
       listing: {
         reserved_ips: [

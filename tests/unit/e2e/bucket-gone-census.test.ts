@@ -249,12 +249,4 @@ describe('bucket-already-gone census', () => {
     ).map((e) => `${e.file}: ${e.match}`);
     expect([...stale, ...staleText]).toEqual([]);
   });
-
-  it('the classifier needs the locate search and the second listing: its signature takes both', () => {
-    const helper = readRepoFile('tests/e2e/utils/bucket-already-gone.ts');
-    expect(helper).toMatch(
-      /export async function classifyBucketDeleteError\(\s*err: unknown,\s*bucket: string,\s*locate: LocateBucket,\s*relist: RelistBuckets,/,
-    );
-    expect(helper).toMatch(/httpStatusCode/);
-  });
 });

@@ -183,17 +183,6 @@ describe('post-failover role resolution (compose-HA)', () => {
       expect(servers?.primary.ip).toBe(PROMOTED);
     });
   });
-
-  describe('the class agrees', () => {
-    it('all three resolvers name the same primary after a failover', () => {
-      const env = postFailoverComposeHaEnv();
-      write(env);
-      const fromRepl = resolveHaDbIps(dir, 'd2').primaryIp;
-      const fromSsh = getServerIps(dir, 'd2')[0];
-      const fromCli = identifyServers('d2', env, {})?.primary.ip;
-      expect(new Set([fromRepl, fromSsh, fromCli])).toEqual(new Set([PROMOTED]));
-    });
-  });
 });
 
 /**

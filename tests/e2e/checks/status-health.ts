@@ -163,6 +163,13 @@ function isRetired(
   return retired.ip !== undefined && retired.ip === sc.ip;
 }
 
+/**
+ * How long verify-status keeps observing after a failover moved the A record:
+ * past the longest TTL a provider's DNS stores for our records (Linode's
+ * 300 s floor), so the real CLI's probe has stopped reaching the retired side.
+ */
+export const STATUS_WINDOW_AFTER_FLIP_MS = 360_000;
+
 export async function checkStatusHealth(opts: {
   projectDir: string;
   envName: string;

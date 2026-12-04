@@ -54,6 +54,10 @@ export const OAUTH_CANARY_CLIENT_ID = 'e2e-canary-client-id.apps.example.invalid
  * Attempt-count driven (not wall-clock) and `sleep`-injectable so the retry
  * behavior is deterministic under unit test.
  */
+/** The poll budget runConfigCanaryChecks gives each probe: past the restart window. */
+export const CONFIG_CANARY_BUDGET_MS = 90_000;
+export const CONFIG_CANARY_INTERVAL_MS = 5_000;
+
 export async function pollForEnvValue(
   probe: () => string,
   opts: {
@@ -178,8 +182,8 @@ export async function runConfigCanaryChecks(
     const { value, lastErr, aborted } = await pollForEnvValue(
       () => sshOutput(masterIp, sshKeyPath, spec.cmd, 30_000),
       {
-        budgetMs: 90_000,
-        intervalMs: 5_000,
+        budgetMs: CONFIG_CANARY_BUDGET_MS,
+        intervalMs: CONFIG_CANARY_INTERVAL_MS,
         shouldAbort: (err) => {
           if (!isSshConnectTimeout(err.message)) return false;
           noteSshConnectTimeout(masterIp, err.message);

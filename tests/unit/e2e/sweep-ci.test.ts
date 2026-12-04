@@ -60,6 +60,9 @@ const run = (sweep: Parameters<typeof runCiSweep>[0]['sweep']) =>
 
 describe('runCiSweep', () => {
   it('hands the sweep the namespace prefix and the token, prints the counts, and returns', async () => {
+    // counts.servers is 1, and residue alone is not a failed step: the sweep's
+    // own REGRESSION banner reports it, and the exit code speaks only for
+    // whether the sweep could look.
     const sweep = vi.fn().mockResolvedValue({ counts, enumFailed: false });
     await run(sweep);
     expect(sweep.mock.calls).toEqual([['citest-', 'tok']]);
@@ -78,13 +81,6 @@ describe('runCiSweep', () => {
     const sweep = vi.fn().mockResolvedValue({ counts, enumFailed: true });
     await expect(run(sweep)).rejects.toEqual(new Exit(1));
     expect(logged).toEqual([`[sweep-x-ci] citest-*: ${JSON.stringify(counts)}`]);
-  });
-
-  it('a sweep that deleted residue and read everything is not a failed step', async () => {
-    // The sweep's own REGRESSION banner reports the residue; the exit code
-    // speaks only for whether the sweep could look.
-    const sweep = vi.fn().mockResolvedValue({ counts, enumFailed: false });
-    await expect(run(sweep)).resolves.toBeUndefined();
   });
 
   it('without the token: says which variable, exits 0, and never starts the sweep', async () => {

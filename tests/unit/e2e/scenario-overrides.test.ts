@@ -34,10 +34,6 @@ describe('overrideDnsProvider (E2E_DNS_PROVIDER knob)', () => {
     }
   });
 
-  it('throws on an unknown provider', () => {
-    expect(() => overrideDnsProvider(scenarios, 'route53')).toThrow(/E2E_DNS_PROVIDER/);
-  });
-
   it('names every valid provider in the rejection message', () => {
     expect(() => overrideDnsProvider(scenarios, 'route53')).toThrow(
       `E2E_DNS_PROVIDER must be one of ${Object.keys(DNS_PROVIDERS).join(', ')}; got 'route53'`,

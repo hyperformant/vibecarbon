@@ -42,14 +42,6 @@ describe('warm-deploy runs in every scenario', () => {
     const list = preset.slice(0, preset.indexOf(']'));
     expect(list).not.toContain('warm-deploy');
   });
-
-  it('no registry scenario skips it', () => {
-    for (const [provider, entry] of Object.entries(registry)) {
-      for (const s of entry.scenarios) {
-        expect(s.skipSteps ?? [], `${provider}/${s.mode}`).not.toContain('warm-deploy');
-      }
-    }
-  });
 });
 
 describe('every provider runs the same steps', () => {

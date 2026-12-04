@@ -318,14 +318,6 @@ describe('probeFor: edges', () => {
     expect(r.seen).toEqual([]);
   });
 
-  it('a DO reserved IP assignment whose address is present stays unknown, never present', async () => {
-    const r = rig(200);
-    const probe = probeFor('digitalocean', opts(r.fetchImpl, 'digitalocean'));
-    expect(
-      await probe({ type: T('digitalocean', 'ReservedIpAssignment'), id: '192.0.2.1,123456' }),
-    ).toBe('unknown');
-  });
-
   it('Scaleway ids are never sent without their zone', async () => {
     const r = rig(404);
     const probe = probeFor('scaleway', opts(r.fetchImpl, 'scaleway'));

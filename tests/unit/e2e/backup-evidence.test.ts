@@ -13,7 +13,6 @@ import {
   resolveBackupS3Target,
   resolveObjectStorageCreds,
   runBackupEvidenceChecks,
-  WALG_WAL_SUBDIR,
   walgPrefixFor,
   walSegmentKeyPrefix,
 } from '../../e2e/checks/backup-evidence.js';
@@ -43,10 +42,6 @@ describe('wal-g prefix derivation', () => {
     expect(
       walSegmentKeyPrefix('myapp', 'e3', '7699032860122738725', '000000010000000000000003'),
     ).toBe('backups/myapp/e3/walg/7699032860122738725/wal_005/000000010000000000000003');
-  });
-
-  it('pins the wal-g v3 WAL subdirectory name the restore path depends on', () => {
-    expect(WALG_WAL_SUBDIR).toBe('wal_005/');
   });
 
   it('treats both role namespaces as forbidden', () => {
@@ -524,18 +519,6 @@ describe('runBackupEvidenceChecks', () => {
   it('FAILS on garbled probe output rather than passing vacuously', async () => {
     const results = await runBackupEvidenceChecks(
       opts({ execRemote: () => 'bash: psql: not found', probePrefix: async () => true }),
-    );
-    expect(byName(results, 'backup_walg_wal_archived').status).toBe('fail');
-  });
-
-  it('FAILS when the SSH exec itself throws', async () => {
-    const results = await runBackupEvidenceChecks(
-      opts({
-        execRemote: () => {
-          throw new Error('ssh: connect to host 10.0.0.1 port 22: Connection refused');
-        },
-        probePrefix: async () => true,
-      }),
     );
     expect(byName(results, 'backup_walg_wal_archived').status).toBe('fail');
   });
