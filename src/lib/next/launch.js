@@ -1,56 +1,15 @@
 /**
- * Run a `vibecarbon` step (a step from the `?` "what's next" ladder, e.g.
- * `['up']` or `['create', 'my-app']`) as a child process that inherits the
- * terminal, exactly as if the user had typed it themselves.
+ * Run a `vibecarbon` step from the `?` guide (e.g. `['up']`) as a child that
+ * inherits the terminal. A pure library: src/next.js decides what to show.
  *
- * This module (like the rest of src/lib/next/) is a pure library: it never
- * prints or prompts. src/next.js decides what to run and what to show for
- * the result.
- *
- * Why the signal handoff: `src/cli.js` (line 111) registers
- * `process.on('SIGINT', () => process.exit(130))`, and `src/lib/command.js`
- * (lines 44-45) registers its own immediate-exit SIGINT/SIGTERM handlers.
- * Both exist so a CLI wedged in a retry loop dies on Ctrl+C. But when the
- * wizard is running a step as a child, the wizard itself is not doing the
- * work; the child is, and it needs the chance to shut down cleanly (for
- * example `docker compose down` under `up`'s own shutdown path) before this
- * process exits. If the wizard's inherited handlers fired first, they would
- * call `process.exit()` immediately and orphan the child mid-shutdown. So
- * for the lifetime of the child, launchCli parks every listener already
- * registered for SIGINT and SIGTERM, installs its own, and puts the saved
- * listeners back (in their original registration order) the instant the
- * child closes or fails to spawn. This generalizes `waitForDevTree`
- * (src/up.js:414-432), which does the same thing for `up`'s single
- * dev-server child.
- *
- * The order of that handoff matters, and it is: register `onSigint` and
- * `onSigterm` FIRST, then remove each saved listener individually, then
- * spawn. Parking the saved listeners before installing ours would leave a
- * window in which the process has no SIGINT listener at all, so a Ctrl-C
- * landing there is SIG_DFL and kills the wizard outright, orphaning the
- * child it just spawned. Because the handlers are live before the child
- * exists, both they and the grace timer tolerate `child === undefined` and
- * use `child?.kill(...)`. Removal is per-listener (`removeListener`), never
- * `removeAllListeners`, so ours survive the parking and nothing else
- * registered in between is silently dropped.
- *
- * The terminal already delivers Ctrl+C to the whole foreground process
- * group, so on SIGINT the child sees it without any help from us; the only
- * thing launchCli must do is not tear itself down before the child is done.
- * SIGTERM is different: it reaches only this process (e.g. a `kill`), so it
- * is forwarded to the child explicitly. Either signal arms a one-shot grace
- * timer that SIGKILLs the child after `graceMs`, so a wedged child cannot
- * hold the terminal hostage forever. That timer is `unref()`'d so it never
- * by itself keeps this process (or a test) alive, and is cleared the moment
- * the child closes. Restoring is one-shot: a failed spawn emits both
- * `error` and `close`, and the second restore must not re-add the saved
- * listeners a second time.
- *
- * `proc` is injectable (defaults to the real `process`) so tests can pass a
- * fake EventEmitter with an `execPath` property instead of touching the
- * real process's signal listeners. Only `proc.listeners`,
- * `proc.removeListener`, `proc.on` and `proc.execPath` are used, all of
- * which a plain EventEmitter-plus-`execPath` fake can provide.
+ * While the child runs, launchCli parks every SIGINT/SIGTERM listener (the
+ * immediate exits in cli.js and command.js would orphan the child mid
+ * shutdown) and restores them in order, once, when it closes or fails to
+ * spawn. Install ours first, then remove each saved one with `removeListener`,
+ * then spawn, so no moment is without a SIGINT listener; hence `child?.kill`.
+ * Ctrl+C already reaches the child's process group; SIGTERM is forwarded.
+ * Either arms an unref'd `graceMs` SIGKILL timer, cleared when the child closes.
+ * `proc` is injectable: a fake EventEmitter with `execPath` serves tests.
  */
 
 import { spawn as nodeSpawn } from 'node:child_process';

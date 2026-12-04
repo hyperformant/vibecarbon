@@ -1,42 +1,15 @@
 /**
- * Linode DNS Operations
- *
- * DNS management through the Linode API v4 (api.linode.com/v4). Uses the same
- * personal access token as instance operations — no additional credentials.
- *
- * Zone identity is a NUMERIC domain id (unlike DigitalOcean and Vultr, where
- * it is the domain name), so the `zoneId` every function takes is that id as a
- * string. Turning a caller's FQDN into Linode's relative form needs the
- * domain's *name*, which costs one `GET /v4/domains/{id}` — the public entry
- * points resolve it once and hand it down to the private core, exactly as
- * hetzner-dns.js threads `zoneName` through its own helpers.
- *
- * TTL DEVIATION — read before changing: the DNS-backend contract asks for
- * TTL 60 everywhere (the failover story), but Linode's `ttl_sec` is an enum
- * whose floor is 300. The API does not reject an out-of-enum value; it rounds
- * it, so a literal 60 would be silently stored as 300 and every read-back
- * would disagree with what we sent. We round to the nearest allowed member
- * client-side instead, which makes the wire value and the stored value the
- * same number. Net effect: Linode zones propagate a failover flip in up to
- * 300s rather than 60s.
- *
- * LIST LAG: `GET /domains/{id}/records` can serve a record's old target right
- * after a PUT changed it (2026-11-19, run 44463077640: the account event log
- * shows the update landing in the second the list still read the old value).
- * So the failover flip judges a record it wrote by the write's own response,
- * and reads the list only for records it did not write (readARecords).
- *
- * API documentation verified against (2026-08-08):
- *   - https://techdocs.akamai.com/linode-api/reference/get-domain-records
- *     (A-record IP is `target`; TTL field is `ttl_sec`; apex `name` is the
- *     empty string; envelope is `{data, page, pages, results}`)
- *   - https://techdocs.akamai.com/linode-api/reference/post-domain-record
- *     ("Valid values are 300, 3600, 7200, 14400, 28800, 57600, 86400, 172800,
- *     345600, 604800, 1209600, and 2419200 - any other value will be rounded
- *     to the nearest valid value.")
- *   - https://techdocs.akamai.com/linode-api/reference/put-domain-record
- *     (update is PUT /v4/domains/{domainId}/records/{recordId}; the record is
- *     returned at the top level, not nested under a key)
+ * Linode DNS through API v4, with the instance token. `zoneId` is the numeric
+ * domain id as a string; an FQDN's relative name needs the domain's name (one
+ * GET), which the public entry points resolve once and hand down.
+ * TTL: `ttl_sec`'s floor is 300 and the API rounds other values, so we round
+ * client-side to keep sent and stored equal; a failover flip propagates in up
+ * to 300 s, not 60.
+ * The record list can lag a PUT, so the failover flip trusts its write's
+ * response (readARecords lists only records it did not write).
+ * Why: docs/decisions/2026-11-19-the-failover-dns-flip-trusts-the-provider-s-answer-to-its.md
+ * API (techdocs.akamai.com, 2026-08-08): an A record's IP is `target`, the apex
+ * `name` is "", lists are `{data, page, pages, results}`, a PUT returns the record.
  */
 
 import {
@@ -320,17 +293,11 @@ export async function readARecords(apiToken, zoneId, name) {
 
 /**
  * Delete a DNS record, but only if its target IP belongs to this caller.
- *
- * Linode stores one row per record (like Cloudflare, unlike Hetzner's rrsets),
- * so ownership is filtered per record and the return is the Cloudflare *count*
- * shape rather than Hetzner's boolean.
- *
- * Ownership rule: a record is "ours" iff its `target` (the IP) is in
- * `ownedIps`. Records pointing elsewhere are preserved and surfaced in
- * `skippedTargets`. An empty `ownedIps` refuses every delete — the safer
- * default when envConfig has no server IPs to compare against, and the exact
- * case behind the 2026-05-16 blast-radius bug where one scenario's destroy
- * zeroed a neighbour's record in a shared zone.
+ * Linode stores one row per record, so ownership is per record and the return
+ * is the count shape. A record is ours iff its `target` is in `ownedIps`;
+ * others are kept and listed in `skippedTargets`. An empty `ownedIps` refuses
+ * every delete, so a destroy never zeroes a neighbour's record in a shared
+ * zone (2026-05-16).
  *
  * @param {string} apiToken - Linode personal access token
  * @param {string} zoneId - Numeric Linode domain id

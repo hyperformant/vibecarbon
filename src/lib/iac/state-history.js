@@ -202,17 +202,10 @@ function failureSignal(err) {
 }
 
 /**
- * Delete `.pulumi/stacks/<project>/<stack>.json.bak`, the previous copy Pulumi
- * keeps beside a stack's state and leaves behind when `stack rm` removes the
- * stack. Call it only once the stack's resources are known to be gone: until
- * then the copy is the last record of what may have leaked.
- *
- * Goes through the same backend the state is read through: the filesystem for
- * file://, the state bucket's own client (the provider's object storage
- * client, with its endpoint, region, keys and timeouts) for s3://. `s3` is a
- * client to use instead, for a test. A missing copy counts as gone (an S3
- * delete of a missing key answers 204, and the file is removed with `force`).
- * Never throws and never logs a key or a value.
+ * Delete `<stack>.json.bak`, which Pulumi leaves after `stack rm`, once the
+ * stack's resources are known gone (until then it records what may leak),
+ * through the state's own backend. A missing copy counts as gone. Never
+ * throws and never logs a key or a value.
  *
  * @param {object} args
  * @param {string} args.backendUrl - what the stack's Pulumi uses (resolveBackendUrl)
@@ -221,8 +214,7 @@ function failureSignal(err) {
  * @param {object} [args.s3] - a client with `deleteObjectKeys(bucket, keys)`
  * @param {object} [args.s3Config]
  * @param {string} [args.provider]
- * @returns {Promise<boolean>} true when the copy is gone, false when it could
- *   not be removed or the backend is not one vibecarbon manages
+ * @returns {Promise<boolean>} true when the copy is gone; false when not removed or not ours
  */
 export async function removeStackBackup({
   backendUrl,

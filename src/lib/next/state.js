@@ -1,26 +1,11 @@
 /**
- * Read-only snapshot of "where is this project right now" for the `?`
- * "what's next" guide: is the cwd a Vibecarbon project at all, is the local
- * dev stack up, which configure.js features are configured, and what state
- * each deployed environment is in.
- *
- * This module (and everything under src/lib/next/) is a pure library: it
- * never prints, prompts, or exits. src/next.js is the only place that turns
- * this snapshot into a guide the user reads. Keeping the split means the
- * "what's next" logic can be unit-tested against real temp directories
- * without a terminal, docker, or configure.js's prompt flow in the loop.
- *
- * The project predicate mirrors `assertInProjectDir`
- * (src/lib/project-guard.js) minus the exit: a directory needs BOTH a
- * loadable manifest AND docker-compose.yml, because loadProjectConfig falls
- * back to package.json alone (so the Vibecarbon source repo itself, and any
- * plain Node project, would otherwise look like a project).
- *
- * One caveat on the injected `cwd`: configure.js's `globalization` feature
- * reads `process.cwd()` in its `isConfigured`, not the directory passed
- * here, so the configured-feature list is fully correct only when `cwd ===
- * process.cwd()`. That always holds for the guide, which passes its own
- * cwd; tests that point at a temp directory inject `features` instead.
+ * Read-only snapshot for the `?` guide: is the cwd a project, is the dev
+ * stack up, which configure.js features are set, and each environment's state.
+ * A pure library (src/next.js renders it), so it tests against temp dirs.
+ * A project needs a loadable manifest AND docker-compose.yml, as
+ * assertInProjectDir does: loadProjectConfig alone accepts any package.json.
+ * The `globalization` feature reads process.cwd(), not `cwd`, so tests that
+ * use a temp dir inject `features`.
  */
 
 import { findProjectRoot, hasDockerCompose, loadProjectConfig } from '../config.js';

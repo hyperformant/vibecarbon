@@ -1,107 +1,15 @@
 /**
- * A resize the provider abandoned, told apart from a slow one, and the one
- * clear stop when it is.
- *
- * WHY THIS EXISTS
- * ---------------
- * `vibecarbon scale <env> -type <plan>` resizes each k8s node in place: the
- * scale's `pulumi up` changes the server's plan, and the provider then waits
- * for its API to report the new plan. So can every other up that finds a
- * server's plan different from its program's: a deploy with another
- * -server-type, `deploy -restore` rerun on a stack it left, and failover's
- * converge of the standby. Every up runs through lib/iac/index.js runUp,
- * which arms this watch for each of them, whatever command started it
- * (tests/unit/iac/resize-stall-every-up-census.test.ts). On Vultr that wait is
- * terraform-provider-vultr's waitForPlanUpgrade (600c4429056c, which
- * pulumi-vultr 2.27.1 bridges): it reads the instance's `plan` every few
- * seconds for up to an hour and reads nothing else, so it cannot see a resize
- * Vultr gave up on. Vultr did, twice on 2026-11-27 (vultr/k8s scale):
- *   - run 45994716507: worker-1 went NotReady about two minutes into its
- *     resize and was still NotReady when the e2e budget killed the scale at
- *     60 minutes;
- *   - run 46026681963: the database server never finished. At 59 minutes
- *     Vultr reported it `power stopped`, subscription active, still on its
- *     old plan vc2-1c-2gb.
- * Each time the user would have seen an hour of "Applying infra changes via
- * Pulumi" with the server powered off, and their app down with it when it was
- * the database.
- *
- * THE SIGNAL, FROM EVIDENCE
- * -------------------------
- * A healthy Vultr resize can keep a server powered off on its old plan for
- * most of the resize: Vultr shuts the guest down a few minutes in, keeps it
- * off, then changes the plan and boots it. The database servers did, both
- * times their Postgres logs and uptime can time it:
- *   - run 45994716507 (k8s): the db's update ran 12:32:12 to 12:42:25,
- *     Postgres shut down cleanly at 12:35:25, and the node booted about
- *     12:43: off on the old plan for about 7.0 minutes;
- *   - run 45922250720 (k8s-ha primary): the db's update ended about
- *     02:55:40, Postgres shut down cleanly at 02:46:30, and the node booted
- *     between 02:54:49 and 02:55:49: off on the old plan for about 9.2
- *     minutes.
- * Masters and workers stayed up longer where the logs show it (run
- * 45994716507's master was running four minutes into its own 13.75-minute
- * resize, when it marked worker-1 NotReady; run 45922250720's worker-1 was
- * Ready until about a minute after its update ended). Healthy resizes in
- * seven Vultr runs (45922250720 to 46477456182) took 12 s to 18.6 minutes,
- * the database servers' 8.5 to 10.9.
- * RESIZE_STALL_MINUTES is 20: about twice the longest healthy time off seen
- * (9.2 minutes), while both stalls stayed off for 57 minutes or more. A stall
- * that starts two minutes in now stops about 22 minutes in, not 60. A read
- * that fails, or one whose power state is missing or unknown, says nothing
- * either way: it neither stops the up nor restarts the clock. Vultr's
- * `status` and `server_status` ride along in the log and the error, so a
- * later run can tell whether a healthy cold migration shows something a
- * stall does not (the stall of run 46026681963 read `status active`,
- * `server_status ok`).
- *
- * A THIRD SHAPE: RUNNING, AND NOT ANSWERING
- * -----------------------------------------
- * Run 46515843791 (2026-11-30, lax, k8s scale) stalled a database resize
- * with the server never `stopped`: from about 16 minutes in, its node went
- * NotReady and its SSH port timed out, while Vultr reported `status ok,
- * power running, subscription active, plan vc2-1c-2gb` until the e2e gave
- * up an hour in. So a down server is one still on its old plan that is
- * either powered off or, powered on, does not answer: the provider's read
- * reports `reachable` (Vultr: a TCP connect to the instance's SSH port from
- * this machine, a few attempts, any of which answers; providers/vultr.js).
- * The same 20 minutes hold: the healthy numbers above are Postgres's clean
- * shutdown to the node's boot, so they time the guest down, and a guest
- * that is down cannot answer either. Unreachable counts only for a server
- * that answered from this machine earlier in the same up: one this machine
- * was never let through to (an operator address the firewall does not
- * allow) is not a server gone quiet. A running server that answers clears
- * the clock; a running server whose probe could not run (no address, a
- * local network error) is no news, like a failed read.
- *
- * HOW IT STOPS
- * ------------
- * The up is interrupted the way a person at the terminal would, twice. The
- * automation API sends SIGINT for each `abort` its `signal` dispatches
- * (@pulumi/pulumi automation/cmd.js exec), so `signal` is a plain
- * EventTarget that dispatches it twice:
- *   1. the first SIGINT cancels: the engine starts no new step. It still
- *      waits for every step in flight, and the bridged provider's Cancel is a
- *      no-op (pulumi-terraform-bridge v3.114.0 pkg/tfbridge/provider.go), so
- *      the stuck update would hold it for the rest of the hour;
- *   2. the second, once Pulumi has said it is cancelling (its engine
- *      stdout event, on the same event stream as the steps' pre-events,
- *      which the stdout pipe is not; or after TERMINATE_AFTER_MS) and
- *      nothing but in-place updates is in flight, terminates: the engine
- *      closes its plugins and returns, the CLI releases the stack's lock,
- *      and the checkpoint keeps each update still in flight as a pending
- *      update (pulumi v3.259.0 pkg/engine/update.go OnResourceStepPost).
- *      The next refresh drops a
- *      pending update and reads the server's live plan, so the next up
- *      resizes only what is still on the old plan. A create or delete in
- *      flight is waited out first, so a stop never leaves a pending create.
- * tests/integration/iac/resize-stall-cancel.test.ts proves it on the real
- * engine: the stop on Pulumi's cancelling event, the lock, the preview and up
- * of the next scale, and that the next scale neither creates nor deletes a
- * server.
- *
- * Provider-generic: a provider class declares RESIZE_STALL_WATCH and
- * readResizeState (providers/base.js); only Vultr watches today.
+ * Tells a resize the provider abandoned from a slow one, and stops the up.
+ * runUp arms it on every up (tests/unit/iac/resize-stall-every-up-census.test.ts).
+ * A server on its old plan is down when powered off, or running and silent
+ * after answering earlier in the same up; RESIZE_STALL_MINUTES down in a row
+ * stops the up. A failed read or an unknown state is no news either way.
+ * The stop is two SIGINTs through `signal`: cancel, then terminate once Pulumi
+ * says it is cancelling and only in-place updates are in flight, which stay
+ * pending for the next refresh (tests/integration/iac/resize-stall-cancel.test.ts).
+ * Opt-in per provider (RESIZE_STALL_WATCH, readResizeState); only Vultr does.
+ * Why: docs/decisions/2026-11-30-a-resize-the-provider-leaves-powered-off-stops-the-scale.md
+ * and docs/decisions/2026-12-01-every-command-stops-on-a-stalled-resize-and-a-server-that.md
  */
 
 import { SERVER_RESOURCE_TYPES } from './create-timeout.js';
@@ -419,26 +327,14 @@ function impactOf(role, side, command = null) {
 }
 
 /**
- * The stop's two lines: the error, which says what the provider reports,
- * whose side it is on and what being off means for the app, and the next
- * step, which ends with the command on its own line.
- *
- * What a rerun does (tests/integration/iac/resize-stall-cancel.test.ts and
- * resize-stall-every-command.test.ts): the stopped command recorded nothing
- * of the resize, so the rerun plans the same change. Its refresh reads the
- * server's live plan and drops the stopped update, so a server the provider
- * finished is left alone and the command goes on, and one it reverted is
- * resized again, in place, under the same watch. Vibecarbon never starts a
- * server, so one the provider leaves powered off has to be started in its
- * console first.
- *
- * A failover's rerun asks for the same resize again (its converge pins the
- * standby's recorded types), so its hint waits on the provider: the server
- * is stuck on the provider's side, its support finishes or reverts the
- * resize, and only then does the same failover run again. It names no start
- * during the resize: the provider documents a start of a stopped instance and
- * nothing about one mid-resize (Vultr: POST /instances/{id}/start, 204, or
- * 400), so nothing says what a start there would do.
+ * The stop's two lines: the error (what the provider reports, whose side it
+ * is on, what being off means for the app) and the next step, ending with the
+ * command on its own line. A rerun plans the same resize; its refresh drops
+ * the stopped update, so a finished server is left alone and a reverted one
+ * is resized again. Vibecarbon never starts a server, so one left off is
+ * started in the console first. A failover's rerun repeats the same resize,
+ * so its hint waits for the provider's support to finish or revert it, and
+ * never suggests a start mid-resize: the provider documents none.
  *
  * @param {StallDetails} details
  * @returns {{ message: string, hint: string }}
@@ -551,21 +447,11 @@ function downWords(/** @type {DownAs} */ downAs) {
 }
 
 /**
- * The watch one `up` keeps on its resizes.
- *
- * Hand `onEvent` the up's engine events, and
- * `signal` to `stack.up`. Each resize step starts a read of its server every
- * `pollMs`; its end (outputs or failure) stops them. A server read down on
- * its old plan starts a clock: powered off, or powered on and not answering
- * once it has answered earlier in this up. A read of it up, or on another
- * plan, clears the clock, and a read that fails or tells nothing (an unknown
- * power state, no plan, a probe that could not run) leaves it as it was. A
- * server this machine never reached is read by its power alone, as before
- * there was a probe. When a clock reaches `thresholdMs` the
- * watch records `stalled` and interrupts the up (see HOW IT STOPS above);
- * the caller throws `stalled` once the up returns.
- *
- * Nothing here throws into the up: a fault in the watch only ends the watch.
+ * The watch one `up` keeps on its resizes: hand `onEvent` the up's engine
+ * events and `signal` to `stack.up`. Each resize step reads its server every
+ * `pollMs` (what counts as down: module header); a clock at `thresholdMs`
+ * records `stalled` and interrupts the up, and the caller throws it after.
+ * A fault in the watch only ends the watch; nothing throws into the up.
  *
  * @param {object} opts
  * @param {{ NAME: string, SERVER_RESOURCE_TYPE: string, RESIZE_STALL_WATCH: { planInput: string, publicIpOutput?: string } }} opts.Provider

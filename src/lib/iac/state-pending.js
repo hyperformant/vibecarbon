@@ -1,46 +1,16 @@
 /**
- * The creates an earlier run started and didn't finish, as the seal finds
- * them in a stack's state after the deploy's refresh and up, and what has to
- * be true before the deploy drops them so it can seal (lib/iac/index.js
- * resolvePendingCreates runs it).
- *
- * Only creates are left by then: a refresh drops a pending update or delete,
- * and neither a refresh nor an up drops a pending create (CLI 3.259.0, the
- * fake cloud, 2026-11-11). A pending create is the only record of a resource
- * the provider may have made, and `stack import`, which the seal runs, drops
- * it with only a warning (Task 7 review). So the seal never imports over one.
- * The deploy clears them with the SDK's refresh({ clearPendingCreates: true })
- * once nothing they may have made is left running untracked:
- *   - a server is looked up by the name the program gave it (`nameInput`),
- *     and one the provider lists is vibecarbon's only when it carries the
- *     ownership labels the create recorded (`labelsInput`: SERVER_OWNER_LABELS,
- *     `project`, `environment`, which every program sets on its servers at
- *     create time). One of ours the state doesn't track is running untracked
- *     and billing, and the user deletes it in the console. A same-name server
- *     without those labels isn't ours: it's left alone and never named as one
- *     to delete. When none of ours is listed, the create made nothing that
- *     survived;
- *   - vibecarbon has no lookup for any other resource, nor a way to tell a
- *     server it made from another of the same name when the create recorded
- *     no ownership labels. The user is told to check the console, and the
- *     deploy after the one that said so clears it. The ledger keeps what was
- *     reported (pendingReported), so "then deploy again" is what clears it.
- *     An up re-makes a resource the program still declares whose create was
- *     left pending, tracks it at the same URN and keeps the record (3.259.0,
- *     the fake cloud, Task 7 review): that one is live and this project's, so
- *     the user is told its id as the one to keep and asked only about
- *     another of that type and name besides it. A program that declares the
- *     resource under a new name in the code tracks it at another URN: the one
- *     resource the state tracks with the create's type and console name is
- *     then the one to keep. A record with neither (the program no longer
- *     declares it, or two tracked resources share that name) is told as
- *     before.
- *
- * A resource is named as the provider's console shows it (its `name`,
- * `label` or Vultr's `description`), else as "an unnamed <type>", never by
- * its name in the program, which no console shows.
- *
- * Never logs or prints an input value beyond a resource's name.
+ * The creates an earlier run left pending, found after the deploy's refresh
+ * and up, and what must hold before resolvePendingCreates (lib/iac/index.js)
+ * clears them so the seal can run: `stack import` drops a pending create with
+ * only a warning, and neither refresh nor up drops one.
+ *   - A server is looked up by name (`nameInput`) and is ours only with the
+ *     create's ownership labels (`labelsInput`). One of ours the state does
+ *     not track is named for the user to delete; a same-name server without
+ *     the labels is never named.
+ *   - Any other resource: the user checks the console and the next deploy
+ *     clears it (pendingReported). One the state still tracks with that type
+ *     and name (re-made by the up) is named as the one to keep.
+ * Named as the console shows it, else "an unnamed <type>"; no input values.
  */
 
 import { SERVER_OWNER_LABELS } from './create-timeout.js';

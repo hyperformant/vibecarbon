@@ -1,50 +1,16 @@
 /**
- * Pulumi program for a single Vultr k3s cluster.
+ * Pulumi program for a single Vultr k3s cluster: linode-k8s.js's config
+ * contract and outputs, minus `floatingIp`. The domain points at the
+ * master's own IPv4 (K8S_FLOATING_IP is false).
+ * Why: docs/decisions/2026-11-27-vultr-k8s-clusters-point-dns-at-the-master-with-no-reserved.md
  *
- * Same config contract and output names as linode-k8s.js, with the ways
- * Vultr differs:
- *
- *   - A `vultr.Vpc` with a per-cluster /24 (vpcCidrForCluster), and each
- *     instance attached to exactly that one VPC (`vpcIds`). Vultr sets
- *     `internal_ip` only when an instance holds one VPC (terraform-provider-
- *     vultr issue 173). It picks the addresses itself, so as on DigitalOcean
- *     the db and worker user data wait on the master's VPC address.
- *   - No reserved IP, as on DigitalOcean: the cluster's domain points at the
- *     master's own public IPv4 (clusterIngressIp, lib/deploy/k8s/ingress-ip.js),
- *     as Vultr compose's does. A reserved IP would never move: failover flips
- *     DNS between the two clusters, a resize keeps the instance's address,
- *     and scale and failover never replace the master (priorMaster). Given
- *     to the master as its main IP, it also broke every destroy: Vultr
- *     refuses to detach a main IP until its server is gone ("The server must
- *     be closed to detach this IP because it is being used as the main IP",
- *     400), and the provider's instance delete returns before the server is
- *     gone, so `pulumi destroy` deleted the master and then failed on the IP
- *     (e2e run 45922250720, vultr k8s and k8s-ha).
- *   - The firewall is a `vultr.FirewallGroup` whose rules are separate
- *     `vultr.FirewallRule` resources, one per (rule, source), as on compose
- *     (vultr-compose.js). Instances attach the group at create
- *     (`firewallGroupId`). UFW is off on every node (_host-firewall-off.sh),
- *     so the group is each node's one network filter, and Vultr does not
- *     enforce a group until it has a rule: every instance waits on the
- *     rules, so none boots behind an empty group.
- *   - One writer per rule. The program declares only the rules nothing else
- *     writes: the web (80, 443) and the VPC. The operator ports (22, 6443)
- *     are REST's: deployK3s writes them right after the up, before its first
- *     ssh (writeOperatorRulesAfterUp, VultrProvider.OPERATOR_RULES_AFTER_UP),
- *     and `vibecarbon access` rewrites them. So is the k8s-ha replication
- *     rule (UDP 51821). Each REST writer changes only its own rules
- *     (VultrProvider.setFirewallRules is a minimal diff), so the program's
- *     keep their ids and every later up (a scale, a failover, the next
- *     deploy) finds them as it left them. A rule both wrote got a new id from
- *     each REST rewrite, and the next up created it again, which Vultr
- *     refuses ("This rule is already defined").
- *   - Vultr's metadata names each node (its `hostname`), which becomes its
- *     k8s node name, so every instance sets `hostname` to its label.
- *
- * Outputs: masterIp, masterPrivateIp, dbIp, dbPrivateIp, workerIps,
- * networkId, sshKeyId, k3sToken, clusterName, vpcCidr, masterId. No
- * `floatingIp`: VultrProvider.K8S_FLOATING_IP is false, and the domain points
- * at masterIp.
+ * Each instance holds exactly one VPC, a per-cluster /24: Vultr sets
+ * `internal_ip` only then (terraform-provider-vultr issue 173). Vultr picks
+ * the addresses, so db and worker user data wait on the master's. UFW is off
+ * and Vultr enforces a firewall group only once it has a rule, so every
+ * instance waits on the rules. The program declares only the web and VPC
+ * rules; the operator ports and k8s-ha's UDP 51821 are written over REST.
+ * Why: docs/decisions/2026-12-02-the-operator-ssh-rules-of-a-vultr-compose-firewall-have-one.md
  */
 
 import * as vultr from '@ediri/vultr';
@@ -69,16 +35,9 @@ const INSTANCE = 'vultr:index/instance:Instance';
  * @property {string} environment
  * @property {string} sshPublicKey       OpenSSH-format public key
  * @property {string} [existingSshKeyId] k8s-ha's shared key: reuse, create nothing
- * @property {string} k3sToken          The stack's recorded token, or one
- *                                       derived from the state passphrase.
- *                                       Required.
- * @property {boolean} [k3sTokenReplayed] The token is the stack's recorded
- *                                       one. Unused here: every worker keeps
- *                                       its join trigger.
- * @property {{id: string, privateIp: string}} [priorMaster] The master as the
- *   prior state records it. Set only by converge-cluster.js (scale and
- *   failover), whose preview refuses any plan that replaces the master; the
- *   db and workers are built from it so they resize alongside the master.
+ * @property {string} k3sToken          The stack's recorded or derived token. Required.
+ * @property {boolean} [k3sTokenReplayed] Unused here: every worker keeps its join trigger.
+ * @property {{id: string, privateIp: string}} [priorMaster] Prior state's master (converge-cluster.js); db and workers build from it.
  * @property {string} location           Vultr region id (e.g. ewr)
  * @property {string} masterServerType
  * @property {string} dbServerType
@@ -86,13 +45,10 @@ const INSTANCE = 'vultr:index/instance:Instance';
  * @property {number} [minWorkers]       Default 1
  * @property {string} k3sVersion
  * @property {Record<string,string>} [labels]
- * @property {string[]} allowedSshIps    CIDR list, required. Not a rule
- *                                       here: deployK3s writes it after the up.
+ * @property {string[]} allowedSshIps    CIDR list, required; deployK3s writes the rule after the up.
  * @property {string[]} allowedK8sApiIps CIDR list, required, as allowedSshIps
  *
- * No API token: no node's user data carries it. deployK3s hands it to the
- * cluster's `vultr-csi` kube-system Secret, the CSI driver's credential,
- * itself (applyCloudSecrets).
+ * No API token: deployK3s puts it in the `vultr-csi` Secret (applyCloudSecrets).
  */
 
 /**

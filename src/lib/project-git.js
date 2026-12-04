@@ -243,20 +243,14 @@ function gitSucceeds(cwd, args) {
 
 /**
  * Where origin's `branch` stands against HEAD, read from origin's push URL
- * itself (a remote-tracking ref can be stale: the repo recreated, the branch
- * reset), and where the push would go: a remote can fetch from a mirror
- * (pushurl, pushInsteadOf) that already has HEAD when the repo Flux and CI
- * read does not.
+ * (a tracking ref can be stale, and a fetch mirror may already have HEAD).
  *
- * - `same`: origin's branch is HEAD.
- * - `ahead`: HEAD is ahead of it, so a push fast-forwards it.
+ * - `same`: it is HEAD. `ahead`: HEAD is ahead, so a push fast-forwards it.
  * - `absent`: origin has no such branch, so a push creates it.
- * - `behind`: it is ahead of HEAD, so a push would be refused.
- * - `diverged`: each has commits the other lacks, so a push would be refused.
- * - `unknown`: it is at a commit this checkout lacks (behind or diverged,
- *   which only a fetch can tell), so a push would be refused.
- * - null: the look failed (no origin, no network, a login it would have to
- *   ask for, the time limit), and the push decides.
+ * - `behind`, `diverged`, or `unknown` (at a commit this checkout lacks): a
+ *   push would be refused.
+ * - null: the look failed (no origin or network, a login prompt, the time
+ *   limit), and the push decides.
  *
  * @param {string} cwd
  * @param {string} branch

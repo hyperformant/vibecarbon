@@ -1,28 +1,13 @@
 /**
- * Counts what this process actually does to the Pulumi state backend, so a
- * failure log can distinguish a REQUEST-BUDGET problem from a genuine
- * consistency problem instead of us inferring it after the fact.
- *
- * Why this exists: the 2026-08-15 analysis of run 31898658781 had to be done by
- * grepping recovery log lines out of a 12k-line CI log, and the collapse of
- * seven distinct causes into one "throttled" line is why the whole class was
- * misread as read-after-write staleness for months. The per-event lines now
- * name their cause (classifyStateError); this module adds the aggregate, so
- * every `up` ends with one greppable line stating what the deploy did to the
- * store and what the store pushed back on.
- *
- * HONEST LIMIT, stated once: we count OPERATIONS (pulumi invocations we start)
- * and the retry/wait events they generate. The raw S3 request rate lives inside
- * the Pulumi subprocess and is not observable from here — an `up` is many
- * requests we cannot see. So the summary reports operation counts and
- * backpressure events NEXT TO the strictest documented provider ceilings,
- * rather than pretending to measure requests per second. Backpressure events
- * are the store telling us we exceeded its budget; that signal is real even
- * when the request count isn't.
- *
- * Counters are process-wide and cumulative on purpose: the HA runners fan two
- * stacks out in one process, and the load they generate against the shared
- * bucket is the sum, not either half.
+ * Counts what this process does to the Pulumi state backend, so every `up`
+ * ends with one `[state]` line saying what the deploy did to the store and
+ * what pushed back, telling a request-budget problem from a consistency one.
+ * It counts operations (the pulumi invocations it starts) and their
+ * retry/wait events, not S3 requests, which happen inside Pulumi; so the line
+ * puts backpressure events next to the strictest provider ceilings.
+ * Counters are process-wide and cumulative: an HA pair's load on the shared
+ * bucket is the sum of both stacks.
+ * Why: docs/decisions/2026-08-15-state-backend-failures-are-classified-once.md
  */
 
 import { progressLog } from '../cli/progress.js';

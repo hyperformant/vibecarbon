@@ -1,35 +1,14 @@
 /**
- * Operator-IP detection and management for the SSH (port 22) and Kubernetes
- * API (port 6443) rules of every environment's cloud firewall.
+ * Operator-IP detection and the SSH (22) and Kubernetes API (6443) rules of
+ * every environment's cloud firewall.
  *
- * Architecture: a project-level list of operator CIDRs persisted in
- * .vibecarbon.json under `operatorCidrs`. Every command that needs SSH or
- * k8s API access calls `ensureOperatorIpAccess` near the top of its run():
- * it detects the operator's current public IP, saves it to the list if no
- * entry covers it, and, when the environment's record
- * (`operatorCidrsPushed`) lacks it, pushes the whole saved list to that
- * environment's firewall with its own provider's API. Once the record holds
- * the address, later commands from it push nothing, and within a day of the
- * entry's `lastUsedAt` they write nothing either (touchCidr).
- *
- * Only a `-y` run under CI skips auto-detect (shouldAutoDetectOperatorIp):
- * it requires an already-populated list or an explicit ALLOWED_SSH_IPS env
- * var, since CI runners have ephemeral IPs that would otherwise pollute the
- * list.
- *
- * Exports:
- *   - detectOperatorIp() — primary + fallback HTTP detector
- *   - cidrFromIp(ip, version) — formats /32 or /128
- *   - loadOperatorCidrs / addCidr / touchCidr / removeCidr / pruneCidrs
- *   - findMatchingCidr — checks if an IP is contained by any persisted CIDR
- *   - applyToFirewall — patches one environment's firewalls through its
- *     provider
- *   - envFirewallSides / providerTokenFor / pushOperatorCidrs — push one
- *     environment's firewalls with its own token and record what it now
- *     allows (`operatorCidrsPushed`)
- *   - ensureOperatorIpAccess — the all-in-one helper for command run()s
- *   - ensureOperatorIpAccessWarn / ensureOperatorIpAccessWarnAll — the
- *     stderr, warn-and-continue form (`shell`, `diagnose`, `status`)
+ * The project keeps operator CIDRs in .vibecarbon.json (`operatorCidrs`).
+ * Commands call `ensureOperatorIpAccess` early: it detects the public IP,
+ * saves it if no entry covers it, and pushes the list to the environment's
+ * firewall when its record (`operatorCidrsPushed`) lacks it. Once recorded,
+ * later commands push nothing, and touchCidr writes at most once a day.
+ * Only a `-y` run under CI skips detection (shouldAutoDetectOperatorIp): its
+ * address is ephemeral, so it needs a saved list or ALLOWED_SSH_IPS.
  */
 
 import { cidrContainsIp } from './cidr.js';
@@ -211,24 +190,13 @@ export function firewallName(projectName, side) {
 }
 
 /**
- * Patch the SSH (port 22) and Kubernetes API (port 6443) rules on each of
- * one environment's firewalls to use the given CIDR list as their sources.
- * Other rules (HTTP/HTTPS, internal cluster traffic) are left unchanged.
- * The whole list replaces the sources: an entry missing from it is no
- * longer let in.
- *
- * environments holds that one environment's sides: for HA,
- * ['<env>-primary', '<env>-standby']; otherwise ['<env>'].
- *
- * Returns the names of firewalls that were updated. A firewall the provider
- * does not find is skipped; callers that must not pass over one compare the
- * names returned with the ones asked for.
- *
- * Builds one provider instance from envConfig, that environment's own
- * provider, and the token passed must be that provider's: a project can mix
- * providers, so callers push each environment on its own
- * (pushOperatorCidrs). The provider's applyOperatorCidrs does the wire calls
- * (find by name, rewrite the rules); this keeps the provider-neutral
+ * Set the sources of the SSH (22) and Kubernetes API (6443) rules on each of
+ * one environment's firewalls to the given CIDR list; other rules stay. An
+ * entry missing from the list is no longer let in. `environments` holds the
+ * sides (HA: '<env>-primary', '<env>-standby'). Returns the names updated; a
+ * firewall not found is skipped, so callers compare. The token must be the
+ * environment's own provider's (pushOperatorCidrs pushes each on its own).
+ * The provider's applyOperatorCidrs does the wire calls; this keeps the
  * empty-list lockout guard and the `${projectName}-${env}-firewall` naming.
  */
 export async function applyToFirewall({
@@ -316,20 +284,11 @@ function sortedCidrs(operatorCidrs) {
 }
 
 /**
- * Push the list to one environment's firewalls (applyToFirewall), then record
- * on that environment, in .vibecarbon.json and in memory, the CIDRs its
- * firewalls now allow (`operatorCidrsPushed`, sorted). The list is saved
- * project-wide, but most pushes reach one environment, so the record is how
- * a later command finds an environment whose firewall does not let the
- * operator's address in yet (recordAllows).
- *
- * Recorded only when every side was found and updated: a provider's firewall
- * lookup answers "not found" for an API error too, and a record written then
- * would keep the next run from trying again.
- *
- * Every push goes through here, so every push is recorded
- * (tests/unit/access/operator-ip-everywhere.test.ts holds the other callers
- * of applyToFirewall to none).
+ * Push the list to one environment's firewalls, then record the CIDRs they
+ * now allow (`operatorCidrsPushed`, sorted) in .vibecarbon.json and memory,
+ * so a later command finds an environment that lacks the operator. Recorded
+ * only when every side was updated (a lookup error reads as "not found").
+ * Every push goes through here (tests/unit/access/operator-ip-everywhere.test.ts).
  *
  * @param {object} o
  * @param {object} o.projectConfig loaded .vibecarbon.json
@@ -338,8 +297,7 @@ function sortedCidrs(operatorCidrs) {
  * @param {Array<{cidr: string}>} o.operatorCidrs
  * @param {string | null | undefined} o.apiToken the environment's provider token
  * @param {string} [o.cwd] the project directory whose .vibecarbon.json is updated
- * @param {boolean} [o.record] false when `sides` are not all the
- *   environment's: the record says what the whole environment allows
+ * @param {boolean} [o.record] false when `sides` are not all the environment's
  * @returns {Promise<string[]>} the firewalls updated
  */
 export async function pushOperatorCidrs({
@@ -380,20 +338,11 @@ export async function pushOperatorCidrs({
 }
 
 /**
- * Write the operator rules (SSH and, on a k8s cluster, the Kubernetes API)
- * onto a stack's firewall right after its infra up, on a provider whose
- * programs leave them to REST (OPERATOR_RULES_AFTER_UP, BaseProvider), so
- * each rule has one writer. A fresh firewall there has neither, so the
- * deploy's first ssh could not get in. Every deploy calls this after each
- * up that runs a compose or k8s program, before its first ssh (deployK3s,
- * and the compose and compose-ha provision effects); on a firewall that has
- * them already it writes nothing (the provider's write is a minimal diff).
- * Every other provider's program writes them itself, and this does nothing
- * there.
- *
- * Not recorded (`operatorCidrsPushed`), as no provider's program-made rules
- * are: a first deploy has no environment record yet. The next command's
- * gate pushes once, which changes nothing on the firewall.
+ * Write the operator rules (SSH, and the k8s API on a cluster) onto a stack's
+ * firewall right after its up, on a provider whose programs leave them to REST
+ * (OPERATOR_RULES_AFTER_UP), before the deploy's first ssh. A minimal diff, so
+ * a firewall that has them writes nothing; other providers' programs write
+ * them. Not recorded: the next command's gate pushes once, to no effect.
  *
  * @param {object} o
  * @param {typeof import('./providers/base.js').BaseProvider & { OPERATOR_RULES_AFTER_UP: boolean }} o.Provider
@@ -503,41 +452,17 @@ export class FirewallPushError extends Error {
 }
 
 /**
- * Ensure the current operator's IP is covered by the project's CIDR list,
- * persisting it if not, and push the list to this environment's firewall
- * when its record (`operatorCidrsPushed`) lacks the operator's CIDR: a new
- * address, or one another environment's command saved and pushed only
- * there (`deploy prod` saved it, so `backup staging` must open staging).
+ * Make sure the project's CIDR list covers the operator's IP (saving it if
+ * not), and push the list to this environment's firewall when its record
+ * (`operatorCidrsPushed`) lacks that CIDR: a new address, or one another
+ * environment's command saved (`deploy prod` saved it, so `backup staging`
+ * must open staging). `isHA` pushes both sides; `sides` only those (the
+ * record is then left alone). A null `apiToken` pushes nothing; `fetcher` is
+ * the detectors' fetch (status passes quickDetectFetcher).
  *
- * Inputs:
- *   projectConfig — loaded .vibecarbon.json (must include projectName and
- *     environments[<environment>] for the apply step to fire)
- *   environment — user-facing env name
- *   isHA — whether to update both '<env>-primary' and '<env>-standby'
- *     firewalls (vs just '<env>')
- *   sides - only these of them (`configure cicd` on k8s-ha, for the sides
- *     whose kubeconfig is here); the record is left as it was, since it
- *     speaks for every side
- *   apiToken — the environment's own provider API token (resolveProviderToken
- *     reads it from the shell or the project's .env.local); null pushes nothing
- *   yes — non-interactive mode flag
- *   onMessage — optional callback invoked with a single info string when a
- *     new CIDR is added (caller wires this to its logger)
- *   cwd — the project directory whose .vibecarbon.json is updated
- *   fetcher — the detectors' fetch (detectOperatorIp); status passes a quick
- *     one (quickDetectFetcher)
- *
- * Returns { added, cidr, list, fromEnv, pushed, updated, missed }:
- *   added — true if the list was modified this call
- *   cidr — the CIDR that was added (or matched, when added=false)
- *   list — the updated list
- *   fromEnv — true if the list was bootstrapped from ALLOWED_SSH_IPS env var
- *   pushed — true if a push updated every firewall it was given: every side
- *     of this environment, or only the `sides` asked for
- *   updated / missed — the firewall names a push updated, and the ones it
- *     did not find (both empty when nothing was pushed)
- *
- * Throws FirewallPushError when the push throws.
+ * Returns { added, cidr, list, fromEnv, pushed, updated, missed }: `pushed`
+ * when every firewall given was updated; `updated` / `missed` the names
+ * updated and not found. Throws FirewallPushError when the push throws.
  */
 export async function ensureOperatorIpAccess({
   projectConfig,
@@ -703,36 +628,15 @@ export function quickDetectFetcher(url, init = {}) {
 }
 
 /**
- * Let the operator's current address through every named environment's
- * firewall before a command reads them remotely (`status`, and through
- * ensureOperatorIpAccessWarn `diagnose` and `shell`).
- *
- * ensureOperatorIpAccess runs once, pushing nothing, to detect and save the
- * address. Then every named environment whose record (`operatorCidrsPushed`)
- * lacks the operator's CIDR is pushed the saved list, both sides of an HA
- * one, each with its own provider's token, in one loop: a failure on any of
- * them, the first too, still lets the others through. "Already listed" is not
- * enough: a command saves an address project-wide but pushes only its own
- * environment. An environment with no record counts as lacking it. Any other
- * difference is left alone (recordAllows says why).
- *
- * The list and the record are read from disk again just before each push:
- * an `access remove` in another terminal may have pushed and recorded that
- * environment since this command saved its list, and pushing the older list
- * would re-open the CIDR it removed.
- *
- * An environment whose provider token is missing is named only when the
- * address is new: status is mostly run without tokens, and an address
- * already on the list is usually let in already.
- *
- * Under CI (`yes` and CI=true) it does nothing: the runner's address is
- * ephemeral, so the saved list is trusted and nothing is detected, saved or
- * pushed. That keeps `status -json` in CI a pure read.
- *
- * Every line goes to console.error, so stdout stays clean (status -json,
- * diagnose's teed report, shell's rcfile banner), and any failure warns and
- * continues: the operator may be looking into exactly the case where the
- * firewall API is unreachable.
+ * Let the operator's address through every named environment's firewall
+ * before a command reads them remotely (`status`; `diagnose` and `shell`
+ * through ensureOperatorIpAccessWarn). Detects and saves once, then pushes
+ * each environment whose record lacks the CIDR (both HA sides, each with its
+ * own token); a failure on one still lets the others through. List and record
+ * are re-read before each push, so an `access remove` elsewhere is not undone.
+ * A missing token is named only for a new address. Under CI (`yes` and
+ * CI=true) it does nothing, keeping `status -json` a pure read. Every line
+ * goes to console.error (stdout stays clean), and any failure warns and goes on.
  *
  * @param {object} o
  * @param {object} o.projectConfig loaded .vibecarbon.json

@@ -1,82 +1,15 @@
 /**
- * Scaleway DNS Operations
- *
- * DNS management through Scaleway's Domains and DNS API
- * (api.scaleway.com/domain/v2beta1). Uses the same SECRET KEY as instance
- * operations — no additional credentials — but sends it as `X-Auth-Token`
- * rather than a Bearer header (Scaleway's REST convention; the secret key
- * alone authenticates, the access key is an S3/IAM concern).
- *
- * THREE THINGS MAKE SCALEWAY THE ODD ONE OUT. All three are handled here and
- * pinned in tests/unit/lib/scaleway-dns.test.ts:
- *
- *  1. ZONE IDENTITY IS THE ZONE NAME. Every records call is
- *     `/dns-zones/{dns_zone}/records`, where `{dns_zone}` is the zone's own
- *     name ("example.com", or "s1.example.com" for a sub-zone) — never a UUID.
- *     The `zoneId` parameter the DNS-backend contract passes around therefore
- *     carries that name, exactly as it carries the domain name on DigitalOcean
- *     and Vultr, and `getZones` returns `{id, name}` rows whose two fields hold
- *     the same string. A Scaleway zone object splits the name across two fields
- *     (`domain` + `subdomain`), so `zoneName()` rejoins them.
- *
- *  2. THERE IS NO PER-RECORD ENDPOINT. Create, update and delete are all one
- *     PATCH of `/dns-zones/{dns_zone}/records` carrying a `changes` array
- *     (`add` / `set` / `delete` / `clear`) — so a "delete" on this backend is
- *     an HTTP PATCH, not an HTTP DELETE, and several records can be removed in
- *     ONE round trip. The ownership filter and the return shapes are unchanged;
- *     only the wire verb differs. Both PATCHes of a pair are issued
- *     SEQUENTIALLY (see deleteApexAndWildcard) because each one bumps the
- *     zone's serial, and two concurrent updates of the same zone race on it.
- *
- *  3. THE ACCOUNT CANNOT CREATE A ZONE FOR A DOMAIN IT DOES NOT MANAGE.
- *     Every zone and record call for an unknown domain answers 403 "domain not
- *     found" — there is no sibling equivalent (on Hetzner/DO/Linode/Vultr,
- *     "add a zone" is just a POST). A domain registered elsewhere must first be
- *     onboarded as an EXTERNAL DOMAIN and have its ownership proven, which is
- *     an out-of-band, human-timescale step: hence `registerExternalDomain` /
- *     `getExternalDomainRegistration` / `waitForExternalDomainActive` below,
- *     driven by the operator-facing flow in scaleway-guided-setup.js
- *     (`onboardDomain`).
- *
- *     THE ORDER IS MANDATORY AND COUNTERINTUITIVE: validate FIRST, move the
- *     nameservers SECOND. The ownership TXT has to be resolvable, and until the
- *     domain validates Scaleway refuses to serve its zone at all (403 for the
- *     entire `checking` period — confirmed live over a 9-minute poll). So an
- *     operator who delegates to ns0/ns1.dom.scw.cloud first DEADLOCKS: the
- *     challenge record can no longer resolve anywhere, because the domain now
- *     points at a host that will not answer for it, and validation can never
- *     complete. The only way out is to point the nameservers back at the
- *     previous DNS host. The onboarding flow detects this state and says so.
- *
- * API documentation verified against (2026-08-12):
- *   - scaleway-sdk-go api/domain/v2beta1/domain_sdk.go — the authoritative
- *     shapes: ListDNSZonesResponse `{total_count, dns_zones:[{domain,
- *     subdomain, ns, status, project_id}]}`; ListDNSZoneRecordsResponse
- *     `{total_count, records:[{id, name, data, type, ttl, priority}]}`;
- *     UpdateDNSZoneRecordsRequest `{changes:[{add|set|delete|clear}], ...}`
- *     with RecordChangeDelete/-Set carrying `id` OR `id_fields`;
- *     RegistrarAPI.RegisterExternalDomain → POST /domain/v2beta1/external-domains
- *     `{domain, project_id}` → `{domain, organization_id, project_id,
- *     validation_token, created_at}`; RegistrarAPI.ListDomains → GET
- *     /domain/v2beta1/domains → `{total_count, domains:[{domain, status,
- *     is_external, external_domain_registration_status:{validation_token}}]}`.
- *   - scaleway-sdk-go scw/errors.go — the error envelope is `{message, type,
- *     resource, fields}`; `message` is the human-readable half.
- *   - docs-content pages/domains-and-dns/how-to/add-external-domain.mdx —
- *     ownership is proven with a `TXT` record named `_scaleway-challenge` in
- *     the domain's CURRENT DNS zone, checked for 48 hours; delegation is then
- *     to ns0.dom.scw.cloud / ns1.dom.scw.cloud, with a 14-day overall deadline.
- *
- * TTL: the project-wide 60 (the failover story) is sent as-is. Scaleway accepts
- * it — lego's own Scaleway solver defaults `SCW_TTL` to 60 for the challenge
- * records it writes through this same API.
- *
- * NOT IMPLEMENTED ON PURPOSE: `DELETE /domain/v2beta1/external-domains/{domain}`
- * (RegistrarAPI.DeleteExternalDomain) exists, but destroy must never call it. An
- * onboarded domain is an ACCOUNT-level asset that outlives the environment
- * deployed under it — de-registering it on teardown would revoke DNS for every
- * other environment in the same zone, which is the blast-radius class the
- * ownership filter below exists to prevent.
+ * Scaleway DNS (domain/v2beta1), with the secret key sent as `X-Auth-Token`.
+ * Three differences, pinned in tests/unit/lib/scaleway-dns.test.ts:
+ *  1. `zoneId` is the zone NAME; zoneName() rejoins `domain` + `subdomain`.
+ *  2. Every change is one PATCH of the zone's records (`changes`), deletes
+ *     too; a pair's PATCHes run in sequence, since each bumps the zone serial.
+ *  3. A domain must be onboarded as an external domain first (403 "domain not
+ *     found" until then; scaleway-guided-setup.js onboardDomain). Validate the
+ *     `_scaleway-challenge` TXT FIRST, then move the nameservers: moved first,
+ *     the challenge can never resolve and validation deadlocks.
+ * TTL 60 is accepted as-is. Never call DeleteExternalDomain on destroy: the
+ * domain is account-level and serves every environment in the zone.
  */
 
 import {
@@ -368,28 +301,15 @@ export async function readARecords(apiToken, zoneId, name) {
 /** @typedef {import('./dns-backend-helpers.js').DnsDeleteFailure} DnsDeleteFailure */
 
 /**
- * Delete a DNS record, but only if its target IP belongs to this caller.
- *
- * Scaleway stores one row per record (like Cloudflare, unlike Hetzner's
- * rrsets), so ownership is filtered per record and the return is the
- * Cloudflare *count* shape rather than Hetzner's boolean. The wire call is a
- * single PATCH carrying one `delete` change per doomed record — there is no
- * per-record DELETE endpoint on this API (module header, point 2).
- *
- * Ownership rule: a record is "ours" iff its `data` (the target IP) is in
- * `ownedIps`. Records pointing elsewhere are preserved and surfaced in
- * `skippedTargets`. An empty `ownedIps` refuses every delete — the safer
- * default when envConfig has no server IPs to compare against, and the exact
- * case behind the 2026-05-16 blast-radius bug where one scenario's destroy
- * zeroed a neighbour's record in a shared zone.
- *
- * Reads the whole zone or throws: past the page guard a partial read would
- * miss the record and answer `total: 0`, and destroy would report it gone
- * while it still points at an address being released. destroy's DNS cleanup
- * catches the throw and reports the records as a leak.
+ * Delete a DNS record, but only if its target IP belongs to this caller: one
+ * PATCH with a `delete` change per record (header, point 2). A record is ours
+ * iff its `data` is in `ownedIps`; others are kept and listed in
+ * `skippedTargets`. An empty `ownedIps` refuses every delete, so a destroy
+ * never zeroes a neighbour's record in a shared zone (2026-05-16). Reads the
+ * whole zone or throws: a partial read would report a live record gone.
  *
  * @param {string} apiToken - Scaleway secret key
- * @param {string} zoneId - Zone identity — the zone NAME on Scaleway
+ * @param {string} zoneId - Zone identity: the zone NAME on Scaleway
  * @param {string} name - Record name (FQDN)
  * @param {string[]} ownedIps - IPs that belong to this caller's stack
  * @param {string} [type='A'] - Record type

@@ -1,32 +1,17 @@
 /**
- * Single source of truth for the pre-published db image: the official
- * postgres Alpine image plus pg_cron, wal-g and a baked postgresql.conf
- * (docker/postgres-walg/). Built once per version by
- * .github/workflows/publish-db-image.yml for linux/amd64 and linux/arm64, and
- * PULLED by every mode: compose and compose-ha (docker-compose.yml's
- * `image: ${DB_IMAGE}:${DB_IMAGE_TAG}`, written into the project's .env by
- * create, upgrade and every deploy bundle), k8s and k8s-ha (the chart values),
- * and local `vibecarbon up` (arm64 is for Apple Silicon machines). Nothing
- * builds a db image on a server. Bumping the tag here + the Dockerfile is the
- * whole version-bump surface; `pnpm db-image:build-local` builds an
- * unpublished tag into the local Docker image store for testing.
+ * The pre-published db image (docker/postgres-walg/): official postgres Alpine
+ * plus pg_cron, wal-g and a baked postgresql.conf, built for amd64 and arm64
+ * by publish-db-image.yml and pulled by every mode and local `up`. Nothing
+ * builds it on a server. A bump is this tag plus the Dockerfile;
+ * `pnpm db-image:build-local` builds an unpublished tag for testing.
  */
-// Publish to ghcr (GitHub Container Registry) under the hyperformant org
-// (this repo is hyperformant/vibecarbon). The package must be set to PUBLIC
-// so servers and developer machines pull without a secret.
-//
-// Tag scheme: <PostgreSQL major.minor>-walg<wal-g version>-r<N>. The first two
-// parts are read from the Dockerfile's pins (guarded by
-// tests/unit/deploy/walg-dockerfile-arch.test.ts). -r<N> is OUR revision: it
-// must move whenever this image's own inputs change (the Dockerfile,
-// db-entrypoint.sh, postgresql.conf, the pg_cron pin), because compose pulls
-// with policy `missing` and k8s with IfNotPresent, so a republish under an
-// unchanged tag never reaches a server that already has it. Reset to -r1
-// when the PostgreSQL or wal-g version moves.
-//
-// The major stays on 17 on purpose. PostgreSQL's data directory format and
-// wal-g's physical backups do not cross majors, so moving to 18 is a data
-// migration for every live database, not a tag edit. Minors move freely.
+// On ghcr under hyperformant; the package must be PUBLIC (no pull secret).
+// Tag: <PostgreSQL major.minor>-walg<wal-g version>-r<N>, the first two from
+// the Dockerfile's pins (tests/unit/deploy/walg-dockerfile-arch.test.ts).
+// -r<N> must move whenever the image's own inputs change (Dockerfile,
+// db-entrypoint.sh, postgresql.conf, pg_cron pin): pulls skip a tag a server
+// already has. Reset to -r1 when PostgreSQL or wal-g moves. The major stays 17:
+// data and wal-g backups do not cross majors, so 18 is a data migration.
 export const DB_IMAGE = 'ghcr.io/hyperformant/postgres';
 export const DB_IMAGE_TAG = '17.12-walg3.0.9-r1';
 
@@ -145,29 +130,15 @@ export function localComposeEnv(base = process.env) {
   return { ...base, DB_IMAGE: image, DB_IMAGE_TAG: tag };
 }
 
-// The node runtime base every app image builds FROM (docker/node-runtime/):
-// Alpine + the node binary + libstdc++ + the `hono` user. Built once per
-// revision for linux/amd64 and linux/arm64 by
-// .github/workflows/publish-node-runtime-image.yml. carbon/Dockerfile's
-// `ARG RUNTIME_IMAGE=` default is this exact string
-// (tests/unit/deploy/image-digest-census.test.ts), so a deploy can pre-pull
-// the base on a server and ship only the app's own layers. The package must
-// be PUBLIC so servers and developer machines pull it without a secret.
-//
-// Tag scheme, the db image's: <node major>-alpine<alpine minor>-r<N>. The
-// first two parts are the Dockerfile's pins
-// (tests/unit/lib/node-version-pins.test.ts). -r<N> is OUR revision: it must
-// move whenever docker/node-runtime changes, since a machine that already
-// holds a tag never sees a republish under it.
-//
-// Pre-publish this is the tag alone. Once the tag is published and public,
-// append its index digest (`@sha256:...`) here and in carbon/Dockerfile:
-// release.yml refuses to release until both carry it and it matches what the
-// tag resolves to (docker/node-runtime/README.md, "After the first publish").
-//
-// `pnpm node:sync` rewrites the major (resetting to -r1, digest dropped) when
-// .nvmrc moves. `pnpm node-runtime:build-local` builds an unpublished tag into
-// the local Docker image store for testing.
+// The node runtime base every app image builds FROM (docker/node-runtime/),
+// built for amd64 and arm64 by publish-node-runtime-image.yml and PUBLIC.
+// carbon/Dockerfile's `ARG RUNTIME_IMAGE=` default is this exact string
+// (tests/unit/deploy/image-digest-census.test.ts), so a deploy pre-pulls it.
+// Tag: <node major>-alpine<alpine minor>-r<N> (pins:
+// tests/unit/lib/node-version-pins.test.ts); bump -r<N> on any change to
+// docker/node-runtime. Once published, append the index digest here and in
+// carbon/Dockerfile; release.yml checks both. `pnpm node:sync` rewrites the
+// major when .nvmrc moves; `pnpm node-runtime:build-local` builds a test tag.
 // biome-ignore format: publish-node-runtime-image.yml and scripts/sync-node-version.js read this declaration as one line
 export const NODE_RUNTIME_IMAGE = 'ghcr.io/hyperformant/node-runtime:24-alpine3.24-r4@sha256:6c978b9ad81f07c6600dd65245b27a96c063486fed798f68c48bc526d954b933';
 
@@ -188,31 +159,16 @@ export const NODE_RUNTIME_INPUTS_SHA256 =
 // hyperformant/vibecarbon). The package must be PUBLIC so k3s nodes pull
 // without a secret.
 export const CARBON_AUTOSCALER_IMAGE = 'ghcr.io/hyperformant/carbon-autoscaler';
-// The tag MUST move whenever the image contents change — including when only
-// the config changes. publish-images.yml pushes to whatever
-// tag this constant names, and every previous tag is already published and
-// already running in a live cluster; reusing one would leave two clusters both
-// reporting the same version with different bits and no way to tell them apart.
-//   0.1.2 — rebased onto node:24-alpine (was node:22-alpine).
-//   0.1.3 — adds the OCI metadata LABEL block (ghcr package-page description).
-//           Metadata only: every layer is byte-identical to 0.1.2, but a LABEL
-//           lives in the image config, so the config digest — and therefore the
-//           manifest digest — moves. `crictl images` would show two different
-//           digests under one tag if this stayed at 0.1.2, which is exactly the
-//           ambiguity the rule above exists to prevent.
-//   0.1.4 — speaks cluster-autoscaler 1.37's externalgrpc contract (nodeBytes).
-//   0.1.5 — Linode createServer joins a VPC with a legacy config interface and
-//           the cluster firewall; listNetworks items carry `name`.
-//   0.1.6 — Vultr createServer joins the cluster VPC (attach_vpc) and sets the hostname.
-//   0.1.7: Scaleway createServer attaches the cluster's Private Network before power-on
-//          and cleans up after a failed attach, and deleteServer keeps attached PVC
-//          volumes. Its pod now gets SCALEWAY_DEFAULT_PROJECT_ID from the
-//          carbon-autoscaler-config Secret. On every provider, a create whose
-//          firewall lookup fails is refused, never made without the firewall.
-//   0.1.8: health over HTTP on 127.0.0.1:8087 (/healthz, /readyz) for the kubelet's
-//          httpGet probes. healthcheck.js, the gRPC Health service and the image's
-//          HEALTHCHECK are gone: a probe no longer boots a Node process. The
-//          Deployment's probes need this image; 0.1.7 does not serve the port.
+// The tag MUST move whenever the image changes, config included: every
+// published tag runs somewhere, and a reused one would put two different
+// images under one version.
+//   0.1.2: node:24-alpine.  0.1.3: OCI LABELs (the config digest moves).
+//   0.1.4: cluster-autoscaler 1.37's externalgrpc contract (nodeBytes).
+//   0.1.5: Linode creates join the VPC and the cluster firewall.
+//   0.1.6: Vultr creates join the VPC and set the hostname.
+//   0.1.7: Scaleway attaches the Private Network before power-on; a create
+//          whose firewall lookup fails is refused on every provider.
+//   0.1.8: health over HTTP on 127.0.0.1:8087; the Deployment's probes need it.
 export const CARBON_AUTOSCALER_TAG = '0.1.8';
 
 /** @returns {string} e.g. "ghcr.io/hyperformant/carbon-autoscaler:0.1.8" */
@@ -220,47 +176,14 @@ export function carbonAutoscalerImageRef() {
   return `${CARBON_AUTOSCALER_IMAGE}:${CARBON_AUTOSCALER_TAG}`;
 }
 
-// Single source of truth for the UPSTREAM cluster-autoscaler image — the
-// other container in the same pod as the carbon-autoscaler sidecar above.
-// We deploy it from a mirror in our own ghcr org, not from registry.k8s.io.
-//
-// WHY THE MIRROR — incident 2026-07-31, e3 k8s e2e. The cluster-autoscaler
-// rollout wait burned its full 300s budget. Kubelet events on the
-// control-plane node were unambiguous:
-//
-//   Failed to pull image
-//   "registry.k8s.io/autoscaling/cluster-autoscaler:v1.32.7": ... failed to
-//   resolve reference ... unexpected status from HEAD request to
-//   https://europe-west3-docker.pkg.dev/v2/k8s-artifacts-prod/images/
-//   autoscaling/cluster-autoscaler/manifests/v1.32.7: 403 Forbidden
-//
-// Three pull attempts, three 403s, then BackOff x20 over 5m11s. Meanwhile the
-// carbon-autoscaler sidecar — same pod, same node, same containerd — pulled
-// from ghcr.io in 4.6s and ran fine.
-//
-// registry.k8s.io is not a registry, it is a REDIRECTOR: it routes each
-// client to a cloud-hosted backend (AWS ECR / GCP Artifact Registry / Azure)
-// based on the client's IP. Its GCP backend intermittently 403s datacenter IP
-// ranges, Hetzner's among them. Nothing on our side is misconfigured and
-// nothing on our side can fix it — retries hit the same backend. The blind
-// CA-rollout timeout of 2026-07-27 (before the pod-level `describe` landed in
-// applyK3sManifests' failure diagnostics) is most likely the same failure
-// wearing a different hat.
-//
-// ghcr.io was ALREADY a hard dependency of this exact pod, so mirroring costs
-// no new trust and removes a third-party redirector from the deploy's
-// critical path: one registry instead of two.
-//
-// The mirror is a digest-preserving MANIFEST COPY (`docker buildx imagetools
-// create` in .github/workflows/publish-images.yml), never a
-// rebuild — same bits, same tag, different host. The tag must stay
-// byte-identical to upstream's so a version string means exactly one thing
-// everywhere. Bumping CA therefore means: bump CLUSTER_AUTOSCALER_TAG, let
-// the mirror workflow run, THEN deploy. Its minor must equal the cluster's
-// (K3S_VERSION below): upstream only tests that pairing.
-//
-// Like every other package in the org, ghcr.io/hyperformant/cluster-autoscaler
-// must be set PUBLIC — k3s nodes pull it anonymously, with no imagePullSecret.
+// The UPSTREAM cluster-autoscaler image, the other container in the
+// carbon-autoscaler pod, deployed from our ghcr mirror. The mirror is a
+// digest-preserving manifest copy (publish-images.yml), never a rebuild, and
+// keeps upstream's tag. To bump: change CLUSTER_AUTOSCALER_TAG, let the
+// mirror workflow run, then deploy. Its minor must equal K3S_VERSION's
+// (upstream tests only that pairing). The package must be PUBLIC: nodes pull
+// it with no imagePullSecret.
+// Why: docs/history.md "Never pull from `registry.k8s.io`"
 export const CLUSTER_AUTOSCALER_UPSTREAM_IMAGE = 'registry.k8s.io/autoscaling/cluster-autoscaler';
 export const CLUSTER_AUTOSCALER_IMAGE = 'ghcr.io/hyperformant/cluster-autoscaler';
 // Version pin shared by BOTH refs above — deliberately one constant, so the
@@ -293,43 +216,17 @@ export function clusterAutoscalerUpstreamRef() {
 // The registry.k8s.io mirror set
 // ---------------------------------------------------------------------------
 //
-// Everything below generalizes the cluster-autoscaler mirror above to EVERY
-// registry.k8s.io image that can reach a customer cluster. Same root cause,
-// hit twice:
+// Every registry.k8s.io image that can reach a customer cluster is mirrored
+// to ghcr: the redirector 403s by client IP, so one node of three can lose
+// storage. publish-images.yml runs one leg per entry below, a
+// digest-preserving `docker buildx imagetools create` copy of upstream's
+// linux/amd64 child, never a rebuild. scripts/mirror-matrix.mjs imports this
+// list, the only place to edit.
 //
-//   2026-07-31 (e3)      `autoscaling/cluster-autoscaler:v1.32.7` — 403, three
-//                        pulls, BackOff x20, CA rollout wait blew its 300s
-//                        budget and failed the deploy. Fixed by the mirror.
-//   2026-08-05 (k8s-ha)  `sig-storage/csi-node-driver-registrar:v2.11.1` +
-//                        `sig-storage/livenessprobe:v2.13.1` — 403 on ONE node
-//                        of three. That node's hcloud-csi node plugin never
-//                        registered, so its CSINode object never got a
-//                        topology key; the db PVC then failed to provision
-//                        ("no topology key found on CSINode"), `helm upgrade
-//                        --wait` sat until timeout, and the deploy died. The
-//                        two sibling nodes pulled the identical images fine.
-//
-// That second incident is the important one, because it shows the blast radius
-// is not "one pod retries a bit". registry.k8s.io routes by CLIENT IP, so the
-// 403 is per-node roulette: a three-node cluster can lose storage entirely
-// because one node lost the coin flip. Mirroring removes the redirector from
-// the deploy path — ghcr.io is already a hard dependency of every cluster we
-// build (the app image, the db image, the autoscaler), so this costs no new
-// trust and leaves ONE registry on the critical path instead of two.
-//
-// HOW THE MIRROR WORKS — .github/workflows/publish-images.yml
-// runs one matrix leg per entry below, each a digest-preserving `docker buildx
-// imagetools create` manifest copy of upstream's linux/amd64 child. Never a
-// rebuild: same layers, same config, same tag, different host. The matrix is
-// generated by scripts/mirror-matrix.mjs, which imports THIS list — there is no
-// second place to edit.
-//
-// OPERATOR CONTRACT — a newly mirrored package is created PRIVATE, and k3s nodes
-// pull anonymously with no imagePullSecret. Every name in
-// `mirroredPackageNames()` must be flipped PUBLIC by hand in the org's
-// package settings (there is no REST API for container package visibility)
-// BEFORE any deploy consumes it. Same proven sequence as #222: publish, flip,
-// verify an unauthenticated pull, then merge the code that switches over.
+// A new mirror package is created PRIVATE and nodes pull anonymously: flip
+// every `mirroredPackageNames()` entry PUBLIC by hand (no API for it) before
+// any deploy uses it. Publish, flip, verify an anonymous pull, then merge.
+// Why: docs/history.md "Never pull from `registry.k8s.io`"
 
 /** ghcr org every mirror lands in. Flat: no nested paths (ghcr has no such thing). */
 export const K8S_MIRROR_ORG = 'ghcr.io/hyperformant';
@@ -338,56 +235,29 @@ export const K8S_UPSTREAM_REGISTRY = 'registry.k8s.io';
 
 /**
  * @typedef {{repo: string, tag: string, digest: string, upstream?: string, index?: string, manifestRef?: string}} MirroredImage
- * `upstream` is the registry the mirror job copies FROM, defaulting to
- * `K8S_UPSTREAM_REGISTRY` (every entry that predates the Docker Hub mirrors
- * leaves it out); Docker Hub entries set `DOCKERHUB_UPSTREAM_REGISTRY`.
- * `repo` is the path under that registry (e.g. `sig-storage/livenessprobe`,
- * `library/traefik`);
- * `tag` is upstream's tag, reused verbatim on the mirror so a version string
- * means exactly one thing on both hosts. `digest` is upstream's linux/amd64
- * manifest digest for that tag: the mirror job copies exactly that manifest
- * (and fails if upstream's tag no longer resolves to it), so it is the same
- * digest on ghcr, and every deployed ref pins it (`name:tag@digest`). Read it
- * off upstream before mirroring:
+ * `upstream`: the registry copied from (default K8S_UPSTREAM_REGISTRY; Docker
+ * Hub entries set DOCKERHUB_UPSTREAM_REGISTRY). `repo`: the path there.
+ * `tag`: upstream's, reused on the mirror. `digest`: upstream's linux/amd64
+ * manifest for that tag; the mirror job copies exactly it (failing if the tag
+ * moved) and every deployed ref pins it. Read it with:
  *   docker buildx imagetools inspect --raw <upstream>/<repo>:<tag> \
  *     | jq -r '.manifests[] | select(.platform.os=="linux" and .platform.architecture=="amd64") | .digest'
- *
- * `index` (optional) is the upstream multi-arch INDEX digest the pinned child
- * belongs to. When set, the mirror job reads the amd64 child from
- * `<upstream>/<repo>@<index>` instead of the tag, so an upstream re-push of
- * the tag (Docker Hub tags move) cannot fail or change a leg. Every Docker Hub
- * entry with a multi-arch index sets it; a single-manifest image has none, and
- * its `digest` is that manifest.
- *
- * `manifestRef` (optional, CSI and CCM entries) is the ref exactly as the
- * upstream install manifest spells it when that differs from `upstreamRef`
- * (Docker Hub manifests write `vultr/vultr-csi:v0.19.1`, with no registry),
- * because the install rewrite matches the `image:` value verbatim.
+ * `index`: the multi-arch index the child belongs to; the job then reads
+ * `<upstream>/<repo>@<index>`, so a moved Docker Hub tag cannot change a leg.
+ * `manifestRef`: the ref as the install manifest spells it, when it differs
+ * (the install rewrite matches the `image:` value verbatim).
  */
 
 /**
- * CSI driver releases cloud-init installs. Every sidecar tag in
- * `CSI_SIDECAR_MIRRORS` was hand-derived from the manifest at these versions,
- * so bumping one WITHOUT re-deriving the tags would re-pin stale sidecars over
- * a newer driver — or silently no-op if a container was renamed. A unit guard
- * (tests/unit/deploy/k8s-image-mirrors.test.ts) reads the versions back out of
- * the cloud-init scripts and fails on any mismatch.
- *
- * Sources (fetched 2026-11-05):
- *   hetznercloud/csi-driver v2.24.1  deploy/kubernetes/hcloud-csi.yml
- *   digitalocean/csi-digitalocean v4.19.0  .../releases/csi-digitalocean-v4.19.0/driver.yaml
- * Fetched 2026-11-07:
- *   linode/linode-blockstorage-csi-driver v1.1.5  linode-blockstorage-csi-driver-v1.1.5.yaml
- *   (a release asset, applied by linode-master-init.sh)
- * Fetched 2026-11-26:
- *   vultr/vultr-csi v0.19.1  docs/releases/v0.19.1.yml
- *   (a file in the repo at the tag, not a release asset; applied by
- *   vultr-master-init.sh)
- * Rendered 2026-11-26:
- *   scaleway/scaleway-csi v0.3.6  Helm chart scaleway-csi 0.2.2
- *   (the driver ships no release manifest; the chart's render is committed
- *   as carbon/cloud-init/k3s/_scaleway-csi.yaml, whose header holds the
- *   command, and scaleway-master-init.sh carries it in its user data)
+ * CSI driver releases cloud-init installs. Each CSI_SIDECAR_MIRRORS tag was
+ * derived from the manifest at these versions: re-derive them on any bump
+ * (tests/unit/deploy/k8s-image-mirrors.test.ts checks the versions match).
+ * Sources: hetznercloud/csi-driver deploy/kubernetes/hcloud-csi.yml;
+ * csi-digitalocean releases/csi-digitalocean-v4.19.0/driver.yaml; Linode's
+ * release asset linode-blockstorage-csi-driver-v1.1.5.yaml; vultr-csi
+ * docs/releases/v0.19.1.yml at the tag; Scaleway's Helm chart scaleway-csi
+ * 0.2.2, rendered into carbon/cloud-init/k3s/_scaleway-csi.yaml (its header
+ * holds the command).
  */
 export const HETZNER_CSI_VERSION = 'v2.24.1';
 export const DO_CSI_VERSION = 'v4.19.0';
@@ -469,24 +339,14 @@ const SCALEWAY_CSI_DRIVER = {
 };
 
 /**
- * Per-provider map of the CSI workloads cloud-init applies from upstream YAML,
- * and the registry.k8s.io sidecar containers inside them.
- *
- * WHY THIS SHAPE: we do not own these manifests. cloud-init downloads upstream's
- * YAML from a pinned URL and applies it, with no kustomize overlay of ours.
- * Two seams read this map, both by (workload, container): cloud-init rewrites
- * each upstream ref to its mirror before the apply (csiInstallImageRewrites,
- * rendered into _csi-image-mirror.sh), so the pods start on the mirrors; and
- * the deploy's `kubectl set image` (csiSidecarSetImagePlan) sets the same refs
- * by container name, which changes nothing on such a cluster and repairs one
- * built before the rewrite existed.
- *
- * The sidecars (registry.k8s.io) and the driver containers (Docker Hub, which
- * rate-limits anonymous pulls) are listed, and Hetzner's and DO's cloud
- * controller managers, whose own manifests (`manifest: 'ccm'`) are installed
- * through the same rewrite with their own list (csiInstallImageRewrites).
- * DO's floating `alpine:3` init container is re-pinned onto our alpine mirror
- * by digest (CSI_UPSTREAM_IMAGE_PINS below).
+ * Per-provider map of the CSI workloads cloud-init applies from upstream YAML
+ * (no overlay of ours) and their mirrored containers: registry.k8s.io
+ * sidecars, Docker Hub driver containers, and Hetzner's and DO's CCMs
+ * (`manifest: 'ccm'`). Two seams read it by (workload, container): cloud-init
+ * rewrites each ref to its mirror before the apply (csiInstallImageRewrites),
+ * and the deploy's `kubectl set image` (csiSidecarSetImagePlan) sets the same
+ * refs, a no-op except on an older cluster. DO's `alpine:3` init container is
+ * pinned by CSI_UPSTREAM_IMAGE_PINS.
  *
  * @type {Record<string, Array<{workload: string, manifest?: 'csi' | 'ccm', containers: Record<string, MirroredImage>}>>}
  */
@@ -750,30 +610,15 @@ export const PAUSE_IMAGE = {
 // The Docker Hub mirror set (cold-deploy-speed plan, Task 7)
 // ---------------------------------------------------------------------------
 //
-// Docker Hub rate-limits ANONYMOUS pulls per source IP, and a fresh cloud
-// server often inherits an IP that has already spent its quota. A throttled
-// pull costs minutes or fails the deploy (a cloud-init pre-pull was reverted
-// over exactly this, 7babb8e). So every Docker Hub image on the core deploy
-// path is mirrored into ghcr by the same matrix as the registry.k8s.io set,
-// and consumers pull `ghcr.io/hyperformant/<basename>:<tag>@<amd64 digest>`.
-//
-// `digest` is upstream's linux/amd64 CHILD manifest, not the multi-arch index
-// Docker Hub refs used to pin (deploy is amd64-only, src/lib/deploy/platform.js;
-// the mirror job copies only that child). Read it with the one-liner on the
-// MirroredImage typedef.
-//
-// BUMPING ONE: Dependabot cannot see these (the refs point at our mirror, and
-// the mirror tag's digest is the index the job mints, not this child digest).
-// The images in the version set (CHANNEL_IMAGES below) need no bump for a
-// patch: version-channel.yml moves those. A new minor or major of one is an
-// edit here and a CLI release, since an installed CLI takes channel versions
-// only on the minor it bundles. For the rest, edit {tag, digest, index} here,
-// merge, and publish-images mirrors the new tag. The weekly
-// `mirror-upstream-drift` job lists newer upstream tags.
-//
-// Not here, deliberately: the add-ons (n8n, Metabase, Redis, observability)
-// and their alpine helpers, the diagnose-only probes, and BINFMT_IMAGE (runs
-// on the operator's machine). `dockerhub-login` still covers the add-ons.
+// Every Docker Hub image on the core deploy path is mirrored into ghcr by the
+// registry.k8s.io set's matrix; consumers pull
+// `ghcr.io/hyperformant/<basename>:<tag>@<amd64 digest>`, the linux/amd64
+// child, not the index (MirroredImage typedef). Dependabot cannot see these.
+// CHANNEL_IMAGES patches come from version-channel.yml; a new minor is an edit
+// here and a CLI release. Others: edit {tag, digest, index} and merge. Not
+// here: the add-ons and their helpers (`dockerhub-login` covers them), the
+// diagnose probes and BINFMT_IMAGE.
+// Why: docs/decisions/2026-10-25-a-published-runtime-base-image-and-ghcr-mirrors.md
 
 /** @type {MirroredImage} the ingress proxy, compose and k8s */
 export const TRAEFIK_MIRROR = {
@@ -853,31 +698,17 @@ export const K3S_VERSION = 'v1.37.2+k3s1';
 export const K3S_SYSTEM_REGISTRY = 'vibecarbon-system.invalid';
 
 /**
- * k3s's OWN system images (ruling D3): k3s pulls these by tag on every node,
- * from docker.io/rancher by default. The master runs k3s with
- * `--system-default-registry K3S_SYSTEM_REGISTRY` (agents inherit it from the
- * server), so k3s names them `<alias>/rancher/<repo>:<tag>`, and the ONLY
- * containerd mirror pointing at ghcr is for that alias, with per-repo
- * rewrites onto ghcr.io/hyperformant/<basename>
- * (the registries.yaml every role writes through
- * carbon/cloud-init/k3s/_k3s-registries.sh). There is deliberately NO docker.io
- * mirror: one with a ghcr endpoint would try every docker.io pull as
- * ghcr.io/<same org>/<same name> first (namespace confusion). The cost: no
- * fallback, so a missing or private mirror fails the pull (release.yml's
- * mirrored-images gate covers every entry): every role also runs k3s with
- * --disable-default-registry-endpoint, so containerd never tries the alias's
- * own host. The snippet writes it through an UNQUOTED heredoc (it expands
- * $REGISTRY_IP): no capture groups, backticks or other dollar-variables in
- * the alias block (a dollar sign followed by a quote stays literal).
- *
- * Tags are k3s-images.txt of K3S_VERSION (v1.37.2+k3s1). Unmirrored on
- * purpose: klipper-helm (`--disable traefik`, `--disable gateway-api-crd`: its
- * only users are those two charts), mirrored-library-traefik (`--disable
- * traefik`) and klipper-lb (`--disable servicelb`). mirrored-library-busybox (the
- * local-path helper) IS mirrored although the deploy refuses local-path
- * PVCs: through the alias registry below there is no Docker Hub fallback.
- * A K3S_VERSION bump re-derives these from the new release's k3s-images.txt
- * (the census pins the version).
+ * k3s's OWN system images (ruling D3), which k3s pulls by tag from
+ * docker.io/rancher. The master runs `--system-default-registry
+ * K3S_SYSTEM_REGISTRY`, and the only containerd mirror is that alias,
+ * rewritten per repo onto ghcr.io/hyperformant/<basename>
+ * (carbon/cloud-init/k3s/_k3s-registries.sh). No docker.io mirror: one would
+ * try every docker.io pull as ghcr.io/<org>/<name> first. With
+ * --disable-default-registry-endpoint nothing falls back, so release.yml gates
+ * every entry. The snippet's heredoc is UNQUOTED: only $REGISTRY_IP may expand
+ * in the alias block (no backticks or capture groups). Tags are K3S_VERSION's
+ * k3s-images.txt; klipper-helm, mirrored-library-traefik and klipper-lb stay
+ * unmirrored (disabled), busybox is mirrored. Re-derive on a k3s bump.
  * @type {MirroredImage[]}
  */
 export const K3S_SYSTEM_IMAGE_MIRRORS = [
@@ -1134,33 +965,16 @@ export function csiSidecarSetImagePlan(providerId) {
 }
 
 /**
- * The rewrite a provider's master cloud-init makes to its CSI driver manifest
- * before applying it: each upstream ref, as upstream spells it, to the ref
- * csiSidecarSetImagePlan sets on that container. The pods then start on the
- * mirrors, and the deploy's `kubectl set image` finds nothing to change: no
- * rollout of the node plugin on every node while the db PVC waits for it
- * (109 s on a Linode k8s-ha standby, run 44623637422).
- *
- * Keyed by upstream ref, because the rewrite edits `image:` lines. One upstream
- * ref therefore has one target everywhere it appears (Hetzner's livenessprobe
- * runs in both workloads); a site that wanted a second one would be a
- * per-container rewrite this cannot express, so it throws.
- *
- * Rendered into the template by csiImageRewriteVars (src/lib/iac/cloud-init.js)
- * as `${csi_image_rewrites}`, and applied on the master by csi_fetch_mirrored
- * (carbon/cloud-init/k3s/_csi-image-mirror.sh, terse because Hetzner caps
- * user data at 32KiB). It downloads the pinned manifest, replaces each whole
- * `image:` value that equals an upstream ref (a double-quoted value and a
- * trailing comment are kept), and only then is the result applied. It ends
- * the install (FATAL) when the manifest has no `image:` line for a ref here,
- * or still names an image on a registry a ref here moves away from
- * (registry.k8s.io), so an upstream manifest change can never quietly leave
- * a node pulling from there. A failed download returns to the caller's retry
- * loop. tests/unit/deploy/csi-install-rewrite.test.ts pins each of those.
- *
- * A provider's CCM is a second manifest with its own list (`manifest`
- * 'ccm'): the install ends when a manifest lacks an image on its list, so each
- * manifest gets only its own.
+ * The rewrite a provider's master cloud-init makes to its CSI (or CCM)
+ * manifest before applying it: each upstream ref, as spelled there, to the ref
+ * csiSidecarSetImagePlan sets, so the deploy's `set image` rolls nothing.
+ * Keyed by upstream ref, so one ref has one target everywhere; a second target
+ * throws. Rendered as `${csi_image_rewrites}` (csiImageRewriteVars) and applied
+ * by csi_fetch_mirrored (_csi-image-mirror.sh), which ends the install when a
+ * ref is missing or registry.k8s.io is still named
+ * (tests/unit/deploy/csi-install-rewrite.test.ts). Each manifest gets only its
+ * own list, since a ref missing from it is fatal.
+ * Why: docs/decisions/2026-11-19-csi-pods-start-on-the-mirrors-so-the-deploy-s-re-pin-rolls.md
  *
  * @param {string|undefined} providerId
  * @param {'csi'|'ccm'} [manifest]
@@ -1199,26 +1013,14 @@ export const DIAG_NETSHOOT_IMAGE =
 // The version set: what a deploy runs
 // ---------------------------------------------------------------------------
 //
-// The channel (.github/workflows/version-channel.yml) moves these with no CLI
-// release, so a patched image reaches deploys on its own. The constants above
-// are the BUNDLED copy: what a deploy runs when the channel cannot be read, the
-// floor a channel entry may not go below, and the lines this CLI stays on (it
-// takes only the channel's set on these minors; moving a minor is a CLI
-// release, which is what tests the templates with it, and the channel keeps
-// patching the old minor for the CLIs already out). src/lib/version-channel.js picks
-// the set for a command and activates it once; everything below reads that one
-// set, so both sides of an HA pair run the same refs by construction.
-//
-// `images` move on every deploy. `kubernetes` moves as one set and stays at the
-// recorded version on an existing cluster: k3s cannot skip minors and we do not
-// upgrade clusters in place. cluster-autoscaler's minor equals the cluster's and
-// alpine/k8s stays within one minor of it, so both belong to that set.
-//
-// Not in the set: the db image, node-runtime and carbon-autoscaler (ours: a new
-// one is a source change in this repo, which the job does not make), the CSI
-// sidecars (they move with the driver version cloud-init applies, which stays
-// here), the k3s system images (k3s names them itself; the job mirrors them
-// first), pause (tests only) and the add-ons (not mirrored).
+// version-channel.yml moves these with no CLI release. The constants above are
+// the bundled copy: the fallback, the floor, and the minors this CLI stays on.
+// src/lib/version-channel.js picks and activates one set per command, so both
+// sides of an HA pair run the same refs. `images` move every deploy;
+// `kubernetes` (with cluster-autoscaler and alpine/k8s) stays at an existing
+// cluster's recorded version. Not in the set: our own images, CSI sidecars,
+// k3s system images, pause and the add-ons.
+// Why: docs/decisions/2026-11-05-faster-deploys-the-version-channel-and-current-versions.md
 
 /** @typedef {{images: Record<string, string>, kubernetes: Record<string, string>}} ImageSet */
 
