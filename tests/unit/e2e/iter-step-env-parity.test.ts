@@ -17,8 +17,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-
 import { e2eCliEnv, REPO_ROOT } from '../../../tests/e2e/utils/e2e-env.js';
+import { stripComments } from '../../_shared/source-files.js';
 
 const read = (...parts: string[]) => readFileSync(join(REPO_ROOT, ...parts), 'utf-8');
 
@@ -109,7 +109,8 @@ describe('runner ↔ iter-step parity (drift guards)', () => {
   });
 
   it('the runner establishes its process env through the shared module too', () => {
-    expect(runner).toMatch(/setupE2EEnv\(\)/);
+    // Comments name setupE2EEnv() too, so match the code alone.
+    expect(stripComments(runner)).toMatch(/setupE2EEnv\(\)/);
     expect(runner).toMatch(/from '\.\/utils\/e2e-env\.js'/);
   });
 

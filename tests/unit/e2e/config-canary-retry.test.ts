@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { pollForEnvValue } from '../../e2e/checks/config-canary.js';
+import {
+  CONFIG_CANARY_BUDGET_MS,
+  CONFIG_CANARY_INTERVAL_MS,
+  pollForEnvValue,
+} from '../../e2e/checks/config-canary.js';
 
 /**
  * The config-canary retry budget must outlast the failover app-tier restart
@@ -114,9 +118,7 @@ describe('pollForEnvValue', () => {
   it('the shipped config-canary budget covers a 60s restart window with margin', () => {
     // Guard the constants the check passes: budget/interval must exceed the
     // measured ~50-60s restart, or the false negative returns.
-    const budgetMs = 90_000;
-    const intervalMs = 5_000;
-    const attempts = Math.ceil(budgetMs / intervalMs);
-    expect((attempts - 1) * intervalMs).toBeGreaterThanOrEqual(60_000);
+    const attempts = Math.ceil(CONFIG_CANARY_BUDGET_MS / CONFIG_CANARY_INTERVAL_MS);
+    expect((attempts - 1) * CONFIG_CANARY_INTERVAL_MS).toBeGreaterThanOrEqual(60_000);
   });
 });

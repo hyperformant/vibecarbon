@@ -515,28 +515,30 @@ describe('CENSUS: verify-failover HTTP checks cannot bypass the resolution pin',
     expect(checkModules.length).toBeGreaterThanOrEqual(8);
   });
 
-  it.each(checkModules)(
+  it('every exemption names a module the census found', () => {
+    // An exempt module is asserted by its own test below, never by a row here,
+    // so an exemption for a module no longer in the battery is stale.
+    expect(checkModules).toEqual(expect.arrayContaining(Object.keys(HTTP_SEAM_EXEMPT)));
+  });
+
+  it.each(checkModules.filter((m) => !HTTP_SEAM_EXEMPT[m]))(
     '%s reaches the environment only through the pinned seam',
     (moduleName: string) => {
       const src = stripComments(read(`tests/e2e/checks/${moduleName}`));
-      const exempt = HTTP_SEAM_EXEMPT[moduleName];
+      // A raw fetch()/https.request() would resolve through undici's own
+      // lookup, the OS resolver, and could land on the retired node.
+      expect(
+        RAW_HTTP.test(src),
+        `${moduleName} makes a raw HTTP call. Route it through dnsSafeFetch (tests/e2e/checks/health.ts) ` +
+          'so verify-failover can pin it, or add a documented HTTP_SEAM_EXEMPT entry.',
+      ).toBe(false);
 
-      if (!exempt) {
-        // A raw fetch()/https.request() would resolve through undici's own
-        // lookup — the OS resolver — and could land on the retired node.
+      // Any module that builds an environment URL must import the seam.
+      if (/https:\/\/\$\{/.test(src)) {
         expect(
-          RAW_HTTP.test(src),
-          `${moduleName} makes a raw HTTP call. Route it through dnsSafeFetch (tests/e2e/checks/health.ts) ` +
-            'so verify-failover can pin it, or add a documented HTTP_SEAM_EXEMPT entry.',
-        ).toBe(false);
-
-        // Any module that builds an environment URL must import the seam.
-        if (/https:\/\/\$\{/.test(src)) {
-          expect(
-            src,
-            `${moduleName} builds an https://\${...} URL but does not import dnsSafeFetch.`,
-          ).toMatch(/import\s*\{[^}]*dnsSafeFetch[^}]*\}\s*from\s*'\.\/health\.js'/);
-        }
+          src,
+          `${moduleName} builds an https://\${...} URL but does not import dnsSafeFetch.`,
+        ).toMatch(/import\s*\{[^}]*dnsSafeFetch[^}]*\}\s*from\s*'\.\/health\.js'/);
       }
     },
   );

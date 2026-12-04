@@ -11,6 +11,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { SLOT_WAL_SETTINGS } from '../../../src/lib/deploy/replication-slot.js';
 import { walgRoleReadShell } from '../../../src/lib/deploy/walg-role.js';
 import { shEscape } from '../../../src/lib/shell.js';
 import { readRepoFile } from '../../_shared/source-files.js';
@@ -720,7 +721,12 @@ describe('checkSlotCapped', () => {
   const base = { mode: 'compose-ha' as const, projectName: 'demo', primaryIp: IP, sshKeyPath: KEY };
 
   it('the cap is the value the db argv carries', () => {
-    expect(SLOT_WAL_CAP).toBe('4GB');
+    expect(SLOT_WAL_CAP).toBe(SLOT_WAL_SETTINGS.max_slot_wal_keep_size);
+    for (const file of ['carbon/docker-compose.yml', 'carbon/k8s/base/db/statefulset.yaml']) {
+      expect(readRepoFile(file), file).toMatch(
+        new RegExp(`^\\s*- max_slot_wal_keep_size=${SLOT_WAL_CAP}$`, 'm'),
+      );
+    }
   });
 
   it('passes on 4GB', async () => {

@@ -371,9 +371,22 @@ describe('reading the results db', () => {
   });
 
   it('never writes the db', () => {
-    const ro = new Database(dbPath, { readonly: true });
-    expect(() => ro.exec('DELETE FROM steps')).toThrow(/readonly/);
-    ro.close();
+    const before = readFileSync(dbPath);
+    buildTable(readSamples(dbPath, '2026-11-05T13:00:00Z'), 'x');
+    execFileSync(
+      process.execPath,
+      [
+        path.resolve('scripts/calibrate-deploy-budgets.js'),
+        '--db',
+        dbPath,
+        '--since',
+        '2026-11-05T13:00:00Z',
+        '--out',
+        path.join(dir, 'never-writes.json'),
+      ],
+      { encoding: 'utf8' },
+    );
+    expect(readFileSync(dbPath).equals(before)).toBe(true);
   });
 });
 
