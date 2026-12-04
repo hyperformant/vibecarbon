@@ -1,13 +1,21 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   checkPackageManagerVersion,
   detectPackageManager,
   getInstallCommand,
   getPackageManagerVersion,
 } from '../../../src/create.js';
+import { runCommand } from '../../../src/lib/command.js';
+import { MIN_PNPM_MAJOR } from '../../../src/lib/package-manager.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
+
+// The real command by default; a test can make `pnpm --version` answer.
+vi.mock('../../../src/lib/command.js', async (orig) => {
+  const real = (await orig()) as { runCommand: (...a: unknown[]) => unknown };
+  return { ...real, runCommand: vi.fn(real.runCommand) };
+});
 
 describe('detectPackageManager', () => {
   const originalEnv = { ...process.env };
@@ -106,10 +114,20 @@ describe('checkPackageManagerVersion', () => {
     expect(result.current).toMatch(/^\d+\.\d+\.\d+/);
   });
 
-  it('returns isOutdated false for current pnpm (9+)', () => {
-    const result = checkPackageManagerVersion('pnpm');
-    // pnpm 9+ should not be marked outdated
-    expect(result.isOutdated).toBe(false);
+  it('pnpm at the required major is current, one below it is outdated', () => {
+    const pnpmSays = (version: string) =>
+      vi.mocked(runCommand).mockReturnValueOnce(`${version}\n` as never);
+    pnpmSays(`${MIN_PNPM_MAJOR}.0.0`);
+    expect(checkPackageManagerVersion('pnpm')).toEqual({
+      current: `${MIN_PNPM_MAJOR}.0.0`,
+      isOutdated: false,
+    });
+    pnpmSays(`${MIN_PNPM_MAJOR - 1}.9.9`);
+    expect(checkPackageManagerVersion('pnpm')).toEqual({
+      current: `${MIN_PNPM_MAJOR - 1}.9.9`,
+      isOutdated: true,
+      message: `pnpm ${MIN_PNPM_MAJOR}+ required (dependency pins)`,
+    });
   });
 
   it('returns null current for non-existent package manager', () => {

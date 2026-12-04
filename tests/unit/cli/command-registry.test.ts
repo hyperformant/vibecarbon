@@ -45,7 +45,7 @@ describe('command registry', () => {
     expect(COMMANDS.filter((e) => e.aliases).map((e) => e.name)).toEqual(['next']);
   });
 
-  it('groups commands into the four help categories', () => {
+  it('groups commands into the three help categories', () => {
     const by = (cat: string) => COMMANDS.filter((e) => e.category === cat).map((e) => e.name);
     expect(by('dev')).toEqual([
       'next',
