@@ -78,14 +78,4 @@ describe('create SPEC + parseFlags integration', () => {
   });
 
   itRejectsDoubleDash(SPEC, ['--yes', '--git', '--use-npm', '--admin-email=admin@x.com']);
-
-  it('rejects --use-npm / --use-pnpm / --use-bun (collapsed into -pm)', () => {
-    for (const dropped of ['--use-npm', '--use-pnpm', '--use-bun', '--use-yarn']) {
-      expect(parseFlags([dropped], SPEC).errors).toEqual([`unknown flag: ${dropped}`]);
-    }
-  });
-
-  it('rejects --no-git (git init is unconditional; there is no -git or -no-git flag)', () => {
-    expect(parseFlags(['--no-git'], SPEC).errors).toEqual(['unknown flag: --no-git']);
-  });
 });

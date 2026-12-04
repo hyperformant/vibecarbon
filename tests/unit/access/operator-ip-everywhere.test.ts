@@ -509,14 +509,17 @@ describe('ensureOperatorIpAccessWarnAll', () => {
   it('writes to stderr only, so -json stdout stays clean', async () => {
     const projectConfig = writeProject({ prod: prod(), staging: staging() });
     m.failing.add('demo-staging-firewall');
-    const stdout = vi.spyOn(process.stdout, 'write');
+    // Vitest takes console output in the worker, so it never reaches
+    // process.stdout.write: watch the console methods that print to stdout.
+    const stdout = (['log', 'info', 'debug'] as const).map((m) => vi.spyOn(console, m));
     await ensureOperatorIpAccessWarnAll({
       projectConfig,
       environments: ['prod', 'staging'],
       cwd: dir,
     });
-    expect(stdout).not.toHaveBeenCalled();
-    expect(errors.length).toBeGreaterThan(0);
+    for (const spy of stdout) expect(spy).not.toHaveBeenCalled();
+    expect(errors.some((l) => l.includes('Firewall of prod updated'))).toBe(true);
+    expect(errors.some((l) => l.includes('Firewall of staging not'))).toBe(true);
   });
 });
 

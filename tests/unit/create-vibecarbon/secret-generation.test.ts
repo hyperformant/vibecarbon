@@ -22,16 +22,6 @@ describe('generatePassword', () => {
     expect(passwords.size).toBe(100);
   });
 
-  it('replaces unsafe base64 characters with x', () => {
-    // Generate many passwords and verify none contain +, /, or =
-    for (let i = 0; i < 50; i++) {
-      const password = generatePassword();
-      expect(password).not.toContain('+');
-      expect(password).not.toContain('/');
-      expect(password).not.toContain('=');
-    }
-  });
-
   it('generates alphanumeric-safe characters only', () => {
     // Generate many passwords and verify they only contain safe characters
     for (let i = 0; i < 50; i++) {

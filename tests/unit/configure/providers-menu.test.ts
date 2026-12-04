@@ -9,7 +9,7 @@
  * guided-setup test files (hetzner/digitalocean/cloudflare-guided-setup.test.ts),
  * mirroring where the guide functions themselves live.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const clackMock = await vi.hoisted(async () => {
   const { clackFake } = await import('../../_shared/clack-fake.js');
@@ -131,6 +131,10 @@ describe('PROVIDER_MENU structure', () => {
       'LINODE_ACCESS_KEY',
       'LINODE_SECRET_KEY',
     ]);
+    // VULTR_STORAGE_REGION is a registered operator key, but the storage
+    // keys stay a PAIR: runComputeEntry gates the storage prompt on
+    // `length === 2` and indexes [0]/[1]. The cluster reaches the write loop
+    // through the guided module's return value instead.
     expect(entry('vultr').envKeys).toEqual([
       'VULTR_API_TOKEN',
       'VULTR_ACCESS_KEY',
@@ -144,16 +148,6 @@ describe('PROVIDER_MENU structure', () => {
       'SCALEWAY_DEFAULT_PROJECT_ID',
     ]);
     expect(entry('cloudflare').envKeys).toEqual(['CLOUDFLARE_API_TOKEN']);
-  });
-
-  it('vultr envKeys exclude the cluster key — it rides run(), not the storage pair', () => {
-    // VULTR_STORAGE_REGION is a registered operator key (the
-    // per-subscription key model makes the cluster required config), but
-    // the storage keys (OBJECT_STORAGE_ENV) stay a PAIR: runComputeEntry gates the
-    // storage prompt on `length === 2` and indexes [0]/[1]. The cluster
-    // reaches the write loop through the guided module's return value
-    // instead (see the vultr full-accept flow test below).
-    expect(entry('vultr').envKeys).not.toContain('VULTR_STORAGE_REGION');
   });
 
   it('Docker Hub row has no envKeys — it is never part of the .env.local store', () => {
@@ -214,6 +208,9 @@ describe('PROVIDER_MENU isConfigured', () => {
   });
 });
 
+const MENU_ENV_KEYS = [...new Set(PROVIDER_MENU.flatMap((e) => e.envKeys))];
+const shellEnv = Object.fromEntries(MENU_ENV_KEYS.map((key) => [key, process.env[key]]));
+
 describe('promptProviders', () => {
   beforeEach(() => {
     clackMock.select.mockReset();
@@ -230,8 +227,16 @@ describe('promptProviders', () => {
     vultrGuided.getS3Credentials.mockReset();
     cloudflareGuided.getApiToken.mockReset();
     bootstrapState.keys = new Set();
-    delete process.env.HETZNER_API_TOKEN;
-    delete process.env.CLOUDFLARE_API_TOKEN;
+    // Every key a menu entry reads, not only the ones a test sets: the
+    // shell-override warning checks them all, so a credential exported in
+    // the developer's shell would otherwise reach these tests.
+    for (const key of MENU_ENV_KEYS) delete process.env[key];
+  });
+  afterEach(() => {
+    for (const key of MENU_ENV_KEYS) {
+      if (shellEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = shellEnv[key];
+    }
   });
 
   it('cancelling the top select returns null', async () => {

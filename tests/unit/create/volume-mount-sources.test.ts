@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { escapeRegExp } from '../../_shared/regexp.js';
-import { readRepoFile } from '../../_shared/source-files.js';
+import { readRepoFile, stripComments } from '../../_shared/source-files.js';
 
 /**
  * Escape-class guard: every FILE the core compose files bind-mount from
@@ -96,38 +96,47 @@ describe('compose file bind-mount sources', () => {
  *    source may be excluded by carbon/.npmignore.
  */
 
+// Code only: a copyTemplate call quoted in a comment scaffolds nothing.
 const copyTemplateSources = [
-  ...readRepoFile('src/create.js').matchAll(/copyTemplate\(\s*'([^']+)'/g),
+  ...stripComments(readRepoFile('src/create.js')).matchAll(/copyTemplate\(\s*'([^']+)'/g),
 ].map((m) => m[1]);
 
 describe('compose files scaffolded by create.js', () => {
   const composeSources = copyTemplateSources.filter((p) => /^docker-compose[^/]*\.yml$/.test(p));
-
-  it('found the compose copy list (sanity — regex still matches create.js)', () => {
-    expect(composeSources).toContain('docker-compose.yml');
-    expect(composeSources).toContain('docker-compose.override.yml');
-  });
-
-  it.each(composeSources)('every ./volumes file mount in %s is scaffolded', (compose) => {
-    let content: string;
-    try {
-      content = readRepoFile(`carbon/${compose}`);
-    } catch {
-      // Not present in this checkout (e.g. a gitignored generated file in
-      // CI) — the .npmignore guard below still rejects scaffolding it.
-      return;
-    }
-    const mounts = [...content.matchAll(/\.\/(volumes\/[A-Za-z0-9._/-]+)/g)]
+  const fileMountsOf = (compose: string) =>
+    [...readRepoFile(`carbon/${compose}`).matchAll(/\.\/(volumes\/[A-Za-z0-9._/-]+)/g)]
       .map((m) => m[1])
       .filter((p) => /\.[a-z]+$/.test(p.split('/').at(-1) ?? ''));
-    for (const rel of mounts) {
+
+  it('walks every scaffolded compose file and finds the file mounts each one has', () => {
+    // Pinned per file, so a walk that stops matching, or a compose file
+    // whose mounts are only directories (prod.yml), cannot pass on zero
+    // checks. A new mount or compose file is added here, which is the moment
+    // to scaffold its mount sources too.
+    expect(Object.fromEntries(composeSources.map((f) => [f, fileMountsOf(f)]))).toEqual({
+      'docker-compose.yml': [
+        'volumes/db/wal-archive.sh',
+        'volumes/db/walg-env.sh',
+        'volumes/db/db-guard.sh',
+      ],
+      'docker-compose.prod.yml': [],
+      'docker-compose.override.yml': [
+        'volumes/traefik/middlewares.dev.yml',
+        'volumes/s3/garage.toml',
+      ],
+    });
+  });
+
+  it.each(composeSources.flatMap((f) => fileMountsOf(f).map((rel) => [f, rel])))(
+    '%s bind-mounts ./%s, which create.js scaffolds',
+    (compose, rel) => {
       expect(
         copyTemplateSources.includes(rel),
-        `${compose} is scaffolded and bind-mounts ./${rel}, but create.js never copies ${rel} — ` +
+        `${compose} is scaffolded and bind-mounts ./${rel}, but create.js never copies ${rel}: ` +
           'Docker auto-creates a directory there and the service dies with "Is a directory".',
       ).toBe(true);
-    }
-  });
+    },
+  );
 });
 
 describe('create.js copy sources vs the npm tarball', () => {

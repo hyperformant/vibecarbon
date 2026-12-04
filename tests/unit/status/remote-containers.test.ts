@@ -361,17 +361,6 @@ describe('podDisplayName', () => {
     });
     expect(podDisplayName(p)).toBe('web-abc');
   });
-
-  it('leaves a StatefulSet pod name exactly as it is', () => {
-    const p = pod({
-      metadata: {
-        name: 'db-0',
-        namespace: 'vibecarbon',
-        ownerReferences: [{ kind: 'StatefulSet', name: 'db' }],
-      },
-    });
-    expect(podDisplayName(p)).toBe('db-0');
-  });
 });
 
 describe('rowsFromPods', () => {

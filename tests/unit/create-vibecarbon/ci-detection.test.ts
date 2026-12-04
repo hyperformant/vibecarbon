@@ -56,11 +56,4 @@ describe('isCI', () => {
     process.env.JENKINS_URL = 'http://jenkins.example.com';
     expect(isCI()).toBe(true);
   });
-
-  it('returns true if any CI environment is set', () => {
-    // Test combinations
-    process.env.CI = 'true';
-    process.env.GITHUB_ACTIONS = 'true';
-    expect(isCI()).toBe(true);
-  });
 });

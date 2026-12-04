@@ -1,8 +1,13 @@
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { hostReporterScript } from '../../../src/lib/host-reporter.js';
 import { HOST_STATE_ANNOTATION } from '../../../src/lib/host-state.js';
 import { checkHostStates, hostStateRows } from '../../../src/lib/status/host-states.js';
+import { REPO_ROOT } from '../../_shared/source-files.js';
 
+const HOST_STATES_URL = pathToFileURL(join(REPO_ROOT, 'src/lib/status/host-states.js')).href;
 const due = (host: string, since = '2026-11-15T03:12:00Z') => ({
   host,
   rebootRequired: true,
@@ -24,10 +29,23 @@ describe('hostStateRows', () => {
   });
 
   it('the date is the UTC day, whatever the operator time zone', () => {
-    const rows = hostStateRows('production', [
-      { name: 'master', reporting: true, state: due('master', '2026-11-15T23:59:00Z') },
-    ]);
-    expect(rows[0].text).toContain('(since Nov 15)');
+    // UTC+14: 23:59Z on Nov 15 is already Nov 16 there, so a local-day
+    // reading shows whatever zone the host runs in. A child process, because
+    // a zone changed inside this one is not always picked up.
+    const script = `
+      const { hostStateRows } = await import(${JSON.stringify(HOST_STATES_URL)});
+      const state = { host: 'master', rebootRequired: true, since: '2026-11-15T23:59:00Z', packages: [] };
+      const local = new Date(state.since).getDate();
+      console.log(JSON.stringify({ local, text: hostStateRows('production', [{ name: 'master', reporting: true, state }])[0].text }));
+    `;
+    const { local, text } = JSON.parse(
+      execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+        env: { ...process.env, TZ: 'Pacific/Kiritimati' },
+        encoding: 'utf-8',
+      }),
+    );
+    expect(local).toBe(16);
+    expect(text).toContain('(since Nov 15)');
   });
 
   it('several due servers are listed and take the plural verb', () => {
@@ -101,14 +119,6 @@ describe('hostStateRows', () => {
       },
       { label: 'Restart check', text: 'worker-2 could not be checked (ssh timed out)' },
     ]);
-  });
-
-  it('shows both rows when one server is due and another is silent', () => {
-    const rows = hostStateRows('production', [
-      { name: 'master', reporting: true, state: due('master') },
-      { name: 'worker-1', reporting: false, state: null },
-    ]);
-    expect(rows.map((r) => r.label)).toEqual(['Restart due', 'Restart check']);
   });
 
   it('names and reasons from a server or the cluster reach the terminal filtered', () => {

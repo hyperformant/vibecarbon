@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  classifyContainer,
-  formatContainerRow,
-  rowsFromDockerPs,
-} from '../../../src/lib/status/container-rows.js';
+import { formatContainerRow, rowsFromDockerPs } from '../../../src/lib/status/container-rows.js';
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: ANSI stripping for assertions
 const stripAnsi = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, '');
@@ -93,15 +89,5 @@ describe('formatContainerRow', () => {
     expect(formatContainerRow(row({ health: 'starting', label: 'starting' }))).toContain(
       '\x1b[33m●',
     );
-  });
-});
-
-describe('classifyContainer (moved)', () => {
-  it('still classifies a healthy running container', () => {
-    expect(classifyContainer('auth', 'running', 'Up 1m (healthy)')).toEqual({
-      health: 'healthy',
-      label: 'healthy',
-      detail: '',
-    });
   });
 });

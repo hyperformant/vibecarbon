@@ -90,19 +90,11 @@ describe('removeOrphanStacks', () => {
     );
   });
 
-  it('keeps volumes with -y and never prompts', async () => {
-    const t = setup({ volumes: 'yippy_db\n', yes: true });
+  it.each([true, false])('keeps volumes with -y and never prompts (isTTY %s)', async (isTTY) => {
+    const t = setup({ volumes: 'yippy_db\n', yes: true, isTTY });
     const res = await t.promise;
     expect(t.confirm).not.toHaveBeenCalled();
     expect(res.removed).toEqual(['yippy']);
-    expect(res.keptVolumes).toEqual(['yippy_db']);
-    expect(t.calls.some((a) => a[0] === 'volume' && a[1] === 'rm')).toBe(false);
-  });
-
-  it('keeps volumes off-TTY', async () => {
-    const t = setup({ volumes: 'yippy_db\n', yes: true, isTTY: false });
-    const res = await t.promise;
-    expect(t.confirm).not.toHaveBeenCalled();
     expect(res.keptVolumes).toEqual(['yippy_db']);
     expect(t.calls.some((a) => a[0] === 'volume' && a[1] === 'rm')).toBe(false);
   });
