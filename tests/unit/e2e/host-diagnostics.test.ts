@@ -12,16 +12,22 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { readRepoFile } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 import {
   buildHostDiagnosticScript,
+  buildUpdateDiagnosticScript,
   collectHostDiagnostics,
+  collectUpdateDiagnostics,
   findClusterHosts,
   HOST_DIAG_SECTIONS,
   HOST_DIAG_SSH_TIMEOUT_MS,
   hostDiagnosticArgv,
   redactHostDiagnostics,
   splitHostDiagnosticOutput,
+  UPDATE_DIAG_COMPOSE_SECTIONS,
+  UPDATE_DIAG_SECTIONS,
+  UPDATE_DIAG_SSH_TIMEOUT_MS,
 } from '../../e2e/utils/host-diagnostics.js';
 
 describe('buildHostDiagnosticScript', () => {
@@ -40,6 +46,15 @@ describe('buildHostDiagnosticScript', () => {
     expect(server).toContain('uptime');
     expect(server).toContain('ps -eo pid,rss,etime,cmd --sort=-rss');
     expect(server).toContain('head -15');
+  });
+
+  it('reads what sshd logged this boot, without its routine session lines', () => {
+    // vultr/k8s verify-scale, run 47266814350: the first ssh after a resize
+    // timed out in the banner exchange and the bundle could not say why.
+    expect(server).toContain('@@vc-section ssh journal (this boot)');
+    expect(server).toMatch(/timeout \d+ journalctl -b -u ssh\.service -u ssh\.socket --no-pager/);
+    expect(server).toContain("grep -v -E 'Accepted publickey|");
+    expect(agent).toContain('@@vc-section ssh journal (this boot)');
   });
 
   it('uses k3s-agent on an agent node', () => {
@@ -340,5 +355,197 @@ describe('redact before truncate (a cut must never split a token past the redact
     expect(text).toMatch(/^\(ssh failed: /);
     for (const piece of pieces(TOKEN)) expect(text).not.toContain(piece);
     expect(text.length).toBeLessThan(2600);
+  });
+});
+
+describe('buildUpdateDiagnosticScript', () => {
+  const SINCE_MS = Date.UTC(2026, 11, 4, 4, 50, 0) + 123;
+  const k8s = buildUpdateDiagnosticScript(SINCE_MS);
+  const compose = buildUpdateDiagnosticScript(SINCE_MS, 'proj-1');
+
+  it('reads the package logs and the system journal since the step began', () => {
+    expect(k8s).toContain('tail -n 200 /var/log/apt/history.log');
+    expect(k8s).toContain('tail -n 600 /var/log/dpkg.log');
+    // The whole journal for the window, not one unit's: no -u before the cut.
+    expect(k8s).toContain('journalctl --since=@1796359800 --no-pager -o short-iso');
+    // k3s's lines are kept, in their own section, on servers and agents alike.
+    expect(k8s).toContain("grep -v ' k3s\\['");
+    expect(k8s).toContain('journalctl -u k3s -u k3s-agent --since=@1796359800 --no-pager');
+  });
+
+  it('reads the load: the clock, the boot time and the pressure averages', () => {
+    expect(k8s).toContain('date -Is');
+    expect(k8s).toContain('uptime -s');
+    expect(k8s).toContain('/proc/pressure/cpu /proc/pressure/io /proc/pressure/memory');
+    expect(k8s).toContain('ps -eo pid,pcpu,rss,etime,cmd --sort=-pcpu');
+  });
+
+  it('adds the services and the Traefik and app logs on compose only', () => {
+    expect(compose).toContain('cd /opt/proj-1 2>&1 && timeout 10 docker compose ps -a');
+    expect(compose).toContain(
+      'docker compose logs --no-color --timestamps --since 2026-12-04T04:50:00.123Z traefik app',
+    );
+    expect(k8s).not.toContain('docker compose');
+    for (const s of UPDATE_DIAG_COMPOSE_SECTIONS) {
+      expect(compose).toContain(`@@vc-section ${s.name}`);
+      expect(k8s).not.toContain(`@@vc-section ${s.name}`);
+    }
+  });
+
+  it('bounds every section: a time limit per command, a line cut and a character cap', () => {
+    for (const s of [...UPDATE_DIAG_SECTIONS, ...UPDATE_DIAG_COMPOSE_SECTIONS]) {
+      expect(compose).toContain(`@@vc-section ${s.name}`);
+      expect(s.cmd).toMatch(/timeout \d+ /);
+      expect(s.maxChars).toBeLessThanOrEqual(128_000);
+    }
+    for (const read of ['tail -n', 'journalctl', 'docker compose', 'ps -eo', 'uptime', 'free']) {
+      const lines = compose.split('\n').filter((l) => l.includes(read));
+      expect(lines.length).toBeGreaterThan(0);
+    }
+    // Every log read is cut to its newest lines on the server.
+    for (const line of compose.split('\n').filter((l) => /journalctl|logs /.test(l))) {
+      expect(line).toMatch(/\| tail -n \d+ \|\| true$/);
+    }
+    // The commands' own limits fit inside the one ssh call's.
+    const limits = [...compose.matchAll(/timeout (\d+) /g)].map((m) => Number(m[1]));
+    expect(limits.reduce((a, b) => a + b, 0) * 1000).toBeLessThan(UPDATE_DIAG_SSH_TIMEOUT_MS);
+    expect(compose.trimEnd().endsWith('true')).toBe(true);
+  });
+
+  it('refuses a start time or a project name it cannot put in a command', () => {
+    expect(() => buildUpdateDiagnosticScript(Number.NaN)).toThrow(/bad update start/);
+    expect(() => buildUpdateDiagnosticScript(0)).toThrow(/bad update start/);
+    expect(() => buildUpdateDiagnosticScript(SINCE_MS, 'p; reboot')).toThrow(/bad compose project/);
+    expect(() => buildUpdateDiagnosticScript(SINCE_MS, '../etc')).toThrow(/bad compose project/);
+  });
+});
+
+describe('collectUpdateDiagnostics', () => {
+  const SINCE_MS = Date.UTC(2026, 11, 4, 4, 50, 0);
+  const ips = ['3.3.3.1', '3.3.3.2', '3.3.3.3'];
+
+  it('one bounded ssh per node, every node, one attempt, sections labelled and redacted', async () => {
+    const run = vi.fn(
+      async (_ip: string) =>
+        '@@vc-section apt history (newest runs)\nCommandline: apt-get install x TOKEN=hunter2\n' +
+        '@@vc-section dpkg log (newest lines)\n2026-12-04 04:51:02 configure linux-image 6.1',
+    );
+    const sections = await collectUpdateDiagnostics({
+      ips,
+      sshKeyPath: '/p/.vibecarbon/deploy_key_e3',
+      sinceMs: SINCE_MS,
+      run,
+    });
+    expect(run.mock.calls.map(([ip]) => ip)).toEqual(ips);
+    for (const [, key, argv, opts] of run.mock.calls as unknown as Array<
+      [string, string, string[], Record<string, unknown>]
+    >) {
+      expect(key).toBe('/p/.vibecarbon/deploy_key_e3');
+      expect(argv).toEqual(['bash', '-c', buildUpdateDiagnosticScript(SINCE_MS)]);
+      expect(opts).toEqual({ timeout: UPDATE_DIAG_SSH_TIMEOUT_MS, transportRetry: false });
+    }
+    expect(sections.map(([l]) => l)).toEqual(
+      ips.flatMap((ip, i) => [
+        `host node ${i} (${ip}): apt history (newest runs)`,
+        `host node ${i} (${ip}): dpkg log (newest lines)`,
+      ]),
+    );
+    const text = sections.map(([, t]) => t).join('\n');
+    expect(text).not.toContain('hunter2');
+    expect(text).toContain('configure linux-image 6.1');
+  });
+
+  it('a compose project adds the compose sections to every node', async () => {
+    const run = vi.fn(async () => '@@vc-section compose services\nok');
+    await collectUpdateDiagnostics({
+      ips,
+      sshKeyPath: '/k',
+      sinceMs: SINCE_MS,
+      composeProject: 'proj-1',
+      run,
+    });
+    const argv = (run.mock.calls[0] as unknown as [string, string, string[]])[2];
+    expect(argv[2]).toBe(buildUpdateDiagnosticScript(SINCE_MS, 'proj-1'));
+  });
+
+  it('caps each section at its own size, keeping the newest lines', async () => {
+    const journal = Array.from(
+      { length: 9000 },
+      (_, i) => `2026-12-04T04:51:00+00:00 h systemd[1]: line-${i}`,
+    );
+    const name = 'system journal since the update started (k3s lines apart)';
+    const run = vi.fn(async () => `@@vc-section ${name}\n${journal.join('\n')}`);
+    const [[label, text]] = await collectUpdateDiagnostics({
+      ips: ['3.3.3.1'],
+      sshKeyPath: '/k',
+      sinceMs: SINCE_MS,
+      run,
+    });
+    expect(label).toBe(`host node 0 (3.3.3.1): ${name}`);
+    const cap = UPDATE_DIAG_SECTIONS.find((s) => s.name === name)?.maxChars ?? 0;
+    expect(cap).toBe(128_000);
+    expect(text.length).toBeLessThanOrEqual(cap + 60);
+    expect(text).toContain('line-8999');
+    expect(text).not.toContain('line-0\n');
+  });
+
+  it('a node whose ssh fails is one section saying so, and the others still report', async () => {
+    const run = vi.fn(async (ip: string) => {
+      if (ip === '3.3.3.2') throw new Error('Command failed: ssh ...\nmore');
+      return '@@vc-section compose services\nok';
+    });
+    const sections = await collectUpdateDiagnostics({
+      ips,
+      sshKeyPath: '/k',
+      sinceMs: SINCE_MS,
+      run,
+    });
+    expect(sections.map(([l]) => l)).toEqual([
+      'host node 0 (3.3.3.1): compose services',
+      'host node 1 (3.3.3.2)',
+      'host node 2 (3.3.3.3): compose services',
+    ]);
+    expect(sections[1][1]).toMatch(/^\(ssh failed: Command failed: ssh \.\.\.\)/);
+  });
+
+  it('no key, no nodes or a bad start time is one skip section and no ssh', async () => {
+    const run = vi.fn();
+    expect(
+      await collectUpdateDiagnostics({ ips, sshKeyPath: null, sinceMs: SINCE_MS, run }),
+    ).toEqual([['update diagnostics', '(skipped: no ssh key for this scenario)']]);
+    expect(
+      await collectUpdateDiagnostics({ ips: [], sshKeyPath: '/k', sinceMs: SINCE_MS, run }),
+    ).toEqual([['update diagnostics', '(skipped: no server addresses in the project config)']]);
+    expect(
+      await collectUpdateDiagnostics({ ips, sshKeyPath: '/k', sinceMs: Number.NaN, run }),
+    ).toEqual([['update diagnostics', '(skipped: bad update start: NaN)']]);
+    expect(run).not.toHaveBeenCalled();
+  });
+});
+
+describe('the failure bundle collects the update sections', () => {
+  const src = readRepoFile('tests/e2e/scenarios/_run-lifecycle.ts');
+  const body = src.slice(
+    src.indexOf('async function captureFailureDiagnostics'),
+    src.indexOf('Failure diagnostics written to'),
+  );
+
+  it('for a failed update on every mode and provider, from every node, since the step began', () => {
+    // At the function's own indent: not inside the k8s-only or compose-only branches.
+    const at = body.indexOf("\n  if (stepName === 'update') {\n");
+    expect(at).toBeGreaterThan(-1);
+    const block = body.slice(at, body.indexOf('\n  }\n', at));
+    expect(block).toContain('await collectUpdateDiagnostics({');
+    expect(block).toContain('ips: getServerIps(config.projectDir, config.envPrefix),');
+    expect(block).toContain('sinceMs: stepStartedAtMs,');
+    expect(block).toContain(
+      'composeProject: isComposeTier(config.mode) ? config.projectName : undefined,',
+    );
+  });
+
+  it('is handed the time the failed step began', () => {
+    expect(src).toContain(
+      'await captureFailureDiagnostics(config, name, tag, computeToken, Date.parse(startedAt));',
+    );
   });
 });

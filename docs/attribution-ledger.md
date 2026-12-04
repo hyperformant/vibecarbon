@@ -65,6 +65,15 @@ an `ours` class may not carry mitigation sites (rule R7). Removing the ladders
 is deliberate follow-up work (after a few more green nights prove the fix
 holds), at which point the registry attribution flips with them.
 
+2026-12-04: the e2e harness's two ladders are removed (replication.ts,
+pilot-light.ts); its ssh calls run through `sshRun`, so the registry lists five
+sites. One new member, cause not known: run 47266814350, vultr/k8s, the first
+ssh to the master about a minute after its resize boot timed out in the banner
+exchange (10 s), and a connection one second later was served. No fan-out was
+running against that server. Every k8s failure bundle now carries sshd's journal
+for the boot;
+read it before sizing anything.
+
 ### 3. `provider-api-network-transients`
 
 **Claim:** generic fetch/HTTP 5xx/socket errors against provider APIs are provider-side

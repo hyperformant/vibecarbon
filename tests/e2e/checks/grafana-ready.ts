@@ -75,8 +75,13 @@ export interface SshRun {
  * interpolated value is a number). Never throws. A failure reports what the
  * command printed, stdout then stderr, or the error's own message.
  */
-function sshRun(ip: string, sshKeyPath: string, remote: string, timeoutMs: number): SshRun {
-  const res = sshExecOnce(ip, sshKeyPath, remote, timeoutMs);
+async function sshRun(
+  ip: string,
+  sshKeyPath: string,
+  remote: string,
+  timeoutMs: number,
+): Promise<SshRun> {
+  const res = await sshExecOnce(ip, sshKeyPath, remote, timeoutMs);
   if (res.ok) return { ok: true, output: res.stdout };
   return { ok: false, output: [res.stdout, res.stderr].filter(Boolean).join('\n') || res.message };
 }
@@ -90,7 +95,7 @@ export async function waitForGrafanaReady(
   masterIp: string | null,
   sshKeyPath: string | null,
   deps: {
-    exec?: (ip: string, key: string, remote: string, timeoutMs: number) => SshRun;
+    exec?: (ip: string, key: string, remote: string, timeoutMs: number) => SshRun | Promise<SshRun>;
     allowanceSeconds?: number;
   } = {},
 ): Promise<VerificationResult> {
@@ -105,7 +110,7 @@ export async function waitForGrafanaReady(
       errorMessage: `no primary master ${masterIp ? 'SSH key' : 'IP'} on record: cannot wait for Grafana to be Ready`,
     };
   }
-  const rollout = exec(
+  const rollout = await exec(
     masterIp,
     sshKeyPath,
     `${KUBECTL_ENV} kubectl -n ${GRAFANA_NAMESPACE} rollout status deployment/grafana --timeout=${allowance}s`,
@@ -115,7 +120,7 @@ export async function waitForGrafanaReady(
   if (rollout.ok) {
     return { checkName, status: 'pass', responseTimeMs, details: { allowanceSeconds: allowance } };
   }
-  const pods = exec(
+  const pods = await exec(
     masterIp,
     sshKeyPath,
     `${KUBECTL_ENV} kubectl -n ${GRAFANA_NAMESPACE} get pods -o wide`,

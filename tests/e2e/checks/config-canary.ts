@@ -15,7 +15,7 @@
  */
 
 import type { VerificationResult } from '../scenarios/types.js';
-import { sshOutput } from '../utils/ssh.js';
+import { ONE_ATTEMPT, sshOutput } from '../utils/ssh.js';
 import {
   isSshConnectTimeout,
   noteSshConnectTimeout,
@@ -59,7 +59,7 @@ export const CONFIG_CANARY_BUDGET_MS = 90_000;
 export const CONFIG_CANARY_INTERVAL_MS = 5_000;
 
 export async function pollForEnvValue(
-  probe: () => string,
+  probe: () => string | Promise<string>,
   opts: {
     budgetMs: number;
     intervalMs: number;
@@ -79,7 +79,7 @@ export async function pollForEnvValue(
   let lastErr: Error | null = null;
   for (let i = 0; i < attempts; i++) {
     try {
-      value = probe();
+      value = await probe();
       if (value) return { value, lastErr, aborted: false };
     } catch (err) {
       lastErr = err instanceof Error ? err : new Error(String(err));
@@ -180,7 +180,9 @@ export async function runConfigCanaryChecks(
     // even this first spec stops after one attempt instead of re-probing a
     // black-holed :22 for the whole budget.
     const { value, lastErr, aborted } = await pollForEnvValue(
-      () => sshOutput(masterIp, sshKeyPath, spec.cmd, 30_000),
+      // One attempt per probe: this poll is the wait, and its abort predicate
+      // must see a connect timeout the moment it happens.
+      () => sshOutput(masterIp, sshKeyPath, spec.cmd, 30_000, ONE_ATTEMPT),
       {
         budgetMs: CONFIG_CANARY_BUDGET_MS,
         intervalMs: CONFIG_CANARY_INTERVAL_MS,

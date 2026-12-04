@@ -59,15 +59,15 @@ describe('readHardware', () => {
   const ok = (stdout: string) => ({ ok: true, status: 0, stdout, stderr: '', message: '' });
   const failed = { ok: false, status: 255, stdout: '', stderr: 'refused', message: 'ssh failed' };
 
-  it('reads each server with the one command, and leaves out those that fail', () => {
-    const run = vi.fn((ip: string) => (ip === 'b' ? failed : ok('4\n8000000')));
-    expect(readHardware(['a', 'b'], '/k', run)).toEqual({ a: { cpus: 4, memKiB: 8000000 } });
+  it('reads each server with the one command, and leaves out those that fail', async () => {
+    const run = vi.fn(async (ip: string) => (ip === 'b' ? failed : ok('4\n8000000')));
+    expect(await readHardware(['a', 'b'], '/k', run)).toEqual({ a: { cpus: 4, memKiB: 8000000 } });
     expect(run).toHaveBeenCalledWith('a', '/k', HARDWARE_COMMAND, 30_000);
   });
 
-  it('reads nothing without a key', () => {
+  it('reads nothing without a key', async () => {
     const run = vi.fn();
-    expect(readHardware(['a'], null, run)).toEqual({});
+    expect(await readHardware(['a'], null, run)).toEqual({});
     expect(run).not.toHaveBeenCalled();
   });
 });

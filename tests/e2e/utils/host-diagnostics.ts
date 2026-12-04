@@ -11,6 +11,7 @@
  *
  *  - `systemctl status` and the last 30 minutes of `journalctl` for k3s
  *    (k3s-agent on the db node, an agent);
+ *  - what sshd logged since boot, its routine session lines left out;
  *  - the kernel's OOM lines from `dmesg -T`;
  *  - `free -m`, `df -h` of the k3s and kubelet data dirs and `/`, `uptime`;
  *  - the top processes by RSS.
@@ -24,6 +25,16 @@
  * written .vibecarbon.json yet; then .vibecarbon.json; then the server
  * address in each kubeconfig, for the master.
  *
+ * A failed `update` adds, on every node of every mode (compose VPSes, both
+ * sides of a pair, masters, db nodes and workers): the newest of apt's
+ * history and of dpkg's log, the load, and the system journal since the step
+ * began. Bought by a hetzner/k8s update failure whose bundle could not say
+ * what apt had done or what the server did around its restart. On compose it
+ * also reads the services and what Traefik and the app logged over the same
+ * window: a digitalocean/compose-ha sign-in stalled in its TLS handshake
+ * right after `update` returned, and the bundle held neither the load nor
+ * the app's log.
+ *
  * Bounds: every remote command runs under `timeout`, each host gets one ssh
  * call with a wall-clock cap and no transport retry, hosts run in parallel,
  * and each section is capped (its tail kept: the newest lines). Output is
@@ -36,7 +47,7 @@ import { join } from 'node:path';
 import { HA_ROLES, resolvePair } from '../../../src/lib/cli/resolve-primary.js';
 import { redactCredentials } from '../../../src/lib/redact-credentials.js';
 import { sshRun } from '../../../src/lib/ssh.js';
-import { capTail } from './diagnostic-cap.js';
+import { capTail, DIAGNOSTIC_SECTION_MAX_CHARS } from './diagnostic-cap.js';
 import { readProjectConfig } from './project-config.js';
 
 export type K3sUnit = 'k3s' | 'k3s-agent';
@@ -56,7 +67,7 @@ const MARK = '@@vc-section';
  * The sections, in order: name (`{unit}` becomes the k3s unit), the remote
  * command (already bounded) and the characters kept.
  */
-export const HOST_DIAG_SECTIONS: ReadonlyArray<{ name: string; cmd: string; maxChars: number }> = [
+export const HOST_DIAG_SECTIONS: ReadonlyArray<DiagSection> = [
   {
     name: '{unit} status',
     cmd: 'timeout 10 systemctl status {unit} --no-pager -l 2>&1 | head -60',
@@ -66,6 +77,17 @@ export const HOST_DIAG_SECTIONS: ReadonlyArray<{ name: string; cmd: string; maxC
     name: '{unit} journal',
     cmd: 'timeout 20 journalctl -u {unit} --since=-30min --no-pager 2>&1 | tail -200',
     maxChars: 24_000,
+  },
+  {
+    // Bought by a vultr/k8s verify-scale whose first ssh after a resize timed
+    // out in the banner exchange: what sshd itself said (started, throttled,
+    // dropped) names that; the routine session lines do not.
+    name: 'ssh journal (this boot)',
+    cmd:
+      'timeout 10 journalctl -b -u ssh.service -u ssh.socket --no-pager -o short-iso 2>&1 | ' +
+      "grep -v -E 'Accepted publickey|session (opened|closed)|Received disconnect|Disconnected from' | " +
+      'tail -60',
+    maxChars: 8000,
   },
   {
     name: 'kernel OOM',
@@ -87,6 +109,94 @@ export const HOST_DIAG_SECTIONS: ReadonlyArray<{ name: string; cmd: string; maxC
   },
 ];
 
+type DiagSection = { name: string; cmd: string; maxChars: number };
+
+/** One ssh call's wall-clock cap for the update sections (their own limits add up to 95 s). */
+export const UPDATE_DIAG_SSH_TIMEOUT_MS = 120_000;
+
+/**
+ * What a failed `update` adds on every node. `{since}` is the step's start in
+ * epoch seconds. The first section's clock and boot time place the rest; the
+ * pressure files average the last 10, 60 and 300 seconds, so they still show
+ * a starved CPU a few seconds after it. k3s's own lines get their section, so
+ * they cannot crowd the restart out of the system journal's.
+ */
+export const UPDATE_DIAG_SECTIONS: ReadonlyArray<DiagSection> = [
+  {
+    name: 'clock, boot time, load, pressure',
+    cmd:
+      'date -Is; timeout 5 uptime -s 2>&1; timeout 5 uptime 2>&1; ' +
+      'timeout 5 grep -H . /proc/pressure/cpu /proc/pressure/io /proc/pressure/memory 2>&1; ' +
+      'timeout 5 free -m 2>&1; ' +
+      'timeout 10 ps -eo pid,pcpu,rss,etime,cmd --sort=-pcpu 2>&1 | head -12',
+    maxChars: 8000,
+  },
+  {
+    name: 'apt history (newest runs)',
+    cmd: 'timeout 5 tail -n 200 /var/log/apt/history.log 2>&1',
+    maxChars: 32_000,
+  },
+  {
+    name: 'dpkg log (newest lines)',
+    cmd: 'timeout 5 tail -n 600 /var/log/dpkg.log 2>&1',
+    maxChars: 64_000,
+  },
+  {
+    name: 'system journal since the update started (k3s lines apart)',
+    cmd:
+      'timeout 20 journalctl --since=@{since} --no-pager -o short-iso 2>&1 | ' +
+      "grep -v ' k3s\\[' | tail -n 1200",
+    maxChars: DIAGNOSTIC_SECTION_MAX_CHARS,
+  },
+  {
+    name: 'k3s journal since the update started',
+    cmd:
+      'timeout 10 journalctl -u k3s -u k3s-agent --since=@{since} --no-pager -o short-iso 2>&1 | ' +
+      'tail -n 300',
+    maxChars: 48_000,
+  },
+];
+
+/** And on a compose node (`{project}` is its directory under /opt, `{sinceIso}` the same instant). */
+export const UPDATE_DIAG_COMPOSE_SECTIONS: ReadonlyArray<DiagSection> = [
+  {
+    name: 'compose services',
+    cmd: 'cd /opt/{project} 2>&1 && timeout 10 docker compose ps -a 2>&1',
+    maxChars: 8000,
+  },
+  {
+    name: 'traefik and app logs since the update started',
+    cmd:
+      'cd /opt/{project} 2>&1 && timeout 15 docker compose logs --no-color --timestamps ' +
+      '--since {sinceIso} traefik app 2>&1 | tail -n 400',
+    maxChars: 64_000,
+  },
+];
+
+const script = (parts: string[]) => `${parts.join('\n')}\ntrue`;
+const marked = (name: string, cmd: string) => `echo '${MARK} ${name}'; ${cmd} || true`;
+
+/**
+ * The remote bash script for one node after a failed `update`. `composeProject`
+ * adds the compose sections. Like buildHostDiagnosticScript, it always exits 0.
+ */
+export function buildUpdateDiagnosticScript(sinceMs: number, composeProject?: string): string {
+  if (!Number.isFinite(sinceMs) || sinceMs <= 0) throw new Error(`bad update start: ${sinceMs}`);
+  if (composeProject !== undefined && !/^[a-z0-9][a-z0-9_-]*$/i.test(composeProject)) {
+    throw new Error(`bad compose project name: ${composeProject}`);
+  }
+  const fill = (cmd: string) =>
+    cmd
+      .replaceAll('{since}', String(Math.floor(sinceMs / 1000)))
+      .replaceAll('{sinceIso}', new Date(sinceMs).toISOString())
+      .replaceAll('{project}', composeProject ?? '');
+  return script(
+    [...UPDATE_DIAG_SECTIONS, ...(composeProject ? UPDATE_DIAG_COMPOSE_SECTIONS : [])].map((s) =>
+      marked(s.name, fill(s.cmd)),
+    ),
+  );
+}
+
 const sectionName = (name: string, unit: K3sUnit) => name.replace('{unit}', unit);
 
 /**
@@ -96,11 +206,11 @@ const sectionName = (name: string, unit: K3sUnit) => name.replace('{unit}', unit
  */
 export function buildHostDiagnosticScript(unit: K3sUnit): string {
   if (unit !== 'k3s' && unit !== 'k3s-agent') throw new Error(`unknown k3s unit: ${unit}`);
-  const parts = HOST_DIAG_SECTIONS.map(
-    (s) =>
-      `echo '${MARK} ${sectionName(s.name, unit)}'; ${s.cmd.replaceAll('{unit}', unit)} || true`,
+  return script(
+    HOST_DIAG_SECTIONS.map((s) =>
+      marked(sectionName(s.name, unit), s.cmd.replaceAll('{unit}', unit)),
+    ),
   );
-  return `${parts.join('\n')}\ntrue`;
 }
 
 /** The argv for sshRun, which POSIX-quotes each element. */
@@ -109,7 +219,7 @@ export function hostDiagnosticArgv(unit: K3sUnit): string[] {
 }
 
 const capFor = (name: string): number =>
-  HOST_DIAG_SECTIONS.find(
+  [...HOST_DIAG_SECTIONS, ...UPDATE_DIAG_SECTIONS, ...UPDATE_DIAG_COMPOSE_SECTIONS].find(
     (s) => sectionName(s.name, 'k3s') === name || sectionName(s.name, 'k3s-agent') === name,
   )?.maxChars ?? 4000;
 
@@ -260,33 +370,23 @@ type SshRunner = (
 ) => Promise<string>;
 
 /**
- * Collect the host sections for every host, in parallel: one bounded ssh
- * call each through `run` (sshRun by default: argv form, the scenario's key,
- * known_hosts pinned beside it). Section labels name the host and its
- * address; every text is redacted. A host whose ssh fails is one section
- * saying so. Never throws.
+ * One bounded ssh call per host, in parallel, through `run` (sshRun by
+ * default: argv form, the scenario's key, known_hosts pinned beside it), on a
+ * single attempt. Section labels name the host and its address; every text is
+ * redacted. A host whose ssh fails is one section saying so. Never throws.
  */
-export async function collectHostDiagnostics({
-  hosts,
-  sshKeyPath,
-  run = sshRun as SshRunner,
-}: {
-  hosts: ClusterHost[];
-  sshKeyPath: string | null;
-  run?: SshRunner;
-}): Promise<Array<[string, string]>> {
-  if (!sshKeyPath) return [['host diagnostics', '(skipped: no ssh key for this scenario)']];
-  if (hosts.length === 0) {
-    return [['host diagnostics', '(skipped: no cluster node addresses in deploy state or config)']];
-  }
+async function collectPerHost(
+  hosts: ReadonlyArray<{ label: string; ip: string }>,
+  sshKeyPath: string,
+  argvFor: (host: { label: string; ip: string }) => string[],
+  timeout: number,
+  run: SshRunner,
+): Promise<Array<[string, string]>> {
   const perHost = await Promise.all(
     hosts.map(async (h): Promise<Array<[string, string]>> => {
       const prefix = `host ${h.label} (${h.ip})`;
       try {
-        const out = await run(h.ip, sshKeyPath, hostDiagnosticArgv(h.unit), {
-          timeout: HOST_DIAG_SSH_TIMEOUT_MS,
-          transportRetry: false,
-        });
+        const out = await run(h.ip, sshKeyPath, argvFor(h), { timeout, transportRetry: false });
         // splitHostDiagnosticOutput redacts the whole output before it cuts.
         return splitHostDiagnosticOutput(out).map(([name, text]) => [`${prefix}: ${name}`, text]);
       } catch (err) {
@@ -305,4 +405,66 @@ export async function collectHostDiagnostics({
     }),
   );
   return perHost.flat();
+}
+
+/**
+ * Collect the k8s host sections for every cluster host (collectPerHost).
+ * Never throws.
+ */
+export async function collectHostDiagnostics({
+  hosts,
+  sshKeyPath,
+  run = sshRun as SshRunner,
+}: {
+  hosts: ClusterHost[];
+  sshKeyPath: string | null;
+  run?: SshRunner;
+}): Promise<Array<[string, string]>> {
+  if (!sshKeyPath) return [['host diagnostics', '(skipped: no ssh key for this scenario)']];
+  if (hosts.length === 0) {
+    return [['host diagnostics', '(skipped: no cluster node addresses in deploy state or config)']];
+  }
+  return collectPerHost(
+    hosts,
+    sshKeyPath,
+    (h) => hostDiagnosticArgv((h as ClusterHost).unit),
+    HOST_DIAG_SSH_TIMEOUT_MS,
+    run,
+  );
+}
+
+/**
+ * Collect the update sections from every node in `ips` (collectPerHost).
+ * `composeProject` is set on compose and compose-ha. Never throws.
+ */
+export async function collectUpdateDiagnostics({
+  ips,
+  sshKeyPath,
+  sinceMs,
+  composeProject,
+  run = sshRun as SshRunner,
+}: {
+  ips: string[];
+  sshKeyPath: string | null;
+  sinceMs: number;
+  composeProject?: string;
+  run?: SshRunner;
+}): Promise<Array<[string, string]>> {
+  if (!sshKeyPath) return [['update diagnostics', '(skipped: no ssh key for this scenario)']];
+  if (ips.length === 0) {
+    return [['update diagnostics', '(skipped: no server addresses in the project config)']];
+  }
+  let argv: string[];
+  try {
+    argv = ['bash', '-c', buildUpdateDiagnosticScript(sinceMs, composeProject)];
+  } catch (err) {
+    return [['update diagnostics', `(skipped: ${err instanceof Error ? err.message : err})`]];
+  }
+  return collectPerHost(
+    ips.map((ip, i) => ({ label: `node ${i}`, ip })),
+    sshKeyPath,
+    () => argv,
+    UPDATE_DIAG_SSH_TIMEOUT_MS,
+    run,
+  );
 }

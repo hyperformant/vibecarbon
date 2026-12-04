@@ -352,7 +352,7 @@ export function buildArchiverEvidenceCommand(projectName: string, isCompose: boo
 }
 
 /** The WAL probe over ssh (sshOutput, utils/ssh.ts), on its 60 s limit. */
-function ssh(ip: string, sshKeyPath: string, cmd: string): string {
+function ssh(ip: string, sshKeyPath: string, cmd: string): Promise<string> {
   return sshOutput(ip, sshKeyPath, cmd, 60_000);
 }
 
@@ -374,7 +374,7 @@ export interface BackupEvidenceOptions {
   /** Which lifecycle phase invoked us — recorded in details for triage. */
   phase: string;
   /** Seam for unit tests; defaults to the real SSH exec. */
-  execRemote?: (ip: string, keyPath: string, cmd: string) => string;
+  execRemote?: (ip: string, keyPath: string, cmd: string) => string | Promise<string>;
   /** Seam for unit tests; defaults to the real S3 prefix probe. */
   probePrefix?: (prefix: string) => Promise<boolean>;
   budgetMs?: number;
@@ -469,7 +469,7 @@ export async function runBackupEvidenceChecks(
   // missing runner credentials it has no use for.
   let probeRaw: string;
   try {
-    probeRaw = execRemote(
+    probeRaw = await execRemote(
       masterIp,
       sshKeyPath,
       buildWalSwitchRemoteCommand(projectName, isCompose),
@@ -581,7 +581,7 @@ export async function runBackupEvidenceChecks(
   } else {
     let archiver: string;
     try {
-      archiver = execRemote(
+      archiver = await execRemote(
         masterIp,
         sshKeyPath,
         buildArchiverEvidenceCommand(projectName, isCompose),

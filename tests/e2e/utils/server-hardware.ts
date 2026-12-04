@@ -44,7 +44,7 @@ export function parseHardware(out: string): Hardware | null {
  * Read every server that answers. A server that does not is left out, and the
  * verdict below then has fewer servers to judge; it fails when it has none.
  */
-export function readHardware(
+export async function readHardware(
   ips: string[],
   sshKeyPath: string | null,
   run: (
@@ -52,12 +52,12 @@ export function readHardware(
     key: string,
     remote: string,
     timeoutMs: number,
-  ) => SshExecOnceResult = sshExecOnce,
-): Record<string, Hardware> {
+  ) => SshExecOnceResult | Promise<SshExecOnceResult> = sshExecOnce,
+): Promise<Record<string, Hardware>> {
   const out: Record<string, Hardware> = {};
   if (!sshKeyPath) return out;
   for (const ip of ips) {
-    const res = run(ip, sshKeyPath, HARDWARE_COMMAND, READ_TIMEOUT_MS);
+    const res = await run(ip, sshKeyPath, HARDWARE_COMMAND, READ_TIMEOUT_MS);
     const hw = res.ok ? parseHardware(res.stdout) : null;
     if (hw) out[ip] = hw;
   }

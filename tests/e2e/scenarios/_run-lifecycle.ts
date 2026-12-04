@@ -157,7 +157,11 @@ import {
 } from '../utils/dns-pin.js';
 import { resolveE2EAcmeCa } from '../utils/e2e-env.js';
 import { extractDeployFailureDetail } from '../utils/extract-failure-detail.js';
-import { collectHostDiagnostics, findClusterHosts } from '../utils/host-diagnostics.js';
+import {
+  collectHostDiagnostics,
+  collectUpdateDiagnostics,
+  findClusterHosts,
+} from '../utils/host-diagnostics.js';
 import { reapLocalBuildArtifacts } from '../utils/local-artifacts.js';
 import { sharedStateBucketName } from '../utils/namespace.js';
 import { readProjectConfig, writeProjectConfig } from '../utils/project-config.js';
@@ -171,10 +175,12 @@ import { autoscalerRepatchProblem } from '../utils/scale-output.js';
 import { type Hardware, hardwareVerdict, readHardware } from '../utils/server-hardware.js';
 import { fetchServerTypes } from '../utils/server-types.js';
 import {
-  e2eSshOpts,
   extractRegistryMirrorAddress,
   getServerIps,
   getSshKeyPath,
+  ONE_ATTEMPT,
+  sshExecOnce,
+  sshOutput,
 } from '../utils/ssh.js';
 import { noteHttpEvidence, resetSshReachability } from '../utils/ssh-reachability.js';
 import { stripAnsi } from '../utils/strip-ansi.js';
@@ -507,6 +513,7 @@ async function captureFailureDiagnostics(
   stepName: StepName,
   tag: string,
   computeToken: string,
+  stepStartedAtMs: number,
 ): Promise<void> {
   const { existsSync, mkdirSync, appendFileSync } = await import('node:fs');
   const { vibecarbonHome } = await import('../../../src/lib/vibecarbon-home.js');
@@ -558,10 +565,15 @@ async function captureFailureDiagnostics(
     timeoutMs = 10_000,
     maxChars = DIAGNOSTIC_SECTION_MAX_CHARS,
   ): string => capture(cmd, () => execFileSync(cmd, argv, execOpts(timeoutMs)), maxChars);
-  // ssh runs on its own, its program fixed: safeRun also runs `bash -c`
-  // scripts, and the ssh key path is only ever ssh's own argument.
-  const safeSsh = (argv: readonly string[], timeoutMs = 10_000): string =>
-    capture('ssh', () => execFileSync('ssh', argv, execOpts(timeoutMs)));
+  // One command on a server, through the harness's one ssh call (utils/ssh.ts)
+  // on a single attempt: a section keeps what it printed, or why it failed.
+  const safeSsh = async (ip: string, key: string, remote: string, timeoutMs = 10_000) => {
+    const res = await sshExecOnce(ip, key, remote, timeoutMs, ONE_ATTEMPT);
+    return capture('ssh', () => {
+      if (res.ok) return res.stdout;
+      throw Object.assign(new Error(res.message), { stdout: res.stdout, stderr: res.stderr });
+    });
+  };
 
   const sections: Array<[string, string]> = [];
 
@@ -771,6 +783,22 @@ async function captureFailureDiagnostics(
     }
   }
 
+  // 3b-update. A failed `update`, on every node of every mode: what apt and
+  //     dpkg last did, the load, and the system journal since the step
+  //     began; on compose also the services and what Traefik and the app
+  //     logged over the same window. Bounded and redacted in
+  //     tests/e2e/utils/host-diagnostics.ts, which says what bought it.
+  if (stepName === 'update') {
+    for (const section of await collectUpdateDiagnostics({
+      ips: getServerIps(config.projectDir, config.envPrefix),
+      sshKeyPath: getSshKeyPath(config.projectDir, config.envPrefix),
+      sinceMs: stepStartedAtMs,
+      composeProject: isComposeTier(config.mode) ? config.projectName : undefined,
+    })) {
+      sections.push(section);
+    }
+  }
+
   // 3c. What the provider says about every server of this scenario, on every
   //     mode and provider (bounded at ~30 s, never throws). The ssh sections
   //     above cover the master and db only, and say nothing when the server
@@ -795,7 +823,7 @@ async function captureFailureDiagnostics(
   //    container output still lives in the deploy logger's
   //    ~/.vibecarbon-e2e/logs/<env>-<ts>.log.
   if (isComposeTier(config.mode)) {
-    const { getServerIps, getSshKeyPath, e2eSshOpts } = await import('../utils/ssh.js');
+    const { getServerIps, getSshKeyPath } = await import('../utils/ssh.js');
     // Named nodeIps/nodeKey (not serverIps/sshKeyPath): the verify block's
     // handle-backfill census anchors on `serverIps = getServerIps(...)` and
     // this earlier, diagnostics-local read must not become its first match
@@ -811,13 +839,11 @@ async function captureFailureDiagnostics(
       for (const [i, ip] of nodeIps.entries()) {
         sections.push([
           `traefik logs (node ${i}: ${ip})`,
-          safeSsh([
-            '-i',
+          await safeSsh(
+            ip,
             nodeKey,
-            ...e2eSshOpts(10),
-            `root@${ip}`,
             `cd /opt/${config.projectName} && docker compose logs --tail=60 traefik 2>&1 | tail -40`,
-          ]),
+          ),
         ]);
       }
     }
@@ -1091,7 +1117,7 @@ export async function runLifecycle(
       // the test to learn what went wrong. Best-effort + bounded —
       // we're already failing; nothing here should make it worse.
       try {
-        await captureFailureDiagnostics(config, name, tag, computeToken);
+        await captureFailureDiagnostics(config, name, tag, computeToken, Date.parse(startedAt));
       } catch (diagErr) {
         console.error(
           `${tag} (diagnostic capture failed: ${diagErr instanceof Error ? diagErr.message : String(diagErr)})`,
@@ -1333,7 +1359,6 @@ export async function runLifecycle(
           // us nothing to act on — we just know the domain never answered.
           try {
             if (isK8sTier(config.mode) && serverIps.length > 0 && sshKeyPath) {
-              const { execFileSync } = await import('node:child_process');
               // In HA mode dump diag from BOTH clusters. Previously we only
               // looked at serverIps[0] (primary master) and were blind to what
               // the standby cluster was doing — which matters because HA failure
@@ -1352,20 +1377,14 @@ export async function runLifecycle(
               for (let i = 0; i < clusterIps.length; i++) {
                 const ip = clusterIps[i];
                 const label = clusterLabels[i];
-                const sshOpts = [...e2eSshOpts(10), '-i', sshKeyPath, `root@${ip}`];
-                const ssh = (cmd: string) => {
-                  try {
-                    return execFileSync('ssh', [...sshOpts, cmd], {
-                      encoding: 'utf-8',
-                      timeout: 15_000,
-                      stdio: 'pipe',
-                    }).trim();
-                  } catch (sshErr) {
-                    return `(ssh to ${ip} failed: ${sshErr instanceof Error ? sshErr.message.split('\n')[0] : String(sshErr)})`;
-                  }
+                const ssh = async (cmd: string) => {
+                  const r = await sshExecOnce(ip, sshKeyPath, cmd, 15_000, ONE_ATTEMPT);
+                  return r.ok
+                    ? r.stdout
+                    : `(ssh to ${ip} failed: ${r.stderr.split('\n').pop() || r.message.split('\n')[0]})`;
                 };
                 console.log(`${tag} [diag] === cluster ${label} (${ip}) ===`);
-                const pods = ssh(
+                const pods = await ssh(
                   `kubectl get pods -A --no-headers 2>&1 | awk '$4 != "Running" && $4 != "Completed"' | head -20 || echo "(kubectl unavailable)"`,
                 );
                 console.log(
@@ -1374,12 +1393,12 @@ export async function runLifecycle(
                 // Unambiguous image attribution: jsonpath of the actual image in
                 // deployment/app.spec.template.spec.containers[0].image. This is
                 // the single source of truth for what pods will pull.
-                const appImage = ssh(
+                const appImage = await ssh(
                   `kubectl get deployment/app -n vibecarbon -o jsonpath='{.spec.template.spec.containers[0].image}' 2>&1 || echo "(no app deployment)"`,
                 );
                 console.log(`${tag} [diag][${label}] deployment/app.image=${appImage}`);
                 // Full deployment+statefulset image table for app/postgres/etc.
-                const deployments = ssh(
+                const deployments = await ssh(
                   `kubectl get deployments,statefulsets -n vibecarbon -o wide 2>&1 | head -25 || echo "(no deployments)"`,
                 );
                 console.log(`${tag} [diag][${label}] deployment image tags:\n${deployments}`);
@@ -1387,7 +1406,7 @@ export async function runLifecycle(
                 // 429s, DNS resolution failures, authorization errors. These
                 // appear as Warning events but don't always show in per-pod
                 // describe (e.g., a pod may have been deleted and recreated).
-                const warnEvents = ssh(
+                const warnEvents = await ssh(
                   `kubectl get events -A --field-selector type=Warning --sort-by=.lastTimestamp 2>&1 | tail -25 || echo "(no events)"`,
                 );
                 console.log(`${tag} [diag][${label}] warning events tail:\n${warnEvents}`);
@@ -1404,12 +1423,12 @@ export async function runLifecycle(
                     const name = parts[1];
                     const status = parts[3] || '';
                     if (!ns || !name) continue;
-                    const describe = ssh(
+                    const describe = await ssh(
                       `kubectl describe pod -n ${ns} ${name} 2>&1 | awk '/^Events:/,/^$/' | tail -15 || echo "(describe failed)"`,
                     );
                     console.log(`${tag} [diag][${label}] pod ${ns}/${name} events:\n${describe}`);
                     if (status === 'CrashLoopBackOff' || status === 'Error') {
-                      const prevLog = ssh(
+                      const prevLog = await ssh(
                         `kubectl logs -n ${ns} ${name} --previous --tail=30 2>&1 | tail -30 || echo "(no previous log)"`,
                       );
                       console.log(
@@ -1418,30 +1437,30 @@ export async function runLifecycle(
                     }
                   }
                 }
-                const cert = ssh(
+                const cert = await ssh(
                   `kubectl get certificate,certificaterequest -n vibecarbon -o wide 2>&1 | head -10 || echo "(no certificates)"`,
                 );
                 console.log(`${tag} [diag][${label}] certs:\n${cert}`);
-                const tlsSecret = ssh(
+                const tlsSecret = await ssh(
                   `kubectl get secret vibecarbon-tls -n vibecarbon 2>&1 | head -5 || echo "(no tls secret)"`,
                 );
                 console.log(`${tag} [diag][${label}] vibecarbon-tls secret: ${tlsSecret}`);
-                const traefikLogs = ssh(
+                const traefikLogs = await ssh(
                   `kubectl logs -n vibecarbon -l app=vibecarbon-traefik --tail=10 2>&1 | tail -10 || echo "(no traefik logs)"`,
                 );
                 console.log(`${tag} [diag][${label}] traefik tail:\n${traefikLogs}`);
-                const ingressRoutes = ssh(
+                const ingressRoutes = await ssh(
                   `kubectl get ingressroute -n vibecarbon -o wide 2>&1 | head -10 || echo "(no ingressroutes)"`,
                 );
                 console.log(`${tag} [diag][${label}] ingressroutes:\n${ingressRoutes}`);
-                const configMaps = ssh(
+                const configMaps = await ssh(
                   `kubectl get configmap,secret -n vibecarbon --no-headers 2>&1 | head -20 || echo "(none)"`,
                 );
                 console.log(`${tag} [diag][${label}] configmaps/secrets:\n${configMaps}`);
                 // Registry check: is the local-registry running on this cluster
                 // and did the app image actually land in it? Without this we
                 // can't tell whether the image push succeeded.
-                const registryPod = ssh(
+                const registryPod = await ssh(
                   `kubectl get pods -n vibecarbon -l app=vibecarbon-registry -o wide 2>&1 | head -5 || echo "(no registry)"`,
                 );
                 console.log(`${tag} [diag][${label}] local-registry pod:\n${registryPod}`);
@@ -1450,17 +1469,17 @@ export async function runLifecycle(
                 // node's own registries.yaml instead of hardcoding Hetzner's
                 // static 10.0.1.1 (which would probe a dead address on DO's
                 // dynamically-assigned VPC IPs).
-                const registriesYaml = ssh(
+                const registriesYaml = await ssh(
                   `cat /etc/rancher/k3s/registries.yaml 2>/dev/null || echo "(no registries.yaml)"`,
                 );
                 const mirrorAddr = extractRegistryMirrorAddress(registriesYaml);
                 const registryCatalog = mirrorAddr
-                  ? ssh(
+                  ? await ssh(
                       `curl -sf http://${mirrorAddr}/v2/_catalog --max-time 5 2>&1 || echo "(registry unreachable)"`,
                     )
                   : `(registry mirror address unknown: ${registriesYaml})`;
                 console.log(`${tag} [diag][${label}] registry catalog: ${registryCatalog}`);
-                const curlDirect = ssh(
+                const curlDirect = await ssh(
                   `curl -sk -o /dev/null -w 'http=%{http_code} ct=%{content_type}' https://${config.domain}/api/health --max-time 10 || echo "curl-failed"`,
                 );
                 console.log(`${tag} [diag][${label}] curl from master: ${curlDirect}`);
@@ -1835,52 +1854,46 @@ export async function runLifecycle(
         );
         if (subdomainFails.length > 0 && serverIps[0] && sshKeyPath) {
           try {
-            const { execFileSync } = await import('node:child_process');
             const ip = serverIps[0];
-            const sshOpts = [...e2eSshOpts(10), '-i', sshKeyPath, `root@${ip}`];
+            const key = sshKeyPath;
             // SECURITY: All arguments are from trusted test config, not user input.
-            const ssh = (cmd: string) =>
-              execFileSync('ssh', [...sshOpts, cmd], {
-                encoding: 'utf-8',
-                timeout: 15_000,
-                stdio: 'pipe',
-              }).trim();
+            const ssh = (cmd: string) => sshOutput(ip, key, cmd, 15_000, ONE_ATTEMPT);
             const isK8s = isK8sTier(config.mode);
             const d = `/opt/${config.projectName}`;
 
             if (isK8s) {
               // K8s: use kubectl for diagnostics
-              const pods = ssh(
+              const pods = await ssh(
                 `kubectl get pods -A --no-headers 2>&1 | head -30 || echo "kubectl unavailable"`,
               );
               console.log(`${tag} [diag] pods:\n${pods || '(empty)'}`);
 
-              const traefik = ssh(
+              const traefik = await ssh(
                 `kubectl logs -n traefik -l app.kubernetes.io/name=traefik --tail=15 2>&1 | grep -iE 'error|warn' | tail -5 || echo "(no traefik errors)"`,
               );
               if (traefik) console.log(`${tag} [diag] traefik errors:\n${traefik}`);
 
-              const ingress = ssh(
+              const ingress = await ssh(
                 `kubectl get ingressroute -A --no-headers 2>&1 | head -20 || echo "no ingressroutes"`,
               );
               console.log(`${tag} [diag] ingress routes:\n${ingress}`);
             } else {
               // Compose: use docker compose for diagnostics
-              const ps = ssh(
+              const ps = await ssh(
                 `cd ${d} && docker compose ps --format '{{.Name}} {{.State}}' 2>&1 | head -30 || echo "ps-failed: dir=${d}"`,
               );
               console.log(`${tag} [diag] containers (${d}):\n${ps || '(empty)'}`);
 
               // Basic SSH test + container listing
-              const hello = ssh('echo "ssh-ok" && docker ps 2>&1 | head -25');
+              const hello = await ssh('echo "ssh-ok" && docker ps 2>&1 | head -25');
               console.log(`${tag} [diag] ssh+docker:\n${hello || '(empty)'}`);
 
-              const routers = ssh(
+              const routers = await ssh(
                 `curl -s http://localhost:8080/api/http/routers 2>/dev/null | python3 -c "import sys,json;[print(r.get('name','?'),r.get('rule','?')[:60]) for r in json.load(sys.stdin)]" 2>/dev/null || echo "traefik API unavailable"`,
               );
               console.log(`${tag} [diag] traefik routers:\n${routers}`);
 
-              const logs = ssh(
+              const logs = await ssh(
                 `cd ${d} && docker compose logs traefik --tail 15 2>&1 | grep -iE 'error|warn' | tail -5`,
               );
               if (logs) console.log(`${tag} [diag] traefik errors:\n${logs}`);
@@ -2295,37 +2308,30 @@ export async function runLifecycle(
       // Primary master = serverIps[0]. For k8s, serverIps[0] is also the
       // master. Either way we kubectl from there.
       const primaryMasterIp = serverIps[0];
-      const { execFileSync } = await import('node:child_process');
+      const masterKey = sshKeyPath;
 
-      const sshOpts = [...e2eSshOpts(10), '-i', sshKeyPath, `root@${primaryMasterIp}`];
-
-      // SECURITY: cmd values are constructed from trusted constants — no
-      // user input reaches argv. SSH executed via execFileSync (no shell on
-      // our side), and the remote shell receives the literal string.
-      const sshExec = (
+      // SECURITY: cmd values are constructed from trusted constants. One
+      // command through the harness's ssh call (utils/ssh.ts, no local shell);
+      // the remote shell receives the literal string. A failure's `stdout` is
+      // why it failed.
+      const sshExec = async (
         cmd: string,
-        opts?: { timeoutMs?: number; throwOnFail?: boolean },
-      ): { stdout: string; ok: boolean } => {
-        const timeoutMs = opts?.timeoutMs ?? 30_000;
-        try {
-          const out = execFileSync('ssh', [...sshOpts, cmd], {
-            encoding: 'utf-8',
-            timeout: timeoutMs,
-            stdio: 'pipe',
-          });
-          return { stdout: out, ok: true };
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          if (opts?.throwOnFail) {
-            throw new Error(`ssh ${primaryMasterIp} '${cmd.slice(0, 80)}…' failed: ${msg}`);
-          }
-          return { stdout: msg, ok: false };
-        }
+        opts?: { timeoutMs?: number; transportRetry?: boolean },
+      ): Promise<{ stdout: string; ok: boolean }> => {
+        const r = await sshExecOnce(
+          primaryMasterIp,
+          masterKey,
+          cmd,
+          opts?.timeoutMs ?? 30_000,
+          opts,
+        );
+        return r.ok ? { stdout: r.stdout, ok: true } : { stdout: r.message, ok: false };
       };
 
-      // Helper: count Ready nodes from `kubectl get nodes -o json`.
-      const countReadyNodes = (): number | null => {
-        const r = sshExec(`kubectl get nodes -o json`, { timeoutMs: 30_000 });
+      // Helper: count Ready nodes from `kubectl get nodes -o json`. One
+      // attempt: the polls below are the wait.
+      const countReadyNodes = async (): Promise<number | null> => {
+        const r = await sshExec(`kubectl get nodes -o json`, { timeoutMs: 30_000, ...ONE_ATTEMPT });
         if (!r.ok) return null;
         try {
           const parsed = JSON.parse(r.stdout) as {
@@ -2341,7 +2347,7 @@ export async function runLifecycle(
 
       // 1. Capture baseline. Expect 3 (master + database + 1 worker) on a
       //    k8s/k8s-ha primary cluster deployed with --min-workers=1.
-      const baseline = countReadyNodes();
+      const baseline = await countReadyNodes();
       if (baseline == null) {
         throw new Error('verify-autoscale: could not enumerate baseline nodes via kubectl');
       }
@@ -2403,7 +2409,7 @@ spec:
               cpu: 10m
               memory: 16Mi
 EOF`;
-      const apply = sshExec(loadgenManifest, { timeoutMs: 60_000 });
+      const apply = await sshExec(loadgenManifest, { timeoutMs: 60_000 });
       if (!apply.ok) {
         throw new Error(
           `verify-autoscale: kubectl apply loadgen failed: ${apply.stdout.slice(0, 500)}`,
@@ -2413,7 +2419,7 @@ EOF`;
 
       // 3. Drive the ceiling. Scale to 6 = (max-workers 5) + 1 — confirms
       //    CA spawns up to MAX and leaves the 6th replica Pending.
-      const scaleUp = sshExec(`kubectl scale deploy/loadgen --replicas=6 -n vibecarbon`);
+      const scaleUp = await sshExec(`kubectl scale deploy/loadgen --replicas=6 -n vibecarbon`);
       if (!scaleUp.ok) {
         throw new Error(`verify-autoscale: scale-up failed: ${scaleUp.stdout.slice(0, 500)}`);
       }
@@ -2441,7 +2447,7 @@ EOF`;
         `${tag} [verify-autoscale] polling for scale-up to ${expectedCeiling} nodes (budget ${SCALE_UP_BUDGET_MS / 60_000}m)`,
       );
       while (Date.now() - t0 < SCALE_UP_BUDGET_MS) {
-        const c = countReadyNodes();
+        const c = await countReadyNodes();
         if (c != null && c !== lastSeen) {
           console.log(
             `${tag} [verify-autoscale] node count: ${lastSeen} → ${c} (${Math.round((Date.now() - t0) / 1000)}s elapsed)`,
@@ -2459,17 +2465,20 @@ EOF`;
         // Capture diag before throwing — what's CA actually doing? Pending
         // pods, CA logs, etc. Without this, a scale-up timeout gives us
         // nothing to act on.
-        const caLogs = sshExec(
+        const caLogs = await sshExec(
           `kubectl logs -n kube-system -l app=cluster-autoscaler --tail=80 2>&1 || echo "(no CA pod)"`,
           { timeoutMs: 15_000 },
         );
-        const pending = sshExec(
+        const pending = await sshExec(
           `kubectl get pods -n vibecarbon -l app=loadgen -o wide 2>&1 || echo "(no loadgen pods)"`,
           { timeoutMs: 15_000 },
         );
-        const nodes = sshExec(`kubectl get nodes -o wide 2>&1 || echo "(nodes unavailable)"`, {
-          timeoutMs: 15_000,
-        });
+        const nodes = await sshExec(
+          `kubectl get nodes -o wide 2>&1 || echo "(nodes unavailable)"`,
+          {
+            timeoutMs: 15_000,
+          },
+        );
         console.warn(`${tag} [verify-autoscale][diag] cluster-autoscaler tail:\n${caLogs.stdout}`);
         console.warn(`${tag} [verify-autoscale][diag] loadgen pods:\n${pending.stdout}`);
         console.warn(`${tag} [verify-autoscale][diag] nodes:\n${nodes.stdout}`);
@@ -2483,13 +2492,13 @@ EOF`;
 
       // 5. Tear down loadgen — scale to 0 then delete the Deployment so
       //    nothing prevents CA from reaping the now-idle workers.
-      const scaleDown = sshExec(`kubectl scale deploy/loadgen --replicas=0 -n vibecarbon`);
+      const scaleDown = await sshExec(`kubectl scale deploy/loadgen --replicas=0 -n vibecarbon`);
       if (!scaleDown.ok) {
         console.warn(
           `${tag} [verify-autoscale] scale-down failed (non-fatal): ${scaleDown.stdout.slice(0, 200)}`,
         );
       }
-      const del = sshExec(`kubectl delete deploy/loadgen -n vibecarbon --ignore-not-found`);
+      const del = await sshExec(`kubectl delete deploy/loadgen -n vibecarbon --ignore-not-found`);
       if (!del.ok) {
         console.warn(
           `${tag} [verify-autoscale] delete loadgen failed (non-fatal): ${del.stdout.slice(0, 200)}`,
@@ -2509,7 +2518,7 @@ EOF`;
         `${tag} [verify-autoscale] polling for scale-down to ${baseline} nodes (budget ${SCALE_DOWN_BUDGET_MS / 60_000}m, log-only this phase)`,
       );
       while (Date.now() - t1 < SCALE_DOWN_BUDGET_MS) {
-        const c = countReadyNodes();
+        const c = await countReadyNodes();
         if (c != null && c !== scaleDownLast) {
           console.log(
             `${tag} [verify-autoscale] node count: ${scaleDownLast} → ${c} (${Math.round((Date.now() - t1) / 1000)}s elapsed)`,
@@ -2533,7 +2542,7 @@ EOF`;
       }
 
       // 7. Final assertion: cluster-autoscaler Deployment is healthy.
-      const caStatus = sshExec(
+      const caStatus = await sshExec(
         `kubectl get deployment -n kube-system cluster-autoscaler -o jsonpath='{.status.readyReplicas}/{.status.replicas}'`,
         { timeoutMs: 15_000 },
       );
@@ -3247,7 +3256,7 @@ EOF`;
             );
           }
           const scaleKey = sshKeyPath ?? getSshKeyPath(config.projectDir, config.envPrefix);
-          preScaleHardware = readHardware(serverIps, scaleKey);
+          preScaleHardware = await readHardware(serverIps, scaleKey);
 
           const result = await runScale(config.envPrefix, {
             cwd: config.projectDir,
@@ -3286,7 +3295,7 @@ EOF`;
             provider: typeSnapshotProvider,
             tag,
           });
-          postScaleHardware = readHardware(serverIps, scaleKey);
+          postScaleHardware = await readHardware(serverIps, scaleKey);
         }),
     },
 

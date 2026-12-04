@@ -17,14 +17,13 @@ import {
   buildLogDiagCommand,
   buildMarkerId,
   buildPsqlCommand,
-  classifySshExecFailure,
   extractPgHbaRejectIps,
   hasStreamingState,
-  isTransientSshError,
   parseIsInRecovery,
   parseReplicationStates,
   REPL_PROBE_TABLE,
   resolveHaDbIps,
+  sshExecFailureKind,
 } from '../../e2e/checks/replication.js';
 
 describe('buildMarkerId', () => {
@@ -145,68 +144,21 @@ describe('parseReplicationStates / hasStreamingState', () => {
   });
 });
 
-describe('isTransientSshError', () => {
-  it('matches the sshRunAsync transient vocabulary', () => {
-    // The exact live failure that motivated the retry: sshd MaxStartups
-    // penalizing the verify-step's SSH burst.
-    expect(isTransientSshError('Connection timed out during banner exchange')).toBe(true);
-    expect(isTransientSshError('kex_exchange_identification: read: Connection reset by peer')).toBe(
-      true,
-    );
-    expect(
-      isTransientSshError('ssh_exchange_identification: Connection closed by remote host'),
-    ).toBe(true);
-    expect(isTransientSshError('connect to host 1.2.3.4 port 22: Connection refused')).toBe(true);
-    expect(isTransientSshError('connect to host 1.2.3.4 port 22: No route to host')).toBe(true);
-    expect(isTransientSshError('spawnSync ssh ETIMEDOUT')).toBe(true);
-    expect(isTransientSshError('Operation timed out')).toBe(true);
+describe('sshExecFailureKind', () => {
+  it('exit 255 is ssh itself, whatever it said', () => {
+    expect(sshExecFailureKind(255)).toBe('ssh-transport');
   });
 
-  it('does NOT match auth/host-key failures or psql errors', () => {
-    expect(isTransientSshError('root@1.2.3.4: Permission denied (publickey)')).toBe(false);
-    expect(isTransientSshError('REMOTE HOST IDENTIFICATION HAS CHANGED')).toBe(false);
-    expect(isTransientSshError('ERROR:  relation "_e2e_repl_probe" does not exist')).toBe(false);
-    expect(isTransientSshError('')).toBe(false);
-    expect(isTransientSshError(null)).toBe(false);
-    expect(isTransientSshError(undefined)).toBe(false);
-  });
-});
-
-describe('classifySshExecFailure', () => {
-  it('exit 255 + transient vocabulary => transient ssh-transport', () => {
-    const cls = classifySshExecFailure(255, 'Connection timed out during banner exchange');
-    expect(cls).toEqual({ kind: 'ssh-transport', transient: true });
+  it('no exit status (killed at the time limit) is transport-shaped too', () => {
+    expect(sshExecFailureKind(null)).toBe('ssh-transport');
+    expect(sshExecFailureKind(undefined)).toBe('ssh-transport');
   });
 
-  it('exit 255 + auth failure => ssh-transport but NOT transient (retry is useless)', () => {
-    const cls = classifySshExecFailure(255, 'root@1.2.3.4: Permission denied (publickey)');
-    expect(cls).toEqual({ kind: 'ssh-transport', transient: false });
-  });
-
-  it('null status (local timeout kill) => transient ssh-transport even with bare error text', () => {
-    expect(classifySshExecFailure(null, 'spawnSync ssh ETIMEDOUT')).toEqual({
-      kind: 'ssh-transport',
-      transient: true,
-    });
-    // execFileSync timeout kills can surface with signal-only errors
-    expect(classifySshExecFailure(undefined, '')).toEqual({
-      kind: 'ssh-transport',
-      transient: true,
-    });
-  });
-
-  it('non-255 exit => remote (psql/docker/kubectl) failure, never retried at the ssh layer', () => {
-    // psql exits 1/2 on SQL errors; ssh relays the remote status verbatim.
-    expect(classifySshExecFailure(1, 'ERROR:  syntax error at or near "SELEC"')).toEqual({
-      kind: 'remote',
-      transient: false,
-    });
-    // Even when the remote error TEXT contains transient-looking words
-    // (postgres down => "connection refused"), a relayed remote exit is a
-    // database-side problem — the check-level polling loops own that retry.
-    expect(
-      classifySshExecFailure(2, 'psql: error: connection to server failed: Connection refused'),
-    ).toEqual({ kind: 'remote', transient: false });
+  it('any other exit is the remote command (psql, docker, kubectl)', () => {
+    // psql exits 1 or 2 on SQL errors; ssh relays the remote status verbatim,
+    // even when its text reads like a connection problem.
+    expect(sshExecFailureKind(1)).toBe('remote');
+    expect(sshExecFailureKind(2)).toBe('remote');
   });
 });
 

@@ -84,7 +84,7 @@ describe('runDbChecks (direct SQL)', () => {
     const run = vi.fn<SqlRunner>(async () => ({
       ok: false,
       output: '',
-      error: '[ssh-transport, 3 attempts] Connection timed out',
+      error: '[ssh-transport] Connection timed out',
     }));
     const [schema, roundtrip] = await runDbChecks(run);
     expect(schema.status).toBe('fail');
