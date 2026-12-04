@@ -387,11 +387,24 @@ describe('carbon-autoscaler externalgrpc service round-trip', () => {
     });
   });
 
-  it('a synchronously-thrown handler error maps to INTERNAL and does not take down the server', async () => {
+  it('NodeGroupNodes returns NOT_FOUND for an unknown group id', async () => {
     await withServer({}, async ({ client }) => {
       await expect(call(client, 'NodeGroupNodes', { id: 'does-not-exist' })).rejects.toMatchObject({
-        code: grpc.status.INTERNAL,
+        code: grpc.status.NOT_FOUND,
       });
+    });
+  });
+
+  it('a synchronously-thrown handler error maps to INTERNAL and does not take down the server', async () => {
+    const provider = createProvider({
+      getServerType: vi.fn(() => {
+        throw new Error('boom');
+      }),
+    });
+    await withServer({ provider }, async ({ client }) => {
+      await expect(
+        call(client, 'NodeGroupTemplateNodeInfo', { id: 'worker-pool' }),
+      ).rejects.toMatchObject({ code: grpc.status.INTERNAL, details: 'boom' });
 
       const stillAlive = await call(client, 'NodeGroups', {});
       expect(stillAlive.nodeGroups).toHaveLength(1);
