@@ -1,25 +1,16 @@
 /**
  * Backup and WAL archiving health for `vibecarbon status` (one "Backups" row).
  *
- * What it reads, and from where:
- * - the newest base backup, from the RECORDED lineage (`backup.lineage`,
- *   readEnvBaseBackups with `live: true`). A live read never resolves, so an
- *   ambiguous or unrestored lineage (a restore question) cannot stop status;
- * - `pg_stat_archiver`, the 24 h count of segments wal-archive.sh gave up on
- *   (`WAL_ARCHIVE_DROPPED`, `WAL_ARCHIVE_OVERWRITE_REFUSED`) and the gap record
- *   (`$PGDATA/vibecarbon-wal-gap`, the segments it dropped under disk
- *   pressure), from the role primary (resolvePrimary), never a retired HA
- *   side. A push that fails is held (exit 1) and retried by postgres, which
- *   pg_stat_archiver shows; only a drop is invisible to it;
- * - on k8s, the newest finished backup Job (exit 3 = base pushed, retention
- *   failed).
- *
- * On k8s the db pod and the backup Job come from the run's one cluster
- * snapshot (cluster-snapshot.js); only the reads that must run inside the pod
- * (psql, its logs, the gap record) are their own exec, against that pod.
+ * Reads: the newest base backup of the RECORDED lineage (readEnvBaseBackups,
+ * `live: true`, so an ambiguous lineage cannot stop status); from the role
+ * primary, `pg_stat_archiver`, the 24 h count of segments wal-archive.sh gave
+ * up on (`WAL_ARCHIVE_DROPPED`, `WAL_ARCHIVE_OVERWRITE_REFUSED`) and the gap
+ * record (`$PGDATA/vibecarbon-wal-gap`), since only a drop is invisible to
+ * pg_stat_archiver; on k8s, the newest backup Job (exit 3 = retention failed),
+ * from the cluster snapshot (cluster-snapshot.js).
  *
  * Read-only. Without backup credentials the row is "unknown", naming the
- * variables (never values): status is a health read, not a gate.
+ * variables (never values).
  */
 import { existsSync } from 'node:fs';
 import { resolvePrimary } from '../cli/resolve-primary.js';

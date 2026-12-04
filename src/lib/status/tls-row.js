@@ -2,23 +2,14 @@
  * The TLS row of `vibecarbon status`: does the domain serve a trusted
  * certificate right now, and if not, is issuance still being retried?
  *
- * What it reads, and from where:
- * - a live TLS probe of the domain (probeTlsTrustOnce, full verification).
- *   The on-disk record (envConfig.tls) is what the last deploy saw, so it
- *   stays 'pending' after the server's tls-retry cron lands the certificate:
- *   the live answer always wins. A trusted probe names the expiry and serial,
- *   never the key or the certificate body;
- * - on compose and compose-ha, only while the domain is untrusted, the
- *   tls-retry cron's own record on the role primary (backups/tls-retry.state
- *   and backups/tls-retry.count, carbon/backup/tls-retry.sh). It shows the
- *   retry count, "waiting for DNS", or that the retries gave up, with the
- *   command that re-arms them (a deploy clears the counter), a disarmed
- *   issuer on the primary (nothing can issue until a deploy), or why the
- *   cron is not restarting traefik at all. k8s has no
- *   cron: cert-manager retries on its own backoff.
+ * A live TLS probe (probeTlsTrustOnce) always beats envConfig.tls, which stays
+ * 'pending' after the tls-retry cron lands the certificate. A trusted probe
+ * names expiry and serial only. While untrusted on compose, it also reads the
+ * cron's record on the role primary (backups/tls-retry.state and .count,
+ * carbon/backup/tls-retry.sh): retry count, waiting for DNS, given up (a
+ * deploy re-arms), or a disarmed issuer. k8s: cert-manager retries itself.
  *
- * Read-only: one TLS handshake (two when untrusted, the second only to name
- * what is served) and one `cat` of two small files. Never throws.
+ * Read-only, one or two handshakes and one `cat`. Never throws.
  */
 import { existsSync } from 'node:fs';
 import { resolvePrimary } from '../cli/resolve-primary.js';

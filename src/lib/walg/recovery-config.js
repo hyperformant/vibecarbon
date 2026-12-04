@@ -2,26 +2,16 @@
  * The archive-recovery settings a restore writes into the fetched cluster's
  * postgresql.auto.conf, for both tiers.
  *
- * A fetched base backup is only consistent after replaying the WAL from its
- * redo point to its stop point, and that WAL lives in the bucket, so the
- * restore sets restore_command (walg-env.sh, then wal-g wal-fetch), recovery_target_action
- * 'promote' and recovery_target_timeline 'current', plus recovery_target_time
- * for a point-in-time target. 'current' pins recovery to the base backup's own
- * timeline: the default 'latest' chases the newest .history file in the shared
- * prefix, which in HA can belong to a timeline that forked before this base
- * (RCA 2026-06-01, "requested timeline N is not a child of this server's
- * history").
+ * Sets restore_command (walg-env.sh, then wal-g wal-fetch), recovery_target_action
+ * 'promote', recovery_target_timeline 'current' and, for PITR,
+ * recovery_target_time. Not the default 'latest': in HA the newest .history in
+ * the shared prefix can be a timeline that forked before this base ("requested
+ * timeline N is not a child of this server's history", 2026-06-01).
  *
- * Before appending, the restore strips every setting it is about to write and
- * every other recovery_target_*: a base taken from a cluster restored earlier
- * carries what that restore appended. It also strips
- * default_transaction_read_only, so a base taken while a failover's write
- * fence was stranded on the primary comes back writable by construction
- * (assertRestoredPrimaryWritable stays as the proof).
- *
- * One builder, one rendering: compose embeds renderRecoveryConf's text in its
- * restore script and k8s receives the same text through RESTORE_RECOVERY_CONF
- * on vibecarbon-infra-secrets. The two copies had drifted before (M2).
+ * First strips every setting it writes, every other recovery_target_* (a base
+ * of an earlier restore carries them) and default_transaction_read_only (a
+ * stranded write fence). One rendering for both tiers: compose embeds it,
+ * k8s gets RESTORE_RECOVERY_CONF (the copies had drifted, M2).
  */
 
 import { LINEAGE_RE, WALG_ENV_SOURCE } from './restore-layout.js';

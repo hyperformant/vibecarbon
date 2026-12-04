@@ -1,27 +1,18 @@
 /**
  * The first base backup on a new timeline (H2b, B5).
  *
- * A promotion (a failover's promote, the end of a restore's recovery) starts a
- * new timeline in the same lineage folder (the system identifier does not
- * change). Until a base is pushed on it, the newest base in that folder is one
- * from before the promotion: a later `restore latest` starts there and must
- * replay across the switch, and retention can prune the WAL that bridges it.
- * So every command that promotes a database ends with this push
- * (census: tests/unit/walg/post-promote-backup-census.test.ts).
+ * A promotion starts a new timeline in the same lineage folder. Until a base
+ * is pushed on it, `restore latest` must replay across the switch and
+ * retention can prune the WAL that bridges it, so every promoting command ends
+ * with this push (tests/unit/walg/post-promote-backup-census.test.ts).
  *
- * Where it runs, on every site: after the RTO-critical steps (DNS flip,
- * health, add-on starts), after the wal-g role move (a node still reading
- * standby skips the push) and after the save that clears
- * ha.failoverInFlight. On a restore, after the CLI retired `.vc-prev`
- * (RETIRE_PREVIOUS_SH + REMOVE_DISCARD_SH): wal-g cannot exclude a path from
- * a base, so the order is the only thing keeping the old cluster out of it.
- * The backup-prefix fence allows it: the promoted node is on the fenced
- * timeline (or a newer one after a restore), and only an older one is refused.
+ * It runs after the RTO-critical steps, after the wal-g role move (a node
+ * still standby skips the push) and after the save that clears
+ * ha.failoverInFlight. On a restore, after `.vc-prev` is retired: wal-g cannot
+ * exclude a path, so that order keeps the old cluster out of the base.
  *
- * It requires `pushed`. A skip is a failure here: the new timeline still has
- * no base. A retention failure with the base pushed is not (the base is in the
- * bucket); it warns. `failover -abort` never calls it: the old primary stays
- * on its own timeline.
+ * A skip is a failure (the timeline still has no base); a retention failure
+ * with the base pushed only warns. `failover -abort` never calls it.
  */
 
 import * as p from '@clack/prompts';

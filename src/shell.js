@@ -1,24 +1,14 @@
 /**
  * `vibecarbon shell [env]`
  *
- * Drops the operator into an interactive bash with KUBECONFIG and the
- * environment's provider CLI token exported (Hetzner: HCLOUD_TOKEN +
- * HCLOUD_NETWORK; a provider whose CCM has no network-identity env var —
- * e.g. DigitalOcean — exports just the token) so kubectl + the provider CLI
- * "just work" against the named environment. Use SSH directly for
- * per-node debug (the master IP + ssh key path are in the welcome
- * banner). Companion to `vibecarbon deploy` — once the cluster is up
- * the operator can iterate against it interactively.
+ * An interactive bash with KUBECONFIG and the provider CLI token exported
+ * (CLI_TOKEN_ENV from TOKEN_ENV, plus the network env var from
+ * .vibecarbon.json when the provider has one, e.g. HCLOUD_NETWORK), so kubectl
+ * and the provider CLI work against the environment. The banner shows the
+ * master IP and ssh key for per-node debug.
  *
- * Defaults: env = first non-flag arg, falling back to `prod`. The
- * kubeconfig + ssh key paths follow the same convention as the deploy
- * code path:
- *   <cwd>/.vibecarbon/kubeconfig-<env>
- *   <cwd>/.vibecarbon/deploy_key_<env>
- *
- * Env vars are sourced from the provider's TOKEN_ENV (env or the project's
- * .env.local — see bootstrapOperatorEnv) for CLI_TOKEN_ENV, and from
- * .vibecarbon.json (the network env var, when the provider has one).
+ * env defaults to `prod`. Paths match the deploy's:
+ * <cwd>/.vibecarbon/kubeconfig-<env> and <cwd>/.vibecarbon/deploy_key_<env>.
  */
 
 import { spawn } from 'node:child_process';

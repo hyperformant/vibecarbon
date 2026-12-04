@@ -1,46 +1,16 @@
 /**
- * Vultr DNS Operations
+ * Vultr DNS through API v2 (api.vultr.com/v2), with the instance API key.
  *
- * DNS management through the Vultr API v2 (api.vultr.com/v2). Uses the same
- * API key as instance operations — no additional credentials.
+ * The zone id is the domain NAME (`/v2/domains/{dns-domain}/records`);
+ * `getZones` returns `{id, name}` with both the same, to match the id-keyed
+ * backends. Pagination is a cursor whose end is an EMPTY STRING, walked by
+ * walkVultrCursor (providers/vultr.js). PATCH answers 204 with no body, so an
+ * update returns the record it wrote.
  *
- * Zone identity is the domain NAME, not a numeric id: every records call is
- * `/v2/domains/{dns-domain}/records`, so the `zoneId` parameter every function
- * here takes carries the domain name. `getZones` returns `{id, name}` rows
- * where both fields hold the same string — the shape keeps Vultr
- * interchangeable with the id-keyed backends (Linode, Hetzner) at the registry
- * level.
- *
- * Two Vultr-shaped hazards this module handles explicitly:
- *   1. CURSOR pagination. Vultr answers with `meta.links.next`, and "no more
- *      pages" is an EMPTY STRING, not a missing key — a null-check alone would
- *      loop forever. The walk is walkVultrCursor in src/lib/providers/vultr.js,
- *      the one every Vultr listing shares; this module imports the function,
- *      not the provider class.
- *   2. Record updates are PATCH and answer 204 No Content. Parsing a body off
- *      that response throws, so the update path returns the record it wrote
- *      rather than a parsed one.
- *
- * API documentation verified against (2026-08-08, via the Vultr API reference
- * at https://www.vultr.com/api/ — the live page 403s to plain fetchers, so it
- * was read through Context7's mirror of the same index):
- *   - GET  /v2/domains                              → {domains: [{domain}], meta.links.next}
- *   - GET  /v2/domains/{dns-domain}/records         → {records: [{id, type, name, data, ttl}], meta.links.next}
- *   - POST /v2/domains/{dns-domain}/records         → 201 {record: {...}}, body {name, type, data, ttl}
- *   - PATCH /v2/domains/{dns-domain}/records/{id}   → 204 No Content, body {name, data, ttl}
- *   - DELETE /v2/domains/{dns-domain}/records/{id}  → 204 No Content
- *   - per_page default 100, max 500; auth is `Authorization: Bearer <key>`
- *
- * Two documentation gaps worth knowing about, and how they are resolved here:
- *   - Vultr's reference states no MINIMUM ttl and gives no default; its
- *     examples use 300. We send the project-wide 60 (the failover story), and
- *     the e2e DNS-propagation check is the canary if Vultr silently floors it.
- *   - The reference never spells out the apex record's name. Its create
- *     example uses a relative label ("www") while its list example shows a
- *     fully-qualified one ("foo.example.com"). We write the apex as the empty
- *     string (the Terraform/Ansible ecosystem convention) and, on read, match
- *     a record under EITHER the relative or the fully-qualified spelling so an
- *     inconsistency can't turn an update into a duplicate create.
+ * The reference gives no minimum ttl; we send 60 and the e2e propagation check
+ * would catch a floor. The apex is written as the empty string, and reads
+ * match either the relative or the fully-qualified name, so an update never
+ * becomes a duplicate create.
  */
 
 import {
@@ -218,21 +188,12 @@ export async function readARecords(apiToken, zoneId, name) {
 /**
  * Delete a DNS record, but only if its target IP belongs to this caller.
  *
- * Vultr stores one row per record (like Cloudflare, unlike Hetzner's rrsets),
- * so ownership is filtered per record and the return is the Cloudflare *count*
- * shape rather than Hetzner's boolean.
- *
- * Ownership rule: a record is "ours" iff its `data` (the target IP) is in
- * `ownedIps`. Records pointing elsewhere are preserved and surfaced in
- * `skippedTargets`. An empty `ownedIps` refuses every delete — the safer
- * default when envConfig has no server IPs to compare against, and the exact
- * case behind the 2026-05-16 blast-radius bug where one scenario's destroy
- * zeroed a neighbour's record in a shared zone.
- *
- * Reads the whole zone or throws: past the page guard a partial read would
- * miss the record and answer `total: 0`, and destroy would report it gone
- * while it still points at an address being released. destroy's DNS cleanup
- * catches the throw and reports the records as a leak.
+ * One row per record, so ownership is filtered per record (count shape). A
+ * record is ours only if its `data` is in `ownedIps`; others are kept and
+ * listed in `skippedTargets`. An empty `ownedIps` refuses every delete
+ * (2026-05-16: a destroy zeroed a neighbour's record in a shared zone).
+ * Reads the whole zone or throws, so a partial read never reports a live
+ * record gone; destroy reports the throw as a leak.
  *
  * @param {string} apiToken - Vultr API key
  * @param {string} zoneId - Zone identity — the domain NAME on Vultr

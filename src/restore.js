@@ -283,21 +283,11 @@ export async function verifyPostgres(ip, sshKeyPath, opts = {}) {
 /**
  * Resolve `-source` into a wal-g restore POINT.
  *
- * Restore is wal-g-native for compose and k8s: it fetches the base backup the
- * CLI resolved from the bucket (the newest, or the newest that finished at or
- * before a PITR instant) and replays WAL either to the present (`latest`) or
- * to an ISO-8601 instant (PITR). There is no "restore this file": the legacy
- * `backups/*_full.tar.gz` objects are not wal-g backups and local dumps
- * cannot be loaded (runComposeRestore / runK8sRestore reject `kind: local`).
- * Until 2026-09-15 this special-cased `latest` and sent everything else
- * through the tar.gz filename validator — so the advertised PITR form exited
- * with "Backup filename must match <safe-name>.(tar|sql)[.gz]", and a local
- * path got as far as the SSH step before failing. Reject the unsupported
- * shapes here, naming the two that work.
- *
- * A wal-g base backup name (`base_<24 hex>`, or a delta `…_D_<24 hex>`), as
- * `vibecarbon backup` prints it, restores THAT base and replays all WAL:
- * `{ kind: 's3', name: 'latest', base }`.
+ * Restore is wal-g only: `latest` replays WAL to the present, an ISO-8601
+ * instant to that point (PITR). A wal-g base name (`base_<24 hex>`, or a delta
+ * `…_D_<24 hex>`) restores THAT base and replays all WAL:
+ * `{ kind: 's3', name: 'latest', base }`. Anything else (a tar.gz name, a local
+ * path) is refused here, naming the forms that work.
  *
  * @param {string} source
  * @returns {{ kind: 's3', name: string, base?: string }}

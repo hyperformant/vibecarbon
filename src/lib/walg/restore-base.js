@@ -2,31 +2,19 @@
  * The base backups an environment can restore from, read by the CLI straight
  * from the wal-g stop sentinels in its backup bucket (H3).
  *
- * Restore used to run `wal-g backup-fetch ... LATEST` on the server and let
- * wal-g pick. The CLI never knew which backup it was about to take, could not
- * tell the operator, could not refuse a point-in-time target older than every
- * base before stopping the database, and listed restore points through a
- * second path (wal-g's own listing over SSH, which needed a running db) that
- * could disagree with what the fetch then took. Now the CLI lists, resolves
- * the exact base, and the server fetches that name.
+ * The CLI picks the exact base and the server fetches that name, instead of
+ * wal-g's `LATEST`: so the operator is told which, a PITR target older than
+ * every base is refused before the database stops, and listing and fetch agree.
  *
- * Every wal-g base backup ends with `<prefix>/basebackups_005/<name>_backup_stop_sentinel.json`,
- * written last, so a backup with a sentinel is complete. This module only
- * reads (ListObjectsV2, GetObject). It never creates or probes for a bucket:
- * a missing bucket or prefix is simply no backups.
+ * A base is complete once its `<prefix>/basebackups_005/<name>_backup_stop_sentinel.json`
+ * exists (written last). Read-only; a missing bucket or prefix is no backups.
+ * Needs the bucket's credentials locally (Decision 1).
  *
- * Restore therefore needs the backup bucket's credentials locally (Decision 1):
- * the provider's object-storage env vars, or the interactive prompt.
- *
- * LINEAGES. Inside the environment's prefix each database lineage archives in
- * its own folder, named by its system identifier (carbon/volumes/db/walg-env.sh):
- * `<prefix>/<sysid>/basebackups_005/...`. A destroyed and redeployed
- * environment is a new lineage beside the old one. `.vibecarbon.json` records
- * the current one as `backup.lineage` and the ones before it as
- * `backup.priorLineages` (recordBackupLineage), and both survive a destroy
- * (env-identity.js). Every listing here reads one lineage's folder, chosen by
- * resolveRestoreLineage: never silently the new empty lineage when an older
- * one holds the backups (Decision 2).
+ * Each database lineage archives under `<prefix>/<sysid>/`
+ * (carbon/volumes/db/walg-env.sh); a redeploy is a new lineage beside the old.
+ * `backup.lineage` and `backup.priorLineages` survive a destroy. Listings read
+ * the one lineage resolveRestoreLineage picks, never silently the new empty
+ * one (Decision 2).
  */
 import { randomUUID } from 'node:crypto';
 import * as p from '@clack/prompts';
@@ -646,21 +634,12 @@ export function restorePointOf(chosenSource, lineage) {
 }
 
 /**
- * The restore point `deploy -restore` seeds the new database from, resolved
- * before anything is provisioned (C5): the exact base backup, read from the
- * stop sentinels in the backups bucket and prefix the db pod's wal-g uses
- * (`backup`, backupStorageConfig's config of the deploy's settled backups
- * target: its bucket, region and endpoint, and the env's walgPrefix), with
- * its target, recovery config and size. Null for a deploy without -restore.
- * deployK3s only checks the object is complete.
- *
- * Reads only (ListObjectsV2, GetObject), through a client built for the
- * backups bucket's own endpoint, with the deploy's own object-storage
- * credentials (Decision 1). Errors name the variables, never a value.
- *
- * The base comes from one lineage's folder: `lineage` (the -lineage flag), or
- * resolveRestoreLineage's pick from `envConfig.backup` (the destroyed
- * environment's record, which survives a destroy).
+ * The restore point `deploy -restore` seeds from, resolved before anything is
+ * provisioned (C5): the exact base from the stop sentinels where the db pod's
+ * wal-g looks (`backup`), with target, recovery config and size; null without
+ * -restore. Read-only, with the deploy's own credentials (Decision 1); errors
+ * name variables, never values. The lineage is `lineage` (-lineage) or
+ * resolveRestoreLineage's pick from `envConfig.backup`.
  *
  * @param {{ restore: string | null, k8s: boolean, envConfig?: object, lineage?: string | null, backup: { bucket?: string, walgPrefix?: string, endpoint?: string | null, region?: string | null, accessKey?: string, secretKey?: string } | null, credentialVars: string, makeClient?: (cfg: object) => any }} args
  * @returns {Promise<{ backup: string, target: string, recoveryConf: string, sizeBytes: number, attempt: string, lineage: string } | null>}

@@ -548,23 +548,12 @@ export function attachBackups(checks, settled) {
 }
 
 /**
- * Read the REAL streaming-replication state for an HA environment by querying
- * `pg_stat_replication` on the CURRENT primary. Surfaces honest DR state instead
- * of a hardcoded "streaming" string (finding #4). Best-effort and hard-bounded:
- * any failure (unreachable, db down, non-HA) resolves to a value the renderer
- * can degrade on, and the whole probe is raced against a short timeout so
- * `status` never hangs.
- *
- * Task 12 (pilot-light standby spec): ALONGSIDE that pre-existing byte-lag
- * query, also runs a time-based lag query (buildPrimaryLagQuery) on the same
- * primary connection, and, on both HA tiers, a standby-side self-view query
- * (buildStandbyReplayQuery) against the standby resolvePair names (its
- * server on compose-ha, its cluster on k8s-ha), both inside the SAME
- * Promise.race timeout envelope as the existing probe. Both rows are threaded
- * to the renderer via the returned `lagLine` (pre-formatted) plus the raw
- * `primaryRow`/`standbyRow` (for JSON consumers). A failure in either new query degrades
- * to a null row — it never fails the whole probe, so the pre-existing
- * streaming/DR-not-guaranteed path above is unaffected.
+ * Read the real streaming-replication state of an HA environment from
+ * `pg_stat_replication` on the CURRENT primary, plus the time lag
+ * (buildPrimaryLagQuery) and the standby's own replay view
+ * (buildStandbyReplayQuery, on the standby resolvePair names). One timeout
+ * bounds all of it, so `status` never hangs; any failure degrades to a value
+ * the renderer can show, and a failed lag query only nulls its row.
  *
  * @returns {Promise<{ streaming: boolean, state: string, lagBytes: number|null, lagLine: string, primaryRow: {state:string,lagSeconds:number}|null, standbyRow: {inRecovery:boolean,lastWalReplayLsn:string,secondsSinceReplay:number}|null, slot: {walStatus:string,retainedBytes:number}|'none'|null } | null>}
  */
@@ -863,52 +852,21 @@ function checkGitSync(envName, envConfig) {
 // ============================================================================
 
 /**
- * Derive the operator-config scopes/keys `status`'s Configuration advisory
- * checks — the same shape checks Gate 1 (`src/deploy.js`) enforces before a
- * deploy, run here as a passive read instead of a refusal, so an operator
- * sees a malformed credential before running `deploy` at all.
+ * The operator-config checks behind `status`'s Configuration advisory: Gate
+ * 1's shape checks (`src/deploy.js`) as a passive read, not a refusal.
  *
- * Two presence tiers, not one: `access`/`tls`/`state`/`registry` and the
- * PROJECT's configured provider (mirroring Gate 1's `?? 'hetzner'` default:
- * the first environment's provider, else the project config's own
- * `provider` field, else `hetzner` when any environment carries a
- * `deployMode`) are shape-checked only (`presence: false`) — a fresh
- * project with nothing configured yet must show `ok`, not a wall of
- * "not set". A DEPLOYED environment's own provider + DNS scope/key are
- * checked WITH presence (`presence: true`): a deployed environment whose
- * token has since gone missing is a real problem, not "not configured
- * yet". A scope already covered by a deployed environment is checked only
- * once, under the stricter (presence: true) rule.
+ * Three passes. Base: `access`/`tls`/`state`/`registry` and the project's
+ * provider (Gate 1's default), shape only (`presence: false`), so a fresh
+ * project reads `ok`. Deployed: each deployed environment's provider and DNS
+ * keys WITH presence, since a missing token there is a real problem. Configure
+ * family: billing/oauth/smtp/analytics/landing values from `.env`/`.env.local`
+ * (readProjectEnvFiles, `.env.local` wins), shape only; the one place a stale
+ * stored value surfaces, since the configure prompt keeps one unvalidated.
+ * Values are never echoed.
  *
- * A THIRD pass covers the configure family (spec §5): billing/oauth/smtp/
- * analytics/landing values are written by `configure` to the project's
- * `.env`/`.env.local` FILES and read by the app from there — they are never
- * in this process's env, so the two passes above cannot see them. This pass
- * reads the files through the codebase's one dotenv parser (`parseDotenv`,
- * via project.js's `readProjectEnvFiles`), merging `.env.local` over `.env`
- * — the precedence the app itself sees — and checks shape only
- * (`presence: false`: a feature that simply isn't configured is not a
- * problem). This is the ONLY place a stale stored value surfaces: the
- * configure prompt's Enter-on-existing deliberately keeps the current value
- * unvalidated (correct for a prompt — the operator asked to keep it), so a
- * publishable key stored as STRIPE_SECRET_KEY before shape validation
- * existed, or a hand edit, is caught here rather than at the next prompt.
- * Reading the files never echoes a value: only `checkOperatorConfig`'s
- * messages leave this function.
- *
- * `problems` is deduped by the variable name each message names — every
- * `checkOperatorConfig` message starts with `<KEY> ` (`<KEY> is not set` /
- * `<KEY> looks wrong: ...`), and env-var keys never contain a space, so the
- * first token is exactly that key. The same key CAN reach both process-env
- * passes: a project's default provider token (base, presence: false) is
- * also the lone sibling key a cross-cloud DNS pick reads (deployed,
- * presence: true) — see `operatorConfigForDns`'s cross-cloud case. Without
- * deduping, a single malformed value would be reported (and counted) twice.
- * The deployed pass's message wins on a collision (it is the stricter
- * check, and is the only one that can report an ABSENT value as a problem
- * at all — the base pass tolerates that silently under `presence: false`).
- * The configure-family pass shares no key with the other two (disjoint
- * scopes) but folds into the same map for the one ordering/count.
+ * `problems` dedupes by the message's first token, the key: a default
+ * provider token can also be a cross-cloud DNS key, and the deployed pass's
+ * stricter message wins.
  *
  * @param {{provider?: string}|null|undefined} projectConfig
  * @param {Record<string, {provider?: string, dnsProvider?: string, deployMode?: string}>} environments

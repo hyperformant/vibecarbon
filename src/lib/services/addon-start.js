@@ -1,23 +1,15 @@
 /**
  * Add-ons off the deploy's critical path (compose and compose-ha primary).
  *
- * The app does not need observability, n8n or metabase to serve, so a deploy
- * pulls and starts only the core stack, waits for it, and reports the app
- * live; the add-ons come up in a detached job on the server
- * (addons-start.sh, started by reconcile.sh), which records each add-on's
- * state in `.vc-addons/status` for `vibecarbon status` and the e2e harness.
+ * A deploy starts only the core stack and reports the app live; the add-ons
+ * come up in a detached job (addons-start.sh, from reconcile.sh) that records
+ * each one's state in `.vc-addons/status`.
  *
- * Nothing here is a hand list:
- *   - The add-ons and their compose services come from each add-on's
- *     manifest (standby.compose.services / .setup, the same declaration the HA
- *     standby policy reads).
- *   - An add-on the app itself is wired to (its compose overlay extends the
- *     `app` service, as redis does with REDIS_URL) is core: the app needs it
- *     to serve, so it starts with the stack.
- *   - Core is everything else in the rendered stack: reconcile.sh asks
- *     vc-compose's `config --services` and removes the deferred names.
- * tests/unit/services/addon-start.test.ts classifies every service in the
- * base compose files and every add-on overlay against this.
+ * No hand lists: add-on services come from each manifest
+ * (standby.compose.services / .setup). An add-on wired into the `app` service
+ * (redis, via REDIS_URL) is core. Core is the rest of the rendered stack
+ * (`config --services` minus the deferred names).
+ * tests/unit/services/addon-start.test.ts classifies every service against this.
  */
 
 import { randomBytes } from 'node:crypto';
@@ -196,18 +188,12 @@ export function parseAddonStatusFile(text) {
  * Each expected add-on's state, from the job's status file when it is
  * current, else from the add-ons' own containers.
  *
- * The file is current when it names the env's last attempt id (the deploy,
- * scale or failover that last ran the job, envConfig.lastAttemptId): a
- * promoted node that never ran the job has no file, and after a failback the
- * re-promoted node can hold one from an earlier attempt, which must not read
- * as a pass. An add-on the file still says is starting while no job is alive
- * reads `stopped`.
+ * The file is current only when it names envConfig.lastAttemptId: after a
+ * failback a re-promoted node can hold one from an earlier attempt. An add-on
+ * the file says is starting while no job is alive reads `stopped`.
  *
- * From the containers, an add-on with a service not created yet is
- * `starting` while an add-on job is alive (it may still be pulling the image),
- * and `stopped` only once none is. DigitalOcean compose-ha, GitHub run
- * 43680508383: the job was still extracting Prometheus's image when the check
- * read `stopped (no prometheus container)` and failed the deploy's verify.
+ * From the containers, a service not created yet is `starting` while an add-on
+ * job is alive (it may still be pulling the image), `stopped` only once none is.
  *
  * @param {object} o
  * @param {string} o.text ADDON_STATUS_READ_CMD output

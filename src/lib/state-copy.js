@@ -1,33 +1,20 @@
 /**
  * The project's state, copied to its state bucket.
  *
- * `.vibecarbon/state.json` is git-ignored, so another machine has none of it:
- * no environments, and none of the journals that say a failover or a scale is
- * half done. Once a deploy has created the state bucket, the file is also kept
- * there as `vibecarbon/<project>/state.json`, byte for byte, and the committed
- * `.vibecarbon.json` records where under `stateStore`.
+ * `.vibecarbon/state.json` is git-ignored, so once a deploy has a state bucket
+ * it is copied there byte for byte as `vibecarbon/<project>/state.json`, and
+ * `.vibecarbon.json` records where (`stateStore`). syncProjectState runs at a
+ * command's start and end and when a deploy first has a bucket; with no
+ * `stateStore` it makes no network call.
  *
- * One function, syncProjectState, brings the two together. It runs when a
- * command starts (src/cli.js), when it ends, and when a deploy first has a
- * bucket. A project with no `stateStore` is local only: the function returns
- * before any network call.
+ * Journals are written locally at once and reach the bucket at the command's
+ * end: a failover must never need the bucket, which may be in the region that
+ * is down. When both sides changed, neither wins: `.vibecarbon/state.synced`
+ * holds the last agreed copy, decideSync compares the three, and the operator
+ * chooses.
  *
- * Nothing waits on the bucket in between. A journal (failover in flight, the
- * write fence, a scale cutover, a server replacement) is written to the state
- * file at once and reaches the bucket with the command's end sync, so another
- * machine sees it only after that. A failover must never need the bucket: it
- * may sit in the region that is down.
- *
- * Neither side ever replaces the other when both changed. `.vibecarbon/state.synced`
- * holds the document this machine last knew to be equal on both sides, and
- * decideSync compares the three. A conflict is the operator's to choose.
- *
- * Every call is one attempt under a 10 s abort signal (STATE_COPY_TIMEOUT_MS).
- * There is no retry: what could not be sent stays in the local file, and the
- * next command sends it. The bucket is never created or probed for this: the
- * pointer is written only after the deploy's own bucket check returned.
- *
- * The provider classes and the S3 client load only once there is a pointer.
+ * One attempt under a 10 s signal (STATE_COPY_TIMEOUT_MS), no retry: the next
+ * command sends what is left. The bucket is never created or probed here.
  */
 
 import { createHash } from 'node:crypto';

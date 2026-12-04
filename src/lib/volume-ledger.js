@@ -3,30 +3,16 @@
  *
  * The handoff between destroy (layer 1/2) and the standing sweep (layer 3).
  *
- * A destroy can know EXACTLY which provider volumes a cluster owned (captured
- * from its PersistentVolumes — see lib/csi-volumes.js) and still fail to delete
- * them: the volume is still detaching when the budget runs out, the provider
- * API 403s mid-teardown (2026-07-31), the process is SIGKILLed by an e2e step
- * timeout. That knowledge used to die with the process, and the sweep that runs
- * minutes later has no way to re-derive it: CSI volumes are named
- * `pvc-<uuid>` with no project prefix and (with the pinned driver versions) no
- * labels, so the sweep's only recourse is the blunt "delete every unattached
- * pvc-* volume, but ONLY when the whole project has zero servers" heuristic —
- * which defers forever during a back-to-back e2e matrix.
+ * A destroy knows exactly which volumes a cluster owned (its PersistentVolumes,
+ * lib/csi-volumes.js) but can fail to delete them (still detaching, a 403, a
+ * SIGKILL). CSI volumes are `pvc-<uuid>` with no project prefix or labels, so
+ * the sweep alone can only delete unattached pvc-* volumes once the project has
+ * zero servers. Ids written here were proved ours, so the sweep deletes them
+ * by id regardless, then prunes the entry.
  *
- * Writing the captured ids here turns that into an identity the sweep can act
- * on with no heuristic at all: these are volumes a destroy PROVED belonged to a
- * cluster it tore down. The sweep deletes them by id regardless of what else is
- * running, then prunes the entry.
- *
- * Deliberately NOT written here: heuristic matches (a `pvc-*` name in the right
- * region). Those are exactly the case where we might be looking at a live
- * parallel cluster's volume, and an id-based delete would strip away the
- * zero-servers guard that makes them safe. They stay in the destroy report.
- *
- * Every function is best-effort and never throws: this is teardown-path
- * bookkeeping, and a corrupt/unwritable ledger must not fail a destroy that
- * otherwise succeeded.
+ * Never write heuristic matches (a `pvc-*` name in the right region) here: they
+ * may be a live parallel cluster's, and only the zero-servers guard keeps them
+ * safe. Best-effort, never throws: the ledger must not fail a destroy.
  */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';

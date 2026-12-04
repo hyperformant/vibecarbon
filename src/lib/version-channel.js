@@ -1,48 +1,18 @@
 /**
  * The version channel's client side: what a command runs, and how it knows.
  *
- * .github/workflows/version-channel.yml publishes lines.json on this repo's
- * `channel` branch. A deploy reads it once at its start, picks one set
- * (chooseImageSet), activates it for the process and records it on the
- * environment. Restore, failover and scale run the recorded set and never read
- * the channel (useRecordedImageSet).
+ * A deploy reads lines.json (`channel` branch) once, picks a set and records
+ * it; restore, failover and scale run the recorded set. Never blocks a deploy:
+ * a 3 s bound, else the bundled copy.
  *
- * THE VALIDATION IS A SECURITY BOUNDARY. This file chooses what runs on
- * customer servers, and its values end up in root cloud-init shell, compose
- * .env files, Kubernetes manifests and `kubectl set image` argv. So nothing in
- * it is trusted, and the rules are exact rather than a blocklist:
+ * Validation is a security boundary (values reach root shell, .env, manifests,
+ * kubectl argv): exactly this CLI's keys; the key fixes the package; a ref is
+ * `<package>:<numeric version>@sha256:<64 hex>`, k3s `v1.2.3+k3s4`; nothing
+ * older than bundled. Any failure rejects the file; reasons name the key only.
  *
- *   - a set this CLI takes has this CLI's own keys, no more and no fewer;
- *   - the package comes from the key: `traefik` can only ever name
- *     ghcr.io/hyperformant/traefik, so a file cannot put one of our other
- *     images, or anything outside the org, under a known name;
- *   - a ref is `<package>:<numeric version>@sha256:<64 hex>`, anchored at both
- *     ends, which leaves no room for a newline, a quote or a shell character;
- *   - k3s is `v1.2.3+k3s4`, and that string reaches INSTALL_K3S_VERSION in a
- *     root shell, so it is held to the same standard as a ref;
- *   - a channel entry may not be older than this CLI's bundled copy, which
- *     stops a list rolling a fix back.
- *
- * Any of these failing rejects the whole file: there is no partial channel.
- * A reason names the key that failed and never repeats the file's content, so
- * a hostile file cannot write to the operator's terminal or log.
- *
- * THE RULE FOR WHAT A CLI TAKES (decided 2026-11-15): only its own lines.
- * lines.json holds one set per line set a release bundles, every key at the
- * newest patch on that release's major and minor (a k3s `+k3sN` revision
- * counts as patch). A CLI takes the one set whose every entry has the major
- * AND the minor it bundles. So a fix reaches every installed CLI with no
- * release, a later release moving a minor never takes one away, and a minor
- * or major reaches a CLI only through a release that bundles it, because that
- * release is what tested the templates with it. Sets with other keys or on
- * other lines are other releases' and are never read. No set for this CLI
- * means the bundled copy, the same as an unreadable file.
- *
- * channel.json, beside it, is what releases up to v0.55.2 read: one set in
- * the schema-1 shape, kept on their lines by the job (scripts/version-channel.mjs).
- *
- * Reading never blocks or fails a deploy: a 3 s bound, and any problem means
- * the bundled copy and one quiet note.
+ * A CLI takes only its own major.minor's set. channel.json keeps the schema-1
+ * shape releases up to v0.55.2 read.
+ * Why: docs/decisions/2026-12-02-every-released-cli-keeps-its-own-minor-s-patches-after-main.md
  *
  * Dependency-free apart from images.js and deploy/tier-registry.js (which
  * imports nothing): scripts/version-channel.mjs runs this validator on what
