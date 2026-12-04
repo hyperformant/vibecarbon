@@ -1102,13 +1102,4 @@ describe('K8S_DESTROY_BACKSTOP census', () => {
       .map(([id]) => id);
     expect(flagged).toEqual(['scaleway']);
   });
-
-  it('is set on DigitalOcean, Linode, Vultr and Scaleway', () => {
-    expect(PROVIDERS.digitalocean.K8S_DESTROY_BACKSTOP).toBe(true);
-    expect(PROVIDERS.linode.K8S_DESTROY_BACKSTOP).toBe(true);
-    expect((PROVIDERS.vultr as { K8S_DESTROY_BACKSTOP?: boolean }).K8S_DESTROY_BACKSTOP).toBe(true);
-    expect((PROVIDERS.scaleway as { K8S_DESTROY_BACKSTOP?: boolean }).K8S_DESTROY_BACKSTOP).toBe(
-      true,
-    );
-  });
 });

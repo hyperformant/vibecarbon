@@ -71,7 +71,11 @@ describe('resolveDestroyS3Config', () => {
       stdin: ttyStdin,
     });
 
+    // Every base s3 field comes back verbatim beside the credentials.
     expect(result).toEqual({ ...s3Fields, accessKey: 'hz-ak', secretKey: 'hz-sk' });
+    // save:false, because a destroy path must never write to .env.local; and
+    // on a real TTY skipPrompts:false, so the prompt is still allowed, as in
+    // the sibling bucket effects.
     expect(hetznerGetS3CredentialsMock).toHaveBeenCalledWith('proj', {
       save: false,
       skipPrompts: false,
@@ -92,15 +96,6 @@ describe('resolveDestroyS3Config', () => {
       skipPrompts: false,
     });
     expect(hetznerGetS3CredentialsMock).not.toHaveBeenCalled();
-  });
-
-  it('never asks the resolver to persist credentials — a destroy path must never write to .env.local', async () => {
-    hetznerGetS3CredentialsMock.mockResolvedValue({ accessKey: 'hz-ak', secretKey: 'hz-sk' });
-    await resolveDestroyS3Config(HetznerProvider, 'proj', s3Fields, { stdin: ttyStdin });
-    expect(hetznerGetS3CredentialsMock).toHaveBeenCalledWith(
-      'proj',
-      expect.objectContaining({ save: false }),
-    );
   });
 
   it('returns null without prompting when s3Fields is falsy (no backend recorded) — short-circuits before resolving credentials', async () => {
@@ -131,16 +126,6 @@ describe('resolveDestroyS3Config', () => {
     expect(result).toBeNull();
   });
 
-  it('preserves every base s3 field (bucket/region/endpoint/stateBucket) verbatim alongside the resolved credentials', async () => {
-    hetznerGetS3CredentialsMock.mockResolvedValue({ accessKey: 'hz-ak', secretKey: 'hz-sk' });
-
-    const result = await resolveDestroyS3Config(HetznerProvider, 'proj', s3Fields, {
-      stdin: ttyStdin,
-    });
-
-    expect(result).toMatchObject(s3Fields);
-  });
-
   describe('TTY gating (fix round 1 — non-TTY must never reach the interactive prompt)', () => {
     it('passes skipPrompts:true off-TTY, so a missing-credentials result never touched a prompt', async () => {
       // The mock stands in for getS3Credentials' own skipPrompts branch
@@ -158,17 +143,6 @@ describe('resolveDestroyS3Config', () => {
       expect(hetznerGetS3CredentialsMock).toHaveBeenCalledWith('proj', {
         save: false,
         skipPrompts: true,
-      });
-    });
-
-    it('passes skipPrompts:false on a real TTY — sibling-effect parity, prompt still allowed', async () => {
-      hetznerGetS3CredentialsMock.mockResolvedValue({ accessKey: 'hz-ak', secretKey: 'hz-sk' });
-
-      await resolveDestroyS3Config(HetznerProvider, 'proj', s3Fields, { stdin: ttyStdin });
-
-      expect(hetznerGetS3CredentialsMock).toHaveBeenCalledWith('proj', {
-        save: false,
-        skipPrompts: false,
       });
     });
 

@@ -91,6 +91,7 @@ describe('checkS3CredentialMismatch', () => {
   });
 
   it('names no bucket on a plain destroy, which keeps every bucket', () => {
+    // The backup bucket too: without -purge it is deliberately preserved.
     const risks = checkS3CredentialMismatch({
       envConfig: {
         s3: { bucket: 'acme-prod', stateBucket: 'acme-prod-state', region: 'fsn1' },
@@ -161,16 +162,6 @@ describe('checkS3CredentialMismatch', () => {
       purgeBackups: true,
     });
     expect(risks).toHaveLength(1);
-  });
-
-  it('ignores the backup bucket without -purge — it is deliberately preserved', () => {
-    const risks = checkS3CredentialMismatch({
-      envConfig: { backupS3: { bucket: 'acme-prod-backups', region: 'fsn1' } },
-      envKeys: HETZNER_KEYS,
-      env: {},
-      purgeBackups: false,
-    });
-    expect(risks).toEqual([]);
   });
 
   it('flags the backup bucket with -purge, since destroy will try to delete it', () => {
