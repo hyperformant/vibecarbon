@@ -1,28 +1,14 @@
 /**
- * kubectl argv flag-order census.
- *
- * kubectl splits its flags into two classes: GLOBAL flags (--kubeconfig,
- * --context, -n, ...) may precede the verb, while COMMAND-SCOPED flags
- * (--all-namespaces, -o, -l, --previous, ...) may not. Put a command-scoped
- * flag first and kubectl stops treating the argv as a built-in command at
- * all — it looks for a plugin and dies with a message that names the wrong
- * flag entirely:
+ * kubectl argv flag-order census. Global flags (--kubeconfig, --context, -n)
+ * may precede the verb; command-scoped flags (--all-namespaces, -o, -l,
+ * --previous) may not. One placed first makes kubectl look for a plugin and
+ * blame the wrong flag (kubectl v1.35.0):
  *
  *   $ kubectl --kubeconfig /dev/null --all-namespaces get pods -o wide
  *   Error: flags cannot be placed before plugin name: --kubeconfig
  *
- * Reproduced on kubectl v1.35.0. The blamed flag (`--kubeconfig`) is
- * perfectly legal there; `--all-namespaces` is the actual offender, which is
- * why this class survives casual review.
- *
- * It shipped in the e2e failure-diagnostics collector, so every k8s scenario
- * failure lost its certificate/ACME dump — observed in run 31843736065
- * (digitalocean/k8s) and again in 31857911325 (hetzner/k8s-ha), i.e. exactly
- * when that evidence was most needed.
- *
- * This census walks every kubectl argv literal in the tree rather than
- * pinning the one known site, so a new call site cannot reintroduce the
- * class.
+ * It once cost every k8s failure its certificate/ACME dump (runs 31843736065,
+ * 31857911325). Walks every kubectl argv literal in the tree, not one site.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

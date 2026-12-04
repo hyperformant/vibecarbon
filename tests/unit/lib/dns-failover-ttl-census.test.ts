@@ -4,26 +4,13 @@ import { describe, expect, it } from 'vitest';
 import { REPO_ROOT } from '../../_shared/source-files.js';
 
 /**
- * Failover-record TTL census (mitigation-audit cluster 6, 2026-08-16).
- *
- * The customer-visible failover tail is bounded by the record TTL — the
- * measured RTO in docs/rto-rpo.md leans on "the 60s record TTL". The audit
- * found the DNS cluster's fix history was budget-guessing around windows
- * (the verify-failover gate was added and its budget raised past the TTL the
- * SAME DAY, 2026-07-09) until condition-probing landed; the surviving
- * time-shaped dependency is the TTL itself, declared per provider DNS module.
- *
- * This census keeps that dependency honest. One constant, RECORD_TTL in
- * dns-backend-helpers.js, is the TTL every backend writes at, and it stays at
- * or below 60 s. No backend declares a TTL of its own, so a new provider
- * cannot ship failover records at its own number or at a provider default
- * (often 3600 s) that silently multiplies the RTO by 60. The failover flip
- * (upsertApexAndWildcard) writes both records at RECORD_TTL: through the
- * shared apexAndWildcard, from dnsBackend or from a backend's own upsert.
- *
- * Cloudflare is the documented exception: it creates its records with
- * `ttl: 1` (= auto) — flips propagate at the edge, not via resolver caches,
- * so a numeric TTL would be meaningless there.
+ * Failover-record TTL census (mitigation-audit cluster 6, 2026-08-16). The
+ * failover tail is bounded by the record TTL (docs/rto-rpo.md's "60s record
+ * TTL"). One constant, RECORD_TTL in dns-backend-helpers.js, is the TTL every
+ * backend writes at, at or below 60 s; no backend declares its own, so none
+ * ships failover records at a provider default (often 3600 s). The failover
+ * flip (upsertApexAndWildcard) writes both records at RECORD_TTL. Cloudflare
+ * is the exception: `ttl: 1` (auto), since its flips propagate at the edge.
  */
 
 const DNS_DIR = join(REPO_ROOT, 'src', 'lib');

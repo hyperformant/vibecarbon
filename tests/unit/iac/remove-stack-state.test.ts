@@ -1,26 +1,11 @@
 /**
- * `removeStackState` — remove a stack's state record WITHOUT running
- * `pulumi destroy`.
- *
- * Evidence (e2e run 32309395314, vultr compose restore, 2026-08-19): the
- * compose tiers reap their cloud resources via direct provider APIs, so
- * their destroy never ran `pulumi destroy`/`removeStack` — and since the
- * state bucket is retained (717d49e7), the stack file survived a verified
- * teardown still describing the deleted resources. The next deploy of the
- * same environment (the e2e restore re-deploy) selected that stale stack,
- * and on providers whose refresh cannot prune a deleted resource
- * (terraform-provider-vultr v2.27.1 returns an ERROR, not not-found, when
- * reading a deleted firewall rule) `pulumi up` tried to delete the stale
- * rules against the live API and died on 404.
- *
- * removeStackState is the compose-side twin of the removal destroyStack
- * already performs for the k8s tiers: state must be reconciled by the thing
- * that deleted the resources, not left for the next deploy's refresh to
- * repair.
- *
- * Mocks `@pulumi/pulumi/automation/index.js`'s LocalWorkspace directly (the
- * destroy-stack-partial-detection pattern) so the real getOrCreateStack /
- * removeStackState code paths run against the automation API's shapes.
+ * `removeStackState` removes a stack's state record without running
+ * `pulumi destroy`: the compose-side twin of destroyStack's removal. State is
+ * reconciled by whatever deleted the resources, not left to the next deploy's
+ * refresh. Mocks the automation API's LocalWorkspace (the
+ * destroy-stack-partial-detection pattern) so the real getOrCreateStack and
+ * removeStackState paths run.
+ * Why: docs/decisions/2026-08-19-a-compose-destroy-removes-its-stack-state.md
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';

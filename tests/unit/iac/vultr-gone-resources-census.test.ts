@@ -1,24 +1,13 @@
 /**
  * Census: every Vultr resource type a program declares says how a refresh
- * treats it once it is gone.
- *
- * terraform-provider-vultr's Read drops a resource from state only when the
- * API's error contains one exact phrase. For three types that phrase is not
- * what Vultr answers, so the refresh fails on a resource that is already
- * gone (e2e run 45922250720: `error: update failed`, then the destroy's own
- * 404). Each type is classified here as one of:
- *   - VULTR_READ_PRUNES: its Read finds its phrase in Vultr's 404 and drops it;
- *   - VULTR_GONE_PROBES: its Read does not, so pruneGoneResources reads
- *     it by id and drops it on Vultr's own not-found before the refresh.
- *
- * The bodies below are the measured ones (2026-11-27, one GET of a missing id
- * each), so each classification is checked against what Vultr says, not
- * against the code's own idea of it.
- *
- * The declared types are read two ways and joined: every `new <ns>.<Class>(`
- * in src on an `@ediri/vultr` namespace import, and every type the Vultr
- * programs register when RUN under Pulumi's mock runtime. A new type fails
- * until it is classified.
+ * treats it once gone. Each is VULTR_READ_PRUNES (its Read finds its phrase in
+ * Vultr's 404 and drops it) or VULTR_GONE_PROBES (pruneGoneResources reads it
+ * by id and drops it before the refresh). The bodies below were measured
+ * 2026-11-27, so each class is checked against what Vultr says. Types are
+ * read from every `new <ns>.<Class>(` on an `@ediri/vultr` import and from
+ * running the Vultr programs under Pulumi's mock runtime; a new type fails
+ * until classified.
+ * Why: docs/decisions/2026-11-27-vultr-stacks-drop-what-vultr-has-already-deleted-before.md
  */
 import * as vultr from '@ediri/vultr';
 import * as pulumi from '@pulumi/pulumi';

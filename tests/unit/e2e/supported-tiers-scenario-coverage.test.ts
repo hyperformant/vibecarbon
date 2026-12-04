@@ -1,31 +1,14 @@
 /**
- * Declared-support ↔ e2e-scenario coverage (declared-but-never-exercised
- * failure class, 2026-07-30).
- *
- * A support claim that no test leg ever executes is how `engines.node >=20`
- * shipped broken against an EOL runtime and how both ghcr images published
- * linux/arm64 for months without the arm64 image being executed once. The
- * deploy-tier matrix is the same shape of claim: `Provider.SUPPORTED_TIERS`
- * is enforced at deploy time (src/lib/providers/index.js), so declaring a
- * tier IS declaring "this deploys" — and the only place that claim is ever
- * proven is a real-infra e2e scenario.
- *
- * This test ties the two structurally, in both directions, for every
- * registered provider:
- *   - every declared tier has a runnable e2e scenario definition (release
- *     matrix for the default provider, opt-in d* reference scenarios for
- *     DigitalOcean — opt-in still means runnable-on-demand; a tier with NO
- *     scenario is a claim nothing can ever exercise);
- *   - every scenario's mode is a declared tier (no zombie scenarios for
- *     support we removed);
- *   - the capacity resolver has a preference block for every provider a
- *     scenario uses (a scenario without capacity preferences fails at
- *     preflight, i.e. is not actually runnable).
- *
- * What this deliberately does NOT prove: cadence. An opt-in DO scenario
- * existing is necessary, not sufficient — docs/tests.md's guard-decision
- * table owns the "run `--provider digitalocean` before a release that
- * touched DO-relevant code" process rule.
+ * Declared support has an e2e scenario (2026-07-30). `Provider.SUPPORTED_TIERS`
+ * is enforced at deploy time, so declaring a tier claims "this deploys", and
+ * only a real-infra scenario proves it. A claim nothing executes is how
+ * `engines.node >=20` and the arm64 images shipped broken. For every provider:
+ *   - every declared tier has a runnable scenario (release matrix or opt-in);
+ *   - every scenario's mode is a declared tier;
+ *   - the capacity resolver has preferences for every scenario's provider
+ *     (without them preflight fails).
+ * Cadence is not proven here: docs/tests.md's guard-decision table owns when
+ * opt-in scenarios must run.
  */
 import { describe, expect, it } from 'vitest';
 import { PROVIDERS as PROVIDERS_RAW } from '../../../src/lib/providers/index.js';

@@ -1,29 +1,15 @@
 /**
  * Census: every HA size decision routes through the common-class pickers in
- * src/lib/sizing.js (haRoleSets, haStandbyType, haDefaultPair), never a
- * price-only standby resolution.
- *
- * The two price-only resolvers are `Provider.resolveServerTypeForRegion` (the
- * primary's type where stocked, else the cheapest stand-in of at least its
- * RAM) and `standbyStandIn` (that stand-in). Used directly for an HA standby
- * they place it by price alone, which is how an sfo3 -amd primary got a
- * regular tor1 standby that took twice as long to install (owner decision
- * 2026-11-03). Only the pickers may call them: sizing.js (haStandbyType
- * delegates to the provider's resolver where the class rule does not apply)
- * and the provider classes, whose resolveServerTypeForRegion is built on
- * standbyStandIn.
- *
- * Rule: no file in `src/`, `scripts/` or `tests/e2e/` other than
- * src/lib/sizing.js and src/lib/providers/ uses either one: a call, a
- * member read (`P.resolveServerTypeForRegion`, `P['resolveServerTypeForRegion']`,
- * `S.standbyStandIn` off a namespace import), a destructure (off an object
- * or a dynamic import), an import or re-export of `standbyStandIn` (and a
- * wildcard re-export of sizing.js), or a value handed on under another name
- * (followed through aliases and seam defaults). And each HA path
- * calls its picker: both deploy effects, the standby resolution they share,
- * the deploy wizard, the cost grid and the e2e capacity resolver.
- *
- * Structure follows configure-standby-replication-callers-census.test.ts.
+ * src/lib/sizing.js (haRoleSets, haStandbyType, haDefaultPair). The price-only
+ * resolvers (`Provider.resolveServerTypeForRegion`, `standbyStandIn`) once gave
+ * an sfo3 -amd primary a regular tor1 standby that installed twice as slowly.
+ * Rule: outside src/lib/sizing.js and src/lib/providers/, nothing in `src/`,
+ * `scripts/` or `tests/e2e/` uses either one (call, member read, destructure,
+ * import or re-export, or alias); and each HA path calls its picker (both
+ * deploy effects, the shared standby resolution, the wizard, the cost grid,
+ * the e2e capacity resolver). Modeled on
+ * configure-standby-replication-callers-census.test.ts.
+ * Why: docs/decisions/2026-11-03-both-sides-of-an-ha-pair-run-the-same-cpu-class.md
  */
 import { execFileSync } from 'node:child_process';
 import { parseAst } from 'vite';

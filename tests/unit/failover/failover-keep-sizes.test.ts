@@ -1,34 +1,15 @@
 /**
  * Failover never resizes a server (lib/deploy/failover-sizes.js), on every
- * converge it runs: the drain of workers on another size, the up, the
- * revert (to 0 workers, or on a resume to the ones it found), and a rerun or
- * resumed failover that finds workers an earlier run made.
- *
- * Behavioral, end to end below the cloud: provisionStandbyCapacity runs the
- * REAL convergeClusterInfra (as makeDefaultConverge binds it), the real
- * buildProgramConfig and the real state reader (resize-stall.js
- * serverSizesInState) over a fake standby stack. Only Pulumi is faked: its
- * preview and up diff the program config the converge built against that
- * state, server by server, the way the k8s programs size each role (one
- * size per role, `workerServerType` for every worker), and the up applies
- * the plan to it. So a converge that asked for another size than a server
- * runs shows as an `update` with its old and new size, exactly what the
- * engine would preview, and the tests assert none ever reaches the up.
- *
- * Each standby below is a way a failover used to resize:
- *   (1) an env with no ha.standby types, which fell back to the primary's;
- *   (2) workers already on another size (a rerun, `-server-type`, drift):
- *       removed by a converge to 0 workers, then all brought up on one size;
- *   (3) a record behind the servers (a scale that stalled or failed before
- *       its save, or a resize the provider finished late);
- *   and the backstop: a regression that hands the converge a size the
- *   server does not run is refused at the preview, before the up.
- *
- * The drain and the up plan from the state the size read refreshed: the up
- * skips its own refresh (stateRefreshed), so the preview and the up see the
- * same state. The revert never does.
- *
- * Sentinels only: no passphrase, token or key here is real.
+ * converge it runs: the drain, the up, the revert, and a rerun that finds
+ * workers an earlier run made. provisionStandbyCapacity runs the real
+ * convergeClusterInfra, buildProgramConfig and serverSizesInState over a fake
+ * standby stack; only Pulumi is faked, diffing each server's size so a size
+ * change shows as an `update`. The standbys: (1) no ha.standby types; (2)
+ * workers on another size; (3) a record behind the servers; and the backstop,
+ * a size change refused at the preview. The up skips its own refresh
+ * (stateRefreshed); the revert never does. Sentinels only: no passphrase,
+ * token or key here is real.
+ * Why: docs/decisions/2026-12-01-failover-never-resizes-a-server-and-prints-the-scale-line.md
  */
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

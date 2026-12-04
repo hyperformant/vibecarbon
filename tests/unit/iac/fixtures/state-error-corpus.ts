@@ -1,23 +1,13 @@
 /**
- * Every state-backend failure this repo has actually observed, verbatim.
- *
- * This corpus is the reason the seven nested recovery branches in
- * `src/lib/iac/index.js` can be collapsed into one classifier without losing
- * what they know. Each entry is a real incident, dated, with the message text
- * quoted from the branch comment that was written when it happened. The
- * classifier is judged against these, so the knowledge lives in tests rather
- * than in nesting.
- *
- * Rules for adding an entry:
- *   - `message` must be the real text, not a paraphrase. Keep the execa
- *     envelope (`Command failed with exit code N: pulumi <verb> …`) because the
- *     verb is what distinguishes a pre-mutation failure from a post-mutation
- *     one, and it is the only place that information exists.
- *   - `expect.phase` is the mutation-safety answer: did cloud resources change
- *     before this failed? `'unknown'` is the fail-safe, and callers must treat
- *     it as "not provably pre-mutation".
- *   - Never delete an entry. A signature that stops occurring is not a
- *     signature that stopped existing.
+ * Every state-backend failure this repo has observed, verbatim and dated. The
+ * one classifier in `src/lib/iac/index.js` is judged against these, so the
+ * knowledge lives here, not in nested branches.
+ *   - `message` is the real text. Keep the execa envelope
+ *     (`Command failed with exit code N: pulumi <verb> …`): the verb is the
+ *     only record of whether the failure came before or after mutation.
+ *   - `expect.phase`: did cloud resources change before it failed?
+ *     `'unknown'` is the fail-safe, read as "not provably pre-mutation".
+ *   - Never delete an entry: a signature that stops occurring still exists.
  */
 
 export type StatePhase = 'pre-mutation' | 'post-mutation' | 'unknown';

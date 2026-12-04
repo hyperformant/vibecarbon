@@ -1,25 +1,13 @@
 /**
  * A compose deploy in push mode needs CI's image for HEAD. ensureCIImageReady
- * (src/lib/ci-setup.js) looks for that image first, and only when CI has none
- * does it commit the CI files HEAD lacks and push, through the project's own
- * hooks, deciding from git (ciFilesPlan), never from what this run wrote.
- *
- * Two ways it went wrong (docs/decisions/2026-11-30-a-project-made-the-default-way-commits-and-pushes-through.md, #632):
- * - It gated on "this run wrote a file". A hook that stopped the commit left
- *   both files on disk, so the rerun the error asked for wrote nothing,
- *   committed nothing, pushed nothing, and waited on a build that never
- *   started. A red pre-push suite left the commit local the same way.
- * - Its first fix went too far: it pushed whenever origin's main was not
- *   HEAD, so a checkout behind origin (whose image CI had built) ran the
- *   pre-push suite and had its push refused, and it committed a CI file the
- *   builder had only edited, with the rest of their index.
- *
- * Real git and a local bare origin. The origin's post-receive hook stands in
- * for CI: every commit pushed to main gets an image. `gh` and the package
- * manager the hooks call are stubs on PATH, and `gh api` answers from that
- * list of images as GitHub does from a package's versions: the newest first,
- * 30 to a page unless `per_page` says otherwise, and only the first page
- * unless gh is told `--paginate`.
+ * (src/lib/ci-setup.js) looks for it first; only when CI has none does it
+ * commit the CI files HEAD lacks and push through the project's hooks,
+ * deciding from git (ciFilesPlan), never from what this run wrote, and never
+ * pushing a checkout that is only behind origin.
+ * Real git with a local bare origin whose post-receive hook stands in for CI.
+ * `gh` and the package manager are PATH stubs; `gh api` lists images newest
+ * first, 30 a page unless `per_page`, and only page one without `--paginate`.
+ * Why: docs/decisions/2026-11-30-a-project-made-the-default-way-commits-and-pushes-through.md (#632)
  */
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';

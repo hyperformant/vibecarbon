@@ -2,26 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { readRepoFile } from '../../_shared/source-files.js';
 
 /**
- * Source-level guard: _run-lifecycle.ts has no unit harness (it's a giant
- * scenario-definition file exercised only by real-infra e2e runs), so this
- * pins a wiring invariant statically rather than behaviorally — same
- * convention as preplan-spinner-coverage.test.ts.
- *
- * RCA (d1 restore-after-destroy failure): every re-deploy in the lifecycle
- * (warm-deploy, warm-redeploy-change, restore-deploy, restore,
- * reconverge-deploy after failover) re-seeds `.vibecarbon.json` via
- * seedDeployEnvConfig (see seed-deploy-env-config.test.ts for that helper's
- * own coverage). Only the INITIAL 'deploy' step's call passed
- * `provider: config.provider`; the others omitted it, so a DigitalOcean
- * scenario's re-seed silently dropped `provider` and the redeployed CLI
- * defaulted to Hetzner (providerFor's sanctioned fallback for a missing
- * key), tripping the region guard on a DO-only region.
- *
- * The six call sites used to repeat the whole settings object, and this
- * test checked each copy. They now go through one helper, `deployScenario`,
- * so the invariant is pinned in three parts: the helper passes every
- * setting, nothing deploys around the helper, and the six steps still call
- * it.
+ * Source-level guard: _run-lifecycle.ts runs only in real-infra e2e, so this
+ * pins a wiring invariant statically (as preplan-spinner-coverage.test.ts does).
+ * Every re-deploy step re-seeds `.vibecarbon.json` (seedDeployEnvConfig). Once
+ * only the first deploy passed `provider`, so a DigitalOcean scenario's
+ * redeploy defaulted to Hetzner and tripped the region guard. The six steps
+ * now share `deployScenario`: it passes every setting, nothing deploys
+ * around it, and all six still call it.
  */
 describe('_run-lifecycle.ts: every deploy re-seed carries the scenario settings', () => {
   const src = readRepoFile('tests/e2e/scenarios/_run-lifecycle.ts');

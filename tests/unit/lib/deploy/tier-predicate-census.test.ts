@@ -1,34 +1,15 @@
 /**
  * Census: a test of which tiers something applies to is written once, in the
- * tier registry (isHATier, isComposeTier, isK8sTier, hasWriteFence in
- * src/lib/deploy/tier-registry.js).
- *
- * The CLI and the e2e harness both branch on the tier, and the harness decides
- * from it which checks a real-server run makes. A second copy of a predicate
- * can drift from the registry's for one tier (the hidden compose-ha is the
- * one a hand-written copy forgets), and then that tier skips a check or runs
- * the wrong one with nothing failing.
- *
- * Read from the code (vite's parseAst), so a comment never counts. A
- * hand-written tier predicate is any of:
- *   - a chain of `||` or `&&` that compares one value with two or more tier
- *     ids (`tier === 'k8s' || tier === 'k8s-ha'`, and the `!==`/`&&` form)
- *   - a `.startsWith(...)` or `.endsWith(...)` that selects two or more tier
- *     ids (`mode.startsWith('compose')`, `mode.endsWith('-ha')`)
- *   - a list of two or more tier ids searched for a value
- *     (`['k8s', 'k8s-ha'].includes(tier)`)
- * A comparison with one tier id (`tier === 'compose-ha'`) names a tier, not a
- * class of tiers, and is not one.
- *
- * Three rules:
- *   1. Every one found, anywhere in src/ and tests/e2e/, answers exactly as a
- *      registry predicate (or its negation) for every tier id the registry
- *      knows. This is the proof that replacing it changes nothing.
- *   2. HAND_WRITTEN lists every one there is, so a new one fails here until
- *      it calls the registry or is listed with its reason.
- *   3. NAMED holds the number of comparisons with one tier id in each src/
- *      file, so a new one fails here until a registry trait states it or the
- *      count is raised for a branch that really is about that one tier.
+ * tier registry (isHATier, isComposeTier, isK8sTier, hasWriteFence). A second
+ * copy can drift for one tier (usually the hidden compose-ha), and that tier
+ * then skips a check silently. Read with parseAst, a hand-written predicate
+ * is an `||`/`&&` chain comparing one value with 2+ tier ids, a
+ * `.startsWith`/`.endsWith` selecting 2+, or a list of 2+ searched for a
+ * value; one tier id alone is not one. Rules:
+ *   1. every one in src/ and tests/e2e/ answers as a registry predicate (or
+ *      its negation) for every tier id;
+ *   2. HAND_WRITTEN lists each one; 3. NAMED counts one-tier comparisons per
+ *      src/ file. Why: docs/decisions/2026-12-02-the-tier-registry-says-what-each-tier-is-and-is-ha-has-one.md
  */
 import { parseAst } from 'vite';
 import { describe, expect, it } from 'vitest';

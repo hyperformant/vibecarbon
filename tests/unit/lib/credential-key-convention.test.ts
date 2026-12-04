@@ -1,32 +1,18 @@
 /**
- * Census/guard for the object-storage credential env-var convention.
+ * Census for the operator object-storage credential env names:
  *
- * ONE clean, minimal naming convention for the operator-facing cloud
- * object-storage credentials, tied to the (already customer-visible, CI-pinned)
- * compute/DNS token env:
- *
- *   compute/DNS token   <PROVIDER>_API_TOKEN        (pre-existing, unchanged)
+ *   compute/DNS token   <PROVIDER>_API_TOKEN
  *   object storage      <PROVIDER>_ACCESS_KEY
  *                       <PROVIDER>_SECRET_KEY
  *                       <PROVIDER>_STORAGE_REGION
  *
- * where `<PROVIDER>` is the provider's registry id, uppercased (`hetzner` ->
- * `HETZNER`), so the storage keys can never drift away from the id the
- * provider is selected by.
- *
- * SCOPE — operator keys only, NOT the deployed stack's S3_* namespace.
- * `S3_ACCESS_KEY`/`S3_SECRET_KEY` (and `S3_REGION`/`S3_ENDPOINT`/`S3_BUCKET`/…)
- * ALSO exist as a PROVIDER-AGNOSTIC, server-side namespace: `renderBundle`
- * (deploy/bundle.js) and `applyVibecarbonSecrets` (deploy/k8s/k3s.js) write
- * those names from the resolved `s3Config` for EVERY provider, and
- * carbon/docker-compose.yml maps `${S3_ACCESS_KEY}` -> `AWS_ACCESS_KEY_ID` for
- * wal-g. That namespace is the s3Config/AWS_* plumbing and MUST survive — it is
- * not a Hetzner operator key, so this guard deliberately does NOT ban
- * `S3_ACCESS_KEY` blanket-wide across `src/`. It bans it only on the OPERATOR
- * surface (provider-class storage statics, the config-registry operator-secret
- * class, the guided-setup + menu modules). The `*_SPACES_*` / `*_OBJECT_STORAGE_*`
- * spellings have no server-side use at all, so those ARE banned everywhere in
- * `src/`.
+ * `<PROVIDER>` is the registry id uppercased, so the names track the id.
+ * `S3_ACCESS_KEY`, `S3_SECRET_KEY` and the other `S3_*` names are also the
+ * server-side, provider-agnostic namespace (renderBundle,
+ * applyVibecarbonSecrets, wal-g's AWS_* mapping in carbon/docker-compose.yml)
+ * and must survive, so they are banned only on the operator surface (provider
+ * storage statics, the config-registry operator-secret class, guided setup and
+ * menus). `*_SPACES_*` and `*_OBJECT_STORAGE_*` are banned in all of `src/`.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';

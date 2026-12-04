@@ -196,27 +196,13 @@ describe('cleanEnv git-context stripping', () => {
 });
 
 /**
- * The package-manager run-context leak.
- *
- * npm, pnpm and bun all publish their resolved config into child processes as
- * lowercase `npm_config_*` (plus `npm_command`, `npm_execpath`,
- * `npm_lifecycle_*`, `npm_package_*`, and pnpm's own `pnpm_config_*`). So a
- * `vibecarbon` invoked through `pnpm dlx` / `bunx` — or by any script the user
- * ran with `pnpm run` — hands the WRAPPER's config dialect to the npm we spawn
- * inside the generated project.
- *
- * Live incident (2026-08-05, k8s-ha record run + reproduced offline): the host
- * npm went 11.16.0 -> 12.0.2, and `~/.npmrc` carried `allow-scripts=vibecarbon`.
- * pnpm resolved that and injected `npm_config_allow_scripts`; npm 11 merely
- * warned "Unknown env config", npm 12 recognises the setting, forbids it in a
- * project-scoped install, and HARD-ERRORS:
- *
- *   npm error code EALLOWSCRIPTS
- *   npm error --allow-scripts is not allowed in project-scoped installs.
- *
- * `create` died in its lockfile pass. The specific setting is incidental — the
- * class is that ANY inherited PM config can become the next release's error, so
- * the whole injected namespace goes, not a list of known-bad names.
+ * The package-manager run-context leak. npm, pnpm and bun hand their config to
+ * children as `npm_config_*` (plus `npm_command`, `npm_execpath`,
+ * `npm_lifecycle_*`, `npm_package_*` and `pnpm_config_*`), so a `vibecarbon`
+ * run through `pnpm dlx`, `bunx` or `pnpm run` passes the wrapper's config to
+ * the npm we spawn. Any inherited setting can be a later npm's hard error, so
+ * the whole namespace goes, not a list of known-bad names.
+ * Why: docs/decisions/2026-08-05-spawned-package-managers-get-no-inherited-config.md
  */
 describe('cleanEnv package-manager run-context stripping', () => {
   const INJECTED = {

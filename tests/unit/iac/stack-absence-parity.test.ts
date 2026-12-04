@@ -1,24 +1,12 @@
 /**
- * The two destroy-side openers of a stack, `destroyStack` (the k8s tiers and
- * orphan stacks) and `removeStackState` (the compose tiers and unreadable
- * stacks), give the same answer to the same `pulumi stack select` failure:
- * either the stack is durably absent, or the failure stands.
- *
- * Evidence (e2e hetzner/k8s final destroy, 2026-11-13): a deploy stopped while
- * creating the app bucket ("Nothing was provisioned"), so no state bucket was
- * ever made. The select failed with NoSuchBucket; removeStackState already
- * counted that as absent once every region of the store said "not found"
- * (excitingai, 2026-10-16), but destroyStack did not, so the k8s destroy
- * printed an UNVERIFIED pulumi-stack, kept the environment's entry, and every
- * rerun did the same.
- *
- * Absence must be definite. A bucket that answers from another region, a
- * locate that cannot finish, and any other failure (access denied, a 5xx) keep
- * the original error on both paths.
- *
- * Mocks `@pulumi/pulumi/automation/index.js`'s LocalWorkspace directly (the
- * remove-stack-state pattern) so the real getOrCreateStack, destroyStack and
- * removeStackState code paths run.
+ * `destroyStack` and `removeStackState` give the same answer to the same
+ * `pulumi stack select` failure: the stack is durably absent, or the failure
+ * stands. A NoSuchBucket counts as absent only once every region of the store
+ * says "not found"; a bucket answering from another region, a locate that
+ * cannot finish, and any other failure keep the original error. (Hetzner k8s,
+ * 2026-11-13: destroyStack alone missed this and every rerun printed an
+ * UNVERIFIED pulumi-stack, #437.) Mocks LocalWorkspace (the remove-stack-state
+ * pattern) so the real code paths run.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 

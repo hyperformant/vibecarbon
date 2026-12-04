@@ -1,28 +1,17 @@
 /**
- * A regional in-memory object store with Hetzner's semantics, served through
- * a stand-in for `@aws-sdk/client-s3`, so a test can drive the REAL
- * S3CompatibleProvider (createBucket, findBucketRegion, the visibility probe)
- * across regions without a network.
- *
- * Hetzner, as confirmed on real buckets:
- *   - bucket names are global across regions;
- *   - a request's region is the client's endpoint host
- *     (`https://<region>.your-objectstorage.com`);
- *   - HeadBucket answers 200 only in the bucket's own region, 404 elsewhere;
- *   - CreateBucket on a taken name answers BucketAlreadyOwnedByYou in the
- *     owning region and BucketAlreadyExists in any other;
- *   - object and CORS calls on a bucket from another region answer
- *     NoSuchBucket 404.
- *
- * Usage (the world must exist before the mock factory runs):
+ * A regional in-memory object store with Hetzner's semantics behind a stand-in
+ * for `@aws-sdk/client-s3`, to drive the real S3CompatibleProvider across
+ * regions. Bucket names are global; a request's region is its endpoint host;
+ * HeadBucket is 200 only in the owning region; CreateBucket on a taken name is
+ * BucketAlreadyOwnedByYou there and BucketAlreadyExists elsewhere; object and
+ * CORS calls from another region are NoSuchBucket 404.
  *
  *   const s3 = await vi.hoisted(async () =>
  *     (await import('../helpers/fake-regional-s3.js')).createRegionalS3World(),
  *   );
  *   vi.mock('@aws-sdk/client-s3', () => s3.module);
  *
- * `calls` logs every request as `{ command, region, bucket }`, where
- * `command` is the SDK command name without `Command` (`HeadBucket`).
+ * `calls` logs `{ command, region, bucket }` (`HeadBucket`, no `Command`).
  */
 
 export type S3Call = { command: string; region: string; bucket?: string };

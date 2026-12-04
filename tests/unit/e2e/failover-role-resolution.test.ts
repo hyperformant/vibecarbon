@@ -1,32 +1,15 @@
 /**
- * Post-failover role resolution — the CLASS census.
- *
- * A failover persists itself by exchanging `ha.primary` and `ha.standby`
- * (swapHaRoles, src/lib/deploy/failover-guard.js), each naming the Pulumi stack
- * serving its role. It deliberately leaves the `servers[]` ARRAY ORDER, the
- * server NAMES and each entry's `stack` alone — the droplet named
- * `<project>-<env>-primary` keeps that name forever, because the name is a
- * Pulumi resource identity, not a role.
- *
- * Every reader that answers "which node is the primary?" therefore has to
- * read the pair (resolvePair). Before that reader, two of these consulted
- * the order or names, and both silently returned the OLD primary after a
- * failover:
- *
+ * Post-failover role resolution, the class census. A failover swaps
+ * `ha.primary` and `ha.standby` (swapHaRoles) and leaves `servers[]` order,
+ * names and each entry's `stack` alone: a name is a Pulumi resource identity,
+ * not a role. So every reader of "which node is the primary?" reads the pair
+ * (resolvePair); two once read order or names and aimed verify-failover at
+ * the retired primary:
  *   - tests/e2e/checks/replication.ts  resolveHaDbIps
  *   - tests/e2e/utils/ssh.ts           getServerIps
  *   - src/failover.js                  identifyServers
- *
- * The consequence (2026-08-10 and 2026-08-11 d2/compose-ha runs): verify-failover
- * pointed its DNS gate and every SSH-gated check at the decommissioned old
- * primary. Worse, it had been PASSING for the wrong reason — until 6affb594
- * made "stop the old primary" actually stop it, the old primary kept serving,
- * so the checks passed against a node the failover was supposed to retire, and
- * replication_failover_continuity "found" its marker on the very node the
- * marker had been written to.
- *
- * These tests pin the property on every member of the class: given a config in
- * the exact shape a failover persists, the promoted node is the primary.
+ * Given a config in the shape a failover persists, the promoted node is the
+ * primary. Why: docs/decisions/2026-12-02-one-saved-shape-for-an-ha-pair-one-reader-one-role-swap.md
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

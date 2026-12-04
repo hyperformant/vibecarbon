@@ -1,37 +1,16 @@
 /**
- * Census: every compose server runs Docker's classic image store, from its
- * first pull on.
- *
- * Docker 29 made the containerd image store the default on a fresh install,
- * and that store's pull makes one attempt per layer: dockerd's
- * max-download-attempts (default 5) is read only by the classic store's pull.
- * Seven times from 2026-11-06 a fresh server's first pull failed with
- * `connection reset by peer` and a rerun worked, cause unknown, so compose
- * servers turn the containerd snapshotter off (decided 2026-11-09). The config
- * must be in place before dockerd first starts, or before the restart that
- * precedes the first pull: an image pulled into one store is hidden from the
- * other.
- *
- * Nothing here is a hand list of servers or files:
- *   (a) every file under src/, carbon/, docker/ and scripts/ that writes a
- *       Docker daemon config is found by the walk, and each one must be the
- *       config every compose server's user data carries. A second writer, or
- *       one this census cannot read, fails with what to do.
- *   (b) every compose program in src/lib/iac/programs/ runs (each provider SDK
- *       replaced by a recorder), and the user data each server-class resource
- *       is handed is checked. compose and compose-ha build their servers here.
- *   (c) every provider in the registry's replacement-server user data (what
- *       `vibecarbon scale` boots, getComposeUserData) is checked, and must be
- *       byte-identical to what its program hands its server.
- * For each user data: one daemon.json, written by write_files (cloud-init runs
- * those before runcmd), with the snapshotter off; nothing else configures
- * dockerd; and in runcmd the Docker install comes before the one restart,
- * which comes before the boot pull, any docker command and the ready marker
- * every deploy pull waits for.
- *
- * k8s nodes run no dockerd (k3s brings its own containerd), so the k8s
- * programs are out of scope here; (a) still fails if one of them grows a
- * Docker daemon config.
+ * Census: every compose server runs Docker's classic image store from its
+ * first pull on, configured before dockerd first starts or before the restart
+ * ahead of the first pull (an image in one store is hidden from the other).
+ *   (a) every daemon-config writer under src/, carbon/, docker/ and scripts/
+ *       is found and must be the config compose user data carries;
+ *   (b) every compose program runs (recorder SDKs); its user data is checked;
+ *   (c) every provider's replacement-server user data (getComposeUserData)
+ *       matches its program's byte for byte.
+ * Each has one daemon.json in write_files with the snapshotter off, nothing
+ * else configuring dockerd, and install < restart < any docker command and
+ * the ready marker in runcmd. k8s nodes run no dockerd; (a) still covers them.
+ * Why: docs/decisions/2026-11-09-compose-servers-use-docker-s-classic-image-store.md
  */
 import { readdirSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';

@@ -1,23 +1,12 @@
 /**
- * Pulumi S3 state-backend checksum mode — RCA pin for CI run 31663154544
- * (2026-08-13), where `E2E (scaleway)` died ~90s in at the FIRST state write:
- *
- *   error: write ".pulumi/meta.yaml": operation error S3: PutObject,
- *   StatusCode: 400, InvalidRequest: Value for x-amz-checksum-sha256
- *   header is invalid.
- *
- * Pulumi 3.256.0 injects `request_checksum_calculation=when_required` into
- * every s3:// backend URL that sets a custom `endpoint` (all of ours), and the
- * gocloud.dev it vendors implements that mode by sending the literal sentinel
- * `x-amz-checksum-sha256: UNSIGNED-PAYLOAD`. Scaleway rejects it.
- *
- * The fix is deliberately OPT-IN PER PROVIDER, and these tests exist mostly to
- * keep it that way. On that same run, on that same Pulumi, Hetzner /
- * DigitalOcean / Vultr ran full green lifecycles WITH the sentinel — so the
- * "no parameter for anyone else" assertions below are the real regression
- * guard, not an afterthought. Flipping them to `when_supported` would restore
- * the CRC32 aws-chunked upload that Pulumi's injection was itself added to
- * work around for other third-party stores (pulumi/pulumi#23764).
+ * Pulumi S3 state-backend checksum mode, opt-in per provider. Pulumi injects
+ * `request_checksum_calculation=when_required` into every s3:// URL with a
+ * custom endpoint, which sends `x-amz-checksum-sha256: UNSIGNED-PAYLOAD`;
+ * Scaleway rejects it, the other stores accept it. The "no parameter for
+ * anyone else" assertions are the real guard: `when_supported` everywhere
+ * would bring back the CRC32 aws-chunked upload the injection works around
+ * (pulumi/pulumi#23764).
+ * Why: docs/decisions/2026-08-13-the-state-backend-s-checksum-fix-is-scaleway-only.md
  */
 import { afterEach, describe, expect, it } from 'vitest';
 // @ts-expect-error — JS module without types

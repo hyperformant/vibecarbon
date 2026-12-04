@@ -1,23 +1,15 @@
 /**
- * Regression (findings #1 + #2 + the 2026-07-06 pod-kill + WG-relay fixes):
- * the k8s failover/restore standby re-seed must
- *   - read REPL_PASSWORD from the `vibecarbon-infra-secrets` k8s Secret (NOT a
- *     compose-style `.env.local`, which k8s nodes never have),
- *   - HARD-ERROR when the password is missing (abort — never silently skip),
- *   - target the standby the FRESH config names, and refuse when the clusters
- *     disagree with it (the configured primary reporting the standby intent),
- *   - reseed IN PLACE (Task A4): guard the running pod first, drop the source
- *     primary's .vc-discard, stage into $PGDATA/.vc-reseed while postgres
- *     runs, stop postgres once (`kill -QUIT 1`, the kubelet restarts the
- *     container in the same pod and db-guard.sh swaps the tree in), prove the
- *     swap through .vc-reseeded-from, wait for recovery. Zero attach
- *     transitions: no scale, no helper pod, no detach wait,
- *   - report `skipped` only when the stage printed RESEED_SKIPPED, and treat a
- *     busy stage as a terminal refusal,
- *   - dial the standby's LOCAL WireGuard relay (own database-node private IP :
- *     repl-gateway port 15433) for the probe, basebackup, AND primary_conninfo.
- *
- * ssh.js is mocked so the logic is exercised without a real cluster.
+ * Regression (findings #1, #2; ssh.js mocked): the k8s standby re-seed must
+ *   - read REPL_PASSWORD from the `vibecarbon-infra-secrets` Secret and
+ *     HARD-ERROR when it is missing;
+ *   - target the standby the fresh config names, refusing when the clusters
+ *     disagree with it;
+ *   - reseed in place (Task A4): stage into $PGDATA/.vc-reseed while postgres
+ *     runs, `kill -QUIT 1` once, prove the swap via .vc-reseeded-from; no
+ *     scale, helper pod or detach wait;
+ *   - report `skipped` only on RESEED_SKIPPED, a busy stage being terminal;
+ *   - dial the standby's local WireGuard relay (:15433) for every connection.
+ * Why: docs/decisions/2026-11-04-the-k8s-ha-standby-reseeds-in-place-and-the-wal-g-role-is-a.md
  */
 
 import { writeFileSync } from 'node:fs';

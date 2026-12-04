@@ -1,25 +1,11 @@
 /**
- * What each pass of the four non-Hetzner sweeps does, line for line.
- *
- * Every pass has the same outline: list, keep this run's resources, delete
- * each, count it or fail the sweep, and mark the sweep incomplete when the
- * listing cannot be read. The passes differ in the details that cost money
- * when wrong: which delete failures stop at the one resource and which end
- * the whole pass, what a 404 means, which lines are printed. The other sweep
- * tests assert verdicts; this one records everything a sweep prints and
- * every call it makes, in order, so a change to the outline cannot move any
- * of it unseen.
- *
- * Four runs per cloud:
- *   - `mixed`: every class holds resources that delete, that refuse, that
- *     throw where a throw stops at the resource, and that are not this run's;
- *   - `incomplete listings`: every listing answers short or with HTTP 503;
- *   - `throwing listings`: every listing throws;
- *   - `a delete that throws`: in the classes where a throw is not caught per
- *     resource, the first delete throws and a second owned resource follows.
- *
- * The snapshot was taken from the passes as they were written out in each
- * file, before they shared one outline.
+ * Records everything each pass of the four non-Hetzner sweeps prints and
+ * every call it makes, in order, so a change to the shared outline (list,
+ * keep this run's, delete, count or fail, mark incomplete) cannot move the
+ * details that cost money when wrong. Four runs per cloud: `mixed`,
+ * `incomplete listings` (short or HTTP 503), `throwing listings`, and
+ * `a delete that throws` (where a throw is not caught per resource). The
+ * snapshot was taken before the passes shared one outline.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sweepOrphanedDigitalOceanResources } from '../../e2e/utils/sweep-digitalocean.js';

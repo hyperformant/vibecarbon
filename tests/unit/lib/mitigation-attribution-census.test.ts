@@ -1,49 +1,16 @@
 /**
- * Census of mitigation ATTRIBUTION (2026-08-15).
- *
- * Background: the attribution audit of 2026-08-15 classified 48
- * attribution-bearing commits (10 proven-external / 15 asserted-external /
- * 23 ours) and found five documented cases where an asserted "flake" later
- * proved to be our own defect (5a82331d, 8e45726c, 3dd719ac, 0fbb296f,
- * d592ec6f). The failure mode is structural: an external attribution
- * asserted from error text alone carries no proof debt, so mitigation
- * layers accrete against it unchallenged — seven layers deep in
- * src/lib/iac/index.js before the 2026-08-14 post-mortem called it.
- *
- * THIS test is the accumulator those incidents lacked. It walks the
- * mitigation machinery (transient classifiers via the sibling census's
- * REGISTRY, retry-ladder delay constants via its own detector) and requires
- * every site to be registered in docs/mitigations.yml under a root-cause
- * CLASS with an explicit attribution. The registry then enforces the
- * standing rule (AGENTS.md "Mitigation policy"):
- *
- *   1 mitigation per root-cause class, with proof of RCA. A second
- *   mitigation for the same class is prohibited until a root-cause change
- *   has LANDED — growing an unlanded class requires visibly bumping its
- *   frozenSites cap in a file whose header forbids exactly that.
- *
- * Rules mechanized below:
- *   R1 anti-masking — every INFRA_PATTERNS reason (the e2e flake-retry
- *      gate) maps to a class whose attribution is NOT 'ours'. Our own
- *      defects must never be eligible for scenario auto-retry (the
- *      2026-04-27 quota row retried our own leaked servers as "infra").
- *   R2 layering cap — a class with >1 site and no landed root fix must
- *      carry frozenSites, and its site count may not exceed it.
- *   R3 proof debt — attribution 'external-asserted' requires an existing
- *      proof-debt spec (the discriminating experiment that would settle
- *      the attribution). Asserting is allowed; asserting for free is not.
- *   R4 evidence floor — attribution 'external-proven' requires evidence
- *      citing something hard: a run id, request id, upstream issue, URL,
- *      or commit hash. Error text and adjacency do not prove attribution.
- *   R5 coverage — every detected site is registered exactly once, and
- *      every registered detectable site is still detected (no stale rows).
- *
- * Accepted limits (mirrors the sibling censuses): watchdogs, mutexes,
- * poll gates, and inline backoff loops carry no detectable signature —
- * they are registered manually with `detectable: false` and the stale
- * check exempts them. A delay constant named outside the *DELAY(S)_MS
- * convention escapes the ladder detector; the positive controls at the
- * bottom keep the detectors themselves honest.
+ * Census of mitigation attribution. Every mitigation site (transient
+ * classifiers from the sibling census's REGISTRY, retry-ladder delay
+ * constants) is registered in docs/mitigations.yml under a root-cause class
+ * with an attribution (AGENTS.md "Mitigation policy"):
+ *   R1 every INFRA_PATTERNS reason maps to a class not attributed 'ours';
+ *   R2 a class with >1 site and no landed root fix carries frozenSites and
+ *      stays within it;
+ *   R3 'external-asserted' needs a proof-debt spec;
+ *   R4 'external-proven' cites a run id, request id, issue, URL or commit;
+ *   R5 every detected site is registered once, and no detectable row is stale.
+ * Undetectable sites (watchdogs, mutexes, poll gates) are `detectable: false`.
+ * Why: docs/decisions/2026-08-15-every-mitigation-names-its-root-cause-class-and-attribution.md
  */
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';

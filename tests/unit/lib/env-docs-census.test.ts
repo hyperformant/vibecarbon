@@ -1,39 +1,16 @@
 /**
- * Docs census for the operator/project env example files.
- *
- * Forward direction: every `CONFIG_KEYS` registry entry must be documented in
- * the example file its `where` names — `.env.local` / `operator shell` ->
- * `carbon/.env.local.example`, `.env` -> `carbon/.env.example`,
- * `tests/.env.e2e` -> `tests/.env.e2e.example` — as a live `KEY=` line
- * preceded (within 3 lines) by a `# format: <describe>` comment. `<describe>`
- * is `entry.shape?.describe ?? KIND_PROSE[entry.kind]`: this census IS the
- * single arbiter of that text, so an entry's format line either matches its
- * shape's own `describe` (Task 1's registry, unaffected by this file) or the
- * kind-prose fallback below — for kinds `operator-env.js`'s KIND_FALLBACKS
- * already covers (port/email/hostname/url/cidr-list/pem) the prose here is
- * copied verbatim from there so a doc line and a live validation error never
- * disagree; for kinds with no such fallback (token/secret/id/slug/flag/enum)
- * this census defines the prose because nothing else does.
- *
- * Reverse direction: every live `KEY=` line in those three example files is
- * either a registry entry, actually read somewhere under `carbon/src/**`
- * (process.env.KEY, import.meta.env.KEY, a `{{KEY}}` create-time template
- * placeholder, or a zod schema key in carbon/src/server/lib/env.ts), or explicitly
- * listed in TEMPLATE_APP_ONLY_KEYS with the compose file / script that reads
- * it. Nothing documented is allowed to be dead.
- *
- * TEMPLATE_APP_ONLY_KEYS is not just a free-text exemption list: every entry
- * is mechanically checked (below) against real compose/script sources. The
- * check specifically distinguishes a compose line that INTERPOLATES `${KEY}`
- * (a genuine read of the operator's value) from a line that merely ASSIGNS a
- * container variable of the same name from a different source, e.g.
- * `N8N_DB_PASSWORD=${POSTGRES_PASSWORD}` — the container var happens to be
- * named N8N_DB_PASSWORD, but the value comes from POSTGRES_PASSWORD, so the
- * operator's N8N_DB_PASSWORD is never read at all. That exact shape shipped
- * as a mislabeled TEMPLATE_APP_ONLY_KEYS entry once (code review caught it,
- * 2026-09-19) — this mechanical check exists so the census catches it next
- * time instead of relying on the researcher noticing the assignment runs the
- * other direction.
+ * Docs census for the env example files.
+ * Forward: every `CONFIG_KEYS` entry is a live `KEY=` line in the example its
+ * `where` names (`.env.local`/operator shell -> carbon/.env.local.example,
+ * `.env` -> carbon/.env.example, `tests/.env.e2e` -> tests/.env.e2e.example),
+ * within 3 lines after `# format: <describe>`, where `<describe>` is
+ * `entry.shape?.describe ?? KIND_PROSE[entry.kind]` (KIND_PROSE copies
+ * operator-env.js's KIND_FALLBACKS where those exist).
+ * Reverse: every live `KEY=` line is a registry entry, read under
+ * `carbon/src/**`, or in TEMPLATE_APP_ONLY_KEYS, whose entries are checked
+ * against compose/script sources: a line must INTERPOLATE `${KEY}`, not just
+ * assign a same-named container var from another source
+ * (`N8N_DB_PASSWORD=${POSTGRES_PASSWORD}` once shipped mislabeled).
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

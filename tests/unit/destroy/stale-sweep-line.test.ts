@@ -1,28 +1,15 @@
 /**
  * A sweep line that a stack's second `pulumi destroy` made false is
  * withdrawn, on the provider's word alone, before anything acts on the
- * ledger.
- *
- * Evidence (e2e run 46477456182, Vultr k8s final-destroy, 2026-11-30): the
- * first `pulumi destroy` of civ3 failed (a 500 detaching the db instance
- * from its VPC). The orphaned-server sweep deleted both servers, and Vultr
- * finishes an instance delete after it answers, so the backstop's VPC delete
- * seconds later was refused with HTTP 400 "The following servers are
- * attached to this VPC network". The stack's second pass then deleted the
- * VPC ("nothing it listed is left"). The LEAK line stayed: the app and
- * backups buckets were kept, the report printed `LEAK network`, and destroy
- * exited 2 over an empty account.
- *
- * The real k8s teardown effect runs here against a fake provider and a
- * scripted `pulumi destroy` (destroyK8s), then the -purge app bucket step,
- * so what is pinned is the whole path from the refused delete to the bucket
- * verdict and the exit code:
+ * ledger. Runs the real k8s teardown effect against a fake provider and a
+ * scripted `pulumi destroy` (destroyK8s), then the -purge app bucket step:
  *   - the line goes when the read after the second pass says the VPC is gone;
  *   - it stays when the VPC is still there, the read fails, or the read
  *     gives no clear answer, and the bucket is then kept;
  *   - only a stack whose destroy ran once more is read again;
  *   - every class the sweeps record for a stack (server, firewall, SSH key,
  *     reserved IP, network) is read the same way.
+ * Why: docs/decisions/2026-11-30-a-sweep-line-a-second-pass-made-false-is-withdrawn-on-the.md
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { VultrProvider } from '../../../src/lib/providers/vultr.js';

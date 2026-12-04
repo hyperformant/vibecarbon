@@ -1,29 +1,14 @@
 /**
- * Unit tests for the extracted IaC converge seam (`convergeClusterInfra`).
- *
- * This is the DANGER-ZONE block lifted out of scale.js's `applyScaleChanges`:
- * it guards against a destructive Pulumi replace of the master node (etcd
- * loss). These tests pin the four behaviors that make the seam safe to reuse
- * from failover:
- *
- *   (a) the k3sToken probe is replayed into the REAL program config (userData
- *       stays byte-stable → Pulumi plans an in-place resize, not a replace),
- *       and a stack that records none gets the token derived from the state
- *       passphrase, never a random one (lib/iac/k3s-token.js);
- *   (b) a preview that schedules a master `replace` op throws BEFORE `upStack`
- *       (the master-replace defense fails fast instead of wiping etcd);
- *   (c) `overrides` flows into `buildProgramConfig`'s newValues slot (so a
- *       caller-supplied minWorkers reaches Pulumi's worker floor); and
- *   (d) the interactive S3 prompt is skipped when `s3Creds` are supplied.
- *
- * `../iac/index.js` (upStack/getStackOutputs/getOrCreateStack/
- * classifyK3sTokenProbe) and `../images.js` (k3sVersion) are mocked
- * so no @pulumi / real cloud call is made. The Provider is a fake that records
- * every `getK8sProgram(config)` call, which is how we inspect the assembled
- * program config without exporting internals. The probe reads outputs with
- * an empty program, so the only program built is the real one.
- *
- * Sentinels only: the passphrase and tokens here are never real.
+ * Unit tests for `convergeClusterInfra`, the master-replace guard lifted out
+ * of scale.js's `applyScaleChanges` (a Pulumi replace of the master loses etcd):
+ *   (a) the k3sToken probe is replayed into the real program config so
+ *       userData stays byte-stable, and a stack with none gets the token
+ *       derived from the state passphrase (lib/iac/k3s-token.js);
+ *   (b) a preview that replaces the master throws before `upStack`;
+ *   (c) `overrides` reach `buildProgramConfig`'s newValues;
+ *   (d) the S3 prompt is skipped when `s3Creds` are supplied.
+ * `../iac/index.js` and `../images.js` are mocked; the fake Provider records
+ * each `getK8sProgram(config)`. Sentinels only: nothing here is real.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readRepoFile } from '../../_shared/source-files.js';

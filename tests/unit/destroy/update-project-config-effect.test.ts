@@ -1,23 +1,12 @@
 /**
- * M3 Task 9f fix round 2 — `updateProjectConfigEffect` must NOT remove an
- * environment's `.vibecarbon.json` entry when its k8s Pulumi destroy
- * couldn't be verified (`ctx.results.pulumiDestroyFailed`, set by
- * recordPulumiDestroyOutcome / destroyK8sTier's catch — see
- * record-pulumi-destroy-outcome.test.ts).
- *
- * Why this matters beyond just "don't remove tracked state": a second
- * `vibecarbon destroy <env>` after the entry was wiped falls through to
- * orphan-stack handling (never targets the env normally), AND
- * recordPulumiDestroyOutcome's `hasRecordedInfra` check would see NO
- * envConfig for a second call and wave a still-broken destroy through as a
- * quiet "(all via Pulumi)" success — right past the state bucket the
- * round-1 fix preserved specifically so a retry could use it.
- *
- * Exercises the effect directly via DESTROY_EFFECTS (matches
- * destroy-plan.test.ts's own access pattern) rather than driving the whole
- * plan/CLI, with `lib/config.js`'s `updateProjectConfig` backed by an
- * in-memory file (ctx.projectConfig is what is on disk) so no real write
- * happens.
+ * M3 Task 9f: `updateProjectConfigEffect` keeps an environment's
+ * `.vibecarbon.json` entry when its k8s Pulumi destroy could not be verified
+ * (`ctx.results.pulumiDestroyFailed`, record-pulumi-destroy-outcome.test.ts).
+ * Without the entry a second `vibecarbon destroy <env>` falls through to
+ * orphan-stack handling, and recordPulumiDestroyOutcome would see no
+ * envConfig and pass a still-broken destroy as "(all via Pulumi)".
+ * Drives the effect through DESTROY_EFFECTS with `updateProjectConfig` backed
+ * by an in-memory file, so nothing is written.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { projectConfigStore } from '../helpers/project-config-store.js';

@@ -1,26 +1,15 @@
 /**
  * Prompt-time refusal (2026-09-20 dotenv dialect spec): every clack prompt
- * whose accepted value ends in `setEnvVar` (or in create's generateEnvLocal)
- * rejects, INSIDE its `validate` callback, a value the portable .env grammar
- * cannot hold — so the operator sees the reason and re-enters, instead of
- * `setEnvVar` throwing after every other prompt in the flow has run. The
- * message names the key and the reason, never the value.
- *
- * Three layers, one file:
- *   1. `dotenvPromptProblem` (operator-env.js), the helper the guided setups use;
- *   2. the live `validate` callbacks — configure's promptText/promptSecret and
- *      the six provider guided setups' token prompts, driven through a mocked
- *      @clack/prompts exactly like guided-setup-paste-normalization.test.ts;
- *   3. a source census: every `validate: (<param>) =>` in
- *      `src/lib/*-guided-setup.js`, in `src/lib/guided-setup-shared.js` (the
- *      token and key-pair prompts those modules share) and in
- *      `src/lib/configure-providers.js` (the token-only fallback prompt for a
- *      compute provider with no guided module) hands ITS OWN parameter to
- *      the helper, except the listed
- *      prompts whose value never reaches an env file; create.js's
- *      admin-password prompt checks ADMIN_PASSWORD.
- *
- * Fixture values only — nothing here is a real credential.
+ * whose value ends in `setEnvVar` (or create's generateEnvLocal) rejects, in
+ * its `validate`, a value the .env grammar cannot hold, naming the key and
+ * reason, never the value, so the operator re-enters instead of a late throw.
+ *   1. `dotenvPromptProblem` (operator-env.js), the helper;
+ *   2. the live `validate` callbacks (configure's promptText/promptSecret, the
+ *      six guided setups' token prompts) through a mocked @clack/prompts;
+ *   3. a census: every `validate: (<param>) =>` in `src/lib/*-guided-setup.js`,
+ *      guided-setup-shared.js and configure-providers.js hands its own
+ *      parameter to the helper, except listed prompts; create.js's
+ *      admin-password prompt checks ADMIN_PASSWORD. Fixture values only.
  */
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
