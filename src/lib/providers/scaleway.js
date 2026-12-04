@@ -8,51 +8,17 @@
  * (K8S_ASSETS) and no Scaleway cloud controller (see PROVIDER_ID_PREFIX).
  * The live-API capability audit is the scaleway-provider-step0-audit plan.
  *
- * Scaleway-shape notes (vs the Hetzner/DO/Linode/Vultr templates):
- *
- * - THE API IS ZONE-SCOPED. Every Instance-API path embeds a zone
- *   (`/instance/v1/zones/{zone}/…`), and resource UUIDs only resolve in
- *   their own zone. REGIONS is therefore keyed on ZONES (fr-par-1 …), and
- *   listings walk every REGIONS zone; id-scoped operations resolve the
- *   zone by probing (cached per instance in `_zoneCache`). Security groups
- *   and SBS volumes are zone-scoped too — compose is single-zone so one
- *   security group per deploy, and compose-ha's two zones are satisfied by
- *   construction: each stack creates its own group, never one shared.
- * - AUTH is `X-Auth-Token: <secret key>` (SCALEWAY_SECRET_KEY alone; the access
- *   key is never sent on the REST path — it exists for the Pulumi/S3
- *   sides, see buildIacEnv). apiRequest is overridden accordingly.
- * - THREE credentials, not one: the Pulumi provider requires
- *   SCALEWAY_ACCESS_KEY + SCALEWAY_SECRET_KEY + SCALEWAY_DEFAULT_PROJECT_ID — see the
- *   buildIacEnv override, which fails at deploy start naming the missing
- *   var instead of mid-`pulumi up`.
- * - SSH KEYS ARE PROJECT-SCOPED AND REWRITTEN EVERY BOOT: there is no
- *   per-instance key resource; `scw-fetch-ssh-keys` regenerates
- *   /root/.ssh/authorized_keys at every boot from ALL of the Project's IAM
- *   keys. Creating our deploy key therefore grants access to every other
- *   instance in the operator's Project, and deleting it on destroy revokes
- *   access to unrelated servers — so vibecarbon REQUIRES A DEDICATED
- *   SCALEWAY PROJECT PER VIBECARBON PROJECT (same isolation doctrine as
- *   Hetzner's per-project API tokens; guided setup says this too).
- *   `createServer` consequently takes no ssh-key field at all — the
- *   Project's keys are the mechanism (audit design flag 1).
- * - EVERY LISTING IS SCOPED TO SCALEWAY_DEFAULT_PROJECT_ID (projectScope):
- *   an organization-wide key lists every project's servers, IPs and security
- *   groups, so each walk sends the project and keeps only its rows, and
- *   without the id nothing is listed or deleted.
- * - TERMINATE ONLY DETACHES SBS VOLUMES (SDK verbatim: "The `terminate`
- *   action will result in the deletion of `l_ssd` and `scratch` volumes
- *   types, `sbs_volume` volumes will only be detached"), and BASIC3/
- *   COMPUTE3 types cannot use local SSD at all — so every root volume here
- *   is SBS and a naive delete leaks a billed volume every time. Flexible
- *   IPv4s likewise survive server deletion and keep billing. deleteServer
- *   is therefore a full teardown chain (terminate → wait gone → delete
- *   the detached SBS root volume → release surviving flexible IPs), not a
- *   bare DELETE — billing-leak safety is first-class, not best-effort. Any
- *   other attached volume is a CSI volume, kept for its PVC.
- * - STALE-DOCS HAZARD: Scaleway's prose docs measurably lag its live APIs
- *   (audit design flag 6). Every literal in this class was pinned from the
- *   live public catalog/availability APIs or the Go SDK source, never from
- *   a rendered docs page.
+ * - Zone-scoped API: REGIONS are zones, listings walk every zone, id-scoped
+ *   calls find the zone by probing (`_zoneCache`). Each stack owns its own
+ *   security group.
+ * - REST auth is `X-Auth-Token: <SCALEWAY_SECRET_KEY>`; Pulumi also needs the
+ *   access key and project id (buildIacEnv).
+ * - SSH keys are Project-level, rewritten into every instance at boot, so
+ *   createServer takes none and each vibecarbon project needs its own
+ *   Scaleway Project. Why: docs/decisions/2026-08-09-scaleway-needs-a-dedicated-project-and-a-policy-bound-application-key.md
+ * - Every listing is scoped to SCALEWAY_DEFAULT_PROJECT_ID (projectScope).
+ * - deleteServer is a full teardown chain. Why: docs/decisions/2026-08-22-a-scaleway-server-delete-is-a-full-teardown-chain.md
+ * - Literals come from the live APIs or the Go SDK, never the docs (they lag).
  *
  * API Documentation: https://www.scaleway.com/en/developers/api/instance/
  */
@@ -311,23 +277,11 @@ export function configuredProjectId() {
 
 /**
  * Scope one listing to the configured project, both ways: the query asks
- * the API for that project's rows, and `keep` drops any other row, so a
- * filter the API ignored can never widen what a caller acts on. `field` is
- * the name the API gives the project on the query and on each row
- * (scaleway-sdk-go at 25895fc5, the source the facts file was built from):
- *   - the Instance API says `project`: ListServers (instance_sdk.go:4397) and
- *     Server.Project (:1649); ListIPs (:6468) and IP.Project (:1765);
- *     ListSecurityGroups (:5631) and SecurityGroup.Project (:1831);
- *     ListVolumes (:5452) and Volume.Project (:1311);
- *   - the Block, VPC, IAM and Load Balancer APIs say `project_id`: block/v1
- *     ListVolumes (block_sdk.go:960) and Volume.ProjectID (:534); vpc/v2
- *     ListPrivateNetworks (vpc_sdk.go:1568) and PrivateNetwork.ProjectID
- *     (:492), ListVPCs (:1387) and VPC.ProjectID (:671); iam/v1alpha1
- *     ListSSHKeys (iam_sdk.go:3215) and SSHKey.ProjectID (:1535); lb/v1
- *     ZonedAPI.ListLBs (lb_sdk.go:4653) and LB.ProjectID (:1351).
- *
- * A caller's page walk ends on the raw page's length, never on what `keep`
- * left of it: a full page of another project's rows is still a full page.
+ * for that project's rows and `keep` drops any other, so an ignored filter
+ * never widens what a caller acts on. `field` is the API's name for the
+ * project (scaleway-sdk-go at 25895fc5): `project` on the Instance API,
+ * `project_id` on Block, VPC, IAM and Load Balancer. A page walk ends on the
+ * raw page's length, never on what `keep` left.
  * @param {'project'|'project_id'} field
  * @param {string} [projectId] - the project; SCALEWAY_DEFAULT_PROJECT_ID
  *   (configuredProjectId) unless given, as the e2e orphan sweep gives it
@@ -1002,23 +956,12 @@ export class ScalewayProvider extends BaseProvider {
   }
 
   /**
-   * Fetch the per-zone server-type catalog from the PUBLIC
-   * `GET /instance/v1/zones/{zone}/products/servers` endpoint and its
-   * `/availability` twin, and the prices from the public product catalog
-   * (`GET /product-catalog/v2alpha1/public-catalog/products`, filtered to
-   * Instances in the zone), for every REGIONS zone (the audit's "no type
-   * exists everywhere" finding makes the zone axis real data). All twelve
-   * walks start together under one Promise.all. Each reads every page, 100
-   * to a page (the fr-par-1 catalog is 136 types, so a single page silently
-   * truncates). Any failed page fails the whole fetch, so the fallback
-   * catalog survives an incomplete walk, prices included; so does an empty
-   * Instance catalog. A product catalog that prices nothing leaves every
-   * type unpriced, and the picks fall back to declared order.
-   *
-   * The product catalog is v2alpha1, the only version Scaleway publishes
-   * (its Go SDK has no other, and v1, v2 and v2beta1 answer 404); the
-   * Instance API's own `monthly_price` and `hourly_price` are deprecated
-   * and were 0 for every type on 2026-12-01.
+   * Fetch every REGIONS zone's types (`/products/servers`), availability and
+   * product-catalog prices (v2alpha1, the only version published), all
+   * walks in one Promise.all, every page (fr-par-1 has 136 types). Any
+   * failed page or an empty Instance catalog keeps the fallback catalog; a
+   * product catalog pricing nothing leaves picks in declared order.
+   * Why: docs/decisions/2026-12-01-scaleway-prices-come-from-the-product-catalog-and-a-zero.md
    * @param {string} apiToken - sent as X-Auth-Token to the Instance API
    *   when given (the endpoint is public; the header only aids rate-limit
    *   accounting). The product catalog needs no credential, so gets none.
@@ -1189,21 +1132,12 @@ export class ScalewayProvider extends BaseProvider {
   }
 
   /**
-   * The catalog statics fetchServerTypes sets, from each zone's
-   * products/servers map and availability map, and the product catalog's
-   * Instance products. Pure, so the unit fixtures load through the same
-   * filters as the live path (tests/unit/helpers/catalog-fixtures.ts).
-   *
-   * Records every type's arch (arm64 too) in `_typeArch`, so
-   * isArmServerType can classify a typed-in SKU by what Scaleway says it is.
-   * arm64 and end-of-service types are EXCLUDED from SERVER_TYPES
-   * (vibecarbon is amd64-only and the catalog invariants require an
-   * ARM-free own catalog). A type whose availability is `shortage` is left
-   * out of that zone's orderable set; `scarce` can still be placed.
-   *
-   * A type's price in a zone is the product whose `sku` is the type's own
-   * billing `sku` there (productMonthlyPrice), else null; the Instance
-   * API's `monthly_price` is never read.
+   * The catalog statics fetchServerTypes sets. Pure, so unit fixtures load
+   * through the live path's filters (tests/unit/helpers/catalog-fixtures.ts).
+   * `_typeArch` records every arch so isArmServerType can classify a typed-in
+   * SKU; arm64 and end-of-service types stay out of SERVER_TYPES. `shortage`
+   * drops a type from a zone; `scarce` does not. Price: the product matching
+   * the type's billing `sku` (productMonthlyPrice), else null.
    *
    * @param {Record<string, {servers: Record<string, object>, availability: Record<string, string>}>} zones
    * @param {object[]} [products] - product catalog `products[]` entries, any zones
@@ -1432,51 +1366,27 @@ export class ScalewayProvider extends BaseProvider {
   }
 
   /**
-   * Create a new Scaleway Instance. The chain is genuinely multi-step on
-   * Scaleway (create leaves the server STOPPED, user data is a separate
-   * sub-resource, and boot is an explicit action):
-   *   POST /servers → PATCH user_data/cloud-init → POST /ips → POST
-   *   private_nics (one per network) → POST action poweron.
-   *
-   * No ssh-key field exists — keys are Project-level and auto-propagate at
-   * boot (class header; the dedicated-Project doctrine makes that the
-   * correct mechanism, so `sshKeys`/`sshKeyId` are accepted for interface
-   * parity and deliberately unused). The server gets a flexible IPv4, reserved
-   * onto it before first boot, because the compose stack holds its IP as a
-   * flexible IP resource and a scale points that resource at this one
-   * (lib/iac/server-state.js). `dynamic_ip_required: false` stops a second,
-   * dynamic address. deleteServer releases the flexible IP, so no path leaks
-   * it. Root volume: explicit SBS template sized at
-   * COMPOSE_ROOT_VOLUME_GB — BASIC3 admits no local SSD, and leaving the
-   * size to the image default under-provisions the compose stack.
-   *
-   * Each `networks` entry is a Private Network the server joins before it
-   * boots: an autoscaled k8s worker's boot script waits for that NIC (MAC
-   * prefix 02:00:00) and gives up without it. The body sends no hostname;
-   * Scaleway takes the server's name.
-   *
-   * Any step after the server exists that fails, refused by Scaleway or a
-   * request that threw after fetchWithRetry's retries, deletes the server
-   * through deleteServer (which releases its flexible IP) and throws, naming
-   * the step. A delete that fails too is named in the same error: that
-   * server is left behind, and destroy's sweep of the cluster's autoscaled
-   * workers (by their labels) is what removes it.
+   * Create a new Scaleway Instance: POST /servers (left stopped) → PATCH
+   * user_data/cloud-init → POST /ips → POST private_nics → poweron.
+   * The flexible IPv4 is reserved before first boot because the compose
+   * stack's IP resource is pointed at it on scale (lib/iac/server-state.js);
+   * `dynamic_ip_required: false` stops a second address. The SBS root volume
+   * is sized at COMPOSE_ROOT_VOLUME_GB (the image default is too small).
+   * Networks join before boot: a k8s worker's boot script waits for that NIC.
+   * Any later step that fails deletes the server via deleteServer and throws
+   * naming the step (and a failed delete; destroy's label sweep removes it).
    *
    * @param {object} config
    * @param {string} config.name
    * @param {string} config.region - ZONE (fr-par-1 …)
    * @param {string} config.serverType - commercial type (BASIC3-X2C-4G)
    * @param {string} config.image - marketplace label ('ubuntu_resolute')
-   * @param {(string|number)[]} [config.sshKeys] - interface parity; unused
-   *   (Project-level keys — see above)
-   * @param {string|number} [config.sshKeyId] - interface parity; unused
+   * @param {(string|number)[]} [config.sshKeys] - unused: keys are Project-level
+   * @param {string|number} [config.sshKeyId] - unused
    * @param {object} [config.labels]
-   * @param {string} [config.userData] - RAW cloud-init YAML (plain text on
-   *   the wire; ASCII-guarded)
-   * @param {(string|number)[]} [config.networks] - Private Network ids to
-   *   attach before power-on (a k8s worker's; a compose server has none)
-   * @param {(string|number)[]} [config.firewalls] - at most ONE security
-   *   group id (attached at create — no unfirewalled window)
+   * @param {string} [config.userData] - raw cloud-init YAML, ASCII-guarded
+   * @param {(string|number)[]} [config.networks] - Private Network ids, attached before power-on
+   * @param {(string|number)[]} [config.firewalls] - at most ONE security group id, attached at create
    * @returns {Promise<{id: string, server: object, reused?: boolean}>}
    */
   async createServer(config) {
@@ -1605,46 +1515,15 @@ export class ScalewayProvider extends BaseProvider {
   }
 
   /**
-   * Delete a server — the billing-leak-safe chain (audit design flag 5):
-   *   1. Capture the server's volume map + public-IP ids.
-   *   2. `terminate` action (falls back to plain DELETE when the state
-   *      machine refuses, e.g. a never-booted stopped server).
-   *   3. Poll until the server record is gone.
-   *   4. Delete the root volume (`volumes['0']`, when it is an
-   *      `sbs_volume`) via the Block Storage API — terminate only DETACHES
-   *      SBS volumes (SDK verbatim), and our types are SBS-only, so skipping
-   *      this leaks a billed volume EVERY time. Only the root: any other
-   *      attached volume is a CSI volume (`pvc-*`) whose data outlives a
-   *      worker the autoscaler removes, as the Pulumi provider's own server
-   *      delete deletes only the root volume. Destroy reaps CSI volumes
-   *      through the PV capture.
-   *   5. Release any captured flexible IP that survived (GET 200 after the
-   *      server is gone ⇒ flexible, €0.005/hr forever; dynamic IPs 404
-   *      here because Scaleway auto-released them).
-   *
-   * DIVERGENCE from the two-mode contract, deliberate: steps 3-5 run in
-   * BOTH modes. The default "fire and return" mode cannot exist here —
-   * the volumes are only deletable after termination completes, so
-   * returning early would trade scale-path latency for an unbounded
-   * billing leak. `waitUntilGone` only selects the return value.
-   *
-   * An SBS volume step 4 cannot delete is reported through `onLeftover`
-   * (destroy turns it into a ledger leak), or warned on stderr when no one
-   * asked. Nothing finds it again: a later deleteServer finds the server
-   * gone and reads no volumes, so the line names the console delete.
-   *
-   * Already gone only when every zone answered 404. A server no zone showed
-   * while a zone refused the read (403) may be in that zone, so the delete
-   * throws that refusal, with status 403, as a refused DELETE throws on the
-   * other providers (deleteServerAt): destroy reports the server, never
-   * reads it as deleted (serverZoneError).
-   *
-   * Only a server of the configured project is deleted (configuredProjectId):
-   * without SCALEWAY_DEFAULT_PROJECT_ID this refuses before any request, and
-   * a server step 1 reads in another project, or cannot read at all, is
-   * refused before terminate. A
-   * key that sees several projects can read another project's server by id,
-   * and an id reaches here from a listing, a record or the autoscaler.
+   * Delete a server: capture its volumes and IPs, terminate (DELETE when
+   * refused), wait gone, delete the SBS root volume, release surviving
+   * flexible IPs (dynamic ones 404). All of it runs in both modes;
+   * `waitUntilGone` only picks the return value. A root volume that cannot
+   * be deleted goes to `onLeftover` (else stderr): nothing finds it again.
+   * Gone only when every zone answered 404; a 403 from a zone throws, so
+   * destroy never reads it as deleted. Only a server of the configured
+   * project is touched: a multi-project key can read others by id.
+   * Why: docs/decisions/2026-08-22-a-scaleway-server-delete-is-a-full-teardown-chain.md
    * @param {string} serverId
    * @param {{waitUntilGone?: boolean, onLeftover?: (line: import('./base.js').ServerLeftover) => void}} [options]
    * @returns {Promise<void|boolean>}
@@ -2059,21 +1938,13 @@ export class ScalewayProvider extends BaseProvider {
   }
 
   /**
-   * Look up a security group by its exact name (server-side contains
-   * filter + client-side exact match, per zone, inside the configured
-   * project). The returned object is AUGMENTED with `rules` (fetched here)
-   * and `zone` so the rule-rewrite methods can operate on it — Scaleway
-   * keeps rules as a sub-resource.
-   *
-   * Null only when every zone's listing came back whole and none has the
-   * name. A walk that stopped early (an error page, or the page cap) throws
-   * instead, for the zone's groups and for the group's rules alike: read as
-   * whole, a short group listing told destroy a live group never existed,
-   * and a short rules listing had applyOperatorCidrs and the replication
-   * write PUT back a rule set missing whatever the listing dropped, 80 and
-   * 443 among them. More than one group by that name throws too, naming
-   * each: a leaked twin could shadow the live group, and rules written to it
-   * would protect nothing. Every caller catches the throw or passes it on.
+   * Look up a security group by exact name, per zone, in the configured
+   * project, with its `rules` sub-resource and `zone` attached for the
+   * rule-rewrite methods. Null only when every zone listed whole and none
+   * has it. A partial group or rules listing throws: a short rules list
+   * would be PUT back missing rules (80 and 443 once). Two groups by the
+   * name throw too, since rules written to a leaked twin protect nothing.
+   * Why: docs/decisions/2026-12-02-a-listing-that-was-not-read-whole-is-an-error-never-not.md
    * @param {string} name
    * @returns {Promise<object|null>}
    * @throws when a listing is partial, the name is ambiguous, or
@@ -2348,23 +2219,14 @@ export class ScalewayProvider extends BaseProvider {
   }
 
   /**
-   * Delete a cluster's network by its exact name and the stack's tags: the
-   * Private Network, then the VPC holding it (scaleway-k8s.js names both
-   * `${clusterName}-network` and tags both with the stack's project and
-   * environment), since a VPC holding a Private Network cannot go. Both
-   * listings are read whole before any DELETE, and each object is deleted in
-   * the region it is listed in. A name is not proof: `acme` on stack
-   * `prod-primary` and `acme-prod` on `primary` name the same network, and an
-   * organization-wide key with no project id lists every project's. So only
-   * an object carrying both stackTags(labels) is deleted; one by that name
-   * without them is left alone and named in `foreign` for destroy to report,
-   * and labels without a project and an environment match nothing. A
-   * project's default VPC (`is_default`) is never matched, whatever it is
-   * named. The shared contract of deleteVpcByName otherwise: a 2xx or 404 is
-   * deleted, any other answer is `apiError` and stops there
-   * (deleteNetworkAt), and a listing that cannot be read whole throws
-   * (listingWhole), so destroy reports it could not confirm the
-   * network is gone.
+   * Delete a cluster's Private Network, then its VPC (`${clusterName}-network`,
+   * tagged with the stack's project and environment by scaleway-k8s.js), each
+   * in its listed region, after both listings are read whole. A name is not
+   * proof (`acme` on `prod-primary` and `acme-prod` on `primary` collide), so
+   * only an object carrying both stackTags(labels) is deleted; a same-named
+   * one without them goes in `foreign`. A default VPC is never matched.
+   * Otherwise deleteVpcByName's contract: 2xx or 404 is deleted, any other
+   * answer is `apiError`, a partial listing throws.
    * @param {string} name
    * @param {{project?: string, environment?: string}} [labels] - the stack's
    * @returns {Promise<{deleted: boolean, everExisted: boolean, apiError: (Error|null), foreign?: string}>}

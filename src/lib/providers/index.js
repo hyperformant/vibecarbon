@@ -195,18 +195,10 @@ export function resolveProviderToken(providerId) {
 }
 
 /**
- * Get an object-storage (S3-compatible) provider instance for the given
- * provider id — the one dispatch point every callsite routes through
- * instead of importing/instantiating a provider's S3 class directly (see
- * hetzner-s3.js's HetznerS3Provider). Resolves the class lazily via the
- * compute provider's `getObjectStorageProviderClass()` static (a dynamic
- * import under the hood — see hetzner.js), then constructs it.
- *
- * Deliberately does nothing but `new Class(...)` here — no other statics
- * are read off the resolved class — so this stays safe to call against a
- * bare-stub mock class (see tests/unit/destroy/state-bucket-delete.test.ts,
- * which replaces HetznerS3Provider with a constructor-only stub via
- * `vi.mock`).
+ * The one way to get a provider's object-storage (S3) instance: resolves the
+ * class lazily via `getObjectStorageProviderClass()` and constructs it. Reads
+ * no other static off the class, so a constructor-only mock works
+ * (tests/unit/destroy/state-bucket-delete.test.ts).
  *
  * @param {string} providerId - Provider id (e.g. 'hetzner')
  * @param {string} accessKeyId

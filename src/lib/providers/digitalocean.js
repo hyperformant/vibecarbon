@@ -78,18 +78,11 @@ export { decodeLabels, encodeLabel, encodeLabels };
 
 /**
  * Walk every page of a DigitalOcean collection (`links.pages.next` says
- * whether another page follows), at most 20 pages. The one page walk every
- * listing in this file shares (walkPages), and digitalocean-dns.js's.
- *
- * Soft-fail: a non-ok page ends the walk and returns the rows read so far
- * with its `status`, and the `response`, its body unread, so the DNS backend
- * can throw the API's own message. `complete` is true only when the last page
- * was read, so a short or empty result with `complete: false` is not the
- * whole account.
- *
- * With `find`, the walk stops at the first page holding a matching row and
- * returns it as `match`, without reading the pages after it.
- *
+ * whether another page follows), at most 20 pages; shared by this file and
+ * digitalocean-dns.js. Soft-fail: a non-ok page returns the rows so far with
+ * its `status` and unread `response` (the DNS backend throws its message);
+ * `complete` false means a short result is not the whole account. With
+ * `find`, stops at the first page holding a match and returns it as `match`.
  * @param {string} token - DigitalOcean API token
  * @param {string} path - collection path with its `per_page` query, e.g.
  *   `/droplets?per_page=50`
@@ -650,25 +643,13 @@ export class DigitalOceanProvider extends BaseProvider {
   // fetchWithRetry/apiRequest) — see BaseProvider's doc.
 
   /**
-   * Resolve one `createServer` `sshKeys`/`sshKeyId` entry to a numeric DO
-   * ssh-key ID (M3 Task 5b Critical). DO's droplet-create `ssh_keys` field
-   * accepts only numeric IDs or fingerprints — NEVER names (unlike
-   * Hetzner's, which accepts either) — so a caller-supplied NAME (e.g.
-   * carbon-autoscaler's groups.js, which passes
-   * `sshKeys: [this.config.sshKeyName]` generically across every provider)
-   * must be resolved before it ever reaches the request body, or DO 422s on
-   * every CA-initiated create.
-   *
-   * Numeric IDs (number, or a string of only digits) pass through
-   * UNCHANGED — zero extra API calls — so every existing numeric-ID caller
-   * (scale.js's replacement-server path, the compose Pulumi programs) stays
-   * byte-identical to before this method existed. Note the type is
-   * preserved, not coerced: a numeric-string entry stays a string.
-   *
-   * Paginates `/account/keys` (same per_page=50 + guarded links.pages.next
-   * walk as listServers) since an account can hold more keys than one page.
-   * Throws loudly on no match — a silent skip would create a droplet nobody
-   * can SSH into, which is worse than refusing the create outright.
+   * Resolve one `sshKeys`/`sshKeyId` entry to a DO ssh-key ID (M3 Task 5b).
+   * DO's `ssh_keys` takes only IDs or fingerprints, never names, and the
+   * autoscaler passes a name (`sshKeys: [this.config.sshKeyName]`), which
+   * DO 422s. Numeric IDs (number or digit string) return unchanged, type
+   * kept, with no API call. Names are looked up across every page of
+   * `/account/keys`; no match throws, since a droplet nobody can SSH into is
+   * worse than a refused create.
    * @param {string|number} entry
    * @returns {Promise<string|number>}
    */

@@ -1,25 +1,13 @@
 /**
  * S3-compatible object storage — generic base provider.
  *
- * Manages S3 bucket operations using AWS SDK v3 against any S3-compatible
- * endpoint. Subclasses (HetznerS3Provider, and future providers) supply the
- * region/endpoint map and any provider-specific quirks; everything else —
- * client construction, retry, bucket lifecycle, CORS, state-bucket helpers —
- * lives here so a new provider's S3 class stays thin.
- *
- * Subclass contract: statics `ENDPOINTS {region: url}`, `REGIONS`,
- * `resolveS3Region(deployRegion)`; ctor `(accessKeyId, secretAccessKey, region)`
- * throws on missing creds/unknown region, validated here against
- * `new.target.ENDPOINTS` so each subclass validates against its own map.
- *
- * Retry posture: every SDK call routes through `_send()`, which retries
- * transient errors (TimeoutError, ECONNRESET, EAI_AGAIN, 5xx, AWS SDK
- * "UnknownError" wrappers) with capped backoff. Operation-specific
- * conditions (NotFound, BucketAlreadyExists, BucketNotEmpty) are handled
- * by the caller via a `terminal` classifier so they don't waste retries.
- * Hetzner Ceph has a higher transient-error floor than AWS S3, so this
- * uniform posture is what keeps e2e off the whack-a-mole treadmill; the
- * same posture is a reasonable default for any S3-compatible backend.
+ * Everything but the region/endpoint map and provider quirks lives here, so a
+ * provider's S3 class stays thin. Subclass contract: statics `ENDPOINTS
+ * {region: url}`, `REGIONS`, `resolveS3Region(deployRegion)`; the ctor
+ * validates creds and region against `new.target.ENDPOINTS`.
+ * Every SDK call goes through `_send()`, which retries transient errors
+ * (timeouts, resets, 5xx, "UnknownError" wrappers); callers mark outcomes
+ * like NotFound as `terminal` so they skip retry.
  */
 
 import { createHash } from 'node:crypto';
@@ -265,19 +253,10 @@ export class S3CompatibleProvider {
 
   /**
    * Send a command through the S3 client with uniform transient-error retry.
-   *
-   * All SDK calls in this module route through here. The default 3-attempt
-   * loop with [5s, 10s] backoff absorbs a typical blip envelope (one or two
-   * failed dispatches followed by recovery). Callers that need different
-   * retry economics — credential-validation prompts want fast failure,
-   * createBucket wants 5×exponential to ride out the post-delete bucket-name
-   * reservation window — pass `maxAttempts` and `backoffSeconds` explicitly.
-   *
-   * `terminal(error) → boolean` lets the caller short-circuit retry for
-   * conditions that are deterministic outcomes rather than transient
-   * faults (e.g., HeadBucket NotFound is "the bucket doesn't exist", not
-   * "the provider blipped"). Without this, NotFound would cost 15s+ of retry
-   * before bucketExists could return false.
+   * Callers needing other economics (fast-failing credential checks,
+   * createBucket riding out a name reservation) pass `maxAttempts` and
+   * `backoffSeconds`. `terminal` skips retry for a real answer, such as
+   * HeadBucket NotFound, which would otherwise cost 15 s+.
    *
    * @param {object} command - AWS SDK command instance
    * @param {object} [opts]
@@ -698,34 +677,17 @@ export class S3CompatibleProvider {
   }
 
   /**
-   * Create a new bucket.
-   *
-   * Outer loop handles two operation-specific conditions that aren't
-   * just "the provider blipped":
-   *   - BucketAlreadyExists: object storage providers commonly reserve
-   *     bucket names for a window after deletion; on a destroy→restore
-   *     cycle we ride that window out with exponential backoff before
-   *     declaring cross-account collision.
-   *   - BucketAlreadyOwnedByYou: success-equivalent — return early.
-   * Transient errors fall through to the same loop's backoff, courtesy
-   * of `_send` (with maxAttempts=1 inside) so we don't double-retry.
-   * `ready` reports the post-create visibility probe (waitForBucketVisible):
-   * false means the provider acked the create but never made the bucket
-   * sustainably readable within the budget. Callers whose next step depends
-   * on the bucket (wal-g, Pulumi state, storage uploads) must refuse on
-   * `ready: false` rather than provision against a bucket that may not
-   * exist — Hetzner e2e 2026-09-21: an unready backup bucket let the deploy
-   * build a VPS and fail five minutes later at wal-g's audit with
-   * NoSuchBucket, and the bucket never appeared at all.
+   * Create a new bucket. BucketAlreadyExists is retried with backoff (names
+   * stay reserved a while after a delete) before it counts as another
+   * account's; BucketAlreadyOwnedByYou is success. `ready` is
+   * waitForBucketVisible's answer: callers whose next step needs the bucket
+   * refuse on `ready: false` rather than provision against it (#138).
    * @param {string} bucketName - Bucket name (must be globally unique)
    * @param {object} [opts]
-   * @param {() => Promise<void>} [opts.beforeFirstRead] - writes bucket settings
-   *   on a bucket this call really created, after the quiet period and before
-   *   any probe reads it. Must not throw. Hetzner again, 2026-11-06: a CORS rule
-   *   written after the probes got its preflights denied at random for about
-   *   9 minutes, 20 to 30% of them, while a read-back of the rule looked right;
-   *   written first, none of about 700 were. So a setting a new bucket needs
-   *   goes on here, never after.
+   * @param {() => Promise<void>} [opts.beforeFirstRead] - writes settings on a
+   *   bucket this call created, before any probe reads it; must not throw. A
+   *   setting a new bucket needs goes here, never after.
+   *   Why: docs/decisions/2026-11-05-a-new-hetzner-bucket-is-written-before-it-is-read.md
    * @returns {Promise<{name: string, created: boolean, ready: boolean, region: string,
    *   endpoint: string, message?: string}>} `region` and `endpoint` are where
    *   THIS bucket lives: this instance's own, except when the name already
@@ -813,32 +775,12 @@ export class S3CompatibleProvider {
   }
 
   /**
-   * Some S3-compatible providers ack CreateBucket before the bucket is
-   * usable on every frontend — an immediate read (e.g. Pulumi's first
-   * `stack select`) can 404 with NoSuchBucket, and LIST authorization can
-   * lag even after HEAD reports the bucket visible (Hetzner live-hit
-   * 2026-08-07, e2 provisioning on a fresh-generation state bucket:
-   * CreateBucket OK, HEAD visible, `pulumi up`'s first LIST → AccessDenied
-   * 403 and the deploy died first-strike). Poll until the bucket answers
-   * BOTH a HEAD and a LIST so callers can rely on create → use with either
-   * operation.
-   * SUSTAINED visibility, not one lucky sample: K CONSECUTIVE clean HEAD+LIST
-   * rounds (a flap resets the streak) followed by one write → read → delete
-   * round-trip, proving the WRITE path every consumer (registry uploads, wal-g,
-   * Pulumi state) actually depends on. The `s3aws: NoSuchBucket` that made
-   * this a streak (registry-500 RCA, runs 31970876667/31984725162/31997668866)
-   * was this probe reaching a new Hetzner bucket in its first second, which
-   * `bucketQuietMs` now prevents; no provider needs time between clean rounds.
-   *
-   * On budget exhaustion this returns false and the CALLER decides:
-   * createBucket surfaces it as `ready: false`, and the deploy orchestrator
-   * refuses before provisioning (assertBucketReady). Residual raciness on a
-   * bucket that did pass is still covered by the caller-side NoSuchBucket
-   * retry (see lib/iac withStateBackendRetry) and the registry push's
-   * round-trip probe.
-   *
-   * Clean rounds run back to back. A round that fails always pauses, so a
-   * provider that lags cannot spin.
+   * A provider can ack CreateBucket before every frontend serves it, and LIST
+   * can be refused after HEAD succeeds (Hetzner, 2026-08-07: the first
+   * `pulumi up` LIST got 403). So this requires SUSTAINED visibility: a
+   * streak of clean HEAD+LIST rounds (a flap resets it), back to back, then
+   * one write, read, delete round trip. A failed round always pauses.
+   * Returns false on budget exhaustion; createBucket reports it as `ready`.
    */
   async waitForBucketVisible(bucketName, { budgetMs = 120_000, intervalMs = 2000 } = {}) {
     const REQUIRED_STREAK = 3;
@@ -1382,20 +1324,12 @@ export function assertBucketPin(value, what, entry, file) {
 /**
  * Pick the Pulumi state bucket for an environment, in precedence order.
  *
- *   1. `envStateBucket` — the environment's PERSISTED name. An env that has
- *      deployed keeps the exact bucket it has been using; nothing may move it.
- *   2. `projectPin` — a project-level `stateBucket` in `.vibecarbon.json`, for
- *      operators who want one named bucket to hold their Pulumi state instead
- *      of a derived name. Pulumi's DIY layout keys state as
- *      `.pulumi/stacks/<project>/<stack>.json` and our Pulumi project name is
- *      constant, so distinct stack names coexist in one bucket safely. This is
- *      also what lets the e2e harness point every scenario at a single
- *      long-lived bucket rather than creating a brand-new one per run — a fresh
- *      bucket is the worst window for state-backend staleness and throttling,
- *      and a real customer's bucket is warm by the time it matters.
- *   3. Derivation from the project base (projectStateBucketBase). The base
- *      is stable, so this is also the bucket the last `destroy` kept: no
- *      handoff field is needed for the redeploy to resume it.
+ *   1. `envStateBucket`, the environment's persisted name: nothing moves it.
+ *   2. `projectPin`, a project `stateBucket` in `.vibecarbon.json`; stacks
+ *      coexist in one bucket. The e2e harness uses it to share one warm
+ *      bucket instead of a fresh one per run.
+ *   3. Derived from the stable project base, so a redeploy finds the bucket
+ *      the last `destroy` kept.
  *
  * @param {object} args
  * @param {string} [args.envStateBucket]
@@ -1423,36 +1357,15 @@ export function resolveStateBucketName({ envStateBucket, projectPin, projectBase
 
 /**
  * Derive the dedicated Pulumi-state bucket name from the project base name
- * (`projectStateBucketBase`, `<project>-<salt>-storage`). Pulumi state used to
- * live in the app storage bucket, which created a destroy-time circular hazard
- * (deleting the storage bucket nuked the state backend mid-destroy). State now
- * lives in a separate, per-project bucket derived once, deterministically, from
- * that base, so the derivation is stable across deploy / scale / destroy and
- * identical for every environment and both HA stacks (they share one state
- * bucket). The base is NOT the per-environment app bucket
- * (deriveEnvAppBucketName). An older CLI may have derived a different name, so
- * a deployed environment keeps its bucket through its persisted
- * `s3.stateBucket` (resolveStateBucketName rule 1), not through this function.
- *
- * GENERATION (2026-08-07): when the project carries a
- * `stateBucketGeneration`, it is embedded in the name and ROTATED when a
- * last-environment `destroy -purge` deletes the derived bucket, or could not
- * and left it for you to delete by hand — so the next
- * deploy derives a FRESH state-bucket name instead of recreating the deleted
- * one. A plain destroy keeps the bucket and leaves the generation alone. Hetzner Object Storage can ack
- * writes against a just-deleted-and-recreated same-name bucket and then lose
- * them (e4 restore→failover, 2026-08-07: the standby's up succeeded, its
- * state was gone from the bucket 45+ minutes later — not staleness, loss).
- * Persisted names always win over derivation, so live environments are
- * untouched by a rotation; only future derivations move.
- *
- * The generation suffix must SURVIVE the 63-char clip (a tail `.slice` would
- * eat it on long project names — observed as `…-storage-pulumi-stat`), so the
- * BASE is clipped and the functional suffix is preserved whole.
+ * (`projectStateBucketBase`, `<project>-<salt>-storage`). One state bucket per
+ * project, apart from the app buckets so destroying those never takes the
+ * state backend with it; every environment and both HA stacks share it.
+ * `generation` rotates after a purge so a deleted name is never recreated;
+ * past 63 characters the base is clipped, never the suffix.
+ * Why: docs/decisions/2026-08-07-a-purged-state-bucket-name-is-never-reused.md
  *
  * @param {string} projectBaseName - The project base (e.g. `myapp-cd9ecc-storage`)
- * @param {string} [generation] - 6-hex state-bucket generation; omitted for
- *   legacy projects (pre-generation names remain byte-stable)
+ * @param {string} [generation] - 6-hex state-bucket generation, if any
  * @returns {string} - Valid state bucket name (e.g.
  *   `myapp-storage-pulumi-state-a1b2c3`)
  */
@@ -1577,22 +1490,13 @@ export function deriveEnvAppBucketName(projectConfig, envName) {
 
 /**
  * The backups bucket of a project's further storage region:
- * `<project>-<salt>-<region>-backups` (`<project>-<region>-backups` before the
- * salt existed). The project's first storage region keeps
- * `deriveProjectBucketName(projectConfig, 'backups')`, so a single-region
- * project keeps the one bucket it has always had; which name an environment
- * gets is decided only by chooseBackupsBucket (src/lib/backups-bucket.js).
- *
- * `region` is the STORAGE region slug (an ENDPOINTS key of the store), never
- * the compute region: two compute regions that store in one region share one
- * bucket. The salt separates customers, the region a project's regions, and
- * the `-backups` tail stays last so `*-backups` globs and the e2e sweeps'
- * patterns still match.
- *
- * When that does not fit in 63 characters, the project part is clipped and an
- * 8-hex hash of sha256(projectName \0 salt \0 region \0 backups) goes before
- * `-backups`; the salt and the region are never clipped. The longest slug
- * today, Linode's `us-southeast-1`, leaves 24 characters for the project.
+ * `<project>-<salt>-<region>-backups`. The first storage region keeps
+ * `deriveProjectBucketName(projectConfig, 'backups')`; chooseBackupsBucket
+ * (src/lib/backups-bucket.js) alone picks which. `region` is the STORAGE
+ * slug, never the compute one. `-backups` stays last for the `*-backups`
+ * globs and e2e sweeps. Past 63 characters the project part is clipped and
+ * an 8-hex sha256(projectName \0 salt \0 region \0 backups) goes before
+ * `-backups`; salt and region are never clipped.
  *
  * @param {{ projectName: string, bucketSalt?: string }} projectConfig
  * @param {string} region

@@ -1,27 +1,15 @@
 /**
  * Vultr Cloud Provider
  *
- * All four tiers (PR 2 of the 2026-08 provider expansion, tier-parity wave 1,
- * and the k8s tiers of the 2026-11 k8s-everywhere work; see the
- * vultr-provider-step0-audit plan for the sourced capability audit and
- * live-probe results). The k8s user-data statics render the vultr-*-init.sh
- * boot scripts, and getK8sProgram builds iac/programs/vultr-k8s.js. The k8s
- * tiers need NVMe block storage, which one region lacks
- * (K8S_UNSUPPORTED_REGIONS).
+ * All four tiers; the vultr-provider-step0-audit plan holds the capability
+ * audit. The k8s tiers (iac/programs/vultr-k8s.js) need NVMe block storage,
+ * which one region lacks (K8S_UNSUPPORTED_REGIONS).
  *
- * Vultr-shape notes (vs the Hetzner/DO/Linode templates):
- * - API v2 uses CURSOR pagination (`meta.links.next` → `&cursor=`), not
- *   page/pages — every listing routes through `_walkCursor`.
- * - Firewalls are GROUPS (identity field `description`, not label) whose
- *   rules are INBOUND-ONLY, separate resources with no replace-all PUT:
- *   setFirewallRules is a create-first minimal diff, so a rule it keeps
- *   keeps its id and the group never has none (an empty group is not
- *   enforced), and handed the caller's read it deletes only rules that
- *   read held.
- * - Instances attach at most ONE firewall group (`firewall_group_id`).
+ * - Cursor pagination (`meta.links.next`): every listing uses `_walkCursor`.
+ * - Firewalls are groups (named by `description`) of inbound-only rules;
+ *   see setFirewallRules. An instance takes at most ONE group.
  * - Object-storage keys are per-subscription (see vultr-objectstorage.js).
- * - Rate limit: 400-request burst bucket, 1s reset (live headers
- *   2026-08-08); fetch-retry's 429 backoff covers overruns.
+ * - Rate limit: 400-request burst, 1 s reset; fetch-retry handles 429s.
  *
  * API Documentation: https://www.vultr.com/api/
  */
@@ -227,44 +215,12 @@ export class VultrProvider extends BaseProvider {
 
   /**
    * After a refresh: put back the `vultr:index/firewallRule:FirewallRule`
-   * inputs the refresh poisons (BaseProvider.repairRefreshedState).
-   *
-   * `source` is WRITE-"" / READ-CIDR asymmetric on Vultr. terraform-provider-
-   * vultr v2.27.1 declares it `"" | "cloudflare"` (a rule SOURCE TYPE), but
-   * the API's READ derives an ADDRESS from subnet/subnet_size and returns it
-   * in the same field. `refresh` copies outputs into inputs, so after one
-   * refresh the stack's INPUTS hold a value the provider's own schema
-   * rejects.
-   *
-   * Proven on the live v2 rig (2026-08-20) by diffing two stacks of the same
-   * deploy: the standby, which had only ever been created, against the
-   * primary, which had been refreshed once:
-   *
-   *   standby (cold only)  inputs.source=''          outputs.source='0.0.0.0/0'
-   *   primary (refreshed)  inputs.source='0.0.0.0/0' outputs.source='0.0.0.0/0'
-   *
-   * Both downstream failures come from that one poisoned input:
-   *   - leave it, and `up` diffs it against a program that omits the field.
-   *     `source` is ForceNew, so the diff REPLACES the rule; replacement is
-   *     create-before-delete, so it POSTs a rule byte-identical to the live
-   *     one and Vultr answers `{"error":"This rule is already defined"}`.
-   *   - `ignoreChanges: ['source']` is worse, not better: it substitutes the
-   *     STATE value for the program's, so `up` fails validation outright with
-   *     `expected source to be one of ["" "cloudflare"], got 0.0.0.0/0`.
-   * Both were tried live and failed; neither is a fix, because the bad value
-   * must not survive the refresh at all.
-   *
-   * So the repair is to put inputs back the way a cold deploy leaves them.
-   * Narrow on purpose: one resource type, one field, and only when the value
-   * is outside the schema's own enum, so a legitimate `cloudflare` source
-   * (which we never set today) would be left alone rather than clobbered.
-   *
-   * Remove this when terraform-provider-vultr stops returning an address in a
-   * type field. RULE_SOURCE_VALID is the schema's enum: if the schema itself
-   * changes instead, change it there.
-   *
-   * A no-op when the state holds no Vultr firewall rule or its inputs are
-   * already clean, so the caller imports nothing.
+   * `source` input the refresh poisons (BaseProvider.repairRefreshedState).
+   * The schema takes `"" | "cloudflare"` but the read returns an address, and
+   * refresh copies it into inputs. Narrow on purpose: one type, one field,
+   * only a value outside RULE_SOURCE_VALID (the schema's enum). A no-op when
+   * nothing needs it, so the caller imports nothing.
+   * Why: docs/decisions/2026-08-20-a-vultr-firewall-rule-s-source-is-repaired-after-refresh.md
    * @param {{ deployment?: { resources?: object[] } }} state - exportStack's result, changed in place
    * @returns {string|null} what was repaired, for the log; null when nothing was
    */
@@ -923,30 +879,9 @@ export class VultrProvider extends BaseProvider {
   /**
    * Wait for an instance to be ready: `server_status === 'ok'` AND a real
    * public IPv4 (getPublicIP treats Vultr's '0.0.0.0' placeholder as absent).
-   *
-   * READ THE RIGHT FIELD. Vultr exposes three status-ish fields and only
-   * `server_status` describes the operating system:
-   *
-   *   status        pending|active|suspended|resizing  — SUBSCRIPTION state
-   *   power_status  running|stopped                    — 'running' at create time
-   *   server_status none|locked|installingbooting|ok   — OS state
-   *
-   * Vultr's own POST /v2/instances 202 example returns `status: "pending"`,
-   * `power_status: "running"`, `server_status: "none"` for a machine that does
-   * not exist yet: `status` flips to `active` once the subscription is
-   * provisioned and an IP is assigned, minutes before the OS is up.
-   *
-   * This gate previously read `status === 'active'`, copied verbatim from the
-   * DigitalOcean provider — where `active` genuinely IS the droplet's running
-   * state. Same spelling, different meaning. It returned after 22s in CI run
-   * 31663154544 while the instance was still `installingbooting`, so scale
-   * handed an unroutable IP to waitForSSH, which spent 273s on "Connection
-   * timed out" then "Connection refused" and came within a few attempts of
-   * exhausting its 40-probe budget and failing the scale outright.
-   *
-   * Sibling gates, for the record: Hetzner `status === 'running'`, Linode
-   * `status === 'running'`, Scaleway `state === 'running'` — all OS-level.
-   * Vultr was the only provider gating on a non-OS field.
+   * Only `server_status` is the OS; `status` is the subscription and reads
+   * active minutes before the OS is up.
+   * Why: docs/decisions/2026-08-13-a-vultr-server-is-ready-on-server-status-ok.md
    *
    * @param {string} serverId
    * @param {number} [timeout=VultrProvider.WAIT_FOR_SERVER_TIMEOUT_MS]
@@ -1012,24 +947,13 @@ export class VultrProvider extends BaseProvider {
 
   /**
    * One read of a resizing instance for the stall watch (see
-   * BaseProvider.readResizeState): GET /instances/{id} once, and only
-   * `power_status`, `plan`, `status`, `server_status` and `main_ip`. Only
-   * `stopped` is powered off and only `running` on; a missing or other power
-   * state is unknown (null), which the watch takes as no news. `status` and
-   * `server_status` go into `detail` as Vultr words them, beside
-   * `power_status` (the stall of run 46026681963 read `power_status
-   * stopped, status active, server_status ok`). The id comes from the
-   * stack's state, a UUID; anything else is refused before a request.
-   *
-   * A running instance is also probed: whether it answers on its SSH port
-   * from this machine (lib/tcp-answers.js: a few connects, any of which
-   * answers). Run 46515843791's stalled database never read `stopped`: it
-   * stopped answering 16 minutes into its resize while Vultr reported it
-   * `running` on its old plan for the rest of the hour. The firewall lets
-   * this machine's address reach port 22 (the operator CIDRs), and the probe
-   * needs nothing on the server but its kernel, so it does not depend on the
-   * master, which may be the one resizing. With no public address, the
-   * probe does not run (`reachable: null`).
+   * BaseProvider.readResizeState): one GET /instances/{id}. Only `stopped` is
+   * off and only `running` on; anything else is null (no news). `status` and
+   * `server_status` go into `detail` as worded. A non-UUID id is refused
+   * before a request. A running instance is also probed on its SSH port from
+   * this machine (lib/tcp-answers.js), which needs only the server's kernel,
+   * not the master; no public address means `reachable: null`.
+   * Why: docs/decisions/2026-12-01-every-command-stops-on-a-stalled-resize-and-a-server-that.md
    * @param {string} serverId
    * @param {{ answers?: typeof tcpAnswers }} [opts] - the probe, a test seam
    */
@@ -1194,33 +1118,14 @@ export class VultrProvider extends BaseProvider {
   }
 
   /**
-   * Make a firewall group's INBOUND rules the given set, as a minimal diff.
-   * Vultr has no replace-all endpoint and its rules are immutable
-   * sub-resources with their own ids, so this lists the live rules, creates
-   * the ones the set adds, then deletes the ones it drops. A rule the set
-   * keeps keeps its id, so the rules a k8s program owns (vultr-k8s.js: the
-   * web and the VPC) are where its next refresh looks for them, and a REST
-   * writer (applyOperatorCidrs, the replication rule) changes only its own.
-   *
-   * Creates go first because Vultr does not enforce a group with no rules:
-   * an empty group lets every packet in. So the group never empties on the
-   * way (between the creates and the deletes it holds both sets, the old
-   * one's addresses still let in for those few calls), and an empty set is
-   * refused on a group that has rules (on one with none it is already
-   * true, and nothing is done). It ends where the delete-all-then-recreate
-   * it took over from ended: the group holds exactly the set given.
-   *
-   * A rule is matched on the fields Vultr refuses to repeat (ip_type,
-   * protocol, the network, port; vultrRuleKey, which compares the network
-   * canonically): a set naming one twice makes it once, and a live rule
-   * matching one keeps its notes.
-   *
-   * Every caller builds the set from an earlier read of the group, and
-   * other writers change the group's rules between that read and this
-   * write: the replication rule from a parallel HA step, an access push
-   * from another terminal. Handed that read as `basis`, this deletes only
-   * the rules the read held and the set drops, so a rule made since is
-   * kept. Without one it deletes every live rule the set lacks.
+   * Make a firewall group's INBOUND rules the given set, as a minimal diff
+   * (Vultr has no replace-all; rules are sub-resources with ids): create the
+   * added, then delete the dropped. A kept rule keeps its id, so a k8s
+   * program's refresh still finds its own. Creates go first because Vultr
+   * does not enforce an empty group; an empty set is refused on a group
+   * that has rules. Rules match on vultrRuleKey (the fields Vultr refuses
+   * to repeat). With `basis`, the read the set was built from, only rules
+   * that read held are deleted, so a rule another writer made since stays.
    * @param {string} firewallId - group id
    * @param {object[]} rules - full INBOUND rule set, Vultr shape
    *   {ip_type, protocol, port, subnet, subnet_size, notes?}; read rows work
