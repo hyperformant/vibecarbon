@@ -7,6 +7,7 @@
  * guard's message before any provisioning.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { stubLivePrices } from '../helpers/catalog-fixtures.js';
 
 const errors: string[] = [];
 vi.mock('@clack/prompts', async (orig) => {
@@ -66,6 +67,7 @@ beforeEach(() => {
   vi.spyOn(ScalewayProvider, 'promptApiToken').mockResolvedValue('scw-token');
   // No live catalog: the guard falls back to its name rule, which must still
   // classify STANDARD2-A* as arm64.
+  stubLivePrices(ScalewayProvider);
   vi.spyOn(ScalewayProvider, 'fetchServerTypes').mockResolvedValue(undefined as never);
   exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
     throw new ExitError(code);

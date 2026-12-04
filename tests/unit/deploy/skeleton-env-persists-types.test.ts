@@ -13,7 +13,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { tierOrNull } from '../../../src/lib/deploy/tier-registry.js';
 import { recordedEnv } from '../../_shared/recorded-env.js';
-import { seedCatalog } from '../helpers/catalog-fixtures.js';
+import { seedCatalog, stubLivePrices } from '../helpers/catalog-fixtures.js';
 import { projectConfigStore } from '../helpers/project-config-store.js';
 
 const clackMock = await vi.hoisted(async () => {
@@ -136,6 +136,7 @@ describe('the skeleton save records the sizes the deploy picked', () => {
     restore = seedCatalog(HetznerProvider, 'flux-hetzner-cx23-hel1');
     vi.spyOn(console, 'clear').mockImplementation(() => {});
     vi.spyOn(HetznerProvider, 'promptApiToken').mockResolvedValue('a'.repeat(64));
+    stubLivePrices(HetznerProvider);
     vi.spyOn(HetznerProvider, 'fetchServerTypes').mockResolvedValue(undefined as never);
     vi.spyOn(HetznerProvider, 'promptObjectStorageCredentials').mockResolvedValue({
       accessKey: S3.accessKey,

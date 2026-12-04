@@ -539,6 +539,54 @@ export async function loadCatalog(Provider, walk) {
   }
 }
 
+/**
+ * The server price records a live catalog read (`_prices`, fetchServerTypes)
+ * states for the types this provider picks from (ROLE_CANDIDATES), in
+ * `currency`: one per type and location, or one with location null where
+ * the provider prices a type the same everywhere. Only the candidates: they
+ * are the types the CLI prices, and every plan in every location would make
+ * the per-user cache megabytes.
+ *
+ * @param {{API_BASE: string, _prices: object|null, ROLE_CANDIDATES: Record<string, string[]>}} Provider
+ * @param {string} currency - ISO code
+ * @param {string} catalogPath - the catalog endpoint under API_BASE the prices were read from
+ * @param {string} checked - ISO date
+ * @returns {object[]}
+ */
+export function serverPriceRecords(Provider, currency, catalogPath, checked) {
+  const url = `${Provider.API_BASE}${catalogPath}`;
+  const types = new Set(Object.values(Provider.ROLE_CANDIDATES ?? {}).flat());
+  const records = [];
+  const record = (type, amount, location) => {
+    const price = catalogPrice(amount);
+    if (price === null) return;
+    records.push({
+      item: `server:${type}`,
+      amount: price,
+      currency,
+      unit: 'month',
+      location,
+      source: 'api',
+      url,
+      checked,
+    });
+  };
+  for (const type of types) {
+    const price = Provider._prices?.[type];
+    if (price !== null && typeof price === 'object') {
+      for (const [location, amount] of Object.entries(price)) record(type, amount, location);
+    } else {
+      record(type, price, null);
+    }
+  }
+  return records;
+}
+
+/** Today as a price record's `checked` date (UTC). */
+export function todayIso() {
+  return new Date().toISOString().slice(0, 10);
+}
+
 export class BaseProvider {
   /**
    * Provider display name (e.g., "Hetzner Cloud")
@@ -2044,16 +2092,44 @@ export class BaseProvider {
   }
 
   /**
-   * Billed public IPv4 per server per month, in the account's billing
-   * currency (0 when the server price includes it). Each provider states it
-   * with a dated source. null here: an unknown IPv4 price makes a priced
-   * role set's monthly unknown rather than silently low.
-   * @type {number|null}
+   * The prices no API of this provider states, read from its docs: price
+   * records (src/lib/sizing.js recordMonthly) with source `docs`, and the
+   * billing facts with source `included` (amount 0: IPv4 the server price
+   * includes). Every other price comes from fetchPrices. The last of the
+   * three places src/lib/sizing.js priceOf looks.
+   * @type {object[]}
    */
-  static IPV4_MONTHLY = null;
+  static DOC_PRICES = [];
 
   /**
-   * The currency symbol this provider's prices (`priceFor`, `IPV4_MONTHLY`)
+   * Every price this provider's APIs state, as price records
+   * (src/lib/sizing.js recordMonthly): the catalog's server prices
+   * (serverPriceRecords, over the ROLE_CANDIDATES types) and the extras its
+   * APIs price (IPv4, volume, ingress IP, object storage). An item whose read
+   * fails or answers no price has no record: never a fallback. Never
+   * rejects. src/lib/price-cache.js loadPrices calls it, sets the result as
+   * `_livePrices` and caches it per user.
+   * @param {string} [_apiToken]
+   * @returns {Promise<object[]>}
+   */
+  static async fetchPrices(_apiToken) {
+    throw new Error('fetchPrices() must be implemented by subclass');
+  }
+
+  /**
+   * This run's price records (fetchPrices), and the per-user cache of the
+   * last live read with when it was read (src/lib/price-cache.js). null
+   * until loaded.
+   * @type {object[]|null}
+   */
+  static _livePrices = null;
+  /** @type {object[]|null} */
+  static _cachedPrices = null;
+  /** @type {string|null} */
+  static _cachedPricesAt = null;
+
+  /**
+   * The currency symbol this provider's prices (`priceFor`, price records)
    * are in, for the prices the CLI prints (src/lib/sizing.js formatMonthly).
    * Each provider states it; null here, so a provider that forgets fails the
    * provider contract instead of printing a wrong symbol. A provider whose
@@ -2064,16 +2140,13 @@ export class BaseProvider {
   static CURRENCY = null;
 
   /**
-   * Live pricing a provider reads alongside its catalog, when its API states
-   * it (Hetzner `/v1/pricing`): the billing currency's symbol, and the billed
-   * IPv4 per server per month by location. null before a live read, or when
-   * it failed; `CURRENCY` and `IPV4_MONTHLY` stand then (src/lib/sizing.js
-   * formatMonthly, ipv4MonthlyAt).
+   * The billing currency's symbol, where the provider's API states it per
+   * account (Hetzner `/v1/pricing`). null before a live read, or when it
+   * failed; `CURRENCY` stands then (src/lib/sizing.js formatMonthly,
+   * accountCurrency).
    * @type {string|null}
    */
   static _currency = null;
-  /** @type {Record<string, number>|null} */
-  static _ipv4Monthly = null;
 
   /**
    * Monthly server prices captured by fetchServerTypes from the payload it

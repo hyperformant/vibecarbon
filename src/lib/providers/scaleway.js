@@ -61,7 +61,7 @@ import { canonicalIpRange } from '../cidr.js';
 import { fetchWithRetry } from '../fetch-retry.js';
 import { readOperatorVar } from '../operator-env.js';
 import { pollUntil } from '../retry.js';
-import { catalogPrice } from '../sizing.js';
+import { catalogPrice, HOURS_PER_MONTH } from '../sizing.js';
 import {
   BaseProvider,
   deleteFailure,
@@ -76,7 +76,9 @@ import {
   OPERATOR_LOCKED_PORTS as SHARED_OPERATOR_LOCKED_PORTS,
   RETIRED_DB_PORTS as SHARED_RETIRED_DB_PORTS,
   WG_PORT as SHARED_WG_PORT,
+  serverPriceRecords,
   sweepLabels,
+  todayIso,
   waitUntilServerUp,
 } from './base.js';
 import { transliterateWith } from './cloud-init-ascii.js';
@@ -410,6 +412,44 @@ export function assertAsciiCloudInit(userData) {
   return userData;
 }
 
+/** The product catalog, which prices Instances and block storage (ScalewayProvider.fetchPrices). */
+const PRODUCT_CATALOG_PATH = '/product-catalog/v2alpha1/public-catalog/products';
+
+/**
+ * One zone's products of `productType` (instance, block_storage) from the
+ * product catalog, every page;
+ * null when a page fails or the walk comes up short. A `total_count`
+ * counts only when it is a positive number: the walk ends once it holds
+ * that many, and fails on an empty page before then. Without one (null,
+ * 0, missing) the walk goes on while pages come back full, as the
+ * Instance walk does: a null or 0 count beside a full first page must
+ * not end the walk there, since fr-par-1's DEV1-M, DEV1-S and PLAY2
+ * types are on its second page (2026-12-01). Bounded at 20 pages, like
+ * the Instance walk; a walk that reaches the bound fails, never a
+ * partial catalog.
+ */
+async function walkProducts(zone, productType) {
+  const products = [];
+  for (let page = 1; page <= 20; page++) {
+    const response = await fetchWithRetry(
+      `${ScalewayProvider.API_BASE}/product-catalog/v2alpha1/public-catalog/products` +
+        `?product_types=${productType}&zone=${zone}&page_size=100&page=${page}`,
+    );
+    if (!response.ok) return null;
+    const data = await response.json();
+    const pageProducts = Array.isArray(data.products) ? data.products : [];
+    products.push(...pageProducts);
+    const count = data.total_count;
+    if (typeof count === 'number' && Number.isFinite(count) && count > 0) {
+      if (products.length >= count) return products;
+      if (pageProducts.length === 0) return null; // the pages ran out short of the count
+    } else if (pageProducts.length < 100) {
+      return products;
+    }
+  }
+  return null; // never reached the last page
+}
+
 export class ScalewayProvider extends BaseProvider {
   /**
    * Documented object-storage operational limits (scaleway.com docs FAQ,
@@ -627,9 +667,46 @@ export class ScalewayProvider extends BaseProvider {
     return ScalewayProvider.CPU_CLASSES.includes(family) ? family : null;
   }
 
-  // Billed flexible IPv4 per server per month, EUR: zonal flexible IPv4 at
-  // €0.005/h x 730 h (scaleway.com/en/pricing, read 2026-10-22).
-  static IPV4_MONTHLY = 3.65;
+  // Where the flexible IPv4 price is stated: the pricing page, and the June
+  // 2026 price update post
+  // (https://www.scaleway.com/en/blog/a-transparent-update-on-scaleway-pricing/).
+  static IPV4_PRICING_URL = 'https://www.scaleway.com/en/pricing/elastic-metal/';
+
+  // The price no Scaleway API states (BaseProvider.DOC_PRICES): the zonal
+  // flexible IPv4 every server bills, €0.005 an hour. The product catalog
+  // has no flexible IP product for Instances (its product_types are
+  // instance, block_storage, object_storage and others, none an IP), and
+  // its "Load Balancer IP" is another product.
+  static DOC_PRICES = [
+    {
+      item: 'ipv4',
+      amount: 0.005,
+      currency: 'EUR',
+      unit: 'hour',
+      location: null,
+      source: 'docs',
+      url: ScalewayProvider.IPV4_PRICING_URL,
+      checked: '2026-12-03',
+      note: "the same price is in Scaleway's June 2026 price update post",
+    },
+  ];
+
+  /**
+   * The block storage SKU every volume vibecarbon makes bills as, by zone:
+   * "Volume Low Latency 5K", an SBS volume in the default 5K class. Both the
+   * 40 GB root (an `sbs_volume` that names no class, the compose and k8s
+   * programs and createServer) and the db PVC (scaleway-block-vibecarbon, a
+   * StorageClass with no parameters, which the CSI driver v0.3.6 leaves to
+   * the Block API's default) are created in it; the grid's test pins both
+   * (tests/unit/scripts/cost-grid.test.ts). The catalog's other 5K entry,
+   * "Volume SSD" (volume-bssd), is the Instance API's legacy b_ssd type,
+   * which vibecarbon never creates. Not yet confirmed on an invoice.
+   * @param {string} zone
+   * @returns {string}
+   */
+  static volumeSku(zone) {
+    return `/storage/block/volume-low-latency-5k/${zone}`;
+  }
 
   /**
    * Hours in the month every Scaleway monthly figure is priced at: the
@@ -640,7 +717,7 @@ export class ScalewayProvider extends BaseProvider {
    * they were.
    * @type {number}
    */
-  static HOURS_PER_MONTH = 730;
+  static HOURS_PER_MONTH = HOURS_PER_MONTH;
 
   // Prices are in EUR.
   static CURRENCY = '€';
@@ -967,38 +1044,6 @@ export class ScalewayProvider extends BaseProvider {
       }
       return null; // never reached the last page
     };
-    // One zone's Instance products from the product catalog, every page;
-    // null when a page fails or the walk comes up short. A `total_count`
-    // counts only when it is a positive number: the walk ends once it holds
-    // that many, and fails on an empty page before then. Without one (null,
-    // 0, missing) the walk goes on while pages come back full, as the
-    // Instance walk does: a null or 0 count beside a full first page must
-    // not end the walk there, since fr-par-1's DEV1-M, DEV1-S and PLAY2
-    // types are on its second page (2026-12-01). Bounded at 20 pages, like
-    // the Instance walk; a walk that reaches the bound fails, never a
-    // partial catalog.
-    const walkProducts = async (zone) => {
-      const products = [];
-      for (let page = 1; page <= 20; page++) {
-        const response = await fetchWithRetry(
-          `${ScalewayProvider.API_BASE}/product-catalog/v2alpha1/public-catalog/products` +
-            `?product_types=instance&zone=${zone}&page_size=100&page=${page}`,
-        );
-        if (!response.ok) return null;
-        const data = await response.json();
-        const pageProducts = Array.isArray(data.products) ? data.products : [];
-        products.push(...pageProducts);
-        const count = data.total_count;
-        if (typeof count === 'number' && Number.isFinite(count) && count > 0) {
-          if (products.length >= count) return products;
-          if (pageProducts.length === 0) return null; // the pages ran out short of the count
-        } else if (pageProducts.length < 100) {
-          return products;
-        }
-      }
-      return null; // never reached the last page
-    };
-
     try {
       const zones = Object.keys(ScalewayProvider.REGIONS);
       const walked = await Promise.all(
@@ -1007,7 +1052,7 @@ export class ScalewayProvider extends BaseProvider {
           const [servers, availability, products] = await Promise.all([
             walk(base),
             walk(`${base}/availability`),
-            walkProducts(zone),
+            walkProducts(zone, 'instance'),
           ]);
           return { zone, servers, availability, products };
         }),
@@ -1039,6 +1084,68 @@ export class ScalewayProvider extends BaseProvider {
     } catch {
       return false;
     }
+  }
+
+  /**
+   * The price records (BaseProvider.fetchPrices), in EUR: the product
+   * catalog's server prices (fetchServerTypes) and, per zone, the volume
+   * price per GB (parseVolumePrices). Object storage bills per GB stored,
+   * with no base price, so it has no record. A failed read prices nothing.
+   * @param {string} [apiToken]
+   * @returns {Promise<object[]>}
+   */
+  static async fetchPrices(apiToken) {
+    const checked = todayIso();
+    const [loaded, ...volumes] = await Promise.all([
+      ScalewayProvider.fetchServerTypes(apiToken),
+      ...Object.keys(ScalewayProvider.REGIONS).map(async (zone) => {
+        try {
+          const products = await walkProducts(zone, 'block_storage');
+          return products ? ScalewayProvider.parseVolumePrices(products, checked) : [];
+        } catch {
+          return [];
+        }
+      }),
+    ]);
+    const servers = loaded
+      ? serverPriceRecords(ScalewayProvider, 'EUR', PRODUCT_CATALOG_PATH, checked)
+      : [];
+    return [...servers, ...volumes.flat()];
+  }
+
+  /**
+   * The volume records from block_storage products: per zone, the price per
+   * GB an hour of the volumeSku product (its retail price for `size`
+   * gigabytes). Another currency or unit, or a price catalogPrice refuses,
+   * prices nothing.
+   * @param {object[]} products - product catalog `products[]` entries
+   * @param {string} [checked] - ISO date, today by default
+   * @returns {object[]}
+   */
+  static parseVolumePrices(products, checked = todayIso()) {
+    const records = [];
+    for (const zone of Object.keys(ScalewayProvider.REGIONS)) {
+      const product = products.find((p) => p?.sku === ScalewayProvider.volumeSku(zone));
+      const money = product?.price?.retail_price;
+      if (money?.currency_code !== 'EUR' || product.unit_of_measure?.unit !== 'gigabyte') continue;
+      const size = Number(product.unit_of_measure.size ?? 1);
+      if (!Number.isFinite(size) || size <= 0) continue;
+      const amount = catalogPrice(
+        (Number(money.units ?? 0) * 1e9 + Number(money.nanos ?? 0)) / (size * 1e9),
+      );
+      if (amount === null) continue;
+      records.push({
+        item: 'volume',
+        amount,
+        currency: 'EUR',
+        unit: 'gb-hour',
+        location: zone,
+        source: 'api',
+        url: `${ScalewayProvider.API_BASE}${PRODUCT_CATALOG_PATH}?product_types=block_storage&zone=${zone}`,
+        checked,
+      });
+    }
+    return records;
   }
 
   /**

@@ -34,7 +34,7 @@ afterEach(() => {
   (HetznerProvider as unknown as { _prices: unknown })._prices = null;
   // The live fetch below also records the pricing read.
   delete (HetznerProvider as unknown as { _currency?: unknown })._currency;
-  delete (HetznerProvider as unknown as { _ipv4Monthly?: unknown })._ipv4Monthly;
+  (HetznerProvider as unknown as { _pricingRecords: unknown })._pricingRecords = null;
   HetznerProvider.SERVER_TYPES = originalServerTypes;
   vi.unstubAllGlobals();
 });

@@ -9,7 +9,7 @@
 
 import { fetchWithRetry } from '../fetch-retry.js';
 import { pollUntil } from '../retry.js';
-import { catalogPrice, standbyStandIn } from '../sizing.js';
+import { accountCurrency, catalogPrice, currencySymbol, standbyStandIn } from '../sizing.js';
 import {
   BaseProvider,
   deleteFailure,
@@ -21,7 +21,9 @@ import {
   refusalReason,
   replaceWireguardPeerRules,
   SERVER_VIEW_EVENTS,
+  serverPriceRecords,
   sweepLabels,
+  todayIso,
   WG_PORT,
   waitUntilServerUp,
 } from './base.js';
@@ -313,16 +315,33 @@ export class HetznerProvider extends BaseProvider {
     return family ?? null;
   }
 
-  // Billed primary IPv4 per server per month, USD: GET /v1/pricing
-  // `primary_ips` (type ipv4, price_monthly.net 0.60 in every location),
-  // read 2026-10-22.
-  static IPV4_MONTHLY = 0.6;
-
   // The static currency, for offline use or when `/v1/pricing` can't be
   // read. Prices are in the account's billing currency: `/v1/server_types`
   // does not state it, so fetchServerTypes reads `/v1/pricing` (`_currency`,
-  // `_ipv4Monthly`, see parsePricing). The 2026-10-22 capture was USD.
+  // and the IPv4, floating IP and volume records, see parsePricing).
   static CURRENCY = '$';
+
+  static OBJECT_STORAGE_PRICING_URL = 'https://www.hetzner.com/storage/object-storage';
+
+  // Object storage has no price in /v1/pricing: its base price per month,
+  // one record per billing currency (priceOf takes the account's).
+  static DOC_PRICES = [
+    { amount: 7.99, currency: 'USD' },
+    { amount: 6.49, currency: 'EUR' },
+  ].map(({ amount, currency }) => ({
+    item: 'objectStorage',
+    amount,
+    currency,
+    unit: 'month',
+    location: null,
+    source: 'docs',
+    url: HetznerProvider.OBJECT_STORAGE_PRICING_URL,
+    checked: '2026-10-22',
+  }));
+
+  // The IPv4, floating IP and volume records from `/v1/pricing`, read with
+  // the catalog (fetchServerTypes). null until a live read.
+  static _pricingRecords = null;
 
   // Generic default / prompt seed, and the "e.g. …" in the amd64 guard's error
   // text. Must name something the DEFAULT (EU) region can actually place.
@@ -475,8 +494,9 @@ export class HetznerProvider extends BaseProvider {
   static async fetchServerTypes(apiToken) {
     if (HetznerProvider._locationTypes) return true; // already fetched
 
-    // The billing currency and IPv4 price, asked for in parallel with the
-    // catalog walk. Never rejects: a failed read keeps the statics.
+    // The billing currency and the IPv4, floating IP and volume prices,
+    // asked for in parallel with the catalog walk. Never rejects: a failed
+    // read keeps the static currency and prices nothing.
     const pricing = HetznerProvider.fetchPricing(apiToken);
 
     try {
@@ -528,15 +548,34 @@ export class HetznerProvider extends BaseProvider {
       // ("availability blackout is NOT an empty catalog").
       if (Object.keys(catalog.SERVER_TYPES).length === 0) return false;
 
-      const { currency, ipv4Monthly } = await pricing;
+      const { currency, records } = await pricing;
       Object.assign(HetznerProvider, catalog, {
         _currency: currency,
-        _ipv4Monthly: ipv4Monthly,
+        _pricingRecords: records,
       });
       return true;
     } catch {
       return false;
     }
+  }
+
+  /**
+   * The price records (BaseProvider.fetchPrices): the catalog's server
+   * prices and `/v1/pricing`'s IPv4, floating IP and volume, all in the
+   * account's billing currency. Nothing when `/v1/pricing` could not be
+   * read: the server prices' currency is then unknown, and a price in the
+   * wrong currency is worse than none.
+   * @param {string} apiToken
+   * @returns {Promise<object[]>}
+   */
+  static async fetchPrices(apiToken) {
+    await HetznerProvider.fetchServerTypes(apiToken);
+    const currency = HetznerProvider._currency ? accountCurrency(HetznerProvider) : null;
+    if (!currency) return [];
+    return [
+      ...serverPriceRecords(HetznerProvider, currency, '/server_types', todayIso()),
+      ...(HetznerProvider._pricingRecords ?? []),
+    ];
   }
 
   /**
@@ -596,10 +635,10 @@ export class HetznerProvider extends BaseProvider {
 
   /**
    * Read `GET /v1/pricing` (one object, no pagination) through parsePricing.
-   * Never rejects: a failure answers nulls, so the static CURRENCY and
-   * IPV4_MONTHLY stand and the catalog is not failed over a price label.
+   * Never rejects: a failure answers no currency and no records, so the
+   * static CURRENCY stands and the catalog is not failed over a price label.
    * @param {string} apiToken
-   * @returns {Promise<{currency: string|null, ipv4Monthly: Record<string, number>|null}>}
+   * @returns {Promise<{currency: string|null, records: object[]}>}
    */
   static async fetchPricing(apiToken) {
     try {
@@ -614,35 +653,51 @@ export class HetznerProvider extends BaseProvider {
   }
 
   /**
-   * The billing currency and IPv4 price from a `/v1/pricing` body. Pure, so
-   * the unit fixtures load through it as the live path does.
+   * The billing currency and the price records from a `/v1/pricing` body.
+   * Pure, so the unit fixtures load through it as the live path does.
    *
    * `currency` is the symbol for `pricing.currency`: EUR is `€`, USD is `$`,
-   * any other code is the code and a space (`CHF 7.09`). `ipv4Monthly` is
-   * the net monthly price per location of `pricing.primary_ips` type ipv4,
-   * leaving out a location whose price is not one (catalogPrice: a primary
-   * IPv4 is billed, so a 0 is a broken answer, and IPV4_MONTHLY stands).
-   * Either is null when the body does not state it.
+   * any other code is the code and a space (`CHF 7.09`). `records` are, in
+   * that currency: the primary IPv4 (`ipv4`) and the floating IPv4
+   * (`ingressIp`, the k8s ingress address) per location, and the volume
+   * per GB a month (`volume`). A price that is not one (catalogPrice: a 0 is
+   * a broken answer) has no record; with no currency there are none.
    *
    * @param {unknown} payload - the `/v1/pricing` response body
-   * @returns {{currency: string|null, ipv4Monthly: Record<string, number>|null}}
+   * @param {string} [checked] - the records' ISO date, today by default
+   * @returns {{currency: string|null, records: object[]}}
    */
-  static parsePricing(payload) {
+  static parsePricing(payload, checked = todayIso()) {
     const pricing = payload && typeof payload === 'object' ? payload.pricing : null;
     const code = typeof pricing?.currency === 'string' ? pricing.currency : null;
-    const SYMBOLS = { EUR: '€', USD: '$' };
-    const currency = code ? (SYMBOLS[code] ?? `${code} `) : null;
-
-    const ipv4 = Array.isArray(pricing?.primary_ips)
-      ? pricing.primary_ips.find((ip) => ip?.type === 'ipv4')
-      : null;
-    let ipv4Monthly = null;
-    for (const entry of ipv4?.prices ?? []) {
-      const monthly = catalogPrice(entry?.price_monthly?.net);
-      if (!entry?.location || monthly === null) continue;
-      ipv4Monthly = { ...ipv4Monthly, [entry.location]: monthly };
+    if (!code) return { currency: null, records: [] };
+    const url = `${HetznerProvider.API_BASE}/pricing`;
+    const records = [];
+    const record = (item, amount, unit, location) => {
+      const price = catalogPrice(amount);
+      if (price === null) return;
+      records.push({
+        item,
+        amount: price,
+        currency: code,
+        unit,
+        location,
+        source: 'api',
+        url,
+        checked,
+      });
+    };
+    for (const [item, list] of [
+      ['ipv4', pricing.primary_ips],
+      ['ingressIp', pricing.floating_ips],
+    ]) {
+      const ipv4 = Array.isArray(list) ? list.find((ip) => ip?.type === 'ipv4') : null;
+      for (const entry of ipv4?.prices ?? []) {
+        if (entry?.location) record(item, entry.price_monthly?.net, 'month', entry.location);
+      }
     }
-    return { currency, ipv4Monthly };
+    record('volume', pricing.volume?.price_per_gb_month?.net, 'gb-month', null);
+    return { currency: currencySymbol(code), records };
   }
 
   /**

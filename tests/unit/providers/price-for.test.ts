@@ -227,7 +227,7 @@ function snapshot(P: AnyProvider) {
     '_prices',
     '_typeArch',
     '_currency',
-    '_ipv4Monthly',
+    '_pricingRecords',
   ];
   const saved = keys.map((k) => [k, Object.hasOwn(P, k), P[k]] as const);
   return () => {
@@ -381,10 +381,13 @@ describe('fetchServerTypes captures prices', () => {
         workerType: 'DEV1-M',
       });
       // Servers plus €3.65 billed IPv4 each: 6.55 + 3.65, and
-      // 2 x 14.74 + 6.55 + 3 x 3.65.
+      // 2 x 14.74 + 6.55 + 3 x 3.65. The IPv4 price is documented, not
+      // read (no Scaleway API states it), so the total is an estimate.
       expect(cheapestRoleSet(ScalewayProvider, 'fr-par-1', ['compose'])).toEqual({
         types: { compose: 'DEV1-S' },
         monthly: 10.2,
+        est: true,
+        cached: false,
       });
       expect(
         cheapestRoleSet(ScalewayProvider, 'fr-par-1', ['master', 'db', 'worker'])?.monthly,

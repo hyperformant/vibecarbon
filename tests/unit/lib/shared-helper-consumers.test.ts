@@ -80,19 +80,19 @@ const REGISTRY = [
     ],
   },
   {
-    // What counts as a price: every catalog price parse, and priceFor's
-    // backstop, read through it, so a provider answering 0 (Scaleway's
+    // What counts as a price: every catalog price parse, priceFor's
+    // backstop and every price record (sizing.js recordMonthly) read through
+    // it; scripts/cost-grid.js prices through priceOf, which reads it, so a provider answering 0 (Scaleway's
     // Instance API, 2026-12-01) never prices a server as free.
     helper: 'catalogPrice',
     definition: 'src/lib/sizing.js',
     consumers: [
-      'src/lib/providers/base.js', // priceFor
+      'src/lib/providers/base.js', // priceFor + serverPriceRecords
       'src/lib/providers/hetzner.js', // parseCatalog + parsePricing
       'src/lib/providers/digitalocean.js',
       'src/lib/providers/linode.js',
       'src/lib/providers/vultr.js',
-      'src/lib/providers/scaleway.js', // productMonthlyPrice
-      'scripts/cost-grid.js', // parseHetznerExtras
+      'src/lib/providers/scaleway.js', // productMonthlyPrice + parseVolumePrices
       'tests/e2e/metrics/hetzner-prices.ts', // the e2e cost snapshot
     ],
     deepTests: [

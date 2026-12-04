@@ -44,6 +44,8 @@ import {
   refusalReason,
   replaceWireguardPeerRules,
   SSH_PORT,
+  serverPriceRecords,
+  todayIso,
   WG_PORT,
   waitUntilServerUp,
 } from './base.js';
@@ -145,6 +147,9 @@ export async function walkVultrCursor(init, path, key) {
   }
   return { items, complete: false };
 }
+
+/** The object storage tiers listing, with each tier's base price (VultrProvider.fetchPrices). */
+const OBJECT_STORAGE_TIERS_PATH = '/object-storage/tiers';
 
 /** walkVultrCursor for this file's listings, which answer with the status alone. */
 async function walkCursor(init, path, key) {
@@ -385,9 +390,34 @@ export class VultrProvider extends BaseProvider {
     return VultrProvider.CPU_CLASSES.includes(family) ? family : null;
   }
 
-  // Every instance's public IPv4 is included in its plan price
-  // (vultr.com/pricing, read 2026-10-22).
-  static IPV4_MONTHLY = 0;
+  static BLOCK_STORAGE_PRICING_URL = 'https://www.vultr.com/products/block-storage/';
+
+  // The prices no Vultr API states (BaseProvider.DOC_PRICES). Every
+  // instance's public IPv4 is included in its plan price. The db PVC is 10Gi
+  // on NVMe block storage (vultr-block-storage-vibecarbon, sold from 10 GB).
+  static DOC_PRICES = [
+    {
+      item: 'ipv4',
+      amount: 0,
+      currency: 'USD',
+      unit: 'month',
+      location: null,
+      source: 'included',
+      url: VultrProvider.PRICING_URL,
+      checked: '2026-10-22',
+    },
+    {
+      item: 'volume',
+      amount: 0.1,
+      currency: 'USD',
+      unit: 'gb-month',
+      location: null,
+      source: 'docs',
+      url: VultrProvider.BLOCK_STORAGE_PRICING_URL,
+      checked: '2026-11-26',
+      note: 'www.vultr.com refused automated reads (403) on 2026-11-25 and 2026-11-26; $1 per 10 GB not yet read from this page',
+    },
+  ];
 
   // Prices are in USD.
   static CURRENCY = '$';
@@ -581,6 +611,65 @@ export class VultrProvider extends BaseProvider {
   static async fetchServerTypes(apiToken) {
     const auth = apiToken ? { headers: { Authorization: `Bearer ${apiToken}` } } : {};
     return loadCatalog(VultrProvider, () => walkCursor(auth, '/plans', 'plans'));
+  }
+
+  /**
+   * The price records (BaseProvider.fetchPrices): the plan prices of
+   * `/v2/plans` (public) and, with a token, the object storage base price
+   * per region from `/v2/object-storage/tiers` (parseObjectStorageTiers).
+   * @param {string} [apiToken]
+   * @returns {Promise<object[]>}
+   */
+  static async fetchPrices(apiToken) {
+    const checked = todayIso();
+    const servers = (await VultrProvider.fetchServerTypes(apiToken))
+      ? serverPriceRecords(VultrProvider, 'USD', '/plans', checked)
+      : [];
+    if (!apiToken) return servers;
+    try {
+      const auth = { headers: { Authorization: `Bearer ${apiToken}` } };
+      const { items, complete } = await walkCursor(auth, OBJECT_STORAGE_TIERS_PATH, 'tiers');
+      if (!complete) return servers;
+      return [...servers, ...VultrProvider.parseObjectStorageTiers({ tiers: items }, checked)];
+    } catch {
+      return servers;
+    }
+  }
+
+  /**
+   * The object storage records from a `/v2/object-storage/tiers` body: per
+   * region (a tier's `locations[].region`), the cheapest tier sold there.
+   * A tier with no locations (Legacy, 2026-12-03) is sold nowhere, and a
+   * price that is not one (catalogPrice) prices nothing. Archival tiers
+   * (`_archive` slugs) are skipped: they hold infrequently accessed data,
+   * not the app's uploads or the WAL-G archive a restore reads back.
+   * @param {unknown} payload
+   * @param {string} [checked] - ISO date, today by default
+   * @returns {object[]}
+   */
+  static parseObjectStorageTiers(payload, checked = todayIso()) {
+    const tiers = Array.isArray(payload?.tiers) ? payload.tiers : [];
+    /** @type {Record<string, number>} */
+    const cheapest = {};
+    for (const tier of tiers) {
+      const price = catalogPrice(tier?.price);
+      if (price === null || String(tier.slug ?? '').endsWith('_archive')) continue;
+      for (const location of Array.isArray(tier.locations) ? tier.locations : []) {
+        const region = location?.region;
+        if (typeof region !== 'string' || location.deploy === 'no') continue;
+        if (!(region in cheapest) || price < cheapest[region]) cheapest[region] = price;
+      }
+    }
+    return Object.entries(cheapest).map(([location, amount]) => ({
+      item: 'objectStorage',
+      amount,
+      currency: 'USD',
+      unit: 'month',
+      location,
+      source: 'api',
+      url: `${VultrProvider.API_BASE}${OBJECT_STORAGE_TIERS_PATH}`,
+      checked,
+    }));
   }
 
   /**

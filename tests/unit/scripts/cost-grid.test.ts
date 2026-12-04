@@ -2,27 +2,28 @@
  * scripts/cost-grid.js: the README's "What it costs to run" grid.
  *
  * renderCostGrid and replaceSection are pure. computeEnvMonthly and
- * providerEntry run on the 2026-10-22 catalog fixtures (seedCatalog), never
- * the network, and must give the grid the README published from that
- * snapshot, with each location picked as the deploy wizard picks it for a new project.
+ * providerEntry run on the 2026-10-22 catalog fixtures (seedCatalog, with
+ * each provider's live price records from their own fixtures), never the
+ * network, and must give the grid the README published from that snapshot,
+ * with each location picked as the deploy wizard picks it for a new project.
+ * A price no API states comes from the provider's DOC_PRICES and prints
+ * `est`, as does every total that includes one.
  */
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  BILLING_EXTRAS,
+  BILLED_LINES,
   computeEnvBreakdown,
   computeEnvMonthly,
-  extrasFor,
   main,
-  parseHetznerExtras,
   pricingEntry,
   providerEntry,
   renderCostGrid,
   renderPricingDoc,
   replaceSection,
-  storageLine,
+  storageFor,
 } from '../../../scripts/cost-grid.js';
 import { loadCloudInit } from '../../../src/lib/iac/cloud-init.js';
 import { DigitalOceanProvider } from '../../../src/lib/providers/digitalocean.js';
@@ -30,6 +31,7 @@ import { HetznerProvider } from '../../../src/lib/providers/hetzner.js';
 import { LinodeProvider } from '../../../src/lib/providers/linode.js';
 import { ScalewayProvider } from '../../../src/lib/providers/scaleway.js';
 import { VultrProvider } from '../../../src/lib/providers/vultr.js';
+import { priceOf } from '../../../src/lib/sizing.js';
 import { REPO_ROOT } from '../../_shared/source-files.js';
 import { readCatalogFixture, seedCatalog } from '../helpers/catalog-fixtures.js';
 
@@ -40,6 +42,7 @@ const fixture = {
       id: 'hetzner',
       label: 'Hetzner (USD account)',
       currency: '$',
+      code: 'USD',
       rows: {
         compose: { monthly: 23.59, locations: ['nbg1'] },
         'compose-ha': { monthly: 47.18, locations: ['nbg1', 'fsn1'] },
@@ -51,8 +54,9 @@ const fixture = {
       id: 'scaleway',
       label: 'Scaleway',
       currency: '€',
+      code: 'EUR',
       rows: {
-        compose: { monthly: 21.84, locations: ['fr-par-1'] },
+        compose: { monthly: 21.84, est: true, locations: ['fr-par-1'] },
         'compose-ha': { monthly: 43.68, locations: ['fr-par-1', 'nl-ams-1'] },
         k8s: { monthly: 58.27, locations: ['fr-par-1'] },
         'k8s-ha': { monthly: 94.71, locations: ['fr-par-1', 'nl-ams-1'] },
@@ -68,7 +72,13 @@ describe('renderCostGrid', () => {
       '| Hetzner (USD account) | $23.59 (nbg1) | $65.61 (nbg1) | $107.64 (nbg1 + fsn1) |',
     );
     expect(renderCostGrid(fixture)).toContain(
-      '| Scaleway | €21.84 (fr-par-1) | €58.27 (fr-par-1) | €94.71 (fr-par-1 + nl-ams-1) |',
+      '| Scaleway | €21.84 est (fr-par-1) | €58.27 (fr-par-1) | €94.71 (fr-par-1 + nl-ams-1) |',
+    );
+  });
+
+  it('says what est means', () => {
+    expect(renderCostGrid(fixture)).toMatch(
+      /a price marked est is from the provider's docs, because no API of theirs states it/,
     );
   });
 
@@ -87,6 +97,7 @@ describe('renderCostGrid', () => {
           id: 'vultr',
           label: 'Vultr',
           currency: '$',
+          code: 'USD',
           rows: {
             compose: { monthly: 20, locations: ['ewr'] },
             'compose-ha': { monthly: 40, locations: ['ewr', 'ord'] },
@@ -115,7 +126,9 @@ describe('renderCostGrid', () => {
     expect(renderCostGrid(fixture)).toMatch(/Hetzner bills this account in USD/);
     const eur = {
       ...fixture,
-      providers: [{ ...fixture.providers[0], label: 'Hetzner (EUR account)', currency: '€' }],
+      providers: [
+        { ...fixture.providers[0], label: 'Hetzner (EUR account)', currency: '€', code: 'EUR' },
+      ],
     };
     expect(renderCostGrid(eur)).toMatch(/Hetzner bills this account in EUR/);
   });
@@ -158,9 +171,10 @@ describe('on the 2026-10-22 catalogs', () => {
     [
       DigitalOceanProvider,
       'digitalocean',
-      '| DigitalOcean | $12 (nyc3) | $61 (nyc3) | $98 (nyc3 + tor1) |',
+      // The k8s db volume's price is documented, not read: est.
+      '| DigitalOcean | $12 (nyc3) | $61 est (nyc3) | $98 est (nyc3 + tor1) |',
     ],
-    [VultrProvider, 'vultr', '| Vultr | $10 (ewr) | $51 (ewr) | $82 (ewr + ord) |'],
+    [VultrProvider, 'vultr', '| Vultr | $10 (ewr) | $51 est (ewr) | $82 est (ewr + ord) |'],
     [
       LinodeProvider,
       'linode',
@@ -169,7 +183,8 @@ describe('on the 2026-10-22 catalogs', () => {
     [
       ScalewayProvider,
       'scaleway',
-      '| Scaleway | €14 (fr-par-1) | €59.42 (fr-par-1) | €96.65 (fr-par-1 + nl-ams-1) |',
+      // Every server bills a flexible IPv4 only Scaleway's docs price: est.
+      '| Scaleway | €14 est (fr-par-1) | €59.42 est (fr-par-1) | €96.65 est (fr-par-1 + nl-ams-1) |',
     ],
   ] as const;
 
@@ -183,11 +198,11 @@ describe('on the 2026-10-22 catalogs', () => {
       .sizes.filter((size: { regions: string[] }) => size.regions.includes('nyc3'))
       .map((size: { slug: string }) => size.slug);
     restores.push(seedCatalog(DigitalOceanProvider, '2026-10-22/digitalocean', { drop: { nyc3 } }));
-    expect(computeEnvMonthly(DigitalOceanProvider, 'compose')).toEqual({
+    expect(computeEnvMonthly(DigitalOceanProvider, 'compose')).toMatchObject({
       monthly: 12,
       locations: ['tor1'],
     });
-    expect(computeEnvMonthly(DigitalOceanProvider, 'compose-ha')).toEqual({
+    expect(computeEnvMonthly(DigitalOceanProvider, 'compose-ha')).toMatchObject({
       monthly: 28,
       locations: ['sfo3', 'tor1'],
     });
@@ -195,93 +210,98 @@ describe('on the 2026-10-22 catalogs', () => {
 
   it('computeEnvMonthly gives the brief grid for every provider and supported mode', () => {
     for (const [Provider, id] of EXPECTED) restores.push(seedCatalog(Provider, `2026-10-22/${id}`));
-    expect(computeEnvMonthly(HetznerProvider, 'compose')).toEqual({
+    expect(computeEnvMonthly(HetznerProvider, 'compose')).toMatchObject({
       monthly: 14.09,
       locations: ['nbg1'],
     });
-    expect(computeEnvMonthly(HetznerProvider, 'compose-ha')).toEqual({
+    expect(computeEnvMonthly(HetznerProvider, 'compose-ha')).toMatchObject({
       monthly: 28.18,
       locations: ['nbg1', 'fsn1'],
     });
-    expect(computeEnvMonthly(HetznerProvider, 'k8s')).toEqual({
+    expect(computeEnvMonthly(HetznerProvider, 'k8s')).toMatchObject({
       monthly: 65.61,
       locations: ['nbg1'],
     });
-    expect(computeEnvMonthly(HetznerProvider, 'k8s-ha')).toEqual({
+    expect(computeEnvMonthly(HetznerProvider, 'k8s-ha')).toMatchObject({
       monthly: 107.64,
       locations: ['nbg1', 'fsn1'],
     });
-    expect(computeEnvMonthly(DigitalOceanProvider, 'compose')).toEqual({
+    // Every Hetzner and Linode line is a live price; a documented one is est.
+    expect(computeEnvMonthly(HetznerProvider, 'k8s-ha').est).toBe(false);
+    expect(computeEnvMonthly(LinodeProvider, 'k8s-ha').est).toBe(false);
+    expect(computeEnvMonthly(DigitalOceanProvider, 'compose').est).toBe(false);
+    expect(computeEnvMonthly(DigitalOceanProvider, 'k8s').est).toBe(true);
+    expect(computeEnvMonthly(DigitalOceanProvider, 'compose')).toMatchObject({
       monthly: 12,
       locations: ['nyc3'],
     });
-    expect(computeEnvMonthly(DigitalOceanProvider, 'compose-ha')).toEqual({
+    expect(computeEnvMonthly(DigitalOceanProvider, 'compose-ha')).toMatchObject({
       monthly: 24,
       locations: ['nyc3', 'tor1'],
     });
-    expect(computeEnvMonthly(DigitalOceanProvider, 'k8s')).toEqual({
+    expect(computeEnvMonthly(DigitalOceanProvider, 'k8s')).toMatchObject({
       monthly: 61,
       locations: ['nyc3'],
     });
-    expect(computeEnvMonthly(DigitalOceanProvider, 'k8s-ha')).toEqual({
+    expect(computeEnvMonthly(DigitalOceanProvider, 'k8s-ha')).toMatchObject({
       monthly: 98,
       locations: ['nyc3', 'tor1'],
     });
-    expect(computeEnvMonthly(VultrProvider, 'compose')).toEqual({
+    expect(computeEnvMonthly(VultrProvider, 'compose')).toMatchObject({
       monthly: 10,
       locations: ['ewr'],
     });
-    expect(computeEnvMonthly(VultrProvider, 'compose-ha')).toEqual({
+    expect(computeEnvMonthly(VultrProvider, 'compose-ha')).toMatchObject({
       monthly: 20,
       locations: ['ewr', 'ord'],
     });
     // Servers 20 + 10 + 20, plus per cluster the 10 GB NVMe db volume at
     // 0.10 and no reserved IP: 50 + 1 = 51.
-    expect(computeEnvMonthly(VultrProvider, 'k8s')).toEqual({
+    expect(computeEnvMonthly(VultrProvider, 'k8s')).toMatchObject({
       monthly: 51,
       locations: ['ewr'],
     });
     // Standby master and db 20 + 10, plus its own volume: 51 + 30 + 1.
-    expect(computeEnvMonthly(VultrProvider, 'k8s-ha')).toEqual({
+    expect(computeEnvMonthly(VultrProvider, 'k8s-ha')).toMatchObject({
       monthly: 82,
       locations: ['ewr', 'ord'],
     });
-    expect(computeEnvMonthly(LinodeProvider, 'compose')).toEqual({
+    expect(computeEnvMonthly(LinodeProvider, 'compose')).toMatchObject({
       monthly: 12,
       locations: ['us-iad'],
     });
-    expect(computeEnvMonthly(LinodeProvider, 'compose-ha')).toEqual({
+    expect(computeEnvMonthly(LinodeProvider, 'compose-ha')).toMatchObject({
       monthly: 24,
       locations: ['us-iad', 'us-ord'],
     });
     // Servers 24 + 12 + 24, plus per cluster the reserved IP (0.0068 an hour,
     // 730 hours) and the 10 GB db volume at 0.10: 60 + 4.964 + 1 = 65.964.
-    expect(computeEnvMonthly(LinodeProvider, 'k8s')).toEqual({
+    expect(computeEnvMonthly(LinodeProvider, 'k8s')).toMatchObject({
       monthly: 65.96,
       locations: ['us-iad'],
     });
     // Standby 24 + 12 plus its own reserved IP and volume: 96 + 2 * 5.964.
-    expect(computeEnvMonthly(LinodeProvider, 'k8s-ha')).toEqual({
+    expect(computeEnvMonthly(LinodeProvider, 'k8s-ha')).toMatchObject({
       monthly: 107.93,
       locations: ['us-iad', 'us-ord'],
     });
-    expect(computeEnvMonthly(ScalewayProvider, 'compose')).toEqual({
+    expect(computeEnvMonthly(ScalewayProvider, 'compose')).toMatchObject({
       monthly: 14,
       locations: ['fr-par-1'],
     });
-    expect(computeEnvMonthly(ScalewayProvider, 'compose-ha')).toEqual({
+    expect(computeEnvMonthly(ScalewayProvider, 'compose-ha')).toMatchObject({
       monthly: 28,
       locations: ['fr-par-1', 'nl-ams-1'],
     });
     // DEV1-M twice and DEV1-S, each with a billed IPv4 and a 40 GB root
     // volume, plus the db volume: 2 * 14.74308 + 6.55248 + 3 * 3.65 +
     // 3 * 3.7959708 + 0.000129999 * 11 * 730.
-    expect(computeEnvMonthly(ScalewayProvider, 'k8s')).toEqual({
+    expect(computeEnvMonthly(ScalewayProvider, 'k8s')).toMatchObject({
       monthly: 59.42,
       locations: ['fr-par-1'],
     });
     // Plus a standby DEV1-M and DEV1-S, two IPv4, two roots and its own volume.
-    expect(computeEnvMonthly(ScalewayProvider, 'k8s-ha')).toEqual({
+    expect(computeEnvMonthly(ScalewayProvider, 'k8s-ha')).toMatchObject({
       monthly: 96.65,
       locations: ['fr-par-1', 'nl-ams-1'],
     });
@@ -292,11 +312,13 @@ describe('on the 2026-10-22 catalogs', () => {
     const md = renderCostGrid({
       date: '22 October 2026',
       providers: EXPECTED.map(([Provider]) => providerEntry(Provider)),
-      storage: Object.fromEntries(EXPECTED.map(([Provider, id]) => [id, storageLine(Provider)])),
+      storage: Object.fromEntries(
+        EXPECTED.map(([Provider, id]) => [id, storageFor(Provider).text]),
+      ),
     });
     for (const [, , row] of EXPECTED) expect(md).toContain(row);
     expect(md).toContain(
-      'Hetzner $7.99 (this USD account; €6.49 on EUR accounts), DigitalOcean $5, Vultr $18, Linode $5, Scaleway usage-based (cents at this size)',
+      'Hetzner $7.99 est, DigitalOcean $5 est, Vultr $18, Linode $5, Scaleway usage-based (cents at this size)',
     );
   });
 
@@ -323,9 +345,23 @@ describe('on the 2026-10-22 catalogs', () => {
     for (const name of ['Hetzner', 'DigitalOcean', 'Vultr', 'Linode', 'Scaleway']) {
       expect(md).toContain(`## ${name}`);
     }
-    // DigitalOcean compose: the $12 environment (2 GB droplet) plus the $5 Spaces base.
-    expect(md).toMatch(/\| DigitalOcean \| \$17 \|/);
+    // DigitalOcean compose: the $12 environment (2 GB droplet) plus the $5
+    // Spaces base, which only its docs state.
+    expect(md).toMatch(/\| DigitalOcean \| \$17 est \|/);
     expect(md).toContain('| all | | Load balancer | $0.00 (none) |');
+    expect(md).toContain('| primary | nyc3 | database volume | $1.00 est |');
+    expect(md).toMatch(/\*\*Environment subtotal\*\* \| \*\*\$61\.00 est\*\*/);
+    expect(md).toContain('| primary | us-iad | k8s ingress IP | $4.96 |');
+    // What est means, with every documented price's source.
+    expect(md).toMatch(/- \*\*est:\*\* a price no API of the provider states, read from its docs/);
+    expect(md).toContain(
+      'DigitalOcean block volume ([docs](https://docs.digitalocean.com/products/volumes/details/pricing/), checked 2026-10-22)',
+    );
+    expect(md).toContain(
+      'Vultr block volume ([docs](https://www.vultr.com/products/block-storage/), checked 2026-11-26; www.vultr.com refused',
+    );
+    expect(md).toContain('compose at least 2 GB, 4 GB with the observability add-on');
+    expect(md).not.toContain('never below 4 GB');
     expect(md).not.toContain('\u2014');
   });
 
@@ -336,7 +372,8 @@ describe('on the 2026-10-22 catalogs', () => {
     const entry = providerEntry(HetznerProvider);
     expect(entry.label).toBe('Hetzner (EUR account)');
     expect(entry.currency).toBe('€');
-    expect(storageLine(HetznerProvider)).toBe('€6.49 (this EUR account; $7.99 on USD accounts)');
+    // The documented base price in the account's currency, never the USD one.
+    expect(storageFor(HetznerProvider)).toEqual({ monthly: 6.49, est: true, text: '€6.49 est' });
   });
 
   it('the primary is the location the wizard pre-selects, the standby its default partner', () => {
@@ -392,73 +429,49 @@ describe('the command line', () => {
   });
 });
 
-describe('billing extras', () => {
-  it('the Linode reserved IP bills by the hour whether assigned or not, with its source', () => {
-    const ip = BILLING_EXTRAS.linode.reservedIp as Record<string, unknown>;
-    expect(ip.perHour).toBe(0.0068);
-    expect(ip.hoursPerMonth).toBe(730);
-    expect(String(ip.source)).toMatch(/techdocs\.akamai\.com/);
-    const volume = BILLING_EXTRAS.linode.volume as Record<string, unknown>;
-    expect(volume).toMatchObject({ perGbMonthly: 0.1, gb: 10 });
+describe('billed lines', () => {
+  const restores: Array<() => void> = [];
+  afterEach(() => {
+    for (const restore of restores.splice(0).reverse()) restore();
   });
 
-  it('the Vultr NVMe db volume names its source and date, and a cluster bills no ingress IP', () => {
-    // The domain points at the master, as on DigitalOcean.
-    expect(BILLING_EXTRAS.vultr).not.toHaveProperty('reservedIp');
-    expect(VultrProvider.K8S_FLOATING_IP).toBe(false);
-    const volume = BILLING_EXTRAS.vultr.volume as Record<string, unknown>;
-    expect(volume).toMatchObject({
-      perGbMonthly: 0.1,
-      gb: 10,
-      source: 'https://www.vultr.com/products/block-storage/',
-      checked: '2026-11-26',
-    });
-    // The page refused every automated read, so the price is not yet one
-    // read from it, and the table says so (as Scaleway's root volume does).
-    expect(volume.verified).toBe(false);
-    expect(String(volume.note)).toMatch(/403/);
-    expect(String(volume.note)).toMatch(/2026-11-25 and 2026-11-26/);
-    expect(String(volume.note)).toMatch(/not yet read from this page/);
-    // The same per-cluster rule as DigitalOcean's: the db volume alone.
-    expect(extrasFor(VultrProvider).ingressIp('ewr')).toBe(0);
-    expect(extrasFor(VultrProvider).dbVolume).toBe(0.1 * 10);
-    expect(extrasFor(VultrProvider).rootVolume).toBe(0);
-  });
-
-  it('a DigitalOcean k8s cluster bills no ingress IP, only its db volume (the domain points at the master)', () => {
-    expect(BILLING_EXTRAS.digitalocean).not.toHaveProperty('reservedIp');
+  it('only Hetzner and Linode bill a k8s ingress IP of its own', () => {
+    // DigitalOcean and Vultr point the domain at the master, and Scaleway's
+    // ingress is the master's own flexible IP, which its IPv4 line counts.
+    expect(
+      Object.entries(BILLED_LINES)
+        .filter(([, lines]) => lines.ingressIp)
+        .map(([id]) => id),
+    ).toEqual(['hetzner', 'linode']);
     expect(DigitalOceanProvider.K8S_FLOATING_IP).toBe(false);
-    expect(extrasFor(DigitalOceanProvider).ingressIp('nyc3')).toBe(0);
-    expect(extrasFor(DigitalOceanProvider).dbVolume).toBe(0.1 * 10);
+    expect(VultrProvider.K8S_FLOATING_IP).toBe(false);
   });
 
-  // The product catalog's Volume Low Latency 5K, read 2026-12-01: €0.000129999
-  // per GB, billed by the hour, in all four zones.
-  const LOW_LATENCY_5K = {
-    perGbHour: 0.000129999,
-    hoursPerMonth: 730,
-    source:
-      'https://api.scaleway.com/product-catalog/v2alpha1/public-catalog/products?product_types=block_storage&zone=fr-par-1',
-    checked: '2026-12-01',
-    verified: false,
-  };
-
-  it('the Scaleway root volume is priced as Volume Low Latency 5K from the product catalog, unverified', () => {
-    const root = BILLING_EXTRAS.scaleway.rootVolume as Record<string, unknown>;
-    expect(root).toMatchObject({ ...LOW_LATENCY_5K, gb: 40 });
-    expect(String(root.note)).toMatch(/Volume Low Latency 5K/);
-    expect(String(root.note)).toMatch(/not yet confirmed on an invoice/);
-    // One per server: 40 x 0.000129999 x 730 = €3.80.
-    expect(extrasFor(ScalewayProvider).rootVolume).toBeCloseTo(0.000129999 * 40 * 730, 10);
+  it('the Linode reserved IP bills by the hour, read from its API', () => {
+    restores.push(seedCatalog(LinodeProvider, '2026-10-22/linode'));
+    const ip = priceOf(LinodeProvider, 'ingressIp', 'us-iad');
+    expect(ip).toMatchObject({ live: true, source: 'api' });
+    expect(ip?.monthly).toBeCloseTo(0.0068 * 730, 10);
+    expect(priceOf(LinodeProvider, 'volume', 'br-gru')?.monthly).toBe(0.14);
   });
 
-  it('the Scaleway db volume is priced as the root volume is, unverified', () => {
-    const volume = BILLING_EXTRAS.scaleway.volume as Record<string, unknown>;
-    expect(volume).toMatchObject({ ...LOW_LATENCY_5K, gb: 11 });
-    expect(String(volume.note)).toMatch(/10\.74 GB, billed as 11/);
-    expect(String(volume.note)).toMatch(/Volume Low Latency 5K/);
-    // One per cluster, on top of the root volume every server carries.
-    expect(extrasFor(ScalewayProvider).dbVolume).toBeCloseTo(0.000129999 * 11 * 730, 10);
+  it('the Scaleway volumes are priced as Volume Low Latency 5K from the product catalog', () => {
+    restores.push(seedCatalog(ScalewayProvider, '2026-10-22/scaleway'));
+    const volume = priceOf(ScalewayProvider, 'volume', 'nl-ams-1');
+    expect(volume).toMatchObject({ live: true, source: 'api' });
+    expect(volume?.monthly).toBeCloseTo(0.000129999 * 730, 10);
+    const { items } = computeEnvBreakdown(ScalewayProvider, 'k8s');
+    const root = items.find((i) => i.item === 'master root volume');
+    expect(root?.monthly).toBeCloseTo(0.000129999 * 40 * 730, 10);
+    const db = items.find((i) => i.item === 'database volume');
+    expect(db?.monthly).toBeCloseTo(0.000129999 * 11 * 730, 10);
+  });
+
+  it('a line with no price refuses the grid rather than understate it', () => {
+    restores.push(seedCatalog(LinodeProvider, '2026-10-22/linode', { pricing: null }));
+    expect(() => computeEnvBreakdown(LinodeProvider, 'k8s')).toThrow(
+      /Linode has no ingressIp price in us-iad/,
+    );
   });
 
   it('every Scaleway volume vibecarbon creates takes the default 5,000 IOPS, the class the grid prices', () => {
@@ -476,43 +489,14 @@ describe('billing extras', () => {
       expect(source, path).toMatch(/volume_?[tT]ype: 'sbs_volume'/);
       expect(source, path).not.toMatch(/iops/i);
     }
+    expect(ScalewayProvider.volumeSku('fr-par-1')).toBe(
+      '/storage/block/volume-low-latency-5k/fr-par-1',
+    );
     // The StorageClass the k3s master applies: the heredoc kubectl reads.
     const init = loadCloudInit('scaleway-master-init.sh');
     const storageClass = init.match(/<< SCEOF\n([\s\S]*?)\nSCEOF/)?.[1] ?? '';
     expect(storageClass).toMatch(/name: scaleway-block-vibecarbon/);
     expect(storageClass).toMatch(/provisioner: csi\.scaleway\.com/);
     expect(storageClass).not.toMatch(/parameters|iops/i);
-  });
-
-  it('every declared extra names its source and the date it was checked', () => {
-    for (const [provider, extras] of Object.entries(BILLING_EXTRAS)) {
-      for (const [name, extra] of Object.entries(extras as Record<string, unknown>)) {
-        expect(extra, `${provider}.${name}`).toMatchObject({
-          source: expect.stringMatching(/^https:\/\//),
-          checked: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
-        });
-      }
-    }
-  });
-
-  it('reads the Hetzner floating IP and volume prices from /v1/pricing', () => {
-    const extras = parseHetznerExtras({
-      pricing: {
-        currency: 'USD',
-        floating_ips: [
-          {
-            type: 'ipv4',
-            prices: [{ location: 'nbg1', price_monthly: { net: '3.5000', gross: '4.1650' } }],
-          },
-        ],
-        volume: { price_per_gb_month: { net: '0.0767', gross: '0.0913' } },
-      },
-    });
-    expect(extras).toEqual({ floatingIpMonthly: { nbg1: 3.5 }, volumePerGbMonthly: 0.0767 });
-    expect(parseHetznerExtras(readCatalogFixture('hetzner-pricing-eur'))).toEqual({
-      floatingIpMonthly: null,
-      volumePerGbMonthly: null,
-    });
-    expect(parseHetznerExtras(null)).toEqual({ floatingIpMonthly: null, volumePerGbMonthly: null });
   });
 });

@@ -1,0 +1,367 @@
+{
+  "provider": "vultr",
+  "captured": "2026-12-04",
+  "source": "GET https://api.vultr.com/v2/object-storage/tiers with an account token, verbatim tiers array",
+  "note": "Legacy (tier_004h_0300m) is sold in no location; Archival (tier_008h_0600m_archive, $6) is sold where Standard is but is for infrequently accessed data, so it never prices the app's object storage.",
+  "tiers": [
+    {
+      "slug": "tier_004h_0300m",
+      "sales_name": "Legacy",
+      "sales_desc": "Vultr's historic object storage solution.",
+      "ratelimit_ops_secs": 400,
+      "ratelimit_ops_bytes": 314572800,
+      "is_default": "yes",
+      "price": 6,
+      "disk_gb_price": 0.006,
+      "bw_gb_price": 0.01,
+      "archive_disk_gb_price": 0.006,
+      "locations": [],
+      "id": 1
+    },
+    {
+      "slug": "tier_008h_0600m",
+      "sales_name": "Standard",
+      "sales_desc": "Affordable bulk storage with data readily available.",
+      "ratelimit_ops_secs": 800,
+      "ratelimit_ops_bytes": 629145600,
+      "is_default": "no",
+      "price": 18,
+      "disk_gb_price": 0.018,
+      "bw_gb_price": 0.01,
+      "archive_disk_gb_price": 0.006,
+      "locations": [
+        {
+          "hostname": "ewr1.vultrobjects.com",
+          "name": "New Jersey",
+          "id": 2,
+          "region": "ewr"
+        },
+        {
+          "hostname": "sgp1.vultrobjects.com",
+          "name": "Singapore",
+          "id": 4,
+          "region": "sgp"
+        },
+        {
+          "hostname": "sjc1.vultrobjects.com",
+          "name": "Silicon Valley",
+          "id": 5,
+          "region": "sjc"
+        },
+        {
+          "hostname": "ams1.vultrobjects.com",
+          "name": "Amsterdam",
+          "id": 6,
+          "region": "ams"
+        },
+        {
+          "hostname": "blr1.vultrobjects.com",
+          "name": "Bangalore",
+          "id": 7,
+          "region": "blr"
+        },
+        {
+          "hostname": "del1.vultrobjects.com",
+          "name": "Delhi NCR",
+          "id": 8,
+          "region": "del"
+        },
+        {
+          "hostname": "atl2.vultrobjects.com",
+          "name": "Atlanta",
+          "id": 22,
+          "region": "atl"
+        }
+      ],
+      "id": 2
+    },
+    {
+      "slug": "tier_001k_0800m",
+      "sales_name": "Premium",
+      "sales_desc": "Reliable and durable storage for a variety of uses.",
+      "ratelimit_ops_secs": 1000,
+      "ratelimit_ops_bytes": 838860800,
+      "is_default": "no",
+      "price": 36,
+      "disk_gb_price": 0.036,
+      "bw_gb_price": 0.01,
+      "archive_disk_gb_price": 0.006,
+      "locations": [
+        {
+          "hostname": "ewr1.vultrobjects.com",
+          "name": "New Jersey",
+          "id": 2,
+          "region": "ewr"
+        },
+        {
+          "hostname": "sgp1.vultrobjects.com",
+          "name": "Singapore",
+          "id": 4,
+          "region": "sgp"
+        },
+        {
+          "hostname": "sjc1.vultrobjects.com",
+          "name": "Silicon Valley",
+          "id": 5,
+          "region": "sjc"
+        },
+        {
+          "hostname": "ams1.vultrobjects.com",
+          "name": "Amsterdam",
+          "id": 6,
+          "region": "ams"
+        },
+        {
+          "hostname": "blr1.vultrobjects.com",
+          "name": "Bangalore",
+          "id": 7,
+          "region": "blr"
+        },
+        {
+          "hostname": "del1.vultrobjects.com",
+          "name": "Delhi NCR",
+          "id": 8,
+          "region": "del"
+        },
+        {
+          "hostname": "atl2.vultrobjects.com",
+          "name": "Atlanta",
+          "id": 22,
+          "region": "atl"
+        }
+      ],
+      "id": 3
+    },
+    {
+      "slug": "tier_004k_1000m",
+      "sales_name": "Performance",
+      "sales_desc": "Low-latency storage for datacenter workloads.",
+      "ratelimit_ops_secs": 4000,
+      "ratelimit_ops_bytes": 1048576000,
+      "is_default": "no",
+      "price": 50,
+      "disk_gb_price": 0.05,
+      "bw_gb_price": 0.01,
+      "archive_disk_gb_price": 0.006,
+      "locations": [
+        {
+          "hostname": "ewr2.vultrobjects.com",
+          "name": "New Jersey",
+          "id": 9,
+          "region": "ewr"
+        },
+        {
+          "hostname": "chi3.vultrobjects.com",
+          "name": "Chicago",
+          "id": 10,
+          "region": "ord"
+        },
+        {
+          "hostname": "lax1.vultrobjects.com",
+          "name": "Los Angeles",
+          "id": 11,
+          "region": "lax"
+        },
+        {
+          "hostname": "ams2.vultrobjects.com",
+          "name": "Amsterdam",
+          "id": 12,
+          "region": "ams"
+        },
+        {
+          "hostname": "syd1.vultrobjects.com",
+          "name": "Sydney",
+          "id": 13,
+          "region": "syd"
+        },
+        {
+          "hostname": "lhr1.vultrobjects.com",
+          "name": "London",
+          "id": 14,
+          "region": "lhr"
+        },
+        {
+          "hostname": "sgp2.vultrobjects.com",
+          "name": "Singapore",
+          "id": 15,
+          "region": "sgp"
+        },
+        {
+          "hostname": "nrt1.vultrobjects.com",
+          "name": "Tokyo",
+          "id": 16,
+          "region": "nrt"
+        },
+        {
+          "hostname": "blr2.vultrobjects.com",
+          "name": "Bangalore",
+          "id": 17,
+          "region": "blr"
+        },
+        {
+          "hostname": "sea1.vultrobjects.com",
+          "name": "Seattle",
+          "id": 19,
+          "region": "sea"
+        },
+        {
+          "hostname": "atl1.vultrobjects.com",
+          "name": "Atlanta",
+          "id": 20,
+          "region": "atl"
+        },
+        {
+          "hostname": "mxp1.vultrobjects.com",
+          "name": "Milan",
+          "id": 23,
+          "region": "mxp"
+        }
+      ],
+      "id": 4
+    },
+    {
+      "slug": "tier_010k_5000m",
+      "sales_name": "Accelerated",
+      "sales_desc": "Fast storage for the most demanding write-heavy uses.",
+      "ratelimit_ops_secs": 10000,
+      "ratelimit_ops_bytes": 5242880000,
+      "is_default": "no",
+      "price": 100,
+      "disk_gb_price": 0.1,
+      "bw_gb_price": 0.01,
+      "archive_disk_gb_price": 0.006,
+      "locations": [
+        {
+          "hostname": "ewr2.vultrobjects.com",
+          "name": "New Jersey",
+          "id": 9,
+          "region": "ewr"
+        },
+        {
+          "hostname": "chi3.vultrobjects.com",
+          "name": "Chicago",
+          "id": 10,
+          "region": "ord"
+        },
+        {
+          "hostname": "lax1.vultrobjects.com",
+          "name": "Los Angeles",
+          "id": 11,
+          "region": "lax"
+        },
+        {
+          "hostname": "ams2.vultrobjects.com",
+          "name": "Amsterdam",
+          "id": 12,
+          "region": "ams"
+        },
+        {
+          "hostname": "syd1.vultrobjects.com",
+          "name": "Sydney",
+          "id": 13,
+          "region": "syd"
+        },
+        {
+          "hostname": "lhr1.vultrobjects.com",
+          "name": "London",
+          "id": 14,
+          "region": "lhr"
+        },
+        {
+          "hostname": "sgp2.vultrobjects.com",
+          "name": "Singapore",
+          "id": 15,
+          "region": "sgp"
+        },
+        {
+          "hostname": "nrt1.vultrobjects.com",
+          "name": "Tokyo",
+          "id": 16,
+          "region": "nrt"
+        },
+        {
+          "hostname": "blr2.vultrobjects.com",
+          "name": "Bangalore",
+          "id": 17,
+          "region": "blr"
+        },
+        {
+          "hostname": "sea1.vultrobjects.com",
+          "name": "Seattle",
+          "id": 19,
+          "region": "sea"
+        },
+        {
+          "hostname": "atl1.vultrobjects.com",
+          "name": "Atlanta",
+          "id": 20,
+          "region": "atl"
+        },
+        {
+          "hostname": "mxp1.vultrobjects.com",
+          "name": "Milan",
+          "id": 23,
+          "region": "mxp"
+        }
+      ],
+      "id": 5
+    },
+    {
+      "slug": "tier_008h_0600m_archive",
+      "sales_name": "Archival",
+      "sales_desc": "Ultra low-cost storage for infrequently accessed data.",
+      "ratelimit_ops_secs": 800,
+      "ratelimit_ops_bytes": 629145600,
+      "is_default": "no",
+      "price": 6,
+      "disk_gb_price": 0.018,
+      "bw_gb_price": 0.01,
+      "archive_disk_gb_price": 0.006,
+      "locations": [
+        {
+          "hostname": "ewr1.vultrobjects.com",
+          "name": "New Jersey",
+          "id": 2,
+          "region": "ewr"
+        },
+        {
+          "hostname": "sgp1.vultrobjects.com",
+          "name": "Singapore",
+          "id": 4,
+          "region": "sgp"
+        },
+        {
+          "hostname": "sjc1.vultrobjects.com",
+          "name": "Silicon Valley",
+          "id": 5,
+          "region": "sjc"
+        },
+        {
+          "hostname": "ams1.vultrobjects.com",
+          "name": "Amsterdam",
+          "id": 6,
+          "region": "ams"
+        },
+        {
+          "hostname": "blr1.vultrobjects.com",
+          "name": "Bangalore",
+          "id": 7,
+          "region": "blr"
+        },
+        {
+          "hostname": "del1.vultrobjects.com",
+          "name": "Delhi NCR",
+          "id": 8,
+          "region": "del"
+        },
+        {
+          "hostname": "atl2.vultrobjects.com",
+          "name": "Atlanta",
+          "id": 22,
+          "region": "atl"
+        }
+      ],
+      "id": 6
+    }
+  ]
+}

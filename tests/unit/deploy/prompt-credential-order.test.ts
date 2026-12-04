@@ -14,6 +14,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { stubLivePrices } from '../helpers/catalog-fixtures.js';
 
 const events: string[] = [];
 
@@ -54,6 +55,7 @@ describe('deploy wizard credential order', () => {
       events.push('api-token');
       return 'a'.repeat(64);
     });
+    stubLivePrices(HetznerProvider);
     vi.spyOn(HetznerProvider, 'fetchServerTypes').mockResolvedValue(undefined as never);
     vi.spyOn(HetznerProvider, 'getRegionDefaults').mockReturnValue({
       composeType: 'cpx31',

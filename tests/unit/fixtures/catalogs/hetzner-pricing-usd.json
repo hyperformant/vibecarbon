@@ -1,0 +1,100 @@
+{
+  "provider": "hetzner",
+  "captured": "2026-10-22 (reconstructed)",
+  "source": "Reconstructed: the GET /v1/pricing prices the repo recorded from a USD account on 2026-10-22 (primary IPv4 0.60, floating IPv4 3.50 in every location, volume 0.0767 per GB a month), in the shape parsePricing reads. The USD companion of the 2026-10-22 server_types capture.",
+  "note": "Public pricing shape, no account identifiers.",
+  "pricing": {
+    "currency": "USD",
+    "primary_ips": [
+      {
+        "type": "ipv4",
+        "prices": [
+          {
+            "location": "fsn1",
+            "price_monthly": {
+              "net": "0.6000000000"
+            }
+          },
+          {
+            "location": "nbg1",
+            "price_monthly": {
+              "net": "0.6000000000"
+            }
+          },
+          {
+            "location": "hel1",
+            "price_monthly": {
+              "net": "0.6000000000"
+            }
+          },
+          {
+            "location": "ash",
+            "price_monthly": {
+              "net": "0.6000000000"
+            }
+          },
+          {
+            "location": "hil",
+            "price_monthly": {
+              "net": "0.6000000000"
+            }
+          },
+          {
+            "location": "sin",
+            "price_monthly": {
+              "net": "0.6000000000"
+            }
+          }
+        ]
+      }
+    ],
+    "floating_ips": [
+      {
+        "type": "ipv4",
+        "prices": [
+          {
+            "location": "fsn1",
+            "price_monthly": {
+              "net": "3.5000000000"
+            }
+          },
+          {
+            "location": "nbg1",
+            "price_monthly": {
+              "net": "3.5000000000"
+            }
+          },
+          {
+            "location": "hel1",
+            "price_monthly": {
+              "net": "3.5000000000"
+            }
+          },
+          {
+            "location": "ash",
+            "price_monthly": {
+              "net": "3.5000000000"
+            }
+          },
+          {
+            "location": "hil",
+            "price_monthly": {
+              "net": "3.5000000000"
+            }
+          },
+          {
+            "location": "sin",
+            "price_monthly": {
+              "net": "3.5000000000"
+            }
+          }
+        ]
+      }
+    ],
+    "volume": {
+      "price_per_gb_month": {
+        "net": "0.0767000000"
+      }
+    }
+  }
+}
