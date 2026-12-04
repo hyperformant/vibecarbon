@@ -249,7 +249,7 @@ describe('terminology census', () => {
     }
   });
 
-  it('never mentions the retired Diamond or Agency tiers', () => {
+  it('never mentions the retired Agency tier', () => {
     for (const rel of SURFACES) {
       expect(readRepoFile(rel), `${rel}: Agency`).not.toMatch(/\bAgency\b/);
     }
