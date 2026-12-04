@@ -182,8 +182,8 @@ export function otherARecords(listed, written) {
  * that throws carries what the writes before it returned as `error.written`:
  * scale reads the records back after a failed update (readDnsMove), and a
  * record that landed is judged by its own response there too.
- * @param {Array<{type: string, name: string, value: string, ttl?: number}>} records - the apex, then the wildcard
- * @param {(config: {type: string, name: string, value: string, ttl?: number}) => Promise<ARecord[]>} write
+ * @param {Array<{type: string, name: string, value: string, ttl?: number, proxied?: boolean}>} records - the apex, then the wildcard
+ * @param {(config: {type: string, name: string, value: string, ttl?: number, proxied?: boolean}) => Promise<ARecord[]>} write
  * @returns {Promise<Record<string, ARecord[]>>}
  */
 export async function writeARecords(records, write) {

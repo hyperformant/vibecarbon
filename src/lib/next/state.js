@@ -31,7 +31,7 @@ import { composeRunningServices } from '../status/compose-ps.js';
  *   features?: FeatureLike[],
  * }} [deps]
  * @returns {Promise<
- *   { kind: 'no-project', cwd: string } |
+ *   { kind: 'no-project', cwd: string, subdir?: string } |
  *   { kind: 'project', cwd: string, subdir: string|null, projectConfig: object,
  *     project: { name: string },
  *     localDev: { dockerAvailable: boolean, running: string[] },

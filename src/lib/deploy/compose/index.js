@@ -149,6 +149,8 @@ export async function sshRun(ip, sshKeyPath, command, options = {}) {
  * @param {string} command
  * @param {object} [options] - Same options as sshRun, plus `what` for the message.
  * @param {string} [options.what] - Human description used in the thrown error.
+ * @param {number} [options.timeout] - passed to sshRun
+ * @param {string} [options.input] - passed to sshRun
  * @param {Function} [options.runImpl] - DI seam for tests, so the throw-on-false
  *   contract is assertable without mocking this module.
  * @returns {Promise<string|true>} sshRun's output on success
@@ -1591,7 +1593,7 @@ async function composeVolumeFreeBytes(ip, sshKeyPath) {
  * @param {string} ip
  * @param {string} sshKeyPath
  * @param {string} projectName
- * @param {{ backup: string, lineage: string, target: 'latest' | string, recoveryConf: string, requiredBytes?: number, assertWritable: () => Promise<'writable' | 'lifted' | 'unknown'> }} restore
+ * @param {{ backup: string, lineage: string, target: 'latest' | string, recoveryConf: string, requiredBytes?: number, rerun?: string, assertWritable: () => Promise<'writable' | 'lifted' | 'unknown'> }} restore
  *   `lineage`: the system identifier whose folder holds `backup`. `target`:
  *   'latest' or the PITR instant, for messages. `requiredBytes`: for the
  *   free-space check. `assertWritable`: runs before `.vc-prev` goes.

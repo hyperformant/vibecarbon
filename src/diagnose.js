@@ -992,7 +992,7 @@ function tierOf(envConfig) {
  * assert the dispatch without any real SSH or kubectl. Returns the branch
  * taken ('compose' | 'k8s').
  *
- * @param {{envConfig: object}} ctx
+ * @param {{envConfig: object, [key: string]: any}} ctx passed whole to the collector
  * @param {{collectCompose?: (ctx: any) => Promise<void>, collectK8s?: (ctx: any) => Promise<void>}} [deps]
  * @returns {Promise<'compose'|'k8s'>}
  */

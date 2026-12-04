@@ -115,7 +115,7 @@ export function resolveBackupConfig(envConfig) {
  * has possibly changed which provider is in play) — share one
  * implementation instead of duplicating the error message.
  * @param {{region?: string|null}} args
- * @param {typeof BaseProvider} Provider
+ * @param {typeof import('../providers/base.js').BaseProvider} Provider
  */
 export function assertValidRegionFlag(args, Provider) {
   if (args.region && !Object.hasOwn(Provider.REGIONS, args.region)) {
@@ -139,7 +139,7 @@ export function assertValidRegionFlag(args, Provider) {
  *
  * @param {{yes?: boolean, provider?: string|null}} args
  * @param {{provider?: string, deployMode?: string}} envConfig
- * @returns {Promise<{envConfig: object, Provider: typeof BaseProvider}>}
+ * @returns {Promise<{envConfig: object, Provider: typeof import('../providers/base.js').BaseProvider}>}
  */
 export async function resolveProvider(args, envConfig) {
   const registryIds = listProviders().map(({ id }) => id);

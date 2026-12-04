@@ -639,11 +639,11 @@ export async function onboardDomain(secretKey, domain = null, options = {}) {
  * triple flow as getApiToken.
  *
  * @param {string} [projectName]
- * @param {{ save?: boolean, force?: boolean, skipPrompts?: boolean }} [options]
+ * @param {{ save?: boolean, force?: boolean, skipPrompts?: boolean, deferSave?: boolean }} [options]
  *   skipPrompts: never fall through to the interactive prompt — return
  *   null instead when env vars are missing (same non-TTY contract as the
  *   sibling modules).
- * @returns {Promise<{accessKey: string, secretKey: string}|null>}
+ * @returns {Promise<{accessKey: string, secretKey: string, source?: string, save?: () => Promise<unknown>}|null>}
  */
 export async function getS3Credentials(projectName, options = {}) {
   const { save = true, force = false, skipPrompts = false, deferSave = false } = options;

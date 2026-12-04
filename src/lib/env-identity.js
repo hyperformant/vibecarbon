@@ -124,7 +124,7 @@ export function resolveEnvSeed(projectConfig, envName) {
  * deploy once the environment is live again, so a record never outlives the
  * rebuild it was kept for. Drops the map entirely when it empties.
  *
- * @template {{ destroyedEnvironments?: Record<string, any> }} T
+ * @template {{ destroyedEnvironments?: Record<string, any>, [key: string]: any }} T
  * @param {T} projectConfig
  * @param {string} envName
  * @returns {T}

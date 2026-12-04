@@ -733,7 +733,7 @@ async function upStackImpl(stackName, program, options = {}) {
  * @param {import('@pulumi/pulumi/automation').Stack} stack
  * @param {string} stackName
  * @param {'pre-up refresh' | 'pre-destroy refresh' | 'pre-read refresh'} label
- * @param {{ onOutput?: (out: string) => void }} options
+ * @param {{ onOutput?: (out: string) => void, projectDir?: string }} options
  * @returns {Promise<boolean>} whether the refresh finished
  */
 async function refreshBestEffort(stack, stackName, label, options) {

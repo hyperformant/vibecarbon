@@ -71,6 +71,9 @@ export function sshKeyPathFor(environment, cwd = process.cwd()) {
  *   changed key for an already-pinned host — so a MITM against an established
  *   env fails, while destroy→redeploy (same IP, new key, re-seeded on
  *   provision) does not spuriously hard-fail.
+ *
+ * @param {string} [env]
+ * @param {{ firstConnect?: boolean, sshKeyPath?: string }} [options]
  */
 function sshHostKeyOpts(env, { firstConnect = false, sshKeyPath } = {}) {
   if (!env) {
@@ -399,6 +402,7 @@ const SCP_RETRY_DELAY_MS = 5000;
  *   ladder is exhausted (see below).
  * @param {string} [options.what] - label for the retry log; defaults to the
  *   destination argument.
+ * @param {number} [options.timeout] - passed to runCommandAsync
  * @returns {Promise<string|boolean|null>} runCommandAsync's result, or null
  *   when ignoreError swallowed an exhausted ladder.
  */

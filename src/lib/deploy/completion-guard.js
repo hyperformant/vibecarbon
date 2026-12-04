@@ -29,7 +29,7 @@ let registered = false;
  * Pure decision function (exported for unit tests): given the guard state and
  * the code the process is exiting with, decide whether to fail the exit.
  * @param {{armed:boolean, completed:boolean, exitCode:number|null|undefined}} state
- * @returns {{fail:boolean, message?:string}}
+ * @returns {{fail:boolean, message?:string, exitCode?:number}}
  */
 export function evaluateExitGuard({ armed: isArmed, completed: isCompleted, exitCode }) {
   if (!isArmed || isCompleted) return { fail: false };

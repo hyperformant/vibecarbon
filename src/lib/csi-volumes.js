@@ -108,7 +108,7 @@ export function parseCsiPersistentVolumes(payload) {
     try {
       doc = JSON.parse(doc);
     } catch {
-      return { volumes: [], skippedDrivers: [] };
+      return { volumes: [], skippedDrivers: [], unreadable: [] };
     }
   }
   const items = Array.isArray(doc?.items) ? doc.items : [];

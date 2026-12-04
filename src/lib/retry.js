@@ -9,6 +9,10 @@
  */
 import { setTimeout as sleep } from 'node:timers/promises';
 
+/**
+ * @param {(attempt: number) => any} fn
+ * @param {{ delaysMs?: number[], isTransient?: (err: any) => boolean, onRetry?: (err: any, attempt: number) => void }} [options]
+ */
 export async function runWithRetry(
   fn,
   { delaysMs = [5000, 5000], isTransient = () => true, onRetry } = {},

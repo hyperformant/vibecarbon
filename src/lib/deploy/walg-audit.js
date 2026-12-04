@@ -150,7 +150,7 @@ function tail(text, max = 400) {
  * Parse the probe's `KEY=value` stdout into a structured record. Pure.
  *
  * @param {string} raw Combined stdout of WALG_AUDIT_PROBE.
- * @returns {{outcome: 'skip'|'fail'|'probed'|'unreadable', reason: string, prefix: string,
+ * @returns {{outcome: 'skip'|'fail'|'probed'|'unreadable', reason: string, prefix: string, recovery?: string,
  *   listStatus: number|null, listOutput: string, archiver: {archivedCount: number|null,
  *   failedCount: number|null, lastArchivedWal: string, lastFailedWal: string,
  *   lastArchivedTime: string, lastFailedTime: string, currentlyFailing: boolean,

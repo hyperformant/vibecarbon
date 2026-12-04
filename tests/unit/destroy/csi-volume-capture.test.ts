@@ -206,6 +206,7 @@ describe('parseCsiPersistentVolumes — what it deliberately does NOT claim', ()
     expect(parseCsiPersistentVolumes('<html>gateway timeout</html>')).toEqual({
       volumes: [],
       skippedDrivers: [],
+      unreadable: [],
     });
   });
 

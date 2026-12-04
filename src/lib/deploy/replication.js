@@ -226,6 +226,8 @@ export function buildReplicationHbaLines(cidrs) {
  *   standby intent, strips the source's `.vc-*`, stamps `.vc-reseed-id` and
  *   writes `.vc-reseed-ready` last for db-guard.sh. Prints `RESEED_STAGED <id>`
  *   or `RESEED_SKIPPED`.
+ * @param {number|null} [opts.basebackupDeadlineS=null]
+ * @param {string|null} [opts.intent=null]
  * @returns {string}
  */
 export function buildStagedBasebackupScript({
@@ -1470,7 +1472,7 @@ function newReseedAttempt() {
  *
  * @param {object} o
  * @param {(argv: string[], opts?: {input?: string, timeout?: number}) => Promise<string>} o.kubectl  standby cluster
- * @param {(attempt: string, bounds: {basebackupDeadlineS: number}) => string} o.stageScript  buildStagedBasebackupScript({... inPlaceAttempt: attempt, basebackupDeadlineS})
+ * @param {(attempt: string, bounds: {basebackupDeadlineS: number, intent?: string|null}) => string} o.stageScript  buildStagedBasebackupScript({... inPlaceAttempt: attempt, basebackupDeadlineS})
  * @param {string} o.envName
  * @param {() => Promise<{sizeBytes?: number}|void>} [o.beforeStage] runs after the guard, before the stage; the size it returns bounds the stage
  * @param {boolean} [o.requireRecovery=true] false only for the cold deploy's
@@ -1853,7 +1855,7 @@ function describeContainerState(status) {
  * The pod half of the guard: the wrapper command, its mount, the role mount,
  * and a running db container to restart.
  *
- * @returns {{ok: true, uid: string, restartCount: number, containerID: string} | {ok: false, reason: string, missing?: true}}
+ * @returns {{ok: true, uid: string, restartCount: number, containerID: string} | {ok: false, reason: string, missing?: true, notRunning?: true}}
  */
 function evaluateDbGuardPod(podJson) {
   let pod;
@@ -1926,7 +1928,7 @@ function evaluateDbGuardPod(podJson) {
  * @param {string} intent the vibecarbon-db-role ConfigMap's VC_WALG_ROLE_INTENT ('' when absent)
  * @param {{requireRecovery?: boolean}} [o] false only for the cold deploy's
  *   seed, whose standby runs as its own primary until the swap
- * @returns {{ok: true, uid: string, restartCount: number, containerID: string, inRecovery: string} | {ok: false, reason: string, missing?: true}}
+ * @returns {{ok: true, uid: string, restartCount: number, containerID: string, inRecovery: string, standbySignal?: true} | {ok: false, reason: string, missing?: true, notRunning?: true}}
  */
 export function evaluateDbGuardSupport(
   podJson,
@@ -1992,7 +1994,7 @@ export function evaluateDbGuardSupport(
  * @param {(argv: string[], opts?: object) => Promise<string>} kubectl
  * @param {{envName?: string, requireRecovery?: boolean}} o requireRecovery
  *   false only for the cold deploy's seed (DB_IN_PLACE_STOP_UNSEEDED)
- * @returns {Promise<{ok: true, uid: string, restartCount: number, containerID: string, inRecovery: string}>}
+ * @returns {Promise<{ok: true, uid: string, restartCount: number, containerID: string, inRecovery: string, standbySignal?: true, intent: string}>}
  */
 export async function assertLiveDbGuardSupportsReseed(
   kubectl,
@@ -2402,6 +2404,12 @@ export async function fenceDatabaseWrites({
  * SYSTEM RESET default_transaction_read_only, pg_reload_conf(), read back off.
  * Never throws: the caller reports the manual fix.
  *
+ * @param {object} opts
+ * @param {(sql: string, opts?: { readWrite?: boolean }) => Promise<string>} opts.exec - psql on the fenced server
+ * @param {number} [opts.deadlineMs]
+ * @param {number} [opts.pollMs]
+ * @param {(ms: number) => Promise<any>} [opts.sleep]
+ * @param {() => number} [opts.now]
  * @returns {Promise<boolean>} true when it reads back off
  */
 export async function unfenceDatabaseWrites({

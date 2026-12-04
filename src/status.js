@@ -1118,7 +1118,7 @@ function statusProviderId(envConfig) {
  * server-status probe + its token gate) use: statusProviderId's.
  *
  * @param {{provider?: string}|null|undefined} [envConfig]
- * @returns {typeof BaseProvider}
+ * @returns {typeof import('./lib/providers/base.js').BaseProvider}
  */
 function resolveEnvProvider(envConfig) {
   return getProviderClass(statusProviderId(envConfig));
@@ -1231,7 +1231,6 @@ function formatServerLines(servers, checks) {
           formatContainerRow(
             {
               name: a.name,
-              container: a.name,
               health: ADDON_ROW_HEALTH[a.state] ?? 'unknown',
               label: a.state,
               detail: a.reason,
@@ -1252,7 +1251,6 @@ function formatServerLines(servers, checks) {
             formatContainerRow(
               {
                 name: `${ns}/${p.name}`,
-                container: `${ns}/${p.name}`,
                 health: p.health || 'unhealthy',
                 label: p.reason,
                 detail: p.detail || '',
@@ -1268,7 +1266,6 @@ function formatServerLines(servers, checks) {
         formatContainerRow(
           {
             name: ns,
-            container: ns,
             health: 'unknown',
             label: `${n.healthy}/${n.total} healthy`,
             detail: '',
