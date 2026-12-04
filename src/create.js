@@ -1693,7 +1693,6 @@ export {
   getPackageManagerVersion,
   isCI,
   PLACEHOLDERS,
-  RECOMMENDED_VERSIONS,
   runCommand,
   SECRET_PLACEHOLDERS,
   SPEC,
