@@ -553,6 +553,17 @@ describe('scaleServers: the fenced cutover (single-server compose)', () => {
     expect(provider.deleteServer).not.toHaveBeenCalledWith('old-id');
   });
 
+  it('a failed app.env read on the old server stops the scale, deletes the new server and keeps the old one', async () => {
+    reset();
+    h.state.sshFail = '/opt/myapp/app.env';
+    const { provider, ctx } = makeCtx();
+    await expect(SCALE_EFFECTS.scaleServers(ctx)).rejects.toThrow(
+      /could not read app\.env on the old server 1\.1\.1\.1 .*so scale stopped/,
+    );
+    expect(provider.deleteServer).toHaveBeenCalledWith('new-id');
+    expect(provider.deleteServer).not.toHaveBeenCalledWith('old-id');
+  });
+
   it('a DNS update that fails with every record still on the old server is before the flip: full rollback', async () => {
     reset();
     h.state.dnsError = 'dns api 500';
