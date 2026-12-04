@@ -358,12 +358,17 @@ describe('sshRunScript', () => {
     const [exec] = mockRun.mock.calls[1] as [string[]];
     const execDashIdx = exec.indexOf('--');
     expect(exec[execDashIdx + 1]).toBe('root@1.2.3.4');
-    expect(exec[execDashIdx + 2]).toMatch(/^'bash' '\/tmp\/vb-script-[^']+\.sh'$/);
+    // A random UUID: root runs this path, so no other user may guess it.
+    expect(exec[execDashIdx + 2]).toMatch(
+      /^'bash' '\/tmp\/vb-script-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.sh'$/,
+    );
 
     const [cleanup] = mockRun.mock.calls[2] as [string[]];
     const cleanDashIdx = cleanup.indexOf('--');
     expect(cleanup[cleanDashIdx + 1]).toBe('root@1.2.3.4');
-    expect(cleanup[cleanDashIdx + 2]).toMatch(/^'rm' '-f' '\/tmp\/vb-script-[^']+\.sh'$/);
+    expect(cleanup[cleanDashIdx + 2]).toMatch(
+      /^'rm' '-f' '\/tmp\/vb-script-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.sh'$/,
+    );
   });
 
   it('runs remote cleanup even when the script execution throws', async () => {
