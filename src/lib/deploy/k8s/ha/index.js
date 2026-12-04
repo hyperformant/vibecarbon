@@ -397,24 +397,16 @@ export async function prepareReplicationTransport({
 }
 
 /**
- * Belt for the k8s-ha scale flow (item I-1): re-establish the replication
- * TRANSPORT after a node resize rebooted the database node(s). It does NOT
- * re-seed — streaming replication resumes on its own once the tunnel + gateway
- * are back; this only restores the plumbing that the reboot dropped.
- *
- * With the systemd persistence unit in place (exchangeAndBringUpTunnel writes
- * it), wg0 is already recreated at boot — but this belt makes recovery prompt
- * and self-healing regardless:
+ * Re-establish the replication transport after a k8s-ha scale's node resize
+ * rebooted the database node(s) (item I-1). No re-seed: streaming replication
+ * resumes on its own once the tunnel and gateway are back.
  *   1. Re-run exchangeAndBringUpTunnel (idempotent): recreates wg0 on both
- *      database nodes AND (re)installs the systemd unit, so an env deployed
- *      before this fix gets persistence retrofitted during scale.
- *   2. Per cluster: re-apply the gateway manifest, then restart the
- *      `repl-gateway` Deployment. Its pod crash-looped while wg0 was gone (it
- *      could not bind its tunnel IP); a fresh pod binds cleanly now wg0
- *      exists, skipping the up-to-5-min CrashLoopBackOff that otherwise wedges
- *      the primary's post-resize `kubectl wait --for=Ready pods --all -n vibecarbon`.
- *
- * All args mirror setupReplication's. Same known-hosts pinning + sshOpts.
+ *      database nodes and (re)installs its systemd unit.
+ *   2. Per cluster: re-apply the gateway manifest and restart `repl-gateway`.
+ *      Its pod crash-looped while wg0 was gone; a fresh pod binds at once,
+ *      skipping a CrashLoopBackOff of up to 5 min that would wedge the
+ *      primary's post-resize `kubectl wait --for=Ready pods --all`.
+ * Args mirror setupReplication's, with the same known-hosts pinning.
  *
  * @param {object} options
  * @param {string} options.primaryIp - primary master node IP (SSH/kubectl target)

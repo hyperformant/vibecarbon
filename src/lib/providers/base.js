@@ -1747,22 +1747,15 @@ export class BaseProvider {
   }
 
   /**
-   * Whether a resource destroy's sweeps name is still on the account: the
-   * read that may take back a line they recorded about it
-   * (withdrawGoneSweepLines in src/destroy.js). A sweep's delete was refused
-   * or failed, a later step of the same destroy (the stack's second `pulumi
-   * destroy`) may have removed it since, and only this answer can say so.
-   *
-   * By the identity the sweep used: the backstop's firewall, SSH key or
-   * network by its exact name (deleteFirewallByName, deleteSSHKeyByName,
-   * deleteNetworkByName, `labels` being the stack's project and environment
-   * for a provider that tags its networks), and a reserved or floating IP
-   * by its address. Read only, never a delete.
-   *
-   * `false` only when the provider proves it is not there: a listing read
-   * whole without it (listedInWhole), or a read by address that answers
-   * not found. Anything else throws, so the line stays. Each provider
-   * answers the kinds its sweeps record; this default answers none.
+   * Whether a resource destroy's sweeps name is still on the account, so
+   * withdrawGoneSweepLines (src/destroy.js) can take back a line a later step
+   * of the same destroy made false. Read only, by the sweep's identity: a
+   * firewall, SSH key or network by its exact name (`labels` being the stack's
+   * project and environment for a provider that tags its networks), a reserved
+   * or floating IP by its address. `false` only on proof: a listing read whole
+   * without it (listedInWhole), or a read by address that answers not found.
+   * Anything else throws, so the line stays. This default answers no kind.
+   * Why: docs/decisions/2026-11-30-a-sweep-line-a-second-pass-made-false-is-withdrawn-on-the.md
    * @param {'firewall'|'ssh-key'|'network'|'reserved-ip'} kind
    * @param {string} _name - the name, or the IP's address
    * @param {{project?: string, environment?: string}} [_labels]

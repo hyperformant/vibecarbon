@@ -1,37 +1,15 @@
 /**
- * carbon-autoscaler node-group state machine — the correctness core of the
- * service. For every node group defined in the config (Task 2's
- * config.json contract) it tracks three quantities (VSHN model):
+ * carbon-autoscaler node-group state machine. Per node group in the config it
+ * tracks (VSHN model): desired, the target size CA wants, which mutators move
+ * between refreshes and every refresh() snaps to reality plus in-flight intents
+ * (the cloud is authoritative); in-flight, creates not yet visible and deletes
+ * not yet gone; reality, the label-scoped `provider.listServers()` snapshot.
  *
- *   - desired    — the target size CA wants. Mutators (increaseSize/
- *                  decreaseTargetSize/deleteNodes) bump/lower it
- *                  synchronously between refreshes; every refresh() then
- *                  SNAPS it to reality + in-flight intents (see refresh()'s
- *                  docstring) rather than merely clamping it — the cloud is
- *                  always authoritative.
- *   - in-flight  — creates issued but not yet visible in the cloud
- *                  ("creating" intents) and deletes issued but not yet
- *                  gone ("deleting" markers).
- *   - reality    — the label-scoped `provider.listServers()` snapshot
- *                  taken by the last refresh().
- *
- * The RPC layer (Task 5) has a hard 5s deadline per call, so every public
- * mutator here records intent and returns; the actual
- * provider.createServer()/deleteServer() calls run in the BACKGROUND
- * (fire-and-forget from the caller's perspective) and their outcomes are
- * folded back into group state asynchronously.
- *
- * Concurrency: a single FIFO promise-chain mutex (`this._lock`) serializes
- * every state MUTATION across every group (refresh's reconcile step,
- * increaseSize/decreaseTargetSize's desired-size math, deleteNodes'
- * bookkeeping, and the background create/delete callbacks folding their
- * outcome back in). This is what makes a Refresh<->IncreaseSize interleave
- * safe: whichever call reaches the lock first fully completes its
- * bookkeeping before the next one starts, so a concurrent bump can never be
- * silently overwritten by a reconcile computed from stale state. The
- * cloud API calls themselves (createServer/deleteServer/listServers) are
- * deliberately OUTSIDE the lock — only the bookkeeping that reads/writes
- * group state re-enters it via `_runLocked`.
+ * The RPC layer has a 5 s deadline per call, so a mutator records intent and
+ * returns; createServer/deleteServer run in the background and fold their
+ * outcome back in. One FIFO promise-chain mutex (`this._lock`, `_runLocked`)
+ * serializes every state mutation across groups, so a refresh never overwrites
+ * a concurrent bump with stale state. Cloud API calls stay outside the lock.
  */
 
 import { randomInt } from 'node:crypto';

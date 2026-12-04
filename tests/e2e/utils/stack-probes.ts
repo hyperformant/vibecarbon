@@ -1,36 +1,15 @@
 /**
  * Per-provider "is this recorded resource gone?" probes for the stale-stack
  * sweep (sweep-run-stacks.ts). One GET by id: 404 is gone, 2xx is present,
- * anything else (401, 429, 5xx, a thrown error) and any type without a probe
- * is unknown, which keeps the stack. A wrong "gone" would delete the only
- * record of a live resource; a wrong "unknown" costs one S3 object.
+ * anything else, and any type without a probe, is unknown, which keeps the
+ * stack. A wrong "gone" would delete the only record of a live resource.
  *
- * A probe is never removed, even when no program makes its type any more:
- * an older stack still records it, and without the probe that stack is kept
- * forever (#601). stack-probes-census.test.ts freezes the list.
- *
- * Type tokens come from the SDK classes (`Class.__pulumiType`), never from
- * hand-typed strings, and stack-probes-census.test.ts walks src/lib so a new
- * resource type in a program cannot ship without a probe here.
- *
- * Id formats (the provider packages document each import id; the state id is
- * the same value):
- * - hcloud NetworkSubnet: "<network id>-<ip range>", so the network is probed.
- *   FloatingIpAssignment: the floating IP id. All others: the numeric id.
- * - digitalocean Tag: the tag name. ReservedIp: the address. ReservedIpAssignment:
- *   the address from inputs/outputs (or an import id "<ip>,<droplet id>"); it
- *   is gone when its IP is gone, and never confirmed present from the IP alone.
- *   Others: the API id.
- * - linode ReservedIp: the address. VpcSubnet: the subnet id, with the vpc
- *   read from outputs/inputs (an import id "<vpc>,<subnet>" is accepted too).
- * - vultr FirewallRule: the numeric rule id, the group from inputs/outputs
- *   (or an import id "<group>,<rule>"); a gone group means a gone rule.
- *   Vpc and ReservedIp: the API uuid (vpc.js, reservedIp.js import notes).
- * - scaleway instance resources: "<zone>/<uuid>"; network Vpc and
- *   PrivateNetwork: "<region>/<uuid>" (vpc.js, privateNetwork.js import
- *   notes); iam SshKey: a bare uuid.
- *
- * The token comes from the caller; this module never reads an env file.
+ * A probe is never removed, even when no program makes its type any more, and
+ * stack-probes-census.test.ts walks src/lib so a new type cannot ship without
+ * one. Type tokens come from the SDK classes (`Class.__pulumiType`). The id is
+ * the state id, which is each provider package's documented import id; the
+ * probes below parse the composite ones. The token comes from the caller; this
+ * module never reads an env file. Why: docs/decisions/2026-11-27-a-probe-once-added-is-never-removed.md
  */
 
 import * as vultr from '@ediri/vultr';

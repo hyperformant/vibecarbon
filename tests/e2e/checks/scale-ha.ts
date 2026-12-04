@@ -1,58 +1,11 @@
 /**
  * What the e2e lifecycle asserts about an HA environment's replication
- * firewall rule (UDP 51821 from the peer), from the outside, on both HA
- * tiers. The peer is the other side's recorded database address: the peer
- * cluster's database node on k8s-ha (ha.<role>.dbIp), the peer server on
- * compose-ha (its servers[] ip), both read by replicationPeerIpFor.
- *
- * Every up resets an inline cloud firewall (Hetzner, DigitalOcean, Linode,
- * Scaleway) to what its program declares, and the programs declare the
- * replication rule from that recorded address. The deploy, scale's tunnel
- * rebuild (k8s-ha) and compose-ha's standby rejoin also write it over REST
- * (openReplicationFirewallForPeers, openWireguardPortHetznerFirewall).
- * Vultr's programs declare none: REST is its only writer, and its up leaves
- * the rule alone.
- *
- * The firewall read (checkReplicationFirewalls) asks each side's firewall for
- * the OTHER side's recorded address:
- * `buildReplicationFirewallRules(firewall, peerIp)` returns null, the
- * provider's own answer for "already open". What that proves depends on who
- * wrote the firewall last:
- *
- *   - verify-scale: a REST write. On k8s-ha the e2e scale changes the
- *     database type, so scale's tunnel rebuild re-opens the rule by REST after
- *     both ups. On compose-ha the scale replaces the servers outside Pulumi
- *     (each joins its stack's firewall by id) and the standby rejoin moves
- *     each rule to the replacement by REST. Either way the read proves the
- *     scale ends with the rule open, not that an up kept it.
- *   - verify-failover: on k8s-ha, the failover's converge up on the promoted
- *     side, the only writer since the last REST write (the restore-deploy's
- *     opener, or an operator push after it, which keeps every other rule), so
- *     the read proves the program declares the rule. A compose-ha failover
- *     runs no up and writes no firewall: the read proves the rules the last
- *     deploy and scale left still admit each recorded peer.
- *   - reconverge-deploy: the deploy's stack-named REST opener, after both
- *     sides' ups. The read proves the opener paired each firewall with the
- *     right peer after the roles swapped, the rebuilt side's new address
- *     included.
- *
- * What a k8s-ha scale's ups did is read from the scale's own output
- * (checkScaleUpsKeptReplicationRule). Each converge says the peer its program
- * declares the rule from (replicationRuleNotice, iac/program-inputs.js), and
- * that must be the peer the record names. Its per-resource markers,
- * `[perf] scale.k8s.<stack>.upStack.resource.<Type>.<name>`, one per resource
- * an up created, updated or replaced (src/lib/iac/resource-timing.js), add
- * the end-to-end proof where a refresh reads the rules back in place
- * (K8S_FIREWALL_RULES_READ_BACK_IN_PLACE): there no firewall resource may
- * appear, since an up that planned a firewall change declared something
- * other than what REST wrote. Scaleway's provider plans the first up after a
- * REST insert as a change however the rules were declared, so there the
- * declared peer is the proof, and the program census
- * (tests/unit/iac/k8s-firewall-round-trip-census.test.ts) that the rule it
- * declares is the one REST writes. A compose-ha scale runs no up, so it has
- * nothing of this to read. That holds for an environment this run deployed.
- * The first up after a CLI upgrade, on an environment an older CLI deployed,
- * is not an e2e case.
+ * firewall rule (UDP 51821 from the peer's recorded database address, read by
+ * replicationPeerIpFor), from the outside, on both HA tiers. The firewall read
+ * (checkReplicationFirewalls) asks each side's firewall for the other side's
+ * address; what a k8s-ha scale's ups did is read from the scale's output
+ * (checkScaleUpsKeptReplicationRule). Which writer each read proves, per step
+ * and provider: docs/internals.md, "The HA replication firewall rule".
  *
  * Firewalls and markers are named by STACK (`<project>-<stack>-firewall`,
  * `scale.k8s.<stack>`): a failover swaps the roles, never the stacks. The

@@ -1,27 +1,16 @@
 /**
  * Pulumi's history copies of a stack's state that still hold a value the seal
- * wraps (state-seal.js), removed once the stack itself is sealed.
- *
- * The DIY backend copies the whole checkpoint to
- * `.pulumi/history/<project>/<stack>/<stack>-<time>.checkpoint.json` on every
- * update (each refresh and each up), beside the `<stack>-<time>.history.json`
- * that `pulumi stack history` lists. No setting turns the copies off
+ * wraps (state-seal.js), removed once the stack itself is sealed. The DIY
+ * backend copies the whole checkpoint to `.pulumi/history/<project>/<stack>/`
+ * on every refresh and up; no setting turns that off
  * (PULUMI_DIY_BACKEND_DISABLE_CHECKPOINT_BACKUPS covers `.pulumi/backups/`
- * only, see buildEnv), and no Pulumi command removes them, so every update
- * before the seal left a copy of the plain user data: on k8s, the provider
- * token and the k3s join token (CLI 3.259.0, 2026-11-11).
- *
- * Decided by content, not by date: a checkpoint is removed only when it holds
- * a value the seal wraps, plain (plainValueCount). A copy written after the
- * seal holds sealed values and stays, and a cleanup that stopped halfway is
- * finished by the next one. Every `.history.json` stays. On a file:// backend
- * each object has a `.attrs` sidecar (gocloud's fileblob), removed with it.
- * Compressed checkpoints (PULUMI_DIY_BACKEND_GZIP or _ZSTD, which an operator
- * can set) are read too.
- *
- * Goes through the backend the stack's Pulumi uses (resolveBackendUrl): the
- * filesystem for file://, the state bucket's own S3 client for s3://. Never
- * logs what a checkpoint holds, only names and counts.
+ * only) and no Pulumi command removes them, so copies from before the seal hold
+ * plain tokens. Decided by content, not by date: a checkpoint goes only when it
+ * holds a wrapped value plain (plainValueCount), so a cleanup that stopped
+ * halfway is finished by the next. `.history.json` files stay, a file://
+ * `.attrs` sidecar goes with its object, and gzip and zstd copies are read, all
+ * through the stack's own backend (resolveBackendUrl). Logs names and counts only.
+ * Why: docs/decisions/2026-11-12-state-is-encrypted-per-project-and-tokens-leave-user-data.md
  */
 
 import { readdirSync, readFileSync, rmSync } from 'node:fs';

@@ -1,51 +1,14 @@
 /**
- * Target CPU architecture for every image vibecarbon builds and every server
- * it provisions.
+ * Target CPU architecture for every image vibecarbon builds and every server it
+ * provisions: amd64 only. Every `docker build` in the deploy path passes
+ * {@link PLATFORM_BUILD_FLAG}: an operator's host architecture would otherwise
+ * leak into the image, and server-side builds keep producing amd64 if a server
+ * ever is not. ARM server types are refused by `BaseProvider.isArmServerType` /
+ * `BaseProvider.assertAmd64ServerType`.
  *
- * ## The decision (owner, 2026-07-30)
- *
- * **vibecarbon standardizes on x86-64 (amd64). Multi-architecture support is
- * dropped.** The platform was already amd64-only in practice, but NOTHING
- * enforced it: no `--platform` anywhere in the deploy path, so the app image
- * silently inherited the *operator's* architecture (an Apple Silicon operator
- * shipped an arm64 image to an amd64 server), and ARM server types were
- * reachable through unvalidated `-type` input.
- *
- * Why amd64 and not multi-arch:
- *   - **DigitalOcean has ZERO ARM instances** (31 size slugs across the
- *     s/c/g/gd/m/gpu families — none ARM), and DO's own CCM and CSI
- *     ship amd64-only images regardless.
- *   - **Hetzner ARM exists in only 3 of 6 locations** (fsn1/hel1/nbg1 — absent
- *     in ash/hil/sin), in only 4 SKUs (cax11/21/31/41), all inside the
- *     "Cost-Optimized / Limited availability" tier.
- *   - Everything the stack depends on — Postgres, Traefik, cert-manager,
- *     the Hetzner CCM/CSI drivers, cluster-autoscaler, registry, and the
- *     add-ons — publishes amd64 without question.
- *
- * So a single pinned architecture buys correctness (no silent arch mismatch)
- * at zero real cost in provider reach.
- *
- * ## What this module is for
- *
- * Every `docker build` in the deploy path passes {@link PLATFORM_BUILD_FLAG}.
- * The operator-side builds *need* it (their host arch would otherwise leak
- * into the image); the server-side builds (DOCKER_HOST=ssh:// onto an amd64
- * VPS) don't strictly need it, but the explicit pin documents the invariant
- * and keeps producing amd64 if a future server ever isn't.
- *
- * The server-type half of the same decision lives on the provider classes:
- * `BaseProvider.isArmServerType` / `BaseProvider.assertAmd64ServerType`.
- *
- * ## The one arm64 image: the db image, for local development only
- *
- * ghcr.io/hyperformant/postgres (docker/postgres-walg) is built for
- * linux/arm64 as well, natively on GitHub's arm64 runner, solely so that local
- * `vibecarbon up` on an Apple Silicon machine runs Postgres natively (every
- * mode pulls that image, local dev included). The arm64 child is published
- * from the next release: no tag published before it carries one. (The wal-g
- * image it copies from is built the same way.) Servers remain amd64: nothing
- * here or in the provider ARM rejection changes, and no server ever pulls the
- * arm64 child.
+ * The one arm64 image is the db image (docker/postgres-walg), built so local
+ * `vibecarbon up` on Apple Silicon runs Postgres natively. No server pulls it.
+ * Why: docs/decisions/2026-07-30-amd64-is-the-one-server-and-image-architecture.md
  */
 
 /** Docker platform string every vibecarbon image is built for. */

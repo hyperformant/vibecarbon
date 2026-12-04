@@ -1,36 +1,15 @@
 /**
- * The Hetzner app-key deny-fence (security plan R2, Task 4).
+ * The Hetzner app-key deny-fence (security plan R2, Task 4). Every Hetzner key
+ * reaches every bucket in the project, but a Deny on a key's own principal is
+ * enforced. So every bucket vibecarbon manages for the project denies every
+ * other environment's pasted app key, and every retired one (`retiredAppKeys`),
+ * until the operator runs `vibecarbon configure storage -forget <id>`.
  *
- * Hetzner keys can only be made in the console, and every key reaches every
- * bucket in the project. But each key is its own principal,
- * `arn:aws:iam:::user/<ownerId>:<accessKeyId>`, and a Deny bucket policy on
- * that principal is enforced (real-account spike, 2026-10-20). So when the
- * operator pastes an environment's app key, the deploy puts a policy on every
- * bucket vibecarbon manages for the project (the Pulumi state bucket, every
- * backups bucket that holds backups, each environment's app bucket, and the
- * app bucket a destroyed environment kept) that denies every OTHER
- * environment's pasted key. An env's own bucket never denies its own key.
- * A pasted key that was replaced, or whose env was destroyed, is retired
- * (`projectConfig.retiredAppKeys`) and stays denied everywhere: the CLI
- * cannot revoke it, so only the operator can say it is gone
- * (`vibecarbon configure storage -forget <id>`).
- *
- * What a policy cannot close (R4): the app key can still list bucket names,
- * create buckets, use any bucket made outside vibecarbon, and delete an empty
- * fenced bucket.
- *
- * Each bucket is read, written and probed at its own region: a project with a
- * second storage region has buckets in two, and a Hetzner store asked about a
- * bucket of another region answers NoSuchBucket. So a NoSuchBucket is never
- * taken at its word: the bucket is looked for in every region first, and one
- * found elsewhere (a record an older CLI got wrong, or one that names no
- * region) is fenced where it is.
- *
- * Policy changes reach Hetzner's gateways unevenly over 30 to 60 s, so each
- * fence is written once per change and then verified by a consistency gate:
- * FENCE_PROBE_STREAK denied probes in a row with a fenced key, inside a fixed
- * FENCE_PROBE_BUDGET_MS. Any allowed probe resets the streak. It is never a
- * retry of the write; an exhausted budget fails the deploy naming the bucket.
+ * Each bucket is fenced at its own region, and a NoSuchBucket is looked for in
+ * every region before it is believed. A policy reaches Hetzner's gateways over
+ * 30 to 60 s, so each write is verified by FENCE_PROBE_STREAK denied probes in a
+ * row within FENCE_PROBE_BUDGET_MS, never retried; an exhausted budget fails the
+ * deploy. Why: docs/decisions/2026-10-25-hetzner-app-keys-are-fenced-by-deny-bucket-policies.md
  */
 import { backupsHoldings } from '../backups-bucket.js';
 

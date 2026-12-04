@@ -2,23 +2,13 @@
  * A k8s-ha deploy writes its domain's records once, through the provider's
  * setupHA, and never through setupSimple at a real address.
  *
- * It used to write them twice: the fan-out's setupHA (effects/k8s-ha.js), then
- * the orchestrator's single-cluster post-deploy writer (k8s/dns-record.js),
- * whose `k8s-dns-update` gate never saw the HA write, so it ran setupSimple
- * again on every first deploy, every rerun whose IP moved and every redeploy
- * after a failover (hetzner/k8s-ha CI run 42426102569, 00:01:14Z, while the
- * first certificate could still be issuing). Harmless on Hetzner's atomic
- * set_records; not on a backend whose setupSimple writes something setupHA
- * does not (Cloudflare's setupSimple adds a `<domain>-health` check).
- *
- * Drives the REAL executeDeployment through its plan's DNS steps, with the
- * real plan, the real DNS effects and the real single-k8s writer, and stops
- * at the health gate's public probe that follows (verify-health). Effects that only touch servers (ssh keys,
- * firewalls, replication, the image copy) are stubbed, and every step of each
- * k8s plan must be classified real or stubbed here, so a new step cannot slip
- * in unexamined. The 0.0.0.0 warm-up at deploy start is the one setupSimple
- * call either tier makes besides single k8s's own record; it precedes the
- * records' real write, which awaits it.
+ * Drives the REAL executeDeployment through its plan's DNS steps (real plan,
+ * real DNS effects, real single-k8s writer) and stops at the health gate's
+ * public probe. Effects that only touch servers are stubbed, and every step of
+ * each k8s plan must be classified real or stubbed here, so a new step cannot
+ * slip in unexamined. The 0.0.0.0 warm-up at deploy start is the one other
+ * setupSimple call either tier makes; the records' real write awaits it.
+ * Why: docs/decisions/2026-11-09-a-k8s-ha-deploy-writes-its-dns-records-once.md
  */
 import { rmSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

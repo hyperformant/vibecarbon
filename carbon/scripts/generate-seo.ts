@@ -1,23 +1,15 @@
 /**
- * Build-time SEO/GEO artifact generator.
+ * Build-time SEO/GEO files, so crawlers that never run JavaScript (GPTBot,
+ * ClaudeBot, PerplexityBot) get real content without prerendering the app.
+ * Run after `vite build`: npx tsx scripts/generate-seo.ts
  *
- * Run: npx tsx scripts/generate-seo.ts (after `vite build`)
+ *   dist/client/llms.txt, llms-full.txt          llmstxt.org index; all docs + blog
+ *   dist/client/{blog,docs,changelog}/<slug>.md  per-page markdown mirrors
+ *   dist/seo/route-meta.json                     route to {title, description, html,
+ *                                                jsonLd}, injected by src/server/lib/seo.ts
  *
- * AI crawlers (GPTBot, ClaudeBot, PerplexityBot) fetch raw HTML and never
- * execute JavaScript, so a bare SPA shell is invisible to them. This script
- * produces everything the Hono server needs to serve real content without
- * prerendering the React app:
- *
- *   dist/client/llms.txt          — llms.txt index (llmstxt.org convention)
- *   dist/client/llms-full.txt     — all docs + blog as one markdown file
- *   dist/client/{blog,docs,changelog}/<slug>.md — per-page markdown mirrors
- *   dist/seo/route-meta.json      — route → {title, description, html, jsonLd}
- *                                   consumed by src/server/lib/seo.ts, which
- *                                   injects it into the SPA shell per request
- *
- * Everything here is generated from repo-controlled content (content/*.mdx and
- * src/client/index.html), so the HTML it emits is trusted and injected
- * verbatim by the server. Never feed user input into these strings.
+ * Its input is repo content only (content/*.mdx, src/client/index.html), so the
+ * server injects this HTML verbatim. Never feed user input into these strings.
  */
 
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';

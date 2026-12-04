@@ -698,47 +698,29 @@ export class DigitalOceanProvider extends BaseProvider {
   }
 
   /**
-   * Create a new DigitalOcean droplet. DO droplet names are NOT unique
-   * (unlike Hetzner's uniqueness_error) — POSTing a duplicate name silently
-   * creates a second droplet instead of erroring, which would leak resources
-   * on any create-then-resume path. So, unlike Hetzner's recover-after-error
-   * pattern, this asks findReusableServer FIRST and short-circuits with an
-   * existing droplet that carries this create's labels (reused:true) before
-   * ever POSTing, which prevents the duplicate rather than recovering from it.
+   * Create a DigitalOcean droplet. Droplet names are not unique (a duplicate
+   * POST makes a second droplet), so findReusableServer is asked before the
+   * POST, and a droplet carrying every label of this create is returned
+   * (reused:true). Why: docs/decisions/2026-12-02-a-create-reuses-a-server-of-its-name-only-by-its-labels.md
    * @param {object} config
    * @param {string} config.name
    * @param {string} config.region
    * @param {string} config.serverType - droplet size slug
    * @param {string} config.image
-   * @param {(string|number)[]} [config.sshKeys] - SSH key ID(s) OR name(s) —
-   *   this is what scale.js's buildReplacementServerArgs and (M3 Task 5b)
-   *   carbon-autoscaler's groups.js actually send (see base.js:268's
-   *   abstract createServer doc). A non-numeric entry is resolved to an ID
-   *   via `_resolveSshKeyId` before it reaches the request body — DO's API
-   *   accepts only numeric IDs/fingerprints, never names.
+   * @param {(string|number)[]} [config.sshKeys] - SSH key IDs or names; a name is
+   *   resolved by `_resolveSshKeyId`, since DO's API accepts only numeric
+   *   IDs/fingerprints.
    * @param {string|number} [config.sshKeyId] - single SSH key ID/name, fallback
    * @param {object} [config.labels]
    * @param {string} [config.userData]
-   * @param {(string|number)[]} [config.networks] - VPC id(s). When a
-   *   non-empty array is given, `networks[0]` becomes the droplet's
-   *   `vpc_uuid` (M3 Task 1 — CA-spawned k8s workers must join the cluster
-   *   VPC; `groups.js` passes `networks:[networkId]`). Omitted entirely when
-   *   absent/empty, so compose-tier callers (which never pass `networks`)
-   *   POST the exact same body as before this field existed.
-   * @param {(string|number)[]} [config.firewalls] - Firewall id(s) to attach
-   *   the new droplet to. DO has no create-time firewall field, so this is a
-   *   second, additive API call after the droplet exists; if it fails the
-   *   droplet is deleted rather than left unfirewalled.
-   *
-   *   This used to be ACCEPTED BUT IGNORED, on the reasoning that DO firewalls
-   *   attach by TAG. That is true of the K8S program
-   *   (digitalocean-k8s.js's `Firewall({tags:[clusterTag]})`, which is why
-   *   CA-spawned workers are covered automatically) but NOT of the COMPOSE
-   *   one, which scopes by `dropletIds` (digitalocean-compose.js:228). So the
-   *   scale path's blue-green replacement droplet — created outside Pulumi —
-   *   was covered by nothing at all. Honoring the field converges both
-   *   providers on one provider-neutral call site
-   *   (scale.js's buildReplacementServerArgs, groups.js's createConfig).
+   * @param {(string|number)[]} [config.networks] - VPC id(s); `networks[0]`
+   *   becomes `vpc_uuid` (autoscaled k8s workers join the cluster VPC). Left
+   *   out of the body when absent or empty.
+   * @param {(string|number)[]} [config.firewalls] - Firewall id(s). DO has no
+   *   create-time field, so this is a second call after the droplet exists; if
+   *   it fails the droplet is deleted, never left unfirewalled. The compose
+   *   firewall scopes by droplet id, so scale's replacement, made outside
+   *   Pulumi, is covered only by this. Why: docs/decisions/2026-08-22-a-digitalocean-droplet-joins-its-firewalls-at-create.md
    * @returns {Promise<{id: number, server: object, reused?: boolean}>}
    */
   async createServer(config) {

@@ -483,24 +483,18 @@ export function restoredLineageRecord(backup, lineage) {
 }
 
 /**
- * An environment's base backups, read from its backup bucket: the one listing
- * path behind `restore` (and `restore -l`), `backup -l`, scale and the
- * single-server failover guide. Never SSH: the db need not be running.
+ * An environment's base backups, read from its backup bucket, never over SSH
+ * (the db need not be running): the one listing behind `restore` (and `-l`),
+ * `backup -l`, scale and the single-server failover guide.
  *
- * Reads one lineage's folder: `lineage` (the -lineage flag) or the one
- * resolveRestoreLineage picks for `target`. `lineage` comes back null when
- * no lineage is recorded and none holds a base (an empty listing). `base`
- * (a base backup name from `-source`) lets the one lineage that holds it
- * decide, with no `-lineage`.
- *
- * `live: true` is for callers that work on the LIVE database (scale's
- * restore onto the new server, the single-server failover guide): they read
- * the recorded `backup.lineage` folder directly and never resolve, so an
- * ambiguity or `unrestoredPrior` (a restore question) never stops them. No
- * lineage on record refuses, naming the deploy that records it.
- *
- * `s3Config` is null when there is no backup bucket on record or no
- * credentials for it; callers name the variables (backupCredentialVars).
+ * Reads one lineage's folder: `lineage` (the -lineage flag), the one that holds
+ * `base` (a base backup name from `-source`), or the one resolveRestoreLineage
+ * picks for `target`; null when none is recorded and none holds a base.
+ * `live: true` is for callers that work on the LIVE database (scale, the
+ * failover guide): they read the recorded `backup.lineage` folder and never
+ * resolve, so an ambiguity or `unrestoredPrior` never stops them; no lineage on
+ * record refuses. `s3Config` is null with no bucket or credentials on record;
+ * callers name the variables (backupCredentialVars).
  *
  * @param {{ envName: string, envConfig: object, projectName: string, skipPrompts?: boolean, s3Config?: object, lineage?: string|null, target?: 'latest' | Date, base?: string|null, live?: boolean, resolveS3?: typeof resolveS3Config, makeClient?: (cfg: object) => any }} args
  * @returns {Promise<{ s3Config: object | null, location: string | null, lineage: string | null, lineages?: Awaited<ReturnType<typeof listLineages>>, backups: Awaited<ReturnType<typeof listBaseBackups>> }>}

@@ -5890,28 +5890,17 @@ export async function shouldSkipK3sApply({ state, applyInputs, role, imageInRegi
 }
 
 /**
- * The k3s token this deploy builds its program with: the stack's recorded
- * one, replayed, or, when the stack records none, the one derived from the
- * project's state passphrase for this stack (lib/iac/k3s-token.js).
+ * The k3s token this deploy builds its program with: the stack's recorded one,
+ * replayed, or, when the stack records none (a first deploy, or a first up that
+ * failed after creating servers), the one derived from the project's state
+ * passphrase for this stack (lib/iac/k3s-token.js). Servers boot with the
+ * derived token, so a rerun derives the one they run with. Replay is
+ * load-bearing: a new token on a live stack leaves new nodes unable to join.
  *
- * The stack records none when the backend has no such stack (a first deploy)
- * or its outputs lack the token. The second is what a first up that failed
- * after creating servers leaves: those servers booted with the derived token,
- * so the rerun derives the same one and the stack records the token its
- * servers run with. See the call-site comment in deployK3s's k3s-infra block
- * for why replay is load-bearing (a new token on a live stack leaves new
- * nodes unable to join).
- *
- * Any other failed read stops the deploy (classifyK3sTokenProbe, R22): the
- * stack may exist, holding the token its cluster runs with, and no other
- * token would let a new node join. A passphrase failure and a
- * StackHeldError (another run holds the stack) propagate as they are;
- * anything else (the backend unreachable, its retries run out) is a
- * K3sTokenProbeError naming the stack.
- *
- * The probe only reads the stack's outputs, so its program is an empty one
- * that never runs: the real program needs the token the probe decides, and a
- * k8s program refuses to build without one.
+ * Any other failed read stops the deploy (classifyK3sTokenProbe, R22): the stack
+ * may exist with its cluster's token. A passphrase failure and a StackHeldError
+ * propagate; anything else is a K3sTokenProbeError naming the stack. The probe
+ * reads outputs with an empty program, since a k8s program needs the token.
  *
  * @param {Record<string, unknown>} programConfig  same config the real program uses
  * @param {{provider?: string, providerToken?: string, s3Config?: object, projectName?: string, projectDir?: string, log?: (msg: string) => void}} [opts]

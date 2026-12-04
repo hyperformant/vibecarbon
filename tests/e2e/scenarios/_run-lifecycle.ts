@@ -2251,42 +2251,17 @@ export async function runLifecycle(
   }
 
   // -------------------------------------------------------------------------
-  // Phase 9 verify-autoscale — drives cluster-autoscaler end-to-end.
-  //
-  // Pre-condition: cluster was deployed with --min-workers=1 / --max-workers=5
-  // (the lifecycle's deploy step does this when options.expanded === true on
-  // a k8s/k8s-ha scenario). Baseline node count is 3 — master + database + 1
-  // worker. CA's MAX is therefore (5 - 1) = 4 extra workers; ceiling node
-  // count is 7.
-  //
-  // Test flow:
-  //   1. Apply a `pause` Deployment with hostname-spread podAntiAffinity so
-  //      each replica forces onto a separate node.
-  //   2. Scale to 6 replicas (one MORE than max-workers=5) — drives CA to
-  //      spawn workers up to its ceiling, with the 6th replica left Pending
-  //      to confirm CA respects the MAX bound.
-  //   3. Poll `kubectl get nodes` for up to 12 min; assert the cluster grew
-  //      from baseline (3) to ceiling (7) — i.e. 4 CA-spawned workers.
-  //   4. Tear down: scale loadgen to 0 + delete the Deployment.
-  //   5. (Scope: minimum-viable.) The plan also calls for polling node count
-  //      to drop back to baseline within 14 min (CA's
-  //      --scale-down-unneeded-time=10m + 4-min buffer). Implemented below
-  //      but kept under a try/log-only path — scale-DOWN failures don't fail
-  //      the step in this initial cut; scale-UP is the load-bearing
-  //      assertion. TODO: hard-fail on scale-down regression once the
-  //      timing has been observed across a few expanded runs.
-  //   6. Final: assert cluster-autoscaler Deployment is 1/1 Ready in
-  //      kube-system.
-  //
-  // For k8s-ha, only the PRIMARY cluster (serverIps[0]) is exercised — the
-  // standby cluster is structurally identical and an hcloud-CLI spot-check
-  // is sufficient if the operator wants symmetric proof. Doubling the run
-  // time to test both was rejected per the plan.
-  //
-  // TODO (deferred from Phase 9, see LifecycleOptions docstring):
-  //   - verify-status step — DONE (tests/e2e/checks/status-health.ts)
-  //   - verify-diagnose step
-  //   - configure cicd add-on flow within the harness (Flux poll)
+  // Phase 9 verify-autoscale: drives cluster-autoscaler end to end on the
+  // PRIMARY cluster (serverIps[0]); the standby is structurally identical.
+  // Needs a deploy with --min-workers=1 --max-workers=5 (options.expanded on a
+  // k8s/k8s-ha scenario): baseline 3 nodes (master, database, 1 worker),
+  // ceiling 7. A `pause` Deployment with hostname anti-affinity is scaled to 6
+  // replicas, one more than max-workers, so CA must grow to its ceiling and
+  // leave one Pending. Then it goes to 0, and the cluster-autoscaler Deployment
+  // must be 1/1 Ready.
+  // Scale-up is the hard assertion. Scale-down to baseline (14 min:
+  // --scale-down-unneeded-time=10m plus 4) is log-only until its timing has
+  // been observed across a few expanded runs.
   // -------------------------------------------------------------------------
 
   async function runVerifyAutoscale(): Promise<StepResult> {

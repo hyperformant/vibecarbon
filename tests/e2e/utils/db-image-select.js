@@ -1,26 +1,16 @@
 /**
  * Which db image a real-infra e2e run deploys, decided once before the run.
- *
- * The CLI itself only ever runs the pinned release (src/lib/images.js
- * DB_IMAGE:DB_IMAGE_TAG) unless VIBECARBON_DB_IMAGE names another ref. A
- * branch that moves DB_IMAGE_TAG has no release image until it merges, so
- * without help every scenario on it would fail at the first db pull. The
- * harness (never src/) closes that gap:
- *
- *   1. VIBECARBON_DB_IMAGE already set: the operator chose; use it as is.
- *   2. The working tree's image inputs differ from HEAD: fail. No published
- *      image contains uncommitted inputs, so the run would test the wrong bits.
- *   3. The release tag exists on ghcr: use it (no override).
- *   4. Otherwise the dev channel build of this branch
- *      (publish-db-image-dev.yml): DEV_DB_IMAGE:<DB_IMAGE_TAG>-<sha12>, sha12
- *      from the last commit that touched the image inputs. Present: set
- *      VIBECARBON_DB_IMAGE for the run (every CLI child inherits it). Absent:
- *      fail now, with what to do.
- *
- * One registry lookup per candidate, manifest HEAD only (nothing is pulled),
- * and no waiting for a publish to finish (Mitigation Policy: fail fast).
- *
- * PLAIN JS so scripts/iter-step.js (bare node) can share it with runner.ts.
+ * The CLI runs the pinned release (src/lib/images.js DB_IMAGE:DB_IMAGE_TAG)
+ * unless VIBECARBON_DB_IMAGE names another, and a branch that moves the tag has
+ * no release image until it merges. The harness (never src/) picks:
+ *   1. VIBECARBON_DB_IMAGE already set: use it as is.
+ *   2. Image inputs differ from HEAD: fail; no published image holds them.
+ *   3. The release tag exists on ghcr: use it.
+ *   4. Else the branch's dev build (publish-db-image-dev.yml),
+ *      DEV_DB_IMAGE:<DB_IMAGE_TAG>-<sha12 of the last commit touching the
+ *      inputs): set VIBECARBON_DB_IMAGE if present, else fail with what to do.
+ * One manifest HEAD per candidate, no waiting for a publish (Mitigation Policy:
+ * fail fast). Plain JS so scripts/iter-step.js (bare node) can share it.
  */
 
 import { execFileSync } from 'node:child_process';
