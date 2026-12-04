@@ -209,9 +209,13 @@ export const CARBON_AUTOSCALER_IMAGE = 'ghcr.io/hyperformant/carbon-autoscaler';
 //          volumes. Its pod now gets SCALEWAY_DEFAULT_PROJECT_ID from the
 //          carbon-autoscaler-config Secret. On every provider, a create whose
 //          firewall lookup fails is refused, never made without the firewall.
-export const CARBON_AUTOSCALER_TAG = '0.1.7';
+//   0.1.8: health over HTTP on 127.0.0.1:8087 (/healthz, /readyz) for the kubelet's
+//          httpGet probes. healthcheck.js, the gRPC Health service and the image's
+//          HEALTHCHECK are gone: a probe no longer boots a Node process. The
+//          Deployment's probes need this image; 0.1.7 does not serve the port.
+export const CARBON_AUTOSCALER_TAG = '0.1.8';
 
-/** @returns {string} e.g. "ghcr.io/hyperformant/carbon-autoscaler:0.1.7" */
+/** @returns {string} e.g. "ghcr.io/hyperformant/carbon-autoscaler:0.1.8" */
 export function carbonAutoscalerImageRef() {
   return `${CARBON_AUTOSCALER_IMAGE}:${CARBON_AUTOSCALER_TAG}`;
 }

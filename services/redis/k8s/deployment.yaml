@@ -45,6 +45,18 @@ spec:
           limits:
             memory: 512Mi
             cpu: 500m
+        # Liveness waits for startup, so a slow boot on a busy node is waited
+        # for (120s), not killed. redis-cli is a small native binary, so the
+        # exec probes cost no interpreter boot.
+        startupProbe:
+          exec:
+            command:
+            - redis-cli
+            - -a
+            - $(REDIS_PASSWORD)
+            - ping
+          periodSeconds: 1
+          failureThreshold: 120
         livenessProbe:
           exec:
             command:
@@ -52,7 +64,6 @@ spec:
             - -a
             - $(REDIS_PASSWORD)
             - ping
-          initialDelaySeconds: 10
           periodSeconds: 10
         readinessProbe:
           exec:
@@ -61,7 +72,6 @@ spec:
             - -a
             - $(REDIS_PASSWORD)
             - ping
-          initialDelaySeconds: 5
           periodSeconds: 5
         securityContext:
           allowPrivilegeEscalation: false

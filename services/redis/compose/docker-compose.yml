@@ -27,6 +27,8 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+      # A slow boot on a busy server is waited for. A pass ends this early.
+      start_period: 120s
 
 volumes:
   redis_data:

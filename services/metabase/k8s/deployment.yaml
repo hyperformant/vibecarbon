@@ -70,18 +70,27 @@ spec:
           limits:
             memory: 2Gi
             cpu: 1000m
+        # The JVM boots and, on first boot, runs the database migrations
+        # before /api/health answers. Liveness waits for startup, so a slow
+        # boot on a busy node is waited for (300s), not killed. Without this,
+        # liveness killed at about 180s.
+        startupProbe:
+          httpGet:
+            path: /api/health
+            port: 3000
+          periodSeconds: 2
+          timeoutSeconds: 5
+          failureThreshold: 150
         livenessProbe:
           httpGet:
             path: /api/health
             port: 3000
-          initialDelaySeconds: 120
           periodSeconds: 30
           timeoutSeconds: 10
         readinessProbe:
           httpGet:
             path: /api/health
             port: 3000
-          initialDelaySeconds: 60
           periodSeconds: 10
           timeoutSeconds: 5
         securityContext:

@@ -99,7 +99,7 @@ spec:
             port: traefik
           periodSeconds: 1
           timeoutSeconds: 3
-          failureThreshold: 60
+          failureThreshold: 120
         livenessProbe:
           httpGet:
             path: /ping

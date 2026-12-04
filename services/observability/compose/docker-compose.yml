@@ -31,7 +31,8 @@ services:
       interval: 10s
       timeout: 5s
       retries: 3
-      start_period: 10s
+      # A slow boot on a busy server is waited for. A pass ends this early.
+      start_period: 120s
     depends_on:
       db:
         condition: service_healthy
@@ -117,7 +118,8 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 30s
+      # A slow boot on a busy server is waited for. A pass ends this early.
+      start_period: 120s
 
   alloy:
     image: grafana/alloy:v1.21.3@sha256:8ab871206bd2d8f89277f53abffee5f452a293980788d52f85fa183a87a505a4

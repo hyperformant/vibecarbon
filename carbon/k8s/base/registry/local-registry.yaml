@@ -110,7 +110,7 @@ spec:
               port: 5000
             periodSeconds: 1
             timeoutSeconds: 10
-            failureThreshold: 60
+            failureThreshold: 120
           readinessProbe:
             httpGet:
               path: /v2/

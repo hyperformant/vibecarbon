@@ -1,6 +1,6 @@
 /**
  * In-process round-trip tests for the carbon-autoscaler externalgrpc
- * service (src/autoscaler/service.js + server.js + healthcheck.js).
+ * service (src/autoscaler/service.js + server.js).
  *
  * Unlike groups.test.ts/config.test.ts/node-template.test.ts, which unit
  * test each module directly, this suite starts a REAL grpc-js server via
@@ -18,14 +18,9 @@
 import { rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import grpc from '@grpc/grpc-js';
-import protoLoader from '@grpc/proto-loader';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 // @ts-expect-error — JS module without types
-import {
-  loadExternalGrpcDefinition,
-  loadNodeType,
-  PROTO_DIR,
-} from '../../../src/autoscaler/proto.js';
+import { loadExternalGrpcDefinition, loadNodeType } from '../../../src/autoscaler/proto.js';
 // @ts-expect-error — JS module without types
 import { startServer } from '../../../src/autoscaler/server.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
@@ -91,18 +86,6 @@ function flush() {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-function loadHealthPackage() {
-  const def = protoLoader.loadSync(join(PROTO_DIR, 'grpc/health/v1/health.proto'), {
-    keepCase: true,
-    longs: String,
-    enums: String,
-    defaults: true,
-    oneofs: true,
-    includeDirs: [PROTO_DIR],
-  });
-  return grpc.loadPackageDefinition(def).grpc.health.v1;
-}
-
 // biome-ignore lint/suspicious/noExplicitAny: grpc-js client stubs are untyped in JS
 function call(client: any, method: string, request: unknown): Promise<any> {
   return new Promise((resolve, reject) => {
@@ -118,8 +101,8 @@ type ProviderMock = ReturnType<typeof createProvider>;
 interface Ctx {
   // biome-ignore lint/suspicious/noExplicitAny: grpc-js client stubs are untyped in JS
   client: any;
-  // biome-ignore lint/suspicious/noExplicitAny: grpc-js client stubs are untyped in JS
-  healthClient: any;
+  /** GET a path on the loopback health port, as the kubelet's httpGet probe does. */
+  health: (path: string) => Promise<number>;
   provider: ProviderMock;
   configPath: string;
 }
@@ -146,10 +129,11 @@ async function withServer(
   const provider = opts.provider ?? createProvider();
   const log = vi.fn();
 
-  const { port, stop } = await startServer({
+  const { port, healthPort, stop } = await startServer({
     configPath,
     token: 'test-token',
     bind: '127.0.0.1:0',
+    healthPort: 0,
     log,
     provider,
   });
@@ -159,11 +143,10 @@ async function withServer(
   const client = new CloudProvider(`127.0.0.1:${port}`, grpc.credentials.createInsecure());
   cleanups.push(() => client.close());
 
-  const { Health } = loadHealthPackage();
-  const healthClient = new Health(`127.0.0.1:${port}`, grpc.credentials.createInsecure());
-  cleanups.push(() => healthClient.close());
+  const health = async (path: string) =>
+    (await fetch(`http://127.0.0.1:${healthPort}${path}`)).status;
 
-  await testFn({ client, healthClient, provider, configPath });
+  await testFn({ client, health, provider, configPath });
 }
 
 // ── tests ───────────────────────────────────────────────────────────────
@@ -352,38 +335,29 @@ describe('carbon-autoscaler externalgrpc service round-trip', () => {
     });
   });
 
-  it('health Check reports NOT_SERVING before the first Refresh, SERVING after', async () => {
-    await withServer({}, async ({ client, healthClient }) => {
-      const before = await call(healthClient, 'Check', { service: '' });
-      expect(before.status).toBe('NOT_SERVING');
+  // The kubelet's probes (carbon/k8s/base/cluster-autoscaler/deployment.yaml).
+  // /healthz must answer before the first Refresh: startup and liveness kill
+  // the container, and Refresh is driven by the other container.
+  it('/healthz answers 200 from the start; /readyz is 503 before the first Refresh, 200 after', async () => {
+    await withServer({}, async ({ client, health }) => {
+      expect(await health('/healthz')).toBe(200);
+      expect(await health('/readyz')).toBe(503);
 
       await call(client, 'Refresh', {});
 
-      const after = await call(healthClient, 'Check', { service: '' });
-      expect(after.status).toBe('SERVING');
+      expect(await health('/healthz')).toBe(200);
+      expect(await health('/readyz')).toBe(200);
     });
   });
 
-  it('health Watch (server-streaming) surfaces UNIMPLEMENTED, not a swallowed handler TypeError', async () => {
-    await withServer({}, async ({ healthClient }) => {
-      const err = await new Promise<grpc.ServiceError>((resolve) => {
-        const stream = healthClient.Watch({ service: '' });
-        stream.on('error', (e: grpc.ServiceError) => resolve(e));
-        stream.on('data', () => {});
-      });
-      expect(err.code).toBe(grpc.status.UNIMPLEMENTED);
-    });
-  });
-
-  it('Refresh succeeds and health flips SERVING even when the provider is fully unreachable (stale-but-sane is still serving)', async () => {
+  it('Refresh succeeds and /readyz flips to 200 even when the provider is fully unreachable (stale-but-sane is still serving)', async () => {
     const provider = createProvider();
     provider.listServers.mockRejectedValue(new Error('provider down'));
-    await withServer({ provider }, async ({ client, healthClient }) => {
+    await withServer({ provider }, async ({ client, health }) => {
       await call(client, 'Refresh', {});
-      const after = await call(healthClient, 'Check', { service: '' });
-      // Liveness must not restart the container on a cloud outage — a
-      // restart fixes nothing and drops in-flight intent state.
-      expect(after.status).toBe('SERVING');
+      // A cloud outage must not take the sidecar out of Ready or restart
+      // it: a restart fixes nothing and drops in-flight intent state.
+      expect(await health('/readyz')).toBe(200);
     });
   });
 

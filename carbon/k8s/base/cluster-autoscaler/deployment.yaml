@@ -126,90 +126,54 @@ spec:
             - name: autoscaler-config
               mountPath: /config-ca
               readOnly: true
-          # Liveness: process alive + gRPC socket answering (any Check
-          # response counts) — restart-worthy death only, never gated on
-          # SERVING so a still-starting or provider-slow sidecar isn't
-          # killed before its first Refresh completes.
+          # The probes are httpGet against the sidecar's loopback health port
+          # (src/autoscaler/server.js). `host: 127.0.0.1` is what makes that
+          # reachable: the pod is hostNetwork, so the kubelet's own loopback
+          # is the pod's, and the server binds nothing else.
           #
-          # Task 9j incident (live d3 rig, s-2vcpu-4gb DO master; control
-          # plane + registry + traefik + observability + CA all resident):
-          # both probes are `exec`, spawning a full `node` process per
-          # invocation (127.0.0.1-only bind means tcpSocket/grpc probes
-          # can't reach it without an image change — see healthcheck.js's
-          # header). Under that contention, node's own cold-start alone
-          # repeatedly exceeded the old 5s timeoutSeconds while the backend
-          # was demonstrably healthy (server logs showed a clean listen ->
-          # SIGTERM cycle each restart) — kubelet events: "command timed
-          # out ... after 5s" x6 liveness / x20 readiness in 11 minutes, 6
-          # CrashLoopBackOff restarts, cluster-autoscaler's externalgrpc
-          # calls refused throughout. timeoutSeconds 5 -> 15 gives ~3x the
-          # margin the failing runs needed (healthcheck.js's own internal
-          # gRPC deadline is 3s, so 15s covers a slow node cold-start on
-          # top of that with room to spare) without image changes.
-          # The cold start is now gated by the startupProbe below (the liveness
-          # command, same 15s timeout), so the probes here carry
-          # no initialDelaySeconds: liveness is off until startup passes, and
-          # readiness runs the moment it does.
+          # They were `exec node src/autoscaler/healthcheck.js` until
+          # 2026-12-04. Each attempt booted a Node process inside this
+          # container's 200m CPU limit, and on a busy master the probe timed
+          # out while the server was listening and answering (25 startup
+          # timeouts in 8 minutes on a promoted Scaleway standby, and the
+          # same on a DigitalOcean master earlier). Never probe by spawning
+          # an interpreter: tests/unit/k8s/startup-probe-census.test.ts.
           #
-          # Worst-case detection window (true backend death to kubelet
-          # restart), assuming death lands right after a successful check:
-          # failureThreshold(3) x periodSeconds(30) + timeoutSeconds(15) =
-          # ~105s. That's only ~10s worse than the pre-incident bound
-          # (~95s), because periodSeconds (unchanged, still > timeoutSeconds)
-          # dominates the bound, not
-          # timeoutSeconds — i.e. this buys headroom against slow-but-alive
-          # without materially widening the window in which a genuinely
-          # dead sidecar goes undetected.
-          # Startup: the liveness check, polled every 2s, for up to 120s of
-          # failed attempts (60 x 2s, plus up to 15s per attempt). It must not
-          # depend on SERVING: SERVING needs a first Refresh driven by the
-          # OTHER container (cluster-autoscaler), and a startup probe failure
-          # kills this container. A crash-looping cluster-autoscaler would
-          # then restart a healthy sidecar, which the liveness note above
-          # rules out. Ready stays with the readinessProbe, which the kubelet
-          # runs once right after startup succeeds and then every 20s. A
-          # kubelet probe worker runs one attempt at a time, so a 2s period
-          # with a 15s timeout cannot overlap.
+          # Startup and liveness ask /healthz, which answers as soon as the
+          # process serves. They must not depend on Ready: a failure kills
+          # this container, and Ready needs a first Refresh driven by the
+          # OTHER container (cluster-autoscaler), so a crash-looping
+          # cluster-autoscaler would restart a healthy sidecar, and a slow
+          # provider would too. Startup waits 120s (120 x 1s).
           startupProbe:
-            exec:
-              command:
-                - node
-                - src/autoscaler/healthcheck.js
-                - --liveness
-            periodSeconds: 2
-            timeoutSeconds: 15
-            failureThreshold: 60
+            httpGet:
+              host: 127.0.0.1
+              port: 8087
+              path: /healthz
+            periodSeconds: 1
+            timeoutSeconds: 5
+            failureThreshold: 120
           livenessProbe:
-            exec:
-              command:
-                - node
-                - src/autoscaler/healthcheck.js
-                - --liveness
+            httpGet:
+              host: 127.0.0.1
+              port: 8087
+              path: /healthz
             initialDelaySeconds: 0
             periodSeconds: 30
-            timeoutSeconds: 15
+            timeoutSeconds: 5
             failureThreshold: 3
-          # Readiness: SERVING only (first successful Refresh has landed)
-          # — gates whether this pod is safe to consider Ready / count
-          # toward rollout-status. Never restart-worthy on its own (no
-          # Service fronts this sidecar; cluster-autoscaler dials it
-          # directly over loopback), so a longer detection window than
-          # liveness is acceptable in exchange for the same cold-start
-          # margin — see the Task 9j incident note on livenessProbe above.
-          # periodSeconds raised 10 -> 20 alongside timeoutSeconds, to keep
-          # the cadence clean (probes never overlap, see startupProbe).
-          # Worst-case detection window: failureThreshold(3) x
-          # periodSeconds(20) + timeoutSeconds(15) = ~75s (was ~35s) —
-          # still well bounded, and non-destructive when hit.
+          # Readiness: /readyz is 200 once the first Refresh has landed. It
+          # gates Ready and the rollout, and never restarts anything (no
+          # Service fronts this sidecar; cluster-autoscaler dials it directly
+          # over loopback).
           readinessProbe:
-            exec:
-              command:
-                - node
-                - src/autoscaler/healthcheck.js
-                - --readiness
+            httpGet:
+              host: 127.0.0.1
+              port: 8087
+              path: /readyz
             initialDelaySeconds: 0
-            periodSeconds: 20
-            timeoutSeconds: 15
+            periodSeconds: 5
+            timeoutSeconds: 5
             failureThreshold: 3
       volumes:
         - name: ssl-certs

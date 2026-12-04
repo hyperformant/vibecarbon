@@ -18,7 +18,6 @@ COPY package.json ./
 # CreateContainerConfigError ("cannot verify user is non-root"); it can only
 # verify a numeric one. Field-proven 2026-07-27 (first k8s e2e on this image).
 USER 100:101
-HEALTHCHECK CMD ["node", "src/autoscaler/healthcheck.js", "--liveness"]
 ENTRYPOINT ["node", "src/autoscaler/server.js"]
 
 # OCI metadata — this is what makes the ghcr package page self-documenting.
