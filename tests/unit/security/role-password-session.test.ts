@@ -47,8 +47,9 @@ function passwordLogRisks(text: string): string[] {
   return risks;
 }
 
+// dist is gitignored build output; a local carbon build bundles migrate-cli.js and would fail the census.
 const sources = ['src', 'carbon', 'services']
-  .flatMap((d) => sourceFiles(join(REPO_ROOT, d), { skip: ['node_modules', '.git'] }))
+  .flatMap((d) => sourceFiles(join(REPO_ROOT, d), { skip: ['node_modules', '.git', 'dist'] }))
   .filter((p) => /\.(js|ts|sh|sql)$/.test(p))
   .filter((p) => !/\/(tests?|migrations)\//.test(p) && !/\.test\.[jt]s$/.test(p))
   .map((p) => ({ path: relative(REPO_ROOT, p), text: readFileSync(p, 'utf-8') }));
