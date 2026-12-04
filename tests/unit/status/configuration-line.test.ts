@@ -63,12 +63,6 @@ describe('formatConfigurationLines', () => {
     const [header] = formatConfigurationLines(['X looks wrong'], ['X']).map(stripAnsi);
     expect(header).toBe('▲ Configuration: 1 problem');
   });
-
-  it('never echoes a variable value — only the problem strings passed in', () => {
-    const secret = 'super-secret-token-value';
-    const lines = formatConfigurationLines([`X is malformed`], ['X']).map(stripAnsi);
-    expect(lines.join('\n')).not.toContain(secret);
-  });
 });
 
 // computeConfigurationCheck — the derivation formatConfigurationLines

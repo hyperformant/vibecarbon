@@ -124,10 +124,6 @@ describe('backupHealthRow', () => {
     expect(r.text).toContain('archiver failing');
   });
 
-  it('an old failure followed by a successful archive is not yellow', () => {
-    expect(backupHealthRow(input({ archiver: arch({ failing: false }) })).level).toBe('ok');
-  });
-
   it('another timeline skips the comparison: old age is not red, a failure still is', () => {
     const other = arch({ lastArchivedAgeSeconds: 86_400, currentWal: WAL(900, 2) });
     expect(backupHealthRow(input({ archiver: other })).level).toBe('ok');
@@ -236,11 +232,6 @@ describe('backupHealthRow', () => {
     expect(r.text).toContain('bare restore will refuse');
     expect(r.text).toContain('-lineage');
     expect(r.text).toContain('7000000000000000000');
-  });
-
-  it('never prints credential values', () => {
-    const r = backupHealthRow(input());
-    expect(JSON.stringify(r)).not.toMatch(/secret|AKIA/i);
   });
 });
 

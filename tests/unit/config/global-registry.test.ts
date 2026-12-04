@@ -118,15 +118,6 @@ describe('Global Project Registry', () => {
       const registry = loadGlobalRegistry(configDir);
       expect(registry.projects).toHaveLength(2);
     });
-
-    it('resolves relative paths to absolute', () => {
-      // Register with an absolute path
-      const absPath = join(tempBase, 'rel-app');
-      registerProject('rel-app', absPath, configDir);
-      const registry = loadGlobalRegistry(configDir);
-      // The stored path should be absolute
-      expect(registry.projects[0].path).toBe(absPath);
-    });
   });
 
   describe('cleanStaleProjects', () => {

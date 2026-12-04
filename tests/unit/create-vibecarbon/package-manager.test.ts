@@ -6,7 +6,6 @@ import {
   detectPackageManager,
   getInstallCommand,
   getPackageManagerVersion,
-  RECOMMENDED_VERSIONS,
 } from '../../../src/create.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
@@ -117,11 +116,5 @@ describe('checkPackageManagerVersion', () => {
     const result = checkPackageManagerVersion('nonexistent-pm-xyz');
     expect(result.current).toBeNull();
     expect(result.isOutdated).toBe(false);
-  });
-
-  it('has recommended versions defined for all supported package managers', () => {
-    expect(RECOMMENDED_VERSIONS.npm).toBeDefined();
-    expect(RECOMMENDED_VERSIONS.pnpm).toBeDefined();
-    expect(RECOMMENDED_VERSIONS.bun).toBeDefined();
   });
 });

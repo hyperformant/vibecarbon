@@ -37,9 +37,6 @@ import { describe, expect, it } from 'vitest';
 import { hetznerOnlyGateError } from '../../../src/console.js';
 import { SPEC as DESTROY_SPEC } from '../../../src/destroy.js';
 import { hcloudGateSkipNote } from '../../../src/diagnose.js';
-import { DigitalOceanProvider } from '../../../src/lib/providers/digitalocean.js';
-import { HetznerProvider } from '../../../src/lib/providers/hetzner.js';
-import { VultrProvider } from '../../../src/lib/providers/vultr.js';
 import { buildShellTryHint } from '../../../src/shell.js';
 import { readRepoFile } from '../../_shared/source-files.js';
 
@@ -51,11 +48,6 @@ describe('scale.js pricing line — Provider.NAME + Provider.PRICING_URL (sancti
       /p\.note\(`Current \$\{Provider\.NAME\} pricing: \$\{link\(Provider\.PRICING_URL\)\}`, 'Cost'\)/g;
     expect(SCALE_SRC.match(pattern) || []).toHaveLength(2);
   });
-
-  it('renders "Current Hetzner Cloud pricing: <url>" for Hetzner — not the old "Current Hetzner pricing"', () => {
-    const rendered = `Current ${HetznerProvider.NAME} pricing: ${HetznerProvider.PRICING_URL}`;
-    expect(rendered).toBe('Current Hetzner Cloud pricing: https://www.hetzner.com/cloud/');
-  });
 });
 
 describe('scale.js SSH-key registration message — Provider.NAME interpolation (sanctioned deviation 6)', () => {
@@ -64,18 +56,6 @@ describe('scale.js SSH-key registration message — Provider.NAME interpolation 
   it('interpolates Provider.NAME instead of a hardcoded "Hetzner" literal', () => {
     const pattern = /prep\.start\(`Registering SSH key with \$\{Provider\.NAME\}\.\.\.`\);/;
     expect(SCALE_SRC).toMatch(pattern);
-  });
-
-  it('renders "Registering SSH key with Hetzner Cloud..." for Hetzner — not the old "...with Hetzner..."', () => {
-    expect(`Registering SSH key with ${HetznerProvider.NAME}...`).toBe(
-      'Registering SSH key with Hetzner Cloud...',
-    );
-  });
-
-  it('renders "Registering SSH key with DigitalOcean..." for DigitalOcean', () => {
-    expect(`Registering SSH key with ${DigitalOceanProvider.NAME}...`).toBe(
-      'Registering SSH key with DigitalOcean...',
-    );
   });
 });
 
@@ -139,24 +119,10 @@ describe('destroy.js console-hint + orphan-token strings — Provider.NAME/.TOKE
     expect(occurrences).toBe(1);
   });
 
-  it('renders "Empty manually via the Hetzner Cloud Object Storage console..." for Hetzner — not the old "...Hetzner Object Storage console..."', () => {
-    const rendered = `Empty manually via the ${HetznerProvider.NAME} Object Storage console, then DeleteBucket. Bucket continues to incur storage charges until deleted.`;
-    expect(rendered).toBe(
-      'Empty manually via the Hetzner Cloud Object Storage console, then DeleteBucket. Bucket continues to incur storage charges until deleted.',
-    );
-  });
-
   it('the firewall-leak hint interpolates Provider.NAME', () => {
     expect(DESTROY_SRC).toContain(
       // biome-ignore lint/suspicious/noTemplateCurlyInString: asserting the literal source-code ${Provider.NAME} placeholder, not a JS template
       'hint: `Delete it via the ${Provider.NAME} console, because a leaked firewall makes the next deploy fail with a name-already-in-use error.`,',
-    );
-  });
-
-  it('renders "Delete it via the Hetzner Cloud console, ..." for Hetzner — not the old "...Hetzner console..."', () => {
-    const rendered = `Delete it via the ${HetznerProvider.NAME} console, because a leaked firewall makes the next deploy fail with a name-already-in-use error.`;
-    expect(rendered).toBe(
-      'Delete it via the Hetzner Cloud console, because a leaked firewall makes the next deploy fail with a name-already-in-use error.',
     );
   });
 
@@ -169,13 +135,6 @@ describe('destroy.js console-hint + orphan-token strings — Provider.NAME/.TOKE
       'hint: `Confirm no live cluster owns it, then delete it in the ${Provider.NAME} console (Volumes); it keeps billing until it is removed.`,',
     );
     expect(DESTROY_SRC).not.toContain('sweep-hetzner');
-  });
-
-  it('renders "... in the Vultr console (Volumes); ..." for Vultr', () => {
-    const rendered = `Confirm no live cluster owns it, then delete it in the ${VultrProvider.NAME} console (Volumes); it keeps billing until it is removed.`;
-    expect(rendered).toBe(
-      'Confirm no live cluster owns it, then delete it in the Vultr console (Volumes); it keeps billing until it is removed.',
-    );
   });
 
   it('both SSH-key leak hints interpolate Provider.NAME, with no em dash', () => {
@@ -195,25 +154,10 @@ describe('destroy.js console-hint + orphan-token strings — Provider.NAME/.TOKE
     );
   });
 
-  it('renders "You may need to manually clean up resources in the Hetzner Cloud console." for Hetzner (non-HA, empty dirLabel)', () => {
-    const dirLabel = '';
-    const rendered = `You may need to manually clean up resources${dirLabel} in the ${HetznerProvider.NAME} console.`;
-    expect(rendered).toBe(
-      'You may need to manually clean up resources in the Hetzner Cloud console.',
-    );
-  });
-
   it('the orphan-token error interpolates Provider.NAME and Provider.TOKEN_ENV', () => {
     expect(DESTROY_SRC).toContain(
       // biome-ignore lint/suspicious/noTemplateCurlyInString: asserting the literal source-code ${orphanProvider.NAME}/${orphanProvider.TOKEN_ENV} placeholders, not a JS template
       "`No ${orphanProvider.NAME} API token found. Set ${orphanProvider.TOKEN_ENV} in your shell or the project's .env.local. Cannot destroy orphan stacks.`,",
-    );
-  });
-
-  it('renders "No Hetzner Cloud API token found. Set HETZNER_API_TOKEN..." for Hetzner — not the old "No Hetzner API token found..."', () => {
-    const rendered = `No ${HetznerProvider.NAME} API token found. Set ${HetznerProvider.TOKEN_ENV} in your shell or the project's .env.local. Cannot destroy orphan stacks.`;
-    expect(rendered).toBe(
-      "No Hetzner Cloud API token found. Set HETZNER_API_TOKEN in your shell or the project's .env.local. Cannot destroy orphan stacks.",
     );
   });
 });

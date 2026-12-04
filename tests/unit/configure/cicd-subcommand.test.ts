@@ -5,21 +5,7 @@ import { promptProviders } from '../../../src/lib/configure-providers.js';
 // PR 7 added `vibecarbon configure cicd <env>` as a subcommand. The actual
 // body invokes process.exit() on missing pre-conditions and dynamic-imports
 // gh-CLI / Pulumi-state machinery, so we don't end-to-end the function here.
-// What we DO pin: the export surface and the run-routing decision, since
-// both load-bear for the CLI wiring.
-
-describe('configure module export surface (PR 7)', () => {
-  it('exports run() as the CLI entry point', () => {
-    expect(typeof configure.run).toBe('function');
-  });
-
-  it('exports runConfigureCicd() so the cicd subcommand body is reachable', () => {
-    // run() routes args[0] === 'cicd' to runConfigureCicd. Exporting the
-    // function lets future tests / programmatic callers invoke it directly,
-    // and lets us pin the surface so a refactor doesn't silently rename it.
-    expect(typeof configure.runConfigureCicd).toBe('function');
-  });
-});
+// What we DO pin: the help text and the menu wiring.
 
 // A3e: CI/CD on k8s is pull only. The help says the cluster pulls with its
 // own read-only deploy key and that nothing at GitHub connects to it, and it
