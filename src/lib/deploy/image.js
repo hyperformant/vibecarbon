@@ -24,27 +24,20 @@ const LOCAL_REGISTRY_PREFIX = 'vibecarbon-local';
 /**
  * Build a unique local image tag.
  *
- * Tag scheme: `<prefix>/<project>:<sha>[-dirty]-<timestamp>`. The
+ * Tag scheme: `vibecarbon-local/<project>:<sha>[-dirty]-<timestamp>`. The
  * `-dirty` marker fires when the working tree has uncommitted changes, so
  * stale rebuilds from a clean tree don't collide with iterative
  * uncommitted work. Timestamp is UTC YYYYMMDDHHMMSS for sortability.
  *
- * `prefix` defaults to `vibecarbon-local`, which every caller now builds
- * under: the k8s build names no registry until deliverAppImage retags it for
- * the master's local registry (registryImageTag in k8s/image-delivery.js).
+ * The k8s build names no registry until deliverAppImage retags it for the
+ * master's local registry (registryImageTag in k8s/image-delivery.js).
  *
- * @param {{projectName: string, gitSha: string, isDirty: boolean, timestamp: string, prefix?: string}} args
+ * @param {{projectName: string, gitSha: string, isDirty: boolean, timestamp: string}} args
  * @returns {string}
  */
-export function generateLocalImageTag({
-  projectName,
-  gitSha,
-  isDirty,
-  timestamp,
-  prefix = LOCAL_REGISTRY_PREFIX,
-}) {
+export function generateLocalImageTag({ projectName, gitSha, isDirty, timestamp }) {
   const dirtyMarker = isDirty ? '-dirty' : '';
-  return `${prefix}/${projectName}:${gitSha}${dirtyMarker}-${timestamp}`;
+  return `${LOCAL_REGISTRY_PREFIX}/${projectName}:${gitSha}${dirtyMarker}-${timestamp}`;
 }
 
 /**
@@ -95,24 +88,16 @@ export function inspectGitState(cwd) {
  * unless `quiet` (output captured, its tail in the error; the k8s build runs
  * under Pulumi's spinner). `signal` aborts the build (a failed deploy reaps it).
  *
- * `tagPrefix` defaults to `vibecarbon-local`, which both callers use: the k8s
- * build (buildAppImage in k8s/k3s.js) starts before the cluster exists, so it
- * names no registry, and deliverAppImage retags it
+ * The k8s build (buildAppImage in k8s/k3s.js) starts before the cluster
+ * exists, so the tag names no registry; deliverAppImage retags it
  * `<masterPrivateIp>:5000/...` (registryImageTag) once the master is up.
  *
  * @param {string} projectDir - Project root with the Dockerfile.
- * @param {{projectName: string, timestamp?: string, rebuild?: boolean, tagPrefix?: string, buildArgs?: Record<string,string>, quiet?: boolean, signal?: AbortSignal}} options
+ * @param {{projectName: string, timestamp?: string, rebuild?: boolean, buildArgs?: Record<string,string>, quiet?: boolean, signal?: AbortSignal}} options
  * @returns {Promise<{tag: string, gitSha: string, isDirty: boolean}>}
  */
 export async function buildLocalImage(projectDir, options) {
-  const {
-    projectName,
-    rebuild = false,
-    tagPrefix,
-    buildArgs = {},
-    quiet = false,
-    signal,
-  } = options;
+  const { projectName, rebuild = false, buildArgs = {}, quiet = false, signal } = options;
   if (!projectName) {
     throw new Error('buildLocalImage: projectName is required');
   }
@@ -123,7 +108,6 @@ export async function buildLocalImage(projectDir, options) {
     gitSha,
     isDirty,
     timestamp,
-    prefix: tagPrefix,
   });
 
   // Pin the target architecture. This build runs on the OPERATOR's machine, so
