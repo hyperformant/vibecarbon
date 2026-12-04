@@ -154,7 +154,7 @@ async function provisionServer(ctx) {
       reachServer(ctx, { ...composeNodes(ctx)[0], fresh: true }),
     );
   } catch (err) {
-    s.stop('Provisioning failed', 1);
+    s.error('Provisioning failed');
     throw err;
   }
   s.stop(`VPS provisioned: ${ctx.serverIp} (${region})`);
@@ -498,7 +498,7 @@ async function updateDns(ctx) {
     ({ written } = await (ctx.dnsUpdatePromise ??
       writeDnsRecord(ctx, { onProgress: (m) => dnsSpinner.message(m) })));
   } catch (error) {
-    dnsSpinner.stop('DNS A record not set', 1);
+    dnsSpinner.error('DNS A record not set');
     throw error;
   }
   dnsSpinner.stop(

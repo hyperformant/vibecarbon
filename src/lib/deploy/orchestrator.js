@@ -953,7 +953,7 @@ export async function executeDeployment(args, gatheredConfig) {
       }),
     );
   } catch (err) {
-    accessSpinner.stop('Operator IP access check failed', 1);
+    accessSpinner.error('Operator IP access check failed');
     throw err;
   }
   // A push that found some of the environment's firewalls but not all says
@@ -1346,12 +1346,11 @@ export async function executeDeployment(args, gatheredConfig) {
       // One readable line on the terminal (cause, endpoint, key source); the
       // full error goes to the deploy log only. The log is written
       // synchronously, so the process.exit below cannot drop this line.
-      s3Spinner.stop(
+      s3Spinner.error(
         formatS3SetupFailure(error, {
           endpoint: s3Provider.getEndpoint(),
           source: gatheredConfig.s3CredentialSource,
         }),
-        1,
       );
       writeLogDetail(`# s3-setup error detail: ${error?.stack || error}`);
       process.exit(1);

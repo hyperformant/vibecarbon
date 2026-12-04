@@ -42,7 +42,7 @@ function harness(role?: 'primary' | 'standby', extra: Record<string, unknown> = 
     projectName: 'quorum',
     masterPrivateIp: '10.0.1.1',
     perfPrefix: `k3s.${role ?? 'x'}`,
-    spinner: { start() {}, stop() {} },
+    spinner: { start() {}, stop() {}, error() {} },
     deps: { buildAppImage, buildK3sBuildInputs, tagImage },
     ...extra,
   };

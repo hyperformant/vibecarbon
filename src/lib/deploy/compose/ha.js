@@ -1861,7 +1861,7 @@ export function composeFailoverBackend({ envName, envConfig, projectConfig, deps
         s.stop(`TLS certificate trusted (issued within ${Math.round(tls.elapsedMs / 1000)}s)`);
         return;
       }
-      s.stop('Domain not yet serving a trusted TLS certificate', 1);
+      s.error('Domain not yet serving a trusted TLS certificate');
       p.log.warn(
         acmeArmed
           ? `The failover is complete and the site is serving, but ${domain} still ` +

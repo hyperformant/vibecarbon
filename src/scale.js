@@ -821,7 +821,7 @@ async function finishComposeCutover(ctx, { server, newIp, label, done, pushBase,
       projectName,
     });
     if (!demoted) {
-      s.stop(`${label} not demoted`, 1);
+      s.error(`${label} not demoted`);
       throw new Error(
         `could not demote ${label}'s wal-g write-guard, so it could archive next to the new server`,
       );
@@ -1306,7 +1306,7 @@ async function scalePreflight(ctx) {
     try {
       envText = await readOldServerEnv(server.ip, ctx.sshKeyPath, ctx.projectName);
     } catch (err) {
-      s.stop(`Could not read the old server's configuration (${server.ip})`, 1);
+      s.error(`Could not read the old server's configuration (${server.ip})`);
       throw err;
     }
     s.stop(`Old server configuration read (${server.ip})`);
@@ -1488,7 +1488,7 @@ async function prepareReplacementServer(ctx, server, newServerId, s, { backupS3 
     try {
       await imageDelivery;
     } catch (err) {
-      s.stop('Could not put the app image on the new server', 1);
+      s.error('Could not put the app image on the new server');
       throw new Error(
         `scale: ${err?.message ?? err} (app image ${oldAppImage} to new server ${newIp}), so scale stopped before compose up.`,
         { cause: err },
@@ -1516,7 +1516,7 @@ async function prepareReplacementServer(ctx, server, newServerId, s, { backupS3 
     // the image, `docker compose up` below would pull it and die a minute
     // later with "pull access denied", so fail loudly here instead.
     if (!built) {
-      s.stop('Remote image build failed on new server', 1);
+      s.error('Remote image build failed on new server');
       throw new Error(
         `scale: failed to build local app image ${oldAppImage} on new server ${newIp} ` +
           `(buildRemote exhausted its retries), aborting before compose up.`,
@@ -1863,7 +1863,7 @@ async function scaleServers(ctx) {
         try {
           await perfAsync('scale.updateDNS', () => updateDNS(envConfig, apiToken, domain, newIp));
         } catch (dnsErr) {
-          s.stop('DNS update failed', 1);
+          s.error('DNS update failed');
           // Read the records back: still all on the old server is before the
           // flip (roll back); unknown holds everything for the resume;
           // anything else is past it.
@@ -2066,7 +2066,7 @@ async function scaleServers(ctx) {
       markPendingServerOldDeleted(environment, stateEntry.stack);
       s.stop(`Old standby destroyed: ${server.ip}`);
     } catch (err) {
-      s.stop(`Old standby not destroyed: ${server.ip}`, 1);
+      s.error(`Old standby not destroyed: ${server.ip}`);
       deleteErr = err;
     }
     // The new standby serves either way: config and Pulumi state name it.
@@ -3277,7 +3277,7 @@ async function scaleReestablishHaTunnel(ctx) {
       });
       s.stop('WireGuard tunnel re-established (wg0 recreated, repl-gateway restarted)');
     } catch (err) {
-      s.stop('WireGuard tunnel re-establish failed, continuing to readiness wait', 1);
+      s.error('WireGuard tunnel re-establish failed, continuing to readiness wait');
       p.log.warn(
         `Could not re-establish the replication tunnel after resize: ${err.message?.split('\n')[0] || err}. ` +
           'Run `vibecarbon deploy` to fully restore replication.',
@@ -3552,7 +3552,7 @@ async function scaleVerifyStandbyStreaming(ctx, { after = 'standby' } = {}) {
       })
     : { streaming: false, lastState: 'no primary address on record' };
   if (!streaming && after === 'primary') {
-    s.stop('The standby is not streaming', 1);
+    s.error('The standby is not streaming');
     markStandbyUnproven({ environment });
     ctx.replicationDegraded = true;
     p.log.warn(
@@ -3563,7 +3563,7 @@ async function scaleVerifyStandbyStreaming(ctx, { after = 'standby' } = {}) {
     return;
   }
   if (!streaming) {
-    s.stop('The standby is not streaming', 1);
+    s.error('The standby is not streaming');
     throw new Error(
       `the standby was resized but is not streaming from the primary (last state: ` +
         `${lastState || 'no replica connected'}), so scale stopped before resizing the primary, which ` +

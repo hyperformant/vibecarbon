@@ -79,6 +79,14 @@ export function createPrefixedTracker(label, opts = {}) {
       let stepStart = null;
       let stepLabel = null;
 
+      const end = (msg, failed) => {
+        const elapsed = stepStart ? formatDuration(performance.now() - stepStart) : '';
+        const display = msg || stepLabel;
+        (failed ? p.log.error : p.log.info)(`${prefix} ${display} ${dim(`(${elapsed})`)}`);
+        parent?.log?.(`[${label}] ${failed ? 'FAILED' : 'DONE  '} ${display} (${elapsed})`);
+        stepStart = null;
+        stepLabel = null;
+      };
       return {
         start(msg) {
           stepStart = performance.now();
@@ -86,14 +94,8 @@ export function createPrefixedTracker(label, opts = {}) {
           p.log.step(`${prefix} ${msg}`);
           parent?.log?.(`[${label}] START  ${msg}`);
         },
-        stop(msg) {
-          const elapsed = stepStart ? formatDuration(performance.now() - stepStart) : '';
-          const display = msg || stepLabel;
-          p.log.info(`${prefix} ${display} ${dim(`(${elapsed})`)}`);
-          parent?.log?.(`[${label}] DONE   ${display} (${elapsed})`);
-          stepStart = null;
-          stepLabel = null;
-        },
+        stop: (msg) => end(msg, false),
+        error: (msg) => end(msg, true),
         message(msg) {
           p.log.info(`${prefix} ${msg}`);
           parent?.log?.(`[${label}] UPDATE ${msg}`);
@@ -147,11 +149,27 @@ class CommandTracker {
   /**
    * Create a spinner wrapper that records timing and writes to the log.
    * Duck-type compatible with p.spinner().
-   * @returns {{ start(msg: string): void, stop(msg: string, code?: number): void, message(msg: string): void }}
+   * @returns {{ start(msg: string): void, stop(msg?: string): void, error(msg?: string): void, message(msg: string): void }}
    */
   spinner() {
     let realSpinner = spinner();
     const tracker = this;
+    const end = (msg, failed) => {
+      // A raw command-error dump shows as its one informative line, in the
+      // spinner and the Stats box alike; the log keeps the full text.
+      const shown = displayLine(msg);
+      if (tracker._currentStep) {
+        const elapsed = performance.now() - tracker._currentStep.startTime;
+        tracker.steps.push({ label: shown || tracker._currentStep.label, durationMs: elapsed });
+        tracker._write(
+          `[${formatTime(new Date())}] ${failed ? 'FAILED' : 'DONE  '} ${shown || tracker._currentStep.label} (${formatDuration(elapsed)})`,
+        );
+        tracker._currentStep = null;
+      }
+      if (shown !== msg) tracker._write(`  detail: ${msg}`);
+      if (failed) realSpinner.error(shown);
+      else realSpinner.stop(shown);
+    };
 
     return {
       start(msg) {
@@ -168,21 +186,8 @@ class CommandTracker {
         realSpinner.start(msg);
       },
 
-      stop(msg, code) {
-        // A raw command-error dump shows as its one informative line, in the
-        // spinner and the Stats box alike; the log keeps the full text.
-        const shown = displayLine(msg);
-        if (tracker._currentStep) {
-          const elapsed = performance.now() - tracker._currentStep.startTime;
-          tracker.steps.push({ label: shown || tracker._currentStep.label, durationMs: elapsed });
-          tracker._write(
-            `[${formatTime(new Date())}] DONE   ${shown || tracker._currentStep.label} (${formatDuration(elapsed)})`,
-          );
-          tracker._currentStep = null;
-        }
-        if (shown !== msg) tracker._write(`  detail: ${msg}`);
-        realSpinner.stop(shown, code);
-      },
+      stop: (msg) => end(msg, false),
+      error: (msg) => end(msg, true),
 
       message(msg) {
         tracker._write(`[${formatTime(new Date())}] UPDATE ${msg}`);

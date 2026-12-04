@@ -920,7 +920,7 @@ async function promptCicd() {
     await import('./lib/ci-setup.js');
   const { checkDependency, runCommand } = await import('./lib/command.js');
 
-  if (!checkDependency('gh', 'GitHub CLI')) {
+  if (!checkDependency('gh')) {
     p.log.error(
       `\`gh\` CLI is required. Install from ${link('https://cli.github.com/')}, then run \`gh auth login\`.`,
     );

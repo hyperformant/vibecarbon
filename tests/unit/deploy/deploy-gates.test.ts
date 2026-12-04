@@ -59,7 +59,8 @@ vi.mock('../../../src/lib/cli/progress.js', async (orig) => ({
   ...((await orig()) as Record<string, unknown>),
   spinner: () => ({
     start: (m: string) => H.spins.push(`start ${m}`),
-    stop: (m: string, code?: number) => H.spins.push(`stop${code ? ` ${code}` : ''} ${m}`),
+    stop: (m: string) => H.spins.push(`stop ${m}`),
+    error: (m: string) => H.spins.push(`error ${m}`),
     message: () => {},
   }),
   progressLog: () => {},
@@ -171,7 +172,7 @@ describe('verify-health: compose and compose-ha ask the app on the role primary'
     expect(seen.compose).toEqual({
       spins: [
         'start Waiting for app to start serving requests',
-        'stop 1 App not serving requests (status: fail)',
+        'error App not serving requests (status: fail)',
       ],
       errors: [`Deploy produced an unhealthy app (probe status: fail):\n${UNHEALTHY.details}`],
     });
@@ -182,7 +183,7 @@ describe('verify-health: compose and compose-ha ask the app on the role primary'
     await expect(EFFECTS.verifyHealth(tierCtx('compose-ha'))).rejects.toThrow(
       'ssh: connection refused',
     );
-    expect(H.spins.at(-1)).toBe('stop 1 App health probe errored');
+    expect(H.spins.at(-1)).toBe('error App health probe errored');
     expect(exit).not.toHaveBeenCalled();
   });
 });

@@ -457,10 +457,7 @@ export async function setupServer(ip, sshKeyPath, timeoutMs) {
     return;
   }
 
-  s.stop(
-    everConnected ? `cloud-init did not finish on ${ip}` : `Could not reach ${ip} over SSH`,
-    1,
-  );
+  s.error(everConnected ? `cloud-init did not finish on ${ip}` : `Could not reach ${ip} over SSH`);
 
   // Only fetch the cloud-init tail when SSH actually worked — otherwise the
   // fetch just fails again and returns nothing (the misleading empty tail).
@@ -593,7 +590,7 @@ export async function setupServerFiles(ip, sshKeyPath, projectName, options = {}
       );
       packSpinner.stop('Bundle packed');
     } catch (err) {
-      packSpinner.stop('Bundle pack failed', 1);
+      packSpinner.error('Bundle pack failed');
       throw err;
     }
 
@@ -622,7 +619,7 @@ export async function setupServerFiles(ip, sshKeyPath, projectName, options = {}
       );
       uploadSpinner.stop('Bundle synced');
     } catch (err) {
-      uploadSpinner.stop('Bundle upload failed', 1);
+      uploadSpinner.error('Bundle upload failed');
       throw err;
     }
   });
@@ -707,7 +704,7 @@ export async function startComposeStack(ip, sshKeyPath, projectName, _options = 
     );
     reconcileSpinner.stop('Stack reconciled');
   } catch (err) {
-    reconcileSpinner.stop('Stack reconcile failed', 1);
+    reconcileSpinner.error('Stack reconcile failed');
     const stdout = err.stdout?.trim?.();
     if (stdout) {
       const lines = stdout.split('\n');

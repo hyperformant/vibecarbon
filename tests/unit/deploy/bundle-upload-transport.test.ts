@@ -41,7 +41,7 @@ vi.mock('../../../src/lib/cli/progress.js', async () => {
   return {
     ...actual,
     progressLog: vi.fn(),
-    spinner: () => ({ start: vi.fn(), stop: vi.fn(), message: vi.fn() }),
+    spinner: () => ({ start: vi.fn(), stop: vi.fn(), error: vi.fn(), message: vi.fn() }),
   };
 });
 

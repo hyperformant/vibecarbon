@@ -34,7 +34,7 @@ describe('deploy pre-plan phase keeps a spinner over its network waits', () => {
   });
 
   it('stops the operator-ip spinner on the failure path too (a thrown error mid-spinner corrupts the error output)', () => {
-    expect(src).toMatch(/accessSpinner\.stop\([^)]*,\s*1\)/);
+    expect(src).toMatch(/accessSpinner\.error\(/);
   });
 
   it('covers the s3-setup bucket verification probes with a spinner', () => {

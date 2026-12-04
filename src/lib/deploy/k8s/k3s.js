@@ -5208,7 +5208,7 @@ export async function deliverAppImage({
       try {
         built = await (early?.build ?? d.buildAppImage(projectDir, projectName, false));
       } catch (err) {
-        spinner.stop('App image build failed', 1);
+        spinner.error('App image build failed');
         throw err;
       }
       const tag = registryImageTag(built.tag, masterPrivateIp);
