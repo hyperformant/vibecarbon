@@ -1,0 +1,12 @@
+// Manual, not a CI gate (pnpm typecheck:js).
+// Type-checks src/ through its JSDoc. Most of the ~2,700 errors are noise (TS2339 on loose objects); read TS2353, TS2554, TS2559, TS2304, TS2552, TS2367 and TS2694 first:
+// they catch dropped or misspelled options.
+{
+  "extends": "./tsconfig.e2e.json",
+  "compilerOptions": {
+    "checkJs": true,
+    "lib": ["es2024", "esnext.collection"]
+  },
+  "include": ["src/**/*.js"],
+  "exclude": ["src/autoscaler/protos/**"]
+}

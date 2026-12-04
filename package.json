@@ -28,6 +28,7 @@
     "lint": "node scripts/check-shell-safety.js && node scripts/sync-node-version.js --check && node scripts/check-stale-deploy-references.js && biome check --error-on-warnings src/ tests/ scripts/cost-grid.js && tsc -p tsconfig.e2e.json",
     "docs:cli": "node scripts/gen-cli-docs.js",
     "lint:infra": "bash scripts/lint-infra.sh",
+    "typecheck:js": "tsc -p tsconfig.checkjs.json",
     "lint:shell": "node scripts/check-shell-safety.js",
     "lint:stale-deploy": "node scripts/check-stale-deploy-references.js",
     "lint:fix": "biome check --write src/ tests/ scripts/cost-grid.js",

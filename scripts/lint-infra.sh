@@ -4,8 +4,9 @@
 # image pinned in .github/lint-tools/Dockerfile, so CI and a laptop run the
 # same version and nothing has to be installed beyond Docker.
 #
-#   pnpm lint:infra                 all five
-#   pnpm lint:infra shell workflows any subset: shell workflows docker secrets k8s
+#   pnpm lint:infra                 the four CI runs
+#   pnpm lint:infra shell workflows any subset: shell workflows docker secrets
+#   pnpm lint:infra k8s             manual only: run it after changing manifests
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
@@ -73,6 +74,8 @@ lint_secrets() {
     --config /repo/.gitleaks.toml --log-opts="$base..HEAD"
 }
 
+# Manual, not a CI gate: manifests change rarely, the e2e catches a bad one,
+# and the schemas are fetched from GitHub on each run.
 # Every kustomization a deploy applies, rendered as the deploy renders it,
 # built, and checked against the schemas of the Kubernetes version
 # vibecarbon installs (K3S_VERSION). -strict refuses unknown fields, the
@@ -99,7 +102,7 @@ lint_k8s() {
 }
 
 targets=("$@")
-[ ${#targets[@]} -gt 0 ] || targets=(shell workflows docker secrets k8s)
+[ ${#targets[@]} -gt 0 ] || targets=(shell workflows docker secrets)
 
 status=0
 for target in "${targets[@]}"; do
