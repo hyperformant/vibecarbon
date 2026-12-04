@@ -451,6 +451,81 @@ inert) and logs a warning. Because this control is opt-in and defaults off,
 failing open only restores pre-feature behavior, and a held `aal2` session is
 always honored regardless. Flipping the toggle takes up to 60s to take effect.
 
+**How a session reaches aal2, and why each rule exists.**
+
+A session is aal2 when `session.twoFactorVerified` is true, and the ONLY
+writer of that column is the after hook in `assurance.ts`: a successful TOTP or
+backup-code verification marks the session it was verified for, and only
+when the user really has an enrolled factor afterwards (a confirmed
+`two_factor` row and `twoFactorEnabled`). The field is `input: false`
+(`auth/index.ts`), so no client body can set it, and every new session
+starts at false (Better Auth re-applies the field default on each
+createSession, so even the sessions that enable/disable re-issue drop
+back to aal1).
+
+Which session the verification is "for":
+- finishing a password sign-in that owed a second factor, or confirming
+  the first code of a new enrollment: Better Auth creates a NEW session
+  (`ctx.context.newSession`); that one is marked.
+- step-up: a request that already has a session (magic link, social, a
+  trusted device, or a password session from before the user enrolled)
+  verifies a code; Better Auth keeps the CURRENT session
+  (`ctx.context.session`); that one is marked. This is how a user who
+  signed in without the second factor reaches aal2 without signing out.
+
+A backup code is not a way to confirm an enrollment: Better Auth's
+verify-backup-code does not check that the factor was confirmed, so it
+is refused here while the factor is unconfirmed (enable, then skipping
+the authenticator code, must not yield aal2).
+
+Marking also rewrites the session-cache cookie, so the browser's own
+get-session answer (cookie cached up to 60 s) shows aal2 at once. The API
+session middleware never reads that cache anyway.
+
+Step-up guessing: Better Auth counts failed codes toward its per-account
+lock only on the sign-in path. A step-up attempt from an aal1 session would
+be bounded only by the per-IP rate limit, so each step-up attempt first
+reserves one unit of the same budget (`failed_verification_count`,
+`locked_until`) in ONE atomic UPDATE: 10 attempts without a success lock
+the factor for 15 minutes, across sign-in and step-up, and concurrent
+attempts cannot slip past the cap. A success resets the count.
+
+Enrolling and managing a factor:
+- reading the TOTP URI, regenerating backup codes, disabling 2FA, and
+  enabling it again while a confirmed factor exists all need a session
+  that proved that factor. Otherwise an aal1 session (a magic link from a
+  read mailbox, say) could read the secret and mint aal2 for itself, or
+  swap or remove the factor.
+- on an account with no password (social or magic link only,
+  `allowPasswordless`) and no confirmed factor, every enrollment step
+  (enable, read the URI, regenerate backup codes, confirm the first code)
+  needs a session signed in within the last 10 minutes: there is no
+  password to ask for, so recency stands in for it, and a stolen
+  long-lived cookie cannot enroll or finish enrolling the thief's
+  authenticator. A password account gives its password (Better Auth
+  checks it). Disabling 2FA with nothing confirmed is refused (it would
+  only re-issue the session with a fresh createdAt).
+- code attempts from a session on an unconfirmed factor share the same
+  atomic budget as step-up.
+- a session cookie whose session is gone gets 401 from every gated path,
+  never Better Auth's 60 s cookie-cache fallback.
+- the password (credential account) cannot be unlinked: that would make a
+  password account passwordless, and so enrollable without the password.
+- an impersonation session may not touch two-factor at all.
+
+Better Auth's admin endpoints (/admin/*) need aal2 while MFA is globally
+on, the same rule `requireAal2` applies to the app's own routes.
+stop-impersonating is exempt: an impersonation session is always aal1 and
+must be able to end itself. Server-side calls with no request headers
+(the startup admin bootstrap) carry no session and are not gated.
+
+Magic link onto an unverified account: before the link is used, any second
+factor enrolled on that account is removed, and an expired cleanup lock
+that would make Better Auth skip its own cleanup is cleared
+(`auth/account-linking.ts`, `dropUnprovenSecondFactor`). A failure there
+refuses the link without using it up, so the owner's retry redoes the
+cleanup.
+
 Implementation: `carbon/src/server/middleware/requireAal2.ts`,
 `carbon/src/server/lib/mfa-settings.ts`, `carbon/src/server/auth/assurance.ts`.
 

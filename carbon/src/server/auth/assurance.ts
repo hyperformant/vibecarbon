@@ -27,6 +27,7 @@ import { dropUnprovenSecondFactor } from './account-linking';
  * password cannot be unlinked; impersonation may not touch 2FA; /admin/*
  * needs aal2 (except stop-impersonating); gone sessions get 401; a magic
  * link first runs dropUnprovenSecondFactor (auth/account-linking.ts).
+ * The reason behind each rule: docs/security.md, "How a session reaches aal2".
  */
 
 const VERIFY_PATHS: ReadonlySet<string> = new Set([

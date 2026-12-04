@@ -84,3 +84,31 @@ watched-program rows in
 Replaced in part on 2026-12-01 (#635): every up is watched, not only the
 scale's, and a server Vultr reports running on its old plan that stops
 answering counts as down too.
+
+## How the stop works
+
+Moved from the `src/lib/iac/resize-stall.js` header.
+
+The up is interrupted the way a person at the terminal would, twice. The
+automation API sends SIGINT for each `abort` its `signal` dispatches
+(@pulumi/pulumi automation/cmd.js exec), so `signal` is a plain
+EventTarget that dispatches it twice:
+  1. the first SIGINT cancels: the engine starts no new step. It still
+     waits for every step in flight, and the bridged provider's Cancel is a
+     no-op (pulumi-terraform-bridge v3.114.0 pkg/tfbridge/provider.go), so
+     the stuck update would hold it for the rest of the hour;
+  2. the second, once Pulumi has said it is cancelling (its engine
+     stdout event, on the same event stream as the steps' pre-events,
+     which the stdout pipe is not; or after TERMINATE_AFTER_MS) and
+     nothing but in-place updates is in flight, terminates: the engine
+     closes its plugins and returns, the CLI releases the stack's lock,
+     and the checkpoint keeps each update still in flight as a pending
+     update (pulumi v3.259.0 pkg/engine/update.go OnResourceStepPost).
+     The next refresh drops a
+     pending update and reads the server's live plan, so the next up
+     resizes only what is still on the old plan. A create or delete in
+     flight is waited out first, so a stop never leaves a pending create.
+tests/integration/iac/resize-stall-cancel.test.ts proves it on the real
+engine: the stop on Pulumi's cancelling event, the lock, the preview and up
+of the next scale, and that the next scale neither creates nor deletes a
+server.
