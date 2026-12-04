@@ -153,9 +153,12 @@ describe('settlePendingTelemetry', () => {
     );
     recordCommandStart('deploy', opts());
     await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
+    const { signal } = fetchImpl.mock.calls[0][1] as RequestInit;
 
-    // Resolving at all proves the hung post was aborted: nothing else settles it.
     await settlePendingTelemetry({ graceMs: 50 });
+    // The grace timer resolves settle either way; only the abort trips the signal
+    // this early (post()'s own 3 s timeout has not fired).
+    expect(signal?.aborted).toBe(true);
   });
 
   it('resolves promptly (without waiting the full grace) when the post already finished', async () => {

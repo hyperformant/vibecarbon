@@ -156,12 +156,19 @@ describe('no doc tells you to set a token variable the deploy does not read', ()
     }
   });
 
-  it.each(K8S_PROVIDERS)(
-    "%s: the provider's own guide, where there is one, names the variable its deploy reads",
-    (id, P) => {
-      const guide = docs.find(([path]) => path === `docs/deploy-${id}.md`);
-      if (!guide) return;
-      const prerequisites = guide[1].slice(guide[1].indexOf('## Prerequisites'));
+  const guided = K8S_PROVIDERS.flatMap(([id, P]) => {
+    const guide = docs.find(([path]) => path === `docs/deploy-${id}.md`);
+    return guide ? [[id, P, guide[1]] as const] : [];
+  });
+
+  it('finds at least one provider guide to check', () => {
+    expect(guided.length).toBeGreaterThan(0);
+  });
+
+  it.each(guided)(
+    "%s: the provider's own guide names the variable its deploy reads",
+    (_id, P, text) => {
+      const prerequisites = text.slice(text.indexOf('## Prerequisites'));
       expect(prerequisites.slice(0, prerequisites.indexOf('\n---'))).toContain(
         `\`${P.TOKEN_ENV}\``,
       );

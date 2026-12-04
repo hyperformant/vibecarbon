@@ -84,25 +84,26 @@ describe('refreshUpdateCache', () => {
     expect(fetchImpl.mock.calls[0][0]).toBe('http://localhost:3000/api/v1/cli/version');
   });
 
-  it('resolves silently on network failure and non-200, and persists attempt time', async () => {
-    const fetchImpl1 = vi.fn().mockRejectedValue(new Error('offline'));
-    await refreshUpdateCache({
-      env: {},
-      stateDir: dir,
-      fetchImpl: fetchImpl1,
-    });
-    expect(fetchImpl1).toHaveBeenCalledTimes(1);
-    const cache1 = JSON.parse(readFileSync(cachePath(), 'utf-8'));
-    expect(cache1.checkedAt).toBeDefined();
-    expect(cache1.latestVersion).toBeUndefined();
+  it('resolves silently on network failure and persists attempt time', async () => {
+    const fetchImpl = vi.fn().mockRejectedValue(new Error('offline'));
+    await refreshUpdateCache({ env: {}, stateDir: dir, fetchImpl });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const cache = JSON.parse(readFileSync(cachePath(), 'utf-8'));
+    expect(cache.checkedAt).toBeDefined();
+    expect(cache.latestVersion).toBeUndefined();
+  });
 
-    const fetchImpl2 = vi.fn().mockResolvedValue(new Response('nope', { status: 503 }));
-    await refreshUpdateCache({
-      env: {},
-      stateDir: dir,
-      fetchImpl: fetchImpl2,
-    });
-    expect(fetchImpl2).not.toHaveBeenCalled(); // Should not refetch within 24h
+  it('ignores the body of a non-200 and keeps the prior latestVersion', async () => {
+    writeCache('0.99.0', 25 * 60 * 60 * 1000); // 25h old, stale
+    // A JSON body with a version, so only the status check keeps it out.
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValue(new Response(JSON.stringify({ latest: '6.6.6' }), { status: 503 }));
+    await refreshUpdateCache({ env: {}, stateDir: dir, fetchImpl });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const cache = JSON.parse(readFileSync(cachePath(), 'utf-8'));
+    expect(cache.latestVersion).toBe('0.99.0');
+    expect(Date.now() - Date.parse(cache.checkedAt)).toBeLessThan(60 * 1000);
   });
 
   it('preserves prior latestVersion when fetch fails', async () => {
