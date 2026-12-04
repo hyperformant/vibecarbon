@@ -271,6 +271,10 @@ export function runCommandAsync(cmd, options = {}) {
         );
       }
       if (child.stdin) {
+        // A child that exits before it has read its stdin closes the pipe
+        // under the write. Its exit status and stderr carry the cause; with no
+        // listener the EPIPE is an uncaught exception that ends the CLI.
+        child.stdin.on?.('error', () => {});
         child.stdin.write(options.input);
         child.stdin.end();
       }
