@@ -260,7 +260,9 @@ describe('loadConfig — multi-error aggregation', () => {
 describe('loadConfig — malformed JSON', () => {
   it('throws a descriptive error, not a raw JSON.parse crash', () => {
     writeFileSync(configPath, '{ this is not json');
-    expect(() => loadConfig(configPath)).toThrow();
+    expect(() => loadConfig(configPath)).toThrow(
+      /^carbon-autoscaler config: invalid JSON in .*config\.json: /,
+    );
   });
 });
 
