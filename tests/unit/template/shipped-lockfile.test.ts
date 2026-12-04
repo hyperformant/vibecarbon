@@ -21,7 +21,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { writeTemplateLockfile } from '../../../src/lib/package-manager.js';
@@ -33,10 +33,6 @@ const LOCK_PATH = join(TEMPLATE_DIR, 'package-lock.json');
 const readJson = (path: string) => JSON.parse(readFileSync(path, 'utf-8'));
 
 describe('template lockfile ships with the package', () => {
-  it('exists', () => {
-    expect(existsSync(LOCK_PATH)).toBe(true);
-  });
-
   it('is not excluded by ANY .npmignore in the repo', () => {
     // Census walk, not a hardcoded path. npm honors a .npmignore in every
     // directory it packs, and this repo has two — the root one and

@@ -1,4 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { load as parseYaml } from 'js-yaml';
 import { describe, expect, it } from 'vitest';
@@ -24,16 +26,20 @@ function garageCredentials() {
   return { accessKey: env.GARAGE_DEFAULT_ACCESS_KEY, secretKey: env.GARAGE_DEFAULT_SECRET_KEY };
 }
 
-// dev-init.js runs on import (it writes .env files), so read its DEV constants
-// from source instead.
+// dev-init.js writes .env into its cwd, so run it in a scratch dir.
 function devInitCredentials() {
-  const src = readFileSync(join(ROOT, 'carbon/scripts/dev-init.js'), 'utf-8');
-  const pick = (name: string) => {
-    const m = src.match(new RegExp(`^\\s*${name}: '([^']+)',$`, 'm'));
-    expect(m, `${name} literal in dev-init.js DEV`).not.toBeNull();
-    return (m as RegExpMatchArray)[1];
-  };
-  return { accessKey: pick('S3_ACCESS_KEY'), secretKey: pick('S3_SECRET_KEY') };
+  const cwd = mkdtempSync(join(tmpdir(), 'dev-s3-creds-'));
+  try {
+    const r = spawnSync(process.execPath, [join(ROOT, 'carbon/scripts/dev-init.js')], {
+      cwd,
+      encoding: 'utf-8',
+    });
+    expect(r.status, r.stderr).toBe(0);
+    const env = parseDotenv(readFileSync(join(cwd, '.env'), 'utf-8'));
+    return { accessKey: env.S3_ACCESS_KEY, secretKey: env.S3_SECRET_KEY };
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
 }
 
 function createCredentials() {

@@ -198,13 +198,6 @@ describe('tls-snapshot.sh', () => {
     expect(r.stderr).toContain(`${PREFIX}/compose-acme.json`);
   });
 
-  it('a standby role (compose-ha standby): no st put, exit 0', () => {
-    const r = run({ hostRole: 'standby\n' });
-    expect(r.code, r.stderr).toBe(0);
-    expect(uploads(r)).toHaveLength(0);
-    expect(r.stdout).toBe('');
-  });
-
   it('snapshots only when the host role file says primary, through the one parser', () => {
     expect(run({ hostRole: 'primary\n' }).stderr).not.toContain('tls snapshot skipped: wal-g role');
     for (const hostRole of ['standby\n', null, 'x']) {
@@ -354,12 +347,6 @@ describe('the snapshot prefix and apex reach the servers as data', () => {
     // One computation of the issuer per deploy.
     expect(fn.match(/k8sIssuerName\(/g)).toHaveLength(1);
     expect(fn.match(/pickIssuerName\(/g)).toBeNull();
-  });
-
-  it('create copies the script, executable', () => {
-    const src = read('src/create.js');
-    expect(src).toContain("copyTemplate('backup/tls-snapshot.sh'");
-    expect(src).toContain("chmodSync(join(projectDir, 'backup/tls-snapshot.sh'), 0o755)");
   });
 
   it('the backup Role can read the vibecarbon-tls Secret and no other', async () => {

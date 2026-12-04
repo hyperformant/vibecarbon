@@ -21,7 +21,11 @@ import { describe, expect, it } from 'vitest';
 const REPO_ROOT = resolve(__dirname, '../../..');
 const AGENTS_DIR = join(REPO_ROOT, 'carbon', '.claude', 'agents');
 
-/** The team the hooks gate and AGENTS.md documents. Nothing else may ship. */
+/**
+ * The team the hooks gate and AGENTS.md documents. Nothing else may ship:
+ * e2e-perf-optimizer stays in the CLI repo, since it reads tests/results/e2e.db
+ * from the real-infra matrix and a generated app has neither.
+ */
 const EXPECTED_AGENTS = [
   'backend-engineer',
   'frontend-engineer',
@@ -41,13 +45,6 @@ describe('carbon/.claude/agents', () => {
       .map((f) => f.replace(/\.md$/, ''))
       .sort();
     expect(files).toEqual(EXPECTED_AGENTS);
-  });
-
-  it('does not ship the CLI-repo-only e2e-perf-optimizer', () => {
-    // It reads tests/results/e2e.db from the real-infra matrix — a generated
-    // app has neither the db nor the tier.
-    const files = readdirSync(AGENTS_DIR);
-    expect(files).not.toContain('e2e-perf-optimizer.md');
   });
 
   it.each(EXPECTED_AGENTS)('%s has frontmatter whose name matches its filename', (agent) => {

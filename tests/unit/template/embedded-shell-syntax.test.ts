@@ -87,21 +87,28 @@ describe('every embedded shell script in the template parses (bash -n)', () => {
     ...walk(join(CARBON, 'cloud-init'), (n) => n.endsWith('.sh')),
   ];
 
+  // Only the manifests that carry a command script get a row: a row per
+  // manifest would run no bash -n for most of them.
+  const yamlScripts = yamlFiles
+    .map((f) => ({
+      rel: f.slice(CARBON.length + 1),
+      scripts: loadAll(readFileSync(f, 'utf-8')).flatMap((doc) => shellCommandScripts(doc)),
+    }))
+    .filter(({ scripts }) => scripts.length > 0);
+
   it('census still sees the known embedded-shell surfaces', () => {
     // Sanity: if these walks go blind, the assertions below guard nothing.
-    expect(yamlFiles.some((f) => f.endsWith('backup/cronjob.yaml'))).toBe(true);
+    expect(yamlScripts.map(({ rel }) => rel)).toContain('k8s/base/backup/cronjob.yaml');
     expect(shFiles.some((f) => f.endsWith('compose-backup.sh'))).toBe(true);
   });
 
-  it.each(yamlFiles.map((f) => [f.slice(CARBON.length + 1), f] as const))(
+  it.each(yamlScripts.map(({ rel, scripts }) => [rel, scripts] as const))(
     '%s: k8s command scripts and their nested bash -c bodies parse',
-    (rel, file) => {
-      for (const doc of loadAll(readFileSync(file, 'utf-8'))) {
-        for (const script of shellCommandScripts(doc)) {
-          bashN(script, `${rel} (command block)`);
-          for (const body of nestedBashCBodies(script)) {
-            bashN(body, `${rel} (nested bash -c body)`);
-          }
+    (rel, scripts) => {
+      for (const script of scripts) {
+        bashN(script, `${rel} (command block)`);
+        for (const body of nestedBashCBodies(script)) {
+          bashN(body, `${rel} (nested bash -c body)`);
         }
       }
     },
