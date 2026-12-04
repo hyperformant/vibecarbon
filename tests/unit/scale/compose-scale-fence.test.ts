@@ -522,7 +522,15 @@ describe('scaleServers: the fenced cutover (single-server compose)', () => {
     try {
       const run = SCALE_EFFECTS.scaleServers(ctx);
       const settled = expect(run).rejects.toThrow(/was not archived within 120s/);
-      await vi.advanceTimersByTimeAsync(130_000);
+      // Advance until the run settles: on a cold first run the wait's timer
+      // is registered only after async setup that one fixed advance can outrun.
+      let done = false;
+      run
+        .catch(() => {})
+        .finally(() => {
+          done = true;
+        });
+      while (!done) await vi.advanceTimersByTimeAsync(5_000);
       await settled;
     } finally {
       vi.useRealTimers();
