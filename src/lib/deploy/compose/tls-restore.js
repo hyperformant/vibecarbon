@@ -1,30 +1,15 @@
 /**
  * Compose TLS certificate reuse: put the last issued certificate back into
- * Traefik's acme.json before Traefik starts, and save a fresh snapshot once
- * the domain serves a trusted one. Shared by the compose and compose-ha
- * deploy plans (restore-tls / snapshot-tls) and by compose-ha failover and
- * compose scale.
- *
- * The overwrite rule. A restore writes acme.json only when the server's own
- * file, inside the letsencrypt volume, holds no certificate whose "main" is
- * the apex domain (the file is missing, empty, or for other names). Whenever
- * an apex certificate is there, valid or not, it is left exactly as it is:
- * Traefik renews the certificates already in acme.json by itself, and
- * judging the live one here would mean reading its private key off the
- * server. The write script checks again inside the volume just before it
- * replaces the file, so a certificate Traefik issued meanwhile is kept too.
- *
- * Key handling. The snapshot is validated in full before anything is written
- * (inspectComposeAcme, for every certificate of the apex's resolver: key
- * matches certificate, the leaf's names cover the entry, issuing CA, at
- * least 7 days left, not self-signed, and for the prod CA a chain to a root
- * of the platform store; a bad apex entry refuses the file, a bad other entry is left out of what is written). It reaches the server on ssh stdin,
- * never on argv, and goes straight into the traefik service container, which
- * writes it with mode 600 as Traefik's own user. There is no temp file on the
- * operator or on the host; the only copy outside acme.json is a sibling in
- * the volume itself, created under umask 077 and removed on exit. A failed
- * command is reported by its exit status and a fixed phrase, never by its
- * output. Nothing here logs: callers print the one info line (tlsRestoreLine).
+ * Traefik's acme.json before Traefik starts, and snapshot a fresh one once the
+ * domain serves it trusted. Used by both compose deploy plans, compose-ha
+ * failover and compose scale. A restore writes acme.json only when the
+ * server's file holds no apex certificate (checked again just before the
+ * write); one that is there, valid or not, is Traefik's to renew. The snapshot
+ * is validated in full first (inspectComposeAcme: key match, names, CA, 7+
+ * days, chain), travels on ssh stdin never argv, and is written mode 600 by
+ * the traefik container itself; no temp file outside the volume. Errors carry
+ * an exit status and a fixed phrase, never output. Nothing here logs.
+ * Why: docs/decisions/2026-10-31-certificates-are-reused-and-first-issuance-does-not-block.md
  */
 import { sshRun } from '../../ssh.js';
 import {

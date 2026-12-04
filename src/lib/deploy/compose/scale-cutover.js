@@ -1,40 +1,16 @@
 /**
- * The compose scale cutover (backup/restore integrity H6, B6, Decision 3).
- *
- * A compose scale replaces a server blue-green: it builds the new one, moves
- * the database onto it and destroys the old one. The database moves through
- * the backup bucket (a base pushed on the old server, restored by name on the
- * new one). Before this, the old server kept taking writes while that ran, so
- * every write between its base backup and the DNS flip was lost when the old
- * server was destroyed. Now the old primary is FENCED first:
- *
- *   1. its writers stop (the app and the primary-only add-ons, by container);
- *   2. its database goes read-only (fenceDatabaseWrites, the planned
- *      failover's fence);
- *   3. it switches to a new WAL file and waits until that file is archived,
- *      so every write before the fence is in the bucket.
- *
- * Only then is the final base pushed, and the new server restores that exact
- * base. The write pause runs from the fence until the DNS flip.
- *
- * The fence is recorded before it is applied (the durable write-fence marker,
- * write-fence.js), so a scale killed mid-cutover (SIGINT exits 130 with no
- * rollback) leaves a record `vibecarbon deploy` lifts. It is cleared when the
- * fence is lifted, and after the old server is destroyed.
- *
- * Any failure before the DNS flip rolls the old server back (C19): its
- * database is unfenced, its writers start again and its backup cron returns.
- * Its wal-g role is demoted only after the flip, by one host write of its role
- * file with no db restart: the demote is instant and could be reversed, but a
- * demoted node drops every WAL segment it completes, so a rollback after a
- * demote could leave a gap in the archive. Demoting after the flip means the
- * rollback never has to re-arm it. After the flip there is no rollback.
- *
- * compose-ha: a replaced standby is never restored from the bucket (a restored
- * copy is an independent primary, silent split-brain). rejoinComposeStandby
- * reseeds it from the primary over the replication tunnel, with the same
- * staged reseed restore's compose-ha re-seed runs (configureStandbyReplication),
- * and proves it streaming before it records its system identifier.
+ * The compose scale cutover (backup/restore integrity H6, B6, Decision 3). A
+ * scale replaces a server blue-green and moves the database through the
+ * backup bucket. The old primary is FENCED first so no write after its final
+ * base is lost: writers stop, the database goes read-only
+ * (fenceDatabaseWrites), and a WAL switch is archived; then the final base is
+ * pushed and the new server restores exactly it. The fence is recorded before
+ * it is applied (write-fence.js), so a killed scale leaves a record
+ * `vibecarbon deploy` lifts. Any failure before the DNS flip rolls back (C19);
+ * the wal-g role is demoted only after the flip, so a rollback never re-arms
+ * it. compose-ha: a replaced standby is reseeded from the primary over the
+ * tunnel (rejoinComposeStandby), never restored from the bucket (split-brain).
+ * Why: docs/decisions/2026-10-31-backups-and-restores-prove-themselves.md
  */
 
 import * as p from '@clack/prompts';
@@ -351,23 +327,14 @@ export async function writeComposeReplicationOverlay({
 
 /**
  * Reseed a compose-ha standby from the primary after a scale moved either
- * node (Decision 3), and prove it streaming. Both nodes keep the tunnel
- * address of the stack they were born as (R11), so the tunnel is brought up
- * between the two current IPs by stack.
- *
- *   1. the WireGuard port, peer-scoped, on both hosts and both cloud firewalls;
- *   2. the tunnel (exchangeAndBringUpTunnel, idempotent);
- *   3. the primary side (repl-gateway, replicator role, slot, pg_hba);
- *   4. the staged reseed (configureStandbyReplication);
- *   5. the proof: the standby reads in recovery, streaming, with the
- *      primary's system identifier. Then it is recorded.
- *
- * Anything short of the proof marks the environment's replication degraded
- * (markStandbyUnproven) and warns with the deploy hint. It never throws: the
- * primary serves either way.
- *
- * A pair that has failed over at some point is never reseeded here (C2, as in
- * restore): its standby is rebuilt by role, which is the deploy's reconverge.
+ * node (Decision 3), and prove it streaming. Tunnel addresses follow the birth
+ * stack (R11). Steps: the peer-scoped WireGuard port on both hosts and cloud
+ * firewalls, the tunnel, the primary side (repl-gateway, role, slot, pg_hba),
+ * the staged reseed (configureStandbyReplication), then the proof (in recovery,
+ * streaming, the primary's system identifier), which is recorded. Short of
+ * the proof it marks replication degraded (markStandbyUnproven) and warns;
+ * it never throws. A pair that ever failed over is never reseeded here (C2):
+ * the deploy's reconverge rebuilds it by role.
  *
  * @param {object} args
  * @param {string} args.environment

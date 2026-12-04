@@ -1,48 +1,16 @@
 /**
- * First-boot timing for freshly provisioned nodes.
- *
- * A node's ready wait (`deploy.<prefix>.waitForReady`,
- * `deploy.compose.cloudInitReady`, `scale.cloudInitReady`) is one opaque
- * number covering the whole of cloud-init. This module opens it up: it reads
- * each node's own record of that boot over ssh and emits one
- * `[perf] <prefix>.boot.<stage> <ms>ms` line per stage, so the timings reach
- * the perf summary and the e2e `perf_substep` capture through the same stderr
- * parser as every other `[perf]` line.
- *
- * When: a ready wait only QUEUES its nodes (`queueBootTiming`, no I/O).
- * cli.js drains the queue (`flushBootTiming`) once the command is over,
- * after `cli.<command>.total` is recorded, under one bounded budget. So the
- * collection never competes with the boot or deploy it measures, never
- * counts toward `deploy.total` / `cli.deploy.total` or the deploy budget,
- * and its lines always print before the process exits. Nothing is lost by
- * reading late: the marks are absolute timestamps and cloud-init keeps its
- * own log.
- *
- * Sources, all read in one ssh round trip per node (BOOT_TIMING_SCRIPT):
- *
- *   - `cloud-init analyze show`: total cloud-init time and each stage
- *     (init-local, init-network, modules-config, modules-final).
- *   - `cloud-init analyze blame`: the slowest modules.
- *   - BOOT_MARK_LOG: one `<id> <epoch seconds.nanoseconds>` line per major phase, written
- *     by the cloud-init scripts in carbon/cloud-init/ with one-letter ids
- *     (PHASE_IDS; Hetzner caps user data at 32 KiB). A plain mark starts a
- *     sequential phase that runs until the next plain mark (the last one, `e`,
- *     only closes the chain). `<id>.begin` / `<id>.end` bracket a background
- *     span (the compose boot image pull) that overlaps the chain.
- *   - `systemd-analyze`: kernel and userspace boot time.
- *   - The k3s binary's mtime, which splits `k3s.install` into the download and
- *     the time k3s took to come up, and any line in cloud-init's output saying
- *     why an install attempt failed. Both cost nothing at boot: the node
- *     already holds them, so nothing is added to user data.
- *
- * Once per node, cold provisions only: the script reports nothing on a node
- * without the marker log (provisioned before the marks existed, so its boot
- * is not a fresh one) and leaves a sentinel beside the log, so a later run
- * that re-runs the ready wait reports nothing again.
- *
- * Never fails a command: collection only runs when perf tracing is on
- * (VIBECARBON_PERF=1), every path resolves, and a node that cannot be read
- * prints one warning.
+ * First-boot timing for freshly provisioned nodes: reads each node's own
+ * record of its cloud-init boot over ssh and emits one
+ * `[perf] <prefix>.boot.<stage> <ms>ms` line per stage, parsed like every
+ * other `[perf]` line. A ready wait only queues its nodes (`queueBootTiming`);
+ * cli.js drains the queue (`flushBootTiming`) after `cli.<command>.total`, so
+ * collection never counts toward the deploy or its budget. One ssh round trip
+ * per node (BOOT_TIMING_SCRIPT) reads `cloud-init analyze show/blame`,
+ * `systemd-analyze`, the k3s binary's mtime and BOOT_MARK_LOG, which the
+ * carbon/cloud-init/ scripts write with one-letter ids (PHASE_IDS; Hetzner caps
+ * user data at 32 KiB): a plain mark starts a sequential phase, `<id>.begin` /
+ * `<id>.end` bracket a background span. Cold provisions only, once per node (a
+ * sentinel beside the log). Only with VIBECARBON_PERF=1; never fails a command.
  */
 
 import { perfEnabled, perfRecord } from '../perf.js';

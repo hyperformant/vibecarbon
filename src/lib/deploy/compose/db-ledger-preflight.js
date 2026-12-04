@@ -1,37 +1,16 @@
 /**
  * Server-side preflight for compose and compose-ha: refuse to swap the stack
- * on a database this stack did not create.
+ * on a database this stack did not create. A database made by the retired
+ * stack has every table but no drizzle ledger (`drizzle.__drizzle_migrations`),
+ * so the app's baseline migration fails AFTER `up --remove-orphans` dropped the
+ * old services. It runs as its own plan step (check-db-ledger) before anything
+ * on the server changes, once (setup-server proved SSH), and carries the
+ * stable flow label (../stable-flowlabel.js) ahead of every pull.
  *
- * The app applies db/migrations at startup and records them in drizzle's
- * ledger (`drizzle.__drizzle_migrations`). A database made by the retired
- * stack has every table already but no ledger, so the baseline migration
- * fails on its first CREATE and the app reports MIGRATIONS_FAILED, AFTER
- * `docker compose up --remove-orphans` has already dropped the old services.
- * That is production down past the point of no return.
- *
- * It runs as its own plan step (check-db-ledger) right after setup-server,
- * before the bundle upload rewrites the old stack's compose files, before the
- * image transfer or build and before the swap, so a refusal leaves the server
- * exactly as it was. One read per server, not a retry: setup-server already
- * proved SSH and docker work, so a failing read is reported as one rather
- * than guessed at. Being the first thing every deploy asks of a server, the
- * read also carries the stable flow label (../stable-flowlabel.js) ahead of
- * every pull.
- *
- * What it reads, on `<project>-db` (the compose container_name):
- *  - running: one psql query. No ledger AND tables in `public` means the
- *    retired stack made this database: refuse. A ledger, or an empty public
- *    schema (a first boot, or a first migration that rolled back), is fine.
- *  - stopped: Postgres is not there to ask, so the container's image decides.
- *    The retired stack built its db as `<project>-db:latest` on the server;
- *    a stopped container of that image holds that stack's data: refuse. A
- *    stopped container of a pulled image is left to the app's migrator.
- *  - absent: no container. With no compose db volume either (looked up by its
- *    `com.docker.compose.volume=db_data` label; a server hosts one project) it
- *    is a first deploy, nothing to check. With the volume still there, an old
- *    stack's data may be in it and nothing can be asked: unreadable, and the
- *    operator starts the db from the compose files still on the server (the
- *    bundle is not uploaded yet) so the running path can read the ledger.
+ * On `<project>-db`: running, no ledger and tables in `public` refuses; stopped,
+ * the image decides (`<project>-db:latest` was built by the retired stack:
+ * refuse); absent with a `com.docker.compose.volume=db_data` volume left is
+ * unreadable, and the operator starts the db so the ledger can be read.
  */
 import { withStableFlowLabel } from '../stable-flowlabel.js';
 import { sshRunAsync } from './index.js';

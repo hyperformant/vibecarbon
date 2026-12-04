@@ -1,45 +1,15 @@
 /**
- * The backup-prefix fence (HA-correctness final review I1).
- *
- * The retirement fence (retired-fence.js) only works on a node the CLI can
- * reach: it places markers the node's own scripts check. An old primary that
- * stays unreachable through the failover and then reboots on its own still
- * reads the primary wal-g role, out of recovery, and its archive_command and backup
- * cron push WAL, base backups and a `delete before` into the shared prefix,
- * where LATEST can become its stale timeline.
- *
- * So failover also writes a fence object into the env's backup prefix, which
- * stays reachable when the old primary is dead: `vibecarbon-fence.json` at the
- * root of WALG_S3_PREFIX, the database lineage's own folder that walg-env.sh
- * exports (a promoted standby and its old primary are one lineage), read and
- * written with `wal-g st` from inside the db container after sourcing that
- * file (its prefix and AWS_* are the ones every push uses):
- *
- *   { "primaryNode", "systemIdentifier", "timeline", "switchSegment", "at" }
- *
- * It names the primary's database (system identifier), its timeline at the
- * moment it became primary, and the segment that timeline branched in. A
- * promotion always moves to a new timeline and the old primary never does, so
- * every push path refuses when the fence names its database on a newer
- * timeline than its own: wal-archive.sh (both tiers, by the pushed segment's
- * own timeline), backup/compose-backup.sh and the k8s backup CronJob (by the
- * current WAL insert timeline). The archive wrapper still lets through what
- * the parent timeline shares with the new one: parent-timeline segments
- * before the switch segment (an old primary's archive backlog at the moment of
- * a planned failover, which a refusal would turn into a gap every
- * pre-failover backup needs), and the .history and .partial files a promotion
- * itself archives. The switch point comes from the new timeline's history
- * file; when it cannot be read the fence records none and exempts nothing. No fence object means an env
- * that never failed over: allowed. Another system identifier is another
- * database (a destroyed and recreated env): allowed. `wal-g delete garbage` and
- * `delete before` only touch basebackups_005/ and wal_005/, never the root
- * (verified on postgres:17.11-walg3.0.9-r2 against MinIO).
- *
- * Written BEFORE the DNS flip and the role-swap save of every failover, by
- * `failover -abort` for the primary it keeps, and by every HA deploy that
- * finishes, from the role primary (so a reconverge or a recreated database
- * moves it along). A failed write warns: the fence is a second line behind the
- * retirement fence, never a reason to strand a promoted primary behind DNS.
+ * The backup-prefix fence (HA-correctness final review I1). An old primary the
+ * CLI never reached (so retired-fence.js never marked it) can reboot and push
+ * WAL, bases and deletes into the shared prefix. So failover writes
+ * `vibecarbon-fence.json` ({ primaryNode, systemIdentifier, timeline,
+ * switchSegment, at }) at the root of WALG_S3_PREFIX with `wal-g st`, and every
+ * push path (wal-archive.sh, compose-backup.sh, the k8s backup CronJob) refuses
+ * when the fence names its database on a newer timeline. Parent-timeline
+ * segments before the switch segment, `.history` and `.partial` pass. No fence,
+ * or another system identifier, is allowed. Written before the DNS flip, by
+ * `failover -abort` and by every finished HA deploy. A failed write only warns.
+ * Why: docs/decisions/2026-10-31-failover-acts-only-on-proof.md
  */
 
 import * as p from '@clack/prompts';

@@ -1,27 +1,12 @@
 /**
- * Silent-success guard for the deploy process.
- *
- * RCA (2026-07-07 k8s-ha full matrix, HEAD 8fa93b8): a k8s-ha cold deploy ran
- * 31m31s, exited 0, and persisted NO server IPs — `.vibecarbon.json` was left at
- * the skeleton (status:'deploying'). The plan itself is faithful and un-gated;
- * the fault was upstream of the plan's tail: the STANDBY cluster's `deployK3s`
- * promise (run inside `Promise.allSettled` in the provision-clusters effect)
- * silently never settled — a dropped settlement in the async SSH/kubectl exec
- * layer during `applyManifests` (the `deploy.ha.k8s.standby` perf span never
- * emitted, while `deploy.ha.k8s.primary` did). With that promise dangling and no
- * pending libuv handles left, Node drained the event loop and exited 0 — WITH
- * the replication hard-gate (verify-streaming) and config persistence never
- * reached. A deploy that skips its DR gate yet reports success is the worst
- * failure mode this codebase has.
- *
- * The runner's `required`-step throw covers the when-skip class (a load-bearing
- * step gated out). This guard covers the HARDER case that actually bit us: the
- * awaited deploy chain never settles at all, so no throw, no catch, no finalize
- * — the process just exits 0. `executeDeployment` arms the guard on entry and
- * marks completion only after the terminal config write. If the process
- * exits with a success code while armed-but-not-completed, the 'exit' handler
- * forces a non-zero code and prints an actionable diagnostic, converting a silent
- * exit-0 into a loud failure the e2e matrix (and a human) cannot miss.
+ * Silent-success guard for the deploy process. A deploy chain whose promise
+ * never settles leaves Node with nothing to wait on, so it exits 0 without its
+ * DR gate or its config write. `executeDeployment` arms the guard on entry and
+ * marks completion only after the terminal config write; an exit with a
+ * success code while armed-but-not-completed is forced non-zero with a
+ * diagnostic. The runner's `required`-step throw covers the other class, a
+ * load-bearing step gated out.
+ * Why: docs/history.md, "A deploy that exits 0 has not proven it finished" (2026-07-07).
  */
 
 import { UNSETTLED_EXIT_CODE } from '../cli/exit-guard.js';

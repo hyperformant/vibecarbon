@@ -97,85 +97,29 @@ import { restoreFailoverTls } from './tls-restore.js';
 // POSTGRESQL STREAMING REPLICATION SETUP
 // ============================================================================
 
-// WAL-G / ARCHIVING DOVETAIL INVARIANTS (wal-g unify, 2026-05-31)
-//
-// Invariant 1 — archiving survives failover.
-//   carbon/docker-compose.yml hardcodes `archive_mode=on` and
-//   `archive_command=bash /etc/postgresql/wal-archive.sh %p` in the db
-//   container's `command:`. A promoted standby runs the SAME image/command,
-//   so it starts archiving WAL on the new timeline immediately after promotion.
-//   No extra step is needed.
-//   WALG_S3_PREFIX_BASE is derived from S3_BACKUP_BUCKET + PROJECT_NAME (see
-//   docker-compose.yml) and is identical on both nodes — same .env is
-//   deployed to both servers via setupServerFiles — and both nodes hold one
-//   database (one system identifier), so walg-env.sh resolves the same
-//   lineage folder on either. The WAL timeline is therefore
-//   continuous across failover: pre-promotion WAL is on TL1, post-promotion WAL
-//   is on TL2, both under the same S3 prefix.
-//   Note: a PostgreSQL standby with archive_mode=on does NOT archive while it is
-//   in recovery — only the primary archives. There is no double-archive risk
-//   before failover.
-//
-// Invariant 2 — backup guard means only the active primary backs up.
-//   carbon/backup/compose-backup.sh checks `pg_is_in_recovery()='f'` before
-//   calling `wal-g backup-push` (and self-skips with exit 0 when no S3 backup
-//   target / credentials are configured). Before failover: standby cron is a
-//   no-op; primary cron backs up. After failover: promoted standby cron backs
-//   up; old primary (if still alive) is now a standby, so its cron is a no-op.
-//   The scheduled backup cron is installed on BOTH nodes at the end of the
-//   compose-ha deploy (see the setupComposeBackupCron fan-out after
-//   replication verification in effects/compose-ha.js). The standby's cron is a guarded no-op until it is promoted —
-//   installing on both means the survivor always has the cron after a failover,
-//   so scheduled backups don't silently stop when DNS flips to the standby.
-//
-// Invariant 3 — restore seeds the primary; standby is REBUILT afterward.
-//   compose restore (restoreCompose in compose/index.js) rewinds the primary's
-//   data directory and replays WAL from S3. A standby that was streaming from the
-//   old (pre-restore) primary then has WAL *ahead* of the restored primary's LSN
-//   and CANNOT resume streaming — PG would reject it with "requested timeline
-//   does not contain minimum recovery point" (timeline divergence). The correct
-//   post-restore sequence is:
-//     1. Restore the primary (restoreCompose → backup-fetch + archive recovery).
-//     2. Re-seed the standby via configureStandbyReplication (pg_basebackup
-//        from the now-restored primary). This wipes the diverged standby state
-//        and brings it in sync with the new primary timeline.
-//   This is wired in restore.js:runComposeRestore — after restoreCompose on the
-//   primary, it re-runs configureStandbyReplication against the standby whenever
-//   deployMode === 'compose-ha' (skipped for single-region compose, which has no
-//   standby). configureStandbyReplication is exported from this file for that.
+// WAL-G / archiving invariants for compose-ha:
+// 1. Archiving survives failover: carbon/docker-compose.yml sets archive_mode
+//    and archive_command in the db `command:`, both nodes share one .env and
+//    one system identifier, so a promoted standby archives the new timeline
+//    into the same lineage folder. A standby in recovery never archives.
+// 2. Only the active primary backs up: compose-backup.sh skips when
+//    pg_is_in_recovery(). The backup cron is installed on both nodes
+//    (effects/compose-ha.js), so the survivor of a failover still has one.
+// 3. Restore seeds the primary and REBUILDS the standby: a standby ahead of
+//    the restored primary's LSN cannot resume streaming, so
+//    restore.js:runComposeRestore re-runs configureStandbyReplication
+//    (exported here) after restoreCompose.
 
 /**
  * Build the compose replication overlay (`docker-compose.replication.yml`) for
- * ONE node, with that node's own WireGuard tunnel IP baked into the relay.
- *
- * Two pieces:
- *   1. `db` publishes the raw replication port (REPL_PORT=5433 → container 5432)
- *      so the local socat relay has a plaintext postgres to forward to. It is
- *      the one replication port both HA modes share (replication.js); the host
- *      firewall never opens it, so the relay below is its only way in.
- *   2. `repl-gateway` — a socat relay on the HOST network namespace (so it sees
- *      the host's `wg0`, brought up by exchangeAndBringUpTunnel) that binds this
- *      node's OWN tunnel IP (`selfWgIp:REPL_GATEWAY_PORT`) and forwards to the
- *      local db (`127.0.0.1:REPL_PORT`). Binding the tunnel IP (not 0.0.0.0)
- *      means the relay is reachable ONLY over wg0 — never on the public IP — so
- *      it needs no firewall rule of its own. NO `NET_ADMIN`/in-container
- *      WireGuard: the tunnel lives on the host, the container is a pure relay.
- *      `restart: unless-stopped` so a transient socat exit self-heals.
- *
- * Each node self-exposes its LOCAL db at `<self-tunnel-ip>:REPL_GATEWAY_PORT`,
- * which makes the transport symmetric for failover: whichever node is currently
- * standby dials the current primary's tunnel IP over wg0 (docker bridge → host
- * wg0), and the promoted node already exposes its db on its own tunnel IP.
- *
- * The socat image is pinned rather than floating: this
- * container relays Postgres replication over the WireGuard tunnel, and an
- * untagged `alpine/socat` meant each node cached whatever `:latest` resolved to
- * on ITS first pull, so two nodes in one HA pair could run different builds.
- *
- * Pulled from our ghcr mirror (socatImageRef, src/lib/images.js), pinned by
- * tag AND upstream's amd64 digest, so neither a retagged tag nor a Docker Hub
- * rate limit can reach a node, and both nodes run the one ref the deploy
- * resolved.
+ * ONE node: `db` publishes REPL_PORT (5433 to container 5432, never opened in
+ * the host firewall), and `repl-gateway`, a socat relay in the host network
+ * namespace, binds this node's own tunnel IP (`selfWgIp:REPL_GATEWAY_PORT`)
+ * and forwards to `127.0.0.1:REPL_PORT`. Binding the tunnel IP keeps it off the
+ * public IP, so it needs no firewall rule; the tunnel lives on the host. Each
+ * node exposes its own db this way, so whichever is standby dials the
+ * primary's tunnel IP. The socat image is our ghcr mirror pinned by tag and
+ * digest (socatImageRef, src/lib/images.js), so both nodes run one build.
  *
  * @param {string} selfWgIp - this node's WireGuard tunnel IP, from its BIRTH stack
  *   (wgIpOf): it never changes with the node's role, so a failover never
@@ -296,31 +240,14 @@ export async function ensurePrimaryReplicationAccess(primaryIp, sshKeyPath, proj
     { timeout: 30_000, input: createRoleSql, what: 'replicator role + replication slot creation' },
   );
 
-  // Update pg_hba.conf to allow replication from the WireGuard tunnel subnet
-  // (WG_SUBNET_CIDR) AND from the db container's docker network subnet(s).
-  //
-  // WHY the bridge subnet: the replication connection is relayed — standby db
-  // → host wg0 → primary socat (host netns) → 127.0.0.1:5433 published port →
-  // docker-proxy NAT into the db container — so the primary's postgres sees
-  // the PROJECT NETWORK'S BRIDGE GATEWAY as the source, not a tunnel IP (same
-  // NAT-source class as the k8s pod-CIDR RCA 2026-07-06; the pg_isready probe
-  // cannot catch this — it never authenticates, so it sails through pg_hba).
-  // Resolve the db container's ACTUAL network subnets live via docker
-  // inspect; fall back to docker's default-address-pool supernet
-  // (172.16.0.0/12) only if resolution yields nothing.
-  //
-  // Security: bridge subnets are host-internal, non-routable sources; the only
-  // cross-host path into them remains the WireGuard tunnel (UDP 51821, peer-
-  // scoped firewall), and auth remains scram-sha-256 with the per-deploy
-  // random REPL_PASSWORD.
-  //
-  // Resolve the hba path at runtime via SHOW hba_file rather than assuming
-  // one. Our postgres:17 image keeps it at $PGDATA/pg_hba.conf, but the
-  // previous image overrode it to /etc/postgresql/pg_hba.conf, and appending to
-  // a file postgres never reads rejects every replication connection with "no
-  // pg_hba.conf entry" (RCA: compose-ha 2026-05-01 fanout12). Appends are
-  // idempotent (grep -qxF) so re-deploys / failover re-seeds don't grow the
-  // file.
+  // Allow replication in pg_hba.conf from the tunnel subnet (WG_SUBNET_CIDR)
+  // and from the db container's docker subnets: the relay (wg0, socat,
+  // published port, docker-proxy) makes the primary see the bridge gateway as
+  // the source. Subnets are read live via docker inspect, falling back to
+  // 172.16.0.0/12. They are host-internal; the only way in is the tunnel, and
+  // auth is scram-sha-256 with the per-deploy REPL_PASSWORD. The hba path comes
+  // from SHOW hba_file (an append to a file postgres never reads rejects every
+  // replication connection). Appends are idempotent (grep -qxF).
   const netOut = await sshRun(
     primaryIp,
     sshKeyPath,
@@ -556,40 +483,18 @@ export async function configureStandbyReplication(
     { timeout: 60_000, what: "standby's repl-gateway start" },
   );
 
-  // 2026-07-06 restructure (same bug class as the k8s reseed fix): the old flow
-  // stopped db FIRST, then wiped + swapped PGDATA in-place from a throwaway
-  // `docker compose run` container, with primary_conninfo appended as a script
-  // tail. Any failure in that window (and sshRun's false-not-throw contract
-  // swallowed them all — the old "silent:true makes sshRun THROW" comment
-  // predates the async exec migration) left the standby restarting as a plain
-  // independent primary with no standby.signal and no conninfo. New flow:
-  //   1. STAGE the basebackup while the standby postgres is still RUNNING
-  //      (`docker compose exec` into the live db container), into a staging
-  //      subdir of PGDATA (on the db volume → same filesystem for an atomic
-  //      host-side rename). standby.signal + the explicit primary_conninfo are
-  //      written INTO the staging by the shared builder, so everything the
-  //      standby needs exists before anything is stopped.
-  //   2. Resolve the db volume's host mountpoint (while the container exists).
-  //   3. Host-side `docker compose stop db` (with the replication overlay
-  //      flags), atomic host-side PGDATA swap (shared buildNodePgdataSwapScript
-  //      — same primitive as the k8s node-side swap), `start db`.
-  //   4. The existing loud wait-for-recovery probe below.
-  // Every step is sentinel-checked (sshRun returns false on failure — it does
-  // NOT throw), so a failed stage/stop/swap aborts loudly instead of booting a
-  // silently-independent standby.
-  //
-  // The connection targets the PRIMARY's WireGuard tunnel address
-  // (`primaryHost`) on the repl-gateway relay port (REPL_GATEWAY_PORT), NOT the
-  // primary's public IP: the standby db container reaches it via the host's wg0
-  // (docker bridge → host route → wg0), where the primary's socat relay
-  // forwards to the primary db (127.0.0.1:REPL_PORT). Tunnel addresses are bound
-  // to the node's BIRTH stack, not its role (exchangeAndBringUpTunnel gives the
-  // `-primary` stack's node the first address forever), so after a failover the
-  // role primary is the node born as the standby and the caller passes its
-  // address (wgIpOf of the role primary's stack). probeFirst aborts cleanly
-  // (exit 0, nothing staged, db never stopped) when the primary's gateway is
-  // unreachable.
-  // Plaintext (no PGSSLMODE/PGSSLROOTCERT) — WireGuard is the encryption layer.
+  // Never stop the standby db before everything it needs exists: a failure in
+  // a stopped window once left it restarting as an independent primary.
+  // 1. Stage the basebackup into a subdir of PGDATA while postgres still runs
+  //    (same filesystem, so the swap is an atomic rename), with standby.signal
+  //    and primary_conninfo written into it. 2. Resolve the volume's host
+  //    mountpoint. 3. Stop db, swap PGDATA (buildNodePgdataSwapScript, shared
+  //    with k8s), start db. 4. The wait-for-recovery probe below. sshRun
+  //    returns false rather than throwing, so every step is sentinel-checked.
+  // The source is the role primary's tunnel address (`primaryHost`, from its
+  // birth stack) on REPL_GATEWAY_PORT, never its public IP. probeFirst exits 0
+  // with nothing touched when that gateway is unreachable. Plaintext:
+  // WireGuard is the encryption layer.
   const stagingDir = '/var/lib/postgresql/data/.reseed_staging';
   const basebackupScript = `${buildStagedBasebackupScript({
     replPassword,
@@ -717,27 +622,11 @@ echo COMPOSE_RESEED_STAGED
     });
   }
 
-  // Verify the standby is in recovery mode.
-  //
-  // Two independent signals — either is sufficient:
-  //   1. standby's pg_is_in_recovery() returns 't' (requires hot_standby on
-  //      AND consistent recovery state — can take 60-180s after fresh
-  //      basebackup of the primary, especially under fanout-3 load)
-  //   2. primary's pg_stat_replication has a row with client_addr matching
-  //      this standby AND state in ('streaming','catchup','startup')
-  //
-  // The standby probe alone is fragile: with hot_standby still applying
-  // initial WAL, psql gets "Hot standby mode is disabled / database system
-  // is not accepting connections" — sshRun returns false (without
-  // silent:true), result becomes empty, the 60s budget burns through, and
-  // failover (which calls this function for re-seed) hard-fails with
-  // "did not enter recovery mode" even though the standby is fine.
-  //
-  // RCA: compose-ha 2026-05-01 fanout13 — replication was actively
-  // streaming (verifyReplication on the primary saw "Streaming replication
-  // active") but failover's re-seed still aborted because the standby's
-  // psql probe returned empty for the entire 60s. Bumped the budget to
-  // 180s and added the primary-side signal.
+  // Verify the standby is in recovery mode. Either signal suffices: the
+  // standby's pg_is_in_recovery() (can take 60-180 s after a fresh basebackup,
+  // and psql is refused until hot standby is consistent), or a row for this
+  // standby in the primary's pg_stat_replication. The standby probe alone once
+  // aborted a re-seed of a streaming standby at a 60 s budget.
   const PROBE_BUDGET_S = 180;
   const PROBE_INTERVAL_S = 3;
   let lastProbeResult = '';
@@ -846,31 +735,15 @@ function ufwWireguardPeerCommands(ufwStatus, peerIp) {
 }
 
 /**
- * Open the WireGuard tunnel port (UDP 51821) scoped to the peer's IP on a
- * server's Hetzner Cloud firewall. UFW alone isn't enough — the Cloud Firewall
- * sits in front of the host and drops the packet before it ever reaches UFW.
- * Without this, the WG handshake from the peer never lands, the tunnel never
- * comes up, and pg_basebackup over the relay times out.
- *
- * The bootstrap writer, as openReplicationFirewallForPeers is k8s-ha's: every
- * compose program but Vultr's declares this rule from the peer's RECORDED
- * address (replicationPeerIpFor), so a later up keeps it, but the first
- * deploy's ups run before either peer is on record, and a scale or a
- * reconverge replaces a server, so its peer's address changes. This writes the
- * rule then and is a no-op otherwise. On Vultr it is the rule's only writer
- * (vultr-compose.js). Called after both stacks are up. Uses the provider's
- * own buildReplicationFirewallRules (see BaseProvider's doc — moved onto the
- * provider class since the rule-JSON shape is provider wire knowledge) so
- * compose-ha and k8s-ha compute the exact same rule set for a given provider
- * (peer-scoped udp/51821 + Hetzner's scrub of stale tcp 5432/5433/30432 rules
- * from the retired public-IP TLS transport).
- *
- * Idempotent: buildReplicationFirewallRules returns null when the rule already
- * exists and no stale rules remain. Non-fatal on error — the deploy continues
- * with a warning; HA replication just won't work until 51821 is open (B0-1:
- * previously the docstring claimed this but any throw aborted the deploy
- * through haSetupServerFiles' bare Promise.all, and a non-2xx set_rules was
- * silently swallowed — both now land in the warning path).
+ * Open the WireGuard tunnel port (UDP 51821) to the peer's IP on a server's
+ * Hetzner Cloud firewall, which drops packets before UFW sees them. The
+ * bootstrap writer (as openReplicationFirewallForPeers is k8s-ha's): the
+ * compose programs declare the rule from the peer's recorded address, but the
+ * first deploy's ups and a replaced server run before that address is on
+ * record. On Vultr it is the rule's only writer (vultr-compose.js). Rules come
+ * from the provider's buildReplicationFirewallRules (null when nothing to
+ * change), so both HA tiers compute the same set. Non-fatal: any error,
+ * including a non-2xx set_rules, becomes a warning.
  */
 export async function openWireguardPortHetznerFirewall(serverName, peerIp, provider) {
   if (!provider) return;
@@ -958,21 +831,13 @@ async function armComposeWalgRole({ promotedIp, sshKeyPath, projectName, deps = 
 }
 
 /**
- * PROVE the wal-g write-guard is on the node this failover just promoted. The
- * arm wrote `primary` before the promote (armComposeWalgRole); this reads the
- * role file back and runs the deploy-time backup audit in `requirePrimary`
- * mode, so a promoted node still reading `standby` fails instead of passing
- * as a legitimate skip. It writes nothing and restarts nothing.
- *
- * Returns rather than throws. By the time this runs the standby is already
- * promoted, so there is no half-failover left to prevent: aborting here would
- * strand a promoted database behind un-flipped DNS, which is strictly worse than
- * finishing the failover and reporting loudly that its backups are dead. The
- * caller carries the verdict to the end of the flow and fails the command there.
- *
- * `rolePrimary` says whether the role file read `primary`: until it does,
- * the node's reconcile (standby-scale.sh, the same file) holds the
- * primary-only add-ons at zero.
+ * PROVE the wal-g write-guard is on the node this failover just promoted: read
+ * the role file back and run the backup audit in `requirePrimary` mode, so a
+ * node still reading `standby` fails instead of passing as a skip. Returns
+ * rather than throws: aborting would strand a promoted database behind
+ * un-flipped DNS, so the caller fails the command at the end of the flow.
+ * `rolePrimary` says whether the file read `primary` (until then
+ * standby-scale.sh holds the primary-only add-ons at zero).
  *
  * @param {object} args
  * @param {string} args.promotedIp    the new primary (the old standby)
@@ -1056,20 +921,12 @@ function roleFileValue(out) {
 
 /**
  * Demote the old primary's wal-g write-guard so the two nodes never write the
- * same canonical WAL prefix at once. Its database keeps running after a
- * failover, out of recovery and still reading `primary`, so without this it
- * carries on pushing WAL into the stream the NEW primary now owns. One host
- * write of `standby` into its role file, read back; nothing restarts.
- *
- * Best-effort by design (an unreachable old primary is the usual reason to
- * fail over) and NEVER called before the old primary's writers are stopped:
- * compose-HA keeps the old primary serving until the promoted node is
- * confirmed, and a node reading `standby` drops every WAL segment it
- * completes.
- *
- * Then it drops the old primary's inactive replication slots: the standby
- * that streamed through them is the new primary, so they would only pin WAL
- * on this node up to the slot cap. A failed drop warns and leaves the verdict.
+ * same WAL prefix: its database keeps running out of recovery after a
+ * failover. One host write of `standby` into its role file, read back; nothing
+ * restarts. Best-effort (an unreachable old primary is the usual reason to
+ * fail over) and never called before its writers are stopped. Then it drops
+ * the old primary's inactive replication slots, which would only pin WAL; a
+ * failed drop warns and leaves the verdict.
  *
  * @param {object} args
  * @param {string} args.oldPrimaryIp
@@ -1555,17 +1412,9 @@ export async function failoverComposeHA(
 /**
  * The compose-ha backend of the one failover flow (failover-flow.js
  * FailoverBackend). Refuses a role-swapped environment and a scale stopped
- * mid-cutover before any ssh call, a dry run included (R4), and exits 1 when
- * the pair or the ssh key is missing.
- *
- * By container name throughout (`container_name: ${PROJECT_NAME}-<svc>`), so
- * no compose file resolution is involved. What is compose's own: the db
- * role-bind refusal, the writers as containers, the reseed over the role
- * primary's tunnel, the wal-g role file on the host, the TLS restore and app
- * restart on the promoted node, the add-on job, the old primary's demote and
- * ACME disarm before the flip, the DNS wait and ACME arm after it, and the
- * trusted-TLS gate after the swap. `app-migrate` is never re-run: the promoted
- * standby replicated an already-migrated primary.
+ * mid-cutover before any ssh call, a dry run included (R4); exits 1 when the
+ * pair or ssh key is missing. Works by container name, never compose files,
+ * and never re-runs `app-migrate` (the standby replicated a migrated primary).
  *
  * @param {object} args
  * @param {string} args.envName

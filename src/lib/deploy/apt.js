@@ -1,67 +1,15 @@
 /**
  * The one apt lock-contention fix, shared by every apt-get invocation we emit.
  *
- * THE RACE
- * --------
- * Ubuntu cloud images run `unattended-upgrades` on first boot. It holds
- * /var/lib/dpkg/lock-frontend for anywhere from seconds to several minutes.
- * apt's DEFAULT behaviour when a lock is held is to try ONCE and exit 100:
- *
- *   E: Could not get lock /var/lib/dpkg/lock-frontend. It is held by
- *      process 10401 (unattended-upgr)
- *
- * Every apt-get we run lands inside that window — cloud-init `runcmd` by
- * construction, and the post-boot SSH ones (wireguard.js) because the CLI
- * reaches them within a minute or two of boot. Whether a deploy survives is
- * a coin flip on how long unattended-upgrades happens to take.
- *
- * THE FIX
- * -------
- * `-o DPkg::Lock::Timeout=N` makes apt itself block on the lock instead of
- * dying: 0 (the default) tries once and fails; a positive value retries every
- * second for N seconds; negative waits forever. apt applies it to BOTH the
- * frontend and inner dpkg locks (apt-pkg/deb/debsystem.cc, GetLockMaybeWait).
- *
- * Verified live on a Vultr Ubuntu 24.04 / apt 2.8.3 node, 2026-08-20, with a
- * real fcntl holder on lock-frontend (`flock(1)` does NOT reproduce this —
- * dpkg uses fcntl record locks, which don't conflict with flock(2), so an
- * flock-based repro passes while the real race still fails):
- *
- *   install, no option           -> exit=100 in  0s  "Could not get lock"
- *   install, Lock::Timeout=60    -> exit=0   in 22s  (waited out a 15s hold)
- *   update,  Lock::Timeout=60    -> exit=0   in  3s  (no lock was held)
- *
- * `update` takes dpkg's lock-frontend too, but the list lock (lists/lock) is
- * apt's own: with it held, `apt-get -o DPkg::Lock::Timeout=30 update` exits
- * 100 in 0 s, because the option does not apply to it. The cloud-init
- * programs are covered anyway (cloud-init's final stage is ordered Before=
- * apt-daily.service); post-boot ssh refreshes, and unattended-upgrade, which
- * exits 1 at once on the daily job's own lock, call aptWaitForDailyUnits()
- * first. tests/unit/deploy/apt-daily-wait-census.test.ts holds that.
- *
- * WHY THIS REPLACED THREE SEPARATE DODGES
- * ---------------------------------------
- * The class had accumulated one ad-hoc mitigation per site and no root fix:
- *
- *   1. compose/index.js — stopped apt-getting `jq` at all and shelled to
- *      python3 instead. Sidesteps the lock; leaves every other site exposed.
- *   2. carbon/cloud-init/k3s/*-init.sh — a hand-rolled `fuser` poll loop that
- *      slept up to 300s waiting for locks to look free. Broken two ways: it
- *      polled /var/lib/dpkg/lock, lists/lock and archives/lock but NEVER
- *      lock-frontend (the one that actually fails us), and being a pre-check
- *      it is TOCTOU — unattended-upgrades can take the lock in the gap
- *      between the loop passing and apt-get starting.
- *   3. wireguard.js and the four cloud-init `runcmd` programs — nothing.
- *
- * Letting apt block on the correct locks atomically is strictly better than
- * any of them, so the fuser loops are deleted rather than left as belt-and-
- * braces: a timer that polls the wrong lock is not a safety net, it is a
- * second thing to keep in sync.
- *
- * Sites are enumerated and pinned by
- * tests/unit/deploy/apt-lock-timeout-census.test.ts — that test is what keeps
- * a new apt-get from shipping without this, since the shell templates under
- * carbon/ cannot import the constant.
+ * Ubuntu runs `unattended-upgrades` on first boot and it holds dpkg's
+ * lock-frontend for up to minutes; apt by default tries once and exits 100.
+ * `-o DPkg::Lock::Timeout=N` makes apt block on the frontend and inner dpkg
+ * locks instead. It does not cover apt's own list lock, so post-boot refreshes
+ * call aptWaitForDailyUnits() first (tests/unit/deploy/apt-daily-wait-census.test.ts).
+ * Never replace it with a `fuser` poll: that checks the wrong locks and races.
+ * tests/unit/deploy/apt-lock-timeout-census.test.ts pins every apt-get site,
+ * since the shell templates under carbon/ cannot import the constant.
+ * Why: docs/decisions/2026-08-20-every-apt-get-waits-for-the-dpkg-lock.md
  */
 
 /**

@@ -1,34 +1,15 @@
 /**
  * `vibecarbon failover <env> -abort`: call off a failover whose journal is set
- * (HA-correctness final review C1).
- *
- * The journal (`ha.failoverInFlight`) makes deploy, restore and scale refuse,
- * and a rerun of `vibecarbon failover` resumes from it. That rerun refuses too
- * when the standby can no longer be proven (unreadable, out of recovery under
- * another identity, degraded), and the old primary stays fenced while it
- * waits. Without a way out the site stays down until someone hand-edits
- * .vibecarbon.json. `-abort` is that way out, and it keeps the OLD primary:
- *
- *   0. read the standby's lineage (best effort, before anything changes): a
- *      standby that may have promoted is recorded as discardable, so the next
- *      deploy reseeds over that exact copy instead of refusing it as a
- *      promotion made outside vibecarbon (standby-lineage.js);
- *   1. fence the standby: stop its database and PROVE it down, so nothing can
- *      promote it or serve from it next to the old primary. Not proven, nothing
- *      else is touched and the abort refuses;
- *   2. stop the standby's writers and set its wal-g role to standby (best effort:
- *      its database is already down);
- *   3. point DNS back at the old primary when the provider is managed;
- *   4. lift the old primary's database write fence, give it back its wal-g
- *      write-guard and ACME issuer, name it in the backup-prefix fence (a
- *      failover may have named the standby there), and start its writers;
- *   5. clear the journal (and the write-fence marker, when the lift is
- *      proven), drop the recorded system identifier, record the discardable
- *      standby (or drop an older record) and mark replication degraded, so
- *      the next `vibecarbon deploy` reseeds the standby.
- *
- * The tier backends (compose-ha in compose/ha.js, k8s-ha in failover.js) do the
- * I/O; this module owns the order, the refusal and the single save.
+ * (HA-correctness final review C1). The journal (`ha.failoverInFlight`) makes
+ * deploy, restore and scale refuse, and a rerun refuses too when the standby
+ * can no longer be proven, so without this the site stays down. It keeps the
+ * OLD primary: read the standby's lineage (a possibly promoted copy is
+ * recorded discardable, standby-lineage.js); stop the standby db and PROVE it
+ * down, or refuse having touched nothing; disarm the standby (best effort);
+ * repoint managed DNS; unfence and re-arm the old primary, name it in the
+ * backup-prefix fence, start its writers; then clear the journal, record the
+ * standby discardable and mark replication degraded so the next deploy
+ * reseeds. Backends do the I/O; this owns the order, refusal and single save.
  */
 
 import { updateProjectConfig } from '../config.js';

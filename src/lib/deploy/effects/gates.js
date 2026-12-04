@@ -1,36 +1,14 @@
 /**
- * The deploy's last two gates, each defined once and run as the same plan
- * steps by every tier (deploy-plan.js), after the app is up and before the
- * final save:
- *
- *   - verify-health (verifyHealth): the app answers /api/health, or the
- *     deploy fails (`deploy.health.probe`);
- *   - verify-tls (verifyTlsReady): does the domain serve a trusted
- *     certificate (`deploy.tls.ready`)? A deploy reports its TLS state,
- *     trusted or pending; it never waits out a CA and never fails on one.
- *     snapshot-tls (snapshotTls) then saves the trusted certificate to the
- *     backups bucket (`deploy.tls.snapshot`).
- *
- * What each gate asks is its runtime's (tier-registry), and these are the
- * only differences between the tiers:
- *
- *   - compose, compose-ha: the health probe asks the app on the role primary
- *     over SSH (localhost:3000 inside the app container, so neither DNS nor a
- *     certificate still issuing can hold it; 3 minutes), and an unhealthy app
- *     fails the deploy with the containers' states and log tail. A pending
- *     TLS names the Traefik log tail; the server's tls-retry cron retries
- *     issuance, and manual DNS gets the short first look. The snapshot copies
- *     acme.json from the primary.
- *   - k8s, k8s-ha: the health probe asks the public URL (DNS, the ingress and
- *     the app together, certificate verification off; 20 minutes for a cold
- *     cluster), so it needs a domain, and an unhealthy app fails the deploy
- *     with a dump of the cluster. The TLS look runs the ACME issuance
- *     watchdog on the cluster serving the domain, cert-manager retries
- *     issuance, and the snapshot copies Secret/vibecarbon-tls from that
- *     cluster.
- *
- * The TLS look is one probe for every tier (tls-ready.js waitForTrustedTls:
- * a TLS handshake with full verification, resolved through public DNS).
+ * The deploy's last two gates, defined once and run as the same plan steps by
+ * every tier (deploy-plan.js) before the final save: verify-health
+ * (verifyHealth, fails the deploy) and verify-tls (verifyTlsReady, reports
+ * trusted or pending, never fails or waits out a CA), then snapshot-tls saves
+ * the trusted certificate to the backups bucket. Each runtime (tier-registry)
+ * says how: compose tiers ask the app on the role primary over SSH (3 min,
+ * no DNS or certificate involved), name the Traefik log tail on pending TLS,
+ * and snapshot acme.json; k8s tiers ask the public URL (20 min, so a domain is
+ * required), run the ACME watchdog, and snapshot Secret/vibecarbon-tls. The
+ * TLS look is one probe everywhere (tls-ready.js waitForTrustedTls).
  */
 import { existsSync } from 'node:fs';
 import { relative } from 'node:path';
@@ -132,38 +110,14 @@ async function probeComposeApp(ctx) {
 
 /**
  * Probe the public /api/health endpoint to verify the app is reachable
- * over the internet: the k8s health gate.
- *
- * K8s cold deploys need a generous budget: after the GHA workflow returns,
- * cert-manager may still be finishing cert issuance, DNS may be
- * propagating, and the ingress may be picking up new routes. The DNS warmup
- * record (0.0.0.0) to real IP swap propagates through Cloudflare's edge in
- * 1-3 min (TTL=auto = 5 min worst case). The old 10-min budget tripped on
- * the cold tail (observed 2026-04-25 batch run #1, k8s standalone and k8s-ha
- * both failed at the probe); 20 min covers the p99 cold path, and warm
- * rollouts still finish in <60s.
- *
- * When `ACME_CA_SERVER` is set to a Let's Encrypt staging URL (e2e
- * tests, dev envs avoiding LE rate limits), cert-manager issues a cert
- * signed by the LE Staging CA which Node's default trust store does not
- * include. fetchPublicDomain's trust store is the system roots PLUS the
- * vendored LE staging roots (src/lib/deploy/staging-ca.js), so verification
- * stays on wherever it is on, and an actually-broken chain still fails.
- *
- * `verifyTls: false` is the ONE verification opt-out, and only the k8s
- * health gate passes it: it asks whether the app answers from the public
- * internet, while the trust verdict is the TLS gate's (verifyTlsReady), which
- * probes with full verification and records a miss as TLS pending. A chain is
- * never silently passed. Everything else (SNI, public DNS) is the same in
- * both gates (publicProbeConnect).
- *
- * Returns `{ ok: true, status }` on first 2xx, or a structured failure
- * descriptor on timeout, never null. Capturing last-status and last-error
- * lets the caller throw with actionable context (e.g. "lastStatus=503 over
- * 120 attempts" tells you ingress is up but app is failing) instead of the
- * old opaque null which made the error message default to whatever stderr
- * tail the runner happened to scrape (the 2026-04-27 morning matrix's k8s
- * timeout surfaced as a CSP header dump because of this exact gap).
+ * over the internet: the k8s health gate. The budget is 20 minutes: a cold
+ * deploy waits on cert-manager, DNS propagation and the ingress, and 10
+ * minutes tripped on the cold tail; warm rollouts finish in under 60 s. The
+ * trust store is the system roots plus the vendored LE staging roots
+ * (staging-ca.js). `verifyTls: false` is the ONE verification opt-out, passed
+ * only here: this asks whether the app answers, and the trust verdict is the
+ * TLS gate's (verifyTlsReady). Returns `{ ok: true, status }` on the first
+ * 2xx, else a failure descriptor with the last status and error, never null.
  */
 async function probePublicHealth(
   domain,
