@@ -903,7 +903,7 @@ describe('scaleVerifyK8sReady — role-derived standby gate (not a stack-name su
     expect(kubeconfigsWaited.some((k) => k.includes('kubeconfig-prod-primary'))).toBe(false);
   });
 
-  it('waits on the standby too when no ha mapping is persisted (stack-birth defaults, unswapped)', async () => {
+  it('with no ha mapping persisted, waits on the birth-primary and skips the birth-standby', async () => {
     const envConfig = {};
     await SCALE_EFFECTS.scaleVerifyK8sReady({
       environment: 'prod',
