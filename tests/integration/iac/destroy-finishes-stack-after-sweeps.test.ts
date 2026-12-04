@@ -1,31 +1,15 @@
 /**
  * `destroy` finishes a stack whose `pulumi destroy` failed on something the
- * sweeps then removed, on the real Pulumi engine (file:// backend) and the
- * fake cloud (fakecloud/).
- *
- * Evidence (DigitalOcean k8s-ha, e2e run of 2026-11-15, stack `cid4-standby`):
- * a deploy was interrupted while a droplet was being created. The droplet
- * existed, and the stack held only the unfinished create. `pulumi destroy`
- * deleted the firewall, then failed on the VPC: `409 Can not delete VPC with
- * members`. The orphaned-server sweep deleted the droplet and the backstop
- * deleted the VPC, so the provider was clean, but the stack file, its
- * `.json.bak` and its history stayed in the state bucket, still listing the
- * VPC and the unfinished create. Destroy reported the VPC UNVERIFIED and
- * exited 2.
- *
- * The same sequence here, with the fake cloud's Vpc refusing its delete while
- * it has a member no stack records:
+ * sweeps then removed, on the real Pulumi engine (file:// backend) and the fake
+ * cloud (fakecloud/), whose Vpc refuses its delete while it has a member no stack records:
  *   - the sweeps removed the member and the VPC: the one second pass
- *     (settleFailedStackDestroys) refreshes the VPC away, destroys what is
- *     left and removes the stack's state, unfinished create included, and
- *     nothing is reported;
- *   - the sweeps removed something, but the VPC still has its member: the
- *     second pass fails the same way, once, and the report and the state
- *     stay;
- *   - the sweeps removed nothing of the stack: no second pass at all.
- *
- * Skipped locally where no pulumi CLI is installed. Under CI the integration
- * job installs it, and a missing CLI fails this test instead of skipping it.
+ *     (settleFailedStackDestroys) finishes the stack, unfinished create
+ *     included, removes its state and reports nothing;
+ *   - the VPC still has its member: the second pass fails once, and the
+ *     report and the state stay;
+ *   - the sweeps removed nothing of the stack: no second pass.
+ * Skipped locally with no pulumi CLI; under CI a missing CLI fails it.
+ * Why: docs/decisions/2026-11-16-destroy-finishes-a-stack-its-own-cleanup-unblocked.md
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

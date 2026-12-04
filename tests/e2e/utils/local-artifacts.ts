@@ -21,27 +21,13 @@ function bestEffortDocker(argv: readonly string[], timeoutMs = 30_000): string {
 }
 
 /**
- * Reap operator-side Docker images and volumes left behind by THIS scenario's
- * local builds. The provider orphan sweeps handle the CLOUD side; this handles
- * the LOCAL machine, where each deploy accumulates artifacts that nothing else
- * removes:
- *
- *   - k8s / k8s-ha build `10.0.1.1:5000/<projectName>:<sha>-<ts>` locally
- *     (buildLocalImage in src/lib/deploy/image.js) for the layer delta into the
- *     master's registry. Only `localhost:<port>/…` aliases get reaped (the
- *     retired ssh-tunnel push minted them; an operator machine that ran an older
- *     CLI may still hold some); the original registry-prefixed tag is kept for
- *     the Deployment and never removed. Iterating a kept rig mints a fresh timestamped tag every rebuild,
- *     so these pile up unbounded → `docker builder prune` / `docker system df`
- *     showed hundreds of `testapp-k8s-*` images (60GB+ reclaimable).
- *   - compose local builds tag `<projectName>-app:local` / `vibecarbon-local/<projectName>`.
- *
- * projectName is per-run unique (`testapp-<mode>-<ts>-<suffix>`), so a substring
- * match on the image *repository* is safe and prefix-agnostic — it catches every
- * tag scheme without hardcoding registry prefixes. Best-effort throughout: this
- * runs during teardown (pass OR fail, but never when a rig is kept), and nothing
- * here may crash the run or slow it meaningfully. Skipped entirely when a rig is
- * preserved (VC_KEEP_*), because the kept images are what the operator iterates.
+ * Reap the local Docker images this scenario's builds left (the provider
+ * sweeps handle the cloud). k8s tiers keep the registry-prefixed
+ * `10.0.1.1:5000/<projectName>:<sha>-<ts>` tag for the Deployment and reap only
+ * `localhost:<port>/…` aliases; compose builds tag `<projectName>-app:local` /
+ * `vibecarbon-local/<projectName>`. projectName is unique per run, so a
+ * substring match on the repository is safe. Best effort during teardown, and
+ * skipped when a rig is kept (VC_KEEP_*).
  */
 export async function reapLocalBuildArtifacts(tag: string, projectName: string): Promise<void> {
   const docker = bestEffortDocker;

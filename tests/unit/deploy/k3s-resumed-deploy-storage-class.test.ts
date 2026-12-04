@@ -1,24 +1,14 @@
 /**
- * Offline repro of the 2026-08-05 kept k8s-ha rig (e4) data-durability bug.
+ * Offline repro of the 2026-08-05 k8s-ha (e4) durability bug: a deploy resumed
+ * after a mid-`k3s-apply` failure re-installed the primary's database on k3s'
+ * node-local `local-path`, not the provider CSI class (`hcloud-volumes`),
+ * which silently breaks replication, failover and wal-g restore.
  *
- * What happened: a mid-deploy failure left `.vibecarbon/deploy-state-<env>.json`
- * with `k3s-apply` STARTED but never completed. The operator re-ran deploy
- * (`node scripts/iter-step.js k8s-ha deploy`), the resumed run re-executed the
- * primary's database install — and its PVCs came out on k3s' node-local
- * `local-path` instead of the Hetzner CSI `hcloud-volumes` the standby had
- * carried since its own deploy 4 days earlier: the database PVCs Pending, the
- * cache PVCs bound to node-local disk. Customer impact: the DATABASE on a
- * non-detachable volume, silently breaking replication / failover / wal-g
- * restore. (The database then ran from a Helm chart; it is now our own
- * StatefulSet, whose volumeClaimTemplate renders the class.)
- *
- * This file pins the two halves of the fix that a RESUMED deploy depends on:
- *
- *   1. the resumed run re-renders with the provider's storage class pinned
- *      (not left to whichever StorageClass happens to be cluster-default), and
- *   2. the `k3s-apply` skip-gate is aware of the storage class, so a warm
- *      resume against a state file written by a pre-fix CLI cannot skip the
- *      step and leave the cluster on the wrong class forever.
+ * Pins both halves of the fix a resumed deploy needs:
+ *   1. the re-render pins the provider's storage class (never the cluster
+ *      default), and
+ *   2. the `k3s-apply` skip-gate includes the storage class, so a warm resume
+ *      cannot skip the step and leave the wrong class.
  */
 import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

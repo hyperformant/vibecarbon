@@ -1,38 +1,16 @@
 /**
  * Census: every kubeconfig vibecarbon writes carries `disable-compression:
- * true` (src/lib/kubeconfig.js says why: gzip on the API's large responses
- * cost the tor1 standby tens of seconds per deploy), and only the deploy
- * writes one.
- *
- * ONE mechanism, the kubeconfig field, never a `--disable-compression` flag:
- * the field reaches every client that reads the file (kubectl, helm, the
- * operator's own kubectl inside `vibecarbon shell`), where
- * a flag reaches only the call sites that remember it, and helm has none.
- *
- * Why the arms below prove it for every spawn, present and future:
- *   (a) the cluster's credentials leave the master in exactly one place,
- *       fetchKubeconfig, which installs them through installOperatorKubeconfig
- *       (the field is written there, into a temp file renamed into place);
- *   (b) the file they land in is named only by kubeconfig.js; a resumed
- *       deploy's stored copy goes through upgradeKubeconfig; nothing reads an
- *       ambient KUBECONFIG;
- *   so an operator-side kubectl has no kubeconfig to read but the one the
- *   deploy wrote, which carries the field once a deploy of this CLI ran.
- *   (e) Readers never write: the two writers are called only by the deploy,
- *       and no other file writes a kubeconfig. A reader that rewrote the file
- *       would race the deploy writing it: read the old copy, lose the race to
- *       the deploy's rename, then rename its stale copy over the new one (the
- *       old cluster's CA and address after a re-provision), or save a partial
- *       copy for good. A file an older CLI wrote just misses the speedup until
- *       the next deploy fetches it again.
- *   (c) is the inventory: every file that spawns kubectl or
- *   helm is listed with the side it runs on and where its kubeconfig comes
- *   from, so a new spawner is reviewed against the rule the day it appears.
- *   Master-side kubectl (ssh, the master's own loopback k3s.yaml) never
- *   crosses the operator's network path, so it needs nothing.
- *   No kubeconfig leaves this machine: nothing at GitHub reaches a cluster
- *   (configure cicd hands it to Flux from here).
- * Each detector is bitten by a synthetic source below.
+ * true` (src/lib/kubeconfig.js says why), and only the deploy writes one. One
+ * mechanism, the field, never a `--disable-compression` flag: the field
+ * reaches every client (kubectl, helm, `vibecarbon shell`), a flag only the
+ * call sites that remember it, and helm has none.
+ *   (a) credentials leave the master only via fetchKubeconfig, which installs
+ *       them through installOperatorKubeconfig (temp file, field, rename);
+ *   (b) only kubeconfig.js names the file; a resumed deploy's copy goes
+ *       through upgradeKubeconfig; nothing reads an ambient KUBECONFIG;
+ *   (e) readers never write: a rewrite would race the deploy's rename;
+ *   (c) every kubectl or helm spawner is listed with its side and kubeconfig
+ *       source (master-side needs none); each detector is bitten below.
  */
 import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';

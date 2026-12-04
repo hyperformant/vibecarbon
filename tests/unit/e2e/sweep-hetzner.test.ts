@@ -1,24 +1,13 @@
 /**
- * Hetzner orphan sweep: the Object Storage bucket half.
- *
- * Until this file the Hetzner sweep logged every bucket-delete error as
- * FAILED and never set enumFailed, so a bucket it could not delete read as
- * clean. It now decides like the DO, Linode, Vultr and Scaleway sweeps:
- * through classifyBucketDeleteError, which counts a "no such bucket" as
- * gone only when locateBucket finds the bucket in no region.
- *
- * The fakes follow what real Hetzner did on 2026-11-15 (one citest- bucket
- * in fsn1): each endpoint's ListBuckets lists only its own location's
- * buckets, and a delete of a deleted bucket throws NoSuchBucket, HTTP 404,
- * "The specified bucket does not exist.". So did a delete through another
- * location's endpoint while the bucket still lived in fsn1, which is why the
- * region search, not the code, decides. Those "no such bucket" cases (a
- * stale listing, the 2026-11-16 leak, a region still holding it) run for
- * every sweep, Hetzner included, in sweep-shared-cases.test.ts.
- *
- * A sweep that could not look must not read clean either: a location whose
- * ListBuckets fails, or missing storage keys, marks the sweep incomplete,
- * as the other four sweeps do.
+ * Hetzner orphan sweep: the Object Storage bucket half. It decides like the
+ * other four sweeps, through classifyBucketDeleteError (gone only when
+ * locateBucket finds the bucket in no region), and a location whose
+ * ListBuckets fails, or missing storage keys, marks the sweep incomplete.
+ * The fakes follow real Hetzner (2026-11-15): each endpoint lists only its own
+ * location's buckets, and a delete of a deleted bucket, or through another
+ * location's endpoint, throws NoSuchBucket 404, so the region search decides.
+ * Shared "no such bucket" cases run in sweep-shared-cases.test.ts.
+ * Why: docs/decisions/2026-11-18-leak-detection-in-the-e2e-sweeps-no-longer-reads-could-not.md
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sweepOrphanedHetznerResources } from '../../e2e/utils/sweep-hetzner.js';

@@ -1,76 +1,19 @@
 /**
  * The wal-g WRITE-GUARD role: `primary` archives, `standby` no-ops.
  *
- * WHY THIS EXISTS
- * ---------------
- * The role is set ONCE, at DEPLOY time, from the deploy's notion of which node
- * is which. Failover moves it WITHOUT redeploying: it promotes the standby,
- * flips DNS, and persists the swap in the project config. Before the role
- * moved with it, the promoted node kept the value it was DEPLOYED with,
- * `standby`, which short-circuits wal-archive.sh (no WAL archived) and the
- * base-backup path on both tiers. Total backup outage on the node now holding
- * the only live copy of the data, until the next deploy happened to rewrite
- * the roles, in the worst possible window: right after a failover, with one
- * node down and no second copy.
+ * Set at deploy; failover moves it without a redeploy, arming the promoted
+ * node before pg_promote (D2, inert while in recovery) and proving it with
+ * walg-audit's `requirePrimary`, and demoting the old primary best-effort.
  *
- * ONE FILE, ONE PARSER, NO RESTART
- * --------------------------------
- * The role is a one-word file outside PGDATA, WALG_ROLE_FILE in the db
- * container, which every wal-g caller reads through the one parser
- * (WALG_ROLE_PARSE_SH) on each run. So a move is one write, with no pod or
- * container restart:
- *
- *   - k8s: the role subPath of the db volume, plus a durable intent ConfigMap
- *     that db-guard.sh applies on every container start. setK8sWalgRole
- *     applies the intent, then writes the live file and reads it back.
- *   - compose: the host directory `/opt/<project>/.vibecarbon-role`, bound
- *     read-only into the db container. writeComposeWalgRole writes it over
- *     SSH and reads it back. Nothing about the role is in `.env` any more.
- *
- * A DEPLOY DOES NOT EXEC WHEN THE ROLE DID NOT CHANGE
- * ---------------------------------------------------
- * The k8s write is a `kubectl exec` into the db, the one role step that has
- * hung (30 s, 2 of 11 first warm deploys, cause unknown), failing a deploy
- * whose site stayed healthy. So the ConfigMap also records that a write
- * landed, and a deploy skips the exec when the intent and the record both name
- * its role. The intent alone proves nothing: it goes first, and the exec after
- * it can fail. The record (DB_ROLE_LIVE_KEY) holds because:
- *
- *   - only a deploy sets it, after the read-back (setK8sWalgRole recordLive);
- *   - every intent apply spells it empty in the same object, so a role moved
- *     away and back through a failed write cannot find an old word still
- *     matching;
- *   - a restart changes nothing: the kubelet resolves VC_WALG_ROLE_INTENT from
- *     the ConfigMap for each new container, also one restarting in the same
- *     pod (seen on real k3s 1.34: same pod uid, new container, changed value),
- *     and db-guard.sh writes it to the file before postgres starts, so the
- *     file reads the intent, which the record equals. This is why it is safe
- *     across the reseed's restart, and why a record tied to one container
- *     would not do: a cold deploy's reseed restarts the standby, and that
- *     first warm deploy is exactly where the exec hung. The one gap is a
- *     container created inside the kubelet's ConfigMap watch delay after a
- *     role move, which then has to outlive the deploy's read-back and record.
- *
- * Mounting the ConfigMap as the role instead would drop the exec altogether,
- * but the kubelet projects a change on its periodic sync, a minute or two
- * later, and failover must arm the promoted node before pg_promote and demote
- * the old one at once. Failover and every other caller keep the exec.
- *
- * Failover arms the promoted side BEFORE pg_promote (D2), while it is still
- * in recovery (archive_command never runs there, so the write is inert until
- * the promote makes it true), and then PROVES it took by running the
- * deploy-time backup audit in `requirePrimary` mode against the promoted node
- * (src/lib/deploy/walg-audit.js).
- *
- * BOTH DIRECTIONS OF THE SWAP
- * ---------------------------
- * The old primary is demoted too, best-effort. After a failover its database
- * is still running, still out of recovery, and still reading `primary`, so it
- * would keep pushing WAL into the same canonical prefix the NEW primary now
- * writes: two writers in one backup stream. Demoting it is what makes the
- * swap symmetric. It is best-effort because an unreachable old primary is the
- * most common reason to fail over at all, and refusing to finish a failover
- * over it would be absurd.
+ * The role is a one-word file outside PGDATA (WALG_ROLE_FILE), read by the
+ * one parser (WALG_ROLE_PARSE_SH) on each run, so a move is one write and no
+ * restart. k8s: a subPath of the db volume plus an intent ConfigMap that
+ * db-guard.sh applies on each container start. compose: the host directory
+ * `/opt/<project>/.vibecarbon-role`, bound read-only. Both are read back.
+ * A k8s deploy skips the exec when the intent and the live record
+ * (DB_ROLE_LIVE_KEY) both name its role; only a deploy sets the record, and
+ * every intent apply blanks it.
+ * Why: docs/decisions/2026-11-05-failover-moves-the-wal-g-role-both-ways-and-a-deploy-skips-an.md
  */
 
 import { outputLines } from '../remote-sentinel.js';
@@ -340,19 +283,13 @@ async function walgRoleProvenLive({ ip, kubectl, role }) {
  * Set the k8s wal-g role: the durable intent first (created if missing), then
  * the live file, but only on a pod whose spec mounts WALG_ROLE_DIR.
  *
- * A failed intent apply throws: without it a db start that the CLI could not
- * reach would come back with the wrong role. So a returned result always has
- * `intent: true`; the field stays so callers can log the whole result. The
- * live write never throws unless `requireLive` is set; the result says why it
- * did not land: `no-role-mount` (a pod from before the role mount),
- * `pod-unreachable` (get or exec could not reach the container),
- * `write-failed` (the write ran and failed: a read-only mount, a full disk),
- * `read-back-mismatch` (it ran but the parser does not read `role` back).
- *
- * The intent apply clears the live record. `recordLive` is the deploy's: it
- * returns at once, with no exec and no apply, when the record already proves
- * `role`, and it records a write that read back. Failover never passes it: it
- * always writes, and the next deploy proves the role again.
+ * A failed intent apply throws (an unreached db would restart with the wrong
+ * role), so a result always has `intent: true`. The live write throws only
+ * under `requireLive`; otherwise `reason` says why it did not land. The intent
+ * apply clears the live record. `recordLive` (deploy only, never failover)
+ * returns at once when the record already proves `role`, and records a write
+ * that read back.
+ * Why: docs/decisions/2026-11-05-failover-moves-the-wal-g-role-both-ways-and-a-deploy-skips-an.md
  *
  * @param {object} o
  * @param {string} o.ip
@@ -547,19 +484,12 @@ export const PUBLISHED_PORTS_TEMPLATE =
   '{{range $p, $c := .NetworkSettings.Ports}}{{range $c}}{{$p}}->{{.HostPort}} {{end}}{{end}}';
 
 /**
- * Demote a k8s cluster's db: set the standby wal-g role through setK8sWalgRole
- * (the intent ConfigMap, then the live role file), then drop its inactive
- * replication slots. The one k8s standby role write
- * (tests/unit/deploy/slot-drop-on-demotion-census.test.ts), shared by
- * failover's old-primary demotion, its abort and the retired fence.
- *
- * Nothing restarts. A db pod that is down or unreachable still gets the
- * intent, which db-guard.sh applies on its next container start, so the
- * result says whether the live file landed (`live`, and `reason` when not)
- * and the caller decides what that is worth. Nobody streams from the old
- * primary's slot after a failover, so it would only pin WAL on that node up
- * to the slot cap. A failed drop still demotes and warns once, unless the
- * intent apply fails too, which throws and is the caller's one report.
+ * Demote a k8s cluster's db: the standby role via setK8sWalgRole, then drop
+ * its inactive slots (they would only pin WAL). The one k8s standby role
+ * write (tests/unit/deploy/slot-drop-on-demotion-census.test.ts). Nothing
+ * restarts; an unreachable pod still gets the intent, and `live`/`reason`
+ * tell the caller whether the file landed. A failed drop warns once; only a
+ * failed intent apply throws.
  *
  * @param {object} args
  * @param {string} args.ip - the cluster's master (kubectl target)

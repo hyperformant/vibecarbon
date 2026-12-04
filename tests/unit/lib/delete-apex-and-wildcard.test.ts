@@ -1,38 +1,12 @@
 /**
- * M3 Task 9i — zero-orphan audit after the GREEN d3 run 7 found Cloudflare
- * still holding `*.d3.appcarbon.dev A <floating-ip>` post-final-destroy.
- * Deploy always creates root + wildcard ("DNS records created (root +
- * wildcard)"), but every Cloudflare destroy path deleted only the root —
- * the Hetzner paths right next to each one already deleted both (see
- * `deleteDNSRecord` pair coverage in dns-ownership.test.ts, and
- * `upsertApexAndWildcard`'s create-side counterpart in
- * dns-apex-wildcard.test.ts). The wildcard leaked on every Cloudflare-DNS
- * destroy, pointing at a released floating IP a stranger could later be
- * assigned.
- *
- * Fix round 1 (reviewer finding): the initial fix only covered destroy.js's
- * two sites (destroyComposeTier, destroyK8sTier). compose/ha.js's
- * `destroyComposeHA` has the identical bug at its own Cloudflare DNS
- * cleanup — same root cause, independent call site the first pass's
- * destroy.js-scoped audit didn't reach.
- *
- * `deleteApexAndWildcard` (src/lib/cloudflare-dns.js) is the fix, shared by all
- * three sites: it mirrors the Hetzner root+wildcard pair (Promise.all +
- * merge). It moved here (not destroy.js, where the first fix round put it)
- * because destroy.js registers process-level SIGINT/SIGTERM handlers at
- * module load — importing it from ha.js (loaded on every deploy/scale/
- * failover, not just destroy) would double-register those. cloudflare-dns.js is
- * a dependency both already have, with no such side effects.
- *
- * Since 2026-12 every backend's deleteApexAndWildcard but Scaleway's
- * sequential one is the one dnsBackend (src/lib/dns-backend-helpers.js) builds
- * from the backend's deleteDNSRecord; Cloudflare's, tested here, is that one.
- *
- * These tests exercise `deleteApexAndWildcard` directly (same pattern as
- * `recordPulumiDestroyOutcome` in record-pulumi-destroy-outcome.test.ts),
- * plus source-text pins proving the call sites route through it. ha.js's
- * site is gone: compose-ha's destroy is compose's (destroyComposeTier, over
- * both stacks), so destroy.js's cleanupDnsRecords is the one left.
+ * M3 Task 9i: every DNS destroy path deletes root AND wildcard, as deploy
+ * creates both. Cloudflare paths deleted only the root (d3 run 7 left
+ * `*.d3.appcarbon.dev` pointing at a released floating IP a stranger could
+ * later be assigned). `deleteApexAndWildcard` lives in cloudflare-dns.js, not
+ * destroy.js, because destroy.js registers SIGINT/SIGTERM handlers at module
+ * load. Since 2026-12 every backend's but Scaleway's is the one dnsBackend
+ * builds (src/lib/dns-backend-helpers.js); Cloudflare's is tested here,
+ * plus source pins that destroy.js's cleanupDnsRecords routes through it.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { deleteApexAndWildcard } from '../../../src/lib/cloudflare-dns.js';

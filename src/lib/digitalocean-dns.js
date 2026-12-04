@@ -1,29 +1,13 @@
 /**
- * DigitalOcean DNS Operations
- *
- * DNS management through the DigitalOcean API v2 (api.digitalocean.com/v2).
- * Uses the same API token as droplet operations — no additional credentials.
- *
- * Zone identity is the domain NAME, not a numeric id: every records call is
- * `/v2/domains/{domain_name}/records`, so the `zoneId` parameter every
- * function here takes carries the domain name. `getZones` therefore returns
- * `{id, name}` rows where both fields hold the same string — the shape keeps
- * DO interchangeable with the id-keyed backends (Linode, Hetzner) at the
- * registry level.
- *
- * API documentation verified against (2026-08-08):
- *   - https://raw.githubusercontent.com/digitalocean/openapi/main/specification/resources/domains/models/domain_record.yml
- *     (A-record IPv4 lives in `data`; apex `name` is `@`)
- *   - https://raw.githubusercontent.com/digitalocean/openapi/main/specification/resources/domains/domains_list_records.yml
- *   - https://raw.githubusercontent.com/digitalocean/openapi/main/specification/resources/domains/domains_create_record.yml
- *     (POST → 201, body nested under `domain_record`)
- *   - https://raw.githubusercontent.com/digitalocean/openapi/main/specification/resources/domains/domains_update_record.yml
- *     (update is PUT /v2/domains/{name}/records/{id})
- *   - https://raw.githubusercontent.com/digitalocean/openapi/main/specification/resources/domains/responses/all_domain_records_response.yml
- *     (array key `domain_records`; page walk via `links.pages.next`)
- *   - https://docs.digitalocean.com/products/networking/dns/details/limits/
- *     ("All DNS records require a minimum TTL value of 30 seconds" — our 60
- *     clears the floor, so DO carries the project-wide failover TTL verbatim)
+ * DigitalOcean DNS through the API v2, with the droplet API token. Zone identity
+ * is the domain NAME (`/v2/domains/{domain_name}/records`), so every `zoneId`
+ * here is the name and `getZones` returns `{id, name}` with both the same,
+ * which keeps DO interchangeable with the id-keyed backends.
+ * API facts (DO openapi spec, verified 2026-08-08): an A record's IPv4 is in
+ * `data`, apex `name` is `@`; create is POST -> 201 with the body under
+ * `domain_record`; update is PUT /v2/domains/{name}/records/{id}; listings are
+ * under `domain_records` and page via `links.pages.next`. The minimum TTL is
+ * 30 s, so the project-wide 60 s failover TTL is used as is.
  */
 
 import {
@@ -212,23 +196,13 @@ export async function readARecords(apiToken, zoneId, name) {
 /** @typedef {import('./dns-backend-helpers.js').DnsDeleteFailure} DnsDeleteFailure */
 
 /**
- * Delete a DNS record, but only if its target IP belongs to this caller.
- *
- * DO stores one row per record (like Cloudflare, unlike Hetzner's rrsets), so
- * ownership is filtered per record and the return is the Cloudflare *count*
- * shape rather than Hetzner's boolean.
- *
- * Ownership rule: a record is "ours" iff its `data` (the target IP) is in
- * `ownedIps`. Records pointing elsewhere are preserved and surfaced in
- * `skippedTargets`. An empty `ownedIps` refuses every delete — the safer
- * default when envConfig has no server IPs to compare against, and the exact
- * case behind the 2026-05-16 blast-radius bug where one scenario's destroy
- * zeroed a neighbour's record in a shared zone.
- *
- * Reads the whole zone or throws: past the page guard a partial read would
- * miss the record and answer `total: 0`, and destroy would report it gone
- * while it still points at an address being released. destroy's DNS cleanup
- * catches the throw and reports the records as a leak.
+ * Delete a DNS record, but only if its target IP belongs to this caller. DO
+ * stores one row per record, so ownership is per record and the return is the
+ * Cloudflare count shape. A record is ours iff its `data` is in `ownedIps`;
+ * others are kept and listed in `skippedTargets`. An empty `ownedIps` refuses
+ * every delete: one destroy once zeroed a neighbour's record in a shared zone
+ * (2026-05-16). Reads the whole zone or throws, so a partial read never answers
+ * `total: 0`; destroy's DNS cleanup reports the throw as a leak.
  *
  * @param {string} apiToken - DigitalOcean API token
  * @param {string} zoneId - Zone identity — the domain NAME on DO

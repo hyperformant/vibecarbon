@@ -3,48 +3,17 @@ import { describe, expect, it } from 'vitest';
 import { sourceFiles } from '../../_shared/source-files.js';
 
 /**
- * CENSUS — no unit test may pin a provider-facing VALUE by echoing the
- * product's own source text.
+ * CENSUS: no unit test pins a provider-facing VALUE by echoing the product's
+ * source. `scaleway-compose.js` shipped `volumeType: 'sbsVolume'` (Pulumi
+ * camelCases names, not enum values; the API wants `sbs_volume`) and its
+ * test stayed green by asserting the file held that very text (f7d6a854).
  *
- * THE DEFECT THIS EXISTS FOR. `scaleway-compose.js` shipped
- * `volumeType: 'sbsVolume'` — Pulumi camelCases property NAMES
- * (`volume_type` -> `volumeType`) but passes enum VALUES through untouched, so
- * the correct literal was `sbs_volume`. Every Scaleway provision failed at the
- * API. The unit test was GREEN throughout, because it asserted:
- *
- *     expect(programSource).toContain("volumeType: 'sbsVolume'")
- *
- * That assertion reads the file under test and checks the file says what the
- * file says. It is a tautology with respect to the source: it cannot fail
- * unless someone edits the source, and when they do it fails whether the edit
- * was a fix or a regression. It converted a typo into a defended invariant.
- * Fixed in f7d6a854; this guard is the family sweep for the SHAPE.
- *
- * THE RULE. A pin on the product's own source may assert STRUCTURE — that a
- * call exists, that a flag is present at every call site, that a forbidden
- * spelling is absent (`not.toContain` is fine: it encodes a rule the source can
- * violate). It may not assert a bare `key: 'value'` pair, because the
- * correctness of such a value is decided by an EXTERNAL contract — the
- * provider's accepted set — which the assertion never consults.
- *
- * THE FIX when this fails: give the pin an independent opinion. Extract the
- * value with a regex and assert MEMBERSHIP in the provider's documented
- * accepted set before asserting the specific value, e.g.
- *
- *     const ACCEPTED = ['l_ssd', 'b_ssd', 'unified', 'scratch', 'sbs_volume'];
- *     const value = /volumeType:\s*'([^']+)'/.exec(programSource)?.[1] ?? '';
- *     expect(ACCEPTED, `volumeType '${value}' is not accepted`).toContain(value);
- *     expect(value).toBe('sbs_volume');
- *
- * Now the test has a source of truth other than the code, so it can disagree
- * with it.
- *
- * OUT OF SCOPE, deliberately: assertions on output the code GENERATED from
- * real inputs (a rendered bundle, a built manifest). Those already can disagree
- * — change the rendering logic and they fail — so they are behavioral tests
- * that happen to read a file, not source echoes. The discriminator below is
- * therefore the SUBJECT (does the variable hold a file from `src/`?), never the
- * literal.
+ * A source pin may assert structure (a call exists, a flag is at every call
+ * site, a spelling is absent), never a bare `key: 'value'` pair. The fix when
+ * this fails: extract the value, assert membership in the provider's
+ * documented accepted set, then the specific value. Out of scope: output the
+ * code generated from real inputs (rendered bundles, manifests), so the
+ * discriminator is the SUBJECT (a file from `src/`), never the literal.
  */
 
 const UNIT_TEST_ROOT = 'tests/unit';

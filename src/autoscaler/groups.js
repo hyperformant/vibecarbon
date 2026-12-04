@@ -1,37 +1,15 @@
 /**
- * carbon-autoscaler node-group state machine — the correctness core of the
- * service. For every node group defined in the config (Task 2's
- * config.json contract) it tracks three quantities (VSHN model):
+ * carbon-autoscaler node-group state machine. Per node group in the config it
+ * tracks (VSHN model): desired, the target size CA wants, which mutators move
+ * between refreshes and every refresh() snaps to reality plus in-flight intents
+ * (the cloud is authoritative); in-flight, creates not yet visible and deletes
+ * not yet gone; reality, the label-scoped `provider.listServers()` snapshot.
  *
- *   - desired    — the target size CA wants. Mutators (increaseSize/
- *                  decreaseTargetSize/deleteNodes) bump/lower it
- *                  synchronously between refreshes; every refresh() then
- *                  SNAPS it to reality + in-flight intents (see refresh()'s
- *                  docstring) rather than merely clamping it — the cloud is
- *                  always authoritative.
- *   - in-flight  — creates issued but not yet visible in the cloud
- *                  ("creating" intents) and deletes issued but not yet
- *                  gone ("deleting" markers).
- *   - reality    — the label-scoped `provider.listServers()` snapshot
- *                  taken by the last refresh().
- *
- * The RPC layer (Task 5) has a hard 5s deadline per call, so every public
- * mutator here records intent and returns; the actual
- * provider.createServer()/deleteServer() calls run in the BACKGROUND
- * (fire-and-forget from the caller's perspective) and their outcomes are
- * folded back into group state asynchronously.
- *
- * Concurrency: a single FIFO promise-chain mutex (`this._lock`) serializes
- * every state MUTATION across every group (refresh's reconcile step,
- * increaseSize/decreaseTargetSize's desired-size math, deleteNodes'
- * bookkeeping, and the background create/delete callbacks folding their
- * outcome back in). This is what makes a Refresh<->IncreaseSize interleave
- * safe: whichever call reaches the lock first fully completes its
- * bookkeeping before the next one starts, so a concurrent bump can never be
- * silently overwritten by a reconcile computed from stale state. The
- * cloud API calls themselves (createServer/deleteServer/listServers) are
- * deliberately OUTSIDE the lock — only the bookkeeping that reads/writes
- * group state re-enters it via `_runLocked`.
+ * The RPC layer has a 5 s deadline per call, so a mutator records intent and
+ * returns; createServer/deleteServer run in the background and fold their
+ * outcome back in. One FIFO promise-chain mutex (`this._lock`, `_runLocked`)
+ * serializes every state mutation across groups, so a refresh never overwrites
+ * a concurrent bump with stale state. Cloud API calls stay outside the lock.
  */
 
 import { randomInt } from 'node:crypto';
@@ -535,40 +513,17 @@ export class GroupManager {
   }
 
   /**
-   * Re-list cloud reality per group and reconcile.
-   *
-   * Reconcile invariant: desired is derived from reality + in-flight
-   * intents at EVERY refresh — never merely clamped against its own
-   * previous value. Mutators (increaseSize/decreaseTargetSize/deleteNodes)
-   * only adjust desired in the window BETWEEN refreshes; each refresh snaps
-   * it back to what the cloud + tracked intents actually justify. This is
-   * what makes an out-of-band change (an operator manually deleting or
-   * adding a matching server, with no tracked intent) converge on the next
-   * refresh instead of leaving desired permanently wrong — the cloud is
-   * authoritative (dossier §6, VSHN guidance).
-   *
-   * Steps: drop creating intents that materialized (matched by name —
-   * robust even if our own createServer() callback hasn't resolved yet) or
-   * that failed (their errorInfo was already surfaced to the RPC layer;
-   * dropping the tracked intent here needs no separate desired decrement —
-   * the snap below subsumes it); drop deleting markers whose server is gone
-   * (delete completed), or revert ones whose delete call already failed and
-   * the server is still present (goes back to plain running, so CA will
-   * re-request the delete on a future scale-down) — an in-flight
-   * (unresolved) delete marker on a still-present server is left alone.
-   * Finally SNAP desired = min(maxSize, effectiveRunning + creatingCount),
-   * where effectiveRunning is listed servers NOT covered by a remaining
-   * delete-intent.
-   *
-   * Per-group failure isolation: each group's listServers + reconcile is
-   * caught independently. A group whose provider.listServers() call fails
-   * (transient provider error, timeout, etc.) is left exactly as it was —
-   * stale-but-sane, no snap, no intent processing for it this cycle — while
-   * every other group's refresh still completes normally. refresh() itself
-   * always resolves (never rejects, even if every group fails) with a
-   * `{refreshed, failed}` summary so the caller (the RPC layer's Refresh
-   * handler) can decide what to surface; a single flaky group must never
-   * take down bookkeeping for its siblings.
+   * Re-list cloud reality per group and reconcile. Desired is re-derived at
+   * EVERY refresh from reality plus in-flight intents, never clamped against
+   * its old value, so an out-of-band server change converges (the cloud is
+   * authoritative; dossier §6). Mutators move desired only between refreshes.
+   * Steps: drop creating intents that materialized (by name) or failed; drop
+   * deleting markers whose server is gone, revert failed deletes on present
+   * servers (CA re-requests later), leave in-flight ones; then SNAP desired =
+   * min(maxSize, effectiveRunning + creatingCount), effectiveRunning being
+   * listed servers without a delete intent. A group whose listServers fails
+   * is left untouched this cycle; refresh() never rejects and resolves
+   * `{refreshed, failed}` for the RPC Refresh handler.
    */
   async refresh() {
     this._firewallIdPromise = undefined;

@@ -1,38 +1,14 @@
 /**
- * `dns_failover_flip` — did the failover's A-record flip actually PUBLISH?
+ * `dns_failover_flip`: did the failover's apex and wildcard A-record rewrite
+ * (`upsertApexAndWildcard`, src/failover.js) publish? The rest of
+ * verify-failover runs pinned to the promoted node (dns-pin.ts) and only proves
+ * it serves; this check keeps that pin honest.
  *
- * WHY IT IS SEPARATE FROM THE SERVING CHECKS
- * ------------------------------------------
- * `compose-ha` failover repoints the environment by rewriting the apex and
- * wildcard A records (`upsertApexAndWildcard`, src/failover.js). Two distinct
- * things can go wrong and they need two distinct assertions:
- *
- *   1. The promoted node does not serve the environment.
- *   2. The flip never published, so the world still resolves to the retired one.
- *
- * The rest of the verify-failover battery answers (1) and, to keep answering
- * only (1), it runs under a resolution pin that dials the promoted node
- * directly (tests/e2e/utils/dns-pin.ts). This check answers (2) — and it is
- * what keeps that pin honest, because without it a pinned battery could pass
- * against a node whose record was never published.
- *
- * WHY IT REFUSES THE OS RESOLVER
- * ------------------------------
- * DNS-based failover leaves every client on the old address until its cached
- * record expires — docs/rto-rpo.md bounds that tail by "the 60s record TTL the
- * failover flip writes" and counts it as part of the published RTO, not as a
- * deployment fault. The operator's resolver chain (router → ISP → public
- * resolver) is somewhere inside that tail at an unknowable offset; the
- * hetzner/compose-ha run of 2026-08-11 saw it hold the retired address for
- * ~5–10 minutes. Asking that chain "has the flip happened?" measures the
- * operator's cache, not the deployment.
- *
- * So this check goes to the ZONE'S AUTHORITATIVE NAMESERVERS, which by
- * definition hold no cache of their own zone and answer the published truth the
- * instant the write lands. Only if the zone cut cannot be located does it fall
- * back to a cache-bypassing public resolver (1.1.1.1 / 8.8.8.8) — never to
- * `dns.lookup` / the OS resolver, and the fallback is reported in `details.source`
- * so a pass earned that way is legible rather than silent.
+ * It asks the zone's authoritative nameservers, which hold no cache of their
+ * own zone. Only when the zone cut cannot be found does it fall back to
+ * 1.1.1.1 / 8.8.8.8, reported in `details.source`. Never the OS resolver: that
+ * measures the operator's cache, not the deployment.
+ * Why: docs/decisions/2026-08-11-post-failover-checks-dial-the-promoted-address.md
  */
 
 import dns from 'node:dns';

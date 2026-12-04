@@ -1,34 +1,14 @@
 /**
- * Census: the e2e dispatch workflow must escalate red legs into a durable
- * artifact — a labeled GitHub issue — and the pieces that make that work
- * must stay wired to each other.
- *
- * Written after the 2026-08-23 incident: the DigitalOcean leg failed four
- * consecutive dispatches (~5.5 hours of active iteration, runs
- * 32653854612..32670715722) and left zero durable trace — no issue, no
- * ledger entry, nothing. The workflow is dispatch-only with no schedule,
- * so a red run is a red row in a tab nobody revisits; the reds sat
- * undiscovered for six days. The `escalate` job closes that gap, and this
- * test keeps it closed: without it, deleting or de-wiring the job would
- * compile, pass every other census, and silently reopen the exact failure
- * mode it was built for.
- *
- * What is pinned (each line is a way the escalation has to silently rot):
- *  - the job exists, `needs: matrix`, and fires on the aggregate
- *    `needs.matrix.result == 'failure'` under `always()` — for a matrix
- *    job that aggregate is 'failure' iff ANY leg failed, which is the
- *    trigger contract;
- *  - it holds `issues: write` (files/comments) and `actions: read`
- *    (same-run jobs listing + artifact download) — the workflow default is
- *    `contents: read` only, so losing either permission is a runtime 403
- *    that only ever manifests on an already-red run;
- *  - its artifact download pattern matches the legs' upload name prefix,
- *    and its log lookup matches the legs' tee filename (`ci-batch-`), so a
- *    rename on the upload side can't quietly turn every escalation into
- *    "no log artifact for this leg";
- *  - its leg-name parse (`E2E (<provider>)`) matches the matrix job's
- *    actual `name:` template, so a job rename can't quietly turn the
- *    escalation into a no-op ("no failed E2E leg found").
+ * Census: the e2e dispatch workflow escalates red legs into a labeled GitHub
+ * issue, and its pieces stay wired:
+ *  - the `escalate` job `needs: matrix` and fires on
+ *    `needs.matrix.result == 'failure'` under `always()` (any leg failed);
+ *  - it holds `issues: write` and `actions: read` (the default is
+ *    `contents: read`, so a lost one is a 403 seen only on a red run);
+ *  - its artifact pattern and log lookup match the legs' upload prefix and
+ *    `ci-batch-` tee filename;
+ *  - its `E2E (<provider>)` leg-name parse matches the matrix job's `name:`.
+ * Why: docs/decisions/2026-08-29-a-failed-e2e-run-files-an-issue-and-only-infrastructure.md
  */
 import { readFileSync } from 'node:fs';
 import { load as loadYaml } from 'js-yaml';

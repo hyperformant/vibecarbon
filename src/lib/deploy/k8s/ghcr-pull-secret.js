@@ -1,25 +1,14 @@
 /**
- * The credential a cluster pulls a private app image with. The app image is
- * ghcr.io/<owner>/<repo>, and the app's ServiceAccount names a
- * `ghcr-pull-secret` (carbon/k8s/base/app/rbac.yaml). For a private package
- * that Secret holds a GitHub classic token with only read:packages, in the
- * `vibecarbon` namespace of each cluster and nowhere else.
+ * The cluster's pull credential for a private app image: the
+ * `ghcr-pull-secret` the app's ServiceAccount names
+ * (carbon/k8s/base/app/rbac.yaml), only in the `vibecarbon` namespace. Resolved
+ * once by resolveGhcrPull (../ghcr-pull.js, which holds the token rules) and
+ * written per cluster by ensureGhcrPullSecretOn; a package gone public
+ * deletes it. assertDeployBranchBuilt and assertPinnedImageServed check the
+ * branch and its image before any handover, read only.
  *
- * `configure cicd <env>` resolves the credential once (resolveGhcrPull, in
- * ../ghcr-pull.js, with the clusters as its stores) and each cluster's
- * handover writes it (ensureGhcrPullSecretOn). The token rules are there. A
- * package that has gone public deletes a stored token, so none sits in a
- * cluster unchecked.
- *
- * Before any cluster is handed over, deployK8sGitOps reads the branch Flux
- * follows (FLUX_DEPLOY_BRANCH, assertDeployBranchBuilt): it must be built
- * from the commit on main or a later one, and ghcr, asked with the same
- * credential, must have the image it pins (assertPinnedImageServed). Both
- * only read.
- *
- * The token goes only into Authorization headers to api.github.com and
- * ghcr.io, and into the Secret's manifest on kubectl's stdin. It is never in
- * a URL, an argv, a file, a log or an error message.
+ * The token goes only into Authorization headers and the Secret's manifest
+ * on kubectl's stdin: never a URL, argv, file, log or error.
  */
 
 import { runCommandAsync } from '../../command.js';
@@ -182,25 +171,13 @@ function waitForRunningBuild(build, rerun) {
 
 /**
  * Refuse to give an environment's clusters to Flux before the build workflow
- * has made FLUX_DEPLOY_BRANCH from the commit this run left on main, or a
- * later one. Flux follows that branch, which the build of main makes once its
- * tests pass and its image is pushed: until then there is nothing for Flux
- * to run, and the first sync would wait out its budget saying only that it
- * is still in progress. Then the branch must be built from `pushed` (the
- * commit with the k8s/ on main) or a later commit (its `Vibecarbon-Source:`
- * trailer, builtFromPushOrLater): a branch from an older build carries
- * main's older k8s/ (before an upgrade, one that reads SITE_URL from the
- * ConfigMap and declares `replicas:`), and Flux would run that until the
- * next build moved the branch. Like no branch at all, this stops with what
- * to wait for rather than waiting here: the build runs the project's tests
- * and pushes an image, which takes minutes and can fail, and a rerun pushes
- * nothing new, so it passes once the build is green. Either refusal first
- * asks whether a build of main is queued or running (readRunningBuild): if
- * one is, it names that build to wait for instead of telling the user to
- * start one.
- *
- * Read only: GitHub's answers, never a write. What a refusal left on each
- * cluster is the caller's to say (deployK8sGitOps puts it first).
+ * has made FLUX_DEPLOY_BRANCH from `pushed` or a later commit (its
+ * `Vibecarbon-Source:` trailer, builtFromPushOrLater). With no branch the
+ * first sync would only time out; an older one carries main's older k8s/,
+ * which Flux would run until the next build. Both refuse with what to wait
+ * for (a queued or running build, readRunningBuild, is named) rather than
+ * wait here: the build takes minutes and can fail, and a rerun passes once
+ * it is green. Read only; the caller says what a refusal left behind.
  *
  * @param {{ owner: string, repo: string, environment: string, pushed: string,
  *   deployBranch?: typeof readDeployBranch, builtFrom?: typeof builtFromPushOrLater,

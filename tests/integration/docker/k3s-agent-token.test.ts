@@ -1,25 +1,18 @@
 /**
  * The k3s token a master boots with joins agents, and nothing else.
  *
- * Every k8s master installs k3s with `--agent-token "${k3s_token}"` and no
- * `--token`, and every db and worker node joins with K3S_TOKEN set to the
- * same value. The token sits in each node's user data and in the stack's
- * state, so what it can do matters: an agent token joins a node as an agent
- * only, while a server token joins a machine as another server, with the
- * cluster's datastore and its CA keys. With no `--token`, k3s makes the
- * server token itself, at random, on the master, and nothing here ever needs
- * it: no second server joins. Whether k3s really draws that line is k3s's
- * business, so this asks it: the release the CLI installs (or VC_K3S_VERSION,
- * the release the version channel is about to publish).
+ * Masters install with `--agent-token` and no `--token`. The token sits in
+ * user data and stack state, so it must join agents only: a server token
+ * would hand over the datastore and CA keys. k3s then makes its own random
+ * server token, which nothing needs.
  *
- * A master runs the flags master-init.sh installs with (k3sServerFlags), an
- * agent the flags worker-init.sh joins with, both on one Docker network at
- * the master's real private address. The agent must go Ready; a server that
- * tries to join with the same token must be turned away; and the master's
- * server token must be its own.
+ * On the k3s release the CLI installs (or VC_K3S_VERSION), with the real
+ * master-init.sh and worker-init.sh flags: the agent goes Ready, a server
+ * joining with the same token is refused, and the master's server token is
+ * its own.
  *
- * Needs Docker and the wireguard module (the flags ask for wireguard-native).
- * Every container and network here is named vctest-* and removed in afterAll.
+ * Needs Docker and the wireguard module. Every container and network is
+ * named vctest-* and removed in afterAll.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadCloudInit } from '../../../src/lib/iac/cloud-init.js';

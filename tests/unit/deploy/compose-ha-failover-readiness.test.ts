@@ -1,24 +1,12 @@
 /**
- * Regression guard for the compose-ha failover-readiness race, TWO RCAs deep.
- *
- * RCA 2026-05-30: the failover runs `docker restart <project>-app` to force a
- * clean reconnect against the freshly-promoted read-write DB, but restart
- * returns when the container STARTS, not when it is READY; until it is, the
- * app 500s. failover returned straight into that window and verify-failover
- * caught it. Fix: the failover polls the app locally on the new primary (curl
- * --resolve, DNS-independent) until it serves 200.
- *
- * RCA 2026-08-19 (DO compose-ha, run 32309395314): the gate proved ONE of the
- * restarted services and declared the whole app tier serving while a slower
- * one was still down. Every service but the app has since left the restart
- * list: auth runs inside the app, so the app's DB-backed readiness covers
- * sign-in too, and the app is the only app-tier service holding database
- * connections.
- *
- * Since the one failover flow (failover-flow.js), compose waits on the same
- * gate as k8s: waitForPromotedApiServing, /api/health then /api/health/ready
- * (the app answering against the promoted database), over compose's own ssh
- * contract. Its retry, backoff and budget are pinned in readiness-gate.test.ts.
+ * Compose-ha failover readiness. `docker restart` returns when the app
+ * starts, not when it is ready, so failover waits on the same gate as k8s:
+ * waitForPromotedApiServing (/api/health, then /api/health/ready against the
+ * promoted database) over compose's ssh. The app is the only service
+ * restarted: auth runs inside it, so its readiness covers sign-in, and a gate
+ * over one of several restarted services once passed with another down.
+ * Retry, backoff and budget: readiness-gate.test.ts.
+ * Why: docs/decisions/2026-12-02-one-failover-flow-for-both-ha-tiers.md
  */
 import { describe, expect, it, vi } from 'vitest';
 import { readRepoFile } from '../../_shared/source-files.js';

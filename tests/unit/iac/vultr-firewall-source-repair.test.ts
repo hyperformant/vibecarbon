@@ -1,25 +1,11 @@
 /**
- * The Vultr firewall-rule `source` repair.
- *
- * `source` is WRITE-"" / READ-CIDR asymmetric on Vultr: the provider
- * declares it `"" | "cloudflare"` (a rule SOURCE TYPE) while the API's READ
- * derives an address and returns it in the same field. `refresh` copies
- * outputs into inputs, so one refresh leaves the stack's INPUTS holding a
- * value the provider's own schema rejects.
- *
- * Both obvious "fixes" were tried on live infra on 2026-08-20 and both
- * failed, which is why this repair exists and why it must not be traded back
- * for either of them:
- *   - leaving it: `up` sees `[diff: ~source]`, `source` is ForceNew, the
- *     rule REPLACES create-before-delete, and Vultr 400s
- *     "This rule is already defined" on the duplicate.
- *   - `ignoreChanges: ['source']`: substitutes the STATE value for the
- *     program's, so `up` fails validation with
- *     `expected source to be one of ["" "cloudflare"], got 0.0.0.0/0`.
- *
- * These tests exercise the repair against real exported-state shapes rather
- * than asserting on source text, so they fail if the behaviour regresses
- * even when the code still "looks" right.
+ * The Vultr firewall-rule `source` repair. `source` is WRITE-"" / READ-CIDR
+ * asymmetric on Vultr, and a refresh copies the read address into the inputs,
+ * which the provider's own schema rejects. Leaving it and
+ * `ignoreChanges: ['source']` both failed on live infra; do not trade the
+ * repair back for either. These tests run it against real exported-state
+ * shapes, not source text, so they fail on a behaviour regression.
+ * Why: docs/decisions/2026-08-20-a-vultr-firewall-rule-s-source-is-repaired-after-refresh.md
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

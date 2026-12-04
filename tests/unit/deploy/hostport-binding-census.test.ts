@@ -1,23 +1,14 @@
 /**
  * Every k8s hostPort binds a named interface (security plan 2026-10-20,
- * Task 6, M5). A hostPort with no `hostIP` is published on EVERY node
- * address, public ones included, so the cloud firewall becomes the only
- * barrier. The one exception is Traefik's 80/443: public ingress is the
- * point of those two.
+ * Task 6, M5): one with no `hostIP` is published on every node address,
+ * public ones included. Traefik's 80/443 are exempt (public ingress).
  *
- * Walks:
- *   - every YAML under carbon/k8s/** and services/*\/k8s/** (raw, with
- *     `{{PLACEHOLDER}}` tokens kept as non-empty strings so a templated
- *     hostIP like the registry's `{{MASTER_PRIVATE_IP}}` counts as bound
- *     ONLY when both Flux cluster files strip its object with a
- *     `$patch: delete`: Flux reconciles the raw base, so a placeholder it
- *     applies binds nothing real);
- *   - the output of every exported `build*Patch` function in
- *     src/lib/deploy/k8s/** (the HA db hostPort lands through one of these,
- *     never through a manifest).
- *
- * Positive controls keep the walk from passing vacuously: it must see
- * Traefik's two exempt ports, the registry's 5000 and the HA db patch's 5433.
+ * Walks every YAML under carbon/k8s/** and services/*\/k8s/** (a templated
+ * hostIP such as `{{MASTER_PRIVATE_IP}}` counts as bound only when both Flux
+ * cluster files strip its object with `$patch: delete`, since Flux applies
+ * the raw base), and the output of every exported `build*Patch` in
+ * src/lib/deploy/k8s/** (the HA db hostPort). Positive controls: Traefik's
+ * two exempt ports, the registry's 5000 and the HA db patch's 5433.
  */
 import { readdirSync, readFileSync, rmSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';

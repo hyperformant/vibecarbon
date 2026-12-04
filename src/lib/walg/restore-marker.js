@@ -1,30 +1,18 @@
 /**
  * What a restore leaves on the server while it runs, and the proof that ends
- * it. Shared by `vibecarbon restore` and, later, `deploy -restore` (k3s.js),
- * which must not import a command module.
+ * it. Shared by `restore` and `deploy -restore` (k3s.js).
  *
- * Two markers, on purpose:
+ * - k8s: keys on Secret vibecarbon-infra-secrets (RESTORE_MARKER_KEYS:
+ *   RESTORE_BACKUP, RESTORE_RECOVERY_CONF, RESTORE_TARGET, RESTORE_ATTEMPT,
+ *   RESTORE_ORIGIN, RESTORE_LINEAGE), set and cleared together by one patch.
+ *   The walg-restore init restores when RESTORE_BACKUP is set.
+ * - Both tiers: an in-progress file in PGDATA (RESTORE_LAYOUT.inProgress) for
+ *   the swap of the staged cluster in. A boot that finds it with no restore
+ *   running stops: "restore interrupted; rerun vibecarbon restore".
  *
- * - The k8s marker KEYS on Secret vibecarbon-infra-secrets
- *   (RESTORE_MARKER_KEYS). The db pod's walg-restore init container restores
- *   when RESTORE_BACKUP is set, fetching exactly that backup and applying
- *   RESTORE_RECOVERY_CONF. The same init reads RESTORE_TARGET too.
- *   RESTORE_ATTEMPT (a new random
- *   id per restore), RESTORE_ORIGIN and RESTORE_LINEAGE (the archive folder the
- *   fetch reads) go with them. All are set and cleared
- *   together, by one patch.
- *
- * - The in-progress FILE inside PGDATA (RESTORE_LAYOUT.inProgress), on both
- *   tiers. A restore fetches into a staging dir on the same volume and only
- *   then moves the live cluster aside and the staged one in; the file is there
- *   for exactly that swap. A boot that finds it with no restore running stops
- *   with "restore interrupted; rerun vibecarbon restore" (compose:
- *   carbon/volumes/db/db-guard.sh, k8s: the walg-restore init).
- *
- * The staging dir and the previous cluster live INSIDE PGDATA: both tiers
- * mount the volume at PGDATA, and a mount point cannot be renamed. The
- * previous cluster stays until the restored database has promoted and proved
- * writable; only then does the CLI remove it.
+ * Staging and the previous cluster live inside PGDATA (a mount point cannot
+ * be renamed). The previous cluster is removed only once the restored one has
+ * promoted and proved writable.
  */
 import { randomUUID } from 'node:crypto';
 import * as p from '@clack/prompts';

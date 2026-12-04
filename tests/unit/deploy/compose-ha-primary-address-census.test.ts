@@ -2,22 +2,15 @@
  * Census: "the primary's tunnel address" is resolved from the role mapping,
  * never hard-coded (HA-correctness Task 3b, ruling R11).
  *
- * WireGuard addresses stay bound to BIRTH identity: the `<env>-primary` stack's
- * node keeps 10.99.0.1 and the `<env>-standby` node keeps 10.99.0.2, whatever
- * their roles after a failover. A connect target spelled `WG_PRIMARY_IP` is
- * therefore only right until the first failover, and then it dials the retired
- * node (the class that made compose-HA failover one-way: the reseed copied the
- * retired node from itself).
+ * WireGuard addresses follow the stack, not the role (`<env>-primary` keeps
+ * 10.99.0.1 after a failover), so `WG_PRIMARY_IP` as a connect target dials
+ * the retired node after the first failover (it once made the reseed copy
+ * the retired node from itself).
  *
- * Rule: outside `src/lib/deploy/wireguard.js` (the definitions and `wgIpOf`,
- * the one stack-to-address helper), no file under `src/` names
- * `WG_PRIMARY_IP` / `WG_STANDBY_IP` or spells a tunnel address literal.
- * Everyone else asks `wgIpOf({ stackIdentity })`. The one exemption is k8s-ha's
- * pilot-light gateway (`k8s/ha/index.js`), which has its own role model (its
- * clusters reconverge by `ha.primary.stack`, PR #232).
- *
- * Parsed with vite's parseAst, so comments never count and a namespace access
- * (`wg.WG_PRIMARY_IP`) does.
+ * Outside `src/lib/deploy/wireguard.js` no src/ file names `WG_PRIMARY_IP` /
+ * `WG_STANDBY_IP` or a tunnel address literal; ask `wgIpOf({ stackIdentity })`.
+ * Exempt: k8s-ha's gateway (`k8s/ha/index.js`, its own role model, #232).
+ * Parsed with parseAst: comments never count, `wg.WG_PRIMARY_IP` does.
  */
 import { execFileSync } from 'node:child_process';
 import { parseAst } from 'vite';

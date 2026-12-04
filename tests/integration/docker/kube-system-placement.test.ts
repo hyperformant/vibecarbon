@@ -1,35 +1,16 @@
 /**
- * Every kube-system workload a master installs lands on a cluster with ONE
- * schedulable node: a pilot-light standby (master plus a db node tainted
- * dedicated=db:NoSchedule, no workers), which is also what a primary scaled to
- * 0 workers looks like.
- *
- * Vultr's CSI controller ships 2 replicas with required hostname
- * anti-affinity, so the second replica waited Pending for good and the
- * standby read "kube-system 6/7" (run 46783862586). The unit census
- * (tests/unit/deploy/kube-system-placement-census.test.ts) reads the
- * manifests; this one asks a real kustomize and a real scheduler. Per
- * provider: the release the master installs (tests/fixtures/
- * kube-system-manifests/, Scaleway's committed render) goes through the
- * rendered master's own CSI install steps (the image rewrite and csi_patch,
- * built by the kubectl on PATH), and the workloads of the file those steps
- * hand to `kubectl apply` go into a namespace of their own. Nothing is
- * patched afterwards, as nothing is on a master, and every pod the workloads
- * ask for must be bound to a node, the DaemonSets to both nodes. The k3s
- * add-ons (coredns, metrics-server, local-path-provisioner) are judged in
- * kube-system itself.
- *
- * The last case is the order this replaced (run 47266814350, again "6/7"):
- * upstream's StatefulSet applied, then the same change as a patch. Pod 0
- * keeps the required term, the scheduler holds pod 1 (made from the patched
- * template) to it, and the StatefulSet never rolls pod 0 while pod 1 is not
- * Ready.
- *
- * Needs Docker and kubectl. One k3s server and no agent: the two nodes are
- * Node objects this test writes, because only the scheduler is on trial, not
- * a kubelet. The test reports each bound pod Running and Ready in a kubelet's
- * place, so a StatefulSet walks its replicas in order, as it does on a node.
- * The container is named vctest-* and removed in afterAll.
+ * Every kube-system workload a master installs fits a cluster with ONE
+ * schedulable node (a pilot-light standby: master plus a db node tainted
+ * dedicated=db:NoSchedule; or a primary at 0 workers), asked of a real kustomize
+ * and a real scheduler; kube-system-placement-census.test.ts reads the
+ * manifests. Per provider, the release in tests/fixtures/kube-system-manifests/
+ * goes through the master's own CSI install steps, nothing is patched after, and
+ * every pod must bind, DaemonSets to both nodes. The k3s add-ons are judged in
+ * kube-system itself. The last case keeps the retired apply-then-patch order,
+ * which must deadlock. Needs Docker and kubectl: one k3s server, two Node
+ * objects the test writes, and pods it marks Running and Ready in a kubelet's
+ * place so a StatefulSet walks its replicas in order. Container: vctest-*.
+ * Why: docs/decisions/2026-12-04-a-master-builds-its-pod-template-changes-into-the-manifest.md
  */
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

@@ -21,18 +21,10 @@
 export const HETZNER_API_BASE = 'https://api.hetzner.cloud/v1';
 
 /**
- * Walk every page of a Hetzner collection endpoint.
- *
- * Soft-fail by design (callers use these listings for best-effort
- * discovery/cleanup, never as a transaction): a non-ok response returns the
- * pages collected so far rather than throwing. `complete` is the honesty
- * signal — false means the walk stopped early (non-ok page, or the page budget
- * ran out with a next-page pointer still set), so an empty/short result must
- * NOT be read as "the account holds nothing else".
- *
- * The query string is assembled as `?per_page=<n>[&<query>]&page=<n>` so the
- * label-selector call sites keep their exact pre-existing wire shape.
- *
+ * Walk every page of a Hetzner collection endpoint
+ * (`?per_page=<n>[&<query>]&page=<n>`). Soft-fail: a non-ok page returns what
+ * was read so far. `complete` false means the walk stopped early, so a short
+ * result is not the whole account.
  * @param {object} args
  * @param {string} args.path - Collection path, e.g. `/volumes`.
  * @param {string} args.key - Response body key holding the array, e.g. `volumes`.

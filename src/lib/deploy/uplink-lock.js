@@ -1,33 +1,14 @@
 /**
- * Cross-process operator-uplink lock — the class-level fix the mitigation
- * registry carried as OPEN since the per-process tunnel-push mutex landed
- * (91a66a3e): "matrix siblings still share the uplink". The mutex cannot see
- * another `vibecarbon` process, and the e2e record shows a tunnel push
- * failing after 5 attempts one day after it landed.
+ * Cross-process operator-uplink lock: two `vibecarbon` processes pushing
+ * over one uplink stall each other, which a per-process mutex cannot see.
+ * The lock is a directory (atomic `mkdir`) under ~/.vibecarbon/locks/ with a
+ * holder.json `{pid, startedAt, label, nonce}`.
  *
- * Same one-writer-per-contended-resource shape that took the state backend
- * from 38 backpressure events to 0. The contended resource is the operator
- * machine's uplink; its natural scope is the operator HOST, so the lock is a
- * lock DIRECTORY (atomic `mkdir` — the one primitive that is atomic on every
- * filesystem we run on) under ~/.vibecarbon/locks/, holding a holder.json
- * `{pid, startedAt, label, nonce}`.
- *
- * Reaping, because a SIGKILLed deploy never runs its release:
- *   - DEAD HOLDER: `process.kill(pid, 0)` throws ESRCH — reap immediately.
- *   - OVER-AGE HOLDER: alive pid but older than the staleness budget (a hung
- *     push, or a recycled pid) — reap. The budget sits above any legitimate
- *     push (the k8s settle ladder tops out ~4 min; 10 min is comfortably
- *     clear).
- *   - CORRUPT holder.json: counts as stale — a parse error must degrade to
- *     "reap and proceed", never to a permanent block.
- *
- * Within one process (compose-ha's two deltas) acquirers queue on a promise in
- * front of the directory lock: no poll and no log for a wait on ourselves.
- *
- * Waiting on another process is logged (an operator watching a silent deploy would otherwise
- * read the queue as a hang), and acquisition after a wait emits an `[uplink]`
- * line mirroring the `[state]` telemetry so matrix logs show the contention
- * this lock absorbs.
+ * Reaped, since a SIGKILLed deploy never releases: a dead pid (ESRCH), a
+ * holder older than the staleness budget (10 min, above any real push), and
+ * a corrupt holder.json (never a permanent block). Within one process,
+ * acquirers queue on a promise silently. A wait on another process is logged,
+ * and acquiring after one prints an `[uplink]` line for the matrix logs.
  */
 
 import { randomUUID } from 'node:crypto';

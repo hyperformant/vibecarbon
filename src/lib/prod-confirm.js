@@ -31,20 +31,10 @@ export function requiresProdTypeToConfirm(envName) {
 
 /**
  * If `envName` is a production environment, require the operator to type a
- * confirmation string before continuing — even under -y. On cancel or a
- * non-production env with no confirmation needed, behaves correctly:
- *   - non-prod env: returns immediately (no prompt).
- *   - prod env: prompts; a cancel exits(0); a correct entry returns.
- *
- * Exits the process (code 0) on cancel — callers do not need to handle it.
- *
- * Scripted use: `-confirm <value>` supplies the typed string on the command
- * line. A matching value satisfies the gate without a prompt; a wrong one
- * exits 1 (it never falls through to the prompt — a typo in a script must not
- * turn into a hang). Off a TTY with no `-confirm`, exit 1 up front instead of
- * opening a prompt clack can never read (vibecarbon-web prod move,
- * 2026-09-15: `destroy prod -y` / `restore prod -y` both sat on the prompt
- * under a runner with no stdin until the process was reaped).
+ * confirmation, even under -y; a non-prod env returns at once. A cancel exits
+ * 0. `-confirm <value>` answers it for scripts: a match passes, a mismatch
+ * exits 1 (a script typo must not turn into a hang). Off a TTY with no
+ * `-confirm`, it exits 1 up front rather than open a prompt nothing can answer.
  *
  * @param {string} envName
  * @param {object} [opts]

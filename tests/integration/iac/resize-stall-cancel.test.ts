@@ -1,27 +1,17 @@
 /**
- * The stall watch's stop, on the real Pulumi engine: a file:// backend in a
- * tmp dir and the fake cloud's resource plugin (fakecloud/), whose Server
- * stands in for a Vultr instance here. Its provider class watches resizes
- * (RESIZE_STALL_WATCH, planInput `size`), and a server whose id is in the
- * cloud's `stallResizes` is one the cloud abandoned mid-resize: it goes off
- * on its old size and its update never returns, as Vultr's did in runs
- * 45994716507 and 46026681963 until the provider's hour ran out.
+ * The stall watch's stop, on the real Pulumi engine (file:// backend) and the
+ * fake cloud, whose Server stands in for a Vultr instance; one in
+ * `stallResizes` goes off on its old size and its update never returns.
+ * Why: docs/decisions/2026-11-30-a-resize-the-provider-leaves-powered-off-stops-the-scale.md
  *
- * Pinned, with the watch's minutes shrunk to seconds:
- *   (a) the scale's upStack stops with ResizeStallError within seconds,
- *       not the update's hour; the other server's resize, which the cloud
- *       did finish, is in the state. The stop leaves no lock, and the
- *       stopped update stays only as a pending `updating` operation;
- *   (b) the cloud finishes the resize: the next scale's preview (as
- *       convergeClusterInfra runs it, before any refresh) and up go
- *       through, create, replace and delete nothing, and the server keeps
- *       its id. The pending operation is gone;
- *   (c) the cloud reverts it (the server back on, on its old size): the
- *       next scale resizes that server in place, the same server, and
- *       nothing else.
+ * With the watch's minutes shrunk to seconds:
+ *   (a) the scale stops with ResizeStallError in seconds; the finished
+ *       resize is in state, no lock is left, only a pending `updating` op;
+ *   (b) cloud finishes the resize: the next preview and up change nothing,
+ *       the server keeps its id, and the pending op is gone;
+ *   (c) cloud reverts it: the next scale resizes that server in place, only.
  *
- * Skipped locally where no pulumi CLI is installed. Under CI the integration
- * job installs it, and a missing CLI fails this test instead of skipping it.
+ * Skipped locally where no pulumi CLI is installed; CI fails without it.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

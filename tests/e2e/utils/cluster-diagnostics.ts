@@ -1,30 +1,14 @@
 /**
- * Cluster-scoped failure diagnostics for the e2e bundle.
+ * Cluster-scoped failure diagnostics for the e2e bundle. The per-scenario
+ * bundle covers the `vibecarbon` namespace; a failing cluster-scoped step also
+ * gets cluster-wide pods and events plus describe and logs (current and
+ * --previous) for every not-ready pod in `kube-system` and the app namespace,
+ * since a cluster-autoscaler rollout timeout once left a bundle with nothing
+ * to tell ImagePullBackOff from a slow start.
  *
- * The per-scenario bundle written by `captureFailureDiagnostics`
- * (tests/e2e/scenarios/_run-lifecycle.ts) has always been scoped to the
- * `vibecarbon` namespace, because most failures are app failures. Two blind
- * RCAs proved that is the wrong default for cluster-scoped steps:
- *
- *  - 2026-07-27 — a deploy failure whose cause lived outside `vibecarbon`
- *    produced a bundle with nothing to go on. Logged as carbon-autoscaler
- *    a carbon-autoscaler follow-up.
- *  - 2026-07-31 (k8s e3) — deploy died on "cluster-autoscaler rollout status
- *    failed (timeout 300s)". cluster-autoscaler lives in `kube-system`, so the
- *    bundle held zero evidence: ImagePullBackOff, CrashLoopBackOff and plain
- *    slow-start were indistinguishable after the rig was destroyed.
- *
- * When the failing step is cluster-scoped, this module adds cluster-wide pod
- * and event state plus describe + logs (current AND --previous) for every
- * NOT-READY pod in `kube-system` and the app namespace.
- *
- * Everything here is bounded on purpose — this lands in a log file, not a
- * database: `head -N` caps the pod fan-out, `--tail=` caps each log dump,
- * `timeout N` caps each per-pod kubectl call, and the caller clips each
- * section to ~4KB.
- *
- * Pure command assembly (no execution) so the shape is unit-testable without
- * a cluster — see tests/unit/e2e/cluster-scoped-diagnostics.test.ts.
+ * Bounded, since it lands in a log: `head -N` caps pods, `--tail=` each log,
+ * `timeout N` each kubectl call, and the caller clips sections to ~4KB. Pure
+ * command assembly: tests/unit/e2e/cluster-scoped-diagnostics.test.ts.
  */
 
 import type { StepName } from '../scenarios/types.js';
@@ -259,31 +243,15 @@ const CONTROLLER_SELECTOR =
   'app.kubernetes.io/name=cert-manager,app.kubernetes.io/component=controller';
 
 /**
- * Why did cert-manager issue a certificate the deploy had just restored?
- *
- * On DO k8s-ha e2e runs (LE staging, HTTP-01, cert-manager v1.21.3) the deploy
- * restored Secret/vibecarbon-tls from its snapshot before `apply -k` created
- * the Certificate, the restored serial was served trusted, and minutes later
- * CertificateRequest vibecarbon-tls-1 had issued a new one (2 of 2 runs). The
- * "Issuing ... because ..." event had already fallen out of the 100-event
- * namespace window, so the bundle could not say why. These sections keep the
- * answer whatever the namespace's event volume:
- *
- *  (a) the controller's own log lines naming why it issues (`--since=2h`
- *      covers the deploy, `head` keeps the earliest reasons);
- *  (b) the events of the Certificate and each of its requests, selected by
- *      name, plus a timeline of creation times and revisions;
- *  (c) the Secret's metadata (annotations, labels, managedFields managers,
- *      resourceVersion, creationTimestamp) and its tls.crt serial. Only
- *      tls.crt is ever read: the key never leaves the cluster;
- *  (d) the controller pods' start times, the leader Lease (cert-manager's
- *      controller lease is kube-system/cert-manager-controller by default;
- *      every lease naming cert-manager is listed in case a flag moved it)
- *      and the controller ReplicaSets, which date each restart the
- *      controller-flags patch causes.
- *
- * Pure command assembly, like buildClusterScopedDiagnostics. See
- * tests/unit/e2e/tls-reissue-diagnostics.test.ts.
+ * Why did cert-manager issue a certificate the deploy had just restored? Its
+ * "Issuing ... because ..." event falls out of the namespace's event window,
+ * so these sections keep the answer: (a) the controller's log lines naming the
+ * reason (`--since=2h`, earliest kept); (b) the events of the Certificate and
+ * each request, by name, plus a creation and revision timeline; (c) the
+ * Secret's metadata and its tls.crt serial (never the key); (d) the controller
+ * pods' start times, every lease naming cert-manager, and the controller
+ * ReplicaSets that date each restart. Pure command assembly, like
+ * buildClusterScopedDiagnostics: tests/unit/e2e/tls-reissue-diagnostics.test.ts.
  */
 export function buildTlsReissueDiagnostics(kubeconfig: string, label: string): DiagnosticCommand[] {
   const k = `timeout ${TLS_KUBECTL_TIMEOUT_S} kubectl --kubeconfig ${kubeconfig}`;

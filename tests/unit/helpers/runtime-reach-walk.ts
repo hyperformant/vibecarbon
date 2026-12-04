@@ -1,29 +1,15 @@
 /**
- * The runtime-reach walk: follow a value from where the CLI reads it to every
- * place under a source tree that USES it, through the objects it is passed on
- * in. Shared by the census tests that ask "does this setting reach the
- * runtime, or does it stop somewhere on the way?" (the deploy flag census,
- * and the backup-config census after it).
- *
- * A static walk over the source text, no parser. It masks comments, string
- * and regex contents first (template `${...}` expressions stay), then works
- * name by name from a worklist:
- *
- * - A READ of a tracked name is `<obj>.<name>` (or `<obj>?.<name>`) for one of
- *   the given objects, or a bare `<name>` inside a function whose first
- *   parameter destructures it (`function f({ name })`, `const f = ({ name }) =>`).
- * - A read that is the whole value of an object property (`key: options.name`,
- *   optionally `!!`-prefixed or `|| null`/`?? null`-suffixed, or the shorthand
- *   `{ name }`) is a FORWARD: the value travels on as `key`, which joins the
- *   worklist. Forwards are not uses.
- * - A read inside a function named in `nonRendering` (the input hash, a
- *   validation-only check) is EXCLUDED, with that entry's reason.
- * - Every other read is a USE: a call argument, a condition, a template, an
- *   assignment, a member access on it.
- *
- * Names are tracked globally by spelling, so a walk over-approximates (an
- * unrelated function destructuring the same name counts). The sites list is
- * returned whole so a failing census can show the path it walked.
+ * The runtime-reach walk: follows a value from where the CLI reads it to every
+ * USE under a source tree, through the objects it is passed on in (shared by
+ * the deploy flag and backup-config censuses). Text-based: comments, strings
+ * and regexes are masked first (`${...}` stays). Per tracked name:
+ * - a READ is `<obj>.<name>`/`<obj>?.<name>`, or a bare `<name>` in a function
+ *   whose first parameter destructures it;
+ * - a read that is a whole property value (`key: options.name`, `!!`,
+ *   `|| null`, `?? null`, shorthand) is a FORWARD: `key` joins the worklist;
+ * - a read inside a `nonRendering` function is EXCLUDED with its reason;
+ * - any other read is a USE. Names are tracked by spelling, so it
+ *   over-approximates; the sites list is returned whole for failure output.
  */
 import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';

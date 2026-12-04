@@ -1,35 +1,11 @@
 /**
- * `getOrCreateStack` must never write an EMPTY stack over real state.
- *
- * RCA (k8s-ha record attempt 4, 2026-08-06). The restore step deletes and
- * recreates the Pulumi state bucket UNDER THE SAME NAME — the strongest
- * read-after-write staleness trigger Ceph/RGW has. Later, `failover` and
- * `destroy` read the recreated bucket and their `pulumi stack select` 404'd.
- *
- * The automation API turns that 404 into stack CREATION, silently:
- *
- *     case "createOrSelect":
- *       this.ready = workspace.selectStack(name).catch((err) => {
- *         if (err instanceof StackNotFoundError) return workspace.createStack(name);
- *         throw err;
- *       });                       // automation/stack.js
- *
- * `createStack` writes a fresh empty checkpoint to
- * `.pulumi/stacks/<project>/<stack>.json`, DESTROYING the real state. That is
- * how one stale read became:
- *
- *   - failover: "e4-standby: outputs object empty (fresh stack)" against a
- *     live cluster, then two `upStack` failures as Pulumi planned to create
- *     servers that already existed; and
- *   - final-destroy: e4-primary read empty while the env recorded real
- *     infrastructure — the wrong-empty-stack guard firing honestly.
- *
- * Note the pre-existing `withStateBackendRetry` around `createOrSelectStack`
- * could never help: the StackNotFoundError is swallowed INSIDE the automation
- * API, so the wrapper never sees a failure to retry — the call "succeeds".
- *
- * The fix drives select and create ourselves so absence is a decision we make,
- * on evidence, rather than one the SDK makes for us.
+ * `getOrCreateStack` never writes an EMPTY stack over real state. The
+ * automation API's createOrSelect turns a `stack select` 404 into
+ * `createStack`, which writes a fresh empty checkpoint over the real one, and
+ * a stale read of a recreated state bucket produces exactly that 404.
+ * `withStateBackendRetry` cannot help: the error is swallowed inside the SDK.
+ * So select and create are driven here, and absence is decided on evidence.
+ * Why: docs/decisions/2026-08-06-a-stack-is-created-only-on-a-no-stack-named-answer.md
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readRepoFile } from '../../_shared/source-files.js';

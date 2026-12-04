@@ -1,29 +1,16 @@
 /**
- * Image digest census: every container image ref this repo ships is pinned
- * as `name:tag@sha256:<digest>`, so a floating tag (`latest`, `alpine:3`,
- * `registry:2`) can never decide which bits run, and a retagged upstream
- * cannot reach a server unreviewed. The tag stays for humans (and for
- * Dependabot, which reads it to propose bumps); the digest is what pulls.
+ * Every container image ref this repo ships is pinned `name:tag@sha256:<digest>`,
+ * so neither a floating tag nor a retagged upstream decides what runs. The tag
+ * stays for humans and Dependabot; the digest is what pulls.
  *
- * Swept, wherever an image ref can live:
- *   - compose files (template, add-on services, the ACME isolation harness)
- *   - Kubernetes manifests and Helm values (carbon/k8s, services/STAR/k8s),
- *     including kustomize `newTag:` overrides
- *   - cloud-init (carbon/cloud-init): `image:` lines and docker/ctr pulls
- *   - every Dockerfile: FROM lines and `ARG *_IMAGE=` defaults
- *   - GitHub workflows: job containers, service containers, `docker://` steps
- *   - JavaScript: the ref constants in src/lib/images.js and the other modules
- *     that hold one (registered below), plus a sweep of src/ for `image:` YAML
- *     lines in template literals and `--image=` arguments, so a new
- *     hard-coded ref cannot appear unregistered.
- *
- * ALLOWLIST: refs that cannot carry a digest at commit time, each with its
- * reason. Keep it this small. Everything third-party is pinned.
- *
- * Dependabot reach (.github/dependabot.yml) is asserted at the bottom: every
- * directory holding a pinned ref is watched, and the JS-held pins are
- * mirrored byte-for-byte in .github/image-pins/Dockerfile so Dependabot can
- * propose their bumps too.
+ * Swept: compose files, k8s manifests and Helm values (kustomize `newTag:`
+ * too), cloud-init `image:` lines and docker/ctr pulls, every Dockerfile's
+ * FROM and `ARG *_IMAGE=`, workflow containers and `docker://` steps, and JS
+ * refs (src/lib/images.js and the modules registered below, plus a src/ sweep
+ * for `image:` and `--image=`). ALLOWLIST: refs that cannot carry a digest at
+ * commit time, each with its reason. At the bottom: Dependabot watches every
+ * directory holding a pin, and JS-held pins are mirrored in
+ * .github/image-pins/Dockerfile.
  */
 
 import { execFileSync } from 'node:child_process';

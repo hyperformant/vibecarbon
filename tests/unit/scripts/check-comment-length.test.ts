@@ -36,6 +36,17 @@ describe('findLongAddedComments', () => {
     expect(findLongAddedComments(diff)).toEqual([]);
   });
 
+  it('a Why: docs/decisions pointer is not prose', () => {
+    const diff = [
+      ...header('src/p.js'),
+      '@@ -0,0 +1,14 @@',
+      ...lines(MAX_LINES, '//'),
+      '+// Why: docs/decisions/2026-01-01-a.md',
+      '+// and docs/decisions/2026-01-02-b.md',
+    ].join('\n');
+    expect(findLongAddedComments(diff)).toEqual([]);
+  });
+
   it('code between comment lines splits the run; # comments count in shell and YAML, not a shebang', () => {
     const diff = [
       ...header('src/c.js'),

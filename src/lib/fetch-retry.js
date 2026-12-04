@@ -1,26 +1,11 @@
 /**
- * fetchWithRetry — a small wrapper around global `fetch` that retries on
- * transient network + upstream errors. Used by the Hetzner DNS and
- * Cloudflare clients so a momentary "fetch failed" during deploy / scale
- * doesn't kill an otherwise-healthy run.
- *
- * Transient conditions we retry:
- *   - `fetch failed` (Node undici wraps TCP RST / DNS blip / ECONNRESET)
- *   - HTTP 429 / 500 / 502 / 503 / 504
- *
- * Non-transient (4xx other than 429) short-circuit immediately so we don't
- * retry a genuine bad-request / auth failure.
- *
- * Policy: up to 5 attempts, exponential backoff (1s, 2s, 4s, 8s). Cap total
- * wait at ~15s so we don't silently stretch a deploy.
- *
- * Connection pooling: we install a global undici Agent with keep-alive so
- * every fetch() call in the process shares a warm connection pool. A single
- * deploy makes 50+ round-trips against 4 APIs (Hetzner Cloud, Hetzner DNS,
- * Cloudflare, Hetzner S3) — without keep-alive each call pays a fresh
- * TCP+TLS handshake, which magnifies flaky-network failure rates. With
- * keep-alive, repeat calls reuse idle sockets, eliminating ~80% of the
- * "fetch failed" class of errors we were papering over with retries.
+ * fetchWithRetry: global `fetch` with retries on transient errors, used by the
+ * Hetzner DNS and Cloudflare clients. Retries `fetch failed` (undici's wrap of
+ * a reset or DNS blip) and HTTP 429/500/502/503/504; any other 4xx returns at
+ * once. Up to 5 attempts, backoff 1, 2, 4, 8 s, about 15 s in all.
+ * A global keep-alive undici Agent shares one warm pool across every fetch()
+ * in the process, so repeat calls skip a fresh TCP+TLS handshake, which was
+ * the source of most "fetch failed" errors.
  */
 
 import { Agent, setGlobalDispatcher } from 'undici';

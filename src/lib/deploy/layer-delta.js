@@ -2,36 +2,19 @@
  * Image delivery by layer delta: send a deploy target only the app image
  * layers it does not already hold, keyed by diffID.
  *
- * The host saves the built image and asks the target which diffIDs it holds
- * (the runtime base it pulled from the registry at datacenter speed, and the
- * previous app image on a redeploy). It sends the manifest, the config, the
- * missing layers and a fill list over one ssh stdin stream. The target
- * (layer-delta-remote.sh) fills every held layer from its own store, loads the
- * complete archive, checks the loaded diffIDs against the manifest, and on k3s
- * pushes the result into the in-cluster registry.
+ * The host asks the target which diffIDs it holds, then sends the manifest,
+ * config, gzipped missing layers and a fill list over one ssh stdin stream.
+ * layer-delta-remote.sh fills held layers from its store, loads, checks the
+ * diffIDs and, on k3s, pushes to the in-cluster registry.
  *
- * Facts this rests on (tests/integration/docker/layer-delta-roundtrip.test.ts):
- *   - a docker target runs either image store. A compose server made from
- *     2026-11-09 runs the classic one (carbon/cloud-init/docker-ce-setup.yaml
- *     turns the containerd snapshotter off); an older one can run the
- *     containerd store, Docker 29's default on a fresh install. The delta
- *     reads both the same way, and the round trip proves each.
- *   - a save's manifest.json Layers[i] pairs with its config rootfs.diff_ids[i].
- *     The file name is not the diffID: a containerd-store save or a ctr export
- *     names gzip layers by their compressed digest. Every pairing reads the
- *     archive's own manifest, never a name.
- *   - `docker load` (both stores) and `ctr images import` accept a legacy
- *     manifest.json-only archive whose layer files have any name and mixed
- *     gzip / uncompressed bodies. So the delta carries no OCI index.json: its
- *     manifest blob is not in the delta, and a loader that read it would fail.
- *   - images are compared across hosts by config digest or diffIDs, never by
- *     `.Id` or manifest digest (both differ by store and by compression).
- *
- * The app layers are gzipped on the host before they leave: the uplink carries
- * fewer bytes, and a k3s target's registry keeps them compressed for the
- * k8s-ha standby copy. A delta that sends every layer (a custom Dockerfile, an
- * empty target) is the same algorithm, not a fallback. A failure anywhere is
- * one line, `image delivery failed: <cause>`, and is never retried.
+ * Rules (proved by tests/integration/docker/layer-delta-roundtrip.test.ts):
+ *   - read both image stores the same way (classic and containerd).
+ *   - pair manifest.json Layers[i] with rootfs.diff_ids[i], never by file name.
+ *   - send no OCI index.json: legacy manifest.json archives load everywhere.
+ *   - compare images by config digest or diffIDs, never `.Id` or manifest digest.
+ * Sending every layer is the same algorithm, not a fallback. A failure is one
+ * line, `image delivery failed: <cause>`, never retried.
+ * Why: docs/decisions/2026-10-31-the-app-image-travels-as-a-layer-delta.md
  */
 
 import { spawn } from 'node:child_process';
@@ -493,21 +476,11 @@ export function sweepStaleDeltaDirs({
  * Deliver a locally built image to a deploy target, sending only the layers it
  * lacks. See the file header for the protocol.
  *
- * `basePull`, when given, is the caller's in-flight pull of the runtime base
- * on the target. It is awaited before the target is asked what it holds, so a
- * pull still running cannot make the delta carry the base. It runs alongside
- * the host-side save. A failed pull fails the delivery with its cause rather
- * than quietly sending the whole base.
- *
- * The ssh send holds the host-wide uplink lock (uplink-lock.js), and only the
- * send: two processes' transfers over one operator uplink stall each other.
- *
- * `pushAfter` (k3s, with `registryRef`) splits the k3s target's work in two:
- * the delta is sent and imported into containerd at once, and the push into
- * the registry waits for `pushAfter` to resolve, the registry pod serving.
- * The transfer then overlaps whatever creates the registry instead of
- * following it. A `pushAfter` that rejects fails the delivery with its own
- * error and pushes nothing.
+ * `basePull` (the caller's in-flight base pull) is awaited before the target
+ * is asked what it holds, so the delta never carries the base; a failed pull
+ * fails the delivery. Only the ssh send holds the host-wide uplink lock.
+ * `pushAfter` (k3s) lets the import run at once and delays only the registry
+ * push until it resolves; if it rejects, nothing is pushed.
  *
  * @param {{
  *   tag: string,

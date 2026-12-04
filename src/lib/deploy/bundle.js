@@ -262,24 +262,14 @@ const ADDON_ROUTES = [
 ];
 
 /**
- * Render the Traefik dynamic-config file that instructs Traefik to obtain and
- * serve ONE cert for the deploy as the TLS default store entry.
- *
- * With `defaultGeneratedCert`, Traefik proactively requests a single cert via
- * the named resolver at startup and serves it by default for every TLS router
- * that does NOT carry an explicit `tls.certresolver` label. Every certificate
- * validates over HTTP-01, which cannot issue wildcards, so the names are
- * explicit: `main` is `traefik.${domain}` (the dashboard router, always
- * present) and `sans` lists the enabled feature hosts in the order grafana,
- * n8n, metabase.
- *
- * The apex (app + Hono API) is deliberately NOT in this cert: it gets its own
- * single-domain cert through the app router's `tls.certresolver` label.
- *
- * The file is written into `volumes/traefik/` which is already bind-mounted
- * as `/etc/traefik/dynamic:ro`. Traefik hot-reloads files from that dir.
- * Multiple files in the dir coexist fine; this file adds only a top-level
- * `tls:` key that has no overlap with the `http:` keys in middlewares.yml.
+ * Render the Traefik dynamic-config file that makes Traefik obtain ONE cert
+ * at startup (`defaultGeneratedCert`) and serve it for every TLS router
+ * without its own `tls.certresolver` label. HTTP-01 cannot issue wildcards, so
+ * the names are explicit: `main` is `traefik.${domain}` and `sans` the enabled
+ * feature hosts in the order grafana, n8n, metabase. The apex gets its own
+ * cert through the app router's label. The file goes into `volumes/traefik/`
+ * (mounted as `/etc/traefik/dynamic:ro`, hot-reloaded) and adds only a
+ * top-level `tls:` key, so it never overlaps middlewares.yml.
  *
  * @param {{domain: string, features?: {observability?: boolean, n8n?: boolean, metabase?: boolean}}} opts
  * @returns {string} YAML string suitable for writing to `volumes/traefik/tls-default.yml`

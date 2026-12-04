@@ -229,17 +229,11 @@ export function rewriteOperatorRules(rules, cidrs) {
 
 /**
  * Walk every page of a Linode collection (`{data, page, pages}`: the last
- * page is the one where `page >= pages`). The one page walk every listing in
- * this file shares (walkPages), and linode-dns.js's.
- *
- * Soft-fail: a non-ok page ends the walk and returns the rows read so far
- * with its `status`, and the `response`, its body unread, so the DNS backend
- * can throw the API's own message. `complete` is true only when the last page was read, so
- * a short or empty result with `complete: false` is not the whole account
- * (a failed page, or more pages than `maxPages`).
- *
- * With `find`, the walk stops at the first page holding a matching row and
- * returns it as `match`, without reading the pages after it.
+ * page is the one where `page >= pages`); shared by this file and
+ * linode-dns.js. Soft-fail: a non-ok page returns the rows so far with its
+ * `status` and unread `response` (the DNS backend throws its message);
+ * `complete` false means a short result is not the whole account. With
+ * `find`, stops at the first page holding a match and returns it as `match`.
  *
  * @param {object} init - fetch options carrying the request's headers
  * @param {string} path - collection path, e.g. `/volumes`
@@ -795,34 +789,23 @@ export class LinodeProvider extends BaseProvider {
   }
 
   /**
-   * Create a new Linode instance. Linode labels are account-unique (a
-   * duplicate-label POST 400s), but the reuse-first shape is kept identical
-   * to DigitalOcean's: findReusableServer FIRST and short-circuit with an
-   * existing instance that carries this create's labels (reused:true), so a
-   * create-then-resume path never trips the duplicate-label error at all.
-   *
-   * `root_pass` is deliberately omitted: Linode's API documents it as
-   * required for image deploys ONLY when no SSH keys are provided
-   * (techdocs POST /linode/instances, audit 2026-08-07), and every caller
-   * here supplies keys. No password exists to store or leak.
+   * Create a new Linode instance. findReusableServer runs first, as on
+   * DigitalOcean, so a resume reuses an instance carrying this create's
+   * labels (reused:true) instead of 400ing on the account-unique label.
+   * `root_pass` is omitted: Linode needs it only when no SSH keys are given,
+   * and every caller gives keys.
    * @param {object} config
    * @param {string} config.name - becomes the instance `label`
    * @param {string} config.region
    * @param {string} config.serverType - Linode type id (e.g. g6-standard-2)
    * @param {string} config.image
-   * @param {(string|number)[]} [config.sshKeys] - raw public key material,
-   *   profile-key names, or profile-key ids (resolved to material — see
-   *   _resolveSshKeyMaterial)
+   * @param {(string|number)[]} [config.sshKeys] - key material, profile-key names or ids (_resolveSshKeyMaterial)
    * @param {string|number} [config.sshKeyId] - single entry fallback
    * @param {object} [config.labels]
-   * @param {string} [config.userData] - RAW cloud-init YAML; base64-encoded
-   *   here at the wire (`metadata.user_data`), matching Linode's contract
-   * @param {(string|number)[]} [config.networks] - accepted for interface
-   *   parity; Linode compose instances join no VPC (documented no-op)
-   * @param {(string|number)[]} [config.firewalls] - Firewall id(s); the
-   *   FIRST attaches atomically at create time via `firewall_id` (no
-   *   unfirewalled window, unlike DO's two-step), any extras attach via
-   *   /networking/firewalls/{id}/devices afterwards
+   * @param {string} [config.userData] - raw cloud-init YAML, base64-encoded here
+   * @param {(string|number)[]} [config.networks] - accepted for parity; ignored
+   * @param {(string|number)[]} [config.firewalls] - the first attaches at create
+   *   (`firewall_id`), any extras via /networking/firewalls/{id}/devices after
    * @returns {Promise<{id: number, server: object, reused?: boolean}>}
    */
   async createServer(config) {

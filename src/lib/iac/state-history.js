@@ -1,27 +1,16 @@
 /**
  * Pulumi's history copies of a stack's state that still hold a value the seal
- * wraps (state-seal.js), removed once the stack itself is sealed.
- *
- * The DIY backend copies the whole checkpoint to
- * `.pulumi/history/<project>/<stack>/<stack>-<time>.checkpoint.json` on every
- * update (each refresh and each up), beside the `<stack>-<time>.history.json`
- * that `pulumi stack history` lists. No setting turns the copies off
+ * wraps (state-seal.js), removed once the stack itself is sealed. The DIY
+ * backend copies the whole checkpoint to `.pulumi/history/<project>/<stack>/`
+ * on every refresh and up; no setting turns that off
  * (PULUMI_DIY_BACKEND_DISABLE_CHECKPOINT_BACKUPS covers `.pulumi/backups/`
- * only, see buildEnv), and no Pulumi command removes them, so every update
- * before the seal left a copy of the plain user data: on k8s, the provider
- * token and the k3s join token (CLI 3.259.0, 2026-11-11).
- *
- * Decided by content, not by date: a checkpoint is removed only when it holds
- * a value the seal wraps, plain (plainValueCount). A copy written after the
- * seal holds sealed values and stays, and a cleanup that stopped halfway is
- * finished by the next one. Every `.history.json` stays. On a file:// backend
- * each object has a `.attrs` sidecar (gocloud's fileblob), removed with it.
- * Compressed checkpoints (PULUMI_DIY_BACKEND_GZIP or _ZSTD, which an operator
- * can set) are read too.
- *
- * Goes through the backend the stack's Pulumi uses (resolveBackendUrl): the
- * filesystem for file://, the state bucket's own S3 client for s3://. Never
- * logs what a checkpoint holds, only names and counts.
+ * only) and no Pulumi command removes them, so copies from before the seal hold
+ * plain tokens. Decided by content, not by date: a checkpoint goes only when it
+ * holds a wrapped value plain (plainValueCount), so a cleanup that stopped
+ * halfway is finished by the next. `.history.json` files stay, a file://
+ * `.attrs` sidecar goes with its object, and gzip and zstd copies are read, all
+ * through the stack's own backend (resolveBackendUrl). Logs names and counts only.
+ * Why: docs/decisions/2026-11-12-state-is-encrypted-per-project-and-tokens-leave-user-data.md
  */
 
 import { readdirSync, readFileSync, rmSync } from 'node:fs';
@@ -213,17 +202,10 @@ function failureSignal(err) {
 }
 
 /**
- * Delete `.pulumi/stacks/<project>/<stack>.json.bak`, the previous copy Pulumi
- * keeps beside a stack's state and leaves behind when `stack rm` removes the
- * stack. Call it only once the stack's resources are known to be gone: until
- * then the copy is the last record of what may have leaked.
- *
- * Goes through the same backend the state is read through: the filesystem for
- * file://, the state bucket's own client (the provider's object storage
- * client, with its endpoint, region, keys and timeouts) for s3://. `s3` is a
- * client to use instead, for a test. A missing copy counts as gone (an S3
- * delete of a missing key answers 204, and the file is removed with `force`).
- * Never throws and never logs a key or a value.
+ * Delete `<stack>.json.bak`, which Pulumi leaves after `stack rm`, once the
+ * stack's resources are known gone (until then it records what may leak),
+ * through the state's own backend. A missing copy counts as gone. Never
+ * throws and never logs a key or a value.
  *
  * @param {object} args
  * @param {string} args.backendUrl - what the stack's Pulumi uses (resolveBackendUrl)
@@ -232,8 +214,7 @@ function failureSignal(err) {
  * @param {object} [args.s3] - a client with `deleteObjectKeys(bucket, keys)`
  * @param {object} [args.s3Config]
  * @param {string} [args.provider]
- * @returns {Promise<boolean>} true when the copy is gone, false when it could
- *   not be removed or the backend is not one vibecarbon manages
+ * @returns {Promise<boolean>} true when the copy is gone; false when not removed or not ours
  */
 export async function removeStackBackup({
   backendUrl,

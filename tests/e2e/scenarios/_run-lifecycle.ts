@@ -1245,36 +1245,15 @@ export async function runLifecycle(
   async function runVerificationChecks(stepName: StepName): Promise<StepResult> {
     const command = `verify:${config.domain}`;
 
-    // ── Post-failover resolution pin (both HA modes) ──
-    //
-    // A failover on either HA mode repoints the environment by rewriting the
-    // apex + wildcard A records: compose-ha to the promoted node, k8s-ha to the
-    // promoted cluster's ingress IP. DNS-based failover inherently leaves
-    // clients on the OLD address until their cached record expires —
-    // docs/rto-rpo.md counts that tail as part of the published RTO, not as a
-    // deployment fault, and on Linode it is 300 s (its TTL floor). The verifier
-    // used to inherit that tail and grade the deployment on it: on 2026-08-11
-    // (hetzner/compose-ha) the battery SPLIT between the promoted node and the
-    // DEMOTED one (app tier deliberately stopped), and on 2026-11-15
-    // (linode/k8s-ha, run 43757126064) auth_protected and file_upload_roundtrip
-    // got the retired cluster's "404 page not found" in 14-16 ms while every
-    // request that reached the promoted cluster took 32 ms or more. k8s-ha was
-    // left out on the belief that its failover moves a floating IP without
-    // rewriting the record; it rewrites it.
-    //
-    // Inside this pin every HTTP check dials the promoted address directly while
-    // keeping the domain as Host + TLS SNI, so serving correctness (name-based
-    // routing, certificate validity) is still fully asserted. Whether the flip
-    // PUBLISHED is a separate assertion — `dns_failover_flip` below, against
-    // the zone's authoritative nameservers. The verifier's job is those two
-    // things, not measuring how long the operator's ISP cache holds a record.
-    //
-    // Scope is deliberately narrow: verify-deploy stays on the public-resolver
-    // path because that IS the customer cold path.
-    //
-    // readServingIp is what the record now carries (the failover rewrote
-    // .vibecarbon.json: failoverComposeHA on compose-ha, swapHaRoles on k8s-ha);
-    // the pin, the propagation gate and dns_failover_flip all use it.
+    // Post-failover resolution pin (both HA modes). A failover rewrites the apex
+    // and wildcard records (compose-ha to the promoted node, k8s-ha to the
+    // promoted ingress IP), and resolvers keep the old address until its TTL runs
+    // out (300 s on Linode). Inside the pin every HTTP check dials the promoted
+    // address with the domain as Host and SNI, so serving is still fully
+    // asserted; `dns_failover_flip` checks the publish against the authoritative
+    // nameservers. verify-deploy stays unpinned: it is the customer's cold path.
+    // readServingIp is what the record now carries.
+    // Why: docs/decisions/2026-08-11-post-failover-checks-dial-the-promoted-address.md
     const promotedIp = isPostFailoverVerify(stepName)
       ? readServingIp(config.projectDir, config.envPrefix)
       : null;
@@ -1510,34 +1489,16 @@ export async function runLifecycle(
         const isCompose = isComposeTier(config.mode);
         const apiDomain = config.domain;
 
-        // Post-failover topology for SSH-based checks. BOTH HA modes promote the
-        // FORMER STANDBY and retire the old primary — k8s-ha scales its services
-        // to 0, compose-ha stops its containers outright (6affb594). Both
-        // record the new roles the same way: swapHaRoles exchanges
-        // ha.primary/ha.standby and never reorders servers[], so serverIps[0]
-        // keeps naming the OLD primary. resolveHaDbIps() reads the pair
-        // (resolvePair), so anchor sshCheckMasterIp to
-        // it on every HA mode — this guard used to read `=== 'k8s-ha'` while its
-        // own comment claimed both, and compose-ha spent two nights (2026-08-10,
-        // -11) running every SSH/exec check against the decommissioned node.
-        // Lazily backfill the SSH handles if the step that would have set them
-        // has not run yet. Both accessors are pure reads of the project dir
-        // (.vibecarbon.json / .vibecarbon/deploy_key_<env>) and return
-        // empty/null rather than throwing, so this costs nothing when they are
-        // already populated.
+        // Both HA modes promote the former standby. swapHaRoles swaps
+        // ha.primary/ha.standby but never reorders servers[], so serverIps[0] still
+        // names the old primary: anchor sshCheckMasterIp to resolveHaDbIps()
+        // (resolvePair) on every HA mode. A k8s-ha-only guard once ran compose-ha's
+        // SSH checks against the retired node for two nights.
         //
-        // Why it is needed: on the k8s tiers `serverIps` is not populated until
-        // a later step, so at verify-deploy EVERY ssh-based check silently
-        // self-skipped with "no serverIp/sshKeyPath" — config_secret_propagation,
-        // config_oauth_app_propagation and the wal-g backup evidence pair.
-        // The k8s runs showed 18 passed / 8 skipped against compose's 27 / 4,
-        // and the two config canaries never ran on k8s AT ALL, at any phase, on
-        // any provider. They exist specifically to cover a k8s gap
-        // (valueFrom secretKeyRef, silently missing until 2026-07-15), so the
-        // check that was written for k8s was the one k8s never got.
-        //
-        // A self-skip is the right behaviour for a check with no way in; the
-        // bug was handing it no way in when one was available all along.
+        // Backfill the SSH handles when the step that sets them has not run (the k8s
+        // tiers fill serverIps later), or every SSH check self-skips at verify-deploy,
+        // as the k8s config canaries once did on every run. Both reads are pure and
+        // return empty or null, never throw.
         if (serverIps.length === 0) {
           serverIps = getServerIps(config.projectDir, config.envPrefix);
         }
@@ -1926,32 +1887,13 @@ export async function runLifecycle(
           );
         }
 
-        // Independent replication verification (HA modes only). The deploy CLI
-        // already probes streaming replication and exits non-zero when it can't
-        // establish it — these checks re-assert the invariant from the OUTSIDE
-        // (SSH straight to both databases) so a green run PROVES replication
-        // hardening rather than trusting the CLI's exit code.
-        //
-        // Placement is deliberate: these run SEQUENTIALLY, LAST — after the
-        // app-level check fan-out and the SSH-based metric collection above.
-        // First live k8s-ha run had replication_data_propagation fail with
-        // "Connection timed out during banner exchange": the burst of concurrent
-        // SSH sessions to the same hosts tripped sshd MaxStartups
-        // (default 10:30:100), which drops/penalizes excess unauthenticated
-        // connections. Replication itself was healthy. Running these after the
-        // burst (plus the transient-SSH retry inside the checks) avoids the
-        // saturation window entirely.
-        //
-        // - verify-deploy / verify-restore: assert streaming + data propagation
-        //   primary→standby. verify-scale is its own step and asserts the same
-        //   on both HA tiers, plus each side's replication firewall rule
-        //   (checks/scale-ha.ts).
-        // - verify-failover: streaming is intentionally gone (the old primary is
-        //   scaled down by design, no reverse reseed), so we assert ONLY data
-        //   CONTINUITY — the marker written on the old primary just before
-        //   failover must survive onto the promoted primary, and each side's
-        //   replication firewall rule (checks/scale-ha.ts). app-serves is
-        //   covered by the shared health/app checks above.
+        // Replication checks for HA modes, from outside (SSH to both databases). They
+        // run sequentially and last, after the check fan-out: a concurrent SSH burst
+        // trips sshd MaxStartups and fails them with "banner exchange" timeouts while
+        // replication is healthy. verify-deploy and verify-restore assert streaming
+        // and data propagation (verify-scale has its own, checks/scale-ha.ts).
+        // verify-failover asserts only continuity (the old primary's marker reaches
+        // the promoted one) and each side's replication firewall rule.
         const isHaMode = isHATier(config.mode);
         if (isHaMode) {
           const { primaryIp, standbyIp } = resolveHaDbIps(config.projectDir, config.envPrefix);
@@ -2251,42 +2193,17 @@ export async function runLifecycle(
   }
 
   // -------------------------------------------------------------------------
-  // Phase 9 verify-autoscale — drives cluster-autoscaler end-to-end.
-  //
-  // Pre-condition: cluster was deployed with --min-workers=1 / --max-workers=5
-  // (the lifecycle's deploy step does this when options.expanded === true on
-  // a k8s/k8s-ha scenario). Baseline node count is 3 — master + database + 1
-  // worker. CA's MAX is therefore (5 - 1) = 4 extra workers; ceiling node
-  // count is 7.
-  //
-  // Test flow:
-  //   1. Apply a `pause` Deployment with hostname-spread podAntiAffinity so
-  //      each replica forces onto a separate node.
-  //   2. Scale to 6 replicas (one MORE than max-workers=5) — drives CA to
-  //      spawn workers up to its ceiling, with the 6th replica left Pending
-  //      to confirm CA respects the MAX bound.
-  //   3. Poll `kubectl get nodes` for up to 12 min; assert the cluster grew
-  //      from baseline (3) to ceiling (7) — i.e. 4 CA-spawned workers.
-  //   4. Tear down: scale loadgen to 0 + delete the Deployment.
-  //   5. (Scope: minimum-viable.) The plan also calls for polling node count
-  //      to drop back to baseline within 14 min (CA's
-  //      --scale-down-unneeded-time=10m + 4-min buffer). Implemented below
-  //      but kept under a try/log-only path — scale-DOWN failures don't fail
-  //      the step in this initial cut; scale-UP is the load-bearing
-  //      assertion. TODO: hard-fail on scale-down regression once the
-  //      timing has been observed across a few expanded runs.
-  //   6. Final: assert cluster-autoscaler Deployment is 1/1 Ready in
-  //      kube-system.
-  //
-  // For k8s-ha, only the PRIMARY cluster (serverIps[0]) is exercised — the
-  // standby cluster is structurally identical and an hcloud-CLI spot-check
-  // is sufficient if the operator wants symmetric proof. Doubling the run
-  // time to test both was rejected per the plan.
-  //
-  // TODO (deferred from Phase 9, see LifecycleOptions docstring):
-  //   - verify-status step — DONE (tests/e2e/checks/status-health.ts)
-  //   - verify-diagnose step
-  //   - configure cicd add-on flow within the harness (Flux poll)
+  // Phase 9 verify-autoscale: drives cluster-autoscaler end to end on the
+  // PRIMARY cluster (serverIps[0]); the standby is structurally identical.
+  // Needs a deploy with --min-workers=1 --max-workers=5 (options.expanded on a
+  // k8s/k8s-ha scenario): baseline 3 nodes (master, database, 1 worker),
+  // ceiling 7. A `pause` Deployment with hostname anti-affinity is scaled to 6
+  // replicas, one more than max-workers, so CA must grow to its ceiling and
+  // leave one Pending. Then it goes to 0, and the cluster-autoscaler Deployment
+  // must be 1/1 Ready.
+  // Scale-up is the hard assertion. Scale-down to baseline (14 min:
+  // --scale-down-unneeded-time=10m plus 4) is log-only until its timing has
+  // been observed across a few expanded runs.
   // -------------------------------------------------------------------------
 
   async function runVerifyAutoscale(): Promise<StepResult> {
@@ -2566,33 +2483,14 @@ EOF`;
   // -------------------------------------------------------------------------
 
   /**
-   * Build the ordered list of steps. HA modes include failover/verify-failover.
-   */
-  /**
-   * Point this scratch project at the host's ONE long-lived Pulumi state bucket.
-   *
-   * Every e2e project is named `<prefix><mode>-<Date.now()>-<random>`, so without
-   * this each scenario of each run derives a brand-new state bucket and performs
-   * every Pulumi operation it ever makes against a bucket minutes old. That is
-   * the worst window for the state-backend failure class — four of its eleven
-   * documented spellings name a freshly created bucket as the trigger — and it is
-   * an artifact of the harness, not something customers experience: a real
-   * project's state bucket is warm long before it matters.
-   *
-   * Two things make one shared bucket safe here. Pulumi keys DIY state as
-   * `.pulumi/stacks/<project>/<stack>.json` with our Pulumi project name held
-   * constant, and scenario stack names are already unique (ci1..ci4), so nothing
-   * collides. And the matrix runs serially, so scenarios never contend for it.
-   *
-   * The name deliberately does NOT start with `scratchNamePrefix()`: the orphan
-   * sweeps collect that prefix, and a bucket we intend to keep must not be
-   * reported as a destroy regression on every run. It follows the same `vc-`
-   * convention as the standing DO Spaces anchor bucket.
-   *
-   * Cold start is still covered — deliberately, because a customer's FIRST deploy
-   * really does run against a brand-new bucket. Set VC_E2E_STATE_BUCKET to a
-   * per-account name (bucket names are global per provider) or to a throwaway
-   * value to exercise that path.
+   * Point this scratch project at the host's one long-lived Pulumi state bucket.
+   * A per-project bucket would put every Pulumi call of every run on a bucket
+   * minutes old, the worst window for state-backend failures, which a customer's
+   * warm bucket never sees. Sharing is safe: stack names are unique (ci1..ci4)
+   * under a constant Pulumi project name, and the matrix runs serially. The name
+   * must not start with `scratchNamePrefix()`, or the orphan sweeps report it as
+   * a destroy regression. Set VC_E2E_STATE_BUCKET to a throwaway name to
+   * exercise a cold bucket.
    */
   function pinSharedStateBucket(projectDir: string): string | null {
     const stateBucket = sharedStateBucketName();

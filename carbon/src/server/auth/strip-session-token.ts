@@ -2,25 +2,13 @@ import type { BetterAuthPlugin } from 'better-auth';
 import { createAuthMiddleware, isAPIError } from 'better-auth/api';
 
 /**
- * Keep the session token out of every /api/auth JSON body.
- *
- * Better Auth puts the raw session token in the bodies of sign-up, sign-in,
- * get-session (`session.token`), list-sessions, magic-link verify,
- * impersonation and more, for bearer-token clients. This app has none: the
- * HttpOnly session cookie is the only carrier, so script on the page (an
- * XSS payload included) never sees a token it could replay. The browser
- * client reads the session from these bodies but never uses the token.
- *
- * Server-side `auth.api` calls are untouched (no request), so
- * `c.get('session')` keeps its token for server code.
- *
- * Registered as the LAST plugin, so its after hook sees what every other
- * plugin returned. It rewrites only the body; the Set-Cookie headers
- * already on the response stay as they are.
- *
- * Trade-off: revoking one specific session by token (`/revoke-session`) is
- * not possible from the browser. Sign-out, revoke-other-sessions and
- * revoke-sessions still are.
+ * Keep the session token out of every /api/auth JSON body. Better Auth
+ * returns it (sign-in, get-session, list-sessions and more) for bearer
+ * clients; this app has none, so the HttpOnly cookie is the only carrier and
+ * page script (XSS included) never sees a replayable token. Server-side
+ * `auth.api` calls are untouched. Registered LAST so its after hook sees
+ * every plugin's body; Set-Cookie headers stay. Trade-off: the browser
+ * cannot `/revoke-session` by token (sign-out and the revoke-all paths work).
  */
 
 /** A copy of `value` with every `token` key removed, at any depth. */

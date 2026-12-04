@@ -7,33 +7,16 @@ import { REPO_ROOT } from '../../_shared/source-files.js';
 
 /**
  * Census: everything a provider program hands the Pulumi engine that carries a
- * credential is a secret Output, so Pulumi writes it into the state sealed with
- * the project's state passphrase instead of as plain text. That holds for
- * servers created from then on. A server that already exists keeps the user
- * data its state holds (the next paragraph says why) until the seal after a
- * successful up rewrites it (lib/iac/state-seal.js, upStack).
+ * credential is a secret Output, sealed in state with the project's passphrase.
+ * Server user data is the rendered cloud-init: on k8s it holds the k3s join
+ * token (k8s-user-data-secret-census.test.ts keeps the provider token out); the
+ * compose cloud-init carries no credential, and a test below holds every compose
+ * program to that, since a compose deploy never re-ups a server it has and its
+ * user data stays as first written. User data sits in `ignoreChanges`
+ * (create-timeout.js), so wrapping it replaces no server; the first test pins it.
  *
- * A server's user data is the rendered cloud-init. On the k8s programs it holds
- * the k3s join token (the provider token left it: deployK3s hands that to the
- * cluster itself, and tests/unit/deploy/k8s-user-data-secret-census.test.ts
- * holds every k8s program to that), and a master an older version made still
- * holds the provider token too; the compose cloud-init
- * (carbon/cloud-init/docker-ce-setup.yaml) carries no credential, and a test
- * below holds every compose program to that. A single-server compose deploy
- * never runs an up on the server it already has (deploy/plan/steps.js
- * provisionServerStep), so such a server an older version made keeps its
- * user data plain for good, and that is safe only while it carries no
- * credential. Server user data sits in `ignoreChanges` (create-timeout.js),
- * so wrapping it replaces no existing server; the first test pins that
- * pairing.
- *
- * Same harness as server-create-timeouts-census.test.ts: each provider SDK is a
- * recorder, every program runs, and the arguments of every resource are read
- * back. The programs come from the directory and the server classes from
- * SERVER_RESOURCE_TYPES, so a registered server type without a wrap fails here.
- * A VM type missing from SERVER_RESOURCE_TYPES is skipped here, and caught by
- * server-create-timeouts-census.test.ts ("every VM-shaped class is a known
- * server class").
+ * Same harness as server-create-timeouts-census.test.ts, which also catches a VM
+ * type missing from SERVER_RESOURCE_TYPES. Why: docs/decisions/2026-11-12-state-is-encrypted-per-project-and-tokens-leave-user-data.md
  */
 
 const { created } = vi.hoisted(() => ({

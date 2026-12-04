@@ -1,23 +1,10 @@
 /**
- * The k8s teardown finishes a stack whose `pulumi destroy` failed, when the
- * sweeps after it removed something of that stack.
- *
- * Evidence (DigitalOcean k8s-ha, e2e run of 2026-11-15): the standby's
- * `pulumi destroy` failed on its VPC (`409 Can not delete VPC with members`:
- * a droplet from an interrupted create that no stack recorded). The
- * orphaned-server sweep deleted the droplet, the backstop deleted the VPC,
- * the provider was clean, and destroy still reported the VPC UNVERIFIED,
- * exited 2 and left the stack in the state bucket.
- *
- * The real k8s teardown effect runs here against a fake provider and a
- * scripted `pulumi destroy` (destroyK8s), so what is pinned is the wiring:
- *   - which stacks get a second pass (only a failed one a sweep removed
- *     something of, by the orphaned-server sweep or the backstop);
- *   - that it is one pass, never more;
- *   - that a finished stack leaves no line, no kept entry and exit 0, and one
- *     that is not finished is reported as before.
- * The engine side (the refresh, the unfinished create, the stack's files) is
- * tests/integration/iac/destroy-finishes-stack-after-sweeps.test.ts.
+ * The k8s teardown runs `pulumi destroy` once more for a stack whose destroy
+ * failed when the sweeps after it removed something of that stack. Pinned
+ * against a fake provider and a scripted destroyK8s: only such a stack gets
+ * the pass, only one, and a finished stack leaves no line, no kept entry and
+ * exit 0. Engine side: tests/integration/iac/destroy-finishes-stack-after-sweeps.test.ts.
+ * Why: docs/decisions/2026-11-16-destroy-finishes-a-stack-its-own-cleanup-unblocked.md
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { teardownProvider } from '../../_shared/teardown-provider.js';

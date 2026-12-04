@@ -1,35 +1,14 @@
 /**
- * M3 Task 4: k8s manifests that provision a PersistentVolumeClaim must
- * route their StorageClass through `{{K8S_STORAGE_CLASS}}` (resolved at
- * DEPLOY time by `renderK8sStorageClassPlaceholder` in k3s.js — a pre-apply
- * render into a temp kustomize copy, because PVC storageClassName is
- * immutable post-create so no kubectl patch can fix it later, and `add`-time
- * baking is impossible since the provider is only resolved per-environment
- * at deploy) instead of hardcoding any provider's StorageClass literal. A
- * reintroduced hardcode would silently break every OTHER provider's
- * observability/n8n PVCs (their CSI drivers have no such StorageClass to
- * bind against). Generalized 2026-08-07: the guard iterates PROVIDERS and
- * bans EACH provider's K8S_STORAGE_CLASS literal outside its own file —
- * until then only Hetzner's `hcloud-volumes` was guarded, an asymmetry that
- * left `do-block-storage` (and every future provider's literal) unswept.
- *
- * Two static-source recall checks, same "read the whole file as one string"
- * approach as no-hardcoded-provider-dispatch.test.ts:
- *
- *   1. k8s manifests (carbon/k8s/, services/) — the literal must not appear
- *      AT ALL (bare YAML scalar, no quotes). Walked directly (not via
- *      src/lib/providers/) so this never needs to know where the sanctioned
- *      static lives.
- *   2. src/ JS source — the literal must appear ONLY as the quoted string
- *      value inside HetznerProvider.K8S_STORAGE_CLASS (hetzner.js). The
- *      pattern requires actual quotes so it does NOT flag the backtick-
- *      wrapped doc-comment cross-references in base.js/digitalocean.js
- *      (`` `hcloud-volumes` ``) — those are legitimate documentation, not a
- *      hardcoded value a runtime path could read.
- *
- * carbon/node_modules is deliberately NOT walked (the root is carbon/k8s/,
- * not all of carbon/) — it's a local dev install, not a shipped/checked-in
- * tree, and walking it would make this test both slow and meaningless.
+ * M3 Task 4: k8s manifests that provision a PVC route their StorageClass
+ * through `{{K8S_STORAGE_CLASS}}`, rendered at deploy time by
+ * `renderK8sStorageClassPlaceholder` (k3s.js): storageClassName is immutable
+ * after create and the provider is known only per environment. A hardcoded
+ * literal breaks every other provider's PVCs. Each provider's
+ * K8S_STORAGE_CLASS literal is banned outside its own file:
+ *   1. in carbon/k8s/ and services/ manifests, entirely (carbon/node_modules
+ *      is not walked);
+ *   2. in src/, except as the quoted value of that static (backtick doc
+ *      references are not flagged).
  */
 import { readFileSync } from 'node:fs';
 import { join, sep } from 'node:path';

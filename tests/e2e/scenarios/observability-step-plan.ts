@@ -1,23 +1,9 @@
 /**
- * Which lifecycle step proves the observability add-on (Grafana, Prometheus),
- * for which deploy mode.
- *
- * k8s-ha runs a PILOT-LIGHT standby: its deploy skips the observability apply
- * entirely (src/lib/deploy/k8s/k3s.js "[pilot-standby] skipping
- * observability"), and failover only promotes the database and scales the
- * app tier up (src/failover.js, acme-issuer-policy.js: "a pilot-standby never
- * installs observability"). So right after failover the promoted cluster has
- * no Grafana by design, and `/admin/grafana/*` falls through to the app's SPA
- * (200 text/html). Run 2026-10-20 (Hetzner k8s-ha) graded verify-failover red
- * on exactly that: grafana_route_protected "served 200 without a cookie",
- * grafana_health and prometheus_targets "200 but not JSON (text/html)".
- *
- * The redeploy that turns the promoted cluster into a full primary is
- * `reconverge-deploy`, so that is where k8s-ha proves observability came back.
- *
- * compose-ha is unaffected: its standby runs the full compose stack, add-ons
- * included (src/lib/deploy/effects/compose-ha.js starts BOTH servers' stacks
- * through the same startNodeStack), so Grafana is already up when it is promoted.
+ * Which lifecycle step proves the observability add-on, per mode. A k8s-ha
+ * pilot-light standby never installs observability, so right after failover
+ * the promoted cluster has no Grafana and `/admin/grafana/*` falls through to
+ * the app's SPA: k8s-ha proves it at `reconverge-deploy`. compose-ha's standby
+ * runs the full stack with add-ons, so it proves it at verify-failover.
  */
 
 import type { VerificationResult } from './types.js';

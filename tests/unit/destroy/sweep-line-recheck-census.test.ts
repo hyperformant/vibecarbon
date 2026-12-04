@@ -1,34 +1,14 @@
 /**
  * Census: every LEAK or UNVERIFIED line the k8s teardown records between the
  * stacks' first `pulumi destroy` and their second goes through
- * recordSweepLine, so a later sweep class cannot skip the read that may take
- * its line back.
- *
- * Why (e2e run 46477456182, Vultr k8s, 2026-11-30): the backstop's VPC
- * delete was refused while a server the orphaned-server sweep had just
- * deleted was still detaching. The stack's second pass then deleted the VPC,
- * and the LEAK line, recorded straight into the ledger, stayed: the buckets
- * were kept and destroy exited 2 over an empty account. recordSweepLine
- * refuses a line that names neither the provider read that can prove it gone
- * nor why no later step can change it (stale-sweep-line.test.ts pins that,
- * and the withdrawal), and this census holds every line in that window to
- * it.
- *
- * Read with vite's parseAst, so a comment never counts. The window is sliced
- * from destroyK8sTier, the code that runs: from the end of the first pass
- * (the `Promise.allSettled` whose callback calls destroyStackEnv) to the
- * call of settleFailedStackDestroys. Every top-level function of
- * src/destroy.js the window names (a declaration or a `const` holding a
- * function, called or passed by reference), and every one those name in
- * turn, is held to the same rule. Nothing there may:
- *   - touch the ledger's `leak` or `unverified` (called, passed on, or
- *     reached by a computed key), hand the ledger itself to anything, or
- *     take it apart;
- *   - hand `results`, which carries the ledger, to anything but a function
- *     of src/destroy.js (which the census then reads too), whether as an
- *     argument, inside an object, or as any other value.
- * Only recordSweepLine writes those lines. `foreign` lines, which neither
- * fail the exit code nor keep the entry, may be recorded directly.
+ * recordSweepLine, so no sweep class skips the read that may withdraw it
+ * (stale-sweep-line.test.ts). `foreign` lines may be recorded directly.
+ * Read with vite's parseAst. The window runs in destroyK8sTier from the first
+ * pass's `Promise.allSettled` to settleFailedStackDestroys, and covers every
+ * src/destroy.js function it names, transitively. Nothing there may touch the
+ * ledger's `leak` or `unverified`, hand the ledger on or take it apart, or
+ * hand `results` to anything but a src/destroy.js function.
+ * Why: docs/decisions/2026-11-30-a-sweep-line-a-second-pass-made-false-is-withdrawn-on-the.md
  */
 import { parseAst } from 'vite';
 import { describe, expect, it } from 'vitest';

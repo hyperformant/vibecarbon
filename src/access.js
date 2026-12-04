@@ -138,28 +138,16 @@ function deployedEnvNames(projectConfig) {
 }
 
 /**
- * Push the list to the named environments' firewalls (every one by
- * default), both sides of an HA one, each with its own provider's token: a
- * project can mix providers. Each push records what that environment now
- * allows (pushOperatorCidrs). One failing environment does not stop the
- * rest: an `access remove` that stopped there would leave the CIDR open on
- * every environment after it.
- *
- * For a deployed environment, anything short of every side updated is a
- * failure: a push that throws (a missing token among them, which
- * applyToFirewall refuses), and a side the provider did not find, since its
- * lookup answers "not found" for an API error too. Counted as done, either
- * would let `access remove` exit 0 while a firewall still admits the CIDR.
- *
- * A skeleton (no server recorded yet) is pushed best-effort. Its firewall
- * may exist: a single-k8s first deploy records its servers only in its final
- * save, so one that failed after Pulumi made the cluster left a firewall
- * that allows the list of its day. So it is pushed when its provider's token
- * is there, and recorded as usual; a side not found is skipped, since most
- * skeletons never got that far; and with no token it is skipped with a note,
- * since a deploy that stopped before its servers must not hold every access
- * run to a token. A push that throws is still a failure: the firewall was
- * found and may still admit the CIDR.
+ * Push the list to the named environments' firewalls (all by default), both
+ * HA sides, each with its own provider's token, recording each push
+ * (pushOperatorCidrs). One failure does not stop the rest, or `access
+ * remove` would leave the CIDR open on every later environment.
+ * Deployed: any side not updated is a failure, a throw (a missing token
+ * included) or "not found" (also an API error's answer), so `access remove`
+ * never exits 0 with a firewall still admitting the CIDR.
+ * Skeleton (no server recorded; a failed first k8s deploy can still leave a
+ * firewall): pushed best effort when the token is there, "not found" is
+ * skipped, no token is skipped with a note; a throw is still a failure.
  *
  * @param {object} projectConfig
  * @param {Array<{cidr: string}>} list

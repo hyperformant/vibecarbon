@@ -1,35 +1,19 @@
 /**
  * Each environment's app gets its own object-storage key where the provider
  * can scope one (security plan 2026-10-20, rulings R2, R4 and R9).
+ * The app needs only Get/Put/Head/Delete/List on its own env bucket; the infra
+ * key (`s3Config`) does the rest. Each S3 class's `static appKeyScoping` says
+ * how close it gets: `mint` (Linode, DigitalOcean) mints a bucket-scoped key,
+ * tier `isolated`; `paste-fence` (Hetzner) fences a pasted key out of every
+ * other bucket (hetzner-app-key-fence.js), tier `fenced`, else `shared`;
+ * `none` (Scaleway, Vultr) uses the infra key, tier `shared`.
  *
- * The infra key (the deploy's `s3Config` pair) creates buckets, sets CORS,
- * runs the settle probes, backs the Pulumi state and is WAL-G's backup
- * credential. The app needs only Get/Put/Head/Delete/List on its own env
- * bucket. How close each provider gets to that is its S3 class's
- * `static appKeyScoping`:
- *
- *   - `mint` (Linode, DigitalOcean): the deploy mints a key limited to the
- *     env bucket over the provider API. Tier `isolated`.
- *   - `paste-fence` (Hetzner): keys are console-only. With an app key pasted
- *     by `vibecarbon configure storage <env>`, the deploy fences it out of
- *     every other vibecarbon bucket (hetzner-app-key-fence.js). Tier
- *     `fenced`; without one, `shared`.
- *   - `none` (Scaleway, Vultr): the app holds the infra key. Tier `shared`.
- *
- * Lifecycle (R9): a minted key is recorded as `envConfig.s3.appKey =
- * { id, scoping, tier, bucket }` with no secret; the secret pair lives in the
- * project's `.env.local` under per-environment names (appStorageSecretKeys),
- * written through setEnvVar, so formatDotenvLine, and never shipped. A
- * redeploy reuses the key while its secret is here and the provider still
- * lists it. Otherwise it mints one new key and records it, with the old id
- * under `retiring`: a state reconcile, not a retry. The old key is revoked
- * only once the deploy succeeds (finishAppKeyRotation), so a failed deploy
- * never leaves the running app on a dead key. Every destroy revokes them all.
- *
- * Hetzner pasted keys cannot be revoked by the CLI. One that is replaced or
- * whose env is destroyed moves to `projectConfig.retiredAppKeys` (ids only)
- * and stays denied in every fence until the operator deletes it in the
- * console and runs `vibecarbon configure storage -forget <id>`.
+ * A minted key is recorded as `envConfig.s3.appKey = { id, scoping, tier,
+ * bucket }`; its secret lives only in `.env.local` (appStorageSecretKeys,
+ * via setEnvVar). A redeploy reuses it while the secret and the provider's
+ * key exist, else mints one and keeps the old id under `retiring`, revoked
+ * only after the deploy succeeds (finishAppKeyRotation). Why:
+ * docs/decisions/2026-10-25-the-app-holds-only-the-credentials-it-needs.md
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -346,29 +330,15 @@ export function markUnfencedBuckets(projectConfig, skipped) {
 }
 
 /**
- * What one fence run found about the buckets destroyed environments name,
- * written onto their records (destroyedEnvironments), so the next run reads
- * the right region and does not repeat itself:
- *   - `gone` (applyHetznerFences): no region has the bucket. Each destroyed
- *     record naming it as its app bucket gets `appBucketNotFound`, and each
- *     naming it as the backups bucket it kept gets `backupsNotFound`, with the
- *     date it was first found so (a later run keeps that date).
- *   - `found`: the fence read a marked bucket again; both marks are cleared.
- *   - `located`: the bucket was found in another region than its record
- *     says. A destroyed record naming it as its app bucket gets that region
- *     in `s3.region`, and one naming it as the backups bucket it kept gets
- *     the region and that region's endpoint in `backupS3` (the endpoint too,
- *     or the stale one would still win in backupsTargetOf; with none known,
- *     the stale one is dropped and the reader derives it from the region).
- *     The next run reads the bucket there with no search and no line. (A
- *     live record is corrected by its own deploy, and the line says so.)
- * A not-found mark only keeps the "nothing to fence" line from repeating:
- * the fence still reads the bucket on every run, looks in every region after
- * a NoSuchBucket, and fences it wherever it turns up. Neither mark is ever
- * `appBucketPurged` (only a delete `-purge` confirmed writes that, and it
- * ends the bucket's fence) or `backupsPurged` (which ends the hold): one
- * wrong "no region has it" must not do either. A bucket a live environment
- * names is never in `gone`.
+ * Writes what one fence run found about destroyed environments' buckets onto
+ * their records (destroyedEnvironments): `gone` marks `appBucketNotFound` or
+ * `backupsNotFound` with the first date; `found` clears both marks; `located`
+ * records the region the bucket really is in (`s3.region`, or `backupS3`
+ * region and endpoint, since a stale endpoint would win in backupsTargetOf).
+ * A not-found mark only stops the "nothing to fence" line repeating: the
+ * fence still reads and fences the bucket every run. It is never
+ * `appBucketPurged` or `backupsPurged`, which end the fence or the hold: one
+ * wrong "no region has it" must not do either.
  * @param {{ destroyedEnvironments?: Record<string, any> }} projectConfig - changed in place
  * @param {{ gone?: string[], found?: string[],
  *   located?: { bucket: string, region: string, endpoint?: string|null }[] }} seen - what the run found

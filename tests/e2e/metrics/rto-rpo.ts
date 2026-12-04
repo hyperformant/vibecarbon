@@ -1,39 +1,16 @@
 /**
- * RTO/RPO figures renderer — turns a green HA e2e run's failover measurements
- * into the published guarantees block in `docs/technical.md`.
- *
- * Sibling of the README perf-table machinery in reporter.ts and deliberately
- * NOT an extension of it: the README blocks are per-provider mode ×
- * lifecycle-step grids of single wall-clock cells, while the guarantees
- * block needs a failover sub-stage breakdown plus RPO *evidence* (a
- * verification check, not a duration) — and is Hetzner-only (k8s-ha has no
- * DigitalOcean equivalent). Extending PERF_TABLE_ROWS would change that
- * table's shape for a feature this doc doesn't need. Same conventions,
- * separate block: marker pair, machine-readable provenance comment,
- * deterministic output, green-only.
- *
- * Metric mapping (see docs/rto-rpo.md for the full methodology):
- *   - `failover` step duration_ms      → failover command wall-clock
- *                                        (incl. real 0→N worker provisioning)
- *   - perf_substep failover.provisionWorkers → worker provisioning (IaC 0→N)
- *   - perf_substep failover.promoteStandby   → standby db promotion
- *   - remainder (total − provision − promote) → quiesce + WAL catch-up gate +
- *     reseed check + wal-g write-guard move + app-tier scale-up + readiness
- *     gate + DNS flip + CLI overhead (not individually instrumented yet)
- *   - total − provisioning             → planned-switchover outage-side upper
- *                                        bound (provisioning precedes quiesce,
- *                                        so it is outside the outage window)
- *   - `verify-failover` step duration  → independent serving evidence (DNS
- *                                        propagation gate + full check battery)
- *   - verification replication_failover_continuity → planned RPO = 0 evidence
- *     (the marker row written on the old primary pre-failover survived onto
- *     the promoted primary)
- *
- * Publication gate: figures render ONLY from a green scenario whose failover
- * AND verify-failover steps passed and whose continuity check passed. House
- * marketing rule: HA claims stay pinned to the latest green full matrix — a
- * green single-scenario run may render figures, but the output flags it so
- * the publisher confirms the latest matrix is still green before shipping.
+ * Renders a green HA e2e run's failover measurements into the guarantees block
+ * in `docs/technical.md`. It needs a sub-stage breakdown plus RPO evidence, so
+ * it is separate from the README perf tables, with the same marker,
+ * provenance and green-only conventions. Methodology: docs/rto-rpo.md.
+ *   - The `failover` step duration is the command's wall-clock; the
+ *     failover.provisionWorkers and failover.promoteStandby substeps split it
+ *     and the remainder is the rest. Total minus provisioning bounds the
+ *     planned-switchover outage.
+ *   - A passing replication_failover_continuity is the planned RPO = 0 evidence.
+ * Renders only when failover, verify-failover and the continuity check passed.
+ * A single-scenario run is flagged, so the publisher confirms the latest full
+ * matrix is still green before shipping.
  */
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';

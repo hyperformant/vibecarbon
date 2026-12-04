@@ -1,28 +1,12 @@
 /**
- * Census of the "scp outside the transient-retry wrapper" class (2026-08-11).
+ * Class guard: every scp in src/ goes through scpWithRetry. A hetzner
+ * compose-ha warm deploy (2026-08-11) died on one `Connection timed out
+ * during banner exchange` in a bare `runCommandAsync(['scp', …])`, while
+ * the ssh calls around it already retried that wording.
  *
- * The failure: a hetzner/compose-ha warm deploy died at step merge-walg-role
- * (since renamed write-node-roles)
- * because `mergeRemoteDotenv`'s scp hit `Connection timed out during banner
- * exchange` exactly once. SSH to the same host worked seconds before and
- * after. The `ssh` calls on either side of that copy were already retrying
- * that wording through sshRunAsync — but EVERY scp in the deploy path spawned
- * `runCommandAsync(['scp', …])` bare, so the whole family had zero retries.
- * Ten sites, one fix each, would have left the eleventh open.
- *
- * THIS test is the class guard, and it drafts future members automatically:
- * it sweeps src/ for anything that spawns scp and fails unless the site lives
- * in the wrapper's own module. A new copy step written the old way fails here
- * on the day it is written rather than on the night it eats a deploy.
- *
- * Split of duties:
- *   - Ladder behavior (retries, classification, ignoreError-after-exhaustion)
- *     is proven behaviorally against a real spawned fake scp in
- *     scp-transient-retry.test.ts — existence-checked below so the pointer
- *     cannot rot.
- *   - Per-site error-message framing that callers depend on is pinned here,
- *     because the conversion had to thread each wrapper's message through a
- *     new helper without flattening it.
+ * Fails on any site that spawns scp outside the wrapper's module. Retry
+ * behavior is proven in scp-transient-retry.test.ts (existence-checked
+ * below); the per-site error-message framing callers rely on is pinned here.
  */
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';

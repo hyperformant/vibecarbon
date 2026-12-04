@@ -34,31 +34,14 @@ export const CLOUD_INIT_DIR = join(__dirname, '../../../carbon/cloud-init/k3s');
 const INCLUDE_DIRECTIVE = /^#[ \t]*@include[ \t]+(\S+)[ \t]*$/gm;
 
 /**
- * Read a template and splice in any `# @include <file>` directives,
- * replacing each directive line with the named file's contents.
- *
- * WHY this lives in the loader rather than being a `renderScript` var: the
- * three Hetzner role scripts (master/database/worker) each need a
- * byte-identical copy of the private-NIC guard, and the registry-mirror
- * block above it already documents that hand-copied three-way duplication
- * is the status quo only because "extracting a shared snippet would
- * require restructuring the renderScript() pipeline". Resolving at load
- * time means EVERY consumer gets the snippet for free — hetzner-k8s.js's
- * Pulumi render, the provider `getK8s*UserData` statics, and
- * `renderCarbonAutoscalerConfig`'s node template all funnel through
- * `loadCloudInit`. A `${placeholder}` would instead have to be plumbed to
- * each call site independently, and the site that forgot would ship a
- * literal `${...}` into a `set -u` script — an unbound-variable abort on a
- * node nobody is watching.
- *
- * Includes are NOT recursive: a snippet may not itself include. One level
- * is all the duplication problem needs, and it keeps the contract
- * trivially cycle-free.
- *
- * `omit` names snippets to leave out: each one's directive line goes, with
- * the blank line after it, so the script reads as if the include had never
- * been written. A template without that directive throws, so a renamed
- * snippet cannot quietly start shipping where it was left out.
+ * Read a template and replace each `# @include <file>` line with that file's
+ * contents. It lives in the loader, not as a `${placeholder}`, so every
+ * consumer (hetzner-k8s.js's render, the providers' `getK8s*UserData`,
+ * `renderCarbonAutoscalerConfig`'s node template) gets the snippet through
+ * `loadCloudInit`; a forgotten placeholder would abort a `set -u` script on an
+ * unwatched node. Includes are not recursive. `omit` drops the named
+ * snippets' directive lines (and the blank line after); a template without
+ * that directive throws, so a renamed snippet cannot quietly ship.
  *
  * @param {string} name  Basename of the template inside `dir`.
  * @param {string} [dir] Directory to resolve from (defaults to the shipped
@@ -105,24 +88,15 @@ export function resolveIncludes(name, dir = CLOUD_INIT_DIR, { omit = [] } = {}) 
 
 /**
  * The roles a k3s agent template (a provider's worker-init.sh) boots as,
- * filled into the template's role slots by loadCloudInit: `@{role_flags}` ends
- * the k3s agent's argument list, and `@{role_name}` names the node in its
- * install-complete log line. A slot left unfilled would ship as literal text,
- * so loading checks that none remains.
- *
- * The dedicated database node runs its provider's worker bootstrap with three
- * differences:
- *  - k3s agent flags that pin database workloads to it and repel everything
- *    else (dedicated=db, which the db StatefulSet's nodeSelector requires and
- *    WORKER_NODE_SELECTOR in src/lib/deploy/k8s/node-roles.js excludes). They
- *    are boot-time flags rather than a post-join `kubectl label`/`kubectl
- *    taint`, so the node is never briefly schedulable for general workloads
- *    between join and label.
- *  - its name in the install-complete log line.
- *  - no host reporter. The deploy installs it on the db node and the master
- *    over SSH on every run (prePullImages in src/lib/deploy/k8s/k3s.js); only
- *    autoscaler-spawned workers, which no deploy session reaches, need it in
- *    their user data.
+ * filled into its slots by loadCloudInit: `@{role_flags}` ends the k3s agent's
+ * argument list, `@{role_name}` names the node in its install-complete log
+ * line. Loading checks no slot remains, since it would ship as literal text.
+ * The db node differs from a worker in: boot-time flags that pin db workloads
+ * to it and repel the rest (dedicated=db, required by the db StatefulSet and
+ * excluded by WORKER_NODE_SELECTOR in src/lib/deploy/k8s/node-roles.js), so it
+ * is never schedulable between join and label; its log name; and no host
+ * reporter, which the deploy installs over SSH (prePullImages in
+ * src/lib/deploy/k8s/k3s.js); only autoscaler workers need it in user data.
  */
 const AGENT_ROLES = {
   worker: {

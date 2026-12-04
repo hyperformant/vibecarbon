@@ -2,27 +2,15 @@
  * The edits the CLI itself makes to template files after `create`, and how
  * `upgrade` tells them apart from the user's.
  *
- * `create` and `upgrade` record a checksum for every template file they lay
- * down; `upgrade` reads a file whose content no longer matches it as edited
- * by the user and only offers it for review (`-y` writes `.upgrade-new`
- * beside it). Two commands edit some of those files on the project's behalf:
+ * `upgrade` treats a file whose checksum no longer matches as user-edited and
+ * only offers it for review. Two commands edit template files themselves:
+ * `configure cicd` (and its GitOps deploy) points the GitHub refs at the real
+ * owner and repo (GITHUB_REF_FILES), and `add` / `remove` list an add-on in
+ * k8s/base/kustomization.yaml.
  *
- *   - `configure cicd`, and the GitOps deploy it runs, point the GitHub image
- *     and clone refs at the real owner and repo (GITHUB_REF_FILES; `create`
- *     bakes both as the project name).
- *   - `add` / `remove` list an add-on's directory in k8s/base/kustomization.yaml.
- *
- * A stored checksum is always of the file WITHOUT these edits. `upgrade`
- * undoes them before it compares (`restore`) and makes them again on what it
- * writes (`apply`), so a file only the CLI changed upgrades like an untouched
- * one and keeps the edits, and a file the user changed is still offered for
- * review, with the edits already in the version on offer. The commands that
- * edit need no checksum bookkeeping, and a project edited before this module
- * existed is read correctly on its next upgrade, with nothing to re-run.
- *
- * Before this, configure's rewrite made upgrade -y leave the Flux cluster
- * files as they were while k8s/base moved: Flux applied the Traefik
- * Deployment with a literal {{TRAEFIK_IMAGE}} the new cluster files strip.
+ * Stored checksums are of the file WITHOUT these edits: `upgrade` undoes them
+ * before comparing (`restore`) and redoes them on what it writes (`apply`), so
+ * a file only the CLI changed upgrades like an untouched one (#438).
  */
 
 import { execFileSync } from 'node:child_process';

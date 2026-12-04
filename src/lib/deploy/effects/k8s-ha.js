@@ -1,39 +1,17 @@
 /**
- * k8s-ha deploy effect registry.
+ * k8s-ha deploy effect registry: deployK8sHA's phases as plan steps
+ * (`deploy.ha.k8s.*` perf labels) over a shared multi-cluster `ctx`.
+ * `setupReplication` (../k8s/ha/index.js) and `deployK3s` (../k8s/k3s.js) are
+ * black boxes; this file holds no replication logic.
  *
- * Each effect is a thin, faithful relocation of the corresponding top-level
- * phase of the (now removed) inlined `deployK8sHA` orchestration — same
- * operations, same order, same args, same parallel fan-out, same perf labels
- * (`deploy.ha.k8s.*`), same console diagnostics, same warn/throw/gate
- * semantics. Effects read from and mutate a shared multi-cluster `ctx`.
- *
- * The heavily-hardened WireGuard replication transport + in-place reseed
- * live in `setupReplication` (../k8s/ha/index.js) and the k3s single-cluster
- * pipeline lives in `deployK3s` (../k8s/k3s.js) — BOTH are called here as
- * BLACK BOXES (unchanged). This file only expresses deployK8sHA's phase
- * sequence as steps; it touches neither the WireGuard transport (port 51821,
- * subnet 10.99.0.0/30) nor any replication logic.
- *
- * ── ctx contract (multi-cluster) ──
- *   Inputs (set by the orchestrator before runPlan):
- *     options = the deploymentConfig object deployK8sHA consumed (projectName,
- *               environment, region, secondaryRegion, master/database/worker
- *               server types, serverType, min/maxWorkers, apiToken,
- *               dnsToken, dnsZoneId, domain,
- *               s3Config, operatorCidrs, allowDegraded, restore, dnsProvider,
- *               tracker, imageTag, githubOwner, repoName,
- *               services). Each HA effect reads `ctx.options.*` verbatim.
- *   Filled in by the effects:
- *     s                                        // shared @clack spinner
- *     sharedSshKeyPath, sharedSshPublicKey, sharedSshKeyId, sharedSshKeyName
- *     primaryResult, standbyResult             // per-cluster deployK3s returns
- *     transportPrepared                        // early fan-out prep succeeded
- *     standbyImageCopy                         // the image copy, started early once the transport is up
- *     standbyImageDigest                       // the app image digest the standby now holds
- *     standbyImageMissing                      // the copy failed under -allow-degraded
- *     primaryReplicationConfigured             // primary-side repl config applied during fan-out
- *     replicationStatus, replStreaming, replLastState, replError, lastStateHint
- *     allowDegraded
+ * ctx inputs: `options`, the deploymentConfig (projectName, environment,
+ * region, secondaryRegion, server types, min/maxWorkers, apiToken, dnsToken,
+ * dnsZoneId, domain, s3Config, operatorCidrs, allowDegraded, restore,
+ * dnsProvider, tracker, imageTag, githubOwner, repoName, services), read as
+ * `ctx.options.*`. Filled in: s (spinner), sharedSshKey*, primaryResult,
+ * standbyResult, transportPrepared, standbyImageCopy/Digest/Missing,
+ * primaryReplicationConfigured, replicationStatus, replStreaming,
+ * replLastState, replError, lastStateHint, allowDegraded.
  */
 import * as p from '@clack/prompts';
 import { spinner } from '../../cli/progress.js';
@@ -662,34 +640,16 @@ function startStandbyImageCopy(ctx) {
 }
 
 /**
- * Open the WireGuard tunnel port (UDP 51821) in BOTH clusters' cloud
- * firewalls (provider-routed: findFirewallByName →
- * buildReplicationFirewallRules → setFirewallRules, implemented by every HA
- * provider), each admitting its PEER database node's PUBLIC IP — the
- * WG endpoints are the database nodes' public IPs, and the firewall's default
- * udp rule only admits the private range. Symmetric on both clusters: the
- * standby streams from the primary at deploy time, and the post-failover
- * reverse re-seed dials the promoted standby, so both directions are open.
- *
- * This is the bootstrap writer. Every k8s program that declares its rules
- * inline (Hetzner, DigitalOcean, Linode) also declares this rule from the
- * peer's RECORDED database address (replicationPeerIpFor), so the ups of a
- * scale, a failover or a later deploy keep it; this step writes it when the
- * record has none yet (a first deploy) or names an old node (a replaced
- * database node), and is a no-op otherwise. The other caller is scale's
- * tunnel rebuild (scaleReestablishHaTunnel), after a resize that may have
- * replaced a database node. Failover and restore write no firewall rule.
- *
- * Each firewall is its cluster STACK's (`<project>-<stack>-firewall`, the
- * program's name), never its role's: after a failover the `<env>-primary`
- * stack plays the standby, so a role-named lookup paired each firewall with
- * the wrong peer and wrote each cluster's own database address into its own
- * firewall. It is attached to all that cluster's nodes incl. the
- * database/WG node. provider.buildReplicationFirewallRules emits the
- * udp/51821 rule (Hetzner also scrubs stale TCP 5433/30432 rules from the
- * retired public-IP TLS transport; see HetznerProvider's implementation).
- * Non-fatal per cluster (manual firewall config may suffice). Idempotent: no
- * set_rules PUT when the rules already match.
+ * Open the WireGuard tunnel port (UDP 51821) in BOTH clusters' cloud firewalls
+ * (findFirewallByName, buildReplicationFirewallRules, setFirewallRules), each
+ * admitting its peer database node's public IP, so either side can dial the
+ * other after a failover. The bootstrap writer: the inline-rule programs
+ * (Hetzner, DigitalOcean, Linode) declare the rule from the peer's recorded
+ * address, and this writes it when there is none yet or it names a replaced
+ * node; scale's tunnel rebuild (scaleReestablishHaTunnel) is the other caller.
+ * Each firewall is looked up by its STACK's name (`<project>-<stack>-firewall`),
+ * never its role's, or after a failover each cluster gets its own address.
+ * Non-fatal per cluster; idempotent (no PUT when the rules already match).
  *
  * @param {object} args
  * @param {object|null} args.provider a provider instance; null skips the step

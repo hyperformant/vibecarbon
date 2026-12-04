@@ -1,38 +1,17 @@
 /**
  * Drift guards for the ghcr mirror set (registry.k8s.io and, since the
  * cold-deploy-speed plan Task 7, docker.io; src/lib/images.js,
- * scripts/mirror-matrix.mjs, .github/workflows/publish-images.yml).
- *
- * WHY THE MIRROR SET EXISTS — two incidents, same root cause. registry.k8s.io
- * is a REDIRECTOR, not a registry: it routes each client to a cloud-hosted
- * backend by client IP, and its GCP leg intermittently 403s datacenter ranges
- * (Hetzner's among them). Retries hit the same backend, so nothing on our side
- * can fix it.
- *
- *   2026-07-31 (e3)  `autoscaling/cluster-autoscaler:v1.32.7` 403'd x3 ->
- *                    BackOff x20 -> the 300s CA rollout wait failed the deploy.
- *                    Fixed by the mirror in #222.
- *   2026-08-05 (k8s-ha) the SAME 403 hit `sig-storage/csi-node-driver-registrar`
- *                    + `sig-storage/livenessprobe` on ONE node of three. The
- *                    hcloud-csi node plugin never registered -> "no topology key
- *                    found on CSINode" -> db PVCs unprovisionable -> helm
- *                    timeout -> deploy dead. Two sibling nodes pulled the same
- *                    images fine: it is per-node roulette.
- *
- * So EVERY registry.k8s.io image on a customer/e2e path is mirrored, and every
- * consuming reference resolves through src/lib/images.js. These tests pin:
- *
- *  (a) the mirror set's shape — flat under the org, upstream's tag plus its
- *      pinned amd64 digest, no dupes;
- *  (b) the CSI sidecar re-pin spec matches the CSI driver versions cloud-init
- *      actually installs (a version bump there without re-deriving the sidecar
- *      tags here would silently re-open the 403), and the rewrite each master's
- *      cloud-init makes to its CSI manifest puts exactly the refs the deploy's
- *      re-pin sets on exactly its containers, so that re-pin rolls nothing;
- *  (c) every re-pinned image is in the mirror set (nothing points at a package
- *      the publish workflow never mirrors);
- *  (d) no deploy-facing file references registry.k8s.io outside a comment;
- *  (e) the workflow mirrors exactly the set, via the same generator this test runs.
+ * scripts/mirror-matrix.mjs, .github/workflows/publish-images.yml). Every
+ * registry.k8s.io image on a deploy path is mirrored: its GCP leg 403s
+ * datacenter ranges per node, and a retry hits the same backend. Pinned:
+ *  (a) the set's shape: flat under the org, upstream tag plus amd64 digest, no dupes;
+ *  (b) the CSI sidecar re-pin matches the CSI versions cloud-init installs, and
+ *      each master's manifest rewrite sets exactly the re-pin's refs, so it
+ *      rolls nothing;
+ *  (c) every re-pinned image is in the set; (d) no deploy-facing file names
+ *      registry.k8s.io outside a comment;
+ *  (e) the workflow mirrors exactly the set, via the generator this test runs.
+ * Why: docs/history.md ("Never pull from registry.k8s.io")
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';

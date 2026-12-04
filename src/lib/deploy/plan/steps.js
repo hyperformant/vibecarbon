@@ -296,18 +296,8 @@ export const k8sUpdateDnsStep = () =>
 // ============================================================================
 // k8s-ha step factories
 //
-// These mirror, block-for-block, the top-level phases the (now removed) inlined
-// `deployK8sHA` ran, in order. Step NAMES reuse compose-ha's where the operation
-// is conceptually shared (configure-replication, verify-streaming, update-dns)
-// so the cross-tier read symmetry is visible; the EFFECTS are k8s-ha-specific
-// (`ha K8s*` registry keys, kubectl-over-ssh fan-out, `deploy.ha.k8s.*` perf
-// labels) because they operate on TWO k3s clusters — a behavior-identity
-// requirement that rules out reusing the compose-ha effects.
-//
-// The heavily-hardened WireGuard replication transport + in-place reseed
-// (setupReplication) and the k3s per-cluster pipeline (deployK3s) are called by
-// these effects as BLACK BOXES — this plan only expresses their sequence.
-//
+// Step names match compose-ha's where shared; the effects are k8s-ha's own
+// (two clusters). setupReplication and deployK3s are black boxes here.
 // The multi-cluster ctx contract these effects share:
 //   ctx.options              // the deploymentConfig deployK8sHA consumed
 //   ctx.primaryResult        // deployK3s return for the primary cluster

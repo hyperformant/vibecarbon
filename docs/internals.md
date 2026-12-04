@@ -341,3 +341,58 @@ They run at session start only for a new or resumed session (matcher `startup|re
 ## The dotenv dialect
 
 Every `.env*` file vibecarbon writes is read by three parsers it does not all control: Node's `util.parseEnv` (the CLI, the template's scripts, `tsx --env-file`), Docker Compose (`env_file:` and `${...}` interpolation on the server) and Vite's dotenv + dotenv-expand (`import.meta.env.VITE_*`). `src/lib/dotenv.js` (copied byte for byte to `carbon/scripts/lib/dotenv.js`) is the one reader and writer: it reads with `util.parseEnv` and writes only the grammar all three agree on, a bare value when it fits the safe alphabet, otherwise `"double-quoted"` with a real newline as `\n`, otherwise `'single-quoted'`, and a value no form can hold (a single quote or a newline mixed with `"`, `\` or `$`; `$` in a `VITE_*` value; a tab or carriage return) is refused at the prompt with a reason that names the key, never the value. Never parse env text by hand or build a `KEY=value` line yourself: `tests/unit/lib/dotenv-dialect-census.test.ts` walks `src/`, `carbon/scripts/`, `carbon/vite.config.ts`, `scripts/` and `tests/` and fails on any file that reads and parses a `.env*` path without importing the module, any production writer that emits a line without `formatDotenvLine`, and any drift between the two copies; `tests/unit/lib/dotenv-oracle.test.ts` and `tests/integration/docker/dotenv-compose-oracle.test.ts` prove the written values read back identically through all three parsers.
+
+## The HA replication firewall rule
+
+Each side of an HA environment admits UDP 51821 from the peer's recorded
+database address: on k8s-ha the peer cluster's database node
+(`ha.<role>.dbIp`), on compose-ha the peer server (its `servers[]` ip), both
+read by `replicationPeerIpFor`.
+
+**Writers.** Every up resets an inline cloud firewall (Hetzner, DigitalOcean,
+Linode, Scaleway) to what its program declares, and the programs declare the
+rule from that recorded address. The deploy, scale's tunnel rebuild (k8s-ha)
+and compose-ha's standby rejoin also write it over REST
+(`openReplicationFirewallForPeers`, `openWireguardPortHetznerFirewall`).
+Vultr's programs declare none: REST is its only writer, and its up leaves the
+rule alone.
+
+**What the e2e reads prove** (`tests/e2e/checks/scale-ha.ts`). The firewall
+read (`checkReplicationFirewalls`) asks each side's firewall for the other
+side's recorded address: `buildReplicationFirewallRules(firewall, peerIp)`
+returns null, the provider's own answer for "already open". What that proves
+depends on who wrote the firewall last:
+
+- verify-scale: a REST write. On k8s-ha the e2e scale changes the database
+  type, so scale's tunnel rebuild re-opens the rule by REST after both ups. On
+  compose-ha the scale replaces the servers outside Pulumi (each joins its
+  stack's firewall by id) and the standby rejoin moves each rule to the
+  replacement by REST. Either way the read proves the scale ends with the rule
+  open, not that an up kept it.
+- verify-failover: on k8s-ha, the failover's converge up on the promoted side,
+  the only writer since the last REST write (the restore-deploy's opener, or an
+  operator push after it, which keeps every other rule), so the read proves the
+  program declares the rule. A compose-ha failover runs no up and writes no
+  firewall: the read proves the rules the last deploy and scale left still
+  admit each recorded peer.
+- reconverge-deploy: the deploy's stack-named REST opener, after both sides'
+  ups. The read proves the opener paired each firewall with the right peer
+  after the roles swapped, the rebuilt side's new address included.
+
+What a k8s-ha scale's ups did is read from the scale's own output
+(`checkScaleUpsKeptReplicationRule`). Each converge says the peer its program
+declares the rule from (`replicationRuleNotice`, `iac/program-inputs.js`), and
+that must be the peer the record names. Its per-resource markers,
+`[perf] scale.k8s.<stack>.upStack.resource.<Type>.<name>`, one per resource an
+up created, updated or replaced (`src/lib/iac/resource-timing.js`), add the
+end-to-end proof where a refresh reads the rules back in place
+(`K8S_FIREWALL_RULES_READ_BACK_IN_PLACE`): there no firewall resource may
+appear, since an up that planned a firewall change declared something other
+than what REST wrote. Scaleway's provider plans the first up after a REST
+insert as a change however the rules were declared, so there the declared peer
+is the proof, and the program census
+(`tests/unit/iac/k8s-firewall-round-trip-census.test.ts`) that the rule it
+declares is the one REST writes. A compose-ha scale runs no up, so it has
+nothing of this to read. That holds for an environment the run deployed; the
+first up after a CLI upgrade, on an environment an older CLI deployed, is not
+an e2e case.

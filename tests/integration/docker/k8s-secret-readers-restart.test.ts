@@ -2,35 +2,20 @@
  * What a cloud Secret's readers do when the CLI hands the token over, on a
  * cluster that runs pods.
  *
- * The cloud controller and CSI driver read the provider API token from a
- * kube-system Secret when they start (applyCloudSecrets). How their pods
- * come up around the CLI's apply is the scheduler's, the kubelet's and the
- * workload controllers' business, so this asks them: the k3s release the CLI
- * installs (or VC_K3S_VERSION), a control plane and one agent node, the only
- * node pods can run on, and the kubectl on this machine, the one a deploy
- * runs. The readers here are stand-ins (busybox), built with the shapes that
- * matter: the workload kind, its update strategy, and whether its pods take
- * ports on their node.
+ * k3s (the CLI's release or VC_K3S_VERSION) with one agent node, and busybox
+ * stand-ins shaped like the real readers: workload kind, update strategy,
+ * and whether pods take a port on their node.
  *
- * - A Secret this deploy creates: its readers have waited for it since the
- *   master booted, and the kubelet starts each waiting pod on its own retry.
- *   The CLI restarts nothing, so each starts once. (A restart there started a
- *   StatefulSet's pod twice, and ran a Deployment's waiting pod beside its
- *   replacement.)
- * - A rotated token: the CLI restarts what reads it and waits for each
- *   rollout. A Deployment whose pods take a port on their node (hostNetwork,
- *   or a hostPort) cannot run its new pod beside the old one there: the new
- *   one cannot bind or is never scheduled, the default rolling update keeps
- *   the old one, and that one holds the old token. So the CLI moves such a
- *   reader to the Recreate strategy first, and each ends with its new pod
- *   alone. The DigitalOcean CCM is one (hostNetwork, upstream's default
- *   strategy, `--leader-elect=false`): a stand-in built from upstream's own
- *   manifest, holding the port the CCM serves on, is rotated the same way.
+ * - A new Secret: the CLI restarts nothing; the kubelet starts each waiting
+ *   reader once (a restart started a StatefulSet pod twice).
+ * - A rotated token: the CLI restarts each reader and waits. A Deployment
+ *   holding a node port (hostNetwork or hostPort) cannot roll beside its old
+ *   pod, which keeps the old token, so the CLI switches it to Recreate first.
+ *   The DigitalOcean CCM is one; a stand-in from upstream's manifest is
+ *   rotated the same way.
  *
- * Needs Docker and kubectl. Images are loaded into the node from this
- * machine's Docker (pulled once if missing), so nothing is pulled in the
- * cluster. Every container and network here is named vctest-* and removed
- * in afterAll.
+ * Needs Docker and kubectl; images are loaded from this machine's Docker.
+ * Every container and network is named vctest-* and removed in afterAll.
  */
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';

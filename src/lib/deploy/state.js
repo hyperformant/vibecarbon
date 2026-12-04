@@ -91,24 +91,14 @@ export class StateTracker {
   }
 
   /**
-   * Like shouldSkip, but consults an optional async remote-existence probe
-   * before agreeing to skip. Local hash equality only proves the step ran
-   * with these inputs *once* — it says nothing about whether the remote
-   * resource still exists (a bucket / server may have been deleted
-   * out-of-band, e.g. by a prior `destroy`). If `verifyFn` resolves falsy,
-   * the remote is gone and the step must re-run even on a hash match, so the
-   * reconciling step runs instead of a downstream step failing on the missing
-   * resource.
-   *
-   * `verifyFn` is only invoked when the hash already matches (the cheap local
-   * check gates the network probe). A probe that THROWS is treated as
-   * "can't confirm the remote is gone" → fall back to the hash decision
-   * (skip), so a transient S3/API blip doesn't force an expensive re-run.
+   * Like shouldSkip, but on a hash match also asks `verifyFn` whether the
+   * remote resource still exists (it may have been deleted out of band). Falsy
+   * means re-run the step. A probe that throws falls back to the hash (skip),
+   * so a transient API error does not force a re-run.
    *
    * @param {string} stepId
    * @param {object} inputs
-   * @param {() => Promise<boolean>} [verifyFn] - resolves true if the remote
-   *   resource still exists, false if it's gone.
+   * @param {() => Promise<boolean>} [verifyFn] - true if the remote still exists
    * @returns {Promise<boolean>}
    */
   async shouldSkipWithVerify(stepId, inputs, verifyFn) {

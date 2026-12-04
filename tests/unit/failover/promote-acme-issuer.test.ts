@@ -1,24 +1,15 @@
 /**
- * Single-ACME-issuer policy — promote half (d4 runs 3/5 RCA, 2026-08-28;
- * HTTP-01 order 2026-11-04).
- *
- * Every certificate validates with HTTP-01, and Let's Encrypt fetches the
- * challenge from the address the domain resolves to, so a standby cluster
- * can never pass one. The deploy half points a pilot-standby's Certificate
- * at the local self-signed ClusterIssuer and stamps the REAL issuer name
- * into the `vibecarbon.dev/promote-issuer` annotation. On failover:
- *
- *   - restorePromotedTls, BEFORE the DNS flip, puts the env's saved
- *     certificate into the Secret and re-creates the Certificate on the ACME
- *     issuer, so the site serves it the moment DNS moves and cert-manager
- *     places no order;
- *   - promoteAcmeIssuer, AFTER the DNS flip, reads the annotation and
- *     patches issuerRef back, making the promoted cluster the SOLE ACME
- *     solver once the challenges reach it.
- *
- * Best-effort by contract: a promoted site serving on a self-signed cert is
- * strictly better than an aborted failover, so failures WARN loudly and the
- * reconverge redeploy repairs issuer ownership.
+ * Single-ACME-issuer policy, promote half. HTTP-01 challenges go to the
+ * address the domain resolves to, so a standby can never pass one; the deploy
+ * puts a pilot-standby's Certificate on the self-signed ClusterIssuer and
+ * keeps the real one in the `vibecarbon.dev/promote-issuer` annotation.
+ *   - restorePromotedTls, BEFORE the DNS flip, restores the saved certificate
+ *     and re-creates the Certificate on the ACME issuer, so no order is placed;
+ *   - promoteAcmeIssuer, AFTER the flip, patches issuerRef back from the
+ *     annotation.
+ * Best-effort: a self-signed promoted site beats an aborted failover, so
+ * failures WARN and the reconverge redeploy repairs issuer ownership.
+ * Why: docs/decisions/2026-08-28-one-certificate-issuer-per-ha-environment.md
  */
 import { describe, expect, it, vi } from 'vitest';
 import {

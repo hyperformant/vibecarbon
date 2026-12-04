@@ -1,25 +1,13 @@
 /**
- * Secret-leak detector for vibecarbon-managed projects.
+ * Secret-leak scan for the CLI's deploy and add: walks the files `git ls-files`
+ * lists (what a push would upload) and refuses the command on any finding,
+ * which catches a `git commit --no-verify` past the project's pre-commit hook.
  *
- * Two layers of defense feed off this module:
- *   1. The pre-commit hook scaffolded into every `vibecarbon create` project
- *      (.git/hooks/pre-commit calls scripts/secret-scan.mjs over staged files).
- *      Catches secrets before they enter git history.
- *   2. The CLI deploy/add path. Runs against the working tree (filtered
- *      through `git ls-files`, so .gitignore is respected and the scan
- *      mirrors what `git push` would actually upload) and refuses the
- *      operation on any finding. Belt-and-suspenders against
- *      `git commit --no-verify`.
+ * No bypass flag, by design: a false positive goes in .vibecarbonignore (a
+ * substring or `regex:<pat>`); a real one is rotated and removed from history.
  *
- * No `--allow-secrets` bypass exists by design. If a finding is a true
- * false positive, add the substring (or `regex:<pat>`) to .vibecarbonignore
- * at the repo root. If the finding is real, rotate the credential and
- * remove it from history before retrying.
- *
- * What counts as a secret (the rules, the allowlist match, the files never
- * opened) lives in ./secret-scan-rules.js, which the generated project's
- * scanner runs from a byte-identical copy. This file adds what only the CLI
- * does: walking the tree and refusing the command.
+ * The rules live in ./secret-scan-rules.js, which the generated project's
+ * scanner runs from a byte-identical copy.
  */
 
 import { execFileSync } from 'node:child_process';

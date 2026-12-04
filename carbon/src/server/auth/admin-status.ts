@@ -1,28 +1,16 @@
 /**
- * Where the ADMIN_EMAIL super admin stands in this process, reported as
- * `adminReady` + `adminStatus` on `GET /api/health`, which is what
- * `vibecarbon deploy` waits for before calling a deploy done.
- *
- * - `pending`: waiting on a condition: the database unreachable, the
- *   migrations not applied yet (or failed: then the bootstrap never runs,
- *   and `migrationStatus` says why), or a read-only standby without the
- *   admin row.
- *   The startup loop keeps checking (db/startup.ts).
- * - `ready`:   the admin exists with a password and can sign in.
- * - `skipped`: ADMIN_EMAIL / ADMIN_PASSWORD are not set. Terminal.
- * - `refused`: an account with that email exists that the operator's
- *   password does not prove ownership of. Terminal; the app log says how
- *   to fix it.
- * - `failed`:  the last attempt hit an error waiting does not fix (see the
- *   log). Final for a deploy, which stops on it, but not for the app: the
- *   loop keeps retrying and moves to `ready` (or back to `pending` while it
- *   waits) once the cause is fixed.
- *
- * Only the state is exposed, never the email or the cause, since the health
- * route is public.
- *
- * Kept dependency-free so the health route can read it without loading the
- * auth instance.
+ * The ADMIN_EMAIL super admin's state in this process, reported as
+ * `adminReady` + `adminStatus` on the public `GET /api/health`, which
+ * `vibecarbon deploy` waits on. Only the state is exposed, never the email
+ * or the cause.
+ * - `pending`: waiting on the database, the migrations (`migrationStatus`
+ *   says if they failed) or a standby without the admin row; db/startup.ts
+ *   keeps checking.
+ * - `ready`: the admin exists with a password. `skipped`: ADMIN_EMAIL /
+ *   ADMIN_PASSWORD unset. `refused`: the email belongs to an account the
+ *   password does not prove (the log says how to fix). Both terminal.
+ * - `failed`: an error waiting will not fix; a deploy stops on it, but the
+ *   loop keeps retrying. Dependency-free so the health route skips auth.
  */
 export type AdminStatus = 'pending' | 'ready' | 'skipped' | 'refused' | 'failed';
 

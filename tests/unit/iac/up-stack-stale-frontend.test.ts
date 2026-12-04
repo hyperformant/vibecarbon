@@ -1,42 +1,16 @@
 /**
- * `upStack`'s stale-state-backend-frontend recovery.
- *
- * Failure class (Hetzner Object Storage read-after-write staleness across
- * load-balanced frontends on a freshly-created state bucket): a read can 404
- * the just-written stack file — `error: no stack named '<env>' found` — even
- * though a moments-earlier `stack select` against a different frontend
- * succeeded.
- *
- * There are TWO distinct windows and they need OPPOSITE recoveries, which is
- * why these tests care so much about *which* pulumi command failed:
- *
- *   - POST-mutation: `Stack.up()` runs `pulumi stack output` after the update
- *     itself succeeded (automation/stack.js:308). A 404 there means resources
- *     are already provisioned; re-running `up` could read the same stale-empty
- *     state and double-provision. Recovery = read-only outputs poll.
- *     (Observed 2026-07-25.)
- *
- *   - PRE-mutation: the `pulumi up` CLI itself exits 6 while RESOLVING the
- *     stack, before the engine loads the program or spawns a provider plugin.
- *     Nothing was mutated, so one guarded re-run is safe — and necessary,
- *     because the read-only poll can only ever return empty here.
- *     (Observed 2026-07-31, compose scenario env e1: fresh state bucket,
- *     stack-select OK, refresh skipped, `stack.up()` threw at 13.3s.)
- *
- * A third window belongs to the same degraded-object-storage class but is NOT
- * a stale-read at all: after a FULLY APPLIED update, the CLI's final write of
- * its `.pulumi/history/` entry can fail (403/AccessDenied observed 2026-07-31
- * on k8s scale env e3, same ceph cluster). That file is display metadata for
- * `pulumi history`, not a checkpoint — failing a completed scale over it is
- * wrong, and re-running `up` to rewrite a cosmetic file is disproportionate.
- * Recovery = read-only verify + loud warning + report success.
- *
- * `@pulumi/pulumi/automation/index.js` is mocked at `LocalWorkspace` so the
- * automation API's real error shape drives the assertions — see
- * `commandError()`, which reproduces the exact `CommandResult.toString()`
- * envelope (`code:/stdout:/stderr:/err?:`) wrapped around execa's
- * `Command failed with exit code N: <argv>` message. The argv embedded there
- * is the only signal that distinguishes the two stale-read windows.
+ * `upStack`'s recovery from a stale state-backend read (`no stack named
+ * '<env>' found` on a fresh bucket). Which pulumi command failed decides it:
+ *   - POST-mutation (`pulumi stack output` after a successful update):
+ *     resources exist and a re-run could provision twice, so poll outputs
+ *     read-only;
+ *   - PRE-mutation (`pulumi up` exits 6 resolving the stack): nothing
+ *     changed, so one guarded re-run;
+ *   - a failed final `.pulumi/history/` write after an applied update is
+ *     display metadata: verify read-only, warn, report success.
+ * LocalWorkspace is mocked; `commandError()` reproduces the exact
+ * `CommandResult.toString()` envelope, whose argv tells the windows apart.
+ * Why: docs/decisions/2026-07-31-a-stale-state-read-is-recovered-by-which-command-failed.md
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 

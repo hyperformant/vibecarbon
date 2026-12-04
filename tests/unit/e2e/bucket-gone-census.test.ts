@@ -1,36 +1,15 @@
 /**
- * Repo-wide tripwire for the "bucket already gone" failure class.
- *
- * A post-scenario sweep lists a bucket that final-destroy removed seconds
- * earlier (object-storage listings lag deletes), its delete answers "no such
- * bucket", and the sweep must read that as clean, not as a destroy
- * regression. The first fix (run 33538738831) matched the error's WORDS.
- * Run 43757126064 (DO k8s, 2026-11-15) then answered with the same code and
- * an empty message, which AWS SDK v3 words "UnknownError": the words matched
- * nothing and a clean run read [regression]. The code was on err.name and
- * the 404 on err.$metadata the whole time.
- *
- * The opposite mistake is worse. A "no such bucket" is one endpoint's answer
- * (DO's nyc3 says it for a bucket that lives in sfo3, probed 2026-11-15), so
- * reading it as gone without asking every region can hide a real leak. And
- * asking every region is not enough either: on 2026-11-16 a new Hetzner
- * bucket answered NoSuchBucket to the delete and 404 to every HeadBucket for
- * 20 minutes while ListBuckets still showed it, and it was left billing.
- *
- * So the rule, enforced here for every call site:
+ * Repo-wide tripwire for the "bucket already gone" failure class. Matching an
+ * error's words missed an empty-message NoSuchBucket the SDK words
+ * "UnknownError" (run 43757126064), and one endpoint's "no such bucket" can
+ * hide a bucket that lives in another region or is still listed.
  *  (a) a catch around `.emptyAndDeleteBucket(` in src/, scripts/ or
  *      tests/e2e/ decides "already gone" through classifyBucketDeleteError
- *      (tests/e2e/utils/bucket-already-gone.ts), which reads the code and
- *      the HTTP status, not just the words, and counts the bucket gone only
- *      when locateBucket finds it in no region and a listing read after that
- *      no longer shows it; or it is listed below with a reason;
- *  (b) no source line decides a bucket is missing by matching an error's
- *      TEXT against a missing-bucket spelling, except the listed sites whose
- *      input is text by nature (another program's output).
- *
- * Same inventory idiom as list-endpoint-pagination-sweep.test.ts: a new
- * exception is added HERE with a reason, and the exact-match assertions
- * prune a row whose site has gone.
+ *      (tests/e2e/utils/bucket-already-gone.ts), or is listed below with a
+ *      reason;
+ *  (b) no source line matches an error's TEXT against a missing-bucket
+ *      spelling, except listed sites whose input is another program's output.
+ * Why: docs/decisions/2026-11-17-a-bucket-the-provider-still-lists-is-never-reported-as-gone.md
  */
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';

@@ -1,23 +1,13 @@
 /**
  * Public-DNS lookup for the deploy's public health probe.
  *
- * The probe runs right after the deploy (re)writes its DNS record, and the
- * OPERATOR-side system resolver may hold a stale negative entry for the name:
- * any query made while the record didn't exist yet (a prior run's teardown
- * window, a failure diagnostic's curl) is cached as NXDOMAIN for the zone's
- * SOA minimum TTL — an hour on Hetzner DNS — by systemd-resolved and most
- * home-router resolvers. The probe then fails `getaddrinfo ENOTFOUND` for its
- * whole budget against a perfectly healthy deploy (e4, 2026-08-28: 118
- * attempts, record live on 1.1.1.1 the entire time).
- *
- * `dns.setServers()` CANNOT fix this: it only redirects the c-ares
- * `dns.resolve*()` family, while fetch/undici resolve via `dns.lookup()`
- * (getaddrinfo → the system resolver). The probe carried exactly that no-op
- * "fix" from matrix #3 until this module replaced it. The real seam is the
- * socket connector's `lookup` option, which this factory supplies: resolve
- * A records through explicit public resolvers (fresh view, no local negative
- * cache), and fall back to the system `dns.lookup` when public DNS is
- * unreachable (egress-filtered networks must not lose the probe entirely).
+ * The operator's system resolver can cache NXDOMAIN for a name queried before
+ * its record existed, for the zone's SOA minimum. `dns.setServers()` cannot
+ * help: fetch resolves via `dns.lookup()` (getaddrinfo). So this supplies the
+ * socket connector's `lookup` option: A records from explicit public
+ * resolvers, falling back to the system `dns.lookup` only when public DNS is
+ * unreachable (egress-filtered networks keep the probe).
+ * Why: docs/decisions/2026-08-28-the-health-probe-resolves-through-public-dns-itself.md
  */
 
 import dnsCallback from 'node:dns';

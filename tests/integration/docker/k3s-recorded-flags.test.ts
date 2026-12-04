@@ -1,25 +1,18 @@
 /**
  * One k3s node, started with the flags a real master installs with.
  *
- * The version channel's k3s smoke test: `.github/workflows/version-channel.yml`
- * runs this on a version before the list names it (VC_K3S_VERSION), on a runner,
- * with no cloud spend. It checks the published mirror itself, so it needs a
- * version to check: a plain `pnpm test:docker` skips it and needs nothing published.
+ * The version channel's k3s smoke test (version-channel.yml runs it on
+ * VC_K3S_VERSION before the list names it); a plain `pnpm test:docker` skips
+ * it, since it checks the published mirror.
  *
- * What it proves that nothing cheaper can. The flags are read out of
- * master-init.sh, so `--system-default-registry` is really on, and registries.yaml
- * is built from the same snippet a node gets, so a system image reaches this node
- * only through our ghcr mirror, by tag, with no credential. If the mirror is
- * short of one, or a package is private, or the release needs a system image the
- * rewrite does not cover, its pod never starts and this fails. It also installs
- * the Traefik CRDs of the Traefik about to be published, which fails if upstream
- * moved that file.
+ * Flags come from master-init.sh and registries.yaml from a node's snippet,
+ * so every system image must come from our ghcr mirror, by tag, with no
+ * credential: a missing or private one fails a pod. It also installs the
+ * Traefik CRDs about to be published.
  *
- * What stands in for the cloud: the container's one address plays both the
- * public and the private one. Nothing runs a cloud controller, so this test
- * removes the taint a real CCM removes.
- *
- * Every container and network here is named vctest-* and removed in afterAll.
+ * One address plays public and private; this test removes the taint a real
+ * CCM removes. Every container and network is named vctest-* and removed in
+ * afterAll.
  */
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';

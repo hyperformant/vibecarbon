@@ -1,42 +1,17 @@
 /**
- * Seal the user data an existing server keeps as plain text in a stack's
- * state.
+ * Seal the user data an existing server keeps as plain text in a stack's state.
  *
- * The programs wrap every server's user data in `pulumi.secret` (and the k8s
- * programs their `k3sToken` export), so the state holds it encrypted with the
- * project's state passphrase. That reaches servers created from then on only.
- * Server user data sits in `ignoreChanges` (create-timeout.js
- * serverResourceOptions), so on a server that already exists the wrap is a
- * `same` step, and the engine keeps the inputs and outputs the state already
- * holds: plain text, the provider token and (k8s) the k3s join token among
- * them. Proven on Pulumi 3.259.0 with a file backend (Task 6 review,
- * 2026-11-11): after the wrapped `up` on an existing stack, the user data was
- * still plain in the checkpoint.
+ * The programs wrap user data (and k8s `k3sToken`) in `pulumi.secret`, but
+ * user data is in `ignoreChanges`, so on an existing server the wrap is a
+ * `same` step and the state keeps the plain copy (Pulumi 3.259.0, 2026-11-11).
+ * So after every successful up, upStack exports the state, runs this, and
+ * imports the result when it sealed anything (sealStackState); history copies
+ * from before are removed after (state-history.js).
  *
- * So after every successful up, upStack exports the state, runs this over it,
- * and imports the result when it sealed anything (lib/iac/index.js
- * sealStackState says why after the up and not before). The `k3sToken` Stack
- * output is covered too, though an up of the current program already writes
- * it sealed. Pulumi's history copies of the state from before the seal are
- * removed after it (state-history.js).
- *
- * THE SEAL MARKER. A deploy records, in its step ledger
- * (`.vibecarbon/deploy-state-<env>.json`, lib/deploy/state.js), that a stack
- * is sealed and its history holds no plain copy, once both are done. The k8s
- * `k3s-infra` and compose-ha `compose-ha-infra` steps skip Pulumi on a warm
- * deploy when nothing about their servers changed, and the marker is part of
- * that decision (infraStepSkips): without it the first deploy after an
- * upgrade would skip the up, so nothing would seal. A seal or a history
- * cleanup that didn't finish records no marker, so the next deploy runs the
- * up and tries again; once recorded, it costs nothing. The ledger is per
- * machine, so a teammate's first deploy runs the up once too.
- *
- * Compose single runs no up for the seal: its warm deploy never runs Pulumi
- * on the server it records (deploy/plan/steps.js provisionServerStep). Its
- * user data is the shared compose cloud-init, which holds no credential
- * (tests/unit/iac/state-secret-census.test.ts), so a compose server an older
- * version made keeps it plain in its state and history, and nothing secret
- * is in it.
+ * The deploy ledger marks a stack sealed once seal and history cleanup both
+ * finish, and infraStepSkips skips a warm up only with that marker. Compose
+ * single runs no up for this: its cloud-init holds no credential
+ * (tests/unit/iac/state-secret-census.test.ts).
  */
 
 /**

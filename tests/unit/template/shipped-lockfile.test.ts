@@ -1,23 +1,10 @@
 /**
- * The template's committed lockfile is now PROJECT PAYLOAD, not just a
- * convenience for building the template in CI.
- *
- * `vibecarbon create` copies carbon/package-lock.json into every new npm
- * project instead of running a full `npm install` there (~1 min saved per
- * scaffold, and every project starts on the tree CI actually tested). That
- * turns two previously-harmless states into shipped breakage:
- *
- *   1. The lockfile drifting out of sync with carbon/package.json — a
- *      dependency added without regenerating the lock. `npm ci` re-resolves
- *      nothing, so the project's Docker build and its scaffolded CI workflow
- *      both fail on a project the user has not touched yet.
- *   2. The lockfile being excluded from the published package. npm strips a
- *      lockfile from the ROOT of a tarball but not one nested under carbon/,
- *      so this comes down to .npmignore — and it silently degrades to the slow
- *      path rather than erroring, which is exactly the kind of regression that
- *      survives review.
- *
- * Both are cheap to pin structurally, so they are pinned here.
+ * The template's committed lockfile is project payload: `vibecarbon create`
+ * copies carbon/package-lock.json into every new npm project instead of a
+ * full `npm install`. Pinned here: (1) the lockfile matches
+ * carbon/package.json, or the project's Docker build and CI fail untouched;
+ * (2) .npmignore keeps it in the published package (npm strips only a root
+ * lockfile), or create silently falls back to the slow path.
  */
 
 import { execFileSync } from 'node:child_process';

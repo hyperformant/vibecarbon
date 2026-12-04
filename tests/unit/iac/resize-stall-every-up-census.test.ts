@@ -1,30 +1,15 @@
 /**
  * Census: every place vibecarbon can change a server's plan goes through the
- * one watched path, so a resize the provider stalls stops the command that
- * asked for it, whatever command that is (lib/iac/resize-stall.js).
- *
- * Why: #631 (2026-11-28) watched the scale's up only, by a rerun command
- * only the scale passed. A deploy, a `deploy -restore` and a failover's
- * converge resize servers in place through the same Pulumi update, and
- * waited out the provider's hour when it stalled. Since 2026-11-30 the
- * watch arms in runUp on the provider alone (up-stack-resize-stall-armed
- * .test.ts), and the caller's `resizeStall` only words the stop.
- *
- * Read with vite's parseAst, so a comment never counts. Over every src/
- * file:
- *   1. the engine's update is called in one place, runUp in
- *      lib/iac/index.js, which hands it the watch's signal and events, and
- *      runUp is reached only through upStack. Every call of a member named
- *      `up` counts, whatever its arguments (`stack.up()`, `stack.up(opts)`,
- *      `stack['up']({...})`, `stack.up.call(...)`);
- *   2. every call of upStack outside lib/iac/index.js names its command for
- *      the stop (a `resizeStall` in its options), and upStack is never
- *      handed on by reference or bound under another name (an import alias,
- *      a renaming destructure, an aliased export), where a call could escape
- *      this census;
- *   3. no Pulumi CLI `up` is spawned, and no REST request changes a server's
- *      plan in place: none of the five providers' resize endpoints is named,
+ * watched path (lib/iac/resize-stall.js), which arms in runUp on the provider
+ * alone (up-stack-resize-stall-armed.test.ts). Read with parseAst over src/:
+ *   1. the engine's update is called only in runUp (lib/iac/index.js), with
+ *      the watch's signal, and runUp only through upStack; any call of a
+ *      member named `up` counts, however written;
+ *   2. every upStack call outside lib/iac/index.js passes a `resizeStall`,
+ *      and upStack is never aliased or passed by reference;
+ *   3. no Pulumi CLI `up` is spawned, no provider resize endpoint is named,
  *      and no PATCH or PUT body carries a plan field.
+ * Why: docs/decisions/2026-12-01-every-command-stops-on-a-stalled-resize-and-a-server-that.md
  */
 import { parseAst } from 'vite';
 import { describe, expect, it } from 'vitest';

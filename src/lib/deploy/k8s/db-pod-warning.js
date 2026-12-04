@@ -2,25 +2,15 @@
  * Why the db pod is stuck, in the cluster's own words: its newest Warning
  * event, for the two db waits that give up on it.
  *
- * WHY (perf run 45940611622, vultr/k8s, step restore-deploy): the db rollout
- * wait expired after 900 s saying only "db-0 (Pending)". The cause was in the
- * pod's events, which only the e2e failure bundle had read: Vultr's CSI
- * answered every attach with "Block storage is not compatible with this
- * server" (Warning FailedAttachVolume, x15 over 15m).
+ * podWarningClause is the one writer of `; last warning <Reason>: <message>`
+ * inside the pod's parenthesis, for awaitDbRollout (k3s.js summarizeDbPods)
+ * and awaitDbPodReady (readiness.js). tests/e2e/utils/classify-failure.ts
+ * masks the clause by this exact shape, so the cluster's words never decide
+ * an e2e classification (guard: tests/unit/deploy/db-pod-warning.test.ts).
  *
- * Both db waits add the same clause, `; last warning <Reason>: <message>`,
- * to the pod's own parenthesis: awaitDbRollout's "The db pod never became
- * Ready: db-0 (Pending; last warning ...)." (k3s.js summarizeDbPods) and
- * awaitDbPodReady's "db-0 is not Ready (ContainersNotReady; last warning
- * ...)" (readiness.js, a deploy whose apply was skipped). podWarningClause is
- * the one writer of it: tests/e2e/utils/classify-failure.ts masks the clause
- * by this exact shape, so the cluster's words never decide how an e2e
- * failure is classified (tests/unit/deploy/db-pod-warning.test.ts holds both
- * waits to this module).
- *
- * The read happens only on a wait's failure path, only for a pod that is not
- * Ready, once, bounded, never retried, and never throws: a failed, hung or
- * empty read leaves the wait's message exactly as it was without it.
+ * Read only on a wait's failure path, for a pod not Ready: once, bounded,
+ * never retried, never throws; a failed read leaves the message as it was.
+ * Why: docs/decisions/2026-11-27-a-volume-the-provider-refuses-to-attach-stops-the-db-wait.md
  */
 import { runCommandAsync } from '../../command.js';
 import { printable } from '../../printable.js';

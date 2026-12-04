@@ -5,27 +5,15 @@ import type { HonoVariables } from '../types';
 type Ctx = Context<{ Variables: HonoVariables }>;
 
 /**
- * Shared decision for aal2 gating. Returns a Response to short-circuit with, or
- * null when the request may proceed.
- *
- * aal2 means THIS session passed a second factor: `session.twoFactorVerified`,
- * which only auth/assurance.ts writes (on a verified TOTP or backup code).
- * The session middleware reads the session from the database on every
- * request, so a verification counts from the very next request.
- *
- * Order: no user -> 401; an impersonation session -> 403
- * impersonation_not_allowed (a super admin acting as the user never takes
- * the user's sensitive actions: deleting the account, billing, ownership);
- * this session verified -> allow; MFA known to be globally disabled -> allow
- * (gate inert, respects the operator toggle; an unreadable setting counts as on); otherwise -> 403 mfa_required.
- *
- * The 403 tells the client what to do next:
- * - `mfa_enrolled: true`: the user has an authenticator. Verify a code from
- *   THIS session (step-up): POST /api/auth/two-factor/verify-totp
- *   `{ code }` (or /verify-backup-code), then retry. Sessions from a magic
- *   link, social sign-in or a trusted device land here.
- * - `mfa_enrolled: false`: no second factor yet. Enroll one (POST
- *   /api/auth/two-factor/enable, then verify its first code), then retry.
+ * Shared aal2 decision: a Response to short-circuit with, or null to
+ * proceed. aal2 means THIS session passed a second factor
+ * (`session.twoFactorVerified`, written only by auth/assurance.ts; read
+ * from the database per request). Order: no user 401; impersonation 403
+ * impersonation_not_allowed; verified allow; MFA known off allow (unreadable
+ * counts as on); else 403 mfa_required with `mfa_enrolled`: true means
+ * step up from this session (POST /api/auth/two-factor/verify-totp or
+ * /verify-backup-code), false means enroll (/two-factor/enable, then verify
+ * its first code); then retry.
  */
 export async function checkAal2(c: Ctx): Promise<Response | null> {
   const user = c.get('user');

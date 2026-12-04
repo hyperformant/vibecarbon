@@ -2,19 +2,12 @@ import { listingWhole } from '../providers/base.js';
 
 /**
  * Refuse a delete by name when another project's or environment's server
- * claims the same name.
- *
- * Names are `<project>-<env>-...`, and hyphens in either part make two
- * different pairs the same name: project `a-b` env `c` and project `a` env
- * `b-c` both make `a-b-c-firewall`. A firewall, VPC or SSH key by that name
- * can be the other pair's, and DigitalOcean and Vultr do not even refuse the
- * duplicate. Those three resources carry no project or environment of their
- * own, so the owner is read off the servers: each carries `project` and
- * `environment` (a cluster-autoscaler worker the `cluster` label and
- * `environment`) as separate fields. A server whose name claim is one of
- * ours but whose environment is not one of ours means the name is ambiguous,
- * so nothing is deleted by it. Resources made before this check have the
- * same names and are still found: only a live foreign claim stops a delete.
+ * claims the same name. Hyphens make two pairs one name (project `a-b` env `c`
+ * and project `a` env `b-c` both make `a-b-c-firewall`), and firewalls, VPCs
+ * and SSH keys carry no owner of their own, so the owner is read off the
+ * servers' `project`/`environment` labels (an autoscaler worker's `cluster`).
+ * Only a live foreign claim stops a delete.
+ * Why: docs/decisions/2026-12-02-destroy-sweeps-and-lookups-never-read-an-error-as-gone-or.md
  *
  * @param {object} provider - listServersDetailed, serverLabels, labelValue
  * @param {string} projectName

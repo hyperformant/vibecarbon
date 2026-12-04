@@ -1,37 +1,15 @@
 /**
- * Census: after any REST write to an HA side's firewall, k8s-ha cluster or
- * compose-ha server, the next up plans no rule change.
- *
- * Every up refreshes first (src/lib/iac/index.js prepareStackForUp), so the
- * live rule list, REST-written rules included, lands in state, and the up
- * then resets the firewall to the rules its program declares. Hetzner,
- * DigitalOcean, Linode and Scaleway declare their inbound rules inline on
- * one resource, in both their k8s and compose programs. Two REST writers
- * touch those rules: the operator push (applyOperatorCidrs: `vibecarbon
- * access`, the deploy) and the HA replication opener
- * (buildReplicationFirewallRules: UDP 51821 from the peer's database node,
- * on compose-ha the peer server). The operator rules survive because every
- * program builder declares them from the saved operatorCidrs. The
- * replication rule had no saved input, so every k8s-ha scale dropped it on
- * both clusters and every failover on the standby, every compose-ha up after
- * the first dropped it on both servers, and on Hetzner (`replaceOnChanges:
- * ['*']`) each of those ups replaced the whole firewall. Now the programs
- * declare it from the peer's recorded address (replicationPeerIpFor).
- *
- * That only holds while the declared rule equals what REST writes, field for
- * field and in order: a rule differing in a description, a port string, a
- * CIDR form or its place keeps the drop alive. So each program is RUN here
- * (Pulumi's mock runtime, no cloud), its declared inbound rules mapped to the
- * provider's REST wire shape, and checked against the provider's own REST
- * writers.
- *
- * A provider whose programs leave the operator rules to REST
- * (OPERATOR_RULES_AFTER_UP: Vultr) keeps REST as the only writer of all
- * three ports (ruling RV5): its programs must declare none of them.
- *
- * Walks the registry, not a hand list: the k8s providers
- * (k8sCensusProviders) and every provider that sells compose-ha. Each must
- * have a wire mapping below or be a REST-only writer.
+ * Census: after any REST write to an HA side's firewall (k8s-ha cluster or
+ * compose-ha server), the next up plans no rule change. Every up refreshes the
+ * live rules into state, then resets the firewall to its program's rules. The
+ * REST writers are the operator push (applyOperatorCidrs) and the replication
+ * opener (buildReplicationFirewallRules, UDP 51821); programs declare both
+ * from saved inputs (operatorCidrs, replicationPeerIpFor), which holds only if
+ * each declared rule equals the REST one field for field and in order. So each
+ * program runs under Pulumi's mock runtime and its inbound rules, mapped to
+ * REST wire shape, are checked against the REST writers. OPERATOR_RULES_AFTER_UP
+ * providers (Vultr) declare none (ruling RV5). Walks k8sCensusProviders and
+ * every compose-ha seller. Why: docs/decisions/2026-12-02-compose-ha-gets-the-replication-rule-restore-exit-code.md
  */
 import { join } from 'node:path';
 import * as pulumi from '@pulumi/pulumi';

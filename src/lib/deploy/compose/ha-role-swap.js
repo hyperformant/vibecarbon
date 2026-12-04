@@ -1,36 +1,17 @@
 /**
  * Compose-HA role swap: the detector, and the role-aware reconverge plan.
  *
- * THE SHAPE. A compose-HA pair is saved as both HA tiers save it (resolvePair,
- * src/lib/cli/resolve-primary.js): `ha.primary` / `ha.standby` name the Pulumi
- * stack serving each role, and each servers[] entry carries its own `stack`
- * (`${env}-primary` / `${env}-standby`, the identity a node is born with) and
- * no role. `vibecarbon failover` exchanges the two `ha` objects (swapHaRoles,
- * failover-guard.js). Nothing else moves: entry `name`s, the two stacks and
- * the WireGuard tunnel addresses keep their birth identity (the `-primary`
- * stack's node keeps 10.99.0.1, R11: re-addressing would rewrite the serving
- * primary's wg0 and replication overlay, which recreates its db).
- *
- * THE RECONVERGE (R12). `vibecarbon deploy` on such an environment resolves the
- * pair by ROLE (`planComposeHaReconverge`): the promoted node stays the primary
- * and the retired node is rebuilt as the new standby from it. Each node keeps
- * its stack (Pulumi `up` runs on both, nothing is replaced) and its birth tunnel
- * address; the reseed dials the promoted node's own address
- * (`wgIpOf({ stackIdentity })`). The promoted node's db is never stopped,
- * restarted or reseeded. It requires a finished failover:
- *   - no failover journal (`ha.failoverInFlight`): rerun `vibecarbon failover`;
- *   - the promoted node reads out of recovery;
- *   - DNS points at the promoted node: managed DNS is repointed by the deploy
- *     itself, manual DNS must be moved first (only while a reseed is due).
- *
- * Until a reconverge has verified streaming, `lastFailover` stays set, and a
- * second `vibecarbon failover` and `restore`'s standby re-seed refuse with the
- * reconverge (`vibecarbon deploy`) as the way back.
- *
- * This module does no I/O (failover-guard's swappedSinceLastDeploy is pure): the
- * readers the readiness check needs are injected,
- * so it is unit-tested against config fixtures and called at the very top of
- * executeDeployment, ahead of every infra mutation.
+ * A pair is saved as both HA tiers save it (resolvePair): `ha.primary` /
+ * `ha.standby` name the stack serving each role, and failover only swaps
+ * those (swapHaRoles). Entry names, stacks and WireGuard addresses keep their
+ * birth identity (R11: re-addressing would recreate the primary's db).
+ * `vibecarbon deploy` then reconverges by role (R12, `planComposeHaReconverge`):
+ * the promoted node stays primary and is never stopped or reseeded; the retired
+ * node is rebuilt as standby from it. It requires no failover journal, the
+ * promoted node out of recovery, and DNS on it. Until streaming is verified,
+ * `lastFailover` stays set and another failover or standby re-seed refuses.
+ * No I/O here: readers are injected, and it runs before any infra mutation.
+ * Why: docs/decisions/2026-12-02-one-saved-shape-for-an-ha-pair-one-reader-one-role-swap.md
  */
 
 import { resolvePair } from '../../cli/resolve-primary.js';
@@ -261,19 +242,11 @@ export function assertReseedTargetNotServing({ environment, target, state, domai
 /**
  * The reconverge preconditions (R12), read before any infra mutation: the
  * promoted node is out of recovery, DNS points at it, and the retired node is
- * not serving. Throws one line naming the cause and the command that fixes it.
- *
- * The DNS check protects the reseed only (a reseed must never wipe a node that
- * clients still reach), so a retired node already rebuilt (streaming from the
- * promoted primary with its identifier) skips it: a resolver hiccup or a
- * proxied domain must not refuse every later deploy of a reconverged pair.
- *
- * With managed DNS the deploy repoints the records itself (`repointDns`, a
- * provider write read back through the provider's own API) instead of
- * refusing: a failover whose DNS flip failed has no other CLI path back, since
- * this check would otherwise run before the deploy's own DNS step. The
- * provider's read-back is then the answer the reseed guard reads. Manual DNS
- * keeps the refusal, naming the exact records to set.
+ * not serving. Throws one line naming the cause and the fix. The DNS check
+ * guards the reseed only, so an already rebuilt retired node skips it. Managed
+ * DNS is repointed here (`repointDns`, read back through the provider's API),
+ * since a failed failover flip has no other CLI path back; that read-back is
+ * what the reseed guard reads. Manual DNS refuses, naming the records to set.
  *
  * @param {object} args
  * @param {{ promoted: { ip: string }, retired: { ip: string } }} args.plan

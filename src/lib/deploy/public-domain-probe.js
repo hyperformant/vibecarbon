@@ -3,21 +3,12 @@
  * machine: deploy's health and TLS probes, `vibecarbon status`'s readiness
  * and TLS rows, and deploy's failure diagnostics all go through here.
  *
- * Resolution goes through public DNS (makePublicDnsLookup), never the
- * operator's system resolver. Destroy deletes the record, and any query made
- * while it is gone is cached as NXDOMAIN for the zone's SOA minimum (30
- * minutes on DigitalOcean, an hour on Hetzner DNS). A redeploy inside that
- * window serves a healthy app the system resolver still calls nonexistent
- * (DO k8s-ha e2e, 2026-11-02: deploy passed, `status` seconds later said
- * `getaddrinfo ENOTFOUND`, because only deploy pinned its lookup). See
- * public-dns-lookup.js for why `dns.setServers` cannot do this and the socket
- * `lookup` option can.
- *
- * Trust policy, shared by every caller: full verification against the
- * platform roots, plus the vendored Let's Encrypt staging roots when
- * ACME_CA_SERVER points at staging (staging-ca.js). `verifyTls: false` is the
- * one opt-out, used only by the k8s health gate (effects/gates.js
- * probePublicHealth).
+ * Resolution always goes through public DNS (makePublicDnsLookup), so every
+ * caller sees what deploy saw; `status` once called a healthy redeploy
+ * ENOTFOUND because only deploy did. TLS: full verification against the
+ * platform roots plus the staging roots under a staging ACME_CA_SERVER;
+ * `verifyTls: false` only for the k8s health gate (probePublicHealth).
+ * Why: docs/decisions/2026-08-28-the-health-probe-resolves-through-public-dns-itself.md
  *
  * tests/unit/deploy/public-domain-probe-census.test.ts fails on any request to
  * an `https://${domain}` URL in src/ that does not route through this module.

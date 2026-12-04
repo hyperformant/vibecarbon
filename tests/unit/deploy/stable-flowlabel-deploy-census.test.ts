@@ -1,37 +1,16 @@
 /**
  * Every deploy sets net.core.txrehash=0 on every node it reaches over SSH,
- * before any image pull it makes there.
- *
- * Since v0.54.1 a server sets it at boot (stable-flowlabel-census.test.ts
- * holds every cloud-init to that, and has the RCA). A server made before then
- * never reads new user data, so it pulls with the kernel default: a socket's
- * IPv6 flow label changes when duplicate data arrives, GitHub's CDN routes
- * our ACKs to a server without the connection, and the pull is reset. The
- * k8s runtime base pull has no retry, so on k8s that fails the deploy.
- *
- * The setting rides the first remote command each node runs on the deploy's
- * way to its pulls, in the same ssh session, so no round trip is added:
- *   compose, compose-ha  check-db-ledger's read, on every server, ahead of
- *                        every step that pulls
- *   k8s, k8s-ha          the runtime base pull on the master (the pull with no
- *                        retry) and the pre-pull on every node, master, db and
- *                        static workers, both clusters on k8s-ha
- *   k8s-ha failover      the same pre-pull, on the standby's nodes
- *
- * What this walks, so a new path is drafted in rather than missed:
- *   - every tier the deploy knows (TIERS) names its carrier step, and every
- *     step its plan runs ahead of that carrier is named here as pulling
- *     nothing; the carrier itself has no when-gate, so it runs on every
- *     deploy, warm ones included;
- *   - each carrier's remote command as ssh receives it (runCommandAsync
- *     mocked), on every server or node, starts with the setting;
- *   - deployK3s pre-pulls every node address its infra outputs name;
- *   - every remote image pull command written in src/ is registered below
- *     with the step that runs it, which must come after its tier's carrier.
- *
- * Not walked: pulls nobody writes as a command (kubelet's, `compose up` of an
- * image the explicit pull already fetched, dockerd's FROM in a direct-mode
- * build). Each runs on a node a carrier above already reached, after it.
+ * before any image pull there, for servers made before v0.54.1 that never read
+ * the boot setting (stable-flowlabel-census.test.ts). It rides the first
+ * remote command each node runs on the way to its pulls, in the same ssh
+ * session: compose and compose-ha on check-db-ledger's read; k8s and k8s-ha
+ * on the master's runtime base pull and every node's pre-pull (both clusters
+ * on k8s-ha, the standby's on failover). Walked: every tier (TIERS) names its
+ * carrier step, steps ahead of it pull nothing, and the carrier has no
+ * when-gate; each carrier's command, as ssh receives it, starts with the
+ * setting; deployK3s pre-pulls every node address; every remote pull command
+ * in src/ is registered with its step, after its tier's carrier. Unwritten
+ * pulls (kubelet's, `compose up`, dockerd's FROM) run after a carrier.
  */
 import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';

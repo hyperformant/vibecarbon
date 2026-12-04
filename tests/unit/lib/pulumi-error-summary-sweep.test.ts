@@ -4,28 +4,12 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { summarizePulumiError } from '../../../src/lib/iac/index.js';
 
-// Call-site sweep for the `code: -2` defect.
-//
-// The Pulumi automation API's CommandError message is an ENVELOPE:
-//
-//     code: -2
-//     stdout: …
-//     stderr: …
-//
-// so the near-universal `err.message.split('\n')[0]` yields the literal string
-// `code: -2` and discards everything that matters. #248 introduced
-// summarizePulumiError and wired it into convergeClusterInfra's two aborts,
-// but eight other sites kept truncating — including, in the same file that
-// documents the defect, the diagnostic for the decision NOT to re-run `up`
-// on the stale-state recovery path.
-//
-// It cost a real RCA: the 2026-08-06 k8s-ha record attempt reported
-// `HA deploy failed — primary: code: -2` and nothing else, leaving the
-// failure to be reconstructed from perf timings.
-//
-// A unit test of summarizePulumiError itself cannot catch this — the helper
-// was always correct; the bug was every call site that didn't use it. So this
-// sweeps for the truncation pattern across the Pulumi-facing modules instead.
+// Call-site sweep for the `code: -2` defect. A Pulumi CommandError message is
+// an envelope (`code: -2`, then `stdout:` and `stderr:` lines), so
+// `err.message.split('\n')[0]` keeps only `code: -2`; a 2026-08-06 k8s-ha run
+// reported nothing else. summarizePulumiError (#248) was always right; the
+// bug is call sites that skip it, so this sweeps the Pulumi-facing modules
+// for the truncation pattern.
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 
 /** Modules that format errors originating from the automation API. */

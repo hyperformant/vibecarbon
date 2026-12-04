@@ -5,27 +5,13 @@ import { describe, expect, it } from 'vitest';
 import { sourceFiles } from '../../_shared/source-files.js';
 
 /**
- * CLASS (run 33287840597, hetzner compose backup, 2026-08-30 02:36Z): a
- * wal-g backup-push interrupted mid-upload (Hetzner Object Storage stale
- * frontend answered NoSuchBucket for an existing bucket) leaves a
- * sentinel-less orphan — base_…/ data files with no
- * `_backup_stop_sentinel.json`, because the sentinel is written LAST.
- * `wal-g delete before` then hard-crashes on EVERY subsequent run while
- * "retrieving permanent objects":
+ * An interrupted wal-g backup-push leaves a base_.../ with no
+ * `_backup_stop_sentinel.json` (written last), and `wal-g delete before` then
+ * fails on every run (run 33287840597, 2026-08-30); a retry cannot heal a
+ * missing object. wal-g's own `delete garbage BACKUPS` removes such leftovers.
  *
- *   ERROR: object 'base_000000020000000000000014_backup_stop_sentinel.json'
- *   not found in storage
- *
- * The withWalgStaleStorageRetry ladder re-ran the whole script 5 times and
- * every attempt failed on the same permanent orphan — a retry cannot heal a
- * missing object. The remedy is wal-g's own: `delete garbage BACKUPS`
- * ("deletes only leftover — partially deleted or unsuccessful — backups
- * files") swept BEFORE `delete before`, so an orphan from any earlier
- * interrupted push is removed instead of wedging retention forever.
- *
- * Census: every `wal-g delete before` call site in the template must be
- * preceded (same file) by the garbage sweep. The walk greps carbon/ so a
- * future backup surface (new mode, new script) is drafted automatically.
+ * Census: every `wal-g delete before` in carbon/ is preceded in the same file
+ * by the garbage sweep.
  */
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));

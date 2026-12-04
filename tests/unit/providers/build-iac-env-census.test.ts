@@ -1,23 +1,12 @@
 /**
- * buildIacEnv source-sweep census (2026-08 provider expansion, PR 3).
+ * Census: BaseProvider.buildIacEnv is the one way to build an IaC or
+ * provider-CLI env bag (single-token providers give `{ [CLI_TOKEN_ENV]:
+ * token }`, Scaleway its SCW_* triple). A hand-written
+ * `env[Provider.CLI_TOKEN_ENV] = token` sets one var, which breaks a
+ * multi-credential provider mid-`up` with an opaque auth error.
  *
- * BaseProvider.buildIacEnv is THE seam every IaC/provider-CLI subprocess
- * env bag must go through: single-credential providers contribute
- * `{ [CLI_TOKEN_ENV]: token }`, Scaleway contributes its SCW_* triple with
- * an actionable missing-var throw at deploy start. Before this seam,
- * four call sites (buildEnv in src/lib/iac/index.js, console.js's hcloud
- * invocation, shell.js's env export, diagnose.js's probe env) each
- * hand-wrote `env[Provider.CLI_TOKEN_ENV] = token` — a shape that writes
- * exactly ONE env var, which is silently wrong for any multi-credential
- * provider (the Pulumi Scaleway provider would run with a secret key but
- * no access key/project id and fail mid-`up` with an opaque auth error).
- *
- * This census bans the direct construction outside base.js so the seam
- * can't erode: a new call site that hand-writes the single-var shape
- * fails here, naming the file. READING `Provider.CLI_TOKEN_ENV` (banner
- * text, docs, error messages) stays legal — only the
- * `[<expr>.CLI_TOKEN_ENV]` computed-key/index construction is the
- * env-building idiom this bans.
+ * Bans the `[<expr>.CLI_TOKEN_ENV]` computed-key construction outside
+ * base.js; reading `Provider.CLI_TOKEN_ENV` for text stays legal.
  */
 import { readFileSync } from 'node:fs';
 import { join, sep } from 'node:path';

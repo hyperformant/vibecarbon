@@ -1,36 +1,18 @@
 /**
- * Compose-HA single-active-ACME-issuer policy — the compose mirror of
- * src/lib/deploy/k8s/acme-issuer-policy.js.
+ * Compose-HA single-active-ACME-issuer policy, the compose mirror of
+ * src/lib/deploy/k8s/acme-issuer-policy.js: only the node DNS points at (the
+ * primary) holds an armed ACME issuer, since an HTTP-01 order from the other
+ * node always fails and spends the shared failed-validation limit.
  *
- * THE PROBLEM: a compose-ha environment runs a full Traefik on BOTH nodes,
- * each with a `letsencrypt` resolver for the SAME names. Every certificate
- * validates with HTTP-01, and Let's Encrypt fetches the challenge from the
- * address the domain resolves to, so only the node DNS points at can ever
- * pass one. An armed issuer on the other node fails every order it places,
- * and each failure counts against Let's Encrypt's limit of 5 failed
- * validations per hostname per hour, which the serving node shares. Traefik
- * also never retries a failed first issuance until it restarts, so one
- * attempt made while DNS points elsewhere leaves that node on the default
- * certificate.
- *
- * THE POLICY: only the node DNS points at, the one in the PRIMARY role,
- * holds an armed ACME issuer.
- *
- *   - Deploy half: haWriteAcmeRoles writes `ACME_DISARMED_CA_SERVER` into
- *     the standby's `.env` (and explicitly empty into the primary's)
- *     BEFORE the stacks start. The Traefik `caserver` flag interpolates
- *     `${ACME_DISARMED_CA_SERVER:-${ACME_CA_SERVER:-<prod LE>}}`, so the
- *     standby's lego dials a reserved-`.invalid` host: instant NXDOMAIN,
- *     zero ACME traffic. The standby serves whatever certificate its
- *     acme.json holds, or the Traefik default one (accepted design; nothing
- *     probes the standby's TLS directly, and the DOMAIN always points at the
- *     active primary).
- *   - Failover half: disarmComposeAcme sets the key on the retired node
- *     BEFORE the DNS flip, best-effort; armComposeAcme empties it on the
- *     promoted node and recreates traefik (its container command is fixed at
- *     create time) only AFTER the flip, when the challenges reach it. Both
- *     follow demoteComposeWalgRole's failure semantics: a DR path never
- *     throws over cert re-arming.
+ * Deploy: haWriteAcmeRoles writes `ACME_DISARMED_CA_SERVER` into the
+ * standby's `.env` (empty into the primary's) before the stacks start; the
+ * Traefik `caserver` flag reads
+ * `${ACME_DISARMED_CA_SERVER:-${ACME_CA_SERVER:-<prod LE>}}`, so the standby
+ * dials a `.invalid` host. Failover: disarmComposeAcme sets it on the retired
+ * node before the DNS flip; armComposeAcme empties it on the promoted node and
+ * recreates traefik (its command is fixed at create) after the flip. Both are
+ * best-effort: a DR path never throws over cert re-arming.
+ * Why: docs/decisions/2026-08-28-one-certificate-issuer-per-ha-environment.md
  */
 
 import * as p from '@clack/prompts';

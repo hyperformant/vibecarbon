@@ -2,24 +2,11 @@
  * The directory each Pulumi workspace this process opens runs in, removed
  * when the process exits.
  *
- * Given no workDir, the Automation SDK (3.274.1) makes one per workspace
- * (mkdtemp `automation-*` under the OS temp dir) and never removes it. One
- * was left behind for every stack open, about 2,000 in /tmp by 2026-11-11.
- * Each holds the workspace's Pulumi.yaml (the backend URL, no credentials)
- * and, once the stack has settings, Pulumi.<stack>.yaml
- * with the stack's encryptionsalt, which the state backend holds too.
- *
- * No later process reuses one: every open makes a new workspace. Within this
- * process the Stack handed out runs every later command in its directory
- * (the passphrase probe, refresh, up, destroy), and a
- * caller may hold it until the command ends, so the directory lives until
- * the process exits. Its owner is temp-dir.js's exit sweep, not the end of
- * each command: commands end in many places (returns, process.exit on an
- * error, an uncaught throw), and 'exit' runs on all of them. cli.js turns
- * SIGINT into process.exit(130), so Ctrl-C runs it too; only a SIGKILL leaves
- * the directories behind, as every run did before. The temp-dir census
- * (tests/unit/lib/temp-dir-census.test.ts) lists makeWorkspaceDir as a maker
- * the exit sweep owns, for this reason.
+ * Without a workDir the Automation SDK makes an `automation-*` temp dir per
+ * workspace and never removes it (about 2,000 in /tmp by 2026-11-11). No later
+ * process reuses one, but this process's Stack runs every later command in it
+ * and a caller may hold it, so temp-dir.js's exit sweep owns it, not each
+ * command (tests/unit/lib/temp-dir-census.test.ts). Only a SIGKILL leaves it.
  */
 
 import { makeTempDir, removeTempDir } from '../temp-dir.js';

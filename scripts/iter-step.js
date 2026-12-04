@@ -1,51 +1,21 @@
 #!/usr/bin/env node
 /**
- * Pattern 2 iteration helper — re-runs a single CLI step against a kept
- * e2e rig.
- *
- * Workflow:
- *   1. Run the lifecycle once with `--keep` to stand up infra:
+ * Re-run a single CLI step against a kept e2e rig.
+ *   1. Stand the rig up, skipping the failing step:
  *        pnpm test:e2e:batch -- --scenario hetzner/k8s-ha --skip-steps failover,verify-failover --keep
- *      That skips the failing step, deploys + verifies, and writes a sentinel
- *      at tests/results/.rig-<provider>-<mode>.json instead of tearing down.
- *   2. Iterate the failing step against the surviving rig:
+ *      (writes tests/results/.rig-<provider>-<mode>.json instead of tearing down).
+ *   2. Iterate (timed, logged to tests/results/iter-*.log, non-zero on failure):
  *        node scripts/iter-step.js hetzner/k8s-ha failover
- *      Each call is timed, tee'd to
- *      tests/results/iter-<provider>-<mode>-<step>-<ts>.log, and exits
- *      non-zero on failure so xargs / shell loops can react.
- *   3. When done debugging, tear the rig down:
+ *   3. Tear down, with the lifecycle's cleanup (tests/e2e/utils/rig-teardown.ts):
  *        node scripts/iter-step.js hetzner/k8s-ha destroy -purge
- *      After the destroy it runs the cleanup the lifecycle runs after its
- *      own final destroy, which --keep skipped in step 1: the provider's
- *      orphan sweep, reaping local build images, then removing the rig file
- *      (tests/e2e/utils/rig-teardown.ts).
- *      -purge is required — plain destroy preserves the backup bucket by
- *      design (production recovery), so it gets none of that cleanup: the
- *      sweep would delete the very bucket it kept.
+ *      Plain destroy keeps the backup bucket, so it skips that cleanup.
+ * The scenario must be qualified `provider/mode`: two providers can keep the
+ * same mode, and a guess could point `destroy` at the wrong infra. Off CI,
+ * a step's `-y` adds this machine's address to the rig firewall
+ * (ensureOperatorIpAccess, src/lib/operator-ip.js); `status` does not, so
+ * from a new address run another step or `vibecarbon access add <cidr>`.
  *
- * The first argument is a QUALIFIED scenario token, the same `provider/mode`
- * identity the selection grammar uses (`--scenario hetzner/k8s-ha`). It is
- * required, not optional: two providers can keep a rig of the same mode
- * simultaneously, and guessing which one a bare `k8s-ha` meant would risk
- * pointing a `destroy` at the wrong live infra.
- *
- * Access: the rig's firewall opens SSH (22) and the k8s API (6443) only to
- * the addresses in its operatorCidrs, which start as the address of the
- * machine that deployed it (tests/e2e/utils/e2e-env.js e2eCliEnv). Off CI, a
- * step's own `-y` detects this machine's address and adds it, patching the
- * live firewall on every provider (ensureOperatorIpAccess, applyToFirewall
- * in src/lib/operator-ip.js), so a rig deployed elsewhere, or before your
- * address changed, comes back in reach. `status` is the one step that does
- * not: it never touches the allowlist, so from a new address its remote
- * health reads come back unavailable until another step (or
- * `vibecarbon access add <cidr>` in the rig's project dir) adds you.
- *
- * Usage:
- *   node scripts/iter-step.js <provider>/<mode> <step> [extra-args...]
- * Examples:
- *   node scripts/iter-step.js hetzner/k8s-ha failover
- *   node scripts/iter-step.js digitalocean/compose-ha failover -dry
- *   node scripts/iter-step.js hetzner/k8s scale
+ * Usage: node scripts/iter-step.js <provider>/<mode> <step> [extra-args...]
  */
 
 // First, before every other import: the same CLI home the run that kept the

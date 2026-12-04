@@ -3,28 +3,14 @@ import { auth } from '../auth';
 import type { HonoVariables } from '../types';
 
 /**
- * Resolve the caller's session from the auth cookie and put it on the
- * context: `user` and `session` (its assurance level is
- * `session.twoFactorVerified`, read by middleware/requireAal2.ts). Routes
- * check `c.get('user')` and return 401 when it is null.
- *
- * Every lookup reads the database, never the signed session-cache cookie.
- * The cache would keep a revoked session, a banned user, a demoted super
- * admin or a stale assurance level valid until it expires; nearly every
- * /api route acts on the caller's identity or role, so instead of sorting
- * routes into "sensitive" and not (and getting one wrong), none trust it.
- * The cost is one indexed session + user read per API request, on the
- * pool every route already uses. The cookie cache still spares the
- * browser client's own frequent /api/auth/get-session polls (Better Auth's
- * admin endpoints bypass it themselves).
- *
- * The health probes skip the lookup: they are public and polled often.
+ * Resolve the caller's session from the auth cookie into `user` and
+ * `session` (assurance: `session.twoFactorVerified`, see requireAal2.ts).
+ * Routes return 401 when `c.get('user')` is null. Every lookup reads the
+ * database, never the session-cache cookie, which would keep a revoked
+ * session, banned user, demoted admin or stale aal valid until it expires;
+ * the cost is one indexed read per API request. Health probes skip it.
  */
-/**
- * A banned user (ban not yet expired) is treated as signed out. Banning
- * already deletes the user's sessions and blocks new ones; this covers a
- * session that outlived that (defence in depth).
- */
+/** A banned user (ban not expired) is signed out; defence in depth. */
 function isBanned(user: { banned?: boolean | null; banExpires?: Date | null }): boolean {
   if (!user.banned) return false;
   return !user.banExpires || new Date(user.banExpires).getTime() > Date.now();

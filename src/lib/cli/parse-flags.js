@@ -1,41 +1,22 @@
 /**
- * Single-dash spec-driven flag parser.
- *
- * Vibecarbon's CLI uses single-dash flags only (`-h`, `-env prod`,
- * `-mode k8s`). Double-dash long flags (`--help`) are rejected — see
- * memory:feedback_cli_single_dash_flags. Each command exports a spec
- * declaring its flags + positionals; this parser walks argv against
- * that spec and returns `{ values, positional, errors }`.
- *
- * Why a shared parser:
- *   - Each command file used to hand-roll a `parseArgs(args)` loop.
- *     The result was inconsistent error handling, drift between long
- *     and short forms, and silent acceptance of typos.
- *   - With a shared parser driven by an explicit spec, every command
- *     gets the same diagnostics, and help-text generation has a single
- *     authoritative source (this spec, consumed by `cli/help.js`).
+ * Single-dash spec-driven flag parser (`-h`, `-env prod`; `--long` is
+ * rejected). Each command exports a spec of its flags and positionals, and
+ * every command gets the same diagnostics and help from it (`cli/help.js`).
  *
  * @typedef {object} FlagSpec
  * @property {string} name - canonical flag name (used as `-${name}` in argv).
- * @property {boolean} [boolean] - true for presence-only flags (`-l`, `-y`).
- *   Boolean and value are mutually exclusive; pick one.
- * @property {string} [value] - placeholder shown in help (e.g. `<name>`).
- *   When set, the parser consumes the next argv element as the value.
- * @property {string[]} [enum] - constrain a value flag to an allowed set.
- *   The parser emits an error if the supplied value isn't in this list.
- * @property {string[]} [helpEnum] - the subset of `enum` that help and the
- *   flag's error name; the rest are still accepted (a mode that works but is
- *   not offered).
+ * @property {boolean} [boolean] - presence-only flag (`-l`, `-y`); not with `value`.
+ * @property {string} [value] - help placeholder (`<name>`); consumes the next argv element.
+ * @property {string[]} [enum] - the allowed values; anything else is an error.
+ * @property {string[]} [helpEnum] - the subset of `enum` help and errors name;
+ *   the rest are accepted but not offered.
  * @property {string} [description] - human-readable description for help.
- * @property {boolean} [featured] - docs-only: README and AGENTS give this flag
- *   its own row under the command. The parser ignores it.
+ * @property {boolean} [featured] - docs-only: README and AGENTS give it its own row.
  *
  * @typedef {object} PositionalSpec
  * @property {string} name - identifier (used as the key in the result).
- * @property {boolean} [optional=false] - if false, missing this positional
- *   produces an error.
- * @property {boolean} [variadic=false] - if true, all remaining positionals
- *   are collected into an array under this name.
+ * @property {boolean} [optional=false] - if false, a missing one is an error.
+ * @property {boolean} [variadic=false] - collects all remaining positionals in an array.
  * @property {string} [description] - human-readable description for help.
  *
  * @typedef {object} CommandSpec
@@ -45,14 +26,12 @@
  * @property {PositionalSpec[]} [positional]
  *
  * @typedef {object} ParseResult
- * @property {Record<string, string|boolean|null>} values - flag values
- *   keyed by canonical name. Boolean flags default to false; value flags
- *   default to null.
+ * @property {Record<string, string|boolean|null>} values - flag values by
+ *   canonical name; booleans default to false, value flags to null.
  * @property {Record<string, string|string[]|undefined>} positional -
- *   positional values keyed by their declared name. Variadic positionals
- *   produce an array.
- * @property {string[]} errors - human-readable diagnostics. Empty when
- *   parsing succeeded; the caller decides whether to print and exit.
+ *   positionals by declared name; variadic ones are arrays.
+ * @property {string[]} errors - diagnostics; empty on success, and the caller
+ *   decides whether to print and exit.
  */
 
 import { c } from '../colors.js';

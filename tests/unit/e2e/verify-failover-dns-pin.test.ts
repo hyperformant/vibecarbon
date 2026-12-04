@@ -1,36 +1,15 @@
 /**
- * verify-failover DNS resolution pin + `dns_failover_flip`.
- *
- * LIVE RCA (hetzner/compose-ha, 2026-08-11, evidence-verified on the kept rig).
- * compose-ha failover repoints the environment by rewriting the apex + wildcard
- * A records. DNS-based failover inherently leaves clients on the OLD address
- * until their cached record expires — docs/rto-rpo.md bounds that tail by "the
- * 60s record TTL the failover flip writes" and counts it as part of the
- * published RTO, not as a deployment fault.
- *
- * The verifier was grading the deployment on that tail. Its checks resolved
- * through the operator's resolver chain, which was caught MID-TTL: the battery
- * SPLIT. auth_health / auth_signup / rest_api got a fresh answer, reached the
- * promoted node and passed; spa_auth_callback (404 "swallowed by the gateway"),
- * auth_signin + auth_admin_login (10s timeouts), db_schema (unqueryable) and
- * storage_upload (503 `{"message":"name resolution failed"}` — the retired
- * node's gateway failing to resolve its own stopped upstreams) got the stale
- * answer and hit the DEMOTED node. None of the failing request ids appeared in
- * the promoted node's gateway access log; everything healed at TTL expiry.
- *
- * The fix splits the verifier's job in two, and this file guards both halves:
- *   1. SERVING — pinned checks dial the promoted node directly while keeping
- *      the domain as Host + TLS SNI, so name-based routing and certificate
- *      validity are still fully exercised.
- *   2. PUBLISHING — `dns_failover_flip` queries the zone's AUTHORITATIVE
- *      nameservers (never the OS resolver, never a cache) and asserts the
- *      record actually moved.
- *
- * Neither half measures how long the operator's ISP cache holds a record.
- *
- * The last describe block is the FAMILY guard: a census that walks the check
- * registration for the failover step and fails if any HTTP check there can
- * reach the environment by a path the pin does not cover.
+ * verify-failover DNS pin and `dns_failover_flip`. A DNS failover leaves
+ * clients on the old address until the 60 s record TTL expires, which
+ * docs/rto-rpo.md counts in the RTO; checks resolving mid-TTL graded the
+ * deployment on that tail. So the verifier splits:
+ *   1. SERVING: pinned checks dial the promoted node, keeping the domain as
+ *      Host and TLS SNI;
+ *   2. PUBLISHING: `dns_failover_flip` asks the zone's authoritative
+ *      nameservers (never a resolver or cache) that the record moved.
+ * The last describe block is the family census: no failover-step HTTP check
+ * may reach the environment by a path the pin does not cover.
+ * Why: docs/decisions/2026-08-11-post-failover-checks-dial-the-promoted-address.md
  */
 
 import { PassThrough } from 'node:stream';

@@ -1,24 +1,15 @@
 /**
- * Names are `<project>-<env>-...`, so hyphens make different pairs the same
- * name: project `a-b` env `c` and project `a` env `b-c` both make `a-b-c`.
- * A destroy by name must never take the other pair's resource.
- *
- * - A firewall, VPC or SSH key by a name another pair's server also makes is
- *   not deleted by name (assertNoForeignNameClaim); destroy reports it
- *   unverified. DigitalOcean and Vultr keep both, and these three resources
- *   carry no project or environment of their own, so the servers' labels
- *   (project and environment as separate fields) are the proof.
- * - An autoscaled worker is ours only by its `cluster` AND `environment`
- *   labels, never by the network's name or by having no labels
- *   (cleanupAutoscalerWorkers).
- * - A create reuses a server of its name only when it carries every label
- *   the create sends (findReusableServer), on every provider.
- * - A server found by name is deleted only when its labels are ours
- *   (findOwnServerByName), and a refused lookup rejects.
- * - No server is deleted by its name: every server delete in src/ deletes an
- *   id it holds or a server it picked by its labels. The compose sweep took
- *   any server named like the environment's as well, the last such path.
- * - A listing destroy acts on is read whole: a short one throws.
+ * Names are `<project>-<env>-...`, so project `a-b` env `c` and project `a`
+ * env `b-c` both make `a-b-c`; a destroy never takes the other pair's resource:
+ * - a firewall, VPC or SSH key another pair's server also names is not
+ *   deleted by name (assertNoForeignNameClaim) but reported unverified;
+ * - an autoscaled worker is ours only by its `cluster` and `environment` labels;
+ * - a create reuses a server of its name only with every label it sends
+ *   (findReusableServer); one found by name is deleted only with our labels
+ *   (findOwnServerByName), and a refused lookup rejects;
+ * - every server delete in src/ deletes an id it holds or a label match;
+ * - a listing destroy acts on is read whole: a short one throws.
+ * Why: docs/decisions/2026-12-02-destroy-sweeps-and-lookups-never-read-an-error-as-gone-or.md
  */
 import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';

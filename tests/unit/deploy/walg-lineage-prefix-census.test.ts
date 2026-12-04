@@ -1,32 +1,17 @@
 /**
- * Census: one archive folder per database lineage (H1, B1, B8).
- *
- * The environment's WAL-G prefix used to be the archive itself, so a destroyed
- * and redeployed environment (a new database, a new system identifier)
- * archived into the folder the old database left: its first base backup
- * became LATEST over the old data, and its WAL segments landed in the same
- * wal_005/ the old timeline lives in. Now the environment's prefix is
- * WALG_S3_PREFIX_BASE and each lineage has its own folder under it, named by
- * its system identifier. carbon/volumes/db/walg-env.sh is the ONE place that
- * turns the base into WALG_S3_PREFIX, so the census holds:
- *
- *   (a) every WAL-G-using script, container or CLI-built exec script sources
- *       walg-env.sh before its first wal-g call (or is walg-env.sh). The k8s
- *       walg-restore init sources it only on a restore (C15), after the
- *       normal-boot exit and with RESTORE_LINEAGE required;
+ * Census: one archive folder per database lineage (H1, B1, B8), named by its
+ * system identifier under WALG_S3_PREFIX_BASE, so a redeployed environment
+ * never archives over the old one's LATEST and timeline.
+ * carbon/volumes/db/walg-env.sh alone turns the base into WALG_S3_PREFIX:
+ *   (a) every WAL-G script, container or exec script sources walg-env.sh
+ *       before its first wal-g call (the k8s walg-restore init only on a
+ *       restore, C15, with RESTORE_LINEAGE required);
  *   (b) WALG_PREVENT_WAL_OVERWRITE is "true" in the compose db env, the k8s db
- *       container, the walg-restore init and the backup CronJob, so a segment
- *       name already archived with other bytes is refused, never overwritten;
- *   (c) nothing under carbon/ or src/ sets WALG_S3_PREFIX except walg-env.sh
- *       and its byte-identical copy in configmap-walg.yaml (C16), and the
- *       two TLS snapshot uploads, which point `wal-g st put` at the TLS
- *       snapshot folder (backups/<p>/<e>/tls/<ca>, a sibling of walg/) and
- *       never at a lineage;
- *   (d) every WALG_S3_PREFIX_BASE construction carries an env segment (moved
- *       here from app-bucket-single-resolver-census arm (d), under the new
- *       name), except local dev's documented empty override.
- *
- * The walks list files, not sites, so a new wal-g caller is caught.
+ *       container, the walg-restore init and the backup CronJob;
+ *   (c) only walg-env.sh, its copy in configmap-walg.yaml (C16) and the two
+ *       TLS snapshot uploads (tls/<ca>, never a lineage) set WALG_S3_PREFIX;
+ *   (d) every WALG_S3_PREFIX_BASE carries an env segment, except local dev's.
+ * Why: docs/decisions/2026-10-31-backups-and-restores-prove-themselves.md
  */
 import { spawnSync } from 'node:child_process';
 import { load as loadYaml } from 'js-yaml';

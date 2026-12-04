@@ -1,77 +1,20 @@
 #!/usr/bin/env tsx
 
 /**
- * E2E Test Runner — interactive by default, batch with --batch.
+ * E2E test runner: pauses after each step, unless --batch.
  *
- * Primary entry point for running e2e tests. Executes deployment
- * scenarios step-by-step, pausing after each step in interactive mode so
- * a human (or Claude Code) can inspect output and decide how to proceed.
+ *   pnpm test:e2e -- --scenario hetzner/compose        # a bare run refuses
+ *   pnpm test:e2e -- --batch --provider digitalocean   # or --provider all
+ *   pnpm test:e2e -- --features=observability,redis    # add-ons on top of stock
+ *   pnpm test:e2e:batch -- --scenario hetzner/k8s-ha --skip-steps failover --keep
+ *   node scripts/iter-step.js hetzner/k8s-ha failover  # iterate on the kept rig
  *
- * Usage:
- *   pnpm test:e2e                    # Interactive (names its scenarios: a bare run refuses)
- *   pnpm test:e2e -- --batch         # Unattended / CI
- *   pnpm test:e2e -- --scenario hetzner/compose   # Run a single scenario
- *   pnpm test:e2e -- --provider digitalocean      # DO's default selection
- *   pnpm test:e2e -- --provider all               # every provider's defaults
- *   pnpm test:e2e -- --features=observability,redis    # Add-ons on top of stock
- *
- *   Every run is a stock deploy by default: the app and its database, no
- *   add-ons (tests/config.ts `e2e.features` is []). A scenario run with
- *   --features is recorded, but its numbers never reach the perf table or
- *   the deploy budgets (tests/e2e/utils/feature-set.js).
- *
- *   Selection grammar (tests/e2e/selection.ts) — scenario tokens are always
- *   `provider/mode` (e.g. `hetzner/k8s-ha`, `digitalocean/compose`), with an
- *   optional `-dnsProvider` refinement (`hetzner/k8s-ha-cloudflare`). Bare
- *   mode tokens and the old opt-in d1/d2/d3 tokens are not accepted — an
- *   invalid token throws a SelectionError (exit 2) naming the valid forms.
- *
- *   Pattern 2 — persistent rig + iterate one step (fastest debug loop):
- *     pnpm test:e2e:batch -- --scenario hetzner/k8s-ha --skip-steps failover --keep
- *     # ^ deploys + verifies, skips failover, leaves infra alive, writes
- *     #   tests/results/.rig-hetzner-k8s-ha.json with the rig coordinates.
- *     node scripts/iter-step.js hetzner/k8s-ha failover  # iterate the step
- *     node scripts/iter-step.js hetzner/k8s-ha destroy   # tear down
- *
- * Environment / credentials:
- *   REAL_INFRA=true              Required — safety gate
- *
- *   CLI home: every run uses ~/.vibecarbon-e2e, not ~/.vibecarbon, so test
- *   projects and deploy logs stay out of the developer's own registry and
- *   log folder (tests/e2e/utils/e2e-home.js). Deploy logs and failure
- *   diagnostics land in ~/.vibecarbon-e2e/logs. A preset VIBECARBON_HOME wins.
- *
- *   The runner resolves API tokens from process.env (CI / explicit shell
- *   export). Spawned CLI subprocesses inherit the same env, so a token set
- *   here is visible to every scenario's deploy/destroy/scale/etc. calls.
- *
- *   Local convenience: copy tests/.env.e2e.example to tests/.env.e2e and
- *   fill in your tokens — setupE2EEnv() (tests/e2e/utils/e2e-env.js) loads it
- *   into process.env at startup, before any token is read below. Real env
- *   always wins (a shell export or CI secret is never overridden).
- *   tests/.env.e2e is gitignored; never commit real tokens.
- *
- *   scripts/iter-step.js calls the SAME setupE2EEnv() + detectRunnerCidr() +
- *   e2eCliEnv(), so a step iterated against a kept rig runs under the
- *   runner's environment.
- *
- *   Access: the runner detects this machine's public address once per run
- *   (detectRunnerCidr) and every deploy opens SSH (22) and the k8s API
- *   (6443) to that one address, as a customer's firewall would. A run that
- *   cannot detect it stops before provisioning anything.
- *
- *   Which credentials a run needs is registry-driven (tests/config.ts
- *   `e2e.providers[provider].requiredEnv`) — a missing var aborts loudly,
- *   naming exactly the var and pointing at tests/.env.e2e. As of the two
- *   registered providers:
- *   HETZNER_API_TOKEN           Required for Hetzner scenarios (compute and
- *                                Hetzner DNS records)
- *   CLOUDFLARE_API_TOKEN        Required for Cloudflare-DNS scenarios
- *   DIGITALOCEAN_API_TOKEN      Required for DigitalOcean scenarios
- *                                (--provider digitalocean, opt-in only)
- *   HETZNER_ACCESS_KEY / HETZNER_SECRET_KEY               Required for every Hetzner scenario
- *   DIGITALOCEAN_ACCESS_KEY / DIGITALOCEAN_SECRET_KEY     Required for DigitalOcean scenarios
- *   DOCKER_HUB_USERNAME / DOCKER_HUB_TOKEN             Optional (raises pull rate limit)
+ * Scenario tokens are `provider/mode[-dnsProvider]` (tests/e2e/selection.ts).
+ * A run with --features never reaches the perf table or the deploy budgets.
+ * Needs REAL_INFRA=true. The CLI home is ~/.vibecarbon-e2e (e2e-home.js).
+ * Tokens come from process.env, filled from tests/.env.e2e by setupE2EEnv()
+ * (real env wins); tests/config.ts `requiredEnv` names what each provider needs.
+ * SSH and the k8s API open only to this machine's address (iter-step.js too).
  */
 
 // First, before every other import: sets VIBECARBON_HOME to the e2e home

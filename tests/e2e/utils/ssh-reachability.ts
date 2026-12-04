@@ -1,46 +1,16 @@
 /**
  * Per-run memo of hosts whose SSH port is provably unreachable, so a verify
- * step stops paying full retry budgets against a host that is not going to
- * answer.
+ * step stops paying full retry budgets against them. The harness opens :22
+ * only to the address detected at run start, so a mid-run change of this
+ * machine's public address black-holes it, and cloud firewalls drop: each
+ * attempt waits out a full connect timeout.
  *
- * Why this exists: on 2026-08-11 the d2/compose-ha verify-failover step burned
- * 1034s. The operator's public IP rotated mid-scenario, and every provider
- * scopes inbound :22 to the operator CIDR captured at deploy
- * (digitalocean-compose.js: `{ portRange: '22', sourceAddresses: allowedSshIps }`).
- * A cloud firewall DROPs — it does not reject — so every SSH attempt paid a
- * full connect timeout, serially, across three checks, while all 18 HTTP checks
- * against the same deployment passed. That combination (HTTP green, TCP :22
- * black-holed) has exactly one common cause worth naming up front, and this
- * module names it once and then fails fast.
- *
- * It holds for every run, CI included: the harness opens :22 (and the k8s API
- * on :6443) only to the address it detected at the start of the run, which
- * the runner logs as `Runner address: <cidr>` (e2eCliEnv in e2e-env.js; it
- * was open to the world in CI before). So a mid-run change of this machine's
- * public address black-holes :22. In CI nothing re-opens it before the run
- * ends, because under CI=true the CLI never re-detects the operator address.
- * On a laptop the next CLI command re-detects and patches the firewall, but
- * the harness's own SSH checks in between still time out.
- *
- * The distinction that makes this safe: a CONNECT timeout means the TCP
- * handshake never completed — nothing is listening for us at :22. That is a
- * property of the host/firewall, not of the moment, so it is worth memoizing. A
- * *banner exchange* timeout is the opposite: sshd is listening and answering,
- * it just dropped this session under a MaxStartups penalty during the verify
- * fan-out. Those must keep their retries, so they never enter the memo.
- *
- * BLAST RADIUS — the memo has no TTL, deliberately, and that is a real
- * trade-off worth knowing before you extend it. An entry is latched for the
- * whole scenario: once a host is condemned, every later SSH-gated check against
- * it fails fast, even if access is restored mid-run (the operator's IP comes
- * back, or `vibecarbon access add` is run by hand in another terminal). We
- * accept that because the alternative — re-probing on a timer — is what burned
- * 1034s in the first place, and because within one scenario a black-holed :22
- * effectively never comes back on its own. `resetSshReachability()` is called
- * per scenario in _run-lifecycle.ts so the latch cannot leak across scenarios
- * on recycled IPs. If a future caller needs recovery WITHIN a scenario, add an
- * explicit un-condemn (e.g. after re-asserting the operator CIDR) rather than a
- * TTL — a timer would silently reintroduce the serial-timeout burn.
+ * Only a connect timeout (the handshake never completed) is memoized. A banner
+ * exchange timeout (sshd answered, then dropped the session under MaxStartups)
+ * keeps its retries. No TTL: re-probing on a timer is the serial timeout burn
+ * this stops. resetSshReachability() runs per scenario in _run-lifecycle.ts;
+ * recovery within a scenario needs an explicit un-condemn.
+ * Why: docs/decisions/2026-08-11-an-unreachable-ssh-host-is-memoized-for-the-scenario.md
  */
 
 /** host -> the connect-timeout error text that first proved it unreachable. */

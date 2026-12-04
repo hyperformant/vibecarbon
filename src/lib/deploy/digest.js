@@ -47,21 +47,12 @@ export function digestDir(dir) {
 }
 
 /**
- * Deterministic digest of an EXPLICIT set of root-relative paths, each of which
- * may be a file or a directory.
- *
- * `digestDir` is the right tool when a step ships a whole tree (a rendered
- * bundle, a manifest directory). It's the wrong tool when the thing a step
- * consumes is a hand-picked subset of a much larger tree — digesting the whole
- * project directory to watch the app image's build context would fold in
- * `.vibecarbon/deploy-state-<env>.json`, which THIS deploy rewrites on every
- * step transition, so the gate would bust on every single run and turn the
- * most expensive step in the deploy into an unconditional one.
- *
- * Paths are de-duplicated and sorted, so the result is independent of the
- * caller's ordering. A missing path contributes a stable "absent" marker rather
- * than throwing: a path that is absent on both runs must not bust the gate, and
- * one that appears or disappears must.
+ * Deterministic digest of an EXPLICIT set of root-relative paths (files or
+ * directories). Use it instead of `digestDir` when a step consumes a subset of
+ * a larger tree: the whole project dir includes
+ * `.vibecarbon/deploy-state-<env>.json`, which every deploy rewrites, so the
+ * gate would never skip. Paths are de-duplicated and sorted; a missing path
+ * hashes as a stable "absent" marker, so appearing or vanishing busts the gate.
  *
  * @param {string} root Absolute path the entries are relative to.
  * @param {string[]} relPaths Root-relative file or directory paths.

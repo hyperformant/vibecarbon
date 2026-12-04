@@ -1,26 +1,15 @@
 /**
- * Census: a catch that rewraps a server command's failure does not lose the
- * CLI's own error code.
- *
- * When the operator's public IP changes mid-command, the ssh and kubectl
- * runners throw one error that says so and what to do, with the code
- * OPERATOR_IP_CHANGED (src/lib/operator-ip-guard.js). A catch that builds a
- * new error from it loses the code, and often the message too:
- * runKubectlWithRetry rebuilt it as "<what> failed with exit ?:" with nothing
- * after the colon, on every kubectl call of a deploy.
- *
- * The rule, as readOldServerEnv (src/scale.js) wrote it first: the handler
- * opens with
+ * Census: a catch that rewraps an ssh or kubectl runner's failure keeps the
+ * CLI's own OPERATOR_IP_CHANGED code (src/lib/operator-ip-guard.js). Every
+ * `catch` in src/ whose `try` calls such a runner and whose handler throws
+ * something else either opens with
  *
  *   if (err?.code === 'OPERATOR_IP_CHANGED') throw err;
  *
- * The class is every `catch` in src/ whose `try` calls an ssh or kubectl
- * runner and whose handler throws something other than the error it caught.
- * Each one either passes the coded error through before its own throw, or
- * hands the caught error to every error it builds as `cause`, or is listed in
- * KEPT with the reason its own message must stand.
- *
- * Read with vite's parseAst, so a comment never counts.
+ * or passes the caught error as `cause` to every error it builds, or is in
+ * KEPT with the reason its message must stand. Read with vite's parseAst, so
+ * comments never count.
+ * Why: docs/decisions/2026-12-02-a-rewrapped-ssh-or-kubectl-error-keeps-the-cli-s-own-error.md
  */
 import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';

@@ -2,26 +2,17 @@
  * TLS verdict for every tier (the deploy's TLS gate, effects/gates.js, and
  * compose-ha failover).
  *
- * THE RULE: a deploy reports its TLS state; it does not wait out a CA.
- * Issuance runs asynchronously (Traefik's ACME on compose, cert-manager on
- * k8s), so the domain can sit on a self-signed default for a while after
- * "success". The first answer was a hard gate (480s, then abort), which
- * failed deploys whose app was healthy only because a CA was slow. Now the
- * deploy looks for a trusted chain for one first-look window
- * (TLS_FIRST_LOOK_BUDGET_MS), then finishes either trusted or pending. A
- * pending deploy names the cause in one warning, records envConfig.tls for
- * `vibecarbon status`, and issuance is retried in the background: on compose
- * by the server's tls-retry cron (carbon/backup/tls-retry.sh), which restarts
- * Traefik because Traefik never retries a failed first issuance on its own,
- * and on k8s by cert-manager.
+ * THE RULE: a deploy reports its TLS state; it does not wait out a CA. It
+ * looks for a trusted chain for TLS_FIRST_LOOK_BUDGET_MS, then finishes
+ * trusted or pending. Pending names the cause in one warning and records
+ * envConfig.tls for `status`; issuance retries in the background (compose:
+ * tls-retry.sh restarts Traefik, which never retries a failed first issuance;
+ * k8s: cert-manager). Manual-DNS deploys get a shorter window: HTTP-01 cannot
+ * start until the customer points the domain.
  *
- * Shape: pure decision function (tlsVerdict) + a budgeted poll with
- * injectable probe/sleep/clock (the waitForPromotedApiServing pattern; unit
- * tests never open a socket) + the one real-socket probe.
- *
- * Manual-DNS deploys get a shorter courtesy window: the customer may not
- * have pointed the domain yet, and HTTP-01 issuance cannot even start until
- * they do (the documented "deploy first, point DNS after" flow).
+ * Shape: pure tlsVerdict, a budgeted poll with injectable probe/sleep/clock,
+ * and the one real-socket probe.
+ * Why: docs/decisions/2026-10-31-certificates-are-reused-and-first-issuance-does-not-block.md
  */
 
 import { connectPublicTls, probeTrustStore } from './public-domain-probe.js';
@@ -153,17 +144,11 @@ function tlsHandshake(domain, { ca, port, rejectUnauthorized, timeoutMs, lookup 
 }
 
 /**
- * Budgeted poll: keep probing until the apex serves a trusted chain or the
- * budget expires. Probe throws (connection refused, ENOTFOUND while DNS
- * propagates) are retryable — within the budget, "not reachable yet" and
- * "untrusted cert" are the same waiting game.
- *
- * `onPoll`, the k8s look's ACME issuance watchdog (acme-order-recovery.js),
- * is asked every WATCHDOG_EVERY_PROBES misses. The look can only see that the
- * domain still serves no trusted chain; the watchdog looks at the issuance
- * behind it, repairs a terminally failed Order, or answers
- * `{ action: 'abort', reason }`, which ends the look with that reason. It
- * fails open by contract, and a throw from it still costs only that poll.
+ * Budgeted poll until the apex serves a trusted chain; a probe throw (refused,
+ * ENOTFOUND) is just another miss. `onPoll`, the k8s ACME watchdog
+ * (acme-order-recovery.js), runs every WATCHDOG_EVERY_PROBES misses and may
+ * repair an Order or answer `{ action: 'abort', reason }` to end the look; a
+ * throw from it costs only that poll.
  *
  * @param {string} domain
  * @param {{

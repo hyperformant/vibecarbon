@@ -30,53 +30,19 @@ function getValidatedSiteUrl(): string {
 }
 
 /**
- * Internal endpoint for Traefik ForwardAuth middleware. NOT publicly
- * reachable: Traefik denies /api/_internal/verify-role on the public
- * entrypoint (internal-only middleware) and calls it over the internal
- * network; do not build client flows against it.
+ * Traefik ForwardAuth endpoint; NOT public (Traefik denies it on the public
+ * entrypoint and calls it internally). Checks the user has `?role=` or any
+ * of `?roles=a,b`. The only elevated platform role is `super_admin`; a
+ * user-defined `roles` list must ALWAYS include it.
  *
- * Verifies that the user is authenticated and has the required role. The only
- * elevated platform role is `super_admin` (`user.role`); there is no
- * platform `admin` role, so production gates use `?role=super_admin`. The
- * `?roles=a,b` (any-of) form exists for user-defined tiers. If you ever add
- * one, ALWAYS include super_admin so a super admin is never locked out.
- *
- * Usage:
- *   GET /api/_internal/verify-role?role=super_admin
- *   GET /api/_internal/verify-role?roles=editor,super_admin (any of these)
- *
- * Authentication: ONLY the HttpOnly `vc-admin-token` cookie, minted by
- * POST /api/v1/admin/forwardauth-cookie for super admins. It carries a
- * dedicated 1-hour ForwardAuth token (auth/forwardauth-token.ts), never a
- * session token. This route looks the token up by its hash, then the
- * session it is bound to, from the database every time (no cache, no
- * refresh), so an expired or forgotten token, or a signed-out, revoked or
- * banned session, is refused at once. NOT accepted:
- *   - the app's own session cookie (host-only; possession of it must never
- *     gate admin infra, and it is never sent to admin subdomains anyway);
- *   - `Authorization: Bearer` / `X-Forwarded-Access-Token`: no client holds
- *     a session token (it never reaches page JS), so these have no
- *     legitimate sender, and a tool's own API token in them must not be
- *     taken for a session.
- * While MFA is globally on (or its setting is unreadable), the session must have passed two-factor (aal2).
- *
- * Returns:
- *   200 - User authenticated and has required role
- *   401 - Not authenticated, or the session is gone, banned, or aal1 while
- *         MFA is on
- *   403 - Authenticated but missing required role
- *
- * Response headers (on success):
- *   X-User-Id: The authenticated user's ID
- *   X-User-Email: The authenticated user's email
- *   X-User-Role: The user's role (`user.role`)
- *   X-Authenticated-User: The authenticated user's email, consumed by
- *     Grafana's auth-proxy (GF_AUTH_PROXY_HEADER_NAME). Traefik copies this
- *     from the ForwardAuth response onto the upstream request. SECURITY: the
- *     header is only trustworthy because Traefik strips any client-supplied
- *     copy (strip-proxy-headers middleware) before ForwardAuth runs, and
- *     Grafana additionally restricts it to the proxy source IP via
- *     GF_AUTH_PROXY_WHITELIST. See services/observability H-9.
+ * Auth: ONLY the HttpOnly `vc-admin-token` cookie, a dedicated 1-hour
+ * ForwardAuth token (auth/forwardauth-token.ts) looked up by hash, with its
+ * session, in the database every time. Never the app's session cookie, a
+ * Bearer or X-Forwarded-Access-Token header. MFA on (or unreadable) needs
+ * aal2. Returns 200, 401 (no or dead session, aal1) or 403 (wrong role).
+ * On 200 sets X-User-Id, X-User-Email, X-User-Role and X-Authenticated-User
+ * (Grafana's auth-proxy; trusted only because Traefik strips client copies
+ * and Grafana allowlists the proxy IP; services/observability H-9).
  */
 
 const verifyRoleRoutes = new Hono<{ Variables: HonoVariables }>();

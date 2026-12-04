@@ -1,55 +1,16 @@
 /**
- * Terminology census: the retired stack's vocabulary stays retired.
+ * Terminology census: the retired stack's names stay retired, in every file
+ * the repo carries and in file paths (tracked, plus untracked not ignored).
+ * Why: docs/decisions/2026-10-16-supabase-replaced-with-postgres-and-libraries.md
  *
- * Every mode runs your own Postgres 17, the Hono app with Better Auth and
- * Drizzle, and Traefik; extras arrive through `vibecarbon add`. The services
- * the old stack shipped (its API gateway, REST layer, auth server, pooler)
- * are gone, and so are their names. This census fails when one of those
- * names comes back in any file the repo carries: code, comments, test names,
- * fixtures, docs, the template that ships to users (carbon/**), the add-on
- * services (services/**), agent guidance (.claude/**, carbon/.claude/**,
- * carbon/.windsurfrules, carbon/.cursor/**). File PATHS count too, so a
- * renamed directory cannot carry the old name.
- *
- * Match rule, built so camelCase and SCREAMING_CASE identifiers cannot hide
- * a term (`createSupabaseClient`, `gotrueUrl`, `anonKey`, `serviceRoleKey`,
- * `SUPABASE_URL` all hit):
- *   - supabase, gotrue, postgrest, supavisor, pgbouncer: matched anywhere,
- *     case-insensitive. They are distinctive enough that no English word or
- *     unrelated identifier contains them.
- *   - anon key, service role key, realtime secret: matched anywhere,
- *     case-insensitive, with an optional `_`/`-` between the parts. `anonkey`
- *     is not matched right after a `c` (`canonKey`).
- *   - kong: a short word that real words contain (`Hongkong`, `kongsberg`),
- *     so it needs a boundary that still understands camelCase. Three rules:
- *     (a) case-insensitive `kong` with no letter or digit before it and no
- *     letter after it (`kong`, `KONG_URL`, `kong-proxy`); (b) case-sensitive
- *     `Kong` with no lowercase letter after it (`KongPlugin`, `getKong`,
- *     `useKong()`); (c) case-sensitive `kong` with no letter or digit before
- *     it and an uppercase letter after it (`kongPlugin`). `Hongkong` and
- *     `kongsberg` pass every rule (a lowercase letter follows); `HongKong`
- *     would hit rule (b), an accepted false positive.
- *
- * Not enforced, on purpose: `service_role` (the secret scanner's JWT claim
- * check and the RLS foreign-role test name it legitimately), `studio`
- * (Drizzle Studio is a real tool here, and a future add-on may be one),
- * `pooler` and `realtime` (ordinary words; a future `vibecarbon add
- * realtime` would use the second). Their stale product uses were swept by
- * hand.
- *
- * Exemptions, kept minimal:
- *   - VENDORED: third-party text we do not edit. None today; an entry must
- *     name a real file.
- *   - This file, which has to spell the terms to search for them.
- *   - docs/history.md and docs/decisions/, the project history, which has to
- *     name what was replaced to record that it was.
- *   - SHIPPED_COPIES: a workflow as a release shipped it, byte for byte,
- *     which the upgrade tests need unchanged (upgrade knows one by its
- *     hash). Each must hash to a version SHIPPED_WORKFLOWS lists, so the
- *     exemption cannot hold anything else.
- *
- * Scope: tracked files plus untracked files git does not ignore, so a new
- * file is caught before its first commit.
+ * Matching, so camelCase and SCREAMING_CASE cannot hide a term:
+ *   - supabase, gotrue, postgrest, supavisor, pgbouncer: anywhere, any case;
+ *   - anon/service role key, realtime secret: any case, optional `_`/`-`;
+ *   - kong: no letter or digit before and no letter after (any case), `Kong`
+ *     with no lowercase after, or `kong` + uppercase with nothing before.
+ *     `Hongkong` passes; `HongKong` is an accepted false positive.
+ * Not enforced: `service_role`, `studio`, `pooler`, `realtime`. Exempt:
+ * VENDORED, this file, docs/history.md, docs/decisions/, SHIPPED_COPIES.
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';

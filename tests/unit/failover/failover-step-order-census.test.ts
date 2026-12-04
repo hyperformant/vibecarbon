@@ -1,42 +1,16 @@
 /**
- * Failover step-order census (HA-correctness Task 3, H1), both tiers.
- *
- * A planned failover is zero-data-loss only in this order:
- *   stopWriters (the outward signal; on k8s proven by writersGone, the
- *   quiesced pods actually gone) < fence (ALTER SYSTEM SET
- *   default_transaction_read_only = on) < terminate (no session opened before
- *   the fence survives) < captureLsn (the primary's final WAL position) <
- *   catchUp (the standby replayed up to it) < promote < dns.
- * compose-ha used to promote while the old primary's app kept taking writes,
- * and stopped it 2-6 minutes later: every write in that window was lost. k8s
- * quiesced first. Both tiers now share one catch-up gate, and this census pins
- * the order on each by recording the seams as they are called.
- *
- * fence, terminate, captureLsn and catchUp are recorded at the psql seam (the
- * SQL itself), so the census exercises the real shared fenceDatabaseWrites and
- * waitForStandbyCaughtUp and each tier's default wiring of them, not stubs. A
- * scale that was never confirmed is not the fence: k8s records writersGone only
- * when the real waitForAppTierGone reads the quiesced pods gone.
- *
- * Unplanned (the primary does not answer): promote < dns, and nothing is fenced
- * or read on the unreachable side before the promote.
- *
- * Both tiers arm the promoted side BEFORE pg_promote (D2), while the standby
- * is still in recovery (where archive_command never runs), and nothing
- * restarts the db: k8s applies the vibecarbon-db-role intent, then writes the
- * live role file; compose writes the host role file
- * (/opt/<project>/.vibecarbon-role) over ssh and reads it back. A failed arm
- * aborts before the promote and disarms the standby, unless an earlier run's
- * journaled promote may still land; a k8s standby db pod without the role
- * mount is refused at STEP 1, before anything changes.
- *
- * Both modes, both tiers: the first base backup on the new timeline
- * (pushBaseBackupAfterPromote, H2b) comes after the wal-g role move
- * (restorePromotedWalgRole / auditComposeWalgRole) and after the role-swap save that clears
- * ha.failoverInFlight (swapHaRoles, both tiers), and after the DNS
- * flip. It is anchored on those calls, not on the config save underneath.
- * A wal-g role move that failed skips it (one error names both), and a failed
- * push fails the command once the roles are saved.
+ * Step-order census (HA-correctness Task 3, H1), both tiers. Planned:
+ * stopWriters (k8s: writersGone) < fence < terminate < captureLsn < catchUp <
+ * promote < dns; unplanned: promote < dns, with nothing fenced or read on the
+ * dead side. The SQL steps are recorded at the psql seam, so the real
+ * fenceDatabaseWrites and waitForStandbyCaughtUp run. The promoted side is
+ * armed before pg_promote (D2) with no db restart; a failed arm aborts and
+ * disarms unless a journaled promote may land, and a k8s standby without the
+ * role mount is refused at STEP 1. The first base backup on the new timeline
+ * (pushBaseBackupAfterPromote, H2b) follows the wal-g role move, the role
+ * swap save (swapHaRoles) and the DNS flip; a failed move skips it, and a
+ * failed push fails the command after the save.
+ * Why: docs/decisions/2026-12-02-one-failover-flow-for-both-ha-tiers.md
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { listedFlip, writtenFlip } from '../../_shared/dns-flip-fake.js';

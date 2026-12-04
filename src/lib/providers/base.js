@@ -403,18 +403,10 @@ const DIAGNOSIS_READ_TIMEOUT_MS = 5000;
  * @property {string|null} [detail] - provider state worth reading beside it (Vultr's power and subscription, Scaleway's state_detail)
  * @property {string|null} created - when the provider says it was made
  * @property {string|null} location - datacenter, region or zone
- * @property {string|null} [plan] - the size the provider gave it, in its own
- *   words (Hetzner `server_type.name`, DigitalOcean `size_slug`, Linode
- *   `type`, Vultr `plan`, Scaleway `commercial_type`: the field each
- *   getServerSummary reads from the same response)
- * @property {string|null} publicIp - the public IPv4 the provider lists for
- *   it (the provider's getPublicIP), read from the same server read; null
- *   when it lists none
- * @property {string|null} privateIp - its address on the cluster's private
- *   network, as the provider lists it; null when it lists none or the read
- *   does not carry it
- * @property {string} [privateIpNote] - why `privateIp` is not known: a read
- *   that failed, or a server read that never carries it
+ * @property {string|null} [plan] - the size, in the provider's words (the field getServerSummary reads)
+ * @property {string|null} publicIp - the public IPv4 the provider lists; null when none
+ * @property {string|null} privateIp - its private-network address as listed; null when none or not in the read
+ * @property {string} [privateIpNote] - why `privateIp` is not known
  * @property {ServerProviderEvent[]} events - newest first, at most SERVER_VIEW_EVENTS
  * @property {string} [eventsError] - why the recent actions could not be read
  * @property {string} [eventsNote] - why this provider has none to read
@@ -752,20 +744,10 @@ export class BaseProvider {
   static WAIT_FOR_SERVER_TIMEOUT_MS = 300_000;
 
   /**
-   * Kubernetes cluster-addon asset identity — pure string data (C7c). The
-   * daemonset name, label selectors, and deployment name this provider's
-   * CCM/CSI addons register under, plus the env var name its CCM expects
-   * for network identity. No behavior of its own; consumers read these
-   * strings to interrogate/wait-on the addon resources.
-   *
-   * Consumers (reality-driven — only fields an actual call site reads are
-   * declared; see hetzner.js for the verbatim values each was hoisted
-   * from):
-   *   - scale.js's post-resize CSI-rollout wait (`csiNodeDaemonSet`)
-   *   - diagnose.js's network-section CCM/CSI log selectors
-   *     (`ccmSelector`, `csiControllerSelector`) and its CCM env-var probe
-   *     (`ccmDeployment`)
-   *   - shell.js's network env export + welcome banner (`networkEnvVar`)
+   * Names this provider's CCM/CSI addons register under, plus the env var
+   * its CCM reads for network identity (C7c). Only fields a call site reads:
+   * scale.js (`csiNodeDaemonSet`), diagnose.js (`ccmSelector`,
+   * `csiControllerSelector`, `ccmDeployment`), shell.js (`networkEnvVar`).
    * @type {{
    *   csiNodeDaemonSet: string,
    *   csiControllerSelector: string,
@@ -783,33 +765,13 @@ export class BaseProvider {
   };
 
   /**
-   * The Kubernetes StorageClass name this provider's CSI driver creates by
-   * default (e.g. Hetzner's `hcloud-volumes`, DigitalOcean's
-   * `do-block-storage`). k8s manifests that provision a
-   * PersistentVolumeClaim ship a `{{K8S_STORAGE_CLASS}}` placeholder — the
-   * provider-specific literal must never reach a checked-in manifest.
-   *
-   * Resolution is PRE-APPLY, not a deploy-time kubectl PATCH: unlike a
-   * Deployment's container image or a ConfigMap's data (mutable, patched
-   * AFTER `kubectl apply` elsewhere in `applyK3sManifests`), a PVC's
-   * `spec.storageClassName` is immutable once the object is created — the
-   * API server rejects any later patch to it. So the placeholder must be
-   * resolved BEFORE the manifest is ever applied.
-   *
-   * It is deliberately NOT resolved by `add.js` either (which copies these
-   * manifests out of the packaged `services/` dir into the user's project
-   * on `vibecarbon add observability`): `add` has no reliable
-   * per-environment provider signal — provider is resolved and persisted
-   * per-ENVIRONMENT at `deploy` time (`resolveProvider`,
-   * deploy/prompts.js), and `add` can run before any environment has ever
-   * deployed. The placeholder therefore survives `add` untouched and is
-   * resolved by `applyK3sManifests` itself (M3 Task 4:
-   * `renderK8sStorageClassPlaceholder`, deploy/k8s/k3s.js), which already
-   * has the deploy's authoritative resolved `ProviderClass` in scope. It
-   * renders a TEMP COPY of the manifest directory (never rewrites the
-   * project's own checked-in files) and points the apply at that
-   * copy — so the concrete literal exists before the object is ever
-   * created, and no placeholder ever reaches a live cluster.
+   * The StorageClass this provider's CSI driver creates (Hetzner
+   * `hcloud-volumes`, DigitalOcean `do-block-storage`). Manifests ship a
+   * `{{K8S_STORAGE_CLASS}}` placeholder that `renderK8sStorageClassPlaceholder`
+   * (deploy/k8s/k3s.js, M3 Task 4) fills in a temp copy before apply: a PVC's
+   * storageClassName is immutable once created, so it cannot be patched
+   * after. `add` leaves it alone, since the provider is chosen per
+   * environment at deploy.
    * @type {string}
    */
   static K8S_STORAGE_CLASS = '';
@@ -1199,22 +1161,12 @@ export class BaseProvider {
   static CLI_TOKEN_ENV = '';
 
   /**
-   * Build the env-var map an IaC/provider-CLI subprocess needs to
-   * authenticate as this provider — Pulumi's Automation-API child
-   * (`buildEnv`, src/lib/iac/index.js), the `hcloud` invocation in
-   * console.js, and the shell/diagnose kubectl+ssh env exports all merge
-   * this map instead of hand-writing `env[Provider.CLI_TOKEN_ENV] = token`
-   * (the build-iac-env-census test bans that construction outside this
-   * file).
-   *
-   * The default covers every single-credential provider:
-   * `{ [CLI_TOKEN_ENV]: token }`. A provider whose IaC tooling needs MORE
-   * than one variable (Scaleway reads the operator's SCALEWAY_* triple and
-   * EMITS the SCW_ACCESS_KEY / SCW_SECRET_KEY / SCW_DEFAULT_PROJECT_ID that
-   * the Pulumi provider requires) overrides this to return the full bag —
-   * and throws an actionable error naming any missing companion env var, so
-   * a misconfigured deploy fails at deploy start instead of mid-Pulumi with
-   * an opaque provider error.
+   * The env-var map a Pulumi or provider-CLI subprocess needs to
+   * authenticate as this provider. Callers merge it instead of writing
+   * `env[Provider.CLI_TOKEN_ENV] = token` (the build-iac-env-census test bans
+   * that outside this file). A provider needing more than one variable
+   * (Scaleway's SCW_* triple) overrides this and throws naming any missing
+   * companion var, so a bad config fails at deploy start, not mid-Pulumi.
    *
    * @param {string} token - The provider API token/secret (the value
    *   resolveProviderToken() returned for TOKEN_ENV).
@@ -1233,34 +1185,9 @@ export class BaseProvider {
    * Value for the `request_checksum_calculation` query parameter on this
    * provider's Pulumi S3 state-backend URL (`resolveBackendUrl`,
    * src/lib/iac/index.js). Empty string = leave Pulumi's own default alone.
-   *
-   * WHY THIS EXISTS — RCA, CI run 31663154544 (2026-08-13), `E2E (scaleway)`
-   * dead ~90s in at the FIRST state write, `pulumi stack select`:
-   *
-   *   error: write ".pulumi/meta.yaml": operation error S3: PutObject,
-   *   StatusCode: 400, InvalidRequest: Value for x-amz-checksum-sha256
-   *   header is invalid.
-   *
-   * Two upstream changes compose into that. Pulumi 3.256.0's
-   * `translateLegacyS3Params` (pkg/backend/diy/backend.go) injects
-   * `request_checksum_calculation=when_required` into EVERY `s3://` backend
-   * URL that sets a custom `endpoint` — which is all of ours — unless the URL
-   * or AWS_REQUEST_CHECKSUM_CALCULATION already pins a value. And the
-   * gocloud.dev it vendors (v0.46.1-0.20260629181806-a12ddce30739) implements
-   * that mode in blob/s3blob/s3blob.go:765 by sending the LITERAL SENTINEL
-   * `x-amz-checksum-sha256: UNSIGNED-PAYLOAD`. Real AWS S3 special-cases that
-   * string; a store that instead base64-decodes it as a 32-byte digest
-   * rejects the write. Scaleway is such a store.
-   *
-   * DELIBERATELY OPT-IN, NOT A GLOBAL FLIP. On that same run, on that same
-   * Pulumi 3.256.0, Hetzner (2h29m), DigitalOcean (1h45m) and Vultr (47m) all
-   * ran full green lifecycles — thousands of state writes — with the sentinel.
-   * They tolerate it. The opposite mode is not free: `when_supported` restores
-   * the v2 SDK's CRC32 aws-chunked streaming upload, which is exactly what
-   * Pulumi's injection was ADDED to work around for other third-party stores
-   * (pulumi/pulumi#23764, IBM COS). So flipping every provider would trade a
-   * proven-broken provider for three proven-green ones. Each provider declares
-   * what its own store accepts; silence means "Pulumi's default is fine here".
+   * Opt-in per provider, never a global flip: only a store that rejects
+   * Pulumi's `UNSIGNED-PAYLOAD` checksum sentinel (Scaleway) sets one.
+   * Why: docs/decisions/2026-08-13-the-state-backend-s-checksum-fix-is-scaleway-only.md
    *
    * @type {string} '' | 'when_supported' | 'when_required'
    */
@@ -1366,23 +1293,12 @@ export class BaseProvider {
   }
 
   /**
-   * Delete a server. Two modes, keyed on `options.waitUntilGone` (see
-   * hetzner.js's `deleteServer` for the canonical merged implementation —
-   * this doc mirrors its contract, not its wire-level implementation):
-   *
-   *   - `waitUntilGone` false/omitted (default — scale semantics): fire the
-   *     delete and return once the provider accepts it, without confirming
-   *     the resource is actually gone yet.
-   *   - `waitUntilGone` true (destroy semantics): delete and then poll
-   *     until the provider confirms the resource is gone, so a caller that
-   *     immediately recreates a same-named resource doesn't race the
-   *     provider's own asynchronous teardown (a recreate-before-drained
-   *     race can otherwise collide on a "name already in use" error).
-   *
-   * `options.onLeftover`: a provider whose server delete can leave a billed
-   * resource behind that nothing else finds (Scaleway's detached SBS
-   * volumes) hands it to this, as a ledger line, instead of only warning.
-   * Every destroy-side call passes it (tests/unit/destroy/entry-keep-class-table.test.ts).
+   * Delete a server. By default (scale) return once the provider accepts the
+   * delete; with `waitUntilGone` (destroy) poll until it is gone, so a
+   * same-named recreate does not hit "name already in use".
+   * `onLeftover` receives, as a ledger line, a billed resource the delete
+   * leaves that nothing else finds (Scaleway's detached SBS volumes). Every
+   * destroy-side call passes it (tests/unit/destroy/entry-keep-class-table.test.ts).
    *
    * @param {string|number} serverId
    * @param {{waitUntilGone?: boolean, onLeftover?: (line: ServerLeftover) => void}} [options]
@@ -1446,37 +1362,16 @@ export class BaseProvider {
   }
 
   /**
-   * What the provider itself says about one server, for the failure log of a
-   * command whose cluster node never joined or stopped answering
-   * (describeServersForLog, src/lib/deploy/k8s/node-join.js): its status,
-   * when and where it was made, and its recent actions. Twice a Hetzner
-   * database node was lost with nothing recorded of the server's own state
-   * (2026-11-06, 2026-11-27), and only the provider could have told a crash
-   * from a server that never booted or lost its network.
-   *
-   * Read-only and cheap: GETs only, each one attempt under
-   * DIAGNOSIS_READ_TIMEOUT_MS (_readForDiagnosis), never retried, since it
-   * runs on a failure path that must not wait on the API it describes. A
-   * failed read of the server throws; a failed read of its history is
-   * `eventsError` beside the status that was read (eventsOrWhyNot).
-   *
-   * The view also carries the server's public and private addresses as the
-   * provider lists them (`publicIp`, `privateIp`), from the server read it
-   * already makes: the failure says when the public one is not the address
-   * the command waited on, and the probe from the k3s server
-   * (node-join-probe.js) pings the private one (Vultr run 45956890734).
-   *
-   * What each provider reads: Hetzner GET /servers/{id} and its
-   * /servers/{id}/actions; DigitalOcean GET /droplets/{id} and its
-   * /droplets/{id}/actions; Linode GET /linode/instances/{id}, its
-   * /linode/instances/{id}/ips (the instance read carries no VPC address)
-   * and the account's /account/events for it; Vultr GET /instances/{id}
-   * only and Scaleway GET /instance/v1/zones/{zone}/servers/{id} only,
-   * because neither API keeps a history per server (their `eventsNote` says
-   * so).
-   * tests/unit/deploy/node-join-census.test.ts holds every registered
-   * provider to its own. A provider that cannot read a server's state at all
-   * keeps this stub, which says so, and the failure is logged without it.
+   * What the provider itself says about one server (status, origin, recent
+   * actions, public and private address), for the failure log of a cluster
+   * node that never joined (describeServersForLog, deploy/k8s/node-join.js).
+   * GETs only, one attempt each under DIAGNOSIS_READ_TIMEOUT_MS, never
+   * retried: it runs on a failure path. A failed server read throws; a failed
+   * history read is `eventsError`. Vultr and Scaleway keep no per-server
+   * history (`eventsNote`). tests/unit/deploy/node-join-census.test.ts holds
+   * every registered provider to its own; one that cannot read a server
+   * keeps this stub.
+   * Why: docs/decisions/2026-11-27-a-cluster-node-that-never-joins-fails-the-deploy-with-the.md
    *
    * @param {string|number} _serverId
    * @returns {Promise<ServerProviderView>}
@@ -1683,28 +1578,12 @@ export class BaseProvider {
   }
 
   /**
-   * Compute the updated firewall rule set admitting a peer's replication
-   * (WireGuard, udp/51821) endpoint, or null when no update is needed
-   * (idempotent no-op: the current peer's rule is the only WireGuard rule).
-   * Every implementation routes through replaceWireguardPeerRules (below), so
-   * a rule naming an old peer is always dropped; the census
-   * (wireguard-peer-rules-census.test.ts) walks the registry. Pure — no I/O,
-   * no `this` reference; each provider encodes its own firewall-rule wire
-   * shape (e.g. Hetzner's flat `{direction, protocol, port, source_ips}`
-   * vs DigitalOcean's `{protocol, ports, sources:{addresses}}`), so this
-   * moved onto the provider class rather than staying a free function in
-   * deploy/replication.js — the compose-ha and k8s-ha WireGuard-port openers
-   * call `provider.buildReplicationFirewallRules(...)` and never encode a
-   * rule shape themselves.
-   *
-   * Takes the provider's own FIREWALL OBJECT (the same shape returned by
-   * this provider's `findFirewallByName`), not a pre-extracted rules array —
-   * openers must hold zero field knowledge about where a provider's inbound
-   * rules live (Hetzner's flat `firewall.rules` vs DigitalOcean's
-   * `firewall.inbound_rules`). Each implementation extracts its own rules
-   * field as its first line. Returns the FULL replacement rules array in
-   * that same provider-native shape, ready to hand to that provider's
-   * `setFirewallRules`.
+   * The full replacement firewall rules admitting the HA peer's WireGuard
+   * (udp/51821), in this provider's native shape for `setFirewallRules`, or
+   * null when already correct. Pure. Every implementation routes through
+   * replaceWireguardPeerRules (wireguard-peer-rules-census.test.ts).
+   * Takes the firewall object, not its rules, so callers never know where a
+   * provider keeps its inbound rules.
    * @param {object} firewall - The firewall object as returned by this
    *   provider's findFirewallByName.
    * @param {string} peerIp - The peer node's public IPv4.
@@ -1747,22 +1626,15 @@ export class BaseProvider {
   }
 
   /**
-   * Whether a resource destroy's sweeps name is still on the account: the
-   * read that may take back a line they recorded about it
-   * (withdrawGoneSweepLines in src/destroy.js). A sweep's delete was refused
-   * or failed, a later step of the same destroy (the stack's second `pulumi
-   * destroy`) may have removed it since, and only this answer can say so.
-   *
-   * By the identity the sweep used: the backstop's firewall, SSH key or
-   * network by its exact name (deleteFirewallByName, deleteSSHKeyByName,
-   * deleteNetworkByName, `labels` being the stack's project and environment
-   * for a provider that tags its networks), and a reserved or floating IP
-   * by its address. Read only, never a delete.
-   *
-   * `false` only when the provider proves it is not there: a listing read
-   * whole without it (listedInWhole), or a read by address that answers
-   * not found. Anything else throws, so the line stays. Each provider
-   * answers the kinds its sweeps record; this default answers none.
+   * Whether a resource destroy's sweeps name is still on the account, so
+   * withdrawGoneSweepLines (src/destroy.js) can take back a line a later step
+   * of the same destroy made false. Read only, by the sweep's identity: a
+   * firewall, SSH key or network by its exact name (`labels` being the stack's
+   * project and environment for a provider that tags its networks), a reserved
+   * or floating IP by its address. `false` only on proof: a listing read whole
+   * without it (listedInWhole), or a read by address that answers not found.
+   * Anything else throws, so the line stays. This default answers no kind.
+   * Why: docs/decisions/2026-11-30-a-sweep-line-a-second-pass-made-false-is-withdrawn-on-the.md
    * @param {'firewall'|'ssh-key'|'network'|'reserved-ip'} kind
    * @param {string} _name - the name, or the IP's address
    * @param {{project?: string, environment?: string}} [_labels]
@@ -2183,22 +2055,12 @@ export class BaseProvider {
   }
 
   /**
-   * Returns server types available in the given region.
+   * Returns server types available in the given region. lib/server-types.js
+   * drops any entry whose `architecture` is not 'x86'/'amd64' (missing means
+   * x86), so ARM never reaches a prompt.
    *
-   * Each entry SHOULD carry an `architecture` field — 'x86' (or the equivalent
-   * 'amd64') for everything vibecarbon supports. The shared prompt builders in
-   * lib/server-types.js drop any entry whose architecture is neither, which is
-   * how "the CLI never offers a non-amd64 server type" is enforced without
-   * SKU-naming knowledge leaking out of the provider. An entry with no
-   * `architecture` is treated as x86, so a provider whose catalog is all-x86
-   * may omit it.
-   *
-   * The base answer suits a provider that sells no ARM (DigitalOcean, Linode,
-   * Vultr, Scaleway): the region's types from the live catalog
-   * (`_locationTypes`, `SERVER_TYPES`) smallest first, else the whole offline
-   * catalog (FALLBACK_SERVER_TYPES), every entry `architecture: 'x86'`. A
-   * provider with an ARM line or a per-region offline rule overrides it
-   * (HetznerProvider).
+   * The base suits a provider with no ARM: the region's live types smallest
+   * first, else FALLBACK_SERVER_TYPES. Hetzner overrides it.
    *
    * @param {string} region - Region ID
    * @returns {Array<{name: string, vcpu: number, ram: number, disk: number, architecture?: string}>}
@@ -2379,24 +2241,13 @@ export class BaseProvider {
   }
 
   /**
-   * Throw unless `serverType` is an amd64 SKU. The guard for every point where
-   * a server type that did NOT come from a filtered option list enters the
-   * system — `scale -type`, `failover -server-type`, the deploy prompt's
-   * `.vibecarbon.json`-seeded types, and the pilot-light failover's persisted
-   * `ha.standbyWorkerSpec.serverType` — so an ARM type fails loudly with a
-   * reason instead of being taken verbatim and provisioning hardware the amd64
-   * app image cannot run on.
-   *
-   * Throws rather than logging so it is callable from pure/library code; the
-   * interactive commands catch it and render `err.message` through clack.
-   *
-   * This hard rejection is the rule, including on the DR path: a failover that
-   * provisioned ARM workers would quiesce the primary and promote the standby
-   * before discovering the app image cannot exec there — trading a recoverable
-   * abort for an unrecoverable one. `HetznerProvider.resolveServerTypeForRegion`
-   * still performs an ARM→x86 *rescue*, but only on the deploy-time standby
-   * fan-out, whose inputs have already passed this guard in the deploy prompt;
-   * it is a belt-and-braces substitution, not the way an ARM type is handled.
+   * Throw unless `serverType` is an amd64 SKU. Guards every entry of a type
+   * that did not come from a filtered list (`scale -type`, `failover
+   * -server-type`, `.vibecarbon.json` types, the persisted
+   * `ha.standbyWorkerSpec.serverType`). Throws so library code can call it.
+   * Rejects on the DR path too: a failover onto ARM would promote the standby
+   * before finding the app image cannot run there.
+   * Why: docs/decisions/2026-07-30-amd64-is-the-one-server-and-image-architecture.md
    *
    * @param {string|null|undefined} serverType - The type to validate. Falsy
    *   values pass (callers use `null` to mean "not specified").
@@ -2469,35 +2320,19 @@ export class BaseProvider {
 
   // ============================================================================
   // ABSTRACT STATIC METHODS - IAC PROGRAM DISPATCH (CD2)
-  // Pulumi Automation-API programs — the resource-declaring closures that
-  // `upStack`/`getStackOutputs`/`destroyStack` (lib/iac/index.js) run — live
-  // in provider-specific modules under lib/iac/programs/ (e.g.
-  // hetzner-compose.js, hetzner-k8s.js for HetznerProvider). Those modules
-  // import `@pulumi/*` packages at THEIR OWN top level, which is fine — they
-  // only load when a statics below actually resolves them. Implementations
-  // of the statics below MUST dynamic-import their program module INSIDE the
-  // method body (never a top-level import in the provider class file) so
-  // `@pulumi/*` never enters THIS class's static-load graph: status.js and
-  // deploy.js import the provider class at CLI startup on every command, and
-  // a top-level `@pulumi/*` import here would regress startup latency for
-  // every command, not just deploy/scale.
+  // Programs live in lib/iac/programs/<provider>-<mode>.js. Implementations
+  // MUST dynamic-import them inside the method body: every command loads the
+  // provider class at startup, and a top-level `@pulumi/*` import would slow
+  // every command.
   //
-  // Frozen output contract (Pulumi stack outputs persisted by the
-  // state-tracker; deploy/scale resume reads these keys back from disk, so
-  // renaming/dropping one breaks resume for any in-flight deploy — see
-  // HetznerProvider.getComposeProgram/getK8sProgram for the verified-against-
-  // reality field list and the one documented default-on-absence case):
+  // Output contract (persisted; deploy/scale resume reads these keys back, so
+  // renaming one breaks an in-flight resume):
   //   compose: { serverIp, serverId, firewallId, sshKeyId }
   //   k8s:     { masterIp, masterPrivateIp, dbIp, dbPrivateIp,
   //              workerIps, floatingIp, networkId, sshKeyId, k3sToken,
   //              clusterName }
-  //   k8s without a floating IP (K8S_FLOATING_IP false, DigitalOcean and Vultr):
-  //     the same keys minus floatingIp; the domain points at masterIp.
-  //   k8s (DO-only additive, M3 Task 9c): vpcCidr — the Vpc's actual
-  //     ipRange, threaded to `applyK3sManifests` so DO deploys can extend
-  //     the S3-purposed NetworkPolicy egress rules (see DEFAULT_VPC_CIDR /
-  //     getS3EgressExtraCidrs above). Hetzner's program does not return
-  //     this key at all — its S3 endpoints never need the allowance.
+  //   no floatingIp when K8S_FLOATING_IP is false (domain points at masterIp).
+  //   DigitalOcean adds vpcCidr for the S3 NetworkPolicy egress (M3 Task 9c).
   // ============================================================================
 
   /**
@@ -2562,24 +2397,14 @@ export class BaseProvider {
   }
 
   /**
-   * Satisfy this cloud's "dedicated project" container for the deployed
-   * resources, where the cloud models one that needs post-hoc assignment.
+   * File the deployed resources into this cloud's project, where the cloud
+   * needs post-hoc assignment. The null default is correct where the token
+   * (Hetzner) or a request parameter (Scaleway) already scopes the project,
+   * or there is no project (Linode, Vultr). DigitalOcean overrides it: its
+   * account-scoped tokens put resources in the DEFAULT project.
    *
-   * Default: no-op returning null — the CORRECT implementation wherever the
-   * project concept is already satisfied by the credential (Hetzner: API
-   * tokens are project-scoped, the token IS the project selector) or by a
-   * request parameter (Scaleway: SCALEWAY_DEFAULT_PROJECT_ID scopes every
-   * call), and for clouds with no project concept at all (Linode, Vultr).
-   *
-   * DigitalOcean overrides this: its tokens are account-scoped and
-   * API-created resources land in the account's DEFAULT project unless
-   * explicitly assigned, so it find-or-creates a project named after the
-   * vibecarbon project and files this environment's resources into it.
-   *
-   * Call sites (deploy orchestrator, scale) treat this as best-effort:
-   * organizational filing must never fail a deploy that already succeeded,
-   * so they wrap it in try/warn — implementations should throw loudly on
-   * failure rather than soft-fail.
+   * Callers wrap this in try/warn (filing must never fail a deploy that
+   * succeeded), so implementations throw on failure rather than soft-fail.
    * @param {object} _opts
    * @param {string} _opts.projectName - vibecarbon project name
    * @param {string} _opts.environment - environment seed (prod, staging, …)
@@ -2720,15 +2545,9 @@ export class BaseProvider {
 
 /**
  * The one reconcile behind every provider's buildReplicationFirewallRules:
- * the WireGuard (udp/51821) rule follows the CURRENT HA peer. Every
- * WireGuard rule that is not exactly "admit the current peer" is dropped
- * (an old peer after a server replacement or role swap, a duplicate, a rule
- * naming several sources), one rule for the current peer is appended, and
- * every other rule is kept as read. Returns null when the rules already hold
- * exactly the current peer's rule and nothing to drop, so callers skip the
- * write.
- *
- * Each provider supplies only its rule shape, never the policy:
+ * drops every WireGuard (udp/51821) rule that is not exactly "admit the
+ * current HA peer", appends one that is, keeps every other rule. Null when
+ * nothing changes. Each provider supplies only its rule shape:
  * @param {object[]} rules - The provider-native inbound rules as read.
  * @param {string} peerIp - The current peer's public IPv4.
  * @param {{

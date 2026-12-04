@@ -1,25 +1,14 @@
 /**
- * The node runtime base's tag must move whenever the image's OWN inputs change.
+ * NODE_RUNTIME_IMAGE's tag (its `-r<N>` revision) must move whenever
+ * docker/node-runtime changes: a machine that holds the tag never sees a
+ * republish under it. Like db-image-fingerprint.test.ts, this hashes every
+ * file there except README.md, sorted by name, each as `name \0 contents \0`,
+ * against NODE_RUNTIME_INPUTS_SHA256 in src/lib/images.js.
  *
- * carbon/Dockerfile builds the app FROM NODE_RUNTIME_IMAGE by tag, and every
- * server and build machine that already holds that tag keeps using it: a
- * republish under an unchanged tag never reaches them, and the app's layers
- * would sit on a base other machines see differently. NODE_RUNTIME_IMAGE's
- * `-r<N>` revision is the slot for our changes, and this test makes forgetting
- * it impossible, exactly as db-image-fingerprint.test.ts does for the db
- * image: it fingerprints docker/node-runtime and compares with
- * NODE_RUNTIME_INPUTS_SHA256, committed next to the ref in src/lib/images.js.
- *
- * Hashing: every file in docker/node-runtime except README.md (docs, not a
- * build input), sorted by name, each as `name \0 contents \0`.
- *
- * The tag and the hash are a committed PAIR. Matching the hash alone would
- * let an input change ship by pasting the new hash under the old revision,
- * which is exactly the republish-under-one-tag this exists to stop. So the
- * pair is also compared with the one in each committed baseline git can show
- * (HEAD, and origin/main when fetched): the same tag with a different hash
- * fails. Locally HEAD is the last commit, so the pre-commit run bites; a
- * shallow CI checkout without origin/main checks against itself only.
+ * Tag and hash are a pair, also compared with each committed baseline git can
+ * show (HEAD, and origin/main when fetched): the same tag with a different
+ * hash fails, so pasting a new hash under the old revision cannot ship. A
+ * shallow CI checkout without origin/main checks itself only.
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';

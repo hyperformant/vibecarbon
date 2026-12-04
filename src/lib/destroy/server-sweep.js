@@ -1,35 +1,15 @@
 /**
- * DESTROY BACKSTOP: the compose tiers' environment-owned server sweep.
- *
- * The compose tiers reap each stack's server by its recorded id, else by its
- * stack's name (destroyComposeTier). `scale` makes a server neither knows: its
- * blue-green replacement, created outside Pulumi under a temporary
- * `${project}-${env}[-${role}]-new` name and renamed only at the end of a
- * successful migration. A scale killed in between leaves it running, in no
- * Pulumi state. Live receipt (2026-08-10, all-provider orphan audit): a killed
- * mid-scale compose-ha run left `<project>-e2-primary-new` and
- * `<project>-e2-standby-new` running, and the next destroy printed "No leaked
- * resources" with both in the listing it had just read.
- *
- * So after the per-stack deletes, this reads the provider's server listing
- * ONCE and accounts for every server still standing that belongs to this
- * environment. Anything found is deleted; a delete that fails is a LEAK; a
- * listing that could not be read in full is UNVERIFIED.
- *
- * Ownership is the labels alone (isEnvironmentOwnedServer), never the name.
- * Names are `<project>-<env>...`, and hyphens make two pairs one name: project
- * `a-b` env `c` and project `a` env `b-c` both make `a-b-c`, and a server made
- * by hand can carry any name (#651). Every server vibecarbon creates carries
- * the labels: the Pulumi programs through stackIdentity
- * (tests/unit/iac/server-create-timeouts-census.test.ts) and scale's
- * replacement through buildReplacementServerArgs.
- *
- * The k8s tiers have their own label-only sweep (destroy.js's
- * sweepOrphanedServers).
- *
- * `listServersDetailed`, never `listServers`: the latter soft-fails to `[]`,
- * and "the account is empty" and "we could not read the account" must not
- * render as the same verdict (PR #236's principle, applied here).
+ * Destroy backstop: the compose tiers' environment-owned server sweep. A scale
+ * killed mid-migration leaves its blue-green replacement
+ * (`${project}-${env}[-${role}]-new`) running in no Pulumi state, so after the
+ * per-stack deletes this reads the server listing ONCE and deletes every server
+ * of this environment still standing: a failed delete is a LEAK, a listing not
+ * read whole is UNVERIFIED (`listServersDetailed`, never the soft-failing
+ * `listServers`). Ownership is the labels alone (isEnvironmentOwnedServer),
+ * never the name. Every server vibecarbon creates carries them (stackIdentity,
+ * tests/unit/iac/server-create-timeouts-census.test.ts; buildReplacementServerArgs).
+ * The k8s tiers have their own sweep (destroy.js sweepOrphanedServers).
+ * Why: docs/decisions/2026-12-02-destroy-s-compose-sweep-takes-a-server-by-its-labels-never.md
  */
 
 import { tierOrNull } from '../deploy/tier-registry.js';

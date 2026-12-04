@@ -137,24 +137,11 @@ export function readProjectEnvFiles(cwd = process.cwd()) {
 export const APP_STORAGE_SECRET_PREFIX = 'VC_APP_S3_';
 
 /**
- * Find runtime env keys that would silently miss a deploy: set (non-empty)
- * in `.env.local` but empty or absent in `.env`.
- *
- * `vibecarbon deploy` ships `.env` as the server's runtime baseline
- * (renderBundle, deploy/bundle.js), while `.env.local` never leaves the
- * operator's machine. An operator who hand-edits only `.env.local` (e.g.
- * migrating values from another project instead of running `configure`)
- * deploys a server whose STRIPE_/SMTP_/etc. values are blank — the app comes
- * up healthy and fails only when the feature is exercised ("Billing is not
- * configured", vibecarbon.com 2026-08-22).
- *
- * Operator-secret keys (provider credentials) are excluded: those are
- * `.env.local`-only BY DESIGN (see config-registry.js) and stripped from
- * bundles, so their absence from `.env` is correct, not drift.
- *
- * A key non-empty in BOTH files with different values is NOT reported —
- * `.env` is the deploy baseline and a differing `.env.local` value is a
- * local-dev override, not missing production config.
+ * Find runtime env keys set in `.env.local` but empty or absent in `.env`.
+ * Deploy ships `.env` (renderBundle); `.env.local` never leaves the machine, so
+ * such a key deploys blank and the feature fails only when used. Operator
+ * secrets are excluded (`.env.local`-only by design), and a key set in both
+ * with different values is a local override, not drift.
  *
  * @param {string} [cwd] - Working directory (defaults to process.cwd())
  * @returns {string[]} - Sorted key names, empty when there is no drift
@@ -220,22 +207,12 @@ export const DEPLOY_REQUIRED_ENV = Object.freeze([
 
 /**
  * The keys a deploy needs that are empty or absent in `.env`, the file every
- * mode ships. One list for every mode: the `${KEY:?message}` markers of the
- * project's `docker-compose.prod.yml` (the secrets `vibecarbon create`
- * writes: BETTER_AUTH_SECRET, POSTGRES_PASSWORD, ...; `${KEY:-default}` and
- * bare `${KEY}` are not required), read from the file so the preflight and
- * compose agree by construction, plus DEPLOY_REQUIRED_ENV.
- *
- * Two callers, the same answer: the deploy's preflight (deploy.js, before
- * anything is provisioned) and the k8s deploy's load of the map it fills the
- * Secrets from (loadShippedEnv, deploy/k8s/k3s.js), which no caller of the
- * Secret apply can skip.
- *
- * Why a hard stop and not the findEnvDrift warning: a missing `.env` (fresh
- * clone, second worktree: it is gitignored) used to be warned about at step 0
- * and then fail at `start-compose-stack`, after the server was provisioned,
- * the image pushed and DNS repointed (vibecarbon-web prod move, 2026-09-15:
- * five minutes and a billed VM-hour into an outage).
+ * mode ships: the `${KEY:?message}` markers of `docker-compose.prod.yml`, read
+ * from the file so preflight and compose agree, plus DEPLOY_REQUIRED_ENV.
+ * Read by deploy.js's preflight, before anything is provisioned, and by
+ * loadShippedEnv (deploy/k8s/k3s.js), which every k8s Secret apply goes
+ * through. A hard stop, not a warning like findEnvDrift.
+ * Why: docs/decisions/2026-09-15-fixes-from-a-production-move.md
  *
  * @param {string} [cwd] - Working directory (defaults to process.cwd())
  * @returns {string[]} - Sorted key names, empty when the deploy can go on
@@ -344,30 +321,15 @@ export function setEnvVar(key, value, cwd = process.cwd(), { localOnly = false }
 let bootstrappedKeys = new Set();
 
 /**
- * Fold operator-secret provider credentials (Hetzner/DigitalOcean/Cloudflare
- * tokens, S3/Spaces keys — see operatorSecretKeys()) from the project's
- * .env.local into process.env, so every existing env-first credential
- * resolution site in the codebase picks them up unchanged.
- *
- * Called once at CLI startup (src/cli.js), before command dispatch.
- *
- * Design:
- * - ALLOWLIST ONLY: only keys in operatorSecretKeys() are ever copied out of
- *   .env.local. App secrets (STRIPE_SECRET_KEY, SMTP_PASS, …) never enter
- *   process.env via this path — that confines the blast radius (this process
- *   and everything it spawns: ssh, pulumi, docker) to exactly the provider
- *   credentials the resolution sites read.
- * - REAL ENV WINS: a key already present in process.env (shell export, CI
- *   secret, a value set earlier this same process) is left untouched — this
- *   loader only fills gaps, never overrides.
- * - A missing .env.local is a no-op. A file that doesn't parse cleanly is
- *   also tolerated: parseDotenv() never throws — lines it can't parse are
- *   simply skipped — so there is nothing further to guard here.
- * - In-process coherence: this function runs once at startup, not on every
- *   read. Any code elsewhere that PROMPTS the operator for one of these
- *   tokens and the operator accepts must set process.env[KEY] itself right
- *   after, so later env-first reads in the same process see the freshly
- *   entered value — this loader does not re-run mid-process.
+ * Fold operator-secret provider credentials (operatorSecretKeys()) from the
+ * project's .env.local into process.env, once at CLI startup (src/cli.js), so
+ * env-first credential reads pick them up.
+ * - Allowlist only: app secrets never enter process.env this way, which keeps
+ *   them out of everything this process spawns (ssh, pulumi, docker).
+ * - Real env wins: a key already set is never overridden.
+ * - A missing or malformed .env.local is fine (parseDotenv never throws).
+ * - It never re-runs: code that prompts for one of these tokens sets
+ *   process.env[KEY] itself.
  *
  * @param {string} [cwd] - Working directory (defaults to process.cwd())
  * @returns {Set<string>} - The operator-secret keys this call populated into

@@ -1,23 +1,13 @@
 /**
- * Coverage for `onboardDomain` in src/lib/scaleway-guided-setup.js — the flow
- * that keeps a Scaleway operator whose domain lives at another registrar from
- * being stranded on manual DNS with no explanation.
+ * `onboardDomain` (src/lib/scaleway-guided-setup.js): a Scaleway operator
+ * whose domain is at another registrar is not left on manual DNS.
  *
- * Kept in its own file rather than folded into a scaleway-guided-setup suite:
- * this is about DOMAIN onboarding, not credential onboarding, and the two have
- * different subjects (the Domains API vs the IAM triple).
- *
- * THE PROPERTY THAT MATTERS IS ORDER. Register → publish the `_scaleway-challenge`
- * TXT at the domain's CURRENT DNS host → wait for validation → and only THEN
- * move the nameservers. Doing the last step early is a permanent deadlock: the
- * domain delegates to Scaleway, Scaleway refuses to serve an unvalidated zone
- * (403 for the whole `checking` period, confirmed live over a 9-minute poll),
- * so the ownership record can never resolve. Everything below exists to make
- * the flow steer away from that, and name it when an operator is already in it.
- *
- * The second property: `ready: true` requires validated AND delegated. A
- * merely-validated domain would let the deploy write records into a zone
- * nobody is asking, then fail ACME.
+ * Order matters: register, publish the `_scaleway-challenge` TXT at the
+ * domain's CURRENT DNS host, wait for validation, and only then move the
+ * nameservers. Moving them first deadlocks: Scaleway answers 403 for an
+ * unvalidated zone, so the record never resolves. `ready: true` needs
+ * validated AND delegated, or the deploy writes records nobody serves and
+ * ACME fails.
  */
 import { stripVTControlCharacters } from 'node:util';
 import { beforeEach, describe, expect, it, vi } from 'vitest';

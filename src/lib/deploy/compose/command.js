@@ -1,25 +1,14 @@
 /**
- * The Compose command on a deployed server.
- *
- * A server's stack is a file set, not a file: docker-compose.yml, the prod
- * override, each enabled add-on's overlays, and on a compose-ha node the
- * replication overlay. A bare `docker compose` reads
- * docker-compose.yml alone. There app-migrate is a build with no image, so a
- * bare `run app-migrate` tried to build on the server, where there is no build
- * context, and every compose and compose-ha restore died at its migrate step
- * (DO compose-ha scale, 2026-11-04). Hand-rolled `-f` lists drifted the same
- * way before it (scale's redis set, compose-ha's 3-file db recreate).
- *
- * So the bundle renders ONE script, `vc-compose`, next to reconcile.sh, with
- * the deploy's own set (composeFileFlags in bundle.js, the only list). Every
+ * The Compose command on a deployed server. A bare `docker compose` reads
+ * docker-compose.yml alone, where app-migrate is a build with no image, so it
+ * tried to build on the server; hand-rolled `-f` lists drifted too. So the
+ * bundle renders ONE script, `vc-compose`, next to reconcile.sh with the
+ * deploy's own set (composeFileFlags in bundle.js, the only list). Every
  * server-side Compose call runs it: reconcile.sh, the systemd unit, the add-on
  * job, the backup and TLS scripts, and every command the CLI sends over ssh,
  * as `cd /opt/<project> && ${VC_COMPOSE} <args>`.
  * tests/unit/deploy/server-compose-command-census.test.ts refuses anything
- * else.
- *
- * Nothing here imports: bundle.js, the add-on job renderer and the remote
- * callers all read it without an import cycle.
+ * else. Nothing here imports, so every caller reads it without a cycle.
  */
 
 /** The script's file name, in the project dir next to reconcile.sh. */

@@ -79,27 +79,14 @@ function timeoutSignal(ms: number): AbortSignal {
 }
 
 /**
- * DNS-cache-bypassing fetch. Resolves the domain via Cloudflare/Google DNS
- * and connects directly to the IP with the correct Host header and TLS SNI.
- * Falls back to standard fetch if custom resolution fails.
- */
-/**
- * Wait (bounded) for `domain` to resolve to `expectedIp` on the pinned public
- * resolvers (1.1.1.1/8.8.8.8) — the same resolvers every check's dnsSafeFetch
- * uses. verify-failover calls this before its check battery: after a fast
- * failover the A-record flip may not have propagated yet, and the checks
- * would otherwise hit the OLD scaled-down primary (502 upstream /
- * "missing" tables — overnight 2026-07-09 run 2; masked before by the buggy
- * 4m48s readiness-gate stall). Best-effort: returns false on timeout so the
- * caller can proceed and let the checks fail loudly with fresh context.
+ * Wait, bounded, for `domain` to resolve to `expectedIp` on the public
+ * resolvers dnsSafeFetch uses (1.1.1.1/8.8.8.8), so verify-failover's battery
+ * does not hit the old primary before the flip propagates. Returns false on
+ * timeout, so the checks fail loudly with fresh context.
  *
- * DELIBERATELY UNPINNED. Its default resolver is `resolvePublicIp`, never
- * `resolveCheckIp` — under a resolution pin the latter would
- * hand back the pinned IP and this gate would return true instantly without
- * having observed a single real DNS answer. Its whole job is to watch the
- * PUBLISHED record move; a pin-aware version of it would be a false green.
- * (Whether the flip published at all is asserted separately and
- * authoritatively by `dns_failover_flip` — tests/e2e/checks/dns-flip.ts.)
+ * Deliberately unpinned: its default resolver is `resolvePublicIp`, never
+ * `resolveCheckIp`, which under a pin would return the pinned IP at once.
+ * Why: docs/decisions/2026-08-11-post-failover-checks-dial-the-promoted-address.md
  */
 export async function waitForDnsToPoint(
   domain: string,

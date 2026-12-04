@@ -1,30 +1,14 @@
 /**
- * Scaleway orphan sweep (2026-08 provider expansion, PR 3).
- *
- * Mirrors sweep-vultr.test.ts's contract pins via injected fakes: prefix
- * scoping on instance/volume/security-group/ssh-key identity, the
- * cross-run CSI-volume safety rule, deletes through the provider instance
- * API, the Object Storage bucket sweep, and enumeration-incomplete
- * accounting.
- *
- * Scaleway-specific pins on top of the family set:
- *   - the FLEXIBLE-IP arm (audit design flag 5: flexible IPv4s survive
- *     server deletion at €0.005/hr) — released only when unattached AND
- *     project-tagged, never on bare unattachment;
- *   - the per-AZ auto-created DEFAULT security group is never deleted
- *     (project_default guard on top of prefix scoping);
- *   - the bucket half walks BOTH Object Storage regions (whether Scaleway
- *     ListBuckets is region-scoped is unverified — walking both is the
- *     assume-region-scoped posture the audit prescribes);
+ * Scaleway orphan sweep. Mirrors sweep-vultr.test.ts's pins via injected
+ * fakes (prefix scoping, the cross-run CSI-volume rule, provider-API deletes,
+ * the bucket sweep, enumeration-incomplete accounting), plus:
+ *   - flexible IPv4s survive server deletion and bill, so one is released
+ *     only when unattached AND project-tagged;
+ *   - the per-AZ default security group is never deleted (project_default);
+ *   - the bucket half walks BOTH regions (ListBuckets scoping is unverified);
  *   - direct-API walks are page/per_page per ZONE (no cursor).
- *
- * Like Linode/Vultr, Scaleway has no anchor-bucket equivalent of DO's
- * vc-local-e2e (pure usage billing, no subscription), so the PROTECTED set
- * is pinned empty for structural parity.
- *
- * The cases every sweep shares (the empty project name, an unreadable
- * bucket listing, a "no such bucket" answer) run once per provider in
- * sweep-shared-cases.test.ts.
+ * PROTECTED is pinned empty (no anchor bucket like DO's vc-local-e2e).
+ * Shared cases run in sweep-shared-cases.test.ts.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ScalewayProvider } from '../../../src/lib/providers/scaleway.js';

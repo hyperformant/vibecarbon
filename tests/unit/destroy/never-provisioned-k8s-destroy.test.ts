@@ -1,24 +1,12 @@
 /**
- * Destroying a k8s environment whose deploy stopped before anything was made.
- *
- * Evidence (e2e hetzner/k8s final destroy, 2026-11-13): the deploy stopped
- * while creating the app bucket ("Nothing was provisioned"), so the
- * environment's entry is the deploy's skeleton: a mode and a storage record,
- * no servers, no ingress or floating IP, no kubeconfig, and no state bucket.
- * `vibecarbon destroy` then printed an UNVERIFIED pulumi-stack (the state
- * bucket's NoSuchBucket read as unverified) and a volume-identity line (the
- * PersistentVolume capture asked a cluster that never existed), kept the
- * entry, and every rerun did the same.
- *
- * Such a destroy is clean: no Pulumi stack (its state bucket is in no region
- * of the store) and no cluster to capture CSI volumes from. The same answers
- * stay loud whenever the record says infrastructure existed, or a kubeconfig
- * is there to ask.
- *
- * Runs the real k8s teardown effect over the real iac layer, with a mocked
- * Pulumi workspace whose select fails the way a missing bucket does, a fake
- * object store answering where the bucket lives, and a recording provider
- * that owns nothing.
+ * Destroying a k8s environment whose deploy stopped before anything was made
+ * (e2e hetzner/k8s, 2026-11-13): the entry is a skeleton with no servers, IPs,
+ * kubeconfig or state bucket, and destroy used to report an UNVERIFIED stack
+ * and a volume-identity line on every run. Such a destroy is clean; the same
+ * answers stay loud when the record says infrastructure existed or a
+ * kubeconfig is there to ask. Runs the real k8s teardown over the real iac
+ * layer with a mocked Pulumi workspace (select fails like a missing bucket),
+ * a fake object store and a provider that owns nothing.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';

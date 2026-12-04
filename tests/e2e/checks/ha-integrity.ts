@@ -1,42 +1,15 @@
 /**
- * HA integrity checks: the assertions that would have caught the bugs the
- * HA-correctness branch fixed, read from the OUTSIDE (SSH, the DNS provider's
- * own API), never from the CLI's exit code.
- *
- *   - dns_flip_verified       apex and wildcard A records read back through the
- *                             DNS provider's API equal the promoted side's IP.
- *                             (dns_failover_flip, checks/dns-flip.ts, asks the
- *                             zone's nameservers; this asks the provider's
- *                             record list, the read flipAndVerifyDns uses to
- *                             find stray records.)
- *   - old_primary_disarmed    the retired side's wal-g role file reads standby
- *                             (k8s: its intent too) and it carries the retired
- *                             marker its backup scripts refuse on
- *                             (src/lib/deploy/retired-fence.js).
- *   - primary_not_restarted   the serving primary's db container (compose) or
- *                             pod (k8s) has the same identity and start time
- *                             before and after a warm or reconverge deploy.
- *   - standby_db_created_once a cold k8s-ha deploy seeded its standby in place:
- *                             db-0 created once, its volume attached once,
- *                             `.vc-reseeded-from` written inside that pod.
- *   - reseed_in_place         a k8s-ha failover or restore reseed swapped a new
- *                             tree in with the same db-0, claim, volume and
- *                             VolumeAttachment. Both read objects and files,
- *                             never Events (they age out).
- *   - slot_capped             SHOW max_slot_wal_keep_size on the primary is 4GB.
- *   - app_endpoints_ready     the k8s app Service has a Ready endpoint after
- *                             the first deploy's db-0 recreate (no rollout
- *                             restart reconnects it any more).
- *   - second_failover_refused a failover before the reconverge deploy exits
- *                             non-zero naming `vibecarbon deploy`, and moves
- *                             no role.
- *
- * HA scenarios always have an SSH handle, so a missing one FAILS these checks
- * (it is never a skip): a refactor that loses the key or the retired IP must
- * not turn them into green or skipped no-ops (hollow-pass-census.test.ts).
- *
- * Every remote command here is fixed text built from config values (project
- * name, constants), never user input.
+ * HA integrity checks, read from outside (SSH, the DNS provider's API), never
+ * from the CLI's exit code: dns_flip_verified (the provider's record list holds
+ * the promoted IP; dns-flip.ts asks the nameservers), old_primary_disarmed (the
+ * retired side's role reads standby and it carries the retired marker),
+ * primary_not_restarted (same db identity and start time across a warm or
+ * reconverge deploy), standby_db_created_once and reseed_in_place (k8s-ha keeps
+ * db-0, its claim, volume and attachment, read from objects and files, never
+ * Events), slot_capped (max_slot_wal_keep_size 4GB), app_endpoints_ready (the
+ * k8s app Service is Ready after db-0's recreate) and second_failover_refused
+ * (a failover before the reconverge deploy exits non-zero, moving no role).
+ * A missing SSH handle fails, never skips (hollow-pass-census.test.ts).
  */
 
 import { resolvePair } from '../../../src/lib/cli/resolve-primary.js';

@@ -10,30 +10,11 @@ import { serverResourceOptions } from '../create-timeout.js';
 import { requireOperatorCidrs, sshKeyIdOutput, stackIdentity } from '../program-inputs.js';
 import { digitaloceanReplicationRules } from './digitalocean-k8s.js';
 
-// DO's user-data delivery pipeline double-encodes non-ASCII (RCA
-// 2026-07-25, droplet evidence: a rendered em-dash — UTF-8 `E2 80 94` —
-// arrived on the droplet as `C3 A2 C2 80 C2 94`, i.e. the UTF-8 bytes were
-// reinterpreted as Latin-1 and re-encoded to UTF-8 a second time). Decoded,
-// that sequence contains U+0080, a C1 control character the YAML spec
-// forbids anywhere, including comments — DO's cloud-init (PyYAML) rejects
-// the ENTIRE #cloud-config part with SCHEMA_ERROR, silently dropping the
-// Docker install steps and the ready-marker. b257af8's byte-fidelity pin
-// proved this repo's read -> splice -> Droplet-userData-input pipeline
-// emits clean, single-encoded UTF-8 throughout, so the mangling happens
-// downstream — most likely the vendored @pulumi/digitalocean /
-// terraform-bridge marshaling layer, or DO's own user-data ingestion —
-// neither of which is reachable or fixable from this repo.
-//
-// The durable sidestep, correct regardless of which downstream layer is
-// responsible: never hand DO user-data any non-ASCII byte in the first
-// place. ASCII-only output is the wire contract for DO user-data. Known
-// typography used in the shared cloud-init template is transliterated
-// explicitly (the map in providers/cloud-init-ascii.js, shared with
-// Scaleway); anything else non-ASCII (unexpected today — the shared file is
-// maintained outside this program) falls back to '?' rather than risk
-// shipping bytes the downstream pipeline can mangle into invalid YAML. The
-// Hetzner path is untouched: its user-data goes to the Hetzner API directly
-// with no observed mangling, so byte-identity there is preserved.
+// DigitalOcean user data must be ASCII-only: its pipeline double-encodes
+// non-ASCII bytes into a C1 control character, and cloud-init then drops the
+// whole #cloud-config part. Known typography is transliterated (the map in
+// providers/cloud-init-ascii.js, shared with Scaleway); anything else becomes '?'.
+// Why: docs/decisions/2026-07-25-digitalocean-user-data-is-ascii-only.md
 
 /**
  * This provider's compose-tier boot user-data: the shared one

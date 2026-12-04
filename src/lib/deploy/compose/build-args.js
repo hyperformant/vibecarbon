@@ -1,36 +1,16 @@
 /**
- * Collect VITE_* build args for compose production deploys.
+ * Collect VITE_* build args for compose production deploys. Vite inlines
+ * `import.meta.env.VITE_*` at build time, and the prod compose file pulls a
+ * pre-built image (`build: !reset null`), so the image vibecarbon builds itself
+ * (orchestrator.js / compose/ha.js) must pass them as `--build-arg`, or the
+ * bundle ships empty client config and the SPA fails at load.
  *
- * Why this exists: Vite inlines `import.meta.env.VITE_*` at build time —
- * the values are baked into the JS bundle that the browser downloads.
- * The Dockerfile declares matching `ARG VITE_*` directives. Without
- * `docker build --build-arg KEY=VALUE` flags, the ARGs default to empty
- * strings, `ENV VITE_*=$VITE_*` propagates "" to the Vite build, and the
- * shipped bundle carries empty client config (customer RCA: vibecarbon.com
- * 2026-05-19, the browser bundle shipped with empty client config and the
- * SPA failed at page load).
- *
- * Local dev sidesteps this via `docker compose up --build` reading
- * docker-compose.yml's `build.args:` block (which sources from .env.local).
- * Production uses docker-compose.prod.yml which does `build: !reset null`
- * — the prod stack pulls a pre-built image rather than building, so the
- * args block doesn't run. The image is built earlier by vibecarbon's own
- * code (orchestrator.js / compose/ha.js calling buildRemote or a plain
- * `docker build`), and THAT path was passing no build args at all.
- *
- * Selection rule: every key starting with `VITE_` is pulled through —
- * seeded from .env.local, then overridden by any non-empty value in `.env`
- * (the deploy's server-runtime baseline, so the client is built from the
- * same config the server runs with). VITE_PROJECT_NAME is forced to the
- * deploy's projectName (the operator might have changed it in .env.local
- * during local dev iteration).
- *
- * Nothing here depends on the environment: one image serves every
- * environment of a project. Values that differ per environment (the public
- * origin, analytics, which add-ons are on) are never VITE_*: the app reads
- * them at request time from its own runtime env
- * (carbon/src/server/lib/client-settings.ts, and services-status.ts for the
- * add-ons).
+ * Every `VITE_` key is taken from .env.local, overridden by a non-empty value in
+ * `.env`; VITE_PROJECT_NAME is forced to the deploy's projectName. One image
+ * serves every environment, so per-environment values are never VITE_*: the
+ * app reads them at request time (carbon/src/server/lib/client-settings.ts,
+ * services-status.ts).
+ * Why: docs/decisions/2026-12-02-per-environment-client-settings-are-runtime-values.md
  */
 
 import { existsSync, readFileSync } from 'node:fs';

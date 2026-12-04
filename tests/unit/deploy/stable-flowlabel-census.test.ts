@@ -1,33 +1,16 @@
 /**
  * Every node we boot sets net.core.txrehash=0 before it downloads anything, so
- * a TCP socket's IPv6 flow label never changes mid-connection.
- *
- * RCA 2026-11-06 to 2026-11-15: nine image pulls on fresh Linode nodes (compose
- * and k8s) failed with `failed to copy: read tcp [2600:3c05::...]->
- * [2606:50c0:800x::154]:443: read: connection reset by peer`, the k8s ones in
- * the runtime base prefetch, which fails the deploy. Probe 2026-11-15 (us-iad,
- * containerd pulling the deploy's images from boot): the resets came only on
- * Cloud-Firewalled nodes, and each node that saw one had
- * TcpExtTcpDuplicateDataRehash > 0 (0 on the clean node). The capture shows two
- * RSTs 0.5 ms apart answering our ACKs, one hop farther than the connection's
- * SYN-ACK, with another flow label: a GitHub server that never had the
- * connection. Linux v7.0: tcp_rcv_spurious_retrans rehashes the socket when
- * duplicate data arrives with a new flow label, and ip6_make_flowlabel derives
- * the label from that hash, so our ACKs take a new label and something on the
- * path picks the server by it. txrehash=0 is copied into every socket at
- * creation (af_inet.c, af_inet6.c) and stops both rehash paths.
- *
- * It only helps if it is set before the first download on every node class:
- * compose servers on every provider (bootcmd, ahead of runcmd's Docker
- * install), and the k3s master, db, static workers and autoscaler-created
- * workers (the shared snippet, ahead of the k3s install). So this walks every
- * k3s boot script and every provider's compose user data, not a hand list.
- * tests/unit/iac/docker-daemon-config-census.test.ts proves each compose
- * program hands its servers exactly getComposeUserData's text.
- *
- * Servers created before v0.54.1 never read this user data: every deploy sets
- * the same file and value on them over SSH, ahead of its pulls
- * (stable-flowlabel-deploy-census.test.ts).
+ * a socket's IPv6 flow label never changes mid-connection (Linux rehashes on
+ * duplicate data, the new label sent our ACKs to a CDN server without the
+ * connection, and pulls reset; the value is copied into each socket at
+ * creation). It must precede the first download on every node class: compose
+ * servers (bootcmd, ahead of the Docker install) and the k3s master, db,
+ * static and autoscaled workers (the shared snippet, ahead of the k3s
+ * install). So this walks every k3s boot script and every provider's compose
+ * user data; docker-daemon-config-census.test.ts proves each compose program
+ * hands its servers exactly getComposeUserData's text. Servers older than
+ * v0.54.1 get it on every deploy (stable-flowlabel-deploy-census.test.ts).
+ * Why: docs/decisions/2026-11-14-a-stable-ipv6-flow-label-stops-pull-resets.md
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

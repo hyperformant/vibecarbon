@@ -1,27 +1,13 @@
 /**
- * Deterministic per-cluster VPC range inside 10.128.0.0/10, chosen by an
- * FNV-1a hash of the cluster name. DigitalOcean takes a /20 (its default),
- * Vultr a /24.
- *
- * WHY DERIVED: DigitalOcean enforces VPC CIDR uniqueness across the whole
- * account, not per region (live-verified 2026-08-28, d4 run 1: the standby
- * stack's VPC create 422'd "overlaps with another VPC network in your
- * account" against the primary's identical range in a different region). A
- * fixed default therefore caps an account at one vibecarbon k8s cluster:
- * k8s-ha (two stacks) could never provision, and neither could a second k8s
- * environment. Vultr keeps an HA pair's two VPCs apart the same way.
- *
- * WHY THIS SPACE: 10.128.0.0/10 avoids everything else in play: k3s pod
- * 10.42.0.0/16 and service 10.43.0.0/16, the WireGuard transport
- * 10.99.0.0/30, DigitalOcean's own auto-generated default-VPC ranges
- * (observed in 10.100 to 10.126), and the legacy fixed 10.10.0.0/20 that
- * pre-derive DigitalOcean stacks still hold.
- *
- * WHY A HASH: the value must be convergent. Every re-run of the program for
- * the same cluster (deploy, scale converge, failover reconverge) must produce
- * the same range, or Pulumi would replace the VPC under a live cluster. Two
- * clusters colliding on a block (birthday over 1024 /20 or 16384 /24 slots)
- * fail loudly at the provider's VPC create.
+ * Deterministic per-cluster VPC range inside 10.128.0.0/10, from an FNV-1a
+ * hash of the cluster name: a /20 on DigitalOcean, a /24 on Vultr.
+ * Derived because DigitalOcean rejects a range used anywhere in the account,
+ * and Vultr keeps an HA pair's VPCs apart the same way. The space avoids k3s
+ * pods 10.42/16 and services 10.43/16, WireGuard 10.99.0.0/30, DigitalOcean's
+ * default VPCs (10.100 to 10.126) and the old fixed 10.10.0.0/20. A hash so
+ * every rerun for a cluster gets the same range (else Pulumi replaces the
+ * VPC); a collision fails loudly at the VPC create.
+ * Why: docs/decisions/2026-08-27-k8s-ha-on-digitalocean.md
  *
  * @param {string} clusterName - `${projectName}-${environment}` (stack env)
  * @param {20 | 24} [maskBits] - 20 (default, DigitalOcean) or 24 (Vultr)

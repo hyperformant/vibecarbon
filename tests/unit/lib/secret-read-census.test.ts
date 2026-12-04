@@ -1,26 +1,14 @@
 /**
- * Census: a command whose captured output holds a secret says so
- * (`secret: true`), so a failure neither echoes that output under CI or
- * DEBUG nor carries it on the error (runCommandAsync; the behaviour is
- * tests/unit/lib/command-secret-output.test.ts).
+ * Census: a command whose captured output holds a secret passes
+ * `secret: true`, so a failure neither echoes it under CI or DEBUG nor
+ * carries it on the error (tests/unit/lib/command-secret-output.test.ts). A
+ * compose login read once printed a server's docker login file into CI.
  *
- * A review found the compose login read printing a server's whole docker
- * login file into the CI log: the ssh client exited 255 after the remote
- * `cat` had printed it. The family is every read of:
- *
- * - a Secret's data (`kubectl get secret` with `-o json`, `-o yaml` or a
- *   `.data` jsonpath). `-o name` and a `.metadata` jsonpath print no data and
- *   are left out;
- * - a server file over ssh: its `.env` or `app.env`, its docker login file
- *   (/root/.docker/config.json), its kubeconfig (k3s.yaml). Every ssh
- *   command that names one of them is held to the rule, a write as much as a
- *   read: the census cannot tell them apart, and a write marked secret only
- *   loses a debug echo. The kubeconfig and the .env pull reach this machine by
- *   scp, file to file, with nothing on stdout, so scp is not a runner here.
- *
- * Read with vite's parseAst over every `.js` file under src/, so a comment
- * never counts. Each rule slices the call that runs the command, not the
- * file: a guard over a whole file passes while another call in it leaks.
+ * Covered: a Secret's data (`kubectl get secret` with `-o json|yaml` or a
+ * `.data` jsonpath; `-o name` and `.metadata` are not); any ssh command that
+ * names a server's `.env`, `app.env`, /root/.docker/config.json or k3s.yaml,
+ * write or read alike. scp copies file to file, so it is not a runner here.
+ * parseAst over src/; each rule slices the call, not the file.
  */
 import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';

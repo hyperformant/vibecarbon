@@ -197,26 +197,15 @@ export function fluxSystemSecretManifest({ privateKeyPem, publicKey, knownHosts 
 }
 
 /**
- * Give the cluster a new deploy key: host keys first (nothing is added
- * without them), then the new key at GitHub, then the Secret written whole,
- * and only then every other key titled for this cluster removed. Flux never
- * holds a key GitHub has already dropped.
- *
- * A Secret write that fails removes no key: kubectl can report a failure for
- * a write the API server committed (a lost response), so the cluster may hold
- * either key, and both still work. The error goes to the operator, and the
- * next run removes whichever key it does not write, by its title. A key left
- * at GitHub that no Secret holds opens nothing: its private half was never
- * kept.
- *
- * So once the Secret is written, a list or a delete of the old keys that
- * fails stops nothing: it is said once through `warn`, naming the title, and
- * every key it can still remove is removed. The next run removes the rest.
+ * Give the cluster a new deploy key: host keys, the new key at GitHub, the
+ * Secret written whole, and only then the cluster's other keys removed, so
+ * Flux never holds a dropped key. A failed Secret write removes no key
+ * (kubectl can report failure for a committed write); a stray key opens
+ * nothing and the next run removes it. Later failures only warn once.
  *
  * @param {{ env: NodeJS.ProcessEnv, owner: string, repo: string, envName: string,
  *   warn?: (line: string) => void }} args - env carries the cluster's
- *   KUBECONFIG; envName names the cluster; warn says what was left (the
- *   handover hands its caller's, to print once its spinner is done)
+ *   KUBECONFIG; warn says what was left, printed after the spinner
  * @returns {Promise<{ keyId: number, removed: number[] }>}
  */
 export async function rotateFluxDeployKey({

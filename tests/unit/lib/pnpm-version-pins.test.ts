@@ -1,41 +1,16 @@
 /**
- * Drift guard for the pnpm version, the pnpm-shaped twin of
- * tests/unit/lib/node-version-pins.test.ts.
+ * Drift guard for the pnpm version, twin of node-version-pins.test.ts. Root
+ * project only: carbon/ is an npm project and its package manager is not
+ * this repo's to pin.
  *
- * SCOPE: the ROOT project only. `carbon/` is deliberately excluded everywhere
- * below — it is an npm project by design, and its package manager is not this
- * repo's to pin. That exclusion is a boundary, not an oversight: a pnpm pin
- * appearing under carbon/ is someone else's decision, while a pnpm pin
- * appearing anywhere in root-owned files is drift this file must catch.
+ * The root package.json `packageManager` field is the one source of truth.
+ * `pnpm/action-setup` reads it when `version:` is omitted (and hard fails on
+ * "Multiple versions of pnpm specified" if both disagree); pnpm 10+ switches
+ * itself to it. CI once ran pnpm 9 for release and 10 for tests, all green,
+ * so the published tarball was resolved by a pnpm no test job ran.
  *
- * The single source of truth is the root package.json's `packageManager`
- * field. Nothing else names a pnpm version:
- *
- *   - `pnpm/action-setup` reads `packageManager` whenever its `version:` input
- *     is omitted, so every workflow derives rather than repeats. It is not
- *     merely redundant to set both — the action HARD FAILS with "Multiple
- *     versions of pnpm specified" when the two disagree, so a re-introduced
- *     `version:` is a broken job, not just a duplicated constant.
- *   - pnpm 10+ reads the same field itself and self-switches to that exact
- *     version before installing, so a laptop and a runner land on one pnpm
- *     with nothing to keep in sync.
- *
- * Written after CI was found running two pnpm majors at once with nothing
- * red: release.yml pinned `version: 9` while test.yml and e2e-us-perf.yml each
- * declared their own `PNPM_VERSION: '10'`. pnpm-lock.yaml is
- * `lockfileVersion: '9.0'`, which both majors read and write, so every run
- * stayed green — the published tarball was simply resolved and installed by a
- * pnpm that no test job had ever run. That is the failure mode this guards:
- * not a broken workflow, but a release whose dependency resolution nothing
- * upstream of it exercised.
- *
- * The inventory assertions are the load-bearing part (same idiom as
- * node-version-pins.test.ts and tests/unit/deploy/walg-dockerfile-arch.test.ts):
- * both the workflow list and the pnpm-literal list are DISCOVERED by walking
- * the tree and then compared against what is registered here, so a new
- * workflow that sets pnpm up — or any new file that writes a pnpm version into
- * a `RUN` line, a script, or a doc — has to be triaged here rather than
- * quietly escaping the sweep.
+ * The workflow list and the pnpm-literal list are discovered from the tree
+ * and compared with the registry here, so a new one must be triaged below.
  */
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';

@@ -1,23 +1,13 @@
 /**
- * Stack-state cleanup census — every tier's destroy plan must reconcile
- * Pulumi state with the teardown it just performed.
- *
- * The class (e2e run 32309395314, vultr compose restore, 2026-08-19):
- * a destroy path that reaps Pulumi-provisioned resources out-of-band and
- * leaves the stack state describing them, in a backend that persists across
- * destroys (717d49e7). Every tier provisions via `upStack`
- * (compose: effects/index.js; compose-ha: effects/compose-ha.js;
- * k8s/k8s-ha: k8s/k3s.js + iac/converge-cluster.js), so every tier's
- * destroy needs a stack-cleanup member:
- *   - k8s tiers: destroyStack inside `destroy-k8s-infra` runs
- *     `pulumi destroy` + `removeStack` (pinned by
- *     tests/unit/iac/destroy-stack-partial-detection.test.ts);
- *   - compose tiers: the `remove-stack-state` step (removeStackState,
- *     pinned by tests/unit/destroy/remove-stack-state-effect.test.ts).
- *
- * Walking TIERS (not a hand-list) drafts future tiers into the audited set:
- * a new tier whose plan lacks a recognized stack-cleanup step fails here
- * until it declares one.
+ * Census: every tier's destroy plan reconciles Pulumi state with the teardown
+ * it just performed, because the state backend outlives a destroy and a stack
+ * left describing deleted resources breaks the next deploy.
+ *   - k8s tiers: destroyStack inside `destroy-k8s-infra`
+ *     (tests/unit/iac/destroy-stack-partial-detection.test.ts);
+ *   - compose tiers: the `remove-stack-state` step
+ *     (tests/unit/destroy/remove-stack-state-effect.test.ts).
+ * Walks TIERS, so a new tier fails here until its plan declares one.
+ * Why: docs/decisions/2026-08-19-compose-destroy-removes-its-pulumi-stack-state.md
  */
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error — JS module without types

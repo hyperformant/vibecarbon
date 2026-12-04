@@ -1,39 +1,15 @@
 /**
- * Unit tests for the bounded wal-g retry over Hetzner Object Storage
- * read-after-write staleness (src/lib/deploy/walg-staleness.js and its two
- * compose call sites).
- *
- * THE INCIDENT (compose scale, e2e env e1, 2026-07-31 ~21:49Z)
- * -----------------------------------------------------------
- * Blue/green scale pushed a wal-g base backup from the OLD server (success),
- * then seconds later the NEW server's `restoreCompose` ran `wal-g backup-fetch`
- * and died on the very first S3 LIST:
- *
- *   INFO: Selecting the latest backup...
- *   ERROR: Failed to select backup: list folder in storage "default": failed to
- *   list s3 folder: 'backups/<project>/walg/basebackups_005/': NoSuchBucket:
- *     status code: 404, request id: tx…-nbg1-prod1-ceph5
- *
- * The bucket existed — the push into it had JUST succeeded from the other host.
- * The new server's first read landed on a Hetzner Object Storage frontend that
- * had not caught up. Same class as the pulumi stack-file / lock-blob 404s that
- * PR #220 recovered on the `up` path (src/lib/iac/index.js), in a fourth
- * spelling, on the same `nbg1-prod1-ceph5` backend.
- *
- * WHAT IS PINNED HERE
- * -------------------
- *  - the signature matcher, driven by the VERBATIM incident text, and the
- *    non-matching errors that must stay fatal;
- *  - the budget shape (5 attempts, 2/4/8/16s — PR #220's ladder) and that
- *    exhausting it propagates the ORIGINAL error, so a genuinely missing
- *    bucket is still a real answer;
- *  - the loud per-retry log line;
- *  - both compose call sites (fetch + push) through the real exec stack with
- *    only `runCommandAsync` mocked — the same reliable src-module mock
- *    compose-admin-user-retry.test.ts uses (node: builtins are NOT mocked;
- *    sshRunScript writes to a real temp dir);
- *  - the k8s walg-restore init container's bash mirror (its `bash -n` syntax
- *    check is the statefulset.yaml row of tests/unit/template/embedded-shell-syntax.test.ts).
+ * The bounded wal-g retry over Hetzner Object Storage read-after-write
+ * staleness (src/lib/deploy/walg-staleness.js, two compose call sites).
+ * Incident (compose scale, e1, 2026-07-31): the old server's base backup push
+ * succeeded, and seconds later the new server's backup-fetch got `NoSuchBucket`
+ * on its first LIST from a frontend that had not caught up (the class PR #220
+ * recovered for Pulumi state). Pinned:
+ *  - the matcher, on the verbatim incident text, and errors that stay fatal;
+ *  - 5 attempts at 2/4/8/16 s, then the original error (a missing bucket is
+ *    still an answer); a loud line per retry;
+ *  - both call sites through the real exec stack, only `runCommandAsync` mocked;
+ *  - the k8s walg-restore init's bash mirror (embedded-shell-syntax.test.ts).
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';

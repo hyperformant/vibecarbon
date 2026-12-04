@@ -1,26 +1,13 @@
 /**
- * BUG A — a killed mid-scale run's `-new` servers survived a GREEN destroy.
- *
- * Live receipt (2026-08-10 all-provider orphan audit): a compose-ha run was
- * killed during `scale`, leaving `<project>-e2-primary-new` and
- * `<project>-e2-standby-new` running. `vibecarbon destroy e2 -y -orphans -purge`
- * then reported "No leaked resources: every targeted resource was confirmed
- * deleted ... every provider listing was read in full" — with both servers
- * present in that listing. The teardown looked up exactly the two names the
- * DEPLOY creates; scale's temporary name was in no list it consulted, and in no
- * Pulumi state either (the replacement is created outside Pulumi, and a killed
- * run checkpoints nothing).
- *
- * The BACKSTOP is pinned here: a sweep after the tier teardown that takes
- * every server labelled for this environment, whatever its name, so anything
- * the per-stack lookups miss is deleted or reported LEAKED, and an unreadable
- * listing reports UNVERIFIED instead of silence. Both compose tiers run it
- * after their one teardown (destroyComposeTier); compose-teardown-stacks.test.ts
- * drives a compose-ha destroy whose `-new` server the sweep reaps.
- *
- * Ownership is the labels alone. A name in the environment's family once
- * sufficed too, which took another project's server (project `proj-e2` env
- * `standby-new` makes `proj-e2-standby-new`) or one made by hand (#651).
+ * BUG A: a killed mid-scale run's `-new` servers survived a green destroy
+ * (2026-08-10 orphan audit): the teardown looked up only the deploy's names,
+ * and scale's replacement is in no Pulumi state. Pinned: the backstop sweep
+ * after the tier teardown takes every server labelled for this environment,
+ * whatever its name, deleting it or reporting LEAKED, and an unreadable
+ * listing reports UNVERIFIED. Both compose tiers run it (destroyComposeTier;
+ * compose-teardown-stacks.test.ts reaps a `-new` server). Ownership is the
+ * labels alone, never the name (#651).
+ * Why: docs/decisions/2026-12-02-destroy-s-compose-sweep-takes-a-server-by-its-labels-never.md
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createLeakLedger } from '../../../src/lib/destroy/leak-ledger.js';

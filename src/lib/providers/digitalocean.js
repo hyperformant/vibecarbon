@@ -78,18 +78,11 @@ export { decodeLabels, encodeLabel, encodeLabels };
 
 /**
  * Walk every page of a DigitalOcean collection (`links.pages.next` says
- * whether another page follows), at most 20 pages. The one page walk every
- * listing in this file shares (walkPages), and digitalocean-dns.js's.
- *
- * Soft-fail: a non-ok page ends the walk and returns the rows read so far
- * with its `status`, and the `response`, its body unread, so the DNS backend
- * can throw the API's own message. `complete` is true only when the last page
- * was read, so a short or empty result with `complete: false` is not the
- * whole account.
- *
- * With `find`, the walk stops at the first page holding a matching row and
- * returns it as `match`, without reading the pages after it.
- *
+ * whether another page follows), at most 20 pages; shared by this file and
+ * digitalocean-dns.js. Soft-fail: a non-ok page returns the rows so far with
+ * its `status` and unread `response` (the DNS backend throws its message);
+ * `complete` false means a short result is not the whole account. With
+ * `find`, stops at the first page holding a match and returns it as `match`.
  * @param {string} token - DigitalOcean API token
  * @param {string} path - collection path with its `per_page` query, e.g.
  *   `/droplets?per_page=50`
@@ -650,25 +643,13 @@ export class DigitalOceanProvider extends BaseProvider {
   // fetchWithRetry/apiRequest) — see BaseProvider's doc.
 
   /**
-   * Resolve one `createServer` `sshKeys`/`sshKeyId` entry to a numeric DO
-   * ssh-key ID (M3 Task 5b Critical). DO's droplet-create `ssh_keys` field
-   * accepts only numeric IDs or fingerprints — NEVER names (unlike
-   * Hetzner's, which accepts either) — so a caller-supplied NAME (e.g.
-   * carbon-autoscaler's groups.js, which passes
-   * `sshKeys: [this.config.sshKeyName]` generically across every provider)
-   * must be resolved before it ever reaches the request body, or DO 422s on
-   * every CA-initiated create.
-   *
-   * Numeric IDs (number, or a string of only digits) pass through
-   * UNCHANGED — zero extra API calls — so every existing numeric-ID caller
-   * (scale.js's replacement-server path, the compose Pulumi programs) stays
-   * byte-identical to before this method existed. Note the type is
-   * preserved, not coerced: a numeric-string entry stays a string.
-   *
-   * Paginates `/account/keys` (same per_page=50 + guarded links.pages.next
-   * walk as listServers) since an account can hold more keys than one page.
-   * Throws loudly on no match — a silent skip would create a droplet nobody
-   * can SSH into, which is worse than refusing the create outright.
+   * Resolve one `sshKeys`/`sshKeyId` entry to a DO ssh-key ID (M3 Task 5b).
+   * DO's `ssh_keys` takes only IDs or fingerprints, never names, and the
+   * autoscaler passes a name (`sshKeys: [this.config.sshKeyName]`), which
+   * DO 422s. Numeric IDs (number or digit string) return unchanged, type
+   * kept, with no API call. Names are looked up across every page of
+   * `/account/keys`; no match throws, since a droplet nobody can SSH into is
+   * worse than a refused create.
    * @param {string|number} entry
    * @returns {Promise<string|number>}
    */
@@ -698,47 +679,29 @@ export class DigitalOceanProvider extends BaseProvider {
   }
 
   /**
-   * Create a new DigitalOcean droplet. DO droplet names are NOT unique
-   * (unlike Hetzner's uniqueness_error) — POSTing a duplicate name silently
-   * creates a second droplet instead of erroring, which would leak resources
-   * on any create-then-resume path. So, unlike Hetzner's recover-after-error
-   * pattern, this asks findReusableServer FIRST and short-circuits with an
-   * existing droplet that carries this create's labels (reused:true) before
-   * ever POSTing, which prevents the duplicate rather than recovering from it.
+   * Create a DigitalOcean droplet. Droplet names are not unique (a duplicate
+   * POST makes a second droplet), so findReusableServer is asked before the
+   * POST, and a droplet carrying every label of this create is returned
+   * (reused:true). Why: docs/decisions/2026-12-02-a-create-reuses-a-server-of-its-name-only-by-its-labels.md
    * @param {object} config
    * @param {string} config.name
    * @param {string} config.region
    * @param {string} config.serverType - droplet size slug
    * @param {string} config.image
-   * @param {(string|number)[]} [config.sshKeys] - SSH key ID(s) OR name(s) —
-   *   this is what scale.js's buildReplacementServerArgs and (M3 Task 5b)
-   *   carbon-autoscaler's groups.js actually send (see base.js:268's
-   *   abstract createServer doc). A non-numeric entry is resolved to an ID
-   *   via `_resolveSshKeyId` before it reaches the request body — DO's API
-   *   accepts only numeric IDs/fingerprints, never names.
+   * @param {(string|number)[]} [config.sshKeys] - SSH key IDs or names; a name is
+   *   resolved by `_resolveSshKeyId`, since DO's API accepts only numeric
+   *   IDs/fingerprints.
    * @param {string|number} [config.sshKeyId] - single SSH key ID/name, fallback
    * @param {object} [config.labels]
    * @param {string} [config.userData]
-   * @param {(string|number)[]} [config.networks] - VPC id(s). When a
-   *   non-empty array is given, `networks[0]` becomes the droplet's
-   *   `vpc_uuid` (M3 Task 1 — CA-spawned k8s workers must join the cluster
-   *   VPC; `groups.js` passes `networks:[networkId]`). Omitted entirely when
-   *   absent/empty, so compose-tier callers (which never pass `networks`)
-   *   POST the exact same body as before this field existed.
-   * @param {(string|number)[]} [config.firewalls] - Firewall id(s) to attach
-   *   the new droplet to. DO has no create-time firewall field, so this is a
-   *   second, additive API call after the droplet exists; if it fails the
-   *   droplet is deleted rather than left unfirewalled.
-   *
-   *   This used to be ACCEPTED BUT IGNORED, on the reasoning that DO firewalls
-   *   attach by TAG. That is true of the K8S program
-   *   (digitalocean-k8s.js's `Firewall({tags:[clusterTag]})`, which is why
-   *   CA-spawned workers are covered automatically) but NOT of the COMPOSE
-   *   one, which scopes by `dropletIds` (digitalocean-compose.js:228). So the
-   *   scale path's blue-green replacement droplet — created outside Pulumi —
-   *   was covered by nothing at all. Honoring the field converges both
-   *   providers on one provider-neutral call site
-   *   (scale.js's buildReplacementServerArgs, groups.js's createConfig).
+   * @param {(string|number)[]} [config.networks] - VPC id(s); `networks[0]`
+   *   becomes `vpc_uuid` (autoscaled k8s workers join the cluster VPC). Left
+   *   out of the body when absent or empty.
+   * @param {(string|number)[]} [config.firewalls] - Firewall id(s). DO has no
+   *   create-time field, so this is a second call after the droplet exists; if
+   *   it fails the droplet is deleted, never left unfirewalled. The compose
+   *   firewall scopes by droplet id, so scale's replacement, made outside
+   *   Pulumi, is covered only by this. Why: docs/decisions/2026-08-22-a-digitalocean-droplet-joins-its-firewalls-at-create.md
    * @returns {Promise<{id: number, server: object, reused?: boolean}>}
    */
   async createServer(config) {

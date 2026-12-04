@@ -1,23 +1,15 @@
 /**
- * Src-wide sweep banning hand-rolled DNS-provider dispatch (2026-08-08 DNS
- * seam convergence — twin of the compute axis's
- * no-hardcoded-provider-dispatch census).
+ * Census: DNS-provider dispatch goes through the registry (DNS_PROVIDERS,
+ * getDnsProvider, hasAutomatedDns, resolveDnsToken), never a hand-rolled
+ * branch. Twin of no-hardcoded-provider-dispatch.test.ts.
  *
- * The pre-convergence tree had ~25 two-armed `dns.provider === 'cloudflare'`
- * / `=== 'hetzner'` branches whose else-arms assumed the OTHER provider —
- * so a third backend would have silently driven the wrong cloud's API from
- * failover, destroy, and scale. Convergence routed every site through
- * DNS_PROVIDERS / getDnsProvider / hasAutomatedDns / resolveDnsToken; this
- * census keeps it that way:
- *
- *  - No literal comparison of a dnsProvider value against a BACKEND id
- *    anywhere in src/ outside the registry file. Comparisons against
- *    'manual' stay allowed — manual is the sanctioned non-backend sentinel,
- *    and hasAutomatedDns covers the "is it automated" question.
- *  - No direct import of a backend module outside the registry, the
- *    backends themselves, and each backend's own guided-setup module —
- *    everything else dispatches via getDnsProvider so new backends are
- *    reachable from every command automatically.
+ * Two-armed `=== 'cloudflare'` / `=== 'hetzner'` branches once assumed the
+ * other provider in their else-arm, so a third backend would drive the wrong
+ * cloud's API. Rules over src/:
+ *  - no dnsProvider value compared to a backend id outside the registry file
+ *    ('manual' is allowed: it is the non-backend sentinel);
+ *  - no backend module imported outside the registry, the backends and each
+ *    backend's guided-setup module.
  */
 import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';

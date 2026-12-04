@@ -1,27 +1,13 @@
 /**
- * Failover never resizes a server.
- *
- * A k8s-ha failover brings up the pilot-light standby: it converges the
- * standby's stack to the workers it needs (failover.js
- * provisionStandbyCapacity). A resize there is the worst place for a stall:
- * Vultr left a resizing server off or unanswering on its old plan for an
- * hour three times (lib/iac/resize-stall.js), and during a failover the app
- * waits on the standby. So the converge asks for no size change: the master
- * and the database server keep the size the standby stack's state says they
- * run (read after the refresh an up runs first, lib/iac/index.js
- * readStackServerSizes), and the record in .vibecarbon.json counts only
- * where it agrees. The workers come up on the size the failover asks for
- * (`-server-type`, else ha.standbyWorkerSpec): a program gives every worker
- * of a cluster one size, so workers already up on another size are removed
- * first, by a converge to 0 workers, which deletes and never resizes. The
- * converge's preview refuses any plan that still changes a server's size
- * (converge-cluster.js keepServerTypes): a guard that should never fire.
- *
- * Once the failover has finished, the promoted side may run smaller servers
- * than the old primary did: promotedSizeReport says which, and the
- * `vibecarbon scale` line that sizes them up. It never suggests a downsize.
+ * Failover never resizes a server: a stalled resize mid-failover leaves the
+ * app waiting. The master and db keep the size the refreshed standby state
+ * says they run (readStackServerSizes); workers on another size are drained
+ * to 0 and brought up again, never resized. keepServerTypes in
+ * converge-cluster.js is the backstop. promotedSizeReport names the scale
+ * line that sizes the promoted side up afterwards.
  *
  * Pure: no I/O. The lines are the user's.
+ * Why: docs/decisions/2026-12-01-failover-never-resizes-a-server-and-prints-the-scale-line.md
  */
 
 import { resolvePair } from '../cli/resolve-primary.js';
@@ -51,25 +37,15 @@ function workers(n) {
 }
 
 /**
- * The sizes failover converges the standby with, from what its stack's state
- * holds (`servers`, readStackServerSizes) and what .vibecarbon.json records.
+ * The sizes failover converges the standby with (`servers`: readStackServerSizes).
  *
  * - master and db: the size the server runs; the record only where the
- *   state holds no size for it (or `servers` is null: nothing was read). A
- *   record that disagrees gets one line.
- * - workers: `override` (`-server-type`), else `workerType`. Workers
- *   already up on any other size are named in `drain`: the failover
- *   converges the standby to 0 workers first (it deletes them, never resizes
- *   them), one line says so, and every worker then comes up on one size.
- *   Workers already on it stay.
- * - `resuming` (the standby is already promoted, failover.js mode 'resume'):
- *   the workers the unfinished run brought up may carry the promoted app, so
- *   workers that all run one size stay on it, with or without `-server-type`.
- *   A `-server-type` naming another size is `asked`: one line says it doesn't
- *   apply, and the end report carries the scale line for it. Workers on more
- *   than one size can't stay (a program gives them one), so they are drained
- *   as on a first run, and the line says the app is down until the new ones
- *   are Ready.
+ *   state has none (or `servers` is null). A disagreeing record gets a line.
+ * - workers: `override`, else `workerType`. Workers on another size are in
+ *   `drain` (converged to 0 first, never resized).
+ * - `resuming`: workers that all run one size stay, since they may carry
+ *   the promoted app; another `-server-type` becomes `asked`. Mixed sizes
+ *   drain as on a first run.
  *
  * @param {object} args
  * @param {Array<{ name: string, role: string|null, type: string|null }>|null} args.servers
@@ -265,25 +241,14 @@ function specText(spec) {
 /**
  * After a failover: each role the promoted side runs on a smaller server
  * than the old primary did, and the `vibecarbon scale` line that sizes them
- * up. Null when none does. A role that runs bigger, or a size whose specs
- * are unknown, is never a line: the line would be a downsize, or a guess.
- * The workers are left out when `-server-type` chose their size.
+ * up. Null when none does. Never a downsize or a guess at unknown specs;
+ * workers `-server-type` chose are left out. `askedWorker` (keptStandbySizes
+ * `asked`) gets its own line, either way; `askedOnly` prints only that line.
  *
- * `askedWorker`: a `-server-type` a resumed failover could not apply, since
- * replacing the workers would have taken the promoted app down
- * (keptStandbySizes `asked`). The workers are then a line of their own, to
- * the size asked for, bigger or smaller. `askedOnly` leaves out every other
- * role: a failover whose DNS did not move says only this, under its error.
- *
- * scale sizes both clusters of a pair, and only after a deploy has rebuilt
- * the old primary as the standby (scale.js assertScaleNotRetired). Its one
- * flag, `-type`, sizes every role on both, so it is the line only when it
- * changes nothing but these roles: every role then lands on one type, which
- * the old primary already runs for each. Otherwise the line is the bare
- * command, which asks for each role. A type the promoted region does not
- * sell (`sold` returns false) is one scale refuses there: that role's line
- * says so and the command leaves it out. `sold` returns null when the
- * catalog was not read.
+ * scale's `-type` sizes every role on both clusters, so it is the line only
+ * when every role lands on one type the old primary already runs; else the
+ * bare command. A type the region does not sell (`sold` false) is named and
+ * left out of the command; `sold` null means the catalog was not read.
  *
  * @param {object} args
  * @param {string} args.envName

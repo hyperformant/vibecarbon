@@ -1,72 +1,20 @@
 /**
- * Scaleway Guided Setup - Interactive prompts for first-time setup
+ * Scaleway guided setup: env var (shell or .env.local, via bootstrapOperatorEnv)
+ * else a prompt, with one "Save keys for future deploys?" per flow, like the
+ * other providers' guided-setup modules.
  *
- * Mirrors vultr-guided-setup.js / digitalocean-guided-setup.js /
- * linode-guided-setup.js structure (see their docs for the shared design):
- * lookup chain env var (shell or the project's .env.local, folded in by
- * bootstrapOperatorEnv at CLI startup — see project.js) → interactive
- * prompt, single "Save keys for future deploys?" prompt shared across every
- * credential prompted within one guided-setup flow.
+ * The credential is a triple: SCALEWAY_ACCESS_KEY, SCALEWAY_SECRET_KEY and
+ * SCALEWAY_DEFAULT_PROJECT_ID (Pulumi requires all three; REST uses the secret
+ * key alone). getApiToken collects all three but returns the secret key
+ * (TOKEN_ENV), the cross-provider contract. The same pair signs Object Storage.
  *
- * THE CREDENTIAL IS A TRIPLE (the structural difference from every sibling
- * module): Scaleway's tooling requires SCALEWAY_ACCESS_KEY + SCALEWAY_SECRET_KEY +
- * SCALEWAY_DEFAULT_PROJECT_ID together (the Pulumi provider marks all three
- * required; the REST path uses the secret key alone as X-Auth-Token), so
- * getApiToken collects and persists all three in one flow — its RETURN
- * value stays the secret key (TOKEN_ENV), preserving the cross-provider
- * token contract. S3 needs NO separate keys: the same IAM pair signs
- * Object Storage (audit-verified), so getS3Credentials maps the pair
- * straight from the compute credential.
+ * Each vibecarbon project needs its own Scaleway Project, and the key must
+ * come from a policy-bound IAM application.
+ * Why: docs/decisions/2026-08-09-scaleway-needs-a-dedicated-project-and-a-policy-bound-application-key.md
  *
- * THE DEDICATED-PROJECT DOCTRINE (the biggest Scaleway gotcha, from the
- * step-0 audit): Scaleway SSH keys are PROJECT-scoped and
- * `scw-fetch-ssh-keys` rewrites every instance's authorized_keys from ALL
- * Project keys at every boot — so vibecarbon's deploy key would open every
- * other instance in a shared Project, and destroy would revoke access to
- * unrelated servers. vibecarbon therefore requires a DEDICATED Scaleway
- * Project per vibecarbon project, and the API key's "preferred Project for
- * Object Storage" (chosen at key creation) must be that SAME Project or
- * buckets land where the sweep and console won't look.
- *
- * THE GUIDE MIRRORS THE REAL CONSOLE FLOW (corrected 2026-08-09 from an
- * operator walkthrough of the actual key-creation dialog, cross-checked
- * against iam/how-to/create-api-keys.mdx + create-application.mdx +
- * create-policy.mdx):
- *   1. Project first (everything below happens with it selected);
- *   2. an IAM APPLICATION as the key's bearer, WITH A POLICY ATTACHED —
- *      doc-verbatim: "until you attach a policy to the application, it
- *      will have no permissions in your Organization", so a fresh
- *      application key 403s every call until the policy exists;
- *   3. ONE Generate-API-key dialog carrying bearer / description /
- *      EXPIRATION (org-enforceable ceiling — 1 year max on the walked
- *      org; a Scaleway key silently expires and then every deploy/
- *      failover/destroy 401s, unlike any sibling provider's token) / the
- *      Object Storage preferred-Project question;
- *   4. the dialog's second screen reveals the access key + secret key
- *      (secret shown ONCE).
- *
- * IT ALSO OWNS DOMAIN ONBOARDING (`onboardDomain`), which no sibling
- * guided-setup module has, because no sibling cloud needs it: on
- * Hetzner/DO/Linode/Vultr "manage this domain's DNS" is a POST that always
- * succeeds. Scaleway refuses every zone and record call for a domain the
- * account does not own (403 "domain not found"), so a Scaleway operator whose
- * domain sits at another registrar has to register it as an EXTERNAL domain
- * and prove ownership first. See scaleway-dns.js for the API half.
- *
- * Two things that flow does which are easy to get wrong, and which are the
- * reason it is a guided flow rather than a printf:
- *   - ORDER. Validate BEFORE moving nameservers. Delegating to Scaleway while
- *     the domain is still unvalidated deadlocks it permanently — the ownership
- *     TXT can no longer resolve, because the domain now points at the one host
- *     that refuses to serve it. The flow reads the LIVE delegation first and
- *     names that state when it finds it.
- *   - THE RECORD GOES SOMEWHERE ELSE. The ownership TXT belongs in whichever
- *     DNS the domain uses TODAY, which is frequently another backend we drive.
- *     When it is, the CLI publishes the record itself (registry lookup, no
- *     provider branch) instead of asking a human to go do it.
- *
- * See the scaleway-provider-step0-audit plan
- * (Operator UX section carries the same corrected flow).
+ * It also owns domain onboarding (`onboardDomain`): Scaleway 403s every DNS
+ * call for a domain it has not validated, and nameservers must move only after
+ * validation. See scaleway-dns.js for the API half.
  */
 
 import * as p from '@clack/prompts';
@@ -506,32 +454,19 @@ export function displayDelegationDeadlock(domain, nameservers) {
 }
 
 /**
- * Onboard a domain Scaleway does not manage yet, so a Scaleway user whose
- * domain lives at another registrar is not stranded on manual DNS with no
- * explanation.
+ * Onboard a domain Scaleway does not manage yet (one at another registrar).
+ * The deploy prompts capability-sniff for `onboardDomain`: other DNS backends
+ * just POST a new zone, so only this one implements it.
  *
- * Exported under the seam-generic name the deploy prompts sniff for
- * (`onboardDomain`): every other DNS backend can simply POST a new zone, so
- * only this one implements it, and the call site capability-sniffs rather than
- * branching on a provider id.
+ * Order: register, publish the ownership TXT at the CURRENT DNS host, wait for
+ * validation, only then move the nameservers. Moving them early deadlocks the
+ * domain (displayDelegationDeadlock), so the live delegation is read first.
+ * When `locateDomainBackend` finds the current host is a backend we drive, the
+ * CLI offers to write the TXT itself.
  *
- * THE ORDER IS THE WHOLE POINT. Register → publish the ownership TXT AT THE
- * CURRENT DNS HOST → wait for green → only then move the nameservers. Doing
- * the last step early deadlocks the domain permanently (see
- * displayDelegationDeadlock), so this flow checks the live delegation before
- * anything else and refuses to send an operator further down a path that
- * cannot work.
- *
- * The one automation worth having: the ownership TXT has to be published
- * wherever the domain's DNS lives TODAY, and that is very often a backend we
- * already drive. When `locateDomainBackend` finds one, the CLI offers to write
- * the record itself, turning a multi-day manual dance into a single confirm.
- * Otherwise the printed instructions carry the same information.
- *
- * `ready: true` means the domain is validated AND its nameservers already
- * point at Scaleway — i.e. records written through the API will actually
- * resolve. A domain that is merely validated is NOT ready: the deploy would
- * write records into a zone nobody is asking, and then fail ACME.
+ * `ready: true` means validated AND the nameservers point at Scaleway. Merely
+ * validated is not ready: records would land in a zone nobody asks, and ACME
+ * would fail.
  *
  * @param {string} secretKey - Scaleway secret key
  * @param {string|null} [domain] - the deployment domain, used to seed the

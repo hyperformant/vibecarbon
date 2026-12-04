@@ -2,36 +2,19 @@
  * Census: every image a deploy pulls on the core path comes from our ghcr
  * mirror, never from Docker Hub (cold-deploy-speed plan, Task 7; ruling D3).
  *
- * WHY: Docker Hub rate-limits anonymous pulls per source IP, and a fresh cloud
- * server often inherits an IP that has already spent its quota. A throttled
- * pull costs minutes or fails the deploy outright (a cloud-init pre-pull was
- * reverted over exactly this, 7babb8e). ghcr.io is already a hard dependency
- * of every deploy (app, db, autoscaler), so mirroring removes a registry from
- * the deploy path instead of adding one.
+ * Why: docs/decisions/2026-10-25-a-published-runtime-base-image-and-ghcr-mirrors.md
  *
- * This is a WALK, not a hand list: a new core-path image fails here until it
- * is mirrored. Swept:
- *   - carbon/docker-compose*.yml, minus the add-on overlays (derived from
- *     services/index.json names, `docker-compose.<addon>*.yml`) and the
- *     dev-only docker-compose.override.yml (local `up`, never on a server);
- *   - carbon/k8s/base/** /*.yaml, minus any add-on directory;
- *   - carbon/cloud-init/**, a committed CSI render as its master installs it
- *     (sidecars on their mirrors, see EMBEDDED_REWRITES);
- *   - every string literal and template-literal chunk in src/** /*.js
- *     (vite's parseAst, so comments never count).
- *
- * Rules:
- *   (b) every `image:` value, and every literal shaped `name:tag@sha256:...`,
- *       starts with ghcr.io/hyperformant/, `{{` or `${`, or is in the short
- *       ALLOWLIST below;
- *   (c) every ghcr.io/hyperformant/<name>:<tag>@<digest> names a MIRRORED_IMAGES
- *       entry exactly (name, tag AND digest), except this repo's own images.
- *
- * k3s's own system images (coredns, local-path-provisioner, metrics-server,
- * the local-path helper, pause) are referenced by k3s itself, by tag. k3s runs
- * with --system-default-registry set to a never-resolving alias, and the only
- * ghcr-bound containerd mirror is for that alias (never for docker.io:
- * namespace confusion), asserted at the bottom against K3S_VERSION.
+ * A walk, so a new core-path image fails until mirrored. Swept: carbon's
+ * compose files (minus add-on overlays and the dev-only override), k8s/base
+ * (minus add-on dirs), cloud-init (with the committed CSI render, see
+ * EMBEDDED_REWRITES), and every string in src/ (parseAst, comments skipped).
+ *   (b) every `image:` value and `name:tag@sha256:...` literal starts with
+ *       ghcr.io/hyperformant/, `{{` or `${`, or is in ALLOWLIST;
+ *   (c) every ghcr.io/hyperformant/<name>:<tag>@<digest> matches a
+ *       MIRRORED_IMAGES entry exactly, except this repo's own images.
+ * k3s's system images go by tag through a never-resolving
+ * --system-default-registry alias with the only ghcr mirror (never docker.io),
+ * asserted at the bottom against K3S_VERSION.
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';

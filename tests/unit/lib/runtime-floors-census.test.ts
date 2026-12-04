@@ -1,28 +1,15 @@
 /**
- * Census: every version-gated feature we use has a row in the floors table, and
- * every row still names a feature we use.
+ * Census: every version-gated feature we use has a row in the floors table
+ * (src/lib/runtime-floors.js), and every row still names a feature we use.
+ * A missing row is Docker 27.5.1 meeting `docker save --platform` mid-deploy;
+ * a stale row refuses customers for nothing (as `kubectl 1.27` did).
+ * Patterns match code only, so a comment does not keep a row alive.
  *
- * The floors table (src/lib/runtime-floors.js) only protects what it lists. The
- * failure it prevents is Docker 27.5.1 meeting `docker save --platform` deep in
- * a deploy, so a gated feature with no row is the same bug waiting. A row whose
- * feature has gone is the other half: a floor nothing needs still refuses
- * customers. `kubectl 1.27` was exactly that, a floor kept for a reason that was
- * no longer true.
- *
- * Each pattern is one feature's use in code, comments excluded, so a remark
- * about a flag does not keep its row alive.
- *
- * Section C of the audit lists twenty items. Held here: 1, 3 to 8, 10 to 14 and
- * 16. Not held, because no pattern could mean anything:
- *   2   the unpinned docker-ce install is a policy, not a feature; the floors
- *       and the scheduled newest-Docker workflow are what answer it.
- *   9   kubectl skew is a relation between two versions, judged live
- *       (kubectlSkewWarning).
- *   15  flags present in every k3s we could install.
- *   17  binfmt is a hint, and its image is pinned.
- *   18  `wg` comes with the OS image, and its output format has not moved.
- *   19  the Postgres tools are pinned inside our own image.
- *   20  nothing in the tree uses openssl.
+ * Audit section C items held here: 1, 3 to 8, 10 to 14, 16. Not held, as no
+ * pattern could mean anything: 2 (docker-ce install is policy), 9 (kubectl
+ * skew, judged live by kubectlSkewWarning), 15 (flags in every k3s), 17
+ * (binfmt is pinned), 18 (`wg` ships with the OS), 19 (Postgres tools are in
+ * our image), 20 (nothing uses openssl).
  */
 
 import { readFileSync } from 'node:fs';

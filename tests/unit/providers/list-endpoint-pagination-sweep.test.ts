@@ -1,26 +1,13 @@
 /**
- * Repo-wide tripwire for the truncated-listing failure class (2026-07-30).
- *
- * Both cloud APIs page their collection listings (Hetzner defaults to 25
- * rows and hides the rest behind `meta.pagination.next_page`; DigitalOcean
- * behind `links.pages.next`). Every consumer in this repo filters
- * CLIENT-side, so an un-paginated collection GET does not merely return
- * fewer rows — it makes the missing rows unmatchable and the caller reports
- * "nothing found" with full confidence. That shape shipped twice in one day
- * (HetznerProvider.listVolumes/listNetworks/listLoadBalancers leaking six
- * orphaned CSI volumes past a GREEN e2e run, and the zero-orphan audit
- * sweep's own listings printing "recheck clean" over unread pages) and two
- * more latent instances were found writing this test (both providers'
- * fetchServerTypes, feeding every interactive type picker).
- *
- * The per-site behavior is covered elsewhere (hetzner-pagination.test.ts,
- * sweep-pagination.test.ts, fetch-server-types-pagination.test.ts). THIS
- * test is the class guard: it sweeps every provider-API call site in src/,
- * scripts/, and tests/e2e/ and fails on any NEW collection GET that neither
- * walks pagination, filters by exact `?name=`, addresses a single resource,
- * nor carries a documented exception below. Follow walg-dockerfile-arch's
- * inventory idiom: a new exception must be added HERE, with a reason, not
- * discovered in production.
+ * Class guard for truncated listings. Cloud APIs page collections (Hetzner 25
+ * rows behind `meta.pagination.next_page`, DO behind `links.pages.next`) and
+ * every consumer filters client-side, so an un-paginated GET reports
+ * "nothing found" with confidence (it leaked six orphaned CSI volumes past a
+ * green e2e run). Sweeps provider-API call sites in src/, scripts/ and
+ * tests/e2e/ and fails on a collection GET that neither walks pages, filters
+ * by exact `?name=`, addresses one resource, nor has an exception below with
+ * a reason. Per-site behavior: hetzner-pagination, sweep-pagination and
+ * fetch-server-types-pagination tests.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';

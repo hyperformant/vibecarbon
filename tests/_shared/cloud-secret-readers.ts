@@ -1,28 +1,16 @@
 /**
- * What reads the provider API token on a k8s cluster: every Secret reference
- * (a container env var's secretKeyRef, an envFrom secretRef, a secret or
- * projected volume) in the upstream manifests each provider's master boot
- * script applies, in the order it applies them. The cloud-secrets census
- * (tests/unit/deploy/k8s-cloud-secrets.test.ts) holds k8sCloudSecrets to the
- * required ones: a Secret or key nothing reads is one more copy of the
- * token, and one something reads that the CLI never writes leaves its
- * reader waiting.
+ * Every Secret reference (secretKeyRef, envFrom secretRef, secret or projected
+ * volume) in the upstream manifests each provider's master boot script
+ * applies, in apply order. tests/unit/deploy/k8s-cloud-secrets.test.ts holds
+ * k8sCloudSecrets to these: a key nothing reads is one more copy of the token,
+ * and a key read but never written leaves its reader waiting.
  *
- * Recorded 2026-11-11 from the manifests at these URLs: for each document
- * with a pod template, every container and init container's env and envFrom
- * and every volume, kind and name lowercased as `kubectl rollout restart`
- * takes them. Every reference but Scaleway's is an env var from a
- * secretKeyRef; the CCM's robot-user and robot-password are optional, for
- * Hetzner's dedicated servers. Bump a version in a master boot script and the
- * census fails until `manifests` names the new URL: re-derive `refs` from the
- * new manifest, do not hand-edit them.
- *
- * A manifest committed to the repo (a render the master carries in its user
- * data, EMBEDDED_CSI_MANIFESTS) is named by its repo path. An envFrom reader
- * takes every key of its Secret, so the manifest says nothing of which ones
- * it needs: its ref is recorded as `(envFrom)`, as the Docker takeover test
- * reads it off the cluster, and `envFromKeys` holds the keys the reader
- * requires, from its upstream docs.
+ * Recorded 2026-11-11. Bump a manifest in a boot script and the census fails
+ * until `manifests` names the new URL: re-derive `refs` from the new manifest
+ * (kind and name lowercased), never hand-edit them. A manifest committed to the
+ * repo (EMBEDDED_CSI_MANIFESTS) is named by its repo path. An envFrom reader
+ * takes every key, so its ref is `(envFrom)` and `envFromKeys` holds the keys
+ * its upstream docs require.
  */
 import { vi } from 'vitest';
 import { EMBEDDED_CSI_MANIFESTS } from '../../src/lib/iac/cloud-init.js';

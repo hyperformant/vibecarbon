@@ -1,28 +1,16 @@
 /**
  * Let's Encrypt STAGING root trust for the deploy CLI.
  *
- * When ACME_CA_SERVER points at LE staging (e2e runs, dev envs avoiding
- * prod rate limits), cert-manager/Traefik serve chains signed by the LE
- * staging CA, which no default trust store includes. The public health
- * probe used to respond by disabling TLS verification entirely
- * (`rejectUnauthorized: false`) — which also let a rig serving a
- * self-signed, expired, or wrong-host certificate pass silently, the exact
- * class of misconfiguration the probe exists to catch (same rationale as
- * the e2e-harness conversion in a566006).
+ * Under a staging ACME_CA_SERVER the served chains are signed by a CA no
+ * default store trusts. Never answer that with `rejectUnauthorized: false`:
+ * it lets self-signed, expired and wrong-host certificates pass, which the
+ * probe exists to catch. Instead the four vendored staging roots are added to
+ * the system store (intermediates arrive in the handshake).
  *
- * Instead: pin the four vendored staging ROOTS on top of the system store.
- * Staging chains validate; everything genuinely bad still fails. Only roots
- * are vendored — staging intermediates ("Pseudo Plum E5", "Counterfeit
- * Cashew R10") are documented as subject to change and arrive in the
- * handshake, so trusting the roots is sufficient to build a chain.
- *
- * Two copies of the bundle exist on purpose:
- *   - tests/e2e/certs/letsencrypt-staging-roots.pem — feeds the e2e
- *     harness's NODE_EXTRA_CA_CERTS (tests/e2e/utils/e2e-env.js).
- *   - src/lib/deploy/certs/letsencrypt-staging-roots.pem — ships in the
- *     npm package (package.json `files` includes src/) for this module.
- * Refresh both together (procedure in the PEM header); the lockstep is
- * pinned by tests/unit/deploy/staging-probe-ca.test.ts.
+ * The bundle has two copies, refreshed together (procedure in the PEM
+ * header): tests/e2e/certs/ for the e2e harness's NODE_EXTRA_CA_CERTS, and
+ * src/lib/deploy/certs/ for this module. Lockstep pinned by
+ * tests/unit/deploy/staging-probe-ca.test.ts.
  */
 
 import { readFileSync } from 'node:fs';

@@ -1,55 +1,13 @@
 /**
  * Recovery for terminally-failed cert-manager ACME issuance.
  *
- * THE FAILURE CLASS ("validation gate with no recovery"): cert-manager can
- * park an Order in a state it never leaves, while every gate we have
- * downstream (the public health probe, the e2e health check) just keeps
- * polling a URL that will never serve until a human intervenes. The probe
- * burns its entire budget and reports "fetch failed / self-signed
- * certificate", which says nothing about the actual cause.
- *
- * The concrete instance (e2e hetzner/k8s restore, 2026-08-11, e3):
- *
- *   order.acme.cert-manager.io/vibecarbon-tls-1-3540367894  errored
- *     Failed to finalize Order: 403 urn:ietf:params:acme:error:orderNotReady:
- *     Error finalizing order :: Order was already processing. This may
- *     indicate your client finalized the same order multiple times,
- *     possibly due to a client bug.
- *
- * Both challenges had already validated. Boulder reuses a pending or
- * ready ACME order when the same account submits a new-order with an
- * IDENTICAL identifier set
- * (https://github.com/letsencrypt/boulder/blob/main/docs/acme-implementation_details.md),
- * so two cert-manager Order CRs can end up pointing at ONE ACME order. Both
- * finalize; the loser gets 403 orderNotReady with the ACME order in
- * "processing". cert-manager's finalizeOrder only recovers from a 403 when
- * the re-fetched order is "valid" (pkg/controller/acmeorders/sync.go) — a
- * "processing" order falls through to the generic 4xx branch and the Order
- * is marked Errored, which is TERMINAL. Upstream tracks this as
- * cert-manager#8960 / PR#8968; neither is merged as of v1.21.3, the version
- * we pin.
- *
- * WHY WAITING DOESN'T HELP: cert-manager does eventually retry, but the
- * Certificate trigger controller backs off on
- * `certificateRequestMinimumBackoffDuration`, which defaults to ONE HOUR and
- * then doubles per failed attempt up to 32h
- * (internal/apis/config/controller/v1alpha1/defaults.go). Every deploy-time
- * budget we have is far shorter than the first retry, so from the deploy's
- * point of view a terminal Order is permanent.
- *
- * WHY DELETING THE REQUEST ISN'T ENOUGH: `shouldBackoffReissuingOnFailure`
- * keys off `Certificate.status.lastFailureTime`, which survives deletion of
- * the CertificateRequest. Deleting the request alone reproduces the upstream
- * workaround "delete the CertificateRequest, then wait an hour"
- * (cert-manager#4441). Recovery therefore has to clear the failure stamp on
- * the Certificate status as well.
- *
- * WHY A FAILURE IS NAMED BEFORE THE REPAIR: deleting the failed request takes
- * its Order and Challenges with it, and the Challenge is where Let's Encrypt's
- * reason lives; an Order a failed Challenge turned invalid has none of its
- * own (acme-challenges.js). Hetzner k8s-ha, CI run 42426102569: the watchdog
- * logged only `order is in "invalid" state: `, repaired, and the cause was
- * lost.
+ * cert-manager v1.21.3 can mark an Order Errored for good (a 403
+ * orderNotReady when two Orders share one Boulder order, cert-manager#8960),
+ * and its own retry waits at least an hour. The repair deletes the failed
+ * CertificateRequest and clears `lastFailureTime` on the Certificate, since
+ * the backoff keys off that stamp. The cause is logged first: the repair
+ * deletes the Challenge that holds Let's Encrypt's reason.
+ * Why: docs/decisions/2026-08-11-a-terminally-failed-acme-order-is-named-then-repaired.md
  */
 
 import { rowFor } from '../../runtime-floors.js';
@@ -173,19 +131,10 @@ export function findTerminalAcmeFailures(items) {
 /**
  * Un-stick one finding.
  *
- * Two steps, both idempotent, in this order:
- *
- *   1. Delete the failed CertificateRequest. Its Order is an owned child, so
- *      the Order goes with it — deleting the Order alone would achieve
- *      nothing because the terminal CertificateRequest would not rebuild it.
- *   2. Clear `lastFailureTime` + `failedIssuanceAttempts` from the
- *      Certificate's status. Without this the trigger controller sits on its
- *      one-hour (then exponential) backoff before creating a replacement
- *      request, which is longer than any budget we hold open.
- *
- * A JSON merge patch with an explicit null removes the field, and both
- * fields are `omitempty` pointers, so this restores exactly the state of a
- * Certificate that has never failed.
+ * Idempotent, in order: delete the failed CertificateRequest (its Order goes
+ * with it), then null `lastFailureTime` and `failedIssuanceAttempts` on the
+ * Certificate's status by merge patch, which skips the one-hour backoff and
+ * leaves a Certificate that never failed.
  *
  * @param {object} args
  * @param {{namespace: string, certificate: string, request: string|null}} args.finding
@@ -267,28 +216,15 @@ export const PROBED_APEX_CERTIFICATE = 'vibecarbon/vibecarbon-tls';
 /**
  * Build the watchdog the public health probe polls with.
  *
- * Contract, deliberately narrow so the probe stays the thing in charge:
+ *   - `none`: nothing we own is terminal, or anything went wrong. It fails
+ *     open (a catch-all around the poll): never the reason a deploy fails.
+ *   - `recovered`: failures cleared; the probe keeps polling.
+ *   - `abort`: only once `PROBED_APEX_CERTIFICATE` has used its
+ *     `maxRecoveries` (per Certificate, kept in the closure) and is still
+ *     terminal, so the caller reports the ACME reason instead of waiting.
  *
- *   - returns `{ action: 'none' }` when nothing WE own is terminally failed,
- *     when kubectl is unavailable, or when anything at all goes wrong. The
- *     watchdog must never be the reason a deploy fails, so it fails OPEN —
- *     structurally, via a catch-all around the whole poll.
- *   - returns `{ action: 'recovered', findings }` after clearing failures,
- *     so the probe keeps polling and issuance gets a real second chance.
- *   - returns `{ action: 'abort', reason }` only once `PROBED_APEX_CERTIFICATE`
- *     has consumed its recovery budget and is STILL terminal. That is the
- *     fail-fast path: the caller stops waiting and reports the ACME reason
- *     instead of burning the rest of its budget on a URL that cannot serve.
- *
- * The recovery budget is per-Certificate and carried in the closure, so a
- * probe that polls fifty times still only ever attempts `maxRecoveries`
- * repairs per Certificate.
- *
- * Every terminal failure it reports gets one line naming WHY, before any
- * repair deletes the evidence: `[acme-watchdog] order <name> failed: <cause>`
- * (explainOrderFailure, acme-challenges.js: the Challenge's reason, else the
- * Order's, else the last cert-manager log lines naming it, else "reason
- * unavailable" and why). The abort reason carries the same cause.
+ * Each terminal failure is logged as `[acme-watchdog] order <name> failed:
+ * <cause>` (explainOrderFailure) before any repair deletes the evidence.
  *
  * @param {object} args
  * @param {(argv: string[]) => Promise<string>} args.runKubectl

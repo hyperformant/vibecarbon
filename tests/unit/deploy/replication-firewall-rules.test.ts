@@ -1,24 +1,11 @@
 /**
- * Symmetric replication firewall (RCA 2026-07-05 follow-on, superseded 2026-07-06
- * by the WireGuard transport): deploy opens the WireGuard tunnel port on the
- * Hetzner firewall so the two database nodes' repl-gateway pods can reach each
- * other cross-cluster. buildReplicationFirewallRules is the pure rule
- * computation; deployK8sHA applies it to BOTH clusters' firewalls with the
- * peer IP swapped.
- *
- * Port moved from tcp/5433 (public-IP + TLS era) to udp/51821 (WireGuard) —
- * see src/lib/deploy/wireguard.js for why 51821 (51820 is flannel-wg's).
- *
- * B3: buildReplicationFirewallRules moved off deploy/replication.js onto
- * HetznerProvider (byte-identical body — see BaseProvider's abstract doc for
- * why: the rule-JSON shape is provider wire knowledge). This file now pins
- * the same behavior against the class method instead of a free function.
- *
- * Contract fix (finding review, 2026-07-23): the method now takes the
- * FIREWALL OBJECT (as findFirewallByName returns it), not a pre-extracted
- * rules array — openers must hold zero field knowledge about where a
- * provider's inbound rules live. Fixtures below wrap rule arrays as
- * `{ rules: [...] }`, Hetzner's flat firewall field.
+ * HetznerProvider.buildReplicationFirewallRules: the pure rule computation
+ * that opens the WireGuard port (udp/51821; 51820 is flannel-wg's, see
+ * src/lib/deploy/wireguard.js) so the two database nodes reach each other
+ * cross-cluster. deployK8sHA applies it to both clusters' firewalls with the
+ * peer IP swapped. It takes the firewall object findFirewallByName returns,
+ * not a rules array, so callers need not know where a provider keeps its
+ * inbound rules; fixtures wrap rules as `{ rules: [...] }`, Hetzner's shape.
  */
 
 import { describe, expect, it } from 'vitest';

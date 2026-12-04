@@ -1,27 +1,18 @@
 /**
  * Post-destroy orphan sweep for DigitalOcean scenarios (d1/d2/d3).
  *
- * Counterpart to `sweepOrphanedHetznerResources` in scenarios/_run-lifecycle.ts.
- * Until 2026-08-07 the lifecycle called the Hetzner sweep UNCONDITIONALLY, so
- * a DO run enumerated the wrong cloud and printed "No orphans found — destroy
- * worked cleanly" over any amount of leaked DO residue; the only backstop was
- * checkDigitalOceanProjectClean failing the NEXT DO run's preflight.
+ * Each cloud has its own sweep: one that lists the wrong cloud reports clean
+ * over any amount of leaked residue.
  *
- * Deletion goes through the provider instance API wherever it exists
- * (listServersDetailed / deleteServer(waitUntilGone) / listVolumesDetailed /
- * deleteVolume / deleteFirewallByName / deleteSSHKeyById /
- * deleteLoadBalancer); enumeration of firewalls, ssh keys, load balancers
- * and VPCs — which the provider exposes as exact-name lookups or as
- * listings that answer [] on a failed call —
- * walks the DO API directly with the same links.pages.next idiom as
- * preflight.ts. All operations are best-effort: failures warn and flip
- * `enumFailed`, they never propagate (teardown must complete).
+ * Deletion goes through the provider instance API where it exists.
+ * Firewalls, ssh keys, load balancers and VPCs are walked on the DO API
+ * directly (links.pages.next, as preflight.ts), since the provider only
+ * offers exact-name lookups or listings that answer [] on a failed call.
+ * Best-effort: failures warn and set `enumFailed`, never throw.
  *
- * CSI-volume safety (learned the hard way on Hetzner, 2026-07-18, when an
- * unscoped pvc-* sweep from a concurrent run deleted a LIVE rig's data
- * volumes): a pvc-* volume is only deleted when its decoded tags carry
- * project=<projectName>. An untagged unattached pvc-* volume is REPORTED,
- * never deleted — better a loud leak than a cross-run data loss.
+ * A pvc-* volume is deleted only when its tags carry project=<projectName>;
+ * an untagged one is reported, never deleted (a concurrent run's unscoped
+ * sweep once deleted a live rig's data volumes).
  */
 import type { SweepBreakdown } from '../metrics/db.js';
 import { boundedFetch, SWEEP_S3_TIMEOUTS } from './bounded-fetch.js';
@@ -270,28 +261,14 @@ export async function sweepOrphanedDigitalOceanResources(
     thrown: (key) => `app storage key ${key.name} revoke failed`,
   });
 
-  // Reserved IPs. No vibecarbon program mints one on DigitalOcean today: k8s
-  // clusters made since 2026-11 point their domain at the master's own
-  // address. Clusters made before had an `ingress` ReservedIp, released by
-  // their next deploy or by destroy's backstop; one whose release failed is
-  // still out there. A reserved IP bills WHILE UNASSIGNED, and deleting the
-  // droplet it was attached to does NOT release it, so a failed destroy or
-  // release strands a billing IP. This pass is what still looks for them.
-  //
-  // This counter used to be a hardcoded `floatingIps: 0` with the comment
-  // a claim that this tier mints none. True of the
-  // compose tier; false the moment the k8s tier landed. The ledger then read
-  // zero meaning "never looked", not "found none" — a false-clean verdict on
-  // the one resource class that bills while idle.
-  //
-  // We do NOT auto-delete here. DigitalOcean reserved IPs carry no name or tag
-  // (unlike Vultr's, which the program labels), so an UNASSIGNED one cannot be
-  // attributed to this namespace from the API alone — and deleting an
-  // unattributable IP could destroy someone's production address. Instead an
-  // unassigned IP is reported and the sweep is marked INCOMPLETE, which fails
-  // the CI step so a human decides. An unverifiable sweep must not pose as a
-  // clean one; that contract is why this file exits non-zero on enumeration
-  // gaps everywhere else.
+  // Reserved IPs. No program mints one on DigitalOcean now, but an older
+  // cluster's `ingress` IP whose release failed may remain, and a reserved IP
+  // bills while unassigned. Never auto-delete: DO reserved IPs carry no name
+  // or tag, so an unassigned one cannot be attributed to this run and could
+  // be someone's production address. Report it and mark the sweep incomplete
+  // so a human decides. Never hardcode this count to 0: zero must mean
+  // "looked and found none".
+  // Why: docs/decisions/2026-11-11-digitalocean-k8s-drops-its-reserved-ip.md
   try {
     // Paginated walk, not a single fat page: a truncated listing reads as
     // "nothing found", which is precisely the false-clean this pass exists to

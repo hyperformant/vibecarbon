@@ -2,61 +2,15 @@
  * Bounded retry for Hetzner Object Storage read-after-write staleness on the
  * wal-g paths.
  *
- * THE CLASS
- * ---------
- * Hetzner Object Storage load-balances across frontends that do not share a
- * consistent view instantly. A read issued moments after a create/write can
- * land on a frontend that has not caught up and answers 404 — for the BUCKET
- * (`NoSuchBucket`) or for an object that demonstrably exists (`NoSuchKey` /
- * a bare `NotFound`). The matrix run of 2026-07-31 produced four spellings of
- * this one class, all against `nbg1-prod1-ceph5`:
- *
- *   1. `pulumi up` 404ing its own stack file        → src/lib/iac/index.js (PR #220)
- *   2. the DIY backend 404ing the lock blob it wrote → src/lib/iac/index.js (PR #220)
- *   3. the in-cluster registry 500ing on a fresh repo
- *   4. `wal-g backup-fetch` 404ing the bucket a `backup-push` had JUST
- *      written, from a DIFFERENT host — this module.
- *
- * Spelling 4, verbatim, from a compose scale (env e1, ~21:49Z): the old
- * server's base-backup push succeeded, and seconds later the new server's
- * restore died with
- *
- *   INFO: Selecting the latest backup...
- *   ERROR: Failed to select backup: list folder in storage "default": failed to
- *   list s3 folder: 'backups/<project>/<env>/walg/basebackups_005/': NoSuchBucket:
- *     status code: 404, request id: tx…-nbg1-prod1-ceph5
- *
- * The e2e runner already classifies this as `[infra: S3 transient]`, but the
- * PRODUCT had no recovery: a customer's scale dies mid-migration, after the
- * new server is provisioned and before the old one is destroyed.
- *
- * WHY RETRYING IS SAFE HERE
- * -------------------------
- * Both wrapped operations are idempotent by construction:
- *   - `backup-fetch` runs inside a restore script that CLEARS $PGDATA before
- *     fetching, against a stopped database. Re-running it re-clears and
- *     re-fetches — the same sequence attempt 1 performed. And the staleness
- *     bites on the initial LIST ("Selecting the latest backup"), before a
- *     single byte has been fetched.
- *   - `backup-push` writes a NEW base backup whose sentinel is written last,
- *     so a failed push leaves nothing selectable. It DOES leave a
- *     sentinel-less orphan that `wal-g delete` hard-crashes on ("object
- *     …_backup_stop_sentinel.json not found in storage") — a PERMANENT
- *     failure this retry ladder cannot heal (proven 2026-08-30: all five
- *     attempts died on the same orphan). The backup scripts therefore run
- *     `wal-g delete garbage BACKUPS --confirm` before the delete
- *     (census: tests/unit/deploy/walg-retention-orphan-sweep.test.ts), which
- *     makes each retry attempt self-healing again.
- *
- * WHAT MUST STAY FATAL
- * --------------------
- * A missing bucket is a REAL ANSWER for a mistyped S3_BACKUP_BUCKET / wrong
- * endpoint, exactly as it is on pulumi's destroy path (which deliberately does
- * NOT opt `NoSuchBucket` into its retry — see `withStateBackendRetry`'s
- * `extraPattern` note in src/lib/iac/index.js). The budget is what reconciles
- * the two: ~30s of backoff, then the ORIGINAL error propagates untouched. A
- * broken configuration still fails the command; it just fails 30s later.
- * Everything that does not match the signature fails on the first attempt.
+ * Hetzner frontends do not share a consistent view at once, so a read right
+ * after a write (even from another host) can 404 the bucket or an object.
+ * Retrying is safe: a fetch's restore clears PGDATA first, and a push writes
+ * its sentinel last. The backup scripts sweep sentinel-less orphans with
+ * `wal-g delete garbage BACKUPS --confirm` before deleting (census:
+ * tests/unit/deploy/walg-retention-orphan-sweep.test.ts). A missing bucket
+ * is still a real answer: ~30 s of backoff, then the original error
+ * propagates untouched; anything off the signature fails at once.
+ * Why: docs/decisions/2026-07-31-wal-g-retries-hetzner-read-after-write-404s-within-a-bounded.md
  */
 
 import { progressLog } from '../cli/progress.js';
@@ -66,30 +20,13 @@ import { runWithRetry } from '../retry.js';
  * The staleness signature, matched against a failed command's message, stdout
  * AND stderr (see `isWalgStaleStorageError` for why all three).
  *
- * Deliberately narrow — three spellings of "object storage says 404":
- *
- *  - `NoSuchBucket`: the bucket itself 404s. This is the observed incident.
- *  - `NoSuchKey`: an object 404s. On a fetch this is a just-written base
- *    backup part or sentinel; on the push path it is the retention delete listing
- *    back what the push just wrote. (Unlike the pulumi lock-blob case, there
- *    is no path prefix worth pinning on: every key wal-g reads here belongs to
- *    the backup it is actively fetching or pruning.)
- *  - `status code: 404`: the aws-sdk rendering that accompanies both, plus its
- *    bare `NotFound` shape, which carries no code word of its own.
- *  - `object '…' not found in storage`: wal-g's OWN storage-abstraction
- *    rendering of the same 404, which carries none of the aws-sdk code words.
- *    Observed 2026-08-06 (compose scale, env e1, ~23:21Z): the fetch's LIST
- *    saw the just-pushed backup's sentinel, then the GET for its
- *    `files_metadata.json` landed on a frontend that had not caught up —
- *    `Failed to fetch backup: failed to fetch files metadata: object
- *    'base_…/files_metadata.json' not found in storage`. The intent above
- *    always covered this case; the wording escaped the pattern, so the
- *    ladder never fired and the scale died on attempt 1.
- *
- * What is deliberately EXCLUDED: `403`/`InvalidAccessKeyId` (credentials are
- * wrong on attempt 5 too), and wal-g's empty-prefix wording (`no backups
- * found` — the LIST reached the bucket in order to discover it was empty;
- * see WALG_EMPTY_STORAGE_RE in walg-audit.js).
+ * Deliberately narrow, the spellings of "object storage says 404": the
+ * bucket (`NoSuchBucket`), an object (`NoSuchKey`, no prefix pin: every key
+ * here belongs to the backup in hand), the aws-sdk `status code: 404` (also
+ * covers a bare `NotFound`), and wal-g's own `object '…' not found in
+ * storage`. Excluded: 403/InvalidAccessKeyId and `no backups found`
+ * (WALG_EMPTY_STORAGE_RE in walg-audit.js).
+ * Why: docs/decisions/2026-07-31-wal-g-retries-hetzner-read-after-write-404s-within-a-bounded.md
  */
 export const WALG_STALE_STORAGE_PATTERN =
   /NoSuchBucket|NoSuchKey|status code:\s*404|object '[^']*' not found in storage/i;

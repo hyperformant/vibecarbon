@@ -1,38 +1,18 @@
 /**
- * Single-ACME-issuer policy constants (d4 runs 3/5 RCA, 2026-08-28; HTTP-01
- * rationale 2026-11-04).
+ * Single-ACME-issuer policy constants: only the cluster in the primary role
+ * holds an ACME-issued Certificate. A standby can never pass HTTP-01 and
+ * would spend the 5 failed validations per hostname per hour the promoted
+ * cluster then shares.
  *
- * THE PROBLEM: a k8s-ha environment is two clusters applying the SAME
- * Certificate manifests for the SAME dns name. Every certificate validates
- * with HTTP-01, and Let's Encrypt fetches the challenge from whichever
- * cluster DNS points at, so an ACME-issuing standby can never pass. cert-manager
- * self-checks the challenge first, so its orders wait instead of failing, but
- * a standby that keeps trying is still a second solver contending for the same
- * hostname, and a validation that does reach Let's Encrypt counts against its
- * limit of 5 failed validations per hostname per hour, which the promoted
- * cluster then shares. One active ACME issuer per environment is the right
- * shape on every provider.
+ *   - Deploy (applyK3sManifests): a standby renders issuerRef as
+ *     STANDBY_SELFSIGNED_ISSUER and stamps the real issuer into
+ *     PROMOTE_ISSUER_ANNOTATION (the primary too).
+ *   - Promote (failover.js promoteAcmeIssuer): after the DNS flip, patch
+ *     issuerRef back from the annotation; the reconverge redeploy then
+ *     re-runs the deploy half per the swapped roles.
  *
- * THE POLICY: only the cluster currently in the PRIMARY role holds an
- * ACME-issued Certificate.
- *
- *   - Deploy half (applyK3sManifests): a pilot-standby deploy renders the
- *     Certificate's issuerRef as STANDBY_SELFSIGNED_ISSUER — issues locally
- *     in seconds, zero ACME traffic — and stamps the REAL issuer name into
- *     PROMOTE_ISSUER_ANNOTATION (on the primary too, where it is simply a
- *     record of the current ref).
- *   - Promote half (failover.js promoteAcmeIssuer): only after the DNS flip,
- *     when the challenges reach the promoted cluster, read the annotation and
- *     patch issuerRef back; the promoted cluster becomes the sole ACME
- *     solver. A saved certificate is restored before the flip
- *     (restorePromotedTls), so the site serves it the moment DNS moves.
- *   - Convergence: the reconverge redeploy re-runs the deploy half per the
- *     swapped roles, so issuer ownership always follows the primary role.
- *
- * The ClusterIssuer itself ships in
- * carbon/k8s/infra/cert-manager-resources/cluster-issuer-standby-selfsigned.yaml
- * (applied on every cluster alongside the ACME issuers; inert unless
- * referenced).
+ * The ClusterIssuer: carbon/k8s/infra/cert-manager-resources/cluster-issuer-standby-selfsigned.yaml
+ * Why: docs/decisions/2026-08-28-one-certificate-issuer-per-ha-environment.md
  */
 
 import { STANDBY_SELFSIGNED_ISSUER } from '../tls-issuer-names.js';

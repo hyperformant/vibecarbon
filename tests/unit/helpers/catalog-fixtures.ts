@@ -6,25 +6,14 @@ import { REPO_ROOT } from '../../_shared/source-files.js';
 
 /**
  * Dated provider catalogs for unit tests, and a loader that seeds a provider
- * class with one as if `fetchServerTypes` had just read it.
- *
- * The fixtures under tests/unit/fixtures/catalogs/ are the provider API
- * payloads `fetchServerTypes` reads, captured on 2026-10-22 and trimmed to the
- * fields it uses (specs, architecture, per-location availability and the
- * monthly price). They are public catalog data with no account identifiers.
- * `flux-hetzner-cx23-hel1` is synthetic and has no file: it is the 2026-10-22
- * Hetzner catalog with `cx23` set orderable in hel1 only, the shape Hetzner
- * showed on 2026-10-20, derived in `DERIVED_FIXTURES` below.
- * `scaleway-product-catalog` is hand-written from the 2026-12-01 shape of
- * Scaleway's Instance and product catalog answers (two zones, a second
- * product page, a GPU type priced by the minute); Scaleway's prices come
- * from the product catalog since then, and its `productPages` are the pages
- * a fetch test serves.
- *
- * The loader hands the fixture's payload to the provider's own
- * `parseCatalog`, the pure step `fetchServerTypes` runs on what it walked, so
- * a seeded class answers exactly as the live path would and a filter change
- * in the provider reaches these tests with no copy to keep in step.
+ * class with one as if `fetchServerTypes` had just read it, through the
+ * provider's own `parseCatalog`, so a filter change reaches these tests.
+ * tests/unit/fixtures/catalogs/ holds the API payloads captured 2026-10-22,
+ * trimmed to the fields it uses (public data, no account ids). Synthetic:
+ * `flux-hetzner-cx23-hel1` (cx23 orderable in hel1 only, as on 2026-10-20,
+ * built in `DERIVED_FIXTURES`), and `scaleway-product-catalog`, hand-written
+ * from the 2026-12-01 Instance and product catalog shape; its `productPages`
+ * are the pages a fetch test serves.
  */
 
 const FIXTURE_DIR = join(REPO_ROOT, 'tests/unit/fixtures/catalogs');

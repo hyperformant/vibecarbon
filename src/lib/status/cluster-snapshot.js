@@ -1,25 +1,14 @@
 /**
  * One read of a k8s cluster per `vibecarbon status` run.
  *
- * Status used to send each cluster master about 16 kubectl calls per run, up
- * to 7 at once, each capped at 10 s with no retry: `get pods -A` and `get
- * nodes` for the containers rows, `get jobs` for the backup row, and the same
- * db pod looked up four times (replication, the WAL archiver, the dropped-WAL
- * log read, the gap record) plus once more for its start time. On a 2-vCPU
- * master any slow moment then read as a false "ssh timeout" for a live
- * server.
- *
- * Now every row reads one snapshot: a single `kubectl get nodes,pods,jobs -A
- * -o json` over one ssh call, parsed once, memoized per cluster for the run.
- * The containers rows, node readiness, the backup job and the db pod name all
- * come from it. Execs that must run inside the db pod (psql, log reads) keep
- * their own call and take the pod name from here.
+ * One `kubectl get nodes,pods,jobs -A -o json` over one ssh call, memoized per
+ * cluster: about 16 separate kubectl calls used to make a 2-vCPU master read
+ * as a false "ssh timeout". Execs inside the db pod keep their own call.
  *
  * A failed snapshot is one reason (`cluster snapshot failed: <why>`) for every
- * row that depends on it, and those rows read as unreadable, never unhealthy.
- * It is not retried within the run. The census
- * (tests/unit/status/cluster-listing-census.test.ts) keeps every other status
- * module from listing pods, nodes or jobs itself.
+ * row that depends on it, read as unreadable, never unhealthy, and not retried.
+ * tests/unit/status/cluster-listing-census.test.ts keeps other status modules
+ * from listing pods, nodes or jobs themselves.
  */
 import { existsSync as fsExistsSync } from 'node:fs';
 import { DB_CONTAINER, DB_POD_SELECTOR } from '../deploy/db-workload.js';

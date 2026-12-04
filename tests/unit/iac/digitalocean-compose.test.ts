@@ -94,28 +94,12 @@ describe('loadDoComposeUserData (cloud-init parity splice)', () => {
     expect(rendered).not.toContain('package_update: true');
   });
 
-  // d1 e2e RCA pin: a live DigitalOcean droplet received user-data with the
-  // shared template's em-dash comments DOUBLE-ENCODED (UTF-8 bytes
-  // reinterpreted as Latin-1, then re-encoded to UTF-8 — e.g. em-dash
-  // `E2 80 94` arriving as `C3 A2 C2 80 C2 94`). Decoded, that sequence
-  // contains U+0080, a C1 control character the YAML spec forbids anywhere,
-  // including comments. DO's cloud-init (PyYAML) rejected the entire
-  // #cloud-config part with SCHEMA_ERROR, silently dropping the Docker
-  // install steps and the ready-marker, and the deploy timed out at
-  // cloudInitReady. js-yaml (used by the structural test above) tolerates
-  // C1 chars, so that test alone can't catch this class of regression.
-  //
-  // Investigation note: the double-encoding could NOT be reproduced at the
-  // file-read/splice/Droplet-userData-input boundary in this repo (see
-  // b257af8) — exercising both the pure splice function and the full
-  // builder produced clean, single-encoded UTF-8 throughout. Since the
-  // downstream mangler (the vendored @pulumi/digitalocean/terraform-bridge
-  // marshaling layer, or DO's own user-data ingestion) isn't reachable or
-  // fixable from this repo, the fix below is a sidestep that's correct
-  // regardless of which layer is responsible: loadDoComposeUserData() now
-  // transliterates its output to pure ASCII (see ASCII_TRANSLITERATION_MAP
-  // in the source module), so there are no non-ASCII bytes left for any
-  // downstream layer to double-encode.
+  // DO's cloud-init (PyYAML) rejects the whole #cloud-config part on a C1
+  // control character, which a layer downstream of this repo produced by
+  // double-encoding an em dash, so loadDoComposeUserData() emits pure ASCII
+  // (ASCII_TRANSLITERATION_MAP). js-yaml tolerates C1 chars, so the
+  // structural test above cannot catch this.
+  // Why: docs/decisions/2026-07-25-digitalocean-user-data-is-ascii-only.md
   it('renders pure ASCII, with no C1 control characters and no Unicode replacement characters (YAML-legality pin)', () => {
     const rendered = loadDoComposeUserData();
     // Not a regex range check (biome's noControlCharactersInRegex disallows

@@ -1,29 +1,16 @@
 /**
- * Drift guard for the BUILD PLATFORM of every image this repo publishes.
+ * Drift guard for the build platform of every image this repo publishes. A
+ * server-only image publishes amd64 alone, so both ways fail here: adding
+ * `linux/arm64` to one (a build leg nothing pulls), and removing
+ * `linux/amd64`, dropping arm64 from an image a developer machine pulls, or
+ * adding docker/setup-qemu-action without reason.
  *
- * vibecarbon standardizes on x86-64 (amd64) servers — decision 2026-07-30.
- * DigitalOcean offers no ARM instances at all (and its CCM/CSI ship amd64-only
- * images regardless); Hetzner ARM is 4 SKUs in 3 of 6 locations behind a
- * "Cost-Optimized / Limited availability" tier. An image consumed ONLY on a
- * server the CLI provisions therefore publishes amd64 alone.
- *
- * This is a two-way guard, and that is the point:
- *
- *   - Adding `linux/arm64` to a server-only image fails here, so nobody
- *     silently pays for a build leg nothing pulls.
- *   - Removing `linux/amd64`, dropping arm64 from an image a developer machine
- *     pulls, or adding docker/setup-qemu-action to a workflow that has no
- *     reason to emulate, also fails here.
- *
- * THE arm64 IMAGES: ghcr.io/hyperformant/postgres, and the wal-g image it is
- * built from. Servers stay amd64; the db image's arm64 child exists solely so
- * local `vibecarbon up` on Apple Silicon runs Postgres natively (every mode,
- * local dev included, pulls that image). Both build natively per arch on
- * GitHub's ubuntu-24.04 / ubuntu-24.04-arm runners through one reusable
- * workflow (native-multiarch-image.yml), each arch smoke-tested on its own
- * hardware before its digest is pushed, and a merge job joins the two digests
- * under one tag. No workflow sets up QEMU, and no build step leans on the
- * runner's preinstalled binfmt to execute a foreign-arch binary.
+ * The arm64 images: ghcr.io/hyperformant/postgres and the wal-g image it is
+ * built from, for local `vibecarbon up` on Apple Silicon. Each arch builds
+ * natively (ubuntu-24.04 / ubuntu-24.04-arm via native-multiarch-image.yml),
+ * is smoke-tested on its own hardware, and a merge job joins the digests. No
+ * workflow sets up QEMU or leans on the runner's binfmt.
+ * Why: docs/decisions/2026-07-30-amd64-is-the-one-server-and-image-architecture.md
  */
 import { load as loadYaml } from 'js-yaml';
 import { describe, expect, it } from 'vitest';

@@ -1,23 +1,9 @@
 /**
- * Regression + census for the SILENT-SUCCESS class.
- *
- * RCA (2026-08-11 matrix, v1/vultr compose): `VULTR_API_TOKEN` was set but
- * invalid, so getApiToken fell through to its interactive `p.password()`
- * prompt. The e2e batch runs with `stdin < /dev/null`, and clack's prompt
- * promise NEVER SETTLES on an EOF/non-TTY stdin — it neither resolves nor
- * cancels, so `p.isCancel` never runs. Node's event loop simply drained and
- * the process exited **0** after 1.1s having provisioned nothing. The
- * sibling l1/linode run only failed loudly (missing `@pulumi/linode` at
- * provision-server) because its token happened to be VALID and it got that
- * far — the two modules are byte-identical in shape, so the asymmetry was
- * purely which runtime condition fired first.
- *
- * Two properties are pinned here:
- *   1. A credential prompt reached off-TTY must THROW (naming the env var),
- *      never open a prompt into a stdin that can never answer it.
- *   2. Nothing may exit 0 while a command is still in flight — the
- *      process-level backstop for every never-settling await we haven't
- *      thought of.
+ * Regression and census for the silent-success class:
+ *   1. a credential prompt reached off-TTY THROWS naming the env var, never
+ *      opens a prompt stdin cannot answer (clack's never settles on EOF);
+ *   2. nothing exits 0 while a command is still in flight.
+ * Why: docs/decisions/2026-08-11-a-credential-prompt-off-a-terminal-throws.md
  */
 import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';

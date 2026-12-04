@@ -1,23 +1,10 @@
 /**
- * `loadCloudInit()` include-directive resolution.
- *
- * The three Hetzner k3s role scripts (master/database/worker) each carry a
- * block that must be IDENTICAL across all three — the containerd registry
- * mirror already is, by hand-copied duplication, with a comment conceding
- * that "extracting a shared snippet would require restructuring the
- * renderScript() pipeline".
- *
- * The private-NIC guard (RCA 2026-08-05) is ~150 lines of that same
- * three-way-identical shape, which is too much to keep in sync by hand. So
- * loadCloudInit() now resolves a `# @include <file>` directive at load time.
- * Doing it in loadCloudInit — rather than as a renderScript var — is the
- * whole point: EVERY consumer of these templates goes through loadCloudInit
- * (hetzner-k8s.js's Pulumi render, the HetznerProvider/DigitalOceanProvider
- * user-data statics, and renderCarbonAutoscalerConfig's node template), so
- * no call site can forget to supply it. A `${placeholder}` would have to be
- * plumbed to each one, and the one that forgot would ship a literal
- * `${private_ip}` into a `set -u` script — a fatal unbound-variable abort on
- * a node nobody is watching.
+ * `loadCloudInit()` resolves `# @include <file>` at load time, so blocks the
+ * three Hetzner k3s role scripts must share (the ~150-line private-NIC guard)
+ * live once. It is done in loadCloudInit, not as a renderScript var, because
+ * every consumer of these templates goes through it; a placeholder each
+ * caller must supply would ship a literal `${private_ip}` from the one that
+ * forgot, an unbound-variable abort under `set -u` on an unwatched node.
  */
 import { readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

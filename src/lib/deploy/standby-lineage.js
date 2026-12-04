@@ -2,22 +2,14 @@
  * The standby's lineage, and the one verdict a cold reseed reads before it
  * wipes the standby's data directory (both tiers).
  *
- * A cold deploy reseeds a standby that is not streaming. That is right for a
- * fresh initdb (another system identifier), for a retired old primary (the
- * same identifier on a timeline no higher than the primary's), and for a
- * standby still in recovery. It is wrong for a standby promoted outside the
- * CLI: the same identifier on a HIGHER timeline, holding writes the primary
- * never saw. That one is refused.
+ * A standby that is not streaming is reseeded when it is a fresh initdb
+ * (another system identifier), a retired old primary (timeline no higher than
+ * the primary's) or still in recovery. One promoted outside the CLI (same
+ * identifier, higher timeline) holds writes the primary never saw: refused.
  *
- * With one exception: `vibecarbon failover <env> -abort` keeps the OLD
- * primary, and a failover it calls off may already have promoted the
- * standby. The abort reads the standby's lineage before it stops it and
- * records it as discardable (`ha.discardableStandby`, an env safety field):
- * the operator chose the old primary, so that copy's writes are given up.
- * The verdict lets a standby through only when it is still exactly that
- * copy (the same address, system identifier and timeline). Any other
- * promotion still refuses, and a record for another lineage unlocks
- * nothing. A successful reseed clears the record.
+ * Exception: `failover -abort` records the standby it may have promoted as
+ * `ha.discardableStandby`, and only that exact copy (address, system
+ * identifier, timeline) passes. A successful reseed clears the record.
  */
 
 import { updateProjectConfig } from '../config.js';

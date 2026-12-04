@@ -185,28 +185,16 @@ function serversMonthly(Provider, location, types) {
 }
 
 /**
- * Minimum RAM per role, in GB: measured peak x 2, rounded up to the next RAM
- * tier providers sell. Compose has two floors: COMPOSE_MIN_RAM_GB (2) for a
- * plain project, OBSERVABILITY_COMPOSE_MIN_RAM_GB (4) with the observability
- * add-on (composeFloor, which the deploy and scale pass as `minRamGb`).
+ * Minimum RAM per role, in GB: measured peak x 2, rounded up to the next tier
+ * sold. Compose: COMPOSE_MIN_RAM_GB (2), or OBSERVABILITY_COMPOSE_MIN_RAM_GB
+ * (4) with observability (composeFloor, passed as `minRamGb`).
+ * k8s peaks (tests/results/e2e.db memory_used_mb, Hetzner, observability on,
+ * 2026-10-22): master 1,559 MB -> 4; db 659 MB -> 2; worker 1,050 MB -> 4.
  *
- * Measured peaks (tests/results/e2e.db, metric_type = 'resource',
- * memory_used_mb, lean stack):
- *   - compose, no add-ons (Hetzner, 2026-11-17): 782 MB  -> 2 x 0.78 = 1.56 -> 2
- *   - compose with observability (all providers, 2026-11-12/13): 1,223 MB;
- *     compose-ha with observability 1,303 MB per node   -> 2 x 1.30 = 2.61 -> 4
- *   - k8s master 1,488 MB; k8s-ha primary master 1,559 MB -> 2 x 1.56 = 3.12 -> 4
- *   - k8s db 636 MB; k8s-ha primary db 659 MB             -> 2 x 0.66 = 1.32 -> 2
- *   - k8s worker 1,050 MB                                 -> 2 x 1.05 = 2.10 -> 4
- * (k8s: Hetzner, observability on, recorded 2026-10-20, re-queried 2026-10-22.)
- * The app image is built on the operator's machine by default
- * (src/lib/deploy/compose/app-image.js), so a compose server needs no build
- * memory.
- *
- * The decision is in docs/decisions/2026-10-31-default-sizes-are-the-cheapest-in-stock-servers-that-fit.md; the
- * per-provider cost calculation is scripts/cost-grid.js. One table
- * for every provider, never hand-tuned per provider. A busier app outgrows
- * these; `vibecarbon scale -type` is the way up.
+ * One table for every provider, never hand-tuned; `vibecarbon scale -type` is
+ * the way up. Costs: scripts/cost-grid.js.
+ * Why: docs/decisions/2026-10-31-default-sizes-are-the-cheapest-in-stock-servers-that-fit.md
+ * and docs/decisions/2026-12-02-compose-starts-at-2-gb-the-observability-add-on-keeps-4-gb.md
  */
 export const ROLE_MIN_RAM_GB = Object.freeze({
   compose: COMPOSE_MIN_RAM_GB,
@@ -481,26 +469,16 @@ export function haSidesMatch(Provider, primary, standby) {
 }
 
 /**
- * The default types for both sides of an HA deploy: one CPU class for both,
- * the best one (`Provider.CPU_CLASSES` order) in which every role has a type
- * in both locations at least as big (vCPUs and RAM) as the primary
- * location's single-region default for it, so the rule never moves a deploy
- * below the size it would otherwise get. Within that class each role takes
- * the cheapest such type sold in both locations; when none is, the primary
- * takes its location's and the standby `haStandbyType` of it, which the
- * deploy resolves the same way, so the wizard and the deploy agree.
+ * The default types for both sides of an HA deploy: the best CPU class
+ * (`Provider.CPU_CLASSES` order) where every role has a type in both locations
+ * at least as big as the primary's single-region default. Each role takes the
+ * cheapest such type sold in both; else the primary takes its location's and
+ * the standby `haStandbyType` of it, as the deploy resolves it.
  *
- * When no class offers that in both locations, each side falls back on its
- * own: the primary keeps its single-region default, the standby takes
- * `haStandbyType` of it (the primary's class where sold, else the closest
- * class it sells). `shared` is false then, and the deploy warns.
- *
- * A provider with one class, or no live catalog, keeps today's picks: the
- * primary's single-region default per role and its standby resolution
- * (`shared` true, `cpuClass` null).
- *
- * Example (2026-10-22 stock): sfo3 sells -amd and -intel, tor1 -intel and
- * regular, so an sfo3 + tor1 pair runs -intel on both sides.
+ * With no such class, the primary keeps its single-region default, the standby
+ * takes `haStandbyType` of it, and `shared` is false (the deploy warns). One
+ * class or no live catalog: single-region defaults, `shared` true, `cpuClass`
+ * null. Example: sfo3 + tor1 runs -intel on both sides.
  *
  * @param {object} Provider - a provider class
  * @param {string} primaryRegion
@@ -563,36 +541,18 @@ export function haRoleSets(Provider, primaryRegion, standbyRegion, roles, minRam
 }
 
 /**
- * The standby's type for `role` in `standbyRegion` when the primary's type is
- * already fixed (on record, given with `-server-type`, or picked by
- * `haRoleSets`): the primary's type where the standby location sells it,
- * else the role's cheapest candidate there with at least its vCPUs and RAM,
- * in the primary's CPU class when one is sold, else in the best class that
- * is. So a premium primary is never paired with a slower class while a
- * premium one is orderable (an sfo3 -amd primary's tor1 standby is -intel,
- * not regular). When no candidate has the vCPUs, the RAM alone decides, as
- * the price-only stand-in always has, so a standby is placed wherever it was
- * placed before.
+ * The standby's type for `role` when the primary's type is fixed: that type
+ * where the standby location sells it, else the role's cheapest candidate
+ * there with at least its vCPUs and RAM, in the primary's CPU class when sold,
+ * else the best class that is (an sfo3 -amd primary's tor1 standby is -intel).
+ * With no candidate of its vCPUs, RAM alone decides.
  *
- * A type bigger than every candidate (a scale up), with nothing there that
- * has its RAM, takes the cheapest type of the whole catalog there with at
- * least its vCPUs and RAM, by the same class order (smallest first where
- * prices are unknown): an sfo3 s-4vcpu-8gb-amd primary's tor1 standby is
- * s-4vcpu-8gb-intel. Only the declared classes count, so never an ARM, GPU
- * or other classless type. A type the candidates cover still resolves from
- * them alone, so a stock-out of every candidate refuses as before.
- *
- * A type the live catalog does not list at all (notInCatalog: a typo, a
- * dropped type, ARM or GPU) is null, for the caller to refuse: no stand-in
- * has its size to match, so one would quietly be a role default.
- *
- * A provider with one class, no live catalog, or an ARM type keeps
- * `Provider.resolveServerTypeForRegion` (its price-only stand-in, and the
- * ARM->x86 rescue, which only offline reaches: a live catalog lists no ARM).
- * Linode, the one-class provider, needs no larger-type fallback: its catalog
- * is global (parseCatalog lists every type in every region), so a type it
- * lists resolves to itself everywhere. Its parsed catalog carries no class
- * either, so one could not be kept.
+ * A type bigger than every candidate takes the cheapest declared-class type of
+ * the whole catalog with its vCPUs and RAM (never ARM, GPU or classless). A
+ * type the live catalog does not list (notInCatalog) is null, for the caller
+ * to refuse. One class, no live catalog, or an ARM type falls back to
+ * `Provider.resolveServerTypeForRegion`. Linode needs no larger-type fallback:
+ * its catalog is global, so a listed type resolves to itself everywhere.
  *
  * @param {object} Provider - a provider class
  * @param {string} primaryType
@@ -667,18 +627,12 @@ function commonClassAt(Provider, regionA, regionB, floors) {
 }
 
 /**
- * The line an HA deploy prints about its sides' CPU classes, in the second
- * person. When every role matches (`haSidesMatch`) on one declared class:
- * which class both run and why. When some role differs: a warning naming,
- * per role, the class (or type) on each side; for a provider whose classes
- * are ranked by speed (`CPU_CLASS_ORDER`), that a failover may run slower
- * when the standby's class ranks below the primary's; and what can put both
- * sides on one class (`vibecarbon scale <environment>`, once the deploy is
- * done), or that no class is sold in both locations at these sizes. null for
- * a provider with one class, with no live catalog, or for sides that match
- * on more than one class or on types with no class. The line starts in lower
- * case, to follow a `Standby server types adjusted ...; ` lead-in;
- * `haClassMessage` composes the two.
+ * The line an HA deploy prints about its sides' CPU classes: which class both
+ * run, or a warning naming each differing role's class per side, whether a
+ * failover may run slower (`CPU_CLASS_ORDER`), and the fix (`vibecarbon scale`)
+ * or that no class is sold in both. null with one class, no live catalog, or
+ * sides matching on several classes or none. Lower case: `haClassMessage`
+ * prefixes it.
  *
  * @param {object} Provider - a provider class
  * @param {object} args
@@ -873,26 +827,16 @@ export function rankLocationsByPrice(Provider, locations, roles, minRamGb = {}) 
 }
 
 /**
- * `rankLocationsByPrice` for a standby: each role is what the standby would
- * place at the location, `haStandbyType(Provider, primaryType, location,
- * role)` (the primary's type where stocked, else the role's pick of at least
- * its size, in the primary's CPU class where sold). A role with no primary
- * type given is one the deploy wizard re-picks for the pair: with
- * `primaryRegion`, the standby side of `haRoleSets(Provider, primaryRegion,
- * location, roles)`; without, the role's plain pick at the location.
- * Locations where any role the standby places resolves to nothing are left
- * out, so a primary bigger than every candidate only ranks locations that
- * stock its type or, on a provider with CPU classes, one of at least its size.
+ * `rankLocationsByPrice` for a standby. Each role takes `haStandbyType` of its
+ * primary type; a role with no primary type takes the standby side of
+ * `haRoleSets` (with `primaryRegion`) or its plain pick. Locations where any
+ * placed role resolves to nothing are left out.
  *
- * Locations where both sides would match (`haSidesMatch`: one CPU class per
- * role) rank first, then by the standby's monthly price, so a default
- * standby never takes a mixed pair while a matching one is orderable.
- *
- * A k8s-ha set (`roles` with a worker) also weighs the worker: the
- * pilot-light standby does not run one (`haStandbyRoles`), so it is neither
- * priced nor required, but failover brings it up from the record, so a
- * location where it would differ in class from the primary's, or has none,
- * does not count as matching.
+ * Locations where both sides match (`haSidesMatch`) rank first, then by the
+ * standby's monthly price, so a default never takes a mixed pair while a
+ * matching one is orderable. On k8s-ha the worker is not placed or priced
+ * (pilot light), but failover brings it up, so a location where it would
+ * differ in class, or has none, does not count as matching.
  *
  * @param {object} Provider - a provider class
  * @param {string[]} locations

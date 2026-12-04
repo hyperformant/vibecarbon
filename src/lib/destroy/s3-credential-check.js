@@ -1,29 +1,14 @@
 /**
- * S3-CONFIG / KEYS MISMATCH — the pre-teardown check for the paired roadmap
- * item (found 2026-07-25 during providers-configure).
- *
- * `envConfig.s3` records the object storage a destroy reaches: the Pulumi
- * stack state every destroy opens, and the buckets a -purge deletes. The
- * credentials for it are never persisted — they come from the environment
- * (or, on a TTY, a prompt). When the config says "there is a bucket" and the
- * environment says nothing, destroy used to walk all the way to the
- * bucket-delete effect, resolve `null` credentials, print one skipped-spinner
- * line, and finish. The bucket kept billing.
- *
- * The effects themselves now record what they could not do: a skipped
- * bucket delete as a leak, a stack state they could not open as unverified
- * (which keeps the entry), so the exit code is already covered. What this
- * adds is TIMING: the check runs
- * before the teardown starts, while supplying the missing key is still cheap
- * and the servers are still alive. Its entries are leak-RISK — reported, not
- * exit-failing; the justification for that split is in leak-ledger.js's
- * destroyExitCode doc.
- *
- * Pure by construction (env and provider key names are injected) so the matrix
- * of bucket combinations is unit-testable without touching process.env. The
- * key reads go through `readOperatorVar` with that injected env, so a
- * quoted/padded paste counts as present exactly when the destroy's own
- * credential resolution would see it.
+ * The pre-teardown S3-config/keys mismatch check. `envConfig.s3` records the
+ * storage a destroy reaches (the Pulumi stack state, the buckets -purge
+ * deletes), but its keys come only from the environment or a prompt. The
+ * effects already record what they could not do (a skipped bucket as a leak,
+ * unopenable state as unverified); this adds timing, so the operator can
+ * supply the key while the servers are still alive. Its entries are leak-RISK:
+ * reported, never exit-failing (see destroyExitCode in leak-ledger.js).
+ * Pure: env and key names are injected, and keys are read through
+ * `readOperatorVar` so a quoted or padded paste counts exactly as the
+ * destroy's own credential resolution would.
  */
 
 import { backupsTargetOf } from '../backups-bucket.js';
@@ -33,38 +18,21 @@ import { retryDestroyCommand } from './retry-command.js';
 /**
  * @param {object} params
  * @param {object} params.envConfig - persisted environment config.
- * @param {string[]} params.envKeys - the provider's
- *   `[accessKeyEnv, secretKeyEnv]` pair (`Provider.OBJECT_STORAGE_ENV`). An
- *   empty pair means the provider declares no env-based credentials, so there
- *   is no mismatch to detect.
- * @param {Record<string, string|undefined>} [params.env] - environment to read
- *   (defaults to the process env inside the reader).
- * @param {string} [params.environment] - the environment's name, for the
- *   rerun the stack state line names.
- * @param {string[]} [params.stackEnvs] - the Pulumi stacks whose state this
- *   destroy opens (planDestroyTargets). With `envConfig.s3` recorded, that
- *   state is in object storage, so every destroy needs the keys, -purge or
- *   not: the compose tiers remove it (removePulumiStackStateEffect), and the
- *   k8s tiers run `pulumi destroy` against it (destroyK8sInfraEffect).
- *   Without them that state stays and the environment's entry is kept.
- * @param {boolean} [params.purgeBackups] - the `-purge` flag. Without it
- *   destroy deletes no bucket (it keeps the app bucket with its uploads, the
- *   backups and the state bucket), so only the stack state needs the keys.
- * @param {boolean} [params.appBucketOwned] - the app bucket is this
- *   environment's own (ownsAppBucket): -purge deletes only that one, never a
- *   pinned bucket or an older CLI's per-project one.
- * @param {string[]} [params.backupsHolders] - the other environments that
- *   keep backups in this environment's backups bucket (backupsBucketHolders).
- *   With any, -purge deletes only this environment's folder there.
- * @param {string} [params.backupsPrefix] - that folder,
- *   `backups/<project>/<env>/`.
- * @param {boolean} [params.canPrompt] - true when an interactive prompt can
- *   still supply the keys (a real TTY). Changes the wording only, and keeps
- *   the bucket lines beside the stack state line (see below).
+ * @param {string[]} params.envKeys - `[accessKeyEnv, secretKeyEnv]`
+ *   (`Provider.OBJECT_STORAGE_ENV`); empty means nothing to detect.
+ * @param {Record<string, string|undefined>} [params.env] - environment to read (default: process env).
+ * @param {string} [params.environment] - the environment's name, for the stack state line's rerun.
+ * @param {string[]} [params.stackEnvs] - Pulumi stacks this destroy opens (planDestroyTargets);
+ *   with `envConfig.s3` recorded, every destroy needs the keys, -purge or not.
+ * @param {boolean} [params.purgeBackups] - `-purge`; without it only the stack state needs keys.
+ * @param {boolean} [params.appBucketOwned] - the app bucket is this environment's own (ownsAppBucket).
+ * @param {string[]} [params.backupsHolders] - other environments with backups in this bucket
+ *   (backupsBucketHolders); with any, -purge deletes only this environment's folder.
+ * @param {string} [params.backupsPrefix] - that folder, `backups/<project>/<env>/`.
+ * @param {boolean} [params.canPrompt] - a real TTY can still supply the keys; wording only,
+ *   and keeps the bucket lines beside the stack state line.
  * @returns {Array<{ resourceClass: string, resource: string, reason: string, hint: string }>}
- *   Leak-risk entries: the stack state when this destroy opens one, then one
- *   per bucket -purge intends to delete (this environment's folder, for a
- *   backups bucket other environments keep backups in).
+ *   Leak-risk entries: the stack state when opened, then one per bucket -purge would delete.
  */
 export function checkS3CredentialMismatch({
   envConfig,

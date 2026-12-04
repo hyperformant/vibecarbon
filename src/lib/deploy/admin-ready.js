@@ -1,26 +1,16 @@
 /**
  * The deploy's "can the operator sign in?" gate, shared by every deploy mode.
  *
- * The app applies its own database migrations at startup
- * (carbon/src/server/db/migrate.ts, under an advisory lock) and reports
- * `migrationStatus` (pending | applied | failed) on `GET /api/health`. Then
- * it creates its own super admin from ADMIN_EMAIL and ADMIN_PASSWORD
- * (carbon/src/server/auth/bootstrap-admin.ts, under a cross-replica advisory
- * lock; db/startup.ts waits on the connection and a read-only standby) and
- * reports it as `adminReady` plus `adminStatus` (pending | ready | skipped |
- * refused | failed). A deploy therefore has two jobs and no migration step
- * or auth API to call: make sure those two keys (plus BETTER_AUTH_SECRET)
- * reach the app container, then wait for ONE probe to say the migrations
- * are applied and the admin exists. It stops at the first failed migration
- * (terminal for that boot) and at skipped, refused or failed admin
- * statuses: those need the operator (an admin failure is retried inside the
- * app, but only fixing its cause makes it pass). Only the transport differs
- * per mode:
- *   - compose / compose-ha: `docker compose exec -T app node -` over SSH.
- *   - k8s / k8s-ha:         `kubectl exec deploy/app -c app -- node -e`.
- *
- * The probe runs INSIDE the app container with the app's own `node`, so it
- * needs no curl/wget in the image and no tunnel, port-forward, DNS or TLS.
+ * The app migrates its database and creates its super admin itself at startup
+ * (carbon/src/server/db/migrate.ts, carbon/src/server/auth/bootstrap-admin.ts)
+ * and reports `migrationStatus` and `adminReady`/`adminStatus` on
+ * `GET /api/health`. A deploy only ships ADMIN_EMAIL, ADMIN_PASSWORD and
+ * BETTER_AUTH_SECRET, then waits for one probe to say both are done. It stops
+ * at a failed migration and at a skipped, refused or failed admin: those need
+ * the operator. The probe runs inside the app container with its own `node`
+ * (compose: `docker compose exec -T app node -` over SSH; k8s:
+ * `kubectl exec deploy/app -c app -- node -e`), so it needs no curl, tunnel,
+ * DNS or TLS.
  */
 
 /** Exit codes of the in-container probe. */

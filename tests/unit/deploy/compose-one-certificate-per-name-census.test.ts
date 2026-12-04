@@ -1,24 +1,14 @@
 /**
  * FAMILY CENSUS: one certificate per name on compose.
  *
- * The k8s member of this class (the observability add-on's grafana-tls for
- * the app domain, see one-certificate-per-name-census.test.ts) let Traefik
- * serve either of two certificates for one name. On compose the same shape
- * is a router with its own `tls.certresolver`: Traefik's ACME resolver then
- * orders a certificate for that router's Host() on top of the default store
- * certificate (renderTraefikDefaultCert in src/lib/deploy/bundle.js), which
- * already covers every enabled add-on subdomain (its names are explicit, so
- * HTTP-01 can validate each). Two certificates for grafana.${DOMAIN}, and
- * a second ACME order per add-on on every fresh server.
+ * (k8s twin: one-certificate-per-name-census.test.ts.) A router with its own
+ * `tls.certresolver` orders a second certificate for a name the default
+ * store certificate (renderTraefikDefaultCert) already covers.
  *
- * The rule: the app's apex router is the only router with a resolver (the
- * apex is deliberately outside the default store certificate). Every other
- * HTTPS router has `tls` and takes the default store certificate by SNI.
- *
- * Server routes are the file renderTraefikRoutes renders, read here with
- * every add-on on. Compose labels are local dev only (Traefik reads no Docker
- * API on servers), and every compose file under carbon/ and
- * services/<name>/compose/ is walked so none of them orders a certificate.
+ * Only the app's apex router has a resolver (the apex is outside the default
+ * certificate); every other HTTPS router has `tls` and takes the default by
+ * SNI. Checked on renderTraefikRoutes' output with every add-on on, and on
+ * every compose file under carbon/ and services/<name>/compose/.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

@@ -1,23 +1,11 @@
 /**
- * Every S3 provider class declares `keyRegions`: which of its ENDPOINTS the
- * operator's storage keys can address. locateBucket asks only those
- * (addressableRegions), so a cluster these keys cannot reach, which answers
- * 403 for any bucket, never turns a purge of a bucket that does not exist
- * into a leak. Before, a Vultr `-purge` asked ewr1 first with an ams1
- * subscription's keys, got 403, and recorded a leak with exit 2.
- *
- * The values, and the evidence each class cites beside its declaration:
- *   - hetzner 'all': one key pair reaches every bucket of the project, in
- *     every location (Hetzner Object Storage FAQ).
- *   - digitalocean 'all': a Full Access Spaces key covers all buckets, with
- *     no region in the grant (DigitalOcean Spaces, manage access).
- *   - scaleway 'all': the IAM key is bound to a Project, not a region.
- *   - linode 'own': a key holds the regions it was made for, and the
- *     account has one cluster per region while ENDPOINTS lists every one.
- *   - vultr 'own': one key pair per subscription, one cluster per
- *     subscription.
- *
- * A walk, not a hand list, so a new S3 provider is covered for free.
+ * Every S3 provider class declares `keyRegions`: which ENDPOINTS the
+ * operator's storage keys can address. locateBucket asks only those, so a
+ * cluster the keys cannot reach (403 for any bucket) never turns a purge of
+ * a missing bucket into a leak (a Vultr ams1 key asked ewr1 and exited 2).
+ * Values, with evidence beside each declaration: hetzner, digitalocean and
+ * scaleway 'all'; linode and vultr 'own'. A walk, not a hand list, so a new
+ * S3 provider is covered.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

@@ -1,29 +1,17 @@
 #!/usr/bin/env node
 /**
- * Propagate the repo's Node version from `.nvmrc` to every site that can't
- * read it directly.
+ * Propagate the Node version from `.nvmrc`, the ONLY file you edit, to the
+ * sites that cannot read it: Dockerfile base tags, `engines.node`, esbuild's
+ * `--target` and the one sanctioned workflow literal (step 5 below).
+ * Workflows otherwise read it (`node-version-file:`) and must never re-pin.
  *
  *   pnpm node:sync          # rewrite the derived sites
  *   pnpm node:sync --check  # report drift, exit 1, write nothing
  *
- * `.nvmrc` is the ONLY file you edit to change the Node line. GitHub Actions
- * reads it natively (`node-version-file:`), so workflows are almost never
- * listed here — they need no rewriting and must never re-pin a literal. What
- * DOES need rewriting is anything that can't read a file at evaluation time:
- * Dockerfile base tags, `engines.node`, esbuild's `--target`, and the single
- * sanctioned workflow literal described in step 5 below.
- *
- * `engines.node` is not copied from `.nvmrc` — it's COMPUTED. The floor is the
- * highest minimum that any declared dependency imposes on the `.nvmrc` major,
- * read out of the lockfile. That is what stops the class of bug this script
- * was written after: `engines.node` said `>=20` while `undici` (a runtime
- * dependency, imported by every deploy path) declared `>=22.19.0` and threw on
- * import under Node 20. A hand-maintained floor drifts silently; a derived one
- * moves the moment a dependency's own floor does.
- *
- * tests/unit/lib/node-version-pins.test.ts re-derives all of this
- * INDEPENDENTLY and fails on any disagreement — deliberately not by importing
- * this file, so that breaking the script can't also disable the check on it.
+ * `engines.node` is computed: the highest minimum any locked dependency sets
+ * on the `.nvmrc` major. tests/unit/lib/node-version-pins.test.ts re-derives
+ * it independently (never imports this file, so a broken script cannot
+ * disable its check). Why: docs/history.md, "The Node floor is computed".
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

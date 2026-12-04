@@ -1,26 +1,17 @@
 /**
- * Self-enforcing retirement (HA-correctness Task 6, R7).
- *
- * A failover can finish with the old primary unreachable and un-demoted (that
- * is usually why it ran). When that node comes back it still believes it is
- * the primary: its app and add-ons write, its WAL archiver and nightly base
- * backup push into the shared prefix the new primary owns, and
- * `wal-g delete before` can prune the new primary's backups. So the retired
- * side is fenced by markers it enforces itself, and every HA command (status,
- * failover, deploy) re-applies it on any reachable side the persisted roles
- * call retired:
- *   - a marker each backup script refuses on (k8s: VIBECARBON_ROLE=retired in
- *     vibecarbon-config; compose: <remoteDir>/.vibecarbon-retired; both: a
- *     `vibecarbon-retired` file in PGDATA, the only marker the db container's
- *     archive_command can see);
- *   - its database read-only (default_transaction_read_only via ALTER SYSTEM,
- *     every writer covered), unless it is in recovery;
- *   - its writers at zero (k8s: a patch of `spec.replicas` alone under the
- *     field manager Flux leaves alone, never a pod template change that rolls
- *     pods, after suspending any Flux Kustomization);
- *   - the standby wal-g role (k8s: the intent ConfigMap and the live role file).
- * The reconciler reads first and writes only what is missing, so a fenced side
- * costs no writes.
+ * Self-enforcing retirement (HA-correctness Task 6, R7). An old primary that
+ * comes back after a failover still thinks it is primary: it would write,
+ * archive into the new primary's prefix and prune its backups. Every HA
+ * command (status, failover, deploy) re-fences any reachable side the
+ * persisted roles call retired:
+ *   - a marker each backup script refuses on (k8s: VIBECARBON_ROLE=retired;
+ *     compose: <remoteDir>/.vibecarbon-retired; both: `vibecarbon-retired` in
+ *     PGDATA, the only one archive_command sees);
+ *   - its database read-only (ALTER SYSTEM), unless in recovery;
+ *   - its writers at zero (k8s: `spec.replicas` alone under the field manager
+ *     Flux leaves alone, after suspending any Kustomization);
+ *   - the standby wal-g role. It reads first and writes only what is missing.
+ * Why: docs/decisions/2026-10-31-failover-acts-only-on-proof.md
  */
 import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';

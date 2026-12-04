@@ -6,32 +6,15 @@ import { fakeCloudflareToken } from '../../../_shared/fake-secrets.js';
 import { createTempDir } from '../../../_shared/temp-dir.js';
 import { runCli } from '../../_harness/index.js';
 
-// Every CLI subcommand that mutates or reads a project's tree must emit
-// the same friendly "not in a project" message and exit non-zero when
-// run from outside a Vibecarbon project. The shared `assertInProjectDir`
-// helper enforces this — without it, commands behave inconsistently:
+// Every command that reads or changes a project's tree must, run outside a
+// project, exit non-zero with the same `assertInProjectDir` message, before
+// anything else runs (`add`/`deploy` would otherwise secret-scan the parent
+// tree and print real tokens). `status` (lists registered projects there)
+// and `console` (needs no project) are excluded.
 //
-//   - `add` / `deploy` would walk the entire parent tree with the
-//     secret-scanner and dump real tokens to scrollback.
-//   - `up` / `down` / `reset` would print confusing package.json errors.
-//   - `backup` / `restore` / `failover` / `destroy` / `access` /
-//     `configure` would each emit slightly different wording.
-//   - `shell` / `diagnose` would fall through to `kubectl` against a
-//     kubeconfig path that doesn't exist.
-//
-// This parameterized test pins the consistent contract: same exit code,
-// same message, no leakage from upstream secret scans.
-//
-// `status` is intentionally excluded — it has a documented dual mode
-// that lists registered projects when run outside a project. `console`
-// is also excluded — it doesn't need a project (it operates on global
-// Hetzner state).
-//
-// This table is the only "outside a project" test: each command's own file
-// used to carry a copy. Each row's argv is the union of the flags this table
-// and that copy passed (`-y` in most), so every flag the copies got through
-// the parser still goes through it here. The guard runs straight after the
-// parser in every command, before any positional is read.
+// This table is the only "outside a project" test. Rows pass the flags
+// (`-y` in most) so the guard is reached after the parser, before any
+// positional is read.
 const IN_PROJECT_COMMANDS: Array<{ name: string; argv: string[] }> = [
   { name: 'add', argv: ['add', 'observability', '-y'] },
   { name: 'remove', argv: ['remove', 'observability', '-y'] },

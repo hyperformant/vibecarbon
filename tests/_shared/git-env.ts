@@ -1,33 +1,15 @@
 /**
- * gitScrubbedEnv — the ONE env builder for every test-spawned git process.
+ * gitScrubbedEnv: the one env builder for every test-spawned git process.
  *
- * Git exports repo-targeting variables (GIT_DIR & friends) to every hook it
- * runs, and this repo's pre-push hook runs the test suites. A test git call
- * that inherits them does NOT operate on its `cwd` fixture — git resolves
- * the REAL repo and treats the fixture dir as its work tree. Two incidents:
- *
- *  - 2026-07-08: create.test.ts's rev-list counted 734 host commits instead
- *    of the fixture's 1 (read-only confusion).
- *  - 2026-07-30: the upgrade hygiene test's `git add -A` staged its fixture
- *    tree OVER the feature branch during `git push` — two e2e@test.invalid
- *    commits, one replacing ~196k lines of repo tree, landed on
- *    test/escape-class-guards mid-push (caught before merge). Separately,
- *    another test's un-`--global`ed `git config user.email` wrote a fake
- *    identity into the shared clone's local config under the same leak,
- *    mis-attributing five real commits.
- *
- * This was fixed independently in create.test.ts (2026-07-08) and inline in
- * upgrade.test.ts (2026-07-30) — sibling drift inside the guard PR that
- * exists to stop sibling drift. Converged here; the registry row in
- * tests/unit/lib/shared-helper-consumers.test.ts pins the consumers.
- *
- * Deliberately scoped: only REPO-TARGETING vars are stripped. Transport and
- * safety vars (GIT_SSH_COMMAND, GIT_ASKPASS, GIT_TERMINAL_PROMPT, …) are
- * kept — a caller that reaches a real remote does so under the runner's
- * transport config, and stripping those would break or un-guard it.
- * `isolateConfig` additionally pins the global/system git config
- * to /dev/null for tests that must neither read nor write an operator
- * identity (their `-c user.*` flags become the only identity git has).
+ * Git exports repo-targeting variables (GIT_DIR and friends) to every hook,
+ * and the pre-push hook runs the suites. A test git call that inherits them
+ * works on the real repo, not its `cwd` fixture. Only repo-targeting vars are
+ * stripped: transport and safety vars (GIT_SSH_COMMAND, GIT_ASKPASS,
+ * GIT_TERMINAL_PROMPT) are kept. `isolateConfig` also points the global and
+ * system config at /dev/null, so a test's `-c user.*` flags are the only
+ * identity git has. tests/unit/lib/shared-helper-consumers.test.ts pins the
+ * consumers.
+ * Why: docs/decisions/2026-07-30-test-git-processes-never-touch-the-real-repository.md
  */
 
 /** Repo-resolution vars git exports to hooks (or that redirect repo/object

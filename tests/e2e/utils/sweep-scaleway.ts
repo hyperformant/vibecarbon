@@ -2,57 +2,25 @@
  * Post-destroy orphan sweep for the Scaleway scenarios (s1 compose, s3 k8s,
  * s4 k8s-ha).
  *
- * Counterpart to `sweepOrphanedVultrResources` (sweep-vultr.ts) — see that
- * module's header, and sweep-digitalocean.ts's, for the 2026-08-07
- * wrong-cloud-sweep RCA this family exists to prevent. Same structure:
- * deletion through the provider instance API wherever it exists, except
- * security groups, deleted by the id and zone this sweep listed (the
- * provider's name lookup refuses same-name twins, and leaked twins are
- * what a sweep is for); enumeration of security groups and IAM ssh keys —
- * which the provider only exposes as exact-name lookups — walks the
- * Scaleway API directly.
- * All operations are best-effort: failures warn and flip `enumFailed`,
- * never propagate (teardown must complete).
+ * Same structure as sweep-vultr.ts. Security groups are deleted by the id and
+ * zone listed here (the provider's name lookup refuses same-name twins, and
+ * leaked twins are what a sweep is for); groups and IAM ssh keys are walked
+ * on the Scaleway API directly. Best-effort: failures warn and set
+ * `enumFailed`, never throw. What differs:
  *
- * What differs from the Vultr sibling:
+ *   1. Instance-API listings are per zone (page/per_page, a short page ends
+ *      the walk); the direct walks loop the provider's zone set.
+ *   2. `terminate` only detaches SBS volumes and flexible IPv4s outlive their
+ *      server, so a failed destroy always leaks both: each has its own arm.
+ *   3. Buckets are listed in every Object Storage region, since whether
+ *      ListBuckets is region-scoped is unverified.
+ *   4. Every listing stays inside SCALEWAY_DEFAULT_PROJECT_ID (projectScope),
+ *      since a key sees the whole organization and deletes go by name
+ *      prefix. Without the id nothing is swept and the sweep is incomplete.
  *
- *   1. ZONE-SCOPED API. Every Instance-API listing is per zone; the
- *      provider's *Detailed listings already merge the REGIONS zones with
- *      an all-zones completeness signal, and the direct walks here loop
- *      the same zone set. Pagination is page/per_page (a short page ends
- *      the walk) — no cursor.
- *   2. THE BILLING-LEAK CLASSES ARE STRUCTURAL, NOT HYPOTHETICAL
- *      (audit design flag 5): `terminate` only DETACHES sbs_volume — and
- *      our instance types are SBS-only — so a failed destroy strands a
- *      billed volume EVERY time; flexible IPv4s survive server deletion at
- *      €0.005/hr. Both classes get first-class arms here (volumes via the
- *      provider's merged Instance+Block listing; flexible IPs via
- *      listFlexibleIPsDetailed), each with its own completeness signal.
- *   3. BUCKET ENUMERATION spans BOTH Object Storage regions (fr-par,
- *      nl-ams — the regions backing our zones). Scaleway ListBuckets is
- *      scoped to the key's preferred Project; whether it is ALSO
- *      region-scoped is unverified (audit), so the sweep walks every
- *      region rather than assuming one listing covers all. The SAME IAM
- *      pair as compute signs S3 — no separate storage credentials.
- *   4. EVERY LISTING STAYS INSIDE SCALEWAY_DEFAULT_PROJECT_ID. A key can
- *      see every project in its organization, and this sweep deletes on a
- *      name prefix, so another project's `testapp-*` group, load balancer,
- *      network or key would match. The provider's listings are scoped by
- *      the provider (projectScope in src/lib/providers/scaleway.js); this
- *      sweep's own walks use the same projectScope, the project on the query
- *      and only its rows kept. Without the id nothing is swept and the sweep
- *      reads incomplete. SSH keys are PROJECT-scoped IAM resources (global
- *      API): under the dedicated-Project doctrine that Project's keys are
- *      exactly this deployment's namespace.
- *
- * The per-AZ auto-created default security group must NEVER be deleted:
- * ownership is prefix-on-`name`, and the default group's name is
- * Scaleway's own ("Default security group"), so it can never match — plus
- * an explicit project_default guard belt-and-braces.
- *
- * CSI-volume safety (Hetzner RCA 2026-07-18): a pvc-* volume is only
- * deleted when its decoded tags carry project=<projectName>. An untagged
- * unattached pvc-* volume is REPORTED, never deleted.
+ * The default security group never matches a prefix, and a project_default
+ * guard backs that up. A pvc-* volume is deleted only when its tags carry
+ * project=<projectName>; an untagged one is reported, never deleted.
  */
 import type { SweepBreakdown } from '../metrics/db.js';
 import { boundedFetch } from './bounded-fetch.js';

@@ -1,24 +1,13 @@
 /**
  * Vultr Object Storage (S3-compatible) Provider
  *
- * Vultr-specific glue over the generic `S3CompatibleProvider` base
- * (s3-base.js): endpoint/region maps and the deploy-region → S3-region
- * resolver. Every actual S3 operation lives in the base class.
+ * Endpoint/region maps over S3CompatibleProvider (s3-base.js). REGIONS are
+ * cluster slugs (`<cluster>.vultrobjects.com`), not compute ids (`ord` stores
+ * in `chi3`); only clusters near our compute REGIONS are mapped.
  *
- * REGIONS are keyed by Vultr's Object Storage CLUSTER slugs (the hostname
- * prefix of `<cluster>.vultrobjects.com`), which are NOT compute region
- * ids — e.g. the `ord` compute region's cluster is `chi3` (live cluster
- * listing 2026-08-08, `GET /v2/object-storage/clusters` — public). Only
- * clusters relevant to our compute REGIONS subset are mapped; the full
- * catalog is re-pulled per expansion.
- *
- * KEY MODEL (differs from every other provider): Vultr object-storage keys
- * are minted PER SUBSCRIPTION — one subscription = one cluster — so the
- * operator's key pair only works against its own subscription's cluster.
- * `VULTR_STORAGE_REGION` (S3_REGION_ENV) is therefore effectively
- * REQUIRED config; resolveS3Region's compute→cluster mapping below is only
- * the default suggestion for where to create the subscription
- * (vultr-guided-setup.js captures the real cluster alongside the keys).
+ * Keys are minted per subscription, and a subscription is one cluster, so
+ * `VULTR_STORAGE_REGION` is in effect required (vultr-guided-setup.js
+ * records it with the keys); resolveS3Region only suggests a default.
  *
  * API Documentation: https://www.vultr.com/api/ (object-storage section)
  */

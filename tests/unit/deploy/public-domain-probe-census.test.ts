@@ -1,50 +1,17 @@
 /**
  * Census: every operator-side request to the app's public domain resolves
- * through public DNS, via src/lib/deploy/public-domain-probe.js.
- *
- * Why (DO k8s-ha e2e, 2026-11-02): deploy's health and TLS probes passed, and
- * seconds later `vibecarbon status -json` failed `getaddrinfo ENOTFOUND
- * d4.do.appcarbon.dev`. The record was live on the authoritative nameservers
- * and on 8.8.8.8; the operator's system resolver still held the NXDOMAIN it
- * cached during the previous run's destroy (SOA minimum 1800s). Deploy was
- * immune only because its probe pinned its lookup to public DNS; status's
- * readiness and TLS probes used the system resolver. One approach everywhere
- * is the fix, and this census keeps it that way.
- *
- * Walked with vite's parseAst over every `.js` file under `src/`, so comments
- * never count. Four rules:
- *
- * 1. Raw socket and HTTP openers (`tls.connect`, `net.connect`,
- *    `https.request`/`get`, `http.request`/`get`, undici's `fetch`, `request`,
- *    `Agent`, `Client`, `Pool`) live only in the helper, plus the one global
- *    dispatcher in fetch-retry.js (provider APIs, never the app's domain).
- *    Import bindings are resolved, so `import { connect } from 'node:tls'`,
- *    `import * as h from 'node:https'` and `const { Agent: A } = await
- *    import('undici')` count the same as the dotted spelling.
- * 2. Every domain URL site (below) is printed (`link(...)`), a curl already
- *    pinned with `--resolve` (the server-side curls of failover and
- *    compose-ha), a value written into config (the NOT_A_PROBE table, each
- *    with its reason), or sits in a function that uses the helper. This rule
- *    forces a decision on every new domain URL.
- * 3. A function holding a domain URL never touches the bare global `fetch` or
- *    `fetchWithRetry`: both resolve through the system resolver. This is the
- *    exact shape status had (`deps.fetch || fetch`), where the URL was handed
- *    to a wrapper and the wrapper did the fetch.
- * 4. Per call: every request call (a callee named like `fetch`, a rule 1
- *    opener, or a curl argv) that is given a domain URL, directly or through
- *    a local `const`, is the helper itself or a curl pinned with `--resolve`
- *    (a literal, or a spread of `publicCurlResolveArgs`). One pinned request
- *    in a function never excuses a raw one beside it.
- *
- * A domain URL is a template literal `http(s)://${<expr naming a domain>}`, a
- * concatenation `'http(s)://' + <expr naming a domain>`, a `new URL(...)` of
- * either, or a local `const`/`let` bound to any of these in the same function.
- *
- * Blind spots, by design (each would need data-flow analysis): a host held
- * in a variable not named like `domain` (`host`, `apex`); a URL passed
- * through a function parameter into a wrapper that does the request, which
- * rule 3 catches only when the system fetch is referenced in the function
- * that builds the URL; and URLs read from config at runtime.
+ * through public DNS, via src/lib/deploy/public-domain-probe.js (walked with
+ * vite's parseAst over src/):
+ * 1. Raw openers (tls/net connect, http(s) request/get, undici's fetch,
+ *    request, Agent, Client, Pool; import bindings resolved) live only in the
+ *    helper and fetch-retry.js's global dispatcher.
+ * 2. Every domain URL is printed, a `--resolve`-pinned curl, in NOT_A_PROBE,
+ *    or in a function that uses the helper, which never touches bare `fetch`.
+ * 3. Every request call given a domain URL (directly or via a local const) is
+ *    the helper or a curl pinned with `--resolve`/`publicCurlResolveArgs`.
+ * Blind spots (need data flow): a host in a variable not named like `domain`,
+ * a URL passed into a wrapper, URLs from runtime config.
+ * Why: docs/decisions/2026-08-28-the-health-probe-resolves-through-public-dns-itself.md
  */
 import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';

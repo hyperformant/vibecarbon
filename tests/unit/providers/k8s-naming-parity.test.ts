@@ -1,30 +1,14 @@
 /**
- * k8s resource-naming parity — cross-file structural pin (M3 Task 6, closes
- * residual #4).
+ * k8s resource-naming parity (M3 Task 6, residual #4). The carbon-autoscaler
+ * config from `renderCarbonAutoscalerConfig` (src/lib/deploy/k8s/k3s.js)
+ * names the ssh key, firewall and network by template, and the autoscaler
+ * resolves those names at runtime (groups.js); hetzner-k8s.js and
+ * digitalocean-k8s.js create the resources. No shared constant ties the
+ * three, so drift in one breaks autoscaler-spawned workers on that provider.
  *
- * `renderCarbonAutoscalerConfig` (src/lib/deploy/k8s/k3s.js) bakes
- * `sshKeyName`/`firewallName`/`networkName` templates into the
- * carbon-autoscaler config it kubectl-applies into the cluster; the sidecar
- * then resolves those NAMES against the real cloud resources at runtime
- * (groups.js's `_lookupNetworkId`/`_lookupFirewallId`/`sshKeyName` reads —
- * see that function's own doc). Both k8s Pulumi programs
- * (hetzner-k8s.js, digitalocean-k8s.js) declare the actual `Network`/
- * `Vpc`/`Firewall`/`SshKey` resources those names must resolve to. There is
- * no shared constant tying the three together — the naming template is
- * duplicated by hand in three places — so a refactor that renames or
- * re-templates the pattern in ONE file but not the other two would silently
- * break CA-spawned worker creation on whichever provider drifted (workers
- * would come up unable to find their network/firewall/ssh key by name).
- *
- * This test reads SOURCE TEXT (not behavior) from all three files and
- * asserts each one still contains the exact naming template. It is
- * deliberately whitespace-tolerant (so reformatting doesn't false-fail) and
- * positive-controlled: every assertion is an unconditional `toMatch`
- * against real file content, so a regex that stops matching — because the
- * template moved, was renamed, or the file was restructured — fails this
- * test loudly instead of the check silently never running. The "regex
- * sanity" block below double-checks the regexes are actually selective
- * (not accidentally permissive enough to match anything).
+ * Reads source text, whitespace-tolerant; every assertion is an
+ * unconditional `toMatch`, and the "regex sanity" block checks the regexes
+ * are selective.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

@@ -1,27 +1,14 @@
 /**
- * The shared git config guard.
+ * Fails the run when a test changed the shared .git/config (every worktree
+ * shares one). The global setup snapshots `git config --local --list`; the
+ * teardown compares and names the changed keys. It restores nothing: a changed
+ * key is evidence of a bug, and repairing it would hide the culprit.
  *
- * Every worktree of a checkout shares ONE .git/config. Twice something run
- * during the test suites changed it unnoticed: core.bare=true (found
- * 2026-11-04) and user.name=T / user.email=t@example.test (found 2026-11-11,
- * already overriding the developer's identity on every local commit since about
- * 2026-11-06). Nothing looked, so the damage showed up days later as wrong
- * commit authors.
- *
- * The vitest global setup takes a snapshot of `git config --local --list`
- * before any test runs; the teardown takes another and fails the run, naming
- * the keys, when they differ. It restores nothing: a changed key is evidence
- * of a bug somewhere, and quietly repairing it would hide the culprit.
- *
- * Only the keys a test could plausibly write and that matter are compared
- * (WATCHED_KEY): `core.*` (core.bare among them), `user.*` (who commits) and
- * `remote.<name>.url` (where pushes go). Everything else is left out, because
- * other tools write it in normal operation while a suite runs, often from
- * another session in another worktree: git itself rewrites `branch.*` on
- * push -u, branch -u and branch deletion, `gh repo set-default` writes
- * `remote.<name>.gh-resolved`, and `git maintenance start` writes
- * `maintenance.*`. None of those can change who commits, where pushes go, or
- * whether the repo is bare, which is what the guard is for.
+ * Only WATCHED_KEY is compared: `core.*`, `user.*` and `remote.<name>.url`
+ * (bare, who commits, where pushes go). Other sessions write other keys in
+ * normal operation while a suite runs (`branch.*`, `remote.<name>.gh-resolved`,
+ * `maintenance.*`).
+ * Why: docs/decisions/2026-07-30-test-git-processes-never-touch-the-real-repository.md
  */
 import { execFileSync } from 'node:child_process';
 import { gitScrubbedEnv } from './git-env.js';

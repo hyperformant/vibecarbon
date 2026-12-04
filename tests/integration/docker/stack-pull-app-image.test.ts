@@ -4,20 +4,14 @@
  * like the deploy's. app depends on app-migrate and db; app and app-migrate
  * run a local-only image no registry serves.
  *
- * DO e2e, 2026-11-01: every compose-ha deploy failed at pull-images with
- * `pull access denied for <project>-app`. #278 compared `config --images
- * <svc>` against app's, but that command also prints the images of the
- * service's dependencies, so nothing was ever excluded. Its unit test stubbed
- * one image per service and passed. This one asks compose itself.
+ * Asks compose itself, since `config --images <svc>` also prints the images
+ * of a service's dependencies (a stubbed unit test once missed that):
  *
- *   - the pull exits 0: the app image is never asked of a registry (it does
- *     not exist locally, so a pull of it is `pull access denied`);
+ *   - the pull exits 0, so the app image is never asked of a registry;
  *   - `pull` names exactly the other non-deferred services;
- *   - none of the deferred add-on services is pulled (their images do not
- *     exist anywhere, so pulling one would fail the command too).
+ *   - no deferred add-on service is pulled.
  *
- * A throwaway project named `vctest-...`; nothing is started, and only its own
- * resources are removed after.
+ * A throwaway `vctest-...` project; nothing is started.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

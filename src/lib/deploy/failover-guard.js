@@ -467,34 +467,16 @@ export async function clearFailoverJournal(ctx) {
 
 /**
  * Persist a completed failover: the ONE role swap, for both HA tiers. It
- * exchanges `ha.primary` and `ha.standby` wholesale (each names its stack, and
- * k8s-ha's carry the cluster's addresses and types, which ride along); no
- * servers[] entry names a role (resolvePair). The top-level region and
- * secondaryRegion take the sides' regions, failoverRegion follows the standby,
- * and the env reads `replication: 'degraded'` until a reconverge deploy streams
- * from the new primary. `lastFailover` is stamped (the failback guard compares
- * it with deployedAt), and the same save clears the failover journal (R2),
- * the write-fence marker (the retired side's read-only state belongs to the
- * retired-node handling now) and an abort's discardable-standby record (it
- * names the old standby, now the primary: standby-lineage.js).
- *
- * k8s-ha's worker records follow the roles: the new primary's worker is the
- * old `standbyWorkerSpec.serverType`, and `standbyWorkerSpec.serverType`
- * becomes the old primary's (`ha.primary.workerServerType`, else the env's
- * top-level `workerServerType`), so neither side is handed a type its
- * location may not sell. `masterServerType`, `dbServerType` and
- * `workerServerType` are what the promoted side runs, read from its stack's
- * state by the failover; each wins over the record, so a later deploy or
- * scale plans no resize from a record behind them. The top-level types then
- * take the new primary's: the deploy wizard reads them as the primary's, and
- * a destroy keeps them (env-identity.js). compose-ha records none of these,
- * so for it the type steps change nothing.
- *
- * Patches the FRESH config under the config lock: the journal and a reseed's
- * identifier were saved mid-run, and an in-memory copy would write them back
- * stale. Throws when the environment or its pair is missing: the promotion
- * and DNS flip already happened, and a swap that cannot be saved leaves the
- * roles on record backwards, so the failover must not report success.
+ * exchanges `ha.primary` and `ha.standby` wholesale (no servers[] entry names a
+ * role); region, secondaryRegion and failoverRegion follow the sides; the env
+ * reads `replication: 'degraded'` until a reconverge streams. It stamps
+ * `lastFailover` and clears the journal (R2), the write-fence marker and an
+ * abort's discardable-standby record. k8s-ha's worker types swap with the
+ * roles, and the promoted side's types read from its stack's state win over
+ * the record, so no later deploy plans a resize; compose-ha records none.
+ * Patches the FRESH config under the lock (mid-run saves must not go stale),
+ * and throws when the env or pair is missing, so a swap that cannot be saved
+ * never reports success.
  *
  * @param {string} envName
  * @param {{ override?: string, attemptId?: string, masterServerType?: string, dbServerType?: string, workerServerType?: string }} [options]
@@ -731,23 +713,12 @@ export function dnsDidNotMessage({ domain, ip, reason, noBaseFor }) {
 }
 
 /**
- * Flip apex + wildcard to `ip` and prove it, never throwing.
- *
- * The records the flip wrote are judged by the provider's answer to the write
- * (`update` returns it, per name, from each backend's upsertApexAndWildcard):
- * that answer is the provider's own statement of what the record now holds.
- * They are never judged by the record list, which can lag the write: on
- * 2026-11-19 (run 44463077640, linode/compose-ha) Linode's list read the old
- * target in the same second its event log recorded the update to the new one,
- * and this check told the user their site was down. The list still runs, for one thing only:
- * an A record at the name the write did not name (a stale second record keeps
- * sending traffic to the retired node). One at `ip` itself sends traffic
- * nowhere else, so it does not fail the flip. Never re-read the list until it
- * agrees: that is a retry ladder around a read this check no longer needs.
- *
- * Not flipped: the update throws, a write's answer is missing or says
- * anything but exactly `ip`, the list cannot be read, or it holds another
- * record at an address other than `ip`.
+ * Flip apex + wildcard to `ip` and prove it, never throwing. The flip is
+ * judged by the provider's answer to the write (`update`, per name), never by
+ * the record list, which can lag the write. The list is read once, only for a
+ * stale A record pointing elsewhere; never re-read it until it agrees. Not
+ * flipped: the update throws, an answer is missing or not exactly `ip`, the
+ * list cannot be read, or it holds another address. Why: docs/decisions/2026-11-19-the-failover-dns-flip-trusts-the-provider-s-answer-to-its.md
  *
  * @param {object} args
  * @param {() => Promise<Record<string, import('../dns-backend-helpers.js').ARecord[]>|undefined>} args.update -

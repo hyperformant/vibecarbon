@@ -11,28 +11,17 @@
 export const COMPOSE_MIN_RAM_GB = 2;
 export const OBSERVABILITY_COMPOSE_MIN_RAM_GB = 4;
 
-// Curated K8s deployment profiles — sensible combinations of master + database
-// + worker. x86 only: vibecarbon standardizes on amd64 (see
-// src/lib/deploy/platform.js), so the ARM variants these profiles used to carry
-// — and the per-region `hasArm ? profile.arm : profile.x86` switch that made an
-// EU cluster silently ARM — are gone.
+// Curated K8s profiles (master + database + worker), amd64 only
+// (src/lib/deploy/platform.js).
 //
-// Each profile carries TWO x86 triples because Hetzner's shared-vCPU catalog is
-// split by geography and generation (see HetznerProvider.FALLBACK_SERVER_TYPES):
-//   - `types`         — the current `cpx*2` line, live in the EU (fsn1/nbg1/hel1).
-//   - `fallbackTypes` — the legacy `cpx*1` line, which Hetzner made unorderable
-//                       in the EU on 2026-01-01 but which remains the only
-//                       shared-vCPU line sold in ash/hil.
-// buildK8sProfileOptions picks the first triple fully available in the region's
-// catalog. Before this split every profile named `cpx*1` unconditionally, so
-// once the EU deprecation took effect all three profiles were filtered out in
-// the default region and the prompt collapsed to "Advanced" only.
+// Two triples per profile, because Hetzner's shared-vCPU catalog splits by
+// geography (HetznerProvider.FALLBACK_SERVER_TYPES): `types` is the `cpx*2`
+// line sold in the EU; `fallbackTypes` is the `cpx*1` line, unorderable in the
+// EU since 2026-01-01 but the only one in ash/hil. buildK8sProfileOptions takes
+// the first triple fully available in the region.
 //
-// NOT the `cx*3` line: it looks like the natural current-generation choice, but
-// it reads `available: false` in all three EU locations, so profiles built on it
-// pass the name check and then fail at provisioning. Availability is what
-// matters here, and only the live catalog knows it — these names are the
-// preference, HetznerProvider.isLocationOrderable is the arbiter.
+// Not the `cx*3` line: it reads `available: false` in all three EU locations.
+// The live catalog (HetznerProvider.isLocationOrderable) is the arbiter.
 export const K8S_PROFILES = [
   {
     name: 'starter',
@@ -63,25 +52,14 @@ function profileVariants(profile) {
 }
 
 /**
- * Drop every non-amd64 server type from a provider catalog slice.
+ * Drop every non-amd64 server type from a provider catalog slice. Every option
+ * builder here runs its input through it, so no prompt offers an architecture
+ * choice.
  *
- * THE chokepoint for "the CLI must never present an architecture choice".
- * Every option builder in this module runs its input through here, so a new
- * prompt inherits the guarantee by construction instead of having to remember
- * a filter of its own.
- *
- * Provider-agnostic by design: it reads the `architecture` each provider stamps
- * on its catalog entries (see `HetznerProvider.getServerTypesForRegion`) rather
- * than pattern-matching SKU names, so Hetzner's `cax*` naming never leaks into
- * shared code. Both spellings of the one architecture we support are accepted
- * ('x86' is Hetzner's API wording, 'amd64' the Docker/OCI one). Entries with no
- * `architecture` at all are kept — that's the DigitalOcean case, whose catalog
- * is 100% x86 (zero ARM instance types across all 31 size slugs).
- *
- * Note this filters what can be *selected*, not what can be *displayed*: a
- * pre-existing ARM environment still renders its current type fine everywhere
- * (status, the "Current Configuration" note, the select's `initialValue`),
- * it simply can no longer be re-picked from a list.
+ * Reads the `architecture` each provider stamps on its entries, never SKU
+ * names. Accepts 'x86' (Hetzner's wording) and 'amd64'. Keeps entries with no
+ * `architecture` (DigitalOcean's catalog is all x86). Filters what can be
+ * selected, not what is displayed.
  *
  * @param {Array<{name: string, architecture?: string}>} types
  * @returns {Array<{name: string, architecture?: string}>}

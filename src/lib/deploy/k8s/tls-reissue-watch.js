@@ -1,32 +1,15 @@
 /**
  * Observability for a re-issue of a restored k8s TLS certificate. A
- * diagnosis aid, not a fix.
+ * diagnosis aid, not a fix: cert-manager has issued anew right after a
+ * restore that was served trusted (#313). Two read-only, quiet things:
+ *  - timing lines: when the restore wrote the Secret, when the Certificate
+ *    was created, and which controller pod held the leader lease then;
+ *  - once the domain is trusted after a restore, a CertificateRequest
+ *    created after it is one warning with cert-manager's own reason.
  *
- * On DigitalOcean k8s-ha e2e runs (Let's Encrypt staging,
- * cert-manager v1.21.3) the deploy restored Secret/vibecarbon-tls from its
- * snapshot before the base apply created the Certificate (tls-restore.js), the
- * restored serial was served trusted, and cert-manager still issued a new
- * certificate: CertificateRequest vibecarbon-tls-1, created with the
- * Certificate, in 2 of 2 runs. A local k3d replay reissued only through a
- * cache race ("Issuing certificate as Secret does not exist"), and the
- * leading suspect is the controller restart the controller-flags patch
- * causes (CERT_MANAGER_CONTROLLER_FLAGS) landing the restore and the
- * Certificate in the middle of a leader handoff.
- *
- * Two things here, both read-only and quiet:
- *
- *  - Timing records the deploy prints, one line each: when the restore wrote
- *    the Secret, when the Certificate was created, and which controller pod
- *    was running and holding the leader lease at that moment.
- *  - A one-shot check once the domain is trusted on a deploy that restored a
- *    snapshot: a CertificateRequest created after the restore is one warning
- *    with cert-manager's own reason (the Certificate's Issuing condition, or
- *    its latest "Issuing certificate as ..." event).
- *
- * Every read goes through the caller's quiet runner (quietKubectl). Nothing
- * here reads a Secret's data: the Secret is read through a jsonpath of two
- * metadata fields. CertificateRequests carry only public material (a CSR and
- * a certificate) and are parsed, never printed. Nothing throws.
+ * Every read goes through quietKubectl. No Secret data is read (a jsonpath of
+ * two metadata fields); CertificateRequests are parsed, never printed.
+ * Nothing throws.
  */
 
 const NAMESPACE = 'vibecarbon';

@@ -1,30 +1,15 @@
 /**
  * The oldest version of every tool vibecarbon runs on, in one table.
  *
- * We do not pin tool versions: a security fix should reach a server without a
- * CLI release. So the protection against an old tool is a floor and an early,
- * plain failure, instead of a confusing one deep in a deploy (Docker 27.5.1 and
- * `docker save --platform`, 86aeb04f, was the failure that started this).
- *
- * A wrong floor would stop deploys that work, so two rules hold everywhere:
- *   - Each number here came from running the tool, and each row says how. See
- *     `source`. A row whose number was not proven by a run says that too.
- *   - A check refuses only a version it read and knows is too old. Anything it
- *     cannot parse is a warning and the deploy continues (judgeVersion).
- *
- * Floors are floors: never an exact version, never a ceiling.
- *
- * A row with `notFloor` records a version gate that does NOT stop anyone, with
- * the reason. The gate is real, and the code handles it another way. The census
- * (tests/unit/lib/runtime-floors-census.test.ts) holds every gated feature as
- * a pattern, so one with no row here fails, and so does a row whose feature is
- * gone.
- *
- * Tested 2026-11-05 with Docker's own releases (docker/compose-bin and
- * docker:*-cli images, alpine/k8s), each in a container with no network unless
- * the test needed it, a read-only root, no capabilities and no host access.
- * Engine behaviour was tested by pointing real Compose binaries at a stub
- * Docker API reporting the old version.
+ * Tools are not pinned (security fixes must arrive without a CLI release), so
+ * an old tool meets a floor and an early, plain failure (Docker 27.5.1 and
+ * `docker save --platform`, 86aeb04f). A wrong floor stops working deploys, so
+ * every number comes from running the tool (`source` says how, or that it was
+ * not proven), and a check refuses only a version it read and knows is too
+ * old; anything unparseable warns (judgeVersion). Floors only, never exact
+ * versions or ceilings. A `notFloor` row records a gate handled another way.
+ * The census (tests/unit/lib/runtime-floors-census.test.ts) needs a row per
+ * gated feature and fails on a row whose feature is gone.
  */
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';

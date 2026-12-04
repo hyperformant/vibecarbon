@@ -325,20 +325,10 @@ async function transferImage(ctx) {
  * quota. State-gated on the creds fingerprint; `when` gates on creds present.
  */
 /**
- * Skip-gate fingerprint for a registry token.
- *
- * This was `token.slice(0, 8)`, which carries ZERO entropy for the token
- * formats we actually see: every Docker Hub PAT begins `dckr_pat_`, so the
- * "fingerprint" was the literal constant `dckr_pat` for every token ever
- * issued (GitHub fine-grained PATs reduce to `github_p` the same way). A
- * rotated credential therefore produced an IDENTICAL gate input and the login
- * step skipped — the server kept using the revoked token, and pulls silently
- * degraded to anonymous, hitting the per-IP rate limit that the login exists
- * to avoid.
- *
- * The prefix was also plaintext token material in
- * `.vibecarbon/deploy-state-*.json`, which the comment at the GHCR call site
- * said it was trying to avoid. A real digest fixes both at once.
+ * Skip-gate fingerprint for a registry token: a keyed HMAC, never a token
+ * prefix. A prefix is a constant for known formats (`dckr_pat`, `github_p`),
+ * so a rotated token skipped the login and pulls fell back to anonymous; it
+ * also put token material in `.vibecarbon/deploy-state-*.json`.
  *
  * @param {string|undefined} token
  * @returns {string} '' when absent, else a truncated keyed HMAC

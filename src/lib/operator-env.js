@@ -259,47 +259,17 @@ export function readOperatorVar(key, { env = process.env } = {}) {
 }
 
 /**
- * Walk every registry entry whose `scope` is one of `scopes` (in registry
- * order), plus any individually-named `keys` not already covered by those
- * scopes, and collect the read problems.
+ * Collect read problems for every registry entry whose `scope` is in `scopes`
+ * (registry order), plus any `keys` not already covered.
  *
- * `presence` distinguishes two callers with different tolerances for an
- * ABSENT (not merely malformed) value: a gate running before an interactive
- * prompt would otherwise fill the value in (`presence: false`) must let a
- * missing credential through — that's what the prompt is FOR — while a gate
- * that is the last stop before real provisioning (`presence: true`, the
- * default) must not. Either way, a value that IS present but malformed is
- * always a problem — `presence` only ever suppresses the "X is not set"
- * case (detected via `readOperatorVar`'s `value === null`, which is exactly
- * "raw was empty/absent", never a shape failure — a shape failure always
- * has a non-empty `value`).
- *
- * `keys` exists for a value whose OWN scope would be too broad for a given
- * caller to ask for — e.g. a cross-cloud native-DNS pick reads a sibling
- * compute provider's token (`resolveDnsToken`'s same-token rule falling
- * through to the row's `tokenEnv`) without that deploy using anything else
- * scoped to that provider, so checking `provider:<thatId>` wholesale would
- * wrongly demand ITS S3/object-storage keys too. A key already covered by
- * `scopes` is not checked twice.
- *
- * `env` is one bag, or an ARRAY of them checked in order — the file-aware
- * shape (review residual, PR #112). Each element is either a plain bag
- * (applies to every entry) or `{ values, where }` (applies only to entries
- * whose registry `where` is listed — how the project's `.env` is checked for
- * `.env`-stored keys, the effective shell-over-file value for
- * `.env.local`-stored keys, and neither for `operator shell` ones;
- * `operatorCheckEnvs` in deploy/preflight.js builds the canonical
- * `[fileEnv, effectiveEnv, shellEnv]` triple and documents which copy wins
- * per `where`). Per entry, every applicable env is read and the results
- * merge BY KEY, one problem at most:
- *   - a SHAPE problem ("looks wrong") from any env is reported; when more
- *     than one env has one, the earliest env's message wins (so for a
- *     `.env` key the file's, which is what ships);
- *   - a PRESENCE problem ("is not set") stands only when the key is absent
- *     from EVERY applicable env — a CI run that exports a provider token
- *     without a `.env.local` on disk is not "not set" — and is then subject
- *     to `presence` as before.
- * A single plain bag is exactly the pre-array behaviour.
+ * `presence: false` lets an absent value through (a prompt will fill it);
+ * `true` (default) does not. A malformed value is always a problem. `keys`
+ * checks one value without its whole scope (a cross-cloud DNS pick reads a
+ * sibling provider's token, not its S3 keys). `env` is one bag or an array
+ * checked in order; a `{ values, where }` element applies only to entries of
+ * those `where`s (operatorCheckEnvs in deploy/preflight.js builds the triple).
+ * Per entry, the earliest env's shape problem wins, and "is not set" stands
+ * only when the key is absent from every applicable env.
  *
  * @typedef {Record<string, string | undefined>} EnvBag
  * @typedef {{ values: EnvBag, where?: import('./config-registry.js').ConfigWhere[] }} ScopedEnv

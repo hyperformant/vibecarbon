@@ -1,37 +1,15 @@
 /**
- * `vibecarbon diagnose [env] [section]`
+ * `vibecarbon diagnose [env] [section]`: dump a cluster's state to
+ * ~/.vibecarbon/diag-<env>-<ts>.txt and a summary to stdout.
  *
- * One-command full cluster state dump. Writes a timestamped report to
- * ~/.vibecarbon/diag-<env>-<ts>.txt and tees a summary to stdout. Companion
- * to `vibecarbon shell` — when something is wrong, this is the single
- * command that gathers every signal that's
- * helped diagnose past failures (node IPs, CoreDNS config, Flux state,
- * pod-level DNS probes, hcloud resource state).
- *
- * Sections:
- *   nodes    — kubectl get nodes -o wide + ssh systemctl status k3s
- *              + journalctl -u k3s + ip addr + dmesg via SSH
- *   pods     — kubectl get pods -A, describe non-Running pods, logs for
- *              crashlooping pods
- *   tls      - cert-manager Certificates, CertificateRequests, Orders and
- *              Challenges (with their reasons) in every namespace, and the
- *              tail of the cert-manager controller log
- *   network  — CoreDNS configmap + logs, Flannel + kube-proxy logs,
- *              hcloud-ccm + hcloud-csi logs, in-cluster busybox DNS probe
- *   flux     — kubectl -n flux-system get gitrepository,kustomization,
- *              helmrelease + describe + controller logs
- *   hcloud   — server/network/firewall/floating-ip/PG/SSH-key list
- *   all      — every section (default)
- *
- * Each probe is wrapped so a failure in one section doesn't prevent the
- * others from running — partial output is far more useful than nothing.
- *
- * Deploy-mode dispatch: the sections above describe the KUBERNETES path.
- * A compose / compose-ha env has no nodes/pods/Flux to inspect, so it routes
- * to a separate SSH-based collector (diagnoseCompose) that dumps the
- * compose-relevant state instead — container states + health, recent
- * per-service logs, Traefik/ACME cert state, and host disk pressure. The
- * `section` positional is k8s-only; compose dumps its full fixed set.
+ * k8s sections: nodes (kubectl, k3s status and journal, ip addr, dmesg),
+ * pods (non-Running described, crashloop logs), tls (cert-manager resources
+ * and controller log), network (CoreDNS, Flannel, kube-proxy, CCM and CSI
+ * logs, an in-cluster DNS probe), flux (sources, kustomizations,
+ * helmreleases, controller logs), hcloud (provider resources), all (default).
+ * Each probe is wrapped so one failing section does not stop the rest.
+ * A compose or compose-ha environment goes to diagnoseCompose over SSH
+ * (containers, service logs, Traefik certs, disk), which ignores `section`.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -123,19 +101,12 @@ export const SPEC = {
 };
 
 /**
- * Run a command, returning { ok, stdout, stderr }. Never throws —
- * failures get captured into stderr/exitCode so a single broken command
- * doesn't break the whole report.
- *
- * Except a Ctrl-C. It reaches the child too (one process group) and stops
- * it, but this process's own SIGINT handler runs only when the event loop
- * turns, which a run of synchronous reads never lets it do: diagnose went on
- * to the next read as if nothing happened. A child stopped by SIGINT ends
- * the run here with 130, as runCommandAsync does, once what the run made
- * in the cluster is gone (onInterrupt), and the report file already holds
- * what was collected (Report writes as it goes).
- *
- * `timedOut`: the child was stopped at `timeoutMs`, so it never answered.
+ * Run a command, returning { ok, stdout, stderr, timedOut }. Never throws, so
+ * one broken command does not break the report, except on Ctrl-C: synchronous
+ * reads never let our SIGINT handler run, so a child stopped by SIGINT ends
+ * the run here with 130 (as runCommandAsync does) after onInterrupt; the
+ * report file already holds what was collected. `timedOut`: the child was
+ * stopped at `timeoutMs`.
  *
  * @param {string} cmd
  * @param {string[]} args

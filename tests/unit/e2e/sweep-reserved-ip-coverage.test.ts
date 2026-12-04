@@ -1,32 +1,13 @@
 /**
- * The safety-net sweep must actually LOOK for reserved IPs.
- *
- * Reserved/floating IPs are the one resource class that bills while doing
- * nothing, and deleting the server they were attached to does NOT release
- * them — so a destroy that fails midway strands a billing address that only
- * this sweep can catch.
- *
- * All three sweeps used to hardcode:
- *
- *   floatingIps: 0, // reserved IPs are never provisioned by our <X> paths
- *
- * That comment was TRUE when written — the compose tier mints none — and went
- * FALSE the moment the k8s tier landed. linode-k8s.js mints one (its own
- * header even warns "BILLING: reserved IPs bill WHILE UNASSIGNED"), and
- * digitalocean-k8s.js did until 2026-11: DigitalOcean clusters made before
- * then still hold one until a deploy or destroy releases it, so its sweep
- * keeps looking. The ledger then reported zero meaning "we never looked", not
- * "we found none": a false-clean verdict, the same shape as the storage
- * checks that skipped for months.
- *
- * DigitalOcean and Linode attach no name or tag, so an UNASSIGNED one cannot
- * be attributed from the API. Deleting it could destroy someone's production
- * address, so it is REPORTED and the sweep marked incomplete.
- *
- * Vultr's sweep has no reserved-IP pass: no Vultr program makes one (its k8s
- * reserved IP was removed before release, 2026-11-27, and its clusters point
- * DNS at the master, as DigitalOcean's do). That holds only while both of its
- * flags say so, so the census pins the absence to them.
+ * The safety-net sweep must LOOK for reserved IPs: they bill while
+ * unassigned and survive their server's deletion, so a failed destroy strands
+ * one only this sweep catches. A hardcoded `floatingIps: 0` once reported
+ * "never looked" as "found none" after linode-k8s.js began minting them
+ * (digitalocean-k8s.js did until 2026-11; older DO clusters still hold one).
+ * DigitalOcean and Linode tag none, so an unassigned one is REPORTED and the
+ * sweep marked incomplete, never deleted: it could be someone's production
+ * address. Vultr has no reserved-IP pass while both its flags say no program
+ * makes one, and the census pins that absence to them.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

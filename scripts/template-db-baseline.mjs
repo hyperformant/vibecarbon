@@ -1,31 +1,16 @@
 #!/usr/bin/env node
 /**
- * Regenerate the TEMPLATE's migration baseline (carbon/db/migrations) in
- * place: `pnpm template:db-baseline`. A vibecarbon maintainer tool; it lives
- * outside carbon/ so neither `vibecarbon create` nor `upgrade` ever puts it in
- * a project.
- *
- * The template ships exactly one baseline set in db/migrations/:
- *
- *   0000_baseline_pre.sql     custom: extensions, app_user, app schema,
- *                             the functions the policies call
- *   0001_baseline_schema.sql  generated from src/server/db/schema.ts
- *   0002_baseline_post.sql    custom: other functions, triggers, revokes,
- *                             pg_cron schedules, seed rows
- *   meta/                     drizzle-kit's journal and snapshots
- *
- * When the template schema changes, the baseline is regenerated, never
- * appended to: this keeps the two custom files' SQL, deletes the folder and
- * runs drizzle-kit three times in that order (`--custom` takes the previous
- * snapshot, so the first custom file has an empty one and the generated file
- * holds the whole schema), then writes the custom SQL back.
- *
- * A generated project never does this: once created, its db/migrations is its
- * own history and grows with `npx drizzle-kit generate` (AGENTS.md).
- *
- * Afterwards: run the carbon db tier; tests/db/migrations.test.ts compares
- * the migrated catalog with tests/db/fixtures/baseline-catalog.json
- * (UPDATE_CATALOG_FIXTURE=1 to accept an intended change).
+ * Regenerate the template's migration baseline (carbon/db/migrations) in
+ * place: `pnpm template:db-baseline`. Maintainer-only, kept outside carbon/
+ * so no project ever gets it. The baseline is 0000_baseline_pre.sql (custom:
+ * extensions, app_user, app schema, policy functions),
+ * 0001_baseline_schema.sql (from src/server/db/schema.ts),
+ * 0002_baseline_post.sql (custom: other functions, triggers, revokes, cron,
+ * seeds) and meta/. It is regenerated, never appended to: keep the custom
+ * SQL, delete the folder, run drizzle-kit three times in order, write the SQL
+ * back. Projects instead grow their own history (AGENTS.md). Afterwards run
+ * the carbon db tier (tests/db/migrations.test.ts against
+ * tests/db/fixtures/baseline-catalog.json; UPDATE_CATALOG_FIXTURE=1 accepts).
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

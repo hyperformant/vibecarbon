@@ -15,23 +15,16 @@ import { REPO_ROOT, sourceFiles } from '../../_shared/source-files.js';
  * Census: every top-level key a mutator in src/ touches is a row of
  * PROJECT_KEY_OWNER (src/lib/config.js), and every row still has a writer.
  *
- * The table decides which of the two project files a key is written to. A key
- * it does not list makes updateProjectConfig throw, so a writer added without
- * a row would fail at its first write on a real project: this walk fails it
- * here first. A row whose last writer was removed fails too, so the table
- * never keeps a key nothing sets.
+ * updateProjectConfig throws on a key the table does not list, so a writer
+ * without a row would fail on a real project; this fails it first. A row with
+ * no writer left fails too.
  *
- * What the walk reads: each `updateProjectConfig(` mutator's body (also under
- * a name bound by `<name> = updateProjectConfig`, an injected default), for
- * `<param>.<key>` (any read or write), `delete <param>.<key>`, and the keys of
- * `Object.assign(<param>, { ... })` or of an object literal the mutator
- * returns.
- *
- * What it does not see inline: a mutator that hands its argument to a
- * function. Each such function is listed in HELPERS, its body is walked the
- * same way, and it names a test that runs it through the real
- * updateProjectConfig, so the write-time throw covers whatever a walk over
- * source text misses. A helper that is not listed fails the census.
+ * The walk reads each `updateProjectConfig(` mutator's body (also via
+ * `<name> = updateProjectConfig`) for `<param>.<key>`, `delete <param>.<key>`,
+ * and keys of `Object.assign(<param>, {...})` or a returned object literal.
+ * A function the mutator hands its argument to must be in HELPERS (walked the
+ * same way, naming a test that runs it through the real updateProjectConfig);
+ * an unlisted one fails.
  */
 
 const SRC = join(REPO_ROOT, 'src');

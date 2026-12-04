@@ -1,30 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * CENSUS — every registered provider's `waitForServer` must gate on that
- * provider's OPERATING-SYSTEM readiness field, never on a subscription /
- * billing / power field that goes "ready" before the machine boots.
- *
- * The class this guards against: a provider gate copied from a sibling because
- * the field SPELLS the same, while the provider's API gives it a different
- * meaning. Vultr shipped exactly that — `status === 'active'`, verbatim from
- * DigitalOcean, where `active` is genuinely the droplet's running state. On
- * Vultr `status` is the SUBSCRIPTION state and `server_status` is the OS. The
- * gate returned ~22s into a ~295s boot (CI run 31663154544), pushing the wait
- * onto waitForSSH, which spent 273s against an unroutable IP and nearly
- * exhausted its probe budget. Reading the Vultr provider next to its siblings
- * does not reveal this; only the wire semantics do.
- *
- * So this census is BEHAVIORAL, not textual. Each provider gets a wire-shaped
- * "provisioned but not yet booted" instance and a "booted" instance, both
- * grounded in that provider's own documented status vocabulary. A correct gate
- * keeps polling past the first and resolves on the second. A source-text pin
- * would only echo whatever the code says and could not catch the next
- * copy-by-analogy; this can.
- *
- * Completeness is asserted against the PROVIDERS registry, so adding a
- * provider without a readiness fixture fails here rather than silently
- * shipping an unguarded gate.
+ * CENSUS: every registered provider's `waitForServer` gates on its OS
+ * readiness field, never a subscription, billing or power field that reads
+ * ready before boot (Vultr's `status === 'active'`, copied from DigitalOcean;
+ * see vultr-wait-for-server.test.ts). Behavioral, not textual: each provider
+ * gets a provisioned-not-booted and a booted instance in its own documented
+ * vocabulary, and a correct gate polls past the first and resolves on the
+ * second. Completeness is checked against PROVIDERS, so a new provider needs
+ * a readiness fixture.
  */
 
 const fetchWithRetryMock = vi.fn();

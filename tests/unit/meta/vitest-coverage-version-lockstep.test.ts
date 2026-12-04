@@ -3,37 +3,17 @@ import { describe, expect, it } from 'vitest';
 import { readRepoFile } from '../../_shared/source-files.js';
 
 /**
- * `vitest` and `@vitest/coverage-v8` must be declared AND resolved at the same
- * version, in both manifests.
+ * `vitest` and `@vitest/coverage-v8` must be declared AND resolved at the
+ * same version, in both manifests. Dependabot #71 bumped only vitest and CI
+ * stayed green: pnpm only warns on the exact-version peer, and coverage is
+ * not a CI gate, so a provider that cannot load is a no-op.
  *
- * THE DEFECT THIS EXISTS FOR. Dependabot PR #71 bumped the root `vitest` to
- * 5.0.0 and left `@vitest/coverage-v8` at 4.1.11. CI was fully green. Two
- * things had to line up for that:
+ * The dependabot.yml group is the fix and this test checks it: Dependabot
+ * split the pair even with the group in place (the describe below says why).
  *
- *   1. `@vitest/coverage-v8` peer-depends on vitest at EXACTLY its own version,
- *      and pnpm only warns on an unmet peer rather than failing the install.
- *      (`npm ci` is strict and would have failed — but the root package is the
- *      pnpm one, so nothing strict ever ran against the pair.)
- *   2. Coverage is informational here, not a CI gate: nothing in
- *      .github/workflows runs `--coverage`, so a coverage provider that cannot
- *      load is a no-op rather than a failure. See the note on `coverage` in
- *      vitest.config.ts.
- *
- * So the mismatch was invisible from both ends at once. #71 was closed and
- * replaced by hand with #73, which bumped the pair together.
- *
- * WHY CONFIG ALONE DOES NOT COVER THIS. .github/dependabot.yml grew a group in
- * #70 so the pair travels in one PR. That group is the fix; this test is the
- * check on the fix. Dependabot split the pair in every PR it opened for that
- * group (eleven, #71 to #565) WITH the grouping rule in place; the describe below
- * says why and pins the config that stops it. A group that silently stops
- * matching (a rename, a new `@vitest/*` package, an ecosystem the group does
- * not cover) fails exactly the way #71 did: quietly, green.
- *
- * THE FIX when this fails: bump both names to the same version in the manifest
- * that drifted, then regenerate that lockfile. Never raise just one — and never
- * "fix" it by loosening a range so the two merely overlap, because the peer is
- * an exact pin and the resolved versions are what matter.
+ * The fix when this fails: bump both names to one version in the manifest
+ * that drifted and regenerate its lockfile. Never loosen a range so they
+ * merely overlap: the peer is exact and resolved versions are what count.
  */
 
 /** The vitest monorepo publishes every `@vitest/*` package at one version. */

@@ -654,16 +654,9 @@ async function scaleRegisterSshKey(ctx) {
 
 /**
  * Build the `provider.createServer()` args for a compose-tier replacement
- * server — the scale/replacement path's blue-green new-server provision.
- * This path calls `createServer()` directly, bypassing the provider's
- * Pulumi program (`getComposeProgram`) entirely, so image + user-data must
- * be resolved from the Provider class's own `OS_IMAGE` /
- * `getComposeUserData()` (see base.js's "Compose-tier replacement-server
- * identity" doc block) rather than an implicit, Hetzner-shaped default —
- * omitting `image` here previously relied on HetznerProvider.createServer's
- * own `image` fallback, which sent DigitalOcean's droplet
- * create with NO image field at all (d1 regression: "invalid image for
- * Droplet creation").
+ * server. This path bypasses the Pulumi program, so image and user-data come
+ * from the Provider's own `OS_IMAGE` / `getComposeUserData()`, never an
+ * implicit default (base.js, "Compose-tier replacement-server identity").
  * @param {typeof import('./lib/providers/base.js').BaseProvider} Provider
  * @param {object} args
  * @param {string} args.name
@@ -1114,29 +1107,6 @@ export async function resumeComposeCutover(ctx) {
 }
 
 /**
- * compose/compose-ha `scale-servers` effect: blue-green replace every target
- * server (backup old → create new → wait for SSH → provision → copy files →
- * registry logins → optional remote build → pull images → compose up →
- * restore from S3 → update DNS → reset ACME state → recreate services →
- * backup cron → destroy old server). For compose-ha we run primary + standby
- * in parallel — every per-server step is independent, and the apex DNS
- * update runs on exactly ONE arm (shouldUpdateApexDns): the old "benign
- * last-writer race" both 409'd against Hetzner's non-atomic upsert and could
- * leave apex pointing at the pilot-light standby (run 31970876667). perf
- * data showed compose-ha scale was exactly 2× single-server scale (711s vs
- * ~365s); parallelizing makes it ~max(primary, standby) ≈ 6m off the
- * critical path.
- *
- * This is a faithful relocation of the (now removed) inlined
- * `scaleSingleServer` + its fan-out dispatch from `scaleCompose` — same
- * operations, order, args, and try/catch cleanup (delete the new server on
- * ANY failure). Cracking it into barrier-synchronized steps across servers
- * would change that failure/cleanup semantics, so — mirroring the deployK3s /
- * destroy-tier black-box precedent — it stays ONE effect that owns the whole
- * fan-out.
- */
-
-/**
  * May this arm's replacement server write the apex + wildcard DNS records?
  *
  * Exactly ONE writer (RCA 2026-08-16, run 31970876667 compose-ha scale):
@@ -1273,19 +1243,12 @@ const OLD_ENV_READ_TIMEOUT_MS = 30_000;
  * The old server's full /opt/<project>/.env, for the replay onto its
  * replacement, read once in the preflight while it runs (scalePreflight).
  *
- * Why the whole file rather than re-deriving it from project state: the
- * original deploy merged values from many sources (the project `.env`,
- * operator-secret env vars such as the S3 secret key, orchestrator overrides
- * such as DOMAIN, ACME_EMAIL, SITE_URL, S3_*, S3_BACKUP_BUCKET, PROJECT_NAME
- * and APP_IMAGE). Rebuilding them at scale time would mean asking for
- * credentials again and rerunning the same envOverrides logic; the old
- * server's `.env` already holds the resolved superset, including values the
- * project's local `.env`/`.env.local` never knew.
- *
- * A server that does not answer stops the scale before any server is built.
- * There is no fallback to the project's local `.env`: it lacks the values the
- * deploy merged in, and its S3_* would be the account-wide pair, not the
- * app's own key (security plan R2).
+ * The whole file, not a rebuild from project state: the deploy merged the
+ * project `.env`, operator secrets and overrides (DOMAIN, S3_*, APP_IMAGE...),
+ * and only the old server holds the resolved set. A server that does not
+ * answer stops the scale before anything is built. Never fall back to the
+ * local `.env`: it lacks those values, and its S3_* is the account-wide pair,
+ * not the app's own key (security plan R2).
  *
  * @param {string} ip
  * @param {string} sshKeyPath
@@ -1668,28 +1631,17 @@ async function deleteUnusedReplacement(provider, newServerId, newIp, oldStillRun
  * compose/compose-ha `scale-servers` effect: blue-green replace every target
  * server.
  *
- * The PRIMARY arm (single-server compose, or the compose-ha node resolvePrimary
- * names) moves the database with writes fenced (scale-cutover.js):
- *   provision and start the new server; fence the old one (writers stopped,
- *   database read-only, WAL archived through the fence); push the final base;
- *   restore THAT base on the new server; demote the old server's wal-g role and
- *   drop its backup cron; flip DNS; recreate services; push the first base on
- *   the new timeline (C8: after the flip, before the old server goes); install
- *   the backup cron; destroy the old server.
- * Any failure before the DNS flip rolls the old server back and deletes the
- * new one (C19). After the flip there is no rollback: the command fails and
- * names what is left where.
+ * The PRIMARY arm moves the database with writes fenced (scale-cutover.js):
+ * provision the new server; fence the old; push the final base; restore THAT
+ * base on the new one; demote the old wal-g role and backup cron; flip DNS;
+ * recreate services; push the first base on the new timeline (C8); install
+ * the backup cron; destroy the old server. A failure before the DNS flip rolls
+ * back (C19); after it, the command fails and names what is left where.
  *
- * The STANDBY arm (compose-ha) never restores: it provisions the replacement,
- * waits for the primary arm when one runs, and reseeds it from the primary
- * (rejoinComposeStandby). A primary-only scale reseeds the existing standby
- * from the new primary the same way. A reseed that is not proven streaming
- * marks replication degraded.
- *
- * The arms run in parallel (their provisioning overlaps); the apex DNS update
- * runs on exactly ONE arm (shouldUpdateApexDns): the old "benign
- * last-writer race" both 409'd against Hetzner's non-atomic upsert and could
- * leave apex pointing at the pilot-light standby (run 31970876667).
+ * The STANDBY arm never restores: it reseeds from the primary
+ * (rejoinComposeStandby), as a primary-only scale does for the existing
+ * standby; an unproven reseed marks replication degraded. The arms run in
+ * parallel, and only one writes apex DNS (shouldUpdateApexDns).
  */
 async function scaleServers(ctx) {
   const {
@@ -2806,25 +2758,14 @@ function resolveHaClusterRoles({ environment, envConfig, region, secondaryRegion
 }
 
 /**
- * Mutate a carbon-autoscaler config Secret's `config.json` for a scale
- * bounds/type re-patch: adjust `nodeGroups['worker-pool']`'s `maxSize`
- * (headroom above the Pulumi-static floor) and, when a new server type is
- * given and differs from the current one, its `serverType`. Every other
- * field — cloudInit, sshKeyName, serverLabels, etc. — is left byte-untouched.
+ * Re-patch a carbon-autoscaler Secret's `config.json` for scale: set
+ * `nodeGroups['worker-pool']`'s `maxSize` and, when it changes, `serverType`;
+ * every other field is untouched. Pure, so testable; `scaleApplyK8sChanges`
+ * does the kubectl I/O.
  *
- * Pure function (parse → mutate → stringify, no I/O) so the re-patch's
- * mutate step is testable without a live cluster; `scaleApplyK8sChanges`
- * below wraps it with the actual `kubectl get secret` / `apply -f -` I/O.
- *
- * `maxSize = Math.max(0, newMax - newMin)` mirrors the EXACT arithmetic
- * `renderCarbonAutoscalerConfig` uses at deploy time (same bounds-pair-in,
- * headroom-out contract) — the deploy-time render and this re-patch must
- * never diverge on what "headroom" means for the same (min, max) pair.
- *
- * Throws if `nodeGroups['worker-pool']` is missing — the only pool this repo
- * ever provisions; its absence means the Secret was hand-edited or corrupted,
- * and a silent no-op mutate would leave the operator's scale request applied
- * nowhere.
+ * `maxSize = Math.max(0, newMax - newMin)` must match
+ * `renderCarbonAutoscalerConfig`'s headroom arithmetic exactly. Throws when
+ * worker-pool is missing (a hand-edited Secret) rather than apply nothing.
  *
  * @param {string} configJson  Current `config.json` Secret value (parseable JSON).
  * @param {{newMin: number, newMax: number, newType?: string}} bounds
@@ -3252,30 +3193,16 @@ async function scaleApplyK8sChanges(ctx, { side = 'primary' } = {}) {
 }
 
 /**
- * k8s-ha `re-establish-ha-tunnel` effect (item I-1): after a resize rebooted
- * the database node(s), the imperative host `wg0` is gone, the hostNetwork
- * repl-gateway Pod crash-loops (can't bind its tunnel IP), and the primary's
- * post-resize pods-Ready wait (below) would then time out for 10 min and fail
- * scale. Recreate wg0 (also retrofits the boot-persistence systemd unit) and
- * bounce the gateway on both clusters BEFORE that wait. The k8s-ha plan runs
- * it after each side's resize: the standby's, before the streaming check that
- * lets the primary's start, and the primary's.
+ * k8s-ha `re-establish-ha-tunnel` effect (item I-1): a database-node resize
+ * reboots away the host `wg0`, and the hostNetwork repl-gateway crash-loops,
+ * so the pods-Ready wait would time out. Recreate wg0 (and its boot unit) and
+ * bounce the gateway on both clusters before that wait, after each side's
+ * resize. Then open UDP 51821 on both firewalls for the tunnel's addresses
+ * (openReplicationFirewallForPeers); the converge's outputs (ctx.convergedDb)
+ * win over the record, so a replaced db node's new address gets the rule.
  *
- * Then UDP 51821 on both clusters' firewalls, for the addresses the tunnel was
- * built to (openReplicationFirewallForPeers, the deploy's writer). The ups
- * keep the rule the record names (each program declares it,
- * replicationPeerIpFor), but a resize that replaced a database node gave it a
- * new address the record takes only when the scale saves that side
- * (scaleUpdateK8sConfig, so the next up declares it): the converge's outputs
- * (scaleApplyK8sChanges, ctx.convergedDb) win over the record here, and the
- * peer's firewall moves to the new address. A no-op when nothing moved.
- *
- * Only the k8s-ha plan runs it; here we further no-op
- * unless the DATABASE node type actually changed — only a database-node resize
- * reboots the node that owns wg0, so on a master/worker-only resize the tunnel
- * survives and we must NOT needlessly tear down a healthy wg0. Best-effort: a
- * failure warns (the operator can `vibecarbon deploy` to fully restore) and the
- * verify-ready diag below still fires if the gateway stays down.
+ * A no-op unless the DATABASE node type changed: other resizes leave wg0
+ * healthy. Best-effort: a failure warns (`vibecarbon deploy` restores it).
  */
 async function scaleReestablishHaTunnel(ctx) {
   const { environment, envConfig, projectConfig, isHA, infraChanges } = ctx;
@@ -3392,28 +3319,11 @@ async function scaleReestablishHaTunnel(ctx) {
 async function scaleVerifyK8sReady(ctx, { side } = {}) {
   const { environment, envConfig, region, secondaryRegion, isHA, Provider, infraChanges } = ctx;
 
-  // Hetzner in-place server_type changes are ~2 min reboots per node.
-  // Pulumi's upStack returns when the VM is back up + k3s reports
-  // ready, but stateful workloads inside the cluster (notably
-  // the db StatefulSet's Postgres) need additional time to finish
-  // their own init / WAL replay before they accept connections. If
-  // the next caller (e.g. e2e backup step) runs against a
-  // still-recovering cluster, pg_dump gets "connection refused" and
-  // the work fails for what looks like a backup bug but is actually
-  // a "scale didn't wait for the cluster to settle" problem. Observed
-  // 2026-04-28 e2e — every backup-step failure across three
-  // reruns had this same root cause.
-  //
-  // Wait for all pods in the vibecarbon namespace to reach
-  // Ready=True. The db StatefulSet's readiness probe is a TCP
-  // pg_isready on 5432 (k8s/base/db/statefulset.yaml), so once that pod
-  // is Ready the connection-refused window has closed.
-  //
-  // clusterEnv is resolved from the persisted role↔stack mapping (same
-  // resolveHaClusterRoles helper scaleApplyK8sChanges uses) so this verifies
-  // the ACTING clusters post-failover, not the stack-birth names. Each entry
-  // carries its role explicitly (`isStandby`) — see the gate below, which
-  // keys off this instead of sniffing clusterEnv's suffix.
+  // A resize returns once the VM is up, before Postgres finishes its start and
+  // WAL replay, so wait for every vibecarbon pod Ready (the db's probe is
+  // pg_isready on 5432). Clusters come from resolveHaClusterRoles, so the
+  // ACTING roles are verified after a failover, each tagged `isStandby`.
+  // Why: docs/decisions/2026-04-29-k8s-scale-waits-for-the-primary-s-pods-never-bounces-them-and.md
   const haRoles = resolveHaClusterRoles({ environment, envConfig, region, secondaryRegion, isHA });
   const clustersToVerify = isHA
     ? [
@@ -3515,43 +3425,13 @@ async function scaleVerifyK8sReady(ctx, { side } = {}) {
       // Continue anyway — the pod-Ready wait below will surface any
       // real persistent issue via the diag dump.
     }
-    // (Live debug 2026-04-28 found that bouncing pods to break a
-    // CrashLoopBackOff cycle leaves the underlying CSI VolumeAttachment
-    // stuck in "deletionTimestamp set, finalizer external-attacher/
-    // csi-hetzner-cloud held" state — the db pod then sits in
-    // Init:0/1 for 10+ min waiting for the new VolumeAttachment to
-    // bind. Solution: do not bounce. Rely on the csi-node rollout
-    // wait above eliminating the race in the first place; a pod that
-    // entered BackOff before CSI registered will exit BackOff cleanly
-    // once kubelet's next retry tick fires (5-min cap).)
-    //
-    // HA standby exception: skip the pod-Ready wait entirely when this
-    // is the standby cluster. The standby's DB is supposed to be a
-    // streaming replica (read-only), and the app-tier pods currently
-    // can't satisfy their readiness probes against a read-only DB —
-    // their probes call /api/health/ready (or similar) which times out
-    // upstream and returns 503. `kubectl wait --all` then blocks until
-    // its 10-min budget runs out and the scale step fails for what
-    // looks like "scale didn't settle" but is actually "standby's app
-    // tier is not designed to Ready before failover". Surfaced
-    // 2026-04-29 in k8s-ha e2e run 674f03c3-8b7a after the
-    // earlier deploy-step issues were fixed — scale was the first
-    // step doing `wait --all` against the standby kubeconfig.
-    //
-    // The CSI rollout above already verifies node-level health
-    // post-resize; pod-level readiness on standby is validated end-
-    // to-end by the failover step (which promotes the DB and re-
-    // probes the app pods). Until HA replication is properly wired
-    // up — see memory: project_replication_broken.md ("K8s HA
-    // replication never worked") — pod-Ready against standby is a
-    // known false-failure mode.
-    //
-    // Gated on the cluster's ROLE (`isStandby`, carried on each
-    // clustersToVerify entry from resolveHaClusterRoles above), NOT a
-    // suffix sniff over clusterEnv — after a failover the acting standby's
-    // stack can literally be named `${environment}-primary` (roles swap,
-    // stack identities don't), so a name-based check would gate the wrong
-    // cluster.
+    // Never bounce pods to break a CrashLoopBackOff: it strands the CSI
+    // VolumeAttachment and the db pod sits in Init for 10+ min. The standby
+    // skips the pod wait: its app pods cannot pass readiness against a
+    // read-only replica, and failover proves them. Gated on the ROLE
+    // (`isStandby`), never the stack name, which can read `-primary` after a
+    // failover.
+    // Why: docs/decisions/2026-04-29-k8s-scale-waits-for-the-primary-s-pods-never-bounces-them-and.md
     if (isStandby) {
       p.log.info(
         `Skipping pod-Ready wait on standby (${label}): replica-mode app tier ` +
@@ -3643,23 +3523,14 @@ done`,
 }
 
 /**
- * k8s-ha `verify-standby-streaming` effect: the standby is resized first, and
- * the primary is not touched until it reads the standby streaming again
- * (pg_stat_replication, through the tunnel the step before rebuilt). The
- * standby's converge used to overlap the primary's reboot, which left a window
- * with nothing serving and nothing to fail over to. A standby that does not
- * stream stops the scale here, with the primary untouched and serving, and
- * the standby's new types already recorded (record-standby). Nothing to prove
- * when no type changed: nothing rebooted.
- *
- * With `after: 'primary'` (the plan's verify-streaming, once the primary's
- * resize is recorded) the same proof runs again, since that resize rebooted
- * the other end of the stream. A standby that does not stream then is the
- * deploy's -allow-degraded verdict: replication is recorded degraded (the
- * system identifier dropped, so failover refuses it) and the user is told to
- * resync with vibecarbon deploy, as compose-ha scale does for a rejoin it
- * cannot prove. The scale is not failed: both sides are resized and
- * recorded, and the primary serves.
+ * k8s-ha `verify-standby-streaming` effect: after the standby's resize, the
+ * primary is not touched until pg_stat_replication shows the standby streaming;
+ * if it does not, the scale stops with the primary untouched. No type change,
+ * nothing to prove. With `after: 'primary'` the proof runs again; a failure
+ * then records replication degraded (failover refuses it) and tells the user
+ * to resync with vibecarbon deploy, without failing the scale.
+ * Why: docs/decisions/2026-12-02-ha-scale-resizes-the-standby-first-and-settles-each-side-s.md
+ * and docs/decisions/2026-12-02-k8s-scale-records-each-resize-before-waiting-k8s-ha-proves.md
  *
  * @param {object} ctx
  * @param {{ after?: 'standby'|'primary' }} [args] the side just resized
@@ -3704,23 +3575,14 @@ async function scaleVerifyStandbyStreaming(ctx, { after = 'standby' } = {}) {
 }
 
 /**
- * k8s/k8s-ha `update-project-config` effect: persist the new sizing inputs
- * (worker/master/database serverType + cluster-autoscaler bounds) into
- * .vibecarbon.json. Hetzner server_type changes are in-place resizes (not
- * replaces) per the master-replace guard's design comment above — the public
- * IP survives the type bump, so the persisted `servers[]` block still points
- * at the right hosts after scale; only the sizing inputs need updating. On
- * k8s-ha, a database node the up did replace (no provider does today) has its
- * new addresses saved on its side's `ha` record in the same write. The plans
- * run it straight after the last resize, before any readiness wait: a wait
- * that fails or is killed must not leave a resized cluster recorded at its
- * old types, which the next deploy would resize it back to.
- *
- * With `side` (k8s-ha's record-standby step) only that side's `ha` record is
- * saved: the standby's, as soon as its up returns. The scale may stop before
- * the primary is resized (verify-standby-streaming), and a redeploy builds
- * each side from its record, so a resized standby recorded at its old types
- * would be resized back.
+ * k8s/k8s-ha `update-project-config` effect: save the new server types and
+ * autoscaler bounds to .vibecarbon.json (resizes are in place, so `servers[]`
+ * still holds; a replaced k8s-ha database node's new addresses go on its `ha`
+ * record). Runs straight after the last resize, before any readiness wait, so
+ * a failed or killed wait never leaves a resized cluster recorded at old types
+ * for the next deploy to resize back. With `side` (record-standby), only that
+ * side's `ha` record.
+ * Why: docs/decisions/2026-12-02-k8s-scale-records-each-resize-before-waiting-k8s-ha-proves.md
  *
  * @param {object} ctx
  * @param {{ side?: 'primary'|'standby' }} [args]

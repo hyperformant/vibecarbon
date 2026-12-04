@@ -1,24 +1,13 @@
 /**
- * Read-only residue audit: inventories every e2e provider account and says
- * what looks like test leftovers. The sweeps clean up after dead runs; this is
- * the check that they did, so a gap shows up as a red weekly run, not a bill.
- *
- * Read-only by construction:
- * - every HTTP call goes through `get`, which sends GET and nothing else;
- * - object storage is touched by ListBuckets (one client per region, wrapped by
- *   listBucketsOnly so any other command throws) and by the state store's `where`/`list`;
- *   `remove` is never called.
- *
- * Public output: this repo and its Actions logs are public. The summary names
- * a row only when it is test-shaped (a scratch project's name, a per-run DNS
- * name, a run tag) and is residue. Fixtures, generic tags, in-flight rows and
- * everything else show as counts. DNS is read only for the e2e zones, by exact
- * name; no zone list is ever requested and no name is ever resolved.
- *
- * Incomplete (exit 2): a transport error, 5xx, 429 or 401; a page chain that
- * stops early; a provider whose every kind is refused; a state bucket that
- * cannot be located or listed. A 403 on one kind is "not covered" instead,
- * named in the summary, so a by-design refusal does not raise a weekly alarm.
+ * Read-only residue audit of every e2e provider account: the check that the
+ * sweeps did their job. Read-only by construction: HTTP goes through `get`
+ * (GET only), object storage through listBucketsOnly (any other command
+ * throws) and the state store's `where`/`list`. This repo's Actions logs are
+ * public, so a row is named only when it is test-shaped residue; everything
+ * else is a count, and DNS is read only for the e2e zones by exact name.
+ * Incomplete (exit 2): a transport error, 5xx, 429 or 401, a page chain cut
+ * short, a provider with every kind refused, or an unreadable state bucket. A
+ * 403 on one kind is "not covered", named in the summary.
  */
 // biome-ignore-all lint/suspicious/noExplicitAny: provider API payloads and the provider classes are untyped JSON and JS
 import { getProviderClass } from '../../../src/lib/providers/index.js';

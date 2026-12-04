@@ -1,40 +1,15 @@
 /**
  * The Vultr resources a `pulumi refresh` cannot drop when they are gone,
- * found before it so they can be dropped first.
+ * found before it so they can be dropped first: terraform-provider-vultr
+ * v2.27.1 reads a resource as gone only when the error holds one exact
+ * phrase, and for these types Vultr's 404 says something else.
  *
- * terraform-provider-vultr v2.27.1 (bridged by @ediri/vultr) reads a resource
- * as gone only when the API's error contains one exact phrase. For three
- * types that phrase is not what the API says. Measured 2026-11-27, one GET of a
- * missing id each:
- *
- *   type          the provider's Read looks for     Vultr answers 404 with
- *   Instance      invalid instance ID               {"error":"instance not found","status":404}
- *   Vpc           Invalid VPC ID                    {"is_external_error":false,"error":"VPC not found.","status":404}
- *   FirewallRule  Firewall rule ID not found        {"is_external_error":false,"error":"Firewall Rule Not Found","status":404}
- *
- * So the Read returns the 404 as an error, and the refresh fails on a
- * resource that is already gone (`error: update failed`) instead of dropping
- * it. A destroy then deletes it by id and gets the same 404. E2e run
- * 45922250720 (vultr k8s): the first destroy failed on a reserved IP (the
- * k8s program made one until 2026-11-27), the backstop released it, and the
- * destroy that ran once more failed its refresh and then its delete
- * ("Invalid reserved-ip ID."), so the environment was kept and reported
- * UNVERIFIED. No program declares a ReservedIp any more, so it is not probed.
- *
- * FirewallGroup (`"status":404`) and SSHKey (`Invalid ssh key`, measured
- * `{"error":"Invalid ssh key.","status":404}`) match, so the refresh drops
- * those itself. The census (tests/unit/iac/vultr-gone-resources-census.test.ts)
- * holds every Vultr type a program declares to one of the two lists, with
- * these bodies as fixtures, so a new type fails until it is classified.
- *
- * Only Vultr's own not-found for that id counts: an HTTP 404 whose `error` is
- * the type's wording. Any other answer (2xx, 401, 403, another 404, a 5xx
- * fetchWithRetry could not get past, a network error) leaves the resource in
- * state for the refresh to read (./gone-resources.js). Remove a type from
- * VULTR_GONE_PROBES once the provider's Read matches the API's wording; its
- * fixture then moves to VULTR_READ_PRUNES.
- *
- * VultrProvider.STATE_GONE_PROBES is VULTR_GONE_PROBES.
+ * Only an HTTP 404 with the type's own wording counts; any other answer leaves
+ * the resource for the refresh to read (./gone-resources.js). The census
+ * (tests/unit/iac/vultr-gone-resources-census.test.ts) classifies every Vultr
+ * type a program declares. Once the provider's Read matches, move the type's
+ * fixture to VULTR_READ_PRUNES. VultrProvider.STATE_GONE_PROBES is this list.
+ * Why: docs/decisions/2026-11-27-vultr-stacks-drop-what-vultr-has-already-deleted-before.md
  */
 
 /** Pulumi type tokens (`vultr.<Class>.__pulumiType`). */

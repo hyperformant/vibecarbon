@@ -133,28 +133,15 @@ function failureText(err) {
 }
 
 /**
- * Is a failed SSH-run command's output an in-container DNS-not-settled
- * failure on a freshly-provisioned server, as opposed to an SSH transport
- * drop or a wrapper timeout? Split out from isTransientSshCommandError
- * (below) as its own predicate because sshRunAsync's retry ladder needs to
- * know WHICH sub-class it is worth widening for (see
- * DNS_NOT_SETTLED_RETRY_DELAYS_MS in deploy/remote-build.js).
+ * Is a failed SSH-run command's output an in-container DNS-not-settled failure
+ * on a fresh server (apk, apt, glibc/musl or Node resolver wordings, as
+ * isDnsNotSettledBuildError classifies)? Its own predicate so sshRunAsync can
+ * widen its ladder for this class only (DNS_NOT_SETTLED_RETRY_DELAYS_MS in
+ * deploy/remote-build.js). Safe to retry: the commands are re-runnable
+ * (reconcile.sh is idempotent).
  *
- * sshRunAsync runs arbitrary remote commands (dockerLoginOnServer,
- * reconcile.sh's `docker compose pull`, ...) whose own stderr lands in
- * `err.message` on a non-zero exit — the same DNS/temporary-failure
- * wordings isDnsNotSettledBuildError classifies for remote-build.js's
- * docker build (apk's `DNS: transient error`, apt's `Temporary failure
- * resolving`, glibc/musl's `Temporary failure in name resolution`, Node's
- * `getaddrinfo EAI_AGAIN`) reach here too. reconcile.sh in particular is an
- * idempotent, re-runnable-by-design reconciler (see renderReconcileScript
- * in bundle.js), so retrying the whole invocation on a DNS blip is safe.
- *
- * Lives here rather than in deploy/compose/index.js (its home until
- * 2026-08-11) so the scp ladder below can share the classification without
- * lib/ssh.js importing the compose module, which already imports this file —
- * that would be a cycle. compose/index.js re-exports both predicates, so its
- * existing importers are unaffected.
+ * Lives here, not in deploy/compose/index.js, which imports this file and
+ * re-exports both predicates.
  *
  * @param {Error} err
  * @returns {boolean}
@@ -167,44 +154,18 @@ export function isDnsNotSettledSshCommandError(err) {
 }
 
 /**
- * Is a failed SSH-run command (transport OR remote command output) worth
- * retrying? Covers three classes:
+ * Is a failed SSH-run command (transport or remote output) worth retrying?
+ *   1. Connection drops (reset, refused, closed, kex failure, no route), common
+ *      while cloud-init restarts sshd.
+ *   2. Timeouts: `err.timedOut === true` is the wrapper's signal (its message
+ *      carries no timeout wording); the case-insensitive text match catches
+ *      OpenSSH's `Timeout, server … not responding`.
+ *   3. In-container DNS-not-settled (isDnsNotSettledSshCommandError).
  *
- * 1. SSH connection-level drops (common on freshly provisioned servers where
- *    cloud-init may restart sshd): connection reset/refused/closed, a failed
- *    key exchange, no route to host.
- *
- * 2. Wrapper/SSH timeouts. `err.timedOut === true` is THE wrapper-timeout
- *    signal: runCommandAsync builds its message as `Command failed: <argv>\n
- *    <stderr>` and SIGTERMs the child, which prints nothing — the old execa
- *    wordings ('Command was killed with SIGTERM', bare 'timed out') never
- *    appear in it, so this branch was DEAD from the async-exec migration
- *    until 2026-08-07 (the iter-validate4 dockerLogin double-timeout case it
- *    was written for would still not have retried). The message match stays
- *    for timeout text that arrives via ssh itself — OpenSSH's keepalive death
- *    is capital-T `Timeout, server … not responding`, hence case-insensitive.
- *    A freshly-provisioned Hetzner VPS can have unattended-upgrades chewing
- *    CPU/disk in the background after cloud-init's marker file lands — SSH
- *    responds, but each command takes longer.
- *
- * 3. In-container DNS-not-settled on a freshly-provisioned server — see
- *    isDnsNotSettledSshCommandError above for the wordings and rationale.
- *
- * The retry budget (attempts × delay) is small by default so real hangs
- * still surface fast — see sshRunAsync for how the ladder is sized and
- * widened for class 3, and scpWithRetry for why the scp ladder stays
- * transport-only. The DR path's `retries: 1` opt-out (compose/ha.js's
- * auditComposeWalgRole / demoteComposeWalgRole) caps ATTEMPTS, not
- * classification.
- *
- * Contrast with isNeverStartedSshTransportFailure above, which additionally
- * demands OpenSSH's 255 exit sentinel before it will retry. That gate exists
- * because sshRun carries an ARBITRARY remote command: if the command really
- * executed and coincidentally printed connection wording of its own (`psql:
- * ... Connection refused`), re-running it could repeat a non-idempotent side
- * effect. This classifier deliberately drops the sentinel because its
- * consumers don't have that hazard — sshRunAsync's compose commands are
- * internally generated and re-runnable, and an scp is a whole-file copy.
+ * Unlike isNeverStartedSshTransportFailure, no 255 exit sentinel is required:
+ * that gate protects sshRun's arbitrary commands from a re-run, while this
+ * one's consumers (generated compose commands, scp) are re-runnable. Callers'
+ * `retries: 1` caps attempts, not classification.
  *
  * @param {Error & {timedOut?: boolean}} err
  * @returns {boolean}
@@ -327,26 +288,14 @@ export function sshKubectlArgv(ip, sshKeyPath, kubectlArgv) {
 }
 
 /**
- * Execute a command on a remote server via SSH using argv form.
+ * Execute a command on a remote server via SSH using argv form. (A different
+ * `sshRun(ip, key, command: string)` in lib/deploy/compose/index.js takes a raw
+ * string and returns `false` on failure; check which one you import.)
  *
- * NOTE: a second, unrelated `sshRun(ip, key, command: string)` exists in
- * lib/deploy/compose/index.js for the compose deploy path — it takes a raw
- * command STRING (internally generated, no per-token escaping) and returns
- * `false` on remote failure instead of throwing. Same name, different
- * contract; check which one you're importing.
- *
- * OpenSSH joins every post-hostname argv element with a single space before
- * sending one command string to the remote shell — it does NOT re-quote. If
- * we spread argv directly into ssh's invocation, any token containing a space,
- * a pipe, parentheses, or another shell metacharacter would be word-split by
- * the remote shell and parsed as separate tokens. For `sh -c 'gunzip | psql'`
- * that means remote sh gets `-c gunzip` (script = "gunzip") and the pipe runs
- * in the outer shell — silently wrong.
- *
- * We POSIX-quote each argv element and join them into a single command string
- * here. The remote shell word-splits that string once, sees the quotes, and
- * reconstructs exactly the argv we intended. The local side still uses
- * spawn/argv (no local shell), so nothing on our end interprets the contents.
+ * OpenSSH joins argv with spaces and does not re-quote, so the remote shell
+ * would split `sh -c 'gunzip | psql'` into `-c gunzip`. Each element is
+ * POSIX-quoted into one command string, which the remote shell splits back
+ * into exactly this argv.
  *
  * @param {string} ip
  * @param {string} sshKeyPath
@@ -360,19 +309,11 @@ export function sshKubectlArgv(ip, sshKeyPath, kubectlArgv) {
  * @param {boolean} [options.secret] - stdout holds a secret: a failure never
  *   echoes it or carries it (runCommandAsync)
  * @param {boolean} [options.transportRetry=true] - retry a never-started
- *   transport failure on the shared 5s/15s ladder (see below). Callers that
- *   already impose their own hard per-call bound (e.g. status's
- *   checkRemoteContainers, which wraps this in a `withTimeout` race) pass
- *   `false` so a dead/unreachable server's child process and retry timers
- *   don't keep running for up to ~20s after the outer bound has already
- *   given up and moved on.
+ *   transport failure (isNeverStartedSshTransportFailure), 3 attempts, 5s
+ *   then 15s. Callers with their own hard bound (status's
+ *   checkRemoteContainers) pass `false` so no retry outlives it. A command
+ *   that ran and exited non-zero is never retried (idempotency unknown).
  * @returns {Promise<string>} - trimmed stdout
- *
- * Transport retry: a never-started connection/protocol failure (see
- * isNeverStartedSshTransportFailure) is retried up to 3 attempts total
- * (5s then 15s backoff) — internal to this function, on by default, no
- * caller opt-in needed. A command that reached the remote and exited
- * non-zero is NEVER retried here (idempotency unknown to this layer).
  */
 export async function sshRun(ip, sshKeyPath, argv, options = {}) {
   const {
@@ -438,38 +379,16 @@ export async function sshRunScript(ip, sshKeyPath, bashScript, options = {}) {
 const SCP_RETRY_DELAY_MS = 5000;
 
 /**
- * Run `scp` with the shared transient-transport retry ladder. THE single
- * place in src/ that spawns scp — every copy in the deploy path routes here,
- * pinned by tests/unit/lib/scp-call-site-census.test.ts.
+ * Run `scp` with the shared transient-transport retry ladder. The only place in
+ * src/ that spawns scp (tests/unit/lib/scp-call-site-census.test.ts): a bare
+ * scp once killed a compose-ha deploy (2026-08-11) on one `Connection timed out
+ * during banner exchange` while ssh to the same host worked either side.
  *
- * Why this exists: scp call sites used to hand a bare scp argv to
- * runCommandAsync while the `ssh` calls interleaved between them retried
- * transport blips via sshRunAsync. On 2026-08-11 a compose-ha warm deploy died
- * at merge-walg-role (since renamed write-node-roles) on a single
- * `Connection timed out during banner exchange` —
- * SSH to the same host worked seconds before and after, so one retry would
- * have saved the run.
- *
- * Ladder: 3 attempts, 5s apart, matching sshRunAsync's TRANSPORT ladder.
- * Callers may narrow it with `retries` (retries:1 = deliberate single-attempt
- * fast-fail, used by DR paths where backoff is RTO).
- *
- * Transport-only on purpose — this ladder is NOT widened to
- * DNS_NOT_SETTLED_RETRY_DELAYS_MS the way sshRunAsync's is. The shared
- * classifier does carry a DNS-not-settled branch, but that branch exists for
- * sshRunAsync, which runs arbitrary REMOTE commands whose in-container stderr
- * (apk/apt/glibc resolver wordings) lands in err.message. An scp runs no
- * remote command: its far end is sftp-server, so container-resolver wordings
- * can never reach it and there is no ~30s fresh-server network-settle window
- * to wait out here. The one DNS wording scp could produce is a LOCAL failure
- * resolving the target hostname — and every call site in this repo passes an
- * IP for a server we provisioned and already reached earlier in the same
- * deploy, so that is a dead branch in practice; if it ever fired, absorbing it
- * on the 5s transport ladder is the right response anyway. Widening here would
- * only add 45s to a genuinely dead host.
- *
- * Retrying is safe because scp is a whole-file copy: a second attempt re-sends
- * the entire file over whatever a partial transfer left behind.
+ * Ladder: 3 attempts, 5s apart, like sshRunAsync's transport ladder; DR paths
+ * pass `retries: 1`. Never widened to DNS_NOT_SETTLED_RETRY_DELAYS_MS: scp runs
+ * no remote command, so in-container resolver errors cannot reach it, and
+ * widening would only add 45s to a dead host. Safe to retry: scp re-sends the
+ * whole file.
  *
  * @param {string[]} args - scp argv AFTER the executable (options, src, dest).
  *   Callers must include host-key/BatchMode opts (buildHostKeyOpts and

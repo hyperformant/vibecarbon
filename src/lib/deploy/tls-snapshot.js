@@ -426,27 +426,16 @@ export function inspectK8sTlsSecret(secretJsonText, { dnsNames, now = new Date()
 /**
  * A clean vibecarbon-tls manifest from a snapshot, for `kubectl create` or
  * `replace -f -`. Its labels and annotations are exactly those cert-manager's
- * SecretsManager.setValues writes for this Certificate (cert-manager v1.21.3
- * pkg/controller/certificates/issuing/internal/secret.go): the certificate
- * details (certificateDetailsAnnotations), the certificate name, the issuer
- * reference and CERT_MANAGER_CONTROLLER_LABEL.
- *
- * cert-manager still re-applies these once: its post-issuance check
- * (SecretManagedLabelsAndAnnotationsManagedFieldsMismatch,
- * internal/controller/certificates/policies/checks.go) judges managedFields
- * ownership, and kubectl, not cert-manager's field manager, owns them here.
- * So a "Secret is missing these Managed Labels" line after a restore is
- * expected, not a regression. What the fix needs is that the label's value
- * never changes in that apply: the Secret is in the typed cache from its first
- * write and stays there, so the lister never answers NotFound (see
- * CERT_MANAGER_CONTROLLER_LABEL), which is what made it re-issue. One edge
- * remains: an invalid, unlabelled live Secret left by a CLI from before this
- * fix gains the label in our `replace`, and that one write moves it between
- * the caches once. The
- * Certificate has no secretTemplate (carbon/k8s/base/traefik/certificate.yaml,
- * src/lib/deploy/renderers/render-tls-certificate.mjs), so no template labels apply.
- * Every writer of this Secret goes through here
- * (tests/unit/deploy/tls-secret-writer-census.test.ts).
+ * SecretsManager.setValues writes for this Certificate (cert-manager v1.21.3,
+ * issuing/internal/secret.go), CERT_MANAGER_CONTROLLER_LABEL included, so the
+ * Secret is in cert-manager's typed cache from its first write and never makes
+ * it re-issue. A "Secret is missing these Managed Labels" line after a restore
+ * is expected: kubectl owns the fields, so cert-manager's managed-fields check
+ * re-applies them once without changing a value. The Certificate has no
+ * secretTemplate (carbon/k8s/base/traefik/certificate.yaml,
+ * render-tls-certificate.mjs). Every writer of
+ * this Secret goes through here (tests/unit/deploy/tls-secret-writer-census.test.ts).
+ * Why: docs/decisions/2026-10-31-certificates-are-reused-and-first-issuance-does-not-block.md
  */
 export function buildRestoredTlsSecret(secretJsonText, { namespace, issuerName }) {
   const secret = parseJson(secretJsonText);

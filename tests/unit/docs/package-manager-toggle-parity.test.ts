@@ -3,25 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { readRepoFile } from '../../_shared/source-files.js';
 
 /**
- * The CLI's package-manager prompt and the docs' package-manager switcher are
- * two faces of one product decision. They must move together.
- *
- * The decision (2026-05-06, revised 2026-07-30) was to default generated
- * projects to npm and stop asking: running `vibecarbon` already requires
- * `npx`, so npm is guaranteed present, while pnpm would be one more install
- * before a generated project works at all. `SHOW_PACKAGE_MANAGER_PROMPT` in
- * src/create.js was set to `false`.
- *
- * The docs switcher was not swept with it, and kept offering npm / pnpm / bun
- * on every docs page for the whole life of that decision. In a generated
- * project it is worse than inconsistent: that project has exactly one package
- * manager, fixed in its lockfile and Dockerfile at create time, so two of the
- * three options rewrite the snippets into commands that do not match the repo
- * the reader has open.
- *
- * This test is the sweep. It lives in the root suite rather than carbon/'s
- * because only the root can see both files — carbon/ ships standalone, where
- * src/create.js does not exist.
+ * The CLI's package-manager prompt (`SHOW_PACKAGE_MANAGER_PROMPT` in
+ * src/create.js) and the docs' package-manager switcher move together.
+ * Generated projects default to npm without asking (decided 2026-05-06,
+ * revised 2026-07-30: `npx vibecarbon` guarantees npm), and such a project has
+ * one package manager fixed in its lockfile, so a switcher offering pnpm or
+ * bun would rewrite snippets into commands that do not match the repo.
+ * Lives in the root suite: carbon/ ships without src/create.js.
  */
 
 /** Reads a `const NAME = true|false` declaration out of a source file. */

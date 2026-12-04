@@ -2,22 +2,13 @@
  * haWriteReplicationOverlay's `up -d db` must render db with RECONCILE'S OWN
  * flag set (+ the replication overlay), never a subset.
  *
- * THE INCIDENT (e2 warm-deploy, 3× on 2026-08-06/07): the overlay-write step
- * recreated db with a 3-file subset (base + prod + replication), a rendering
- * no full-set reconcile ever computes, so every warm deploy saw a config-hash
- * mismatch and recreated db again, and the auth service 502'd through
- * createAdminUser's whole retry budget while db cycled. The kept rig's
- * .vc-render-first/last diff named the replication overlay as the drifting
- * content.
- *
- * The first fix read reconcile.sh's baked flags back out of it with sed. Now
- * every server-side Compose call runs vc-compose (compose/command.js), the
- * script reconcile.sh itself runs, which adds the overlay when the node has
- * it, so the recreate renders what the next reconcile hashes by construction
- * (behavior: tests/unit/deploy/vc-compose.test.ts and
- * compose-ha-replication-overlay.test.ts; the ban on any other spelling:
- * server-compose-command-census.test.ts). This suite pins the two
- * recreators that motivated it.
+ * A subset recreated db with a config hash no full reconcile computes, so
+ * every warm deploy recreated db again and the app 502'd while it cycled.
+ * Every server-side Compose call runs vc-compose (compose/command.js), the
+ * script reconcile.sh runs, which adds the overlay when present, so both
+ * render the same. Behavior: vc-compose.test.ts and
+ * compose-ha-replication-overlay.test.ts; the ban on other spellings:
+ * server-compose-command-census.test.ts. This pins the two recreators.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';

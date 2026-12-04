@@ -164,36 +164,17 @@ const SKIP_CONFIG_SHAPES_HINT =
  */
 
 /**
- * The env bags every file-aware operator-config gate checks, in order —
+ * The env bags every file-aware operator-config gate checks, in order:
  * `[fileEnv, effectiveEnv, shellEnv]`, one per way a registry `where` reaches
- * its consumer (review residual, PR #112; refined in its fix round):
- *
- *   - `where: '.env'` (ACME_CA_SERVER, ALLOWED_SSH_IPS): the deployed SERVER
- *     reads the file the bundle ships, and `bootstrapOperatorEnv` never folds
- *     runtime-config into process.env — so a shell-only gate could never see
- *     the copy that ships. Checked on the merged project files
- *     (`readProjectEnvFiles`, `.env.local` over `.env`) AND, via the plain
- *     shell bag, on the shell; `checkOperatorConfig` merges by key, the
- *     file's problem first. A valid shell value never masks a bad file value.
- *   - `where: '.env.local'` (provider/DNS tokens, PULUMI_BACKEND_URL): the
- *     runtime value is SHELL OVER FILE — `bootstrapOperatorEnv` fills only
- *     keys the shell lacks — so these are checked on that effective value
- *     (`{ ...file, ...shell }`), not the file alone: a stale malformed token
- *     left in `.env.local` that a valid export overrides is a working deploy
- *     and must not be refused; the same file without the export is what
- *     would be loaded, and is.
- *   - `operator shell` (DOCKER_HUB_*) and `tests/.env.e2e`: shell only — the
- *     plain, unscoped shell bag is the only one that reaches them.
- *
- * See `checkOperatorConfig`'s doc for the presence rule (a key exported in
- * the shell but absent from the file is not "not set" — CI keeps working).
- *
- * Built here, not in operator-env.js, because that module is deliberately
- * dependency-free (registry + node builtins only) and this needs project.js.
- * Wired at Gate 1 (deploy.js), the orchestrator gate
- * (checkDeployPrerequisites via orchestrator.js) and both of `status`'s
- * process-env passes (base and deployed — the same stale value must not be
- * tolerated pre-deploy and refused post-deploy, or the reverse).
+ * its consumer:
+ *   - `where: '.env'`: the server reads the shipped file, so check the merged
+ *     project files and the shell; a valid shell value never masks a bad file.
+ *   - `where: '.env.local'`: the runtime value is shell over file, so check
+ *     that; a stale token a valid export overrides is not refused.
+ *   - `operator shell` and `tests/.env.e2e`: the shell bag only.
+ * Lives here, not in the dependency-free operator-env.js, because it needs
+ * project.js. Every gate (deploy.js, the orchestrator, both `status` passes)
+ * uses it, so a value is never accepted by one and refused by another.
  *
  * @param {string} cwd - the project directory whose env files to read
  * @param {EnvBag} [env] - the shell env (injectable for testing; defaults to
@@ -211,27 +192,15 @@ export function operatorCheckEnvs(cwd, env = process.env) {
 }
 
 /**
- * Throw the canonical "Configuration problems" refusal for every malformed
- * (or, under `presence: true`, missing) operator-config value in `scopes` +
- * `keys` — the one place this message is built, so every call site (the
- * pre-`gatherDeploymentConfig` gate in deploy.js, the two gates inside
- * `gatherDeploymentConfig` itself, and `checkDeployPrerequisites` below)
- * prints byte-identical output. A no-op when nothing is wrong.
+ * Throw the one "Configuration problems" refusal for every malformed (or,
+ * under `presence: true`, missing) value in `scopes` + `keys`; a no-op when
+ * nothing is wrong. Every gate calls this, so they print identical output.
+ * Options go verbatim to `checkOperatorConfig`; `env` may be the
+ * `operatorCheckEnvs` array. A caller before an interactive prompt passes
+ * `presence: false`.
  *
- * `env`/`presence`/`keys` are forwarded verbatim to `checkOperatorConfig` —
- * see its doc for what each means; `env` may be the array
- * `operatorCheckEnvs` builds, so the project's `.env`/`.env.local` are
- * checked alongside the shell (one line per key; see that helper for which
- * copy wins per registry `where`).
- * Defaulting `presence: true` matches this
- * being the LAST-resort gate's own default; a caller running before an
- * interactive prompt passes `presence: false` explicitly.
- *
- * Under `VIBECARBON_SKIP_CONFIG_SHAPES=1` (see SKIP_CONFIG_SHAPES_HINT) the
- * shape problems are warned via `console.warn` — this module is deliberately
- * free of @clack/prompts (deploy code imports it without a UI dependency),
- * matching how the rest of src/lib/deploy reports outside a spinner — and
- * only the presence problems, if any, still throw.
+ * Under `VIBECARBON_SKIP_CONFIG_SHAPES=1` shape problems only `console.warn`
+ * (this module stays free of @clack/prompts); presence problems still throw.
  *
  * @param {Iterable<string>} scopes - config-registry.js scopes to validate.
  * @param {{ env?: CheckEnv, presence?: boolean, keys?: string[] }} [opts]
@@ -274,45 +243,16 @@ export function assertOperatorConfig(
 /**
  * Host-side tools every deploy needs, checked before any Pulumi or SSH work.
  *
- * `pulumi` drives provisioning for every mode and is NOT an npm dependency —
- * the package ships the `@pulumi/*` SDK, not the CLI binary — so `engines`/npm
- * cannot catch its absence and a fresh user otherwise hits a raw `ENOENT`
- * mid-deploy. `ssh` reaches every server in every mode. The k8s path checks
- * docker/kubectl in its own preflight (deploy/k8s/k3s.js); compose's local
- * docker is intentionally optional (it falls back to build-on-server), so it is
- * deliberately not required here.
+ * `pulumi` (the CLI is not an npm dependency, so a fresh user would hit a raw
+ * ENOENT mid-deploy) and `ssh` are required in every mode, and pulumi must be
+ * new enough for this provider's state backend. k8s checks docker/kubectl in
+ * its own preflight; compose's local docker stays optional.
  *
- * Presence is not the only thing that can be wrong with `pulumi`: a CLI that
- * is too OLD for the selected provider's state backend fails just as totally,
- * and far more confusingly. Hence the version assertion — provider-scoped, so
- * it only speaks up when it is actually load-bearing.
- *
- * Beyond host tools, a deploy also depends on the operator-facing config
- * values (provider/DNS/registry credentials, plus the always-checked
- * access/tls/state keys) being well-formed BEFORE any of that config is
- * used — a malformed value discovered mid-deploy (a live provider 401, a
- * Pulumi state-backend rejection) means the operator finds out only after
- * paying for a server or mutating DNS. `operatorScopes`/`operatorKeys` name
- * which `config-registry.js` scopes/individual keys apply to THIS deploy
- * (computed by the orchestrator from the resolved provider/DNS/registry
- * usage — see `assertOperatorConfig` for what `keys` is for); every problem
- * across all of them is collected and thrown together so the operator fixes
- * everything in one pass instead of one prompt at a time.
- *
- * This is DEFENSE IN DEPTH, not the only gate: `src/deploy.js` (Gate 1) and
- * `gatherDeploymentConfig` (Gates 2a/2b, `src/lib/deploy/prompts.js`) check
- * the same scopes earlier, before the network calls that resolving a deploy
- * config makes (the provider token's live verification, `fetchServerTypes`,
- * a DNS backend's zone lookup) — this call is what still catches a bad
- * value on any path that reaches here without having gone through those
- * (or a scope neither of them knew about yet, e.g. `registry`/`state`,
- * which aren't resolved until deep in `executeDeployment`).
- *
- * `operatorScopes`/`operatorKeys` default to `[]` — a DELIBERATE opt-out.
- * `checkDeployPrerequisites` has callers besides the orchestrator's own
- * deploy path (its unit tests, most namedly) that have no operator config
- * to check; passing nothing must remain side-effect-free for them, which is
- * exactly what `entriesForScopes([])` / an empty `keys` array produce.
+ * Also validates the operator config in `operatorScopes`/`operatorKeys`,
+ * all problems in one throw, before a server is paid for or DNS changes. This
+ * is the last of the gates (Gate 1 in src/deploy.js, Gates 2a/2b in
+ * prompts.js) and catches scopes they never see (registry, state). Both
+ * default to `[]`: callers with no operator config stay side-effect-free.
  *
  * @param {string} tier - 'compose' | 'compose-ha' | 'k8s' | 'k8s-ha'
  * @param {object} [deps] - injectable for testing

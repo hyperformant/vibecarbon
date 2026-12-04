@@ -1,29 +1,17 @@
 /**
- * No kube-system workload a master installs can need two schedulable nodes.
+ * No kube-system workload a master installs can need two schedulable nodes:
+ * a pilot-light standby, or a primary at 0 workers, has one. A workload asking
+ * for more than one replica with required hostname anti-affinity must have its
+ * master relax it in the manifest it applies (csi_patch, a kustomize patch
+ * nulling the term) and refuse a build that still carries it. Never a kubectl
+ * patch after the apply: pod 0 keeps the term and the StatefulSet never rolls
+ * it (run 47266814350; boot-no-post-apply-patch-census).
  *
- * A pilot-light standby (master plus a db node tainted dedicated=db:NoSchedule,
- * no workers) has ONE schedulable node, and so has any primary scaled to 0
- * workers. A workload asking for two replicas with REQUIRED hostname
- * anti-affinity seats one and leaves the other Pending for good: Vultr's CSI
- * controller did, and the standby read "kube-system 6/7" (run 46783862586).
- *
- * The manifests are the upstream releases the masters install, kept under
- * tests/fixtures/kube-system-manifests/ (one file per release, named for it;
- * each fetched from the URL the master script installs, 2026-12-01), and
- * Scaleway's committed render. The rule: every workload that asks for more
- * than one replica with required hostname anti-affinity must have its master
- * relax it IN the manifest it applies (csi_patch, a kustomize patch that
- * nulls the required term), and refuse to apply a build that still carries
- * the term. Never a kubectl patch after the apply: pod 0 then keeps the
- * required term, which the scheduler holds pod 1 to, and the StatefulSet
- * never rolls pod 0 (run 47266814350; boot-no-post-apply-patch-census). The
- * behavioral half, a real kustomize and a real scheduler placing every one of
- * these on such a cluster, is
+ * Manifests: tests/fixtures/kube-system-manifests/ (one per upstream release,
+ * fetched from the master script's URL) and Scaleway's committed render. On a
+ * version bump, re-fetch the fixture and re-run. Behavioral half:
  * tests/integration/docker/kube-system-placement.test.ts.
- *
- * When a version bumps, re-fetch the fixture and re-run this census: a new
- * replicated workload with a required term fails here until its master
- * relaxes it.
+ * Why: docs/decisions/2026-12-02-every-kube-system-workload-fits-a-cluster-with-one.md
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

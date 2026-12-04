@@ -1,36 +1,16 @@
 /**
- * k8s (single-cluster) deploy effect registry.
+ * k8s (single-cluster) deploy effect registry. `deployK3s` (../k8s/k3s.js) is
+ * one internally state-gated pipeline that k8s-ha runs twice in parallel with
+ * per-cluster isolation, so it stays ONE effect wrapping deployK3s as a black
+ * box (perf span `deploy.k3s.full`); splitting it would make the two clusters
+ * collide on one ctx.
  *
- * The single-cluster k3s deploy is orchestrated by `deployK3s` in ../k8s/k3s.js
- * — a cohesive, internally state-gated pipeline (preflight → Pulumi up →
- * wait-ready → kubeconfig → build → applyK3sManifests, which delivers) that k8s-ha
- * REUSES VERBATIM, running two copies in parallel with per-cluster
- * state/tracker/perfPrefix isolation. Cracking deployK3s into separate effects
- * would break that parallel isolation (two clusters would collide on one shared
- * ctx) and risk behaviour drift on a heavily-hardened path, so — per the Task 5
- * brief's "wrap the existing function rather than inlining it" — the
- * single-cluster deploy is expressed as ONE effect that wraps deployK3s as a
- * black box, preserving its `deploy.k3s.full` perf span (relocated verbatim
- * from the orchestrator's former TIER_DEPLOYERS.k8s entry). The shared
- * per-cluster block that k8s-ha reuses ×2 IS this deployK3s call.
- *
- * ── ctx contract ──
- *   Inputs (set by the orchestrator before runPlan):
- *     options = the deploymentConfig object deployK3s consumes (projectName,
- *               environment, region, master/database/worker server types,
- *               min/maxWorkers, apiToken, s3Config, state, tracker, domain,
- *               restore, dnsProvider, dnsToken, backupTarget, …)
- *               — passed through UNCHANGED so deployK3s receives byte-for-byte
- *               the same options object it got from the former dispatch table.
- *     k8sDns  = the domain's record writer (k8s/dns-record.js createK8sDnsWriter),
- *               whose onInfraReady is in options
- *   Filled in by the effect:
- *     primaryResult = deployK3s's return { masterIp, floatingIp?, dbIp,
- *                     dbPrivateIp, workerIps, networkId, kubeconfig,
- *                     sshKeyPath, imageTag, tlsRestoredAt? }: the cluster
- *                     serving the domain, as k8s-ha's role primary is, so the
- *                     shared gates read one name (no floatingIp on
- *                     DigitalOcean or Vultr, K8S_FLOATING_IP).
+ * ctx inputs: `options`, the deploymentConfig deployK3s consumes, passed
+ * through unchanged; `k8sDns`, the record writer (k8s/dns-record.js
+ * createK8sDnsWriter). Filled in: `primaryResult`, deployK3s's return
+ * { masterIp, floatingIp?, dbIp, dbPrivateIp, workerIps, networkId,
+ * kubeconfig, sshKeyPath, imageTag, tlsRestoredAt? }, the cluster serving the
+ * domain (no floatingIp on DigitalOcean or Vultr).
  */
 import { perfAsync } from '../../perf.js';
 

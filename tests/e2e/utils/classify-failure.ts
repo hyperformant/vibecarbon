@@ -105,29 +105,13 @@ export const INFRA_PATTERNS: Array<{ pattern: RegExp; reason: string }> = [
     reason: 'network error',
   },
   { pattern: /TLS handshake|SSL|self[- ]signed certificate/i, reason: 'TLS error' },
-  // S3 / Object Storage transient.
-  //
-  // The 5xx half is word-bounded and distance-bounded for the same reason
-  // the DigitalOcean and Hetzner rules above are. It used to be a bare
-  // `S3.*5\d\d`, and `.*` happily crossed an entire error message to find
-  // three digits ANYWHERE — including inside our own bucket names. Live
-  // evidence 2026-08-20 (s2, scaleway/compose-ha): a permanent Pulumi
-  // backend-URL error was classified `[infra: S3 transient]` because the
-  // matched text was `s3://vc-e2e-state-local-6586` — the `586` came out of
-  // the bucket's RANDOM stateBucketGeneration hex. That is the worst shape
-  // of bug: whether a deterministic failure gets auto-retried forever
-  // depended on the dice roll that named the bucket.
-  //
-  // Anything that no longer matches falls through to `unknown`, which the
-  // runner deliberately does NOT auto-retry — the right home for an error
-  // we have not positively identified as somebody else's outage.
-  //
-  // The 404 half (2026-08-30 backup RCA, run 33287840597): Hetzner Object
-  // Storage staleness also answers NoSuchBucket for a bucket the same run
-  // wrote minutes earlier, and wal-g renders the same 404 as
-  // `object '…' not found in storage` (the exact spellings
-  // src/lib/deploy/walg-staleness.js retries in-product). Both are
-  // token-bounded — no `.*` to wander into bucket names.
+  // S3 / Object Storage transient. Both halves are token-bounded, never `.*`:
+  // a bare `S3.*5\d\d` once matched digits in a random bucket name
+  // (`s3://vc-e2e-state-local-6586`) and auto-retried a permanent error. What
+  // no rule matches falls to `unknown`, which is never auto-retried. The 404
+  // half reads Hetzner staleness: NoSuchBucket for a bucket the run just wrote,
+  // and wal-g's `object '…' not found in storage` (the spellings
+  // src/lib/deploy/walg-staleness.js retries).
   {
     pattern:
       /\bS3\b.{0,80}\b5\d\d\b|RequestTimeout|SlowDown|InternalError|NoSuchBucket|object '[^']*' not found in storage/i,

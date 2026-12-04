@@ -1,34 +1,16 @@
 /**
- * compose-ha's own deploy effects: what only a pair has. Its two regions and
- * stacks (provision-servers), the pair's record (persist-pending-config,
- * finalize-config), its DNS records, the replication port, tunnel, overlay,
- * setup and streaming check, each server's ACME issuer, and the standby's own
- * stack on a reconverge. Every other step is a compose effect
- * (effects/index.js) run on both servers (compose-nodes.js), so each concept is
- * written once. The replication/WireGuard transport calls the SAME exported
- * helpers (`configurePrimaryReplication`, `configureStandbyReplication`,
- * `buildReplicationOverlay`, `openWireguardPort*`) that scale/failover/restore
- * reuse.
- *
- * ── ctx contract (multi-server; reused by the k8s-ha planner in a later task) ──
- *   Inputs (set by the orchestrator before runPlan):
- *     projectConfig{projectName, operatorCidrs}, environment, envConfig, region,
- *     secondaryRegion, serverType, services, domain, dnsProvider, apiToken,
- *     dnsZoneId, dnsToken, backupConfig,
- *     backupS3Config, imageRef, bundlePath, s3Config, dockerHubCreds,
- *     ghcrPull (the one pull credential both sides log in to ghcr.io with, or
- *       null: compose/ghcr-login.js), allowDegraded, isComposeLocal, isDirectDeploy,
- *     composeLocalBuildPromise, sshKeyPath, onProgress,
- *     reconverge (planComposeHaReconverge: { promoted, retired } on a pair a
- *       failover swapped, else null)
- *   Filled in by the effects:
- *     standbyRegion, sharedSshKeyId,
- *     primary{ip, serverId, stack, region, serverType, fresh}, standby{...same},
- *       resolved by ROLE: `stack` is the Pulumi stack the node was born as
- *       ('primary'|'standby'), which keeps its location, firewall name and
- *       WireGuard address whatever its role (R11),
- *     loadedProjectConfig, pendingEnvConfig,
- *     replActive, replLastState, degraded
+ * compose-ha's own deploy effects, only what a pair has; every other step is a
+ * compose effect (effects/index.js) run on both servers (compose-nodes.js).
+ * ctx inputs (set before runPlan): projectConfig{projectName, operatorCidrs},
+ * environment, envConfig, region, secondaryRegion, serverType, services,
+ * domain, dnsProvider, apiToken, dnsZoneId, dnsToken, backupConfig,
+ * backupS3Config, imageRef, bundlePath, s3Config, dockerHubCreds, ghcrPull
+ * (compose/ghcr-login.js, or null), allowDegraded, isComposeLocal,
+ * isDirectDeploy, composeLocalBuildPromise, sshKeyPath, onProgress, reconverge
+ * (planComposeHaReconverge, or null). Filled in: standbyRegion,
+ * sharedSshKeyId, primary/standby{ip, serverId, stack, region, serverType,
+ * fresh} resolved by ROLE (`stack` is the birth stack, R11),
+ * loadedProjectConfig, pendingEnvConfig, replActive, replLastState, degraded.
  */
 import { readFileSync } from 'node:fs';
 import * as p from '@clack/prompts';
@@ -205,44 +187,17 @@ async function haProvisionServers(ctx) {
   // is resolved below (the same node unless this is a reconverge).
   ctx.standbyRegion = standbyRegion;
 
-  // The standby's SKU is resolved FOR ITS OWN REGION, exactly as k8s-ha has
-  // always done (effects/k8s-ha.js). An SKU stocked where the primary lives is
-  // not necessarily stocked in the standby's region, and plan availability
-  // FLUXES — Vultr's per-region plan list moved under us twice in one week
-  // (2026-08-08 vs 2026-08-19). Passing the primary's type straight through
-  // meant a default compose-HA deploy could provision a primary fine and then
-  // fail placing the standby, with an error naming a region the operator never
-  // chose (getDefaultStandbyRegion picked it).
-  //
-  // A type the standby region does not stock is re-picked there for the
-  // compose role (src/lib/sizing.js haStandbyType): the cheapest stocked
-  // candidate with at least the primary type's vCPUs and RAM, in the
-  // primary's CPU class where the standby location sells it, so the two
-  // sides run the same class of hardware whenever they can (a slower standby
-  // was the critical path of a measured HA deploy). A type bigger than every
-  // candidate takes the cheapest of at least its size in the whole catalog.
-  // When nothing there has the vCPUs, the RAM alone decides (the old
-  // stand-in rule), so a standby can then have fewer vCPUs than its primary,
-  // and the deploy's class warning says so.
-  //
-  // haStandbyType keeps the provider's ARM->x86 rescue
-  // (resolveServerTypeForRegion; vibecarbon is amd64-only, see
-  // deploy/platform.js), so an environment predating that standardization
-  // converges here too.
-  //
-  // A compose scale replaces a server outside the programs and records its new
-  // type on that server's servers[] entry (a primary-only scale leaves the
-  // env-level serverType alone). Each stack keeps its server's recorded type,
-  // or `up` would resize the scaled server back; only a type this deploy was
-  // asked for (`deploy -server-type`, ctx.serverTypeRequested) applies to both
-  // stacks, even one equal to the env's recorded type. A pair that has run
-  // never asks: the deploy wizard refuses a new type there (prompts.js), as
-  // both ups run at once.
-  //
-  // Before the standby server exists, a first deploy that failed after the
-  // skeleton save has the standby type it resolved on record under
-  // ha.pendingStandby, for the location it resolved it for. A rerun to that
-  // location places the same type.
+  // The standby's SKU is resolved for its own region, as k8s-ha does: plan
+  // stock differs by region and moves week to week. A type the standby region
+  // does not stock is re-picked there (src/lib/sizing.js haStandbyType): the
+  // cheapest stocked type with the primary's vCPUs and RAM, in its CPU class
+  // where sold, else by RAM alone (the deploy's class warning says so); it also
+  // keeps the ARM to x86 rescue. Each stack keeps its server's recorded type
+  // (a compose scale records it per server), or `up` would resize it back;
+  // only `deploy -server-type` (ctx.serverTypeRequested) applies to both, and a
+  // pair that has run never asks (prompts.js). A failed first deploy's standby
+  // type is on record under ha.pendingStandby, so a rerun places the same one.
+  // Why: docs/decisions/2026-11-03-both-sides-of-an-ha-pair-run-the-same-cpu-class.md
   const pendingStandby = envConfig?.ha?.pendingStandby;
   const recordedType = (stack) =>
     ctx.serverTypeRequested

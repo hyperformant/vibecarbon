@@ -1,38 +1,16 @@
 /**
- * R9 pass (task A6) — user-visible provider strings derive from Provider
- * statics instead of hardcoded "Hetzner" literals, plus the two new
- * provider gates (console hetzner-only, diagnose hcloud section).
+ * User-visible provider strings come from Provider statics (NAME,
+ * TOKEN_ENV), not "Hetzner" literals, plus two provider gates (console is
+ * Hetzner-only, diagnose's hcloud section). Pinned here: destroy's SPEC
+ * teardown bullets say "Hetzner Cloud ...", shell's "Try:" hint drops
+ * "hcloud server list" off Hetzner, and console fails loudly off Hetzner.
+ * The pricing line, destroy's console hints and orphan-token error, and the
+ * register-ssh-key spinner run against a fake provider in
+ * provider-name-hints.test.ts.
  *
- * Hetzner behavior stays byte-identical everywhere EXCEPT these sanctioned
- * deviations. 2-4 are pinned below; 1, 5 and 6 run the real code against a
- * fake provider in provider-name-hints.test.ts:
- *   1. scale.js pricing line: "Current Hetzner pricing" -> "Current Hetzner
- *      Cloud pricing" (Provider.NAME is 'Hetzner Cloud', not 'Hetzner').
- *   2. destroy.js SPEC teardown bullets: "Hetzner servers/volumes/
- *      firewalls/SSH keys" -> "Hetzner Cloud ..." (same NAME expansion).
- *   3. shell.js welcome-banner "Try:" hint: conditionally drops the
- *      "hcloud server list" segment for a non-Hetzner provider.
- *   4. console.js: new loud failure for a non-Hetzner provider (previously
- *      unconditional Hetzner-only behavior with no gate at all).
- *   5. destroy.js console-hint sites (deleteStateBucket, deleteAppBucketEffect,
- *      the firewall-leak hint, the k8s manual-cleanup hint, the
- *      deferred-volume hint) and the orphan-token error: "...the Hetzner console" -> "...the Hetzner Cloud
- *      console" / "No Hetzner API token found..." -> "No Hetzner Cloud API
- *      token found..." (same NAME expansion, plus TOKEN_ENV interpolation).
- *   6. scale.js register-ssh-key spinner: "Registering SSH key with
- *      Hetzner..." -> "Registering SSH key with ${Provider.NAME}..." (this
- *      one was a genuine straggler, missed by the original R9 pass and
- *      caught fixing the DO createSSHKey fingerprint-recovery regression —
- *      see digitalocean-methods.test.ts's createSSHKey describe block).
- *
- * 'digitalocean' is used as the non-Hetzner probe id throughout, even though
- * it IS registered in PROVIDERS (see tests/unit/providers/registry.test.ts).
- * Every assertion here only exercises provider-ID-level logic (providerIdFor,
- * or the small pure helpers each gated command exports) — never
- * providerFor()/getProviderClass() — because the gates under test are
- * deliberately id-only (see the docblocks in console.js/diagnose.js): they
- * only need the id to build their message, so reading it directly is
- * simpler and more robust than resolving a provider class they never use.
+ * 'digitalocean' is the non-Hetzner id. The gates are id-only (see
+ * console.js/diagnose.js), so tests use providerIdFor and each command's
+ * pure helpers, never providerFor()/getProviderClass().
  */
 import { describe, expect, it } from 'vitest';
 import { hetznerOnlyGateError } from '../../../src/console.js';

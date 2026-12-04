@@ -7,25 +7,14 @@ import { REPO_ROOT } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
 /**
- * Runs `vibecarbon create` from a freshly PACKED tarball — the artifact
- * customers install — not from the checkout.
+ * Runs `vibecarbon create` from a freshly packed tarball, not the checkout:
+ * npm pack applies `files`, .npmignore and its own strips, and a package
+ * whose first command failed once shipped past a green matrix.
+ * Why: docs/decisions/2026-09-12-the-template-s-gitignore-ships-as-gitignore.md
  *
- * Every other create test (unit, integration, e2e, CI) spawns
- * src/cli.js from the repo, whose template dir is the git checkout of
- * carbon/. That is not what `npm install -g vibecarbon` delivers: npm
- * pack applies package.json `files`, both .npmignore files, and its own
- * hard-coded basename strips. Through 0.43.0 that gap shipped a package
- * whose first command failed ("Generated .gitignore is missing required
- * patterns: .gitignore is missing") while the whole matrix stayed green.
- *
- * tarball-ships-template.test.ts catches the mechanism (a tracked file
- * missing from the pack list). This test catches the outcome: whatever
- * the cause, a package that cannot scaffold a project does not pass CI.
- *
- * The tarball's runtime dependencies are satisfied by symlinking the
- * repo's node_modules into the extracted package — the CLI's own deps are
- * the same set, and the point is the tarball's FILE CONTENTS, not a
- * network install. -skip-lockfile keeps the generated project offline.
+ * tarball-ships-template.test.ts catches the mechanism; this catches the
+ * outcome. Dependencies come from a symlinked repo node_modules (the point is
+ * the tarball's files), and -skip-lockfile keeps the project offline.
  */
 
 let scratch: string;

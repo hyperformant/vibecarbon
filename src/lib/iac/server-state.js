@@ -1,27 +1,14 @@
 /**
  * Point a compose stack's `server` resource at the server that actually runs.
  *
- * Compose scale builds the replacement with provider.createServer and deletes
- * the old server outside Pulumi. Left alone, the stack still names the deleted
- * server: the next compose-ha deploy's pre-up refresh drops it, and `up`
- * creates a fresh server named like the replacement (a name collision on
- * Hetzner; on the other providers an empty server the deploy then targets).
- *
- * The fix re-points the resource the program declares (logical name `server`,
- * same URN) at the replacement: the new provider id, the new size, the new IP,
- * through an export and `pulumi stack import` (importStackState in ./index.js;
- * the Automation API's documented way to edit a stack's state). `pulumi import`
- * is not used, on purpose: an import has no prior state, so the inputs a
- * provider never reads back (user data, SSH keys, Linode's authorized keys and
- * metadata) come in empty, and they are replace-on-change on every provider
- * here, so the next `up` would replace the server. A re-pointed resource keeps them as the deploy wrote them (the
- * replacement was built from the same image, user data and key), and the
- * deploy's refresh reads every readable field from the new server.
- *
- * Scaleway holds its public IP as a resource of its own, and the old server's
- * delete releases it, so the replacement gets a flexible IP and that resource
- * follows too. Its ids also carry the zone (`fr-par-1/<uuid>`). The SBS root
- * volume is an output only: the deploy's refresh reads the new one.
+ * Compose scale replaces the server outside Pulumi; left alone, the next
+ * compose-ha deploy's refresh drops the old one and `up` creates a fresh one.
+ * This re-points the declared `server` (same URN) at the replacement through
+ * an export and `pulumi stack import` (importStackState). Not `pulumi import`:
+ * it brings in empty the inputs no provider reads back (user data, SSH keys),
+ * which are replace-on-change, so the next up would replace the server.
+ * Scaleway's public IP resource follows too (the old delete released it);
+ * its ids carry the zone (`fr-par-1/<uuid>`).
  */
 
 import { PROVIDERS } from '../providers/index.js';

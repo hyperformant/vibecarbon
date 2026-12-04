@@ -1,34 +1,14 @@
 /**
  * The "This will permanently delete:" preview `vibecarbon destroy` shows
- * before it asks for confirmation.
- *
- * It is built from local evidence only, and says how good that evidence is.
- * A deploy saves its env entry (bucket names, deploy mode) BEFORE it creates
- * anything, deliberately: if it dies halfway, destroy still knows what may
- * have been left behind. So a recorded name is not proof the resource exists.
- * excitingai (2026-10-16) failed at its first S3 call and the old preview
- * still promised to delete an SSH key and a storage bucket that were never
- * created.
- *
- * Why labels and not a live probe: the preview runs before any credential is
- * resolved (the API token and S3 keys are asked for after the confirmation),
- * so probing would mean prompting for keys just to draw a list, and adding
- * network calls in front of a yes/no question. The teardown already probes
- * every resource and reports "not found" for the ones that are gone, so the
- * preview only has to be honest about which items are confirmed by a finished
- * deploy step and which are just recorded.
- *
- * A red bullet is a deletion this destroy performs for this environment; a
- * green one is kept, and a yellow one is kept but asks something of you.
- * tests/unit/destroy/destroy-preview-deletions.test.ts holds both directions:
- * every kind of red line to the teardown step that deletes it, and every
- * kind of thing a tier's teardown deletes (each resource its Pulumi programs
- * create, and what it deletes outside them) to a red line here. Some are
- * drawn as a group ("any load balancer the cluster's cloud controller
- * made"): the preview reads no API, so it says what destroy deletes of that
- * kind, not how many there are. GitHub gets a kept line:
- * destroy changes nothing there (it listed "Environment: <env>" as deleted
- * until proof run 3, a leftover of the delete #591 removed).
+ * before confirmation. It uses local evidence only (credentials are asked for
+ * after the confirmation) and says how good it is: a deploy saves its env
+ * entry before creating anything, so a recorded name is not proof the
+ * resource exists. The teardown itself probes and reports "not found".
+ * Red is deleted for this environment, green kept, yellow kept but asks
+ * something of you. Grouped kinds ("any load balancer the cluster's cloud
+ * controller made") say what is deleted, not how many. GitHub gets a kept line.
+ * tests/unit/destroy/destroy-preview-deletions.test.ts maps every red line to
+ * the teardown step that deletes it, and every teardown delete to a red line.
  */
 
 import { existsSync, readFileSync } from 'node:fs';

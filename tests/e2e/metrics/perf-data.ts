@@ -1,24 +1,12 @@
 /**
- * Checked-in perf-data layer — the single source of truth behind every
- * published performance surface.
- *
- * A green CI run does not patch README per provider straight from its own
- * db anymore (each CI leg only ever carries ONE provider's scenarios, so a
- * per-run patch could never refresh a table that shows all providers).
- * Instead `updatePerfDataFromRun` merges the run's full-green providers
- * into `docs/perf-data.json`, and every surface re-renders as a pure
- * function of that JSON:
- *
- *   - the unified README super table (`patchReadmeUnifiedPerfTable`)
- *   - the inline `<!-- perf:… -->` headline markers (`patchInlinePerfMarkers`)
- *   - the marketing component's data file (`syncCarbonPerfData`)
- *
- * The merge keeps the per-provider publication rules the retired
- * per-provider block patcher enforced: the provider's whole default
- * selection ran, every scenario in it green, anomaly-guarded via
- * `opts.excludeProviders`, and only green steps contribute numbers. Every published number is a stock deploy
- * (the app and its database, no add-ons): a scenario recorded with add-ons
- * counts as absent, so its provider keeps its existing entry.
+ * The checked-in perf data, `docs/perf-data.json`, behind every published
+ * performance surface. `updatePerfDataFromRun` merges a run's full-green
+ * providers into it (a CI leg carries one provider, so no single run can patch
+ * a table of all of them), and the README table, the inline `<!-- perf:… -->`
+ * markers and the carbon component's data file re-render from it. A provider
+ * merges only when its whole default selection ran green and it is not in
+ * `opts.excludeProviders`; only green steps count. A scenario with add-ons
+ * counts as absent: every published number is a stock deploy.
  */
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';

@@ -2,23 +2,16 @@
  * Structural pins for the carbon-autoscaler service module graph
  * (src/autoscaler/{proto,config,groups,node-template,service,server}.js).
  *
- * (a) Laziness: `server.js` is the entry point wired into the CA sidecar
- * container — it must never pull the Pulumi IaC runtime into its module
- * graph, even transitively through `../lib/providers/index.js` (whose
- * provider classes DO import `@pulumi/*`, but only inside per-method
- * dynamic imports — see tests/unit/providers/iac-dispatch-laziness.test.ts
- * and tests/unit/iac/converge-cluster-laziness.test.ts, whose exact
- * mechanism this test mirrors). If a future edit turned any of those
- * dynamic imports static, merely importing server.js would pay the full
- * Pulumi SDK load cost on every autoscaler pod start.
+ * (a) Laziness: `server.js`, the CA sidecar's entry point, never loads
+ * `@pulumi/*`, even through `../lib/providers/index.js` (whose classes import
+ * it only in per-method dynamic imports), so a pod start never pays the
+ * Pulumi SDK load. Same mechanism as
+ * tests/unit/providers/iac-dispatch-laziness.test.ts and
+ * tests/unit/iac/converge-cluster-laziness.test.ts.
  *
- * (b) Neutrality: none of these modules may hardcode a provider name —
- * the whole point of the externalgrpc service is to run identically over
- * whichever provider `getProvider(config.provider, token)` resolves to
- * (config.js/groups.test.ts already establish 'testprov'/'testprov://' as
- * the neutral fixture convention). A literal `hetzner`/`hcloud` token in
- * autoscaler source code would mean some code path silently assumes one
- * specific provider.
+ * (b) Neutrality: no module names a provider (`hetzner`/`hcloud`); the
+ * service runs over whichever provider `getProvider` resolves
+ * ('testprov' is the neutral fixture).
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

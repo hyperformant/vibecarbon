@@ -1,25 +1,12 @@
 /**
- * Vultr orphan sweep (2026-08 provider expansion, PR 2).
- *
- * Mirrors sweep-linode.test.ts's contract pins via injected fakes: prefix
- * scoping on instance/volume/firewall/ssh-key identity, the cross-run
- * CSI-volume safety rule, deletes through the provider instance API, the
- * Object Storage bucket sweep, and enumeration-incomplete accounting.
- *
- * Two Vultr-specific pins on top of the Linode set:
- *   - the direct-API walks use CURSOR pagination (`meta.links.next` fed back
- *     as `&cursor=`), not Linode's `{data, page, pages}` page counter;
- *   - the bucket half is scoped to ONE cluster because Vultr object-storage
- *     keys are per-subscription — with no cluster configured the bucket half
- *     must report itself incomplete rather than guess a cluster the keys
- *     cannot authenticate against.
- *
- * Like Linode, Vultr has no anchor-bucket equivalent of DO's vc-local-e2e,
- * so the PROTECTED set is pinned empty for structural parity.
- *
- * The cases every sweep shares (the empty project name, an unreadable
- * bucket listing, a "no such bucket" answer) run once per provider in
- * sweep-shared-cases.test.ts.
+ * Vultr orphan sweep. Mirrors sweep-linode.test.ts's pins via injected fakes
+ * (prefix scoping, the cross-run CSI-volume rule, provider-API deletes, the
+ * bucket sweep, enumeration-incomplete accounting), plus:
+ *   - direct-API walks use CURSOR pagination (`meta.links.next` as `&cursor=`);
+ *   - the bucket half covers ONE cluster (keys are per subscription), and
+ *     with none configured reports itself incomplete instead of guessing.
+ * PROTECTED is pinned empty (no anchor bucket like DO's vc-local-e2e).
+ * Shared cases run in sweep-shared-cases.test.ts.
  */
 import { describe, expect, it, vi } from 'vitest';
 import {

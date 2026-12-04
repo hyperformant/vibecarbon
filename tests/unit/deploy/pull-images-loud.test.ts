@@ -1,23 +1,11 @@
 /**
- * Image pulls must fail LOUDLY with the pull's own stderr.
- *
- * 2026-08-23, matrix 32614839037 + rerun 32620565774 (linode compose-ha
- * scale): `pullComposeImages` ran with FOUR silencing layers — three `||`
- * fallbacks ending `|| true` inside the remote command, plus
- * `ignoreError: true` on the SSH wrapper. When the pull died on the new
- * node, nothing recorded why; the failure surfaced two steps later as a
- * wall of `Error response from daemon: No such image: grafana/loki:3.3.0`
- * from `docker compose up` — downstream noise with the true cause
- * (rate limit? DNS? timeout?) permanently lost.
- *
- * That is the exact stacked-mitigation pattern this repo's mitigation
- * policy bans: an absorber that fires silently hides the regression it
- * should be surfacing.
- *
- * Contract pinned here:
- *   - a failing pull REJECTS (no ignoreError), carrying the remote stderr
- *   - the remote command has NO `|| true` / fallback-chain silencers
- *   - `--ignore-buildable` stays (db/app are built, never pulled)
+ * Image pulls fail loudly with the pull's own stderr: a silenced pull
+ * (2026-08-23, linode compose-ha scale) surfaced later as `No such image` from
+ * `compose up`, with the cause lost. Pinned:
+ *   - a failing pull rejects (no ignoreError), carrying the remote stderr;
+ *   - the remote command has no `|| true` or fallback-chain silencers;
+ *   - `--ignore-buildable` stays (db/app are built, never pulled).
+ * Why: docs/decisions/2026-08-23-an-image-pull-is-never-silenced-and-up-never-builds.md
  */
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

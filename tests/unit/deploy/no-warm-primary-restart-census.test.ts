@@ -1,24 +1,13 @@
 /**
  * Census: a deploy never restarts the serving primary database
- * (HA-correctness Task 8, M1).
- *
- * Every HA deploy used to restart the live primary: it ran
- * `ALTER SYSTEM SET wal_level/max_wal_senders/wal_keep_size`, then bounced the
- * database to load them (compose `restart db`, k8s `delete pod db-0` plus an
- * app rollout restart). That was a leftover from the old db image, whose
- * postgres started without replication settings. Our db argv now carries
- * them on the command line (carbon/docker-compose.yml, the db StatefulSet), so
- * the settings are live from the first boot and a deploy only reloads
- * (pg_hba, the replicator role, the slot).
- *
- * Rules:
- *   (a) no string in src/lib/deploy/compose/ or src/lib/deploy/k8s/ha/ (the
- *       deploy, reconverge and failover code of both HA tiers) restarts the db
- *       container or deletes the db pod, with an allowlist of zero. The scale
- *       path (src/scale.js) only force-recreates a brand-new server.
- *   (b) primaryReplicationSql (the k8s-ha primary init) carries no ALTER SYSTEM for any setting the
- *       db argv already sets, and both argv lists carry the replication
- *       startup flags.
+ * (HA-correctness Task 8, M1). The db argv carries the replication settings
+ * (carbon/docker-compose.yml, the db StatefulSet), so they are live from the
+ * first boot and a deploy only reloads (pg_hba, the replicator role, the slot).
+ *   (a) nothing in src/lib/deploy/compose/ or src/lib/deploy/k8s/ha/ restarts
+ *       the db container or deletes the db pod (allowlist: zero); src/scale.js
+ *       only force-recreates a brand-new server;
+ *   (b) primaryReplicationSql has no ALTER SYSTEM for a setting the db argv
+ *       sets, and both argv lists carry the replication startup flags.
  */
 
 import { readFileSync } from 'node:fs';

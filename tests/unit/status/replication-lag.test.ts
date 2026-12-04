@@ -1,25 +1,13 @@
 /**
- * Task 12 (pilot-light standby spec) — replication-lag visibility in
- * `vibecarbon status`.
- *
- * Spec rationale: "Insurance you cannot observe is not trustworthy; silent
- * lag growth is the main RPO risk of a minimal standby." Two read-only
- * views feed the single status line:
- *   - buildPrimaryLagQuery(): the PRIMARY's view (pg_stat_replication.state
- *     + replay_lag in seconds) — the normal, healthy signal.
- *   - buildStandbyReplayQuery(): the STANDBY's own self-view
- *     (pg_is_in_recovery + last replay age) — the view that matters
- *     precisely when the primary's view goes missing (a disconnected
- *     standby is invisible to pg_stat_replication).
- *
- * formatReplicationLagLine covers four cases: healthy streaming,
- * standby-side-only data (primary view unavailable), standby NOT in
- * recovery (red DR-not-guaranteed, checked first regardless of the primary
- * view), and both views unavailable.
- *
- * checkReplication (src/status.js) threads both rows through its existing
- * deps-injection pattern (sshKubectl, the cluster snapshots that name the db
- * pods, sshKeyPathFor, sshRun), so this stubs those instead of mocking the ssh.js module wholesale.
+ * Task 12 (pilot-light standby spec): replication lag in `vibecarbon status`.
+ * Two read-only views feed one line: buildPrimaryLagQuery() (the primary's
+ * pg_stat_replication state and replay_lag) and buildStandbyReplayQuery()
+ * (the standby's pg_is_in_recovery and replay age, which matters when a
+ * disconnected standby vanishes from the primary's view).
+ * formatReplicationLagLine covers healthy streaming, standby-only data,
+ * standby not in recovery (red, checked first) and neither view.
+ * checkReplication (src/status.js) takes its deps injected (sshKubectl, the
+ * cluster snapshots, sshKeyPathFor, sshRun), so these stub those.
  */
 
 import { fileURLToPath } from 'node:url';

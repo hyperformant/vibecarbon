@@ -1,51 +1,16 @@
 /**
- * Pulumi program for a single Scaleway k3s cluster.
- *
- * Same config contract and output names as vultr-k8s.js, with the ways
- * Scaleway differs:
- *
- *   - A `network.Vpc` and its one `network.PrivateNetwork` per cluster, both
- *     named `${clusterName}-network`, in the zone's region, the network on
- *     the cluster's /24 (vpcCidrForCluster). Routing is on in every new VPC,
- *     and an instance's security group never filters its Private Network
- *     NIC (only a group applied to that NIC would, and none is), so the VPC
- *     is the isolation: two environments in one VPC would reach each other's
- *     kubelet, flannel and database ports.
- *   - Dynamic private addresses. Every server joins the network at create
- *     (`privateNetworks`), and Scaleway's DHCP gives the NIC an address. The
- *     master's is the first IPv4 inside the subnet among `master.privateIps`
- *     (IPAM's view of the NIC), so the db and worker user data wait on the
- *     master, as on DigitalOcean and Vultr. The network gets no Public
- *     Gateway and no default route: the boot refuses a Private Network NIC
- *     that carries the default route (_scaleway-metadata.sh).
- *   - Every node holds its own flexible IP (`instance.Ip`), attached at
- *     create (`ipIds`). The master's is the cluster's ingress address. A
- *     flexible IP stays with its server, where a dynamic one is released on
- *     every stop, and the db's public address is its WireGuard endpoint. One
- *     IP holds one server, so every node is replaced delete-first.
- *   - The firewall is an `instance.SecurityGroup` with its rules inline, as
- *     on compose (both from scalewayInboundRules), and it declares every rule
- *     REST writes too: 22 and 6443 from the saved operator CIDRs (deployK3s
- *     and converge-cluster pass them), and, on an HA side with a peer on
- *     record, UDP 51821 from the peer's database node
- *     (replicationPeerIpFor). Every up refreshes first, then resets the
- *     group to these rules, and the provider compares the list in order. So
- *     they are declared in the one order the REST writers
- *     (ScalewayProvider.applyOperatorCidrs, buildReplicationFirewallRules)
- *     produce: the web, the replication rule, then 22, then 6443
- *     (tests/unit/iac/k8s-firewall-round-trip-census.test.ts). The next up
- *     after a REST write then sets the group to the rules it already has.
- *     The provider still plans that up as a change when the write moved a
- *     rule to another index: its read rebuilds such a rule in its own shape
- *     (ScalewayProvider.K8S_FIREWALL_RULES_READ_BACK_IN_PLACE).
- *   - A zoned resource's id is `<zone>/<uuid>` and a regional one's
- *     `<region>/<uuid>` (the bridged provider's form). The outputs the REST
- *     paths read (masterId, networkId) are bare UUIDs, and so is the master
- *     id in the workers' join trigger, so a scale's priorMaster (read from
- *     masterId) spells it as a deploy did.
- *
- * Outputs: masterIp, masterPrivateIp, dbIp, dbPrivateIp, workerIps,
- * floatingIp, networkId, sshKeyId, k3sToken, clusterName, vpcCidr, masterId.
+ * Pulumi program for a single Scaleway k3s cluster, vultr-k8s.js's contract plus masterId:
+ *   - One Vpc and PrivateNetwork per cluster (`${clusterName}-network`, the /24
+ *     from vpcCidrForCluster). No group filters the private NIC: the VPC is the isolation.
+ *   - DHCP private addresses: the master's is its first IPv4 in the subnet
+ *     (`master.privateIps`), so db and worker user data wait on it. No gateway or
+ *     default route on the network (_scaleway-metadata.sh refuses one).
+ *   - Each node holds a flexible IP (`ipIds`) that survives stops: the master's is
+ *     ingress, the db's the WireGuard endpoint. Nodes are replaced delete-first.
+ *   - The SecurityGroup declares every rule REST writes, in the writers' order (web,
+ *     replication, 22, 6443), since each up resets it and compares in order
+ *     (tests/unit/iac/k8s-firewall-round-trip-census.test.ts).
+ *   - Ids are `<zone>/<uuid>`; masterId, networkId and the join trigger use bare UUIDs.
  */
 
 import { isIPv4 } from 'node:net';
@@ -133,17 +98,10 @@ export function privateIpv4In(privateIps, cidr) {
  * @property {string} environment
  * @property {string} sshPublicKey       OpenSSH-format public key
  * @property {string} [existingSshKeyId] k8s-ha's shared key: reuse, create nothing
- * @property {string} k3sToken          The stack's recorded token, or one
- *                                       derived from the state passphrase.
- *                                       Required.
- * @property {boolean} [k3sTokenReplayed] The token is the stack's recorded
- *                                       one. Unused here: every worker keeps
- *                                       its join trigger.
- * @property {{id: string, privateIp: string}} [priorMaster] The master as the
- *   prior state records it (its bare id, from the masterId output). Set only
- *   by converge-cluster.js (scale and failover), whose preview refuses any
- *   plan that replaces the master; the db and workers are built from it so
- *   they resize alongside the master.
+ * @property {string} k3sToken          The stack's recorded token, or one derived from the state passphrase. Required.
+ * @property {boolean} [k3sTokenReplayed] Recorded token. Unused here: every worker keeps its join trigger.
+ * @property {{id: string, privateIp: string}} [priorMaster] The master as prior state records it
+ *   (bare id, from masterId); set only by converge-cluster.js so the db and workers resize with it.
  * @property {string} location           Scaleway zone (e.g. fr-par-1)
  * @property {string} masterServerType
  * @property {string} dbServerType
@@ -153,12 +111,8 @@ export function privateIpv4In(privateIps, cidr) {
  * @property {Record<string,string>} [labels]
  * @property {string[]} allowedSshIps    CIDR list, required: TCP 22, one rule per CIDR
  * @property {string[]} allowedK8sApiIps CIDR list, required: TCP 6443, one rule per CIDR
- * @property {string} [replicationPeerIp] k8s-ha: the peer cluster's database
- *                                       node public IPv4, as recorded
- *                                       (replicationPeerIpFor)
- *
- * No API token: no node's user data carries it. deployK3s hands the cluster
- * its cloud credential itself (applyCloudSecrets).
+ * @property {string} [replicationPeerIp] k8s-ha: the peer database node's recorded IPv4 (replicationPeerIpFor)
+ * No API token in user data: deployK3s hands the cluster its credential (applyCloudSecrets).
  */
 
 /**

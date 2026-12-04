@@ -1,28 +1,16 @@
 /**
- * The unit tier never reaches a real server. A test whose code under test runs
- * a real `ssh`, `scp` or `ssh-keyscan` depends on the machine's DNS and network:
- * scale-under-lineage-mark.test.ts ran `ssh root@null` for months, which fails
- * at once on a laptop and stalled past the 5 s test timeout on a GitHub runner
- * while its resolver was slow. A real ssh also writes a control socket under
- * ~/.vibecarbon.
+ * The unit tier never reaches a real server: a real ssh depends on DNS and
+ * network (`ssh root@null` once stalled past the test timeout on a runner)
+ * and writes a control socket under ~/.vibecarbon. Each unit test's PATH
+ * starts at stand-in `ssh`, `scp` and `ssh-keyscan` that record and fail, and
+ * a test that ran one fails, naming it. Stub sshRun/sshRunAsync instead; a
+ * test needing ssh's process behaviour puts its own stand-in first on PATH
+ * (compose-ssh-timeout-retry.test.ts, e2e/ssh-reachability.test.ts).
  *
- * So each unit test runs with PATH starting at a directory whose `ssh`, `scp`
- * and `ssh-keyscan` record the call and fail at once, and a test that ran one
- * fails, naming the command. Stub the step that runs it instead (sshRun,
- * sshRunAsync, or the module that calls them).
- *
- * A test that needs ssh's process behaviour (a child the wrapper timer kills,
- * ssh's own failure line) puts a stand-in of its own first on PATH, as
- * compose-ssh-timeout-retry.test.ts and e2e/ssh-reachability.test.ts do.
- *
- * The log path is written into each script, not passed in the environment, so
- * a command spawned with a scrubbed or rebuilt env (cleanEnv, an explicit env)
- * still records, as long as that env keeps PATH.
- * global-setup.ts puts process.env back after every test, so PATH is set again
- * before each one. The scripts live in this file's temp root beside the census
- * dir, not in it (like global-setup.ts's uplink and fpkey dirs), so the temp
- * census and a test's own tempLeftovers never see them, and the root's removal
- * takes them.
+ * The log path is baked into each script, so a scrubbed env still records if
+ * it keeps PATH. PATH is set before each test (global-setup.ts restores env).
+ * The scripts sit beside the census dir, not in it, so temp leftover checks
+ * never see them.
  */
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

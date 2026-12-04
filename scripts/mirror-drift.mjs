@@ -1,35 +1,16 @@
 #!/usr/bin/env node
 /**
- * Report newer upstream tags for every image in the ghcr mirror set
- * (`MIRRORED_IMAGES`, src/lib/images.js), as a Markdown table on stdout.
- *
- * Run weekly by the `mirror-upstream-drift` job in
- * .github/workflows/publish-images.yml, which writes the table to the job
- * summary and to one GitHub issue. It REPORTS ONLY, never re-pins: a bundled
- * mirror bump is a reviewed edit of {tag, digest, index} in images.js, because
- * Dependabot cannot see refs that point at our mirror. The images the version
- * channel covers take their patches on their own (scripts/version-channel.mjs);
- * a new minor or major of one is a bump here and a CLI release.
- *
- * CEILINGS (`holdFor`): some newer tags must not be taken, and listing them
- * would keep the issue open forever. alpine/k8s stays within one minor of
- * K3S_VERSION (kubectl's skew policy); cluster-autoscaler stays on its minor
- * (it tracks the Kubernetes minor); k3s system images move only with K3S_VERSION, and CSI
- * sidecars only with the CSI driver release, so neither is listed. Held
- * entries are named under the table, not counted. When nothing is
- * actionable the report carries the marker `<!-- mirror-drift: none -->`,
- * which the workflow reads to close the issue (the bumps have landed).
- *
- * Tags are read from each upstream registry's `/v2/<repo>/tags/list`
- * (anonymous bearer token when the registry asks for one, following `Link`
- * pagination) and filtered to the pinned tag's own shape: same `v` prefix,
- * same number of numeric dot-separated parts, no suffix. So `1.8.1.3` is
- * compared with `1.8.1.4`, never with `1.8.1.3-r0` or `latest`.
- *
- * A lookup that fails is a row saying so, and the script exits 1 after the
- * table is written, so a silently-empty report cannot pass for "no drift".
- *
- * Usage: node scripts/mirror-drift.mjs
+ * Report newer upstream tags for every ghcr-mirrored image (`MIRRORED_IMAGES`,
+ * src/lib/images.js) as a Markdown table. Run weekly by `mirror-upstream-drift`
+ * in .github/workflows/publish-images.yml (job summary plus one issue).
+ * Reports only: a bump is a reviewed edit of {tag, digest, index} in
+ * images.js (Dependabot cannot see mirror refs); version-channel images take
+ * patches on their own (scripts/version-channel.mjs). `holdFor` ceilings
+ * keep alpine/k8s within one minor of K3S_VERSION and cluster-autoscaler on
+ * its minor; k3s system images and CSI sidecars are not listed. No actionable
+ * row prints `<!-- mirror-drift: none -->`, which closes the issue. Tags come
+ * from `/v2/<repo>/tags/list` filtered to the pinned tag's shape; a failed
+ * lookup is a row and exit 1. Usage: node scripts/mirror-drift.mjs
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';

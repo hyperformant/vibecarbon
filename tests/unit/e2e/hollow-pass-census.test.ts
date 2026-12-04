@@ -1,52 +1,16 @@
 /**
- * FAMILY-SWEEP CENSUS: no e2e HTTP check passes on a hollow response.
- *
- * RCA 2026-10-19 (tests/results/e2e.db): grafana_health and
- * prometheus_targets passed on every k8s/k8s-ha run with
- * `{"statusCode":200,"note":"HTML response (auth page)"}`, the app's SPA
- * catch-all page at a path that never reached Grafana, and on every compose
- * run with the ForwardAuth 401. Neither ever read Grafana's own answer. When
- * the app started answering unknown paths with a real 404 the k8s-ha checks
- * went red, and only then did the hollowness show. api_health had the same
- * shape (a bare 200), and auth_signup (a bare 2xx).
- *
- * Two layers keep the class fixed:
- *
- * 1. BEHAVIOUR. Every HTTP check runs against a faked healthy deploy (it must
- *    pass), then against the same deploy with the one endpoint its verdict
- *    rests on replaced by each hollow shape: the app's SPA 404, the SPA's
- *    200 HTML at the wrong path, an unauthenticated 401, a Traefik
- *    no-router 404, a bare `{}` 200, and a network error. Each must FAIL.
- *
- * 2. CENSUS. Every top-level function in tests/e2e/checks/*.ts that calls an
- *    HTTP seam (dnsSafeFetch or an injected fetcher) must be covered by a
- *    behaviour entry or carry a documented exemption. A new check drafts
- *    itself into this audit: until it is classified here, this test fails.
- *
- * 3. HA INTEGRITY. The checks of tests/e2e/checks/ha-integrity.ts read over
- *    SSH or the DNS provider's API, not HTTP. Their hollow shape is a missing
- *    handle (no key, no node IP, no reader): HA scenarios always have one, so
- *    each must FAIL without it, never pass or skip, and must not even try the
- *    remote. Every exported `check*` there is drafted into this audit.
- *
- * 4. TLS REUSE. tests/e2e/checks/tls-reuse.ts compares what is served now
- *    with what an earlier step recorded, or with what the Secret holds. Its
- *    hollow shape is a missing baseline (no serial recorded, no
- *    CertificateRequest listing read, no Secret read): that must FAIL, never
- *    pass because there was nothing to compare.
- *
- * 5. DEPLOY BUDGET. tests/e2e/checks/deploy-budget.ts judges a cold deploy
- *    from its own [perf] and [state] lines. Its hollow shape is a log without
- *    them (VIBECARBON_PERF off, a truncated capture): that must FAIL, never
- *    pass because no marker was over budget. That includes the provider's
- *    server create, which the budget takes out of the deploy's time: a cold
- *    deploy always creates servers, so a log without one is never measured as
- *    if the provider had taken no time.
- *
- * 6. STATE COPY. tests/e2e/checks/state-copy.ts compares the state file with
- *    its copy in the state bucket. Its hollow shape is nothing to compare (no
- *    stateStore, no state file, no storage keys, no object, an unread
- *    object): that must FAIL, never pass or skip.
+ * Census: no e2e check passes on a hollow answer.
+ *  1. BEHAVIOUR: every HTTP check passes on a faked healthy deploy and fails
+ *     when its endpoint gives the SPA 404, SPA 200 HTML, a 401, a Traefik
+ *     no-router 404, a bare `{}` 200 or a network error.
+ *  2. CENSUS: every top-level function in tests/e2e/checks/*.ts that calls an
+ *     HTTP seam has a behaviour entry or a documented exemption.
+ *  3. HA INTEGRITY (ha-integrity.ts): a missing key, node IP or reader fails
+ *     without trying the remote; every exported `check*` is drafted.
+ *  4. TLS REUSE, 5. DEPLOY BUDGET (including the provider's server create) and
+ *     6. STATE COPY: a missing baseline, marker or object fails, never passes
+ *     or skips.
+ * Why: docs/decisions/2026-10-19-a-check-reads-real-content-never-just-a-response.md
  */
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

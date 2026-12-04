@@ -2,22 +2,12 @@
  * Every k3s node turns off kernel.apparmor_restrict_unprivileged_unconfined
  * before k3s starts any container — carbon/cloud-init/k3s/_container-signals.sh.
  *
- * RCA 2026-11-13 (linode/k8s, two runs): db-0 sat Running and never Ready for
- * 900 s. On Linode's Ubuntu 26.04 kernel (7.0.0-43) that restriction turns the
- * AppArmor profile change k3s's runc makes for a container's first process
- * into a stack, so the container runs as `cri-containerd.apparmor.d//&unconfined`
- * and containerd's profile, which only allows signals to a peer labelled
- * exactly `cri-containerd.apparmor.d`, denies every signal inside it. gosu
- * spun forever in setgroups (Go signals each of its threads); its main thread
- * had gid 70 while the other four still had gid 0, and the kernel log showed
- * `apparmor="DENIED" operation="signal" ... comm="gosu" signal=rtmin+1`.
- * Setting the sysctl to 0 on the kept node and recreating db-0 made it Ready
- * in 10 s with the plain label.
+ * Otherwise AppArmor denies signals inside containers and db-0 never gets
+ * Ready. Why: docs/decisions/2026-11-12-k3s-on-ubuntu-26-04-needs-one-apparmor-restriction-off.md
  *
- * The snippet only helps if it runs before the k3s install, on every node
- * class: master, db, static workers, and the workers the cluster-autoscaler
- * creates (they boot the same worker script, rendered into its config). So
- * this walks every k3s entrypoint script rather than a hand-kept list.
+ * It must run before the k3s install on every node class (master, db,
+ * static and autoscaler workers), so this walks every k3s entrypoint script
+ * rather than a hand-kept list.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

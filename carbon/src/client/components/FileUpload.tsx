@@ -38,20 +38,11 @@ async function presignErrorMessage(res: Response, maxSize: number, t: TFunction)
 }
 
 /**
- * Drag-and-drop file upload component using signed URLs.
- *
- * The browser asks the API for a presigned PUT URL, uploads the bytes straight
- * to object storage, then reports the app-relative `fileUrl` (`/api/files/...`).
- * The server owns the object key; callers never choose a path.
- *
- * Reading the file back:
- * - `kind="avatar"`: the `fileUrl` works as a plain `<img src={fileUrl}>`; the
- *   server redirects anyone to a signed read.
- * - `kind="private"`: also a plain `<a href={fileUrl} download>` or
- *   `<img src={fileUrl}>`. The browser sends the HttpOnly session cookie with
- *   the request, so the owner gets the signed read and anyone else a 404.
- *
- * Usage:
+ * Drag-and-drop upload: the browser PUTs to a presigned URL the server made
+ * (the server owns the object key), then reports the app-relative `fileUrl`
+ * (`/api/files/...`). Use `fileUrl` directly in `<img src>` or `<a href>`:
+ * an avatar redirects anyone to a signed read; a private file does so only
+ * for the owner (by session cookie) and is a 404 for anyone else. Usage:
  *   <FileUpload
  *     kind="private"
  *     accept="application/pdf"

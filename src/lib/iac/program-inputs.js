@@ -75,24 +75,14 @@ export function requireK8sNodeNamesFit(clusterName, providerName) {
 
 /**
  * The HA replication peer of one stack: the OTHER side's recorded database
- * node public IPv4, which the stack's program declares as its UDP 51821 allow
- * rule (`config.replicationPeerIp`). On k8s-ha that is the peer cluster's
- * database node (`ha.<role>.dbIp`); on compose-ha the peer server itself,
- * whose database runs on it (its servers[] `ip`). The deploy writes that rule
- * over REST (k8s-ha's openReplicationFirewallForPeers, compose-ha's
- * openWireguardPortHetznerFirewall), and every up resets an inline firewall
- * to what its program declares, so a program that left it out dropped it on
- * every up after the first: a scale, a failover, a later deploy. Declared
- * from the record, it is what REST wrote, and an up plans no firewall change.
- *
- * Keyed by stack, never by role: a failover swaps `ha.primary` and
- * `ha.standby`, and the stacks keep their names (haStacksFrom). A record
- * without stacks (one written before failover recorded them) maps the way the
- * deploy and scale resolve it: `<env>-primary` plays primary, `<env>-standby`
- * standby, the environment being `stackName` without its suffix. Undefined,
- * so the program declares no rule and the deploy's REST step opens it, when
- * the environment is not HA, `stackName` is neither side, or the peer has no
- * address on record yet (the first deploy).
+ * node IPv4 (k8s-ha `ha.<role>.dbIp`; compose-ha the peer server's `ip`),
+ * declared as the program's UDP 51821 allow rule (`config.replicationPeerIp`).
+ * The deploy writes that rule over REST, and every up resets an inline
+ * firewall to its program, so declaring what REST wrote keeps a later up from
+ * dropping it. Keyed by stack, never role (a failover swaps roles; stacks keep
+ * names, haStacksFrom); a record without stacks maps `<env>-primary` and
+ * `<env>-standby`. Undefined (REST opens it) when not HA, `stackName` is
+ * neither side, or the peer has no address yet.
  *
  * @param {object|undefined} envConfig the environment's record in .vibecarbon.json
  * @param {string} stackName the Pulumi stack the program is for

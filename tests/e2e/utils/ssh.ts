@@ -274,28 +274,16 @@ export async function collectResourceMetrics(
 }
 
 /**
- * Extract the k3s registry-mirror address from the contents of a node's
- * `/etc/rancher/k3s/registries.yaml`. That file is the one place both
- * providers' cloud-init actually write the mirror address, and it's the
- * SAME shape on both: `carbon/cloud-init/k3s/master-init.sh` (Hetzner)
- * hardcodes the mirror to the static private IP it pins at Pulumi
- * declare-time (`10.0.1.1`); `carbon/cloud-init/k3s/do-master-init.sh`
- * (DigitalOcean) has no static IP to pin — DO VPCs assign private IPs only
- * after the droplet exists — so it resolves its own address from DO's
- * metadata service at boot and writes that instead. Reading the address
- * back off the node's own registries.yaml is the one derivation that's
- * correct for both, without hardcoding either provider's shape or a second
- * copy of the address logic in test code.
- *
- * Expected shape (both providers, byte-identical apart from the address):
+ * Extract the k3s registry-mirror address from a node's
+ * `/etc/rancher/k3s/registries.yaml`, the one place every provider's
+ * cloud-init writes it (Hetzner pins 10.0.1.1; DigitalOcean reads its own
+ * address from metadata at boot), so the test needs no copy of that logic.
+ * Expected shape, byte-identical apart from the address:
  *   mirrors:
  *     "<address>:5000":
  *       endpoint:
  *         - "http://<address>:5000"
- *
- * Returns null if the content doesn't contain that line (missing file,
- * ssh failure text piped in instead, or an unexpected k3s registries.yaml
- * shape).
+ * Returns null when no such line is found.
  */
 export function extractRegistryMirrorAddress(registriesYaml: string): string | null {
   const match = registriesYaml.match(/^ {2}"([^"]+)":$/m);

@@ -349,28 +349,14 @@ export async function readARecords(apiToken, zoneId, name) {
  */
 
 /**
- * Delete a DNS rrset by FQDN and type — but only if every value in the
- * rrset belongs to this caller's stack.
- *
- * Hetzner stores DNS records as rrsets (one row per name+type, with an
- * array of values). The destroy path historically wiped the rrset
- * unconditionally, which was fine for single-tenant zones but blasted
- * shared zones when e2e scenarios reused the same root domain
- * (the 2026-05-16 matrix saw compose-ha's destroy zero compose's
- * `e1.carbonstack.dev` mid-verify).
- *
- * Ownership rule:
- *   - If every value in the rrset is in `ownedIps`, DELETE the rrset.
- *   - If any value is NOT owned, preserve the entire rrset (we don't
- *     PATCH out individual records — Hetzner's API forces delete+recreate
- *     anyway, and a stale recreate risks dropping the others' values).
- *   - If `ownedIps` is empty, preserve (safer default when envConfig
- *     has no IPs to verify against).
- *
- * Result shape is the uniform backend contract (counts, like
- * cloudflare-dns.js — Hetzner's all-or-nothing rrset semantics map onto
- * it as: deleted = every value in the rrset when the delete fires, else
- * 0 with the unowned values in `skippedTargets`).
+ * Delete a DNS rrset by FQDN and type, only if every value belongs to this
+ * caller's stack. Hetzner stores one rrset per name+type, so any unowned
+ * value (or an empty `ownedIps`) keeps the whole rrset: we never PATCH out
+ * single values, since Hetzner forces a delete and recreate that could drop
+ * the others'. An unconditional delete once zeroed a neighbour scenario's
+ * record in a shared zone (2026-05-16). Result is the uniform count shape:
+ * deleted = every value when the delete fires, else 0 with the unowned values
+ * in `skippedTargets`.
  *
  * @param {string} apiToken - Hetzner Cloud API token
  * @param {string} zoneId
@@ -444,18 +430,12 @@ export const { setupSimple, setupHA, deleteApexAndWildcard } = dnsBackend({
 });
 
 /**
- * Create/update the apex + wildcard A records for a domain, both pointed at
- * the same IP (RECORD_TTL). Shared by scale.js's post-scale DNS update and
- * failover.js's `HA_DNS_STRATEGIES.hetzner.updateDns` — both flows repoint
- * every subdomain (api, registry, ...) at whichever server IP is currently
- * primary. Extracted in C6b; behavior is unchanged from the two call
- * sites' former inline copies.
- *
- * Returns what each write says the rrset now holds (rrsetARecords). Creating
- * an rrset answers with it under `rrset`. set_records answers with the Action
- * alone, and createDNSRecord waits for it: `success` is Hetzner's word that
- * the set holds exactly the records sent, so those are what it returns. The
- * failover flip judges the records it wrote by this, not by the list.
+ * Create or update the apex and wildcard A records, both at `ip` (RECORD_TTL).
+ * Shared by scale.js's post-scale DNS update and failover's
+ * `HA_DNS_STRATEGIES.hetzner.updateDns`. Returns what each write says the
+ * rrset now holds (rrsetARecords): a create answers with the rrset; a
+ * set_records Action whose `success` createDNSRecord waited for means exactly
+ * the records sent. The failover flip judges its writes by this, not the list.
  *
  * @param {object} auth
  * @param {string} auth.token - Hetzner Cloud API token

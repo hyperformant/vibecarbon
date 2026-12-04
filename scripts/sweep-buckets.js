@@ -1,53 +1,20 @@
 #!/usr/bin/env node
 /**
- * Stale object-storage bucket reaper — all four providers.
+ * Stale object-storage bucket reaper for every provider. A run that never
+ * reaches its final destroy (SIGKILL, cancelled job, sleeping laptop) leaves
+ * its app and state buckets with no other reaper. Kept apart from
+ * sweep-hetzner.js, which runs between scenarios with no age gate; this runs
+ * out of band and only takes buckets no live run can own:
+ *   1. DO_SUBSCRIPTION_ANCHOR is never deleted, on any provider or region;
+ *   2. only `testapp-*` (or E2E_NAMESPACE) scratch names are in scope;
+ *   3. older than the age gate (24h) by EVERY signal (provider creation date
+ *      and the epoch in the name), a disagreement keeps;
+ *   4. dry run unless `--delete`.
+ * Selection is tested in tests/unit/e2e/sweep-buckets.test.ts. A provider
+ * without `<PROVIDER>_ACCESS_KEY` / `_SECRET_KEY` is skipped, loudly.
  *
- * WHY THIS EXISTS
- * ---------------
- * Every e2e scenario creates two buckets (app storage + Pulumi state) and
- * deletes them in its final `vibecarbon destroy`. A run that never reaches
- * that destroy — SIGKILL, a cancelled CI job, a laptop that slept — leaves
- * both behind, and nothing else ever looks at them again. `scripts/sweep-hetzner.js`
- * reaps buckets, but only on Hetzner, and only as part of the in-matrix
- * scratch sweep.
- *
- * The 2026-08-10 all-provider orphan audit found 21 orphaned `testapp-*`
- * buckets on Hetzner nbg1 dating back to Jul 30, plus 3 on DigitalOcean nyc3.
- * Nothing was wrong with any single destroy; the gap is that runs which never
- * destroy have no reaper at all.
- *
- * RELATIONSHIP TO sweep-hetzner.js
- * --------------------------------
- * Deliberately separate, not folded in. sweep-hetzner runs BETWEEN e2e
- * scenarios and must delete a just-finished rig's residue immediately — an age
- * gate there would defeat it. This reaper runs out-of-band (by hand, or on a
- * schedule) across every provider and only touches buckets old enough that no
- * live run can own them.
- *
- * SAFETY POSTURE (in the order it applies)
- * ----------------------------------------
- *   1. The DO subscription ANCHOR is excluded by name, on every provider and
- *      in every region, before anything else is considered. See
- *      DO_SUBSCRIPTION_ANCHOR.
- *   2. Only `testapp-*` (or the E2E_NAMESPACE prefix) scratch names are in
- *      scope, so a real deployment's buckets are structurally unreachable —
- *      the same rule sweep-hetzner.js applies to cloud resources.
- *   3. An age gate, defaulting to 24h, and it takes EVERY available age signal
- *      (the provider's creation date AND the epoch embedded in the e2e name).
- *      A disagreement resolves toward keeping.
- *   4. Dry-run by default. Deleting takes `--delete`.
- *
- * The selection logic is pure and unit-tested in
- * tests/unit/e2e/sweep-buckets.test.ts; this file's I/O half just drives it.
- *
- * Usage:
  *   node scripts/sweep-buckets.js                      # dry run, all providers, 24h
- *   node scripts/sweep-buckets.js --delete
  *   node scripts/sweep-buckets.js --provider=linode --older-than=72 --delete
- *
- * Credentials are the operator object-storage keys each provider class already
- * declares (`<PROVIDER>_ACCESS_KEY` / `<PROVIDER>_SECRET_KEY`) — set them in
- * tests/.env.e2e or export them. A provider with no keys is skipped, loudly.
  */
 
 import { getObjectStorageProvider, getProviderClass, PROVIDERS } from '../src/lib/providers/index.js';

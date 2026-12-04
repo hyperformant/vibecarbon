@@ -1,58 +1,16 @@
 /**
- * Census: an environment's mode is read through the tier registry, and a test
- * builds only the records the CLI writes.
- *
- * The CLI records `deployMode` as `compose`, `compose-ha` or `kubernetes`, and
- * k8s-ha as `kubernetes` plus `ha.enabled` (RECORDED_DEPLOY_MODES in
- * src/lib/deploy/tier-registry.js). `configure cicd` checked
- * `deployMode === 'k8s-ha'`, a value no deploy writes, so it took every real
- * k8s-ha environment for one cluster and never found either kubeconfig; its
- * tests passed because they built that same unwritable record (proof run 2,
- * 2026-12-01). `status` had the same miss through an alias
- * (`mode === 'kubernetes-ha'`).
- *
- * Rules, read from the code (vite's parseAst), so a comment never counts:
- *   1. In src/ and scripts/, outside tier-registry.js, nothing compares a
- *      `deployMode` (an identifier or a `.deployMode` read, a call on one
- *      such as `.toLowerCase()`, or a name bound from one, followed through
- *      every alias to a fixed point: `const`, `let` then `=`, a destructure,
- *      a parameter default) with anything but `undefined` or `null`: no
- *      `===`/`!==`/`==`/`!=` with a string or a named constant, no `case`,
- *      no `.includes(deployMode)`, `.has(deployMode)`, `.indexOf(deployMode)`
- *      or `/re/.test(deployMode)`, no `deployMode.startsWith(...)`, and no
- *      lookup keyed by it (`SIDES[deployMode]`). Read the tier (resolveTier,
- *      tierOrNull, the is*Tier predicates) instead.
- *   2. A `tier` (an identifier or a `.tier` read) is never compared with a
- *      mode string that is not a tier id (`kubernetes`, `kubernetes-ha`), so
- *      a mode never stands in for a tier.
- *   3. In tests/, a `deployMode:` written as a string is one the CLI records,
- *      and a comparison of a `deployMode` with a string names one too.
- *      tests/_shared/recorded-env.ts builds the record for a tier. The
- *      exceptions below are the tests of a refusal of a value no deploy
- *      writes, each with its reason.
- *   4. In tests/, an object written with a `deployMode` is a record some tier
- *      writes: one with a `secondaryRegion` (only an HA deploy records it)
- *      names its mode as a string, and on `kubernetes` carries
- *      `ha: { enabled: true }` beside it, else it reads as one cluster with a
- *      standby region no deploy leaves (k8s-ha-failover-mixed-types built
- *      that); a `compose` record has no `ha`. A k8s-ha record
- *      (`kubernetes` with `ha: { enabled: true }`) has its `secondaryRegion`,
- *      as every k8s-ha deploy records it, unless a spread may bring it. A
- *      boolean `ha` is a gathered config's (resolveDeployMode returns
- *      `{ deployMode, ha: true }`), never a record's: one beside a field only
- *      a record carries (`status`, `deployedAt`, `servers`, `backup`) is
- *      refused. recordedEnv builds them right.
- *   5. In src/ and scripts/, outside tier-registry.js, nothing is compared
- *      with a mode string that is not a tier id (`kubernetes`,
- *      `kubernetes-ha`), whatever it holds: no `===`/`!==`/`==`/`!=`, no
- *      `case`, no string test or lookup called with one
- *      (`x.includes('kubernetes')`), no searched list holding one
- *      (`['kubernetes'].includes(x)`, `new Set(['kubernetes-ha'])`). Rule 1
- *      follows a `deployMode` through the names it reaches; this one follows
- *      nothing, so a helper (`(m) => m === 'kubernetes-ha'`), a template
- *      literal or a destructure can't carry a mode past it. `compose-ha` is
- *      a tier id too, so a tier may be compared with it. The exceptions
- *      below compare a string that is not a mode, each with its reason.
+ * Census: modes are read through the tier registry (tier-registry.js, exempt;
+ * RECORDED_DEPLOY_MODES), and tests build only records the CLI writes.
+ *   1. src/, scripts/: a `deployMode`, followed through every alias, is
+ *      compared only with `undefined`/`null`; read the tier instead.
+ *   2. a `tier` is never compared with `kubernetes` or `kubernetes-ha`.
+ *   3. tests/: a `deployMode` string is one the CLI records.
+ *   4. tests/: a record's HA fields fit its mode (`secondaryRegion` with
+ *      `ha: { enabled: true }` on `kubernetes`, no `ha` on `compose`), and a
+ *      boolean `ha` (a gathered config's) never sits beside record fields.
+ *   5. src/, scripts/: no non-tier mode string is compared or searched for at
+ *      all, so no helper or template carries one past rule 1.
+ * Read with parseAst; exceptions below carry reasons. Why: docs/decisions/2026-12-01-configure-cicd-hands-over-a-real-k8s-ha-pair-checks-before.md
  */
 import { parseAst } from 'vite';
 import { describe, expect, it } from 'vitest';

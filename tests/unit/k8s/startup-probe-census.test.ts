@@ -1,24 +1,13 @@
 /**
  * Census over every probe the template and the add-ons ship.
- *
  * Kubernetes (carbon/k8s/base, services/<name>/k8s): a container with a
- * readiness or liveness probe boots behind a startup probe, so
- *  - a rollout waits for the container, not for the next slow probe tick
- *    (the kubelet runs readiness the moment startup succeeds, so startup is
- *    polled at least every 2s and nothing carries an initial delay), and
- *  - a slow boot on a busy node is waited for, not killed (BOOT_FLOOR_S).
- *
- * Compose: a failed check counts only after BOOT_FLOOR_S (start_period). The
+ * readiness or liveness probe boots behind a startup probe, polled at least
+ * every 2s with no initial delay, that waits out a slow boot (BOOT_FLOOR_S).
+ * Compose: a failed check counts only after BOOT_FLOOR_S (start_period); the
  * add-on job fails an add-on on its first unhealthy verdict.
- *
- * Both: no probe starts an interpreter. A probe that boots Node or a shell on
- * a period spends the CPU the workload needs to answer it.
- *
- * Why: scaleway/k8s-ha, 2026-12-04. On a promoted 3 vCPU master at load 5
- * the app needed 9s and more to listen against a 5s startup budget (7 kills
- * in 8 minutes, each one another cold boot), and the autoscaler's
- * `exec node healthcheck.js` probe timed out 25 times against a server that
- * was answering.
+ * Both: no probe starts an interpreter (Node or a shell), which spends the CPU
+ * the workload needs to answer it.
+ * Why: docs/decisions/2026-12-04-a-probe-waits-for-a-slow-boot-and-never-starts-an.md
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { basename, join, relative, sep } from 'node:path';

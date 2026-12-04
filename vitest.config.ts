@@ -98,28 +98,10 @@ export default defineConfig({
             // Its own project below, so it runs one file at a time.
             'tests/integration/docker/**',
           ],
-          // testTimeout AND hookTimeout BOTH 240s — first call to
-          // realProject() in each worker runs real `vibecarbon create`
-          // (~7s in isolation; up to ~3 min under full-suite parallel
-          // load on cold caches when every worker races to populate
-          // ensureCached() while the PM-matrix tests in
-          // template/create.test.ts also fan out their own creates).
-          // Subsequent calls clone (~50ms).
-          //
-          // Three pre-push ETIMEDOUT modes were chased separately on
-          // 2026-05-07 before pinning all three:
-          //   1. `bun create` test: ETIMEDOUT in execSync's 120s
-          //      timeout — bumped PM_CREATE_TIMEOUT to 240s.
-          //   2. `deploy → prints help` test: ETIMEDOUT in
-          //      ensureCached's 120s execFileSync timeout — bumped
-          //      real-project.ts:83 to 240s.
-          //   3. `_harness/assertions` test: vitest aborted the test
-          //      body at 60s testTimeout while ensureCached was still
-          //      running — fixed here.
-          //
-          // All three timeouts (test, hook, exec) now align at 240s
-          // so a slow-but-completing realProject() finishes before
-          // any of the three layers aborts.
+          // 240s for tests and hooks: a worker's first realProject() runs a
+          // real `vibecarbon create` (slow under full-suite load on cold
+          // caches; later calls clone), and the test must not abort before
+          // ensureCached's own exec timeout (_harness/real-project.ts) does.
           testTimeout: 240_000,
           hookTimeout: 240_000,
         },

@@ -1,42 +1,17 @@
 /**
- * Census: every Secret the CLI renders reaches the cluster without a
- * last-applied annotation, and as `data`, so a key the CLI stops sending
- * leaves it.
- *
- * Why. A client-side `kubectl apply` stores everything it applied, values
- * included, in plain text in the object's
- * `kubectl.kubernetes.io/last-applied-configuration` annotation. On a
- * Secret that is a second, unencoded copy of every value, in metadata any
- * reader of the object sees, that outlives a rotated value. The app Secret
- * carried one until every Secret write moved to a server-side apply
- * (SECRET_APPLY_ARGV, src/lib/deploy/k8s/secret-apply.js) or a create or
- * replace, which store no such record.
- *
- * Rules, over every `.js` file under src/, read with vite's parseAst so a
- * comment never counts:
- *   1. A Secret manifest (`kind: Secret` in a string or template, or
- *      `kind: 'Secret'` in an object literal) is built only inside the two
- *      builders: secretManifest (secret-apply.js), the one renderer of every
- *      Secret the CLI makes up, and buildRestoredTlsSecret (tls-snapshot.js),
- *      which passes on a Secret a cluster already held.
- *   2. Every builder call's value, through `.map`, `.join`, JSON.stringify, a
- *      local constant, or a function that returns it (a wrapper, whose calls
- *      are then held to the same rule), ends in one of: applySecrets or
- *      replaceWholeSecret; a kubectl argv spreading SECRET_APPLY_ARGV
- *      (directly or inside kubectlArgv); or a kubectl argv whose verb is
- *      `create` or `replace`.
- *   3. SECRET_APPLY_ARGV applies server-side under the CLI's field manager;
- *      applySecrets and replaceWholeSecret write that way and no other.
- *   4. No `--save-config` anywhere in src/ (it writes the annotation on a
- *      create), and no Secret in the template's own manifests (carbon/k8s is
- *      applied client-side, as a kustomization).
- *   5. No manifest line `stringData:` anywhere in src/. A server-side apply
- *      removes a `data` key its manager leaves out and never a `stringData`
- *      one (secret-apply.js says why; proven on k3s in
- *      tests/integration/docker/k8s-secret-last-applied.test.ts), so a
- *      Secret written that way would keep every key it ever had. A `kubectl
- *      patch` body's `stringData` property is another writer's own key and
- *      is not a manifest line.
+ * Census: every Secret the CLI renders reaches the cluster with no
+ * last-applied annotation (a plain-text copy of every value) and as `data`,
+ * so a key the CLI stops sending leaves it. Over src/, with vite's parseAst:
+ *   1. A Secret manifest is built only in secretManifest (secret-apply.js) and
+ *      buildRestoredTlsSecret (tls-snapshot.js).
+ *   2. Every builder value (via .map, .join, JSON.stringify, a local, or a
+ *      wrapper, whose calls are then held to this rule) ends in applySecrets,
+ *      replaceWholeSecret, or a kubectl argv spreading SECRET_APPLY_ARGV or
+ *      whose verb is `create`/`replace`.
+ *   3. SECRET_APPLY_ARGV is server-side under the CLI's field manager.
+ *   4. No `--save-config` in src/, and no Secret in carbon/k8s.
+ *   5. No `stringData:` manifest line in src/ (a patch body's is not one).
+ * Why: docs/decisions/2026-12-02-a-secret-the-cli-applies-holds-the-keys-of-the-last-apply.md
  */
 import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';

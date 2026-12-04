@@ -1,39 +1,14 @@
 /**
  * Linode Object Storage (S3-compatible) Provider
  *
- * Linode-specific glue over the generic `S3CompatibleProvider` base
- * (s3-base.js): endpoint/region maps and the deploy-region → S3-region
- * resolver. Every actual S3 operation lives in the base class.
- *
- * REGIONS here are keyed by Linode's Object Storage ENDPOINT slugs
- * (`us-iad-1`, `de-fra-1`, ...), which are NOT the compute region slugs —
- * several compute regions map to a differently-numbered cluster (e.g.
- * compute `de-fra-2` → endpoint `de-fra-1`, `jp-tyo-3` → `jp-tyo-1`,
- * `us-iad-2` → `us-iad-18`). Verified 2026-08-07 against
- * https://techdocs.akamai.com/cloud-computing/docs/endpoint-types.
- *
- * ACCOUNT-ASSIGNED CLUSTERS (live-verified 2026-08-08 against a real
- * account's `GET /v4/object-storage/endpoints`): Linode assigns each
- * account ONE cluster per region, and it is not always the `-1` cluster —
- * the verification account got `us-iad-10` where the docs' generic table
- * says `-1`. A deploy therefore asks the account
- * (`resolveAccountS3Region`), and `LINODE_STORAGE_REGION` (S3_REGION_ENV)
- * stays as an operator override.
- *
- * E0 AND E1 ONLY: E2 and E3 answer PutBucketCors with 501, so a browser cannot
- * upload to them, and presigned uploads are how the app stores files. E0 and
- * E1 took the rule in all nine regions that have them, with 30 of 30 preflights
- * and a presigned PUT and GET each (2026-11-05). A compute region without one
- * stores in the nearest region that has one (COMPUTE_TO_S3), and the deploy
- * says so (`storageRegionNote`).
- *
- * Keys must be S3-client region strings AND embed themselves in their
- * endpoint hostname (s3-provider-contract pins both).
- *
- * Note: Object Storage keys are minted via POST /object-storage/keys
- * (linode-guided-setup.js walks the operator through it). The deploy also
- * mints each environment's app key there, limited to that env's bucket
- * (appKeyScoping 'mint', security plan R2).
+ * Endpoint/region maps over S3CompatibleProvider (s3-base.js). REGIONS are
+ * endpoint slugs, not compute slugs (compute `de-fra-2` stores in `de-fra-1`),
+ * and each key must be an S3-client region embedded in its endpoint hostname
+ * (s3-provider-contract). Only E0 and E1 endpoints; a deploy asks the account
+ * which cluster it has (`resolveAccountS3Region`), `LINODE_STORAGE_REGION`
+ * overrides. The deploy mints each env's app key via POST
+ * /object-storage/keys, limited to its bucket (appKeyScoping 'mint', R2).
+ * Why: docs/decisions/2026-11-05-linode-storage-uses-only-e0-and-e1-endpoints.md
  *
  * API Documentation: https://techdocs.akamai.com/cloud-computing/docs/object-storage
  */

@@ -1,25 +1,12 @@
 /**
  * One page walker for the e2e harness, in each provider's pagination dialect.
- *
- * Every harness consumer of a provider listing filters client-side (by
- * scratch-name prefix, by IP, by tag), so a listing that stops early does not
- * return fewer rows: it makes the rows it never read unmatchable, and the
- * caller reports "nothing found". The walk therefore always answers with a
- * `complete` flag, and `complete: true` means exactly one thing: the provider
- * said there is no next page.
- *
- * It is `complete: false` when
- *   - a page answered non-ok (`status` carries the HTTP status);
- *   - a page could not be fetched or parsed and `onThrow` is 'incomplete'
- *     (`error` carries the first line of the message);
- *   - the page guard ran out with a next page still pending (`exhausted`).
- *
- * The rows read before the stop are still returned: a caller that deletes
- * what it finds can act on them, and must treat the rest as unknown.
- *
- * The product has its own walkers (src/lib/providers/*.js). They are private
- * to their modules and retry through fetchWithRetry; the harness needs an
- * injected, unretried fetch, so it keeps this one.
+ * Callers filter client-side, so a listing that stops early hides rows rather
+ * than returning fewer: `complete: true` means only that the provider said
+ * there is no next page. It is false on a non-ok page (`status`), a fetch or
+ * parse error with `onThrow: 'incomplete'` (`error`), or a page guard run out
+ * (`exhausted`); rows read before the stop are returned, the rest is unknown.
+ * The product's walkers retry through fetchWithRetry; the harness needs an
+ * injected, unretried fetch.
  */
 
 import { boundedFetch } from './bounded-fetch.js';

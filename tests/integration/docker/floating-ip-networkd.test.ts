@@ -2,25 +2,15 @@
  * The Hetzner Floating IP against a real systemd-networkd (Ubuntu 26.04, the
  * release every provider boots).
  *
- * The incident (docs/decisions/2026-12-04-systemd-networkd-owns-the-hetzner-floating-ip.md): the master bound the Floating
- * IP with `ip addr add`, and networkd removes every address it did not
- * configure from a link it manages when it restarts, which
- * unattended-upgrades does after a libc or systemd update. Public ingress was
- * dead for up to 30 s, until a loop put the address back.
+ * A hand-added address goes at a networkd restart; the master's
+ * _hetzner-floating-ip.sh, run as shipped, makes networkd the address's owner
+ * so it stays, and fails the boot by name when eth0 has no networkd unit or
+ * the address never appears.
+ * Why: docs/decisions/2026-12-04-systemd-networkd-owns-the-hetzner-floating-ip.md
  *
- * Proven here on the daemon itself: a hand-added address goes at a restart;
- * the block the master boots with (_hetzner-floating-ip.sh, run as shipped)
- * makes networkd the address's owner and it stays through restarts; and the
- * block fails the boot, naming what it expected, when eth0 has no networkd
- * unit or the address never appears.
- *
- * networkd runs without systemd as PID 1: as its own user with the
- * capabilities its unit grants, beside a system D-Bus (`networkctl reload`
- * and `networkctl status` speak D-Bus). A restart is what `systemctl restart`
- * does to it: SIGTERM, then a fresh start. `eth0` is a dummy link, the
- * container's own NIC disconnected first.
- *
- * The container is named vctest-* and removed in afterAll.
+ * networkd runs without systemd, as its own user beside a system D-Bus; a
+ * restart is SIGTERM then a fresh start. `eth0` is a dummy link. The
+ * container is named vctest-* and removed in afterAll.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { renderScript } from '../../../src/lib/iac/cloud-init.js';

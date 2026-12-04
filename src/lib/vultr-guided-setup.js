@@ -1,25 +1,13 @@
 /**
- * Vultr Guided Setup - Interactive prompts for first-time setup
+ * Vultr guided setup: env var (shell or .env.local, via bootstrapOperatorEnv)
+ * else a prompt, with one "Save keys for future deploys?" per flow, like the
+ * other providers' guided-setup modules. Four env vars: VULTR_API_TOKEN,
+ * VULTR_ACCESS_KEY/SECRET and VULTR_STORAGE_REGION.
  *
- * Mirrors linode-guided-setup.js / digitalocean-guided-setup.js /
- * hetzner-guided-setup.js structure exactly (see their docs for the shared
- * design): lookup chain env var (shell or the project's .env.local, folded
- * in by bootstrapOperatorEnv at CLI startup — see project.js) → interactive
- * prompt, single "Save keys for future deploys?" prompt shared across every
- * credential prompted within one guided-setup flow.
- *
- * Vultr writes the API token and Object Storage credentials as four flat,
- * independent env vars (VULTR_API_TOKEN, VULTR_ACCESS_KEY/SECRET,
- * VULTR_STORAGE_REGION).
- *
- * THE CLUSTER IS PART OF THE CREDENTIAL (the one structural difference from
- * every sibling module): Vultr mints object-storage keys PER SUBSCRIPTION,
- * and one subscription lives in exactly one cluster, so a key pair only
- * authenticates against its own cluster's endpoint. There is no account-wide
- * key whose region can be inferred from the compute region — the cluster
- * slug is required config, so getS3Credentials collects it alongside the
- * pair. See the vultr-provider-step0-audit plan
- * (live-probed 2026-08-08) and vultr-objectstorage.js.
+ * The cluster is part of the credential: Vultr mints object-storage keys per
+ * subscription, which lives in one cluster, so a pair works only against its
+ * own cluster's endpoint and getS3Credentials collects the cluster slug too
+ * (vultr-objectstorage.js).
  */
 
 import * as p from '@clack/prompts';

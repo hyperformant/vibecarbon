@@ -1,37 +1,16 @@
 /**
- * The one failover flow, for both HA tiers: `vibecarbon failover <env>` on
- * compose-ha (compose/ha.js failoverComposeHA) and on k8s-ha (failover.js
- * failoverHA). This module owns the order, the refusals, the journal, the
- * fences and the terminal errors; each tier's backend does the I/O and owns
- * what really differs (pilot-light provisioning, the wal-g role transport,
- * how the app tier starts and serves, TLS, ACME, the size report).
- *
- * The order, which failover-step-order-census.test.ts pins on both tiers:
- *   1. describe, dry run, confirm;
- *   2. prepare (k8s: preflight, the db role-mount and reseed guards), whether
- *      the primary answers (planned), the standby fit check (compose: the db
- *      role bind; k8s: the live standby image), all before any write;
- *   3. lift a stranded write fence, then the replica proof (R1, R8) and
- *      -force-unproven's confirmation;
- *   4. provision (k8s pilot-light; nothing on compose);
- *   5. PLANNED: stop the primary's writers, record the fence, fence its
- *      database; the write outage opens here;
- *   6. catch-up gate, reseed, arm the standby's wal-g role (D2), journal,
- *      promote (skipped on resume). Until the journal nothing is promoted, so
- *      any throw lifts the fence (on a run that started with no journal);
- *   7. the backup-prefix fence, the wal-g role check, start the promoted app
- *      tier, wait for it to serve, stop the old primary's writers when the
- *      fence did not, the primary-only add-ons, retire the old primary;
- *   8. DNS flip, then the ACME issuer on the promoted side;
- *   9. the role swap (clears the journal), the retired side's fence, the
- *      checks that no longer hold the outage open, the first base backup on
- *      the new timeline;
- *  10. the epilogue, then the terminal errors: DNS first, then backups.
- *
- * The tier backends are composeFailoverBackend (compose/ha.js) and
- * k8sFailoverBackend (failover.js). Every hook is required (a no-op where a
- * tier has nothing to do), so one-flow-phases.test.ts can run this flow with
- * each and compare the calls.
+ * The one failover flow, for both HA tiers (compose/ha.js failoverComposeHA,
+ * failover.js failoverHA). This module owns the order, the refusals, the
+ * journal, the fences and the terminal errors; each tier's backend
+ * (composeFailoverBackend, k8sFailoverBackend) does the I/O. Every hook is
+ * required (a no-op where a tier has nothing to do), so one-flow-phases.test.ts
+ * can compare the calls. The order (failover-step-order-census.test.ts): checks
+ * before any write; lift a stranded fence and prove the replica (R1, R8);
+ * provision; PLANNED fences the primary (the outage opens); catch-up, reseed,
+ * arm, journal, promote (before the journal any throw lifts the fence); the
+ * backup-prefix fence, start and await the promoted app, retire the old
+ * primary; DNS flip, then ACME; the role swap; the epilogue, DNS errors first.
+ * Why: docs/decisions/2026-12-02-one-failover-flow-for-both-ha-tiers.md
  */
 
 import * as p from '@clack/prompts';
@@ -642,21 +621,12 @@ export function promotedProbeArgv(domain, path) {
 }
 
 /**
- * Poll the promoted side's public API until it actually SERVES: the app's
- * liveness (/api/health) AND its readiness (/api/health/ready: the app answers
- * against the promoted database) both return 200 within a budget. Auth runs
- * inside the app on that database, so readiness is also "sign-in works". Both
- * tiers wait on this, before the old primary is stopped and DNS flips.
- *
- * The promoted app tier spends a window starting and reconnecting (a k8s
- * scale-up, a compose `docker restart`, which returns when the container
- * STARTS, not when it is ready). failover used to report "complete" straight
- * into that window, and verify-failover (which does not retry) caught it
- * (compose RCAs 2026-05-30 and 2026-08-19).
- *
- * Best-effort: returns false with a loud warning on timeout rather than
- * throwing; a not-yet-confirmed promoted API is still better than failing a
- * promotion that already happened.
+ * Poll the promoted side's public API until it actually SERVES: /api/health
+ * and /api/health/ready (the app answers against the promoted database, so
+ * sign-in works) both return 200 within a budget. Both tiers wait on this
+ * before the old primary stops and DNS flips: a `docker restart` or scale-up
+ * returns before the app is ready. Best-effort: returns false with a loud
+ * warning on timeout, never throws after a promotion that already happened.
  *
  * @param {string} domain
  * @param {string} ip - the promoted side's master or node

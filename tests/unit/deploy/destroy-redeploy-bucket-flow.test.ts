@@ -1,28 +1,16 @@
 /**
- * Value flow of the APP storage bucket name across destroy -> redeploy ->
- * restore (e2e e1, Hetzner compose,
- * 2026-10-20: verify-restore's file_upload_roundtrip failed its CORS
- * preflight with a 403).
+ * The app bucket's name is one value across destroy -> redeploy -> restore:
+ * each environment keeps one long-lived app bucket, so the redeploy must land
+ * on the same one (e1, Hetzner compose, 2026-10-20: the restored app's upload
+ * failed its CORS preflight with a 403). The chain, with the real functions:
  *
- * Each environment has its own long-lived app bucket, derived from the
- * project and env names, so the redeploy must land on the SAME bucket.
- *
- * The suspicion was that the restored app presigns against the bucket the
- * destroy had just deleted. This pins the chain end to end with the real
- * functions, so the name the app is configured with, the bucket deploy
- * creates and the bucket the CORS rule is applied to are one value:
- *
- *   destroy's updateProjectConfig effect (drops environments.<env>, records
- *   the identity, which names the bucket a plain destroy keeps)
- *   -> resolveEnvSeed (deploy's seed for a destroyed name)
- *   -> resolveEnvStorage (gatheredConfig.s3Config.bucket), and the deploy's
- *      chooseBackupsBucket for the backups bucket the record keeps
+ *   updateProjectConfig (destroy; records the identity naming the bucket)
+ *   -> resolveEnvSeed -> resolveEnvStorage (s3Config.bucket; chooseBackupsBucket)
  *   -> renderBundle (the server .env's S3_BUCKET)
- *   -> applyAppBucketCors (the bucket the browser-upload rule lands on)
+ *   -> applyAppBucketCors (the bucket the upload rule lands on)
  *
- * `restore` itself never writes the server .env or the k8s Secret's S3 keys
- * (compose: wal-g only, then `docker compose start`; k8s: a merge patch of
- * RESTORE_TARGET alone), so nothing after this chain can move the name.
+ * `restore` never writes the server .env or the k8s Secret's S3 keys, so
+ * nothing after this chain can move the name.
  */
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

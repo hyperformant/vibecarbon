@@ -397,24 +397,16 @@ export async function prepareReplicationTransport({
 }
 
 /**
- * Belt for the k8s-ha scale flow (item I-1): re-establish the replication
- * TRANSPORT after a node resize rebooted the database node(s). It does NOT
- * re-seed — streaming replication resumes on its own once the tunnel + gateway
- * are back; this only restores the plumbing that the reboot dropped.
- *
- * With the systemd persistence unit in place (exchangeAndBringUpTunnel writes
- * it), wg0 is already recreated at boot — but this belt makes recovery prompt
- * and self-healing regardless:
+ * Re-establish the replication transport after a k8s-ha scale's node resize
+ * rebooted the database node(s) (item I-1). No re-seed: streaming replication
+ * resumes on its own once the tunnel and gateway are back.
  *   1. Re-run exchangeAndBringUpTunnel (idempotent): recreates wg0 on both
- *      database nodes AND (re)installs the systemd unit, so an env deployed
- *      before this fix gets persistence retrofitted during scale.
- *   2. Per cluster: re-apply the gateway manifest, then restart the
- *      `repl-gateway` Deployment. Its pod crash-looped while wg0 was gone (it
- *      could not bind its tunnel IP); a fresh pod binds cleanly now wg0
- *      exists, skipping the up-to-5-min CrashLoopBackOff that otherwise wedges
- *      the primary's post-resize `kubectl wait --for=Ready pods --all -n vibecarbon`.
- *
- * All args mirror setupReplication's. Same known-hosts pinning + sshOpts.
+ *      database nodes and (re)installs its systemd unit.
+ *   2. Per cluster: re-apply the gateway manifest and restart `repl-gateway`.
+ *      Its pod crash-looped while wg0 was gone; a fresh pod binds at once,
+ *      skipping a CrashLoopBackOff of up to 5 min that would wedge the
+ *      primary's post-resize `kubectl wait --for=Ready pods --all`.
+ * Args mirror setupReplication's, with the same known-hosts pinning.
  *
  * @param {object} options
  * @param {string} options.primaryIp - primary master node IP (SSH/kubectl target)
@@ -561,40 +553,12 @@ export async function configurePrimaryForReplication({ primaryIp, sshKeyPath }) 
     }
   });
 
-  // 2. Admit replication in pg_hba — from the WireGuard tunnel subnet AND the
-  // cluster pod CIDR. Plain `host` (buildReplicationHbaLines), not `hostssl` —
-  // WireGuard encrypts the wire, so Postgres doesn't also require TLS.
-  //
-  // WHY the pod CIDR (live RCA 2026-07-06 e4 rig): the replication connection
-  // is relayed — standby db → local gateway → wg0 → primary gateway →
-  // 127.0.0.1:5433 hostPort → NAT into the pod network — so the primary's
-  // postgres sees the NODE'S CNI GATEWAY as the source (observed: `FATAL: no
-  // pg_hba.conf entry for replication connection from host "10.42.2.1"`), not
-  // a tunnel IP. cni0 gateways are per-node /24s carved from the cluster pod
-  // CIDR, so admit the whole pod CIDR (a /32 or /24 would break on node
-  // replacement). (The step-4 pg_isready probe passed anyway: pg_isready never
-  // authenticates, so it sails through pg_hba — see the shared builder's probe
-  // comment.)
-  //
-  // Both lines stay valid from BOTH sides after a failover: the tunnel /30
-  // covers both peers, and both clusters run the same k3s pod CIDR — and
-  // pg_basebackup copies the (PGDATA-resident, see below) pg_hba byte-for-byte
-  // into the standby, so the reverse re-seed needs no per-peer bookkeeping.
-  //
-  // Security: both CIDRs are non-routable, cluster-internal sources. The only
-  // cross-host path into them remains the WireGuard tunnel (UDP 51821, peer-
-  // scoped firewall rule), and auth remains scram-sha-256 with the per-deploy
-  // random REPL_PASSWORD.
-  //
-  // DURABILITY: the rules must land in the file postgres actually reads AND
-  // survive a pod restart. Our db image leaves hba_file at its
-  // default, PGDATA/pg_hba.conf (docker/postgres-walg/postgresql.conf), which
-  // lives on the PVC: it survives restarts, rides wal-g base backups, and is
-  // inherited by the standby via pg_basebackup. The script resolves the live
-  // path with SHOW hba_file and REFUSES (exit 1, failing this step) when it is
-  // not under PGDATA — appending to a container-ephemeral file would be
-  // reverted by the very next restart and fail replication much later and
-  // much less clearly. The script ends with a reload that loads the new rules.
+  // 2. Admit replication in pg_hba from the WireGuard tunnel subnet and the
+  // whole pod CIDR, plain `host` (WireGuard encrypts). The pod CIDR because
+  // the relay NATs, so postgres sees a node's CNI gateway, which changes with
+  // the node. The rules go in the file SHOW hba_file names, and the script
+  // refuses one outside PGDATA: a restart would revert it. Then a reload.
+  // Why: docs/decisions/2026-07-06-k8s-ha-replication-admits-the-pod-cidr-in-pgdata-s-pg-hba.md
   const hbaLines = buildReplicationHbaLines([WG_SUBNET_CIDR, K3S_POD_CIDR]);
   const hbaSetupScript = [
     'set -e',
@@ -826,27 +790,14 @@ export async function setupReplication(options) {
 
   // 1a. Stand up the WireGuard replication transport.
   //
-  // Replication runs over a point-to-point WireGuard tunnel (wg0, UDP
-  // WG_PORT=51821) between the two clusters' database nodes, relayed by a
-  // hostNetwork `repl-gateway` socat pod on each cluster:
-  //
   //   standby db pod ─tcp <priv>:15433─► standby repl-gateway ─wg0→10.99.0.1:15433─►
   //     primary repl-gateway ─tcp 127.0.0.1:5433─► primary postgres (hostPort)
   //
-  // The old public-IP TLS transport (per-deploy CA/cert Secret + public-IP
-  // NetworkPolicy allowances) is gone: WireGuard encrypts the wire, so there is
-  // no cert Secret, and the ONLY netpol change is the single additive
-  // `allow-db-repl-gateway-egress` shipped INSIDE the gateway manifest (db pod →
-  // local node private IP tcp 15433) — default-deny-all and rp_filter are
-  // untouched.
-  //
-  // Render + apply the gateway manifest to BOTH clusters (each with its own
-  // relay direction + node private IP), then generate keys + bring up wg0.
-  //
-  // Skipped when the deploy fan-out already ran prepareReplicationTransport
-  // (options.transportPrepared) — re-running would spend the same ~seconds
-  // regenerating WG keys for no benefit. If the early prep silently rotted in
-  // the interim, the reseed's in-pod probe (12 × 10s, loud) catches it.
+  // wg0 (UDP WG_PORT) runs between the db nodes; each cluster's hostNetwork
+  // `repl-gateway` socat pod relays. WireGuard encrypts, so no cert Secret;
+  // the one netpol change is `allow-db-repl-gateway-egress` inside the gateway
+  // manifest. Skipped when the fan-out already ran prepareReplicationTransport;
+  // the reseed's in-pod probe catches a transport that rotted since.
   if (options.transportPrepared === true) {
     p.log.info('Replication transport already prepared during the cluster fan-out');
   } else {

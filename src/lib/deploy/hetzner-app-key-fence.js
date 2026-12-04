@@ -1,36 +1,15 @@
 /**
- * The Hetzner app-key deny-fence (security plan R2, Task 4).
+ * The Hetzner app-key deny-fence (security plan R2, Task 4). Every Hetzner key
+ * reaches every bucket in the project, but a Deny on a key's own principal is
+ * enforced. So every bucket vibecarbon manages for the project denies every
+ * other environment's pasted app key, and every retired one (`retiredAppKeys`),
+ * until the operator runs `vibecarbon configure storage -forget <id>`.
  *
- * Hetzner keys can only be made in the console, and every key reaches every
- * bucket in the project. But each key is its own principal,
- * `arn:aws:iam:::user/<ownerId>:<accessKeyId>`, and a Deny bucket policy on
- * that principal is enforced (real-account spike, 2026-10-20). So when the
- * operator pastes an environment's app key, the deploy puts a policy on every
- * bucket vibecarbon manages for the project (the Pulumi state bucket, every
- * backups bucket that holds backups, each environment's app bucket, and the
- * app bucket a destroyed environment kept) that denies every OTHER
- * environment's pasted key. An env's own bucket never denies its own key.
- * A pasted key that was replaced, or whose env was destroyed, is retired
- * (`projectConfig.retiredAppKeys`) and stays denied everywhere: the CLI
- * cannot revoke it, so only the operator can say it is gone
- * (`vibecarbon configure storage -forget <id>`).
- *
- * What a policy cannot close (R4): the app key can still list bucket names,
- * create buckets, use any bucket made outside vibecarbon, and delete an empty
- * fenced bucket.
- *
- * Each bucket is read, written and probed at its own region: a project with a
- * second storage region has buckets in two, and a Hetzner store asked about a
- * bucket of another region answers NoSuchBucket. So a NoSuchBucket is never
- * taken at its word: the bucket is looked for in every region first, and one
- * found elsewhere (a record an older CLI got wrong, or one that names no
- * region) is fenced where it is.
- *
- * Policy changes reach Hetzner's gateways unevenly over 30 to 60 s, so each
- * fence is written once per change and then verified by a consistency gate:
- * FENCE_PROBE_STREAK denied probes in a row with a fenced key, inside a fixed
- * FENCE_PROBE_BUDGET_MS. Any allowed probe resets the streak. It is never a
- * retry of the write; an exhausted budget fails the deploy naming the bucket.
+ * Each bucket is fenced at its own region, and a NoSuchBucket is looked for in
+ * every region before it is believed. A policy reaches Hetzner's gateways over
+ * 30 to 60 s, so each write is verified by FENCE_PROBE_STREAK denied probes in a
+ * row within FENCE_PROBE_BUDGET_MS, never retried; an exhausted budget fails the
+ * deploy. Why: docs/decisions/2026-10-25-hetzner-app-keys-are-fenced-by-deny-bucket-policies.md
  */
 import { backupsHoldings } from '../backups-bucket.js';
 
@@ -105,26 +84,15 @@ function pastedKeys(projectConfig) {
 /**
  * One bucket's fence, as fenceTargets computes it.
  *   - `region`: where the bucket lives (null when no record names one).
- *   - `regionFrom`: whose record gave that region (`env`, `live` false for
- *     a destroyed environment's), whether the record states it or it stands
- *     in from that environment's uploads region (`recorded`), and which
- *     environment's deploy would record it (`redeploy`: that one if live,
- *     else the first live one using the bucket, else null). Null for a
- *     target built by hand. The NoSuchBucket message names them.
- *   - `mayBeAbsent`: no live environment that names the bucket has finished a
- *     deploy into it, so a confirmed absence may be skipped.
- *   - `live`: a live environment names it. A bucket only destroyed
- *     environments name and that is gone has nothing left to fence.
- *   - `deploying`: the environment being deployed uses it, so this deploy's
- *     storage step just made or found it where its record says. It is never
- *     looked for elsewhere: HEADs on a bucket made moments ago can start
- *     Hetzner's NoSuchBucket window.
- *   - `notFoundMarks`: how many of the destroyed records that name it carry
- *     the not-found mark for the role they name it in (`appBucketNotFound`
- *     for their app bucket, `backupsNotFound` for the backups bucket they
- *     kept): an earlier run found it in no region. `all`, `some` or `none`.
- *     The mark never takes a bucket out of the targets; it only quiets the
- *     report while the bucket stays gone.
+ *   - `regionFrom`: the record that gave `region` (`recorded` false for an
+ *     uploads-region stand-in) and the env whose deploy would record it
+ *     (`redeploy`); null for a hand-built target. NoSuchBucket names them.
+ *   - `mayBeAbsent`: no live env naming it finished a deploy into it.
+ *   - `live`: a live environment names it.
+ *   - `deploying`: this deploy uses it; never searched for elsewhere, since
+ *     HEADs on a fresh bucket can start Hetzner's NoSuchBucket window.
+ *   - `notFoundMarks`: how many destroyed records naming it carry
+ *     `appBucketNotFound`/`backupsNotFound`. Only quiets the report.
  * @typedef {{ bucket: string, region: string|null, deniedAccessKeyIds: string[],
  *   mayBeAbsent: boolean, live: boolean, deploying: boolean,
  *   notFoundMarks: 'all' | 'some' | 'none',
@@ -133,47 +101,18 @@ function pastedKeys(projectConfig) {
  */
 
 /**
- * Which buckets get which fence. Every bucket vibecarbon manages for the
- * project denies every environment's pasted app key, except that an env's
- * own app bucket never denies that env's key:
- *   - each live environment's state bucket and app bucket;
- *   - every backups bucket that holds backups (backupsHoldings): a live
- *     environment's, one a destroyed environment kept for recovery, and the
- *     base bucket an older CLI's environment archives into with no record;
- *   - every app bucket a destroyed environment's record names, unless that
- *     destroy's -purge confirmed it deleted it (`appBucketPurged`, written
- *     nowhere else). A plain destroy keeps it with its uploads, and -purge
- *     keeps a pinned or shared one, or an emptied shell it could not delete
- *     yet. A record from before the mark reads as kept. One found in no
- *     region is passed over and reported (applyHetznerFences' `gone`), and
- *     the caller's save marks the record `appBucketNotFound`
- *     (recordFenceFindings). A marked record stays a target: every fenced
- *     run reads its bucket where the record says, looks in every region
- *     after a NoSuchBucket, says nothing while no region has it, and fences
- *     it wherever it turns up (`found`, which clears the mark). A missed
- *     region or a wrong NoSuchBucket never ends its fence. A bucket found
- *     in another region (`located`) is fenced there, and the save writes
- *     that region into the destroyed record's `s3.region`, so it is read
- *     there directly from then on.
- *   A kept backups bucket that no region has is marked the same way, with
- *   `backupsNotFound` on the destroyed record that kept it.
- * Every RETIRED pasted key (`projectConfig.retiredAppKeys`: replaced, or its
- * env destroyed) is denied everywhere: the CLI cannot revoke a pasted key,
- * so it stays fenced until the operator deletes it in the console and
- * forgets it (`configure storage -forget`). A bucket with nothing to deny is
- * still listed, with an empty list, so a fence nothing needs any more is
- * removed.
- *
- * `leaving: true` computes the fences as they must be once `environment` is
- * gone (destroy): its own buckets are left alone. Its key leaves the fences
- * only if the caller did not retire it (destroy does retire it).
- *
- * `region` comes from the records that name the bucket: an app bucket's
- * `s3.region`, the state bucket's `s3.stateBucketRegion`, a backups bucket's
- * record region. A record that states none stands its uploads region in. A
- * stated region beats a stand-in, whichever record is listed first; between
- * two of a kind the first stays. Null when no record names one (an older
- * CLI's): applyHetznerFences then asks the client it was given.
+ * Which buckets get which fence. Every managed bucket denies every env's
+ * pasted app key, except an env's own app bucket for its own key: live
+ * envs' state and app buckets, every backups bucket that holds backups, and
+ * every app bucket a destroyed env names unless its -purge recorded
+ * `appBucketPurged`. A bucket marked not found stays a target: a missed
+ * region or a wrong NoSuchBucket must never end its fence. Retired keys
+ * (`retiredAppKeys`) are denied everywhere, since the CLI cannot revoke a
+ * pasted key. A bucket with nothing to deny is listed empty so its fence is
+ * removed. `leaving` computes the fences once `environment` is gone.
+ * `region`: a stated record region beats an uploads-region stand-in, else
+ * the first record wins; null when none names one.
+ * Why: docs/decisions/2026-10-25-hetzner-app-keys-are-fenced-by-deny-bucket-policies.md
  *
  * @param {{ projectConfig: object, environment: string, leaving?: boolean }} args
  * @returns {FenceTarget[]}
@@ -484,41 +423,19 @@ export function fenceInfoLines(out) {
 /**
  * Write the fences that changed and verify every fence that denies anything.
  *
- * For each target the current policy is read first. When it already denies
- * exactly the wanted keys nothing is written. A policy vibecarbon did not
- * write is never overwritten: the deploy stops naming the bucket. An empty
- * deny list removes our policy.
+ * A policy already denying exactly the wanted keys is not rewritten; one
+ * vibecarbon did not write is never overwritten (the deploy stops); an empty
+ * deny list removes ours. Every non-empty fence is verified every run, in
+ * parallel after all writes, with each `probes` client: FENCE_PROBE_STREAK
+ * denials in a row for a new fence, one for an unchanged one. No probe for
+ * it: `unverified`.
  *
- * Every target with a non-empty deny list is verified on every run, with
- * every fenced key the caller holds a probe client for (`probes`, by access
- * key id): a just-written fence needs FENCE_PROBE_STREAK denied probes in a
- * row, an unchanged one a single denied probe, both inside the budget. The
- * verifications start once every write is done and run in parallel; a
- * failure names every bucket that did not hold. So a
- * run after an exhausted budget checks again instead of trusting the
- * unchanged policy. A bucket none of the probes is fenced from is reported
- * as `unverified`.
- *
- * A bucket the provider says does not exist is looked for in every region
- * (`locateBucket`) before anything else, except one the deploying
- * environment uses (`deploying`), whose NoSuchBucket fails the run at once.
- * Found in another region: it is fenced there and reported in `located`.
- * Found where it answered NoSuchBucket: the store is answering two ways, and
- * the run fails. In no region: passed over only when `mayBeAbsent` (no live
- * env that uses it finished a deploy into it), as `skipped` when a live env
- * names it (the deploy warns, status marks it) or `gone` when only destroyed
- * envs do (nothing is left to fence; fenceInfoLines prints it). A bucket
- * every naming record already marks `appBucketNotFound` is passed over
- * quietly instead, in no list: an earlier run reported it, and its save
- * marked it. Otherwise the run fails, naming the region asked and whose
- * record gave it. A bucket some record marks not found that this run reads,
- * where its record says or where it was located, is fenced as usual and
- * reported in `found`, so the caller's save clears the marks.
- *
- * Every call for a target, its policy read and write and each probe, goes
- * to the target's `region` (`forRegion` on the client and on each probe),
- * whatever region the caller built them at, or to the region locateBucket
- * found it in. A target without a region uses them as given.
+ * NoSuchBucket (except `deploying`, which fails at once): locateBucket
+ * searches every region. Elsewhere: fenced there, `located`. Same region:
+ * the store answers two ways, fail. Nowhere: if `mayBeAbsent`, `skipped`
+ * (live env) or `gone` (destroyed only), silent when every record marks it
+ * not found; else fail. A marked bucket that is read is `found`. Every call
+ * goes to the target's `region` (forRegion), or as given when it has none.
  *
  * @param {object} args
  * @param {FenceStore} args.s3 - the infra key's client

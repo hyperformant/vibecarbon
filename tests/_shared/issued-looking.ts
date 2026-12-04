@@ -1,27 +1,15 @@
 /**
  * Whether a literal in a source file looks like an issued credential, for
- * tests/unit/security/fixture-secrets-census.test.ts.
- *
- * A literal looks issued when it has a provider's shape and nothing plainly
- * marks it made up. Two kinds of value are looked at:
- *  - a provider-prefixed token anywhere in a file (AKIA..., ghp_...,
- *    sk_live_..., sk_test_..., whsec_..., xoxb-..., xapp-..., a Slack webhook
- *    URL, dckr_pat_..., dop_v1_..., SCW..., K10...::), judged on its body
- *    after the prefix;
- *  - an unprefixed provider shape where a credential goes: as the value of a
- *    name that ends in TOKEN, KEY, SECRET or PASSWORD (a short suffix like
- *    _E2E or _ID allowed) or names a provider (`hetzner: '...'`), in
- *    any of the ways a test writes one down (`NAME=v`, `NAME: v`,
- *    `vi.stubEnv('NAME', 'v')`, `['--token', 'v']`, `--token v`,
- *    `'X-Auth-Token': 'v'`), or after `Bearer`. The shapes: Cloudflare's 40
- *    characters, an AWS or S3 secret key's 40, Hetzner's and Linode's 64,
- *    Vultr's 36 upper-case, an S3 access key id's 20, a UUID where Scaleway
- *    puts its secret key (a secret, an API key or the X-Auth-Token header),
- *    or any other value of 24 or more letters and digits that mixes upper
- *    case, lower case and digits.
- * A public key is not a secret, so a name like `peerPubKey` is passed over,
- * and neither is a JWT after `Bearer` (it carries its own claims, and the
- * repo's are built at test time).
+ * tests/unit/security/fixture-secrets-census.test.ts: it has a provider's shape
+ * and nothing plainly marks it made up. Two kinds of value are looked at:
+ *  - a provider-prefixed token anywhere in a file (PREFIXED), judged on its
+ *    body after the prefix;
+ *  - an unprefixed provider shape where a credential goes: the value of a name
+ *    ending in TOKEN, KEY, SECRET or PASSWORD (a short suffix allowed) or naming
+ *    a provider, in any way a test writes one down, or after `Bearer`. The
+ *    shapes are each provider's key lengths, a UUID where Scaleway puts its
+ *    secret, or 24+ letters and digits mixing upper case, lower case and digits.
+ * A public key (`peerPubKey`) and a JWT after `Bearer` are passed over.
  */
 
 /** Each prefixed shape, with the token's body after its prefix as group 1. */

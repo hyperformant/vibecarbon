@@ -1,49 +1,14 @@
 /**
  * Serialize one state read-modify-write per bucket, within this process.
+ * syncServerState (server-state.js) is the only holder: its export, edit and
+ * import must not interleave with another on the same bucket.
  *
- * `syncServerState` (server-state.js) is the only holder: it exports a stack's
- * state, edits it and imports it back, and that must not interleave with
- * another one on the same bucket.
- *
- * WHY NOTHING ELSE HOLDS IT. Both HA runners fan primary and standby out under
- * `Promise.all` against one state bucket (`deploy/effects/compose-ha.js`,
- * `deploy/effects/k8s-ha.js`). From 2026-08-15 this lock kept the two Pulumi
- * engines apart, first for each whole `upStack`, later for its select and
- * refresh and, on a new Hetzner bucket, still its whole `up`. The evidence was
- * run 31898658781's hetzner leg: 38 of 40 state-backend recovery events were
- * throttle, all 11 `up` throttles landed 39-150 s after their state bucket was
- * created and every `stack-select` throttle 2-14 s after it. Those buckets had
- * been probed in their first second, the thing `bucketQuietMs` (hetzner-s3.js)
- * now prevents, and with that pause the throttles do not come back:
- *
- *   - `up` outside the lock on new Hetzner buckets (cpx22, hel1 and fsn1):
- *     compose-ha 212 s became 184 and 201 s, k8s-ha 330 s became 260 and 247 s,
- *     no backpressure in any run.
- *   - two unlocked preparations at once (select, stack list, create, cancel,
- *     export, refresh, the Vultr repair) with the real Pulumi CLI, 2026-11-05:
- *     80 pairs and 7,520 requests across Hetzner hel1, DigitalOcean nyc3, Vultr
- *     ewr1, Scaleway nl-ams and Linode us-iad-10, no 503, 429 or SlowDown, no
- *     retry, no state error. Pulumi's S3 client retries a 503 twice without
- *     saying so, so every request's status was read at a proxy in front of it.
- *     A Hetzner pair's median was 14 s side by side, 26 s one after the other.
- *
- * ONE THING THE LOCK USED TO DO has its own step now. Two selects on a new
- * bucket both initialize `.pulumi/meta.yaml`, and that race failed a k8s-ha
- * deploy (2026-04-28, `could not list bucket: blob (code=NotFound): NoSuchKey`).
- * 49 of the pairs above were that case and none failed, which only bounds it,
- * so every HA deploy opens the backend once before the pair starts
- * (`openStateBackend`, the plans' `open-state-backend` step). Every one, not
- * only a run that created the bucket: a run that created it and stopped
- * before the open leaves the next run a bucket with no meta.yaml.
- *
- * WHY NOT stagger or a wider retry ladder if this turns out wrong: every retry
- * is one more request against a store that is already failing to keep up. A
- * throttle is absorbed by withStateBackendRetry and counted as `backpressure`
- * in the `[state]` line, which the e2e budgets fail on, and they alarm on a
- * lock wait too, which should now be near zero.
- *
- * SCOPE is per-process and per-bucket. Two separate `vibecarbon` processes, or
- * e2e matrix siblings, are not serialized.
+ * HA pairs' Pulumi engines take no lock: with `bucketQuietMs` (hetzner-s3.js)
+ * a fresh bucket no longer throttles them. The one race the lock covered, two
+ * selects initializing `.pulumi/meta.yaml`, is the `open-state-backend` step
+ * (openStateBackend) every HA deploy runs before the pair. Per process and
+ * per bucket: separate processes are not serialized.
+ * Why: docs/decisions/2026-11-05-ha-pairs-take-no-state-lock-and-open-the-backend-first.md
  */
 
 import { progressLog } from '../cli/progress.js';

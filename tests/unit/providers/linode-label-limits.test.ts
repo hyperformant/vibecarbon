@@ -3,28 +3,13 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 /**
- * Linode firewall-label squeeze (2026-08-08, second live l1 run RCA).
- *
- * Linode caps firewall labels at 32 chars (3-32; live failure: our
- * `${project}-${env}-firewall` template produced 48 and the Pulumi
- * provider rejected it pre-create).
- *
- * CORRECTION (2026-08-20, live CI l2 leg): this file used to assert that
- * "Instance labels (≤64) ... do NOT need this". That was WRONG, and being
- * written down is plausibly why the instance label shipped unsqueezed for
- * months. Linode caps INSTANCE labels at 3-50, and the create was rejected:
- *   expected length of label to be in the range (3 - 50), got
- *   citest-compose-ha-1787258789210-0typg2-cil2-primary   (51)
- * Only compose-HA reaches it — the `-primary`/`-standby` suffix is the part
- * that crosses 50 — and only under CI's longer names, which is why every
- * local run stayed green. Profile SSH-key labels are still fine at 43.
- * The squeeze
- * is deterministic — identity for labels that fit, truncated stem + 8-hex
- * FNV-1a hash of the FULL label for those that don't — so every consumer
- * (the Pulumi program, findFirewallByName and everything routed through
- * it: deleteFirewallByName, applyOperatorCidrs, the destroy path per the
- * match-Pulumi-names doctrine) derives the same wire label from the same
- * logical name.
+ * Linode label limits: firewall labels 3-32 chars (our
+ * `${project}-${env}-firewall` reached 48), instance labels 3-50 (compose-HA's
+ * `-primary`/`-standby` crossed it under CI's longer names, 2026-08-20).
+ * SSH-key labels fit at 43. The squeeze is deterministic: a label that fits
+ * is kept, a longer one is a truncated stem plus an 8-hex FNV-1a hash of the
+ * full label, so the Pulumi program, findFirewallByName and everything
+ * routed through it derive the same wire label from one logical name.
  */
 
 const fetchWithRetryMock = vi.fn();

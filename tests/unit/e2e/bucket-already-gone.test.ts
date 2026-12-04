@@ -1,27 +1,14 @@
 /**
  * Is a sweep's bucket-delete error really "the bucket is already gone"?
- *
- * Live veto 1 (run 33538738831, DO k8s-ha): every lifecycle step green, the
- * scenario branded [regression] because the sweep's stale listing named a
- * bucket final-destroy had already removed ("The specified bucket does not
- * exist").
- *
- * Live veto 2 (run 43757126064, DO k8s, 2026-11-15): the same stale listing,
- * but the delete failed with the message "UnknownError", which the
- * wording-only check missed. Reproduced on real Spaces (nyc3): for 1-3 s after
- * a delete, ListBuckets still names the bucket and ListObjectsV2 answers 404
- * with `<Code>NoSuchBucket</Code><Message></Message>`. The SDK keeps the code
- * on err.name and words the empty message "UnknownError".
- *
- * Live veto 3 (hetzner/compose, 2026-11-16), the opposite mistake: a new
- * bucket answered NoSuchBucket to the delete and 404 to every HeadBucket for
- * 20 minutes while ListBuckets on the same endpoint still showed it, and the
- * sweep called it "already gone" and left it billing. So the listing is read
- * once more after the search, and a bucket it still shows is never gone.
- *
- * These tests feed the real SDK deserializer the raw bodies captured live,
- * through the product's emptyAndDeleteBucket, so the error under test is the
- * one the sweep actually receives.
+ * Three live cases: a stale listing naming a deleted bucket (run 33538738831,
+ * "The specified bucket does not exist"); the same on DO Spaces with an empty
+ * message the SDK words "UnknownError" (run 43757126064: NoSuchBucket on
+ * err.name, a 404); and a new Hetzner bucket that answered NoSuchBucket and
+ * 404 for 20 minutes while ListBuckets still showed it, so a bucket the
+ * listing still shows is never gone.
+ * Feeds the real SDK deserializer the raw bodies captured live, through the
+ * product's emptyAndDeleteBucket.
+ * Why: docs/decisions/2026-11-17-a-bucket-the-provider-still-lists-is-never-reported-as-gone.md
  */
 import { S3Client } from '@aws-sdk/client-s3';
 import { describe, expect, it, vi } from 'vitest';

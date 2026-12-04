@@ -1,27 +1,12 @@
 /**
  * The operator's kubeconfig: one per cluster, `<project>/.vibecarbon/kubeconfig-<stack>`.
  *
- * Only the deploy writes it: fetchKubeconfig (src/lib/deploy/k8s/k3s.js)
- * copies the master's /etc/rancher/k3s/k3s.yaml and installs it through
- * installOperatorKubeconfig, and a resumed deploy brings its stored copy up to
- * date through upgradeKubeconfig; both replace the file atomically. Every
- * reader resolves the path through localKubeconfigPath and uses the file as it
- * is. tests/unit/deploy/kubectl-no-compression-census.test.ts holds the rules.
- *
- * Every cluster entry carries `disable-compression: true`. Measured against
- * live DO clusters (2026-11-03), `kubectl get --raw /openapi/v2` took 2.25 s
- * gzipped against 0.75 s uncompressed from tor1 and 0.87 s against 0.58 s
- * from sfo3; on an evening path to tor1 the 1.39 MB core OpenAPI document took
- * 12-17 s gzipped against 1.9 s. A cold deploy downloads about 4.7 MB of
- * OpenAPI documents per cluster, and a k8s-ha standby's `apply -k` of about 50
- * objects took 65 s against the primary's 9 s. Request bodies are never
- * compressed, so uploads are unaffected; only large GET/LIST responses grow,
- * and the deploy reads none of any size.
- *
- * kubectl and helm both honor the field (client-go 1.26+, verified with
- * kubectl 1.35 and helm 3.16: neither sends `Accept-Encoding: gzip` with it).
- * An older client ignores the unknown field (run on kubectl 1.23 to 1.25) and
- * just downloads more.
+ * Only the deploy writes it (fetchKubeconfig through installOperatorKubeconfig,
+ * and upgradeKubeconfig on resume), always atomically; readers resolve it with
+ * localKubeconfigPath (tests/unit/deploy/kubectl-no-compression-census.test.ts).
+ * Every cluster entry has `disable-compression: true`: gzip made OpenAPI
+ * downloads several times slower (a k8s-ha standby's `apply -k` took 65 s
+ * against 9 s). kubectl and helm honor it; older clients ignore it.
  */
 import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';

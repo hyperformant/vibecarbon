@@ -1,40 +1,16 @@
 /**
- * Reader/writer census for the single dotenv dialect (docs/decisions/2026-09-21-one-dotenv-dialect.md; replaces the old dotenv-parsers-parity test).
- *
- * Invariant: no file parses `.env*` text except through `src/lib/dotenv.js`
- * (or its byte-identical template copy), and no production writer emits an
- * env line except through `formatDotenvLine` / `encodeDotenvValue`.
- *
- * The predicates are structural, not name-based, and every leg on its own is
- * legitimate somewhere in this repo: an `existsSync('.env')` gate, a test
- * that WRITES a fixture `.env`, a test that reads a written file back to
- * assert on its text, a `.split('\n')` over compose output. Only the
- * conjunction marks a hand-rolled parser:
- *
- *   READER  = names a `.env*` path in argument position (`(`, `,` or `[`
- *             before the literal; a comment or `basename === '.env'` does not
- *             count) AND calls a file-read API AND separates KEY from VALUE
- *             (`.split('=')`, `indexOf('=')`, a `KEY=` regex, or a regex
- *             that captures what follows `=`).
- *   WRITER  = a production file (`src/**`, `carbon/scripts/**`; tests writing
- *             fixtures are exempt by root, not by name) whose writeFileSync /
- *             appendFileSync target is a `.env*` path: inline, through a
- *             variable assigned from one, or through a local helper whose
- *             parameter reaches the write and which is called with one.
- *
- * Known false-negative surface (accepted, documented): a parser or writer
- * whose `.env*` literal lives in a DIFFERENT file (the path arrives as a
- * parameter and this file never spells `.env`); a parser with none of the
- * listed shapes (a char-by-char state machine). The `parseEnv`/dotenv-library
- * check and review cover those.
- * A further false negative: a file that imports the module and STILL
- * hand-parses env text is forgiven by the reader test on the strength of the
- * import. The KEY-locator, value-capture and split('=') checks below stay
- * strict regardless of the import (they exempt only the modules and the
- * rewriters); what remains forgiven is a parser built from
- * `indexOf('=')` + `slice` or from a bare line split (`indexOf('=')` is kept
- * out of the strict check because k3s.js applies it to kubectl output while
- * also reading `.env.local` through the module).
+ * Census: nothing parses `.env*` text except through `src/lib/dotenv.js` (or
+ * its template copy), and no production writer emits an env line except
+ * through `formatDotenvLine` / `encodeDotenvValue`. Each leg is legitimate
+ * alone; only the conjunction marks a hand-rolled one:
+ *   READER = a `.env*` path in argument position AND a file read AND a
+ *            KEY/VALUE split (`.split('=')`, `indexOf('=')`, a `KEY=` regex).
+ *   WRITER = a production file (`src/**`, `carbon/scripts/**`) whose
+ *            write/append target is a `.env*` path, directly or via a
+ *            variable or local helper.
+ * Misses (accepted): a path arriving from another file, a char-by-char parser,
+ * and an importer of the module that hand-parses with `indexOf('=')` + slice.
+ * Why: docs/decisions/2026-09-21-one-dotenv-dialect.md
  */
 import { readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';

@@ -1,45 +1,15 @@
 /**
- * Host-level failure diagnostics for k8s scenarios, over ssh.
- *
- * Bought by a DO k8s-ha deploy failure: while the standby's pgdata swap pod
- * ran, the standby master's k3s API began refusing :6443 and never came back
- * within 5 minutes. Every kubectl section of the bundle for that cluster said
- * only "connection refused", so whether k3s was OOM-killed on the
- * s-2vcpu-4gb master, ran out of disk, or crash-looped was unrecoverable.
- * The host answers that while the API cannot, so for each cluster's master
- * and db node this collects, in one ssh call per host:
- *
- *  - `systemctl status` and the last 30 minutes of `journalctl` for k3s
- *    (k3s-agent on the db node, an agent);
- *  - what sshd logged since boot, its routine session lines left out;
- *  - the kernel's OOM lines from `dmesg -T`;
- *  - `free -m`, `df -h` of the k3s and kubelet data dirs and `/`, `uptime`;
- *  - the top processes by RSS.
- *
- * Collected on every step failure for both clusters, and so whenever a
- * cluster's API is unreachable: nothing here goes through the API.
- *
- * Node addresses come from the deploy state each cluster's deploy writes as
- * soon as its infra is up (.vibecarbon/deploy-state-<stack>.json, the
- * `k3s-infra` step's Pulumi outputs), since a deploy that fails has not
- * written .vibecarbon.json yet; then .vibecarbon.json; then the server
- * address in each kubeconfig, for the master.
- *
- * A failed `update` adds, on every node of every mode (compose VPSes, both
- * sides of a pair, masters, db nodes and workers): the newest of apt's
- * history and of dpkg's log, the load, and the system journal since the step
- * began. Bought by a hetzner/k8s update failure whose bundle could not say
- * what apt had done or what the server did around its restart. On compose it
- * also reads the services and what Traefik and the app logged over the same
- * window: a digitalocean/compose-ha sign-in stalled in its TLS handshake
- * right after `update` returned, and the bundle held neither the load nor
- * the app's log.
- *
- * Bounds: every remote command runs under `timeout`, each host gets one ssh
- * call with a wall-clock cap and no transport retry, hosts run in parallel,
- * and each section is capped (its tail kept: the newest lines). Output is
- * redacted before it is returned: k3s journal lines and process lists can
- * carry join tokens.
+ * Host-level failure diagnostics over ssh, for when a cluster's API cannot
+ * answer (a DO k8s-ha standby master once refused :6443, and every kubectl
+ * section said only "connection refused"). On every k8s step failure, one ssh
+ * call per master and db node collects k3s (or k3s-agent) status and 30
+ * minutes of journal, sshd's non-routine lines, dmesg OOM lines, memory, disk,
+ * uptime and top processes by RSS. Addresses come from the deploy state file,
+ * then .vibecarbon.json, then the kubeconfig. A failed `update` adds, on every
+ * node of every mode, apt and dpkg history, load and the journal since the
+ * step began, and on compose the services and Traefik and app logs. Commands
+ * run under `timeout`, one capped ssh call per host with no retry, in
+ * parallel; sections keep their tail and are redacted (journals carry tokens).
  */
 
 import { existsSync, readFileSync } from 'node:fs';

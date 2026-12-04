@@ -1,67 +1,17 @@
 /**
- * Backup-evidence check — assert a backup object ACTUALLY LANDS in S3.
+ * Backup evidence: a WAL segment actually lands in the backup bucket.
+ * Everything upstream proves capability, not effect: walg-audit passes an
+ * empty `backup-list`, and pg_stat_archiver counts segments archive_command
+ * gave up on or skipped as archived.
  *
- * This is the e2e half of the class-3 "silent success" countermeasure in
- * docs/tests.md ("success must cite evidence"). Everything upstream of it
- * proves *capability*, never *effect*:
- *
- *   - `docker/postgres-walg/Dockerfile` proves the wal-g BINARY runs (executed in the
- *     same build layer, pinned by walg-dockerfile-arch.test.ts).
- *   - `src/lib/deploy/walg-audit.js` proves wal-g can REACH the bucket — but
- *     its own docblock is explicit that an EMPTY `backup-list` is a PASS, so
- *     a prefix that never receives a single object still audits green.
- *   - `pg_stat_archiver` counts what `archive_command` reported, not what is
- *     in the bucket. `wal-archive.sh` exits 1 on a failed push, so Postgres
- *     keeps the segment and retries it, but it exits 0 for a segment it gives
- *     up under disk pressure or skips on purpose, and those count as archived.
- *
- * The gap that leaves is the one that matters to a customer: a database that
- * is healthy, serving traffic, green on every check, and accumulating no
- * recoverable backups. Nothing else in the repo asserts an object exists. When
- * nothing lands, the check reads the archiver before the server is torn down:
- * it separates a failing push from a segment the listing cannot see.
- *
- * HOW IT ASSERTS EFFECT
- * ---------------------
- * Provoke, then observe from OUTSIDE the box:
- *
- *   1. Inside the db container/pod, force a WAL boundary —
- *      `SELECT txid_current()` (guarantees a WAL record exists, so the switch
- *      cannot degrade into a no-op on an idle cluster) followed by
- *      `SELECT pg_walfile_name(pg_switch_wal())`, which names the segment
- *      Postgres just CLOSED and handed to `archive_command`.
- *   2. From the runner, LIST the backup bucket for that exact segment key.
- *
- * Naming the segment is what makes this a real assertion rather than a
- * freshness heuristic: no clock-skew comparison, no "some object looks
- * recent", no dependence on `LastModified` semantics that differ between
- * Hetzner Object Storage and DO Spaces. Either the segment Postgres just
- * closed is in the bucket, or the archive path is not delivering it.
- *
- * WHY WE FORCE THE SWITCH RATHER THAN WAITING
- * -------------------------------------------
- * `archive_timeout=900` (carbon/docker-compose.yml, k3s.js's ALTER SYSTEM), so
- * an unprovoked check would have to wait up to 15 minutes for evidence, or
- * accept a flaky "maybe a segment filled" race. walg-audit rejected forcing a
- * switch *on the deploy path* because it costs a segment on every deploy and
- * proves nothing `backup-list` hasn't; in a test that runs twice per scenario
- * the trade flips — a bounded ~30s assertion of the one thing nothing else can
- * see is worth two 16 MiB segments.
- *
- * Nothing here is a test-only backdoor: an operator can run the same two
- * statements and the same `ListObjectsV2` against their own bucket. That is
- * the e2e-mirrors-the-customer rule (docs/tests.md), and it makes this check
- * double as the runbook for "are my backups actually working?".
- *
- * PROVIDER-AGNOSTIC BY CONSTRUCTION
- * ---------------------------------
- * Bucket/region/endpoint come from the project's own `.vibecarbon.json`
- * (`environments.<env>.backupS3`, written by the deploy orchestrator), and the
- * S3 client is the PRODUCT's `getObjectStorageProvider(providerId, ...)` — so
- * Hetzner Object Storage and DO Spaces are covered by the same code path with
- * no endpoint templates duplicated into test code. Credentials are read
- * through `Provider.OBJECT_STORAGE_ENV`, so `d1`/`d2`/`d3` pick up
- * `DIGITALOCEAN_ACCESS_KEY` / `_SECRET_KEY` without a branch here.
+ * Inside the db container or pod, `SELECT txid_current()` then
+ * `SELECT pg_walfile_name(pg_switch_wal())` closes a named segment, and the
+ * runner lists the bucket for that exact key. Forcing the switch costs a 16 MiB
+ * segment but saves waiting up to archive_timeout (15 min). When nothing lands,
+ * the archiver is read before teardown, to tell a failing push from a segment
+ * the listing cannot see. Bucket, region and credentials come from the
+ * project's `.vibecarbon.json` and getObjectStorageProvider, so every provider
+ * runs the same path.
  */
 
 import { backupsTargetOf } from '../../../src/lib/backups-bucket.js';
@@ -186,27 +136,16 @@ export function resolveObjectStorageCreds(
 }
 
 /**
- * Shell probe executed INSIDE the db container/pod. Reports `KEY=value` lines
- * and always exits 0, so the VERDICT lives in TypeScript (one evaluator, same
- * message on both exec paths) rather than in shell — the same split
- * buildWalgAuditProbe uses, for the same reason.
+ * Shell probe run inside the db container or pod. It prints `KEY=value` lines
+ * and always exits 0, so the verdict lives in TypeScript, as in
+ * buildWalgAuditProbe. It must contain no single quote: it travels as one word
+ * in `bash -c '<probe>'` (a unit test pins this).
  *
- * INVARIANT: contains no single quote in any branch. It is passed as one
- * single-quoted word through `bash -c '<probe>'` on both paths; a stray `'`
- * would split the command. Pinned by a unit test.
- *
- * Guard order mirrors walg-audit's, and for the same reasons:
- *   1. No prefix (or the `s3:///…` empty-bucket form both paths render when no
- *      bucket is configured) → backups are deliberately OFF → skip.
- *   2. A standby must never be provoked — its writes are guarded off by
- *      design. The role is the role file (VC_WALG_ROLE, from walg-env.sh);
- *      no role, or an unknown word, is a failure too (`fail:no-role`). Callers only ever run this against the node they have already
- *      resolved as the PRIMARY, so a standby answer here is the stale-role rot
- *      #218 fixed, and is reported as a failure rather than a skip.
- *   3. `txid_current()` before the switch: on an idle cluster `pg_switch_wal()`
- *      returns the current position WITHOUT switching, and we would then wait
- *      120s for a segment that was never closed. Forcing an XID guarantees a
- *      WAL record exists, so the switch always closes a real segment.
+ * Guards, in walg-audit's order: no prefix (or the empty `s3:///` form) means
+ * backups are off, so skip. The role file (VC_WALG_ROLE) must say primary:
+ * callers pass the resolved primary, so standby, no role or an unknown word
+ * fails (the stale-role rot #218 fixed). `txid_current()` runs before the
+ * switch, because on an idle cluster pg_switch_wal() closes no segment.
  */
 export function buildWalSwitchProbe(): string {
   return [

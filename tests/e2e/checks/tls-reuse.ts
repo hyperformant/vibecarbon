@@ -1,34 +1,16 @@
 /**
- * Proof that a certificate is REUSED, not re-issued.
- *
- * A restore, a scale or a failover puts the env's last certificate snapshot
- * back (compose: Traefik's acme.json; k8s: the vibecarbon-tls Secret) so the
- * domain keeps serving the certificate it had, with no new Let's Encrypt
- * order. ssl_valid cannot see the difference: a fresh issuance is trusted
- * too. Two checks can:
- *
- * - `tls_reused`: the serial the domain serves now equals the serial an
- *   earlier verify step recorded (verify-deploy first). Let's Encrypt never
- *   reuses a serial, so the same serial is the same certificate.
- * - `certificate_request_unchanged` (k8s tiers): a redeploy or a promotion
- *   creates no cert-manager CertificateRequest, the object every issuance
- *   starts from. Compared by uid, so a request garbage-collected with a
- *   deleted Certificate does not hide a new one.
- * - `tls_served_is_secret` (k8s tiers, verify-deploy): the domain serves the
- *   certificate Secret/vibecarbon-tls holds, the one every snapshot and
- *   restore covers. A second certificate for the same name in Traefik's
- *   global store (the observability add-on's old grafana-tls) let the domain
- *   serve either, and a correct restore then failed `tls_reused`.
- * - `tls_one_certificate_per_name` (k8s tiers, verify-deploy): the
- *   deterministic half of the above. The served serial is one sample, which
- *   a second certificate can pass by luck; the primary's inventory cannot.
- *   No cert-manager Certificate and no `kubernetes.io/tls` Secret other than
- *   vibecarbon/vibecarbon-tls may cover the domain, in any namespace.
- *
- * Never a hollow pass: no recorded serial, an unread served certificate or
- * an unread CertificateRequest listing fails (tests/unit/e2e/
- * hollow-pass-census.test.ts registers every check here). Reads only the
- * certificate's public serial and fingerprint, never key material.
+ * Proof a certificate is reused, not re-issued, after a restore, scale or
+ * failover put the env's snapshot back (ssl_valid cannot tell the difference):
+ * - `tls_reused`: the served serial equals one an earlier verify step recorded.
+ * - `certificate_request_unchanged` (k8s): no new cert-manager
+ *   CertificateRequest, compared by uid.
+ * - `tls_served_is_secret` (k8s, verify-deploy): the domain serves what
+ *   Secret/vibecarbon-tls holds.
+ * - `tls_one_certificate_per_name` (k8s, verify-deploy): no other Certificate
+ *   or `kubernetes.io/tls` Secret in any namespace covers the domain (a second
+ *   one once let a correct restore fail `tls_reused`).
+ * An unread serial or listing fails (hollow-pass-census.test.ts). Reads only
+ * public serials and fingerprints.
  */
 import { spawnSync } from 'node:child_process';
 import tls from 'node:tls';

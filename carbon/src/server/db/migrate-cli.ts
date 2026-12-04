@@ -1,27 +1,13 @@
 /**
- * The migrate step: `node dist/server/migrate-cli.js`. Applies the pending
- * migrations as the database owner, then sets up the app's own role
- * (`app_service`, db/app-service-role.ts), and exits 0 or 1. It runs outside
- * the app process, so the app never holds the owner password (security plan
- * 2026-10-20, R8):
- *
- * - compose: the one-shot `app-migrate` service (same image as the app). The
- *   app starts only after it completed successfully.
- * - k8s: the `migrate` init container of the app pod.
- * - local: `npm run db:migrate` (scripts/db-migrate.ts) runs the same step.
- *
- * Reads its connection from the environment: DB_HOST, DB_PORT (5432),
- * DB_USER (postgres), DB_PASSWORD (the owner's), DB_NAME (postgres), and
- * APP_DB_PASSWORD for `app_service`. It does not load the app's env schema:
- * the step needs none of the app's keys.
- *
- * On a standby (compose-ha, k8s-ha) nothing is applied: the primary's
- * migrations and role arrive by replication, so it exits 0 at once.
- *
- * Connection loss (the db still starting, which an init container sees on
- * a cold deploy) is a dependency wait, as in the app's startup: it waits and
- * looks again. Anything else (rejected credentials, a failed migration)
- * exits 1 with a one-line cause.
+ * The migrate step (`node dist/server/migrate-cli.js`): applies pending
+ * migrations as the owner, sets up `app_service` (db/app-service-role.ts),
+ * exits 0 or 1. It runs outside the app so the app never holds the owner
+ * password (security plan 2026-10-20, R8): compose's one-shot `app-migrate`
+ * service, k8s's `migrate` init container, locally `npm run db:migrate`.
+ * Env: DB_HOST, DB_PORT (5432), DB_USER (postgres), DB_PASSWORD, DB_NAME
+ * (postgres), APP_DB_PASSWORD; not the app's env schema. A standby exits 0
+ * at once (replication brings everything). Connection loss waits and
+ * retries; anything else exits 1 with a one-line cause.
  */
 import { pathToFileURL } from 'node:url';
 import { logger } from '../lib/logger';

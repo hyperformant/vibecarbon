@@ -1,25 +1,13 @@
 /**
- * carbon/backup/tls-retry.sh: the compose TLS issuance scheduler.
- *
- * Traefik never retries a failed first issuance on its own: the default cert
- * is served "until Traefik is restarted" (Traefik ACME docs, Fallback). So a
- * deploy that finishes with TLS pending relies on this cron (every 30 min) to
- * restart Traefik until the apex certificate lands. Its guards:
- *   - a certificate for the apex in acme.json: done, the counter resets;
- *   - a retired node, or a disarmed issuer (compose-ha standby): never issue;
- *   - an apex that does not resolve to this host ("deploy first, point DNS
- *     after"): wait for DNS, neither restarting nor counting;
- *   - a Traefik younger than 5 minutes: never restart it. A restart abandons
- *     an in-flight order, and a fresh Traefik is still inside its first
- *     issuance;
- *   - 48 restarts (24 h): give up, so a permanently broken DNS setup stops
- *     costing Let's Encrypt orders; `vibecarbon status` shows it.
- * It logs a state only when it changes, so a healthy env does not grow the
- * log every 30 minutes.
- *
- * Runs the real script under bash with PATH shims: `docker` records its argv
- * and answers ps, inspect and exec from fixture files; `getent` and
- * `hostname` answer the apex resolution and the host addresses.
+ * carbon/backup/tls-retry.sh, the compose TLS issuance cron (every 30 min).
+ * Traefik never retries a failed first issuance on its own, so this restarts
+ * it until the apex certificate is in acme.json. It never issues on a
+ * retired node or disarmed issuer; waits, uncounted, while the apex does not
+ * resolve here; never restarts a Traefik under 5 minutes old (that abandons
+ * an in-flight order); gives up after 48 restarts (24 h), shown by
+ * `vibecarbon status`. It logs only state changes.
+ * Runs the real script under bash with PATH shims for `docker`, `getent`
+ * and `hostname`, answering from fixture files.
  */
 import { spawnSync } from 'node:child_process';
 import {

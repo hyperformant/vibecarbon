@@ -1,34 +1,19 @@
 /**
- * The stall watch on every up (lib/iac/index.js runUp), on the real Pulumi
- * engine, in the shapes the commands other than scale give it: a file://
- * backend in a tmp dir and the fake cloud's resource plugin (fakecloud/),
- * whose Server stands in for a Vultr instance, as in
- * resize-stall-cancel.test.ts (which pins #631's scale stop).
+ * The stall watch on every up (runUp) in the shapes commands other than
+ * scale give it; same engine and fake cloud as resize-stall-cancel.test.ts.
+ * Why: docs/decisions/2026-12-01-every-command-stops-on-a-stalled-resize-and-a-server-that.md
  *
- * Pinned, with the watch's minutes shrunk to seconds:
- *   (a) a failover's converge, which creates the standby's workers while it
- *       resizes: the stop never terminates Pulumi while a create is in
- *       flight, even once its fallback passed. The create lands in the
- *       state, the stalled update stays only as a pending `updating`
- *       operation, and the stop names the failover and its rerun line;
- *   (b) the up run again, as convergeClusterInfra runs it (a preview, no
- *       refresh first, then the up), after the cloud put the server back on
- *       its old size: it resizes that server in place and creates, replaces
- *       and deletes nothing. A failover's own rerun no longer asks for the
- *       resize at all ((d)); a scale's does;
- *   (c) a deploy's up, whose server stays on but stops answering on its old
- *       size (run 46515843791): the stop says unreachable and names the
- *       deploy; the deploy run again (its up only) after the cloud finished
- *       the resize late changes nothing;
- *   (d) a failover's read of what the standby runs (readStackServerSizes),
- *       after a resize the cloud finished late: it refreshes first, as the up
- *       does, so it reads the size the server runs, not the one the stopped
- *       up left in the state, and an up built on the size it read, planning
- *       from the state that read refreshed (stateRefreshed), resizes nothing
- *       (lib/deploy/failover-sizes.js).
+ * With the watch's minutes shrunk to seconds:
+ *   (a) a failover converge: the stop never kills Pulumi mid-create; the
+ *       create lands, the update stays a pending op, and the stop names the
+ *       failover and its rerun line;
+ *   (b) rerun after the cloud reverted the size: resizes in place only;
+ *   (c) a deploy whose server stops answering: the stop says unreachable,
+ *       and a rerun after the late resize changes nothing;
+ *   (d) failover's readStackServerSizes refreshes first, so it reads the
+ *       running size, and an up built on it resizes nothing.
  *
- * Skipped locally where no pulumi CLI is installed. Under CI the integration
- * job installs it, and a missing CLI fails this test instead of skipping it.
+ * Skipped locally where no pulumi CLI is installed; CI fails without it.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

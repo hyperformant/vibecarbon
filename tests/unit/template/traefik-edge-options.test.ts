@@ -1,34 +1,14 @@
 /**
- * Every Traefik the template runs sets the edge options Traefik warns about.
+ * Every Traefik the template runs sets the edge options Traefik 3.8 warns
+ * about: `global.aliasHeadersStrategy=delete` (it covers every entry point,
+ * the internal one too); `%2F`, `%5C`, `%00`, `%25` refused in paths on every
+ * entry point (`%3B`, `%3F`, `%23` stay allowed for Metabase filter search);
+ * `providers.kubernetescrd.safeNaming=true`.
+ * Why: docs/decisions/2026-12-01-traefik-3-8-is-the-bundled-proxy-and-the-edge-options-it.md
  *
- * Why. Traefik 3.8 logs a warning at every start for each of these left
- * unset, and each one guards a request before any backend sees it:
- *
- * - `global.aliasHeadersStrategy=delete`. Go keeps `X-User-Id`, `X_User_Id`
- *   and `X.User.Id` apart, while CGI, PHP and NGINX style backends read all
- *   three as one variable. ForwardAuth overwrites only the canonical
- *   `X-User-Id`, so a client's `X_User_Id` could stand in for it. Delete drops
- *   every header whose name is not letters, digits and dashes; no backend we
- *   ship reads such a header. The global option covers every entry point,
- *   the internal `traefik` one included, so no entry point sets its own.
- * - Encoded characters in the path. `%2F`, `%5C`, `%00` and `%25` are refused
- *   with a 400 on every entry point: none appears in a real path we serve
- *   (object keys are kind/userId/uuid.ext, auth tokens are url-safe), and the
- *   Metabase add-on's own server already refuses all four. `%3B`, `%3F` and
- *   `%23` stay allowed: Metabase puts the text typed into a dashboard or
- *   question filter search in the path (/api/dashboard/:id/params/:param/
- *   search/:query), its server takes those three, and refusing them would
- *   break a filter search for a value such as "C#". The check never reads
- *   the query string, so OAuth codes and callback URLs pass as sent.
- * - `providers.kubernetescrd.safeNaming=true`. Collision-safe names for what
- *   the CRD provider generates. Nothing we ship refers to a generated name
- *   (no cross-provider `@kubernetescrd` reference, no dashboard or alert on
- *   router names), so the new names change nothing but the names.
- *
- * How. A census over every compose service and k8s container in carbon/ and
- * services/ whose image is Traefik: its flags must carry these values.
- * tests/integration/docker/traefik-file-routes.test.ts runs the compose
- * flags on the bundled Traefik and checks what they do to a request.
+ * A census over every compose service and k8s container in carbon/ and
+ * services/ whose image is Traefik. The compose flags' effect on a request
+ * is checked in tests/integration/docker/traefik-file-routes.test.ts.
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';

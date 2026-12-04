@@ -1,30 +1,14 @@
 /**
- * CD2 hard constraint: no top-level `@pulumi/*` import may enter the
- * provider module graph (base.js, index.js and every provider module).
- * status.js and deploy.js import the provider CLASS at CLI startup on EVERY
- * command; if a Pulumi SDK loaded as a side effect of that import, every
- * command (not just deploy/scale) would pay its load cost, a
- * startup-latency regression.
+ * CD2: no top-level `@pulumi/*` import may enter the provider module graph
+ * (base.js, index.js, every provider). status.js and deploy.js load the
+ * provider class on every command, so a Pulumi SDK there slows them all.
  *
- * Mechanism: every Pulumi package this repo depends on (each `@pulumi/*` and
- * `@pulumiverse/*` in package.json, so a new provider's SDK is covered when
- * it is added there) is replaced by a factory that throws the moment it is
- * actually evaluated. A mock factory runs lazily, the first time some module
- * in the graph resolves that specifier, so this is a runtime assertion of
- * "was this package ever loaded", not a text scan of import statements.
- * Each case starts from a reset module graph, so it evaluates what it
- * imports instead of reading another case's cached copy. Vitest wraps a
- * factory-thrown error in its own "error when mocking a module" diagnostic,
- * which the self-checks match on.
- *
- *   - Importing base.js, providers/index.js or any provider module must NOT
- *     throw: none of them touched a Pulumi package.
- *   - Calling a provider's getComposeProgram()/getK8sProgram(), which
- *     dynamic-imports a program module that DOES import Pulumi at its own
- *     top level by design, MUST throw through the same mock. That is the
- *     self-check: it proves the mocks are armed (not bypassed by module
- *     caching or a wrong specifier), so the "must not throw" cases mean
- *     something. One per tier each registered provider sells.
+ * Every `@pulumi/*` and `@pulumiverse/*` package in package.json is mocked
+ * with a factory that throws when evaluated, from a reset module graph per
+ * case (Vitest wraps the throw as "error when mocking a module"). Importing
+ * the provider modules must not throw; calling getComposeProgram() or
+ * getK8sProgram(), which load Pulumi by design, must throw, proving the
+ * mocks are armed. One self-check per tier each provider sells.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 // Read for the provider ids and tiers only. This load runs before the mocks

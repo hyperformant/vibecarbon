@@ -1,35 +1,16 @@
 /**
- * Independent replication verification for HA deploy modes (compose-ha, k8s-ha).
- *
- * The deploy CLI already probes streaming replication and exits non-zero when
- * it can't establish it — but a green e2e run that trusts that exit code proves
- * nothing on its own. These checks reach the databases directly, over SSH, and
- * assert the replication invariants from the OUTSIDE:
- *
- *   - replication_streaming     — primary's pg_stat_replication has a row in
- *                                 state='streaming' AND the standby reports
- *                                 pg_is_in_recovery() = t.
- *   - replication_data_propagation — a probe row INSERTed on the primary shows
- *                                 up on the standby within a budget (proves the
- *                                 WAL stream actually carries data, not just a
- *                                 walsender handshake).
- *
- * Plus a failover continuity assertion (see runFailoverContinuityCheck): a
- * marker row written on the OLD primary right before `vibecarbon failover` must
- * survive onto the PROMOTED (new) primary.
- *
- * Mode anatomy (how we reach postgres per mode):
- *   compose-ha: postgres is the `db` compose service on each VPS. We SSH to the
- *     VPS and `docker compose exec -T db psql -U postgres`.
- *   k8s-ha:     postgres is pod db-0 (ns vibecarbon) on each
- *     cluster. We SSH to that cluster's MASTER node (k3s API server) and
- *     `kubectl exec ... -- psql -U postgres`. The standby postgres is a
- *     streaming replica, so read-only queries against it are safe.
- *
- * All SSH command strings are built from trusted test config + a sanitized
- * marker id (buildMarkerId strips everything outside [A-Za-z0-9-]), so the
- * single-quoted SQL literal can never break out. Every function fails soft on
- * an SSH/exec error — the check reports fail with a diagnostic, it never throws.
+ * Replication checks for compose-ha and k8s-ha, read over SSH from both
+ * databases, never from the deploy's exit code:
+ *   - replication_streaming: the primary's pg_stat_replication has a
+ *     `streaming` row and the standby's pg_is_in_recovery() is true.
+ *   - replication_data_propagation: a row inserted on the primary reaches the
+ *     standby within a budget.
+ *   - runFailoverContinuityCheck: a marker written on the old primary before
+ *     failover survives onto the promoted one.
+ * compose-ha runs `docker compose exec -T db psql` on each VPS; k8s-ha runs
+ * `kubectl exec` into db-0 from each cluster's master. The marker id is
+ * sanitized (buildMarkerId keeps [A-Za-z0-9-]), so the SQL literal cannot break
+ * out. Every function fails soft and never throws.
  */
 
 import { resolvePair } from '../../../src/lib/cli/resolve-primary.js';

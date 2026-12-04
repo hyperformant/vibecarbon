@@ -1,36 +1,13 @@
 /**
- * Census: the CI workflow's two hand-maintained provider lists must match
- * the provider registry (`tests/config.ts` `e2e.providers`) exactly.
- *
- * Written after Task 8's review (task-8-review.md M-1) found the
- * provider-parallel restructure of `.github/workflows/e2e-us-perf.yml`
- * introduced two literals that don't key off the registry:
- *
- *   - the `provider:` workflow_dispatch input's `options:` list;
- *   - the `fromJSON('["hetzner","digitalocean"]')` array in the matrix
- *     `strategy` expression (the `provider: all` expansion).
- *
- * Spec Part 1 promises "adding provider #3 = one config entry" — without
- * this census, that promise silently stops being true for this one file:
- * a third provider would compile, pass every OTHER census, and still be
- * unreachable from a real dispatch until someone thought to grep this YAML
- * by hand.
- *
- * The `options:` list is real YAML structure, so it's parsed (js-yaml, same
- * idiom as node-version-pins.test.ts / pnpm-version-pins.test.ts). The
- * `fromJSON(...)` literal lives inside a GH Actions EXPRESSION STRING, not
- * YAML structure of its own — `provider: ${{ inputs.provider == 'all' &&
- * fromJSON('[...]') || ... }}` is one scalar string as far as YAML is
- * concerned — so it's extracted with a targeted regex instead. The regex is
- * anchored on `fromJSON('...')` (single-quoted argument) specifically so it
- * does NOT also match the sibling `fromJSON(format('["{0}"]', inputs.provider))`
- * call in the same expression, which names no providers of its own.
- *
- * Family check (2026-08-08): grepped every other `.github/workflows/*.yml`
- * for hetzner/digitalocean literals — none hardcode provider TOKENS (a
- * handful of comments mention the cloud names architecturally, e.g. ARM
- * SKU availability notes in publish-images.yml / publish-db-image.yml).
- * This file is the only CI-topology site that needs a census entry today.
+ * Census: `.github/workflows/e2e-us-perf.yml`'s two hand-kept provider lists
+ * match the registry (`tests/config.ts` `e2e.providers`), so adding a provider
+ * stays one config entry (Task 8 review M-1):
+ *   - the `provider:` workflow_dispatch input's `options:` (parsed with
+ *     js-yaml);
+ *   - the `fromJSON('[...]')` array in the matrix `strategy` expression, one
+ *     YAML scalar, so a regex anchored on the single-quoted argument reads it
+ *     and skips the sibling `fromJSON(format(...))`.
+ * No other workflow hardcodes provider tokens (checked 2026-08-08).
  */
 import { readFileSync } from 'node:fs';
 import { load as loadYaml } from 'js-yaml';

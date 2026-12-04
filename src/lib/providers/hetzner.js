@@ -121,33 +121,10 @@ export class HetznerProvider extends BaseProvider {
   }
 
   // ── IaC program dispatch (CD2) — LAZY, mandatory ────────────────────
-  // hetzner-compose.js/hetzner-k8s.js stay the single implementation of the
-  // Pulumi Automation-API programs; these statics are thin delegations that
-  // dynamic-import the program module (never top-level — see base.js's IAC
-  // PROGRAM DISPATCH block for why) and forward `config` verbatim. Before
-  // CD2 the four call sites (deploy/effects/index.js, deploy/effects/
-  // compose-ha.js, deploy/k8s/k3s.js, scale.js) each named-imported
-  // `buildHetzner*Program` directly; Phase B (DigitalOcean) would have had
-  // to edit all four. Now they resolve the provider class once (providerFor)
-  // and call `Provider.getComposeProgram()`/`getK8sProgram()` — a new
-  // provider only needs to implement these two statics.
-  //
-  // Frozen output contract (Pulumi stack outputs persisted by the
-  // state-tracker; deploy/scale resume reads these back from disk — verified
-  // against the real program return statements, not assumed):
-  //   compose (hetzner-compose.js buildHetznerComposeProgram): serverIp,
-  //     serverId, firewallId, sshKeyId.
-  //   k8s (hetzner-k8s.js buildHetznerK8sProgram): masterIp, masterPrivateIp,
-  //     dbIp, dbPrivateIp, workerIps, floatingIp, networkId,
-  //     sshKeyId, k3sToken, clusterName.
-  //   dbPrivateIp IS exported unconditionally by the program today —
-  //   hardcoded '10.0.1.2' (hetzner-k8s.js return statement), same as
-  //   masterPrivateIp's hardcoded '10.0.1.1'. deployK3s (k3s.js) separately
-  //   destructures `dbPrivateIp = '10.0.1.2'` off the STORED step
-  //   output with a matching default — that default exists for backward
-  //   compatibility with state-tracker files persisted before
-  //   dbPrivateIp was added to the program's output, not because the
-  //   program can omit the key today.
+  // Thin delegations that dynamic-import hetzner-compose.js/hetzner-k8s.js
+  // (never top-level: see base.js's IAC PROGRAM DISPATCH block) and forward
+  // `config` verbatim. Output contract: base.js's same block. The k8s
+  // program hardcodes masterPrivateIp '10.0.1.1' and dbPrivateIp '10.0.1.2'.
 
   /**
    * Lazily build the Pulumi Automation-API program for a single Hetzner
@@ -701,27 +678,12 @@ export class HetznerProvider extends BaseProvider {
   }
 
   /**
-   * THE orderability predicate for one entry of a server type's `locations[]`.
-   *
-   * Two independent flags can each make a SKU unorderable in a location, and
-   * for a long time this only checked the first:
-   *   - `deprecation` — an announced retirement (e.g. the whole `cpx*1` line in
-   *     FSN/NBG/HEL from 2026-01-01). Permanent, and pre-announced.
-   *   - `available`   — live capacity/offering state. Flips WITHOUT notice and
-   *     in both directions. The entire `cx*3` line read `available: false`
-   *     across all three EU locations while this filter ignored the field, so
-   *     the CLI kept offering SKUs the API would refuse to place. That is the
-   *     root cause of "our table has the wrong SKUs in it": picking better
-   *     constants is a patch, reading the flag is the fix.
-   *
-   * Treats a MISSING `available` as orderable — older/other shapes of this
-   * payload omit it, and absence must not empty the catalog. Only an explicit
-   * `false` excludes.
-   *
-   * Single chokepoint on purpose: every offered SKU must pass exactly the same
-   * test the provisioner will apply. tests/unit/providers/hetzner-availability
-   * .test.ts asserts the offer paths never emit a SKU outside this filter's
-   * output.
+   * The one orderability test for an entry of a server type's `locations[]`,
+   * shared by every offer path and the provisioner: excluded when it has a
+   * `deprecation` or an explicit `available: false` (missing counts as
+   * orderable, so an older payload cannot empty the catalog).
+   * tests/unit/providers/hetzner-availability.test.ts holds the offer paths to it.
+   * Why: docs/decisions/2026-08-22-hetzner-offers-only-orderable-skus-and-maps-arm-by-spec.md
    *
    * @param {{deprecation?: unknown, available?: boolean}|string} loc
    * @returns {boolean}
@@ -743,41 +705,16 @@ export class HetznerProvider extends BaseProvider {
   }
 
   /**
-   * Size-preserving ARM (`cax*`) → x86 map. THE single source of truth for the
-   * ARM rescue — see BaseProvider.armToAmd64Equivalent for the contract. If you
-   * are about to add a second ARM→x86 mapping somewhere else, don't: a parallel
-   * one existed briefly and the two disagreed. One map, one owner.
-   *
-   * The mapping is by SPEC, not by numeric suffix. Hetzner's ARM line runs one
-   * family digit "richer" than the AMD shared line at the same suffix, so
-   * `cax<N>1 → cpx<N>1` would silently halve a node's RAM — and for cax11 it
-   * would land on 2 GB, half the node it replaces.
-   *
-   * Targets the CURRENT `cpx*2` generation, not the legacy `cpx*1` one. This is
-   * an orderability requirement, not a preference: `cax*` only ever existed in
-   * fsn1/hel1/nbg1, and those are exactly the locations where Hetzner made the
-   * whole `cpx*1` line unorderable on 2026-01-01. Rescuing onto a SKU Hetzner
-   * will refuse to create defeats the point of the rescue. (The `cx*3` line is
-   * not a candidate either — it reads `available: false` in all three EU
-   * locations. Availability is the binding constraint here; see
-   * fetchServerTypes, which now filters on it.)
-   *
-   * The current generation is also a strictly better spec match than `cpx*1`:
-   * vCPU and RAM are EXACT on all four, with equal-or-larger disk. Nothing here
-   * ever shrinks a node. (ARM specs are Hetzner's, recorded here because the
-   * `cax*` entries were deliberately removed from FALLBACK_SERVER_TYPES.)
+   * The one ARM (`cax*`) to x86 map: by spec, never by suffix, onto the
+   * orderable `cpx*2` line. vCPU and RAM match exactly, disk is equal or
+   * larger. An unmapped `cax*` falls back to DEFAULT_COMPOSE_TYPE.
    *
    *   cax11  2 vCPU /  4 GB /  40 GB  →  cpx22   2 vCPU /  4 GB /  80 GB
    *   cax21  4 vCPU /  8 GB /  80 GB  →  cpx32   4 vCPU /  8 GB / 160 GB
    *   cax31  8 vCPU / 16 GB / 160 GB  →  cpx42   8 vCPU / 16 GB / 320 GB
    *   cax41 16 vCPU / 32 GB / 320 GB  →  cpx62  16 vCPU / 32 GB / 640 GB
    *
-   * Hetzner's ARM line is exactly these four SKUs and is closed as far as
-   * vibecarbon is concerned (nothing in the product *chooses* ARM any more — a
-   * `cax` type can only arrive from an environment provisioned before the
-   * x86-64 standardization, or from a hand-edited `.vibecarbon.json`). An
-   * unmapped `cax*` therefore means a SKU we have never seen; it falls back to
-   * DEFAULT_COMPOSE_TYPE (4 GB), which fits even the observability floor.
+   * Why: docs/decisions/2026-08-22-hetzner-offers-only-orderable-skus-and-maps-arm-by-spec.md
    */
   static ARM_TO_AMD64 = {
     cax11: 'cpx22',
@@ -1111,27 +1048,11 @@ export class HetznerProvider extends BaseProvider {
   }
 
   /**
-   * Delete a server. Two modes, keyed on `waitUntilGone` (merged in C10a;
-   * error message converged in B0-5 — both modes throw
-   * `Failed to delete server: <error.error.message>`):
-   *
-   *   - waitUntilGone=false (DEFAULT — scale semantics): fire the async DELETE
-   *     and return once Hetzner accepts it (202/204/404). Transport is
-   *     `this.apiRequest` (adds the JSON Content-Type header). Verbatim from
-   *     the pre-C10a class method that scale.js calls (src/scale.js —
-   *     old-server teardown + failed-scale cleanup), which never needed the
-   *     VM fully gone before moving on.
-   *
-   *   - waitUntilGone=true (destroy semantics): DELETE then poll GET
-   *     /servers/{id} until 404 (90s budget, fixed 2s interval), returning
-   *     whether the server was present at DELETE time. Transport is a direct
-   *     `fetchWithRetry` DELETE + a deliberately-un-retried raw `fetch` poll
-   *     probe (NOT apiRequest — that would add Content-Type and change the
-   *     probe's retry semantics). From destroy.js's old `hetznerDeleteServer`:
-   *     Hetzner's DELETE is async (returns 202, VM drains for seconds), and a
-   *     destroy→re-deploy cycle that recreates the same-named server before
-   *     the old one is gone 409s with 'server name is already used
-   *     (uniqueness_error)'.
+   * Delete a server; both modes throw `Failed to delete server: <message>`.
+   * Default (scale): return once Hetzner accepts the DELETE (202/204/404).
+   * `waitUntilGone` (destroy): poll GET /servers/{id} until 404 (90 s, every
+   * 2 s) with an un-retried raw `fetch`, since a same-named recreate before
+   * the async teardown ends 409s with `uniqueness_error`.
    *
    * @param {number|string} serverId
    * @param {{waitUntilGone?: boolean}} [options]
@@ -1396,34 +1317,12 @@ export class HetznerProvider extends BaseProvider {
   }
 
   /**
-   * Compute the updated Hetzner firewall rule set admitting the peer db
-   * node's WireGuard tunnel endpoint (udp/51821), or null when no update is
-   * needed. Pure: its callers (k8s-ha's openReplicationFirewallForPeers, run
-   * by the deploy and by scale's tunnel rebuild, and compose-ha's deploy)
-   * fetch the firewall, call this, and PUT the result, for BOTH sides with the
-   * peer swapped (the post-failover reverse re-seed dials the promoted
-   * standby, so its firewall must admit the old primary too). failover.js and
-   * restore.js write no firewall rule over REST; a k8s-ha failover's converge
-   * up keeps this rule because the k8s program declares it
-   * (replicationPeerIpFor).
-   *
-   * Replication moved from a public-IP TCP connection to a point-to-point
-   * WireGuard tunnel (wireguard.js — WG_PORT=51821; 51820 is flannel-wg's), so
-   * this also drops the stale TCP rules from that earlier architecture: the
-   * retired NodePort 30432 rule (SNAT masked the source IP, breaking the /32
-   * pg_hba scope) and the superseded 5433 rule — plus any udp/51821 rule
-   * pointing at a previous peer IP (server replacement; the shared
-   * replaceWireguardPeerRules reconcile, with the stale TCP ports as
-   * Hetzner's `isRetired`). tcp/5432 is NOT
-   * scrubbed: the replication-era direct-5432 rule the scrub once targeted
-   * never worked and predates every live rig.
-   *
-   * (Moved verbatim from deploy/replication.js onto the provider class — see
-   * BaseProvider.buildReplicationFirewallRules for why: the rule-JSON shape is
-   * provider wire knowledge and must never leave the class.)
-   *
-   * Takes the firewall OBJECT (as returned by findFirewallByName), not a
-   * pre-extracted rules array — see BaseProvider's abstract doc.
+   * The Hetzner firewall rules admitting the peer db node's WireGuard
+   * (udp/51821; 51820 is flannel-wg's), or null when already correct. Pure;
+   * callers PUT the result on both sides with the peer swapped, since a
+   * post-failover re-seed dials the promoted standby. Also drops the retired
+   * pre-WireGuard TCP rules (5433, NodePort 30432) as `isRetired`; tcp/5432
+   * is not scrubbed (no live rig ever had that rule).
    * @param {object} firewall - The firewall object as returned by
    *   findFirewallByName. Hetzner's flat `rules` field is extracted here.
    * @param {string} peerIp - The peer database node's public IPv4.

@@ -1,27 +1,13 @@
 /**
  * Capacity resolver for e2e scenarios: picks where each scenario deploys,
- * never what it deploys.
- *
- * The matrix deploys the sizes a customer gets by default. At preflight the
- * resolver reads each provider's live catalog through the provider class
- * (`fetchServerTypes`, the same read the CLI makes) and runs the customer's
- * price picker over it (`cheapestRoleSet`, src/lib/sizing.js). It returns the
- * first preferred region where the picker can place every role the scenario
- * needs (an HA standby goes where the customer's deploy puts it), with
- * `serverType: undefined`: the deploy under test then picks its
- * types itself, cold, exactly as a customer's first deploy does, and records
- * them in `.vibecarbon.json`. The scale step reads that record and looks the
- * target up in the scenario's ladder (`scaleTo`, tests/config.ts) through
- * `deployedScaleTarget`.
- *
- * A region also has to sell the scale target of the type the picker chose
- * there, or the scale step would fail 20 minutes in on a stock-out the
- * preflight could see (the reason this resolver exists: Hetzner capacity
- * shifts through the day).
- *
- * No catalog means no run: a missing token or an API failure fails preflight
- * naming the provider, so the matrix never deploys a type a customer would
- * not get.
+ * never what. At preflight it reads each provider's live catalog
+ * (`fetchServerTypes`) and runs the customer's price picker over it
+ * (`cheapestRoleSet`, src/lib/sizing.js), returning the first preferred region
+ * where every role fits (an HA standby goes where the customer's deploy puts
+ * it) and that also sells the scale target (`scaleTo`, deployedScaleTarget),
+ * so a stock-out fails preflight, not the scale step. `serverType` stays
+ * undefined: the deploy picks types as a customer's does. No catalog fails
+ * preflight, naming the provider.
  */
 import { resolvePair } from '../../../src/lib/cli/resolve-primary.js';
 import { isHATier, isK8sTier } from '../../../src/lib/deploy/tier-registry.js';

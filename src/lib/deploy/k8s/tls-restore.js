@@ -4,32 +4,17 @@
  * the domain is trusted. (The Certificate itself is rendered by
  * src/lib/deploy/renderers/render-tls-certificate.mjs, shared with the GitOps workflow.)
  *
- * The overwrite rule. A restore writes Secret/vibecarbon-tls only when the
- * cluster has none, or has one that does not pass inspectK8sTlsSecret for
- * this deploy's names and issuer: no cert-manager issuer annotation yet (the
- * Secret is not issued), the standby self-signed issuer, another issuer than
- * this Certificate's, unparsable, other names, or under 7 days left. A live
- * Secret that passes is never replaced, not even by a longer-lived snapshot:
- * cert-manager renews it by itself. The write holds the read's verdict as a
- * precondition: an absent Secret is filled with `kubectl create` (a Secret
- * issued meanwhile makes it AlreadyExists, and it is kept), an invalid one
- * with `kubectl replace` at the resourceVersion that was judged (a change
- * meanwhile makes it Conflict, and the change is kept).
- *
- * The snapshot is restored only when it is from this deploy's own issuer
- * (same CA and same provider issuer as the Certificate), and, for the prod
- * CA, only when the chain in its tls.crt reaches a root of the platform
- * store.
- *
- * Key handling. The snapshot is validated in full before anything is written
- * (key matches certificate, exact names, at least 7 days left, not
- * self-signed). The restored Secret goes to kubectl on stdin, never on argv
- * and never through a temp file. Every kubectl command whose output or input
- * can carry key material runs through quietKubectl (quietSshKubectl on the
- * failover promotion, which reaches the cluster over ssh), which prints nothing, not
- * even on failure, and a failure is reported by a fixed phrase, never by the
- * command's output. Nothing here logs: callers print the one line
- * (k8sTlsRestoreLine).
+ * A restore writes Secret/vibecarbon-tls only when the cluster has none, or
+ * one that fails inspectK8sTlsSecret (not issued, self-signed, another
+ * issuer, unparsable, other names, under 7 days). A passing live Secret is
+ * never replaced. The write keeps the read's verdict as a precondition:
+ * `kubectl create` for an absent one, `kubectl replace` at the judged
+ * resourceVersion for an invalid one, so a change meanwhile is kept.
+ * The snapshot must come from this Certificate's own issuer (for the prod
+ * CA, chaining to a platform root) and pass full validation first.
+ * Key material goes on stdin only, through quietKubectl (quietSshKubectl on
+ * failover), which prints nothing, not even on failure, and failures are a
+ * fixed phrase. Nothing here logs: callers print k8sTlsRestoreLine.
  */
 import { spawn } from 'node:child_process';
 import tls from 'node:tls';

@@ -3,22 +3,13 @@
  * Compose scale writes the same marker around its cutover fence
  * (compose/scale-cutover.js), so a killed scale is lifted the same way.
  *
- * A planned failover makes the old primary read-only at the database
- * (fenceDatabaseWrites in replication.js) before it promotes the standby. If
- * the run dies between that fence and the failover journal (SIGINT exits 130,
- * an ssh drop), nothing has promoted, yet the still-serving primary refuses
- * every write, and a redeploy would restart the app onto it. So the fence is
- * recorded before it is applied: `envConfig.ha.writeFence = { node, ip, at }`,
- * written through the same atomic config save as the journal.
- *
- * The marker is cleared when the fence is lifted, and by the role-swap save of
- * a completed failover (the retired node's read-only state then belongs to the
- * retired-node handling). With a journal present the promote may have started,
- * so the marker is left to the journal flow (`vibecarbon failover` finishes it).
- *
- * `vibecarbon failover` and `vibecarbon deploy` lift a stranded fence (marker,
- * no journal); deploy also probes the role primary after bring-up (defence in
- * depth); `vibecarbon status` shows a fenced primary.
+ * A run that dies between the read-only fence and the failover journal
+ * leaves a serving primary that refuses every write. So the fence is recorded
+ * first, `envConfig.ha.writeFence = { node, ip, at }`, through the same atomic
+ * save as the journal. Cleared when lifted or by a completed failover's role
+ * swap; with a journal present it is left to `vibecarbon failover`.
+ * failover and deploy lift a stranded fence (marker, no journal); deploy also
+ * probes the role primary; status shows a fenced primary.
  */
 
 import { updateProjectConfig } from '../config.js';

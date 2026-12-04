@@ -1,23 +1,14 @@
 /**
  * Whether Flux runs a cluster's app, read from the cluster itself.
  *
- * `vibecarbon configure cicd <env>` hands a k8s cluster to Flux: it applies
- * the root GitRepository and the `vibecarbon-base` Kustomization
- * (k8s/flux/clusters/primary/vibecarbon.yaml) in flux-system. From then on
- * Flux applies k8s/base from the vibecarbon/deploy branch, where the build
- * workflow pins the app image to the digest of each green build of main.
- * A `vibecarbon deploy` there must not build, sideload or patch in an image
- * of its own, or apply what Flux applies: Flux would put its own back within
- * minutes, and the deploy would have reported a success that silently came
- * undone.
+ * After `configure cicd`, Flux applies k8s/base from vibecarbon/deploy (the
+ * `vibecarbon-base` Kustomization in flux-system). A deploy there must not
+ * build, sideload or patch in its own image, or apply what Flux applies:
+ * Flux would undo it within minutes after a reported success.
  *
- * The cluster is the record, not the project config: it is right from any
- * checkout and any machine, and for a cluster handed over by someone else.
- * The live Kustomization also says which objects of k8s/base Flux leaves to
- * the CLI (the ones its patches strip with `$patch: delete`: the db
- * StatefulSet, the backup CronJob, the TLS Certificate, the registry and
- * Traefik Deployments, every volume claim), which is what the deploy still
- * applies there.
+ * The cluster is the record, not the project config, so it is right from any
+ * machine. The live Kustomization's `$patch: delete` entries name what Flux
+ * leaves to the CLI (db, backups, TLS, registry, Traefik, volume claims).
  */
 
 /** The Kustomization `configure cicd` applies: its presence is the record. */
@@ -221,19 +212,10 @@ export function mixedGitOpsMessage({ environment, fluxSide }) {
 
 /**
  * Why a cluster is not ready to be handed to Flux, read from the cluster:
- * its app Secret (vibecarbon-app-secrets) does not hold the address
- * `https://<domain>`. Flux applies k8s/base from the branch, whose app reads
- * SITE_URL from that Secret (configure cicd pushes it before the
- * handover). Only a
- * deploy with this version writes the address there; an older one copied
- * .env.local's (often http://localhost:5173, which breaks sign-in, OAuth and
- * every form). A deploy writes the Secret whether Flux runs the cluster or
- * not, so one deploy clears this on a cluster no Flux runs and on one an
- * older `configure cicd` handed to Flux following main alike.
- *
- * Only the Secret is read: what the live app reads SITE_URL from does not
- * matter, since Flux replaces the app with the branch's, and the pod counts
- * are put back after Flux's first apply (settleCountsAfterHandover).
+ * its app Secret (vibecarbon-app-secrets) does not hold `https://<domain>`,
+ * the SITE_URL the branch's app reads (a localhost address breaks sign-in,
+ * OAuth and every form). A deploy writes the Secret, Flux or not, so one
+ * deploy clears this. Only the Secret is read: Flux replaces the live app.
  *
  * @param {{ env: NodeJS.ProcessEnv,
  *   kubectl: (argv: string[], opts: object) => Promise<string | undefined>,

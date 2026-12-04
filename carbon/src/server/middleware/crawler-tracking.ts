@@ -8,31 +8,15 @@ import { logger } from '../lib/logger';
 import type { HonoVariables } from '../types';
 
 /**
- * Hono middleware: record AI/search-crawler document fetches for the admin
- * "AI Visibility" page.
- *
- * Registered as `app.use('*', crawlerTracking)` in `src/server/index.ts`,
- * immediately after the request logger and BEFORE the `/api/*` rate limiters:
- * crawler traffic hits `/`, `/docs/*`, `/llms.txt` and the `.md` mirrors, never
- * the API.
- *
- * Design constraints:
- *  - The insert is fire-and-forget. It is never awaited, so a slow or dead
- *    database adds exactly zero latency to a page render.
- *  - The whole block is wrapped in try/catch. This middleware runs in front of
- *    the ENTIRE site, so an unexpected throw here would 500 every page rather
- *    than lose a metric. Tracking is best-effort by contract.
- *  - Errors are swallowed and logged at most once a minute. A DB blip must not
- *    turn into a log flood or a failed page load.
- *  - A per-crawler hourly cap bounds the damage from a misbehaving bot (or a
- *    spoofed UA) hammering the site. Plain counters + window timestamps,
- *    deliberately no timer: this module must not keep the event loop alive
- *    (see the rate-limiter's setInterval, which tests have to mock away).
- *
- * SECURITY: no IP address and no other request header is stored. Only the
- * crawler name, a bucketed path, and a truncated User-Agent. There is
- * deliberately no personal data here, so the table needs no retention story
- * beyond the prune scheduled in db/migrations/0002_baseline_post.sql.
+ * Record AI/search-crawler document fetches for the admin "AI Visibility"
+ * page. Registered on '*' in src/server/index.ts after the request logger
+ * and before the `/api/*` rate limiters (crawlers never hit the API).
+ * It runs in front of the whole site, so it is best effort: the insert is
+ * never awaited, everything is in try/catch, errors log at most once a
+ * minute, and a per-crawler hourly cap bounds a bot or spoofed UA. No
+ * timers: the module must not keep the event loop alive. Stores only the
+ * crawler name, a bucketed path and a truncated User-Agent, never an IP,
+ * so the prune in db/migrations/0002_baseline_post.sql is the only retention.
  */
 
 /** User-Agent values are attacker-controlled; cap what we persist. */

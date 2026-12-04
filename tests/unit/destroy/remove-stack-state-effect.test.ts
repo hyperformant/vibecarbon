@@ -1,30 +1,15 @@
 /**
- * `removePulumiStackState` destroy effect — the compose tiers' stack-state
- * reconciliation (plan step `remove-stack-state`).
- *
- * Evidence (e2e run 32309395314, vultr compose restore, 2026-08-19): compose
- * destroy reaps its cloud resources via direct provider APIs and — with the
- * state bucket retained (717d49e7) — left stack `civ1`'s state file
- * describing the deleted server/firewall/rules. The restore re-deploy
- * selected that stale stack; terraform-provider-vultr v2.27.1 cannot prune a
- * deleted firewall rule on refresh (404 surfaces as an ERROR), so `pulumi up`
- * tried to delete the stale rules against the live API and failed. The k8s
- * tiers never hit this because destroyStack runs `pulumi destroy` +
- * `removeStack`; this effect gives the compose tiers the same invariant:
- * the thing that deleted the resources also removes the stack record.
- *
- * The GATES matter as much as the removal:
- *   - the stack is kept exactly when the environment's entry is
- *     (entryKeptReason, ENTRY_KEEP_BY_CLASS): a line a re-run can act on (a
- *     server, a firewall) keeps both, and a line it cannot (a refused DNS
- *     delete) keeps neither, so no stack outlives its entry (final review
- *     I1, 2026-11-11);
- *   - recorded s3 backend + unresolvable credentials RETAINS the stack, as an
- *     unverified line that keeps the entry too: removing against the file://
- *     fallback would "succeed" against the wrong backend while the real
- *     stale stack lives on;
- *   - foreign/risk-only ledgers still remove: our own teardown is verified
- *     clean (mirrors destroyExitCode's policy).
+ * `removePulumiStackState`, the compose tiers' plan step `remove-stack-state`:
+ * whatever deleted the resources also removes the stack record, as the k8s
+ * tiers' `pulumi destroy` + `removeStack` do. A stale stack (vultr compose
+ * restore, run 32309395314, 2026-08-19) was selected by the redeploy, and
+ * `pulumi up` failed deleting rules already gone. Gates:
+ *   - the stack is kept exactly when the entry is (entryKeptReason,
+ *     ENTRY_KEEP_BY_CLASS), so no stack outlives its entry (I1, 2026-11-11);
+ *   - a recorded s3 backend with unresolvable credentials keeps the stack as
+ *     an unverified line: removing against the file:// fallback would hit the
+ *     wrong backend;
+ *   - foreign/risk-only ledgers still remove (as destroyExitCode).
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createLeakLedger } from '../../../src/lib/destroy/leak-ledger.js';

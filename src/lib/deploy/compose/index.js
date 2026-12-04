@@ -138,19 +138,11 @@ export async function sshRun(ip, sshKeyPath, command, options = {}) {
 }
 
 /**
- * `sshRun` for commands that MUST succeed.
- *
- * sshRun never throws — it answers `false`. That is deliberate and load-bearing
- * for the retry loops in ha.js, which use `false` as "not ready yet". But it
- * also meant a plain `await sshRun(...)` silently discarded every failure, and
- * a `try { await sshRun(...) } catch {}` wrapped a catch block that can never
- * run. Both shapes were live in the HA replication and failover paths: a failed
- * CREATE ROLE surfaced minutes later as `role "replicator" does not exist`, and
- * failover's anti-split-brain "stop the old primary" step printed success
- * whether or not the old primary was reachable — i.e. exactly when it was not.
- *
- * Use this wherever a failure should abort. Keep plain `sshRun` where `false`
- * is a meaningful answer (probes and poll loops).
+ * `sshRun` for commands that MUST succeed. sshRun answers `false` instead of
+ * throwing, which the poll loops rely on, but a bare `await sshRun(...)` drops
+ * every failure (a failed CREATE ROLE once surfaced minutes later). Use this
+ * wherever a failure should abort; keep plain `sshRun` where `false` is a
+ * meaningful answer.
  *
  * @param {string} ip
  * @param {string} sshKeyPath
@@ -158,8 +150,7 @@ export async function sshRun(ip, sshKeyPath, command, options = {}) {
  * @param {object} [options] - Same options as sshRun, plus `what` for the message.
  * @param {string} [options.what] - Human description used in the thrown error.
  * @param {Function} [options.runImpl] - DI seam for tests, so the throw-on-false
- *   contract is assertable without mocking this module (the same reason #238
- *   moved the port-forward diagnostics onto spawnImpl/fetchImpl).
+ *   contract is assertable without mocking this module.
  * @returns {Promise<string|true>} sshRun's output on success
  */
 export async function sshRunChecked(ip, sshKeyPath, command, options = {}) {
@@ -330,26 +321,14 @@ export async function waitForSSH(host, sshKeyPath, maxAttempts = 30) {
 }
 
 /**
- * Wait for the boot-time cloud-init script to finish.
- *
- * The Hetzner VPS is created with `user_data` that installs ufw + unattended-
- * upgrades and touches `/var/lib/vibecarbon/ready`. `waitForSSH` only tells us
- * sshd is accepting connections — cloud-init may still be mid-way through its
- * runcmd list. Polling for the marker keeps deploy's critical path tight:
- * by the time SSH is up, cloud-init is usually 10-30s away from finishing, and
- * this returns without any apt-get work on our side.
- *
- * If cloud-init fails (marker never appears within the deadline), dump the
- * tail of /var/log/cloud-init-output.log into the error so diagnosis is a
- * one-line log grep for the operator.
+ * Wait for the boot-time cloud-init script to touch `/var/lib/vibecarbon/ready`
+ * (SSH being up does not mean runcmd finished). On a timeout the tail of
+ * /var/log/cloud-init-output.log goes into the error.
  */
 /**
- * Build the setupServer failure error, distinguishing an SSH-connectivity
- * failure (we never reached the box at all) from a genuine cloud-init stall
- * (SSH worked, but the ready marker never appeared). Blaming cloud-init when
- * the real problem is connectivity — a flaky/cell-modem uplink, an outbound
- * port-22 block, a local firewall, or a mismatched SSH key — sends the operator
- * to the wrong place (`cloud-init-output.log` they can't even reach).
+ * Build the setupServer failure error, telling an SSH failure (never reached
+ * the box) from a cloud-init stall, so a connectivity problem never sends the
+ * operator to a log they cannot reach.
  *
  * @param {string} ip
  * @param {boolean} everConnected - did any SSH probe reach the server?
@@ -503,28 +482,12 @@ export async function setupServer(ip, sshKeyPath, timeoutMs) {
 }
 
 /**
- * Authenticate with a container registry on a remote server.
- *
- * Writes credentials directly into `/root/.docker/config.json` rather than
- * invoking `docker login --password-stdin`. `docker login` has two moving
- * parts that have caused silent failures in e2e:
- *
- *   1. SSH stdin-input race — on a freshly-booted VM, the shell can start
- *      reading `docker login`'s prompt before our piped token arrives,
- *      causing docker to hang 30s then exit non-zero.
- *   2. Any `credsStore` / `credsHelpers` entry in `/root/.docker/config.json`
- *      makes `docker login` try to delegate to a helper binary that doesn't
- *      exist on a bare Hetzner VM — login exits 0 but config.json never
- *      gets the new auth entry.
- *
- * The `auths` entry we write here is exactly what `docker login` produces
- * internally (base64 of `username:token`, no encryption). Docker reads it
- * on every pull/manifest-HEAD.
- *
- * Fails loud: if the write fails (unreachable server, permission denied,
- * malformed JSON) we throw. A silent fallback here has burned us on
- * standby GHCR 401s — a loud failure during login is much easier to debug
- * than an `unauthorized` 20 minutes into reconcile.
+ * Authenticate with a container registry on a remote server by writing the
+ * `auths` entry (base64 of `username:token`, what `docker login` writes) into
+ * `/root/.docker/config.json`. `docker login` failed silently in e2e: its
+ * piped token raced the prompt on a fresh VM, and a `credsStore` entry made it
+ * exit 0 without writing. A failed write throws: a silent fallback here once
+ * surfaced as GHCR 401s 20 minutes into reconcile.
  */
 export async function dockerLoginOnServer(ip, sshKeyPath, creds) {
   if (!creds?.username || !creds?.token) return;
@@ -1016,23 +979,11 @@ export async function verifyAppHealth(ip, sshKeyPath, projectName, options = {})
 
 /**
  * Wait until the app reports its migrations applied and its super admin
- * ready (`migrationStatus: 'applied'` and `adminReady: true` on its own
- * /api/health, one probe). The app-migrate step applies db/migrations before
- * the app starts; the app checks the ledger, then creates the admin from
- * ADMIN_EMAIL / ADMIN_PASSWORD, which reach the container through the
- * bundled `app.env` (env_file); the prod overlay refuses to start without them,
- * and deploy's required-env preflight checks them before anything is
- * provisioned. The probe runs inside the app container with its own `node`
- * (see src/lib/deploy/admin-ready.js), so no tunnel or published port is
- * involved.
- *
- * Polls with the shared pollUntil (2 s doubling to 10 s, 150 s budget): the
- * app starts with the stack, migrates, and creates the admin a few seconds
- * after the schema lands. Stops at once when the app reports a terminal
- * status (a failed migration; admin refused, skipped, failed), and throws,
- * with the reason and the app's log tail, if it is not ready: a deploy whose
- * schema is not in place, or that the operator cannot sign in to, is not a
- * successful deploy.
+ * ready on its own /api/health (one probe inside the container, see
+ * src/lib/deploy/admin-ready.js). ADMIN_EMAIL / ADMIN_PASSWORD reach it through
+ * the bundled `app.env`. Polls with pollUntil (2 s doubling to 10 s, 150 s
+ * budget), stops at a terminal status, and throws with the reason and the
+ * app's log tail if it is not ready.
  *
  * @param {string} ip
  * @param {string} sshKeyPath
@@ -1111,44 +1062,22 @@ export async function waitForAdminReady(ip, sshKeyPath, projectName, options = {
 }
 
 /**
- * Pull container images on the remote server. Runs in parallel with the
- * image build to overlap I/O.
- *
- * LOUD ON FAILURE, deliberately. This used to be silenced four layers deep
- * (three `||` fallbacks ending `|| true`, plus `ignoreError: true`), on the
- * theory that `docker compose up` would pull whatever was missing anyway.
- * 2026-08-23 (runs 32614839037 / 32620565774, linode compose-ha) showed
- * where that theory dies: the pull failed silently on a fresh node, and the
- * deploy surfaced two steps later as a wall of daemon `No such image`
- * errors from `up` — with the pull's actual stderr (the only evidence of
- * WHY: rate limit vs DNS vs timeout) discarded. A failed pull now rejects
- * with that stderr attached, so the step that broke is the step that fails.
- *
- * `--ignore-buildable` stays for any service that carries a `build:` section
- * and a local-only tag (built or sideloaded, never pulled; pulling 401s). The
- * db is not one of them: it is the published image and is pulled here.
- * `--policy missing` stays: warm nodes must not re-download ~2GB.
- * Pinned by tests/unit/deploy/pull-images-loud.test.ts.
+ * Pull container images on the remote server, in parallel with the image
+ * build. Loud on failure: a silenced pull once surfaced two steps later as
+ * `No such image` from `up`, with the pull's stderr lost. `--ignore-buildable`
+ * skips local-only `build:` tags (pulling 401s); `--policy missing` keeps warm
+ * nodes from re-downloading. Pinned by tests/unit/deploy/pull-images-loud.test.ts.
+ * Why: docs/decisions/2026-08-23-an-image-pull-is-never-silenced-and-up-never-builds.md
  */
 /**
- * The remote stack pull: every service EXCEPT those that run the app's image.
- * prod.yml resets the app's `build:` (`build: !reset null`), so
- * `--ignore-buildable` does NOT skip it, and `compose pull` ignores
- * `pull_policy: never`; its image is a local-only tag no registry serves. The
- * first loud run (linode 32640636398) showed what that does to a plain
- * `compose pull`: `pull access denied for <project>-app` ABORTS the whole
- * command and every sibling image logs `Interrupted`. Excluding by NAME broke
- * again when app-migrate (#234) began running the same image (every compose-ha
- * deploy, DO e2e 2026-10-31), so the filter is by IMAGE: a service whose
- * image equals app's is never pulled, whatever it is called. The map comes
- * from one `config --format json` (nonAppImageServicesShell): `config
- * --images <svc>` also prints the images of the service's dependencies, so
- * comparing it to app's never matched (#278; DO e2e 2026-11-01).
- * The add-ons the background job starts (addon-services.sh, see
- * services/addon-start.js) are skipped too: the job pulls their images after
- * the core stack is up, off the deploy's critical path.
- * It runs after the bundle upload, through the vc-compose that upload wrote,
- * so it pulls for exactly the stack reconcile.sh brings up.
+ * The remote stack pull: every service except those running the app's image,
+ * a local-only tag no registry serves (`build: !reset null` defeats
+ * `--ignore-buildable`, and pulling it aborts the whole command). The filter is
+ * by IMAGE, not name (app-migrate runs the same image), from one
+ * `config --format json` (nonAppImageServicesShell; `config --images` also
+ * prints dependencies' images). Add-ons the background job starts
+ * (services/addon-start.js) are skipped; the job pulls them later. It runs
+ * through the uploaded vc-compose, so it pulls exactly what reconcile.sh runs.
  * Exported for tests/unit/deploy/pull-images-loud.test.ts, which runs it.
  */
 export function stackPullCommand(remoteDir) {
@@ -1262,19 +1191,10 @@ export async function destroyCompose(ip, sshKeyPath, projectName) {
 
 /**
  * Build the shell command that runs the wal-g base backup on a Compose VPS.
- *
- * `carbon/backup/compose-backup.sh` is the SINGLE source of truth for the
- * backup logic (guard + PGUSER=postgres + wal-g backup-push + delete
- * retain, plus a flock and set -e). This builder is a thin, quote-safe
- * wrapper so the on-demand path and the cron path run byte-identical commands.
- *
- * The `RETAIN=<n>` prefix binds to `bash` (a real command, so the assignment
- * is exported into the script's environment) — NOT to `cd` (a builtin, where
- * it would be discarded). The script reads it via `${RETAIN:-7}`.
- *
- * Invoking via `bash backup/compose-backup.sh` (relative to remoteDir, which
- * we cd into) means the script's exec bit is irrelevant — same lesson as
- * wal-archive.sh. The bundle ships it to `${remoteDir}/backup/`.
+ * `carbon/backup/compose-backup.sh` holds all the logic; this quote-safe
+ * wrapper makes the on-demand and cron paths run identical commands.
+ * `RETAIN=<n>` binds to `bash` (exported), not to the `cd` builtin, and running
+ * `bash backup/...` makes the exec bit irrelevant.
  *
  * @param {string} remoteDir  Absolute path to the project directory on the VPS
  *                            (e.g. /opt/myapp)
@@ -1292,43 +1212,18 @@ export function composeBackupCmd(remoteDir, retain = 7, { lockWaitS } = {}) {
 }
 
 /**
- * Trigger a wal-g base backup on a Compose VPS via compose-backup.sh, and
- * report what it did.
- *
- * wal-g pushes the backup directly to S3 from inside the db container —
- * there is no local archive to scp or upload. The script prints one
- * result marker (src/lib/walg/backup-result.js), and the return value
- * is that marker: `{ result: 'pushed', name }` or `{ result: 'skipped',
- * reason }`. A skip (no S3 target, a standby, a db in recovery, another
- * backup holding the lock: exit 75) is NOT a backup; callers read `.result`
- * (census: tests/unit/backup/backup-result-consumed-census.test.ts).
- *
- * A retention failure after a good push exits 1 with the pushed marker
- * already printed. The base IS in the bucket, so this returns `pushed` with
- * `retentionError` (the script's one-line cause) instead of throwing: a pushed
- * base must never read as "no backup" to scale or destroy, and
- * `vibecarbon backup` fails the command on it. It is not retried either: a
- * retry would push a second base.
- *
- * FAILURE MUST PROPAGATE. A failed push, a refusal (retired node, backup
- * fence) or a run with no marker throws. This used the string-command
- * `sshRun` once, which returns `false` instead of throwing — so a failed
- * `backup-push` resolved as a SUCCESS, and a scale went on to restore an
- * OLDER base and destroy the old server. `sshRunAsync` throws on remote
- * non-zero.
- *
- * SSH RETRY: only a connection that provably never started the remote command
- * (runWithTransportRetry: exit 255 plus a pre-exec wording). sshRunAsync's own
- * ladder is switched off (`retries: 1`) here: it retries on
- * /timed out|timeout/ anywhere in the message, which carries the REMOTE
- * stderr, so a wal-g "i/o timeout" during retention (after a pushed base)
- * re-ran the whole script and pushed a second base.
- *
- * The push is wrapped in the object-storage staleness retry for the same
- * reason the restore's fetch is: `wal-g backup-push` LISTs the prefix before
- * writing — a read-after-write against a bucket that may have been created
- * minutes ago. See src/lib/deploy/walg-staleness.js. Only a run that printed
- * no marker is retried.
+ * Trigger a wal-g base backup on a Compose VPS via compose-backup.sh and return
+ * its result marker (src/lib/walg/backup-result.js): `pushed` with a name, or
+ * `skipped` with a reason (no S3 target, a standby, recovery, lock held: exit
+ * 75). A skip is not a backup; callers read `.result`
+ * (tests/unit/backup/backup-result-consumed-census.test.ts). A retention
+ * failure after a good push returns `pushed` with `retentionError`, never a
+ * throw or a retry (a retry would push a second base). Any other failure, a
+ * refusal or a missing marker throws: a swallowed failed push once let a scale
+ * restore an older base and destroy the old server. SSH retries only a
+ * connection that never started the command (runWithTransportRetry;
+ * sshRunAsync's own ladder is off, since it matched wal-g's "i/o timeout").
+ * The staleness retry (walg-staleness.js) reruns only a run with no marker.
  *
  * @param {string} ip
  * @param {string} sshKeyPath
@@ -1337,7 +1232,7 @@ export function composeBackupCmd(remoteDir, retain = 7, { lockWaitS } = {}) {
  * @param {number} [options.retain]  Days of base backups to keep (default 7).
  * @param {number} [options.lockWaitS]  Seconds to wait for another backup run's
  *   lock before skipping (LOCK_WAIT); added to the ssh timeout. Omitted: skip
- *   at once (today's behaviour).
+ *   at once.
  * @param {number[]} [options.staleRetryDelaysMs]  Test seam for the staleness
  *   retry ladder; production callers omit it.
  * @returns {Promise<{result: 'pushed', name: string, retentionError?: string} | {result: 'skipped', reason: string}>}
@@ -1388,16 +1283,8 @@ export async function backupCompose(ip, sshKeyPath, projectName, options = {}) {
 }
 
 /**
- * Set up the automated wal-g backup cron, and the TLS retry cron, on the VPS.
- *
- * Installs a crontab entry that runs compose-backup.sh on the configured
- * schedule — the SAME builder the on-demand path uses, so there is exactly
- * one quoting/invocation path. No awscli required — wal-g already has S3
- * credentials via env vars in docker-compose.yml.
- *
- * The cron line contains no single quotes (the builder is plain
- * `cd … && RETAIN=N bash …`), so it is installed quote-safely by piping the
- * new crontab through stdin (heredoc) rather than wrapping it in `echo '…'`.
+ * Set up the wal-g backup cron (compose-backup.sh through the on-demand path's
+ * builder) and the TLS retry cron; the crontab is piped through stdin.
  *
  * @param {string} ip
  * @param {string} sshKeyPath
@@ -1406,11 +1293,10 @@ export async function backupCompose(ip, sshKeyPath, projectName, options = {}) {
  * @param {string} [backupConfig.schedule]
  * @param {number} [backupConfig.retentionDays]
  * @param {object} [opts]
- * @param {string|null} [opts.domain] the env's apex: the tls-retry line is
- *   installed only with one (no domain, no TLS to retry), validated with the
- *   CLI's hostname rule before it goes into the crontab.
+ * @param {string|null} [opts.domain] the env's apex, required for the tls-retry
+ *   line and validated with the CLI's hostname rule.
  * @param {(ip: string, key: string, script: string, o: object) => unknown} [opts.runScript=sshRunScript]
- *   Injectable script runner — defaults to the real SSH runner; overridden in unit tests.
+ *   Injectable script runner, overridden in unit tests.
  */
 export async function setupComposeBackupCron(ip, sshKeyPath, projectName, backupConfig, opts = {}) {
   const { runScript = sshRunScript, domain = null } = opts;
@@ -1465,42 +1351,17 @@ export async function setupComposeBackupCron(ip, sshKeyPath, projectName, backup
 
 /**
  * Build the script that restores one NAMED wal-g base backup into a compose
- * db volume without destroying the live cluster before the backup is proven
- * (H2a, C1). It runs inside a throwaway db container (`docker compose run
- * --rm ... db bash /restore.sh`), which mounts the real <project>_db_data
- * volume at $PGDATA.
- *
- *   1. Take `$PGDATA/.vc-restore.lock` (flock): one restore at a time.
- *   2. `wal-g backup-fetch` the named backup into `$PGDATA/.vc-restore`. The
- *      only thing removed before it is that staging dir; no cluster entry
- *      moves. A failed fetch clears staging and exits non-zero.
- *   3. Prove the staged tree (PG_VERSION), drop any `.vc-*` entry it carries
- *      (a base pushed while a restore's dirs sat in PGDATA), write the
- *      recovery config and recovery.signal into it.
- *   4. Settle and swap under `.vc-restore-in-progress`. What PGDATA holds
- *      decides where its entries go:
- *        - a marker reading "in", or a `.vc-prev` with no marker: PGDATA holds
- *          an UNPROVEN copy (the CLI renames a proven restore's `.vc-prev` to
- *          `.vc-discard` before anything else, so a surviving `.vc-prev` always
- *          means its restore never proved itself); the copy goes to
- *          `.vc-discard`, `.vc-prev` (the database from before) is kept;
- *        - a marker reading anything else: the live cluster was half moved
- *          into `.vc-prev`; finish that;
- *        - otherwise: the live cluster moves to `.vc-prev` (not created when
- *          PGDATA holds nothing, as on a fresh cluster).
- *      Then the staged entries move into PGDATA, the marker goes, and
- *      `.vc-discard` is removed. A boot that finds the marker with no restore
- *      running refuses (carbon/volumes/db/db-guard.sh).
- *
- * PGDATA is the volume's mount point, so it cannot be renamed: staging, the
- * previous cluster and the discard live inside it, and the swap moves
- * entries. Nothing here removes `.vc-prev`; the CLI does, once the restored
- * database promoted and proved writable. The k8s walg-restore init container
- * in carbon/k8s/base/db/statefulset.yaml runs the same prelude, staged and
- * swap steps (tests/unit/deploy/restore-destroy-before-verify-census.test.ts,
- * tests/unit/walg/restore-script-states.test.ts).
- *
- * Pure (no I/O) so it can be tested without SSH.
+ * db volume without destroying the live cluster before it is proven (H2a, C1).
+ * In a throwaway db container, under a flock on `$PGDATA/.vc-restore.lock`, it
+ * fetches into `$PGDATA/.vc-restore` (a failed fetch clears only that), proves
+ * PG_VERSION, drops stray `.vc-*` entries and writes the recovery config. The
+ * swap, under `.vc-restore-in-progress`, sends an unproven copy (marker "in",
+ * or `.vc-prev` with no marker) to `.vc-discard`, finishes a half move, or
+ * moves the live cluster to `.vc-prev`. PGDATA is a mount point, so entries
+ * move, never the dir. Only the CLI removes `.vc-prev`, once writable. The k8s
+ * walg-restore init container runs the same steps
+ * (tests/unit/deploy/restore-destroy-before-verify-census.test.ts,
+ * tests/unit/walg/restore-script-states.test.ts). Pure, no I/O.
  *
  * @param {{ backup: string, recoveryConf: string, lineage: string }} args  `backup`
  *   is a wal-g backup name resolved by the CLI (never LATEST), `recoveryConf`
@@ -1725,28 +1586,18 @@ async function composeVolumeFreeBytes(ip, sshKeyPath) {
 
 /**
  * Restore one named wal-g base backup via Docker Compose, with full archive
- * recovery. Postgres replays WAL from S3 via restore_command and promotes to
- * read-write at the end of WAL or the PITR target.
- *
- * Order: free-space check (when the size is known), stop app + db, staged
- * fetch and swap (composeRestoreScript), start db, wait for promotion, prove
- * it writable (`assertWritable`), remove the previous cluster, ANALYZE, rerun
- * app-migrate, start the app. A fetch that fails leaves the live cluster in
- * place, and the db and app are started again before the error propagates.
- *
- * S3 credentials are read from the db container's environment (sourced from
- * the project .env file); the container already has WALG_S3_PREFIX_BASE +
- * AWS_*, and the script sources walg-env.sh with RESTORE_LINEAGE.
+ * recovery: stop app and db, staged fetch and swap (composeRestoreScript),
+ * start db, wait for promotion, prove it writable, remove the previous
+ * cluster, ANALYZE, rerun app-migrate, start the app. A failed fetch leaves the
+ * live cluster in place and restarts db and app before the error propagates.
  *
  * @param {string} ip
  * @param {string} sshKeyPath
  * @param {string} projectName
  * @param {{ backup: string, lineage: string, target: 'latest' | string, recoveryConf: string, requiredBytes?: number, assertWritable: () => Promise<'writable' | 'lifted' | 'unknown'> }} restore
- *   `backup`: the resolved base backup name. `lineage`: the system identifier
- *   whose archive folder holds it. `target`: 'latest' or the
- *   ISO-8601 PITR instant, for messages. `recoveryConf`: renderRecoveryConf's
- *   text. `requiredBytes`: the backup's uncompressed size, for the free-space
- *   check. `assertWritable`: the proof that runs before `.vc-prev` goes.
+ *   `lineage`: the system identifier whose folder holds `backup`. `target`:
+ *   'latest' or the PITR instant, for messages. `requiredBytes`: for the
+ *   free-space check. `assertWritable`: runs before `.vc-prev` goes.
  * @param {object} [options]
  * @param {number[]} [options.staleRetryDelaysMs]  Test seam for the
  *   object-storage staleness retry ladder; production callers omit it.

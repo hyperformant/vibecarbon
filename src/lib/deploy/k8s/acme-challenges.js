@@ -1,38 +1,16 @@
 /**
  * cert-manager ACME Challenges, read for two jobs.
  *
- * 1. Naming why an Order failed (the ACME watchdog, ./acme-order-recovery.js).
- *    Let's Encrypt's reason lands on the Challenge, never on an Order a failed
- *    Challenge turned invalid: the order controller copies only the ACME
- *    order's state onto the Order (pkg/controller/acmeorders/sync.go,
- *    updateOrderStatusFromACMEOrder, cert-manager v1.21.3), so
- *    `Order.status.reason` stays empty and the CertificateRequest's message
- *    ends in `order is in "invalid" state: ` with nothing after it (hetzner
- *    k8s-ha, CI run 42426102569, 2026-11-08). The Challenge holds the reason:
- *    `Error accepting authorization: <ACME problem>` after a failed
- *    validation (acmechallenges/sync.go, handleAuthorizationError), the
- *    authorization's own error detail when cert-manager reads it back
- *    (syncChallengeStatus), or the last self-check failure while it waits.
+ * 1. Naming why an Order failed (./acme-order-recovery.js). In cert-manager
+ *    v1.21.3 the reason lands only on the Challenge (`Error accepting
+ *    authorization: ...`, or the last self-check failure); the Order's
+ *    reason stays empty. A failed Order's Challenges stay until the watchdog
+ *    deletes the CertificateRequest or the next issuance cycle does, so
+ *    reading them at that poll is enough; nothing is recorded between polls.
  *
- *    The Challenges are still there when the watchdog finds the Order
- *    failed, so nothing is recorded between polls. In v1.21.3 the order
- *    controller does nothing at all for an Order in a failure state; it
- *    deletes its Challenges only once the Order is valid and holds its
- *    certificate (deleteAllChallenges). The challenge controller never
- *    deletes its own object: a finished Challenge keeps its state and reason
- *    and only loses its finalizer. Challenges go with their owner chain
- *    (Challenge, Order, CertificateRequest), and the request goes only when
- *    the watchdog deletes it, after it has logged, or when cert-manager starts
- *    the next issuance cycle (requestmanager, deleteCurrentFailedRequests),
- *    which removes the failed Order with them, so the watchdog has nothing
- *    left to report.
- *
- * 2. Holding the deploy's Traefik restart while a Challenge is live (k3s.js,
- *    applyK3sManifests step 10). Traefik serves the HTTP-01 token Let's
- *    Encrypt fetches, and the Certificate is created earlier, by the base
- *    apply, so a challenge can be in flight when the restart comes. A
- *    force-deleted Traefik leaves port 80 closed until its replacement
- *    starts, and a validation that lands in that gap fails the order.
+ * 2. Holding the deploy's Traefik restart while a Challenge is live (k3s.js
+ *    applyK3sManifests step 10): Traefik serves the HTTP-01 token, and port
+ *    80 is closed until its replacement starts, which fails the order.
  *
  * Every function here is read-only and never throws.
  */

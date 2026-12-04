@@ -300,34 +300,13 @@ function mergePnpmSettings(existing, incoming) {
 }
 
 /**
- * Restate the build-script allow/deny lists in the form pnpm 11 reads.
- *
- * SECURITY / CORRECTNESS: pnpm 11 REPLACED `onlyBuiltDependencies`,
- * `neverBuiltDependencies` and `ignoredBuiltDependencies` with a single
- * `allowBuilds` map, and it does not fall back to the old names — it silently
- * treats them as absent. Under pnpm 11 that is not a warning: unlisted
- * dependencies whose build scripts were skipped make the install EXIT NONZERO
- * with ERR_PNPM_IGNORED_BUILDS. Measured 2026-07-31 against the template's real
- * graph on pnpm 11.18.0:
- *
- *   onlyBuiltDependencies only  -> "Ignored build scripts: esbuild@0.28.1,
- *                                  vue-demi@0.14.10", install exits 1
- *   + allowBuilds               -> exits 0, esbuild's native binary is built
- *
- * That is what broke the first real-infra e2e run of the npm template: the
- * generated project's `docker build` installs pnpm from the HOST's version, so
- * a pnpm-11 host produced an image whose `pnpm install --frozen-lockfile`
- * could not complete. pnpm 10 ignored the same condition with a warning, which
- * is why it went unnoticed.
- *
- * BOTH forms are emitted rather than swapping: `MIN_PNPM_MAJOR` is 10, pnpm 10
- * reads only the old names, and pnpm 11 accepts the old names being present
- * alongside `allowBuilds` without so much as a deprecation notice (verified on
- * 10.32.1 and 11.18.0). Dropping the old names would break every pnpm-10 user.
- *
- * Derived rather than authored so the template keeps ONE list per decision —
- * a package allowed here and forgotten there is the drift this whole module
- * exists to prevent.
+ * Restate the build-script allow/deny lists as pnpm 11's `allowBuilds` map.
+ * pnpm 11 ignores `onlyBuiltDependencies` and its siblings and fails the
+ * install (ERR_PNPM_IGNORED_BUILDS) on a skipped build, so a pnpm-11 host's
+ * Docker build failed. Both forms are emitted: pnpm 10 (MIN_PNPM_MAJOR) reads
+ * only the old names, and pnpm 11 accepts them beside `allowBuilds`. Derived,
+ * so the template keeps one list per decision.
+ * Why: docs/decisions/2026-07-31-pnpm-projects-carry-allowbuilds-beside-the-old-build-lists.md
  */
 function deriveAllowBuilds(settings) {
   const allowBuilds = {};
@@ -352,24 +331,12 @@ const PNPM_WORKSPACE_HEADER = `# pnpm settings, including the dependency-securit
 `;
 
 /**
- * Move the `pnpm` block out of package.json and into pnpm-workspace.yaml.
- *
- * Called for `-pm pnpm` projects only. The block is deleted from package.json
- * rather than duplicated: keeping both would leave two maps of security pins to
- * drift apart, and pnpm 11 warns on every install about the one it ignores.
- *
- * No `packages:` key is emitted — pnpm reads a settings-only workspace file
- * fine (verified on 10.5.2 and 11.18.0), and adding `packages: ['.']` would
- * turn a plain project into a workspace root, where `pnpm add` starts demanding
- * `-w`. Idempotent: re-running against an already-migrated project is a no-op,
- * so `upgrade` can call it unconditionally.
- *
- * An EXISTING file is merged, not overwritten. `upgrade` re-stamps the
- * template's `pnpm` block into package.json and then calls this, so a wholesale
- * write would delete whatever the user had put in the workspace file —
- * including the build approvals `pnpm approve-builds` records there. An npm
- * user's `overrides` additions already survive upgrade via the package.json
- * deep-merge; this is the pnpm user's half of that guarantee.
+ * Move the `pnpm` block out of package.json into pnpm-workspace.yaml
+ * (`-pm pnpm` only): two copies would drift, and pnpm 11 warns about the one
+ * it ignores. No `packages:` key, which would make the project a workspace
+ * root (`pnpm add` would demand `-w`). Idempotent, so `upgrade` calls it
+ * always; an existing file is merged, keeping the user's settings and the
+ * approvals `pnpm approve-builds` records there.
  *
  * @param {string} projectDir
  * @param {{ warn?: (message: string) => void }} [options]
@@ -440,27 +407,12 @@ export const LOCKFILE_NAMES = {
 };
 
 /**
- * Write the template's committed lockfile into a freshly scaffolded project.
- *
- * `create` used to produce this by running a full `npm install` in the new
- * project — ~1 minute of wall clock, plus an `npm ci --dry-run` convergence
- * loop, on every single scaffold. That work was always redundant: `create`
- * never touches `dependencies` or `devDependencies`, so a generated project's
- * tree is by definition the template's tree. Resolving it again per-user only
- * bought a DIFFERENT answer each time — every project shipped whatever the
- * floating ranges happened to resolve to that minute, a tree nothing had
- * tested. Copying the committed lock instead makes `create` near-instant AND
- * starts every project on the exact tree CI exercises.
- *
- * npm strips a lockfile from the ROOT of a published tarball, but not one
- * nested under carbon/ — verified against npm 12. The template's lock ships
- * because .npmignore no longer excludes it; tests/unit/template pins that.
- *
- * Only `name` needs patching. The root `packages[""]` block carries exactly
- * name/version/dependencies/devDependencies/engines, and `create` rewrites
- * none of the others (its `scripts` and `packageManager` edits don't appear in
- * a lockfile at all). npm's own serialization is 2-space JSON with a trailing
- * newline, so this round-trips byte-identically to what npm would have written.
+ * Write the template's committed lockfile into a new project, so `create`
+ * skips a minute-long `npm install` and every project starts on the exact tree
+ * CI tests (`create` never changes the dependencies). npm keeps a lockfile
+ * nested under carbon/ in the tarball (tests/unit/template pins that
+ * .npmignore ships it). Only `name` is patched; npm's 2-space JSON with a
+ * trailing newline round-trips byte-identically.
  *
  * @param {string} templateDir - the carbon/ template root
  * @param {string} projectDir
@@ -487,25 +439,12 @@ export function writeTemplateLockfile(templateDir, projectDir, projectName, { ve
 }
 
 /**
- * Seed an EXISTING npm project's package-lock.json from the template's, under
- * the project's own name and version — the `upgrade` counterpart of what
- * `create` does with writeTemplateLockfile.
- *
- * Why not just `npm install` against the project's current lock: an upgrade
- * bumps template dependencies, and npm then re-resolves the changed subtrees
- * against everything the stale lock already pinned. That is where ERESOLVE
- * lives — vibecarbon-web 2026-09-15: @vitejs/plugin-react 6.0.5→6.1.1 pulled
- * the optional @rolldown/plugin-babel peer chain, which wanted @babel/core 8
- * against the lock's 7, and the upgrade's install AND the Docker `npm ci` both
- * died on it. A from-scratch resolve (no lock) is no escape on npm 11: its
- * allow-remote=none default refuses tailwind's tarball-URL optional dep.
- *
- * The template's lock already resolves the exact dependency set the upgrade
- * just merged in (template versions win on shared keys), and it is verified
- * against `npm ci` before it ships. Start from it; the follow-up
- * `npm install` then only has to add whatever the project carries beyond the
- * template, which is incremental and small. Project-only dependencies are
- * re-resolved by that install — the price of a clean base.
+ * Seed an existing npm project's lockfile from the template's, under its own
+ * name and version: `upgrade`'s counterpart of writeTemplateLockfile. An
+ * install against the stale lock re-resolves changed subtrees against old pins
+ * and can die on ERESOLVE, and a lockless resolve is refused by npm 11's
+ * allow-remote=none. The follow-up `npm install` then adds only what the
+ * project carries beyond the template.
  *
  * @param {string} templateDir
  * @param {string} projectDir
@@ -527,25 +466,13 @@ export function seedLockfileFromTemplate(templateDir, projectDir) {
 export const MAX_LOCKFILE_PASSES = 5;
 
 /**
- * Guarantee the project has the lockfile its Dockerfile is about to COPY.
- *
- * The generated Dockerfile does `COPY package.json <lockfile> ./` and then a
- * strict `npm ci` / `--frozen-lockfile` install. With no lockfile on disk the
- * build dies at the COPY step with a raw BuildKit "file not found" — after the
- * operator has already answered every deploy prompt and, on the cloud paths,
- * after infrastructure exists. So this runs as a deploy preflight instead:
- * early, before any resource is created, where the failure is still free.
- *
- * A project scaffolded by `vibecarbon create` normally arrives with its
- * lockfile already committed. This covers the paths where it doesn't — a
- * `create -skip-lockfile`, a clone that gitignored it, a hand-rolled project.
- *
- * `create` generates its lockfile through this too. npm gets a convergence
- * loop: npm's optional-peer subtrees can need more than one pass before
- * `npm ci` accepts the result, and a lockfile npm itself rejects would fail the
- * Docker build and the scaffolded CI workflow (both install with a strict
- * `npm ci`). Validating here means the operator learns about it while they can
- * still act.
+ * Make sure the project has the lockfile its Dockerfile COPYs. Without one the
+ * build dies at the COPY, after the prompts and, on cloud paths, after infra
+ * exists, so this runs as a deploy preflight. It covers `create
+ * -skip-lockfile`, a gitignored lockfile and hand-rolled projects; `create`
+ * uses it too. npm gets a convergence loop: optional-peer subtrees can need
+ * several passes before a strict `npm ci` (Docker build, scaffolded CI)
+ * accepts the result.
  *
  * @param {string} projectDir
  * @param {'npm'|'pnpm'|'bun'} packageManager

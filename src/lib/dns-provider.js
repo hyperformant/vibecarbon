@@ -1,26 +1,12 @@
 /**
- * DNS-provider registry + dispatch.
- *
- * Single source of truth for automated-DNS backends, mirroring
- * providers/index.js#PROVIDERS on the compute axis. Each `DNS_PROVIDERS`
- * row maps a DNS provider id to its backend module (uniform surface:
- * getZones, setupSimple, setupHA, upsertApexAndWildcard, createDNSRecord,
- * deleteDNSRecord, deleteApexAndWildcard — contract-tested),
- * the operator credential env var, and the compute provider whose token it
- * can alias.
- *
- * Dispatch is throw-on-unknown: 'manual' and unrecognized ids are ERRORS
- * here — callers gate automated-DNS flows behind `hasAutomatedDns(id)`
- * first. The pre-convergence silent fallback (everything non-cloudflare
- * resolved to the hetzner module) is deliberately gone — same
- * de-defaulting doctrine as the compute axis (2026-08-08 DNS seam
- * convergence; the dns-seam-audit plan).
- *
- * The same-token rule: a compute-backed DNS provider (hetzner,
- * digitalocean, linode, vultr, scaleway) uses the SAME API token as its
- * compute sibling — `resolveDnsToken` aliases the in-hand compute token when
- * the clouds match and falls back to the row's tokenEnv otherwise. Cloudflare
- * has no compute sibling and always resolves from its env.
+ * DNS-provider registry and dispatch, the DNS twin of providers/index.js
+ * PROVIDERS. Each `DNS_PROVIDERS` row maps an id to its backend module (one
+ * contract-tested surface), its credential env var, and the compute provider
+ * whose token it shares. Dispatch throws on 'manual' and unknown ids; callers
+ * gate on `hasAutomatedDns(id)`, with no silent fallback backend.
+ * Same-token rule: a compute-backed DNS provider uses its compute sibling's
+ * token (`resolveDnsToken` aliases it when the clouds match, else reads the
+ * row's tokenEnv). Cloudflare always reads its own env.
  */
 
 import { readOperatorVar } from './operator-env.js';
@@ -246,28 +232,13 @@ export function resolveDnsToken(dnsProvider, { computeProviderId, computeToken }
 }
 
 /**
- * The `operator-env.js` scopes/keys a deploy must validate for a given DNS
- * selection, BEFORE any DNS credential is read for real (a zone lookup, the
- * guided-setup's live verify) — mirrors `resolveDnsToken`'s own same-token
- * comparison exactly, so a scope is asked for if and only if
- * `resolveDnsToken` would actually go read something for it.
- *
- * Three cases:
- *   - Not automated (manual/unknown/absent `dnsProvider`): nothing to check.
- *   - Same-token rule applies (`row.computeProviderId === computeProviderId`,
- *     e.g. Hetzner compute + Hetzner DNS): the DNS backend reads the SAME
- *     token this deploy's own `provider:<computeProviderId>` scope already
- *     covers — no separate scope or key.
- *   - Backend has no compute sibling (Cloudflare): its own scope
- *     (`dns:<dnsProvider>`), which validates every key registered under it.
- *   - Cross-cloud NATIVE DNS (e.g. DigitalOcean compute + Hetzner DNS —
- *     `row.computeProviderId` truthy but NOT this deploy's compute
- *     provider): `resolveDnsToken` falls through to the row's lone
- *     `tokenEnv`, read from a DIFFERENT provider's env var that no scope
- *     this deploy uses otherwise covers. Checking that ONE key (not the
- *     whole `provider:<row.computeProviderId>` scope) is deliberate — the
- *     whole scope would additionally demand that OTHER cloud's S3/
- *     object-storage keys, which this deploy never reads.
+ * The `operator-env.js` scopes/keys a deploy must validate for a DNS selection
+ * before any DNS credential is read, matching `resolveDnsToken` exactly:
+ *   - not automated: nothing.
+ *   - same cloud as compute: the `provider:<id>` scope already covers it.
+ *   - no compute sibling (Cloudflare): its own `dns:<dnsProvider>` scope.
+ *   - another cloud's native DNS: only that row's `tokenEnv` key, never the
+ *     whole provider scope, which would also demand its unused S3 keys.
  *
  * @param {string|null|undefined} dnsProvider
  * @param {string|null|undefined} computeProviderId - providerIdFor(...) of
@@ -287,21 +258,11 @@ export function operatorConfigForDns(dnsProvider, computeProviderId) {
 }
 
 /**
- * The shared middle of every operator-config-hygiene gate that has ALREADY
- * resolved a provider/DNS pair: "this provider's own scope, plus whatever
- * its DNS backend needs" — `provider:<providerId>` (skipped when no
- * provider is known yet) plus `operatorConfigForDns`'s scopes/keys (skipped
- * when no DNS provider is known, or when `providerId` is absent — the
- * cross-cloud/same-token logic above needs a compute provider to compare
- * against).
- *
- * Extracted so Gate 1 (`src/deploy.js`, before `gatherDeploymentConfig`'s
- * first network call) and `status`'s Configuration line (`src/status.js`)
- * derive the exact same scopes/keys for the exact same provider+DNS pair
- * instead of two hand-rolled copies of this `if` pair drifting apart.
- * Callers still add their own always-known scopes (`access`/`tls`/`state`,
- * `registry`) and pick their own `presence` — this only knows about the
- * provider/DNS half.
+ * The provider/DNS half of every operator-config gate that has resolved a
+ * pair: `provider:<providerId>` (when known) plus `operatorConfigForDns`'s
+ * scopes/keys (only with both ids). Shared by Gate 1 (`src/deploy.js`) and
+ * `status`'s Configuration line (`src/status.js`) so they cannot drift;
+ * callers add their own scopes and `presence`.
  *
  * @param {string|null|undefined} providerId
  * @param {string|null|undefined} dnsProvider
@@ -334,19 +295,12 @@ export function getDnsGuidedSetup(dnsProvider) {
 }
 
 /**
- * Find which REGISTERED backend already serves `domain`, by asking every one
- * whose credential is in hand and keeping the most specific zone found.
- *
- * Exists for Scaleway's external-domain onboarding, where the ownership TXT
- * must be published at the domain's CURRENT DNS host — a host that is very
- * often another backend we already drive, in which case the CLI can write the
- * record itself instead of printing instructions. Registry-driven on purpose:
- * the caller never learns a provider id it has to branch on, and a sixth
- * backend becomes a candidate host automatically.
- *
- * Failures are per-backend and silent: a revoked token or an unreachable API
- * means "not this one", never an aborted search. Callers treat null as "we
- * don't manage this domain's DNS" and fall back to manual instructions.
+ * Find which registered backend already serves `domain`: ask every one whose
+ * credential is in hand and keep the most specific zone. Used by Scaleway's
+ * external-domain onboarding, whose ownership TXT must go to the domain's
+ * current DNS host; if we drive that host, the CLI writes it itself. Failures
+ * are per backend and silent ("not this one"); null means "we don't manage
+ * this domain's DNS" and the caller prints manual instructions.
  *
  * @param {string} domain - FQDN to locate (trailing dot tolerated)
  * @param {object} [options]

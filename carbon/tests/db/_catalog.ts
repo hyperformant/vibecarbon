@@ -1,26 +1,14 @@
 import type pg from 'pg';
 
 /**
- * A deterministic dump of every schema object the migrations own, read from
- * pg_catalog: schemas, extensions, roles, tables and sequences (with RLS
- * flags and ACLs), columns, constraints, indexes, policies, functions (full
- * definitions and ACLs), triggers, default privileges, pg_cron jobs and the
- * app_settings keys the baseline seeds.
- *
- * tests/db/migrations.test.ts compares it with
- * tests/db/fixtures/baseline-catalog.json, which was first captured from a
- * database migrated by the old hand-written SQL files and is the contract the
- * drizzle-kit baseline has to reproduce.
- *
- * Left out by construction: the `drizzle` schema (the migration ledger, which
- * only the new runner creates), oids and job ids, and app_settings values
- * (other db suites write them). ACL entries are sorted, so only who holds
- * which privilege counts, not the order the grants ran in.
- *
- * Scoped to what the baseline owns, so rows other suites leave behind (a
- * role, a setting) cannot make the comparison depend on test order: roles
- * are the ones the baseline creates (BASELINE_ROLES), settings the keys it
- * seeds (BASELINE_SETTINGS). A dropped seed or role still shows as missing.
+ * A deterministic pg_catalog dump of every schema object the migrations own
+ * (schemas, extensions, roles, tables, sequences, columns, constraints,
+ * indexes, policies, functions, triggers, default privileges, pg_cron jobs,
+ * seeded app_settings keys). tests/db/migrations.test.ts compares it with
+ * tests/db/fixtures/baseline-catalog.json. Left out: the `drizzle` schema,
+ * oids, job ids and app_settings values; ACLs are sorted. Only baseline
+ * roles (BASELINE_ROLES) and keys (BASELINE_SETTINGS) are read, so other
+ * suites' leftovers cannot make results order-dependent.
  */
 
 /** Roles the baseline creates (the image owns `postgres`). */

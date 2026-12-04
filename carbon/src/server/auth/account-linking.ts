@@ -6,36 +6,17 @@ import { account, session, twoFactor, user, verification } from '../db/schema';
 import { logger } from '../lib/logger';
 
 /**
- * Account pre-hijacking defence for social sign-in.
+ * Account pre-hijacking defence for social sign-in. Sign-up is open and
+ * emails are unverified without SMTP, so an attacker can register the
+ * victim's address with a password before the victim links Google or
+ * Microsoft onto it by email.
  *
- * Sign-up is open, and without SMTP an email address is never verified. So
- * an attacker can register victim@example.com with a password first. When
- * the victim later signs in with Google or Microsoft, Better Auth links
- * that provider onto the existing account by email, and the attacker's
- * password would still open it.
- *
- * Two parts:
- * - auth/index.ts allows implicit linking only when the provider asserts the
- *   email is verified (`trustedProviders: []`, so no provider is trusted by
- *   name), which is what lets this hook rely on the link proving ownership.
- * - this function, run as the `account.create.before` database hook, so it
- *   finishes BEFORE the social account row is written: if the account is
- *   being linked onto a user whose email was never verified and who has a
- *   password, that password was set by someone who never proved they own
- *   the address. In ONE transaction it deletes that credential, ends all the
- *   user's sessions (the attacker's included) and marks the email verified.
- *
- * Fail closed: if the cleanup fails, the transaction rolls back, the error
- * is logged and rethrown, and Better Auth does not write the link or create
- * a session (the sign-in fails; nothing changed). Better Auth does not hand
- * its own insert to our transaction, so the two are not one transaction;
- * the only gap is "cleanup committed, then the link insert failed", which
- * leaves the attacker cut out and the victim free to retry.
- *
- * Trade-off: an unverified password user who links a provider on purpose
- * also loses the password and signs in with the provider from then on (or
- * sets a new password through reset).
- *
+ * auth/index.ts links implicitly only on a provider-verified email
+ * (`trustedProviders: []`). This `account.create.before` hook then, in ONE
+ * transaction, removes the password of an unverified user being linked,
+ * ends all their sessions and marks the email verified. Fail closed: on
+ * error it rolls back and rethrows, so no link and no session. A linked
+ * unverified password user loses the password too (reset sets a new one).
  * Returns true when it removed a credential.
  */
 export async function secureSocialLink(linked: {
@@ -84,31 +65,18 @@ export async function secureSocialLink(linked: {
 }
 
 /**
- * Close the race with the cleanup above. A password sign-in reads the
- * credential hash, spends time verifying it, then inserts its session. If
- * the cleanup commits in between, that insert still succeeds (it only
- * waited on the cleanup's row lock) and the attacker would hold a live
- * session on the now-verified account. The same holds for every endpoint
- * that issues a session on the strength of the password, or of a session
- * the password created. So after every session one of those creates, check
- * that what it rests on still exists; if not, delete the session and fail
- * the request.
+ * Closes the race with the cleanup above: a session issued on the strength
+ * of a password (or of a session the password created) may commit after the
+ * cleanup deleted that password. After each such session, check its basis
+ * still exists; if not, delete the session and fail the request.
  *
- * Both orderings are covered, and this depends on two things in the schema
- * and the cleanup: session.user_id is a foreign key to "user", so inserting
- * a session takes a KEY SHARE lock on the user row, and the cleanup holds
- * that row FOR UPDATE for its whole transaction. Those locks conflict, so a
- * session insert either commits before the cleanup's DELETE runs (and is
- * deleted by it) or waits until the cleanup commits (and is deleted here).
- * Dropping that foreign key, or the FOR UPDATE, reopens the race.
- *
- * Better Auth does not record how a session was authenticated, so this
- * keys on the endpoint path. tests/structural/auth-session-paths.test.ts
- * lists every place the installed Better Auth creates a session and fails
- * when a new one appears, so an upgrade cannot add an unclassified path.
- *
- * Runs as the `session.create.after` database hook; the thrown error ends
- * the request before its cookie is set.
+ * This relies on session.user_id being a foreign key to "user" (an insert
+ * takes KEY SHARE on the user row) and the cleanup holding that row FOR
+ * UPDATE: dropping either reopens the race. Better Auth does not record how
+ * a session was authenticated, so this keys on the endpoint path;
+ * tests/structural/auth-session-paths.test.ts fails on any new session path.
+ * Runs as the `session.create.after` hook; the throw ends the request
+ * before its cookie is set.
  */
 
 /** Sessions issued because the password was just checked: the password must survive. */
@@ -242,32 +210,18 @@ export function refuseCredentialUnlinkRow(
 }
 
 /**
- * The magic-link side of the pre-hijacking defence.
- *
- * Better Auth's magic-link verify has its own version of secureSocialLink
- * (dist/db/revoke-unproven-account-access.mjs): when the link proves an
- * address whose account was never verified, it deletes every account link
- * (the attacker's password included) and every session, then marks the
- * email verified. It does not touch the second factor, so an attacker who
- * pre-registered the address and enrolled their own authenticator would
- * leave it behind: the owner could not remove it (that needs aal2, which
- * needs the attacker's codes). This finishes the job: it removes the
- * factor and its trusted-device records, and turns 2FA off. First it
- * clears an expired cleanup lock (clearExpiredCleanupLock), so Better
- * Auth's own cleanup is never skipped for one a dead process left.
+ * The magic-link side of the pre-hijacking defence. Better Auth's
+ * magic-link verify removes an unverified account's links and sessions but
+ * leaves its second factor, so an attacker's pre-enrolled authenticator
+ * would lock the owner out of aal2. This removes the factor and its
+ * trusted devices and turns 2FA off, after clearing an expired cleanup lock
+ * (clearExpiredCleanupLock) so Better Auth never skips its own cleanup.
  *
  * Fail closed and retryable: it runs from a before hook on
- * /magic-link/verify (auth/assurance.ts), BEFORE the link is used up and
- * before the email is marked verified. If it fails, the link is refused
- * unused and the account stays unverified, so the owner's retry runs it
- * again. (Better Auth's user-update before hook cannot do this: it gets
- * only the new values, not which user.) The `user.update.after` hook in
- * auth/index.ts runs it once more after the email is marked verified, best
- * effort, for a factor enrolled in the milliseconds between the two.
- *
- * Social sign-in never reaches that helper (secureSocialLink above covers
- * it, second factor included), and the two cannot fight: each deletes
- * rows the other may already have deleted.
+ * /magic-link/verify (auth/assurance.ts), before the link is used up or the
+ * email verified, so a failure refuses the link and the retry redoes it.
+ * auth/index.ts's `user.update.after` runs it again, best effort, for a
+ * factor enrolled in between. It and secureSocialLink only delete rows.
  */
 export async function dropUnprovenSecondFactor(email: string): Promise<void> {
   const [owner] = await adminDb

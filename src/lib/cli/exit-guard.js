@@ -1,33 +1,12 @@
 /**
- * Last-resort backstop against SILENT SUCCESS.
- *
- * Node exits 0 when its event loop drains, whether or not the work it was
- * doing ever finished. An unsettled `await` with nothing left to keep the
- * loop alive therefore reads to a caller — a CI job, the e2e harness, an
- * operator's `&&` chain — as a completed, successful run. The 2026-08-11
- * v1/vultr matrix hit exactly that: a clack password prompt on an EOF stdin
- * neither resolved nor cancelled, the loop drained, and `vibecarbon deploy`
- * exited 0 in 1.1s having provisioned nothing. Only the e2e's own "no server
- * IPs in .vibecarbon.json" check noticed.
- *
- * `assertInteractiveStdin` fixes the prompt case at its source with a real
- * error message. This module fixes the DRAIN class: if the command promise
- * has not settled by the time node runs out of work, the run did not
- * complete and must not report success.
- *
- * SCOPE — this catches the event-loop DRAIN only. A hang that keeps a
- * referenced handle alive (an open socket, a pending timer, a child process
- * still attached) never reaches `beforeExit` at all: that process hangs
- * forever rather than exiting, which is a different failure mode and out of
- * scope here — an external timeout is what catches those.
- *
- * `beforeExit` is the right hook precisely because it does NOT fire for
- * `process.exit()` — deliberate exits (including the cancel/decline paths
- * below) stay untouched. It fires only on the natural drain.
- *
- * The cancel and decline paths below are the same class seen from the other
- * side: a run the operator aborted, or explicitly refused, must not report
- * success either.
+ * Backstop against silent success: Node exits 0 when its event loop drains,
+ * even with the command's promise unsettled, so a run that never finished
+ * would look successful to CI or an `&&` chain. If the command has not
+ * settled at `beforeExit`, the run fails. `beforeExit` does not fire for
+ * `process.exit()`, so deliberate exits are untouched. A hang that keeps a
+ * handle alive never drains; an external timeout catches that. The cancel
+ * and decline paths below follow the same rule: an aborted run is no success.
+ * Why: docs/history.md, "A prompt with no terminal fails loudly".
  */
 import * as p from '@clack/prompts';
 

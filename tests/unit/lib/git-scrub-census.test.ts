@@ -1,34 +1,15 @@
 /**
- * Git-context scrub census.
- *
- * GIT_DIR (and GIT_WORK_TREE, GIT_INDEX_FILE, ...) override cwd. git exports
- * them while running hooks, and users run the CLI from husky/lefthook hooks
- * while this repo's own pre-push runs the integration suite. A git command
- * spawned with the inherited env therefore acts on the HOST repo instead of
- * the project: `git init` re-initialises the host, `rev-parse HEAD` answers
- * about the wrong tree, and `core.bare` was flipped once this way.
- *
- * So every git invocation must scrub: `runCommand(..., { cleanEnv: true })`
- * or `env: gitSafeEnv()` for direct execFileSync/spawn callers (tests use
- * gitScrubbedEnv() from tests/_shared/git-env.ts).
- *
- * The walk finds invocations by CALL SHAPE (a balanced-paren scan over every
- * .js/.ts file), not by a hand list, so a new call site is covered the moment it is
- * written:
- *   - gh counts too: it resolves the repo by running git internally (`gh repo
- *     view`, `gh run list`, `gh secret set`, `gh repo create --source=.`), so
- *     an inherited GIT_DIR makes it answer about, or push to, the host repo.
- *     Every gh call is scrubbed, including API-only ones: it is free, and a
- *     list of "which gh calls touch the local repo" would drift.
- *   - a spawner (runCommand, runCommandAsync, execFileSync, execSync, spawn,
- *     spawnSync, execFile, exec, execa...) whose first argument is the string
- *     'git', a string/template starting with "git ", an array starting with
- *     'git', or a buildGitAddArgv(...) / buildGitAddNamedArgv(...) call.
- *
- * Scope: all of src/ and bin/; in tests/ every git run in a TEMP repo. A test
- * git call that is read-only against THIS checkout (no cwd, or cwd is the repo
- * root constant) is deliberately out of scope: the host repo is exactly the
- * repo it means to read.
+ * Git-context scrub census. git exports GIT_DIR (and GIT_WORK_TREE,
+ * GIT_INDEX_FILE, ...) while running hooks, and they override cwd, so a git
+ * spawned with the inherited env acts on the HOST repo (it once flipped
+ * `core.bare`). Every git call scrubs: `runCommand(..., { cleanEnv: true })`,
+ * `env: gitSafeEnv()`, or gitScrubbedEnv() in tests (tests/_shared/git-env.ts).
+ * Found by call shape (a balanced-paren scan of every .js/.ts file): every gh
+ * call (gh runs git internally), and every spawner (runCommand, execFileSync,
+ * spawn, execa...) whose first argument is 'git', starts with "git ", or is
+ * buildGitAddArgv(...) / buildGitAddNamedArgv(...). Scope: src/, bin/, and
+ * tests' temp repos; a read-only test git call against this checkout is out.
+ * Why: docs/decisions/2026-07-30-test-git-processes-never-touch-the-real-repository.md
  */
 import { readFileSync, statSync } from 'node:fs';
 import { basename, join, relative, sep } from 'node:path';

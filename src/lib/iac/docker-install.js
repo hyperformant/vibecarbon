@@ -1,30 +1,14 @@
 /**
- * The one Docker install every compose server runs, on every provider.
- *
- * Every compose server boots plain Ubuntu 26.04 and installs the latest Docker
- * from Docker's own stable apt repo, spliced into the shared cloud-init's
- * `runcmd:` list. Why one install and not each provider's prebuilt image: the
- * deploy's image delivery (src/lib/deploy/layer-delta-remote.sh) runs
- * `docker save --platform` on the server, which needs Docker 28+, and Hetzner's
- * prebuilt `docker-ce` app image shipped 27.5.1 (2026-11-04 e2e:
- * `unknown flag: --platform`).
- *
- * No version is pinned, on purpose: a Docker security fix reaches the next new
- * server without a CLI release. tests/unit/iac/docker-install-census.test.ts
- * fails on a pin.
- *
- * The daemon's config is not here: the shared cloud-init writes
- * /etc/docker/daemon.json (log cap, classic image store) in write_files, which
- * runs before this install, so the daemon the package starts already uses it.
- * tests/unit/iac/docker-daemon-config-census.test.ts holds that order.
- *
- * Boot refreshes only what it installs: the apt update is limited to Docker's
- * own source and runs with Ubuntu's post-update hooks silenced; cloud-init no
- * longer does a `package_update`. The other packages we use (ufw,
- * unattended-upgrades) are already installed on the images we boot; Hetzner and
- * Linode ship no apt lists at all. If the Docker install cannot find a package,
- * a plain full update is the fallback (see aptInstallOrRefresh).
- *
+ * The one Docker install every compose server runs, on every provider: plain
+ * Ubuntu 26.04 plus the latest Docker from Docker's stable apt repo, spliced
+ * into the shared cloud-init's `runcmd:`. Not a provider's prebuilt image:
+ * layer-delta-remote.sh's `docker save --platform` needs Docker 28+, and
+ * Hetzner's `docker-ce` image shipped 27.5.1. No version pin, so a security
+ * fix needs no CLI release (tests/unit/iac/docker-install-census.test.ts).
+ * /etc/docker/daemon.json is written earlier in write_files
+ * (tests/unit/iac/docker-daemon-config-census.test.ts). The apt update reads
+ * only Docker's source with post-update hooks silenced; a missing package
+ * falls back to a full update (aptInstallOrRefresh).
  * ASCII-only: DigitalOcean and Scaleway user data must be pure ASCII.
  */
 import { aptInstallOrRefresh, aptQuietUpdate } from '../deploy/apt.js';

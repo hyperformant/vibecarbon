@@ -899,30 +899,14 @@ async function promptPlausible(env, ctx = {}) {
 // 00005_localization_languages.sql.)
 
 /**
- * CI/CD setup — bootstraps the project's GitHub repo (if missing), installs
- * the canonical GHA workflows, rewrites image references with the real owner,
- * and records the opt-in flag. Absorbs everything the legacy `vibecarbon add
- * cicd` did; that command is gone (CI/CD is an external service, so it lives
- * here in `configure`, not in `add` which is for local containers).
- *
- * Flow:
- *   1. Verify `gh` CLI is installed + authenticated
- *   2. Resolve owner: existing remote → use it; otherwise prompt + create repo
- *      via `gh repo create` (with `git init` + initial commit if needed)
- *   3. Rewrite ghcr.io / github.com image refs in compose + k8s manifests
- *   4. Install `.github/workflows/vibecarbon-build.yml`
- *   5. Set `cicdEnabled: true` in `.vibecarbon.json`
- *
- * After this, `vibecarbon deploy` for compose prompts Direct/Push per-deploy
- * (push becomes the default once CI/CD is configured). K8s and K8s-HA deploys
- * are local-first via deployK3s and ignore CI/CD entirely — this feature is
- * purely additive: it adds the git-push deploy path for compose, and lays
- * down GHA workflow files in the repo for teams that want them.
- *
- * No secret goes to GitHub, here or in `configure cicd <env>`: a k8s cluster
- * pulls with Flux, and `vibecarbon deploy <env>` applies its secrets from
- * .env.local. The cloud provider token never goes to GitHub at all
- * (`vibecarbon deploy` hands it to the cluster itself).
+ * CI/CD setup: verify `gh`; take the owner from the origin remote, or prompt
+ * and `gh repo create` (with `git init` and a first commit if needed);
+ * rewrite ghcr.io / github.com image refs in compose and k8s manifests;
+ * install `.github/workflows/vibecarbon-build.yml`; set `cicdEnabled: true`.
+ * Purely additive: deploys stay local-first, a compose deploy can ship the
+ * image the workflow built, and k8s pulls via `configure cicd <env>`. No
+ * secret or provider token ever goes to GitHub.
+ * Why: docs/decisions/2026-11-26-ci-cd-on-k8s-is-pull-only.md
  */
 async function promptCicd() {
   p.log.info(c.bold('CI/CD (GitHub Actions)'));
@@ -1547,35 +1531,16 @@ async function main(cliArgs) {
 // ============================================================================
 
 /**
- * Set up CI/CD, in one or two stages depending on what the project runs.
- *
- * There is ONE CI/CD feature here, not two. Stage 1 installs the GitHub
- * Actions build workflow and is identical to the interactive wizard's CI/CD
- * entry (it calls the same function). Stage 2 layers Flux onto
- * a live Kubernetes cluster so future commits reconcile from inside it.
- *
- * The two stages differ in WHERE the deploy happens, which is why Stage 2 is
- * Kubernetes-only. Compose CD is push-based: Actions builds the image and
- * deploys to the server. Flux is pull-based: Actions only builds and pushes,
- * and a controller running in the cluster reconciles. Flux is a Kubernetes
- * controller with no Compose equivalent, so there is nothing to install for a
- * Compose project — not a restriction, just an absent concept.
- *
- * Usage:
+ * Set up CI/CD: one feature, one or two stages.
  *   vibecarbon configure cicd          Stage 1 only. Every mode.
  *   vibecarbon configure cicd <env>    Stage 1, then Stage 2 if <env> is k8s.
- *
- * Stage 1 runs in every mode, and Stage 2 is reachable only on k8s / k8s-ha
- * environments.
- *
- * Pre-conditions:
- *   - Project is initialized (`.vibecarbon.json` exists).
- *   - `gh` CLI is authenticated and the project has a GitHub origin.
- *   - For Stage 2 only: the env was deployed from this machine, so each
- *     cluster's kubeconfig is here: `.vibecarbon/kubeconfig-<env>`, or on
- *     k8s-ha one per side, `kubeconfig-<env>-primary` and `-standby`. A side
- *     whose kubeconfig is missing is skipped; with none, nothing is handed
- *     over.
+ * Stage 1 installs the GitHub Actions build workflow (the same function as
+ * the wizard's CI/CD entry). Stage 2 hands a live k8s cluster to Flux, which
+ * pulls; compose CD is push-based and has no Flux equivalent. Needs
+ * `.vibecarbon.json`, an authenticated `gh` and a GitHub origin; Stage 2 also
+ * needs the kubeconfig the deploy left here (`.vibecarbon/kubeconfig-<env>`,
+ * or `-primary`/`-standby` on k8s-ha): a side without one is skipped.
+ * Why: docs/decisions/2026-11-26-ci-cd-on-k8s-is-pull-only.md
  */
 export async function runConfigureCicd(envName) {
   // Project guard runs before banner so an accidental `vibecarbon

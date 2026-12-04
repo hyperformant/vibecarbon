@@ -18,37 +18,19 @@ import { createTempDir } from '../../_shared/temp-dir.js';
 import { certManagerLeaderStdout } from '../helpers/cert-manager-leader-fixture.js';
 
 /**
- * Integration-style unit tests for applyK3sManifests deploy-time behavior:
+ * applyK3sManifests deploy-time behavior:
  *
- *   #1 — the one image delivery (deliverImage: a layer delta into the
- *        master, then `ctr images push` into its registry) starts after the
- *        registry pod is Ready and runs CONCURRENTLY with the CA apply, the
- *        observability apply and the CA rollout, and is AWAITED before the
- *        deployment/app patch, the first reference to the tag, so a failed
- *        delivery fails the deploy before any pod asks for the image.
+ *   #1 deliverImage (layer delta into the master, then `ctr images push`)
+ *      starts once the registry pod is Ready, runs concurrently with the CA
+ *      and observability applies and the CA rollout, and is awaited before the
+ *      deployment/app patch, the first reference to the tag.
+ *   #2 (Task 8) the carbon-autoscaler config Secret is applied via stdin as
+ *      plain JSON, the autoscaler image is re-pinned with `set image` after its
+ *      apply, and one rollout status wait gates it (no `--nodes=`, no HCLOUD_*).
  *
- *   #2 — the carbon-autoscaler config Secret is applied via stdin as PLAIN
- *        JSON (Task 8: retired the old base64-encoded legacy CA config
- *        Secret + the `--nodes`/HCLOUD_* argv-and-env patch entirely), the
- *        autoscaler image is re-pinned via `set image` AFTER
- *        `apply of cluster-autoscaler`, and exactly one rollout status wait
- *        gates the roll (no `--nodes=` patch, no HCLOUD_* env upsert).
- *
- * Every shell-out in applyK3sManifests ultimately reaches node's `spawn` —
- * either directly (cert-manager wait, rollout status,
- * kubectl exec, port-forward) or via command.js `runCommandAsync`
- * (kubectl/helm/docker-tag/pkill). So mocking ONLY `spawn` drives the whole
- * function: the fake child succeeds everywhere and captures every stdin
- * write (so tests can inspect the Secret YAML piped via `apply -f -`).
- * retry.js / perf.js / command.js / fs stay real; the temp projectDir carries
- * the real db StatefulSet that renderK8sBase reads. The image delivery is the
- * one exception: deliverImage (layer-delta.js) is mocked, so its own ssh and
- * `docker save` children never reach the spawn mock; its call is logged into
- * cmdCalls as ['deliverImage'] so it orders against the kubectl calls.
- *
- * Admin: applyK3sManifests no longer provisions an account. It waits for
- * the app to report its super admin ready (`kubectl exec deploy/app … node
- * -e`, see awaitAppAdminReady), which the spawn mock answers with exit 0.
+ * Only `spawn` is mocked (every shell-out reaches it; it records stdin), plus
+ * deliverImage, logged into cmdCalls as ['deliverImage']. The admin wait
+ * (awaitAppAdminReady's `kubectl exec`) gets exit 0.
  */
 
 vi.mock('node:child_process', async () => {

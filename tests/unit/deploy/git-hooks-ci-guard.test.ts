@@ -42,27 +42,12 @@ describe('git hooks', () => {
 });
 
 /**
- * Same class, second surface: npm lifecycle scripts.
- *
- * `prepublishOnly` ran the whole unit suite + lint, and `npm publish` fires it
- * — so semantic-release hit it too. Release run 32607476095 got past the git
- * hook (guarded above) and died here instead, on
- * tests/unit/e2e/staging-ca-trust.test.ts — three tests that were GREEN in
- * test.yml on the identical commit.
- *
- * WHY they failed there is NOT established. The obvious theory — that the test
- * reads ambient NODE_EXTRA_CA_CERTS and npm's lifecycle sets it — was tested
- * on 2026-08-23 and DISPROVED: the suite passes with that variable set. Some
- * other difference in npm's lifecycle context is responsible and nobody has
- * isolated it. Recorded as unknown rather than guessed, because it was guessed
- * confidently once already.
- *
- * The guard stands either way: the gate should not run there whatever the
- * cause, since test.yml already proved that commit green.
- *
- * Any lifecycle script that runs the suite must skip under CI, for the same
- * reason the hooks must: release.yml already refuses to publish unless
- * test.yml is green for that commit.
+ * Same class, second surface: npm lifecycle scripts. Any lifecycle script
+ * that runs the suite skips under CI: release.yml already refuses to publish
+ * unless test.yml is green for the commit. Release run 32607476095 died in
+ * `prepublishOnly` on tests green in test.yml on the same commit; why is
+ * unknown (ambient NODE_EXTRA_CA_CERTS was tested on 2026-08-23 and ruled out).
+ * Why: docs/decisions/2026-08-22-git-hooks-and-the-publish-suite-never-run-in-ci.md
  */
 describe('npm lifecycle gates', () => {
   const scripts = JSON.parse(readRepoFile('package.json')).scripts as Record<string, string>;

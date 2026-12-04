@@ -1,40 +1,15 @@
 /**
- * One place that decides what a state-backend failure was and what may be done
- * about it.
+ * Decides once what a state-backend failure was and what may be done about
+ * it. Classification is pure and total; callers act on it, never re-derive it.
  *
- * WHY THIS EXISTS. The previous design answered this question in seven nested
- * recovery branches, each inside its own catch block. Two properties of that
- * shape caused the 2026-08-15 failure of run 31898658781 and are structurally
- * unfixable by adding an eighth branch:
- *
- *   1. Every branch re-answered the mutation-safety question — did cloud
- *      resources change before this failed? — independently, from a string.
- *      With N branches that is N analyses that can disagree.
- *   2. A recovery invoked from inside another recovery's catch block could not
- *      reach the handler that knew the right answer. The re-run helper's own
- *      post-update outputs read failed with `no stack named`, and the handler
- *      holding exactly that recovery was the catch block it was already inside.
- *
- * So: classification is pure, total, and happens once. Callers act on the
- * result; they do not re-derive it.
- *
- * THE MUTATION-SAFETY RULE, stated once. `pulumi up` resolves the stack, loads
- * the checkpoint and takes the lock BEFORE it loads the program, spawns a
- * language host or starts a provider plugin. A failure from the `up` verb at
- * one of those reads is therefore PRE-mutation and re-running is not a
- * double-provision risk. The Automation API then runs `pulumi stack output`
- * AFTER the update succeeds — a failure from the `stack` verb is POST-mutation,
- * where re-running could read stale-empty state and provision everything a
- * second time, and the only safe recovery is a read-only re-read.
- *
- * `unknown` is the fail-safe and means "not provably pre-mutation". The
- * recogniser set is always a lagging subset of the failure set, so anything
- * unrecognised must land here.
- *
- * Every signature below is an incident that actually happened. The evidence
- * lives in tests/unit/iac/fixtures/state-error-corpus.ts, which quotes each
- * one verbatim with its date. Change a rule here and that corpus tells you
- * which incident you just stopped handling.
+ * Mutation safety: `pulumi up` resolves the stack, loads the checkpoint and
+ * takes the lock before it starts the program or a provider, so an `up`-verb
+ * failure there is pre-mutation and safe to rerun. A `stack`-verb failure
+ * (the outputs read after a successful update) is post-mutation: only a
+ * read-only re-read is safe. `unknown` means "not provably pre-mutation".
+ * Every signature is a real incident, quoted with its date in
+ * tests/unit/iac/fixtures/state-error-corpus.ts.
+ * Why: docs/decisions/2026-08-15-state-backend-failures-are-classified-once.md
  */
 
 /** What actually went wrong, at the storage layer. */

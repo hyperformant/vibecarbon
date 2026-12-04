@@ -1,64 +1,21 @@
 #!/usr/bin/env node
 /**
- * The planning step of .github/workflows/version-channel.yml: read what is
- * published, read upstream, and say what the next lists are and what has to be
- * copied into ghcr first. It writes nothing outside its own output, and
- * publishes nothing: the workflow mirrors, smoke-tests and only then publishes.
- *
- * WHAT MOVES: patches only, on every line a release bundles. An installed CLI
- * takes a channel version only on the major and minor it bundles
- * (src/lib/version-channel.js), so a list on one minor would hold back that
- * key's patches from every CLI on another. The job therefore publishes:
- *
- *   lines.json    one set per line set (every key's major.minor) that a
- *                 release reading lines.json bundles, plus main's: every key
- *                 at its newest patch on that line. A CLI takes its own set.
- *   channel.json  what releases up to v0.55.2 read, in the shape they accept
- *                 exactly (schema 1, one set): the set of the newest release
- *                 whose reader fetches channel.json, on its lines for good.
- *
- * The lines come from the release tags, never a hand-kept list (readReleases).
- * Nothing from an old tag runs: its src/lib/images.js is read as text and
- * held to the reader's grammar. A line stays as long as a release bundles it,
- * which is for good: when upstream stops patching one it just stops moving,
- * and dropping it would send its CLIs back to an older bundled copy.
- *
- * A new minor or major stays out and is reported, so the job can open one
- * issue: moving one is an edit of src/lib/images.js and a CLI release, because
- * that release is what tests the templates with it. Only main's set reports
- * one: an older line always has a newer minor upstream.
- *
- * Kubernetes moves as a set, on its minor. The candidates are k3s `stable`
- * when it is on the set's minor, else that minor's own channel, then the
- * current release, and the first complete one wins. Complete means: every CCM
- * and CSI driver the cloud-init scripts install was built against that minor
- * or newer, and the registries.yaml of every release on the set already
- * rewrites every system image the k3s release names. If none is complete, the
- * set stays. cluster-autoscaler and alpine/k8s take their newest patch with
- * it. The per-minor channels are what the k3s project publishes for "latest of
- * this minor", which its docs do not promise is `stable`, so the smoke test is
- * what stands behind a patch taken that way.
- *
- * "Built against" is read from the driver's go.mod at the tag cloud-init
- * installs, on main. No driver publishes a machine-readable support table, and
- * a cluster minor newer than the client libraries a driver links is the case
- * its own release notes warn about. Main's drivers are never older than an
- * older line's, so the check holds for every set.
- *
- * Upstream's answers are text from the network. A tag only counts if it has
- * the exact shape of the current one (newerTags), a digest is computed from the
- * bytes rather than read from a header, and both lists are run through the
- * CLI's own validator before they leave this script, then once more before
- * they are written (`write`), and refused unless every release they serve takes
- * its set whole. A list on the channel branch that fails validation stops the
- * job: only this job writes that branch, so it means someone else did.
+ * Planning step of .github/workflows/version-channel.yml: from what is
+ * published and upstream, compute the next lists and what to mirror first;
+ * writes only its output (the workflow mirrors, smoke-tests, publishes).
+ * Only patches move, per line: `lines.json` has one set per bundled line set
+ * plus main's, `channel.json` keeps v0.55.2's exact schema-1 shape. Lines
+ * come from release tags (old images.js read as text) and are never dropped.
+ * A new minor or major is only reported. Kubernetes moves as a set, on its
+ * minor, only once every CCM/CSI driver's go.mod and every release's
+ * registries.yaml support it. Upstream is untrusted: tags must match the
+ * current shape, digests come from bytes, and lists pass the CLI validator.
+ * Why: docs/decisions/2026-12-02-every-released-cli-keeps-its-own-minor-s-patches-after-main.md
  *
  * Usage:
  *   node scripts/version-channel.mjs plan <published dir>
  *   CHANNEL='{...}' LINES='{...}' node scripts/version-channel.mjs write <dir>
- *
- * VC_CHANNEL_DRY_RUN=<fixture.json> makes `plan` answer every upstream lookup
- * from that file instead of the network (dryRunUpstream), for a local run.
+ *   VC_CHANNEL_DRY_RUN=<fixture.json> answers `plan`'s upstream lookups from a file.
  */
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';

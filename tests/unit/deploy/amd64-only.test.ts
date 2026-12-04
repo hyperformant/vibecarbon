@@ -64,30 +64,16 @@ describe('every docker-build site in the deploy path pins the platform', () => {
   // argv still matches.
   const DOCKER_BUILD_ARGV = /\[\s*(?:'docker',\s*)?'build',/;
 
-  // The other way a build can be spelled: as a SHELL COMMAND rather than an
-  // argv. `docker buildx` is deliberately included — buildx honours --platform
-  // too.
-  //
-  // This is matched per LINE, not per string literal, and that is the whole
-  // point. A single-line `runCommand('docker build …')` is not the realistic
-  // shape here: check-shell-safety.js already bans
-  // `runCommand`/`runCommandAsync` with a template literal, and the argv form
-  // is what the codebase uses everywhere else. The shape that IS reachable is a
-  // multi-line bash script handed to `runShellScript` (src/lib/command.js) or
-  // `sshRunScript` (src/lib/ssh.js) — the sanctioned escape hatch for genuine
-  // shell pipelines, with live call sites in backup.js, scale.js and
-  // compose/index.js. Inside one of those, a build sits on its own line with no
-  // quote character anywhere near it:
+  // A build spelled as a shell command (`docker build` or `buildx`). Matched
+  // per line, comment-stripped and quote-agnostic: the reachable shape is a
+  // multi-line script handed to runShellScript or sshRunScript, where the
+  // build line has no quote on it:
   //
   //     await sshRunScript(ip, key, `
-  //       set -euo pipefail
   //       docker build -t ${tag} .        <-- no quote on this line
   //     `);
   //
-  // An earlier version of this scan required a quote/backtick earlier on the
-  // SAME line, which made it structurally incapable of seeing that — i.e. it
-  // reported green over its own blind spot while mostly re-covering ground lint
-  // already holds. Per-line, comment-stripped, quote-agnostic sees it.
+  // Requiring a quote on the same line would make the scan blind to it.
   const DOCKER_BUILD_SHELL = /\bdocker\s+build(x)?\b/;
 
   // Registered build sites. Each must import PLATFORM_BUILD_FLAG so the pin

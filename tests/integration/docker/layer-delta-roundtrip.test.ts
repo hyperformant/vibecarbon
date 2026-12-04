@@ -11,30 +11,17 @@ import { acquireUplinkLock } from '../../../src/lib/deploy/uplink-lock.js';
 import { dockerRunner, waitFor } from '../../_shared/docker-sync.js';
 import { REPO_ROOT, readRepoFile } from '../../_shared/source-files.js';
 
-// The layer delta (src/lib/deploy/layer-delta.js + layer-delta-remote.sh) end
-// to end on every store a deploy target can have: docker:29-dind with the
-// classic store (every compose server made from 2026-11-09, see
-// carbon/cloud-init/docker-ce-setup.yaml), docker:29-dind with the containerd
-// snapshotter (Docker 29's default, which a compose server made before then
-// can run), and k3s
-// (`ctr images import`, then a push into a registry:3.1.2 sidecar and a
-// `ctr images pull --plain-http` back, the call
-// src/lib/deploy/k8s/ha/image-copy.js makes).
+// The layer delta (layer-delta.js + layer-delta-remote.sh) end to end on each
+// target store: dind with the classic store, dind with the containerd
+// snapshotter, and k3s (`ctr images import`, then the registry round trip
+// image-copy.js makes).
 //
-// The base is THIS commit's docker/node-runtime (the published one may not
-// exist yet), built on the host and pushed into the sidecar registry; each
-// target pulls it from there, so it holds the base compressed exactly as a
-// registry pull leaves it (the shape a GHCR pull gives a real server). The
-// app is that base plus a deps layer and a dist layer. Each target gets the
-// app twice: a cold delivery (the base is held, deps and dist travel), then a
-// redeploy whose only change is dist (one layer travels).
+// The base is this commit's docker/node-runtime, pulled by each target from a
+// sidecar registry so it is compressed as a GHCR pull leaves it. The app is
+// base + deps + dist: a cold delivery sends deps and dist, then a redeploy
+// sends dist alone. The real module runs; only ssh is `docker exec -i`.
 //
-// The real module runs, save, listing, staging, the uplink lock and the
-// remote script included; only the ssh hop is replaced by `docker exec -i`.
-//
-// Every container, network and image this file makes is named vcdelta* and
-// removed in afterAll (`docker rm -f -v` for containers). One target runs at a
-// time.
+// Everything is named vcdelta* and removed in afterAll. One target at a time.
 const shouldRunDocker = process.env.DOCKER_INTEGRATION === 'true';
 const describeDocker = shouldRunDocker ? describe : describe.skip;
 
