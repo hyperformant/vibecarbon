@@ -233,7 +233,7 @@ export const drainArgv = (node) => [
   '--timeout=300s',
 ];
 /** Deletes the named pods and waits until they are gone. */
-export const deletePodsArgv = (namespace, names) => [
+const deletePodsArgv = (namespace, names) => [
   'delete',
   'pod',
   '-n',
