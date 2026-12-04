@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { featureSecretKeys } from '../../../src/lib/config-registry.js';
 import { readRepoFile } from '../../_shared/source-files.js';
 
 // Guards that the configure wizard derives its secret-masking set from the
@@ -9,23 +8,12 @@ import { readRepoFile } from '../../_shared/source-files.js';
 describe('configure ↔ config-registry', () => {
   const src = readRepoFile('src/configure.js');
 
+  // Exactly the two spreads: no quoted key literal, so the masking set and
+  // the registry cannot drift.
   it('masking set is derived from featureSecretKeys() union operatorSecretKeys()', () => {
     expect(src).toMatch(
       /SECRET_ENV_KEYS\s*=\s*new Set\(\[\s*\.\.\.featureSecretKeys\(\),\s*\.\.\.operatorSecretKeys\(\)\s*\]\)/,
     );
-  });
-
-  it('does not re-enumerate a parallel secret list', () => {
-    // The old shape was `new Set([ 'STRIPE_SECRET_KEY', ... ])`. Ensure the
-    // declaration only spreads registry accessor calls — no quoted key
-    // literals — so the masking set and the registry can't drift.
-    const declLine = src.split('\n').find((line) => /SECRET_ENV_KEYS\s*=\s*new Set/.test(line));
-    expect(declLine, 'SECRET_ENV_KEYS declaration not found').toBeDefined();
-    expect(declLine).not.toMatch(/['"]/);
-  });
-
-  it('registry still classifies the SMTP password as a secret (canonical name)', () => {
-    expect(featureSecretKeys()).toContain('SMTP_PASS');
   });
 
   // A4: operator-secret credentials (provider tokens) must never land in

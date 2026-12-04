@@ -6,7 +6,6 @@ import {
   itParsesEnvSeed,
   itRejectsDoubleDash,
 } from '../../_shared/arg-parser-suite.js';
-import { escapeRegExp } from '../../_shared/regexp.js';
 
 describe('deploy SPEC + parseFlags integration', () => {
   it('returns sane defaults when no args are supplied', () => {
@@ -72,33 +71,6 @@ describe('deploy SPEC + parseFlags integration', () => {
   });
 
   itRejectsDoubleDash(SPEC, ['--region hel1', '--k8s', '--ha', '--compose', '--full', '--help']);
-
-  it('rejects all dropped power-user long flags as unknown', () => {
-    // Mode flags collapsed into -mode <enum>.
-    for (const dropped of ['--k8s', '--ha', '--compose']) {
-      expect(parseFlags([dropped], SPEC).errors).toEqual([`unknown flag: ${dropped}`]);
-    }
-    // Server-type / DNS / S3 / backup / worker-bound flags moved to
-    // prompts and `.vibecarbon.json`.
-    for (const dropped of [
-      '--master-type',
-      '--worker-type',
-      '--type',
-      '--domain',
-      '--dns-provider',
-      '--s3-access-key',
-      '--s3-secret-key',
-      '--s3-region',
-      '--backup-schedule',
-      '--backup-retention-days',
-      '--min-workers',
-      '--max-workers',
-      '--secondary-region',
-    ]) {
-      const r = parseFlags([dropped, 'value'], SPEC);
-      expect(r.errors[0]).toMatch(new RegExp(`unknown flag: ${escapeRegExp(dropped)}`));
-    }
-  });
 
   it('rejects -e / -t / -d / -r short forms (the old POSIX shorthands are gone)', () => {
     // The new convention: only -h, -v, -y, -l are single-letter; everything

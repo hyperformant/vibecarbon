@@ -131,6 +131,10 @@ describe('PROVIDER_MENU structure', () => {
       'LINODE_ACCESS_KEY',
       'LINODE_SECRET_KEY',
     ]);
+    // VULTR_STORAGE_REGION is a registered operator key, but the storage
+    // keys stay a PAIR: runComputeEntry gates the storage prompt on
+    // `length === 2` and indexes [0]/[1]. The cluster reaches the write loop
+    // through the guided module's return value instead.
     expect(entry('vultr').envKeys).toEqual([
       'VULTR_API_TOKEN',
       'VULTR_ACCESS_KEY',
@@ -144,16 +148,6 @@ describe('PROVIDER_MENU structure', () => {
       'SCALEWAY_DEFAULT_PROJECT_ID',
     ]);
     expect(entry('cloudflare').envKeys).toEqual(['CLOUDFLARE_API_TOKEN']);
-  });
-
-  it('vultr envKeys exclude the cluster key — it rides run(), not the storage pair', () => {
-    // VULTR_STORAGE_REGION is a registered operator key (the
-    // per-subscription key model makes the cluster required config), but
-    // the storage keys (OBJECT_STORAGE_ENV) stay a PAIR: runComputeEntry gates the
-    // storage prompt on `length === 2` and indexes [0]/[1]. The cluster
-    // reaches the write loop through the guided module's return value
-    // instead (see the vultr full-accept flow test below).
-    expect(entry('vultr').envKeys).not.toContain('VULTR_STORAGE_REGION');
   });
 
   it('Docker Hub row has no envKeys — it is never part of the .env.local store', () => {

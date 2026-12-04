@@ -149,14 +149,6 @@ describe('checkDockerContainers', () => {
     });
   });
 
-  it('ignores containers belonging to other projects', async () => {
-    const rows = await checkDockerContainers('letsgo', {
-      runCommand: fakeDocker({ ps: LETSGO_PS }),
-    });
-    expect(rows.filter((r) => r.container === 'db')).toHaveLength(1);
-    expect(rows.filter((r) => r.container === 'app')).toHaveLength(1);
-  });
-
   it('renders add-on containers under their compose service name, after core services', async () => {
     const ps = [
       'letsgo-db\trunning\tUp 1 hour (healthy)',

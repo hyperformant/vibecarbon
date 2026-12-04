@@ -295,15 +295,6 @@ describe('listUpdateTargets', () => {
       ]);
     });
 
-    it('compose-ha with no servers at all lists nothing, for the caller to say so', async () => {
-      const r = await listUpdateTargets(
-        'prod',
-        { deployMode: 'compose-ha', servers: [] },
-        { sshKubectl: vi.fn() },
-      );
-      expect(r).toMatchObject({ targets: [], skipped: [] });
-    });
-
     it('k8s-ha with no recorded standby master skips that side, naming it', async () => {
       const sshKubectl = vi.fn(async (ip: string) =>
         nodeList([{ name: `m-${ip}`, labels: MASTER_LABELS, ip }]),

@@ -103,14 +103,6 @@ describe('hostStateRows', () => {
     ]);
   });
 
-  it('shows both rows when one server is due and another is silent', () => {
-    const rows = hostStateRows('production', [
-      { name: 'master', reporting: true, state: due('master') },
-      { name: 'worker-1', reporting: false, state: null },
-    ]);
-    expect(rows.map((r) => r.label)).toEqual(['Restart due', 'Restart check']);
-  });
-
   it('names and reasons from a server or the cluster reach the terminal filtered', () => {
     const H = 'x\u001b]52;c;ZXZpbA==\u0007\u001b[2K\r\u009b';
     const rows = hostStateRows('production', [

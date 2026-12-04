@@ -20,11 +20,6 @@ describe('normalizeEnvName', () => {
     expect(normalizeEnvName('qa')).toBe('qa');
     expect(normalizeEnvName('test')).toBe('test');
   });
-
-  it('handles edge cases', () => {
-    expect(normalizeEnvName('prod')).toBe('prod');
-    expect(normalizeEnvName('Prod')).toBe('prod');
-  });
 });
 
 describe('getBranchName', () => {

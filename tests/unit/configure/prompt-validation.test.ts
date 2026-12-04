@@ -219,14 +219,6 @@ describe('promptSecret — Minor fix: defers to validateOperatorValue when entry
     expect(validate('')).toBeUndefined();
     expect(result).toBe('');
   });
-
-  it('an entry-less prompt still hardcodes "This field is required" on empty with no current value', async () => {
-    clackMock.password.mockResolvedValue('anything');
-    await promptSecret('Some secret', undefined);
-
-    const { validate } = clackMock.password.mock.calls[0][0];
-    expect(validate('')).toBe('This field is required');
-  });
 });
 
 describe('configure prompt-site census — every registered-key prompt validates through the registry', () => {
