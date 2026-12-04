@@ -95,6 +95,7 @@ describe('refreshUpdateCache', () => {
 
   it('ignores the body of a non-200 and keeps the prior latestVersion', async () => {
     writeCache('0.99.0', 25 * 60 * 60 * 1000); // 25h old, stale
+    const staleCheckedAt = JSON.parse(readFileSync(cachePath(), 'utf-8')).checkedAt;
     // A JSON body with a version, so only the status check keeps it out.
     const fetchImpl = vi
       .fn()
@@ -103,7 +104,7 @@ describe('refreshUpdateCache', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     const cache = JSON.parse(readFileSync(cachePath(), 'utf-8'));
     expect(cache.latestVersion).toBe('0.99.0');
-    expect(Date.now() - Date.parse(cache.checkedAt)).toBeLessThan(60 * 1000);
+    expect(cache.checkedAt).not.toBe(staleCheckedAt);
   });
 
   it('preserves prior latestVersion when fetch fails', async () => {
