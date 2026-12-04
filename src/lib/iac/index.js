@@ -520,7 +520,7 @@ export async function withStateBackendRetry(fn, desc, options = {}) {
       // No local predicate here on purpose: the decision belongs to the
       // classifier, and a named boolean in this scope would be a second place
       // that looks like it decides.
-      const { cause, recovery } = classifyStateError({ message: msg, operation: desc });
+      const { cause, recovery } = classifyStateError({ message: msg });
       if (attempt >= attempts || recovery !== 'retry-in-place') {
         throw err;
       }

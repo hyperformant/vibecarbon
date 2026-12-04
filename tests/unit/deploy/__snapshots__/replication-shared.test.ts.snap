@@ -37,10 +37,9 @@ echo "hot_standby = on" >> /var/lib/postgresql/data.staging/postgresql.auto.conf
 sed -i '/^[[:space:]]*default_transaction_read_only[[:space:]]*=/d' /var/lib/postgresql/data.staging/postgresql.auto.conf
 chown -R postgres:postgres /var/lib/postgresql/data.staging
 
-find /var/lib/postgresql/data -mindepth 1 -delete
-find /var/lib/postgresql/data.staging -mindepth 1 -maxdepth 1 -exec mv -t /var/lib/postgresql/data/ {} +
-rmdir /var/lib/postgresql/data.staging
-chown -R postgres:postgres /var/lib/postgresql/data"
+# Leave the verified basebackup in /var/lib/postgresql/data.staging. The caller stops
+# the db container and performs the atomic PGDATA swap on the host (stopping
+# postgres from inside would kill the container: the postmaster is PID 1)."
 `;
 
 exports[`buildStagedBasebackupScript in-place mode > callers without inPlaceAttempt are byte-identical to before 2`] = `
@@ -80,7 +79,7 @@ echo "hot_standby = on" >> /var/lib/postgresql/data/.reseed_staging/postgresql.a
 sed -i '/^[[:space:]]*default_transaction_read_only[[:space:]]*=/d' /var/lib/postgresql/data/.reseed_staging/postgresql.auto.conf
 chown -R postgres:postgres /var/lib/postgresql/data/.reseed_staging
 
-# swap=false: leave the verified basebackup in /var/lib/postgresql/data/.reseed_staging. The caller stops
+# Leave the verified basebackup in /var/lib/postgresql/data/.reseed_staging. The caller stops
 # the db container and performs the atomic PGDATA swap on the host (stopping
 # postgres from inside would kill the container: the postmaster is PID 1)."
 `;
@@ -155,7 +154,7 @@ primary_conninfo = 'host=h'
 REPL_CONNINFO_EOF
 chown -R postgres:postgres /var/lib/postgresql/data/.reseed_staging
 
-# swap=false: leave the verified basebackup in /var/lib/postgresql/data/.reseed_staging. The caller stops
+# Leave the verified basebackup in /var/lib/postgresql/data/.reseed_staging. The caller stops
 # the db container and performs the atomic PGDATA swap on the host (stopping
 # postgres from inside would kill the container: the postmaster is PID 1)."
 `;

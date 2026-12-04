@@ -26,8 +26,7 @@ import {
  * proof that collapsing them lost nothing.
  */
 
-const run = (c: StateErrorCase) =>
-  classifyStateError({ message: c.message, operation: c.operation });
+const run = (c: StateErrorCase) => classifyStateError({ message: c.message });
 
 /**
  * Two errors whose causes point at each other. Each `cause` read is counted,
@@ -131,7 +130,6 @@ describe('classifyStateError — the properties the corpus exists to protect', (
     // recogniser set is always a lagging subset of the failure set.
     const got = classifyStateError({
       message: 'error: something nobody has seen',
-      operation: 'up',
     });
     expect(got.phase).toBe('unknown');
     expect(got.recovery).toBe('fail');
@@ -165,14 +163,12 @@ describe('the state passphrase class', () => {
     const throttled = classifyStateError({
       message:
         'Command failed with exit code 1: pulumi up --stack e1 --non-interactive\nerror: blob (key ".pulumi/stacks/passphrase-demo/e1.json") (code=Unknown): 503 SlowDown: Please reduce your request rate',
-      operation: 'up',
     });
     expect(throttled.cause).toBe('throttle');
     expect(throttled.recovery).toBe('retry-in-place');
     const locked = classifyStateError({
       message:
         'Command failed with exit code 1: pulumi up --stack passphrase-e1 --non-interactive\nerror: the stack is currently locked by 1 lock(s). Either wait for the other process to finish or delete the lock file',
-      operation: 'up',
     });
     expect(locked.cause).toBe('lock-contention');
     expect(locked.recovery).toBe('retry-in-place');
@@ -189,7 +185,6 @@ describe('the state passphrase class', () => {
       ]) {
         const got = classifyStateError({
           message: `${c.message}\n${noise}`,
-          operation: c.operation,
         });
         expect(got.cause, c.id).toBe('passphrase');
         expect(got.recovery, c.id).toBe('fail');

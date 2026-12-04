@@ -100,8 +100,8 @@ export default defineConfig({
           ],
           // 240s for tests and hooks: a worker's first realProject() runs a
           // real `vibecarbon create` (slow under full-suite load on cold
-          // caches; later calls clone), and the test must not abort before
-          // ensureCached's own exec timeout (_harness/real-project.ts) does.
+          // caches; later calls clone). ensureCached's exec stops at 60 s
+          // (_harness/real-project.ts); the rest covers the test's own CLI runs.
           testTimeout: 240_000,
           hookTimeout: 240_000,
         },
