@@ -521,7 +521,7 @@ export function finalSaveTls(deployResult, persistedEnvConfig) {
  * whether the standby is missing its app image. Under -allow-degraded either
  * one finishes the deploy degraded (R14).
  *
- * @param {{ replicationStatus?: string, standbyImageMissing?: boolean }} ctx
+ * @param {{ replicationStatus?: string, standbyImageMissing?: boolean, [key: string]: any }} ctx - the plan ctx
  * @returns {{ replication: 'streaming'|'degraded', standbyImageMissing: boolean, degraded: boolean }}
  */
 export function k8sHaDegradedVerdict(ctx) {
@@ -1474,7 +1474,6 @@ export async function executeDeployment(args, gatheredConfig) {
         provider: storageProviderId,
         environment,
         envConfig,
-        projectConfig,
         bucket: s3Config.bucket,
         infraCredential: {
           accessKey: s3Config.accessKey,

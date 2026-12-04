@@ -106,7 +106,7 @@ import {
  * @param {string} args.environment
  * @param {object} args.envConfig - the persisted env config
  * @param {object} args.projectConfig
- * @param {{ dryRun?: boolean, yes?: boolean, forceUnproven?: boolean, allowDegraded?: boolean }} args.parsed
+ * @param {{ dryRun?: boolean, yes?: boolean, forceUnproven?: boolean, allowDegraded?: boolean, forceUnplanned?: boolean }} args.parsed
  * @param {{ spinner: () => object }} args.tracker
  * @param {FailoverBackend} args.backend
  * @param {object} [args.deps] test seams; production passes none

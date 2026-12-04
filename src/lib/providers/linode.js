@@ -1175,7 +1175,7 @@ export class LinodeProvider extends BaseProvider {
    * see BaseProvider.listServersDetailed. Linode pagination is
    * `{data, page, pages}`: complete when the walk reaches `page >= pages`.
    * @param {object} [labels]
-   * @returns {Promise<{ items: object[], complete: boolean, status?: number }>}
+   * @returns {Promise<{ items: object[], complete: boolean, status?: number, membershipError?: Error }>}
    */
   async listServersDetailed(labels = {}) {
     const { items: instances, complete, status } = await this._walkPages('/linode/instances');

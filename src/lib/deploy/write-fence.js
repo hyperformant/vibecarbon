@@ -81,7 +81,7 @@ export function scaleCutoverNextStep(environment) {
  *
  * @param {{ environment: string }} ctx
  * @param {{ oldId: string|number, oldIp: string, newServerId: string|number, newIp: string,
- *   stopped: string[], cronRemoved: boolean }} cutover
+ *   serverType?: string, stopped: string[], cronRemoved: boolean }} cutover
  */
 export function writeScaleCutoverJournal(ctx, cutover) {
   updateProjectConfig((config) => {

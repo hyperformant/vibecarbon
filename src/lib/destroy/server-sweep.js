@@ -65,7 +65,7 @@ function isEnvironmentOwnedServer(labels, { projectName, environment, deployMode
  * @param {object} args
  * @param {object} args.provider - provider instance (listServersDetailed,
  *   deleteServer, serverName, serverLabels, serverRegion, labelValue)
- * @param {ReturnType<import('./leak-ledger.js').createLeakLedger>} args.leaks
+ * @param {ReturnType<typeof import('./leak-ledger.js').createLeakLedger>} args.leaks
  * @param {string} args.projectName
  * @param {string} args.environment
  * @param {{purgeBackups?: boolean}} [args.args] - this destroy's flags, for

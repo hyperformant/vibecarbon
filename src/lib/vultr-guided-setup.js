@@ -174,7 +174,7 @@ export async function getApiToken(projectName, options = {}) {
  *   skipPrompts: never fall through to the interactive prompt — return null
  *     instead when env vars are missing (default false). Same non-TTY
  *     contract as digitalocean-guided-setup.js's getS3Credentials.
- * @returns {Promise<{accessKey: string, secretKey: string, region?: string}|null>}
+ * @returns {Promise<{accessKey: string, secretKey: string, region?: string, source?: string, save?: () => Promise<unknown>}|null>}
  */
 export async function getS3Credentials(projectName, options = {}) {
   const { save = true, force = false, skipPrompts = false, deferSave = false } = options;

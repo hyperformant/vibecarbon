@@ -108,7 +108,7 @@ function clearPendingServerState(environment, stack) {
  * Recorded with recordPendingServerState BEFORE the old server's delete, and
  * applied by syncScaledServerState after it.
  *
- * @returns {{ stack: string, serverId: string|number, serverType: string, ip: string }}
+ * @returns {{ stack: string, serverId: string|number, serverType: string, ip: string, old: { id: string|number, ip: string, name: string|null } }}
  */
 export function scaledServerStateEntry(ctx, server) {
   const replacement = server._replacement;

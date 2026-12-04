@@ -155,10 +155,9 @@ export function serverResourceOptions(type, extra = {}) {
  * Why: docs/decisions/2026-11-01-cloud-init-changes-never-replace-a-data-holding-server.md
  *
  * @param {keyof typeof SERVER_RESOURCE_TYPES} type
- * @param {object} extra
- * @param {{ masterId: unknown, masterPrivateIp: unknown, k3sVersion: unknown }} extra.joinTarget
- *   plain values or Pulumi outputs
- * @param {boolean} [extra.omitJoinTrigger] the deploy has no k3s token to replay
+ * @param {{ joinTarget: { masterId: unknown, masterPrivateIp: unknown, k3sVersion: unknown }, omitJoinTrigger?: boolean, [option: string]: any }} extra
+ *   joinTarget: plain values or Pulumi outputs; omitJoinTrigger: the deploy has
+ *   no k3s token to replay; any other key is a Pulumi resource option
  */
 export function workerResourceOptions(type, { joinTarget, omitJoinTrigger, ...extra } = {}) {
   const serverClass = SERVER_RESOURCE_TYPES[type];

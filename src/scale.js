@@ -1744,7 +1744,6 @@ async function scaleServers(ctx) {
       cutover = await perfAsync('scale.fenceOldPrimary', () =>
         fenceComposePrimary({
           environment,
-          node: server.name,
           ip: server.ip,
           sshKeyPath,
           projectName,

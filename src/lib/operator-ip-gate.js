@@ -81,7 +81,7 @@ export async function requireOperatorIpAccess({
  * @param {object} o
  * @param {object} o.projectConfig
  * @param {string} o.envName user-facing environment name
- * @param {{ deployMode?: string, ha?: { enabled?: boolean } }} o.envConfig
+ * @param {{ provider?: string, deployMode?: string, ha?: { enabled?: boolean } }} o.envConfig
  * @param {boolean} o.yes
  * @param {string[]} [o.sides] only these sides' firewalls, by stack
  *   (`prod-primary`): `configure cicd` on k8s-ha passes the sides it hands

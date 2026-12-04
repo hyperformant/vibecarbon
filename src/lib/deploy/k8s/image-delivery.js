@@ -49,6 +49,8 @@ export function standbyImageRef({ primaryRef, standbyMasterPrivateIp }) {
  * primary's image into its own registry. A cluster Flux runs (`gitops`,
  * gitops-cluster.js) does nothing with it at all: the build workflow pins
  * the image on the branch Flux follows, and Flux rolls it out.
+ *
+ * @param {{ role?: string, gitops?: boolean }} [args]
  */
 export function planImageDelivery({ role, gitops = false } = {}) {
   if (gitops) return { build: false, deliver: false, awaitPeerImage: false };

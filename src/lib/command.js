@@ -396,6 +396,7 @@ export function runShellScript(bashScript, options = {}) {
  * @param {number} [options.limit=10]        Visible-buffer line cap.
  * @param {string} [options.cwd]
  * @param {object} [options.env]
+ * @param {boolean} [options.cleanEnv]  Scrub the env before spawning.
  * @returns {Promise<void>}  Resolves on exit 0; rejects with stderr-tail
  *                           Error on non-zero. SIGINT exits the process.
  */

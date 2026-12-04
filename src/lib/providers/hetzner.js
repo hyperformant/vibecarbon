@@ -839,7 +839,7 @@ export class HetznerProvider extends BaseProvider {
    *   in a `{firewall: id}` object); the coercion is defensive against a
    *   caller holding the id as a string, matching how `group.running`'s map
    *   keys elsewhere in this codebase stringify provider ids.
-   * @returns {Promise<{id: number, server: object}>}
+   * @returns {Promise<{id: number, server: object, reused?: boolean}>}
    */
   async createServer(config) {
     const {

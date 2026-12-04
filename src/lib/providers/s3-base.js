@@ -292,7 +292,7 @@ export class S3CompatibleProvider {
 
   /**
    * Validate credentials by listing buckets
-   * @returns {Promise<{valid: boolean, error?: string}>}
+   * @returns {Promise<{valid: boolean, rejected?: boolean, code?: string|null, error?: string}>}
    */
   async validateCredentials() {
     // Tight retry budget tuned for the credential-prompt UX: terminal auth
@@ -961,7 +961,7 @@ export class S3CompatibleProvider {
    * what's left blocking deletion.
    *
    * @param {string} bucketName
-   * @returns {Promise<{deleted: boolean, objectsRemoved: number, warnings: string[]}>}
+   * @returns {Promise<{deleted: boolean, shellDeferred?: boolean, objectsRemoved: number, warnings: string[]}>}
    */
   async emptyAndDeleteBucket(bucketName) {
     let objectsRemoved = 0;

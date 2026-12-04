@@ -75,7 +75,7 @@ const k8sTail = () => [
 ];
 
 /**
- * @param {'compose'|'compose-ha'|'k8s'|'k8s-ha'} tier
+ * @param {'compose'|'compose-ha'|'k8s'|'k8s-ha'|'unrecorded'} tier
  * @returns {import('./step.js').Step[]}
  */
 export function planDestroy(tier) {

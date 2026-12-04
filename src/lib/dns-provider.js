@@ -25,6 +25,8 @@ import { readOperatorVar } from './operator-env.js';
  * @property {'zone-id'|'domain-name'|'numeric-id'} zoneIdKind - What the
  *   opaque zoneId string means on this provider's wire (informational:
  *   callers must treat zoneId as opaque either way).
+ * @property {boolean} [healthChecks]
+ * @property {string} [guidedSetupModulePath]
  */
 
 /** @type {Record<string, DnsProviderRow>} */

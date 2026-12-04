@@ -1181,7 +1181,7 @@ async function prePullStandbyImages({ servers, envName, workerIps }) {
  *   project config.
  * @param {object} envConfig
  * @param {{ resolveCreds?: Function, readStackOutputs?: Function }} [deps]  Test seams.
- * @returns {Promise<{ workerSpec: {count:number, serverType:string}, scaleUpList: any[], standbyStack: string, creds: any }>}
+ * @returns {Promise<{ workerSpec: {count:number, serverType:string}, scaleUpList: any[], standbyStack: string, creds: any, standbyOutputs: object }>}
  *   `creds` is resolved once and passed to provisionStandbyCapacity, so an
  *   operator is prompted at most once per failover.
  */

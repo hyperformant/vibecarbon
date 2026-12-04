@@ -354,7 +354,7 @@ export function buildK3sBuildInputs({ projectName, masterPrivateIp, projectDir }
  * and `autoscalerWorkerPool`.
  *
  * @param {{ imageTag: string, domain?: string, dbImageTag: string, restore?: {backup: string, target: string}|null, projectDir: string, storageClass?: string, minVolumeGi?: number, role?: 'primary'|'standby', appStorageAccessKey?: string, apiToken?: string, backupConfig?: {schedule?: string, retentionDays?: number}, s3Config?: {bucket?: string, region?: string, endpoint?: string}|null, backupTarget?: import('../../backups-bucket.js').BackupsTarget|null, workerServerType?: string, minWorkers?: number, maxWorkers?: number, caBoundsMin?: number }} args
- * @returns {{ imageTag: string, domain: string, dbImageTag: string, restore: string, storageClass: string, minVolumeGi: number, role: 'primary'|'standby', replicationHostPort: boolean, appStorageKeyDigest: string, providerTokenDigest: string, storageTargets: string, autoscalerWorkerPool: string, imageSetDigest: string, manifestDigest: string, bundledManifestDigest: string }}
+ * @returns {{ imageTag: string, domain: string, dbImageTag: string, backupSchedule: string, backupRetentionDays: number, restore: string, storageClass: string, minVolumeGi: number, role: 'primary'|'standby', replicationHostPort: boolean, appStorageKeyDigest: string, providerTokenDigest: string, storageTargets: string, autoscalerWorkerPool: string, imageSetDigest: string, manifestDigest: string, bundledManifestDigest: string, bundledCloudInitDigest: string, shippedEnvDigest: string }}
  */
 export function buildK3sApplyInputs({
   imageTag,
@@ -529,7 +529,7 @@ const KUBECTL_ON_MASTER_TIMEOUT_MS = 300_000;
  * it goes nowhere. A failure's stderr still reaches the terminal.
  *
  * @param {string[]} args kubectl argv
- * @param {{env?: NodeJS.ProcessEnv, input?: string, captureStdout?: boolean, description?: string, on?: {ip: string, sshKeyPath: string}, secret?: boolean}} options
+ * @param {{env?: NodeJS.ProcessEnv, input?: string, captureStdout?: boolean, description?: string, transientExtra?: RegExp, delaysMs?: number[], signal?: AbortSignal, on?: {ip: string, sshKeyPath: string}, timeout?: number, secret?: boolean}} options
  * @returns {Promise<string>} stdout (always returned; empty when nothing was emitted)
  */
 export async function runKubectlWithRetry(
@@ -1409,7 +1409,7 @@ export function loadShippedEnv(projectDir) {
  * @param {string} projectDir
  * @param {string} projectName
  * @param {boolean} [rebuild]
- * @param {{quiet?: boolean}} [opts] - quiet: capture the build output (it
+ * @param {{quiet?: boolean, signal?: AbortSignal}} [opts] - quiet: capture the build output (it
  *   overlaps the provisioning spinner); a failure carries its tail.
  * @returns {Promise<{tag: string, gitSha: string, isDirty: boolean}>}
  */
@@ -2268,7 +2268,7 @@ export async function applyCloudSecrets({
  * (walg-role.js), which the db reads on every start, so it must exist before
  * base/ creates the pod.
  *
- * @param {{kubeconfig: string, envLocal: Record<string,string>, s3Config?: {accessKey: string, secretKey: string, bucket: string, endpoint: string, region: string}, backupTarget?: import('../../backups-bucket.js').BackupsTarget|null, restore?: {backup: string, target: string, recoveryConf: string}|null, walgRole: 'primary'|'standby', environment?: string}} args
+ * @param {{kubeconfig: string, envLocal: Record<string,string>, s3Config?: {accessKey: string, secretKey: string, bucket: string, endpoint: string, region: string}, backupTarget?: import('../../backups-bucket.js').BackupsTarget|null, restore?: {backup: string, target: string, recoveryConf: string}|null, walgRole: 'primary'|'standby', environment?: string, domain?: string}} args
  */
 export async function applyVibecarbonSecrets({
   kubeconfig,
@@ -3699,7 +3699,7 @@ function dbPsql(env) {
  * On an unproven write fence the marker stays set and the error names the
  * commands that finish by hand.
  *
- * @param {{ env: NodeJS.ProcessEnv, restore: { backup: string }, environment?: string }} args
+ * @param {{ env: NodeJS.ProcessEnv, restore: { backup: string }, environment?: string, operatorEnv?: string }} args
  */
 export async function finishDeployRestore({ env, restore, environment, operatorEnv }) {
   await awaitPostgresPromoted({ env, dbPod: DB_POD, dbContainer: DB_CONTAINER });
@@ -3814,7 +3814,7 @@ export async function waitForTraefikRollout({
  * image (primary only), patch the app to it, and wait for rollout. No Flux
  * on this path; Flux is opt-in via `vibecarbon configure cicd`.
  *
- * @param {{kubeconfig: string, projectDir: string, projectName: string, imageTag: string, dbImageTag: string, envLocal: Record<string,string>, domain: string, s3Config?: {accessKey: string, secretKey: string, bucket: string, endpoint: string, region: string}, backupTarget?: import('../../backups-bucket.js').BackupsTarget|null, backupConfig?: {schedule?: string, retentionDays?: number}, restore?: {backup: string, target: string, recoveryConf: string, sizeBytes: number}|null, apiToken?: string, providerId?: string, ProviderClass?: typeof import('../../providers/base.js').BaseProvider, region?: string, environment?: string, minWorkers?: number, maxWorkers?: number, caBoundsMin?: number, sshKeyName?: string, workerServerType?: string, k3sToken?: string, masterIp?: string, sshKeyPath?: string, basePull?: Promise<unknown>, onNamespaceReady?: () => void, masterPrivateIp?: string, vpcCidr?: string, role?: 'primary'|'standby'}} args
+ * @param {{kubeconfig: string, projectDir: string, projectName: string, imageTag: string, dbImageTag: string, envLocal: Record<string,string>, domain: string, s3Config?: {accessKey: string, secretKey: string, bucket: string, endpoint: string, region: string}, backupTarget?: import('../../backups-bucket.js').BackupsTarget|null, backupConfig?: {schedule?: string, retentionDays?: number}, restore?: {backup: string, target: string, recoveryConf: string, sizeBytes: number}|null, apiToken?: string, providerId?: string, ProviderClass?: typeof import('../../providers/base.js').BaseProvider, region?: string, environment?: string, minWorkers?: number, maxWorkers?: number, caBoundsMin?: number, sshKeyName?: string, workerServerType?: string, k3sToken?: string, masterIp?: string, sshKeyPath?: string, basePull?: Promise<unknown>, onNamespaceReady?: () => void, masterPrivateIp?: string, vpcCidr?: string, role?: 'primary'|'standby', inFlight?: Record<string, any>, perfPrefix?: string, operatorEnv?: string, masterId?: string|number|null, tokenChecks?: Set<string>, nodesJoined?: () => Promise<unknown>, describeAttachRefusal?: Function, gitops?: object|null}} args
  *   `restore` (resolveDeployRestorePoint) puts the restore marker in the infra
  *   Secret before the db applies, so walg-restore fetches it on first boot;
  *   the primary must promote and prove writable (finishDeployRestore) before
@@ -4665,7 +4665,6 @@ export async function applyK3sManifests({
       ['get', 'nodes', '-l', WORKER_NODE_SELECTOR, '-o', 'name'],
       {
         env,
-        silent: true,
         description: 'applyK3sManifests: list nodes for stale-worker reap (pilot standby)',
       },
     );
