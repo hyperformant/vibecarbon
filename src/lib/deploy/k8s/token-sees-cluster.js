@@ -1,24 +1,14 @@
 /**
- * Before a deploy hands the provider API token to a k8s cluster that does
- * not hold it yet, one read with that token proves it can see the cluster:
- * the provider's own get-server on the cluster's master
- * (ProviderClass#getServer). The controllers that read the token act with it
- * (the cloud controller labels and routes nodes, the CSI driver attaches
- * volumes, the cluster autoscaler adds and removes servers), so a token from
- * another project or account would point them at servers that are not this
- * cluster's. A deploy that would hand one over stops before the Secret
- * changes, and the cluster keeps the token it had.
- *
- * Only a read: whether the token may also write is not probed (a write
- * probe would change something on the account), so docs/security.md says
- * the token needs read and write.
- *
- * Callers run it only when a Secret that carries the token is about to be
- * created or to change (applyCloudSecrets, applyK3sManifests), so a deploy
- * whose Secrets already hold the token makes no call. A deploy that hands a
- * new token to both reads once: the verdict is kept for the rest of that
- * deploy (`seen`, one per cluster, from newTokenChecks), by the token's
- * keyed fingerprint and never the token.
+ * Before a deploy hands the provider API token to a cluster that does not
+ * hold it yet, one get-server on the cluster's master
+ * (ProviderClass#getServer) proves the token can see it: the CCM, CSI and
+ * autoscaler act with it, and a token from another project would point them
+ * at other servers. A failed check stops the deploy before the Secret
+ * changes. Only a read (a write probe would change the account), so
+ * docs/security.md says the token needs read and write.
+ * Callers run it only when a token Secret is about to be created or change;
+ * the verdict is kept per deploy (`seen`, newTokenChecks) by the token's
+ * keyed fingerprint, never the token.
  */
 import { readOperatorVar } from '../../operator-env.js';
 import { describeCredentialSource } from '../../project.js';
@@ -82,21 +72,12 @@ function tokenSource(ProviderClass, token) {
 
 /**
  * Refuse a token that cannot see this cluster's master, before any Secret
- * changes. A 401, 403 or 404 (CANT_SEE_STATUSES), or an answer that is not
- * the master, says the token can't see it and which token to fix; any other
- * failure of the read refuses too and says the check couldn't run, so a
- * token is never handed over unchecked. No retry here: the provider's
- * request already retries what a network or the provider drops
- * (fetchWithRetry), and the next deploy checks again.
- *
- * The master's id is the one the provisioning recorded (`masterId`), else
- * the one the master node carries (`readMasterNodeId`); with neither, it
- * refuses, saying how to have provisioning record it again.
- *
- * `secretNames` are the Secrets the caller is about to write the token
- * into, `namespace/name`: a refusal says it left them as they were. `seen`
- * (newTokenChecks) keeps a passed check for the rest of the deploy: the
- * same token against the same master makes no second read.
+ * changes: a 401, 403 or 404 (CANT_SEE_STATUSES) or another server says
+ * which token to fix; any other failed read refuses too, so a token is never
+ * handed over unchecked. No retry here (fetchWithRetry already retries).
+ * The master's id is `masterId`, else `readMasterNodeId`; with neither, it
+ * refuses. A refusal names `secretNames` as left unchanged; `seen` keeps a
+ * passed check for the rest of the deploy.
  *
  * @param {{
  *   ProviderClass: typeof import('../../providers/base.js').BaseProvider,

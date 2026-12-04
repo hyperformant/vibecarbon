@@ -2,37 +2,16 @@
  * A cluster node that never joins stops the command at its join deadline,
  * naming the server and saying what the provider reports about it.
  *
- * WHY (perf run 45922250720, hetzner/k8s-ha restore-deploy, 2026-11-27): the
- * primary's database server (nbg1, 167.233.172.157) was created by Pulumi and
- * never answered ssh or joined k3s. Nothing waited for it to join, so db-0 sat
- * Pending on its `dedicated=db` node selector for awaitDbRollout's whole 900 s,
- * and the failure named the pod, never the node. The rig was destroyed before
- * anyone read Hetzner's view of the server, the second time that happened
- * (the first, 2026-11-06, was a database node that died after joining).
- *
- * So every wait that needs a node other than the k3s server checks first that
- * the nodes the provisioning made have registered and are Ready
- * (awaitNodesJoined), and at the deadline the failure carries the provider's
- * own status and recent actions for each one that has not
- * (describeServersForLog, BaseProvider.describeServerForDiagnosis). A deploy
- * fails on a server that never registered and on a NotReady k3s server or
- * database node; a registered worker that is NotReady is a warning line with
- * the same view (DEPLOY_NOT_READY_WARNS). It diagnoses and stops: nothing is
- * retried, rebooted or replaced.
- *
- * The provider's view cannot tell a server that never booted from one whose
- * public network is broken, or from one the command waited on at the wrong
- * address (Vultr run 45956890734, 2026-11-27: the k8s-ha standby's database
- * node timed out every ssh for 9 minutes while Vultr said it was running).
- * So the view carries the provider's own addresses for the server, the
- * failure says when its public one is not the address waited on, and each
- * server that never registered is probed from the k3s server it should have
- * joined (probeFromCluster, node-join-probe.js): ping and port 22 on its
- * private and public addresses, and the ARP entry for the private one. One
- * whose private address answers port 22 is then read from the inside,
- * through that server (node-join-read.js, Vultr run 45994716507): its
- * interfaces, default route, outbound reach and boot marks.
+ * Every wait that needs a node other than the k3s server first checks that
+ * the provisioned nodes registered and are Ready (awaitNodesJoined); at the
+ * deadline the failure carries each missing node's provider view
+ * (describeServerForDiagnosis), its addresses, a probe from the k3s server
+ * (node-join-probe.js) and, when its private port 22 answers, a read from
+ * the inside (node-join-read.js). A never-registered server or a NotReady
+ * k3s server or db node fails the deploy; a NotReady worker warns
+ * (DEPLOY_NOT_READY_WARNS). Nothing is retried, rebooted or replaced.
  * tests/unit/deploy/node-join-census.test.ts holds every node wait to it.
+ * Why: docs/decisions/2026-11-27-a-cluster-node-that-never-joins-fails-the-deploy-with-the.md
  */
 
 import { progressLog } from '../../cli/progress.js';

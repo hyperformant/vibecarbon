@@ -1,39 +1,15 @@
 /**
- * Condition probes for the k8s deploy path — the root fix for mitigation-audit
- * clusters 1 (ACME/cert-manager) and 4 (control-plane warm-up), 2026-08-16.
- *
- * THE PROBLEM THESE REPLACE. The deploy used to gate on proxies for readiness:
- * `kubectl wait --for=condition=Available` and elapsed time. `Available` is
- * not *serving* — the webhook pod can be seconds from dialable, the caBundle
- * seconds from injected, the apiserver's admission chain seconds from
- * answering — and every one of those gaps grew its own downstream retry
- * ladder (KUBECTL_WEBHOOK_RETRY_DELAYS_MS for the 502 window,
- * runHelmWithWebhookRetry for the caBundle window, KUBECTL_TRANSIENT_PATTERN
- * generalized across applies). Twenty ACME-flavored fix commits across all six
- * months of the project trace back to this one inversion: timers standing in
- * for conditions.
- *
- * THE SHAPE. Each probe polls the ACTUAL condition the downstream work needs
- * and resolves only when it holds:
- *
- *   - `awaitControlPlaneServing` — the apiserver answers `/readyz` AND
- *     round-trips a server-side dry-run apply in the same iteration. A control
- *     plane that satisfies both is proven to serve discovery + admission, not
- *     merely to exist.
- *
- *   - `awaitCertManagerAdmission` — a server-side dry-run of a REAL
- *     cert-manager resource succeeds. That single round-trip exercises
- *     apiserver → ValidatingWebhookConfiguration → caBundle → webhook pod:
- *     exactly the three windows the two webhook ladders separately absorbed
- *     (the 502 window observed 2026-08-07, the caBundle window observed
- *     2026-08-10). Server-side dry-run creates nothing.
- *
- * On budget exhaustion each probe throws the LAST REAL error — a genuinely
- * broken webhook (CrashLoopBackOff, no endpoints) still fails the deploy
- * loudly with its own message, which is the property that keeps these from
- * being another absorption layer. The existing ladders stay in place as
- * tripwires; per the mitigation policy they become removable once a matrix
- * shows they no longer fire.
+ * Condition probes for the k8s deploy path: each polls the ACTUAL condition
+ * the next step needs, never a proxy like `condition=Available` or elapsed
+ * time, whose gaps once grew a retry ladder each.
+ *   - `awaitControlPlaneServing`: `/readyz` AND a server-side dry-run apply
+ *     in the same iteration (discovery and admission both serve).
+ *   - `awaitCertManagerAdmission`: a server-side dry-run of a real
+ *     cert-manager resource, which exercises apiserver, webhook config,
+ *     caBundle and webhook pod in one round trip, creating nothing.
+ * At its budget each throws the LAST REAL error, so a broken webhook still
+ * fails loudly with its own message rather than being absorbed.
+ * Why: docs/history.md, "Fix the cause, never pad a retry".
  */
 
 import { setTimeout as delay } from 'node:timers/promises';
@@ -370,17 +346,11 @@ export async function awaitCertManagerLeader({
 }
 
 /**
- * Prove Postgres is ACCEPTING connections — the condition, not the proxy.
- *
- * RCA 2026-08-14 (run 31763728135, mitigation-audit cluster 5): the db
- * install's wait returned with the db pod `Running` and the very next psql died on
- * `FATAL: the database system is shutting down` — Pod-Running is not
- * database-accepting-connections; init containers had just finished and
- * Postgres was mid-lifecycle. The PSQL_LIFECYCLE ladder absorbed that gap per
- * call site; this gate closes it once at the source, before ANY psql-bearing
- * step. `pg_isready` exits 0 only when the server would accept a connection
- * (1 = rejecting: starting/shutting down; 2 = no response) — precisely the
- * lifecycle window the ladder's FATALs spell out.
+ * Prove Postgres is ACCEPTING connections: the condition, not the proxy.
+ * A Running (or Ready) pod can still be mid-lifecycle, and the next psql
+ * dies on `the database system is shutting down`. So every psql-bearing step
+ * waits here first for `pg_isready` exit 0 (1 = starting or shutting down,
+ * 2 = no response), instead of retrying each psql.
  *
  * @param {object} params
  * @param {NodeJS.ProcessEnv} params.env - carries KUBECONFIG
@@ -437,20 +407,13 @@ export async function awaitPostgresAccepting({
 }
 
 /**
- * Wait for the db pod's Ready condition, read from the API. For a deploy that
- * changed nothing: its only question is whether the db is up, the kubelet's
- * readiness probe (the same pg_isready over TCP) already answers it, and an
- * API read never takes the apiserver-to-kubelet exec path.
- *
- * It is not awaitPostgresAccepting's equal. Ready is the probe's last verdict,
- * and it does not prove the exec path (src/backup.js triggerBackupJob): a step
- * that rolled the db, or that execs next with no budget of its own, keeps that.
- *
- * At its budget it names the pod's newest Warning event, as awaitDbRollout
- * does (db-pod-warning.js): `db-0 is not Ready (ContainersNotReady; last
- * warning FailedAttachVolume: ...)`. Read once, only when the last answer
- * was the pod itself saying it is not Ready, through the same `exec`, and
- * a failed or empty read leaves the message as it was.
+ * Wait for the db pod's Ready condition, read from the API, for a deploy that
+ * changed nothing: the kubelet's pg_isready probe already answers whether the
+ * db is up, and an API read avoids the apiserver-to-kubelet exec path.
+ * Not awaitPostgresAccepting's equal: a step that rolled the db, or execs
+ * next with no budget of its own, keeps that one.
+ * At its budget it names the pod's newest Warning event (db-pod-warning.js),
+ * read once when the pod itself said not Ready; a failed read changes nothing.
  *
  * @param {object} params
  * @param {NodeJS.ProcessEnv} params.env - carries KUBECONFIG
@@ -721,21 +684,13 @@ export function failedMigrateExitCode(pod) {
 }
 
 /**
- * Watch, alongside `kubectl rollout status deployment/app`, for the one
- * outcome the rollout wait cannot see: a failed database migration. The
- * pod's `migrate` init container applies them before the app container
- * starts, and until they are applied the app's readiness probe answers 503,
- * so a failed migration would otherwise surface only as the rollout's 600 s
- * timeout. This REJECTS at once when the newest pod's migrate init container
- * exited non-zero, with its log tail; and it polls the same in-container
- * /api/health probe as awaitAppAdminReady (exec works on a running container
- * whether or not it is Ready), rejecting on MIGRATIONS_FAILED (the app could
- * not read the ledger), with the app's log tail and the probe's hint. Every other answer (no pod yet, pending,
- * ready) just means keep watching. It is a condition watch for the rollout's
- * lifetime, not a retry: it resolves when `signal` aborts, which the caller
- * does as soon as the rollout settles. Each poll probes the newest pod of the
- * rollout's current ReplicaSet (newestAppPod), so an old pod that migrated
- * long ago cannot answer for the new one.
+ * Watch, alongside `kubectl rollout status deployment/app`, for a failed
+ * database migration, which the rollout would only show as its 600 s timeout
+ * (readiness stays 503). REJECTS at once, with the log tail, when the newest
+ * pod's migrate init container exited non-zero, or when its in-container
+ * /api/health answers MIGRATIONS_FAILED. Anything else means keep watching.
+ * A condition watch, not a retry: it resolves when `signal` aborts. Each poll
+ * reads the newest pod of the current ReplicaSet (newestAppPod).
  *
  * @param {object} params
  * @param {NodeJS.ProcessEnv} params.env - carries KUBECONFIG

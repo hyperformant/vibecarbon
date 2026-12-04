@@ -4,36 +4,18 @@
  * The Pulumi program is `hetzner-k8s.js`; cloud-init scripts are
  * `carbon/cloud-init/k3s/{master,db,worker}-init.sh`.
  *
- * End-to-end flow on a cold deploy:
- *   1. Preflight: docker, ssh, kubectl on PATH; server-type architecture.
- *   2. Start the app image build locally, in the background, before anything
- *      is provisioned (startAppImageBuild: `vibecarbon-local/<project>:<sha>
- *      [-dirty]-<ts>`, its k3s-build gate inputs read first).
- *   3. Generate (or reuse) the SSH keypair under projectDir/.vibecarbon/deploy_key_<env>.
- *   4. Pulumi up — cloud-init installs k3s + the provider's CCM/CSI on each node.
- *   5. Wait for SSH on master + `/tmp/k3s-ready` marker (onInfraReady fires:
- *      single k8s starts its DNS A record write here).
- *   6. scp `/etc/rancher/k3s/k3s.yaml` from master, patch server URL to public IP.
- *   6b. Hand the provider API token to the cluster: the CCM/CSI Secrets
- *      (applyCloudSecrets), on every deploy, warm ones too, restarting what
- *      reads one that changed.
- *   7. Finish the build and retag it `<masterPrivateIp>:5000/<project>:<tag>`
- *      (deliverAppImage).
- *   8. applyK3sManifests: the image's layer delta into the master's
- *      containerd and the cluster autoscaler rollout start alongside the
- *      cert-manager chain; then applyKustomization a rendered copy of
- *      `k8s/base/` (db StatefulSet, traefik, app, the master's local
- *      registry); the image is pushed into that registry once it serves
- *      (deliverImage pushAfter), and every node pulls it from there.
- *   9. `kubectl rollout status statefulset/db`.
- *   10. `kubectl patch deploy/app` (image + Secret versions) + rollout-status.
- *
- * Warm path: skip what is unchanged (state-gated); a changed source rebuilds
- * (2, 7), changed manifests or a changed tag re-apply and re-deliver (8);
- * rollout (10).
- *
- * Target cold-deploy time: ≤ 3 min for single-master + database + 0 workers.
- * Spike on 2026-04-25 measured 82s for cluster bring-up alone.
+ * Cold deploy:
+ *   1. Preflight (docker, ssh, kubectl; server-type architecture).
+ *   2. Start the app image build in the background (startAppImageBuild).
+ *   3. Generate or reuse the SSH keypair (.vibecarbon/deploy_key_<env>).
+ *   4. Pulumi up; cloud-init installs k3s and the provider's CCM/CSI.
+ *   5. Wait for SSH and `/tmp/k3s-ready` on the master (onInfraReady).
+ *   6. Fetch the kubeconfig; hand the API token over (applyCloudSecrets).
+ *   7. Finish the build, retag it for the master's registry (deliverAppImage).
+ *   8. applyK3sManifests: cert-manager, the rendered `k8s/base/`, the image
+ *      pushed into the master's registry, db wait, app patch and rollout.
+ * Warm path: each step is state-gated; a changed source rebuilds (2, 7), a
+ * changed manifest or tag re-applies (8).
  */
 
 import { spawn } from 'node:child_process';
@@ -237,23 +219,14 @@ const S3_EGRESS_VPC_MANIFEST = join(BUNDLED_K8S_DIR, 'base/s3-egress-vpc/s3-egre
 /**
  * The project files + directories the app image is actually built FROM.
  *
- * Mirrors the template Dockerfile's COPY sources (`carbon/Dockerfile`), plus
- * the two inputs the build consumes without ever naming them in a COPY:
+ * The template Dockerfile's COPY sources (`carbon/Dockerfile`), plus the
+ * `Dockerfile` itself (the recipe, though .dockerignore keeps it out of the
+ * context) and `.dockerignore` (which files reach the daemon).
  *
- *   - `Dockerfile` — `.dockerignore` excludes `Dockerfile*` from the build
- *     CONTEXT, but it is still the recipe `docker build` executes. A Node bump
- *     or a new build stage changes the image with every other input identical.
- *   - `.dockerignore` — shapes which files inside those COPY sources reach the
- *     daemon at all.
- *
- * Deliberately a hand-picked subset rather than "the whole project dir":
- * digesting `projectDir` wholesale would fold in `.vibecarbon/`, which this
- * very deploy rewrites on every step transition (gate busts every run), plus
- * `dist/` and the k8s manifest tree — and a manifest-only edit must re-APPLY
- * without also forcing a rebuild and a re-delivery of a byte-identical
- * image. `tests/unit/deploy/k3s-build-gate-inputs.test.ts` pins
- * this list against the shipped Dockerfile so a new COPY source can't be added
- * to the template without the gate learning about it.
+ * Not the whole project dir: that would fold in `.vibecarbon/` (rewritten by
+ * every deploy) and the k8s tree (a manifest edit must re-apply, not
+ * rebuild). `tests/unit/deploy/k3s-build-gate-inputs.test.ts` pins this list
+ * against the shipped Dockerfile.
  */
 export const APP_BUILD_CONTEXT_PATHS = Object.freeze([
   '.dockerignore',
@@ -341,41 +314,15 @@ export function digestAppSource(projectDir) {
 /**
  * Build the `k3s-build` step's skip-gate inputs.
  *
- * The coarse inputs alone were blind to the app's SOURCE, and that is a
- * customer-visible bug, not a theoretical one: on a warm redeploy
- * projectName/domain/siteUrl/masterPrivateIp are all unchanged, so
- * `k3s-build` skipped, `imageTag` came back from the PRIOR step result,
- * the image delivery skipped on that same tag and `k3s-apply` saw an unchanged
- * image — an app-only edit NEVER reached the cluster and k8s push-to-deploy
- * silently kept serving the stale image. Compose never had the hole: its
- * `compose-setup-files` gate folds in `digestDir(bundlePath)` (prod bug
- * 2026-07-11), and the neighbouring `k3s-apply` gate got the same treatment for
- * its manifest trees (#202) and storage class (#234).
- *
- * The two content inputs cover the two halves of what `buildAppImage` feeds
- * `docker build`:
- *
- *   - `sourceDigest` — the build context + the Dockerfile itself
- *     (see APP_BUILD_CONTEXT_PATHS / digestAppSource).
- *   - `buildArgsDigest` — the `VITE_*` `--build-arg` values, which Vite INLINES
- *     into the browser bundle. They come from `.env.local`, which
- *     `.dockerignore` keeps out of the context entirely, so no source digest
- *     can see them: rotating a public key or flipping a feature flag changes
- *     the shipped bundle with the whole tree byte-identical. Digested rather
- *     than carried as values so a public-but-sensitive key never lands in
- *     `.vibecarbon/deploy-state-<env>.json` if the state format ever starts
- *     persisting inputs.
- *
- * The coarse input stays because neither digest can see it: `masterPrivateIp`
- * prefixes the built tag's registry ref (M3 Task 2), so a resumed deploy
- * against a different private IP must not reuse a wrongly-prefixed tag. The
- * domain is not an input: nothing in the image depends on it (the app fills
- * its public origin in at request time, carbon/src/server/lib/client-settings.ts).
- *
- * A rebuild mints a fresh tag (`generateLocalImageTag` carries a UTC
- * timestamp), and the downstream `k3s-apply` gate (which holds the image
- * delivery) keys off that tag via `buildK3sApplyInputs`, so one busted digest
- * cascades through the whole chain exactly as a cold deploy does.
+ * Without content inputs an app-only edit skipped the build and the apply,
+ * and the cluster kept serving the stale image. So:
+ *   - `sourceDigest`: the build context and Dockerfile (digestAppSource).
+ *   - `buildArgsDigest`: the `VITE_*` build args Vite inlines into the
+ *     bundle; they come from `.env.local`, outside the context. A digest,
+ *     never the values.
+ * `masterPrivateIp` prefixes the tag's registry ref, so it stays an input.
+ * The domain is not one: the app reads its origin at request time.
+ * A rebuild mints a fresh tag, which busts the `k3s-apply` gate in turn.
  *
  * @param {{ projectName: string, masterPrivateIp: string, projectDir: string }} args
  * @returns {{ projectName: string, masterPrivateIp: string, sourceDigest: string, buildArgsDigest: string }}
@@ -393,93 +340,18 @@ export function buildK3sBuildInputs({ projectName, masterPrivateIp, projectDir }
 }
 
 /**
- * Build the `k3s-apply` step's skip-gate inputs.
- *
- * The coarse inputs (image tags + restore target) are blind to manifest
- * CONTENT, so both manifest trees the step applies are folded in as content
- * digests:
- *
- *   - `manifestDigest` — `projectDir/k8s`, the per-project copy applied with
- *     applyKustomization (added 2026-07-11 for the prod content-blind-gate bug).
- *   - `bundledManifestDigest` — `carbon/k8s` inside the installed CLI, applied
- *     directly by this module (s3-egress-vpc, repl-gateway) and the source the
- *     project copy is generated from. Without it, a CLI upgrade whose ONLY
- *     change is a bundled manifest edit leaves every gate input identical, so a
- *     warm/state-resumed redeploy SKIPS `k3s-apply` and the fix never reaches
- *     the cluster — exactly how the M3 cluster-autoscaler probe-budget fix
- *     stalled until the step was hand-cleared out of
- *     `.vibecarbon/deploy-state-<env>.json`.
- *
- * digestDir hashes sorted POSIX-normalized relative paths + bytes only (no
- * mtimes, no absolute paths), so both digests are stable across machines and
- * checkout locations — a re-deploy from a different clone of the same CLI
- * version does not false-bust the gate. `kubectl apply` is idempotent, so a
- * digest change only ever forces a (correct) re-apply.
- *
- * `storageClass` (`ProviderClass.K8S_STORAGE_CLASS`) is an input in its own
- * right because the step's most durability-critical render — the db
- * StatefulSet's PVC class — comes from a provider STATIC, not from either manifest
- * tree. Neither digest can see it, so without this key a warm/state-resumed
- * redeploy would happily skip `k3s-apply` and leave a cluster's database on
- * whatever class it originally bound (RCA: kept k8s-ha rig e4, 2026-08-05 —
- * node-local `local-path` under PGDATA). Adding the key also means the FIRST
- * redeploy after this CLI upgrade re-runs the step everywhere, which is exactly
- * how the fix reaches already-deployed environments.
- *
- * `minVolumeGi` (`ProviderClass.K8S_MIN_VOLUME_GI`) is an input for the same
- * reason: the apply raises every PVC request below it, a provider static no
- * manifest digest sees, so a CLI that raises a provider's floor re-applies.
- *
- * `role` (the k8s-ha pilot-light role) is an input because applyK3sManifests
- * renders a DIFFERENT cluster for each role: the standby zeroes the app tier and
- * the cluster-autoscaler, skips observability, points its Certificates at the
- * self-signed issuer and records the standby wal-g role intent for the db.
- * Each cluster keeps its own deploy-state file keyed by its STACK name, and a
- * failover swaps which stack holds which role without touching either file. So
- * without this key the post-failover reconverge redeploy found byte-identical
- * inputs on both stacks and SKIPPED the apply on both: the promoted cluster
- * never got its observability stack (no Grafana IngressRoute, the SPA answered
- * /admin/grafana; e4 run 2026-10-20) and the demoted one kept its primary-shaped
- * render. Normalized the same way as walgRole below, so single-cluster deploys
- * (role undefined) hash as 'primary'.
- *
- * `appStorageKeyDigest` folds in the app's own object-storage key (security
- * plan R9): a redeploy that mints a new one (its secret was missing here)
- * revokes the old key, so a skipped apply would leave the app Secret holding
- * a dead key. Only a digest of the access key id, never the key itself.
- *
- * `providerTokenDigest` folds in the provider API token: the apply writes it
- * into kube-system/carbon-autoscaler-config, the cluster autoscaler's
- * Secret, and restarts the autoscaler when it changed, so a skipped apply
- * would leave the autoscaler on a token the operator replaced, perhaps
- * revoked. A keyed digest (fingerprintSecret), never the token itself: these
- * inputs are hashed into the deploy-state file.
- *
- * `restore` is the resolved `deploy -restore` point: its backup and target
- * are an input, so a rerun that restores another base re-applies.
- *
- * `imageSetDigest` is the version set this deploy resolved. Its refs reach the
- * cluster through the render, and no manifest digest sees them: without it a
- * patched image on the channel would be skipped on a warm deploy. An unchanged
- * set hashes the same, so it costs nothing.
- *
- * `storageTargets` is where the app bucket and the backups bucket are, each
- * as `<bucket>@<region>@<endpoint>` (`s3Config` and `backupTarget`). Both are
- * rendered into the applied Secrets (the app Secret's S3_*, the infra
- * Secret's S3_BACKUP_BUCKET) and the db StatefulSet (wal-g's endpoint and
- * region), and no manifest digest sees them: without this key a deploy that
- * corrected an environment's uploads region (s3-setup finds the bucket where
- * it really is) skipped the apply, and the app Secret kept the wrong region.
- * Adding it re-applies every k8s environment once (unchanged content).
- *
- * `autoscalerWorkerPool` is the cluster autoscaler's worker pool: the server
- * type, the worker floor and ceiling, and the dormant floor a k8s-ha standby
- * keeps (`caBoundsMin`). The apply renders them into
- * kube-system/carbon-autoscaler-config (renderCarbonAutoscalerConfig), and no
- * manifest digest sees them: without this key a deploy after a `scale` that
- * changed the worker type, or whose own re-patch of that Secret failed,
- * skipped the apply and the autoscaler kept making workers of the old type.
- * Adding it re-applies every k8s environment once (unchanged content).
+ * Build the `k3s-apply` step's skip-gate inputs. Rule: every value the apply
+ * renders into the cluster is an input or a digest of one, or a warm redeploy
+ * skips the apply and the change never lands (each key below was added after
+ * one did). digestDir hashes relative paths and bytes only, so the digests
+ * are stable across clones; a bust only forces a correct re-apply.
+ * Beyond the tags and the restore point: `manifestDigest` (projectDir/k8s),
+ * `bundledManifestDigest` (the CLI's carbon/k8s), `storageClass` and
+ * `minVolumeGi` (provider statics), `role` (each role renders a different
+ * cluster and failover swaps roles between stacks; undefined is 'primary'),
+ * `appStorageKeyDigest` and `providerTokenDigest` (keyed digests, never the
+ * secrets), `imageSetDigest`, `storageTargets` (`<bucket>@<region>@<endpoint>`)
+ * and `autoscalerWorkerPool`.
  *
  * @param {{ imageTag: string, domain?: string, dbImageTag: string, restore?: {backup: string, target: string}|null, projectDir: string, storageClass?: string, minVolumeGi?: number, role?: 'primary'|'standby', appStorageAccessKey?: string, apiToken?: string, backupConfig?: {schedule?: string, retentionDays?: number}, s3Config?: {bucket?: string, region?: string, endpoint?: string}|null, backupTarget?: import('../../backups-bucket.js').BackupsTarget|null, workerServerType?: string, minWorkers?: number, maxWorkers?: number, caBoundsMin?: number }} args
  * @returns {{ imageTag: string, domain: string, dbImageTag: string, restore: string, storageClass: string, minVolumeGi: number, role: 'primary'|'standby', replicationHostPort: boolean, appStorageKeyDigest: string, providerTokenDigest: string, storageTargets: string, autoscalerWorkerPool: string, imageSetDigest: string, manifestDigest: string, bundledManifestDigest: string }}
@@ -543,27 +415,14 @@ export function buildK3sApplyInputs({
 }
 
 /**
- * Digest of the `.env` values this step consumes.
+ * Digest of the `.env` values `k3s-apply` consumes (the Secrets' keys and
+ * ACME_CA_SERVER). No other gate input sees `.env`, so without this a
+ * `configure` change followed by `deploy` skipped the apply and never
+ * reached the cluster.
  *
- * Fifth member of the #244 family (compose-setup-files 2026-07-11, k3s-apply's
- * manifest trees in #202, storageClass in #234, k3s-build's source+build-args
- * in #244): a gate input that does not cover something the step reads.
- *
- * `k3s-apply` loads the project's `.env` (loadShippedEnv) and feeds it to
- * applyVibecarbonSecrets (the app and infra Secrets: every configure-managed
- * OAuth/SMTP/billing key plus REDIS_*) and to the issuer pick
- * (ACME_CA_SERVER). `.env` sits in neither digested manifest tree, and
- * .dockerignore keeps it out of the build context, so no source digest sees
- * it either. Without this input `vibecarbon configure` writes a Google OAuth
- * secret, `vibecarbon deploy` runs with nothing else changed, k3s-apply
- * skips, and the setting never reaches the cluster while both commands
- * exit 0.
- *
- * Digests the values, not the file: a comment edit or key reordering must not
- * force a redeploy, and the digest must not depend on unrelated keys.
- * `.env.local` is no input: nothing in it ships (project.js readShippedEnv).
- * A missing `.env` hashes to a fixed marker instead of throwing: a gate input
- * must never be the thing that fails a deploy (loadShippedEnv is).
+ * The watched values, not the file: comments and key order are no change.
+ * `.env.local` ships nothing, so it is no input. A missing `.env` hashes to
+ * a marker: a gate input never fails a deploy (loadShippedEnv does).
  *
  * @param {string} projectDir
  * @returns {string}
@@ -656,47 +515,18 @@ const KUBECTL_ON_MASTER_TIMEOUT_MS = 300_000;
 /**
  * Run a short-lived kubectl command with retry-on-transient-error.
  *
- * RCA from k8s-ha runs on 2026-04-29: a freshly-bootstrapped k3s control
- * plane drops one http2 connection mid-RPC, kubectl fails the call (the
- * error message itself ends with "Please retry. Original error: http2:
- * client connection lost"), and with no retry one transient kills the
- * entire HA deploy. Both `kubectl apply Secret/carbon-autoscaler-config`
- * and `kubectl patch deploy/cluster-autoscaler` crashed on consecutive
- * runs at different points in applyK3sManifests — so the fix lives at
- * the helper layer instead of being grafted onto each call site as it
- * surfaces.
+ * A fresh k3s control plane drops connections mid-RPC, and one unretried
+ * transient would fail the whole deploy, so the retry lives here, not at
+ * each call site. Three attempts, 2s/4s back-off, on
+ * KUBECTL_TRANSIENT_PATTERN; anything else throws at once with its stderr
+ * tail. Deploy-gating `rollout status` / `wait` calls MUST use it: kubectl's
+ * own watch retries miss a failed initial connect. The trade is buffered
+ * output. Only `kubectl logs --follow` stays out.
  *
- * Three attempts with 2s/4s back-off (~6s ceiling, well under deploy
- * budget). Pattern matches against KUBECTL_TRANSIENT_PATTERN; non-
- * transient errors throw on the first attempt with stderr tail attached
- * for debuggability.
- *
- * `kubectl rollout status` / `kubectl wait` callers: fine, and since d4 run
- * 4 (2026-08-28) REQUIRED for deploy-gating waits — kubectl's own watch
- * retries only cover drops on an ESTABLISHED connection; a transient failure
- * on the initial connect (observed: `Unable to connect to the server:
- * net/http: TLS handshake timeout`, 13s into a 300s budget on a busy fresh
- * apiserver) exits kubectl immediately, and a bare runCommandAsync call
- * turns that blip into a failed deploy. The trade is buffered progress
- * (bytes land at completion instead of live) — the deploy log still gets
- * everything. Only `kubectl logs --follow` stays out (unbounded stream).
- *
- * `on` runs the command on a k3s server over ssh instead of on this machine
- * (see applyKustomization). Retries, classification and failure text are the
- * same either way: ssh hands back kubectl's exit code and stderr.
- *
- * `secret`: the output holds a Secret's data, so a failure neither echoes
- * it under CI or DEBUG nor carries it (runCommandAsync's `secret`).
- *
- * kubectl's stdout ("deployment.apps/app patched (no change)", "secret/x
- * configured") goes to the deploy log, never the terminal: the operator
- * reads what the step means from its spinner or progress line, and raw
- * object lines between them were noise (proof run 3). Each output lands on
- * its own line: the ssh path trims kubectl's trailing newline, which glued
- * consecutive outputs into one terminal line ("…configureddeployment.apps/…").
- * Outside a deploy (configure cicd, failover) there is no log, and the lines
- * go nowhere. A failure's stderr still reaches the terminal, and its tail
- * rides on the thrown error.
+ * `on` runs it on a k3s server over ssh (same retries and failure text).
+ * `secret`: a failure neither echoes nor carries the output.
+ * Stdout goes to the deploy log only, one line per output; outside a deploy
+ * it goes nowhere. A failure's stderr still reaches the terminal.
  *
  * @param {string[]} args kubectl argv
  * @param {{env?: NodeJS.ProcessEnv, input?: string, captureStdout?: boolean, description?: string, on?: {ip: string, sshKeyPath: string}, secret?: boolean}} options
@@ -786,19 +616,12 @@ export async function runKubectlWithRetry(
 /**
  * Apply a kustomization from the master, not from this machine.
  *
- * `kubectl apply` costs round trips per object on top of discovery, so a
- * chatty apply is mostly distance. On real k3s from a laptop 130 ms away
- * (Hetzner nbg1, 2026-11-05, median of 3), the laptop against the master:
- * base 27.1 s and 4.5 s, cert-manager 24.2 s and 12.9 s, Traefik CRDs 6.6 s and
- * 4.7 s. Run on the master, these steps take the same time wherever the
- * operator sits, so a provider's numbers describe its servers.
- *
- * The render stays here: the directory is usually a temp copy on this machine,
- * and it is why this needs only `kubectl kustomize` locally. Applying one or
- * two objects stays local (runKubectlWithRetry): an ssh handshake costs about
- * what they save. A `render` that leaves nothing (a GitOps cluster whose
- * Flux build strips none of these objects) applies nothing: kubectl refuses
- * an apply with no objects.
+ * `kubectl apply` costs round trips per object, so a chatty apply is mostly
+ * distance; run on the master it takes the same time wherever the operator
+ * sits. The render stays local (the directory is a local temp copy). One- or
+ * two-object applies stay local too: ssh costs what they save. A `render`
+ * that leaves nothing applies nothing (kubectl refuses an empty apply).
+ * Why: docs/decisions/2026-11-05-kubernetes-manifests-are-applied-on-the-master.md
  *
  * @param {string} dir  kustomization directory on this machine
  * @param {{env: NodeJS.ProcessEnv, master: {ip: string, sshKeyPath: string}, description: string, render?: (manifests: string) => string, signal?: AbortSignal}} options
@@ -826,29 +649,11 @@ export async function applyKustomization(dir, { env, master, description, render
 // Deploy-time diagnostic capture
 // ---------------------------------------------------------------------------
 //
-// WHY THESE RUN `silent: true` (this is the whole point of the helper):
-//
-// `withDeployLog` (src/lib/deploy-logger.js) tees the deploy log by
-// monkey-patching `process.stdout.write` / `process.stderr.write` IN THIS
-// PROCESS. A child spawned with `stdio: 'inherit'` (which is what
-// `runCommandAsync` does whenever `silent` is falsy) writes straight to the
-// inherited file descriptors and never passes through those patched writers —
-// so its output reaches the terminal but NEVER reaches
-// ~/.vibecarbon/logs/<env>-<ts>.log.
-//
-// That is exactly how the 2026-07-31 k8s e3 run produced a deploy log
-// containing the line "[k3s] cluster-autoscaler rollout failed — capturing
-// diagnostics:" followed by nothing at all: the capture ran, printed to a
-// terminal nobody was watching, and left a bare header in the artifact we
-// actually read afterwards. Second blind RCA in five days (the first was
-// 2026-07-27).
-//
-// So: capture with `silent: true` (pipes), then re-emit through
-// `process.stdout.write` so the tee sees every byte. A diagnostic goes to
-// the terminal and the deploy log both: it is printed because something
-// failed, and the operator reads it there. That is the opposite of
-// `runKubectlWithRetry`'s routine kubectl output, which writeLogDetail sends
-// to the deploy log only.
+// These capture with `silent: true` (pipes), then re-emit through
+// `process.stdout.write`: withDeployLog tees the deploy log by patching this
+// process's writers, and an `inherit` child bypasses them, so its output
+// would reach the terminal but never ~/.vibecarbon/logs/. A diagnostic goes
+// to both (unlike runKubectlWithRetry's routine output, log only).
 
 /** Lines kept from any single diagnostic capture (a log file, not a database). */
 export const DIAGNOSTIC_TAIL_LINES = 50;
@@ -1093,52 +898,19 @@ export async function captureClusterAutoscalerDiagnostics({ env } = {}) {
 }
 
 /**
- * Render the JSON config carbon-autoscaler (the externalgrpc sidecar) reads
- * from its mounted Secret. Validated on the read side by
- * `src/autoscaler/config.js`'s `loadConfig`/`validateConfig` — this
- * function's output MUST satisfy that validator; the config contract is
- * documented in the m2-carbon-autoscaler plan
- * ("carbon-autoscaler config contract").
+ * Render the JSON config carbon-autoscaler reads from the `config.json` key
+ * of Secret `kube-system/carbon-autoscaler-config`, plain (a mounted file
+ * decodes once). It must pass `src/autoscaler/config.js`'s validateConfig.
  *
- * Writes the returned string into the `config.json` key of the
- * `kube-system/carbon-autoscaler-config` Secret, PLAIN (no base64
- * pre-encoding — that hack only existed for the old hcloud provider's
- * secretKeyRef→env path; the sidecar reads this as a mounted Secret FILE,
- * which decodes once). On each scale-up, `serverLabels` are attached to the
- * new server and `cloudInit` (plain UTF-8) becomes the provider's user-data.
- *
- * `serverLabels['cluster-autoscaler/node'] = 'worker-pool'` distinguishes
- * CA-spawned workers from static workers (which carry
- * `cluster-autoscaler/node: static` from the Pulumi program) — the destroy
- * sweep relies on this distinction. `serverLabels.cluster` scopes the
- * service's `listServers` calls to this cluster.
- *
- * `minSize` is always 0 and `maxSize` is the headroom above the
- * Pulumi-static floor: total cluster workers = minWorkers (Pulumi-managed)
- * + N CA-spawned, 0 ≤ N ≤ (maxWorkers - minWorkers). `caBoundsMin`
- * (pilot-light dormant-bounds trick) substitutes the PRIMARY's minWorkers
- * on a standby's render, so a failover only has to flip CA's replica count
- * 0→1, never re-render its config.
- *
- * CA-spawned workers join via the master's PRIVATE IP (default
- * `10.0.1.1`) — the in-network join path is firewalled to the
- * private-network range, so a public-IP join would be rejected and is
- * also unnecessary since the spawned servers attach to the same private
- * network.
- *
- * `nodeGroups['worker-pool'].image` is `ProviderClass.OS_IMAGE`, the image
- * that provider's k8s Pulumi program boots master/database/worker nodes
- * with, so a CA-spawned worker comes up on the same image as the rest of
- * the cluster.
- *
- * `cloudInit` is rendered through `ProviderClass.getK8sWorkerUserData(vars)`
- * (M3 Task 3's provider-owned statics), NOT a hardcoded Hetzner template —
- * a CA-spawned worker must boot with the SAME provider-specific cloud-init
- * shape (metadata paths, registry-mirror IP, provider-id pre-seed) as that
- * provider's Pulumi-static workers, or the join fails on any non-Hetzner
- * provider (M3 Task 5b review Critical). Async because the statics are
- * (`getK8sWorkerUserData` dynamic-imports its render helper) — every
- * caller must await this function's result.
+ * `serverLabels['cluster-autoscaler/node'] = 'worker-pool'` tells spawned
+ * workers from static ones (the destroy sweep relies on it);
+ * `serverLabels.cluster` scopes `listServers`. `minSize` is 0 and `maxSize`
+ * is maxWorkers - minWorkers; a standby's `caBoundsMin` substitutes the
+ * primary's minWorkers, so failover only flips CA's replicas 0 to 1.
+ * Spawned workers join on the master's PRIVATE IP (the join path is
+ * firewalled to the private range), boot `ProviderClass.OS_IMAGE`, and get
+ * `ProviderClass.getK8sWorkerUserData(vars)` as user data, the same shape as
+ * the static workers. Async because that helper is.
  *
  * @param {{
  *   k3sVersion: string,
@@ -1627,22 +1399,12 @@ export function loadShippedEnv(projectDir) {
 /**
  * Build the local container image and return its tag.
  *
- * Reuses the buildLocalImage primitive from src/lib/deploy/image.js, which
- * already handles git sha + dirty-state + timestamp. Tag scheme:
- * `vibecarbon-local/<projectName>:<sha>[-dirty]-<utcTimestamp>`, for no
- * particular cluster: the build starts before the cluster exists
- * (startAppImageBuild), so it cannot know the master's private IP, a real
- * Pulumi output on DigitalOcean. deliverAppImage then retags it
+ * Tag: `vibecarbon-local/<projectName>:<sha>[-dirty]-<utcTimestamp>`
+ * (buildLocalImage), naming no cluster: the build starts before the master's
+ * private IP exists. deliverAppImage retags it
  * `<masterPrivateIp>:5000/<projectName>:<same tag>` (registryImageTag), the
- * ref used at every later step: applyK3sManifests delivers it once, by layer
- * delta, into the master's containerd and pushes it into the master's
- * registry pod (deliverImage, layer-delta.js), and every other node, static
- * or cluster-autoscaler-spawned, pulls it from the registry through
- * `registries.yaml`.
- *
- * A k8s-ha standby never calls this: it receives the primary's tag, copied
- * from the primary's registry into its own and re-prefixed with its own
- * master's private IP (see deliverAppImage).
+ * ref every later step uses; every node pulls it from the master's registry.
+ * A k8s-ha standby never calls this: it copies the primary's image.
  *
  * @param {string} projectDir
  * @param {string} projectName
@@ -1673,27 +1435,11 @@ async function tagLocalImage(source, target) {
 
 /**
  * Best-effort capture of cloud-init + syslog tails to answer "why didn't
- * k3s install?" The caller has already exhausted its readiness budget;
- * this runs ONE quick SSH per command (5s connect, 15s exec) and returns
- * the joined output. Each command is wrapped in a short script so we get
- * partial output when the box is sluggish but not dead.
- *
- * Probe order is "answer the most-likely question first":
- *   1. cloud-init status — is user-data even done? (errored / running / done)
- *   2. install-attempt grep — did our script try? how many attempts?
- *   3. cloud-init-output.log (last 200) — install error or `exit 1` line
- *   4. k3s binary presence — install never wrote /usr/local/bin/k3s
- *   5. syslog tail — apt errors, kernel oopses
- *   6. systemctl status k3s — service registered yet?
- *   7. df -h — a full disk often masquerades as a hung install
- *
- * Without these, the 2026-04-27 morning-matrix k8s-ha primary failure
- * read as "Unit k3s.service could not be found" with no signal as to
- * whether the install script never started, errored mid-way, or hit
- * the 5-attempt curl retry limit. The new probes localize the failure
- * to one of: cloud-init didn't run, install script errored before line
- * N, install retries exhausted, k3s binary present but service unit
- * missing/disabled.
+ * k3s install?" once the readiness budget is spent: one quick SSH per
+ * command (5s connect, 15s exec), so a sluggish box still gives partial
+ * output. Most likely question first: cloud-init status, install attempts,
+ * cloud-init-output.log tail, k3s binary presence, syslog tail, systemctl
+ * status k3s, df -h (a full disk looks like a hung install).
  *
  * Returns '' if even the first SSH fails (box unreachable / down).
  */
@@ -1818,24 +1564,15 @@ async function captureK3sInstallDiag(host, sshKeyPath, khPath) {
 
 /**
  * Generated infra passwords that land in Secret `vibecarbon-infra-secrets`,
- * never in the app's Secret. Each is read by key (secretKeyRef), only by the
- * pod that uses it: DB_PASSWORD (the db superuser; the db StatefulSet and the
- * app pod's migrate init container, never the app container), REPL_PASSWORD
- * (no pod reads it: setupReplication takes it from .env and the reseed
- * reads it back from this Secret over SSH) and the add-ons' own passwords
- * (generated by `vibecarbon add`, healed by `upgrade`; read by the metabase,
- * n8n and redis Deployments, present only when the add-on was installed).
+ * never in the app's. Each is read by key only by the pod that uses it
+ * (DB_PASSWORD: the db and the migrate init container, never the app).
+ * REPL_PASSWORD no pod reads; the reseed reads it back over SSH.
  *
- * Each follows the file: sent whenever `.env` holds it, never gated on the
- * add-on's `*_ENABLED` flag. `vibecarbon remove` only flips that flag, and a
- * deploy the CLI applies does not delete the add-on's Deployment (Flux
- * prunes it), whose pod still requires its key. A Secret is applied whole
- * (secret-apply.js), so a gated key would leave it: the leftover pod then
- * fails its next start, and `scale` and `update`, which wait for every pod,
- * fail with it. REDIS_PASSWORD was gated until 2026-12-02.
- *
- * These are generated at deploy time (not user-configured), so they stay
- * local here rather than in the config-registry.
+ * Each is sent whenever `.env` holds it, never gated on the add-on's
+ * `*_ENABLED` flag: `remove` only flips the flag, the add-on's pod survives a
+ * CLI deploy, and a whole-Secret apply would drop a gated key, so that pod
+ * fails its next start (and `scale`/`update` with it).
+ * Generated, not user-configured, so not in the config-registry.
  */
 export const INFRA_SECRET_KEYS = [
   'DB_PASSWORD',
@@ -1863,25 +1600,15 @@ function redisPassword(envLocal) {
 }
 
 /**
- * The values of Secret `vibecarbon-app-secrets`, which the app
- * Deployment reads whole through envFrom: the app's runtime keys
- * (buildAppRuntimeEnv), its object-storage keys from the appStorageCredential
- * hand-off, and the Redis add-on's REDIS_URL (`redis` is the add-on's
- * ClusterIP Service; compose's equivalent lives in
- * services/redis/compose/docker-compose.yml). No infra password, cloud or DNS
- * token ever lands here. Pure, so the contents are testable without a cluster.
+ * The values of Secret `vibecarbon-app-secrets` (the app reads it whole via
+ * envFrom): runtime keys (buildAppRuntimeEnv), object-storage keys
+ * (appStorageCredential), the Redis add-on's REDIS_URL (`redis` Service).
+ * No infra password, cloud or DNS token ever lands here. Pure, for testing.
  *
- * `environment` becomes VIBECARBON_ENV, the operator's name for the restart
- * notice. `domain` becomes SITE_URL, `https://<domain>`, as compose's
- * bundle sets it (bundle.js): the app's public origin is per environment, so
- * it lives here and not in k8s/base, which every environment on a Flux
- * branch shares (the app Deployment reads it by key, as SITE_URL and
- * BETTER_AUTH_URL, and the n8n and Metabase add-ons by that key alone).
- * Without one, .env's SITE_URL stays.
- *
- * No VC_ENV: compose's WAL-G prefix reads it, but k8s renders WALG_S3_PREFIX_BASE
- * from s3Config.walgPrefix (buildDbManifestValues) and nothing in carbon/k8s
- * reads it; in k8s-ha the stack env (prod-primary) is not even the env's name.
+ * `environment` becomes VIBECARBON_ENV. `domain` becomes SITE_URL
+ * (`https://<domain>`): the public origin is per environment, so it lives
+ * here, not in k8s/base, which every environment on a Flux branch shares.
+ * No VC_ENV: k8s renders the WAL-G prefix from s3Config.walgPrefix.
  *
  * @param {{envLocal: Record<string,string>, s3Config?: {accessKey: string, secretKey: string, bucket: string, endpoint: string, region: string}, environment?: string, domain?: string}} args
  * @returns {Record<string,string>}
@@ -2271,39 +1998,19 @@ export const FINISH_BEFORE_REVOKE =
   'partway, so the cluster autoscaler may still hold the old one.';
 
 /**
- * Restart the workloads that read Secrets this deploy just changed, as
- * findSecretReaders found them before the apply: they read them when they
- * start (env from secretKeyRef, the upstream CCM/CSI manifests and the
- * cluster autoscaler), so a new value reaches them only through a new pod.
+ * Restart the workloads that read Secrets this deploy just changed (found by
+ * findSecretReaders before the apply): they read them only at start.
+ * `rollout restart`, then `rollout status` for each, unless `wait: false`.
+ * A Deployment that takes host ports (takesHostPorts) moves to Recreate
+ * first: a rolling update could never start its new pod beside the old one,
+ * and deleting the pod instead races the replacement for the port.
  *
- * `kubectl rollout restart`, then a wait for each rollout (`rollout status`,
- * READER_ROLLOUT_TIMEOUT_S), so a deploy that succeeds left nothing on the
- * old value. A Deployment whose pods take a port on their node
- * (takesHostPorts) is moved to the Recreate strategy first (`recreate`):
- * on the default rolling update its new pod cannot run beside the old one,
- * the rollout never finishes, and the old pod, holding the old token, stays.
- * Recreate is the Deployment controller's own promise that the old pod is
- * gone before the new one starts; deleting the pod instead would race its
- * replacement against the terminating pod for the port, and let two
- * `--leader-elect=false` controllers run at once. A StatefulSet's rollout
- * already deletes before it creates, and a DaemonSet's replaces one node's
- * pod at a time. `wait: false` for a caller that waits on its own (the
- * cluster autoscaler's rollout wait, with its diagnostics).
- *
- * Never for a Secret this deploy creates. Its readers have waited for it since
- * the master booted, and the kubelet starts each waiting pod on its own retry
- * (measured on k3s 1.37: 4 to 9 s). A restart there started a StatefulSet's
- * pod twice (its controller replaces a pod only once it is Running and
- * Ready, so it waits for that same retry, then replaces the pod that just
- * started), and ran a Deployment's waiting pod beside its replacement
+ * Never for a Secret this deploy creates: the kubelet already starts its
+ * waiting readers on its own retry, and a restart there started pods twice
  * (tests/integration/docker/k8s-secret-readers-restart.test.ts).
  *
- * A patch, restart or wait that fails leaves them on the old value, and the
- * next deploy finds the Secret already matching and restarts nothing, so
- * the error says what to run by hand. Each also says to deploy again and
- * let it finish before revoking the old token (FINISH_BEFORE_REVOKE): a
- * deploy that stops here in applyCloudSecrets never reaches the
- * autoscaler's Secret, which still holds the old one.
+ * A failure leaves them on the old value and the next deploy sees nothing to
+ * restart, so the error names the command by hand and FINISH_BEFORE_REVOKE.
  *
  * @param {SecretReaders & {kubeconfig: string, signal?: AbortSignal, wait?: boolean}} args
  * @returns {Promise<string[]>} what it restarted, as `kind/name`
@@ -2473,48 +2180,20 @@ function assertTokenSeesThisCluster({
 }
 
 /**
- * Hand the provider API token to the cluster: the Secrets its cloud
- * controller and CSI driver read it from (ProviderClass.k8sCloudSecrets), in
- * one server-side apply from this machine. deployK3s runs it on every deploy
- * once the apiserver serves, outside the k3s-apply skip gate, so a first
- * deploy, a warm redeploy, `deploy -restore` and the k8s-ha standby all hand
- * it over, and a token changed in the operator's credentials reaches the
- * Secrets on the next deploy.
- *
- * Server-side, owned by the field manager vibecarbon-cli, with
- * --force-conflicts; an unchanged apply leaves the Secret alone,
- * resourceVersion included
+ * Hand the provider API token to the cluster: the CCM/CSI Secrets
+ * (ProviderClass.k8sCloudSecrets), one server-side apply (field manager
+ * vibecarbon-cli, --force-conflicts) on every deploy, outside the k3s-apply
+ * gate, so a changed token arrives on the next deploy. An unchanged apply
+ * leaves the Secret alone
  * (tests/integration/docker/k8s-cloud-secrets-takeover.test.ts).
  *
- * The controllers read the token when they start. So each Secret is read
- * first (readSecretFingerprints), and when one now gets other values, the
- * workloads that read it are found before the apply (findSecretReaders),
- * restarted after it, and waited for (restartSecretReaders). An unchanged Secret restarts
- * nothing, and so does a new one: its readers have waited for it since the
- * master booted, and the kubelet starts them on its own retry
- * (restartSecretReaders says why a restart there does harm). Nothing is
- * listed for a new one either, so a first deploy never fails on the list.
- *
- * A token the Secrets don't hold yet (one is new, or now gets other
- * values) is first read against the cluster's master
- * (assertTokenSeesThisCluster): a token that can't see it, or a read that
- * fails, refuses before anything is listed or applied. A deploy whose
- * Secrets already hold the token makes no call.
- *
- * The token travels on kubectl's stdin only: never argv, which a process
- * listing and a failed command's message show, never a log line, never a
- * file. No token refuses before kubectl runs: applying an empty one would
- * take a working one away from the controllers.
- *
- * `tokenChecks` (newTokenChecks) is the deploy's record of token checks
- * already passed for this cluster; applyK3sManifests reuses what this one
- * records, so a deploy reads the master once.
- *
- * `region` is the cluster's, as `REGIONS` keys it (a zone on Scaleway, whose
- * CSI controller takes it as its default zone).
- *
- * `kubeconfig` is the cluster's kubeconfig path: kubectl runs against it, and
- * a message that asks for a command by hand names it.
+ * The controllers read the token at start, so a Secret that changes has its
+ * readers found before the apply and restarted after (restartSecretReaders);
+ * a new or unchanged one restarts nothing. A token the Secrets don't hold yet
+ * must first see this cluster's master (assertTokenSeesThisCluster), or the
+ * deploy refuses; `tokenChecks` lets applyK3sManifests reuse that check.
+ * The token travels on kubectl's stdin only, never argv, a log or a file; an
+ * empty one refuses. `region` is REGIONS' key (Scaleway's CSI default zone).
  *
  * @param {{kubeconfig: string, ProviderClass: typeof import('../../providers/base.js').BaseProvider, token: string, region?: string, masterId?: string|number|null, environment?: string, operatorEnv?: string, tokenChecks?: Set<string>}} args
  */
@@ -2578,28 +2257,16 @@ export async function applyCloudSecrets({
 
 /**
  * Apply the two in-cluster Secrets, `vibecarbon-app-secrets` and
- * `vibecarbon-infra-secrets`, from the project's `.env`. Idempotent:
- * each is rendered as a Secret manifest (secretManifest) and applied
- * server-side on stdin (applySecrets), so a re-run changes nothing, and a
- * key this deploy no longer writes leaves the Secret (secret-apply.js).
+ * `vibecarbon-infra-secrets`, from the project's `.env`: server-side on stdin
+ * (applySecrets), idempotent, and a key no longer written leaves the Secret.
+ * Must run BEFORE the base/ apply: the app and the db StatefulSet read them.
  *
- * Must run BEFORE the base/ kustomization apply, because the app Deployment
- * (envFrom) and the db StatefulSet (secretKeyRef) reference them.
- *
- * `backupTarget` is the dedicated backups bucket (separate from the storage
- * bucket in s3Config.bucket), with its region and endpoint; without it,
- * backup.sh falls back to the storage bucket and uploads dumps next to user
- * files (observed 2026-04-27 k8s-ha matrix #6 — restore couldn't find
- * backups).
- *
- * `restore` (a resolved `deploy -restore` point) writes the restore marker
- * into the infra Secret, see buildInfraSecretData.
- *
- * `walgRole` is recorded after the Secrets as the db's wal-g role intent, the
- * CLI-owned ConfigMap vibecarbon-db-role (src/lib/deploy/walg-role.js). The db
- * container reads it as VC_WALG_ROLE_INTENT and db-guard.sh writes it to the
- * role file on every start, so it has to exist before base/ creates the pod.
- * `kubectl apply`, so a cluster that predates it gets it created.
+ * `backupTarget` is the dedicated backups bucket; without it backup.sh falls
+ * back to the storage bucket, where restore never looks.
+ * `restore` writes the restore marker (buildInfraSecretData).
+ * `walgRole` is then recorded as the ConfigMap vibecarbon-db-role
+ * (walg-role.js), which the db reads on every start, so it must exist before
+ * base/ creates the pod.
  *
  * @param {{kubeconfig: string, envLocal: Record<string,string>, s3Config?: {accessKey: string, secretKey: string, bucket: string, endpoint: string, region: string}, backupTarget?: import('../../backups-bucket.js').BackupsTarget|null, restore?: {backup: string, target: string, recoveryConf: string}|null, walgRole: 'primary'|'standby', environment?: string}} args
  */
@@ -2734,32 +2401,16 @@ export async function applyObservabilitySecrets({ kubeconfig, envLocal, domain }
  * fail LOUD instead of proceeding. Runs before `k8s/base` (and with it the db
  * StatefulSet) is applied.
  *
- * WHY (kept k8s-ha rig e4, 2026-08-05): a PVC created with NO class gets
- * whichever class the DefaultStorageClass admission plugin picks at that
- * instant, and that is a race: k3s ships `local-path` annotated default and
- * hetznercloud/csi-driver's `hcloud-volumes` is annotated the same way, and
- * with two defaults the plugin picks the NEWEST. A state-resumed deploy lost
- * the race and put PGDATA on node-local disk — no detachable volume, so
- * replication, failover and wal-g restore all silently lost their footing.
- * The StatefulSet's volumeClaimTemplate therefore pins
- * `ProviderClass.K8S_STORAGE_CLASS` (rendered by renderK8sBase), and this
- * checks the two cases the pin alone cannot fix:
- *
- * 1. The provider's StorageClass is absent from the cluster. cloud-init installs
- *    the CSI driver on a best-effort 3-try loop whose failure is never checked
- *    (`carbon/cloud-init/k3s/master-init.sh`), and `/tmp/k3s-ready` is touched
- *    regardless — so a cluster genuinely can come up with only `local-path`.
- *    The db PVC would then sit Pending and the db rollout wait would burn its
- *    whole budget; this turns that into an instant, named failure.
- * 2. The PGDATA claim (DB_PVC) already exists on a DIFFERENT class.
- *    `spec.storageClassName` is immutable, so it cannot be repaired in place.
- *
- * Probe failures are NOT fatal: a transient apiserver blip must not fail a
- * deploy, and the pinned class still prevents a silent wrong-class bind (the
- * PVC would stay Pending and the rollout wait would fail loudly). An EMPTY
- * StorageClass listing is treated as "could not verify" rather than "none
- * exist" — every real k3s cluster has at least `local-path`, so an empty list
- * means the probe, not the cluster, came up short.
+ * The volumeClaimTemplate pins `ProviderClass.K8S_STORAGE_CLASS`; this checks
+ * the two cases the pin cannot fix:
+ * 1. The provider's StorageClass is absent (cloud-init's CSI install is
+ *    best-effort): the db PVC would sit Pending for the whole rollout budget.
+ * 2. The PGDATA claim (DB_PVC) already exists on another class, which is
+ *    immutable.
+ * Probe failures are not fatal (the pin still prevents a wrong-class bind).
+ * An EMPTY StorageClass listing means "could not verify": every k3s cluster
+ * has at least `local-path`.
+ * Why: docs/decisions/2026-08-05-the-db-volume-s-storage-class-is-pinned-and-checked.md
  *
  * @param {{storageClass: string, namespace?: string, env: NodeJS.ProcessEnv}} args
  *   `env` must already carry KUBECONFIG.
@@ -3032,26 +2683,16 @@ export const DB_ROLLOUT_TIMEOUT_S = 900;
  * accepting TCP, see the readinessProbe in k8s/base/db/statefulset.yaml).
  * Throws with the db pod's state, and any NotReady node, when it does not.
  *
- * Rides runKubectlWithRetry like every deploy-gating rollout wait: a
- * transient failure on kubectl's initial connect (a TLS handshake timeout
- * seconds into the budget) would otherwise fail the deploy outright, and its
- * output goes through the deploy-log tee. Async (spawn-based): the wait can
- * last many minutes, and in HA the standby cluster's deploy runs in parallel
- * with the primary's.
+ * Rides runKubectlWithRetry like every deploy-gating rollout wait (an
+ * initial-connect transient must not fail the deploy).
  *
- * Fails EARLY on a stale volume attachment (watchDbAttach): the wait runs
- * while the current db pod's events are read every `staleAttachPollMs`, and
- * once the mkfs-on-a-missing-device signature has held it stops and names
- * that state. It stops the same way on a refused attach the provider class
- * declares permanent (`attachRefusals`, VolumeAttachRefusedError: Vultr runs
- * 45940611622 and 45966805225), and then first hands the refusal to
- * `onAttachRefused`, which the deploy uses to log the provider's view of the
- * database server and the volume (attach-refusal-view.js); that never
- * replaces the failure. It repairs nothing and retries nothing.
+ * Fails EARLY (watchDbAttach), polling the db pod's events every
+ * `staleAttachPollMs`: on a held stale-attachment signature, and on an attach
+ * refusal the provider declares permanent (`attachRefusals`), which first
+ * goes to `onAttachRefused` for logging. It repairs and retries nothing.
+ * Why: docs/decisions/2026-11-27-a-volume-the-provider-refuses-to-attach-stops-the-db-wait.md
  *
- * A k8s-ha standby's deploy passes `hint` (standbyDbRebuildHint): its db
- * holds only a replica, so a db that never becomes Ready there has a manual
- * way back, which a timeout names.
+ * `hint` (standbyDbRebuildHint) names a k8s-ha standby's manual way back.
  *
  * @param {{env: NodeJS.ProcessEnv, timeoutS?: number, staleAttachPollMs?: number, waitRollout?: typeof runKubectlWithRetry, kubectl?: (argv: string[], opts: {signal: AbortSignal, timeout: number}) => Promise<string>, hint?: string, attachRefusals?: import('../replication.js').AttachRefusals, onAttachRefused?: (refusal: VolumeAttachRefusedError) => Promise<void>}} args
  */
@@ -3342,33 +2983,15 @@ export async function verifyWalgBackups({ kubeconfig, dbPod = DB_POD }) {
 }
 
 /**
- * Resolve every `{{K8S_STORAGE_CLASS}}` placeholder a kustomize directory's
- * manifests ship (observability's loki/grafana/prometheus PVCs today; any
- * future PVC-bearing addon that adopts the same placeholder) into a FRESH
- * TEMP COPY of that directory, leaving the project's own checked-in files
- * on disk untouched.
+ * Resolve every `{{K8S_STORAGE_CLASS}}` in a kustomize directory (e.g.
+ * observability's PVCs) into a fresh temp copy, leaving the project's files
+ * untouched. A PVC's storageClassName is immutable, so it must resolve before
+ * the apply creates it; an in-place rewrite would dirty the operator's tree.
  *
- * Why a temp copy and not an in-place rewrite (M3 Task 4): a PVC's
- * `spec.storageClassName` is immutable once the object is created — the API
- * server rejects any later patch — so the placeholder MUST be resolved
- * BEFORE `kubectl apply` ever creates the object, unlike the mutable-field
- * placeholders below (cert-manager domain, carbon-autoscaler image) that
- * get `kubectl patch`ed AFTER apply. And it must not overwrite the
- * project's own tracked files (a redeploy would otherwise leave the
- * operator's git working tree permanently dirty). renderK8sBase applies the
- * same rule to `k8s/base` and the db StatefulSet.
- *
- * RECURSIVE since 2026-08-06. It was flat, and its own note said "a future
- * addon that needs one would need this extended" — which had already happened
- * without anyone noticing: `add redis` / `add n8n` copy their PVCs into
- * `k8s/base/<addon>/`, a SUBDIRECTORY of the tree applied by
- * the k8s/base apply, and that apply never went through this
- * renderer at all. The literal `{{K8S_STORAGE_CLASS}}` therefore reached the
- * API server, which accepts it (storageClassName is a free-form reference,
- * never DNS-1123-validated) and leaves the PVC Pending forever.
- *
- * The provider's volume floor (`ProviderClass.K8S_MIN_VOLUME_GI`) is applied
- * in the same pass: see renderK8sPlaceholders.
+ * Recursive: add-ons put their PVCs in subdirectories, and an unresolved
+ * literal is accepted by the API server and leaves the PVC Pending forever.
+ * The provider's volume floor is applied in the same pass
+ * (renderK8sPlaceholders).
  *
  * @param {string} dir - Source kustomize directory (e.g.
  *   `${projectDir}/k8s/base/observability`)
@@ -3561,18 +3184,10 @@ export function buildDbHostPortPatch() {
  * hostPort: every k8s-ha cluster, primary AND standby; never a single
  * cluster (role undefined).
  *
- * WHY at render time, on both roles (DO e2e 2026-11-01, d4): the hostPort
- * used to be `kubectl patch`ed into the primary's running StatefulSet by
- * configurePrimaryForReplication, about a minute after the db's first volume
- * attach. The patch recreated db-0, so the volume detached and re-attached on
- * the same node within seconds, which is the churn that trips the DO CSI
- * stale-attachment state (docs/mitigations.yml
- * `do-csi-stale-volumeattachment`): kubelet looped mkfs on a device that never
- * appeared and the primary db never came back. Rendered here, the
- * StatefulSet is created once with it. The standby gets it too, so a
- * failover's promoted cluster is already a complete primary and no redeploy
- * ever restarts a serving database to add it. On the standby it is unused
- * and binds only the node's loopback.
+ * At render time, never patched in later: a patch recreates db-0, and that
+ * detach/re-attach trips the DO CSI stale-attachment state
+ * (`do-csi-stale-volumeattachment`). The standby gets it too (unused, bound
+ * to loopback), so a promoted standby is already a complete primary.
  *
  * @param {'primary'|'standby'|undefined} role
  * @returns {boolean}
@@ -3625,34 +3240,18 @@ function addDbReplicationHostPort(rendered) {
 }
 
 /**
- * Render `k8s/base` for apply: every db StatefulSet placeholder
- * (buildDbManifestValues) plus `{{K8S_STORAGE_CLASS}}`, which the db's
- * volumeClaimTemplate and the add-on PVCs `add redis` / `add n8n` copy into
- * `k8s/base/<addon>/` share, and the registry's `{{MASTER_PRIVATE_IP}}`
- * (the one address its hostPort binds), into a temp copy of the tree.
+ * Render `k8s/base` into a temp copy: the db StatefulSet placeholders
+ * (buildDbManifestValues), `{{K8S_STORAGE_CLASS}}` (db and add-on PVCs), the
+ * registry's `{{MASTER_PRIVATE_IP}}` and the vibecarbon-tls Certificate
+ * (renderTlsCertificateManifest). A temp copy, because the placeholders must
+ * resolve before the immutable objects are created, and the operator's tree
+ * must stay clean.
  *
- * Always a temp copy, never an in-place rewrite: the placeholders must be
- * resolved BEFORE `kubectl apply` creates the objects (a StatefulSet's
- * volumeClaimTemplates and a PVC's storageClassName are immutable), and a
- * redeploy must not leave the operator's git working tree dirty.
- *
- * Refuses the result when `db/statefulset.yaml` still carries ANY
- * `{{PLACEHOLDER}}`: the API server accepts a literal image or StorageClass
- * name and fails much later and much less clearly (InvalidImageName, a PVC
- * Pending forever) — and the volumeClaimTemplate cannot be fixed afterwards.
- *
- * The vibecarbon-tls Certificate is rendered too (renderTlsCertificateManifest),
- * so cert-manager never sees the `app.example.com` placeholder: a rendered
- * Certificate that still names it is refused, and a missing `tls` throws.
- *
- * On a k8s-ha cluster (`replicationHostPort`), the db StatefulSet also gets
- * its replication hostPort (buildDbHostPortPatch) as a kustomize patch in the
- * rendered `db/`, so the StatefulSet is CREATED with it and never has to be
- * restarted to gain it (see rendersReplicationHostPort).
- *
- * `minVolumeGi` (`ProviderClass.K8S_MIN_VOLUME_GI`) raises the db's and the
- * add-on claims' smaller requests to the provider's volume floor
- * (renderK8sPlaceholders).
+ * Refuses a `db/statefulset.yaml` that still carries any `{{PLACEHOLDER}}`
+ * (the API server accepts the literal and fails much later), and a
+ * Certificate that still names `app.example.com`. With
+ * `replicationHostPort`, adds the db's hostPort patch so the StatefulSet is
+ * created with it. `minVolumeGi` raises small claims to the provider floor.
  *
  * @param {string} dir - the project's `k8s/base`
  * @param {Record<string, string>} values - buildDbManifestValues' output
@@ -3982,19 +3581,13 @@ async function readRestoreSwapState(env, marker) {
  * deploy do. Read-only; runs in deployK3s once the cluster answers, outside
  * every step gate.
  *
- * - A plain deploy refuses while a restore is pending (I1): the walg-restore
- *   init restores on every db pod start while the marker is set, so leaving
- *   it would hand the restore to the next drain or OOM, unproven, and an
- *   apply could drop the key and abandon it silently. It names the command
- *   that finishes THAT attempt (deploy -restore for one deploy set,
- *   vibecarbon restore for one vibecarbon restore set; the base for 'latest',
- *   else the target). It offers the abandon command only when nothing was
- *   swapped in yet: once a copy is in, clearing the marker would boot it
- *   unproven, with the database from before in .vc-prev (N2 ruling).
- * - `deploy -restore` seeds a NEW database: on a cluster whose db StatefulSet
- *   already runs, nothing reboots the pod, so the deploy would report a
- *   restore that never happened. It refuses, unless the marker is this same
- *   restore (base and target), a rerun finishing it.
+ * - A plain deploy refuses while a restore is pending (I1): walg-restore runs
+ *   on every db pod start while the marker is set, so the restore would land
+ *   on the next drain, unproven. It names the command that finishes THAT
+ *   attempt, and the abandon command only while nothing is swapped in yet
+ *   (N2 ruling).
+ * - `deploy -restore` refuses on a cluster whose db already runs (nothing
+ *   would reboot the pod), unless the marker is this same restore: a rerun.
  *
  * @param {{ env: NodeJS.ProcessEnv, restore: { backup: string, target: string } | null, operatorEnv: string }} args
  */
@@ -4216,23 +3809,16 @@ export async function waitForTraefikRollout({
 }
 
 /**
- * Apply cert-manager + the app and infra Secrets + the project's k8s/infra +
- * k8s/base kustomizations (the db StatefulSet included, rendered), wait for
- * the db, deliver the app image into the master's registry (primary only),
- * patch the app deployment to that image, and wait for rollout.
- *
- * Local-first by default — no Flux on the deploy path; Flux is opt-in
- * via `vibecarbon configure cicd`.
+ * Apply cert-manager, the app and infra Secrets and the k8s/infra + k8s/base
+ * kustomizations (db StatefulSet rendered), wait for the db, deliver the app
+ * image (primary only), patch the app to it, and wait for rollout. No Flux
+ * on this path; Flux is opt-in via `vibecarbon configure cicd`.
  *
  * @param {{kubeconfig: string, projectDir: string, projectName: string, imageTag: string, dbImageTag: string, envLocal: Record<string,string>, domain: string, s3Config?: {accessKey: string, secretKey: string, bucket: string, endpoint: string, region: string}, backupTarget?: import('../../backups-bucket.js').BackupsTarget|null, backupConfig?: {schedule?: string, retentionDays?: number}, restore?: {backup: string, target: string, recoveryConf: string, sizeBytes: number}|null, apiToken?: string, providerId?: string, ProviderClass?: typeof import('../../providers/base.js').BaseProvider, region?: string, environment?: string, minWorkers?: number, maxWorkers?: number, caBoundsMin?: number, sshKeyName?: string, workerServerType?: string, k3sToken?: string, masterIp?: string, sshKeyPath?: string, basePull?: Promise<unknown>, onNamespaceReady?: () => void, masterPrivateIp?: string, vpcCidr?: string, role?: 'primary'|'standby'}} args
- *   `restore` is the resolved `deploy -restore` point (resolveDeployRestorePoint,
- *   src/lib/walg/restore-base.js). With it the restore marker goes into the
- *   infra Secret before the db StatefulSet applies, so the db pod's
- *   walg-restore init fetches that backup on its first boot; the db wait is
- *   sized from the backup, and the restored primary must promote and prove
- *   writable (finishDeployRestore) before the marker is cleared and the app
- *   rolls. The app's migrate init container then applies what the backup
- *   lacks.
+ *   `restore` (resolveDeployRestorePoint) puts the restore marker in the infra
+ *   Secret before the db applies, so walg-restore fetches it on first boot;
+ *   the primary must promote and prove writable (finishDeployRestore) before
+ *   the marker clears and the app rolls.
  * @returns {Promise<{ tlsRestoredAt: string|null }>} when this apply's TLS
  *   restore wrote Secret/vibecarbon-tls (null when it wrote nothing), for the
  *   TLS phase's re-issue check (tls-reissue-watch.js)
@@ -4369,63 +3955,20 @@ export async function applyK3sManifests({
   const standbyAddonWorkloads = pilotStandby
     ? k8sStandbyZeroedWorkloads(enabledK8sAddonNames(projectDir))
     : [];
-  // PRECONDITION: the control plane SERVES (/readyz plus a server-side
-  // dry-run apply, both in one passing iteration). deployK3s, the only
-  // caller, proves it with awaitControlPlaneServing right before this, at its
-  // `controlPlane.gate`, and nothing in between touches k3s. This apply used
-  // to probe again here, the gate it carried before deployK3s grew its own
-  // for the restore marker (#237): two more kubectl round trips per cluster
-  // (0.6 s on the primary, 26 s on the DO tor1 standby on an evening path)
-  // proving what was proven seconds earlier. The probe exists so nothing
-  // races a cold apiserver (mitigation-audit cluster 4); the per-call
-  // ladders stay as tripwires.
-  // 0a. Move the provider's CSI sidecars off registry.k8s.io and onto our ghcr
-  //     mirrors, BEFORE anything that needs a PersistentVolume.
-  //
-  //     RCA 2026-08-05, fresh k8s-ha rig: kubelet on ONE node of three 403'd
-  //     `registry.k8s.io/sig-storage/csi-node-driver-registrar:v2.11.1` and
-  //     `sig-storage/livenessprobe:v2.13.1`. That node's hcloud-csi-node pod
-  //     never came up, so it never registered the driver, so its CSINode had no
-  //     topology key — and the db PVC failed to provision with "no topology key
-  //     found on CSINode". The db install's 15m wait then sat until its
-  //     timeout and the deploy died. The other two nodes pulled
-  //     the identical images without trouble: registry.k8s.io routes by client
-  //     IP, so the 403 is per-node roulette (full write-up: src/lib/images.js).
-  //     (Those two tags are the INCIDENT's — csi-driver v2.9.0's. The Hetzner
-  //     driver has moved on since; the plan below always carries
-  //     whatever tags CSI_SIDECAR_MIRRORS was last re-derived from.)
-  //
-  //     A NO-OP ON A NEW CLUSTER: the master's cloud-init rewrites the CSI
-  //     manifest's images to these same refs before applying it
-  //     (csi_fetch_mirrored, carbon/cloud-init/k3s/_csi-image-mirror.sh, with
-  //     pairs from csiInstallImageRewrites), so the pods START on the mirrors
-  //     and every container already carries its planned ref. `kubectl set
-  //     image` to the image a container already has computes an empty patch
-  //     and sends nothing (kubectl's set_image.go skips a "{}" patch), so the
-  //     pod template, its generation and its hash stay put and nothing rolls.
-  //     Before that rewrite this step moved the images itself, which rolled
-  //     the node plugin on every node while the db PVC waited for it: 109 s of
-  //     `awaitDb` on a Linode k8s-ha standby (run 44623637422), the old node
-  //     pod torn down 30 s after db-0 was created on its node.
-  //     tests/unit/deploy/k8s-image-mirrors.test.ts holds the two seams to the
-  //     same refs; tests/integration/docker/csi-repin-noop.test.ts runs this
-  //     step's command on a real k3s and sees no change.
-  //
-  //     WHY IT STAYS: it moves a cluster built before the rewrite onto the
-  //     mirrors (one rollout, on its next deploy), and a cluster whose master
-  //     user data rendered an older alpine (the version channel moves that
-  //     ref) onto the current one. Pulumi ignores a server's user data after
-  //     create, so neither is ever reinstalled.
-  //
-  //     WHY IT IS SAFE TO ASSUME THE WORKLOADS EXIST: every master script
-  //     writes /tmp/k3s-ready only AFTER its CCM+CSI applies have returned,
-  //     and deployK3s blocks on that marker (waitForK3sReady) before it ever
-  //     fetches a kubeconfig. So there is no race to poll around.
-  //
-  //     WHY FIRST: on a cluster this step does change, the DaemonSet rollout
-  //     and the node plugin's re-registration on every node want to overlap
-  //     with the minutes of cert-manager + traefik + registry work below, not
-  //     queue behind it. Unknown provider ⇒ empty plan ⇒ no-op.
+  // PRECONDITION: the control plane SERVES. deployK3s, the only caller,
+  // proves it (awaitControlPlaneServing) right before this, so it is not
+  // probed again here.
+  // 0a. Re-pin the provider's CSI sidecars from registry.k8s.io (which 403s
+  //     by node IP) onto our ghcr mirrors, before anything needs a volume.
+  //     A no-op on a new cluster: its cloud-init already started the pods on
+  //     the same refs (csiInstallImageRewrites), and `set image` to the
+  //     current image sends no patch, so nothing rolls. It stays for a cluster
+  //     whose user data rendered older refs (Pulumi never reinstalls it).
+  //     The workloads exist: the master writes /tmp/k3s-ready only after its
+  //     CCM+CSI applies return. Unknown provider: empty plan, no-op. Guards:
+  //     tests/unit/deploy/k8s-image-mirrors.test.ts and
+  //     tests/integration/docker/csi-repin-noop.test.ts.
+  //     Why: docs/decisions/2026-11-19-csi-pods-start-on-the-mirrors-so-the-deploy-s-re-pin-rolls.md
   await perfAsync(`deploy.${perfPrefix}.csiSidecars`, async () => {
     for (const { workload, setImageArgs } of csiSidecarSetImagePlan(providerId)) {
       await runKubectlWithRetry(['-n', 'kube-system', 'set', 'image', workload, ...setImageArgs], {
@@ -4776,23 +4319,14 @@ export async function applyK3sManifests({
   //    minute minimum backoff) and the control-plane pin of all three
   //    Deployments.
   //
-  //    Nothing patches a cert-manager Deployment after this apply
+  //    Nothing patches a cert-manager Deployment after this apply: a patch
+  //    rolled the controller twice per deploy, and a handoff can miss the
+  //    restored TLS Secret and reissue
   //    (tests/unit/deploy/cert-manager-no-post-apply-patch-census.test.ts).
-  //    The upstream args are a plain list, so this client-side apply used to
-  //    replace them and a json patch then appended the flags again: the
-  //    controller rolled twice on every deploy, warm redeploys included, and
-  //    a controller handoff can miss the restored Secret/vibecarbon-tls and
-  //    issue a new certificate. Rendered in, a warm re-apply is a no-op.
-  //
-  //    The pin: every master installs k3s with --advertise-address on its
-  //    private IP (Hetzner 10.0.1.1 in master-init.sh; the VPC IP in
-  //    do-master-init.sh and linode-master-init.sh), and the private range is
-  //    open in every cluster firewall, so the `kubernetes` Endpoints is
-  //    reachable from any node. The pin was added for RCA 2026-07-17 (e4 rig:
-  //    the Endpoints then carried the public IP, cainjector
-  //    CrashLoopBackOff, webhook readiness 500), which the private advertise
-  //    address fixed. It stays because removing it changes scheduling on
-  //    every cluster for no gain and would need a real-server run.
+  //    Why: docs/decisions/2026-10-31-certificates-are-reused-and-first-issuance-does-not-block.md
+  //    The control-plane pin predates the private --advertise-address that
+  //    fixed its incident; it stays, since removing it changes scheduling on
+  //    every cluster for no gain.
   const certManagerDir = makeTempDir('vibecarbon-cert-manager-');
   try {
     writeCertManagerKustomization(certManagerDir);
@@ -5305,31 +4839,13 @@ export async function applyK3sManifests({
       removeTempDir(renderedObservabilityDir);
     }
   }
-  // (Considered: setting HCLOUD_NETWORK on the Hetzner CCM so it populates
-  // each Node's InternalIP from the Hetzner private network. Reverted —
-  // because k3s installs with `--node-ip=<public>` per master-init.sh,
-  // the kubelet TLS cert SAN includes only the public IP. CCM then
-  // overwriting InternalIP with 10.0.1.x makes kubectl logs/exec fail with
-  // "tls: failed to verify certificate: x509: certificate is valid for
-  // 127.0.0.1, <public>, not 10.0.1.x", which silently breaks every
-  // diagnostic the lifecycle relies on. The actual fix for the
-  // traefik→apiserver "connection refused" loop turned out to be the
-  // NetworkPolicy egress widening in
-  // carbon/k8s/base/{traefik,app}/network-policy.yaml plus the explicit
-  // traefik rollout-restart below — kube-router's iptables can ship up
-  // stale on first apply, and forcing traefik to re-establish its watch
-  // after policies are in place clears it.)
-  // The db wait: Ready (its readinessProbe: the real server accepting TCP),
-  // then the condition itself, not the proxy: the pod being Ready is its
-  // readiness probe's verdict at one instant, and awaitPostgresAccepting
-  // re-proves the REAL server accepts TCP right now (mitigation-audit cluster
-  // 5 root fix; the d4 run-2 RCA in awaitPostgresAccepting). WAL archiving is
-  // on from the first boot (startup flags, see k8s/base/db/statefulset.yaml),
-  // so there is no archiving setup or restart after it. A changed
-  // wal-archive.sh rolls the pod through its template's sha annotation,
-  // inside this same wait. A restore's first boot also fetches the backup, so
-  // its budget scales with the backup's size (C13), never below the cold
-  // deploy's.
+  // Do not set HCLOUD_NETWORK on the Hetzner CCM: its private InternalIP
+  // breaks kubectl logs/exec against the kubelet's public-IP cert. Why:
+  // docs/decisions/2026-04-28-traefik-restarts-after-the-network-policies-land.md
+  // The db wait: rollout Ready, then awaitPostgresAccepting re-proves the
+  // real server accepts TCP now (Ready is one probe's verdict). WAL archiving
+  // is on from first boot, so nothing restarts after it. A restore's budget
+  // scales with the backup's size (C13), never below the cold deploy's.
   const dbRolloutTimeoutS = restore
     ? Math.max(DB_ROLLOUT_TIMEOUT_S, restoreRolloutTimeoutS(restore.sizeBytes))
     : DB_ROLLOUT_TIMEOUT_S;
@@ -5366,27 +4882,15 @@ export async function applyK3sManifests({
       finishDeployRestore({ env, restore, environment, operatorEnv }),
     );
   }
-  // 6. Patch the app deployment to the delivered image BEFORE waiting on
-  //    the db (after it on a restore, see 5b). base/ ships
-  //    image=ghcr.io/<owner>/<repo>:main — no pull secret in local-first mode,
-  //    so leaving it pointed at GHCR triggers an ImagePullBackOff for the
-  //    whole db wait. Switching now means the app pods come up on the
-  //    delivered image immediately (their readiness stays 503 until the db
-  //    answers); we still wait for their rollout below. The delivery (5b'')
-  //    is the barrier: this patch is the first reference to the tag, so the
-  //    registry holds it before any kubelet asks.
-  //    One patch also stamps the resourceVersions of the Secrets the pod reads
-  //    (readAppSecretVersions), so a re-minted storage key or a rotated password
-  //    rolls the pods even when the image tag is unchanged; one template
-  //    change, one roll. Both containers: the app and its migrate init
-  //    container run one image.
-  //    On a cluster Flux runs, the image is Flux's (the build workflow pins
-  //    it on the branch Flux follows): this patch writes only the Secret
-  //    versions, so a changed Secret still rolls the app. Both ways it is
-  //    written under the field manager Flux leaves alone (replicas.js), the
-  //    Flux FAQ's way to keep a restart annotation: written as a plain
-  //    `kubectl patch`, Flux would take the annotation over on its next
-  //    reconcile and remove it, rolling the app back onto the old values.
+  // 6. Patch the app to the delivered image BEFORE the db wait (after it on a
+  //    restore, see 5b): base/ points at GHCR with no pull secret, which would
+  //    ImagePullBackOff for the whole wait. The awaited delivery is the
+  //    barrier: the registry holds the tag before any kubelet asks.
+  //    The same patch stamps the read Secrets' resourceVersions
+  //    (readAppSecretVersions), so a rotated key rolls the pods in one roll
+  //    even with an unchanged tag. Under Flux the image is Flux's, and only
+  //    the versions are written. Always under the field manager Flux leaves
+  //    alone (replicas.js): a plain patch would be reverted on reconcile.
   if (deliveryPromise) await deliveryPromise;
   // An autoscaler that has already failed stops the deploy before the app is
   // touched. One still coming up does not hold it.
@@ -5430,36 +4934,17 @@ export async function applyK3sManifests({
   //    psql-bearing steps after this (the RLS audit, the wal-g audit, the HA
   //    primary configuration). A restore already waited in 5b.
   if (!restore) await awaitDb();
-  // NOTE: the wal-g backup audit deliberately does NOT live here. It is the one
-  // check whose subject can rot with ZERO in-cluster change (keys revoked at the
-  // provider, bucket deleted), so it must not sit behind the persisted
-  // `k3s-apply` skip gate — see deployK3s, which runs it unconditionally.
-  // 8. No separate migration step here: each app pod's `migrate` init
-  //    container applies db/migrations as the owner (under an advisory lock,
-  //    so replicas take turns) and sets up app_service before the app
-  //    container starts, and the readiness probe stays 503 until the ledger
-  //    is current. A restored database carries its ledger, so they apply only
-  //    what the backup lacks; the one restore special case is the ordering in
-  //    5b (the app rolls only once the restored database has promoted).
-  // 9. Wait for app rollout. The deployment template already has
-  //    imagePullPolicy: IfNotPresent, so the master's kubelet uses the
-  //    delivered image without pulling and every other node pulls it once
-  //    from the master's registry. 300s wasn't enough on a cold deploy where
-  //    the app pods stay unready until the database converges, hence 10m.
-  //
-  //    Retry on apiserver-warm-up transients. iter-postpush + iter-validate2
-  //    both saw `kubectl rollout status` fast-fail in ~10s on the k8s-ha
-  //    restore re-deploy with "Unable to connect to the server: net/http:
-  //    TLS handshake timeout" — the apiserver was still cycling certs after
-  //    the cluster came up. Pods rolled out fine within 2 minutes; kubectl
-  //    just bailed on the first connect. Its per-replica progress over a
-  //    10 min window goes to the deploy log line by line as it arrives (not
-  //    the terminal: runKubectlWithRetry says why), which a buffered
-  //    runKubectlWithRetry would only write at the end. The hand-rolled
-  //    retry captures stderr through a pipe so the transient-error pattern
-  //    can fire, and short-circuits non-transient failures (real rollout
-  //    failures or the deployment not existing surface immediately, not
-  //    after 3×retry).
+  // NOTE: the wal-g backup audit does NOT live here: its subject can rot with
+  // no in-cluster change (keys revoked, bucket deleted), so it must not sit
+  // behind the `k3s-apply` skip gate. deployK3s runs it every time.
+  // 8. No migration step: each app pod's `migrate` init container applies
+  //    db/migrations (advisory lock, so replicas take turns) before the app
+  //    starts, and readiness stays 503 until the ledger is current.
+  // 9. Wait for the app rollout (10 min: cold app pods stay unready until the
+  //    db converges). A hand-rolled retry rather than runKubectlWithRetry, so
+  //    per-replica progress reaches the deploy log as it arrives: stderr goes
+  //    through a pipe for the transient pattern (an initial-connect TLS
+  //    handshake timeout), and a non-transient failure surfaces at once.
   if (pilotStandby) {
     // Step 5 already patched this Deployment to replicas:0 — there's no
     // rollout to wait on.
@@ -5565,40 +5050,18 @@ export async function applyK3sManifests({
     //     migrationStatus 'applied'): audit the live catalog for RLS.
     await perfAsync(`deploy.${perfPrefix}.auditRls`, () => auditRls({ kubeconfig }));
   }
-  // 10. Force-restart traefik so it starts AFTER kube-router has installed
-  //     iptables rules for the NetworkPolicies. RCA from k8s-hetzner
-  //     2026-04-28 deploy run (1di log): when traefik starts during
-  //     kustomize apply, kube-router's NetworkPolicy controller may not yet
-  //     have reconciled the new policies. traefik's first connection to
-  //     10.43.0.1:443 races the rule install — it gets stuck in a retry
-  //     loop on `connect: connection refused`, never loads IngressRoutes,
-  //     and serves its default 404 on every external request. Bouncing
-  //     traefik live fixed every observed instance (k8s-ha verify-1df-1dg
-  //     and k8s-hetzner restore probe). Forcing a clean rollout-restart
-  //     here closes the race deterministically — by the time we restart
-  //     traefik, all NetworkPolicies + ClusterIssuers + IngressRoutes have
-  //     landed and kube-router has had time to reconcile.
-  //     The Deployment recreates (hostPort 80/443 fits one pod), so only
-  //     its current ReplicaSet makes the replacement. A project file from
-  //     before that strategy still surges: there the new pod waits Pending
-  //     behind the old one, this delete lets either ReplicaSet win the
-  //     ports, and the old Traefik can keep serving until `vibecarbon
-  //     upgrade` refreshes the file. The delete is forced so the restart
-  //     does not wait out the grace period. If anything in this block
-  //     fails, the deploy still succeeds — the public probe will catch a
-  //     real issue.
-  // 10a. Never while an ACME challenge is live. Traefik serves the HTTP-01
-  //     token Let's Encrypt fetches, and the Certificate was created by the
-  //     base apply (step 5), so issuance can be mid-validation right now; a
-  //     force-deleted Traefik leaves port 80 closed until its replacement
-  //     starts, and a validation that lands in that gap fails the order. So
-  //     the restart first waits, bounded, until no Challenge of a
-  //     deploy-owned Certificate is live (acme-challenges.js has the bound and
-  //     why it is enough). Usually that is one read: issuance finished while
-  //     the app rolled. Past the bound the restart goes ahead, since the race
-  //     above leaves the domain dead for good while a failed order is
-  //     repaired by the ACME watchdog. A pilot standby skips the wait: its
-  //     Certificate uses the self-signed issuer, so it has no challenge.
+  // 10. Force-restart Traefik so it starts AFTER kube-router has installed
+  //     the NetworkPolicy rules; started before them, it loops on
+  //     `connection refused` to the apiserver and serves 404 everywhere.
+  //     Forced, so it skips the grace period. A failure here only warns: the
+  //     public probe catches a real issue.
+  //     Why: docs/decisions/2026-04-28-traefik-restarts-after-the-network-policies-land.md
+  // 10a. Never while an ACME challenge is live: a force-deleted Traefik closes
+  //     port 80, and an HTTP-01 validation landing in that gap fails the
+  //     order. Wait, bounded (acme-challenges.js), until no Challenge of a
+  //     deploy-owned Certificate is live; past the bound restart anyway, since
+  //     the watchdog repairs a failed order but nothing repairs the race. A
+  //     pilot standby skips the wait (self-signed issuer, no challenge).
   if (!pilotStandby) {
     await perfAsync(`deploy.${perfPrefix}.traefik.challengeWait`, async () => {
       const settled = await awaitAcmeChallengesSettled({
@@ -5635,27 +5098,16 @@ export async function applyK3sManifests({
 
 /**
  * Start building the app image before the cluster is provisioned, so the build
- * runs while Pulumi creates the servers instead of after k3s is Ready (DO e2e
- * 2026-10-31: the up took 78 s, more than a cold build). The build needs
- * nothing from the cluster: its tag names no registry until deliverAppImage
+ * overlaps the Pulumi up. Its tag names no registry until deliverAppImage
  * retags it with the master's private IP.
  *
- * The `k3s-build` gate inputs (source and build-arg digests) are read HERE,
- * before `docker build` reads the source, and handed to deliverAppImage with
- * the build. The gate then records what the image was built from: an edit
- * made while the cluster provisions is not recorded against the older image,
- * so the next deploy rebuilds it. Only the master's private IP, unknown
- * until provisioning, is filled in later; it names the registry, not the
- * image's content.
+ * The `k3s-build` gate inputs are read HERE, before `docker build` reads the
+ * source, so an edit made while the cluster provisions is not recorded
+ * against the older image. Only the master's private IP is filled in later.
  *
- * Returns null for a k8s-ha standby (it copies the primary's image).
- * Otherwise `{ build, inputs }`, where `build` is null for a rerun whose
- * `k3s-build` gate will skip (judged with the master IP the last
- * provisioning recorded), so an unchanged redeploy builds nothing and leaves
- * no stray local tag, and deliverAppImage reuses `inputs` instead of hashing
- * the source again. A failure is not reported here: deliverAppImage awaits
- * the build and fails the deploy with it, at the point a serial build would
- * have.
+ * Returns null for a k8s-ha standby (it copies the primary's image), else
+ * `{ build, inputs }`; `build` is null when the gate will skip (judged with
+ * the last recorded master IP). A build failure surfaces in deliverAppImage.
  *
  * @returns {{build: Promise<{tag: string, gitSha: string, isDirty: boolean}>|null, inputs: object, abort?: () => void}|null}
  */
@@ -5783,16 +5235,12 @@ export async function deliverAppImage({
  * every warm redeploy, asks no registry and a GHCR blip cannot fail it.
  *
  * Rejects with ctr's own one-line cause (deliverImage adds the GHCR hint).
- * No retry (Brandon, 2026-11-09): a download the network cut off says so and
- * that running the deploy again finishes it. On 2026-11-08 a linode/k8s
- * deploy lost its base this way (`connection reset by peer`) while kubelet
- * pulled about 15 images in the same minute. Cause found 2026-11-15: Linux
- * changed the socket's IPv6 flow label mid-download and another CDN server
- * reset it; every node now boots with that off (carbon/cloud-init/k3s/
- * _stable-flowlabel.sh, tests/unit/deploy/stable-flowlabel-census.test.ts),
- * and a master created before v0.54.1 gets it here, first in the same
- * session as the pull (../stable-flowlabel.js). `run` is handed the script
- * without it, so a test that runs the script locally never touches its host.
+ * No retry: a cut-off download says so, and rerunning the deploy finishes it.
+ * The stable IPv6 flow label (../stable-flowlabel.js) is set first in the
+ * same session; `run` gets the script without it, so a local test never
+ * touches its host (tests/unit/deploy/stable-flowlabel-census.test.ts).
+ * Why: docs/decisions/2026-11-09-a-cut-off-download-gets-a-clear-message-not-a-retry.md
+ * and docs/decisions/2026-11-14-a-stable-ipv6-flow-label-stops-pull-resets.md
  *
  * @param {object} o
  * @param {string} o.masterIp

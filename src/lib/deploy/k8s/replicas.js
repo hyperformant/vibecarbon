@@ -1,22 +1,14 @@
 /**
  * The app tier's replica counts, and the one way the CLI writes them.
  *
- * The app Deployment and the add-ons k8s/base runs (redis, metabase, n8n)
- * declare no `replicas:` (carbon/k8s/base/app/deployment.yaml). On a cluster
- * handed to Flux (`vibecarbon configure cicd <env>`), whatever the manifests
- * declare is Flux's, and Flux puts it back on every reconcile: it fought the
- * HPA, undid a k8s-ha standby's zero and undid restore's scale-down. So the
- * count belongs to the HPA (hpa.yaml) and to the CLI, which writes it here.
- *
- * Every write is a merge patch of `spec.replicas` under the field manager
- * FLUX_KEPT_FIELD_MANAGER. Flux's server-side apply takes over every field a
- * manager whose name starts with `kubectl` wrote (`kubectl scale` and a
- * plain `kubectl patch` included) and removes what its manifests leave out,
- * so a count written that way would go back to 1 on the next reconcile. A
- * field written under `flux-client-side-apply` that the manifests leave out
- * stays (Flux FAQ, "Why are kubectl edits rolled back by Flux?"). A patch of
- * `spec.replicas` changes no pod template, so it rolls nothing. On a cluster
- * without Flux the manager changes nothing.
+ * The app Deployment and its add-ons declare no `replicas:`: under Flux a
+ * declared count is put back on every reconcile, fighting the HPA and the
+ * CLI. So the count belongs to the HPA and to the CLI, which writes it here:
+ * a merge patch of `spec.replicas` under FLUX_KEPT_FIELD_MANAGER. Flux takes
+ * over and removes fields written by any `kubectl*` manager (`kubectl scale`
+ * included) but keeps `flux-client-side-apply`'s. The patch rolls nothing,
+ * and without Flux the manager changes nothing.
+ * Why: docs/decisions/2026-12-01-a-push-to-main-rolls-out-on-a-gitops-cluster-and-the-cli.md
  *
  * tests/unit/deploy/flux-owned-writers-census.test.ts holds every writer of
  * an app tier count or image to this, or to its recorded reason.

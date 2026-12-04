@@ -9,16 +9,10 @@ const BUDGET_MS = 300_000;
 const INTERVAL_MS = 3000;
 
 /**
- * Wait until every node's kubelet is alive and has reported in. Provider
- * calls return when a resized server powers back on, which is well before its
- * kubelet runs, and until the node controller's grace period ends (about 40 s)
- * the API still shows that node Ready and its dead pods Ready too. Any wait
- * that reads those conditions passes on the stale answer, so this reads the
- * one thing a dead kubelet cannot fake.
- *
- * The first read is the baseline, so nothing has to be captured before the
- * resize and no node has to be matched to a server type. A node that never
- * rebooted renews on its own within 20 s.
+ * Wait until every node's kubelet renews its Lease: after a resize the API
+ * shows a dead node and its pods Ready for about 40 s, and a renewal is what
+ * a dead kubelet cannot fake. The first read is the baseline.
+ * Why: docs/decisions/2026-11-06-scale-waits-for-kubelets-to-check-in.md
  *
  * @param {object} options
  * @param {() => string|Promise<string>} options.readLeases `kubectl get leases
@@ -29,8 +23,7 @@ const INTERVAL_MS = 3000;
  * @param {() => number} [options.now] clock seam for pollUntil
  * @param {(ms: number) => Promise<unknown>} [options.sleep] sleep seam for pollUntil
  * @returns {Promise<{settled: boolean, pending: string[]}>} Never throws at the
- *   budget: by then the API has marked a dead node's pods NotReady, so the pod
- *   wait that follows reports the real state with better detail than this can.
+ *   budget: the pod wait that follows reports the real state better.
  */
 export async function waitForKubeletsRenewing({
   readLeases,

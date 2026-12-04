@@ -1,20 +1,13 @@
 /**
  * Which cluster nodes are workers: by label, never by name.
  *
- * A node's name is its server's name, and a server's name is not ours to
- * keep. Linode caps an instance label at 50 characters, and a longer one is
- * cut and given a hash suffix (squeezeLinodeInstanceLabel), so
- * `<project>-l4-standby-worker-1` registers as `<project>-l4-st-d644a9d7`.
- * A failover that counted `-worker-` names waited its full 600 s for a worker
- * that had joined, then tore it down (linode/k8s-ha, 2026-11-15). Workers the
- * cluster autoscaler adds (`<cluster>-ca-<random>`) never had the segment.
- *
- * A cluster has three kinds of node. The k3s server carries
- * node-role.kubernetes.io/control-plane, which k3s sets itself. The database
- * node carries dedicated=db, which its k3s agent sets at join (the worker
- * template loaded as the db role, AGENT_ROLES in src/lib/iac/cloud-init.js),
- * and the db StatefulSet's nodeSelector requires it, so the node running the
- * database always has it. Every other node is a worker.
+ * A node's name is not ours to keep: Linode cuts a long label and adds a
+ * hash (squeezeLinodeInstanceLabel), and autoscaler workers are named
+ * `<cluster>-ca-<random>`, so a `-worker-` name match misses workers.
+ * The k3s server carries node-role.kubernetes.io/control-plane (set by k3s);
+ * the database node carries dedicated=db (set by its agent at join,
+ * AGENT_ROLES in src/lib/iac/cloud-init.js, and required by the db
+ * StatefulSet). Every other node is a worker.
  *
  * tests/unit/deploy/node-roles-census.test.ts keeps every worker lookup on
  * this selector.

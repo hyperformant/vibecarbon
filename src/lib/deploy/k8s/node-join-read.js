@@ -5,45 +5,19 @@
  * address, hopping through the k3s server, for a handful of named facts.
  * What comes back is logged as `[node-join] on the node itself: ...` lines,
  * and one sentence reading those facts is added to that node's line in the
- * failure (clusterProbe's `readNode`).
+ * failure (clusterProbe's `readNode`). Only the guest can tell a broken
+ * public interface or route from a dead provider network or a failed boot.
  *
- * WHY (Vultr run 45994716507, 2026-11-27 14:21Z): the k8s-ha standby's
- * database node at 66.42.120.170 never registered. Vultr said it was running,
- * and the probe from the k3s server got `ping 2/2, port 22 open` on its
- * private address 10.159.218.4 and nothing on its public one, while every ssh
- * from the runner to the public address timed out. Its boot script installs
- * k3s from https://get.k3s.io, so it needs the internet. From outside, three
- * causes look the same:
- *
- *   a. the guest's public interface has no address, or no default route, or
- *      the default route goes the wrong way;
- *   b. the guest's network is set up, but the provider's public network for
- *      it passes nothing;
- *   c. the boot script failed or stalled for another reason, and the public
- *      silence has a cause of its own.
- *
- * Only the guest can tell them apart, and the rig is destroyed at teardown,
- * so this is read on the failure path or never. Four database nodes have
- * gone this way (Hetzner fsn1 2026-11-06, Hetzner nbg1 2026-11-27, Vultr ord
- * in runs 45956890734 and 45994716507).
- *
- * What it reads (nodeReadScript), one line each: the boot marks in
- * /var/log/vcboot (boot-timing.js), `cloud-init status` and its errors, each
- * interface's state and IPv4 addresses, the default IPv4 routes, networkctl's
- * state per interface, a TCP connect to 1.1.1.1:443, a lookup of get.k3s.io,
- * an HTTPS GET of https://get.k3s.io, whether the metadata service answers,
- * and at most 10 failure lines from cloud-init's output log. It runs only
- * read-only commands and sends nothing secret.
- *
- * Secrets: everything it prints is redacted before any of it is parsed or
- * logged (redactNodeRead): the cluster's k3s token, anything shaped like a
- * k3s token (`K10<hex>`), credential-shaped assignments (redactCredentials),
- * and every line that says `password` is dropped. The metadata service's
- * body is never printed, only whether it answered.
+ * It runs read-only commands (nodeReadScript): boot marks, cloud-init status,
+ * interfaces, routes, networkctl, outbound TCP, DNS and HTTPS to get.k3s.io,
+ * whether the metadata service answers, and cloud-init failure lines.
+ * Everything printed is redacted before it is parsed or logged
+ * (redactNodeRead): the k3s token and `K10<hex>` shapes, credential
+ * assignments, and every `password` line; the metadata body is never printed.
  *
  * Diagnosis only: one ssh per node, bounded at NODE_READ_BUDGET_MS, never
- * retried, and it never throws into the failure it describes. Nothing is
- * rebooted or replaced (no retry ladder).
+ * retried, never throws into the failure it describes, and repairs nothing.
+ * Why: docs/decisions/2026-11-27-a-node-that-never-joins-but-answers-on-its-private-address.md
  */
 
 import { isIPv4 } from 'node:net';
@@ -688,22 +662,13 @@ const proxyToken = (token) => shEscape(token).replaceAll('%', '%%');
  * The ssh argv for one read: to `root@<address>` (the node's private
  * address), through the k3s server.
  *
- * The hop is a ProxyCommand running the command's own ssh to the k3s server
- * (`ssh -i <key> <hostKeyOpts> -W %h:%p root@<k3s server>`), not `-J`: the
- * command line's `-i` and `-o` options never reach a ProxyJump hop. So the
- * outer hop pins the k3s server in the env's known_hosts, exactly as every
- * other ssh to it does.
- *
- * The inner hop pins the node in `knownHostsFile`, a throwaway file, with
- * accept-new, never in the env's known_hosts: VPC addresses repeat across
- * clusters, so a pinned private address would refuse a later read of
- * another server with a key mismatch. Taking the node's key on first sight
- * is acceptable here because the read sends nothing secret (the script holds
- * no token or password) and runs only read-only commands; a machine that
- * answered in its place would learn nothing and change nothing.
- *
- * `%h` reaches the shell ssh runs the ProxyCommand with, so `address` must be
- * an IPv4 literal.
+ * The hop is a ProxyCommand (`ssh -i <key> <hostKeyOpts> -W %h:%p`), not
+ * `-J`, whose hop never gets the command line's `-i` and `-o`: so the k3s
+ * server is pinned in the env's known_hosts like every other ssh to it.
+ * The node is pinned accept-new in the throwaway `knownHostsFile`, never the
+ * env's: VPC addresses repeat across clusters. Trust on first sight is
+ * acceptable because the read is read-only and sends nothing secret.
+ * `%h` reaches a shell, so `address` must be an IPv4 literal.
  *
  * @param {object} args
  * @param {string} args.sshKeyPath

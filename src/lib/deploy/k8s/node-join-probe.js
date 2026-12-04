@@ -5,43 +5,20 @@
  * private one. What comes back is logged as `[node-join] from the k3s
  * server: ...` lines, and one sentence reading those facts ends that node's
  * line in the failure (awaitNodesJoined's `probeFromCluster`, node-join.js).
+ * The k3s server sits on the node's private network, so it can tell a server
+ * that never came up from one whose public network is broken.
  *
- * WHY (Vultr run 45956890734, 2026-11-27 08:16Z): the k8s-ha standby's
- * database node at 137.220.58.74 timed out every ssh from 3 to 12 minutes
- * after it was created and never registered, while Vultr said `status ok
- * (power running, subscription active)` and the standby master beside it, in
- * the same firewall group and VPC, was fine. Hetzner lost a database node the
- * same way twice (2026-11-06, 2026-11-27). The provider's view cannot tell
- * which of these it was:
+ * The sentences rest on the cluster firewall, the same on all five providers:
+ * the private network passes ping and TCP 22, and from outside no ping
+ * passes. So a silent private address means the server is not up there; a
+ * silent public one means nothing
+ * (tests/unit/deploy/node-join-probe-firewall-census.test.ts).
+ * A node whose private port 22 answers is then read from the inside
+ * (`readNode`, node-join-read.js).
  *
- *   1. the server never booted, or has no network at all;
- *   2. the guest is up but its public network is broken;
- *   3. the command waited on the wrong address (node-join.js says so from
- *      the provider's own addresses).
- *
- * The k3s server is up by then (the deploy's join clock starts when it is,
- * and the failover's standby master is), and it sits on the server's private
- * network, so it can tell 1 from 2. The rig is destroyed at teardown, so this
- * is read on the failure path or never.
- *
- * What the sentences may claim rests on the cluster firewall, the same on
- * all five providers: ping and TCP 22 from the private network pass (DO,
- * Linode and Vultr admit ICMP and TCP from the VPC; Hetzner's firewall and
- * Scaleway's security group never filter the private network), and from
- * outside it no ping passes and port 22 only from the operator's CIDRs. So a
- * silent private address means the server is not up there, and a silent
- * public one means nothing. tests/unit/deploy/node-join-probe-firewall-census.test.ts
- * runs every k8s program and fails when its firewall stops saying so.
- *
- * A server whose private address answers port 22 is up, and the probe
- * cannot say why it never joined: its public network, or its boot. So with
- * `readNode` it is then read from the inside, through the k3s server
- * (node-join-read.js, Vultr run 45994716507), and that sentence follows this
- * one.
- *
- * Diagnosis only: one ssh to the k3s server, bounded at
- * CLUSTER_PROBE_BUDGET_MS, never retried, and it never throws into the
- * failure it describes. Nothing is rebooted or replaced (no retry ladder).
+ * Diagnosis only: one ssh, bounded at CLUSTER_PROBE_BUDGET_MS, never retried,
+ * never throws into the failure it describes, and repairs nothing.
+ * Why: docs/decisions/2026-11-27-a-node-that-never-joins-is-probed-from-its-own-k3s-server.md
  */
 
 import { isIPv4 } from 'node:net';
@@ -315,23 +292,13 @@ export async function boundedRun(call, budgetMs) {
 }
 
 /**
- * The probe awaitNodesJoined runs at its deadline (`probeFromCluster`): for
- * each node that never registered, other than the k3s server itself, its
- * private address (the provider's view, else the one the provisioning
- * recorded) and its public address (the provider's, else the one the command
- * waited on), all checked by one `run` of clusterProbeScript on the k3s
- * server. One `[node-join] from the k3s server: ...` log line per address,
- * and one sentence per node (probeSentence).
- *
- * Then, with `readNode`, each node whose private address answered port 22
- * `open` is read from the inside, through the k3s server (nodeRead,
- * node-join-read.js), and its sentence is added to that node's. Only a
- * positive `open`: a node whose check failed, timed out or reported nothing
- * is not read, and when the probe itself could not run, nothing is.
- *
- * Never throws and never waits past its bound: a run that fails is one log
- * line, and a run its bound stopped keeps what it printed. A read that fails
- * is one log line too, and the probe's sentence stands.
+ * The probe awaitNodesJoined runs at its deadline (`probeFromCluster`): each
+ * unregistered node other than the k3s server, at its private and public
+ * addresses (the provider's view first), in one `run` of clusterProbeScript.
+ * One log line per address, one sentence per node (probeSentence).
+ * With `readNode`, only a node whose private port 22 answered a positive
+ * `open` is then read from the inside (nodeRead) and its sentence appended.
+ * Never throws or waits past its bound: a failed run or read is one log line.
  *
  * @param {object} args
  * @param {(script: string, opts: {timeoutMs: number}) => Promise<string>} args.run -
