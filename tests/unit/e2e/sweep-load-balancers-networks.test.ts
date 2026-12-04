@@ -327,9 +327,7 @@ describe('Scaleway sweep: a Private Network is deleted in the region that holds 
     expect(enumFailed).toBe(false);
   });
 
-  it('a network gone from both regions (404, 404) is reported as a failed delete', async () => {
-    // Current behaviour, unlike the VPC passes of the other three sweeps,
-    // which count a 404 as swept: pinned as it is, not as it should be.
+  it('a network gone from both regions (404, 404) counts as swept, like the other clouds', async () => {
     const { counts, enumFailed } = await sweep(scaleway, {
       listings: { [scaleway.net.path]: [scaleway.net.row('net-1', `${PROJECT}-prod-network`)] },
       deletes: {
@@ -337,7 +335,20 @@ describe('Scaleway sweep: a Private Network is deleted in the region that holds 
         '/vpc/v2/regions/nl-ams/private-networks/net-1': 404,
       },
     });
+    expect(counts.networks).toBe(1);
+    expect(enumFailed).toBe(false);
+  });
+
+  it('a 404 in one region and a refusal in the other is a failed delete', async () => {
+    const { counts, enumFailed, warned } = await sweep(scaleway, {
+      listings: { [scaleway.net.path]: [scaleway.net.row('net-1', `${PROJECT}-prod-network`)] },
+      deletes: {
+        '/vpc/v2/regions/fr-par/private-networks/net-1': 404,
+        '/vpc/v2/regions/nl-ams/private-networks/net-1': 409,
+      },
+    });
     expect(counts.networks).toBe(0);
     expect(enumFailed).toBe(true);
+    expect(warned).toContain('net-1 delete');
   });
 });

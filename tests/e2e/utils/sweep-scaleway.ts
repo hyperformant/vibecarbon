@@ -407,17 +407,20 @@ export async function sweepOrphanedScalewayResources(
       owned: (net) => (net.name ?? '').startsWith(projectName),
       announce: (net) => `Orphaned Private Network ${net.id} (${net.name ?? ''}) — deleting`,
       remove: async (net) => {
-        // Private Networks are region-scoped; try both regions — a 404 in
-        // the wrong one is benign. Only a 2xx counts: a network that
-        // answers 404 in both regions is reported as a failed delete.
+        // Private Networks are region-scoped; try both regions. A 404 in
+        // the wrong one is benign, and a 404 in every region means it is
+        // already gone (a racing destroy), swept like the other clouds'
+        // VPCs. Any other answer is a failed delete.
+        let refused = false;
         for (const r of SWEEP_S3_REGIONS) {
           const res = await fetchImpl(
             `${API_BASE}/vpc/v2/regions/${r}/private-networks/${net.id}`,
             { method: 'DELETE' },
           );
           if (res.ok) return true;
+          if (res.status !== 404) refused = true;
         }
-        return `Private Network ${net.id} delete failed`;
+        return refused ? `Private Network ${net.id} delete failed` : true;
       },
       thrown: (net) => `Private Network ${net.id} delete failed`,
     });
