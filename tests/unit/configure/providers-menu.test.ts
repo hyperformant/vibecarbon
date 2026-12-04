@@ -9,7 +9,7 @@
  * guided-setup test files (hetzner/digitalocean/cloudflare-guided-setup.test.ts),
  * mirroring where the guide functions themselves live.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const clackMock = await vi.hoisted(async () => {
   const { clackFake } = await import('../../_shared/clack-fake.js');
@@ -208,6 +208,9 @@ describe('PROVIDER_MENU isConfigured', () => {
   });
 });
 
+const MENU_ENV_KEYS = [...new Set(PROVIDER_MENU.flatMap((e) => e.envKeys))];
+const shellEnv = Object.fromEntries(MENU_ENV_KEYS.map((key) => [key, process.env[key]]));
+
 describe('promptProviders', () => {
   beforeEach(() => {
     clackMock.select.mockReset();
@@ -224,8 +227,16 @@ describe('promptProviders', () => {
     vultrGuided.getS3Credentials.mockReset();
     cloudflareGuided.getApiToken.mockReset();
     bootstrapState.keys = new Set();
-    delete process.env.HETZNER_API_TOKEN;
-    delete process.env.CLOUDFLARE_API_TOKEN;
+    // Every key a menu entry reads, not only the ones a test sets: the
+    // shell-override warning checks them all, so a credential exported in
+    // the developer's shell would otherwise reach these tests.
+    for (const key of MENU_ENV_KEYS) delete process.env[key];
+  });
+  afterEach(() => {
+    for (const key of MENU_ENV_KEYS) {
+      if (shellEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = shellEnv[key];
+    }
   });
 
   it('cancelling the top select returns null', async () => {
