@@ -1,4 +1,4 @@
-# 2026-12-04: The app exits when its stdout reader is gone (#739, #TBD)
+# 2026-12-04: The app exits when its stdout reader is gone (#739, #743)
 
 **What:** `carbon/package.json` overrides `sonic-boom` to `^5.0.2` (both
 override maps and the lockfile). pino 10.4.0, the newest, still asks for
