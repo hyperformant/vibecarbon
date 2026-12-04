@@ -322,7 +322,7 @@ ${jobPodDiagnostics(jobName, {
     const diag = `${inlineDiag}\n${podDiag}`;
     const pushed = [...new Set(pushedBackupNames(diag))];
     if (pushed.length > 0) {
-      const cause = /retention failed \w+ pushing .*$/m.exec(diag)?.[0];
+      const cause = /retention failed before pushing .*$/m.exec(diag)?.[0];
       return {
         result: 'pushed',
         name: pushed[pushed.length - 1],
