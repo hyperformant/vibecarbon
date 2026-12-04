@@ -433,7 +433,7 @@ export async function inventory(
       (j, url, n, taken) => {
         collected += taken;
         // A count counts only when it is a positive number (the product
-        // catalog walk's rule, docs/history.md 2026-12-01): 0 beside a full
+        // catalog walk's rule, docs/decisions/2026-12-01-scaleway-prices-come-from-the-product-catalog-and-a-zero.md): 0 beside a full
         // page must not end the walk there.
         if (typeof j.total_count === 'number' && j.total_count > 0) total = j.total_count;
         if (typeof total === 'number') {

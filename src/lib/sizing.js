@@ -203,7 +203,7 @@ function serversMonthly(Provider, location, types) {
  * (src/lib/deploy/compose/app-image.js), so a compose server needs no build
  * memory.
  *
- * The decision is in docs/history.md (2026-10-31, default sizes); the
+ * The decision is in docs/decisions/2026-10-31-default-sizes-are-the-cheapest-in-stock-servers-that-fit.md; the
  * per-provider cost calculation is scripts/cost-grid.js. One table
  * for every provider, never hand-tuned per provider. A busier app outgrows
  * these; `vibecarbon scale -type` is the way up.

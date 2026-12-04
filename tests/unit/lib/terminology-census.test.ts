@@ -41,8 +41,8 @@
  *   - VENDORED: third-party text we do not edit. None today; an entry must
  *     name a real file.
  *   - This file, which has to spell the terms to search for them.
- *   - docs/history.md, the project history, which has to name what was
- *     replaced to record that it was.
+ *   - docs/history.md and docs/decisions/, the project history, which has to
+ *     name what was replaced to record that it was.
  *   - SHIPPED_COPIES: a workflow as a release shipped it, byte for byte,
  *     which the upgrade tests need unchanged (upgrade knows one by its
  *     hash). Each must hash to a version SHIPPED_WORKFLOWS lists, so the
@@ -88,7 +88,11 @@ type Source = { rel: string; text: string };
 
 function isExempt(rel: string): boolean {
   return (
-    rel === SELF || rel === HISTORY || VENDORED.includes(rel) || Object.hasOwn(SHIPPED_COPIES, rel)
+    rel === SELF ||
+    rel === HISTORY ||
+    rel.startsWith('docs/decisions/') ||
+    VENDORED.includes(rel) ||
+    Object.hasOwn(SHIPPED_COPIES, rel)
   );
 }
 

@@ -6,7 +6,7 @@
  * repo and passed, and in every generated project it failed: the traefik
  * access-log test refused each project's pre-push hook, so `vibecarbon
  * configure cicd`'s own push, and its build workflow, for five weeks
- * (docs/history.md, 2026-11-30). This pins the job to that shape, so it cannot
+ * (docs/decisions/2026-11-30-a-project-made-the-default-way-commits-and-pushes-through.md). This pins the job to that shape, so it cannot
  * drift back into carbon/.
  */
 import { readdirSync } from 'node:fs';

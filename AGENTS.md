@@ -52,11 +52,11 @@ Before changing what destroy keeps, reports or prints, read [docs/internals.md](
 
 ## Project History
 
-[`docs/history.md`](./docs/history.md) is the record of why the project is shaped the way it is: design and architecture decisions, features added and removed, and the incidents behind them. This file holds the rules; that one holds the reasons.
+[`docs/history.md`](./docs/history.md) and [`docs/decisions/`](./docs/decisions/) are the record of why the project is shaped the way it is: design and architecture decisions, features added and removed, and the incidents behind them. `history.md` holds the standing principles and summaries; each decision is its own file in `docs/decisions/`. This file holds the rules; that one holds the reasons.
 
-- **Before reversing or "simplifying" something that looks odd**, search `docs/history.md` for it. Many entries end with a **Do not undo** line.
-- **When a change makes a design decision, adds or removes a feature, or fixes an incident someone could reintroduce**, add an entry in the same pull request, in the format at the top of that file. A routine fix needs none.
-- **Implementation plans are working documents.** Keep one only while its feature is in flight; when it ships, its decision goes into `docs/history.md` and the plan is deleted.
+- **Before reversing or "simplifying" something that looks odd**, search `docs/decisions/` and `docs/history.md` for it (`grep -ril <word> docs/decisions docs/history.md`). Many entries end with a **Do not undo** line.
+- **When a change makes a design decision, adds or removes a feature, or fixes an incident someone could reintroduce**, add a new file `docs/decisions/YYYY-MM-DD-<slug>.md` in the same pull request, in the format `docs/history.md` gives. A new file per decision keeps parallel pull requests from conflicting; a code comment that rests on it points at the file instead of retelling it. A routine fix needs none.
+- **Implementation plans are working documents.** Keep one only while its feature is in flight; when it ships, its decision goes into `docs/decisions/` and the plan is deleted.
 
 ## Testing
 

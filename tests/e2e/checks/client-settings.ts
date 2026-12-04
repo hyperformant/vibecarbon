@@ -3,7 +3,7 @@
  *
  * One app image serves every environment; the server fills the public origin
  * in from its own SITE_URL when it serves a page or a file that names it
- * (carbon/src/server/lib/client-settings.ts, docs/history.md 2026-12-02).
+ * (carbon/src/server/lib/client-settings.ts, docs/decisions/2026-12-02-per-environment-client-settings-are-runtime-values.md).
  * This reads what a crawler reads on the deployed domain: `/` names the
  * environment's own origin in og:url, the sitemap and robots.txt name it,
  * and none of the three serves a token the build left. The same in every

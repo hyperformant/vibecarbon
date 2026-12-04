@@ -7,7 +7,7 @@
  * `create` installs nothing, and vibecarbon's own commits go through these
  * hooks (`configure cicd` commits the k8s/ tree), so a hook that needs
  * node_modules stopped the CLI on a project made the default way
- * (docs/history.md, 2026-11-30). Each hook steps aside until node_modules
+ * (docs/decisions/2026-11-30-a-project-made-the-default-way-commits-and-pushes-through.md). Each hook steps aside until node_modules
  * exists, and the secret scan, which needs nothing installed, always runs.
  */
 import { spawnSync } from 'node:child_process';

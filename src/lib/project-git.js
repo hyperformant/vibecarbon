@@ -13,8 +13,7 @@
  * CLI's spinner lines, and shown only when the step fails, followed by one
  * line that says which step stopped and what to do next (gitStepFailure).
  * A push origin already has is skipped (originRelation), so a rerun that
- * changed nothing does not sit through the test suite again (docs/history.md,
- * 2026-11-30). A commit names its paths, so nothing else the builder staged
+ * changed nothing does not sit through the test suite again (docs/decisions/2026-11-30-a-project-made-the-default-way-commits-and-pushes-through.md). A commit names its paths, so nothing else the builder staged
  * rides along.
  */
 

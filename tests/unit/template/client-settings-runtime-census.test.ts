@@ -1,7 +1,6 @@
 /**
  * Values that differ between a project's environments reach the browser at
- * request time, never through a build-time VITE_* value (docs/history.md,
- * 2026-12-02). One app image runs in every environment (the GitOps build makes
+ * request time, never through a build-time VITE_* value (docs/decisions/2026-12-02-per-environment-client-settings-are-runtime-values.md). One app image runs in every environment (the GitOps build makes
  * one per push), so a baked value is right in at most one of them: with two
  * environments on two domains, both showed the last-configured domain in
  * their link previews. The server fills them into index.html and the SEO
@@ -132,7 +131,10 @@ describe('per-environment client settings are runtime values', () => {
       expect(files, expected).toContain(expected);
     }
     const hits = files.filter(
-      (rel) => rel !== 'docs/history.md' && BUILD_TIME_ADDON_FLAG.test(readRepoFile(rel)),
+      (rel) =>
+        rel !== 'docs/history.md' &&
+        !rel.startsWith('docs/decisions/') &&
+        BUILD_TIME_ADDON_FLAG.test(readRepoFile(rel)),
     );
     expect(hits).toEqual([]);
   });

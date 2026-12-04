@@ -12,7 +12,7 @@
  * `join(__dirname, '..', '..', '..')`, which is the CLI repo here and "not a
  * git repository" in a project. The project's pre-push hook then refused
  * `vibecarbon configure cicd`'s own push, and its build workflow never built
- * the image (docs/history.md, 2026-11-30). test.yml's template job now runs
+ * the image (docs/decisions/2026-11-30-a-project-made-the-default-way-commits-and-pushes-through.md). test.yml's template job now runs
  * these tests in a project `vibecarbon create` makes; this census is the
  * same rule, read from the source, so it fails in the unit tier before a
  * push.
