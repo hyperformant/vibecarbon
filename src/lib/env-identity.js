@@ -81,26 +81,17 @@ export function envIdentityOf(envConfig) {
 
 /**
  * deploy-side lookup: the live `environments.<env>` block if there is one,
- * else the identity `destroy` recorded for that name, else `{}`.
+ * else the identity `destroy` recorded for that name, else `{}`. A record
+ * marked `backupsPurged` seeds no `backupS3`: its bucket holds nothing of this
+ * environment and may be gone, so the rebuild chooses one as a new environment
+ * would (chooseBackupsBucket), never re-making a purged one.
  *
  * @param {{ environments?: Record<string, any>, destroyedEnvironments?: Record<string, any> }} projectConfig
  * @param {string} envName
  * @returns {{ envConfig: Record<string, unknown>, fromDestroyed: { destroyedAt?: string } | null }}
  *   `fromDestroyed` is non-null exactly when the seed came from a destroyed
- *   record, so the caller can say so; `destroyedAt`, `backupsPurged`,
- *   `appBucketPurged`, `appBucketNotFound` and `backupsNotFound` are
- *   bookkeeping and are kept OUT of `envConfig` so they never land in the
- *   persisted env block.
- *
- * A record marked `backupsPurged` also seeds no `backupS3`. That destroy's
- * -purge deleted the environment's backups folder, and the bucket too when no
- * other environment kept backups in it, so the record names a bucket the
- * environment has nothing in, and maybe a bucket that no longer exists. A
- * recorded bucket is never moved so earlier backups stay where restore looks
- * for them; with none left, the rebuild chooses its backups bucket as a new
- * environment would (chooseBackupsBucket): its storage region's bucket, never
- * a re-made purged one in a region it no longer uses. backupsHoldings already
- * counts such an entry as holding nothing.
+ *   record; its bookkeeping (`destroyedAt`, `backupsPurged`, `appBucketPurged`,
+ *   `appBucketNotFound`, `backupsNotFound`) stays out of `envConfig`.
  */
 export function resolveEnvSeed(projectConfig, envName) {
   const live = projectConfig?.environments?.[envName];

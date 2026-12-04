@@ -1,84 +1,15 @@
 /**
- * Pulumi program for a single DigitalOcean k3s cluster (M3 — reference
- * provider full-stack proof).
- *
- * Mirrors hetzner-k8s.js's structure: one call to
- * `buildDigitalOceanK8sProgram(config)` returns a Pulumi inline program (a
- * function) that declares the cloud resources; the Automation API wrapper
- * in `../index.js` runs it. Diverges from the Hetzner program in exactly
- * the ways DigitalOcean's platform differs (see the dossier at
- * `.superpowers/sdd/m3-dossier-do-k8s.md`):
- *
- *   - A `digitalocean.Vpc` has no separate subnet/zone concept (one flat
- *     region-scoped network) and no static per-server IP assignment — the
- *     master/database/worker droplets' private IPs are only known AFTER
- *     Pulumi creates them, not pinned at declare time like Hetzner's
- *     `10.0.1.1`/`10.0.1.2`/`10.0.1.10+`.
- *   - `digitalocean.Firewall` attaches by TAG (not by droplet id list),
- *     scoped to the cluster via a single `cluster:<name>` tag every
- *     droplet below also carries. DO's firewall-create API 422s unless
- *     every tag it references already exists (verified against the
- *     DigitalOcean OpenAPI spec: `firewall.yml`'s `tags` field composes the
- *     shared `existing_tags_array.yml` schema — "Tag names must exist in
- *     order to be referenced in a request" — whereas `droplet_create.yml`'s
- *     `tags` field uses its own schema: "Tag names can either be existing
- *     or new tags," i.e. droplet creation auto-creates a missing tag).
- *     `Vpc`/`SshKey` have no `tags` input in `@pulumi/digitalocean` at all,
- *     so `Firewall` is the ONLY resource here needing a pre-created
- *     `digitalocean.Tag` (M3 Task 9b) — see the `tag`/`firewall`
- *     declarations below for the dependsOn chain.
- *   - No reserved IP (Hetzner's `FloatingIp`, Linode's `ReservedIp`): the
- *     cluster's domain points at the master droplet's own public IPv4, as
- *     DigitalOcean compose's does (clusterIngressIp,
- *     lib/deploy/k8s/ingress-ip.js). On DigitalOcean the reserved IP never
- *     moved: failover flips DNS between the two clusters and a resize keeps
- *     the droplet's address. Its assignment was the one droplet action this
- *     program ran, and it failed the standby's deploy in run 42401297085
- *     with `422 Droplet already has a pending event`, on an event the API
- *     never shows. The provider's delete also left it allocated and billing
- *     on every `pulumi destroy` ever observed (the upstream defects are
- *     written up in git history, at this file's former
- *     `digitalocean.ReservedIp('ingress')`).
- *   - No `PlacementGroup` equivalent — DO has no droplet spread/
- *     anti-affinity primitive (M3 dossier §8-repo). Workers are NOT spread
- *     across failure domains the way Hetzner's workers are.
- *   - User-data is rendered via the provider's own
- *     `DigitalOceanProvider.getK8s{Master,Db,Worker}UserData`
- *     statics rather than this program calling loadCloudInit/renderScript
- *     directly, the same way hetzner-k8s.js goes through HetznerProvider's.
- *   - Those statics return pure ASCII (DigitalOceanProvider
- *     .k8sUserDataForWire): DO's user-data delivery pipeline double-encodes
- *     non-ASCII bytes into invalid YAML (RCA in digitalocean-compose.js).
- *     The templates are pure ASCII today (pinned by
- *     tests/unit/providers/digitalocean-k8s-user-data.test.ts), so the step
- *     changes nothing yet; it is the wire contract for any DO user data, and
- *     the workers the autoscaler creates get it from the same static.
- *
- * Resources declared:
- *   - SshKey (optional — reuse existing by ID for HA)
- *   - Vpc
- *   - Tag (pre-created `cluster:<name>` tag — see Task 9b note below)
- *   - Firewall (tag-attached)
- *   - Master droplet (cloud-init: do-master-init.sh via the provider static)
- *   - database droplet (cloud-init: do-worker-init.sh as the db role, via the
- *     provider static)
- *   - Worker droplets × N (cloud-init: do-worker-init.sh via the provider static)
- *
- * Outputs: masterIp, masterPrivateIp, dbIp, dbPrivateIp,
- * workerIps, networkId, sshKeyId, k3sToken, clusterName — the key set
- * hetzner-k8s.js exports minus `floatingIp`, which a cluster without one
- * leaves out (`DigitalOceanProvider.K8S_FLOATING_IP = false`; renderCarbon-
- * AutoscalerConfig and deployK3s read these generically through
- * `infraOutputs` regardless of provider). masterPrivateIp/dbPrivateIp are REAL
- * Pulumi-assigned addresses here (not hardcoded literals — DO has no
- * static-IP assignment to pin them to, unlike Hetzner's byte-identical
- * `10.0.1.1`/`10.0.1.2`). PLUS one DO-only additive key (M3 Task 9c):
- * vpcCidr — the Vpc's actual `ipRange` (config.vpcIpRange, or this
- * function's own default when omitted), threaded to applyK3sManifests so
- * DO deploys can extend the S3-purposed NetworkPolicy egress rules with an
- * allowance for the cluster's own VPC (see DigitalOceanProvider.
- * getS3EgressExtraCidrs). Hetzner's program does not return this key at
- * all — its S3 endpoints resolve to public IPs and never need it.
+ * Pulumi program for a single DigitalOcean k3s cluster, shaped like hetzner-k8s.js.
+ * Where DigitalOcean differs:
+ *   - Vpc: one flat region network, no static IPs; private addresses are outputs.
+ *   - Firewall: attached by the `cluster:<name>` tag, created first as a
+ *     `digitalocean.Tag` (DO's firewall create 422s on a missing tag).
+ *   - No reserved IP: DNS points at the master's IPv4
+ *     (docs/decisions/2026-11-11-digitalocean-k8s-drops-its-reserved-ip.md).
+ *   - No placement group. User data from `DigitalOceanProvider.getK8s*UserData`
+ *     is ASCII-only (docs/decisions/2026-07-25-digitalocean-user-data-is-ascii-only.md).
+ * Outputs: hetzner-k8s.js's set minus `floatingIp`, plus `vpcCidr` (the Vpc's
+ * `ipRange`), which applyK3sManifests adds to the S3 NetworkPolicy egress.
  */
 
 import * as digitalocean from '@pulumi/digitalocean';
@@ -103,44 +34,22 @@ import { vpcCidrForCluster } from '../vpc-cidr.js';
  * @property {boolean} [k3sTokenReplayed] The token is the stack's recorded
  *                                        one. Unused here: every worker
  *                                        keeps its join trigger.
- * @property {{id: string, privateIp: string}} [priorMaster] The master as the
- *   prior state records it. Set only by converge-cluster.js (scale and
- *   failover), whose preview refuses any plan that replaces the master; the
- *   db and workers are built from it so they resize alongside the master.
- * @property {string} location         DigitalOcean region slug (e.g. nyc3).
- *                                      Unlike Hetzner, DO VPCs are single-
- *                                      region — there is no separate
- *                                      network-zone concept to derive.
+ * @property {{id: string, privateIp: string}} [priorMaster] The master as prior
+ *   state records it, set only by converge-cluster.js, so the db and workers
+ *   resize alongside the master.
+ * @property {string} location         DigitalOcean region slug (e.g. nyc3); a DO VPC is single-region.
  * @property {string} masterServerType
  * @property {string} dbServerType
  * @property {string} workerServerType
  * @property {number} minWorkers   Static floor of worker droplets (provisioned by Pulumi). Default 1.
  * @property {number} maxWorkers   Upper bound for cluster-autoscaler. Not consumed by Pulumi; flows to the CA Deployment in applyK3sManifests. Default 3.
  * @property {string} k3sVersion
- * @property {string} [vpcIpRange]  Default: `vpcCidrForCluster(clusterName)`
- *                                  — a deterministic per-cluster /20 (see
- *                                  that function's doc). Deliberately NOT
- *                                  Hetzner's '10.0.0.0/8': DO's Vpc.ipRange
- *                                  must be between /16 and /24 (DO API
- *                                  constraint), and a region-scoped VPC has
- *                                  no need for an /8-sized range. And NOT a
- *                                  fixed literal: DO enforces VPC CIDR
- *                                  uniqueness ACCOUNT-wide, not per-region
- *                                  (verified live 2026-08-28: creating a
- *                                  second 10.10.0.0/20 VPC in a DIFFERENT
- *                                  region 422s with "overlaps with another
- *                                  VPC network in your account") — a fixed
- *                                  default meant a k8s-ha standby stack, or
- *                                  ANY second k8s environment on one DO
- *                                  account, could never provision.
+ * @property {string} [vpcIpRange]  Default: `vpcCidrForCluster(clusterName)`, a
+ *   per-cluster /20. DO requires /16 to /24 and VPC ranges unique account-wide,
+ *   so a fixed default could never provision a second cluster
+ *   (docs/decisions/2026-08-27-k8s-ha-on-digitalocean.md).
  * @property {string} [image]      Base droplet image slug. Defaults to
- *                                  `DigitalOceanProvider.OS_IMAGE`, kept as
- *                                  a config field (not a re-typed literal)
- *                                  so callers can override it, but the
- *                                  default is sourced from the SAME static
- *                                  `renderCarbonAutoscalerConfig` reads for
- *                                  CA-spawned workers, so the two can never
- *                                  drift apart.
+ *   `DigitalOceanProvider.OS_IMAGE`, the static CA-spawned workers read too.
  * @property {Record<string,string>} [labels]  Flat key/value pairs, encoded
  *                                  into DO tags via `encodeLabels` (colon-
  *                                  joined, `/` → `-`; see digitalocean.js).

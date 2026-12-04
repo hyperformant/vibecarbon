@@ -1,44 +1,16 @@
 /**
- * The k3s join token a k8s program is built with.
- *
- * Every node's user data carries it, and a node with another token can't join
- * the cluster. Servers ignore changes to their user data once they exist
- * (create-timeout.js), so a live server keeps the token it booted with,
- * whatever a later program says. The token a program gets must therefore be
+ * The k3s join token a k8s program is built with. Every node's user data
+ * carries it, a node with another token can't join, and servers ignore
+ * user-data changes once they exist (create-timeout.js), so the token must be
  * the one the stack's servers already have:
- *
- *   - a stack whose outputs record a token (classifyK3sTokenProbe's
- *     `recovered`) replays it unchanged, so an existing cluster never changes
- *     token;
- *   - a stack with none recorded (`missing`: the backend has no such stack;
- *     `empty`: it exists without the token) gets one derived from the
- *     project's state passphrase, the Pulumi project and the stack. A first
- *     `up` that failed after it created servers leaves the stack's outputs
- *     empty while those servers booted with its token, and the rerun derives
- *     that same token, so the stack records the one its servers run with and
- *     every later scale and the carbon-autoscaler join new nodes with it.
- *     A random token there would be recorded instead, and no new node could
- *     join the serving cluster.
- *
- * The programs refuse to build without a token (requireK3sToken), so a missing
- * derivation stops the command instead of silently making a random one.
- *
- * The derived token is no more exposed than a random one: the passphrase it
- * comes from already decrypts the state that records the token. Neither is
- * ever logged; the token travels to the program in-process and into the state
- * as a Pulumi secret, never in argv. On the operator's machine the deploy
- * ledger keeps it in plain text, as it kept a random one: the deploy records
- * the up's outputs, this token among them, in
- * .vibecarbon/deploy-state-<stack>.json (k3s.js
- * completeStep('k3s-infra', outputs)), and a deploy that skips an unchanged
- * k3s-infra step reads the token back from there for the carbon-autoscaler's
- * config. The scaffold's .gitignore lists .vibecarbon/, and destroy's local
- * cleanup deletes the file.
- *
- * The derivation has no per-cluster or random input: the same passphrase,
- * project and stack always give the same token, so a cluster destroyed and
- * deployed again under the same environment name gets its predecessor's
- * token (docs/security.md, "The cluster's join token").
+ *   - outputs record one (classifyK3sTokenProbe `recovered`): replay it;
+ *   - none recorded (`missing` or `empty`): derive it from the project's state
+ *     passphrase, Pulumi project and stack. A first up that failed after
+ *     creating servers reruns with the same token; a random one would strand them.
+ * The programs refuse to build without a token (requireK3sToken). It is never
+ * logged or in argv; state holds it as a secret, and the deploy ledger
+ * (.vibecarbon/deploy-state-<stack>.json, gitignored) holds it plain. Same
+ * inputs, same token, across a destroy and redeploy (docs/security.md).
  */
 
 import { createHmac } from 'node:crypto';

@@ -1,44 +1,16 @@
 /**
- * Reusable IaC converge seam for the hardened Hetzner-k8s scale path.
- *
- * `convergeClusterInfra` is the DANGER-ZONE block lifted verbatim out of
- * scale.js's `applyScaleChanges`. It drives ONE Pulumi cluster stack from its
- * current shape to a desired shape (server-type resize and/or worker floor),
- * defending etcd at every step. Both `vibecarbon scale` and the pilot-light
- * failover reuse it so a standby stack converges 0→N workers through the exact
- * same guarded path.
- *
- * The behaviors below are load-bearing and MUST stay in order (every input
- * that flows into a Server's sshKeys/firewallIds/labels/userData is a tripwire
- * for a destructive `replace`, and replacing master wipes etcd):
- *
- *   1. SSH-key resolution — HA reads the SHARED key file and re-resolves the
- *      Hetzner SshKey id by name via `Provider.createSSHKey` (byte-identical
- *      inputs to the deploy's `existingSshKeyId`, or Pulumi plans a node
- *      replace); single-cluster reads `.vibecarbon/ssh-<clusterEnv>.pub`.
- *   2. s3Config reconstruction — points Pulumi at the same state backend the
- *      deploy used. Accepts `s3Creds` to skip the interactive prompt.
- *   3. `buildProgramConfig` — assembles byte-identical program inputs, with
- *      `overrides` taking the `newValues` slot.
- *   4. k3sToken probe/replay — reads prior outputs and replays the token so
- *      userData hashes match (in-place resize, not replace). A stack that
- *      records none gets the token derived from the state passphrase
- *      (k3s-token.js), never a random one.
- *   5. master-replace preview guard — runs a Pulumi preview and refuses to
- *      proceed if ANY role=master resource is scheduled for replacement. With
- *      `keepServerTypes` (failover), the same preview also refuses a plan that
- *      changes any existing server's size (ServerResizeRefusedError).
- *   6. `upStack` — applies the change and returns its flattened outputs.
- *
- * LAZINESS (CD2): the Pulumi runtime (`./index.js`, which imports
- * `@pulumi/pulumi`) and `../deploy/k8s/index.js` are reached ONLY through
- * dynamic imports inside the function — importing this module never loads
- * @pulumi. Enforced by tests/unit/iac/converge-cluster-laziness.test.ts.
- *
- * ERRORS THROW (no `process.exit`) — callers own exit behavior. Fatal aborts
- * throw an Error carrying a `logLines` array: the exact sequence of
- * `p.log.error(...)` lines the caller should replay so its console UX is
- * unchanged. scale.js's call site replays each line then `process.exit(1)`.
+ * Converge seam shared by `vibecarbon scale` and pilot-light failover: drives ONE
+ * Pulumi cluster stack to a desired shape while defending etcd (any change to a
+ * Server's sshKeys, firewallIds, labels or userData can replace it; a master
+ * replace wipes etcd). Steps, in order:
+ *   1. SSH key: HA re-resolves the shared key by name; else `.vibecarbon/ssh-<clusterEnv>.pub`.
+ *   2. s3Config: the deploy's state backend (`s3Creds` skips the prompt).
+ *   3. `buildProgramConfig` with `overrides` as `newValues`.
+ *   4. k3sToken: replay the recorded token, else derive it (k3s-token.js).
+ *   5. Preview guard: refuse a master replace; with `keepServerTypes`, any resize.
+ *   6. `upStack`.
+ * Pulumi loads only by dynamic import (tests/unit/iac/converge-cluster-laziness.test.ts).
+ * Errors throw with `logLines` for the caller to replay; no `process.exit`.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import * as p from '@clack/prompts';
@@ -160,32 +132,18 @@ function priorMasterFrom(outputs) {
  * @param {string} args.clusterRegion
  * @param {string} args.environment              User-facing env name (shared HA key naming).
  * @param {boolean|string} args.isHA             HA topology (truthy → shared-key path).
- * @param {Record<string, unknown>} [args.overrides]  buildProgramConfig `newValues` slot.
- *   Accepts BOTH the short type keys buildProgramConfig reads
- *   (`masterType`/`dbType`/`workerType`) and the long-form persisted spec
- *   keys (`masterServerType`/`dbServerType`/`workerServerType`, matching
- *   envConfig.ha.standby.*). Long-form keys are mapped to short when the short
- *   key is absent, so a caller using either vocabulary reaches Pulumi — `scale`
- *   passes short keys, the pilot-light `failover` provisioning passes long keys.
+ * @param {Record<string, unknown>} [args.overrides]  buildProgramConfig `newValues`: short (`masterType`) or long (`masterServerType`) keys.
  * @param {{accessKey: string, secretKey: string}|null} [args.s3Creds]  Skip the S3 prompt when set.
  * @param {((event: unknown) => void)|null} [args.onPreviewEvent]  Additive raw-preview-event sink.
  * @param {string} [args.label]                  Cosmetic spinner/log label (defaults to clusterEnv).
- * @param {string} [args.action]                 Operator-facing verb woven into abort wording
- *   (default 'scale'; failover passes 'failover' so a DR operator isn't told
- *   about "scaling"). Defaults keep scale's wording byte-identical.
- * @param {string|null} [args.rerunCommand]      The command that reruns this converge, as the
- *   operator gave it. Every up watches each resizing server and stops on one its provider has left
- *   down on its old plan (lib/iac/resize-stall.js); the stop names `action` as the command and
- *   ends its hint with this line.
- * @param {'primary'|'standby'|null} [args.side]  The cluster's side, which the stall message reads:
- *   a standby node's stall leaves the app up on the primary.
+ * @param {string} [args.action]                 Verb in abort wording (default 'scale'; failover passes 'failover').
+ * @param {string|null} [args.rerunCommand]      The operator's rerun command, ending the hint of a
+ *   resize-stall stop (lib/iac/resize-stall.js), which names `action` as the command.
+ * @param {'primary'|'standby'|null} [args.side]  The cluster's side, for the stall message.
  * @param {boolean} [args.keepServerTypes]  Failover: refuse, at the preview and before the up, a
- *   plan that changes the size of a server the stack already holds (ServerResizeRefusedError).
- *   The caller passes each existing server's live size; this is the backstop when it does not.
- * @param {boolean} [args.stateRefreshed]  Failover: the caller refreshed this stack's state a
- *   moment ago (its size read) and only its own converges have changed it since, so the up
- *   skips its own refresh (index.js prepareStackForUp) and plans from the state this
- *   converge's preview saw. No other caller sets it.
+ *   plan that resizes an existing server (ServerResizeRefusedError); a backstop to the caller.
+ * @param {boolean} [args.stateRefreshed]  Failover only: state was just refreshed, so the up skips
+ *   its own refresh (index.js prepareStackForUp) and plans from what the preview saw.
  * @returns {Promise<{ outputs: Record<string, unknown> }>}  Flattened upStack outputs.
  */
 export async function convergeClusterInfra({

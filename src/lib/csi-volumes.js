@@ -1,98 +1,15 @@
 /**
- * CSI volume IDENTITY CAPTURE — read a live cluster's PersistentVolumes and
- * extract the provider-side volume ids sitting behind them.
- *
- * WHY THIS EXISTS
- * ---------------
- * CSI-provisioned block volumes are created OUT-OF-BAND by the in-cluster CSI
- * controller. They are never in Pulumi state, so `pulumi destroy` cannot touch
- * them, and both drivers name them `pvc-<pv-uuid>` with NO project/cluster
- * prefix, so every name-based sweep is structurally blind to them. The destroy
- * that deletes the SERVERS detaches the volumes and strands them, billable
- * forever, unless destroy then deletes them by id. That is what this capture
- * is for: cleanupOrphanedVolumes in destroy.js, the only place a k8s destroy
- * deletes a CSI volume, runs after `pulumi destroy` with the ids captured
- * here. Three stranding occurrences (2026-07-29 six nbg1 volumes after a fully
- * GREEN k8s run; 2026-07-31 three after an e3 destroy whose `pulumi destroy`
- * itself 403'd; 2026-08-05 five across hel1+nbg1 after a k8s-ha destroy that
- * printed "No orphaned volumes found"), all hand-deleted.
- *
- * Before this module the only attribution destroy had was
- * `server.volumes` — the ids of volumes ATTACHED to a cluster server at the
- * instant of the pre-scan. That misses:
- *   - every volume already detached at destroy time (pilot-light standby,
- *     scale-from-zero worker pool, a pod evicted, a node lost to a partial
- *     teardown),
- *   - EVERYTHING, if the pre-scan's own `listNetworks`/`listServers` call
- *     soft-fails (both return `[]` on a non-ok response) — which then leaves
- *     `clusterLocations` empty too, disabling the one heuristic that could
- *     have caught them.
- *
- * The cluster itself knows the answer exactly: every CSI volume it owns has a
- * PersistentVolume object whose `spec.csi.volumeHandle` IS the provider volume
- * id, attached or not. Capturing that list while the API server is still up
- * turns a heuristic into an identity.
- *
- * WHAT THE DRIVERS ACTUALLY GIVE US (verified 2026-08-05, re-read at the versions
- * pinned by carbon/cloud-init/k3s/{master,do-master}-init.sh on 2026-11-05):
- *
- *   hcloud csi-driver v2.24.1 (`csi.hetzner.cloud`)
- *     - `spec.csi.volumeHandle` = the Hetzner volume id as a STRING
- *       (`VolumeId: strconv.FormatInt(volume.ID, 10)`), so it must be compared
- *       to `volume.id` (a NUMBER over the wire) by string key — see idKey() in
- *       destroy.js.
- *     - topology segment key `csi.hetzner.cloud/location`
- *       (`TopologySegmentLocation = PluginName + "/location"`), surfaced on the
- *       PV as `spec.nodeAffinity.required.nodeSelectorTerms[].matchExpressions`.
- *     - LABELS: yes, since the v2.9.0 -> v2.18.1 bump. CreateVolume seeds
- *       `managed-by=csi-driver`, copies in whatever
- *       `HCLOUD_VOLUME_EXTRA_LABELS` parsed to (master-init.sh sets
- *       `project=<name>`), and adds `pvc-name` / `pvc-namespace` / `pv-name`
- *       from the CreateVolume parameters csi-provisioner supplies under
- *       `--extra-create-metadata` (internal/driver/controller.go).
- *       HISTORY, because the fix reads oddly without it: that env-var line was
- *       added by the 2026-07-18 RCA and was a NO-OP for the next three weeks.
- *       Upstream only added volume labelling in v2.14.0 ("allow to set labels
- *       for all volumes", #932; v2.14.0 is explicitly "do not install", use
- *       >= v2.15.0), and v2.9.0's cmd/controller/main.go read exactly one env
- *       var, HCLOUD_VOLUME_DEFAULT_LOCATION. That is why every leaked volume
- *       in all three occurrences above was unlabelled — the label matches in
- *       destroy.js were wired against a driver that could not stamp them.
- *
- *   csi-digitalocean v4.19.0 (`dobs.csi.digitalocean.com`)
- *     - `spec.csi.volumeHandle` = the DO volume UUID (string).
- *     - topology segment key `region` (CreateVolume returns
- *       `Segments: {"region": d.region}`).
- *     - NO TAGS unless the driver is started with `--do-tag`
- *       (`if d.doTag != "" { volumeReq.Tags = append(...) }`); do-master-init.sh
- *       does not pass it, so DO CSI volumes carry no tags at all.
- *
- *   vultr-csi v0.19.1 (`block.csi.vultr.com`)
- *     - `spec.csi.volumeHandle` = the Vultr block storage UUID
- *       (`VolumeId: volume.ID`, driver/controller.go).
- *     - topology segment key `region` (driver/node.go NodeGetInfo).
- *     - the volume's label is the CSI request name, `pvc-<16 hex>`
- *       (csi-provisioner `--volume-name-uuid-length=16`).
- *     - NO TAGS: Vultr block storage takes none, so the captured id is the
- *       only proof a volume is this environment's
- *       (VultrProvider.ORPHAN_VOLUME_REGION_GUESS).
- *
- *   scaleway-csi v0.3.6 (`csi.scaleway.com`)
- *     - `spec.csi.volumeHandle` = `<zone>/<Block volume uuid>`
- *       (pkg/driver/helpers.go:38-61).
- *     - topology segment key `topology.csi.scaleway.com/zone`.
- *     - the volume is named `pvc-<uuid>` and carries NO TAGS, so the
- *       captured id is the only proof one is this environment's
- *       (ScalewayProvider.ORPHAN_VOLUME_REGION_GUESS).
- *
- * Net: Hetzner CSI volumes created from the v2.18.1 bump onward DO carry
- * ownership labels; DigitalOcean's carry nothing, and neither does any Hetzner
- * volume created before the bump. Identity capture from the cluster is
- * therefore still the PRIMARY layer — it is the only one that works on both
- * providers, on pre-bump volumes, and at environment (not project) scope. The
- * labels upgrade the degraded-mode backstop in destroy.js from "a pvc-* volume
- * in one of our regions" to "a pvc-* volume this project's CSI controller
- * created", which is what the sweep and the destroy backstop key off.
+ * Capture the provider volume ids behind a live cluster's PersistentVolumes.
+ * CSI volumes are outside Pulumi state and named `pvc-<uuid>` with no project
+ * prefix, and attachments miss detached ones, so the PV's `volumeHandle` is the
+ * identity destroy.js cleanupOrphanedVolumes deletes after `pulumi destroy`.
+ * Per driver (pinned in carbon/cloud-init/k3s/*-init.sh), handle / topology key:
+ *   `csi.hetzner.cloud`: id as a STRING (compare by idKey() in destroy.js) /
+ *     `csi.hetzner.cloud/location`; labels `project=<name>` and pvc-*.
+ *   `dobs.csi.digitalocean.com`, `block.csi.vultr.com`: UUID / `region`.
+ *   `csi.scaleway.com`: `<zone>/<uuid>` / `topology.csi.scaleway.com/zone`.
+ * DO, Vultr and Scaleway volumes carry no tags: the captured id is the only proof.
+ * Why: docs/decisions/2026-11-20-a-k8s-destroy-deletes-csi-volumes-after-the-servers.md
  */
 
 import { existsSync as nodeExistsSync } from 'node:fs';

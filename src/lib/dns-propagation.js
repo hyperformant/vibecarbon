@@ -1,30 +1,16 @@
 import { PUBLIC_DNS_SERVERS, publicResolver, resolvePublicA } from './deploy/public-dns-lookup.js';
 
 /**
- * Wait for a DNS A record to propagate to public resolvers.
- *
- * Every poll asks Cloudflare (1.1.1.1) and Google (8.8.8.8) on their own, each
- * through its own Resolver (public-dns-lookup.js), and returns true as soon as
- * any one of them answers with the expected IP; false if the budget runs out
- * (caller decides whether to proceed or hard-fail). They are NOT one two-server
- * Resolver: c-ares moves to the next server only on a timeout, SERVFAIL or
- * REFUSED, so an NXDOMAIN or stale address from 1.1.1.1 is a final answer and
- * 8.8.8.8 would never be asked. The 0.0.0.0 warm-up placeholder never matches.
- *
- * Why this matters for compose deploys: Traefik attempts ACME HTTP-01
- * challenges immediately on container start and bursts ~7 attempts in
- * ~30s. Let's Encrypt rejects challenges with "no valid A records found"
- * if its own resolver sees stale or absent records (the 0.0.0.0 warm-up
- * placeholder also fails this check — LE treats 0.0.0.0 as not-a-valid-
- * A-record). Once Traefik gives up, acme.json has zero certs and the
- * browser sees the TRAEFIK DEFAULT CERT, which is self-signed and shows
- * NET::ERR_CERT_AUTHORITY_INVALID. Cold-deploy 2026-05-19 RCA against
- * vibecarbon.com hit exactly this.
- *
- * The fix: gate compose-up on DNS propagation so Traefik's first ACME
- * attempt sees real records. Polling public resolvers is the closest
- * approximation we have to "LE will see this" without actually calling
- * LE's resolver directly.
+ * Wait for a DNS A record to propagate to public resolvers. Each poll asks
+ * Cloudflare (1.1.1.1) and Google (8.8.8.8) through separate Resolvers
+ * (public-dns-lookup.js) and returns true as soon as either answers with the
+ * expected IP; false when the budget runs out (the caller decides). Not one
+ * two-server Resolver: c-ares moves on only on a timeout, SERVFAIL or REFUSED,
+ * so a stale answer from the first would be final. The 0.0.0.0 warm-up
+ * placeholder never matches.
+ * Compose gates its up on this: Traefik bursts its ACME HTTP-01 attempts at
+ * start, and if Let's Encrypt sees stale or absent records it gives up and
+ * serves its self-signed default cert (cold deploy, 2026-05-19).
  *
  * @param {string} domain - The hostname to check (e.g. "vibecarbon.com")
  * @param {string} expectedIp - The IP we expect the record to point to

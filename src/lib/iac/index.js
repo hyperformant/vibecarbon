@@ -96,28 +96,15 @@ const LOCAL_STATE_DIR = join(vibecarbonHome(), 'pulumi-state');
 mkdirSync(LOCAL_STATE_DIR, { recursive: true });
 
 /**
- * Compute the Pulumi backend URL. Prefers Hetzner S3 when s3Config is
- * provided; otherwise falls back to a local file:// backend under
- * ~/.vibecarbon/pulumi-state. Pulumi Cloud is opt-in via
- * PULUMI_BACKEND_URL env var before invoking vibecarbon.
- *
- * Hetzner S3 uses path-style URLs via the Hetzner-provided endpoint, so we
- * pass both `endpoint` and `s3ForcePathStyle=true` in the query string.
- *
- * State lives in a DEDICATED bucket (`s3Config.stateBucket`), separate from
- * the app storage bucket, so `destroy` deleting the app bucket can never yank
- * the Pulumi backend out from under an in-flight destroy. The `?? bucket`
- * fallback serves one record: the skeleton a deploy saves before s3-setup
- * settles the state bucket (orchestrator.js saveSkeletonEnv). A destroy of an
- * environment whose deploy stopped there has only `bucket` to ask, and that
- * bucket's NoSuchBucket is how it learns nothing was made
- * (never-provisioned-k8s-destroy.test.ts). The deploy path always sets
- * `stateBucket`.
- *
- * `provider` is optional and affects ONLY the checksum query parameter below.
- * A caller that omits it gets Pulumi's own default behavior, which is what
- * every provider except Scaleway wants — see
- * BaseProvider.STATE_BACKEND_CHECKSUM_CALCULATION.
+ * Compute the Pulumi backend URL: S3 when s3Config is given (path-style, with
+ * `endpoint` and `s3ForcePathStyle=true` in the query), else a local file://
+ * backend under ~/.vibecarbon/pulumi-state; PULUMI_BACKEND_URL overrides.
+ * State lives in its own bucket (`s3Config.stateBucket`) so deleting the app
+ * bucket never pulls the backend from under a destroy. The `?? bucket`
+ * fallback serves only the skeleton a deploy saves before s3-setup
+ * (saveSkeletonEnv): its NoSuchBucket tells destroy nothing was made
+ * (never-provisioned-k8s-destroy.test.ts). `provider` only sets the checksum
+ * parameter (BaseProvider.STATE_BACKEND_CHECKSUM_CALCULATION, for Scaleway).
  *
  * @param {object} [s3Config]
  * @param {string} [provider] - Provider id, when the caller knows it.
@@ -167,31 +154,18 @@ export function resolveBackendUrl(s3Config, provider) {
 }
 
 /**
- * Build the env var bag Pulumi needs. The compute provider's CLI reads its
- * own token env var (Hetzner: HCLOUD_TOKEN, via
- * `getProviderClass(provider).CLI_TOKEN_ENV`); S3 backend reads
- * AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY. A plugin setting with no env var
- * travels as the provider's IAC_STACK_CONFIG instead.
- *
- * There is NO default provider here (deliberately — see the DO k8s 401 RCA:
- * a caller that forgot `provider` used to silently get 'hetzner', so a
- * DigitalOcean token was exported as HCLOUD_TOKEN and the Pulumi DO provider
- * ran unauthenticated). A caller that supplies `providerToken` MUST also
- * supply `provider`; every call site resolves it from the options/envConfig
- * it already holds, via `providerIdFor()` (lib/providers/index.js) when a
- * default is appropriate.
+ * Build the env var bag Pulumi needs: the provider CLI's token var (CLI_TOKEN_ENV),
+ * the S3 backend's AWS keys, and IAC_STACK_CONFIG for settings with no env var.
+ * No default provider: `providerToken` requires `provider` (docs/history.md).
  *
  * @param {object} options
  * @param {string} [options.provider] - Provider id (e.g. 'hetzner'). Required
  *   whenever `options.providerToken` is set.
- * @param {string} [options.providerToken] - The provider's API token. Value
- *   for whatever env var name the provider class declares.
+ * @param {string} [options.providerToken] - The provider's API token, for its declared env var.
  * @param {object} [options.s3Config]
- * @param {string} [options.statePassphrase] - The passphrase getOrCreateStack
- *   already verified; used instead of re-reading the environment.
+ * @param {string} [options.statePassphrase] - Already verified by getOrCreateStack; used as is.
  * @param {boolean} [options.decrypts=true] - false for a caller that decrypts
- *   nothing (stack ls, whoami, stack rm --force): a malformed
- *   VIBECARBON_STATE_PASSPHRASE then does not stop it.
+ *   nothing (stack ls, whoami, stack rm --force): a malformed passphrase does not stop it.
  * @returns {Record<string, string|undefined>}
  */
 export function buildEnv(options) {
@@ -224,30 +198,12 @@ export function buildEnv(options) {
   if (options.s3Config?.secretKey) env.AWS_SECRET_ACCESS_KEY = options.s3Config.secretKey;
   // Disable Pulumi's telemetry for solo-hosted users. No data leaves the box.
   env.PULUMI_SKIP_UPDATE_CHECK = 'true';
-  // Stop the DIY backend writing a second, timestamped copy of every
-  // checkpoint into `.pulumi/backups/`.
-  //
-  // Measured against pulumi 3.231.0 on a file:// backend with a zero-resource
-  // stack: each `up` writes `.pulumi/stacks/<stack>.json`, its `.bak`, a
-  // `.pulumi/backups/<stack>/<ts>.json` copy, and two `.pulumi/history/`
-  // entries — five writes before a single resource exists, scaling from there.
-  // Dropping the backups copy removes one of the five. That is a fifth of the
-  // write traffic against a store whose documented ceiling we have never
-  // modelled (Hetzner: 750 requests/s per bucket, 750/s per source IP), and
-  // request volume is what the 2026-08-15 evidence points at: 38 of the 40
-  // state-backend recovery events in run 31898658781 were throttle, not
-  // staleness.
-  //
-  // Safe because it is not the only copy. The live checkpoint keeps its `.bak`
-  // sibling, and `.pulumi/history/<ts>.checkpoint.json` keeps a full
-  // checkpoint per update, so state recovery material survives; only the
-  // duplicate of it goes. The one exception: the history copies from before a
-  // stack's seal held its user data in plain text, and the deploy deletes
-  // them after the seal (state-history.js), so a stack's recovery copies start
-  // at its seal.
-  //
-  // Unknown env vars are ignored by the CLI, so this is inert on a version
-  // that predates the flag rather than an error.
+  // Stop the DIY backend writing a timestamped copy of every checkpoint into
+  // `.pulumi/backups/`: one of five writes per `up` (pulumi 3.231.0), and
+  // request volume is what throttles the state store (38 of 40 recovery
+  // events in run 31898658781 were throttle). Safe: the `.bak` and the
+  // `.pulumi/history/` checkpoints remain (from the seal on, state-history.js).
+  // An older CLI ignores the unknown env var.
   env.PULUMI_DIY_BACKEND_DISABLE_CHECKPOINT_BACKUPS = 'true';
   // An operator's shell export of RETAIN_CHECKPOINTS (both spellings, CLI
   // 3.259.0) would keep a timestamped full copy of every checkpoint beside
@@ -289,34 +245,12 @@ export function buildEnv(options) {
 }
 
 /**
- * Is this the automation API's "that stack does not exist" answer?
- *
- * ONLY the `no stack named …` signature counts as absence. A checkpoint-load
- * failure or any other read error is a FAILED READ, not evidence of absence,
- * and must never be treated as permission to create.
- *
- * Why this function exists at all — RCA, k8s-ha record attempt 4 (2026-08-06):
- * we used to call `LocalWorkspace.createOrSelectStack`, whose implementation is
- *
- *     this.ready = workspace.selectStack(name).catch((err) => {
- *       if (err instanceof StackNotFoundError) return workspace.createStack(name);
- *       throw err;
- *     });                                        // automation/stack.js
- *
- * The restore step deletes and recreates the state bucket UNDER THE SAME NAME —
- * the strongest read-after-write staleness trigger Ceph/RGW has. `failover` and
- * `destroy` then read the recreated bucket, `stack select` 404'd, and the SDK
- * quietly ran `createStack`, writing an EMPTY checkpoint over the real state.
- * Downstream: failover reported "e4-standby: outputs object empty (fresh
- * stack)" against a live cluster and then failed twice trying to create servers
- * that already existed; final-destroy found e4-primary empty and correctly
- * reported UNVERIFIED. One stale read, two dead steps, and destroyed state.
- *
- * Crucially the `withStateBackendRetry` that already wrapped that call could
- * never have helped: the StackNotFoundError was swallowed INSIDE the SDK, so
- * the wrapper saw a successful call, not a failure to retry. That is why
- * `getOrCreateStack` now drives select and create itself — absence has to be a
- * decision we make on evidence, not one the SDK makes for us.
+ * Is this the automation API's "that stack does not exist" answer? Only the
+ * `no stack named …` signature counts; any other read error is a FAILED READ
+ * and never permission to create. That is why getOrCreateStack drives select
+ * and create itself instead of `createOrSelectStack`, whose swallowed
+ * StackNotFoundError once wrote an empty checkpoint over real state.
+ * Why: docs/decisions/2026-08-06-a-stack-is-created-only-on-a-no-stack-named-answer.md
  */
 function isStackNotFoundError(err) {
   return err?.name === 'StackNotFoundError' || /no stack named/i.test(err?.message || '');
@@ -640,26 +574,14 @@ async function verifyStateAfterHistoryWrite(stack) {
 
 /**
  * `pulumi stack import` of `state` into `stack`: the one way src writes a
- * deployment back (tests/unit/iac/state-import.test.ts).
- *
- * The SDK's Stack.importStack (3.274.1) writes the whole deployment, with
- * every secret in plain text (exportStack runs `stack export --show-secrets`),
- * to `<os tmpdir>/automation-<6 digits>` with the default mode (0664 under a
- * 002 umask, so every local user can read it) and deletes it only when the
- * import succeeds: each failed import left one behind. This writes it to a
- * 0600 file in a 0700 directory of its own (temp-dir.js makeTempDir), runs
- * the command the SDK runs, in the stack's workspace with the same
- * environment, and removes the directory whether the import worked or not.
- * A process.exit during the import (Ctrl-C) skips the finally; the exit sweep
- * removes the directory then, and a kill that skips even that leaves it to
- * the stale sweep (`vc-state-import-` is in STALE_SECRET_PREFIXES). It sits
- * in the OS temp dir, not in the workspace directory: the stale sweep reads
- * only the temp dir's own entries, and a workspace directory holds no secret
- * (tests/unit/lib/temp-dir-census.test.ts).
- *
- * No retry and no lock handling here: callers wrap it as they wrapped the SDK
- * call (withStateBackendRetry, runPastStaleLock), and its failure is the
- * SDK's CommandError, as before.
+ * deployment back (tests/unit/iac/state-import.test.ts). The SDK's
+ * Stack.importStack leaves the plain-text deployment in a world-readable temp
+ * file when an import fails; this writes it to a 0600 file in a 0700 directory
+ * (temp-dir.js makeTempDir), runs the SDK's command in the stack's workspace,
+ * and always removes it. An exit mid-import leaves it to the exit sweep or the
+ * stale sweep (`vc-state-import-` in STALE_SECRET_PREFIXES), which is why it
+ * is in the OS temp dir (tests/unit/lib/temp-dir-census.test.ts). No retry or
+ * lock handling: callers wrap it; its failure is the SDK's CommandError.
  *
  * @param {import('@pulumi/pulumi/automation').Stack} stack
  * @param {object} state - a deployment, as exportStack returns it
@@ -731,25 +653,14 @@ export async function repairRefreshedState(stack, options) {
 }
 
 /**
- * Before a refresh, take out of the stack's state every resource the
- * provider's API says is gone but whose Pulumi provider cannot tell: its Read
- * fails the refresh on the 404 instead of dropping it. The provider class
- * lists those types (STATE_GONE_PROBES; Vultr's, and why, in
- * lib/iac/vultr-gone-resources.js). Each one is read by id first, and only
- * the API's own not-found for that id drops it; any other answer leaves the
- * state as it was. One line per resource taken out.
- *
- * Runs before every refresh in this module: the pre-up refresh
- * (prepareStackForUp), the pre-destroy refresh (destroyStack) and the one
- * that clears unfinished creates (resolvePendingCreates). A no-op, with no
- * export and no API call, on a provider with no probes and without a token;
- * no import when nothing is gone.
- *
- * The import takes the stack's lock. A lock whose holder is gone is cleared
- * (runPastStaleLock); one a live run holds stops here with StackHeldError,
- * unchanged. Nothing else throws: on any other failure the state stays as it
- * was and the refresh after it runs as it always did, a passphrase refusal
- * included (the refresh reports that one itself).
+ * Before a refresh, take out of the stack's state every resource the API says
+ * is gone but whose Pulumi provider fails the refresh on the 404 (the class's
+ * STATE_GONE_PROBES; Vultr's in lib/iac/vultr-gone-resources.js). Each is read
+ * by id, and only the API's not-found for that id drops it. Runs before every
+ * refresh here (prepareStackForUp, destroyStack, resolvePendingCreates); a
+ * no-op without probes or a token. The import takes the stack's lock: a stale
+ * one is cleared (runPastStaleLock), a live one throws StackHeldError. Nothing
+ * else throws; the state stays as it was and the refresh runs.
  *
  * @param {import('@pulumi/pulumi/automation').Stack} stack
  * @param {{ provider?: string, providerToken?: string }} options
@@ -887,30 +798,14 @@ async function prepareStackForUp(stackName, program, options, label = 'pre-up re
   if (options.stateRefreshed) return { stack, refreshed: true };
   recordStateOp('refresh');
 
-  // Refresh state before `up` to purge pending operations from a crashed
-  // prior run. Without this, Pulumi's `up` with "N pending operations
-  // from previous deployment" warnings can trigger a delete-before-replace
-  // on resources that don't actually exist in the cloud, hitting provider
-  // panics. The Firewall Delete path is the verified example: hcloud-go's
-  // `FirewallClient.GetByID` returns `(nil, resp, nil)` on a 404, and
-  // terraform-provider-hcloud's `resourceFirewallDelete` then evaluates
-  // `len(firewall.AppliedTo)` with no nil check — a nil-pointer dereference
-  // whenever the firewall is in state but already gone from the cloud.
-  // Re-verified against provider v1.68.0 / hcloud-go v2.47.0, the versions
-  // @pulumi/hcloud 1.41.0 bridges, so this is current, not historical.
-  // `refresh` reconciles state with live cloud resources and drops a pending
-  // update or delete. It keeps a pending create, and so does the up (CLI
-  // 3.259.0, 2026-11-11): the seal after the up resolves those
-  // (resolvePendingCreates). Idempotent — no-op when state already matches
-  // reality.
-  //
-  // Skip on truly-empty stacks: a freshly-created stack has only the
-  // bookkeeping `pulumi:pulumi:Stack` resource (no real cloud resources
-  // to reconcile). Refresh still pays plugin spawn + cloud API listing,
-  // ~3-8s on cold compose deploys for nothing. exportStack() failure
-  // falls through to the safer always-refresh path.
-  // Read the state at most once per up: the open's probe did on the first
-  // open of this stack in the process.
+  // Refresh before `up` to reconcile state with the cloud and drop pending
+  // updates or deletes from a crashed run; otherwise `up` can delete-before-
+  // replace a resource already gone and crash the provider (hcloud's firewall
+  // delete nil-derefs on a 404, provider v1.68.0). Pending creates survive the
+  // refresh and the up; the seal after the up resolves them (resolvePendingCreates).
+  // Skipped on a stack holding only `pulumi:pulumi:Stack` (saves 3-8 s on cold
+  // deploys); an exportStack() failure refreshes. State is read at most once per
+  // up: the open's probe did on this stack's first open in the process.
   let state = null;
   try {
     state = takeProbedDeployment(stack) ?? (await stack.exportStack());
@@ -1033,41 +928,11 @@ async function runUp(stack, options) {
       }
       throw err;
     }
-    // Anything that reaches here survived the retry wrapper above, so the
-    // lock-blob variant of the staleness class never lands in this catch — it
-    // is retried in place. Two things do land here, and neither is blindly
-    // retryable:
-    //
-    //  A. a failed `.pulumi/history/` write after a fully applied update —
-    //     bookkeeping, not state (see HISTORY_WRITE_FAILURE_PATTERN); and
-    //  B. a failed READ of state, which a stale frontend can produce in TWO
-    //     windows needing OPPOSITE recoveries.
-    //
-    // Both need the same first answer — WHICH pulumi command failed (the
-    // automation API embeds the argv in the error; see
-    // `failingPulumiCommandVerb`) — so resolve it once up front. For (B) the
-    // verb IS the discriminator between the two windows:
-    //
-    //  - PRE-mutation (`pulumi up` itself): the up CLI failed while reading
-    //    state, before the engine loads the program or starts a provider
-    //    plugin, so nothing was mutated. Three spellings, one window — the
-    //    stack-file 404 (2026-07-31, compose e1), the checkpoint-load 404 and
-    //    the diy nil-deref panic (both 2026-08-06, k8s-ha e4). A read-only poll
-    //    cannot help here — it returns empty on a fresh stack, or the PRIOR
-    //    outputs on a populated one — so this window gets ONE guarded re-run
-    //    and nothing else.
-    //
-    //  - POST-mutation (`pulumi stack output`): Stack.up runs the output read
-    //    AFTER the update itself succeeds, so a 404 there fails a deploy whose
-    //    resources are fully provisioned (observed 2026-07-25 under Hetzner's
-    //    standing Object-Storage-timeout advisory). Re-running `up` could read
-    //    the same stale 404 as EMPTY state and double-provision — recover with
-    //    a read-only outputs poll and never re-run.
-    //
-    // The "never re-run up" doctrine therefore narrows to: never re-run up when
-    // the failure came AFTER mutation. `reRunUpAfterStaleStartup` carries the
-    // guards that keep the pre-mutation case honest, and returns null (→ the
-    // read-only path below) whenever it cannot prove nothing was provisioned.
+    // Anything here survived the retry wrapper (the lock-blob staleness is
+    // retried in place). Only one failure is adjudicated instead of thrown: an
+    // up whose update applied but whose `.pulumi/history/` entry failed to save
+    // (HISTORY_WRITE_FAILURE_PATTERN). Every other failure, a stale state read
+    // included, fails loudly: an up that may have mutated is never re-run.
     const msg = err?.message || '';
     const isUp = failingPulumiCommandVerb(msg) === 'up';
 
@@ -1171,59 +1036,17 @@ async function runUp(stack, options) {
 }
 
 /**
- * Seal the plain user data and k3s token a stack's existing servers still
- * keep (state-seal.js says why they are plain), right after a successful up:
- * a fresh export, sealServerUserData, and an import only when it sealed
- * anything. Then, on a deploy whose ledger doesn't mark the stack sealed yet,
- * the history copies that still hold plain values go (state-history.js), and
- * only once both are done does the ledger get the marker (state-seal.js says
- * how each mode's deploy gate reads it).
- *
- * After the up, never before it (R20). A legacy stack that holds no secret
- * still carries the salt of the empty passphrase older versions used, and
- * Pulumi refuses to import a secret into it ("failed to encrypt: incorrect
- * passphrase", CLI 3.259.0). The refresh and the up write the state under the
- * project's passphrase, so the export after them imports. A failed up seals
- * nothing; the next successful one does.
- *
- * Imported twice when it sealed anything, the first time a stack is sealed:
- * Pulumi keeps the checkpoint an import replaces as `<stack>.json.bak` beside
- * the stack's file (file and S3 backends alike), so one import leaves the
- * plain values in the .bak, and a second, identical one replaces it with the
- * sealed checkpoint (proven on 3.259.0, file backend, 2026-11-11). Pulumi's
- * history keeps a full checkpoint for every refresh and up
- * (`.pulumi/history/<project>/<stack>/*.checkpoint.json`), which no Pulumi
- * command removes; removePlainHistory deletes the ones that hold plain values
- * and keeps every `.history.json`.
- *
- * Never over pending operations. A create an earlier run left unfinished
- * (Ctrl-C mid-provision) survives the refresh and the up, and `stack import`
- * drops it from the snapshot with only a warning (CLI 3.259.0, Task 7
- * review): the only record of a server that may be running. So while a plain
- * value is left (in a resource or in the operation's own inputs), the deploy
- * first clears them itself, and only once nothing they made is left running
- * untracked (resolvePendingCreates, state-pending.js); otherwise it tells the
- * user what to delete in the provider's console, then deploy again.
- *
- * No lock spans the export and the imports, and none can: Pulumi's lock (the
- * one stack-lock.js reads) is taken per command, so the up's is released when
- * it returns, each import takes its own, and state-lock.js serializes within
- * this process only. Another run's update is lost only if it starts after the
- * export and finishes before an import, seconds apart, and an up takes minutes
- * holding the stack's lock: one still running when an import comes makes that
- * import fail (StackHeldError), which ends in the warning below. The DIY
- * backend has no compare-and-swap to close the window; repairRefreshedState
- * has the same one.
- *
- * Logs how many values it sealed, a number only, on every up: a second
- * deploy that seals any means a refresh handed them back plain.
- *
- * Never throws: the up has succeeded and the servers are as it left them. A
- * failure says so and that the next successful deploy seals them, never the
- * unrecoverable-state message: a passphrase refused here only means the
- * values stay plain for now. A failure of the seal or of the history cleanup
- * also clears the marker, so the next deploy runs the up again rather than
- * skipping it, in every mode.
+ * Seal the plain user data and k3s token a stack's servers still keep, right
+ * after a successful up (state-seal.js): export, sealServerUserData, import
+ * only if it sealed anything. On a deploy whose ledger lacks the sealed marker,
+ * plain history copies go next (state-history.js), then the marker is set.
+ *   - After the up, never before (R20): a legacy empty-passphrase stack refuses
+ *     a secret import until the up rewrites it (Pulumi CLI 3.259.0).
+ *   - Imported twice the first time: one import leaves plain values in `<stack>.json.bak`.
+ *   - Never over pending operations: `stack import` drops an unfinished create, the
+ *     only record of a running server (resolvePendingCreates, state-pending.js).
+ *   - No lock spans export and imports; a concurrent up fails the import (StackHeldError).
+ * Logs the count sealed. Never throws: a failure warns and clears the marker (reruns the up).
  *
  * @param {import('@pulumi/pulumi/automation').Stack} stack
  * @param {{ ledger?: object, projectName?: string, s3Config?: object, provider?: string }} [options]
@@ -1507,57 +1330,17 @@ function undecryptable(err, stackName, projectDir) {
 }
 
 /**
- * Run `pulumi destroy` and remove the stack. Idempotent — if the stack
- * doesn't exist the function resolves `{ destroyed: false }`, with
- * `stateBucketMissing: true` when its whole state bucket is confirmed missing
- * (stackConfirmedAbsent).
- *
- * Loud partial detection (M3 Task 9f): two live DO k8s destroys left
- * firewall/VPC/SSH-key/reserved-IP orphans while this function RESOLVED —
- * no thrown error, no per-resource Pulumi output. The Automation API's CLI
- * wrapper (`@pulumi/pulumi/automation/cmd.js`'s `exec()`) already throws on
- * a nonzero `pulumi destroy` exit code, so a hard mid-destroy failure was
- * never the reachable mechanism here — by the time we can inspect a
- * `DestroyResult`, the CLI itself already called the run a success. The
- * mechanism that reproduces the symptom is a stack-select/backend mismatch:
- * `createOrSelectStack` CREATES a fresh, empty stack whenever it can't find
- * the real one (e.g. destroy-time S3 credentials missing from the caller's
- * `s3Config`, silently falling back to the local `file://` backend — a
- * documented failure class, see destroy.js's `destroyS3Config` comment) —
- * `destroy` then runs against that empty stack, "succeeds" in ~1s with
- * nothing to delete, and the real cloud resources are never touched.
- *
- * IMPORTANT: the two checks below do NOT catch that mismatch mechanism.
- * Both compare the SAME stack object's own before/after state, and a
- * freshly-created wrong stack is legitimately empty on both sides of that
- * comparison — there is nothing internally inconsistent about it from this
- * function's point of view. This function has no way to know whether a
- * given stack SHOULD have held resources; only the caller does (via
- * envConfig). The actual fix for the reproduced incident lives at the
- * caller — see `recordPulumiDestroyOutcome` in destroy.js, which treats a
- * `resourceCount: 0` result as suspicious specifically when the calling
- * environment has recorded real infrastructure. What the two checks here DO
- * catch is a different, narrower class: Pulumi itself reporting/recording
- * an inconsistent outcome on a stack whose OWN state disagrees with its own
- * destroy result — worth guarding regardless, but not the incident's
- * mechanism.
- *   1. `result.summary.result` — Pulumi's own verdict for the update.
- *      Defensive (the CLI-exit throw above should already cover this), but
- *      the strongest direct signal if that ever stops holding.
- *   2. Resource-count cross-check — snapshot how many real resources
- *      (excluding the `pulumi:pulumi:Stack` bookkeeping entry) the stack
- *      held BEFORE destroy (same `exportStack()` read `upStack` already
- *      uses for its refresh-skip decision). If the stack held resources but
- *      `resourceChanges` records zero deletes, destroy could not have run
- *      cleanly against that stack's own state — throw rather than claim
- *      success. A genuinely-empty stack (fresh, or already destroyed — the
- *      idempotent re-run case, OR the wrong-stack-created-fresh incident
- *      case) legitimately shows zero-before/zero-deleted from THIS
- *      function's vantage point and is left alone here.
- *
- * On either failure the stack record is deliberately NOT removed, so a
- * retry (or the caller's own name/address backstop sweep) can still find
- * accurate state instead of a wiped one.
+ * Run `pulumi destroy` and remove the stack. Idempotent: a missing stack
+ * resolves `{ destroyed: false }`, with `stateBucketMissing: true` when its
+ * whole state bucket is confirmed missing (stackConfirmedAbsent).
+ * Two checks throw on a destroy whose own state disagrees with its result:
+ *   1. `result.summary.result` is not success.
+ *   2. The stack held real resources before (exportStack, excluding
+ *      `pulumi:pulumi:Stack`) but `resourceChanges` records zero deletes.
+ * Neither catches a wrong, freshly created empty stack (a missing S3 config
+ * falling back to `file://`): only the caller knows resources were expected
+ * (`recordPulumiDestroyOutcome` in destroy.js). On a failure the stack record
+ * is kept, so a retry or the backstop sweep finds accurate state.
  */
 export async function destroyStack(stackName, program, options = {}) {
   let stack;
@@ -1801,38 +1584,17 @@ function backupArgs(stackName, options) {
 }
 
 /**
- * Remove a stack's state record WITHOUT running `pulumi destroy` — the
- * compose-side twin of the removal destroyStack performs for the k8s tiers.
- *
- * The compose tiers reap their cloud resources via direct provider APIs
- * (destroyComposeTier matches Pulumi's literal resource names), so
- * `pulumi destroy` never runs for them; and with the state
- * bucket retained across destroys (717d49e7), the stack file survives a
- * verified teardown still describing the deleted resources. The next deploy
- * of the same environment then selects that stale stack, and on providers
- * whose refresh cannot prune a deleted resource (terraform-provider-vultr
- * v2.27.1 errors instead of reporting not-found on a deleted firewall rule)
- * `pulumi up` tries to delete the stale resources against the live API and
- * fails on 404 — e2e run 32309395314's vultr compose restore, 2026-08-19.
- * State must be reconciled by the thing that deleted the resources, not
- * left for the next deploy's pre-up refresh to repair.
- *
- * `force: true` on the remove is deliberate: the state record still LISTS
- * resources (a non-forced remove refuses a non-empty stack), but the caller
- * only invokes this after every stack-resident resource is verified deleted:
- * removePulumiStackStateEffect in destroy.js removes the stack exactly when
- * the environment's entry goes (entryKeptReason, ENTRY_KEEP_BY_CLASS). A
- * leak a re-run cannot act on, such as a DNS record or a health check,
- * keeps neither; any line a re-run can act on keeps both.
- *
- * `options.removeBackup: true` also deletes the previous copy Pulumi leaves
- * (`<stack>.json.bak`). Only a caller that knows the stack's resources are gone
- * passes it: that copy is the last record of what a forced removal may have
- * leaked.
- *
- * Idempotent: a durably-absent stack resolves `{ removed: false }`. Any
- * other select failure (backend/credential errors) propagates — silently
- * "succeeding" there would leave the stale stack in place with no signal.
+ * Remove a stack's state record WITHOUT running `pulumi destroy`: the compose
+ * twin of destroyStack's removal. Compose tiers reap resources through the
+ * provider APIs, and a stale stack would make the next deploy's `pulumi up`
+ * delete them again and fail on a 404. `force: true` because the record still
+ * lists resources; the caller (removePulumiStackStateEffect in destroy.js)
+ * removes it exactly when the environment's entry goes (ENTRY_KEEP_BY_CLASS).
+ * `options.removeBackup: true` also deletes `<stack>.json.bak`, the last
+ * record of what a forced removal may have leaked; only pass it when the
+ * resources are known gone. A durably-absent stack resolves `{ removed: false }`;
+ * any other select failure propagates.
+ * Why: docs/decisions/2026-08-19-compose-destroy-removes-its-pulumi-stack-state.md
  */
 export async function removeStackState(stackName, options = {}) {
   let stack;
@@ -1887,29 +1649,14 @@ async function stackConfirmedAbsent(err, options) {
 
 /**
  * True only when a stack-select failure says the state BUCKET does not exist
- * AND an independent check finds that bucket in no region of the store.
- *
- * A deploy that fails before the state bucket is created (excitingai,
- * 2026-10-16: wrong S3 keys, so no bucket was ever made; hetzner/k8s e2e,
- * 2026-11-13: stopped while creating the app bucket) leaves an env whose
- * backend URL names a bucket that never existed. `pulumi stack select` then
- * fails with NoSuchBucket, and destroy recorded that as an UNVERIFIED
- * pulumi-stack and exited 2, though there is no state to remove.
- *
- * The error text alone is not enough: region-scoped stores answer a bucket
- * that lives in a different region with the same 404, so a wrong endpoint
- * would read as "absent" and hide real state. locateBucket asks every
- * region these keys can address (all of them on Hetzner, DigitalOcean and
- * Scaleway; the one cluster Vultr and Linode keys work on) and only returns
- * null when each one answered "not found"; any other answer (or no answer)
- * keeps the original error.
- *
- * And a bucket the provider's own listing still shows is never missing
- * (bucketListedIn, read after the search): a new Hetzner bucket can answer
- * NoSuchBucket and 404 to every HeadBucket for up to 15 minutes while it
- * exists (2026-11-16, bucketQuietMs in hetzner-s3.js). Such a bucket, or a
- * listing that cannot be read, keeps the original error too, so the stack
- * stays UNVERIFIED and the environment's entry stays for a rerun.
+ * AND an independent check finds that bucket in no region of the store. A
+ * deploy that failed before creating it leaves a backend URL naming a bucket
+ * that never existed, which must not make destroy exit 2. The 404 alone is not
+ * enough (region-scoped stores answer another region's bucket the same way):
+ * locateBucket must get "not found" from every region these keys can address,
+ * and the provider's listing must not show it (bucketListedIn: a new Hetzner
+ * bucket can 404 for up to 15 minutes). Anything else keeps the original error.
+ * Why: docs/decisions/2026-11-17-a-bucket-the-provider-still-lists-is-never-reported-as-gone.md
  * @param {Error} err
  * @param {{provider?: string, s3Config?: {stateBucket?: string, bucket?: string, accessKey?: string, secretKey?: string, stateBucketRegion?: string, region?: string}}} options
  * @returns {Promise<boolean>}
@@ -2041,36 +1788,16 @@ export class K3sTokenProbeError extends Error {
 }
 
 /**
- * Classify a prior-outputs probe for the k3sToken probe-and-replay path.
- *
- * deployK3s (resolveStackK3sToken) and the converge seam that scale and
- * failover share read the prior stack outputs before building the real
- * Pulumi program, so they can replay the cluster's `k3sToken`. Every node's
- * user data carries it, and a node with another token can't join the
- * cluster. The probe has three outcomes:
- *
+ * Classify a prior-outputs probe for the k3sToken probe-and-replay path
+ * (deployK3s resolveStackK3sToken, and the converge seam): every node's user
+ * data carries the token, and a node with another one can't join.
  *   - `recovered`: outputs has a non-empty k3sToken: replay it.
- *   - `empty`:     the stack exists but its outputs lack the token: a stack
- *                  created whose first up never finished, or outputs that
- *                  dropped the key. The caller uses the token derived from
- *                  the state passphrase (k3s-token.js), the one that first
- *                  up's servers booted with; the master-replace defense
- *                  catches the destructive case.
- *   - `missing`:   the state backend has no such stack (getOrCreateStack's
- *                  requireExisting answer, `stackNotFound`): a first deploy.
- *                  The caller uses the derived token too.
- *
- * Every other probe failure throws, because the stack may exist and hold the
- * token its live cluster runs with, unread. Any other token would reach every node made from then on, and
- * none of them could join (R22):
- *
- *   - a passphrase failure (isStatePassphraseFailure) and a StackHeldError
- *     (another run holds the stack) are rethrown as they are: their own
- *     messages say what to do, and each can clear on a later open in the
- *     same run;
- *   - anything else (the backend unreachable, backpressure retries run out,
- *     a read the backend refused) is a K3sTokenProbeError naming the stack.
- *
+ *   - `empty`: the stack exists without the token (a first up that never
+ *     finished): use the passphrase-derived token (k3s-token.js).
+ *   - `missing`: no such stack (`stackNotFound`), a first deploy: derived too.
+ * Every other failure throws, since the stack may hold the live token unread
+ * (R22): a passphrase failure or StackHeldError as is (their messages say what
+ * to do), anything else as a K3sTokenProbeError naming the stack.
  * No I/O; the Pulumi state read happens upstream.
  *
  * @param {{ outputs?: Record<string, unknown> | null, error?: Error | null, stackName?: string }} probe

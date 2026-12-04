@@ -210,25 +210,15 @@ async function defaultKeyscan(ip) {
 }
 
 /**
- * Seed (or re-seed) the per-env known_hosts file at `khPath` with the target
- * server's real host keys, captured via `ssh-keyscan`. This is the "trusted
- * source" for the pin, run once per env on fresh (re)provision.
- *
- * SECURITY — chosen semantics (documented so the trade-off is auditable):
- *   - Merge, don't clobber: existing lines for OTHER hosts are preserved (HA
- *     keeps primary + standby in one per-env file), but any stale line for
- *     THIS ip is dropped before the fresh scan is appended. That re-pin is why
- *     a Hetzner-recycled IP (destroy → redeploy, same IP, new host key) does
- *     NOT spuriously hard-fail: provisioning replaces the stale pin.
- *   - Only provisioning re-seeds. Every non-provision command (backup, restore,
- *     scale, status, warm deploy) strict-checks against the pinned file and
- *     NEVER re-seeds, so a MITM against an already-established env fails.
- *   - ssh-keyscan itself is trust-on-first-provision (it accepts whatever key
- *     the freshly-created VPS presents). This is the pragmatic trust anchor for
- *     ephemeral cloud VMs with no out-of-band key channel.
- *
- * Returns true if a scan landed and the file was written; false if the scan
- * came back empty (caller's SSH opts still `accept-new`-TOFU on first connect).
+ * Seed (or re-seed) the per-env known_hosts file at `khPath` with the server's
+ * host keys from `ssh-keyscan`, once per env on fresh (re)provision.
+ * Security semantics:
+ *   - Merge: other hosts' lines stay (HA keeps both servers in one file); a
+ *     stale line for THIS ip is replaced, so a recycled IP does not hard-fail.
+ *   - Only provisioning re-seeds; every other command strict-checks the pin,
+ *     so a MITM against an established env fails.
+ *   - The keyscan is trust-on-first-provision: no out-of-band key channel.
+ * Returns false when the scan came back empty (SSH then TOFUs `accept-new`).
  *
  * @param {string} khPath - per-env known_hosts path (see knownHostsPathForKey)
  * @param {string} ip

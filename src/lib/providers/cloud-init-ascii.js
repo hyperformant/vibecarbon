@@ -1,7 +1,7 @@
 /**
  * ASCII-only user data for the two providers whose user-data path cannot be
  * trusted with other bytes: DigitalOcean, whose pipeline double-encodes them
- * (the RCA is in iac/programs/digitalocean-compose.js), and Scaleway, whose
+ * (docs/decisions/2026-07-25-digitalocean-user-data-is-ascii-only.md), and Scaleway, whose
  * user data crosses the wire as plain text with no base64 leg (see
  * ScalewayProvider). The map and the walk are shared; what an unmapped
  * character becomes is each caller's: '?' on DigitalOcean, the character

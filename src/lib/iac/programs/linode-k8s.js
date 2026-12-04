@@ -1,32 +1,15 @@
 /**
- * Pulumi program for a single Linode k3s cluster.
- *
- * Same config contract and output names as digitalocean-k8s.js, with the
- * ways Linode differs:
- *
- *   - A `linode.Vpc` plus one `VpcSubnet` (10.0.1.0/24). Instances take
- *     static VPC addresses, so the master (10.0.1.2), db (10.0.1.3) and
- *     workers (10.0.1.10+) are known at declare time. The db and worker
- *     user data can therefore be rendered without waiting for the master.
- *   - The firewall attaches at create time through `firewallId`, so no
- *     server is ever up unfirewalled.
- *   - The ingress address is a `linode.ReservedIp`, bound to the master at
- *     create time through `ipv4s` (no separate assignment resource).
- *   - Instances use legacy config interfaces: eth0 public, eth1 VPC. The
- *     boot scripts pin flannel to eth1.
- *   - Instances take SSH key material (authorizedKeys), not key ids. The
- *     SshKey resource exists so the `sshKeyId` output is real and destroy
- *     has something to reap.
- *
- * Firewall and instance labels are squeezed into Linode's caps (32 and 50)
- * with the same helpers the REST lookups use. The VPC, subnet and SSH key
- * labels go out as plain names, as on DigitalOcean: Linode allows 64
- * characters there, and the autoscaler config, destroy and the e2e sweep
- * look them up by the plain name. A cluster whose plain name would pass 64
- * is refused when the program is built, before anything is created.
- *
- * Outputs: masterIp, masterPrivateIp, dbIp, dbPrivateIp, workerIps,
- * floatingIp, networkId, sshKeyId, k3sToken, clusterName, vpcCidr.
+ * Pulumi program for a single Linode k3s cluster: digitalocean-k8s.js's config
+ * contract and outputs (plus floatingIp), with Linode's differences:
+ *   - A Vpc plus one VpcSubnet (10.0.1.0/24) with static addresses (master
+ *     10.0.1.2, db 10.0.1.3, workers 10.0.1.10+), so user data needs no master output.
+ *   - The firewall (`firewallId`) and the ingress `linode.ReservedIp` (`ipv4s`)
+ *     attach at create, so no server is ever up unfirewalled.
+ *   - Legacy config interfaces: eth0 public, eth1 VPC; flannel is pinned to eth1.
+ *   - Instances take key material; the SshKey exists for `sshKeyId` and destroy.
+ * Firewall and instance labels are squeezed to Linode's caps (32, 50) by the
+ * REST lookups' helpers; VPC, subnet and SSH key labels stay plain (cap 64,
+ * looked up by plain name), and a name past 64 is refused before any create.
  */
 
 import * as linode from '@pulumi/linode';

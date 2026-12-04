@@ -165,50 +165,17 @@ export function buildHetznerK8sProgram(config) {
       ipRange: subnetRange,
     });
 
-    // Firewall. `replaceOnChanges: ['*'] + deleteBeforeReplace` forces a
-    // recreate instead of an in-place Update. This avoids an upstream
-    // in-place-Update defect that silently drops EVERY rule from a live
-    // firewall:
-    //
-    //   hetznercloud/terraform-provider-hcloud#931 — "Firewall rules DELETED
-    //   when name or labels in hcloud_firewall resource are changed". Open
-    //   and maintainer-pinned since 2024-05-22, reproduction reconfirmed by
-    //   users 2024-12-11. Regression introduced by upstream PR #874 (shipped
-    //   in provider v1.46.0); per maintainer @apricote it fires when a
-    //   `sourceIps` entry omits its `/32`-`/128` prefix. We bridge provider
-    //   v1.68.0 (via @pulumi/hcloud 1.41.0), i.e. we are *past* the release
-    //   that introduced it and there is still no fix release.
-    //
-    // Our own CIDRs normally carry a prefix (`cidrFromIp` appends /32|/128,
-    // `access add` rejects prefix-less input), but `ALLOWED_SSH_IPS` is
-    // split on commas without prefix validation, so a bare IP can still
-    // reach these rules — exactly the reported trigger.
-    //
-    // `deleteBeforeReplace` is NOT optional here: Hetzner firewall names are
-    // unique per project, so create-before-delete would fail the create with
-    // `uniqueness_error`.
-    //
-    // The trade is asymmetric, which is why it lands this way. Keeping the
-    // workaround costs a brief window where attached servers have no firewall
-    // (Hetzner applies no filtering when none is attached) — a real exposure,
-    // bounded by one create+attach, and paid only when the declared rules
-    // change. That holds because every rule a REST writer leaves is declared
-    // here too: the operator rules from the saved operatorCidrs, and on
-    // k8s-ha the replication rule from the peer's recorded database address
-    // (replicationRules above). Before the replication rule was declared,
-    // every k8s-ha scale replaced both clusters' firewalls and every failover
-    // the standby's, each with a new firewall id. Dropping it risks #931
-    // emptying the rule set on a live firewall, and an empty Hetzner firewall
-    // fails CLOSED: per Hetzner's docs, "if you do not set any rule, all
-    // inbound traffic will automatically be blocked". That is a total inbound
-    // drop on 22/80/443/6443 — full outage plus operator lockout, with no
-    // self-recovery.
-    //
-    // Remove this (and drop to a plain in-place Update) once #931 is closed
-    // in a release we bridge. Do not "modernise" it away on the strength of
-    // a version number alone — an earlier revision of this comment cited a
-    // fabricated hcloud-go nil-pointer panic against a version that never
-    // existed, and that bogus citation nearly got the workaround deleted.
+    // Firewall. `replaceOnChanges: ['*']` + `deleteBeforeReplace` recreate it
+    // instead of an in-place Update, which hetznercloud/terraform-provider-hcloud#931
+    // (open; triggered by a `sourceIps` entry without a prefix, which
+    // ALLOWED_SSH_IPS can still pass) uses to drop EVERY rule, and an empty
+    // Hetzner firewall blocks all inbound: an outage plus operator lockout.
+    // `deleteBeforeReplace` is required: names are unique per project, so
+    // create-before-delete fails with `uniqueness_error`. The cost is a brief
+    // unfiltered window per rule change, kept rare because every rule a REST
+    // writer leaves is declared here too (operatorCidrs, replicationRules).
+    // Remove only once #931 is fixed in a release we bridge
+    // (tests/unit/iac/firewall-replace-workaround.test.ts).
     const firewall = new hcloud.Firewall(
       'firewall',
       {

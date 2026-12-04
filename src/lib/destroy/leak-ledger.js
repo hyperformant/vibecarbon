@@ -1,67 +1,16 @@
 /**
- * DESTROY LEAK LEDGER — the one accounting every teardown class reports into,
- * and the exit-code policy derived from it.
- *
- * WHY THIS EXISTS
- * ---------------
- * `vibecarbon destroy` is best-effort per resource by design: one class failing
- * must never abort the teardown, because everything after it (the buckets, the
- * volume sweep, the config update) still needs to run. The cost of that design
- * used to be silence — each failure was an `s.stop('Failed to delete X: ...')`
- * line scrolling past in a spinner, and the process still exited 0. On
- * 2026-07-22, during the prod re-home, a destroy printed
- * `Environment "prod" destroyed.` while the server and both firewalls were
- * still running. No script could tell that apart from a clean teardown, and
- * neither could the operator once the spinner lines had scrolled.
- *
- * Best-effort per resource is kept. What changes is that every best-effort
- * outcome now lands here, and the process exits on the accumulated verdict
- * instead of on "we reached the end".
- *
- * FOUR SEVERITIES, AND WHY EACH ONE EARNS ITS PLACE
- * ------------------------------------------------
- *   leak       — it survived AND we know it is ours. Billing, and it will
- *                collide with the next deploy (a leaked firewall makes
- *                `pulumi up` fail with uniqueness_error). Fails the exit code.
- *
- *   unverified — we could not determine whether it survived: the delete never
- *                confirmed, a provider listing came back incomplete, an
- *                identity capture failed, a whole teardown step threw. This is
- *                PR #236's principle applied to every class: an unreadable
- *                listing cannot produce a clean verdict, because a soft-failed
- *                listing and an empty account are indistinguishable from the
- *                caller's side and only one of them is safe. Fails the exit
- *                code — a destroy that cannot prove it cleaned up has not
- *                proven it cleaned up.
- *
- *   foreign    — it survived and we PROVED it is not ours. The live case is
- *                #236's identity gate: when this environment's own
- *                PersistentVolume list was captured in full, a `pvc-*` volume
- *                absent from that list belongs to somebody else (a parallel
- *                e2e rig, another environment, a customer cluster in the same
- *                region — RCA 2026-07-18 is the receipt for what happens when
- *                you delete on that evidence). Reported, because it is
- *                absolutely somebody's bill, but it must NOT fail our exit
- *                code: turning another tenant's disk into our red build is how
- *                a leak signal gets learned-helplessness'd into noise.
- *
- *   risk       — a configuration mismatch that predicts a leak but is not one
- *                yet (the S3-config/keys mismatch: `envConfig.s3` recorded, S3
- *                env keys absent). Loud, and does not fail the exit code on
- *                its own — see destroyExitCode's note.
- *
- * Entries are de-duplicated on (severity, class, resource, reason) because
- * several call sites legitimately observe the same failure twice (a firewall's
- * `apiError` branch and the surrounding catch, say) and one surviving resource
- * should produce one line.
- *
- * A line is a claim about the end state, made when it is recorded. A later
- * step of the same destroy can make it false: on 2026-11-30 (e2e run
- * 46477456182, Vultr k8s) the backstop's VPC delete was refused while a
- * server the orphaned-server sweep had just deleted was still detaching, and
- * the stack's second `pulumi destroy` then deleted the VPC. `withdraw` takes such a line back.
- * Only a provider read that answers "not there" may justify it
- * (withdrawGoneSweepLines in src/destroy.js); nothing else removes a line.
+ * The destroy leak ledger: every teardown class reports into it, and the exit
+ * code comes from it. Teardown stays best-effort per resource, but the process
+ * exits on the accumulated verdict, never on "we reached the end".
+ *   leak: survived and known ours (billing, and it collides with the next deploy).
+ *   unverified: survival unknown; an unreadable listing is never a clean verdict.
+ *   foreign: survived and proven not ours (a `pvc-*` volume absent from a full
+ *     PV capture). Reported, never fails the exit code.
+ *   risk: a config mismatch that predicts a leak (S3 recorded, keys absent).
+ * Entries de-duplicate on (severity, class, resource, reason). `withdraw` takes
+ * a line back only on a provider read that answers "not there".
+ * Why: docs/history.md "Destroy reports what it left behind", and
+ * docs/decisions/2026-11-30-a-sweep-line-a-second-pass-made-false-is-withdrawn-on-the.md
  */
 
 /** @typedef {'leak'|'unverified'|'foreign'|'risk'} LeakSeverity */
@@ -209,26 +158,13 @@ export function createLeakLedger() {
 }
 
 /**
- * The exit-code policy, in one place.
- *
- * `leak` and `unverified` fail. `foreign` and `risk` do not, and the reasoning
- * for each is worth stating because both are judgement calls:
- *
- *   foreign — the resource is proven to belong to somebody else. Our teardown
- *     was clean; theirs is the leak. Failing here would turn every k8s destroy
- *     that runs alongside a parallel rig red for a volume we are specifically
- *     forbidden from deleting, and a red build nobody can act on stops being
- *     read.
- *
- *   risk — the S3-config/keys mismatch predicts a leak; it does not observe
- *     one. The effects report the actual outcome for everything they touch (a
- *     bucket delete skipped for missing credentials is a `leak` right there,
- *     and a stack state the destroy could not open is `unverified`), which is
- *     what fails the exit code, so failing on the predictor as well would
- *     double-count, and would fail a destroy whose prompt then got the keys.
- *     The risk line's job is to be seen BEFORE the teardown starts, so the
- *     operator can supply the keys instead of discovering the stranded
- *     bucket or the kept environment afterwards.
+ * The exit-code policy: `leak` and `unverified` fail; `foreign` and `risk` do not.
+ *   foreign: proven somebody else's, a volume we are forbidden to delete;
+ *     failing would turn builds beside a parallel rig red with nothing to act on.
+ *   risk: the S3-config/keys mismatch predicts a leak. The effects already
+ *     report the real outcome (a skipped bucket is a `leak`, an unopenable
+ *     state is `unverified`), so failing here would double-count. Its line
+ *     shows before teardown so the operator can supply the keys.
  *
  * @param {{ leak: number, unverified: number }} counts
  * @returns {number}
@@ -302,22 +238,12 @@ export function formatLeakReport(ledger, { environment = '' } = {}) {
 }
 
 /**
- * Does this log line carry a leak-report verdict?
- *
- * The severity token leads every rendered line SO THAT this predicate can
- * exist: scripted callers only get an exit code over the process boundary, and
- * `DESTROY_EXIT_LEAKED` alone tells them a teardown leaked without telling them
- * what. Scraping the report back out of captured stdout is how the e2e runner
- * turns "exit 2" into a step failure that names the surviving resources.
- *
- * Shared (rather than re-written as a regex in the runner) so the renderer and
- * the scraper cannot drift apart — a format change that silently stopped
- * matching would put us right back to an unexplained exit code.
- *
- * destroy prints each verdict through clack's `p.log.message`, which puts its
- * `│` gutter (`|` on terminals without Unicode) in front of the line, so
- * either gutter is allowed as leading indentation. Matching only bare indentation once let a real run scrape zero
- * lines from a two-line report (k8s-ha final-destroy, 2026-10-31).
+ * Does this log line carry a leak-report verdict? The severity token leads
+ * every rendered line so the e2e runner can scrape which resources survived
+ * from stdout, where an exit code alone cannot name them. Shared so renderer
+ * and scraper cannot drift. clack's `p.log.message` prefixes a `│` (or `|`)
+ * gutter, so either is allowed as indentation: matching bare indentation once
+ * scraped zero lines from a two-line report (k8s-ha final-destroy, 2026-10-31).
  *
  * @param {string} line - one line, ANSI already stripped.
  * @returns {boolean}

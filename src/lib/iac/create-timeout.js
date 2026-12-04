@@ -1,41 +1,13 @@
 /**
  * Bounded server creates, and the one-line error when a provider stalls one.
- *
- * WHY THIS EXISTS
- * ---------------
- * On 2026-10-20 a compose-ha restore redeploy asked Hetzner for server
- * `…-e2-standby` in hel1. Hetzner left the `create_server` and `start_server`
- * actions at progress 0 for more than 70 minutes, and `pulumi up --stack
- * e2-standby` waited the whole time with no output. Nothing was wrong with the
- * project: one provider host never got around to the work.
- *
- * Every provider program sets `customTimeouts` from here on each server-class
- * resource (tests/unit/iac/server-create-timeouts-census.test.ts holds that
- * line). The bridged Terraform providers turn it into the context deadline of
- * the create call: each of these resources declares a `Timeouts` block, so the
- * value is honoured rather than ignored with a warning. Without it the provider
- * default applies, and the defaults are far past anything a person would sit
- * through (bridged versions: hcloud v1.70.0 90m, DigitalOcean 60m, Vultr 60m,
- * Scaleway 20m, Linode v4.7.0 15m).
- *
- * The other resource classes the programs create (firewalls, SSH keys,
- * networks, subnets, floating/reserved IPs, placement groups, VPCs, tags) need
- * nothing here: they declare no `Timeouts`, so terraform-plugin-sdk/v2 runs
- * their create under its 20 minute default context, and the deploy logs show
- * every one of them finishing in 11s or less.
- *
- * THE BOUND, FROM EVIDENCE
- * ------------------------
- * Per-resource create times from the `created (Ns)` lines in
- * ~/.vibecarbon/logs: hcloud servers 30-68s (10 creates), every other class
- * 1-11s. Whole-stack `pulumi up` times from tests/results/e2e.db
- * (perf_substep `*.iac.upStack`, ~230 rows across Hetzner, DigitalOcean and
- * Vultr) top out at 289s for a stack that creates several servers, apart from
- * stuck creates. The stuck ones are the class this bound exists for: an 18
- * minute hel1 standby (e4, 2026-08-28) and tonight's 70+ minutes. 15 minutes
- * is about 13x the slowest healthy server create and 3x the slowest healthy
- * stack, so a healthy deploy never reaches it, and a stuck one fails in a
- * quarter of an hour instead of never.
+ * Every program sets `customTimeouts` from here on each server-class resource
+ * (tests/unit/iac/server-create-timeouts-census.test.ts); the bridged
+ * Terraform providers honour it as the create deadline, where their defaults
+ * run 15 to 90 minutes. Other resource classes declare no `Timeouts` and
+ * finish in 11 s or less. 15 minutes is about 13x the slowest healthy server
+ * create (30-68 s) and 3x the slowest healthy stack up (289 s), while stuck
+ * creates ran 18 and 70+ minutes.
+ * Why: docs/decisions/2026-10-20-server-creation-is-bounded-at-15-minutes.md
  */
 
 import * as pulumi from '@pulumi/pulumi';
@@ -62,38 +34,18 @@ const SERVER_CUSTOM_TIMEOUTS = Object.freeze({ create: SERVER_CREATE_TIMEOUT });
 export const SERVER_OWNER_LABELS = Object.freeze({ 'managed-by': 'vibecarbon' });
 
 /**
- * Server-class Pulumi type tokens, with the noun the message uses and the
- * input that holds the resource's location.
- *
- * `imageInput` is the server's base image. Every provider replaces a server
- * whose image changes, and a compose server's database lives on its disk, so a
- * new base image reaches new servers only, like user data. Hetzner moved its
- * compose servers from the `docker-ce` app image to plain Ubuntu (2026-11-04):
- * without this, the next deploy would have replaced each live server.
- *
- * `attachedVolumesInput` is a server's list of attached data volumes, on a
- * provider whose read fills it from the live server and whose update resets
- * it to the program's value. Only Scaleway's: DigitalOcean's `volumeIds` and
- * Linode's `config` are Computed, so a program that leaves them out keeps
- * what the CSI driver attached, and Hetzner and Vultr attach a volume through
- * the volume, never the server. Every server ignores it, since no program
- * declares it (tests/unit/iac/server-create-timeouts-census.test.ts).
- *
- * `nameInput` is the input the programs set the server's name in, the one its
- * provider's findServersByName matches: the seal looks a server up by it when
- * an earlier run left the server's create unfinished (lib/iac/state-pending.js).
- * `labelsInput` holds its labels: a map on Hetzner, `key:value` tags on the
- * others, each provider applying them in the create request itself. The seal
- * reads the ownership labels a create recorded there (SERVER_OWNER_LABELS,
- * `project`, `environment`) and counts a server by that name as vibecarbon's
- * only when it carries the same.
- *
- * `sizeInput` holds the server's size (its type or plan), the input an in-place
- * resize changes. Failover reads each standby server's size from it in the
- * stack's state and refuses a preview that changes it (lib/iac/resize-stall.js
- * serverSizesInState and serverTypeChangeOf), so a failover never resizes a
- * server. Every program sets it on every server
- * (tests/unit/iac/server-create-timeouts-census.test.ts).
+ * Server-class Pulumi type tokens, with the message noun and the input holding
+ * the location. The other inputs (all set by every program, guarded by
+ * tests/unit/iac/server-create-timeouts-census.test.ts unless noted):
+ *   imageInput: the base image. A change replaces the server, and a compose
+ *     server holds its database, so it is ignored: new images reach new servers.
+ *   attachedVolumesInput: Scaleway only, whose update would reset volumes the
+ *     CSI driver attached; ignored, and no program declares it.
+ *   nameInput / labelsInput: the name findServersByName matches and the
+ *     ownership labels; the seal (lib/iac/state-pending.js) counts a server of
+ *     that name as ours only when it carries the same labels.
+ *   sizeInput: the type or plan; failover refuses a preview that changes it
+ *     (lib/iac/resize-stall.js serverSizesInState, serverTypeChangeOf).
  */
 export const SERVER_RESOURCE_TYPES = Object.freeze({
   'hcloud:index/server:Server': {
@@ -190,40 +142,17 @@ export function serverResourceOptions(type, extra = {}) {
 }
 
 /**
- * The options for a k8s WORKER. Like every server it ignores its user data, so
- * an edit to worker-init.sh (a comment, a timing mark) never replaces a live
- * worker. What must still rebuild one is its join target: the master it
- * joins (its resource id and private address) and the k3s version. A worker
- * whose master was replaced would keep joining one that is gone, so those go
- * into a `replacementTrigger`. The k3s token is deliberately not in it: the
- * master ignores its own user data too, so it keeps the token it booted with,
- * and a trigger is stored in state as written, so the token would sit there as
- * plain text (the programs wrap user data and the exported token in
- * pulumi.secret instead). Pulumi compares a trigger only between
- * two defined values, so adding it to an existing worker replaces nothing.
- *
- * Building that trigger needs the master's id, and the SDK resolves a trigger
- * before it registers the worker, so the worker cannot start until the master
- * has finished. A scale or failover passes the master's id as prior state
- * records it (converge-cluster.js priorMasterFrom), a plain value that
- * resolves at once and equals what state holds, so the worker resizes
- * alongside the master and the trigger replaces nothing (proved on real
- * Pulumi, 2026-11-08). `omitJoinTrigger` leaves it out when the deploy has no k3s
- * token to replay, which normally means no cluster exists and no worker needs
- * protecting. The next deploy adds it, replacing nothing, and it counts from
- * then on. That reading is not proof of a new stack (a failed state read looks
- * the same), and it does not have to be: a trigger absent on either side of a
- * comparison replaces nothing, so being wrong costs one deploy without the
- * protection. A program whose workers wait on the master anyway keeps the
- * trigger, since leaving it out would gain nothing.
- *
- * So a worker-init.sh change reaches NEW workers only (a fresh deploy, a
- * scale-up, an autoscaler-spawned node), exactly like master-init.sh, the
- * db node's user data and the compose cloud-config on their servers. To put
- * it on an existing static worker, re-provision that worker; a redeploy
- * alone will not. The trigger needs Pulumi v3.226.0 or newer (an older CLI drops it
- * silently), which the k8s deploy preflight enforces
- * (PULUMI_MIN_VERSION_FOR_WORKER_JOIN_TRIGGER, src/lib/deploy/preflight.js).
+ * The options for a k8s WORKER. It ignores its user data like every server, so
+ * a worker-init.sh edit reaches NEW workers only (re-provision a static worker
+ * to apply one). Its join target (master id, master private address, k3s
+ * version) goes into a `replacementTrigger`, so a replaced master replaces its
+ * workers; the k3s token stays out, since a trigger is stored as plain text.
+ * A trigger built from a live master id makes the worker wait for the master,
+ * so scale and failover pass the id as prior state records it
+ * (converge-cluster.js priorMasterFrom). `omitJoinTrigger` drops it when there
+ * is no k3s token to replay; a trigger absent on either side replaces nothing.
+ * Needs Pulumi v3.226.0+ (PULUMI_MIN_VERSION_FOR_WORKER_JOIN_TRIGGER, preflight.js).
+ * Why: docs/decisions/2026-11-01-cloud-init-changes-never-replace-a-data-holding-server.md
  *
  * @param {keyof typeof SERVER_RESOURCE_TYPES} type
  * @param {object} extra
