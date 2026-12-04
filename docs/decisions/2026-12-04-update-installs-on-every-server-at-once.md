@@ -1,4 +1,4 @@
-# 2026-12-04: `update` installs on every server at once (#TBD)
+# 2026-12-04: `update` installs on every server at once (#748)
 
 **What:** `vibecarbon update` runs in two parts (`executeUpdatePlan` in
 `src/lib/update/execute.js`). The host reporter and Ubuntu's security updates
