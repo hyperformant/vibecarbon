@@ -17,6 +17,8 @@ export const SCOPE = ['src', 'carbon', 'tests', 'scripts', 'git-hooks', '.github
 const SLASH = /\.(c|m)?[jt]sx?$/;
 const HASH = /(\.(sh|ya?ml)|(^|\/)Dockerfile[^/]*|(^|\/)git-hooks\/[^/.]+)$/;
 const DIRECTIVE = /(eslint-|biome-ignore|@ts-|istanbul|c8 )/;
+// A decision pointer is a link, not prose.
+const POINTER = /^(Why: |and )docs\/decisions\//;
 
 /** The comment syntax of `path`: a regex for a comment line, or null to skip the file. */
 function commentLine(path) {
@@ -28,7 +30,7 @@ function commentLine(path) {
 /** Whether a comment line counts as prose (not a tag, fence or directive). */
 function isProse(text) {
   const body = text.replace(/^\s*(\/\/+|\/\*+|\*\/|\*|#+)\s?/, '').replace(/\*\/\s*$/, '').trim();
-  return body !== '' && !DIRECTIVE.test(body);
+  return body !== '' && !DIRECTIVE.test(body) && !POINTER.test(body);
 }
 
 /**

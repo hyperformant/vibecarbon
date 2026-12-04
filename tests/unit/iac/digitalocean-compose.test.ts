@@ -99,7 +99,7 @@ describe('loadDoComposeUserData (cloud-init parity splice)', () => {
   // double-encoding an em dash, so loadDoComposeUserData() emits pure ASCII
   // (ASCII_TRANSLITERATION_MAP). js-yaml tolerates C1 chars, so the
   // structural test above cannot catch this.
-  // Why: docs/decisions/2026-08-22-digitalocean-compose-user-data-is-pure-ascii.md
+  // Why: docs/decisions/2026-07-25-digitalocean-user-data-is-ascii-only.md
   it('renders pure ASCII, with no C1 control characters and no Unicode replacement characters (YAML-legality pin)', () => {
     const rendered = loadDoComposeUserData();
     // Not a regex range check (biome's noControlCharactersInRegex disallows

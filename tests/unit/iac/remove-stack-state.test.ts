@@ -5,7 +5,7 @@
  * refresh. Mocks the automation API's LocalWorkspace (the
  * destroy-stack-partial-detection pattern) so the real getOrCreateStack and
  * removeStackState paths run.
- * Why: docs/decisions/2026-08-19-a-compose-destroy-removes-its-stack-state.md
+ * Why: docs/decisions/2026-08-19-compose-destroy-removes-its-pulumi-stack-state.md
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';

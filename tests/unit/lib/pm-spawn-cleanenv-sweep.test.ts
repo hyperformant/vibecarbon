@@ -8,7 +8,7 @@
  * one call site (`upgrade` and `up`, then `up`'s raw spawn for dev:start).
  * Source-text based, since running every command path needs a real registry
  * and a real install.
- * Why: docs/decisions/2026-08-05-spawned-package-managers-get-no-inherited-config.md
+ * Why: docs/decisions/2026-08-05-spawned-installs-get-no-wrapper-npm-config.md
  */
 import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';

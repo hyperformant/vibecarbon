@@ -3955,9 +3955,8 @@ export async function applyK3sManifests({
   const standbyAddonWorkloads = pilotStandby
     ? k8sStandbyZeroedWorkloads(enabledK8sAddonNames(projectDir))
     : [];
-  // PRECONDITION: the control plane SERVES. deployK3s, the only caller,
-  // proves it (awaitControlPlaneServing) right before this, so it is not
-  // probed again here.
+  // PRECONDITION: the control plane serves; deployK3s proves it just before
+  // (awaitControlPlaneServing), so it is not probed again here.
   // 0a. Re-pin the provider's CSI sidecars from registry.k8s.io (which 403s
   //     by node IP) onto our ghcr mirrors, before anything needs a volume.
   //     A no-op on a new cluster: its cloud-init already started the pods on

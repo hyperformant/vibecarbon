@@ -1,8 +1,7 @@
 #!/usr/bin/env tsx
 
 /**
- * E2E test runner: interactive by default (pauses after each step), batch
- * with --batch.
+ * E2E test runner: pauses after each step, unless --batch.
  *
  *   pnpm test:e2e -- --scenario hetzner/compose        # a bare run refuses
  *   pnpm test:e2e -- --batch --provider digitalocean   # or --provider all
@@ -15,8 +14,7 @@
  * Needs REAL_INFRA=true. The CLI home is ~/.vibecarbon-e2e (e2e-home.js).
  * Tokens come from process.env, filled from tests/.env.e2e by setupE2EEnv()
  * (real env wins); tests/config.ts `requiredEnv` names what each provider needs.
- * scripts/iter-step.js shares setupE2EEnv(), detectRunnerCidr() and
- * e2eCliEnv(). SSH and the k8s API open only to this machine's address.
+ * SSH and the k8s API open only to this machine's address (iter-step.js too).
  */
 
 // First, before every other import: sets VIBECARBON_HOME to the e2e home

@@ -7,7 +7,7 @@
  *   - compose tiers: the `remove-stack-state` step
  *     (tests/unit/destroy/remove-stack-state-effect.test.ts).
  * Walks TIERS, so a new tier fails here until its plan declares one.
- * Why: docs/decisions/2026-08-19-a-compose-destroy-removes-its-stack-state.md
+ * Why: docs/decisions/2026-08-19-compose-destroy-removes-its-pulumi-stack-state.md
  */
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error — JS module without types

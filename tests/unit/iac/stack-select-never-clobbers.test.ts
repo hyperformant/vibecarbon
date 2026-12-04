@@ -5,7 +5,7 @@
  * a stale read of a recreated state bucket produces exactly that 404.
  * `withStateBackendRetry` cannot help: the error is swallowed inside the SDK.
  * So select and create are driven here, and absence is decided on evidence.
- * Why: docs/decisions/2026-08-06-a-stack-select-404-never-creates-an-empty-stack.md
+ * Why: docs/decisions/2026-08-06-a-stack-is-created-only-on-a-no-stack-named-answer.md
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readRepoFile } from '../../_shared/source-files.js';

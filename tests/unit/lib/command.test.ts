@@ -202,7 +202,7 @@ describe('cleanEnv git-context stripping', () => {
  * run through `pnpm dlx`, `bunx` or `pnpm run` passes the wrapper's config to
  * the npm we spawn. Any inherited setting can be a later npm's hard error, so
  * the whole namespace goes, not a list of known-bad names.
- * Why: docs/decisions/2026-08-05-spawned-package-managers-get-no-inherited-config.md
+ * Why: docs/decisions/2026-08-05-spawned-installs-get-no-wrapper-npm-config.md
  */
 describe('cleanEnv package-manager run-context stripping', () => {
   const INJECTED = {

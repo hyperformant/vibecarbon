@@ -13,10 +13,9 @@
  *              TLS first look and the longest server create
  *              (tests/e2e/utils/deploy-time.js); a sample without one is ignored
  *   endToEnd = owned + max(60, ceil5(1.5 x the slowest TLS first look))
- * A provider + mode with no row is seeded from the mean of that mode's
- * calibrated rows elsewhere (`samples: 0`, `seededFrom`). Rows the new
- * samples do not cover are carried (`carriedOver`, `carriedFromSince`), read
- * as a loose ceiling; seeds are never carried or seeded from carried rows.
+ * A provider + mode with no row is seeded from that mode's mean elsewhere
+ * (`samples: 0`, `seededFrom`); rows no new sample covers are carried as a
+ * loose ceiling (`carriedOver`, `carriedFromSince`), never seeded from.
  * Why: docs/decisions/2026-11-14-deploy-budgets-fail-a-doubled-deploy-not-ordinary-variance.md
  * and docs/decisions/2026-11-19-update-installs-in-one-apt-transaction-and-plans-a.md
  */
