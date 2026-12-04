@@ -67,6 +67,12 @@ like. The suite tells you what is missing. The guard-decision table in
   in `K8S_BOOT`: BaseProvider's `getK8sMasterUserData` renders
   `csiImageRewriteVars('<id>')` from it. The census runs that rewrite and
   requires the re-pin plan's refs on the plan's containers.
+- `boot-no-post-apply-patch-census.test.ts`: a change to an upstream pod
+  template (a toleration, an affinity rule, an env var) is a kustomize patch
+  in your master script's `CSI_PATCHES`, built in with `csi_patch` between
+  `csi_fetch_mirrored` and the one `kubectl apply`. A `kubectl patch` or
+  `kubectl set` after the apply fails the census: a pod made in between
+  keeps upstream's value.
 - `transient-classifier-census.test.ts`: any new retry classifier you add
   must be registered with a domain and meet its floor. Prefer reusing
   fetch-retry / s3-base over writing a new one.

@@ -8,17 +8,28 @@
  * anti-affinity, so the second replica waited Pending for good and the
  * standby read "kube-system 6/7" (run 46783862586). The unit census
  * (tests/unit/deploy/kube-system-placement-census.test.ts) reads the
- * manifests; this one asks a real scheduler. Per provider: the workloads of
- * the release the master installs (tests/fixtures/kube-system-manifests/,
- * Scaleway's committed render) go into a namespace of their own, then the
- * `kubectl patch` steps the provider's rendered master runs after the install
- * run as the master runs them, and every pod the workloads ask for must be
- * bound to a node, the DaemonSets to both nodes. The k3s add-ons (coredns,
- * metrics-server, local-path-provisioner) are judged in kube-system itself.
+ * manifests; this one asks a real kustomize and a real scheduler. Per
+ * provider: the release the master installs (tests/fixtures/
+ * kube-system-manifests/, Scaleway's committed render) goes through the
+ * rendered master's own CSI install steps (the image rewrite and csi_patch,
+ * built by the kubectl on PATH), and the workloads of the file those steps
+ * hand to `kubectl apply` go into a namespace of their own. Nothing is
+ * patched afterwards, as nothing is on a master, and every pod the workloads
+ * ask for must be bound to a node, the DaemonSets to both nodes. The k3s
+ * add-ons (coredns, metrics-server, local-path-provisioner) are judged in
+ * kube-system itself.
+ *
+ * The last case is the order this replaced (run 47266814350, again "6/7"):
+ * upstream's StatefulSet applied, then the same change as a patch. Pod 0
+ * keeps the required term, the scheduler holds pod 1 (made from the patched
+ * template) to it, and the StatefulSet never rolls pod 0 while pod 1 is not
+ * Ready.
  *
  * Needs Docker and kubectl. One k3s server and no agent: the two nodes are
  * Node objects this test writes, because only the scheduler is on trial, not
- * a kubelet. The container is named vctest-* and removed in afterAll.
+ * a kubelet. The test reports each bound pod Running and Ready in a kubelet's
+ * place, so a StatefulSet walks its replicas in order, as it does on a node.
+ * The container is named vctest-* and removed in afterAll.
  */
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -26,6 +37,7 @@ import { dump, loadAll } from 'js-yaml';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { k3sVersion } from '../../../src/lib/images.js';
 import { PROVIDERS } from '../../../src/lib/providers/index.js';
+import { renderedCsiPatches, runCsiDriverInstall } from '../../_shared/csi-install-rewrite.js';
 import { dockerRunner, dockerTierSkip, waitFor } from '../../_shared/docker-sync.js';
 import { cleanupTempDir, createTempDir } from '../../_shared/temp-dir.js';
 
@@ -56,29 +68,55 @@ type Doc = {
   spec?: { replicas?: number };
 };
 type Pod = {
-  metadata: { name: string; deletionTimestamp?: string };
-  spec: { nodeName?: string };
-  status: { phase?: string };
+  metadata: { name: string };
+  spec: {
+    nodeName?: string;
+    affinity?: { podAntiAffinity?: { requiredDuringSchedulingIgnoredDuringExecution?: unknown } };
+  };
+  status: { phase?: string; conditions?: { type: string; status: string; message?: string }[] };
 };
 
-/** The provider's upstream workload docs (and their ServiceAccounts), moved into `ns`. */
-function manifestsFor(provider: string, ns: string): Doc[] {
-  const files =
-    provider === 'scaleway'
-      ? [SCALEWAY]
-      : readdirSync(FIXTURES)
-          .filter((f) => f.startsWith(`${provider}-`))
-          .map((f) => join(FIXTURES, f));
-  return files
-    .flatMap((f) => loadAll(readFileSync(f, 'utf8')) as Doc[])
+const renderMaster = (provider: string) =>
+  (
+    PROVIDERS as unknown as Record<string, { getK8sMasterUserData: (v: object) => Promise<string> }>
+  )[provider].getK8sMasterUserData({
+    k3s_version: VERSION,
+    k3s_token: 'vctest-placement-token',
+    floating_ip: '203.0.113.10',
+    project_name: 'vctest',
+    project_tag: 'project:vctest',
+  });
+
+/** The provider's upstream manifests: its CSI release (Scaleway's committed render) and its CCM's. */
+function upstreamFiles(provider: string): string[] {
+  return provider === 'scaleway'
+    ? [SCALEWAY]
+    : readdirSync(FIXTURES)
+        .filter((f) => f.startsWith(`${provider}-`))
+        .map((f) => join(FIXTURES, f));
+}
+
+/** The workload docs (and their ServiceAccounts) of `manifest`, moved into `ns`. */
+function workloadsIn(manifest: string, ns: string): Doc[] {
+  return (loadAll(manifest) as Doc[])
     .filter((d) => d && KINDS.includes(d.kind))
-    .map((d) => ({
-      ...d,
-      metadata: { ...d.metadata, namespace: ns },
-      // A StatefulSet starts pod N+1 once pod N is Ready, and nothing here
-      // runs a pod: start them together, so every replica meets the scheduler.
-      ...(d.kind === 'StatefulSet' ? { spec: { ...d.spec, podManagementPolicy: 'Parallel' } } : {}),
-    }));
+    .map((d) => ({ ...d, metadata: { ...d.metadata, namespace: ns } }));
+}
+
+/**
+ * What `provider`'s master applies, moved into `ns`: its CSI manifest as its
+ * own install steps build it (the patches target kube-system, so the move
+ * comes after the build), and its CCM's as upstream ships it.
+ */
+function manifestsFor(provider: string, rendered: string, ns: string): Doc[] {
+  return upstreamFiles(provider).flatMap((file) => {
+    const upstream = readFileSync(file, 'utf8');
+    if (file.includes('-ccm-')) return workloadsIn(upstream, ns);
+    const install = runCsiDriverInstall(rendered, upstream, 'real');
+    expect(install.status, install.stderr).toBe(0);
+    expect(install.calls.at(-1)).toBe('apply');
+    return workloadsIn(install.applied as string, ns);
+  });
 }
 
 describe.skipIf(SKIPPED)(`kube-system workloads on one schedulable node, k3s ${VERSION}`, () => {
@@ -87,10 +125,25 @@ describe.skipIf(SKIPPED)(`kube-system workloads on one schedulable node, k3s ${V
   const env = () => ({ ...process.env, KUBECONFIG: kubeconfig });
   const kube = (args: string[], input?: string) => must('kubectl', args, { input, env: env() });
   const pods = (ns: string): Pod[] =>
-    // A pod the patch replaced is Terminating for good: no kubelet finishes it.
-    (JSON.parse(kube(['-n', ns, 'get', 'pods', '-o', 'json'])).items as Pod[]).filter(
-      (p) => !p.metadata.deletionTimestamp,
-    );
+    JSON.parse(kube(['-n', ns, 'get', 'pods', '-o', 'json'])).items as Pod[];
+  /** The kubelet's part: every bound pod is reported Running and Ready. */
+  const reportBoundPodsReady = (ns: string) => {
+    for (const p of pods(ns)) {
+      if (!p.spec.nodeName || p.status.phase === 'Running') continue;
+      kube([
+        '-n',
+        ns,
+        'patch',
+        'pod',
+        p.metadata.name,
+        '--subresource=status',
+        '-p',
+        JSON.stringify({
+          status: { phase: 'Running', conditions: [{ type: 'Ready', status: 'True' }] },
+        }),
+      ]);
+    }
+  };
 
   beforeAll(() => {
     expect(run('kubectl', ['version', '--client']).status, 'kubectl on PATH').toBe(0);
@@ -180,31 +233,8 @@ describe.skipIf(SKIPPED)(`kube-system workloads on one schedulable node, k3s ${V
     async (provider) => {
       const ns = `vctest-${provider}`;
       kube(['create', 'namespace', ns]);
-      const docs = manifestsFor(provider, ns);
+      const docs = manifestsFor(provider, await renderMaster(provider), ns);
       kube(['apply', '-f', '-'], docs.map((d) => dump(d)).join('---\n'));
-
-      // The steps the master runs after the install: its own kubectl patch
-      // lines, aimed at this namespace.
-      const rendered = await (
-        PROVIDERS as unknown as Record<
-          string,
-          { getK8sMasterUserData: (v: object) => Promise<string> }
-        >
-      )[provider].getK8sMasterUserData({
-        k3s_version: VERSION,
-        k3s_token: 'vctest-placement-token',
-        floating_ip: '203.0.113.10',
-        project_name: 'vctest',
-        project_tag: 'project:vctest',
-      });
-      for (const [patch] of rendered.matchAll(/kubectl patch (?:[^\n']|\\\n)*'\{[^\n]*\}'/g)) {
-        const r = run('bash', ['-c', patch.replace('-n kube-system', `-n ${ns}`)], { env: env() });
-        expect(r.status, `${patch}\n${r.stderr}`).toBe(0);
-      }
-
-      // The patch rolled the pods it touched; no kubelet ends a Terminating
-      // pod, so end them all and let the controllers place the new template's.
-      kube(['-n', ns, 'delete', 'pods', '--all', '--force', '--grace-period=0']);
 
       const nodePlugins = docs.filter((d) => d.kind === 'DaemonSet').map((d) => d.metadata.name);
       expect(nodePlugins.length, 'the provider ships a node plugin').toBeGreaterThan(0);
@@ -224,7 +254,10 @@ describe.skipIf(SKIPPED)(`kube-system workloads on one schedulable node, k3s ${V
       try {
         waitFor(
           `every ${provider} pod to be bound to a node`,
-          () => bound().every((b) => b.seen === b.n && b.bound === b.n),
+          () => {
+            reportBoundPodsReady(ns);
+            return bound().every((b) => b.seen === b.n && b.bound === b.n);
+          },
           90_000,
           2000,
         );
@@ -243,6 +276,69 @@ describe.skipIf(SKIPPED)(`kube-system workloads on one schedulable node, k3s ${V
           `${plugin} on the db node`,
         ).toBe(true);
       }
+    },
+    LONG,
+  );
+
+  it(
+    'the retired order deadlocks: patched after the apply, pod 1 is held to the required rule pod 0 keeps',
+    async () => {
+      const ns = 'vctest-retired';
+      const name = 'csi-vultr-controller';
+      kube(['create', 'namespace', ns]);
+      const [upstream] = upstreamFiles('vultr');
+      const docs = workloadsIn(readFileSync(upstream, 'utf8'), ns);
+      kube(['apply', '-f', '-'], docs.map((d) => dump(d)).join('---\n'));
+      const replica = (n: number) => pods(ns).find((p) => p.metadata.name === `${name}-${n}`);
+      const required = (p?: Pod) =>
+        p?.spec.affinity?.podAntiAffinity?.requiredDuringSchedulingIgnoredDuringExecution;
+      // The patch landed seconds after the apply: pod 0 was bound and still
+      // starting, so pod 1 did not exist yet.
+      waitFor('pod 0 to be bound', () => Boolean(replica(0)?.spec.nodeName), 90_000, 2000);
+      expect(replica(1)).toBeUndefined();
+      // The change the master makes, as the kubectl patch it used to be.
+      const patch = renderedCsiPatches(await renderMaster('vultr')).find(
+        (p) => p.metadata.name === name,
+      );
+      kube([
+        '-n',
+        ns,
+        'patch',
+        'statefulset',
+        name,
+        '--type=merge',
+        '-p',
+        JSON.stringify({ spec: patch?.spec }),
+      ]);
+      const refusal = () =>
+        replica(1)?.status.conditions?.find(
+          (c) => c.type === 'PodScheduled' && c.status === 'False',
+        )?.message;
+      waitFor(
+        'pod 1 to be made from the patched template, and refused',
+        () => {
+          reportBoundPodsReady(ns);
+          return Boolean(replica(1)) && !required(replica(1)) && Boolean(refusal());
+        },
+        90_000,
+        2000,
+      );
+      expect(refusal()).toMatch(/didn't satisfy existing pods anti-affinity rules/);
+      expect(replica(1)?.spec.nodeName).toBeUndefined();
+      // Pod 0 is never remade while pod 1 is not Ready: it keeps upstream's required term.
+      expect(required(replica(0))).toBeDefined();
+      // The way out for a cluster built that way: delete pod 0 once. It comes
+      // back from the patched template, and both replicas share the node.
+      kube(['-n', ns, 'delete', 'pod', `${name}-0`, '--force', '--grace-period=0']);
+      waitFor(
+        'both replicas to be bound once pod 0 is remade',
+        () => {
+          reportBoundPodsReady(ns);
+          return [0, 1].every((n) => replica(n)?.spec.nodeName && !required(replica(n)));
+        },
+        90_000,
+        2000,
+      );
     },
     LONG,
   );

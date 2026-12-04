@@ -69,6 +69,8 @@ describe('master-init.sh — CSI volume attribution labels', () => {
     // sweep deleted a live rig's legitimately-detached volumes mid-reseed.
     // HCLOUD_VOLUME_EXTRA_LABELS gives volumes the same `project=` label the
     // servers carry, and the e2e sweep filters on it.
-    expect(src).toMatch(/HCLOUD_VOLUME_EXTRA_LABELS="project=\$\{project_name\}"/);
+    expect(src).toMatch(
+      /\{name: HCLOUD_VOLUME_EXTRA_LABELS, value: "project=\$\{project_name\}"\}/,
+    );
   });
 });

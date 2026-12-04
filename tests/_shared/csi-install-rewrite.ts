@@ -13,7 +13,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { loadAll } from 'js-yaml';
+import { load, loadAll } from 'js-yaml';
 import { EMBEDDED_CSI_MANIFESTS } from '../../src/lib/iac/cloud-init.js';
 import { cleanupTempDir, createTempDir } from './temp-dir.js';
 
@@ -230,15 +230,17 @@ export function imagesByContainer(manifest: string): Record<string, string> {
 }
 
 /**
- * The CSI install's rewrite as a rendered master carries it: from the
- * rendered `CSI_IMAGE_REWRITES` through the end of `csi_fetch_mirrored`.
+ * The CSI install's shared snippet as a rendered master carries it: from the
+ * rendered `CSI_IMAGE_REWRITES` through the end of `csi_patch`.
  */
 function csiInstallSnippet(rendered: string): string {
   const start = rendered.indexOf('CSI_IMAGE_REWRITES="');
-  const fn = rendered.indexOf('csi_fetch_mirrored() {', start);
+  const fn = rendered.indexOf('csi_patch() {', rendered.indexOf('csi_fetch_mirrored() {', start));
   const end = rendered.indexOf('\n}\n', fn);
   if (start < 0 || fn < 0 || end < 0) {
-    throw new Error('the rendered master carries no CSI_IMAGE_REWRITES and csi_fetch_mirrored');
+    throw new Error(
+      'the rendered master carries no CSI_IMAGE_REWRITES, csi_fetch_mirrored and csi_patch',
+    );
   }
   return rendered.slice(start, end + 3);
 }
@@ -327,6 +329,142 @@ export function runCsiInstallRewrite(
       stdout: result.stdout,
       stderr: result.stderr,
       installed: existsSync(out) ? readFileSync(out, 'utf8') : null,
+    };
+  } finally {
+    cleanupTempDir(dir);
+  }
+}
+
+/** The `CSI_PATCHES='...'` assignment a rendered master carries, '' when it patches nothing. */
+function csiPatchesAssignment(rendered: string): string {
+  return /^CSI_PATCHES='[^']*'$/m.exec(rendered)?.[0] ?? '';
+}
+
+export type CsiPatch = {
+  kind: string;
+  metadata: { name: string; namespace?: string };
+  spec: { template: { spec: Record<string, unknown> } };
+};
+
+/**
+ * The kustomize patches a rendered master builds into its CSI manifest before
+ * the apply (csi_patch with CSI_PATCHES), each parsed; none when the master
+ * installs upstream's pod templates as they are.
+ */
+export function renderedCsiPatches(rendered: string): CsiPatch[] {
+  const value = csiPatchesAssignment(rendered).slice("CSI_PATCHES='".length, -1);
+  return ((loadAll(value)[0] as { patch: string }[] | undefined) ?? []).map(
+    ({ patch }) => load(patch) as CsiPatch,
+  );
+}
+
+/**
+ * The CSI driver install's own condition in a rendered master: from its
+ * csi_fetch_mirrored through its `kubectl apply`, every step between them
+ * included.
+ */
+export function csiDriverInstallSteps(rendered: string): string {
+  const steps =
+    /csi_fetch_mirrored \S+ \/root\/csi-driver\.yaml \\\n(?:[^\n]*\\\n)*?\s*&& kubectl apply [^\n;&]*-f \/root\/csi-driver\.yaml/.exec(
+      rendered,
+    )?.[0];
+  if (!steps) throw new Error('the rendered master has no CSI driver install to run');
+  return steps;
+}
+
+/**
+ * Run a rendered master's CSI driver install, its own steps
+ * (csiDriverInstallSteps) with its own snippet and CSI_PATCHES, with
+ * `manifest` as what the URL serves and /root moved into a temp directory.
+ * kubectl is a fake that records each call: `apply` keeps the file it was
+ * handed, and `kustomize` builds as `kustomize` says: 'real' hands the build
+ * to the kubectl on PATH (the Docker tier), 'relaxed' answers the manifest
+ * with every required term renamed preferred (a build that took), 'identity'
+ * answers the manifest untouched (a patch that did not take) and 'fails'
+ * exits 1. stdout ends as runCsiInstallRewrite's does.
+ */
+export function runCsiDriverInstall(
+  rendered: string,
+  manifest: string,
+  kustomize: 'real' | 'relaxed' | 'identity' | 'fails',
+): {
+  status: number | null;
+  stdout: string;
+  stderr: string;
+  /** Each kubectl call's first argument, in order. */
+  calls: string[];
+  /** The kustomization csi_patch wrote, null when it never ran. */
+  kustomization: string | null;
+  /** The manifest handed to `kubectl apply`, null when nothing was applied. */
+  applied: string | null;
+} {
+  const dir = createTempDir('vc-csi-install-');
+  try {
+    const bin = join(dir, 'bin');
+    mkdirSync(bin);
+    mkdirSync(join(dir, 'root'));
+    writeFileSync(
+      join(bin, 'curl'),
+      [
+        '#!/bin/sh',
+        'out=""; prev=""',
+        'for a in "$@"; do [ "$prev" = "-o" ] && out="$a"; prev="$a"; done',
+        'cp "$FAKE_MANIFEST" "$out"',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+    writeFileSync(
+      join(bin, 'kubectl'),
+      [
+        '#!/bin/sh',
+        'echo "$1" >> "$FAKE_DIR/calls"',
+        'case "$1" in',
+        '  kustomize)',
+        '    cp "$2/kustomization.yaml" "$FAKE_DIR/kustomization.yaml"',
+        '    case "$FAKE_KUSTOMIZE" in',
+        '      real) exec "$REAL_KUBECTL" kustomize "$2" ;;',
+        '      relaxed) sed s/requiredDuringScheduling/preferredDuringScheduling/ "$2/in.yaml" ;;',
+        '      identity) cat "$2/in.yaml" ;;',
+        '      *) exit 1 ;;',
+        '    esac ;;',
+        '  apply) for a in "$@"; do f="$a"; done; cp "$f" "$FAKE_DIR/applied.yaml" ;;',
+        '  *) exit 1 ;;',
+        'esac',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+    const source = join(dir, 'upstream.yaml');
+    writeFileSync(source, manifest);
+    const script = [
+      'set -euo pipefail',
+      csiInstallSnippet(rendered),
+      csiPatchesAssignment(rendered),
+      `if ${csiDriverInstallSteps(rendered).replaceAll('/root/', `${dir}/root/`)}; then echo "returned 0"; else echo "returned $?"; fi`,
+      'echo continued',
+    ].join('\n');
+    const result = spawnSync('bash', ['-c', script], {
+      env: {
+        PATH: `${bin}:/usr/bin:/bin`,
+        FAKE_MANIFEST: source,
+        FAKE_DIR: dir,
+        FAKE_KUSTOMIZE: kustomize,
+        REAL_KUBECTL:
+          kustomize === 'real'
+            ? spawnSync('which', ['kubectl'], { encoding: 'utf8' }).stdout.trim()
+            : '',
+      },
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+    const read = (name: string) =>
+      existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf8') : null;
+    return {
+      status: result.status,
+      stdout: result.stdout,
+      stderr: result.stderr,
+      calls: (read('calls') ?? '').split('\n').filter(Boolean),
+      kustomization: read('kustomization.yaml'),
+      applied: read('applied.yaml'),
     };
   } finally {
     cleanupTempDir(dir);

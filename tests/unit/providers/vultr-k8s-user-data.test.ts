@@ -10,6 +10,8 @@ import { load } from 'js-yaml';
 import { describe, expect, it } from 'vitest';
 import { csiImageRewriteVars, loadCloudInit } from '../../../src/lib/iac/cloud-init.js';
 import { VultrProvider } from '../../../src/lib/providers/vultr.js';
+import { renderedCsiPatches, runCsiDriverInstall } from '../../_shared/csi-install-rewrite.js';
+import { readRepoFile } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
 // Full-length values: a 64-character join token, a full k3s version and the
@@ -98,16 +100,22 @@ describe('VultrProvider k8s user-data statics', () => {
         ),
     );
     const established = at('kubectl wait --for=condition=established');
-    const driver = at(
-      'csi_fetch_mirrored https://raw.githubusercontent.com/vultr/vultr-csi/v0.19.1/docs/releases/v0.19.1.yml /root/csi-driver.yaml \\\n    && kubectl apply -f /root/csi-driver.yaml;',
-    );
     // The node plugin ships with no toleration, so without this it never
-    // runs on the tainted db node, whose claim it mounts.
-    const patch = at(
-      `kubectl patch daemonset csi-vultr-node -n kube-system --type=merge -p \\\n      '{"spec":{"template":{"spec":{"tolerations":[{"operator":"Exists"}]}}}}'`,
+    // runs on the tainted db node, whose claim it mounts. It is in the
+    // manifest before the one apply, never a patch after it.
+    expect(renderedCsiPatches(rendered)).toContainEqual({
+      apiVersion: 'apps/v1',
+      kind: 'DaemonSet',
+      metadata: { name: 'csi-vultr-node', namespace: 'kube-system' },
+      spec: { template: { spec: { tolerations: [{ operator: 'Exists' }] } } },
+    });
+    const patches = at("CSI_PATCHES='");
+    const driver = at(
+      'csi_fetch_mirrored https://raw.githubusercontent.com/vultr/vultr-csi/v0.19.1/docs/releases/v0.19.1.yml /root/csi-driver.yaml \\\n    && csi_patch /root/csi-driver.yaml "$CSI_PATCHES" \\\n',
     );
+    const apply = at('    && kubectl apply -f /root/csi-driver.yaml;');
     const sc = at('kind: StorageClass');
-    const order = [at('_m x\n'), ...crds, established, driver, patch, sc, at('_m e\n')];
+    const order = [at('_m x\n'), ...crds, established, patches, driver, apply, sc, at('_m e\n')];
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     const heredoc = rendered.slice(
       rendered.indexOf('<< SCEOF\n') + 9,
@@ -128,45 +136,73 @@ describe('VultrProvider k8s user-data statics', () => {
     for (const what of [
       'the snapshot CRDs',
       'the Vultr CSI driver',
-      'csi-vultr-node with a universal toleration',
       `the ${VultrProvider.K8S_STORAGE_CLASS} StorageClass`,
     ]) {
       expect(rendered).toMatch(new RegExp(`FATAL: could not (install|patch|apply) ${what}`));
     }
-    // A failed toleration patch leaves the DaemonSet's status and events in
-    // the boot log, the clue to why the patch did not take.
-    const fatal = rendered.indexOf('FATAL: could not patch csi-vultr-node');
-    const diagnostics = rendered.slice(fatal, rendered.indexOf('exit 1', fatal));
-    expect(diagnostics).toContain('kubectl get daemonset csi-vultr-node -n kube-system -o wide');
-    expect(diagnostics).toContain('kubectl describe daemonset csi-vultr-node -n kube-system');
   });
 
   it('master: the CSI controller keeps its two replicas but may share a node, so a cluster with one schedulable node places both', async () => {
     const rendered = await VultrProvider.getK8sMasterUserData(masterVars);
-    const apply = rendered.indexOf('&& kubectl apply -f /root/csi-driver.yaml;');
-    const start = rendered.indexOf('kubectl patch statefulset csi-vultr-controller -n kube-system');
-    expect(start, 'the controller patch').toBeGreaterThan(apply);
-    const patch = rendered.slice(start, rendered.indexOf("}}}}}}'", start) + 7);
-    const body = JSON.parse(patch.slice(patch.indexOf("'{") + 1, -1));
-    // Required off (null drops the key from the merge), the same term, same
-    // selector and topology key, preferred in its place.
-    expect(body.spec.template.spec.affinity.podAntiAffinity).toEqual({
-      requiredDuringSchedulingIgnoredDuringExecution: null,
-      preferredDuringSchedulingIgnoredDuringExecution: [
-        {
-          weight: 100,
-          podAffinityTerm: {
-            labelSelector: { matchLabels: { app: 'csi-vultr-controller' } },
-            topologyKey: 'kubernetes.io/hostname',
+    const controller = renderedCsiPatches(rendered).find(
+      (p) => p.metadata.name === 'csi-vultr-controller',
+    );
+    expect(controller?.kind).toBe('StatefulSet');
+    // Required off (null drops the key), the same term, same selector and
+    // topology key, preferred in its place. Two replicas stay, and no
+    // toleration: only the affinity is patched.
+    expect(controller?.spec).toEqual({
+      template: {
+        spec: {
+          affinity: {
+            podAntiAffinity: {
+              requiredDuringSchedulingIgnoredDuringExecution: null,
+              preferredDuringSchedulingIgnoredDuringExecution: [
+                {
+                  weight: 100,
+                  podAffinityTerm: {
+                    labelSelector: { matchLabels: { app: 'csi-vultr-controller' } },
+                    topologyKey: 'kubernetes.io/hostname',
+                  },
+                },
+              ],
+            },
           },
         },
-      ],
+      },
     });
-    // Two replicas stay: only the affinity is patched.
-    expect(patch).not.toContain('replicas');
-    expect(patch).not.toContain('tolerations');
-    expect(rendered.indexOf('FATAL: could not relax csi-vultr-controller')).toBeGreaterThan(start);
-    expect(rendered.indexOf('_m e\n')).toBeGreaterThan(start);
+  });
+
+  // Run 47266814350: the rule went in with a kubectl patch AFTER the apply,
+  // pod 0 kept the required term, and the standby's second replica waited
+  // Pending for good. The order is the fix, so the order is what runs here:
+  // the master's own install steps against a recording kubectl.
+  it('master: the relaxed rule is in the manifest the apply gets, and nothing patches the StatefulSet afterwards', async () => {
+    const rendered = await VultrProvider.getK8sMasterUserData(masterVars);
+    const upstream = readRepoFile(
+      'tests/fixtures/kube-system-manifests/vultr-csi-v0.19.1.upstream.txt',
+    );
+    const run = runCsiDriverInstall(rendered, upstream, 'relaxed');
+    expect(run.calls).toEqual(['kustomize', 'apply']);
+    expect(run.applied).not.toContain('requiredDuringSchedulingIgnoredDuringExecution');
+    expect(rendered).not.toMatch(/kubectl (patch|set|edit|replace|scale)\b/);
+    expect(rendered).not.toContain('rollout restart');
+  });
+
+  it('master: a build that leaves the required term stops the boot before the apply', async () => {
+    const rendered = await VultrProvider.getK8sMasterUserData(masterVars);
+    const upstream = readRepoFile(
+      'tests/fixtures/kube-system-manifests/vultr-csi-v0.19.1.upstream.txt',
+    );
+    // 'identity': kustomize answers upstream's manifest, as if the patch had not taken.
+    const run = runCsiDriverInstall(rendered, upstream, 'identity');
+    expect(run.status).toBe(1);
+    expect(run.stdout).toBe('');
+    expect(run.stderr).toContain(
+      'FATAL: the Vultr CSI manifest still requires its replicas on separate nodes after the patch',
+    );
+    expect(run.calls).toEqual(['kustomize']);
+    expect(run.applied).toBeNull();
   });
 
   it('master mirrors its own private IP, agents mirror the master', async () => {

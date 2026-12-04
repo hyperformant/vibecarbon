@@ -137,18 +137,12 @@ done
 # Install Hetzner CSI Driver, on our mirrors (csi_fetch_mirrored).
 #
 # The driver supports the latest three k8s minors, so it moves with
-# INSTALL_K3S_VERSION. The FLOOR is v2.15.0, below which the volume-label line
+# INSTALL_K3S_VERSION. The FLOOR is v2.15.0, below which the volume label
 # below does nothing. Both are asserted by
 # tests/unit/deploy/k8s-image-mirrors.test.ts, which also re-derives the
 # sig-storage sidecar tags src/lib/images.js mirrors - bump this URL and that
 # fixture fails until the tags are re-derived too.
-for i in 1 2 3; do
-  csi_fetch_mirrored https://raw.githubusercontent.com/hetznercloud/csi-driver/v2.24.1/deploy/kubernetes/hcloud-csi.yml /root/csi-driver.yaml \
-    && kubectl apply -f /root/csi-driver.yaml && break
-  echo "CSI install attempt $i failed, retrying in 10s..."
-  sleep 10
-done
-
+#
 # Label every CSI-created volume with this project. Hetzner volumes are named
 # pvc-<uuid> with no owner information; anything enumerating the (shared)
 # Hetzner project - e2e sweeps especially - cannot otherwise attribute them.
@@ -163,11 +157,22 @@ done
 # Volume labelling landed upstream in v2.14.0. The controller parses this into
 # extra labels and stamps them on every CreateVolume (cmd/main.go ->
 # internal/driver/controller.go), alongside the driver's own managed-by /
-# pvc-name / pvc-namespace / pv-name defaults. Deleting this line re-opens the
-# attribution gap.
-kubectl -n kube-system set env deployment/hcloud-csi-controller \
-  HCLOUD_VOLUME_EXTRA_LABELS="project=${project_name}" || \
-  echo "WARN: could not set CSI volume labels - volumes will be unattributed"
+# pvc-name / pvc-namespace / pv-name defaults. Deleting the patch re-opens the
+# attribution gap. It is built into the manifest before the one apply
+# (csi_patch), so the controller never starts without it; it was a
+# `kubectl set env` after the apply, which only warned when it failed.
+CSI_PATCHES='- patch: |
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata: {name: hcloud-csi-controller, namespace: kube-system}
+    spec: {template: {spec: {containers: [{name: hcloud-csi-driver, env: [{name: HCLOUD_VOLUME_EXTRA_LABELS, value: "project=${project_name}"}]}]}}}'
+for i in 1 2 3; do
+  csi_fetch_mirrored https://raw.githubusercontent.com/hetznercloud/csi-driver/v2.24.1/deploy/kubernetes/hcloud-csi.yml /root/csi-driver.yaml \
+    && csi_patch /root/csi-driver.yaml "$CSI_PATCHES" \
+    && kubectl apply -f /root/csi-driver.yaml && break
+  echo "CSI install attempt $i failed, retrying in 10s..."
+  sleep 10
+done
 
 echo "k3s master installation complete!"
 
