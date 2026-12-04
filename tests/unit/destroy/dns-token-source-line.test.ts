@@ -6,7 +6,7 @@
 import { rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { dnsTokenSourceLine } from '../../../src/destroy.js';
 import { DNS_PROVIDERS } from '../../../src/lib/dns-provider.js';
 import { formatDotenvLine } from '../../../src/lib/dotenv.js';
@@ -15,7 +15,7 @@ import { createTempDir } from '../../_shared/temp-dir.js';
 
 let dir: string;
 afterEach(() => {
-  delete process.env.CLOUDFLARE_API_TOKEN;
+  vi.unstubAllEnvs();
   if (dir) rmSync(dir, { recursive: true, force: true });
   bootstrapOperatorEnv(tmpdir());
 });
@@ -27,6 +27,10 @@ describe('dnsTokenSourceLine', () => {
       join(dir, '.env.local'),
       `${formatDotenvLine('CLOUDFLARE_API_TOKEN', 'cf-token-sample-123')}\n`,
     );
+    // The file fills only a key the shell has not exported. Deleted, not
+    // vi.stubEnv(key, undefined): once global-setup has replaced process.env,
+    // stubEnv's delete lands on the old object. global-setup restores it.
+    delete process.env.CLOUDFLARE_API_TOKEN;
     bootstrapOperatorEnv(dir);
     expect(dnsTokenSourceLine(DNS_PROVIDERS.cloudflare)).toBe(
       "✓ Using Cloudflare API token (CLOUDFLARE_API_TOKEN) from your project's .env.local",
@@ -35,7 +39,7 @@ describe('dnsTokenSourceLine', () => {
 
   it('says shell environment when an export supplied it', () => {
     dir = createTempDir('vc-dnssrc-');
-    process.env.CLOUDFLARE_API_TOKEN = 'cf-token-sample-123';
+    vi.stubEnv('CLOUDFLARE_API_TOKEN', 'cf-token-sample-123');
     bootstrapOperatorEnv(dir);
     const line = dnsTokenSourceLine(DNS_PROVIDERS.cloudflare);
     expect(line).toBe(
