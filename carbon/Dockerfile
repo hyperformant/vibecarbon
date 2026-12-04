@@ -69,11 +69,16 @@ ENV VITE_GITHUB_REPO_URL=$VITE_GITHUB_REPO_URL
 RUN npm run build:client
 RUN npm run build:server
 
-# Dependency stage — install runtime deps in a throwaway container.
+# Dependency stage: pino, which the server bundle leaves external, installed in
+# a throwaway container. It takes the project's pino range and its overrides,
+# so a version the project overrides is the version the image runs.
+# shortcut: no lockfile here, so versions float inside those ranges; install
+# from the lockfile when a pino release breaks an image.
 FROM ${NODE_IMAGE} AS deps
 WORKDIR /deps
-RUN npm init -y > /dev/null 2>&1 && \
-    npm install --no-package-lock pino@10
+COPY package.json ./project.json
+RUN node -e "const p=require('./project.json');require('fs').writeFileSync('package.json',JSON.stringify({private:true,dependencies:{pino:p.dependencies.pino},overrides:p.overrides}))" && \
+    rm project.json && npm install --no-package-lock --no-audit --no-fund
 
 # Production stage: the shared runtime base plus this app's own files. Add
 # nothing here that belongs to every app (packages, users, the node binary):

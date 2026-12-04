@@ -430,6 +430,11 @@ jobs:
       - name: Run node inside the app image
         run: docker run --rm vibecarbon-app:ci node -e 1
 
+      # The image carries its own pino (carbon/Dockerfile, deps stage), so a
+      # test against the project's node_modules does not cover it.
+      - name: The app's logger lets the process exit when stdout is closed
+        run: docker run --rm -i vibecarbon-app:ci node - < .github/scripts/app-image-logger-exit.cjs
+
   # The template's RLS proof. The data layer runs user requests as role
   # app_user and lets row-level security decide what they see, so the
   # boundary between tenants lives in SQL policies, and only the engine
