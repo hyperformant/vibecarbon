@@ -132,12 +132,20 @@ describe.skipIf(handshakeSkip)('the trust choice, on real handshakes', () => {
     port = (server.address() as AddressInfo).port;
   });
 
+  // The three transports share https.globalAgent, whose TLS session cache lets
+  // a later handshake resume an earlier trusted one and skip chain
+  // verification; each test gets a fresh agent so every handshake is full.
+  const originalAgent = https.globalAgent;
   afterEach(() => {
     tls.setDefaultCACertificates(originalDefaults);
+    https.globalAgent.destroy();
+    https.globalAgent = new https.Agent(originalAgent.options);
   });
 
   afterAll(async () => {
     tls.setDefaultCACertificates(originalDefaults);
+    https.globalAgent.destroy();
+    https.globalAgent = originalAgent;
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     cleanupTempDir(dir);
