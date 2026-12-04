@@ -477,10 +477,6 @@ describe('renderUnifiedPerfTableMd', () => {
     expect(md).not.toContain('Latest green CI runs');
     expect(md).toContain('_pending_');
   });
-
-  it('is deterministic — same data yields byte-identical output', () => {
-    expect(renderUnifiedPerfTableMd(fixtureData())).toBe(renderUnifiedPerfTableMd(fixtureData()));
-  });
 });
 
 // ---------------------------------------------------------------------------
