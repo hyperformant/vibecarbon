@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { parseFrontmatter } from '../../../carbon/scripts/lib/seo-content.js';
 
 // generateSitemap and generateRss are module-private in carbon/scripts and run
 // at import, so no unit test can call them; the built sitemap is checked in
@@ -33,26 +34,6 @@ function readPublicRoutes(): string[] {
 const PUBLIC_ROUTES = readPublicRoutes();
 
 // ============================================================================
-// RSS FUNCTIONS (mirror generate-rss.ts)
-// ============================================================================
-
-function parseFrontmatter(content: string): Record<string, string> {
-  const match = content.match(/^---\n([\s\S]*?)\n---/);
-  if (!match) return {};
-  const fm: Record<string, string> = {};
-  for (const line of match[1].split('\n')) {
-    const [key, ...rest] = line.split(':');
-    if (key && rest.length) {
-      fm[key.trim()] = rest
-        .join(':')
-        .trim()
-        .replace(/^["']|["']$/g, '');
-    }
-  }
-  return fm;
-}
-
-// ============================================================================
 // TESTS
 // ============================================================================
 
@@ -76,25 +57,16 @@ describe('Sitemap generation', () => {
   });
 });
 
+// Simple parsing and the no-frontmatter case are covered in
+// carbon/tests/unit/scripts/seo-content.test.ts.
 describe('RSS generation', () => {
   describe('parseFrontmatter', () => {
-    it('parses simple frontmatter', () => {
-      const content = `---
-title: Hello World
-date: 2024-01-01
----
-Content here`;
-      const fm = parseFrontmatter(content);
-      expect(fm.title).toBe('Hello World');
-      expect(fm.date).toBe('2024-01-01');
-    });
-
     it('strips quotes from values', () => {
       const content = `---
 title: "Quoted Title"
 author: 'Single Quoted'
 ---`;
-      const fm = parseFrontmatter(content);
+      const { fm } = parseFrontmatter(content);
       expect(fm.title).toBe('Quoted Title');
       expect(fm.author).toBe('Single Quoted');
     });
@@ -104,17 +76,9 @@ author: 'Single Quoted'
 title: My Post: A Subtitle
 date: 2024-01-01T10:00:00Z
 ---`;
-      const fm = parseFrontmatter(content);
+      const { fm } = parseFrontmatter(content);
       expect(fm.title).toBe('My Post: A Subtitle');
       expect(fm.date).toBe('2024-01-01T10:00:00Z');
-    });
-
-    it('returns empty object for no frontmatter', () => {
-      expect(parseFrontmatter('Just content, no frontmatter')).toEqual({});
-    });
-
-    it('returns empty object for empty content', () => {
-      expect(parseFrontmatter('')).toEqual({});
     });
 
     it('ignores lines without values', () => {
@@ -123,7 +87,7 @@ title: Hello
 badline
 date: 2024-01-01
 ---`;
-      const fm = parseFrontmatter(content);
+      const { fm } = parseFrontmatter(content);
       expect(fm.title).toBe('Hello');
       expect(fm.date).toBe('2024-01-01');
       expect(Object.keys(fm)).toHaveLength(2);
