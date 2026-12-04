@@ -402,6 +402,8 @@ describe('standby location ranking: a matching pair first', () => {
       standby: { master: INTEL.master, db: INTEL.db },
       // 28 + 14 + 28 on the primary, 28 + 14 on the standby.
       monthly: 112,
+      est: false,
+      cached: false,
     });
   });
 });

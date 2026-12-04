@@ -5,10 +5,11 @@
  *
  * Each provider declares the x86 types it will use per role
  * (`ROLE_CANDIDATES`, declared order = offline order, most reliably stocked
- * first), caches live prices from the catalog fetch it already makes
- * (`priceFor(type, location)`), and states its billed IPv4 per server
- * (`IPV4_MONTHLY`, or the live `_ipv4Monthly` where its API states it). This
- * module is the one picker over those: it never calls a provider API itself.
+ * first) and caches live prices from the catalog fetch it already makes
+ * (`priceFor(type, location)`, which ranks the candidates). What a set costs
+ * is read through `priceOf`, the one price resolver (live, then the per-user
+ * cache, then the provider's DOC_PRICES). This module is the one picker over
+ * those: it never calls a provider API itself.
  *
  * A price is a positive, finite amount (`catalogPrice`). Every catalog parse
  * and `priceFor` reads its prices through it, so a provider whose API says a
@@ -36,6 +37,151 @@ import {
 export function catalogPrice(value) {
   const amount = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
   return typeof amount === 'number' && Number.isFinite(amount) && amount > 0 ? amount : null;
+}
+
+/** Hours in the month every hourly price is billed at (730, as the providers bill). */
+export const HOURS_PER_MONTH = 730;
+
+/** Currency symbols the CLI prints, by ISO code; any other code prints as itself and a space. */
+const CURRENCY_SYMBOLS = { EUR: '€', USD: '$' };
+
+/**
+ * The symbol formatMonthly prints for an ISO currency `code`: `€`, `$`, or
+ * the code and a space (`CHF 7.09`).
+ * @param {string} code
+ * @returns {string}
+ */
+export function currencySymbol(code) {
+  return CURRENCY_SYMBOLS[code] ?? `${code} `;
+}
+
+/**
+ * The ISO code of the currency `Provider` bills this account in: the live
+ * `_currency` symbol where its API states it (Hetzner), else `CURRENCY`.
+ * @param {object} Provider - a provider class
+ * @returns {string|null}
+ */
+export function accountCurrency(Provider) {
+  const symbol = Provider._currency ?? Provider.CURRENCY;
+  if (typeof symbol !== 'string') return null;
+  return (
+    Object.keys(CURRENCY_SYMBOLS).find((code) => CURRENCY_SYMBOLS[code] === symbol) ?? symbol.trim()
+  );
+}
+
+/** How many of each record unit make a month: hourly prices bill 730 hours. */
+const UNIT_MONTHS = { month: 1, hour: HOURS_PER_MONTH, 'gb-month': 1, 'gb-hour': HOURS_PER_MONTH };
+
+/**
+ * A price record's monthly amount (per GB for the `gb-*` units), or null
+ * when it is not a price: an unknown unit, or an amount catalogPrice
+ * refuses. A record with source `included` (IPv4 the server price includes)
+ * is 0, a billing fact.
+ *
+ * A price record, the one shape every provider's prices take (fetchPrices,
+ * DOC_PRICES, the per-user cache in src/lib/price-cache.js):
+ * `{item, amount, currency, unit, location, source, url, checked}`, where
+ * item is `server:<type>`, `ipv4`, `volume`, `ingressIp` or `objectStorage`;
+ * unit is `month`, `hour`, `gb-month` or `gb-hour`; location is the
+ * provider's location id, or null when the price is the same everywhere;
+ * source is `api`, `docs` or `included`; checked is an ISO date.
+ *
+ * @param {unknown} record
+ * @returns {number|null}
+ */
+export function recordMonthly(record) {
+  const r = /** @type {{unit?: string, amount?: unknown, source?: string}} */ (record ?? {});
+  const factor = UNIT_MONTHS[/** @type {keyof typeof UNIT_MONTHS} */ (r.unit)];
+  if (!factor) return null;
+  if (r.source === 'included') return r.amount === 0 ? 0 : null;
+  const amount = catalogPrice(r.amount);
+  return amount === null ? null : amount * factor;
+}
+
+/**
+ * The record for `item` in `location` among `records`, in `currency`: one
+ * for that location, else one priced the same everywhere (location null).
+ * A record in another currency is never used: a Hetzner account billed in
+ * EUR must not show a USD price.
+ */
+function findRecord(records, item, location, currency) {
+  let everywhere = null;
+  for (const r of Array.isArray(records) ? records : []) {
+    if (r?.item !== item || r.currency !== currency || recordMonthly(r) === null) continue;
+    if (r.location === location) return r;
+    if (r.location === null && !everywhere) everywhere = r;
+  }
+  return everywhere;
+}
+
+/**
+ * The price of `item` in `location` for `Provider`, from the first of:
+ *   1. this run's live read: the catalog's server price (`priceFor`), or a
+ *      record of `Provider._livePrices` (fetchPrices);
+ *   2. the per-user cache of the last live read (`Provider._cachedPrices`,
+ *      src/lib/price-cache.js), live false;
+ *   3. the provider's DOC_PRICES, the few prices no API states, live false.
+ * null when none has it in the account's currency. `monthly` is per GB for
+ * `volume`. `live: false` is an estimate, which the CLI prints as `est`; an
+ * `included` record (IPv4 in the server price) is a billing fact, never one.
+ *
+ * @param {object} Provider - a provider class
+ * @param {string} item - `server:<type>`, `ipv4`, `volume`, `ingressIp` or `objectStorage`
+ * @param {string|null} [location]
+ * @returns {{monthly: number, live: boolean, asOf: string|null, source: string}|null}
+ */
+export function priceOf(Provider, item, location = null) {
+  if (item.startsWith('server:')) {
+    const live = Provider.priceFor?.(item.slice('server:'.length), location) ?? null;
+    if (live !== null) return { monthly: live, live: true, asOf: null, source: 'api' };
+  }
+  const currency = accountCurrency(Provider);
+  for (const [records, live] of [
+    [Provider._livePrices, true],
+    [Provider._cachedPrices, false],
+    [Provider.DOC_PRICES, false],
+  ]) {
+    const record = findRecord(records, item, location, currency);
+    if (record) {
+      return {
+        monthly: /** @type {number} */ (recordMonthly(record)),
+        live: live || record.source === 'included',
+        asOf: record.checked ?? null,
+        source: record.source,
+      };
+    }
+  }
+  return null;
+}
+
+/**
+ * What servers of `types` cost a month in `location`: each type's price and
+ * its billed IPv4 (priceOf). `monthly` is null when any price is unknown,
+ * rounded to cents otherwise; `est` is true when any price is not from this
+ * run's live read, and `cached` when any came from the per-user cache.
+ *
+ * @param {object} Provider - a provider class
+ * @param {string} location
+ * @param {string[]} types
+ * @returns {{monthly: number|null, est: boolean, cached: boolean}}
+ */
+function serversMonthly(Provider, location, types) {
+  let monthly = 0;
+  let est = false;
+  let cached = false;
+  for (const type of types) {
+    for (const price of [
+      priceOf(Provider, `server:${type}`, location),
+      priceOf(Provider, 'ipv4', location),
+    ]) {
+      if (price === null) return { monthly: null, est: false, cached: false };
+      monthly += price.monthly;
+      est ||= !price.live;
+      // An estimate read from an API is the per-user cache's (priceOf).
+      cached ||= !price.live && price.source === 'api';
+    }
+  }
+  return { monthly: Math.round(monthly * 100) / 100, est, cached };
 }
 
 /**
@@ -150,24 +296,24 @@ function catalogFor(Provider, location) {
 
 /**
  * The cheapest type for each role in `location`, and what the set costs per
- * month: each pick's price plus the billed IPv4 per server (`ipv4MonthlyAt`,
- * one server per role), rounded to cents at the end. `monthly` is null when any price,
- * or the IPv4 price, is unknown.
+ * month (serversMonthly: each pick's price plus the billed IPv4 per server,
+ * one server per role). `monthly` is null when any price, or the IPv4 price,
+ * is unknown; `est` is true when any is an estimate. Offline the picks keep
+ * declared order (priceFor ranks live prices only), and the cached or
+ * documented prices only label the result.
  *
  * @param {object} Provider - a provider class
  * @param {string} location
  * @param {string[]} roles - e.g. ['compose'] or ['master', 'db', 'worker']
  * @param {Record<string, number>} [minRamGb] - a higher floor for some roles
  *   (a standby never smaller than its primary); ROLE_MIN_RAM_GB otherwise
- * @returns {{types: Record<string, string>, monthly: number|null}|null}
+ * @returns {{types: Record<string, string>, monthly: number|null, est: boolean, cached: boolean}|null}
  *   null when any role has no orderable candidate
  */
 export function cheapestRoleSet(Provider, location, roles, minRamGb = {}) {
   const { catalog, orderable, priceFor } = catalogFor(Provider, location);
   const isArm = (type) => Provider.isArmServerType(type);
   const types = {};
-  const ipv4 = ipv4MonthlyAt(Provider, location);
-  let monthly = ipv4 === null ? null : 0;
   for (const role of roles) {
     const type = pickRoleType({
       candidates: Provider.ROLE_CANDIDATES?.[role] ?? [],
@@ -180,10 +326,8 @@ export function cheapestRoleSet(Provider, location, roles, minRamGb = {}) {
     });
     if (!type) return null;
     types[role] = type;
-    const price = priceFor(type, location);
-    monthly = monthly === null || price === null ? null : monthly + price + ipv4;
   }
-  return { types, monthly: monthly === null ? null : Math.round(monthly * 100) / 100 };
+  return { types, ...serversMonthly(Provider, location, Object.values(types)) };
 }
 
 /**
@@ -722,7 +866,7 @@ export function regionFits(Provider, region, roles) {
  * @param {string[]} locations
  * @param {string[]} roles
  * @param {Record<string, number>} [minRamGb] - a higher floor for some roles (composeFloor)
- * @returns {Array<{location: string, monthly: number|null, types: Record<string, string>}>}
+ * @returns {Array<{location: string, monthly: number|null, est: boolean, types: Record<string, string>}>}
  */
 export function rankLocationsByPrice(Provider, locations, roles, minRamGb = {}) {
   return rankSets(locations, (location) => cheapestRoleSet(Provider, location, roles, minRamGb));
@@ -757,8 +901,8 @@ export function rankLocationsByPrice(Provider, locations, roles, minRamGb = {}) 
  * @param {Record<string, string|undefined>} [primaryTypes] - by role
  * @param {string} [primaryRegion] - for the roles with no primary type
  * @param {Record<string, number>} [minRamGb] - a higher floor for the open roles (composeFloor)
- * @returns {Array<{location: string, monthly: number|null, types: Record<string, string>,
- *   shared: boolean}>}
+ * @returns {Array<{location: string, monthly: number|null, est: boolean,
+ *   types: Record<string, string>, shared: boolean}>}
  */
 export function rankStandbyLocations(
   Provider,
@@ -769,7 +913,6 @@ export function rankStandbyLocations(
   minRamGb = {},
 ) {
   return rankSets(locations, (location) => {
-    const { priceFor } = catalogFor(Provider, location);
     const open = roles.filter((role) => !primaryTypes[role]);
     const pair =
       open.length > 0 && primaryRegion
@@ -780,8 +923,6 @@ export function rankStandbyLocations(
     const recorded = {};
     const primaries = {};
     let unplaced = false;
-    const ipv4 = ipv4MonthlyAt(Provider, location);
-    let monthly = ipv4 === null ? null : 0;
     for (const role of roles) {
       let type;
       if (primaryTypes[role]) {
@@ -801,12 +942,10 @@ export function rankStandbyLocations(
       }
       if (!type) return null;
       types[role] = type;
-      const price = priceFor(type, location);
-      monthly = monthly === null || price === null ? null : monthly + price + ipv4;
     }
     return {
       types,
-      monthly: monthly === null ? null : Math.round(monthly * 100) / 100,
+      ...serversMonthly(Provider, location, Object.values(types)),
       shared: !unplaced && haSidesMatch(Provider, primaries, { ...types, ...recorded }),
     };
   });
@@ -836,7 +975,7 @@ function haStandbyRoles(roles) {
  * @param {string[]} roles - ['compose'] or ['master', 'db', 'worker']
  * @param {Record<string, number>} [minRamGb] - a higher floor for some roles (composeFloor)
  * @returns {{standbyRegion: string, primary: Record<string, string>,
- *   standby: Record<string, string>, monthly: number|null}|null}
+ *   standby: Record<string, string>, monthly: number|null, est: boolean, cached: boolean}|null}
  */
 export function haDefaultPair(Provider, primaryRegion, roles, minRamGb = {}) {
   const standbyRoles = haStandbyRoles(roles);
@@ -846,23 +985,18 @@ export function haDefaultPair(Provider, primaryRegion, roles, minRamGb = {}) {
   const sets = haRoleSets(Provider, primaryRegion, standbyRegion, roles, minRamGb);
   const standby = Object.fromEntries(standbyRoles.map((r) => [r, sets.standby[r]]));
   if (roles.some((r) => !sets.primary[r]) || standbyRoles.some((r) => !standby[r])) return null;
-  let monthly = 0;
-  for (const [location, types] of [
-    [primaryRegion, sets.primary],
-    [standbyRegion, standby],
-  ]) {
-    const ipv4 = ipv4MonthlyAt(Provider, location);
-    for (const type of Object.values(types)) {
-      const price = Provider.priceFor?.(type, location) ?? null;
-      if (monthly === null || price === null || ipv4 === null) monthly = null;
-      else monthly += price + ipv4;
-    }
-  }
+  const sides = [
+    serversMonthly(Provider, primaryRegion, Object.values(sets.primary)),
+    serversMonthly(Provider, standbyRegion, Object.values(standby)),
+  ];
+  const known = sides.every((side) => side.monthly !== null);
   return {
     standbyRegion,
     primary: sets.primary,
     standby,
-    monthly: monthly === null ? null : Math.round(monthly * 100) / 100,
+    monthly: known ? Math.round((sides[0].monthly + sides[1].monthly) * 100) / 100 : null,
+    est: known && sides.some((side) => side.est),
+    cached: known && sides.some((side) => side.cached),
   };
 }
 
@@ -880,24 +1014,15 @@ export function formatMonthly(Provider, monthly) {
 }
 
 /**
- * The billed IPv4 per server per month in `location`, the one read every
- * priced or ranked set adds: the live price for the location
- * (`Provider._ipv4Monthly`, read with the catalog where the provider's API
- * states it), else the first live one, else the static `IPV4_MONTHLY`. null
- * when none is known, which makes a set's monthly unknown.
+ * A priced set's label as the wizard prints it: `$17.00/mo`, and `$17.00/mo
+ * est` when any of its prices is an estimate (priceOf).
  *
  * @param {object} Provider - a provider class
- * @param {string} location
- * @returns {number|null}
+ * @param {{monthly: number, est?: boolean}} set
+ * @returns {string}
  */
-export function ipv4MonthlyAt(Provider, location) {
-  const live = Provider._ipv4Monthly;
-  if (live) {
-    if (typeof live[location] === 'number') return live[location];
-    const first = Object.values(live).find((n) => typeof n === 'number');
-    if (first !== undefined) return first;
-  }
-  return typeof Provider.IPV4_MONTHLY === 'number' ? Provider.IPV4_MONTHLY : null;
+export function formatMonthlyLabel(Provider, { monthly, est }) {
+  return `${formatMonthly(Provider, monthly)}/mo${est ? ' est' : ''}`;
 }
 
 /**
@@ -948,6 +1073,7 @@ function rankSets(locations, setAt) {
       ranked.push({
         location,
         monthly: set.monthly,
+        est: Boolean(set.est),
         types: set.types,
         ...(set.shared === undefined ? {} : { shared: set.shared }),
       });

@@ -32,7 +32,9 @@ import {
   refusalReason,
   replaceWireguardPeerRules,
   SERVER_VIEW_EVENTS,
+  serverPriceRecords,
   sweepLabels,
+  todayIso,
   WG_PORT,
   waitUntilServerUp,
 } from './base.js';
@@ -432,8 +434,41 @@ export class LinodeProvider extends BaseProvider {
   };
 
   // Every Linode's public IPv4 is included in its plan price
-  // (linode.com/pricing, read 2026-10-22).
-  static IPV4_MONTHLY = 0;
+  // (BaseProvider.DOC_PRICES); every other Linode price has an API.
+  static DOC_PRICES = [
+    {
+      item: 'ipv4',
+      amount: 0,
+      currency: 'USD',
+      unit: 'month',
+      location: null,
+      source: 'included',
+      url: LinodeProvider.PRICING_URL,
+      checked: '2026-10-22',
+    },
+  ];
+
+  /**
+   * The public price endpoints fetchPrices reads besides the catalog: path,
+   * the row id it prices, the item, and the units of its monthly and hourly
+   * prices. The reserved IP (the k8s ingress address) bills by the hour
+   * with no monthly cap, so its monthly price is null.
+   */
+  static PRICE_TYPES = [
+    { path: '/volumes/types', id: 'volume', item: 'volume', units: ['gb-month', 'gb-hour'] },
+    {
+      path: '/networking/reserved/ips/types',
+      id: 'reserved-ipv4',
+      item: 'ingressIp',
+      units: ['month', 'hour'],
+    },
+    {
+      path: '/object-storage/types',
+      id: 'objectstorage',
+      item: 'objectStorage',
+      units: ['month', 'hour'],
+    },
+  ];
 
   // Prices are in USD.
   static CURRENCY = '$';
@@ -566,6 +601,69 @@ export class LinodeProvider extends BaseProvider {
   static async fetchServerTypes(apiToken) {
     const auth = apiToken ? { headers: { Authorization: `Bearer ${apiToken}` } } : {};
     return loadCatalog(LinodeProvider, () => walkPages(auth, '/linode/types', { pageSize: 200 }));
+  }
+
+  /**
+   * The price records (BaseProvider.fetchPrices): the plan prices of
+   * `/linode/types` and the volume, reserved IP and object storage prices of
+   * the PRICE_TYPES endpoints, all public. A failed endpoint prices nothing.
+   * @param {string} [apiToken]
+   * @returns {Promise<object[]>}
+   */
+  static async fetchPrices(apiToken) {
+    const checked = todayIso();
+    const auth = apiToken ? { headers: { Authorization: `Bearer ${apiToken}` } } : {};
+    const [loaded, ...extras] = await Promise.all([
+      LinodeProvider.fetchServerTypes(apiToken),
+      ...LinodeProvider.PRICE_TYPES.map(async (type) => {
+        try {
+          const { items, complete } = await walkPages(auth, type.path);
+          return complete ? LinodeProvider.parsePriceType(items, type, checked) : [];
+        } catch {
+          return [];
+        }
+      }),
+    ]);
+    const servers = loaded
+      ? serverPriceRecords(LinodeProvider, 'USD', '/linode/types', checked)
+      : [];
+    return [...servers, ...extras.flat()];
+  }
+
+  /**
+   * The records one PRICE_TYPES endpoint states: its row `type.id`'s price
+   * everywhere (location null) and each `region_prices` override. Each is
+   * the monthly price where it is one (catalogPrice), else the hourly.
+   * @param {object[]} rows - the endpoint's `data`
+   * @param {{path: string, id: string, item: string, units: string[]}} type
+   * @param {string} [checked] - ISO date, today by default
+   * @returns {object[]}
+   */
+  static parsePriceType(rows, type, checked = todayIso()) {
+    const row = rows.find((r) => r?.id === type.id);
+    if (!row) return [];
+    const [monthlyUnit, hourlyUnit] = type.units;
+    const records = [];
+    for (const [location, price] of [
+      [null, row.price],
+      ...(Array.isArray(row.region_prices) ? row.region_prices : []).map((r) => [r?.id, r]),
+    ]) {
+      if (location !== null && typeof location !== 'string') continue;
+      const monthly = catalogPrice(price?.monthly);
+      const hourly = catalogPrice(price?.hourly);
+      if (monthly === null && hourly === null) continue;
+      records.push({
+        item: type.item,
+        amount: monthly ?? hourly,
+        currency: 'USD',
+        unit: monthly === null ? hourlyUnit : monthlyUnit,
+        location,
+        source: 'api',
+        url: `${LinodeProvider.API_BASE}${type.path}`,
+        checked,
+      });
+    }
+    return records;
   }
 
   /**

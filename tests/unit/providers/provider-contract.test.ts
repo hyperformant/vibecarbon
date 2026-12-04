@@ -17,6 +17,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderCarbonAutoscalerConfig } from '../../../src/lib/deploy/k8s/k3s.js';
 import { BaseProvider } from '../../../src/lib/providers/base.js';
 import { PROVIDERS } from '../../../src/lib/providers/index.js';
+import { recordMonthly } from '../../../src/lib/sizing.js';
 import { bootScriptFiles } from '../../_shared/k3s-boot-scripts.js';
 // Exact-value table (moved to a shared, non-test module so registry.test.ts
 // can also derive its provider-count assertion from it — biome's
@@ -32,6 +33,18 @@ describe('Provider registry vs EXPECTED table', () => {
     expect(Object.keys(PROVIDERS).sort()).toEqual(Object.keys(EXPECTED).sort());
   });
 });
+
+/**
+ * The prices each provider documents rather than reads (DOC_PRICES): the
+ * few no provider API states, and IPv4 that the server price includes.
+ */
+const DOC_ONLY: Record<string, string[]> = {
+  hetzner: ['objectStorage docs USD', 'objectStorage docs EUR'],
+  digitalocean: ['ipv4 included USD', 'volume docs USD', 'objectStorage docs USD'],
+  vultr: ['ipv4 included USD', 'volume docs USD'],
+  linode: ['ipv4 included USD'],
+  scaleway: ['ipv4 docs EUR'],
+};
 
 describe.each(Object.entries(PROVIDERS))('Provider contract: %s', (id, Provider) => {
   const expected = EXPECTED[id];
@@ -171,11 +184,28 @@ describe.each(Object.entries(PROVIDERS))('Provider contract: %s', (id, Provider)
   });
 
   describe('price contract', () => {
-    it('states a billed IPv4 price and answers priceFor null with no live catalog', () => {
-      expect(typeof Provider.IPV4_MONTHLY).toBe('number');
-      expect(Provider.IPV4_MONTHLY).toBeGreaterThanOrEqual(0);
+    it('reads its prices itself and answers priceFor null with no live catalog', () => {
+      // Its own fetchPrices, not BaseProvider's throwing stub.
+      expect(Object.hasOwn(Provider, 'fetchPrices')).toBe(true);
       expect(Provider._prices).toBeNull();
       expect(Provider.priceFor(Provider.DEFAULT_TYPE, Provider.DEFAULT_REGION)).toBeNull();
+    });
+
+    it('documents only the prices no API of its states, each a dated, sourced price', () => {
+      // Every other price comes from fetchPrices. A new entry here is a price
+      // checked into the repo: add it only when no API states it.
+      expect(
+        Provider.DOC_PRICES.map(
+          (r: { item: string; source: string; currency: string }) =>
+            `${r.item} ${r.source} ${r.currency}`,
+        ),
+      ).toEqual(DOC_ONLY[id]);
+      for (const r of Provider.DOC_PRICES) {
+        expect(recordMonthly(r), r.item).not.toBeNull();
+        expect(r.url).toMatch(/^https:\/\//);
+        expect(r.checked).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+        expect(r.location).toBeNull();
+      }
     });
 
     it('states the currency symbol its prices are in', () => {

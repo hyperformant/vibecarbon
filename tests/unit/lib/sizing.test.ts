@@ -4,9 +4,10 @@
  * at the target location.
  *
  * The provider-level tests run against the real HetznerProvider (its
- * ROLE_CANDIDATES, IPV4_MONTHLY and priceFor), seeded from the dated catalog
- * fixtures. A stub stands in only where a case needs a provider shape no
- * real class has (no IPv4 price, a custom offline offer, a missing role).
+ * ROLE_CANDIDATES and priceFor, and the IPv4 records of its /v1/pricing),
+ * seeded from the dated catalog fixtures. A stub stands in only where a case
+ * needs a provider shape no real class has (a custom offline offer, a
+ * missing role, hand-made price records).
  */
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -19,8 +20,9 @@ import {
   cheapestRoleSet,
   composeFloor,
   formatMonthly,
-  ipv4MonthlyAt,
+  formatMonthlyLabel,
   pickRoleType,
+  priceOf,
   ROLE_MIN_RAM_GB,
   rankLocationsByPrice,
 } from '../../../src/lib/sizing.js';
@@ -212,7 +214,7 @@ function hetznerStub(
 ) {
   return {
     ROLE_CANDIDATES: roleCandidates,
-    IPV4_MONTHLY: 0.6 as number | undefined,
+    CURRENCY: '$',
     SERVER_TYPES: {},
     _locationTypes: null,
     _prices: null,
@@ -285,9 +287,9 @@ describe('rankLocationsByPrice', () => {
         obs,
       );
       expect(ranked).toEqual([
-        { location: 'nbg1', monthly: 23.59, types: { compose: 'cpx22' } },
-        { location: 'sin', monthly: 31.59, types: { compose: 'cpx22' } },
-        { location: 'ash', monthly: 38.09, types: { compose: 'cpx21' } },
+        { location: 'nbg1', monthly: 23.59, est: false, types: { compose: 'cpx22' } },
+        { location: 'sin', monthly: 31.59, est: false, types: { compose: 'cpx22' } },
+        { location: 'ash', monthly: 38.09, est: false, types: { compose: 'cpx21' } },
       ]);
     });
   });
@@ -304,6 +306,8 @@ describe('cheapestRoleSet', () => {
     expect(cheapestRoleSet(P, 'nbg1', ['master', 'db', 'worker'])).toEqual({
       types: { master: 'cpx22', db: 'cpx12', worker: 'cpx22' },
       monthly: 61.27,
+      est: false,
+      cached: false,
     });
   });
 
@@ -313,6 +317,8 @@ describe('cheapestRoleSet', () => {
     expect(cheapestRoleSet(P, 'hel1', ['master', 'db', 'worker'])).toEqual({
       types: { master: 'cx23', db: 'cx23', worker: 'cx23' },
       monthly: 21.27,
+      est: false,
+      cached: false,
     });
   });
 
@@ -323,6 +329,8 @@ describe('cheapestRoleSet', () => {
     expect(cheapestRoleSet(P, 'ash', ['master', 'db'])).toEqual({
       types: { master: 'cpx21', db: 'cpx11' },
       monthly: 59.18,
+      est: false,
+      cached: false,
     });
   });
 
@@ -346,11 +354,13 @@ describe('cheapestRoleSet', () => {
     expect(cheapestRoleSet(P, 'nbg1', ['compose'], { compose: 4 })).toEqual({
       types: { compose: 'cpx22' },
       monthly: null,
+      est: false,
+      cached: false,
     });
 
+    // No /v1/pricing read: the IPv4 price is unknown, and so is the set's.
     const Q = hetznerStub();
-    Q.IPV4_MONTHLY = undefined;
-    const restoreQ = seedCatalog(Q, '2026-10-22/hetzner');
+    const restoreQ = seedCatalog(Q, '2026-10-22/hetzner', { pricing: null });
     try {
       expect(cheapestRoleSet(Q, 'nbg1', ['compose'])?.monthly).toBeNull();
     } finally {
@@ -373,10 +383,14 @@ describe('cheapestRoleSet', () => {
     expect(cheapestRoleSet(P, 'nbg1', ['compose'])).toEqual({
       types: { compose: 'cpx22' },
       monthly: null,
+      est: false,
+      cached: false,
     });
     expect(cheapestRoleSet(P, 'ash', ['compose'])).toEqual({
       types: { compose: 'cpx21' },
       monthly: null,
+      est: false,
+      cached: false,
     });
   });
 });
@@ -490,13 +504,157 @@ describe('formatMonthly', () => {
   });
 });
 
-describe('ipv4MonthlyAt', () => {
-  it("reads the location's live price, else the first live one, else the static", () => {
-    const live = { IPV4_MONTHLY: 0.6, _ipv4Monthly: { fsn1: 0.5, ash: 0.55 } };
-    expect(ipv4MonthlyAt(live, 'ash')).toBe(0.55);
-    expect(ipv4MonthlyAt(live, 'sin')).toBe(0.5);
-    expect(ipv4MonthlyAt({ IPV4_MONTHLY: 0.6, _ipv4Monthly: null }, 'ash')).toBe(0.6);
-    expect(ipv4MonthlyAt({ IPV4_MONTHLY: 0.6, _ipv4Monthly: {} }, 'ash')).toBe(0.6);
-    expect(ipv4MonthlyAt({ IPV4_MONTHLY: null }, 'ash')).toBeNull();
+/** A price record as fetchPrices, DOC_PRICES and the cache hold them. */
+function rec(item: string, amount: number, extra: Record<string, unknown> = {}) {
+  return {
+    item,
+    amount,
+    currency: 'USD',
+    unit: 'month',
+    location: null,
+    source: 'api',
+    url: 'https://api.example.test/prices',
+    checked: '2026-12-01',
+    ...extra,
+  };
+}
+
+describe('priceOf', () => {
+  const stub = (fields: Record<string, unknown> = {}) => ({
+    CURRENCY: '$',
+    _currency: null,
+    _prices: null,
+    _livePrices: null,
+    _cachedPrices: null,
+    DOC_PRICES: [] as object[],
+    priceFor(this: { _prices: Record<string, number> | null }, type: string) {
+      return this._prices?.[type] ?? null;
+    },
+    ...fields,
+  });
+
+  it('a live price beats the cache, and the cache beats the docs', () => {
+    const P = stub({
+      _livePrices: [rec('volume', 0.1)],
+      _cachedPrices: [rec('volume', 0.2), rec('ipv4', 0.5)],
+      DOC_PRICES: [
+        rec('volume', 0.3, { source: 'docs' }),
+        rec('ipv4', 0.7, { source: 'docs' }),
+        rec('objectStorage', 5, { source: 'docs' }),
+      ],
+    });
+    expect(priceOf(P, 'volume')).toEqual({
+      monthly: 0.1,
+      live: true,
+      asOf: '2026-12-01',
+      source: 'api',
+    });
+    expect(priceOf(P, 'ipv4')).toMatchObject({ monthly: 0.5, live: false, source: 'api' });
+    expect(priceOf(P, 'objectStorage')).toMatchObject({ monthly: 5, live: false, source: 'docs' });
+    expect(priceOf(P, 'ingressIp')).toBeNull();
+  });
+
+  it("a server's live price is the catalog's, else its cached record", () => {
+    const P = stub({
+      _prices: { cpx22: 9 },
+      _cachedPrices: [rec('server:cpx22', 8), rec('server:cx23', 4)],
+    });
+    expect(priceOf(P, 'server:cpx22', 'nbg1')).toMatchObject({ monthly: 9, live: true });
+    expect(priceOf(P, 'server:cx23', 'nbg1')).toMatchObject({ monthly: 4, live: false });
+  });
+
+  it('a location record wins over one priced everywhere, and another location is never used', () => {
+    const P = stub({
+      _livePrices: [
+        rec('volume', 0.1),
+        rec('volume', 0.14, { location: 'br-gru' }),
+        rec('ingressIp', 3, { location: 'fsn1' }),
+      ],
+    });
+    expect(priceOf(P, 'volume', 'br-gru')?.monthly).toBe(0.14);
+    expect(priceOf(P, 'volume', 'us-iad')?.monthly).toBe(0.1);
+    expect(priceOf(P, 'ingressIp', 'ash')).toBeNull();
+  });
+
+  it('a record in another currency than the account is missing, never converted', () => {
+    const P = stub({
+      _currency: '\u20ac',
+      _livePrices: [rec('ipv4', 0.6)],
+      DOC_PRICES: [
+        rec('objectStorage', 7.99, { source: 'docs' }),
+        rec('objectStorage', 6.49, { source: 'docs', currency: 'EUR' }),
+      ],
+    });
+    expect(priceOf(P, 'ipv4')).toBeNull();
+    expect(priceOf(P, 'objectStorage')?.monthly).toBe(6.49);
+  });
+
+  it('hourly units bill 730 hours, and an included record is 0 and never an estimate', () => {
+    const P = stub({
+      DOC_PRICES: [
+        rec('ipv4', 0.005, { unit: 'hour', source: 'docs' }),
+        rec('volume', 0.0001, { unit: 'gb-hour', source: 'docs' }),
+      ],
+    });
+    expect(priceOf(P, 'ipv4')?.monthly).toBeCloseTo(3.65, 10);
+    expect(priceOf(P, 'volume')?.monthly).toBeCloseTo(0.073, 10);
+    const Q = stub({ DOC_PRICES: [rec('ipv4', 0, { source: 'included' })] });
+    expect(priceOf(Q, 'ipv4')).toMatchObject({ monthly: 0, live: true, source: 'included' });
+  });
+
+  it('a record that is not a price prices nothing', () => {
+    const P = stub({
+      _livePrices: [rec('ipv4', 0), rec('volume', -1), rec('ingressIp', 3, { unit: 'year' })],
+    });
+    for (const item of ['ipv4', 'volume', 'ingressIp']) expect(priceOf(P, item)).toBeNull();
+  });
+});
+
+describe('estimates in a set', () => {
+  let restore: () => void;
+  afterEach(() => restore?.());
+
+  it('a failed live read falls back to the cache, and the set is est and cached', () => {
+    const P = HetznerProvider;
+    restore = seedCatalog(P, '2026-10-22/hetzner', { pricing: null });
+    // biome-ignore lint/suspicious/noExplicitAny: the cache loadPrices would set
+    (P as any)._cachedPrices = [rec('ipv4', 0.6, { location: 'nbg1' })];
+    expect(cheapestRoleSet(P, 'nbg1', ['compose'], { compose: 4 })).toEqual({
+      types: { compose: 'cpx22' },
+      monthly: 23.59,
+      est: true,
+      cached: true,
+    });
+  });
+
+  it('offline the picks keep declared order and the cache only prices them', () => {
+    const P = hetznerStub({ compose: ['cpx22', 'cx23'] });
+    P.getServerTypesForRegion = () => [
+      { name: 'cpx22', ram: 4 },
+      { name: 'cx23', ram: 4 },
+    ];
+    Object.assign(P, {
+      DOC_PRICES: [],
+      _livePrices: null,
+      _cachedPrices: [rec('server:cpx22', 22.99), rec('server:cx23', 4.99), rec('ipv4', 0.6)],
+    });
+    // cx23 is cheaper in the cache, but offline nothing says it is in stock.
+    expect(cheapestRoleSet(P, 'nbg1', ['compose'])).toEqual({
+      types: { compose: 'cpx22' },
+      monthly: 23.59,
+      est: true,
+      cached: true,
+    });
+  });
+
+  it('a documented price makes the set est but not cached', () => {
+    const P = ScalewayProvider;
+    restore = seedCatalog(P, '2026-10-22/scaleway');
+    const set = cheapestRoleSet(P, 'fr-par-1', ['compose']);
+    expect(set).toMatchObject({ est: true, cached: false });
+    expect(formatMonthlyLabel(P, set as { monthly: number; est: boolean })).toMatch(
+      /^\u20ac\d+\.\d\d\/mo est$/,
+    );
+    expect(formatMonthlyLabel(P, { monthly: 7, est: false })).toBe('\u20ac7.00/mo');
   });
 });

@@ -1,0 +1,87 @@
+{
+  "provider": "linode",
+  "captured": "2026-12-03",
+  "source": "GET /v4/volumes/types, /v4/networking/reserved/ips/types and /v4/object-storage/types (public), by path",
+  "note": "Public price data, no account identifiers.",
+  "paths": {
+    "/volumes/types": [
+      {
+        "id": "volume",
+        "label": "Storage Volume",
+        "price": {
+          "hourly": 0.00015,
+          "monthly": 0.1
+        },
+        "region_prices": [
+          {
+            "id": "id-cgk",
+            "hourly": 0.00018,
+            "monthly": 0.12
+          },
+          {
+            "id": "br-gru",
+            "hourly": 0.00021,
+            "monthly": 0.14
+          }
+        ],
+        "transfer": 0
+      }
+    ],
+    "/networking/reserved/ips/types": [
+      {
+        "id": "reserved-ipv4",
+        "label": "Reserved IPv4",
+        "price": {
+          "hourly": 0.0068,
+          "monthly": null
+        },
+        "region_prices": [],
+        "transfer": 0
+      }
+    ],
+    "/object-storage/types": [
+      {
+        "id": "objectstorage",
+        "label": "Object Storage",
+        "price": {
+          "hourly": 0.0075,
+          "monthly": 5.0
+        },
+        "region_prices": [
+          {
+            "id": "id-cgk",
+            "hourly": 0.0075,
+            "monthly": 5.0
+          },
+          {
+            "id": "br-gru",
+            "hourly": 0.0075,
+            "monthly": 5.0
+          }
+        ],
+        "transfer": 1000
+      },
+      {
+        "id": "objectstorage-overage",
+        "label": "Object Storage Overage",
+        "price": {
+          "hourly": 0.02,
+          "monthly": null
+        },
+        "region_prices": [
+          {
+            "id": "id-cgk",
+            "hourly": 0.024,
+            "monthly": null
+          },
+          {
+            "id": "br-gru",
+            "hourly": 0.028,
+            "monthly": null
+          }
+        ],
+        "transfer": 0
+      }
+    ]
+  }
+}

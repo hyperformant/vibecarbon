@@ -1,7 +1,7 @@
 {
   "provider": "hetzner",
   "captured": "2026-10-22 (synthetic)",
-  "source": "Synthetic: the GET /v1/pricing shape for an account billed in EUR, trimmed to the fields parsePricing reads (currency, primary_ips). ash/hil differ from the EU so a per-location read is visible.",
+  "source": "Synthetic: the GET /v1/pricing shape for an account billed in EUR, trimmed to the fields parsePricing reads (currency, primary_ips, floating_ips, volume). ash/hil differ from the EU so a per-location read is visible.",
   "note": "Public pricing shape, no account identifiers.",
   "pricing": {
     "currency": "EUR",
@@ -10,19 +10,103 @@
       {
         "type": "ipv4",
         "prices": [
-          { "location": "fsn1", "price_monthly": { "net": "0.5000000000", "gross": "0.5950000000" } },
-          { "location": "nbg1", "price_monthly": { "net": "0.5000000000", "gross": "0.5950000000" } },
-          { "location": "hel1", "price_monthly": { "net": "0.5000000000", "gross": "0.5950000000" } },
-          { "location": "ash", "price_monthly": { "net": "0.5500000000", "gross": "0.6545000000" } },
-          { "location": "hil", "price_monthly": { "net": "0.5500000000", "gross": "0.6545000000" } }
+          {
+            "location": "fsn1",
+            "price_monthly": {
+              "net": "0.5000000000",
+              "gross": "0.5950000000"
+            }
+          },
+          {
+            "location": "nbg1",
+            "price_monthly": {
+              "net": "0.5000000000",
+              "gross": "0.5950000000"
+            }
+          },
+          {
+            "location": "hel1",
+            "price_monthly": {
+              "net": "0.5000000000",
+              "gross": "0.5950000000"
+            }
+          },
+          {
+            "location": "ash",
+            "price_monthly": {
+              "net": "0.5500000000",
+              "gross": "0.6545000000"
+            }
+          },
+          {
+            "location": "hil",
+            "price_monthly": {
+              "net": "0.5500000000",
+              "gross": "0.6545000000"
+            }
+          }
         ]
       },
       {
         "type": "ipv6",
         "prices": [
-          { "location": "fsn1", "price_monthly": { "net": "0.0000000000", "gross": "0.0000000000" } }
+          {
+            "location": "fsn1",
+            "price_monthly": {
+              "net": "0.0000000000",
+              "gross": "0.0000000000"
+            }
+          }
         ]
       }
-    ]
+    ],
+    "floating_ips": [
+      {
+        "type": "ipv4",
+        "prices": [
+          {
+            "location": "fsn1",
+            "price_monthly": {
+              "net": "3.0000000000",
+              "gross": "3.5700000000"
+            }
+          },
+          {
+            "location": "nbg1",
+            "price_monthly": {
+              "net": "3.0000000000",
+              "gross": "3.5700000000"
+            }
+          },
+          {
+            "location": "hel1",
+            "price_monthly": {
+              "net": "3.0000000000",
+              "gross": "3.5700000000"
+            }
+          },
+          {
+            "location": "ash",
+            "price_monthly": {
+              "net": "3.0000000000",
+              "gross": "3.5700000000"
+            }
+          },
+          {
+            "location": "hil",
+            "price_monthly": {
+              "net": "3.0000000000",
+              "gross": "3.5700000000"
+            }
+          }
+        ]
+      }
+    ],
+    "volume": {
+      "price_per_gb_month": {
+        "net": "0.0440000000",
+        "gross": "0.0523600000"
+      }
+    }
   }
 }

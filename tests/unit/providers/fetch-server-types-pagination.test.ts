@@ -35,7 +35,7 @@ type ProviderStatics = {
   SERVER_TYPES: unknown;
   _locationTypes: unknown;
   _currency?: unknown;
-  _ipv4Monthly?: unknown;
+  _pricingRecords?: unknown;
 };
 
 const hetznerOriginal: ProviderStatics = {
@@ -52,7 +52,7 @@ afterEach(() => {
   (HetznerProvider as unknown as ProviderStatics)._locationTypes = hetznerOriginal._locationTypes;
   // A live fetch also records the pricing read; put it back to the inherited null.
   delete (HetznerProvider as unknown as ProviderStatics)._currency;
-  delete (HetznerProvider as unknown as ProviderStatics)._ipv4Monthly;
+  (HetznerProvider as unknown as ProviderStatics)._pricingRecords = null;
   DigitalOceanProvider.SERVER_TYPES = doOriginal.SERVER_TYPES as never;
   (DigitalOceanProvider as unknown as ProviderStatics)._locationTypes = doOriginal._locationTypes;
   vi.unstubAllGlobals();

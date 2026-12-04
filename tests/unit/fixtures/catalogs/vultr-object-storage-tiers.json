@@ -1,0 +1,127 @@
+{
+  "provider": "vultr",
+  "captured": "2026-12-03 (synthetic)",
+  "source": "Synthetic: the GET /v2/object-storage/tiers shape (govultr ObjectStorageTier: sales_name, price, slug, locations[].region), with the $18 Standard tier recorded on 2026-10-22, a pricier Premium tier, and a Legacy tier sold nowhere (no locations), as on 2026-12-03.",
+  "note": "No account identifiers.",
+  "tiers": [
+    {
+      "id": 1,
+      "sales_name": "Legacy",
+      "price": 5,
+      "slug": "tier_legacy",
+      "locations": []
+    },
+    {
+      "id": 2,
+      "sales_name": "Standard",
+      "price": 18,
+      "slug": "tier_008h_0600m",
+      "locations": [
+        {
+          "id": 0,
+          "region": "ewr",
+          "hostname": "ewr1.vultrobjects.com",
+          "deploy": "yes"
+        },
+        {
+          "id": 1,
+          "region": "ord",
+          "hostname": "ord1.vultrobjects.com",
+          "deploy": "yes"
+        },
+        {
+          "id": 2,
+          "region": "lax",
+          "hostname": "lax1.vultrobjects.com",
+          "deploy": "yes"
+        },
+        {
+          "id": 3,
+          "region": "sjc",
+          "hostname": "sjc1.vultrobjects.com",
+          "deploy": "yes"
+        },
+        {
+          "id": 4,
+          "region": "ams",
+          "hostname": "ams1.vultrobjects.com",
+          "deploy": "yes"
+        },
+        {
+          "id": 5,
+          "region": "lhr",
+          "hostname": "lhr1.vultrobjects.com",
+          "deploy": "yes"
+        },
+        {
+          "id": 6,
+          "region": "sgp",
+          "hostname": "sgp1.vultrobjects.com",
+          "deploy": "yes"
+        },
+        {
+          "id": 7,
+          "region": "syd",
+          "hostname": "syd1.vultrobjects.com",
+          "deploy": "yes"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "sales_name": "Premium",
+      "price": 36,
+      "slug": "tier_010k_5000m",
+      "locations": [
+        {
+          "id": 0,
+          "region": "ewr",
+          "hostname": "ewr1.vultrobjects.com",
+          "deploy": "yes"
+        },
+        {
+          "id": 1,
+          "region": "ord",
+          "hostname": "ord1.vultrobjects.com",
+          "deploy": "yes"
+        },
+        {
+          "id": 2,
+          "region": "lax",
+          "hostname": "lax1.vultrobjects.com",
+          "deploy": "yes"
+        },
+        {
+          "id": 3,
+          "region": "sjc",
+          "hostname": "sjc1.vultrobjects.com",
+          "deploy": "yes"
+        },
+        {
+          "id": 4,
+          "region": "ams",
+          "hostname": "ams1.vultrobjects.com",
+          "deploy": "yes"
+        },
+        {
+          "id": 5,
+          "region": "lhr",
+          "hostname": "lhr1.vultrobjects.com",
+          "deploy": "yes"
+        },
+        {
+          "id": 6,
+          "region": "sgp",
+          "hostname": "sgp1.vultrobjects.com",
+          "deploy": "yes"
+        },
+        {
+          "id": 7,
+          "region": "syd",
+          "hostname": "syd1.vultrobjects.com",
+          "deploy": "yes"
+        }
+      ]
+    }
+  ]
+}

@@ -18,15 +18,14 @@
  * below them.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { parseHetznerExtras } from '../../../scripts/cost-grid.js';
 import { PROVIDERS } from '../../../src/lib/providers/index.js';
 import { ScalewayProvider } from '../../../src/lib/providers/scaleway.js';
 import {
   catalogPrice,
   cheapestDefaultRegion,
   cheapestRoleSet,
-  ipv4MonthlyAt,
   ROLE_MIN_RAM_GB,
+  recordMonthly,
 } from '../../../src/lib/sizing.js';
 import { parseTypePrices } from '../../e2e/metrics/hetzner-prices.js';
 import { seedCatalog } from '../helpers/catalog-fixtures.js';
@@ -287,32 +286,28 @@ describe('Scaleway product catalog prices that are not prices', () => {
 });
 
 describe('the other price parses', () => {
-  it("Hetzner's live IPv4 price of 0 is not read, so the static one stands", () => {
-    const { ipv4Monthly } = (PROVIDERS.hetzner as Json).parsePricing({
+  it("Hetzner's /v1/pricing prices of 0 give no record, and nothing stands in for them", () => {
+    const { records } = (PROVIDERS.hetzner as Json).parsePricing({
       pricing: {
         currency: 'EUR',
         primary_ips: [
           { type: 'ipv4', prices: [{ location: 'nbg1', price_monthly: { net: '0' } }] },
         ],
+        floating_ips: [
+          { type: 'ipv4', prices: [{ location: 'nbg1', price_monthly: { net: '0' } }] },
+        ],
+        volume: { price_per_gb_month: { net: '0.0000' } },
       },
     });
-    expect(ipv4Monthly).toBeNull();
-    const { IPV4_MONTHLY } = PROVIDERS.hetzner as Json;
-    expect(IPV4_MONTHLY).toBeGreaterThan(0);
-    expect(ipv4MonthlyAt({ IPV4_MONTHLY, _ipv4Monthly: ipv4Monthly }, 'nbg1')).toBe(IPV4_MONTHLY);
+    expect(records).toEqual([]);
   });
 
-  it("the cost grid's Hetzner floating IP and volume prices of 0 fall back to its table", () => {
-    expect(
-      parseHetznerExtras({
-        pricing: {
-          floating_ips: [
-            { type: 'ipv4', prices: [{ location: 'nbg1', price_monthly: { net: '0' } }] },
-          ],
-          volume: { price_per_gb_month: { net: '0.0000' } },
-        },
-      }),
-    ).toEqual({ floatingIpMonthly: null, volumePerGbMonthly: null });
+  it('a price record of 0 is no price, except IPv4 a server price includes', () => {
+    const record = { item: 'ipv4', amount: 0, currency: 'USD', unit: 'month', location: null };
+    expect(recordMonthly({ ...record, source: 'api' })).toBeNull();
+    expect(recordMonthly({ ...record, source: 'docs' })).toBeNull();
+    expect(recordMonthly({ ...record, source: 'included' })).toBe(0);
+    expect(recordMonthly({ ...record, amount: 0.6, source: 'included' })).toBeNull();
   });
 
   it('the e2e cost snapshot leaves a type priced 0 unpriced', () => {

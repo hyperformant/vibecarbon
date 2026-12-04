@@ -42,6 +42,8 @@ import {
   refusalReason,
   replaceWireguardPeerRules,
   SERVER_VIEW_EVENTS,
+  serverPriceRecords,
+  todayIso,
   WG_PORT,
   waitUntilServerUp,
 } from './base.js';
@@ -336,9 +338,44 @@ export class DigitalOceanProvider extends BaseProvider {
     return 'regular';
   }
 
-  // Every droplet's public IPv4 is included in its price
-  // (digitalocean.com/pricing/droplets, read 2026-10-22).
-  static IPV4_MONTHLY = 0;
+  static VOLUME_PRICING_URL = 'https://docs.digitalocean.com/products/volumes/details/pricing/';
+  static SPACES_PRICING_URL = 'https://docs.digitalocean.com/products/spaces/details/pricing/';
+
+  // The prices no DigitalOcean API states (BaseProvider.DOC_PRICES). Every
+  // droplet's public IPv4 is included in its price. The db PVC (10 GiB on
+  // do-block-storage) bills per GB, and Spaces has a flat base price.
+  static DOC_PRICES = [
+    {
+      item: 'ipv4',
+      amount: 0,
+      currency: 'USD',
+      unit: 'month',
+      location: null,
+      source: 'included',
+      url: DigitalOceanProvider.PRICING_URL,
+      checked: '2026-10-22',
+    },
+    {
+      item: 'volume',
+      amount: 0.1,
+      currency: 'USD',
+      unit: 'gb-month',
+      location: null,
+      source: 'docs',
+      url: DigitalOceanProvider.VOLUME_PRICING_URL,
+      checked: '2026-10-22',
+    },
+    {
+      item: 'objectStorage',
+      amount: 5,
+      currency: 'USD',
+      unit: 'month',
+      location: null,
+      source: 'docs',
+      url: DigitalOceanProvider.SPACES_PRICING_URL,
+      checked: '2026-10-22',
+    },
+  ];
 
   // Prices are in USD.
   static CURRENCY = '$';
@@ -523,6 +560,18 @@ export class DigitalOceanProvider extends BaseProvider {
     return loadCatalog(DigitalOceanProvider, () =>
       walkPages(apiToken, '/sizes?per_page=200', 'sizes'),
     );
+  }
+
+  /**
+   * The price records (BaseProvider.fetchPrices): the droplet prices of
+   * `/v2/sizes`, the same in every region. No other DigitalOcean price has
+   * an API (DOC_PRICES).
+   * @param {string} apiToken
+   * @returns {Promise<object[]>}
+   */
+  static async fetchPrices(apiToken) {
+    await DigitalOceanProvider.fetchServerTypes(apiToken);
+    return serverPriceRecords(DigitalOceanProvider, 'USD', '/sizes', todayIso());
   }
 
   /**
