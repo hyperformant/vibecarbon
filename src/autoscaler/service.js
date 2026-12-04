@@ -133,7 +133,12 @@ export function buildHandlers({ getGroupManager, configWatcher, provider, log })
 
     NodeGroupNodes: async (call, callback) => {
       try {
-        callback(null, { instances: manager.nodeGroupNodes(call.request.id) });
+        const { id } = call.request;
+        if (!manager.config.nodeGroups[id]) {
+          callback({ code: grpc.status.NOT_FOUND, details: `unknown node group "${id}"` });
+          return;
+        }
+        callback(null, { instances: manager.nodeGroupNodes(id) });
       } catch (err) {
         callback(internalError(err));
       }
