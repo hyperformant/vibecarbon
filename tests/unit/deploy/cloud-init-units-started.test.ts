@@ -1,28 +1,18 @@
 import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { loadCloudInit } from '../../../src/lib/iac/cloud-init.js';
 import { REPO_ROOT, sourceFiles } from '../../_shared/source-files.js';
 
 // Regression guard: a systemd unit installed by cloud-init must be STARTED,
 // not merely enabled.
 //
-// master-init.sh installed floating-ip.service — a Type=simple loop that
-// re-adds the Hetzner Floating IP within 30s if networkd flushes it — and then
-// ran a bare `systemctl enable`. `enable` only arms a unit for the NEXT boot.
-// k8s masters are not rebooted, so for the node's entire life the single
-// `ip addr add` earlier in the script was the only thing holding the address,
-// and the watchdog the block exists to install never ran.
-//
-// Failure mode is silent and total: a netplan re-apply or a networkd
-// DHCP-renewal flush drops the /32, the kernel discards every packet destined
-// for the Floating IP (the cluster's public ingress —
-// hetzner-k8s.js's `FloatingIp('ingress')`), and nothing re-adds it. Every node
-// stays Ready, every pod healthy, kubectl clean.
-//
-// This is the boot-vs-whole-life class that #235 fixed for the private NIC.
-// _private-net-guard.sh got it right — enable THEN restart — which is what
-// makes the asymmetry visible in the first place.
+// `enable` only arms a unit for the NEXT boot, and k8s nodes are not rebooted:
+// a unit that guards a whole-life invariant and is only enabled never runs.
+// master-init.sh once installed a watchdog for the Hetzner Floating IP that
+// way, so nothing put the address back when networkd flushed it, while every
+// node stayed Ready and kubectl looked clean. (That watchdog is gone:
+// networkd owns the address now, tests/unit/deploy/hand-added-address-census.test.ts.)
+// _private-net-guard.sh is the shape to copy: enable THEN restart.
 //
 // SCOPE. Only carbon/cloud-init/, where units are installed during boot and
 // nothing later starts them. Deliberately NOT the deploy-time units:
@@ -71,19 +61,5 @@ describe('cloud-init starts the units it installs', () => {
         '`enable --now`, or start it explicitly on the next line:\n  ' +
         offenders.join('\n  '),
     ).toEqual([]);
-  });
-
-  it('the Floating IP watchdog specifically is started at install time', () => {
-    const master = loadCloudInit('master-init.sh');
-    expect(master).toMatch(/systemctl\s+enable\s+--now\s+floating-ip\.service/);
-  });
-
-  it('DigitalOcean installs no Floating-IP unit (its Reserved IP needs no OS binding)', () => {
-    // Parity check, not a copy: DO's Reserved IP is provider-managed and
-    // terminates at Traefik, so there is no address for the OS to hold and no
-    // watchdog to start. If a DO floating-ip unit is ever added, it needs the
-    // same --now treatment and this assertion should become one.
-    const doMaster = loadCloudInit('do-master-init.sh');
-    expect(doMaster).not.toMatch(/floating-ip\.service/);
   });
 });

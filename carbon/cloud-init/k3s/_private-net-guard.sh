@@ -24,11 +24,15 @@
 # and no `ip` (src/autoscaler/groups.js), so Hetzner picks their address at
 # create time and no constant exists for them.
 #
-# systemd loop + `ip addr add` rather than a netplan drop-in: Hetzner's docs
-# require uninstalling/deactivating hc-utils before hand-writing static config
-# (its DHCP client otherwise fights it), and a netplan drop-in can clobber
-# cloud-init's own config - see master-init.sh's floating-ip.service, which
-# chose this same mechanism for the same reason.
+# A watchdog rather than a static address of our own: Hetzner's docs require
+# uninstalling/deactivating hc-utils before hand-writing static config (its
+# DHCP client otherwise fights it), and a second netplan file can clobber
+# cloud-init's own config. This is not the Floating IP's case
+# (_hetzner-floating-ip.sh): that address had no owner and now has networkd;
+# this one has an owner, hc-utils' DHCP client, and the fault guarded here is
+# that owner losing its lease. A networkd restart does not remove this address
+# (measured 2026-12-04 on a hetzner/k8s node: 10.0.1.1 stayed while the
+# hand-added Floating IP went).
 # ===========================================================================
 
 # Record the known-good configuration the guard restores. Gateway/network come

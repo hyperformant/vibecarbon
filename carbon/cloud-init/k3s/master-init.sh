@@ -12,41 +12,7 @@ set -euo pipefail
 REGISTRY_IP=10.0.1.1
 # @include _k3s-registries.sh
 
-# Configure Floating IP on the OS so the kernel accepts packets destined for it.
-# Hetzner routes the Floating IP to this server at the network level, but without
-# a local address binding the kernel drops the packets.
-# Use `ip addr add` instead of netplan - a separate netplan file that redefines
-# ethernets.eth0 can override Hetzner's cloud-init config and drop the primary IP.
-ip addr add ${floating_ip}/32 dev eth0 2>/dev/null || true
-
-# Persist across reboots via a long-running systemd service (netplan-safe).
-# Must be Type=simple (not oneshot) so it survives DHCP renewals - when networkd
-# re-applies the cloud-init netplan config it can flush manually-added addresses.
-# The loop re-adds the floating IP within 30 seconds if that happens.
-cat > /etc/systemd/system/floating-ip.service << FIPEOF
-[Unit]
-Description=Maintain Hetzner Floating IP
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=simple
-ExecStart=/bin/bash -c 'while true; do if ! ip addr show eth0 | grep -q "${floating_ip}"; then ip addr add ${floating_ip}/32 dev eth0 && echo "Floating IP re-added"; fi; sleep 30; done'
-Restart=always
-RestartSec=5
-
-[Install]
-WantedBy=multi-user.target
-FIPEOF
-systemctl daemon-reload
-# `--now`, not a bare `enable`: enable only arms the unit for the NEXT boot, and
-# these masters are not rebooted. Without it the `ip addr add` above is the only
-# thing holding the address for the node's entire life, and the 30s re-add loop
-# this block exists to install never runs - a netplan re-apply or a networkd
-# DHCP-renewal flush then drops the Floating IP for good, taking public ingress
-# down while every node stays Ready and kubectl looks clean.
-# Same shape as _private-net-guard.sh, which enables THEN starts its watchdog.
-systemctl enable --now floating-ip.service || true
+# @include _hetzner-floating-ip.sh
 
 # Node addresses: the public IP k3s installs with, and the private NIC.
 # @include _hetzner-node-ips.sh

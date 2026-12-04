@@ -144,6 +144,13 @@ describe('shared snippets census', async () => {
     vultr: ['_vultr-metadata.sh'],
     scaleway: ['_scaleway-metadata.sh'],
   };
+  // Hetzner's Floating IP is the one ingress address a node is not given by
+  // its provider's own network config (Linode's reserved IP and Scaleway's
+  // flexible IP are the instance's public address; DigitalOcean and Vultr
+  // have none), so only its master binds one.
+  const MASTER_BY_PROVIDER: Record<string, string[]> = {
+    hetzner: ['_hetzner-floating-ip.sh'],
+  };
   const boot = await k8sBootScripts();
   const rows = bootScriptFiles().map((file) => {
     const owners = boot.filter(({ files }) => files.includes(file));
@@ -152,7 +159,12 @@ describe('shared snippets census', async () => {
     return {
       file,
       owners,
-      needs: [...EVERY_SCRIPT, ...BY_ROLE[kind], ...(BY_PROVIDER[provider] ?? [])],
+      needs: [
+        ...EVERY_SCRIPT,
+        ...BY_ROLE[kind],
+        ...(BY_PROVIDER[provider] ?? []),
+        ...(kind === 'master' ? (MASTER_BY_PROVIDER[provider] ?? []) : []),
+      ],
     };
   });
 
