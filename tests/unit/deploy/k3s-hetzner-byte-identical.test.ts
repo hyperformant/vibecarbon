@@ -9,11 +9,7 @@
  * before the outputs existed) passes none, so both paths must render the
  * same autoscaler config.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-
-const H = vi.hoisted(() => ({
-  lastBuildLocalImageOptions: null as Record<string, unknown> | null,
-}));
+import { describe, expect, it, vi } from 'vitest';
 
 // buildAppImage delegates to buildLocalImage (src/lib/deploy/image.js) for
 // the actual `docker build` shell-out — mocked here so the pin exercises
@@ -23,10 +19,9 @@ vi.mock('../../../src/lib/deploy/image.js', async (orig) => {
   const actual = (await orig()) as Record<string, unknown>;
   return {
     ...actual,
-    buildLocalImage: vi.fn(async (_projectDir: string, options: Record<string, unknown>) => {
-      H.lastBuildLocalImageOptions = options;
+    buildLocalImage: vi.fn(async () => {
       return {
-        tag: `${options.tagPrefix ?? 'vibecarbon-local'}/proj:abc1234-20260101000000`,
+        tag: `vibecarbon-local/proj:abc1234-20260101000000`,
         gitSha: 'abc1234',
         isDirty: false,
       };
@@ -40,10 +35,6 @@ const { renderCarbonAutoscalerConfig, buildAppImage } = await import(
 const { HetznerProvider } = await import('../../../src/lib/providers/hetzner.js');
 
 describe('M3 Task 2 — Hetzner byte-identical pin', () => {
-  beforeEach(() => {
-    H.lastBuildLocalImageOptions = null;
-  });
-
   it('renderCarbonAutoscalerConfig(HetznerProvider): the 10.0.1.1 default and an explicit masterPrivateIp render the same config', async () => {
     const args = {
       k3sVersion: 'v1.37.2+k3s1',
@@ -77,7 +68,6 @@ describe('M3 Task 2 — Hetzner byte-identical pin', () => {
     // program exports the static 10.0.1.1, so the ref the pods run is the
     // same bytes as before.
     const built = await buildAppImage('/tmp/proj', 'proj', false, undefined);
-    expect(H.lastBuildLocalImageOptions?.tagPrefix).toBeUndefined();
     const { registryImageTag } = await import('../../../src/lib/deploy/k8s/image-delivery.js');
     expect(registryImageTag(built.tag, '10.0.1.1')).toBe(
       '10.0.1.1:5000/proj:abc1234-20260101000000',

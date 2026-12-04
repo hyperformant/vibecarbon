@@ -194,7 +194,6 @@ describe('buildLocalImage', () => {
       {
         projectName: 'myproj',
         timestamp: '20260425143000',
-        tagPrefix: '10.0.1.1:5000',
         buildArgs: { VITE_PUBLIC_URL: 'https://x.example' },
       },
     ]) {
