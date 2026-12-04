@@ -34,9 +34,12 @@ describe('cluster diagnostics: local-registry', () => {
 
   it('is not gated on the not-Ready pod expression', () => {
     // The whole point: a Ready-but-erroring registry must still be dumped.
-    // `field-selector=status.phase` is how notReadyPodsExpr narrows pods.
-    const argv = JSON.stringify(registryCmd?.argv ?? []);
-    expect(argv).not.toContain('field-selector');
+    // notReadyPodsExpr is a `bad=$(...)` fan-out over an awk split of the
+    // READY column; the registry command selects by its label alone.
+    const script = (registryCmd?.argv ?? []).join(' ');
+    expect(script).not.toContain('bad=$(');
+    expect(script).not.toContain('split($2');
+    expect(script.match(/-l \S+/g)).toEqual(['-l app=local-registry']);
   });
 
   it('fetches deep and filters probe noise so the error window survives the tail', () => {

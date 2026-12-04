@@ -343,14 +343,15 @@ describe('budgets are keyed on provider + mode + class', () => {
     );
   });
 
-  it('linode/k8s-ha has a seeded budget until its first cold deploy passes', () => {
-    const row = budgetFor(DEPLOY_BUDGET_TABLE, 'k8s-ha', {
-      provider: 'linode',
-      cpuClass: 'standard',
-    });
-    expect(row?.row).toBe('linode/k8s-ha/standard');
-    // Seeded or calibrated, never missing: the first run is judged, not failed.
-    expect(row?.ownedS).toBeGreaterThan(0);
+  it('every provider has a budget for each mode it supports, on its default class', () => {
+    // Seeded or calibrated, never missing: a first run is judged, not failed.
+    for (const [provider, Provider] of Object.entries(PROVIDERS)) {
+      const cpuClass = deployCpuClass(provider, Provider.DEFAULT_TYPE);
+      for (const mode of Provider.SUPPORTED_TIERS as DeployMode[]) {
+        const row = budgetFor(DEPLOY_BUDGET_TABLE, mode, { provider, cpuClass });
+        expect(row?.ownedS, `${provider}/${mode}/${cpuClass}`).toBeGreaterThan(0);
+      }
+    }
   });
 
   it('vultr/k8s and vultr/k8s-ha have a seeded budget until their first cold deploy passes', () => {
