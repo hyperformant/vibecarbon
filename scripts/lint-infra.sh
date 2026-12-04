@@ -4,8 +4,8 @@
 # image pinned in .github/lint-tools/Dockerfile, so CI and a laptop run the
 # same version and nothing has to be installed beyond Docker.
 #
-#   pnpm lint:infra                 all four
-#   pnpm lint:infra shell workflows any subset: shell workflows docker secrets
+#   pnpm lint:infra                 all five
+#   pnpm lint:infra shell workflows any subset: shell workflows docker secrets k8s
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
@@ -73,18 +73,43 @@ lint_secrets() {
     --config /repo/.gitleaks.toml --log-opts="$base..HEAD"
 }
 
+# Every kustomization a deploy applies, rendered as the deploy renders it,
+# built, and checked against the schemas of the Kubernetes version
+# vibecarbon installs (K3S_VERSION). -strict refuses unknown fields, the
+# typo kubectl would only report on a real cluster. CRDs (cert-manager,
+# Traefik) come from the datreeio catalog.
+lint_k8s() {
+  local tree built version status=0 d
+  tree="$(mktemp -d)"
+  built="$(mktemp -d)"
+  # shellcheck disable=SC2064
+  trap "rm -rf '$tree' '$built'" RETURN
+  node scripts/render-k8s-manifests.mjs "$tree"
+  version="$(sed -nE "s/^export const K3S_VERSION = 'v([0-9.]+)\+k3s[0-9]+';/\1/p" src/lib/images.js)"
+  while IFS= read -r d; do
+    docker run --rm -v "$tree:/t:ro" "$(image kubectl)" kustomize "/t/$d" \
+      >"$built/$(echo "$d" | tr / _).yaml" || status=1
+  done < <(cd "$tree" && find . -name kustomization.yaml -not -path './k8s/base/*/*' \
+    -printf '%h\n' | sed 's|^\./||' | sort)
+  docker run --rm -v "$built:/m:ro" "$(image kubeconform)" -strict -summary \
+    -kubernetes-version "$version" -schema-location default \
+    -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+    /m || status=1
+  return "$status"
+}
+
 targets=("$@")
-[ ${#targets[@]} -gt 0 ] || targets=(shell workflows docker secrets)
+[ ${#targets[@]} -gt 0 ] || targets=(shell workflows docker secrets k8s)
 
 status=0
 for target in "${targets[@]}"; do
   case "$target" in
-    shell | workflows | docker | secrets)
+    shell | workflows | docker | secrets | k8s)
       echo "== $target"
       "lint_$target" || status=1
       ;;
     *)
-      echo "unknown target: $target (shell, workflows, docker, secrets)" >&2
+      echo "unknown target: $target (shell, workflows, docker, secrets, k8s)" >&2
       exit 2
       ;;
   esac

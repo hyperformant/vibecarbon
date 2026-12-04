@@ -99,9 +99,10 @@ jobs:
       - name: Duplicated code
         run: pnpm dupes
 
-      # Shell scripts, these workflows, Dockerfiles, and a secret scan of the
-      # branch's own commits. Linter versions: .github/lint-tools/Dockerfile.
-      - name: Lint shell, workflows, Dockerfiles and secrets
+      # Shell scripts, these workflows, Dockerfiles, a secret scan of the
+      # branch's own commits, and the k8s manifests against their schemas.
+      # Linter versions: .github/lint-tools/Dockerfile.
+      - name: Lint shell, workflows, Dockerfiles, secrets and k8s manifests
         run: pnpm lint:infra
 
   unit:
