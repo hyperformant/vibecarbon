@@ -926,7 +926,7 @@ async function runE2E(overrides?: Partial<RunnerOptions>): Promise<RunnerResult>
     // suffix is cheap insurance. Retries get a fresh timestamp + suffix so
     // the project dir / Hetzner names don't collide with the first attempt's
     // residue (sweep should have cleared, but cheap insurance).
-    const timestamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const timestamp = `${Date.now()}-${randomUUID().slice(0, 6)}`;
     const projectName = `${scratchNamePrefix()}${mode}-${timestamp}`;
     const projectDir = join(tempDir, projectName);
     const scenarioId = randomUUID();
