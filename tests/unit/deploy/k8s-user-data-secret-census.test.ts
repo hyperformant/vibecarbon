@@ -1,26 +1,17 @@
 /**
- * Census: no k8s node's user data carries the provider API token.
+ * Census: no k8s node's user data carries the provider API token. Pulumi
+ * state (sealed, readable with the passphrase), the provider (for the
+ * server's life) and its metadata service all expose user data, so the boot
+ * scripts take no credential but the k3s join token, which joins agents only
+ * (`--agent-token`, k3s-server-flags.test.ts); the cloud Secrets come from
+ * applyCloudSecrets (k8s-cloud-secrets.test.ts).
  *
- * User data is not a secret store. Pulumi keeps it in the stack's state,
- * sealed with the project's state passphrase (tests/unit/iac/state-secret-
- * census.test.ts), so anyone with the passphrase reads it; the provider keeps
- * it for the server's life, and its metadata service hands it to anything on
- * the box that asks. The k3s masters used to
- * render the provider API token into theirs, for the kube-system Secrets the
- * cloud controller and CSI driver read; deployK3s now applies those Secrets
- * from the operator's machine on every deploy (applyCloudSecrets,
- * tests/unit/deploy/k8s-cloud-secrets.test.ts), so the boot scripts take no
- * credential but the k3s join token. And that token now joins agents only
- * (`--agent-token`, tests/unit/deploy/k3s-server-flags.test.ts).
- *
- * What this file proves, for every k8s provider:
- *   - templates: every placeholder in carbon/cloud-init/k3s/ that names a
- *     credential is `k3s_token`, and no boot script creates a Secret;
- *   - programs: each k8s program, RUN under Pulumi's mock runtime (no cloud)
- *     with a sentinel apiToken, records no resource input that holds it, user
- *     data included and read through its secret wrapper, and renders every
- *     node's user data with no placeholder left, sealed, and carrying the k3s
- *     token it was given.
+ * For every k8s provider: every credential placeholder in carbon/cloud-init/k3s/
+ * is `k3s_token` and no boot script creates a Secret; each k8s program, run
+ * under Pulumi's mock runtime with a sentinel apiToken, records no input that
+ * holds it, and renders every node's user data sealed, fully substituted, with
+ * the k3s token it was given.
+ * Why: docs/decisions/2026-11-12-state-is-encrypted-per-project-and-tokens-leave-user-data.md
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

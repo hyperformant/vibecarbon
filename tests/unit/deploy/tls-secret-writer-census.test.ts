@@ -1,34 +1,17 @@
 /**
- * Census: every code path that creates or replaces Secret/vibecarbon-tls goes
- * through buildRestoredTlsSecret (src/lib/deploy/tls-snapshot.js).
- *
- * Why. cert-manager v1.21.3 keeps Secrets labelled
- * `controller.cert-manager.io/fao: "true"` in a typed informer cache and every
- * other Secret in a metadata-only cache (internal/informers/
- * core_filteredsecrets.go). A Secret that gains or loses the label moves from
- * one cache to the other, and in that moment the lister's Get answers
- * NotFound. On a real DO cluster a restored Secret written without the label
- * was labelled by cert-manager's SecretsManager right after the Certificate
- * was applied, and 0.6 s later the trigger controller logged "Certificate must
- * be re-issued ... reason=DoesNotExist" and issued a new certificate.
- * buildRestoredTlsSecret writes the label and every annotation cert-manager
- * would add, so a writer that builds the Secret any other way brings the
- * re-issue back.
- *
- * Rules, over every text file under src/, carbon/, scripts/ and services/:
- *   1. A Secret manifest (`kind: Secret` in YAML, `"kind": "Secret"` in JSON,
- *      a JS object literal on one line or many) named vibecarbon-tls,
- *      literally or through a constant of the same file holding that name,
- *      appears only in tls-snapshot.js.
- *   2. No imperative kubectl write names the Secret: `create secret tls`, or
- *      `create|patch|label|annotate|replace|edit|apply` then `secret` then
- *      vibecarbon-tls (or such a constant, or `secret/<name>`), on one shell
- *      line or spread over a multi-line argv array. Each would write or
- *      rewrite its labels around the builder.
- *   3. buildRestoredTlsSecret is called only by restoreK8sTlsSecret
- *      (tls-restore.js), whose create/replace sends that manifest; and
- *      restoreK8sTlsSecret is called only by the deploy (k3s.js) and the
- *      failover promotion (failover.js).
+ * Census: every path that creates or replaces Secret/vibecarbon-tls goes
+ * through buildRestoredTlsSecret (src/lib/deploy/tls-snapshot.js), which
+ * writes cert-manager's `controller.cert-manager.io/fao` label and its
+ * annotations: a Secret that gains the label moves between cert-manager's
+ * caches, reads NotFound for a moment, and the certificate is re-issued.
+ * Over every text file under src/, carbon/, scripts/ and services/:
+ *   1. a vibecarbon-tls Secret manifest (named literally or via a same-file
+ *      constant; YAML, JSON or a JS object) appears only in tls-snapshot.js;
+ *   2. no imperative kubectl write names the Secret (`create secret tls`, or
+ *      create/patch/label/annotate/replace/edit/apply of it, even multi-line);
+ *   3. buildRestoredTlsSecret is called only by restoreK8sTlsSecret, which
+ *      only the deploy (k3s.js) and failover promotion (failover.js) call.
+ * Why: docs/decisions/2026-10-31-certificates-are-reused-and-first-issuance-does-not-block.md
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';

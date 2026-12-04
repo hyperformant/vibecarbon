@@ -1,51 +1,16 @@
 /**
- * The CLI hands the provider API token to the cluster after boot.
- *
- * A k8s cluster's cloud controller and CSI driver read the provider API token
- * from kube-system Secrets. The master's boot script used to be their only
- * source, which put the token in the master's user data: the provider keeps
- * that for the server's life, and Pulumi kept it in its state in plaintext (it
- * seals it now, lib/iac/state-seal.js). deployK3s now applies the same Secrets
- * itself (applyCloudSecrets), on every deploy, once the apiserver serves, so
- * the boot script can stop carrying the token.
- *
- * What this file proves:
- *   - census: each k8s provider's k8sCloudSecrets names exactly the Secrets
- *     and keys the upstream manifests its master boot script applies
- *     require (a record of their secretKeyRefs,
- *     tests/_shared/cloud-secret-readers.ts, held to the URLs the script
- *     applies), each holding the token, and every reference reads one of
- *     them; the boot script itself creates no Secret; the cluster autoscaler
- *     reads only its own Secret; a provider without a k8s tier hands over
- *     nothing;
- *   - applyCloudSecrets: one `kubectl apply --server-side --force-conflicts
- *     --field-manager=vibecarbon-cli -f -`, with every Secret on stdin; the
- *     token never on argv, never in a log line or the error; no token
- *     refuses before kubectl runs, saying what to do next; a first deploy
- *     is one read per Secret and that apply, nothing else;
- *   - the token check: a token the Secrets don't hold yet (a rotation, or a
- *     first deploy) is read against the cluster's master with each k8s
- *     provider's own getServer, once, before anything is listed or applied;
- *     a 401, 403 or 404, another server, a failed read or no master id
- *     refuses with every Secret as it was, naming the variable and where it
- *     came from; Secrets that already hold the token make no call;
- *   - restarts: each Secret is read before the apply, its values kept as
- *     keyed digests and never printed; a Secret this deploy changes restarts
- *     exactly the workloads that read it (found from their pod templates,
- *     secretReaders); an unchanged one, or one it creates, restarts nothing
- *     and lists nothing (the kubelet starts a reader waiting for a new one,
- *     tests/integration/docker/k8s-secret-readers-restart.test.ts); a failed
- *     restart fails the deploy with the command to run;
- *   - deployK3s: the call has its own perf span, runs after the control-plane
- *     gate and the restore-marker read, before the k3s-apply skip gate, in a
- *     block no condition guards, so a first deploy, a warm redeploy, `deploy
- *     -restore` and the k8s-ha standby all run it. Source-level, as the other
- *     deployK3s ordering guards (k3s-deploy-markers.test.ts): deployK3s needs
- *     Pulumi, ssh and a cluster to run. Biome's formatter is part of `pnpm
- *     lint`, so indentation is nesting here.
- *
- * What the server-side apply does on a real apiserver:
+ * applyCloudSecrets hands the provider API token to the cluster on every
+ * deploy, after boot, so no master's user data carries it. Proves: each k8s
+ * provider's k8sCloudSecrets names exactly the Secrets and keys its upstream
+ * manifests read (tests/_shared/cloud-secret-readers.ts); one server-side
+ * apply, every Secret on stdin, the token never on argv or in a log; a new
+ * token is checked against the master (getServer) before any apply, and a
+ * 401/403/404 refuses; a changed Secret restarts exactly its readers
+ * (secretReaders); deployK3s runs it unguarded, after the control-plane gate
+ * and restore-marker read, before the k3s-apply skip gate (read from source,
+ * where Biome's formatting makes indentation nesting). On a real apiserver:
  * tests/integration/docker/k8s-cloud-secrets-takeover.test.ts.
+ * Why: docs/decisions/2026-11-12-state-is-encrypted-per-project-and-tokens-leave-user-data.md
  */
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';

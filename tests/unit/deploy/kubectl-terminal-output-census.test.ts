@@ -1,26 +1,16 @@
 /**
- * kubectl's own lines go to the deploy log, never the terminal.
+ * kubectl's own lines go to the deploy log, never the terminal (proof run 3,
+ * 2026-12-01: `patched (no change)` on every handover, and outputs glued into
+ * one line because the ssh path trims the trailing newline).
  *
- * Proof run 3 (2026-12-01) saw raw kubectl output between the CLI's own
- * lines: `deployment.apps/app patched (no change)` on every handover of the
- * primary, and in the deploy, outputs glued into one line
- * (`deployment.apps/cluster-autoscaler configureddeployment.apps/cluster-autoscaler patched`).
- *
- * The mechanism was one helper: runKubectlWithRetry wrote kubectl's stdout
- * to process.stdout after every call, and its ssh path (`on`, the master)
- * hands back output with the trailing newline trimmed, so two calls in a row
- * printed as one line. Three spawns in k3s.js bypassed it with inherited
- * stdout (the cert-manager wait, the app rollout, the Traefik rollout), which
- * also kept their lines out of the deploy log.
- *
- * Two arms:
- *   - behavioral: runKubectlWithRetry, on this machine and on the master,
- *     writes nothing of kubectl's stdout to the terminal and each output to
- *     the deploy log on its own line;
- *   - census: every call in src/ that spawns kubectl (runCommand,
- *     runCommandAsync, spawn, spawnSync, execFile, execFileSync, sshRun,
- *     sshKubectl) keeps its stdout off the terminal, or is listed below with
- *     why it shows it. Each detector is bitten by a synthetic source.
+ *   - behavioral: runKubectlWithRetry, locally and on the master, writes none
+ *     of kubectl's stdout to the terminal and each output to the deploy log on
+ *     its own line;
+ *   - census: every src/ call that spawns kubectl (runCommand, runCommandAsync,
+ *     spawn, spawnSync, execFile, execFileSync, sshRun, sshKubectl) keeps
+ *     stdout off the terminal, or is listed below with why. Each detector is
+ *     bitten by a synthetic source.
+ * Why: docs/decisions/2026-12-01-what-ci-cd-proof-run-3-found-true-previews-quiet-kubectl.md
  */
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

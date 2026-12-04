@@ -1,28 +1,13 @@
 /**
  * Every line the destroy preview marks as deleted is a deletion this destroy
- * performs for that environment.
- *
- * Proof run 3 (2026-12-01): the preview listed "GitHub: • Environment: e4"
- * under "This will permanently delete", while destroy changes nothing at
- * GitHub (its help says so). The line was a leftover: destroy deleted the k8s
- * environment's GitHub Environment from the first public release (32afb12d,
- * deleteGitHubEnvironment) until #591 removed that step, its summary line
- * and its plan entry, but not the preview line.
- *
- * So the rule holds for each kind of line, not this one: the preview is drawn
- * over every shape of record (tier, provider, DNS, app bucket, app key,
- * backups, -purge), each red bullet is read under its section, and its
- * section must name a teardown step that is in this tier's plan
- * (planDestroy) and deletes in this case. A new kind of red line with no step
- * here fails, with the line.
- *
- * And the other direction (review of #642): proof run 3's k8s-ha destroy
- * deleted two volumes and the pair's shared SSH key that the preview never
- * named. Every kind of thing a tier's teardown deletes gets a red line: each
- * resource type its provider's Pulumi program creates (read from the
- * program), and what the teardown deletes outside Pulumi. A new resource
- * type in a program, or a new category in destroy's summary, fails until
- * the preview says it.
+ * performs for that environment, and every kind of thing it deletes has a
+ * line. The preview is drawn over every record shape (tier, provider, DNS,
+ * app bucket, app key, backups, -purge); each red bullet's section must name
+ * a teardown step in this tier's plan (planDestroy) that deletes in this
+ * case. The other way (review of #642): every resource type the provider's
+ * Pulumi program creates, and what the teardown deletes outside Pulumi, gets
+ * a red line. A new kind of line, resource type or summary category fails.
+ * Why: docs/decisions/2026-12-01-what-ci-cd-proof-run-3-found-true-previews-quiet-kubectl.md
  */
 import { readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';

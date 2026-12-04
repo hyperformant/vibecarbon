@@ -1,51 +1,17 @@
 /**
- * Census: a wait that needs a cluster node other than the k3s server checks
- * first that the nodes joined, and every provider can say what it knows
- * about a server that did not.
- *
- * WHY (perf run 45922250720, hetzner/k8s-ha restore-deploy, 2026-11-27): the
- * primary's database server was created and never answered ssh or joined.
- * Nothing waited for it to join, so db-0 sat Pending for awaitDbRollout's
- * 900 s, the failure named only the pod, and the rig was destroyed before
- * anyone read Hetzner's view of the server (the second time: hit 1 was
- * 2026-11-06). The check is awaitNodesJoined (src/lib/deploy/k8s/node-join.js):
- * it stops at its own deadline naming the server, with the provider's status
- * and recent actions (BaseProvider.describeServerForDiagnosis).
- *
- * What this walks (vite's parseAst over every `.js` under src/, so a comment
- * never counts):
- *   - every provider in PROVIDERS owns describeServerForDiagnosis, or is in
- *     NO_SERVER_VIEW with the reason its API has no such read; each one reads
- *     only through BaseProvider._readForDiagnosis, which sends a GET and
- *     nothing else;
- *   - every call of a wait that needs a node other than the k3s server
- *     (NODE_WAITS) sits in a function registered in WAIT_SITES, which either
- *     runs the check before it, in its own body, or says why it needs none;
- *   - each call of the check says what NotReady it tolerates: a deploy's
- *     registered NotReady worker warns (DEPLOY_NOT_READY_WARNS), and nothing
- *     else does;
- *   - every function that reads the node list (`kubectl get nodes`) is in
- *     NODE_READERS: the check itself, or a single read that is not a wait. A
- *     new hand-rolled node poll lands here and must go through the check;
- *   - every call of the check passes `probeFromCluster`, the probe from the
- *     k3s server (node-join-probe.js), or is in PROBE_EXEMPT with why, and
- *     every call of the failover's worker wait hands it one (Vultr run
- *     45956890734: the provider said running while the server never
- *     answered, and nothing told a dead server from a broken network);
- *   - every call of the probe (clusterProbe) passes `readNode`, the read
- *     from the inside (node-join-read.js), built by nodeRead with the
- *     `secrets` it redacts, or is in READ_EXEMPT with why (Vultr run
- *     45994716507: the node answered port 22 on its private address and
- *     nothing on its public one, and only the guest could say why);
- *   - every provider's view carries its own public and private address for
- *     the server (`publicIp`, `privateIp`), driven by a fixture of that
- *     provider's real response (VIEW_FIXTURES), so the probe has the private
- *     address and the failure can say when the public one is not the
- *     address waited on; and its plan (`plan`: Hetzner `server_type.name`,
- *     DigitalOcean `size_slug`, Linode `type`, Vultr `plan`, Scaleway
- *     `commercial_type`, the fields each getServerSummary reads), which a
- *     refused volume attach logs beside it (Vultr runs 45940611622 and
- *     45966805225).
+ * Census: a wait that needs a node other than the k3s server first runs
+ * awaitNodesJoined (node-join.js), and every provider can describe a server
+ * that never joined. Walked with vite's parseAst over src/:
+ *   - each provider owns describeServerForDiagnosis (or NO_SERVER_VIEW, with
+ *     why), reading only through _readForDiagnosis (GET only);
+ *   - each NODE_WAITS call sits in a WAIT_SITES function that checks first or
+ *     says why not; only DEPLOY_NOT_READY_WARNS tolerates NotReady; every
+ *     `kubectl get nodes` reader is in NODE_READERS;
+ *   - each check passes `probeFromCluster` (or PROBE_EXEMPT), each probe
+ *     `readNode` with its `secrets` (or READ_EXEMPT);
+ *   - each view carries `publicIp`, `privateIp` and `plan`, from a fixture of
+ *     the provider's real response (VIEW_FIXTURES).
+ * Why: docs/decisions/2026-11-27-a-cluster-node-that-never-joins-fails-the-deploy-with-the.md
  */
 import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';

@@ -1,27 +1,14 @@
 /**
  * Census: no code restarts Traefik without first waiting out live ACME
- * challenges.
- *
- * Traefik serves the HTTP-01 token Let's Encrypt fetches for the k8s
- * Certificate, which the deploy creates before it restarts Traefik (k3s.js
- * applyK3sManifests, step 5 then step 10). A restart under a live challenge
- * closes port 80 while Let's Encrypt may be validating, and the order fails.
- * Every site that deletes the Traefik pod or restarts its Deployment must
- * call awaitAcmeChallengesSettled (acme-challenges.js) earlier in the same
- * function. Hetzner k8s-ha, CI run 42426102569, had nothing stopping it.
- *
- * Walks src/ and the template's deploy surfaces (scripts, workflows,
- * cloud-init). The inventory pins the sites there are today, so a new one is
- * reviewed against the rule the day it appears. The pilot standby's skip
- * (self-signed issuer, no challenge) is a runtime branch inside the one
- * guarded function, covered by k3s-apply-manifests-ordering.test.ts.
- * Each detector is bitten by a synthetic source below.
- *
- * Out of scope by design: compose's `docker compose restart traefik`
- * (compose/tls-restore.js, acme-role.js, scale.js). There Traefik is its own
- * ACME client and holds no cert-manager Challenge; it restarts to load a
- * certificate the restore just wrote, or to start or stop issuance on
- * purpose.
+ * challenges. Traefik serves the HTTP-01 token for the k8s Certificate, which
+ * the deploy creates before it restarts Traefik, and a restart under a live
+ * challenge fails the order (Hetzner k8s-ha, CI run 42426102569). Every site
+ * that deletes the Traefik pod or restarts its Deployment calls
+ * awaitAcmeChallengesSettled earlier in the same function. Walks src/ and the
+ * template's scripts, workflows and cloud-init; the inventory pins today's
+ * sites. The pilot standby's skip is covered by
+ * k3s-apply-manifests-ordering.test.ts. Out of scope: compose's `docker
+ * compose restart traefik`, where Traefik is its own ACME client.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';

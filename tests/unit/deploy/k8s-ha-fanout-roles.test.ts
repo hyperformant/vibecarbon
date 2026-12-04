@@ -1,25 +1,16 @@
 /**
- * Task 6: fan-out asymmetry + role↔stack mapping.
+ * Task 6: haK8sProvisionClusters fans out deployK3s twice, in parallel, with a
+ * deliberate asymmetry:
+ *   - primary: role 'primary', minWorkers/maxWorkers as configured;
+ *   - standby: role 'standby', minWorkers 0 (master + database only),
+ *     maxWorkers unchanged, caBoundsMin = the primary's minWorkers, so its
+ *     dormant autoscaler is pre-sized and a failover only flips replicas 0->1.
  *
- * haK8sProvisionClusters fans out deployK3s ×2 (primary + standby in
- * parallel). Pilot-light standby needs it to
- * produce a specific ASYMMETRY, not a symmetric HA pair:
- *   - primary: role 'primary', full sizing (minWorkers/maxWorkers as
- *     configured).
- *   - standby: role 'standby', minWorkers 0 (no Pulumi-provisioned worker
- *     nodes — just master + database), maxWorkers carried through unchanged,
- *     and caBoundsMin set to the PRIMARY's minWorkers (dormant CA bounds —
- *     the standby's cluster-autoscaler is rendered pre-sized for promotion
- *     day so a failover only has to flip its replica count 0→1, never
- *     re-render --nodes).
- *
- * It also owns the role↔stack MAPPING: stacks are cluster identities named
- * at birth ("e4-primary"/"e4-standby"); roles flip at failover, and failover
- * persists the swap under envConfig.ha.{primary,standby}.stack. A redeploy
- * after a failover must follow that persisted mapping (via
- * options.haStacks) for BOTH the stack name AND region fed to deployK3s —
- * otherwise it would re-warm the dormant pilot cluster and zero out the one
- * actually serving traffic.
+ * It also owns the role-to-stack mapping: stacks are named at birth
+ * ("e4-primary"/"e4-standby") and failover persists the swap under
+ * envConfig.ha.{primary,standby}.stack. A redeploy after a failover follows it
+ * (options.haStacks) for both stack name and region, or it would re-warm the
+ * dormant cluster and zero the serving one.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 

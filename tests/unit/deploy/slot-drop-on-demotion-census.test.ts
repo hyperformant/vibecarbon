@@ -1,28 +1,16 @@
 /**
  * Every demotion drops the old primary's inactive replication slots
- * (HA-correctness Task 7, H5).
+ * (HA-correctness Task 7, H5), or they pin WAL until max_slot_wal_keep_size.
+ * Both paths run DROP_INACTIVE_SLOTS_SQL: demoteComposeWalgRole (failover,
+ * scale, the retired fence) and demoteK8sWalgRole (failover's demotion, its
+ * abort, the retired fence). It works with default_transaction_read_only=on
+ * (verified on postgres:17.11-walg3.0.9-r2).
  *
- * After a failover the old primary still holds the slot its standby streamed
- * through. Nobody streams from it any more, so it is inactive, and it would pin
- * WAL on that node until max_slot_wal_keep_size. Each demotion path runs
- * DROP_INACTIVE_SLOTS_SQL:
- *
- *   - compose: demoteComposeWalgRole (failover, scale, and the retired fence's
- *     compose wal-g role step);
- *   - k8s: demoteK8sWalgRole (failover's old-primary demotion, its abort, and
- *     the retired fence's k8s wal-g role step).
- *
- * The drop works on a write-fenced server: verified on
- * postgres:17.11-walg3.0.9-r2 with default_transaction_read_only=on.
- *
- * Census: every write that can set a node's wal-g role to standby, through
- * any writer (every walg-role.js export that takes a role, or a shell write
- * of the role file), is a known site, counted per function. A demotion drops the inactive
- * slots in the same function; every other site is a write on a node that holds
- * no slot a failover leaves behind, with its reason. A writer call whose role
- * is a variable counts: it can be standby. The calls are found by a bracket-
- * balancing scanner (tests/unit/helpers/js-call-scan.ts), so a call whose
- * arguments span lines is read whole; a line-based grep missed those.
+ * Census: every write that can set a node's wal-g role to standby (any
+ * walg-role.js export taking a role, a variable role included, or a shell
+ * write of the role file) is a known site per function: a demotion drops the
+ * slots in the same function; every other site gives its reason. Calls are
+ * read whole by tests/unit/helpers/js-call-scan.ts.
  */
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

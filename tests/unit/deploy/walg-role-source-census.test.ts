@@ -1,25 +1,16 @@
 /**
- * Census: the wal-g role has one file, one parser, one writer module.
- *
- * The role is the one-word file WALG_ROLE_FILE (k8s: the role subPath of the
- * db volume; compose: `/opt/<project>/.vibecarbon-role`, bound read-only).
- *
- *   - One parser: WALG_ROLE_PARSE_SH (src/lib/deploy/walg-role.js) is the only
- *     text that turns the file into VC_WALG_ROLE. walg-env.sh (both copies)
- *     and tls-snapshot.sh carry it verbatim; every generated host script and
- *     e2e reader renders it through walgRoleReadFragment / walgRoleReadShell.
- *   - One writer module: role writes are spelled only in walg-role.js and in
- *     db-guard.sh's intent apply (both copies).
- *   - No env: nothing reads or writes a WALG_ROLE env, and no code path rolls
- *     the db (`kubectl set env`) to change its role.
- *   - No raw access: outside walg-role.js, a role path (the literal paths, the
- *     `walg-role` file name or the walg-role.js path constants) appears only as
- *     an argument of the parser renderers, the parser's own input line, a
- *     mount, db-guard.sh's writes, or message text. A read or write verb next
- *     to it, or a variable aliasing it, fails.
- *
- * Every census here runs over a directory walk, and each has a bite test
- * that plants a violation in a temp tree and proves the census fails on it.
+ * Census: the wal-g role has one file, one parser, one writer module. The
+ * file is WALG_ROLE_FILE (k8s: the db volume's role subPath; compose:
+ * `/opt/<project>/.vibecarbon-role`, bound read-only).
+ *   - One parser: WALG_ROLE_PARSE_SH (walg-role.js), carried verbatim by both
+ *     walg-env.sh copies and tls-snapshot.sh, rendered elsewhere through
+ *     walgRoleReadFragment / walgRoleReadShell.
+ *   - One writer: walg-role.js and db-guard.sh's intent apply (both copies).
+ *   - No WALG_ROLE env, and no `kubectl set env` to change the role.
+ *   - No raw access: outside walg-role.js a role path appears only as a
+ *     parser renderer argument, the parser's input line, a mount, db-guard.sh's
+ *     writes or message text.
+ * Each census walks a directory and has a bite test on a planted violation.
  */
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

@@ -1,29 +1,15 @@
 /**
  * Census: every call site that puts the app image on a node, for every tier
- * (k8s-ha registry copy plan, Task 7, rulings R5 and R7; cold-deploy-speed
- * plan, Task 4, ruling R2).
+ * (k8s-ha registry copy plan, Task 7, R5 and R7; cold-deploy-speed plan,
+ * Tasks 4 and 5, R2). The pilot-light standby gets its image only from the
+ * primary's registry over wg0 (copyAppImageToStandby), so each new call to a
+ * delivery primitive must answer: can a standby reach it? A site not in the
+ * table fails. Calls are found with vite's parseAst over src/ (bare or member
+ * callee), keyed `file:enclosingFunction`.
  *
- * The pilot-light standby must never get its image from the operator: it
- * receives it from the primary's registry over wg0 (copyAppImageToStandby).
- * A new call to any of the delivery primitives is therefore a decision point:
- * can a standby reach it? This test fails on any call site not in the table
- * below, so that decision cannot be skipped.
- *
- * Calls are found with vite's parseAst over every `.js` file under `src/`, so
- * comments never count. A call counts whether the callee is the bare name or a
- * member (`d.buildAppImage(`, `deps.deliverImage(`), on any object. Each site is
- * keyed `file:enclosingFunction` (nearest named function).
- *
- * The second describe holds the transport itself: no string in src/ spells a
- * whole-image `docker save` / `docker load` / `ctr images import` outside the
- * layer delta (layer-delta.js and its target half, layer-delta-remote.sh, which
- * is not a .js file and so is never walked). A whole-image send is the 562 s
- * cold compose transfer and the 629 s + 523 s k8s sideload and registry push
- * this census exists to keep gone.
- *
- * The cold-deploy-speed plan's Task 5 deleted sideloadK3s,
- * pushImageToLocalRegistry and pushImageOverSshTunnel: k8s delivers once, by
- * layer delta, into the master's registry, and every node pulls from it.
+ * The second describe: no string in src/ spells a whole-image `docker save` /
+ * `docker load` / `ctr images import` outside layer-delta.js.
+ * Why: docs/decisions/2026-10-31-the-app-image-travels-as-a-layer-delta.md
  */
 import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';

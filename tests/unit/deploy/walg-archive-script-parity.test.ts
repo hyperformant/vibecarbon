@@ -1,26 +1,15 @@
 /**
- * The WAL-archive wrapper is ONE script deployed two ways, and this pins that.
+ * The WAL-archive wrapper is one script deployed two ways:
+ * carbon/volumes/db/wal-archive.sh (bind-mounted by compose) and its copy in
+ * the `vibecarbon-wal-archive` ConfigMap. The k8s copy once drifted and lost
+ * the wal-g role write-guard and its pg_is_in_recovery() gate, so a standby
+ * (or one briefly primary after an unseeded first boot) pushed WAL into the
+ * primary's WALG_S3_PREFIX. This dedents the ConfigMap's block and compares it
+ * to the file; the failure prints the block to paste back.
  *
- * `carbon/volumes/db/wal-archive.sh` is bind-mounted by compose; k8s ships a
- * copy inside the `vibecarbon-wal-archive` ConfigMap. The ConfigMap has always
- * CLAIMED, in a header comment, to be "byte-for-byte in sync" with the compose
- * file. It was not. The k8s copy had lost BOTH guards the compose copy carries:
- *
- *   - the wal-g role write-guard, so a k8s standby — or, worse, a standby whose
- *     first-boot seed exited UNSEEDED and is therefore briefly an INDEPENDENT
- *     primary — pushed WAL straight into the primary's single canonical
- *     WALG_S3_PREFIX. Two writers, one backup stream.
- *   - the pg_is_in_recovery() gate behind it.
- *
- * A comment cannot enforce anything, so this test does: it dedents the block
- * scalar out of the ConfigMap and compares it to the file. The failure message
- * prints the exact block to paste back, so re-syncing is mechanical.
- *
- * It also pins the ONE property both copies must never lose: every guard and
- * every exhausted-retry path exits 0. A non-zero archive_command makes postgres
- * refuse to recycle the segment, pg_wal grows without bound and the disk fills
- * (RCA prod-1 2026-05-26) — which is worse than the PITR gap it would be
- * signalling.
+ * Both copies must exit 0 on every guard and exhausted retry: a non-zero
+ * archive_command keeps the segment, pg_wal grows and the disk fills (RCA
+ * prod-1 2026-05-26), which is worse than the PITR gap.
  */
 import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';

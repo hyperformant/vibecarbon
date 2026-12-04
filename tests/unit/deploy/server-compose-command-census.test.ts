@@ -1,27 +1,15 @@
 /**
- * Census: on a deployed server, Compose is run ONLY as `sh vc-compose <args>`
+ * Census: on a deployed server, Compose runs only as `sh vc-compose <args>`
  * (VC_COMPOSE, src/lib/deploy/compose/command.js), never as a bare
- * `docker compose` and never with a `-f` list of its own.
+ * `docker compose` or with its own `-f` list. vc-compose carries the deploy's
+ * own file set plus the replication overlay, so no call renders a different
+ * stack from reconcile.sh's (2026-11-04: a bare `docker compose run` of
+ * app-migrate broke every compose restore).
  *
- * The class (2026-11-04, DO compose-ha scale): restoreCompose re-ran
- * app-migrate as a bare `docker compose run`, which reads docker-compose.yml
- * alone; there app-migrate is a build with no context on the server, so every
- * compose and compose-ha restore died at its migrate step. Before that the
- * same family showed up as hand-rolled `-f` lists that drifted from
- * reconcile's (scale's redis set without its .prod.yml half, compose-ha's
- * 3-file db recreate, the 2026-08-09 overlay-only service names), each
- * patched where it surfaced. vc-compose is rendered by the bundle with the
- * deploy's own set and adds the replication overlay at run time, so a call
- * cannot render a different stack from reconcile.sh's.
- *
- * Scope: every file under src/ (the CLI's remote commands, the scripts the
- * bundle renders) and carbon/backup/*.sh (run on the server by cron and over
- * ssh). Local Compose runs never spell `docker compose` as a string: they pass
- * argv to execFile, and those files are listed in LOCAL_ARGV_COMPOSE with why
- * they run locally, so a new argv caller is reviewed the day it appears.
- *
- * Each detector is bitten by a planted offender below, including the original
- * failure planted back into restoreCompose's real source.
+ * Scope: src/ and carbon/backup/*.sh. Local Compose runs pass argv to
+ * execFile and are listed in LOCAL_ARGV_COMPOSE with why. Each detector is
+ * bitten by a planted offender, including the original failure planted back
+ * into restoreCompose's source.
  */
 import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';

@@ -10,25 +10,15 @@ const LINEAGE = '7699032860122738725';
 
 /**
  * Census: neither restore script destroys the live cluster before the fetched
- * backup is proven (H2a). Before this, both cleared PGDATA first and then ran
- * `wal-g backup-fetch ... LATEST`: a fetch that failed (a missing or broken
- * backup, a full disk, a storage error past the retry budget) left an empty
- * PGDATA and no database at all.
- *
- * Now both fetch a NAMED backup into a staging directory on the same volume,
- * and only once it is complete move the live cluster aside and the staged one
- * in. The live cluster's mount point cannot be renamed (both tiers mount the
- * volume at PGDATA), so staging and the previous cluster live inside it:
- * `$PGDATA/.vc-restore` and `$PGDATA/.vc-prev`. The CLI removes `.vc-prev`
- * only after the restored database promoted and proved writable.
- *
- * The rules, for every line of both scripts:
- *   - an `rm -rf` that names PGDATA targets the staging dir, the previous
- *     cluster or the in-progress marker, never PGDATA or its contents;
- *   - an `rm -rf` of the previous cluster, and every move of the live
- *     cluster's entries, comes after the line that runs `backup-fetch`;
- *   - no `find ... -delete` on PGDATA;
- *   - `backup-fetch` never names LATEST.
+ * backup is proven (H2a). Both fetch a NAMED backup into `$PGDATA/.vc-restore`
+ * (the mount point cannot be renamed), then move the live cluster to
+ * `$PGDATA/.vc-prev` and the staged one in; the CLI removes `.vc-prev` only
+ * after the restored database promoted and proved writable. Every line holds:
+ *   - an `rm -rf` naming PGDATA targets the staging dir, `.vc-prev` or the
+ *     in-progress marker, never PGDATA or its contents;
+ *   - removing `.vc-prev` and moving live entries come after `backup-fetch`;
+ *   - no `find ... -delete` on PGDATA; `backup-fetch` never names LATEST.
+ * Why: docs/decisions/2026-10-31-backups-and-restores-prove-themselves.md
  */
 
 const BACKUP = 'base_000000010000000000000002';

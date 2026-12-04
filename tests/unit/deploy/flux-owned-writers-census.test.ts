@@ -1,36 +1,16 @@
 /**
  * Census: every CLI write that could fight Flux decides how it does not.
- *
- * On a cluster handed over with `vibecarbon configure cicd <env>`, Flux
- * applies k8s/base from the vibecarbon/deploy branch and puts back whatever
- * its manifests say on every reconcile: the app's image (the build workflow
- * pins it), and any field a `kubectl`-named manager wrote that its manifests
- * leave out it removes. Before this census the CLI's image patch, its
- * `replicas: 2`, a standby's zero and restore's scale-down were all silently
- * undone within minutes.
- *
- * So each place in src/ that writes a replica count, a workload's image or
- * env, a rollout restart or undo, an app Deployment patch or edit, a label or
- * annotation in the vibecarbon namespace, the shared vibecarbon-config
- * ConfigMap, or applies a kustomization tree, is listed here with why it is
- * safe. Not read: a plain `apply -f` of a whole object (applyVibecarbonSecrets
- * re-applies the vibecarbon Namespace that k8s/base also carries, which is
- * annotation churn only). Two answers are the usual ones:
- *
- *   - it writes through replicas.js (replicasPatchArgv / replicasCommand /
- *     raiseReplicasTo): a patch of the count alone under
- *     `flux-client-side-apply`, the field manager Flux leaves alone; those
- *     calls carry none of the shapes below, so they need no entry;
- *   - it touches nothing Flux applies: the db StatefulSet, the registry and
- *     Traefik Deployments and the claims are stripped from Flux's build
- *     (cliOwnedManifests), and kube-system and the observability namespace
- *     are in no Flux tree.
- *
- * A new writer fails here until it is given one of those, or a reason of its
- * own. An entry whose code is gone fails too.
- *
- * Read with vite's parseAst over every `.js` file under src/, so a comment
- * never counts; each hit is keyed by its file and enclosing function.
+ * Flux re-applies k8s/base on every reconcile and drops fields a `kubectl`
+ * manager wrote that its manifests leave out. Each src/ site that writes a
+ * replica count, a workload's image or env, a rollout restart or undo, an app
+ * Deployment patch, a label or annotation in the vibecarbon namespace,
+ * vibecarbon-config, or applies a kustomization is listed with why it is safe
+ * (a plain `apply -f` of a whole object is not read). Usually: it writes
+ * through replicas.js (the count alone under `flux-client-side-apply`), or
+ * Flux applies none of it (cliOwnedManifests, kube-system, observability).
+ * A new writer, or an entry whose code is gone, fails. Read with vite's
+ * parseAst over src/, so a comment never counts.
+ * Why: docs/decisions/2026-12-01-a-push-to-main-rolls-out-on-a-gitops-cluster-and-the-cli.md
  */
 import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';

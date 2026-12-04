@@ -1,32 +1,16 @@
 /**
- * Concurrency/barrier contracts for the compose deploy effects.
+ * Ordering contracts for the compose deploy effects, driven with deferred
+ * promises for deliverImage, the base pull, pullComposeImages, buildRemote and
+ * startComposeStack.
  *
- * F2 (compose single): `transferImage` must kick the image delivery off WITHOUT
- * awaiting (so it overlaps the logins + bundle upload), and `startComposeStack`
- * must AWAIT it before `docker compose up` (load-bearing barrier: compose
- * references the app image). The delivery is a layer delta (deliverImage,
- * layer-delta.js): the server pulls the runtime base the project's Dockerfile
- * names (`ARG RUNTIME_IMAGE=`) at datacenter speed while the host saves the
- * image, and the delta carries only the app's own layers. No registry, no
- * whole-image fallback.
- *
- * Stack pulls (cold-deploy-speed plan, Task 4): `setupServerFiles` starts the
- * stack's image pull (every service but `app`) in the background once the
- * bundle's compose files are on the server, and `startComposeStack` awaits it
- * before reconcile, so the pulls overlap the image transfer, DNS and restore-tls
- * instead of running inside `compose up`. The pull never moves into
- * cloud-init (cloud-init-no-image-pull.test.ts).
- *
- * F1 (compose-ha): the same `transferImage` ships the ONE local build to both
- * servers by layer delta, in parallel, WITHOUT awaiting (so it overlaps the
- * logins, the bundle uploads and the stack pulls), and `haStartComposeStack`
- * must AWAIT both deliveries (awaitServerImages) before `docker compose up`. A
- * local-mode compose-ha deploy never builds on a server; only direct mode (no
- * local docker) still does.
- *
- * We drive real effects with controllable deferred promises for the underlying
- * side-effecting calls (deliverImage / the base pull / pullComposeImages /
- * buildRemote / startComposeStack) and assert the ordering.
+ * F2 (compose): `transferImage` starts the layer-delta delivery without
+ * awaiting it; `startComposeStack` awaits it before `docker compose up`.
+ * Stack pulls (cold-deploy-speed plan, Task 4): `setupServerFiles` pulls every
+ * service but `app` in the background and `startComposeStack` awaits it before
+ * reconcile (never in cloud-init: cloud-init-no-image-pull.test.ts).
+ * F1 (compose-ha): `transferImage` delivers the one local build to both
+ * servers in parallel without awaiting; `haStartComposeStack` awaits both
+ * (awaitServerImages) before `up`. Only direct mode builds on a server.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 

@@ -1,25 +1,13 @@
 /**
- * `destroy -purge` of buckets that do not exist, through each provider's
- * real store class, with only the HTTP answers faked.
- *
- * A NoSuchBucket at the recorded region starts a search (locateBucket), and
- * the search asks only the regions the keys can address (keyRegions). On
- * Vultr and Linode the keys work on one cluster, and every other cluster
- * answers 403 for any bucket. Asking those turned a purge of a bucket that
- * was never created (a deploy that died in s3-setup, or a rerun after an
- * earlier purge) into a leak and exit 2. Now such a store asks only its own
- * cluster, and the purge says "not found" and exits 0, as before the
- * search. Where the keys reach every region (Hetzner, DigitalOcean,
- * Scaleway) every region is asked, and any answer but not found still
- * fails closed.
- *
- * And "not found" needs one more witness: the provider's own bucket listing,
- * read after the search (bucketListedIn). On 2026-11-16 a new Hetzner bucket
- * answered NoSuchBucket to the delete and 404 to every HeadBucket for 20
- * minutes while ListBuckets on the same endpoint still showed it. Destroy
- * said "not found in any region (already deleted or never created)", exited
- * 0, and left a billable bucket. A bucket the listing still shows is now
- * UNVERIFIED and exit 2, on every provider.
+ * `destroy -purge` of buckets that do not exist, through each provider's real
+ * store class with only HTTP faked. A NoSuchBucket starts locateBucket, which
+ * asks only the regions the keys can address (keyRegions): on Vultr and
+ * Linode only their own cluster (others 403 every bucket, which made a purge
+ * of a never-created bucket a leak); on Hetzner, DigitalOcean and Scaleway
+ * every region, and any answer but not found fails closed. "Not found" also
+ * needs the provider's bucket listing (bucketListedIn): a bucket still listed
+ * is UNVERIFIED and exit 2.
+ * Why: docs/decisions/2026-11-17-a-bucket-the-provider-still-lists-is-never-reported-as-gone.md
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createLeakLedger } from '../../../src/lib/destroy/leak-ledger.js';

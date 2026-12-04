@@ -1,31 +1,15 @@
 /**
  * A k8s destroy deletes, detaches or releases no cluster volume before
- * `pulumi destroy` has deleted the cluster's servers. The volumes are deleted
- * afterwards, by the ids captured from the cluster's PersistentVolumes.
- *
- * Evidence (e2e run 44653733007, DigitalOcean k8s, 2026-11-19): destroy
- * released the CSI volume through the cluster (namespace delete, so the CSI
- * driver deleted the volume), read every droplet and saw it no longer
- * attached, and ~3 s later `pulumi destroy` failed on `Droplet db`:
- *
- *   Error detaching the volumes from the droplet (621457295): Error detaching
- *   volume "ee78e318-..." ... POST .../v2/volumes/ee78e318-.../actions: 404
- *
- * terraform-provider-digitalocean's Droplet delete re-reads `volume_ids` from
- * DigitalOcean, detaches every listed volume and fails the whole delete on
- * any error, a 404 for a volume that no longer exists included
- * (detachVolumesFromDroplet, digitalocean/droplet/resource_droplet.go). DO's
- * read is not consistent, so a volume deleted before the droplet can be
- * listed again. Deleting volumes only after the servers are gone removes the
- * race on every provider: the server delete detaches volumes that still
- * exist.
+ * `pulumi destroy` has deleted the cluster's servers; the volumes go
+ * afterwards, by the ids captured from the PersistentVolumes. DO's droplet
+ * delete re-reads `volume_ids` and fails on a 404 for one already gone.
  *
  * Behavioral census: the real k8s teardown effect runs for each provider with
- * k8s modes and both k8s tiers. The cloud, kubectl and the Pulumi stack
- * destroy share one ordered event log, and the fake cloud keeps DO's stale
- * read: a db server lists its volume for as long as the server exists, and
- * its delete (the Pulumi fake) fails on a listed volume that is gone. Every
- * cloud and kubectl call awaits a tick, so an interleave would show.
+ * k8s modes, both tiers. Cloud, kubectl and the Pulumi destroy share one
+ * ordered event log; the fake cloud keeps DO's stale read (a db server lists
+ * its volume while it exists, and its delete fails on a listed volume that is
+ * gone). Every call awaits a tick, so an interleave would show.
+ * Why: docs/decisions/2026-11-20-a-k8s-destroy-deletes-csi-volumes-after-the-servers.md
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';

@@ -1,33 +1,15 @@
 /**
- * One keep predicate for the environment's entry and its stack state.
- *
- * destroy keeps the Pulumi stack state exactly when it keeps the
- * environment's entry in .vibecarbon.json, and keeps the entry exactly when a
- * re-run of `vibecarbon destroy <env>` can still find and remove something.
- * Which ledger lines meet that is one table, ENTRY_KEEP_BY_CLASS in
- * src/destroy.js; entryKeptReason reads it for every reader (the config step,
- * the compose tiers' stack-state step, the state bucket under -purge).
- *
- * The defect (final review I1, 2026-11-11): a refused DNS delete became a
- * leak, which kept the compose stack while the entry was removed. Nothing
- * could destroy that stack any more, and the next deploy of the name picked
- * it up (the Vultr refresh-404 class, e2e run 32309395314). The other half
- * (I2): hints told the operator to re-run `vibecarbon destroy <env>` after the
- * entry was gone, so the re-run reported an unknown environment while a
- * server kept billing.
- *
- * Covered here:
- *   - the census: every class a ledger call in src/ can emit has a row, and
- *     every step of every tier's destroy plan has a destroy-step row;
- *   - fail closed: an unknown class or step keeps the entry;
- *   - through the real destroy plan (planDestroy + runPlan + DESTROY_EFFECTS):
- *     a refused DNS delete keeps neither the stack nor the entry; a
- *     compose-ha server delete that fails keeps both and says to re-run; a
- *     re-run against resources already gone removes both (no keep-forever
- *     loop);
- *   - a step that throws offers a re-run exactly when its line keeps the
- *     entry, and in the compose plans no step after the stack-state step can
- *     keep it, so the two cannot disagree.
+ * One keep predicate for the environment's entry and its stack state: destroy
+ * keeps both exactly when a re-run of `vibecarbon destroy <env>` can still
+ * find and remove something. ENTRY_KEEP_BY_CLASS (src/destroy.js) is the one
+ * table, and entryKeptReason reads it for every reader. Before it, a refused
+ * DNS delete kept the stack and dropped the entry, so nothing could destroy
+ * it (final review I1, 2026-11-11), and hints said to re-run after the entry
+ * was gone (I2). Covered: every ledger class in src/ and every destroy-plan
+ * step has a row; an unknown class or step keeps the entry; through the real
+ * plan, a refused DNS delete keeps neither, a failed compose-ha server delete
+ * keeps both, a re-run against gone resources removes both; a throwing step
+ * offers a re-run exactly when its line keeps the entry.
  */
 import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';

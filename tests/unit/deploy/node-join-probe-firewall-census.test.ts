@@ -1,29 +1,15 @@
 /**
- * Census: the cluster firewall says what the probe from the k3s server says
- * it does (node-join-probe.js).
- *
- * At the join deadline a server that never registered is probed from its k3s
- * server: ping and port 22 on its private and public addresses. Its sentence
- * reads silence on the private address as "the server is not up there", and
- * silence on the public address as "what the firewall would do anyway". Both
- * readings hold only while every provider's k8s firewall:
- *
- *   - lets ping (ICMP) and TCP port 22 in from the private network, or does
- *     not filter the private network at all (PRIVATE_UNFILTERED, each with
- *     its source); and
- *   - lets no ping in from outside the private network, and port 22 only
- *     from the operator CIDRs (`vibecarbon access`). A provider whose program
- *     leaves port 22 to REST (OPERATOR_RULES_AFTER_UP: Vultr) declares no
- *     port 22 rule, and writeOperatorRulesAfterUp writes it from the operator
- *     CIDRs only.
- *
- * Each k8s program is RUN here under Pulumi's mock runtime (no cloud) and its
- * declared inbound rules read back in one shape. Every provider's firewall
- * drops what no rule admits: Hetzner ("When applying a firewall with no `in`
- * rule all inbound traffic will be dropped", docs.hetzner.cloud), DigitalOcean
- * (a Cloud Firewall denies all inbound traffic no rule allows), Linode and
- * Scaleway (their policies, checked below), Vultr (a group drops what no rule
- * admits once it has one; the program makes every instance wait on the rules).
+ * Census: each provider's k8s firewall agrees with the k3s-server probe
+ * (node-join-probe.js), which reads silence on a private address as "not up"
+ * and on a public one as "what the firewall would do". So every k8s firewall:
+ *   - lets ping and TCP 22 in from the private network, or does not filter it
+ *     (PRIVATE_UNFILTERED, each with its source); and
+ *   - lets no ping in from outside, and port 22 only from the operator CIDRs
+ *     (Vultr, OPERATOR_RULES_AFTER_UP: no program rule;
+ *     writeOperatorRulesAfterUp writes it from the operator CIDRs only).
+ * Each program runs under Pulumi's mock runtime and its inbound rules are read
+ * back in one shape. Every provider's firewall drops what no rule admits
+ * (Linode's and Scaleway's policies are checked below).
  */
 import * as pulumi from '@pulumi/pulumi';
 import { describe, expect, it } from 'vitest';

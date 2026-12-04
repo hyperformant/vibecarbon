@@ -1,33 +1,16 @@
 /**
- * Census: every `vibecarbon deploy` flag reaches the runtime.
- *
- * Class: "a flag the deploy accepts and then drops". Instance that bought
- * this: `deploy -restore` (C1). The flag travelled args.restore ->
- * deploymentConfig.restore -> options.restore, fed the k3s-apply input hash,
- * and stopped there: applyK3sManifests documented it as "accepted for the
- * caller's input hash and ignored here". A k8s `deploy -restore latest`
- * deployed an EMPTY database and reported success.
+ * Census: every `vibecarbon deploy` flag reaches the runtime. A k8s
+ * `deploy -restore latest` (C1) once fed the flag only to the k3s-apply input
+ * hash and deployed an empty database, reporting success.
  *
  * The walk (tests/unit/helpers/runtime-reach-walk.ts) starts from each SPEC
- * flag's keys on the args object that buildLegacyArgs builds, follows every
- * pass-through (`key: options.key`) under src/lib/deploy, and asks for at
- * least one reader that USES the value: one that is not the input hash, not
- * a validation-only check, and not another pass-through. src/lib/walg is
- * walked too: deploy -restore's resolver lives there.
- *
- * A "use" is deliberately broad: ANY read that is not a pass-through and not
- * in an allowlisted reader (a condition, a call argument, a template, a member
- * access). That proves the value is consumed, not that it renders into a
- * manifest, Secret, env or command, so control flags (-y, -full) pass on their
- * condition reads. Where rendering is the point, a flag gets its own sink
- * assertion: -restore must reach restoreMarkerStringData (the infra Secret).
- * A value forwarded to a callee outside src/lib/deploy is tracked on as a
- * member name of the options bag it ends up in.
- *
- * Two allowlists, each entry with its reason:
- * - NON_RENDERING_READERS: functions whose reads do not count.
- * - HASH_ONLY_FLAGS: flags allowed to feed only the input hash. Empty today;
- *   an entry that gains a use is stale and fails.
+ * flag's keys on buildLegacyArgs' args, follows every pass-through
+ * (`key: options.key`) under src/lib/deploy and src/lib/walg, and needs one
+ * reader that uses the value: any read that is not the input hash, a
+ * validation-only check or a pass-through (control flags pass on conditions).
+ * Where rendering is the point a flag gets a sink assertion: -restore must
+ * reach restoreMarkerStringData. Allowlists, each entry with its reason:
+ * NON_RENDERING_READERS, and HASH_ONLY_FLAGS (empty; a stale entry fails).
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';

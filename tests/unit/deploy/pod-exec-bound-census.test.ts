@@ -1,24 +1,14 @@
 /**
- * Census: no kubectl call that reaches a pod can hang a deploy.
+ * Census: no kubectl call that reaches a pod can hang a deploy. `kubectl exec`
+ * into the db hung 30 s on 2 of 11 warm deploys, cause unknown, and sshRun's
+ * default is 120 s (runCommandAsync has none), so every call that reaches a
+ * pod on the deploy, restore, failover and reseed paths names its own bound
+ * (POD_EXEC_* in db-workload.js).
  *
- * `kubectl exec` into the db hung for 30 s on 2 of 11 first warm deploys, cause
- * unknown, so any call down the same path can hang the same way: apiserver to
- * kubelet to the container. `sshRun`'s default is 120 s and runCommandAsync has
- * none, so an omitted timeout means minutes or forever. Every call that reaches
- * a pod on the deploy, restore, failover and reseed paths therefore names its
- * own bound, chosen for what the call does (POD_EXEC_* in db-workload.js).
- *
- * The census keys on what reaches a pod, so `apply`, `get`, `patch` and
- * `rollout` never appear in it:
- *
- *   - an array element that is exactly a pod verb (`'exec'`, `'logs'`, ...);
- *   - a call of an argv builder that spells one (ARGV_BUILDERS);
- *   - `kubectl exec` in the command string of an `['ssh', ...]` argv.
- *
- * From each it finds the call that runs the argv and asks for a `timeout`
- * after the argv. An argv it cannot follow to a call fails: a new shape has to
- * be taught here, never skipped. `kubectl exec` in any other string is text for
- * an operator to read, and those are counted in OPERATOR_TEXT.
+ * A pod call is an array element that is a pod verb (`'exec'`, `'logs'`, ...),
+ * a call of an ARGV_BUILDERS builder, or `kubectl exec` in an `['ssh', ...]`
+ * command; its runner must pass a `timeout` after the argv. An argv it cannot
+ * follow fails. `kubectl exec` in other strings is OPERATOR_TEXT.
  */
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

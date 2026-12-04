@@ -1,30 +1,15 @@
 /**
- * Drift guard for the OCI metadata that makes this org's ghcr package pages
- * self-documenting.
- *
- * ghcr builds a container package's description from exactly one input:
- * `org.opencontainers.image.description`. There is no UI field to type one into
- * and no API to set one, so an image published without that label renders as a
- * bare list of tags — which is what all three of this org's packages looked
- * like before 2026-08-05. The label is therefore load-bearing documentation
- * that lives nowhere else, and it is invisible from inside the repo: nothing
- * fails, nothing warns, the page just goes blank again. Hence this file.
- *
- * What it pins:
- *   (a) every image THIS repo publishes to ghcr.io/hyperformant declares a
- *       description, and it is real prose rather than a placeholder;
- *   (b) `.source`/`.licenses` equal package.json's `repository.url`/`license`,
- *       so the two copies can never drift;
- *   (c) `.title` equals the ghcr package name from src/lib/images.js, so a
- *       renamed package can't leave a label pointing at the old name;
- *   (d) the LABEL block sits after the last RUN, where editing prose cannot
- *       invalidate a build layer;
- *   (e) the upstream-image MIRROR job stays annotation-free. That one is a
- *       two-way guard — see the block above `mirror-upstream-images` in
- *       .github/workflows/mirror-images.yml. `imagetools
- *       create --annotation` is silently DISCARDED for a Docker-media-type
- *       source, so an annotation flag there would look like documentation and
- *       do nothing.
+ * Drift guard for the OCI labels behind this org's ghcr package pages. ghcr
+ * takes a package description only from `org.opencontainers.image.description`
+ * (no UI or API sets one), so an image without it shows a bare tag list and
+ * nothing fails. Pinned:
+ *   (a) every image this repo publishes to ghcr.io/hyperformant has real prose;
+ *   (b) `.source`/`.licenses` equal package.json's `repository.url`/`license`;
+ *   (c) `.title` equals the package name in src/lib/images.js;
+ *   (d) the LABEL block sits after the last RUN, so prose edits keep the layers;
+ *   (e) the upstream MIRROR job stays annotation-free: `imagetools create
+ *       --annotation` is silently dropped for a Docker-media-type source (see
+ *       `mirror-upstream-images` in .github/workflows/mirror-images.yml).
  */
 import { basename, join } from 'node:path';
 import { describe, expect, it } from 'vitest';

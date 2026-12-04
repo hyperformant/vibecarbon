@@ -1,26 +1,16 @@
 /**
- * Drift guards for the db image delivery chain:
- *   docker/wal-g/Dockerfile         — builds wal-g ONCE, static (CGO off), and
- *                                     publishes it as ghcr.io/hyperformant/wal-g
- *   docker/postgres-walg/Dockerfile — THE db image: official postgres Alpine,
- *                                     pg_cron compiled in a builder stage, wal-g
- *                                     copied in, baked postgresql.conf. Built
- *                                     once in CI and pulled by every mode.
- *
- * These tests pin the properties that keep backups and cron alive behind green
- * health checks — deploy only asserts archive_mode=on, never that wal-g runs:
- *   (a) the wal-g builder produces a STATIC binary (CGO_ENABLED=0), so there is
- *       no libc to match against the Alpine base;
- *   (b) the db image copies from the SAME pinned wal-g image and EXECUTES
- *       `wal-g --version` in-build, so an incompatible binary fails the build;
- *   (c) both db-image stages are FROM the identical digest-pinned postgres
- *       Alpine ref (pg_cron is compiled against that server's headers);
- *   (d) pg_cron comes from a pinned release tag with a verified checksum, and
- *       its toolchain never reaches the final stage;
- *   (e) versions stay in lockstep across the builder ARG, the db image, and
- *       src/lib/images.js's DB_IMAGE_TAG.
- * Plus a repo-wide sweep so a NEW Dockerfile can't reintroduce a pinned-arch
- * download unnoticed.
+ * Drift guards for the db image chain: docker/wal-g/Dockerfile builds one
+ * static wal-g (ghcr.io/hyperformant/wal-g); docker/postgres-walg/Dockerfile
+ * is the db image (postgres Alpine, pg_cron built in a builder stage, wal-g
+ * copied in), built in CI and pulled by every mode. Deploy only checks
+ * archive_mode=on, so these keep backups and cron alive:
+ *   (a) wal-g is static (CGO_ENABLED=0): no libc to match;
+ *   (b) the db image copies the same pinned wal-g and runs `wal-g --version`;
+ *   (c) both stages use the identical digest-pinned postgres Alpine ref;
+ *   (d) pg_cron is a pinned tag with a verified checksum, and its toolchain
+ *       stays out of the final stage;
+ *   (e) versions match across the builder ARG, the db image and DB_IMAGE_TAG.
+ * Plus a repo-wide sweep for a new pinned-arch download in any Dockerfile.
  */
 
 import { basename, join } from 'node:path';

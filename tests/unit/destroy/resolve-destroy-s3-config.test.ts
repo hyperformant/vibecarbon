@@ -1,31 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-// M3 Task 9g — destroy's Pulumi-backend credential resolution must route by
-// provider, not always read Hetzner's Object Storage keys. `vibecarbon
-// destroy` on DigitalOcean 403'd at `pulumi stack select` because
-// destroyS3Config was built from raw process.env.HETZNER_ACCESS_KEY/
-// HETZNER_SECRET_KEY (Hetzner's env vars) regardless of provider — pre-Task-9f
-// that 403 was laundered into a fresh empty-stack "destroy" and a fake
-// success (the confirmed trigger for the earlier orphan incidents).
+// M3 Task 9g: destroy's Pulumi-backend credentials route by provider. It once
+// read HETZNER_ACCESS_KEY/SECRET_KEY on every provider, so DigitalOcean 403'd
+// at `pulumi stack select` (and that 403 once became a fake empty-stack
+// success). resolveDestroyS3Config reuses the bucket-deletion resolver
+// (Provider.promptObjectStorageCredentials; state-bucket-delete.test.ts, whose
+// vi.mock idiom this mirrors; orphan-gate.test.ts runs it through `run()`).
 //
-// resolveDestroyS3Config is the fix: it reuses the SAME resolver the working
-// bucket-deletion effects use (Provider.promptObjectStorageCredentials —
-// see tests/unit/destroy/state-bucket-delete.test.ts for that path's
-// coverage, whose vi.mock idiom this file mirrors for both providers). The
-// orphan-stack path is additionally exercised end-to-end through the real
-// `run()` entry point in tests/unit/destroy/orphan-gate.test.ts.
-//
-// Fix round 1 (review finding): off a TTY, missing env credentials must
-// NEVER reach the interactive prompt — clack's prompt primitives have no
-// isTTY/stdin-close handling of their own, so a non-TTY caller with no data
-// on stdin hangs forever (this is why lib/cli/tty-guard.js exists). This is
-// live-reachable: the e2e harness's teardown runs `destroy <env> -y
-// -orphans` with non-TTY stdio specifically to clean up deploys that failed
-// before creds were fully persisted. resolveDestroyS3Config threads
-// `skipPrompts: !stdin.isTTY` through to the resolver to guarantee that; the
-// `stdin` param is injectable (mirrors tty-guard.js's own test pattern) so
-// these tests control TTY state explicitly rather than depending on the
-// ambient test-runner environment.
+// Off a TTY, missing credentials never reach the prompt, which would hang
+// (lib/cli/tty-guard.js): the e2e teardown runs `destroy -y -orphans` without
+// a TTY. It passes `skipPrompts: !stdin.isTTY`; `stdin` is injectable so tests
+// set TTY state explicitly.
 
 const hetznerGetS3CredentialsMock = vi.fn();
 const digitaloceanGetS3CredentialsMock = vi.fn();

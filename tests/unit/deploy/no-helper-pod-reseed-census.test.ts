@@ -1,23 +1,14 @@
 /**
- * Census: the helper-pod PGDATA swap is gone, and it stays gone (Task A5).
- *
- * The k8s standby reseed used to scale the db StatefulSet to zero, mount the
- * released PVC in a short-lived `vibecarbon-pgdata-swap` pod, swap PGDATA
- * there, delete the pod and scale back up: four attach transitions of the db
- * volume per reseed. That churn is what timed out a DO k8s-ha cold deploy
- * ("Timed out after 300000ms waiting for pgdata swap pod
- * vibecarbon-pgdata-swap") and what the do-csi-stale-volumeattachment class
- * records. Every k8s reseed (the cold deploy, failover, restore) now runs in
- * place through reseedStandbyInPlace: the volume never detaches.
- *
- * Pinned here, over the whole shipped tree (src/, carbon/):
- *   - none of the helper-pod path's names or its pod name come back;
- *   - no code in src/ builds a Pod that mounts a PersistentVolumeClaim (the
- *     helper pod's shape, under any name);
- *   - the k8s-ha reseed module never scales the db to zero, and never joins a
- *     kubectl argv into an unquoted remote string (C13);
- *   - the cold deploy reaches the same in-place mechanism failover and
- *     restore use.
+ * Census: the helper-pod PGDATA swap is gone and stays gone (Task A5). Every
+ * k8s reseed (cold deploy, failover, restore) runs in place through
+ * reseedStandbyInPlace, so the db volume never detaches. Pinned over src/ and
+ * carbon/:
+ *   - none of the helper path's names or its pod name come back;
+ *   - no src/ code builds a Pod that mounts a PersistentVolumeClaim;
+ *   - the k8s-ha reseed never scales the db to zero, nor joins a kubectl argv
+ *     into an unquoted remote string (C13);
+ *   - the cold deploy uses the same in-place mechanism as failover and restore.
+ * Why: docs/decisions/2026-11-04-the-k8s-ha-standby-reseeds-in-place-and-the-wal-g-role-is-a.md
  */
 import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';

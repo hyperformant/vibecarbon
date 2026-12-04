@@ -16,30 +16,16 @@ const TEST_TLS = {
   effectiveIssuer: 'letsencrypt-prod',
 };
 
-// Two coupled defects, both silent.
-//
-// 1. services/redis/k8s/pvc.yaml declared NO storageClassName at all. Our
-//    clusters always carry TWO default-annotated StorageClasses (k3s'
-//    node-local `local-path` and the provider CSI class), and with two
-//    defaults the DefaultStorageClass admission plugin picks the newest by
-//    creationTimestamp — so which storage redis' data landed on was decided by
-//    a race the deploy never asserted. On the unlucky flip the PV's node
-//    affinity pinned redis to that node and the data died with it. Redis comes
-//    up Ready either way. Same defect #234 fixed for the database PVCs; redis
-//    is a LIVE addon (only n8n/metabase are parked).
-//
-// 2. Adding the placeholder alone would have introduced the OTHER half:
-//    renderK8sStorageClassPlaceholder was flat (no recursion) and was called
-//    on exactly one directory, observability. `add redis` / `add n8n` copy
-//    their PVCs into k8s/base/<addon>/ — a SUBDIRECTORY of the tree applied by
-//    `kubectl apply -k k8s/base`, which never went through the renderer at
-//    all. kubectl ACCEPTS a literal `{{K8S_STORAGE_CLASS}}` (storageClassName
-//    is a free-form reference, never DNS-1123-validated) and the PVC sits
-//    Pending forever.
-//
-// The substitution cannot be a post-apply `kubectl patch`: storageClassName is
-// IMMUTABLE once the object exists, which is why the renderer produces a temp
-// copy consumed BEFORE the apply.
+// Two coupled defects, both silent:
+// 1. services/redis/k8s/pvc.yaml named no storageClassName. Our clusters carry
+//    two default StorageClasses (k3s' `local-path` and the provider CSI), so
+//    the newest wins by a race; on `local-path` redis' data dies with its
+//    node. Same defect #234 fixed for the database PVCs.
+// 2. renderK8sStorageClassPlaceholder was flat and ran on observability only,
+//    so an add-on's PVC under k8s/base/<addon>/ kept a literal
+//    `{{K8S_STORAGE_CLASS}}`, which kubectl accepts, and the PVC sits Pending.
+// It cannot be a post-apply `kubectl patch`: storageClassName is immutable, so
+// the renderer writes a temp copy consumed before the apply.
 const PLACEHOLDER = '{{K8S_STORAGE_CLASS}}';
 
 /** Every PVC we ship, from both addon and bundled-manifest trees. */

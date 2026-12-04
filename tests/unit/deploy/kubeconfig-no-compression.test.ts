@@ -1,25 +1,15 @@
 /**
- * The operator's kubeconfig turns off API response compression for every
- * cluster entry (`disable-compression: true`, src/lib/kubeconfig.js).
+ * The operator's kubeconfig sets `disable-compression: true` on every cluster
+ * (src/lib/kubeconfig.js): compressed API responses made the DO tor1
+ * standby's round trips slow (/openapi/v2: 2.25 s against 0.75 s). Clients
+ * from client-go 1.26 honor it; older ones ignore it.
  *
- * Why: on DO k8s-ha the tor1 standby's kubectl round trips were slow while the
- * servers were not. `kubectl get --raw /openapi/v2` took 2.25 s compressed
- * against 0.75 s with `--disable-compression` (12-17 s against 1.9 s in an
- * evening window), and kubectl downloads about 4.7 MB of OpenAPI documents per
- * cluster on a cold deploy. kubectl and helm honor the field since client-go
- * 1.26, and an older client ignores it (tested on 1.23 to 1.25).
- *
- * Covered here: the pure text transform (k3s.yaml shape, idempotence, an
- * explicit `false`, a kubeconfig with more than one cluster); readers leave
- * the file exactly as it is; and the two writers, both owned by the deploy,
- * replace the file atomically: fetchKubeconfig (scp into a 0600 temp beside
- * it, the field, then a rename) and upgradeKubeconfig (a resumed deploy's
- * stored copy). A failed write leaves the old file and no temp behind.
- *
- * Why readers never write: a reader that rewrites the file races the deploy
- * writing it. It can read the old copy, lose the race to the deploy's rename,
- * then rename its stale copy over the new one (the old cluster's CA and
- * address after a re-provision), or save a partial scp for good.
+ * Covered: the text transform (k3s.yaml shape, idempotence, explicit `false`,
+ * many clusters); readers leave the file untouched; the deploy's two writers,
+ * fetchKubeconfig and upgradeKubeconfig, replace it atomically (0600 temp,
+ * rename), and a failed write leaves the old file and no temp. Readers never
+ * write: one would race the deploy's rename and could put back a stale copy
+ * (the old cluster's CA and address) or a partial scp.
  */
 import {
   chmodSync,
