@@ -136,16 +136,21 @@ describe('cleanupAutoscalerWorkers', () => {
     expect(result).toEqual({ deleted: [], failed: [], volumeIds: [] });
   });
 
-  it('returns empty when no servers are attached to the cluster network', async () => {
+  it('leaves a worker-pool server labelled for another cluster or environment alone', async () => {
     installFetchRouter({
       networks: [{ id: NETWORK_ID, name: `${CLUSTER_NAME}-network` }],
       servers: [
-        // Server in a DIFFERENT network — must not be touched.
         {
           id: 100,
-          name: 'unrelated',
-          private_net: [{ network_id: 9999 }],
-          labels: {},
+          name: 'other-cluster-ca-worker',
+          private_net: [{ network_id: NETWORK_ID }],
+          labels: { ...OURS, cluster: 'vibecarbon-staging' },
+        },
+        {
+          id: 101,
+          name: 'other-env-ca-worker',
+          private_net: [{ network_id: NETWORK_ID }],
+          labels: { ...OURS, environment: 'staging' },
         },
       ],
     });
@@ -188,8 +193,10 @@ describe('cleanupAutoscalerWorkers', () => {
           name: 'static-worker-1',
           private_net: [{ network_id: NETWORK_ID }],
           // Phase 3 attaches `cluster-autoscaler/node: static` to Pulumi-
-          // managed workers. The role label may or may not be present.
-          labels: { 'cluster-autoscaler/node': 'static' },
+          // managed workers. The role label may or may not be present. The
+          // cluster and environment are ours, so only the static value keeps
+          // it out.
+          labels: { ...OURS, 'cluster-autoscaler/node': 'static' },
         },
       ],
     });
@@ -202,6 +209,8 @@ describe('cleanupAutoscalerWorkers', () => {
   });
 
   it('excludes Pulumi-managed servers tagged with role=master/database/worker', async () => {
+    // The real Pulumi-managed shape: this cluster's labels, marked static.
+    const STATIC = { ...OURS, 'cluster-autoscaler/node': 'static' };
     installFetchRouter({
       networks: [{ id: NETWORK_ID, name: `${CLUSTER_NAME}-network` }],
       servers: [
@@ -209,19 +218,19 @@ describe('cleanupAutoscalerWorkers', () => {
           id: 401,
           name: 'master-1',
           private_net: [{ network_id: NETWORK_ID }],
-          labels: { role: 'master' },
+          labels: { ...STATIC, role: 'master' },
         },
         {
           id: 402,
           name: 'db-1',
           private_net: [{ network_id: NETWORK_ID }],
-          labels: { role: 'db' },
+          labels: { ...STATIC, role: 'db' },
         },
         {
           id: 403,
           name: 'worker-1',
           private_net: [{ network_id: NETWORK_ID }],
-          labels: { role: 'worker' },
+          labels: { ...STATIC, role: 'worker' },
         },
       ],
     });

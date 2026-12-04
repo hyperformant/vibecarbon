@@ -12,10 +12,9 @@
  *   (a) every write of `appBucketPurged` under src/ (an assignment, an object
  *       key with a value, or a shorthand key) is one of the two in
  *       src/destroy.js: the flag set in deleteAppBucketEffect and the record
- *       key it becomes;
+ *       key it becomes, written only from that flag;
  *   (b) the flag is set only inside deleteAppBucketEffect's `result.deleted`
- *       branch: not for an emptied shell, not for a bucket not found;
- *   (c) the record key is written only from that flag.
+ *       branch: not for an emptied shell, not for a bucket not found.
  * The tree is walked rather than a list of sites, so a new writer is caught.
  */
 import { readFileSync } from 'node:fs';
@@ -91,10 +90,5 @@ describe('appBucketPurged writer census', () => {
     const at = (flag?.at ?? -1) - start;
     expect(at).toBeGreaterThan(deleted);
     expect(at).toBeLessThan(shell);
-  });
-
-  it('(c) the record key comes only from that flag', () => {
-    const record = all.find((h) => h.text.includes('{ appBucketPurged: true }'));
-    expect(record?.text).toBe('...(results.appBucketPurged && { appBucketPurged: true }),');
   });
 });

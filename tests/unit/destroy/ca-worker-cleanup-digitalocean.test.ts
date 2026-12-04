@@ -139,11 +139,8 @@ describe('cleanupAutoscalerWorkers — DigitalOcean fixtures (Task 7)', () => {
     expect(result.volumeIds).toEqual(['vol-1', 'vol-2']);
   });
 
-  it('returns empty when the cluster VPC does not exist', async () => {
-    installFetchRouter({
-      vpcs: [{ id: 'vpc-other', name: 'some-other-network' }],
-      droplets: [],
-    });
+  it('returns empty when the account has no droplets', async () => {
+    installFetchRouter({ vpcs: [], droplets: [] });
 
     const result = await cleanupAutoscalerWorkers(provider, CLUSTER_NAME, {
       environment: ENVIRONMENT,
@@ -152,12 +149,30 @@ describe('cleanupAutoscalerWorkers — DigitalOcean fixtures (Task 7)', () => {
     expect(result).toEqual({ deleted: [], failed: [], volumeIds: [] });
   });
 
-  it('returns empty when no droplets are attached to the cluster VPC', async () => {
+  it('leaves a worker-pool droplet tagged for another cluster or environment alone', async () => {
     installFetchRouter({
       vpcs: [{ id: VPC_ID, name: `${CLUSTER_NAME}-network` }],
       droplets: [
-        // Droplet in a DIFFERENT VPC — must not be touched.
-        { id: 100, name: 'unrelated', vpc_uuid: 'vpc-other', tags: [] },
+        {
+          id: 100,
+          name: 'other-cluster-ca-worker',
+          vpc_uuid: VPC_ID,
+          tags: encodeLabels({
+            'cluster-autoscaler/node': 'worker-pool',
+            cluster: 'proj-staging',
+            environment: ENVIRONMENT,
+          }),
+        },
+        {
+          id: 101,
+          name: 'other-env-ca-worker',
+          vpc_uuid: VPC_ID,
+          tags: encodeLabels({
+            'cluster-autoscaler/node': 'worker-pool',
+            cluster: CLUSTER_NAME,
+            environment: 'staging',
+          }),
+        },
       ],
     });
 
@@ -169,17 +184,20 @@ describe('cleanupAutoscalerWorkers — DigitalOcean fixtures (Task 7)', () => {
   });
 
   it('excludes Pulumi-managed droplets tagged role=master/database/worker', async () => {
+    // The real Pulumi-managed shape: this cluster's tags, marked static.
+    const pulumiManaged = (role: string) =>
+      encodeLabels({
+        role,
+        'cluster-autoscaler/node': 'static',
+        cluster: CLUSTER_NAME,
+        environment: ENVIRONMENT,
+      });
     installFetchRouter({
       vpcs: [{ id: VPC_ID, name: `${CLUSTER_NAME}-network` }],
       droplets: [
-        { id: 401, name: 'master-1', vpc_uuid: VPC_ID, tags: encodeLabels({ role: 'master' }) },
-        {
-          id: 402,
-          name: 'db-1',
-          vpc_uuid: VPC_ID,
-          tags: encodeLabels({ role: 'db' }),
-        },
-        { id: 403, name: 'worker-1', vpc_uuid: VPC_ID, tags: encodeLabels({ role: 'worker' }) },
+        { id: 401, name: 'master-1', vpc_uuid: VPC_ID, tags: pulumiManaged('master') },
+        { id: 402, name: 'db-1', vpc_uuid: VPC_ID, tags: pulumiManaged('db') },
+        { id: 403, name: 'worker-1', vpc_uuid: VPC_ID, tags: pulumiManaged('worker') },
       ],
     });
 

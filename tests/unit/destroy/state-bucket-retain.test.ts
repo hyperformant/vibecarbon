@@ -1,6 +1,25 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 // @ts-expect-error — JS module without types
 import { retainStateBucket } from '../../../src/destroy.js';
+
+const { promptCreds, s3 } = vi.hoisted(() => ({
+  promptCreds: vi.fn(),
+  s3: { emptyAndDeleteBucket: vi.fn() },
+}));
+
+vi.mock('../../../src/lib/providers/index.js', async (orig) => {
+  const real = (await orig()) as Record<string, unknown>;
+  return {
+    ...real,
+    providerFor: () => ({ NAME: 'Hetzner Cloud', promptObjectStorageCredentials: promptCreds }),
+    getObjectStorageProvider: async () => s3,
+  };
+});
+
+beforeEach(() => {
+  promptCreds.mockReset();
+  s3.emptyAndDeleteBucket.mockReset();
+});
 
 /**
  * Destroy KEEPS the dedicated Pulumi state bucket. This replaces the deletion
@@ -68,12 +87,11 @@ describe('retainStateBucket', () => {
     expect(spinner.messages).toEqual([]);
   });
 
-  it('deletes ONLY behind -purge — the default path never touches credentials', async () => {
+  it('deletes ONLY behind -purge: the default path never touches credentials', async () => {
     // Without -purge the delete/credential machinery must be unreachable, or
     // the write-loss hazard returns. The purge branch (args.purgeBackups) is
     // the one sanctioned deletion path (review finding, 2026-08-15: there was
-    // previously none at all), so the source-shape assertion pins that every
-    // delete call sits inside that branch rather than banning it outright.
+    // previously none at all).
     const spinner = spinnerStub();
     await retainStateBucket(envConfig, projectConfig, { purgeBackups: false }, spinner, {
       leak: vi.fn(),
@@ -82,15 +100,8 @@ describe('retainStateBucket', () => {
     expect(spinner.messages.join('\n')).toMatch(/kept/i);
     // The kept line ADVERTISES -purge but must not report a purge happened.
     expect(spinner.messages.join('\n')).not.toMatch(/purged|purging/i);
-    const source = retainStateBucket.toString();
-    const purgeIdx = source.indexOf('purgeBackups');
-    const keptIdx = source.lastIndexOf('spinner.start');
-    expect(purgeIdx).toBeGreaterThan(-1);
-    expect(keptIdx).toBeGreaterThan(purgeIdx);
-    const purgeBranch = source.slice(purgeIdx, keptIdx);
-    expect(purgeBranch).toContain('emptyAndDeleteBucket');
-    const defaultPath = source.slice(keptIdx);
-    expect(defaultPath).not.toMatch(/emptyAndDeleteBucket|promptObjectStorageCredentials/);
+    expect(promptCreds).not.toHaveBeenCalled();
+    expect(s3.emptyAndDeleteBucket).not.toHaveBeenCalled();
   });
 
   it('keeps a PINNED bucket even behind -purge (a pin is shareable across envs/projects)', async () => {
@@ -117,23 +128,30 @@ describe('retainStateBucket', () => {
     expect(leaks.unverified).not.toHaveBeenCalled();
   });
 
-  it('still purges a non-pinned (derived) bucket behind -purge — the pin guard is not a blanket keep', async () => {
+  it('still purges a non-pinned (derived) bucket behind -purge: the pin guard is not a blanket keep', async () => {
     // Guard precision: -purge keeps its "leave nothing behind" meaning for a
     // bucket only this project derives its name for. The pin-keep branch must
     // trigger ONLY on an exact projectConfig.stateBucket match.
+    promptCreds.mockResolvedValue({ accessKey: 'ak', secretKey: 'sk' });
+    s3.emptyAndDeleteBucket.mockResolvedValue({ deleted: true, objectsRemoved: 3 });
     const spinner = spinnerStub();
-    // No credentials resolvable in the unit environment: the purge path
-    // stops at promptObjectStorageCredentials → null and records a leak —
-    // which is exactly the proof it ENTERED the purge path instead of keeping.
     const leaks = { leak: vi.fn(), unverified: vi.fn(), risk: vi.fn(), foreign: vi.fn() };
-    await retainStateBucket(
-      { s3: { bucket: 'proj-storage', stateBucket: 'proj-storage-pulumi-state-a1b2c3' } },
+    const outcome = await retainStateBucket(
+      {
+        s3: {
+          bucket: 'proj-storage',
+          stateBucket: 'proj-storage-pulumi-state-a1b2c3',
+          stateBucketRegion: 'fsn1',
+        },
+      },
       { projectName: 'proj', stateBucket: 'some-other-pin' },
       { purgeBackups: true },
       spinner,
       leaks,
     );
-    expect(spinner.messages.join('\n')).not.toMatch(/kept \(pinned\)/i);
+    expect(s3.emptyAndDeleteBucket).toHaveBeenCalledWith('proj-storage-pulumi-state-a1b2c3');
+    expect(outcome).toEqual({ purged: true });
+    expect(spinner.messages.join('\n')).not.toMatch(/kept/i);
   });
 
   it('records nothing in the leak ledger on the keep path', async () => {

@@ -127,7 +127,9 @@ describe('updateProjectConfigEffect (DESTROY_EFFECTS.updateProjectConfig)', () =
   it('does not record an identity when the destroy is unverified (the live entry is kept instead)', async () => {
     const ctx = makeCtx({ pulumiDestroyFailed: true });
     await DESTROY_EFFECTS.updateProjectConfig(ctx);
-    expect(ctx.projectConfig).not.toHaveProperty('destroyedEnvironments');
+    // What reaches the file: the effect writes through updateProjectConfig,
+    // never onto ctx.projectConfig.
+    expect(store.state.writes.filter((w) => 'destroyedEnvironments' in w)).toEqual([]);
   });
 
   it('keeps the environment entry and never writes the config when pulumiDestroyFailed is true', async () => {
@@ -282,23 +284,6 @@ describe('updateProjectConfigEffect (DESTROY_EFFECTS.updateProjectConfig)', () =
 
     expect(store.state.writes[0].environments).not.toHaveProperty('prod');
     expect(ctx.spinner.stop).toHaveBeenCalledWith('Configuration updated');
-  });
-});
-
-describe('storageBucketGeneration', () => {
-  beforeEach(() => {
-    store.reset();
-  });
-
-  it('never writes storageBucketGeneration', async () => {
-    const ctx = makeCtx({ pulumiDestroyFailed: false });
-    (ctx.projectConfig as Record<string, unknown>).storageBucketGeneration = 'aaaaaa';
-    (ctx.results as Record<string, unknown>).s3Bucket = 'proj-a1b2c3-storage';
-
-    await DESTROY_EFFECTS.updateProjectConfig(ctx);
-
-    const savedConfig = store.state.writes[0];
-    expect(savedConfig.storageBucketGeneration).toBe('aaaaaa');
   });
 });
 

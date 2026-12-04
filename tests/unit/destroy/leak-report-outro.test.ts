@@ -178,15 +178,20 @@ describe('finish-then-report wrapper (DESTROY_EFFECTS)', () => {
     expect(ctx.results.leaks.exitCode()).toBe(2);
   });
 
-  it('wraps every effect EXCEPT finishOutro — the reporter must never swallow its own failure', () => {
+  it('leaves finishOutro unwrapped: the reporter must never swallow its own failure', async () => {
     // A wrapped finishOutro that swallowed would exit 0 with no report at all,
-    // which is precisely the defect being fixed. Structural pin: the wrapper
-    // returns an anonymous arrow, so every wrapped entry has an empty `.name`
-    // while the one bare effect keeps its declared name.
-    const bare = Object.entries(DESTROY_EFFECTS)
-      .filter(([, fn]) => fn.name !== '')
-      .map(([key]) => key);
-    expect(bare).toEqual(['finishOutro']);
-    expect(DESTROY_EFFECTS.finishOutro.name).toBe('finishOutroEffect');
+    // which is precisely the defect being fixed. That every other step is
+    // wrapped is the per-step throwing census in entry-keep-class-table.test.ts.
+    const ctx = {
+      ...makeCtx(),
+      tracker: {
+        finish: () => {
+          throw new Error('reporter broke');
+        },
+      },
+    };
+
+    await expect(DESTROY_EFFECTS.finishOutro(ctx)).rejects.toThrow('reporter broke');
+    expect(ctx.results.leaks.entries).toEqual([]);
   });
 });
