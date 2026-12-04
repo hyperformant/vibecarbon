@@ -130,12 +130,4 @@ describe('scale keeps the .env replay when the app.env read fails', () => {
     expect(arm).not.toContain('readOldServerEnv(');
     expect(arm).not.toMatch(/\.env`\]/);
   });
-
-  it('a failed old-server .env read stops the scale instead of using the project .env', async () => {
-    // The behavior (nothing built, the message) is in
-    // compose-scale-image-delta.test.ts; this pins that no fallback exists.
-    const read = fnSource(readRepoFile('src/scale.js'), 'readOldServerEnv');
-    expect(read).toMatch(/throw new Error\(\s*`could not read \.env on the old server/);
-    expect(read).not.toMatch(/readEnvFiles|falling back to project \.env/);
-  });
 });

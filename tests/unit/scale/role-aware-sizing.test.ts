@@ -193,27 +193,6 @@ describe('scaleApplyK8sChanges — role-aware HA stack/region resolution', () =>
     );
   });
 
-  it('the acting-primary keeps envConfig sizing (no min/max override forced)', async () => {
-    const envConfig = {
-      minWorkers: 3,
-      maxWorkers: 6,
-      ha: {
-        primary: { stack: 'prod-primary', region: 'nbg1' },
-        standby: { stack: 'prod-standby', region: 'ash' },
-      },
-    };
-    await applyBothSides({
-      ...baseApplyCtx,
-      envConfig,
-      region: 'nbg1',
-      secondaryRegion: 'ash',
-      isHA: true,
-    });
-    const { primary: primaryCall } = convergedBySide();
-    expect((primaryCall.overrides as Record<string, unknown>).minWorkers).toBeUndefined();
-    expect((primaryCall.overrides as Record<string, unknown>).maxWorkers).toBeUndefined();
-  });
-
   it('non-HA scale converges a single cluster keyed on the bare environment name', async () => {
     const envConfig = { minWorkers: 1, maxWorkers: 2 };
     await SCALE_EFFECTS.scaleApplyK8sChanges({

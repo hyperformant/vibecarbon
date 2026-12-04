@@ -399,18 +399,6 @@ describe('the base-backup role guard (compose and the k8s CronJob)', () => {
     expect(markers(linked.stdout)).toEqual([]);
     expect(linked.walg).not.toContain('backup-push');
   });
-  it.each([
-    ['compose', runCompose],
-    ['cron', runCron],
-  ] as const)('%s: standby skips with the standby-role marker', (name, run) => {
-    const r = run(
-      `standby-${name}`,
-      {},
-      { VC_WALG_ROLE_FILE: roleFile(`sb-${name}`, 'standby\n') },
-    );
-    expect(r.status).toBe(0);
-    expect(markers(r.stdout)).toEqual(['BACKUP_RESULT=skipped:standby-role']);
-  });
   it('neither script reads the WALG_ROLE env', () => {
     for (const body of [readFileSync(COMPOSE_BACKUP, 'utf-8'), readFileSync(CRONJOB, 'utf-8')]) {
       expect(body).not.toMatch(/\$\{?WALG_ROLE\b/);

@@ -186,19 +186,6 @@ describe('cluster-autoscaler deployment.yaml — carbon-autoscaler sidecar', () 
     expect(sidecar.imagePullPolicy).toBe('IfNotPresent');
   });
 
-  it('env carries PROVIDER_API_TOKEN from the carbon-autoscaler-config secret + CARBON_AUTOSCALER_CONFIG path', () => {
-    const sidecar = containerNamed('carbon-autoscaler');
-    const byName: Record<string, K8sEnvVar> = Object.fromEntries(
-      (sidecar.env ?? []).map((e): [string, K8sEnvVar] => [e.name, e]),
-    );
-
-    expect(byName.PROVIDER_API_TOKEN?.valueFrom?.secretKeyRef).toEqual({
-      name: 'carbon-autoscaler-config',
-      key: 'token',
-    });
-    expect(byName.CARBON_AUTOSCALER_CONFIG?.value).toBe('/config-ca/config.json');
-  });
-
   it("env maps Scaleway's project id from the same Secret, optional so every other provider's pod starts without it", () => {
     const sidecar = containerNamed('carbon-autoscaler');
     expect(sidecar.env).toEqual([

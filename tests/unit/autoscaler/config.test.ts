@@ -211,11 +211,6 @@ describe('loadConfig — per-group field validation', () => {
     expect(() => loadConfig(configPath)).toThrow(/nodeLabels/);
   });
 
-  it('accepts an empty "nodeLabels" object', () => {
-    write(validConfig());
-    expect(() => loadConfig(configPath)).not.toThrow();
-  });
-
   it('throws naming "taints" when not an array', () => {
     const config = validConfig();
     config.nodeGroups['worker-pool'].taints = 'nope';

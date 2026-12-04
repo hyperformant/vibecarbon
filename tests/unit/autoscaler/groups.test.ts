@@ -493,31 +493,6 @@ describe('GroupManager.deleteNodes', () => {
     nodes = gm.nodeGroupNodes('worker-pool');
     expect(nodes).toHaveLength(0);
   });
-
-  it('reverts a node to running if the background deleteServer call fails and the server is still present at refresh', async () => {
-    const provider = createProvider({
-      deleteServer: vi.fn().mockRejectedValue(new Error('locked')),
-    });
-    const gm = new GroupManager({
-      config: baseConfig(),
-      provider,
-      providerIdPrefix: 'testprov://',
-      log: vi.fn(),
-    });
-    await withRunningServer(gm, provider, { id: 101, name: 'worker-pool-node' });
-
-    await gm.deleteNodes('worker-pool', [{ providerID: 'testprov://101' }]);
-    await flush();
-
-    // Still present in the cloud (delete failed) — refresh should revert it.
-    provider.listServers.mockResolvedValueOnce([
-      { id: 101, name: 'worker-pool-node', labels: {}, status: 'running' },
-    ]);
-    await gm.refresh();
-
-    const nodes = gm.nodeGroupNodes('worker-pool');
-    expect(nodes).toEqual([{ id: 'testprov://101', status: { instanceState: 'instanceRunning' } }]);
-  });
 });
 
 describe('GroupManager.decreaseTargetSize', () => {

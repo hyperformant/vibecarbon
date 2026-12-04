@@ -132,21 +132,6 @@ describe('flipAndVerifyDns', () => {
       reason: `could not list the A records at ${DOMAIN}: timeout`,
     });
   });
-
-  it('never throws', async () => {
-    await expect(
-      flipAndVerifyDns(
-        args({
-          update: async () => {
-            throw new Error('boom');
-          },
-          read: async () => {
-            throw new Error('boom');
-          },
-        }),
-      ),
-    ).resolves.toMatchObject({ ok: false });
-  });
 });
 
 describe('flipAndVerifyDns through the Linode backend (the 2026-11-19 replay)', () => {

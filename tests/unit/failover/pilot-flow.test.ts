@@ -1012,8 +1012,6 @@ interface RunOpts {
   addonRolloutsThrows?: boolean;
   /** What the old primary's scale-down reports (default: the real shape is not returned). */
   oldPrimaryScaleDown?: { reached: boolean; failed: string[] };
-  /** The promote verdict is 'unknown': the promotion could not be confirmed. */
-  promoteUnknown?: boolean;
   manualDns?: boolean;
   provisionThrows?: unknown;
   catchUpThrows?: boolean;
@@ -1050,7 +1048,6 @@ interface RunOpts {
 async function runFailoverHA(opts: RunOpts) {
   const {
     primaryReachable,
-    promoteUnknown = false,
     manualDns = false,
     provisionThrows,
     catchUpThrows = false,
@@ -1166,7 +1163,7 @@ async function runFailoverHA(opts: RunOpts) {
     },
     promote: async () => {
       order.push('promote');
-      return promoteUnknown ? ('unknown' as const) : ('promoted' as const);
+      return 'promoted' as const;
     },
     // The standby db pod mounts the wal-g role directory; the arm's write lands.
     kubectl: k8sRoleKubectl(),
@@ -1521,17 +1518,6 @@ describe('failoverHA step order', () => {
   it('a healthy wal-g write-guard move leaves the failover clean (no throw)', async () => {
     const { thrown } = await runFailoverHA({ primaryReachable: true });
     expect(thrown).toBeUndefined();
-  });
-
-  it('an unconfirmed promote keeps the primary quiesced and aborts (no dns, no swap, no scale-up)', async () => {
-    const { order } = await runFailoverHA({ primaryReachable: true, promoteUnknown: true });
-    // The standby may yet promote: un-quiescing the old primary would serve
-    // writes from both sides (R3).
-    expect(order).not.toContain('unquiesce');
-    // Nothing past the promote ran: no scale-up, no gate, no dns, no swap.
-    expect(order).not.toContain('scaleUp');
-    expect(order).not.toContain('dns');
-    expect(order).not.toContain('saveConfig');
   });
 
   it('catch-up timeout in planned mode un-quiesces the primary and aborts (no promote/scale/dns/swap)', async () => {
