@@ -3,8 +3,9 @@
  * statics instead of hardcoded "Hetzner" literals, plus the two new
  * provider gates (console hetzner-only, diagnose hcloud section).
  *
- * Hetzner behavior stays byte-identical everywhere EXCEPT five sanctioned
- * deviations, each pinned below:
+ * Hetzner behavior stays byte-identical everywhere EXCEPT these sanctioned
+ * deviations. 2-4 are pinned below; 1, 5 and 6 run the real code against a
+ * fake provider in provider-name-hints.test.ts:
  *   1. scale.js pricing line: "Current Hetzner pricing" -> "Current Hetzner
  *      Cloud pricing" (Provider.NAME is 'Hetzner Cloud', not 'Hetzner').
  *   2. destroy.js SPEC teardown bullets: "Hetzner servers/volumes/
@@ -38,26 +39,6 @@ import { hetznerOnlyGateError } from '../../../src/console.js';
 import { SPEC as DESTROY_SPEC } from '../../../src/destroy.js';
 import { hcloudGateSkipNote } from '../../../src/diagnose.js';
 import { buildShellTryHint } from '../../../src/shell.js';
-import { readRepoFile } from '../../_shared/source-files.js';
-
-describe('scale.js pricing line — Provider.NAME + Provider.PRICING_URL (sanctioned deviation)', () => {
-  const SCALE_SRC = readRepoFile('src/scale.js');
-
-  it('both call sites interpolate Provider.NAME and Provider.PRICING_URL', () => {
-    const pattern =
-      /p\.note\(`Current \$\{Provider\.NAME\} pricing: \$\{link\(Provider\.PRICING_URL\)\}`, 'Cost'\)/g;
-    expect(SCALE_SRC.match(pattern) || []).toHaveLength(2);
-  });
-});
-
-describe('scale.js SSH-key registration message — Provider.NAME interpolation (sanctioned deviation 6)', () => {
-  const SCALE_SRC = readRepoFile('src/scale.js');
-
-  it('interpolates Provider.NAME instead of a hardcoded "Hetzner" literal', () => {
-    const pattern = /prep\.start\(`Registering SSH key with \$\{Provider\.NAME\}\.\.\.`\);/;
-    expect(SCALE_SRC).toMatch(pattern);
-  });
-});
 
 describe('destroy.js SPEC — teardown bullets derive from Provider.NAME (sanctioned deviation)', () => {
   it('interpolates the provider name into all four resource bullets', () => {
@@ -89,76 +70,6 @@ describe('destroy.js SPEC — teardown bullets derive from Provider.NAME (sancti
     ]) {
       expect(said).toContain(left);
     }
-  });
-});
-
-describe('destroy.js console-hint + orphan-token strings — Provider.NAME/.TOKEN_ENV interpolation (sanctioned deviation)', () => {
-  const DESTROY_SRC = readRepoFile('src/destroy.js');
-
-  // deleteAppBucketEffect's no-credentials issue. It used to say "Run
-  // `vibecarbon destroy` again", which cannot run: the environment has moved
-  // to destroyedEnvironments by then.
-  const appBucketNoCredentialsHint =
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: asserting the literal source-code ${Provider.NAME} placeholder, not a JS template
-    'hint: `Empty it via the ${Provider.NAME} Object Storage console, then DeleteBucket; it keeps billing until removed.`,';
-
-  it('interpolates Provider.NAME in the app bucket no-credentials hint, which names no rerun', () => {
-    const occurrences = DESTROY_SRC.split(appBucketNoCredentialsHint).length - 1;
-    expect(occurrences).toBe(1);
-    expect(DESTROY_SRC).not.toContain('again with credentials configured');
-  });
-
-  // Was shared by the state-bucket and app-bucket error paths; the state bucket
-  // is no longer deleted, so only deleteAppBucketEffect's error path remains.
-  const emptyManuallyHint =
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: asserting the literal source-code ${Provider.NAME} placeholder, not a JS template
-    'hint: `Empty manually via the ${Provider.NAME} Object Storage console, then DeleteBucket. Bucket continues to incur storage charges until deleted.`,';
-
-  it('interpolates Provider.NAME at its one remaining call site (app bucket)', () => {
-    const occurrences = DESTROY_SRC.split(emptyManuallyHint).length - 1;
-    expect(occurrences).toBe(1);
-  });
-
-  it('the firewall-leak hint interpolates Provider.NAME', () => {
-    expect(DESTROY_SRC).toContain(
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: asserting the literal source-code ${Provider.NAME} placeholder, not a JS template
-      'hint: `Delete it via the ${Provider.NAME} console, because a leaked firewall makes the next deploy fail with a name-already-in-use error.`,',
-    );
-  });
-
-  // The deferred-volume hint once sent every provider's user to
-  // scripts/sweep-hetzner.js, a Hetzner-only script that is not in the npm
-  // package. The console is the route on every provider.
-  it('the deferred-volume hint interpolates Provider.NAME and names no repo script', () => {
-    expect(DESTROY_SRC).toContain(
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: asserting the literal source-code ${Provider.NAME} placeholder, not a JS template
-      'hint: `Confirm no live cluster owns it, then delete it in the ${Provider.NAME} console (Volumes); it keeps billing until it is removed.`,',
-    );
-    expect(DESTROY_SRC).not.toContain('sweep-hetzner');
-  });
-
-  it('both SSH-key leak hints interpolate Provider.NAME, with no em dash', () => {
-    const sshKeyHint =
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: asserting the literal source-code ${Provider.NAME} placeholder, not a JS template
-      "hint: `Delete it via the ${Provider.NAME} console, because a leaked key blocks the next deploy's key registration by name.`,";
-    expect(DESTROY_SRC.split(sshKeyHint).length - 1).toBe(2);
-    expect(DESTROY_SRC).not.toContain('console — a leaked key');
-  });
-
-  it('the k8s manual-cleanup hint interpolates Provider.NAME', () => {
-    expect(DESTROY_SRC).toContain(
-      // providerName is Provider.NAME, handed to settleFailedStackDestroys,
-      // which says this once the sweeps and the second pass left something.
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: asserting the literal source-code ${dirLabel}/${providerName} placeholders, not a JS template
-      '`You may need to manually clean up resources${dirLabel} in the ${providerName} console.`,',
-    );
-  });
-
-  it('the orphan-token error interpolates Provider.NAME and Provider.TOKEN_ENV', () => {
-    expect(DESTROY_SRC).toContain(
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: asserting the literal source-code ${orphanProvider.NAME}/${orphanProvider.TOKEN_ENV} placeholders, not a JS template
-      "`No ${orphanProvider.NAME} API token found. Set ${orphanProvider.TOKEN_ENV} in your shell or the project's .env.local. Cannot destroy orphan stacks.`,",
-    );
   });
 });
 

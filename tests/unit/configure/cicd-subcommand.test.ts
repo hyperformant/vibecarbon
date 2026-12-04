@@ -1,6 +1,42 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as configure from '../../../src/configure.js';
 import { promptProviders } from '../../../src/lib/configure-providers.js';
+
+// Stage 1's outside world, for the menu-entry test. Every other test here
+// reads only static exports, so none of these mocks is reached by them.
+const infos: string[] = [];
+vi.mock('@clack/prompts', async (orig) => {
+  const actual = (await orig()) as Record<string, unknown>;
+  const log = actual.log as Record<string, unknown>;
+  return {
+    ...actual,
+    log: { ...log, info: (m: string) => infos.push(m), success() {}, error() {}, warn() {} },
+  };
+});
+const stage1 = vi.hoisted(() => ({ ghInstalled: true }));
+vi.mock('../../../src/lib/command.js', async (orig) => ({
+  ...((await orig()) as object),
+  checkDependency: () => stage1.ghInstalled,
+  runCommand: () => '',
+}));
+vi.mock('../../../src/lib/config.js', async (orig) => ({
+  ...((await orig()) as object),
+  loadProjectConfig: () => ({ projectName: 'app' }),
+  updateProjectConfig: () => {},
+}));
+vi.mock('../../../src/lib/ci-setup.js', async (orig) => ({
+  ...((await orig()) as object),
+  getGitHubRepo: () => ({ owner: 'me', name: 'app' }),
+  updateImageReferences: () => {},
+  installWorkflowFile: () => true,
+}));
+const uncommittedLine = vi.fn(() => 'COMMIT THESE');
+vi.mock('../../../src/lib/uncommitted-changes.js', async (orig) => ({
+  ...((await orig()) as object),
+  snapshotFiles: () => new Map(),
+  uncommittedChanges: () => ['.vibecarbon.json'],
+  uncommittedChangesLine: () => uncommittedLine(),
+}));
 
 // PR 7 added `vibecarbon configure cicd <env>` as a subcommand. The actual
 // body invokes process.exit() on missing pre-conditions and dynamic-imports
@@ -74,8 +110,23 @@ describe('FEATURES — Providers is first (B1)', () => {
 // on every run. The menu entry says what Stage 1 left once it finishes, as
 // the subcommand does at every end (cicd-uncommitted.test.ts drives both).
 describe('the configure menu entry notes what Stage 1 left to commit', () => {
-  it('runs Stage 1 through promptCicdFromMenu', () => {
-    const cicd = configure.FEATURES.find((f: { value: string }) => f.value === 'cicd');
-    expect(cicd?.promptFn?.name).toBe('promptCicdFromMenu');
+  const cicd = configure.FEATURES.find((f: { value: string }) => f.value === 'cicd');
+  afterEach(() => {
+    infos.length = 0;
+    uncommittedLine.mockClear();
+    stage1.ghInstalled = true;
+  });
+
+  it('says what to commit once Stage 1 finishes, as its last line', async () => {
+    expect(await cicd?.promptFn()).toEqual({});
+    expect(uncommittedLine).toHaveBeenCalledTimes(1);
+    expect(infos.at(-1)).toBe('COMMIT THESE');
+  });
+
+  it('says nothing to commit when Stage 1 stops early', async () => {
+    stage1.ghInstalled = false;
+    expect(await cicd?.promptFn()).toBeNull();
+    expect(uncommittedLine).not.toHaveBeenCalled();
+    expect(infos).not.toContain('COMMIT THESE');
   });
 });
