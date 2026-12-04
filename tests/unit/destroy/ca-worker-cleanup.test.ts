@@ -136,16 +136,21 @@ describe('cleanupAutoscalerWorkers', () => {
     expect(result).toEqual({ deleted: [], failed: [], volumeIds: [] });
   });
 
-  it('returns empty when no servers are attached to the cluster network', async () => {
+  it('leaves a worker-pool server labelled for another cluster or environment alone', async () => {
     installFetchRouter({
       networks: [{ id: NETWORK_ID, name: `${CLUSTER_NAME}-network` }],
       servers: [
-        // Server in a DIFFERENT network — must not be touched.
         {
           id: 100,
-          name: 'unrelated',
-          private_net: [{ network_id: 9999 }],
-          labels: {},
+          name: 'other-cluster-ca-worker',
+          private_net: [{ network_id: NETWORK_ID }],
+          labels: { ...OURS, cluster: 'vibecarbon-staging' },
+        },
+        {
+          id: 101,
+          name: 'other-env-ca-worker',
+          private_net: [{ network_id: NETWORK_ID }],
+          labels: { ...OURS, environment: 'staging' },
         },
       ],
     });

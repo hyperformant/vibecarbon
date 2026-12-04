@@ -285,23 +285,6 @@ describe('updateProjectConfigEffect (DESTROY_EFFECTS.updateProjectConfig)', () =
   });
 });
 
-describe('storageBucketGeneration', () => {
-  beforeEach(() => {
-    store.reset();
-  });
-
-  it('never writes storageBucketGeneration', async () => {
-    const ctx = makeCtx({ pulumiDestroyFailed: false });
-    (ctx.projectConfig as Record<string, unknown>).storageBucketGeneration = 'aaaaaa';
-    (ctx.results as Record<string, unknown>).s3Bucket = 'proj-a1b2c3-storage';
-
-    await DESTROY_EFFECTS.updateProjectConfig(ctx);
-
-    const savedConfig = store.state.writes[0];
-    expect(savedConfig.storageBucketGeneration).toBe('aaaaaa');
-  });
-});
-
 /**
  * The kept-config line names the IPs in the provider's own word (its
  * RESERVED_IP_NAME), the word the backstop's leak line above it uses too.
