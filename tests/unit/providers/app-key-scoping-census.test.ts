@@ -17,7 +17,7 @@ import { PROVIDERS } from '../../../src/lib/providers/index.js';
 import { S3CompatibleProvider } from '../../../src/lib/providers/s3-base.js';
 import { REPO_ROOT } from '../../_shared/source-files.js';
 
-/** Measured 2026-10-20 (docs/research/2026-10-object-storage-key-scoping.md). */
+/** Measured 2026-10-20 (docs/object-storage-key-scoping.md). */
 const EXPECTED: Record<string, string> = {
   linode: 'mint',
   digitalocean: 'mint',
@@ -33,7 +33,7 @@ const APP_KEY_EVIDENCE: Record<string, string> = {
 };
 
 const providersDir = join(REPO_ROOT, 'src/lib/providers');
-const RESEARCH = join(REPO_ROOT, 'docs/research/2026-10-object-storage-key-scoping.md');
+const RESEARCH = join(REPO_ROOT, 'docs/object-storage-key-scoping.md');
 
 type S3Class = {
   name: string;
