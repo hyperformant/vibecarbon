@@ -5,7 +5,7 @@
  * both the deploy and scale commands.
  */
 
-// Minimum RAM for a compose server (Postgres + app + Traefik + socket-proxy),
+// Minimum RAM for a compose server (Postgres + app + Traefik + app-docker-proxy),
 // and with the observability add-on, whose stack doubles the measured peak.
 // The evidence is in src/lib/sizing.js above ROLE_MIN_RAM_GB.
 export const COMPOSE_MIN_RAM_GB = 2;

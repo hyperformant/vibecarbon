@@ -149,7 +149,7 @@ describe('Routing: the app is the only public data path', () => {
         expect(
           new RegExp(`^ {2}${name}:\\s*$`, 'm').test(text),
           `${f} defines a "${name}" service. The stack is app, db, traefik and ` +
-            'docker-socket-proxy; reach the database through `vibecarbon shell`.'
+            'app-docker-proxy; reach the database through `vibecarbon shell`.'
         ).toBe(false);
       }
     }

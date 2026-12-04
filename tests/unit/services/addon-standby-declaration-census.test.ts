@@ -160,8 +160,8 @@ describe('standby-policy helpers', () => {
 const SOURCE_ALLOWLIST: { file: string; contains: string; reason: string }[] = [
   {
     file: 'src/lib/deploy/bundle.js',
-    contains: 'subs.push(',
-    reason: 'HTTP-01 cert SAN subdomains per enabled feature, not a standby list',
+    contains: "{ feature: '",
+    reason: 'ADDON_ROUTES: the public host and port per enabled feature, not a standby list',
   },
   {
     file: 'src/lib/deploy/k8s/k3s.js',

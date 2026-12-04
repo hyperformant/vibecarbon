@@ -7,8 +7,8 @@
  * holds a DNS token (every certificate validates over HTTP-01); the
  * redis overlay's REDIS_URL still reaches the app after `env_file: !override`.
  *
- * Task 3 adds who reaches the Docker API: only traefik reaches its socket
- * proxy, only the app reaches app-docker-proxy, and that proxy, run live from
+ * Task 3 adds who reaches the Docker API: Traefik none (its routes are
+ * files), only the app reaches app-docker-proxy, and that proxy, run live from
  * its rendered config, answers list and logs and refuses inspect.
  *
  * Only that last block runs containers (its own, removed after); the rest
@@ -249,16 +249,13 @@ describeDocker('compose: secrets reach only the services that use them', () => {
   // Every service that binds the Docker socket, with what it may do with it. A
   // new one fails the census below until it is added here with its paths.
   const SOCKET_HOLDERS: Record<string, string> = {
-    // Traefik's provider: the GET sections it discovers routers from. Only
-    // traefik shares its network.
-    'docker-socket-proxy': 'GET containers, services, tasks, networks (Traefik provider)',
     // The app's admin Infrastructure page: list and logs, nothing else.
     'app-docker-proxy': 'GET /containers/json, GET /containers/{id}/logs, GET /_ping',
     // The observability add-on's log shipper reads container logs from the
     // socket itself; it serves no Docker API to anyone.
     alloy: 'reads container logs (observability add-on)',
   };
-  const PROXIES = ['docker-socket-proxy', 'app-docker-proxy'];
+  const PROXIES = ['app-docker-proxy'];
 
   const bindsSocket = (svc: Service) =>
     ((svc.volumes as Array<{ source?: string }> | undefined) ?? []).some(
@@ -286,23 +283,19 @@ describeDocker('compose: secrets reach only the services that use them', () => {
       expect(binders).toEqual(expect.arrayContaining(PROXIES));
     });
 
-    it(`${label}: Traefik reads Docker through its proxy, scoped to this project`, () => {
+    it(`${label}: Traefik reads no Docker API, only its route files`, () => {
       const command = render(files()).traefik.command as string[];
-      expect(command).toContain('--providers.docker.endpoint=tcp://docker-socket-proxy:2375');
-      expect(command).toContain(
-        '--providers.docker.constraints=Label(`com.docker.compose.project`,`reach`)',
-      );
-      // The app sits on two networks; Traefik must dial it on the shared one.
-      expect(command).toContain('--providers.docker.network=reach_vibecarbon-network');
+      expect(command.filter((f) => f.startsWith('--providers.'))).toEqual([
+        '--providers.file.directory=/etc/traefik/dynamic',
+      ]);
     });
 
-    it(`${label}: only traefik reaches docker-socket-proxy, only the app reaches app-docker-proxy`, () => {
+    it(`${label}: only the app reaches app-docker-proxy`, () => {
       const services = render(files());
       for (const name of Object.keys(services)) {
         expect(services[name].network_mode, `${name} network_mode`).toBeUndefined();
         if (PROXIES.includes(name)) continue;
-        const expected =
-          name === 'traefik' ? ['docker-socket-proxy'] : name === 'app' ? ['app-docker-proxy'] : [];
+        const expected = name === 'app' ? ['app-docker-proxy'] : [];
         expect(proxiesReachedBy(services, name), name).toEqual(expected);
       }
       const appEnv = services.app.environment as Record<string, string>;
@@ -310,7 +303,7 @@ describeDocker('compose: secrets reach only the services that use them', () => {
     });
   }
 
-  it('full deploy set: the proxies sit on internal networks of their own', () => {
+  it('full deploy set: the proxy sits on an internal network of its own', () => {
     const config = renderConfig(FULL_FILES());
     for (const p of PROXIES) {
       const nets = networksOf(config.services[p]);

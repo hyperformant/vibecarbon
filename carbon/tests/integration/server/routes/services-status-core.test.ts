@@ -3,11 +3,9 @@
  *
  * The panel lists the containers this environment runs and no others:
  * - app, db and traefik everywhere;
- * - the two socket proxies only where they run: a production compose
- *   deployment, which sets DOCKER_API_PROXY. Traefik's docker-socket-proxy is
- *   on a network the app cannot reach, so its row comes from the container
- *   list; app-docker-proxy (DOCKER_API_PROXY) is pinged. Local dev talks to
- *   the host socket and k8s has no Docker API, so neither lists them;
+ * - app-docker-proxy only where it runs: a production compose deployment,
+ *   which sets DOCKER_API_PROXY, and it is pinged. Local dev talks to the
+ *   host socket and k8s has no Docker API, so neither lists it;
  * - s3 (Garage, the dev object store) only when Docker reports it running.
  *
  * Restarts need the docker CLI and compose files next to the API, which only
@@ -110,55 +108,29 @@ describe('services status: core rows', () => {
   it('lists app, db and traefik with no socket proxy in local dev', async () => {
     const rows = await containers({});
     expect(rows).toEqual(expect.arrayContaining(['app', 'db', 'traefik']));
-    expect(rows).not.toContain('docker-socket-proxy');
+    expect(rows).not.toContain('app-docker-proxy');
   });
 
-  it('lists both proxies when DOCKER_API_PROXY is set, and pings only the app proxy', async () => {
+  it('lists and pings the app proxy when DOCKER_API_PROXY is set', async () => {
     const rows = await containers({ DOCKER_API_PROXY: 'http://app-docker-proxy:2375/' });
-    expect(rows).toEqual(expect.arrayContaining(['docker-socket-proxy', 'app-docker-proxy']));
+    expect(rows).toContain('app-docker-proxy');
+    expect(rows).not.toContain('docker-socket-proxy');
     const ping = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
     expect(ping).toContain('http://app-docker-proxy:2375/_ping');
-    expect(ping.filter((url) => url.includes('docker-socket-proxy'))).toEqual([]);
   });
 
-  it("reports Traefik's proxy from the container list, not from the app proxy's ping", async () => {
-    const env = { DOCKER_API_PROXY: 'http://app-docker-proxy:2375', PROJECT_NAME: 'litetest' };
-    // The app proxy answers, but Traefik's proxy is not running.
-    listProjectContainers.mockResolvedValue(
-      ['app', 'traefik', 'db', 'app-docker-proxy'].map((service) => ({
-        id: `id-${service}`,
-        name: `litetest-${service}`,
-        service,
-      })),
-    );
-    const down = await rows(env);
-    expect(down.find((r) => r.container === 'docker-socket-proxy')?.status).toBe('unhealthy');
-    expect(down.find((r) => r.container === 'app-docker-proxy')?.status).toBe('healthy');
-
-    listProjectContainers.mockResolvedValue(
-      ['app', 'traefik', 'db', 'app-docker-proxy', 'docker-socket-proxy'].map((service) => ({
-        id: `id-${service}`,
-        name: `litetest-${service}`,
-        service,
-      })),
-    );
-    const up = await rows(env);
-    expect(up.find((r) => r.container === 'docker-socket-proxy')?.status).toBe('healthy');
-  });
-
-  it('never lists docker-socket-proxy on k8s, even with DOCKER_API_PROXY set', async () => {
+  it('never lists the socket proxy on k8s, even with DOCKER_API_PROXY set', async () => {
     const rows = await containers({
       KUBERNETES_SERVICE_HOST: '10.43.0.1',
       DOCKER_API_PROXY: 'http://app-docker-proxy:2375',
     });
     expect(rows).toEqual(expect.arrayContaining(['app', 'db', 'traefik']));
-    expect(rows).not.toContain('docker-socket-proxy');
     expect(rows).not.toContain('app-docker-proxy');
   });
 
-  it("the log viewer accepts both proxies' containers", async () => {
+  it("the log viewer accepts the proxy's container", async () => {
     const env = { DOCKER_API_PROXY: 'http://app-docker-proxy:2375', PROJECT_NAME: 'litetest' };
-    for (const proxy of ['docker-socket-proxy', 'app-docker-proxy']) {
+    for (const proxy of ['app-docker-proxy']) {
       const res = await (await appWith(env)).request(`/status/logs?container=${proxy}`);
       expect(res.status, proxy).toBe(200);
     }
@@ -299,10 +271,10 @@ describe('services restart', () => {
     expect(commands).toContain('docker compose restart db');
   });
 
-  it('never restarts either socket proxy, alone or in restart-all', async () => {
+  it('never restarts the socket proxy, alone or in restart-all', async () => {
     const env = { DOCKER_API_PROXY: 'http://app-docker-proxy:2375' };
     const listed = await rows(env);
-    for (const proxy of ['docker-socket-proxy', 'app-docker-proxy']) {
+    for (const proxy of ['app-docker-proxy']) {
       expect(listed.find((r) => r.container === proxy)?.restartable, proxy).toBe(false);
 
       const single = await (await appWith(env)).request(`/status/restart/${proxy}`, {
@@ -314,7 +286,7 @@ describe('services restart', () => {
     const all = await (await appWith(env)).request('/status/restart', { method: 'POST' });
     const body = (await all.json()) as { results: Array<{ container: string }> };
     const commands = exec.mock.calls.map(([cmd]) => cmd);
-    for (const proxy of ['docker-socket-proxy', 'app-docker-proxy']) {
+    for (const proxy of ['app-docker-proxy']) {
       expect(body.results.map((r) => r.container)).not.toContain(proxy);
       expect(commands).not.toContain(`docker compose restart ${proxy}`);
     }

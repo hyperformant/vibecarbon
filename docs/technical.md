@@ -476,7 +476,7 @@ vibecarbon deploy prod -y
 | PostgreSQL | not capped | not capped |
 | App (Hono + Better Auth) | not capped | not capped |
 | Traefik | not capped | 512 MB |
-| Docker socket proxy | 0.25 | 128 MB |
+| App Docker socket proxy | 0.25 | 128 MB |
 | Observability Stack (optional) | ~1.0 | ~1.5 GB |
 
 The caps are the `deploy.resources.limits` in `docker-compose.prod.yml`. The database and the app have none, so they share the server. Traefik has no CPU cap because one noisy client would otherwise hang all HTTPS. Its 512 MB is room for a connection flood: it peaks around 56 MB in normal use, and a limit reserves nothing.

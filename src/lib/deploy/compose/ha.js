@@ -922,7 +922,7 @@ async function isPrimaryReachable(primaryIp, sshKeyPath, remoteDir) {
  * The app-tier services a compose failover restarts on the new primary
  * (container names are `${projectName}-<svc>`). The app is the only service in
  * the tier that holds database connections: db and traefik are not app-tier,
- * and docker-socket-proxy never touches the database. The serve gate after the
+ * and app-docker-proxy never touches the database. The serve gate after the
  * restart (failover-flow.js waitForPromotedApiServing) proves the app through
  * its health and ready endpoints; the e2e health check reads this list too.
  */

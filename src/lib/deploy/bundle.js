@@ -7,7 +7,7 @@
  * dispatch settles (orchestrator), and scale goes through withBundle.
  */
 
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { stripOperatorSecretLines } from '../config-registry.js';
 import { dotenvLineKey, formatDotenvLine, parseDotenv } from '../dotenv.js';
@@ -251,6 +251,17 @@ export function composeFileFlags(options = {}) {
 }
 
 /**
+ * The admin add-ons with a public host, `<name>.<domain>`, and the compose
+ * service and port Traefik forwards to (renderTraefikRoutes). The default
+ * certificate names their hosts in this order (renderTraefikDefaultCert).
+ */
+const ADDON_ROUTES = [
+  { feature: 'observability', name: 'grafana', port: 3000 },
+  { feature: 'n8n', name: 'n8n', port: 5678 },
+  { feature: 'metabase', name: 'metabase', port: 3000 },
+];
+
+/**
  * Render the Traefik dynamic-config file that instructs Traefik to obtain and
  * serve ONE cert for the deploy as the TLS default store entry.
  *
@@ -274,12 +285,8 @@ export function composeFileFlags(options = {}) {
  * @returns {string} YAML string suitable for writing to `volumes/traefik/tls-default.yml`
  */
 export function renderTraefikDefaultCert({ domain, features = {} }) {
-  const subs = [];
-  if (features.observability) subs.push('grafana');
-  if (features.n8n) subs.push('n8n');
-  if (features.metabase) subs.push('metabase');
   const main = `traefik.${domain}`;
-  const sans = subs.map((s) => `${s}.${domain}`);
+  const sans = ADDON_ROUTES.filter((a) => features[a.feature]).map((a) => `${a.name}.${domain}`);
 
   const lines = [
     'tls:',
@@ -302,6 +309,94 @@ export function renderTraefikDefaultCert({ domain, features = {} }) {
 # feature hosts, all validated over HTTP-01; the apex app gets its own cert via
 # the app router's \`tls.certresolver\`.
 ${lines.join('\n')}
+`;
+}
+
+/** Generated into volumes/traefik/ by the deploy, over any project copy. */
+export const TRAEFIK_ROUTES_FILE = 'vibecarbon-routes.yml';
+
+/** volumes/traefik/ files for local dev only: they route to the host's dev servers. */
+const TRAEFIK_DEV_ONLY_FILES = new Set(['middlewares.dev.yml', 'vite-dev.yml']);
+
+/**
+ * Render every production Traefik route (Traefik's file provider), so Traefik
+ * needs no Docker API at all: the routes are fixed by the domain and the
+ * enabled add-ons, both known here. Docker labels would make Traefik read the
+ * socket, and the reads it needs (container inspect) include every
+ * container's environment.
+ *
+ * - The apex (app + API) on its own certificate (`certResolver`), with HTTP
+ *   redirected to HTTPS and the ForwardAuth trust anchor (verify-role) denied
+ *   to public clients (internal-only, middlewares.yml).
+ * - `traefik.<domain>` (dashboard) and each enabled add-on's host: on the
+ *   default store certificate (tls-default.yml) and behind super-admin-auth.
+ *
+ * Without a domain the hosts are `localhost`, as the labels were.
+ *
+ * @param {{domain?: string, features?: {observability?: boolean, n8n?: boolean, metabase?: boolean}}} opts
+ * @returns {string} YAML for `volumes/traefik/vibecarbon-routes.yml`
+ */
+export function renderTraefikRoutes({ domain, features = {} }) {
+  const apex = domain || 'localhost';
+  const host = (h) => `Host(\`${h}\`)`;
+  const url = (name, port) => ({ loadBalancer: { servers: [{ url: `http://${name}:${port}` }] } });
+  const redirect = (h, service) => ({
+    rule: host(h),
+    entryPoints: ['web'],
+    middlewares: ['redirect-to-https'],
+    service,
+  });
+  // No certResolver: the default store certificate (tls-default.yml) covers
+  // these hosts; a resolver would order a second certificate for the name.
+  const admin = (h, service, middlewares) => ({
+    rule: host(h),
+    entryPoints: ['websecure'],
+    middlewares,
+    service,
+    tls: {},
+  });
+
+  const routers = {
+    'app-http': { ...redirect(apex, 'app'), priority: 1 },
+    app: {
+      rule: host(apex),
+      priority: 1,
+      entryPoints: ['websecure'],
+      service: 'app',
+      tls: { certResolver: 'letsencrypt' },
+    },
+    // verify-role is Traefik's own ForwardAuth call over the compose network,
+    // never the browser's: denying it publicly removes a role-check oracle.
+    'app-internal-deny': {
+      rule: `${host(apex)} && PathPrefix(\`/api/_internal/verify-role\`)`,
+      priority: 100,
+      entryPoints: ['websecure'],
+      middlewares: ['internal-only'],
+      service: 'app',
+      tls: {},
+    },
+    'dashboard-http': redirect(`traefik.${apex}`, 'api@internal'),
+    dashboard: admin(`traefik.${apex}`, 'api@internal', ['super-admin-auth']),
+  };
+  const services = { app: url('app', 3000) };
+  for (const { feature, name, port } of ADDON_ROUTES) {
+    if (!features[feature]) continue;
+    routers[`${name}-http`] = redirect(`${name}.${apex}`, name);
+    routers[name] = admin(`${name}.${apex}`, name, ['super-admin-auth', 'security-headers']);
+    services[name] = url(name, port);
+  }
+
+  const config = {
+    http: {
+      middlewares: { 'redirect-to-https': { redirectScheme: { scheme: 'https' } } },
+      routers,
+      services,
+    },
+  };
+  // JSON is YAML; Traefik reads the file by its .yml extension.
+  return `# Traefik routes, generated by Vibecarbon at deploy time: edits are overwritten.
+# Add your own routes in another file in volumes/traefik/.
+${JSON.stringify(config, null, 2)}
 `;
 }
 
@@ -563,10 +658,27 @@ function writeBundle(stageDir, projectName, options) {
   // has a valid mount target even if the source dir is absent.
   mkdirSync(join(stageDir, 'volumes', 'traefik'), { recursive: true });
 
-  const traefikMiddlewares = join(cwd, 'volumes', 'traefik', 'middlewares.yml');
-  if (existsSync(traefikMiddlewares)) {
-    cpSync(traefikMiddlewares, join(stageDir, 'volumes', 'traefik', 'middlewares.yml'));
+  // Every project file there except the dev-only ones (they point at the
+  // host's dev servers), so routes the project adds ship too. The deploy's
+  // own files are written after, over any project copy of the same name.
+  const traefikDir = join(cwd, 'volumes', 'traefik');
+  if (existsSync(traefikDir)) {
+    for (const name of readdirSync(traefikDir)) {
+      if (!/\.ya?ml$/.test(name) || TRAEFIK_DEV_ONLY_FILES.has(name)) continue;
+      cpSync(join(traefikDir, name), join(stageDir, 'volumes', 'traefik', name));
+    }
   }
+  writeFileSync(
+    join(stageDir, 'volumes', 'traefik', TRAEFIK_ROUTES_FILE),
+    renderTraefikRoutes({
+      domain: options.domain,
+      features: {
+        observability: options.observability,
+        n8n: options.n8n,
+        metabase: options.metabase,
+      },
+    }),
+  );
 
   // Render tls-default.yml only when a domain is known (production deploys).
   // This instructs Traefik to proactively obtain ONE cert for the deploy and

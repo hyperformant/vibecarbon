@@ -27,7 +27,7 @@
  *
  * How. A census over every compose service and k8s container in carbon/ and
  * services/ whose image is Traefik: its flags must carry these values.
- * tests/integration/docker/traefik-socket-proxy.test.ts runs the compose
+ * tests/integration/docker/traefik-file-routes.test.ts runs the compose
  * flags on the bundled Traefik and checks what they do to a request.
  */
 import { execFileSync } from 'node:child_process';
