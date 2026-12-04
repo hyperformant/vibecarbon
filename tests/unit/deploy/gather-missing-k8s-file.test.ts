@@ -10,7 +10,7 @@
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { seedCatalog } from '../helpers/catalog-fixtures.js';
+import { seedCatalog, stubLivePrices } from '../helpers/catalog-fixtures.js';
 import { copyTemplate } from '../helpers/copy-template.js';
 
 const clackMock = await vi.hoisted(async () => {
@@ -74,6 +74,7 @@ beforeEach(() => {
     apiToken();
     return 'a'.repeat(64);
   });
+  stubLivePrices(HetznerProvider);
   vi.spyOn(HetznerProvider, 'fetchServerTypes').mockResolvedValue(undefined as never);
   vi.spyOn(HetznerProvider, 'promptObjectStorageCredentials').mockResolvedValue({
     accessKey: 'ABCDEFGHIJ0123456789',

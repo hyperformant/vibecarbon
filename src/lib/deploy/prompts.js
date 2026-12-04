@@ -21,6 +21,7 @@ import {
 import { resolveEnvSeed } from '../env-identity.js';
 import { environmentNameProblem } from '../environment-name.js';
 import { readOperatorVar } from '../operator-env.js';
+import { loadPrices } from '../price-cache.js';
 import {
   assertRegionSupportedForTier,
   getObjectStorageProvider,
@@ -35,7 +36,7 @@ import {
   cheapestDefaultRegion,
   cheapestRoleSet,
   composeFloor,
-  formatMonthly,
+  formatMonthlyLabel,
   haDefaultPair,
   haRoleSets,
   haStandbyType,
@@ -751,8 +752,8 @@ function unorderableDefaultRefusal(
           hint: `name a server type that is in stock, and deploy again:\n  vibecarbon deploy ${environment} -server-type <type>`,
         };
   }
-  const options = nearby.map(({ location, monthly, types }) => {
-    const price = monthly === null ? '' : ` ${formatMonthly(Provider, monthly)}/mo`;
+  const options = nearby.map(({ location, monthly, est, types }) => {
+    const price = monthly === null ? '' : ` ${formatMonthlyLabel(Provider, { monthly, est })}`;
     return `${location} (${roles.map((r) => types[r]).join(' + ')}${price})`;
   });
   return {
@@ -762,43 +763,78 @@ function unorderableDefaultRefusal(
 }
 
 /**
- * The region prompt's options and pre-selection for a new project. With a
- * live catalog, each label shows what the deploy would cost there per month
- * (`<id> - <name> · from $7.09/mo`: the cheapest role set for `roles` plus
- * billed IPv4, `cheapestRoleSet`), or `· not orderable right now` where some
- * role has nothing in stock (still selectable: the P7 refusal then names
- * where to go). For an HA deploy (`options.ha`) the price is the pair the
- * deploy creates by default, both sides on one CPU class, and the label
- * names its standby location (`haDefaultPair`). The pre-selection is
- * `cheapestDefaultRegion`, ranked from the same sets, so it never disagrees
- * with a label. With no catalog (offline, or a failed fetch) the labels are
- * the plain `<id> - <name>` and the pre-selection is the provider's default
- * region.
+ * The region prompt's options and pre-selection for a new project. Each
+ * label shows what the deploy would cost there per month (`<id> - <name> ·
+ * from $7.09/mo`: the cheapest role set for `roles` plus billed IPv4,
+ * `cheapestRoleSet`), with `est` after it when any of its prices is not from
+ * this run's live read (src/lib/sizing.js priceOf: the per-user cache, or a
+ * price only the provider's docs state). With a live catalog, a location
+ * where some role has nothing in stock reads `· not orderable right now`
+ * (still selectable: the P7 refusal then names where to go). For an HA
+ * deploy (`options.ha`) the price is the pair the deploy creates by default,
+ * both sides on one CPU class, and the label names its standby location
+ * (`haDefaultPair`). The pre-selection is `cheapestDefaultRegion`, ranked
+ * from the same sets, so it never disagrees with a label; with no catalog
+ * (offline, or a failed fetch) it is the provider's default region, and the
+ * picks keep declared order. A location with no known price is the plain
+ * `<id> - <name>`. `priced` says whether any label has a price, and
+ * `cached` whether any used the per-user cache.
  *
  * @param {object} Provider - the provider class
  * @param {Record<string, string>} regions - id to display name
  * @param {string[]} roles - the roles this deploy places
  * @param {{ha?: boolean, minRamGb?: Record<string, number>}} [options] - minRamGb:
  *   the project's higher role floors (composeFloor)
- * @returns {{options: Array<{value: string, label: string}>, initialValue: string}}
+ * @returns {{options: Array<{value: string, label: string}>, initialValue: string,
+ *   priced: boolean, cached: boolean}}
  */
-function regionPromptChoices(Provider, regions, roles, { ha = false, minRamGb = {} } = {}) {
+export function regionPromptChoices(Provider, regions, roles, { ha = false, minRamGb = {} } = {}) {
   const live = Boolean(Provider._locationTypes);
+  let priced = false;
+  let cached = false;
   const options = Object.entries(regions).map(([id, name]) => {
     const plain = `${id} - ${name}`;
-    if (!live) return { value: id, label: plain };
     const set = ha
       ? haDefaultPair(Provider, id, roles, minRamGb)
       : cheapestRoleSet(Provider, id, roles, minRamGb);
-    if (!set) return { value: id, label: `${plain} · not orderable right now` };
+    if (!set) return { value: id, label: live ? `${plain} · not orderable right now` : plain };
     if (set.monthly === null) return { value: id, label: plain };
+    priced = true;
+    cached ||= set.cached;
     const standby = ha ? ` with a standby in ${set.standbyRegion}` : '';
     return {
       value: id,
-      label: `${plain} · from ${formatMonthly(Provider, set.monthly)}/mo${standby}`,
+      label: `${plain} · from ${formatMonthlyLabel(Provider, set)}${standby}`,
     };
   });
-  return { options, initialValue: cheapestDefaultRegion(Provider, roles, { ha, minRamGb }) };
+  return {
+    options,
+    initialValue: cheapestDefaultRegion(Provider, roles, { ha, minRamGb }),
+    priced,
+    cached,
+  };
+}
+
+/**
+ * The dim line above a region prompt whose labels carry prices: `prices per
+ * month, excl. tax`, and when any came from the per-user cache `, as of 3
+ * Dec (cached)`, with `, may be out of date` once the cache is older than
+ * 30 days.
+ *
+ * @param {{cached: boolean, fetchedAt?: string|null, now?: Date}} options
+ * @returns {string}
+ */
+export function regionPricesLine({ cached, fetchedAt = null, now = new Date() }) {
+  const line = 'prices per month, excl. tax';
+  const at = cached && fetchedAt ? new Date(fetchedAt) : null;
+  if (!at || Number.isNaN(at.getTime())) return line;
+  const day = new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'UTC',
+  }).format(at);
+  const stale = now.getTime() - at.getTime() > 30 * 24 * 60 * 60 * 1000;
+  return `${line}, as of ${day} (cached)${stale ? ', may be out of date' : ''}`;
 }
 
 /**
@@ -1014,7 +1050,9 @@ export async function gatherDeploymentConfig(args) {
   // before asking the operator for (and live-verifying) secrets the run can
   // never use. The only questions here are the region and the HA standby,
   // both priced from this catalog.
-  await Provider.fetchServerTypes(apiToken);
+  // loadPrices reads the catalog (fetchPrices) and every price the provider's
+  // APIs state, or the per-user cache of them when that read fails.
+  await loadPrices(Provider, apiToken);
 
   // Region. args.region validity against Provider.REGIONS was already
   // checked above, so region here is a known-good -region value, a
@@ -1026,7 +1064,7 @@ export async function gatherDeploymentConfig(args) {
   let region = args.region || envConfig.region;
   if (!region) {
     const regionRoles = isComposeDeploy ? ['compose'] : ['master', 'db', 'worker'];
-    const { options, initialValue } = regionPromptChoices(
+    const { options, initialValue, priced, cached } = regionPromptChoices(
       Provider,
       regionsForTier(Provider, deployTier, providerConfig.regions),
       regionRoles,
@@ -1034,6 +1072,9 @@ export async function gatherDeploymentConfig(args) {
     );
     region = initialValue;
     if (!args.yes) {
+      if (priced) {
+        p.log.info(c.dim(regionPricesLine({ cached, fetchedAt: Provider._cachedPricesAt })));
+      }
       region = await p.select({ message: 'Region:', options, initialValue });
       if (p.isCancel(region)) {
         exitCancelled();

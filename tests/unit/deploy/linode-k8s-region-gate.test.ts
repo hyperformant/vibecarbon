@@ -8,7 +8,7 @@
  */
 import { rmSync } from 'node:fs';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { seedCatalog } from '../helpers/catalog-fixtures.js';
+import { seedCatalog, stubLivePrices } from '../helpers/catalog-fixtures.js';
 import { copyTemplate } from '../helpers/copy-template.js';
 
 const clackMock = await vi.hoisted(async () => {
@@ -70,6 +70,7 @@ beforeEach(() => {
     later.apiToken();
     return 'a'.repeat(64);
   });
+  stubLivePrices(LinodeProvider);
   vi.spyOn(LinodeProvider, 'fetchServerTypes').mockImplementation(async () => {
     later.fetchTypes();
     return undefined as never;

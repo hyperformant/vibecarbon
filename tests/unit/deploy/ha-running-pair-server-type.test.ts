@@ -14,7 +14,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { seedCatalog } from '../helpers/catalog-fixtures.js';
+import { seedCatalog, stubLivePrices } from '../helpers/catalog-fixtures.js';
 
 const clackMock = await vi.hoisted(async () => {
   const { clackFake } = await import('../../_shared/clack-fake.js');
@@ -222,6 +222,7 @@ describe('deploy -server-type on a running HA pair', () => {
     }) as never);
     vi.spyOn(HetznerProvider, 'promptApiToken').mockResolvedValue('a'.repeat(64));
     // The seeded catalog stands in for the live fetch.
+    stubLivePrices(HetznerProvider);
     vi.spyOn(HetznerProvider, 'fetchServerTypes').mockResolvedValue(undefined as never);
     vi.spyOn(HetznerProvider, 'promptObjectStorageCredentials').mockResolvedValue({
       accessKey: 'ABCDEFGHIJ0123456789',

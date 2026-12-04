@@ -11,6 +11,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { stubLivePrices } from '../helpers/catalog-fixtures.js';
 
 const clackMock = await vi.hoisted(async () => {
   const { clackFake } = await import('../../_shared/clack-fake.js');
@@ -84,6 +85,7 @@ describe('redeploy keeps the persisted Pulumi state bucket', () => {
     project.current = liveMainEnvProject();
     vi.spyOn(console, 'clear').mockImplementation(() => {});
     vi.spyOn(HetznerProvider, 'promptApiToken').mockResolvedValue('a'.repeat(64) as never);
+    stubLivePrices(HetznerProvider);
     vi.spyOn(HetznerProvider, 'fetchServerTypes').mockResolvedValue(undefined as never);
     vi.spyOn(HetznerProvider, 'getRegionDefaults').mockReturnValue({
       composeType: 'cpx31',
