@@ -15,22 +15,15 @@
     "tests/**/*.{ts,js,mjs}"
   ],
   "ignore": [
-    "carbon/**",
-    "services/**",
-    "src/autoscaler/protos/**",
     "tests/**/fixtures/**"
   ],
   "ignoreBinaries": [
-    "pulumi",
-    "docker",
     "kubectl",
-    "ssh",
     "hcloud",
     "resolvectl",
     "jq",
     "flock",
-    "openssl",
-    "ssh-keygen"
+    "openssl"
   ],
   "ignoreDependencies": [
     "@semantic-release/github",

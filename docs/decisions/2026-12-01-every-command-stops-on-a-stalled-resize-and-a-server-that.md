@@ -70,3 +70,37 @@ state, its outputs still the last finished up's),
 `tests/unit/failover/pilot-flow.test.ts` (the workers left, the ledger step
 forgotten, the deploy line) and
 `tests/unit/deploy/deploy-rerun-command.test.ts`.
+
+## Running, and not answering
+
+Moved from the `src/lib/iac/resize-stall.js` header.
+
+Run 46515843791 (2026-11-30, lax, k8s scale) stalled a database resize
+with the server never `stopped`: from about 16 minutes in, its node went
+NotReady and its SSH port timed out, while Vultr reported `status ok,
+power running, subscription active, plan vc2-1c-2gb` until the e2e gave
+up an hour in. So a down server is one still on its old plan that is
+either powered off or, powered on, does not answer: the provider's read
+reports `reachable` (Vultr: a TCP connect to the instance's SSH port from
+this machine, a few attempts, any of which answers; providers/vultr.js).
+The same 20 minutes hold: the healthy numbers above are Postgres's clean
+shutdown to the node's boot, so they time the guest down, and a guest
+that is down cannot answer either. Unreachable counts only for a server
+that answered from this machine earlier in the same up: one this machine
+was never let through to (an operator address the firewall does not
+allow) is not a server gone quiet. A running server that answers clears
+the clock; a running server whose probe could not run (no address, a
+local network error) is no news, like a failed read.
+
+## A failover's hint waits on the provider
+
+A failover's rerun asks for the same resize again (its converge pins the
+standby's recorded types), so its hint waits on the provider: the server
+is stuck on the provider's side, its support finishes or reverts the
+resize, and only then does the same failover run again. It names no start
+during the resize: the provider documents a start of a stopped instance and
+nothing about one mid-resize (Vultr: POST /instances/{id}/start, 204, or
+400), so nothing says what a start there would do.
+
+@param {StallDetails} details
+@returns {{ message: string, hint: string }}
