@@ -640,7 +640,9 @@ export class VultrProvider extends BaseProvider {
    * The object storage records from a `/v2/object-storage/tiers` body: per
    * region (a tier's `locations[].region`), the cheapest tier sold there.
    * A tier with no locations (Legacy, 2026-12-03) is sold nowhere, and a
-   * price that is not one (catalogPrice) prices nothing.
+   * price that is not one (catalogPrice) prices nothing. Archival tiers
+   * (`_archive` slugs) are skipped: they hold infrequently accessed data,
+   * not the app's uploads or the WAL-G archive a restore reads back.
    * @param {unknown} payload
    * @param {string} [checked] - ISO date, today by default
    * @returns {object[]}
@@ -651,7 +653,7 @@ export class VultrProvider extends BaseProvider {
     const cheapest = {};
     for (const tier of tiers) {
       const price = catalogPrice(tier?.price);
-      if (price === null) continue;
+      if (price === null || String(tier.slug ?? '').endsWith('_archive')) continue;
       for (const location of Array.isArray(tier.locations) ? tier.locations : []) {
         const region = location?.region;
         if (typeof region !== 'string' || location.deploy === 'no') continue;

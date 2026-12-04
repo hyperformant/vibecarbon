@@ -126,9 +126,10 @@ describe('Linode', () => {
 describe('Vultr', () => {
   const tiers = readCatalogFixture('vultr-object-storage-tiers');
 
-  it('object storage is the cheapest tier sold in each region; a tier sold nowhere counts nowhere', () => {
+  it('object storage is the cheapest non-archive tier sold in each region; a tier sold nowhere counts nowhere', () => {
     const records = VultrProvider.parseObjectStorageTiers(tiers, '2026-12-03');
-    expect(records).toHaveLength(8);
+    expect(records).toHaveLength(14);
+    // Archival ($6) is sold in ewr too, but never prices the app's storage.
     expect(records.find((r: { location: string }) => r.location === 'ewr')).toEqual({
       item: 'objectStorage',
       amount: 18,
