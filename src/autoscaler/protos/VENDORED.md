@@ -101,26 +101,6 @@ the files in this directory present.
 consumed by Kubernetes' Go code generator, not real `.proto` imports — no `gogo.proto` file
 is required.
 
-## `grpc/health/v1/health.proto` — separate pin, separate purpose
-
-Task 5 (`server.js`) serves the standard gRPC health-checking protocol
-(`grpc.health.v1.Health`) alongside `CloudProvider`, for `healthcheck.js`'s
-exec probe. This file is unrelated to the `externalgrpc` wire contract above
-(different upstream repo, different package, no imports of its own) — it's
-vendored here rather than added as an npm dependency (e.g. `grpc-health-check`)
-because `@grpc/proto-loader` is already a project dependency and this is a
-30-line, self-contained, standards-stable file.
-
-| File | Source | Tag/ref | Verified sha256 |
-|---|---|---|---|
-| `grpc/health/v1/health.proto` | `grpc/grpc`, `src/proto/grpc/health/v1/health.proto` | `v1.82.1` | `8d44f54645557c1e10ba0da377883fd4d24ad994aff4f2139d61b7e9f0ece511` |
-
-Fetched via `https://raw.githubusercontent.com/grpc/grpc/v1.82.1/src/proto/grpc/health/v1/health.proto`
-(diffed byte-identical against the `master`-branch copy at fetch time — this file has been
-stable for years). No imports; loads standalone with the same `protoLoader.loadSync(...,
-{ keepCase: true, longs: String, enums: String, defaults: true, oneofs: true, includeDirs:
-[PROTO_DIR] })` options as `externalgrpc.proto`.
-
 ## Re-vendor procedure
 
 To re-vendor at a new CA tag `cluster-autoscaler-X.Y.Z`:

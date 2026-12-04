@@ -1,7 +1,6 @@
 /**
  * Structural pins for the carbon-autoscaler service module graph
- * (src/autoscaler/{proto,config,groups,node-template,service,server,
- * healthcheck}.js).
+ * (src/autoscaler/{proto,config,groups,node-template,service,server}.js).
  *
  * (a) Laziness: `server.js` is the entry point wired into the CA sidecar
  * container — it must never pull the Pulumi IaC runtime into its module
@@ -74,9 +73,9 @@ describe('src/autoscaler/*.js is provider-neutral (no hetzner/hcloud in code)', 
   it('no autoscaler source file references hetzner/hcloud outside comments', () => {
     const files = autoscalerJsFiles();
     // Sanity: the walk actually found the module set (proto/config/groups/
-    // node-template/service/server/healthcheck.js) rather than an empty or
+    // node-template/service/server.js) rather than an empty or
     // wrong directory.
-    expect(files.length).toBeGreaterThanOrEqual(7);
+    expect(files.length).toBeGreaterThanOrEqual(6);
 
     const offenders: Array<{ file: string; match: string }> = [];
     for (const file of files) {

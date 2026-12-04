@@ -228,47 +228,45 @@ describe('cluster-autoscaler deployment.yaml — carbon-autoscaler sidecar', () 
     expect(sidecar.securityContext).toEqual(ca.securityContext);
   });
 
-  // Task 9j: budgets raised after a live d3-rig CrashLoopBackOff — exec
-  // probes spawn a full `node` process per invocation, and on a contended
-  // 2-vCPU master node cold-start alone repeatedly exceeded the old 5s
-  // timeoutSeconds while the backend was healthy throughout (kubelet
-  // events: "command timed out ... after 5s" x6 liveness / x20 readiness
-  // in 11 min, 6 restarts, cluster-autoscaler's externalgrpc calls refused
-  // the whole time). See deployment.yaml's probe comments for the chosen
-  // numbers' reasoning and worst-case detection windows — pin here so a
-  // future tightening of these values fails loudly instead of silently
-  // reintroducing this incident.
-  it('livenessProbe execs the healthcheck script in --liveness mode with the specified timings', () => {
+  // The probes are httpGet on the sidecar's loopback health port, never an
+  // exec: `exec node healthcheck.js` booted a Node process per attempt inside
+  // the container's CPU limit and timed out on a busy master while the server
+  // was answering (DigitalOcean d3 rig, then Scaleway k8s-ha 2026-12-04, 25
+  // startup timeouts in 8 minutes). `host: 127.0.0.1` because the pod is
+  // hostNetwork and the server binds loopback only.
+  const httpGet = (path: string) => ({ host: '127.0.0.1', port: 8087, path });
+
+  it('startupProbe asks /healthz, never the Refresh-gated /readyz, and waits 120s', () => {
+    // Ready needs a first Refresh driven by the cluster-autoscaler container.
+    // A startup failure kills this container, so gating it on Ready would
+    // restart a healthy sidecar whenever that other container crash-loops.
+    const sidecar = containerNamed('carbon-autoscaler');
+    expect(sidecar.startupProbe).toEqual({
+      httpGet: httpGet('/healthz'),
+      periodSeconds: 1,
+      timeoutSeconds: 5,
+      failureThreshold: 120,
+    });
+  });
+
+  it('livenessProbe asks /healthz', () => {
     const sidecar = containerNamed('carbon-autoscaler');
     expect(sidecar.livenessProbe).toEqual({
-      exec: { command: ['node', 'src/autoscaler/healthcheck.js', '--liveness'] },
+      httpGet: httpGet('/healthz'),
       initialDelaySeconds: 0,
       periodSeconds: 30,
-      timeoutSeconds: 15,
+      timeoutSeconds: 5,
       failureThreshold: 3,
     });
   });
 
-  it('startupProbe runs the liveness check, never the SERVING-gated readiness check', () => {
-    // SERVING needs a first Refresh driven by the cluster-autoscaler container.
-    // A startup failure kills this container, so gating it on SERVING would
-    // restart a healthy sidecar whenever that other container crash-loops.
-    const sidecar = containerNamed('carbon-autoscaler');
-    expect(sidecar.startupProbe).toEqual({
-      exec: { command: ['node', 'src/autoscaler/healthcheck.js', '--liveness'] },
-      periodSeconds: 2,
-      timeoutSeconds: 15,
-      failureThreshold: 60,
-    });
-  });
-
-  it('readinessProbe execs the healthcheck script in --readiness mode with the specified timings', () => {
+  it('readinessProbe asks /readyz', () => {
     const sidecar = containerNamed('carbon-autoscaler');
     expect(sidecar.readinessProbe).toEqual({
-      exec: { command: ['node', 'src/autoscaler/healthcheck.js', '--readiness'] },
+      httpGet: httpGet('/readyz'),
       initialDelaySeconds: 0,
-      periodSeconds: 20,
-      timeoutSeconds: 15,
+      periodSeconds: 5,
+      timeoutSeconds: 5,
       failureThreshold: 3,
     });
   });

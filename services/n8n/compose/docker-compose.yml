@@ -61,11 +61,15 @@ services:
       - N8N_METRICS=true
       - N8N_METRICS_PREFIX=n8n_
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:5678/healthz || exit 1"]
+      # Exec form: no shell is started for each check.
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:5678/healthz"]
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 30s
+      # First boot runs the database migrations before /healthz answers. The
+      # add-on job fails an add-on on its first unhealthy verdict, so a slow
+      # boot on a busy server must not earn one. A pass ends this period early.
+      start_period: 300s
     volumes:
       - n8n_data:/home/node/.n8n
       - ./volumes/n8n/hooks.js:/home/node/.n8n/hooks.js:ro

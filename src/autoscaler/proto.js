@@ -4,7 +4,7 @@ import grpc from '@grpc/grpc-js';
 import protoLoader from '@grpc/proto-loader';
 import protobuf from 'protobufjs';
 
-export const PROTO_DIR = join(dirname(fileURLToPath(import.meta.url)), 'protos');
+const PROTO_DIR = join(dirname(fileURLToPath(import.meta.url)), 'protos');
 
 /**
  * Load the vendored externalgrpc proto (cluster-autoscaler-1.37.0 contract).

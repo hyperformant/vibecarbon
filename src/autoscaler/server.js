@@ -2,8 +2,8 @@
 /**
  * carbon-autoscaler entry point. Serves cluster-autoscaler's `externalgrpc`
  * `CloudProvider` contract (src/autoscaler/protos/externalgrpc.proto) plus
- * a vendored `grpc.health.v1.Health` service, driven by this repo's
- * provider registry (../lib/providers). See
+ * a loopback HTTP health endpoint for the kubelet's probes, driven by this
+ * repo's provider registry (../lib/providers). See
  * the m2-carbon-autoscaler plan Task 5 and
  * .superpowers/sdd/m2-dossier-externalgrpc.md for the wire contract and the
  * 5s-per-call deadline this service must respect.
@@ -16,38 +16,21 @@
  */
 
 import { realpathSync } from 'node:fs';
-import { join } from 'node:path';
+import { createServer } from 'node:http';
 import grpc from '@grpc/grpc-js';
-import protoLoader from '@grpc/proto-loader';
 import { getProvider } from '../lib/providers/index.js';
 import { ConfigWatcher } from './config.js';
 import { GroupManager } from './groups.js';
-import { loadExternalGrpcDefinition, PROTO_DIR } from './proto.js';
+import { loadExternalGrpcDefinition } from './proto.js';
 import { buildHandlers } from './service.js';
 
 const DEFAULT_CONFIG_PATH = '/config/config.json';
 const DEFAULT_BIND = '127.0.0.1:8086';
 
-/**
- * Loads the vendored grpc.health.v1.Health service definition (see
- * protos/VENDORED.md's "grpc/health/v1/health.proto" section) — same
- * loader options as loadExternalGrpcDefinition, applied to a separate,
- * unrelated proto file. Duplicated (not imported) from healthcheck.js on
- * purpose: healthcheck.js is meant to be a minimal, standalone gRPC client
- * for the exec probe, and importing server.js from it would pull in the
- * whole provider/config/groups module graph for no reason.
- */
-function loadHealthDefinition() {
-  const def = protoLoader.loadSync(join(PROTO_DIR, 'grpc/health/v1/health.proto'), {
-    keepCase: true,
-    longs: String,
-    enums: String,
-    defaults: true,
-    oneofs: true,
-    includeDirs: [PROTO_DIR],
-  });
-  return grpc.loadPackageDefinition(def).grpc.health.v1;
-}
+// The kubelet's probes dial this port on the node's loopback (httpGet with
+// host 127.0.0.1 in k8s/base/cluster-autoscaler/deployment.yaml; the pod is
+// hostNetwork). Loopback only, like the gRPC port.
+const DEFAULT_HEALTH_PORT = 8087;
 
 /**
  * Starts the carbon-autoscaler gRPC server and resolves once it's bound.
@@ -64,7 +47,14 @@ function loadHealthDefinition() {
  * supplied, it's used as-is, letting tests inject a mock provider instead
  * of making real cloud API calls.
  */
-export async function startServer({ configPath, token, bind, log = console.error, provider } = {}) {
+export async function startServer({
+  configPath,
+  token,
+  bind,
+  healthPort = DEFAULT_HEALTH_PORT,
+  log = console.error,
+  provider,
+} = {}) {
   const resolvedConfigPath =
     configPath ?? process.env.CARBON_AUTOSCALER_CONFIG ?? DEFAULT_CONFIG_PATH;
   const resolvedToken = token ?? process.env.PROVIDER_API_TOKEN;
@@ -96,8 +86,8 @@ export async function startServer({ configPath, token, bind, log = console.error
     log,
   });
 
-  // Health status: NOT_SERVING until the first Refresh RPC completes
-  // successfully, SERVING after. Wrapping the returned Refresh handler
+  // Ready (/readyz) only once the first Refresh RPC has completed
+  // successfully. Wrapping the returned Refresh handler
   // (rather than threading a health-status callback through
   // buildHandlers) keeps service.js focused purely on RPC semantics —
   // "when is this service healthy" is a server.js/deployment concern.
@@ -115,23 +105,6 @@ export async function startServer({ configPath, token, bind, log = console.error
   const { CloudProvider } = loadExternalGrpcDefinition();
   server.addService(CloudProvider.service, handlers);
 
-  const { Health } = loadHealthDefinition();
-  server.addService(Health.service, {
-    Check: (_call, callback) => {
-      callback(null, { status: serving ? 'SERVING' : 'NOT_SERVING' });
-    },
-    // A full Watch implementation would stream status-change notifications;
-    // CA's own client never calls it (see dossier §8) and our own
-    // healthcheck.js only calls Check, so UNIMPLEMENTED is a safe stub —
-    // per the health protocol's own contract, a client that gets
-    // UNIMPLEMENTED should treat Watch as unsupported and not retry.
-    // Watch is SERVER-STREAMING: grpc-js invokes it with (call) only — the
-    // error goes out via the stream, not a unary callback.
-    Watch: (call) => {
-      call.emit('error', { code: grpc.status.UNIMPLEMENTED, details: 'Watch is not supported' });
-    },
-  });
-
   const port = await new Promise((resolve, reject) => {
     server.bindAsync(resolvedBind, grpc.ServerCredentials.createInsecure(), (err, boundPort) => {
       if (err) reject(err);
@@ -139,10 +112,28 @@ export async function startServer({ configPath, token, bind, log = console.error
     });
   });
 
+  // Health over HTTP, so a probe costs the kubelet one request and this
+  // process nothing to spawn. It listens only once gRPC is bound: any answer
+  // means the process is serving (startup and liveness, /healthz), and
+  // /readyz answers 200 only after the first Refresh.
+  const health = createServer((req, res) => {
+    res.writeHead(req.url === '/readyz' && !serving ? 503 : 200).end();
+  });
+  const boundHealthPort = await new Promise((resolve, reject) => {
+    health.once('error', reject);
+    health.listen(healthPort, '127.0.0.1', () => resolve(health.address().port));
+  });
+
   return {
     server,
     port,
-    stop: () => new Promise((resolve) => server.tryShutdown(() => resolve())),
+    healthPort: boundHealthPort,
+    stop: () =>
+      new Promise((resolve) => {
+        health.close();
+        health.closeAllConnections();
+        server.tryShutdown(() => resolve());
+      }),
   };
 }
 

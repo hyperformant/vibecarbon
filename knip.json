@@ -3,7 +3,6 @@
   "entry": [
     "src/*.js",
     "src/autoscaler/server.js",
-    "src/autoscaler/healthcheck.js",
     "src/lib/iac/programs/*.js",
     "scripts/*.{js,mjs}",
     "tests/e2e/*.ts",

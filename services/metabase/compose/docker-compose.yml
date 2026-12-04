@@ -39,7 +39,11 @@ services:
       interval: 15s
       timeout: 5s
       retries: 8
-      start_period: 120s
+      # The JVM boots and, on first boot, runs the database migrations before
+      # the health endpoint answers. The add-on job fails an add-on on its
+      # first unhealthy verdict, so a slow boot on a busy server must not earn
+      # one. A pass ends this period early.
+      start_period: 300s
     labels:
       # Traefik routing with ForwardAuth protection
       - "traefik.enable=true"

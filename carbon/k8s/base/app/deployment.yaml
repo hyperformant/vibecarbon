@@ -179,17 +179,25 @@ spec:
           limits:
             cpu: 1000m
             memory: 512Mi
+        # Startup waits 120s (120 x 1s) for the server to listen, and a fast
+        # boot is still seen within a second. It was 5s until 2026-12-04: on a
+        # busy 3 vCPU master (load 5) Node needed 9s and more to listen, so
+        # the kubelet killed the container 7 times in 8 minutes and each kill
+        # started another cold boot. A process that crashes exits and restarts
+        # at once whatever this says; the budget only bounds a boot that
+        # hangs. Liveness is off until startup passes, then restarts a server
+        # silent for 150s (5 x 30s).
+        # Floor: tests/unit/k8s/startup-probe-census.test.ts.
         startupProbe:
           httpGet:
             path: /api/health
             port: http
-          failureThreshold: 5
+          failureThreshold: 120
           periodSeconds: 1
         livenessProbe:
           httpGet:
             path: /api/health
             port: http
-          initialDelaySeconds: 10
           periodSeconds: 30
           timeoutSeconds: 5
           failureThreshold: 5
