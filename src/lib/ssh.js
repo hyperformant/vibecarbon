@@ -19,6 +19,7 @@
  * or recycled IP. The operator's ~/.ssh/known_hosts is never touched.
  */
 
+import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { progressLog } from './cli/progress.js';
@@ -412,7 +413,9 @@ export async function sshRun(ip, sshKeyPath, argv, options = {}) {
 export async function sshRunScript(ip, sshKeyPath, bashScript, options = {}) {
   const localTmp = makeTempDir('vb-sshscript-');
   const localPath = join(localTmp, 'script.sh');
-  const remotePath = `/tmp/vb-script-${Date.now()}-${Math.random().toString(36).slice(2, 10)}.sh`;
+  // Root writes and then runs this file in a world-writable directory, so its
+  // name must not be guessable by another user on the server.
+  const remotePath = `/tmp/vb-script-${randomUUID()}.sh`;
   try {
     writeFileSync(localPath, bashScript, { mode: 0o700 });
     await scpUpload(ip, sshKeyPath, localPath, remotePath, options);
