@@ -223,7 +223,7 @@ Each environment's app gets the narrowest object storage key its provider allows
 | `fenced` | Hetzner, after `vibecarbon configure storage <env>` | Denied on the state, backups and other environments' buckets vibecarbon manages. It can still list bucket names, create buckets, use any bucket vibecarbon does not manage, and delete a fenced bucket while it is empty. |
 | `shared` | Hetzner by default, Scaleway, Vultr | The account-wide key: every environment's uploads, all backups and the Pulumi state. |
 
-Scaleway could mint a one-bucket key only if the deploy key held org-wide IAM write, which would let the deploy credential mint org-wide keys, so it stays shared. Vultr has one key pair per subscription. The evidence is in [research/2026-10-object-storage-key-scoping.md](./research/2026-10-object-storage-key-scoping.md); the Hetzner paste steps are in [deploy-hetzner.md](./deploy-hetzner.md#the-apps-storage-key).
+Scaleway could mint a one-bucket key only if the deploy key held org-wide IAM write, which would let the deploy credential mint org-wide keys, so it stays shared. Vultr has one key pair per subscription. The evidence is in [object-storage-key-scoping.md](./object-storage-key-scoping.md); the Hetzner paste steps are in [deploy-hetzner.md](./deploy-hetzner.md#the-apps-storage-key).
 
 ### State encryption
 
