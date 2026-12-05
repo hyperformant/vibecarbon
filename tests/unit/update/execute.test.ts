@@ -155,6 +155,7 @@ type Spec = {
   appStartMs?: number; // after ssh is back (or Docker updated), the app needs this long
   ingressNeverBack?: boolean; // the app is healthy on the server, the domain is not
   upgrade?: { stdout?: string; error?: Error };
+  upgradeMs?: number; // the install takes this long
   dockerError?: Error;
   checkError?: Error;
   reporterError?: Error;
@@ -252,6 +253,7 @@ function world(specs: Spec[], opts: { publicUnreachable?: boolean; publicAnswer?
       const cmd = argv.join(' ');
       if (isDown(s)) throw sshRefused(ip);
       if (cmd.includes('unattended-upgrade')) {
+        if (s.upgradeMs) await clock.sleep(s.upgradeMs);
         if (s.upgrade?.error) throw s.upgrade.error;
         return (
           s.upgrade?.stdout ??
@@ -745,6 +747,8 @@ const sequence = (calls: Call[]) =>
     .filter((l) => l !== 'probe')
     .filter((l, i, all) => l !== all[i - 1]);
 const first = (calls: Call[], l: string) => calls.findIndex((c) => label(c) === l);
+/** The calls every server gets at once, before any server is restarted. */
+const isInstall = (c: Call) => label(c) === 'reporter' || label(c) === 'upgrade';
 const last = (calls: Call[], l: string) => calls.map(label).lastIndexOf(l);
 
 // ---------------------------------------------------------------------------
@@ -1313,7 +1317,7 @@ describe('executeUpdatePlan on k8s', () => {
     const m = w.byName('master');
     // The pods were back long before the app answered.
     expect(w.podsFreshAt(m)).toBeLessThan(w.healthyAt(m) - 60_000);
-    const dbFirst = w.calls.find((c) => c.ip === '10.1.0.3') as Call;
+    const dbFirst = w.calls.find((c) => c.ip === '10.1.0.3' && !isInstall(c)) as Call;
     expect(dbFirst.t).toBeGreaterThanOrEqual(w.healthyAt(m));
   });
 
@@ -1875,7 +1879,7 @@ describe('restarts the plan did not predict', () => {
 
 describe('stopping at the first failure', () => {
   // Review Focus 2: the daily job holds the dpkg lock past apt's wait.
-  it('stops at a failed install with its last output lines and touches no later server', async () => {
+  it('stops at a failed install with its last output lines and restarts no server', async () => {
     const lockErr = Object.assign(new Error('Command failed: ssh ...'), {
       status: 100,
       stdout: [
@@ -1903,9 +1907,15 @@ describe('stopping at the first failure', () => {
         w.deps,
       ),
     );
-    expect(res.outcomes).toHaveLength(1);
     expect(res.stoppedAt).toBe(res.outcomes[0]);
     expect(res.stoppedAt).toMatchObject({ name: 'web-standby', installed: 0, restarted: false });
+    // The other server installed beside it, and went no further.
+    expect(res.outcomes[1]).toMatchObject({
+      name: 'web-primary',
+      installed: 2,
+      restarted: false,
+      error: null,
+    });
     expect(res.stoppedAt?.error).toBe(
       [
         'could not install the security updates on web-standby: it exited 100',
@@ -1919,7 +1929,7 @@ describe('stopping at the first failure', () => {
     expect(res.stoppedAt?.hint).toBe(
       'run vibecarbon update prod again once web-standby is reachable and apt is not busy',
     );
-    expect(w.calls.some((c) => c.ip === '10.0.0.1')).toBe(false);
+    expect(w.calls.filter((c) => c.ip === '10.0.0.1').every(isInstall)).toBe(true);
     expect(first(w.calls, 'reboot')).toBe(-1);
   });
 
@@ -1963,7 +1973,7 @@ describe('stopping at the first failure', () => {
         'web-1 did not come back within 10 minutes: it still had the boot id from before the restart',
       hint: CONSOLE_HINT,
     });
-    expect(w.calls.some((c) => c.ip === '10.0.0.2')).toBe(false);
+    expect(w.calls.filter((c) => c.ip === '10.0.0.2').every(isInstall)).toBe(true);
     expect(w.deps.verifyAppHealth).not.toHaveBeenCalled();
   });
 
@@ -1993,11 +2003,103 @@ describe('stopping at the first failure', () => {
   });
 });
 
+describe('installs on every server at once', () => {
+  const quiet = { restart: 'none', restartReason: null, effect: { kind: 'none', seconds: null } };
+  const failed = (name: string) =>
+    Object.assign(new Error('Command failed: ssh ...'), {
+      status: 100,
+      stdout: `E: could not configure ${name}`,
+      stderr: '',
+    });
+
+  it('takes as long as the slowest install, and checks no server before the last one ends', async () => {
+    const w = world([
+      { name: 'web-1', ip: '10.0.0.1', upgradeMs: 100_000 },
+      { name: 'web-2', ip: '10.0.0.2', upgradeMs: 300_000 },
+      { name: 'web-3', ip: '10.0.0.3', upgradeMs: 200_000 },
+    ]);
+    const res = await w.clock.run(
+      executeUpdatePlan(
+        planOf(
+          step(compose('web-1', '10.0.0.1'), quiet),
+          step(compose('web-2', '10.0.0.2'), quiet),
+          step(compose('web-3', '10.0.0.3'), quiet),
+        ),
+        makeCtx(),
+        w.deps,
+      ),
+    );
+    expect(res.stoppedAt).toBeNull();
+    expect(res.outcomes.map((o) => o.installed)).toEqual([2, 2, 2]);
+    const upgrades = w.calls.filter((c) => label(c) === 'upgrade');
+    expect(upgrades.map((c) => c.t - T0)).toEqual([0, 0, 0]);
+    const afterInstalls = w.calls.filter((c) => c.via !== 'probe' && !isInstall(c));
+    expect(afterInstalls.map((c) => c.ip)).toEqual(['10.0.0.1', '10.0.0.2', '10.0.0.3']);
+    expect(afterInstalls[0].t - T0).toBe(300_000);
+    expect(w.clock.now() - T0).toBeLessThan(310_000);
+  });
+
+  it('with two failed installs, stops at the first in plan order and logs the other', async () => {
+    const w = world([
+      { name: 'web-1', ip: '10.0.0.1', rebootRequired: true, pkgs: [PKG] },
+      { name: 'web-2', ip: '10.0.0.2', upgrade: { error: failed('web-2') } },
+      { name: 'web-3', ip: '10.0.0.3', upgrade: { error: failed('web-3') } },
+    ]);
+    const ctx = makeCtx();
+    const res = await w.clock.run(
+      executeUpdatePlan(
+        planOf(
+          step(compose('web-1', '10.0.0.1')),
+          step(compose('web-2', '10.0.0.2')),
+          step(compose('web-3', '10.0.0.3')),
+        ),
+        ctx,
+        w.deps,
+      ),
+    );
+    expect(res.stoppedAt).toBe(res.outcomes[1]);
+    expect(res.stoppedAt?.error).toMatch(/^could not install the security updates on web-2/);
+    expect(res.outcomes[2].error).toMatch(/^could not install the security updates on web-3/);
+    expect(ctx.log.warn).toHaveBeenCalledWith(res.outcomes[2].error);
+    // web-1 installed and has a restart due: nothing restarts on a partly updated fleet.
+    expect(res.outcomes[0]).toMatchObject({ installed: 2, restarted: false, error: null });
+    expect(w.calls.every((c) => c.via === 'probe' || isInstall(c))).toBe(true);
+  });
+
+  it("a log line that throws during one install is that server's failure, and the run does not reject", async () => {
+    const w = world([
+      { name: 'web-1', ip: '10.0.0.1', rebootRequired: true, pkgs: [PKG] },
+      { name: 'web-2', ip: '10.0.0.2' },
+    ]);
+    const ctx = makeCtx();
+    ctx.log.step = vi.fn((message: string) => {
+      if (message.startsWith('web-2: installing')) throw new Error('stdout closed');
+    });
+    const res = await w.clock.run(
+      executeUpdatePlan(
+        planOf(step(compose('web-1', '10.0.0.1')), step(compose('web-2', '10.0.0.2'), quiet)),
+        ctx,
+        w.deps,
+      ),
+    );
+    expect(res.stoppedAt).toBe(res.outcomes[1]);
+    expect(res.stoppedAt).toMatchObject({
+      name: 'web-2',
+      error: 'stdout closed',
+      hint: 'run vibecarbon update prod again',
+    });
+    expect(res.outcomes[0]).toMatchObject({ installed: 2, restarted: false, error: null });
+    expect(first(w.calls, 'reboot')).toBe(-1);
+    expect(w.clock.pending()).toBe(0);
+  });
+});
+
 describe('a run that throws', () => {
   it('never rejects: a cancelled prompt ends the run with the outcomes so far', async () => {
     const w = world([
       { name: 'web-1', ip: '10.0.0.1', rebootRequired: true, pkgs: [PKG] },
       { name: 'web-2', ip: '10.0.0.2', rebootRequired: true, pkgs: [PKG] },
+      { name: 'web-3', ip: '10.0.0.3' },
     ]);
     const ctx = makeCtx({
       yes: false,
@@ -2017,8 +2119,11 @@ describe('a run that throws', () => {
         w.deps,
       ),
     );
-    expect(res.outcomes.map((o) => o.name)).toEqual(['web-1', 'web-2']);
+    expect(res.outcomes.map((o) => o.name)).toEqual(['web-1', 'web-2', 'web-3']);
     expect(res.outcomes[0]).toMatchObject({ restarted: true, error: null });
+    // The server after the stop installed with the others and was not checked.
+    expect(res.outcomes[2]).toMatchObject({ installed: 2, restarted: false, error: null });
+    expect(w.calls.filter((c) => c.ip === '10.0.0.3').every(isInstall)).toBe(true);
     expect(res.stoppedAt).toBe(res.outcomes[1]);
     expect(res.stoppedAt).toMatchObject({
       name: 'web-2',
