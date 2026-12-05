@@ -640,9 +640,9 @@ export const DOCKER_SOCKET_PROXY_MIRROR = {
 export const ALPINE_MIRROR = {
   upstream: DOCKERHUB_UPSTREAM_REGISTRY,
   repo: 'library/alpine',
-  tag: '3.24.4',
-  digest: 'sha256:0f49f331d9212aff11b932863be4eb01cdf962969aa86dab7d1ee21ac6f5f52b',
-  index: 'sha256:93b41ef40b1677fce8fcc64ff4af09daddfacf5040afde618bc46c1e2d1cc7d4',
+  tag: '3.25.0',
+  digest: 'sha256:9a02d613f3a6d99870f9a9dd74a8cd2fe7cd1e61ff8d0b44381464e26b8b8d0d',
+  index: 'sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc',
 };
 /**
  * @type {MirroredImage} the k8s in-cluster registry
