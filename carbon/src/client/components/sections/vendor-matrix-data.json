@@ -122,18 +122,35 @@
     },
     "vultr": {
       "run": {
-        "id": "cc553a2",
-        "date": "2026-11-25",
+        "id": "a6fa659",
+        "date": "2026-12-05",
         "origin": "GitHub-hosted runner"
       },
       "scenarios": {
         "compose": {
-          "deploy": 166406,
-          "warm-deploy": 16423,
-          "scale": 251401,
-          "backup": 6733,
-          "destroy": 20551,
-          "restore": 161610
+          "deploy": 175542,
+          "warm-deploy": 23976,
+          "scale": 202965,
+          "backup": 9563,
+          "destroy": 18583,
+          "restore": 200476
+        },
+        "k8s": {
+          "deploy": 222147,
+          "warm-deploy": 10744,
+          "scale": 838939,
+          "backup": 33561,
+          "destroy": 71785,
+          "restore": 88231
+        },
+        "k8s-ha": {
+          "deploy": 306002,
+          "warm-deploy": 23446,
+          "scale": 1540670,
+          "backup": 17749,
+          "destroy": 73994,
+          "restore": 126767,
+          "failover": 151833
         }
       }
     },
