@@ -5,6 +5,7 @@
  */
 
 import { useTranslation } from 'react-i18next';
+import { Carbon8Footer } from '../components/Carbon8Footer';
 import { CTAFooter } from '../components/CTAFooter';
 import { FilmGrainOverlay } from '../components/effects/FilmGrainOverlay';
 import { FAQSection } from '../components/FAQSection';
@@ -18,7 +19,6 @@ import { StackSection } from '../components/StackSection';
 import { ScrollSection } from '../components/scroll/ScrollSection';
 import { ScrollytellingProvider } from '../components/scroll/ScrollytellingProvider';
 import VendorMatrix from '../components/sections/vendor-matrix';
-import { Carbon8Footer } from '../components/Carbon8Footer';
 import { WorkflowSection } from '../components/WorkflowSection';
 
 function Carbon8CTAFooter() {
