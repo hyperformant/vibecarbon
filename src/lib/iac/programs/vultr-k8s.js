@@ -211,6 +211,7 @@ export function buildVultrK8sProgram(config) {
           // nothing (see workerResourceOptions).
           workerResourceOptions(INSTANCE, {
             dependsOn: masterDeps,
+            replaceOnSizeChange: VultrProvider.SCALE_REPLACES_WORKERS,
             joinTarget: {
               masterId: config.priorMaster?.id ?? master.id,
               masterPrivateIp,

@@ -152,14 +152,21 @@ export function serverResourceOptions(type, extra = {}) {
  * (converge-cluster.js priorMasterFrom). `omitJoinTrigger` drops it when there
  * is no k3s token to replay; a trigger absent on either side replaces nothing.
  * Needs Pulumi v3.226.0+ (PULUMI_MIN_VERSION_FOR_WORKER_JOIN_TRIGGER, preflight.js).
+ * `replaceOnSizeChange` (BaseProvider.SCALE_REPLACES_WORKERS) replaces the
+ * worker when its size changes, deleting the old one first: the new one
+ * registers under the same node name, which two servers cannot both hold.
  * Why: docs/decisions/2026-11-01-cloud-init-changes-never-replace-a-data-holding-server.md
  *
  * @param {keyof typeof SERVER_RESOURCE_TYPES} type
- * @param {{ joinTarget: { masterId: unknown, masterPrivateIp: unknown, k3sVersion: unknown }, omitJoinTrigger?: boolean, [option: string]: any }} extra
+ * @param {{ joinTarget: { masterId: unknown, masterPrivateIp: unknown, k3sVersion: unknown }, omitJoinTrigger?: boolean, replaceOnSizeChange?: boolean, [option: string]: any }} extra
  *   joinTarget: plain values or Pulumi outputs; omitJoinTrigger: the deploy has
- *   no k3s token to replay; any other key is a Pulumi resource option
+ *   no k3s token to replay; replaceOnSizeChange: a new size replaces the
+ *   worker; any other key is a Pulumi resource option
  */
-export function workerResourceOptions(type, { joinTarget, omitJoinTrigger, ...extra } = {}) {
+export function workerResourceOptions(
+  type,
+  { joinTarget, omitJoinTrigger, replaceOnSizeChange, ...extra } = {},
+) {
   const serverClass = SERVER_RESOURCE_TYPES[type];
   if (!serverClass) throw new Error(`workerResourceOptions: unknown server type ${type}`);
   if (!joinTarget) throw new Error('workerResourceOptions: joinTarget is required');
@@ -174,6 +181,10 @@ export function workerResourceOptions(type, { joinTarget, omitJoinTrigger, ...ex
       ...createOnly,
       ...(serverClass.attachedVolumesInput ? [serverClass.attachedVolumesInput] : []),
     ],
+    ...(replaceOnSizeChange && {
+      replaceOnChanges: [serverClass.sizeInput],
+      deleteBeforeReplace: true,
+    }),
     ...(!omitJoinTrigger && {
       replacementTrigger: pulumi
         .all([joinTarget.masterId, joinTarget.masterPrivateIp, joinTarget.k3sVersion])

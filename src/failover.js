@@ -1923,14 +1923,15 @@ export async function reapStaleStandbyWorkers(
 }
 
 /**
- * Wait until the standby's `count` new workers have registered and are Ready,
- * or throw NodesNeverJoinedError naming each one that has not once the budget
- * has passed (awaitNodesJoined, k8s/node-join.js): by its address when the
+ * Wait until a cluster's `count` new workers (the failover's standby ones, or
+ * the ones a scale replaced) have registered and are Ready, or throw
+ * NodesNeverJoinedError naming each one that has not once the budget has
+ * passed (awaitNodesJoined, k8s/node-join.js): by its address when the
  * converge's outputs list `workerIps`, otherwise any `count` nodes picked by
  * label (isWorkerNode, k8s/node-roles.js), never by name: Linode cuts a long
  * instance label, so a worker's name need not say worker. With
  * `describeServers`, the provider's view of each missing one goes into the
- * failure first, and with `probeFromCluster`, what the standby's k3s server
+ * failure first, and with `probeFromCluster`, what the cluster's k3s server
  * sees of each one that never registered (node-join-probe.js). Returns the
  * number of workers it waited for.
  *

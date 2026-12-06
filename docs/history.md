@@ -271,7 +271,7 @@ Every entry after the first public commit is a file in
 | Vultr | A main IP cannot be detached until its server is gone, and the provider's instance delete returns first | k8s clusters have no reserved IP; the domain points at the master |
 | Vultr | A fresh server can refuse NVMe block storage for good ("not compatible with this server", 400), seen on vc2-4c-8gb in ewr | The db wait stops on it after 120 s and logs Vultr's view; nothing retries |
 | Vultr | Its 404 wording differs from what the provider's Read looks for, for instances, VPCs, reserved IPs and firewall rules | Those are read by id and dropped from the state before each refresh |
-| Vultr | An in-place resize can leave a server on its old plan, powered off or running and not answering, while the provider waits out its hour | Every command's up stops after 20 minutes of that and names the server; nothing retries |
+| Vultr | An in-place resize can leave a server on its old plan, powered off or running and not answering, while the provider waits out its hour | Every command's up stops after 20 minutes of that and names the server; nothing retries. A k8s scale replaces each worker instead |
 | All | A fresh server may inherit a spent Docker Hub quota | Core images come from the GHCR mirror |
 
 ## Dated bridges

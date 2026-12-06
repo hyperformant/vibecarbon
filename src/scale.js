@@ -84,6 +84,9 @@ import { preserveSafetyFields } from './lib/deploy/env-safety-fields.js';
 import { assertNoFailoverInFlight, markStandbyUnproven } from './lib/deploy/failover-guard.js';
 import { resolveGhcrPull } from './lib/deploy/ghcr-pull.js';
 import { carbonAutoscalerSecretYaml } from './lib/deploy/k8s/autoscaler-secret.js';
+import { describeServersForLog } from './lib/deploy/k8s/node-join.js';
+import { clusterProbe } from './lib/deploy/k8s/node-join-probe.js';
+import { nodeRead, nodeReadOverSsh } from './lib/deploy/k8s/node-join-read.js';
 import { SECRET_APPLY_ARGV } from './lib/deploy/k8s/secret-apply.js';
 import { sweepStaleDeltaDirs } from './lib/deploy/layer-delta.js';
 import { runPlan } from './lib/deploy/plan/runner.js';
@@ -111,6 +114,7 @@ import {
   resolveDnsToken,
 } from './lib/dns-provider.js';
 import { dotenvValueProblem, parseDotenv } from './lib/dotenv.js';
+import { buildHostKeyOpts, forgetHostKey, knownHostsPathForKey } from './lib/host-keys.js';
 import { convergeClusterInfra } from './lib/iac/converge-cluster.js';
 import { localKubeconfigPath } from './lib/kubeconfig.js';
 import { requireOperatorIpAccess } from './lib/operator-ip-gate.js';
@@ -129,7 +133,8 @@ import {
 } from './lib/services/addon-start.js';
 import { enabledAddonNames } from './lib/services/standby-policy.js';
 import { composeFloor, haStandbyType, notInCatalog } from './lib/sizing.js';
-import { sshKeyPathFor, sshRun, sshRunScript } from './lib/ssh.js';
+import { sshKeyPathFor, sshKubectl, sshRun, sshRunScript } from './lib/ssh.js';
+import { cordonArgv, drainArgv, uncordonArgv } from './lib/update/execute.js';
 import { useRecordedImageSet } from './lib/version-channel.js';
 import { pushBaseBackupAfterPromote } from './lib/walg/post-promote-backup.js';
 import { buildRecoveryConfig, renderRecoveryConf } from './lib/walg/recovery-config.js';
@@ -177,7 +182,7 @@ const SPEC = {
       name: 'type',
       value: '<id>',
       description:
-        "Server type to scale to, from the environment's own provider catalog (e.g. cx33 on Hetzner, s-4vcpu-8gb on DigitalOcean). Compose: resizes the VPS. K8s: resizes all roles. HA: the primary takes it and the standby the same type, or its location's equivalent where that type is not sold; k8s-ha resizes the standby first and the primary once the standby streams again.",
+        "Server type to scale to, from the environment's own provider catalog (e.g. cx33 on Hetzner, s-4vcpu-8gb on DigitalOcean). Compose: resizes the VPS. K8s: resizes all roles, except on Vultr, where each worker is replaced by a new server on the type. HA: the primary takes it and the standby the same type, or its location's equivalent where that type is not sold; k8s-ha resizes the standby first and the primary once the standby streams again.",
     },
   ],
   examples: [
@@ -2510,7 +2515,7 @@ async function scaleK8s(environment, envConfig, projectConfig, parsed) {
     Object.assign(newValues, plan.newValues);
     if (changes.includes('masterType')) {
       p.log.info(
-        `Scaling all node roles (master, database, worker) to ${c.bold(parsed.type)} ${c.dim('(in-place resize, ~2 min downtime per node)')}`,
+        `Scaling all node roles (master, database, worker) to ${c.bold(parsed.type)} ${c.dim(Provider.SCALE_REPLACES_WORKERS ? '(master and database resized in place, ~2 min downtime each)' : '(in-place resize, ~2 min downtime per node)')}`,
       );
     } else {
       p.log.info(
@@ -2581,6 +2586,13 @@ async function scaleK8s(environment, envConfig, projectConfig, parsed) {
   const infraChanges = changes.filter(
     (c) => c === 'workerType' || c === 'masterType' || c === 'dbType',
   );
+  if (
+    Provider.SCALE_REPLACES_WORKERS &&
+    changes.includes('workerType') &&
+    newValues.workerType !== currentWorkerType
+  ) {
+    p.log.warn(workerReplacementNotice(Provider.NAME, newValues.workerType));
+  }
 
   // isHATier(tier) is behavior-identical to `envConfig.ha?.enabled` for the k8s
   // tier; the `&& secondaryRegion` conjunct is kept because HA cluster fan-out
@@ -2715,6 +2727,155 @@ export function scaleRerunCommand(environment, parsed) {
     ...(parsed.type ? [`-type ${parsed.type}`] : []),
     ...(parsed.yes ? ['-y'] : []),
   ].join(' ');
+}
+
+/**
+ * What a k8s scale says before it changes anything, on a provider whose scale
+ * replaces workers (BaseProvider.SCALE_REPLACES_WORKERS).
+ * @param {string} providerName
+ * @param {string} type the new worker type
+ */
+export function workerReplacementNotice(providerName, type) {
+  return (
+    `On ${providerName}, scale replaces each worker with a new server on ${type} instead of ` +
+    `resizing it: ${providerName} cannot resize a server whose host has no room for the new size, ` +
+    'and a new server lands on a host that has room. A worker holds no data. Each one is drained ' +
+    "first, so its pods move to the cluster's other servers (with one worker, the master), and " +
+    'any that do not fit there wait until the new worker has joined.'
+  );
+}
+
+/**
+ * The address of the k3s server of the cluster playing `role`: the k8s-ha
+ * side's master, else the single cluster's.
+ * @param {object} envConfig
+ * @param {string} environment
+ * @param {boolean|string} isHA
+ * @param {'primary'|'standby'} role
+ */
+function clusterMasterIp(envConfig, environment, isHA, role) {
+  return isHA
+    ? resolvePair(envConfig, { env: environment })?.[role]?.ip
+    : resolvePrimary(envConfig, { env: environment })?.ip;
+}
+
+/** One short call over ssh: a node read, a cordon, a stop, a delete. */
+const RETIRE_QUICK_MS = 30_000;
+/** kubectl drain bounds itself at 300 s (drainArgv); this bounds its ssh call. */
+const RETIRE_DRAIN_MS = 360_000;
+
+/** Why a retire step failed, and what to do, by step (retireReplacedWorkers). */
+const RETIRE_STEPS = {
+  read: { what: 'read the worker %s from the cluster' },
+  cordon: { what: 'cordon the worker %s' },
+  drain: {
+    what: 'drain the worker %s',
+    hint:
+      "its pods need room on the cluster's other servers while it is replaced, and the app keeps " +
+      'one pod running throughout. see what is waiting from `vibecarbon shell` with ' +
+      '`kubectl get pods -A -o wide`, then run the same scale again:',
+  },
+  stop: {
+    what: 'stop k3s on the worker %s',
+    hint:
+      'a worker whose k3s still runs registers its node again, and the new server cannot join ' +
+      'under that name. check that this machine reaches it over SSH, then run the same scale again:',
+  },
+  delete: { what: 'delete the node %s' },
+};
+
+/**
+ * Take each worker the up is about to replace out of its cluster, by node
+ * name: cordon every one, drain each, stop its k3s agent, forget its host
+ * key, then delete its Node. The new server registers under the same name,
+ * which k3s refuses while a Node of that name exists, and a running agent
+ * would register its Node again. A Node already gone was retired by an
+ * earlier run. A NotReady one has no kubelet to drain or stop, and its pods
+ * go with its Node. Any failure stops the scale before a server is deleted,
+ * and one before the Node deletes uncordons what it cordoned.
+ *
+ * @param {string[]} names node names (each worker's server name)
+ * @param {{ masterIp: string, sshKeyPath: string, rerunCommand: string, deps?: {
+ *   kubectl?: (argv: string[], opts?: { timeout?: number }) => Promise<string>,
+ *   ssh?: (ip: string, argv: string[]) => Promise<string>,
+ * } }} opts deps: test seams for the kubectl on the master and the ssh to a worker
+ */
+export async function retireReplacedWorkers(
+  names,
+  { masterIp, sshKeyPath, rerunCommand, deps = {} },
+) {
+  const kubectl =
+    deps.kubectl ??
+    ((argv, opts) =>
+      sshKubectl(masterIp, sshKeyPath, argv, { timeout: RETIRE_QUICK_MS, input: '', ...opts }));
+  const ssh =
+    deps.ssh ??
+    ((ip, argv) => sshRun(ip, sshKeyPath, argv, { timeout: RETIRE_QUICK_MS, input: '' }));
+  const s = spinner();
+  s.start(`Taking ${names.join(', ')} out of the cluster before the new servers replace them`);
+  /** @type {string[]} */
+  const cordoned = [];
+  let step = 'read';
+  let at = names[0];
+  try {
+    /** @type {Array<{ name: string, ready: boolean, ip: string | undefined }>} */
+    const nodes = [];
+    for (const name of names) {
+      at = name;
+      const out = await kubectl(['get', 'node', name, '--ignore-not-found', '-o', 'json']);
+      if (!String(out ?? '').trim()) continue;
+      const { status } = JSON.parse(out);
+      nodes.push({
+        name,
+        ready: (status?.conditions ?? []).some((c) => c.type === 'Ready' && c.status === 'True'),
+        ip: (status?.addresses ?? []).find((a) => a.type === 'ExternalIP')?.address,
+      });
+    }
+    const live = nodes.filter((n) => n.ready);
+    // Every one first, so a drained worker's pods never land on the next.
+    step = 'cordon';
+    for (const { name } of live) {
+      at = name;
+      await kubectl(cordonArgv(name));
+      cordoned.push(name);
+    }
+    step = 'drain';
+    for (const { name } of live) {
+      at = name;
+      s.message(`Draining ${name}`);
+      await kubectl(drainArgv(name), { timeout: RETIRE_DRAIN_MS });
+    }
+    step = 'stop';
+    for (const { name, ip } of live) {
+      at = name;
+      if (!ip) throw new Error('its node reports no public address');
+      await ssh(ip, ['systemctl', 'stop', 'k3s-agent']);
+    }
+    step = 'delete';
+    for (const { name, ip } of nodes) {
+      at = name;
+      // The old address may come back on another server of this environment.
+      if (ip) forgetHostKey(knownHostsPathForKey(sshKeyPath), ip);
+      await kubectl(['delete', 'node', name, '--ignore-not-found']);
+    }
+  } catch (err) {
+    s.error(`Could not take ${at} out of the cluster`);
+    // This machine's address changed: no ssh gets through, and its own error says why.
+    if (err?.code === 'OPERATOR_IP_CHANGED') throw err;
+    const undo = step !== 'delete' && cordoned.length > 0;
+    if (undo) for (const name of cordoned) await kubectl(uncordonArgv(name)).catch(() => {});
+    const { what, hint } = RETIRE_STEPS[step];
+    const out = /** @type {Error & { logLines: string[], hint: string }} */ (
+      new Error(
+        `Could not ${what.replace('%s', at)} (${errorReason(err)}), so scale stopped before ` +
+          `deleting any server.${undo ? ' The workers it had cordoned are uncordoned again.' : ''}`,
+      )
+    );
+    out.logLines = [out.message];
+    out.hint = `${hint ?? 'run the same scale again, which picks up where this one stopped:'}\n  ${rerunCommand}`;
+    throw out;
+  }
+  s.stop(`${names.join(', ')} out of the cluster`);
 }
 
 /**
@@ -3054,7 +3215,23 @@ async function scaleApplyK8sChanges(ctx, { side = 'primary' } = {}) {
           // side says whether the app is on the stalled cluster.
           rerunCommand,
           side: role,
+          // The workers the preview replaces leave the cluster before the up
+          // deletes their servers (BaseProvider.SCALE_REPLACES_WORKERS).
+          retireWorkers: Provider.SCALE_REPLACES_WORKERS
+            ? (names) =>
+                retireReplacedWorkers(names, {
+                  masterIp: clusterMasterIp(envConfig, environment, isHA, role),
+                  sshKeyPath: sshKeyPathFor(environment),
+                  rerunCommand,
+                })
+            : null,
         });
+        // The workers as this up left them, for the join wait
+        // (scaleVerifyK8sReady) and the record (scaleUpdateK8sConfig).
+        ctx.convergedWorkers = {
+          ...ctx.convergedWorkers,
+          [role]: { workerIps: outputs?.workerIps ?? [], k3sToken: outputs?.k3sToken },
+        };
         // The database node as this up left it: a resize that replaced it
         // gave it a new address, which the record takes only when the scale
         // saves that side (scaleUpdateK8sConfig). The k8s-ha tunnel rebuild and its
@@ -3304,8 +3481,65 @@ async function scaleReestablishHaTunnel(ctx) {
 }
 
 /**
+ * Wait for the primary (or single) cluster's static workers to register and
+ * be Ready after an up that replaced them (BaseProvider.SCALE_REPLACES_WORKERS),
+ * by the addresses the up left them at, naming any that never joins with the
+ * provider's view of it and what the cluster's k3s server sees of it. Stops
+ * the scale on one that never joins: the app needs its workers.
+ *
+ * @param {object} ctx
+ * @param {string} label
+ */
+async function scaleAwaitNewWorkers(ctx, label) {
+  const { environment, envConfig, isHA, Provider, apiToken, rerunCommand } = ctx;
+  const { workerIps = [], k3sToken } = ctx.convergedWorkers?.primary ?? {};
+  if (workerIps.length === 0) return;
+  const masterIp = clusterMasterIp(envConfig, environment, isHA, 'primary');
+  const sshKeyPath = sshKeyPathFor(environment);
+  const { waitForWorkersReady } = await import('./failover.js');
+  const s = spinner();
+  s.start(`Waiting for the new workers to join (${label})`);
+  try {
+    await perfAsync('scale.waitForNewWorkers', () =>
+      waitForWorkersReady(masterIp, sshKeyPath, workerIps.length, {
+        workerIps,
+        describeServers: (nodes) =>
+          describeServersForLog({ provider: new Provider(apiToken), Provider, nodes }),
+        probeFromCluster: clusterProbe({
+          providerName: Provider.NAME,
+          run: (script, { timeoutMs }) =>
+            sshRun(masterIp, sshKeyPath, ['sh', '-s'], {
+              input: script,
+              timeout: timeoutMs,
+              transportRetry: false,
+            }),
+          readNode: nodeRead({
+            run: nodeReadOverSsh({
+              sshKeyPath,
+              hostKeyOpts: buildHostKeyOpts(sshKeyPath),
+              masterIp,
+            }),
+            secrets: [k3sToken],
+          }),
+        }),
+      }),
+    );
+  } catch (err) {
+    s.error(`A new worker did not join (${label})`);
+    for (const line of String(err?.message ?? err).split('\n')) p.log.error(line);
+    p.log.info(
+      `the new types are recorded. restart the worker from the ${Provider.NAME} console, then run ` +
+        `the same scale again, which waits for it again:\n  ${rerunCommand}`,
+    );
+    process.exit(1);
+  }
+  s.stop(`Every worker has joined (${label})`);
+}
+
+/**
  * k8s/k8s-ha `verify-ready` effect: wait for every resized cluster to settle
- * before returning — API server healthz, then on a type change every kubelet
+ * before returning: API server healthz, then the join of any worker the
+ * scale replaced (scaleAwaitNewWorkers), then on a type change every kubelet
  * back and reporting, then the hcloud-csi-node DaemonSet rollout, then
  * (primary/single only — the standby's replica-mode app tier
  * is not expected to Ready until failover) all vibecarbon pods Ready. With
@@ -3357,6 +3591,12 @@ async function scaleVerifyK8sReady(ctx, { side } = {}) {
       continue;
     }
     await waitForApiServer(kubeconfigPath, label);
+    // A replaced worker is a new server, not a node, until it registers, and
+    // the waits below read the nodes that are there. On every run, so a rerun
+    // after a failed wait waits again.
+    if (!isStandby && Provider.SCALE_REPLACES_WORKERS && infraChanges?.includes('workerType')) {
+      await scaleAwaitNewWorkers(ctx, label);
+    }
     // A resize powers each server off and back on, and the provider's answer
     // comes back when the power does. Every wait below reads Ready conditions,
     // and until a dead kubelet is noticed those still say Ready: on Hetzner
@@ -3575,9 +3815,10 @@ async function scaleVerifyStandbyStreaming(ctx, { after = 'standby' } = {}) {
 
 /**
  * k8s/k8s-ha `update-project-config` effect: save the new server types and
- * autoscaler bounds to .vibecarbon.json (resizes are in place, so `servers[]`
- * still holds; a replaced k8s-ha database node's new addresses go on its `ha`
- * record). Runs straight after the last resize, before any readiness wait, so
+ * autoscaler bounds to .vibecarbon.json (a resize keeps each address; a
+ * replaced k8s-ha database node's new addresses go on its `ha` record, and a
+ * replaced worker's on its `servers[]` entry). Runs straight after the last
+ * resize, before any readiness wait, so
  * a failed or killed wait never leaves a resized cluster recorded at old types
  * for the next deploy to resize back. With `side` (record-standby), only that
  * side's `ha` record.
@@ -3658,7 +3899,20 @@ async function scaleUpdateK8sConfig(ctx, { side } = {}) {
             },
           }),
       };
+    // Single k8s records each static worker's address in servers[], in the
+    // order the up lists them; a worker the scale replaced has a new one.
+    const workerIps = ctx.convergedWorkers?.primary?.workerIps ?? [];
+    let worker = 0;
+    const servers =
+      !isHA && workerIps.length > 0 && Array.isArray(envConfig.servers)
+        ? envConfig.servers.map((entry) =>
+            entry.role === 'worker' && workerIps[worker]
+              ? { ...entry, ip: workerIps[worker++] }
+              : entry,
+          )
+        : null;
     const updatedEnvFields = {
+      ...(servers && { servers }),
       ...(!side && {
         ...(newValues.workerType && {
           workerServerType: newValues.workerType,

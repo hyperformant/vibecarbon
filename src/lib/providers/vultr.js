@@ -209,6 +209,11 @@ export class VultrProvider extends BaseProvider {
   // powered off on its old plan until that hour ran out.
   static RESIZE_STALL_WATCH = Object.freeze({ planInput: 'plan', publicIpOutput: 'mainIp' });
 
+  // A plan change fails when the server's host has no room for the new plan,
+  // and leaves it down on the old one with no error from the API; a new
+  // server lands on a host with room. So scale replaces a worker.
+  static SCALE_REPLACES_WORKERS = true;
+
   // Its Read fails a refresh on a 404 for these types instead of dropping
   // the resource (lib/iac/vultr-gone-resources.js).
   static STATE_GONE_PROBES = VULTR_GONE_PROBES;

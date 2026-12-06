@@ -144,6 +144,9 @@ function priorMasterFrom(outputs) {
  *   plan that resizes an existing server (ServerResizeRefusedError); a backstop to the caller.
  * @param {boolean} [args.stateRefreshed]  Failover only: state was just refreshed, so the up skips
  *   its own refresh (index.js prepareStackForUp) and plans from what the preview saw.
+ * @param {((names: string[]) => Promise<void>)|null} [args.retireWorkers]  Scale on a provider
+ *   whose scale replaces workers: called once the preview passes and before the up, with the
+ *   name of each worker the preview replaces with another size, to take it out of the cluster.
  * @returns {Promise<{ outputs: Record<string, unknown> }>}  Flattened upStack outputs.
  */
 export async function convergeClusterInfra({
@@ -164,6 +167,7 @@ export async function convergeClusterInfra({
   side = null,
   keepServerTypes = false,
   stateRefreshed = false,
+  retireWorkers = null,
 }) {
   // `current*Type` (below) come from currentRoleTypes, the SAME formula
   // scaleK8s uses, so buildProgramConfig's fallback slot is byte-identical to
@@ -460,6 +464,8 @@ export async function convergeClusterInfra({
   // "replace", "create-replacement", and "delete-replaced" — Pulumi
   // emits all three for a single replaced resource. Catching any one
   // is sufficient.
+  /** @type {Set<string>} */
+  const replacedWorkers = new Set();
   const s = spinner();
   s.start(`Previewing infra changes (${label})...`);
   // perf coverage: scale on k8s/k8s-ha was a black box — cli.scale.total
@@ -483,11 +489,13 @@ export async function convergeClusterInfra({
     );
     const masterReplacements = [];
     // Failover never resizes a server: a planned size change
-    // of an existing server stops the converge here, before the up. Read
+    // of an existing server stops the converge here, before the up. Scale
+    // reads the same changes for the workers it must retire. Read
     // dynamically: resize-stall.js reaches @pulumi/pulumi (CD2 above).
-    const typeChangeOf = keepServerTypes
-      ? (await import('./resize-stall.js')).serverTypeChangeOf
-      : null;
+    const typeChangeOf =
+      keepServerTypes || retireWorkers
+        ? (await import('./resize-stall.js')).serverTypeChangeOf
+        : null;
     /** @type {Map<string, { urn: string, name: string, role: string | null, from: string, to: string }>} */
     const resizes = new Map();
     await perfAsync(`scale.k8s.${clusterEnv}.preview`, () =>
@@ -510,7 +518,11 @@ export async function convergeClusterInfra({
               }
             }
             const resize = typeChangeOf?.(meta);
-            if (resize && !resizes.has(resize.urn)) resizes.set(resize.urn, resize);
+            if (resize && keepServerTypes && !resizes.has(resize.urn)) {
+              resizes.set(resize.urn, resize);
+            }
+            // A worker the up deletes and makes again on another size.
+            if (resize?.role === 'worker' && isReplaceOp) replacedWorkers.add(resize.name);
           }
           // Additive passthrough so a caller (failover) can observe the raw
           // preview stream. The master-replace defense above always runs
@@ -537,6 +549,9 @@ export async function convergeClusterInfra({
     s.stop(`Pulumi preview failed (${label})`);
     throw abort([summarizePulumiError(err)]);
   }
+
+  // Before the up deletes them: the caller's errors carry their own lines.
+  if (retireWorkers && replacedWorkers.size > 0) await retireWorkers([...replacedWorkers]);
 
   s.start(`Applying infra changes via Pulumi (${label})...`);
   let upResult;
