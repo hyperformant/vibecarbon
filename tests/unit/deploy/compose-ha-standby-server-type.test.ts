@@ -104,17 +104,16 @@ describe('compose-ha standby server type', () => {
       vi.restoreAllMocks();
     });
 
-    it('Review Focus 4: a cx23 primary in hel1 gets the fsn1 compose pick, and warns the classes differ', async () => {
+    it('Review Focus 4: a cx23 primary in hel1 gets the fsn1 compose pick, and notes the classes differ', async () => {
       restores.push(seedCatalog(HetznerProvider, 'flux-hetzner-cx23-hel1'));
-      const warn = vi.spyOn(p.log, 'warn').mockImplementation(() => {});
+      const info = vi.spyOn(p.log, 'info').mockImplementation(() => {});
       const ctx = await runDecision({ serverType: 'cx23', region: 'hel1', secondary: 'fsn1' });
       expect(ctx.standbyServerType).toBe('cpx22');
-      expect(warn).toHaveBeenCalledWith(
+      expect(info).toHaveBeenCalledWith(
         'Standby server types adjusted for fsn1: compose=cpx22; your standby runs a different ' +
           'CPU class from your primary (compose: regular AMD (cpx) in fsn1, cost-optimized (cx) ' +
-          'in hel1). Both locations sell regular AMD (cpx) servers this size or larger: once ' +
-          'this deploy finishes, run vibecarbon scale production and pick a regular AMD (cpx) ' +
-          'size to put both sides on one class',
+          'in hel1). That is fine: no run has measured a speed gap between these classes, so ' +
+          'nothing needs changing',
       );
     });
 

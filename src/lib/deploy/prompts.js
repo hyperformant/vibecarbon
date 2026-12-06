@@ -1211,7 +1211,8 @@ export async function gatherDeploymentConfig(args) {
     // rather than an -amd primary beside a regular standby, which measured
     // about twice as slow to install on the deploy's critical path. Flags and
     // recorded types stay as they are. The deploy prints which class the two
-    // sides run, once, when it sizes the standby (haClassMessage).
+    // sides run, once, when it sizes the standby (haClassMessage). Hetzner
+    // keeps each side's own default instead (HA_MIXES_CLASSES).
     if (defaultedRoles.length > 0) {
       const sets = haRoleSets(Provider, region, secondaryRegion, defaultedRoles, minRamGb);
       const picked = Object.fromEntries(

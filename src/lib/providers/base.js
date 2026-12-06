@@ -1947,6 +1947,15 @@ export class BaseProvider {
   static CPU_CLASS_ORDER = 'price';
 
   /**
+   * true when the two sides of an HA pair may run different CPU classes:
+   * each side then takes its own lowest-priced type that fits, the standby
+   * never smaller than its primary twin, and the deploy only notes the
+   * difference. false keeps both sides on one class (haRoleSets).
+   * @type {boolean}
+   */
+  static HA_MIXES_CLASSES = false;
+
+  /**
    * How the CLI names each class in its messages, by CPU_CLASSES id. A class
    * with no label prints as its id.
    * @type {Record<string, string>}

@@ -272,10 +272,14 @@ export class HetznerProvider extends BaseProvider {
   // x86 CPU classes (see BaseProvider.CPU_CLASSES): cost-optimized `cx`,
   // regular shared AMD `cpx`, dedicated `ccx`. Ranked by price, not speed:
   // no Hetzner run has measured a gap between cx and cpx, and cx23 costs
-  // about a quarter of cpx22, so an HA pair takes cx23 on both sides when
-  // both locations stock it and cpx on both when either does not (never a
-  // cx23 primary beside a cpx22 standby). `cax` is ARM and has no class.
+  // about a quarter of cpx22. `cax` is ARM and has no class.
   static CPU_CLASSES = ['cx', 'cpx', 'ccx'];
+
+  // An HA pair may run cx23 on one side and cpx on the other (owner decision
+  // 2026-12-06): cx23 comes and goes from stock one location at a time, and
+  // moving both sides to cpx whenever one side lacked it cost $30.50 a month
+  // more on a default k8s-ha pair (2026-10-22 prices) for no measured gain.
+  static HA_MIXES_CLASSES = true;
 
   static CPU_CLASS_LABELS = {
     cx: 'cost-optimized (cx)',

@@ -275,23 +275,24 @@ describe('new-project region default by price', () => {
     expect(out.secondaryRegion).not.toBe(out.region);
   });
 
-  it('HA: each label prices the pair the deploy creates, both sides on one class', async () => {
-    // cx23 is stocked in hel1 only, so an HA pair from hel1 runs cpx22 on both
-    // sides (a cx23 primary would be alone in its class). hel1 is no cheaper
-    // than nbg1 as a pair, so nbg1, the default region, stays pre-selected.
+  it('HA: each label prices the pair the deploy creates, each side on its own cheapest type', async () => {
+    // cx23 is stocked in hel1 only. A pair from hel1 keeps it on the primary
+    // beside a cpx22 standby, cheaper than cpx22 on both sides from nbg1, so
+    // hel1 is pre-selected.
     seed(HetznerProvider, 'flux-hetzner-cx23-hel1');
     const { out, selectCalls } = await runPrompts({ ha: true });
     const regionSelect = regionSelectOf(selectCalls);
-    // cpx22 22.99 + IPv4 0.60 on each side.
+    // cx23 6.49 + cpx22 22.99, plus IPv4 0.60 on each side.
     expect(labelOf(regionSelect, 'hel1')).toBe(
-      'hel1 - Helsinki, Finland · from $47.18/mo with a standby in fsn1',
+      'hel1 - Helsinki, Finland · from $30.68/mo with a standby in fsn1',
     );
+    // cpx22 22.99 + IPv4 0.60 on each side.
     expect(labelOf(regionSelect, 'nbg1')).toBe(
       'nbg1 - Nuremberg, Germany · from $47.18/mo with a standby in fsn1',
     );
-    expect(regionSelect.initialValue).toBe('nbg1');
-    expect(out.region).toBe('nbg1');
-    expect(out.serverType).toBe('cpx22');
+    expect(regionSelect.initialValue).toBe('hel1');
+    expect(out.region).toBe('hel1');
+    expect(out.serverType).toBe('cx23');
   });
 
   it('HA: DigitalOcean k8s-ha labels price five servers on one class', async () => {
