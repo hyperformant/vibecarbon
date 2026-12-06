@@ -5,7 +5,7 @@
       "images": {
         "traefik": "ghcr.io/hyperformant/traefik:v3.8.0@sha256:2e288bd466b23d4c62a76c89ddddb2965798b7a3f925aaa4400982b5028e7f92",
         "dockerSocketProxy": "ghcr.io/hyperformant/docker-socket-proxy:v0.5.0@sha256:753044cb0851ce53ab44c2504872ff02ae37be9c294fa8abea3754074e61eab4",
-        "alpine": "ghcr.io/hyperformant/alpine:3.24.4@sha256:0f49f331d9212aff11b932863be4eb01cdf962969aa86dab7d1ee21ac6f5f52b",
+        "alpine": "ghcr.io/hyperformant/alpine:3.25.0@sha256:9a02d613f3a6d99870f9a9dd74a8cd2fe7cd1e61ff8d0b44381464e26b8b8d0d",
         "registry": "ghcr.io/hyperformant/registry:3.1.3@sha256:0048f150f897f13caeb4874e7a9c581792c6a7a101f60b024ddec7d81835cf89",
         "socat": "ghcr.io/hyperformant/socat:1.8.1.3@sha256:99316fc7e1e8b5f40308105c54c9bed5a45891acee6480e8f0f9d2f4e69dee02"
       },
