@@ -329,6 +329,17 @@ describe('convergeClusterInfra', () => {
       expect(upStackMock).not.toHaveBeenCalled();
     });
 
+    it('only an up that retires workers asks the program to replace them', async () => {
+      previewing();
+      const { Provider } = makeProvider();
+      await convergeClusterInfra({ ...baseArgs(), Provider });
+      await convergeClusterInfra({ ...baseArgs(), Provider, retireWorkers: vi.fn(async () => {}) });
+      const asked = Provider.getK8sProgram.mock.calls.map(
+        ([config]: [{ replaceWorkersOnSizeChange?: boolean }]) => config.replaceWorkersOnSizeChange,
+      );
+      expect(asked).toEqual([undefined, true]);
+    });
+
     it('a worker resized in place is not retired', async () => {
       previewing(event('update', 'worker-1', 'worker', 'vc2-1c-2gb', 'vc2-2c-4gb'));
       const retireWorkers = vi.fn(async () => {});

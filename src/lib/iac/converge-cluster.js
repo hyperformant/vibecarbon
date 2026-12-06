@@ -450,6 +450,9 @@ export async function convergeClusterInfra({
       // of every node; the derived one for a stack that records none.
       ...stackToken,
       ...(priorMaster && { priorMaster }),
+      // Only an up that retires the workers first may replace one: any other
+      // up (a deploy) resizes it in place, as it always has.
+      ...(retireWorkers && { replaceWorkersOnSizeChange: true }),
     });
   } catch (err) {
     throw new ConvergeBuildError(clusterEnv, err);

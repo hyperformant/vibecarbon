@@ -978,10 +978,10 @@ export class BaseProvider {
   /**
    * Whether a k8s scale changes a static worker's type by replacing the
    * worker (a new server on the new type) instead of resizing it in place.
-   * Then the k8s program builds its workers with `replaceOnSizeChange`
-   * (workerResourceOptions), and scale drains each worker, stops its k3s
-   * agent and deletes its Node before the up, then waits for the new one to
-   * join. A worker holds no data, so a provider whose resize can fail where a
+   * Then scale's up builds the k8s program with `replaceWorkersOnSizeChange`
+   * (workerResourceOptions `replaceOnSizeChange`), and scale drains each
+   * worker, stops its k3s agent and deletes its Node before the up, then
+   * waits for the new one to join. Every other up resizes in place. A worker holds no data, so a provider whose resize can fail where a
    * new server would not opts in, if each worker's server name is its node
    * name. Masters and database nodes are always resized in place.
    * Why: docs/decisions/2026-12-06-vultr-scale-replaces-each-worker-instead-of-resizing-it.md

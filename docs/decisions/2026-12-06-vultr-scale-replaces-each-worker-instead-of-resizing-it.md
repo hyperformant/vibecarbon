@@ -2,7 +2,9 @@
 
 On Vultr (`VultrProvider.SCALE_REPLACES_WORKERS`), `vibecarbon scale` on
 k8s or k8s-ha changes a static worker's type by deleting the worker and
-making a new one on the new plan. The k8s program builds each worker with
+making a new one on the new plan. For a scale's up alone
+(`replaceWorkersOnSizeChange`, set by `convergeClusterInfra` when it is given
+`retireWorkers`), the k8s program builds each worker with
 `replaceOnChanges: ['plan']` and `deleteBeforeReplace: true`
 (`workerResourceOptions`, `replaceOnSizeChange`). Before the up, the scale
 reads from its preview which workers the up replaces and takes each out of
@@ -34,16 +36,16 @@ volumes are CSI block volumes), and a fresh Vultr k8s deploy makes and joins
 all three servers in under 4 minutes. Brandon approved "scale by
 replacement, starting with workers" on 2026-12-06.
 
-**Do not undo:** do not resize a Vultr worker in place again, and do not
+**Do not undo:** do not let a scale resize a Vultr worker in place again, and do not
 retry a stalled resize instead. Do not make the new worker before the old
 one is gone, or skip the Node delete or the agent stop: the new server
 cannot join under a name a Node holds. Do not replace the master or the
 database server this way: neither is designed (the master holds etcd, the
-database server the data). A deploy whose recorded worker type differs from
-the workers' live plan (a scale stopped during its up, then a deploy instead
-of the rerun) also replaces them, without the drain and the Node delete:
-that path is not covered yet, and the deploy's join check names the worker
-that cannot join.
+database server the data). Do not let any other up build the program with
+`replaceWorkersOnSizeChange`: a deploy retires no worker, so a deploy that
+finds a worker on another plan than the record (a scale stopped during its
+up, then a deploy instead of the rerun) must resize it in place, as it
+always has, never delete it under a Node that still holds its name.
 
 **Guard:** `tests/unit/iac/server-create-timeouts-census.test.ts` (only
 Vultr's k8s workers are replaced on a size change, the old one first; Vultr
